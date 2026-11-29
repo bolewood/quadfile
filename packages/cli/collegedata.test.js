@@ -56,3 +56,28 @@ describe("collegedata CLI identity", () => {
     assert.equal(headers["x-collegedata-cli-command"], "search");
   });
 });
+
+// With no env set, the default origin is the new site. The preload replaces
+// fetch, prints the first URL and exits (no spaces: NODE_OPTIONS splits on them), so nothing reaches the network.
+const FIRST_FETCH_PRELOAD =
+  "--import=data:text/javascript,globalThis.fetch=async(u)=>{console.error('FETCH:'+u);process.exit(0)}";
+
+describe("collegedata CLI default origin", () => {
+  it("fetches from https://www.quadfile.org when no API base is set", async () => {
+    const base = { ...process.env, NODE_OPTIONS: FIRST_FETCH_PRELOAD };
+    delete base.QUADFILE_API_BASE;
+    delete base.COLLEGEDATA_API_BASE;
+    const { stderr } = await run("node", [script, "search", "mit", "--format", "json"], { env: base });
+    assert.match(stderr, /^FETCH:https:\/\/www\.quadfile\.org\/api\//m);
+  });
+});
+
+describe("quadfile CLI usage text", () => {
+  it("advertises quadfile and mentions the old alias", async () => {
+    const result = await run("node", [script], { env: { ...process.env } }).catch((e) => e);
+    const text = String(result.stderr);
+    assert.match(text, /^  quadfile search /m);
+    assert.doesNotMatch(text, /^  collegedata /m);
+    assert.match(text, /`collegedata` still works as an alias/);
+  });
+});
