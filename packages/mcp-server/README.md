@@ -6,19 +6,20 @@ Read-only MCP wrapper for the public Quadfile friendly API.
 custom connector (Settings → Connectors → Add custom connector). Streamable
 HTTP, no API key. That is the URL for web, desktop, mobile, and Cowork.
 The hosted endpoint is listed in the official MCP Registry as
-`org.quadfile/quadfile` (`server.json` at the repository root).
+`org.quadfile/quadfile` ([`server.json`](https://github.com/bolewood/quadfile/blob/main/server.json) at the repository root).
 
-This stdio file is for local development and Claude Code. One Node file, no
-install (the package `@quadfile/mcp-server`, version 0.2.0, is not published
-to npm; run it from a clone of this repository). Stdio is newline-delimited
-JSON-RPC.
+This package is the same server over stdio, for Claude Code, Claude Desktop
+and other local MCP clients. One Node file, no dependencies, Node 20 or
+newer. Stdio is newline-delimited JSON-RPC. It is listed in the MCP Registry
+next to the hosted endpoint, under the same name.
+
+Claude Code:
 
 ```bash
-node packages/mcp-server/bin/collegedata-mcp.js
+claude mcp add quadfile -- npx -y @quadfile/mcp-server
 ```
 
-Claude Desktop does not run from this repository. Put an **absolute path**
-in `claude_desktop_config.json` (macOS:
+Claude Desktop: add this to `claude_desktop_config.json` (macOS:
 `~/Library/Application Support/Claude/claude_desktop_config.json`; Windows:
 `%APPDATA%\Claude\claude_desktop_config.json`), then fully quit and reopen
 Claude:
@@ -27,19 +28,23 @@ Claude:
 {
   "mcpServers": {
     "quadfile": {
-      "command": "node",
-      "args": ["/absolute/path/to/quadfile/packages/mcp-server/bin/collegedata-mcp.js"]
+      "command": "npx",
+      "args": ["-y", "@quadfile/mcp-server"]
     }
   }
 }
 ```
 
-If Claude reports `spawn node ENOENT`, set `command` to the path that
-`which node` prints. Node 20 or newer. `QUADFILE_API_BASE` is optional and
-defaults to `https://www.quadfile.org`. Point it at `http://localhost:3000`
-when developing the friendly API locally.
+If Claude reports `spawn npx ENOENT`, set `command` to the path that
+`which npx` prints. To skip `npx`, run `npm install -g @quadfile/mcp-server`
+and use `"command": "quadfile-mcp"` with no `args`. The package also installs
+`collegedata-mcp`, an alias kept from before the rename. It is deprecated and
+may be removed in a later release; use `quadfile-mcp`.
 
-Tools (same five as the hosted endpoint, `web/src/lib/mcp/tools.ts`):
+`QUADFILE_API_BASE` is optional and defaults to `https://www.quadfile.org`.
+Point it at `http://localhost:3000` when developing the friendly API locally.
+
+Tools (same five as the hosted endpoint, [`web/src/lib/mcp/tools.ts`](https://github.com/bolewood/quadfile/blob/main/web/src/lib/mcp/tools.ts)):
 
 - `search_schools` (`query`, optional `limit`)
 - `get_school_facts` (`school_id`, optional `categories`)
@@ -52,6 +57,21 @@ The `finance` category (endowment values and spending) is available through `get
 The server does not use a service-role key and exposes no write tools.
 `api.quadfile.org` is PostgREST, not MCP — do not paste that host as a
 connector URL.
+
+## Developing
+
+From a clone of this repository, run the file directly and run the tests:
+
+```bash
+git clone https://github.com/bolewood/quadfile.git
+cd quadfile/packages/mcp-server
+node bin/collegedata-mcp.js
+npm test
+```
+
+To point Claude Desktop at a clone, use `"command": "node"` with the
+**absolute path** to `packages/mcp-server/bin/collegedata-mcp.js` as the only
+argument.
 
 ## Using the data?
 

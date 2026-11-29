@@ -2,13 +2,20 @@
 
 Thin command-line wrapper for the public Quadfile friendly API (`/api/schools/search`, `/api/schools/{id}/facts`, `/api/compare`, `/api/schools/{id}/sources`, `/api/fields`, and the `/snapshots/latest/` files). One Node file, no dependencies, Node 20 or newer.
 
-**Install:** the package (`@quadfile/cli`, version 0.1.0) is not published to npm. Run it from a clone of this repository:
+Run it without installing:
 
 ```bash
-git clone https://github.com/bolewood/quadfile.git
-cd quadfile
-node packages/cli/bin/collegedata.js search mit
+npx -y @quadfile/cli search mit
 ```
+
+Or install the `quadfile` command:
+
+```bash
+npm install -g @quadfile/cli
+quadfile facts mit --categories admissions,cost
+```
+
+The package also installs `collegedata`, an alias for `quadfile` kept from before the rename. It is deprecated and may be removed in a later release; use `quadfile`.
 
 ## Commands
 
@@ -21,15 +28,26 @@ node packages/cli/bin/collegedata.js search mit
 | `fields [--category admissions] [--format json\|table]` | The field dictionary. |
 | `export <snapshot> [--format jsonl\|json]` | Prints a public data file from `/snapshots/latest/`: `schools`, `school_facts` and `sources` as `jsonl`; `field_dictionary` as `json`. |
 
-`--format` defaults to `table` in a terminal and `json` when piped. For `export`, `--format` is the file extension, so it defaults to `jsonl`; the `duckdb` extension is not served. `help` prints usage.
+`--format` defaults to `table` in a terminal and `json` when piped. For `export`, `--format` is the file extension, so it defaults to `jsonl`; the `duckdb` extension is not served. `help` or `--help` prints usage.
 
 ```bash
-node packages/cli/bin/collegedata.js facts mit --categories admissions,cost
-node packages/cli/bin/collegedata.js compare mit yale university-of-chicago --format csv
-node packages/cli/bin/collegedata.js export schools > schools.jsonl
+quadfile facts mit --categories admissions,cost
+quadfile compare mit yale university-of-chicago --format csv
+quadfile export schools > schools.jsonl
 ```
 
-Set `QUADFILE_API_BASE` (default `https://www.quadfile.org`) to point at a preview or local server. Requests carry `cd_client=cli`, the CLI version and the command name so usage can be attributed (see `docs/api-usage-attribution.md`).
+Set `QUADFILE_API_BASE` (default `https://www.quadfile.org`) to point at a preview or local server. Requests carry `cd_client=cli`, the CLI version and the command name so usage can be attributed (see [`docs/api-usage-attribution.md`](https://github.com/bolewood/quadfile/blob/main/docs/api-usage-attribution.md)).
+
+## Developing
+
+From a clone of this repository, run the file directly and run the tests:
+
+```bash
+git clone https://github.com/bolewood/quadfile.git
+cd quadfile/packages/cli
+node bin/collegedata.js search mit
+npm test
+```
 
 ## Using the data?
 

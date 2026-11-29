@@ -1,0 +1,179 @@
+# Publishes @quadfile/cli or @quadfile/mcp-server to npm (issue #571).
+#
+# Triggers:
+#   - a tag `cli-v<version>` or `mcp-server-v<version>` whose version equals the
+#     package.json version and whose commit is on main;
+#   - a manual dispatch from main, choosing the package.
+#
+# Auth is npm trusted publishing (OIDC): no npm token is stored in the repo.
+# The npm trusted-publisher entry for each package names this file
+# (npm-publish.yml) and the `npm-publish` environment, and that environment
+# requires the maintainer's approval, so a tag push alone cannot publish.
+#
+# NPM_BOOTSTRAP_TOKEN is an optional `npm-publish` environment secret for the
+# one-time first publish only (npm attaches a trusted publisher to a package
+# that already exists). Delete it once trusted publishing is configured.
+#
+# Docs: https://docs.npmjs.com/trusted-publishers
+#       https://docs.npmjs.com/generating-provenance-statements
+name: Publish npm package
+
+on:
+  push:
+    tags:
+      - "cli-v*"
+      - "mcp-server-v*"
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package directory under packages/
+        required: true
+        type: choice
+        options:
+          - cli
+          - mcp-server
+
+permissions:
+  contents: read
+
+# One publish at a time, never cancelled midway.
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check and test
+    runs-on: ubuntu-24.04
+    outputs:
+      dir: ${{ steps.pkg.outputs.dir }}
+      name: ${{ steps.pkg.outputs.name }}
+      version: ${{ steps.pkg.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Resolve package and check the ref
+        id: pkg
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_PACKAGE: ${{ github.event.inputs.package }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if [ "$REF" != "refs/heads/main" ]; then
+              echo "::error::Dispatch from main only (got $REF)."; exit 1
+            fi
+            pkg="$INPUT_PACKAGE"
+            tag_version=""
+          elif [ "$EVENT" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+            case "$REF_NAME" in
+              cli-v*) pkg=cli; tag_version="${REF_NAME#cli-v}" ;;
+              mcp-server-v*) pkg=mcp-server; tag_version="${REF_NAME#mcp-server-v}" ;;
+              *) echo "::error::Unexpected tag $REF_NAME"; exit 1 ;;
+            esac
+          else
+            echo "::error::Unexpected trigger $EVENT $REF"; exit 1
+          fi
+          case "$pkg" in
+            cli|mcp-server) ;;
+            *) echo "::error::Unknown package $pkg"; exit 1 ;;
+          esac
+          dir="packages/$pkg"
+          name=$(node -p "require('./$dir/package.json').name")
+          version=$(node -p "require('./$dir/package.json').version")
+          case "$name" in
+            @quadfile/*) ;;
+            *) echo "::error::$dir is $name, not an @quadfile package"; exit 1 ;;
+          esac
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::$name version $version is not a plain x.y.z release"; exit 1
+          fi
+          if [ -n "$tag_version" ] && [ "$tag_version" != "$version" ]; then
+            echo "::error::Tag $REF_NAME does not match $name $version"; exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA is not on main"; exit 1
+          fi
+          {
+            echo "dir=$dir"
+            echo "name=$name"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "Publishing $name@$version from $dir at $GITHUB_SHA"
+
+      - name: Run package tests
+        run: node --test packages/mcp-server/collegedata-mcp.test.js packages/cli/collegedata.test.js
+
+      - name: Refuse a version that is already on npm
+        env:
+          SPEC: ${{ steps.pkg.outputs.name }}@${{ steps.pkg.outputs.version }}
+        run: bash .github/scripts/npm-version-absent.sh "$SPEC"
+
+      - name: Show the files that will ship
+        working-directory: ${{ steps.pkg.outputs.dir }}
+        run: npm pack --dry-run
+
+  publish:
+    name: Publish to npm
+    needs: check
+    runs-on: ubuntu-24.04
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Check npm supports trusted publishing
+        run: |
+          set -euo pipefail
+          v=$(npm --version)
+          echo "npm $v, node $(node --version)"
+          # Trusted publishing needs npm 11.5.1 or later.
+          # shellcheck disable=SC2016 # single quotes: a JS template literal
+          node -e '
+            const [a, b, c] = process.argv[1].split(".").map(Number);
+            const ok = a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1)));
+            if (!ok) { console.error(`npm ${process.argv[1]} is older than 11.5.1`); process.exit(1); }
+          ' "$v"
+
+      - name: Refuse a version that is already on npm
+        env:
+          SPEC: ${{ needs.check.outputs.name }}@${{ needs.check.outputs.version }}
+        run: bash .github/scripts/npm-version-absent.sh "$SPEC"
+
+      - name: Publish with provenance
+        working-directory: ${{ needs.check.outputs.dir }}
+        env:
+          NPM_BOOTSTRAP_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${NPM_BOOTSTRAP_TOKEN:-}" ]; then
+            echo "::warning::Publishing with NPM_BOOTSTRAP_TOKEN. Delete it once trusted publishing is configured."
+            npmrc="$RUNNER_TEMP/bootstrap.npmrc"
+            # npm expands ${NPM_BOOTSTRAP_TOKEN} itself, so the token never lands on disk.
+            # shellcheck disable=SC2016
+            printf '//registry.npmjs.org/:_authToken=${NPM_BOOTSTRAP_TOKEN}\n' > "$npmrc"
+            export NPM_CONFIG_USERCONFIG="$npmrc"
+          else
+            unset NPM_BOOTSTRAP_TOKEN
+          fi
+          # prepublishOnly runs the package tests again before the upload.
+          npm publish --provenance --access public

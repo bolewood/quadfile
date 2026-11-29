@@ -3,7 +3,7 @@
   "name": "org.quadfile/quadfile",
   "title": "Quadfile",
   "description": "U.S. college Common Data Set facts, comparisons and source documents. Read-only, no API key.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "websiteUrl": "https://www.quadfile.org/api",
   "repository": {
     "url": "https://github.com/bolewood/quadfile",
@@ -14,6 +14,27 @@
     {
       "type": "streamable-http",
       "url": "https://www.quadfile.org/api/mcp"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@quadfile/mcp-server",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "QUADFILE_API_BASE",
+          "description": "Base URL of the Quadfile API. Optional; set it only to use a preview or local server.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string",
+          "default": "https://www.quadfile.org"
+        }
+      ]
     }
   ]
 }

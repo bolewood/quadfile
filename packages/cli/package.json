@@ -1,14 +1,44 @@
 {
   "name": "@quadfile/cli",
   "version": "0.1.0",
-  "type": "module",
-  "bin": {
-    "collegedata": "./bin/collegedata.js",
-    "quadfile": "./bin/collegedata.js"
+  "description": "Command-line client for Quadfile's public API of U.S. college Common Data Set facts. Read-only, no API key.",
+  "keywords": [
+    "quadfile",
+    "common-data-set",
+    "cds",
+    "college",
+    "higher-education",
+    "admissions",
+    "cli"
+  ],
+  "homepage": "https://github.com/bolewood/quadfile/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/bolewood/quadfile/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bolewood/quadfile.git",
+    "directory": "packages/cli"
   },
   "license": "MIT",
+  "type": "module",
+  "bin": {
+    "quadfile": "bin/collegedata.js",
+    "collegedata": "bin/collegedata.js"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test collegedata.test.js",
+    "prepublishOnly": "npm test"
+  },
   "engines": {
     "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
-

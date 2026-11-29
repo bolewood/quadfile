@@ -228,3 +228,23 @@ describe("quadfile MCP tool metadata", () => {
     }
   });
 });
+
+describe("quadfile-mcp package", () => {
+  it("reports the version in package.json", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    const source = await readFile(script, "utf8");
+    assert.match(source, new RegExp(`^const CLIENT_VERSION = "${pkg.version.replace(/\./g, "\\.")}";$`, "m"));
+  });
+
+  it("carries the MCP Registry name from server.json", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    const server = JSON.parse(await readFile(join(root, "..", "..", "server.json"), "utf8"));
+    assert.equal(pkg.mcpName, server.name);
+    const entry = server.packages.find((p) => p.registryType === "npm" && p.identifier === pkg.name);
+    assert.ok(entry, "server.json lists the npm package");
+    assert.equal(entry.version, pkg.version);
+    assert.deepEqual(entry.transport, { type: "stdio" });
+  });
+});

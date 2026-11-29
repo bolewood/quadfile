@@ -81,3 +81,17 @@ describe("quadfile CLI usage text", () => {
     assert.match(text, /`collegedata` still works as an alias/);
   });
 });
+
+describe("quadfile CLI package", () => {
+  it("reports the version in package.json", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const pkg = JSON.parse(await readFile(join(dirname(script), "..", "package.json"), "utf8"));
+    const source = await readFile(script, "utf8");
+    assert.match(source, new RegExp(`^const CLIENT_VERSION = "${pkg.version.replace(/\./g, "\\.")}";$`, "m"));
+  });
+
+  it("prints usage and exits 0 for --help", async () => {
+    const { stderr } = await run("node", [script, "--help"], { env: { ...process.env } });
+    assert.match(stderr, /^  quadfile search /m);
+  });
+});
