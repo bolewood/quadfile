@@ -228,3 +228,34 @@ describe("quadfile MCP tool metadata", () => {
     }
   });
 });
+
+describe("quadfile-mcp package", () => {
+  // npx picks a bin only when one is named after the package (here `cli` or
+  // `mcp-server`) or every bin points to one file; the aliases rely on the second.
+  it("points every bin at the one shipped file, so npx can choose it", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    const targets = new Set(Object.values(pkg.bin));
+    assert.equal(targets.size, 1);
+    const [target] = targets;
+    assert.ok(pkg.files.includes(target.replace(/^\.\//, "")), `${target} is in files`);
+  });
+
+  it("reports the version in package.json", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    const source = await readFile(script, "utf8");
+    assert.match(source, new RegExp(`^const CLIENT_VERSION = "${pkg.version.replace(/\./g, "\\.")}";$`, "m"));
+  });
+
+  it("carries the MCP Registry name from server.json", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    const server = JSON.parse(await readFile(join(root, "..", "..", "server.json"), "utf8"));
+    assert.equal(pkg.mcpName, server.name);
+    const entry = server.packages.find((p) => p.registryType === "npm" && p.identifier === pkg.name);
+    assert.ok(entry, "server.json lists the npm package");
+    assert.equal(entry.version, pkg.version);
+    assert.deepEqual(entry.transport, { type: "stdio" });
+  });
+});

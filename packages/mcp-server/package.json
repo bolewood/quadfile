@@ -1,14 +1,47 @@
 {
   "name": "@quadfile/mcp-server",
   "version": "0.2.0",
-  "type": "module",
-  "bin": {
-    "collegedata-mcp": "./bin/collegedata-mcp.js",
-    "quadfile-mcp": "./bin/collegedata-mcp.js"
+  "description": "Stdio MCP server for Quadfile's U.S. college Common Data Set facts, comparisons and source documents. Read-only, no API key.",
+  "mcpName": "org.quadfile/quadfile",
+  "keywords": [
+    "quadfile",
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "common-data-set",
+    "cds",
+    "college",
+    "higher-education"
+  ],
+  "homepage": "https://github.com/bolewood/quadfile/tree/main/packages/mcp-server#readme",
+  "bugs": {
+    "url": "https://github.com/bolewood/quadfile/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bolewood/quadfile.git",
+    "directory": "packages/mcp-server"
   },
   "license": "MIT",
+  "type": "module",
+  "bin": {
+    "quadfile-mcp": "bin/collegedata-mcp.js",
+    "collegedata-mcp": "bin/collegedata-mcp.js"
+  },
+  "files": [
+    "bin/collegedata-mcp.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test collegedata-mcp.test.js",
+    "prepublishOnly": "npm test"
+  },
   "engines": {
     "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }
-
