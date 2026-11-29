@@ -194,3 +194,37 @@ describe("quadfile MCP naming", () => {
     }
   });
 });
+
+// Agents fill arguments from these descriptions and read the annotations to
+// know every tool is read-only. web/src/lib/mcp/tools.test.ts also checks
+// that this list matches the hosted one.
+describe("quadfile MCP tool metadata", () => {
+  it("describes every argument and annotates every tool as read-only", async () => {
+    const server = startServer();
+    try {
+      server.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const { result } = await server.readJson();
+      for (const tool of result.tools) {
+        for (const [arg, schema] of Object.entries(tool.inputSchema.properties)) {
+          assert.ok(
+            typeof schema.description === "string" && schema.description.trim(),
+            `${tool.name}.${arg} has no description`,
+          );
+        }
+        assert.ok(tool.annotations?.title?.trim(), `${tool.name} has no annotations.title`);
+        assert.deepEqual(
+          {
+            readOnlyHint: tool.annotations.readOnlyHint,
+            destructiveHint: tool.annotations.destructiveHint,
+            idempotentHint: tool.annotations.idempotentHint,
+            openWorldHint: tool.annotations.openWorldHint,
+          },
+          { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+          `${tool.name} annotations`,
+        );
+      }
+    } finally {
+      await server.close();
+    }
+  });
+});
