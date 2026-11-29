@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Footer } from "./Footer";
 import { Wordmark } from "./Wordmark";
+import AboutPage from "../app/about/page";
+import { LLMS_TXT } from "../lib/llms-txt";
 
 const VARIANTS = ["stamp", "corner", "bracket", "rule", "dotted", "monogram", "plain"] as const;
 
@@ -62,6 +64,23 @@ describe("footer", () => {
     expect(html).toContain("Formerly collegedata.fyi.");
     // The former name is not a link or a logo.
     expect(html).not.toMatch(/<a[^>]*>[^<]*collegedata\.fyi/i);
+  });
+});
+
+describe("former-name notes", () => {
+  // Shown until 2027-05-29 (see FORMER_NAME in lib/site.ts). When they are removed, delete this block.
+  it("says the old name in plain text on About and in llms.txt", () => {
+    const html = renderToStaticMarkup(<AboutPage />);
+    expect(html).toContain("Quadfile was called collegedata.fyi until November 2026.");
+    expect(html).not.toMatch(/<a[^>]*>[^<]*collegedata\.fyi/i);
+    expect(LLMS_TXT).toContain("Quadfile was formerly collegedata.fyi.");
+  });
+
+  it("reads the old name from FORMER_NAME on the homepage and API docs", () => {
+    for (const file of ["app/page.tsx", "app/api/page.tsx"]) {
+      const text = readFileSync(join(SRC, file), "utf8");
+      expect(text, file).toMatch(/Formerly \{FORMER_NAME\}/);
+    }
   });
 });
 

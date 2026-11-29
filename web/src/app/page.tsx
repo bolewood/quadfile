@@ -4,7 +4,7 @@ import { formatCount, formatShortDate } from "@/lib/format";
 import type { ManifestRow } from "@/lib/types";
 import { SchoolSearch } from "@/components/SchoolSearch";
 import { SchoolGlyph } from "@/components/SchoolGlyph";
-import { SITE_NAME, SITE_ORIGIN } from "@/lib/site";
+import { FORMER_NAME, SITE_NAME, SITE_ORIGIN } from "@/lib/site";
 
 export const revalidate = 3600; // ISR: revalidate every hour
 
@@ -132,6 +132,9 @@ export default async function HomePage() {
         </div>
 
         <div style={{ textAlign: "center", maxWidth: 780, margin: "0 auto" }}>
+          <p className="meta" style={{ margin: "0 0 20px" }}>
+            Formerly {FORMER_NAME}
+          </p>
           <h1
             style={{
               fontFamily: "var(--serif)",

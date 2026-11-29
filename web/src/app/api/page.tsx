@@ -14,7 +14,7 @@ import {
   SOURCE_OWNERSHIP_SENTENCE,
 } from "@/lib/data-license";
 import { isUsageLaunched } from "@/lib/usage";
-import { API_HOST, API_ORIGIN, SITE_ORIGIN } from "@/lib/site";
+import { API_HOST, API_ORIGIN, FORMER_NAME, SITE_ORIGIN } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "API",
@@ -91,6 +91,12 @@ export default async function ApiDocsPage() {
         </code>{" "}
         for bulk work. Every page on this site is built from the endpoints
         below. Keep the source label next to the number.
+      </p>
+      <p className="mt-4 text-sm leading-relaxed text-[var(--ink-2)]">
+        Formerly {FORMER_NAME}. Calls to the old site's <code>/api</code>{" "}
+        paths redirect here (308) with their path and query intact, the old
+        PostgREST host keeps answering, and the older client header still
+        works.
       </p>
 
       <h2 className="serif mt-10 text-2xl">

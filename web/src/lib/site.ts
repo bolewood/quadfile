@@ -5,7 +5,12 @@
 /** Prose, titles, metadata, JSON-LD, Open Graph. */
 export const SITE_NAME = "Quadfile";
 
-/** The name the site used before any rename. */
+/**
+ * The name the site used before the 2026-11-29 rename. It is shown in plain
+ * text (never as a link or next to the logo) on the homepage, About, API docs,
+ * llms.txt, the footer and the README. Remove those notes on or after
+ * 2027-05-29, six months after the rename: search for FORMER_NAME.
+ */
 export const FORMER_NAME = "collegedata.fyi";
 
 /** Canonical (www) origin; the apex redirects here. */

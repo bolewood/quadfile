@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SOURCE_OWNERSHIP_SENTENCE } from "@/lib/data-license";
 import { isUsageLaunched } from "@/lib/usage";
+import { FORMER_NAME, SITE_NAME } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "About",
@@ -45,6 +46,12 @@ export default function AboutPage() {
         collect those reports alongside federal IPEDS and College Scorecard data
         so families, counselors, and researchers can look up real numbers in one
         free, public place.
+      </p>
+
+      <p style={{ margin: "16px 0 0", fontSize: 15, lineHeight: 1.6 }}>
+        {SITE_NAME} was called {FORMER_NAME} until November 2026. It is the
+        same archive, data and API under a new name, and the old addresses
+        redirect here.
       </p>
 
       <div className="cd-source-story">
