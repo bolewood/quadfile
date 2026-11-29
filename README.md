@@ -121,6 +121,7 @@ Quadfile sits between official higher-education data systems and the document-pr
 - [`web/VOICE.md`](web/VOICE.md) and [`web/DESIGN_SYSTEM.md`](web/DESIGN_SYSTEM.md): public copy rules and the visual system; read before changing the UI
 - [`docs/frontend.md`](docs/frontend.md): route inventory, caching, and component map for the Next.js app
 - [`docs/community-feedback.md`](docs/community-feedback.md): how `/feedback` works and how stories are approved before publication
+- [`docs/runbooks/npm-and-mcp-registry-release.md`](docs/runbooks/npm-and-mcp-registry-release.md): releasing `@quadfile/cli` and `@quadfile/mcp-server` to npm and updating the MCP Registry entry
 - [`docs/queryable-browser-backend.md`](docs/queryable-browser-backend.md): the field substrate and browser-search design
 - [`docs/prd/`](docs/prd/): product requirement docs, numbered 001 onward; each carries a status line
 - [`docs/ops-discord.md`](docs/ops-discord.md) — Bolewood Discord `#alerts` / `#deploys` routing and the `DISCORD_ALERTS_WEBHOOK_URL` / `DISCORD_DEPLOYS_WEBHOOK_URL` GitHub secrets

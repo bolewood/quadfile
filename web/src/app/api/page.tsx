@@ -193,13 +193,13 @@ compare <- request("${SITE_ORIGIN}/api/compare") |>
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
           {`${SITE_ORIGIN}/api/mcp`}
         </code>
-        . The CLI and the stdio MCP file (local dev / Claude Code) live in the repo under{" "}
+        . The CLI and the stdio MCP server are on npm as{" "}
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
-          packages/cli
+          @quadfile/cli
         </code>{" "}
         and{" "}
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
-          packages/mcp-server
+          @quadfile/mcp-server
         </code>
         . Both wrap the simple endpoints rather than reimplementing query logic.
       </p>
@@ -268,19 +268,30 @@ curl '${SITE_ORIGIN}/api/compare?schools=mit,yale,university-of-chicago&fields=a
         <section>
           <h3 className="serif text-lg">2. Run the CLI</h3>
           <p className="mt-1">
-            From a checkout of the repo, the CLI can point at production,
-            preview, or localhost with{" "}
+            Node 20 or newer. Run it with{" "}
+            <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
+              npx
+            </code>
+            , or install the{" "}
+            <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
+              quadfile
+            </code>{" "}
+            command with{" "}
+            <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
+              npm install -g @quadfile/cli
+            </code>
+            . It calls {SITE_ORIGIN} by default; set{" "}
             <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
               QUADFILE_API_BASE
-            </code>
-            .
+            </code>{" "}
+            to use a preview or localhost.
           </p>
-          <CodeBlock>{`QUADFILE_API_BASE=${SITE_ORIGIN} node packages/cli/bin/collegedata.js search mit
-QUADFILE_API_BASE=${SITE_ORIGIN} node packages/cli/bin/collegedata.js facts mit --categories admissions,cost
-QUADFILE_API_BASE=${SITE_ORIGIN} node packages/cli/bin/collegedata.js compare mit yale university-of-chicago --format csv
-QUADFILE_API_BASE=${SITE_ORIGIN} node packages/cli/bin/collegedata.js sources mit
-QUADFILE_API_BASE=${SITE_ORIGIN} node packages/cli/bin/collegedata.js fields --category admissions
-QUADFILE_API_BASE=${SITE_ORIGIN} node packages/cli/bin/collegedata.js export schools --format jsonl`}</CodeBlock>
+          <CodeBlock>{`npx -y @quadfile/cli search mit
+npx -y @quadfile/cli facts mit --categories admissions,cost
+npx -y @quadfile/cli compare mit yale university-of-chicago --format csv
+npx -y @quadfile/cli sources mit
+npx -y @quadfile/cli fields --category admissions
+npx -y @quadfile/cli export schools --format jsonl`}</CodeBlock>
           <p className="mt-2">
             Six subcommands: <code>search</code>, <code>facts</code>,{" "}
             <code>compare</code>, <code>sources</code>, <code>fields</code>,
@@ -314,25 +325,22 @@ QUADFILE_API_BASE=${SITE_ORIGIN} node packages/cli/bin/collegedata.js export sch
             .
           </p>
           <p className="mt-2">
-            The stdio Node file is for local development and Claude Code. Point{" "}
+            For a local stdio server (Claude Code, Claude Desktop and other
+            local clients), use{" "}
             <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
-              QUADFILE_API_BASE
+              @quadfile/mcp-server
             </code>{" "}
-            at localhost, use an{" "}
-            <strong>absolute path</strong> in{" "}
+            from npm, Node 20 or newer. Claude Code:
+          </p>
+          <CodeBlock>{`claude mcp add quadfile -- npx -y @quadfile/mcp-server`}</CodeBlock>
+          <p className="mt-2">
+            Claude Desktop: add this to{" "}
             <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
               claude_desktop_config.json
-            </code>
-            , Node 20 or newer. File:{" "}
-            <a
-              className={API_LINK_CLASS}
-              href={`${REPO_URL}/blob/main/packages/mcp-server/bin/collegedata-mcp.js`}
-            >
-              packages/mcp-server/bin/collegedata-mcp.js
-            </a>
-            . If Claude reports{" "}
+            </code>{" "}
+            and restart Claude. If Claude reports{" "}
             <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
-              spawn node ENOENT
+              spawn npx ENOENT
             </code>
             , set{" "}
             <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
@@ -340,15 +348,22 @@ QUADFILE_API_BASE=${SITE_ORIGIN} node packages/cli/bin/collegedata.js export sch
             </code>{" "}
             to the path that{" "}
             <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
-              which node
+              which npx
             </code>{" "}
-            prints.
+            prints. Source:{" "}
+            <a
+              className={API_LINK_CLASS}
+              href={`${REPO_URL}/tree/main/packages/mcp-server`}
+            >
+              packages/mcp-server
+            </a>
+            .
           </p>
           <CodeBlock>{`{
   "mcpServers": {
     "quadfile": {
-      "command": "node",
-      "args": ["/absolute/path/to/quadfile/packages/mcp-server/bin/collegedata-mcp.js"]
+      "command": "npx",
+      "args": ["-y", "@quadfile/mcp-server"]
     }
   }
 }`}</CodeBlock>

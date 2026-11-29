@@ -18,6 +18,7 @@
 #   - A tag ruleset on `cli-v*` and `mcp-server-v*` limits who can create,
 #     move or delete those tags.
 #
+# Release steps: docs/runbooks/npm-and-mcp-registry-release.md
 # Docs: https://docs.npmjs.com/trusted-publishers
 #       https://docs.npmjs.com/generating-provenance-statements
 name: Publish npm package
