@@ -4,19 +4,18 @@ import { ImageResponse } from "next/og";
 import { APEX_HOST, SITE_NAME } from "@/lib/site";
 
 // The site's default share card, drawn on the layout of the identity package's card: the lockup,
-// the promise, the three sources and the domain, on white under an 8 px forest band.
+// one line, the three sources and the domain, on white under an 8 px forest band. The line sits
+// at the package's headline size, centred between the lockup and the sources rule.
 // Libre Caslon Text and JetBrains Mono are static TTFs because the renderer cannot read WOFF2.
 
-const HEADLINE = "Straight from the source.";
 const LINE = "Every figure sourced and dated.";
 const SOURCES = "Common Data Set · IPEDS · College Scorecard";
 
-export const alt = `${SITE_NAME}: ${HEADLINE} ${LINE}`;
+export const alt = `${SITE_NAME}: ${LINE}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
 const INK = "#1c1e1b";
-const INK_2 = "#3a3b37";
 const INK_3 = "#65645d";
 const FOREST = "#3f5b3a";
 const RULE = "#ded6c3";
@@ -54,10 +53,7 @@ export default async function Image() {
           width={LOCKUP_WIDTH}
           height={LOCKUP_HEIGHT}
         />
-        <div style={{ display: "flex", fontSize: 56, lineHeight: 1.15, marginTop: 108 }}>
-          {HEADLINE}
-        </div>
-        <div style={{ display: "flex", fontSize: 32, lineHeight: 1.3, color: INK_2, marginTop: 12 }}>
+        <div style={{ display: "flex", fontSize: 56, lineHeight: 1.15, marginTop: 118 }}>
           {LINE}
         </div>
         <div

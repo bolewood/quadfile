@@ -121,7 +121,7 @@ There is no stacked lockup. In a square slot, use the mark alone.
 
 **Icons.** `src/app/favicon.ico` (16 + 32), `src/app/icon.svg`, `src/app/apple-icon.png` (paper lantern on forest, 180 px) and `public/icon-192.png` / `public/icon-512.png` (listed in `src/app/manifest.ts`). The manifest uses paper for `theme_color` and `background_color`, never forest, which would turn the mobile browser bar green.
 
-**Share card.** The default card ([`src/app/opengraph-image.tsx`](src/app/opengraph-image.tsx)) is drawn in code: white ground, 8 px forest band, the lockup, the promise in Libre Caslon Text, and sources in JetBrains Mono. The renderer needs TTFs, which live in `src/app/fonts/`.
+**Share card.** The default card ([`src/app/opengraph-image.tsx`](src/app/opengraph-image.tsx)) is drawn in code: white ground, 8 px forest band, the lockup, one line ("Every figure sourced and dated.") in Libre Caslon Text at 56 px, and sources in JetBrains Mono. The renderer needs TTFs, which live in `src/app/fonts/`.
 
 ### Buttons — `.cd-btn`, `.cd-btn--ghost`
 
