@@ -5,14 +5,18 @@
 #     package.json version and whose commit is on main;
 #   - a manual dispatch from main, choosing the package.
 #
-# Auth is npm trusted publishing (OIDC): no npm token is stored in the repo.
-# The npm trusted-publisher entry for each package names this file
-# (npm-publish.yml) and the `npm-publish` environment, and that environment
-# requires the maintainer's approval, so a tag push alone cannot publish.
-#
-# NPM_BOOTSTRAP_TOKEN is an optional `npm-publish` environment secret for the
-# one-time first publish only (npm attaches a trusted publisher to a package
-# that already exists). Delete it once trusted publishing is configured.
+# Auth is npm trusted publishing (OIDC): no npm token is stored anywhere.
+# The checks in this file run from the triggering ref, so someone who can push
+# a branch or tag could edit them out. What actually decides who publishes is
+# outside this file and must stay configured:
+#   - npm: each package's trusted publisher names bolewood/quadfile, this file
+#     (npm-publish.yml) and the `npm-publish` environment, with "npm publish"
+#     ticked under Allowed actions (newer configs allow only `npm stage publish`).
+#   - GitHub environment `npm-publish`: the maintainer is a required reviewer,
+#     and its deployment branches and tags are limited to `main`, `cli-v*`
+#     and `mcp-server-v*`.
+#   - A tag ruleset on `cli-v*` and `mcp-server-v*` limits who can create,
+#     move or delete those tags.
 #
 # Docs: https://docs.npmjs.com/trusted-publishers
 #       https://docs.npmjs.com/generating-provenance-statements
@@ -36,11 +40,6 @@ on:
 permissions:
   contents: read
 
-# One publish at a time, never cancelled midway.
-concurrency:
-  group: npm-publish
-  cancel-in-progress: false
-
 jobs:
   check:
     name: Check and test
@@ -52,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -91,14 +91,13 @@ jobs:
           dir="packages/$pkg"
           name=$(node -p "require('./$dir/package.json').name")
           version=$(node -p "require('./$dir/package.json').version")
-          case "$name" in
-            @quadfile/*) ;;
-            *) echo "::error::$dir is $name, not an @quadfile package"; exit 1 ;;
-          esac
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::$name version $version is not a plain x.y.z release"; exit 1
+          if [ "$name" != "@quadfile/$pkg" ]; then
+            echo "::error::$dir is named '$name', expected '@quadfile/$pkg'"; exit 1
           fi
-          if [ -n "$tag_version" ] && [ "$tag_version" != "$version" ]; then
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$name version '$version' is not a plain x.y.z release"; exit 1
+          fi
+          if [ "$EVENT" = "push" ] && [ "$tag_version" != "$version" ]; then
             echo "::error::Tag $REF_NAME does not match $name $version"; exit 1
           fi
           git fetch --no-tags origin main
@@ -129,12 +128,17 @@ jobs:
     needs: check
     runs-on: ubuntu-24.04
     environment: npm-publish
+    # One publish per package at a time, never cancelled midway.
+    concurrency:
+      group: npm-publish-${{ needs.check.outputs.dir }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write # npm trusted publishing (OIDC) and provenance
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -161,19 +165,5 @@ jobs:
 
       - name: Publish with provenance
         working-directory: ${{ needs.check.outputs.dir }}
-        env:
-          NPM_BOOTSTRAP_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -n "${NPM_BOOTSTRAP_TOKEN:-}" ]; then
-            echo "::warning::Publishing with NPM_BOOTSTRAP_TOKEN. Delete it once trusted publishing is configured."
-            npmrc="$RUNNER_TEMP/bootstrap.npmrc"
-            # npm expands ${NPM_BOOTSTRAP_TOKEN} itself, so the token never lands on disk.
-            # shellcheck disable=SC2016
-            printf '//registry.npmjs.org/:_authToken=${NPM_BOOTSTRAP_TOKEN}\n' > "$npmrc"
-            export NPM_CONFIG_USERCONFIG="$npmrc"
-          else
-            unset NPM_BOOTSTRAP_TOKEN
-          fi
-          # prepublishOnly runs the package tests again before the upload.
-          npm publish --provenance --access public
+        # prepublishOnly runs the package tests again before the upload.
+        run: npm publish --provenance --access public

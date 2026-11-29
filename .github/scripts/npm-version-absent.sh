@@ -5,7 +5,9 @@
 set -uo pipefail
 
 spec="${1:?usage: npm-version-absent.sh <name>@<version>}"
-out=$(npm view "$spec" version --json 2>/dev/null)
+errfile=$(mktemp)
+trap 'rm -f "$errfile"' EXIT
+out=$(npm view "$spec" version --json --registry=https://registry.npmjs.org/ 2>"$errfile")
 status=$?
 
 if [ "$status" -eq 0 ]; then
@@ -29,4 +31,5 @@ if [ "$code" = "E404" ]; then
 fi
 echo "::error::Could not check $spec on npm (exit $status, code '${code:-none}'):"
 printf '%s\n' "$out"
+cat "$errfile"
 exit 1

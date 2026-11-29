@@ -29,7 +29,7 @@
     "collegedata-mcp": "bin/collegedata-mcp.js"
   },
   "files": [
-    "bin/",
+    "bin/collegedata-mcp.js",
     "README.md",
     "LICENSE"
   ],
@@ -41,6 +41,7 @@
     "node": ">=20"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

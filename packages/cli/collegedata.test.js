@@ -83,6 +83,17 @@ describe("quadfile CLI usage text", () => {
 });
 
 describe("quadfile CLI package", () => {
+  // npx picks a bin only when one is named after the package (here `cli` or
+  // `mcp-server`) or every bin points to one file; the aliases rely on the second.
+  it("points every bin at the one shipped file, so npx can choose it", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const pkg = JSON.parse(await readFile(join(dirname(script), "..", "package.json"), "utf8"));
+    const targets = new Set(Object.values(pkg.bin));
+    assert.equal(targets.size, 1);
+    const [target] = targets;
+    assert.ok(pkg.files.includes(target.replace(/^\.\//, "")), `${target} is in files`);
+  });
+
   it("reports the version in package.json", async () => {
     const { readFile } = await import("node:fs/promises");
     const pkg = JSON.parse(await readFile(join(dirname(script), "..", "package.json"), "utf8"));
