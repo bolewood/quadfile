@@ -36,7 +36,7 @@ const tools = [
         limit: {
           type: "number",
           description:
-            "Maximum number of results, a whole number from 1 to 25. Defaults to 10; values outside that range are clamped to it.",
+            "Maximum number of results, a whole number from 1 to 25. Defaults to 10; larger values are capped at 25.",
         },
       },
       required: ["query"],
