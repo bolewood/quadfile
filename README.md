@@ -1,5 +1,7 @@
 # Quadfile
 
+*Formerly collegedata.fyi. The old site redirects to [www.quadfile.org](https://www.quadfile.org), and the old API host keeps answering alongside [api.quadfile.org](https://api.quadfile.org).*
+
 **College facts pulled from school-published Common Data Sets and source-labeled federal data.**
 
 Open-source Common Data Set API, searchable college admissions dataset, federal baseline fact layer, and preservation archive for U.S. higher education data.

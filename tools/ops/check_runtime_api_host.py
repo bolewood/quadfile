@@ -63,7 +63,7 @@ ALLOWLIST: dict[str, tuple[str, str]] = {
     ),
     "web/src/lib/llms-txt.ts": (
         "display: llms.txt names the API host for readers",
-        r'import \{ API_HOST, SITE_NAME \} from "\./site";'
+        r'import \{ API_HOST, FORMER_NAME, SITE_NAME \} from "\./site";'
         r"|- \[PostgREST archive docs\]\(\$\{SITE_URL\}/api\): The full read-only database API at \$\{API_HOST\} .*",
     ),
     "web/src/lib/spreadsheet.ts": (
@@ -73,7 +73,7 @@ ALLOWLIST: dict[str, tuple[str, str]] = {
     ),
     "web/src/app/api/page.tsx": (
         "display: the API docs page",
-        r'import \{ API_HOST, API_ORIGIN, SITE_ORIGIN \} from "@/lib/site";'
+        r'import \{ API_HOST, API_ORIGIN, FORMER_NAME, SITE_ORIGIN \} from "@/lib/site";'
         r"|const BASE = API_ORIGIN;|\{API_HOST\}",
     ),
     "web/src/lib/old-api-host.ts": (
