@@ -69,6 +69,8 @@ Production stack, self-hosted from [`src/app/fonts/`](src/app/fonts/README.md) a
 | Geist | `--font-geist` → `--sans` | body |
 | JetBrains Mono | `--font-jetbrains` → `--mono` | meta captions, ledger rows, numbers |
 
+Libre Caslon Text is the logo's typeface. Pages never load it: the logo is an outlined SVG, and only the share-card renderer reads its TTF (see Logo below).
+
 > **Intentional variance from the standalone reference page:** `web/public/design-system/index.html` inline-overrides the font vars to IBM Plex for its own preview render. The designer did this inside the HTML file itself — the canonical token file uses Newsreader/Geist/JetBrains Mono. If you're not sure, `tokens.css` wins.
 
 ### Type scale (literal from the reference)
@@ -89,9 +91,37 @@ Numbers always use `font-variant-numeric: tabular-nums` — apply via `.nums`, `
 
 All `.cd-*` classes live in [`tokens.css`](src/app/tokens.css). Compose them; don't duplicate their styles.
 
-### Wordmark
+### Logo — `<HeaderLockup />`, `<Lockup />`
 
-`<Wordmark variant="dotted" size={20} />` — the "call-number" dotted variant is the default used in the nav and footer. Other shipped variants: `stamp`, `corner`, `bracket`, `rule`, `monogram`, `plain`. See [`web/src/components/Wordmark.tsx`](src/components/Wordmark.tsx).
+The logo is a campus lantern beside the word *Quadfile* set in Libre Caslon Text. The files are in [`public/brand/`](public/brand/) as delivered by the designer, with the word converted to outlines, so no font loads for it. Use the files; never set the word in live text, even in another Caslon. Components are in [`src/components/Lockup.tsx`](src/components/Lockup.tsx).
+
+| Part | Files | Use it for |
+|---|---|---|
+| Lockup | `quadfile-lockup-*.svg` | The default: header, footer, share cards, documents |
+| Compact lockup | `quadfile-lockup-compact-*.svg` | Any lockup whose wordmark is below 32 px (wider gap so the eave doesn't crowd the *Q*) |
+| Wordmark | `quadfile-wordmark-*.svg` | Where the lantern is already nearby, or space is tight |
+| Mark | `quadfile-mark-*.svg` | The lantern alone, in square slots: icons, avatars |
+
+There is no stacked lockup. In a square slot, use the mark alone.
+
+**Colours.** Ink on paper or white is the default. Paper is for dark grounds, forest for rare emphasis, forest lantern + ink word is the one two-colour version, and black/white are for one-colour printing. Never split the word into two colours, never use blue, never put the logo on a photo.
+
+**Dark mode.** The site has no dark theme: `tokens.css` keeps paper and ink whatever the OS setting, so the header and footer use the ink files in both. If a dark theme is added, switch to the paper files with it. `icon.svg` (the favicon) switches to paper on its own, because it sits in the browser's chrome, not on the page.
+
+**Sizes on the site.** Header: full lockup 32 px tall at desktop widths; compact lockup 24 px tall at ≤ 820 px (the nav-row wrap breakpoint). Footer: compact lockup 20 px tall.
+
+**Clear space and minimums.**
+- Keep the wordmark's x-height (0.52 em of the wordmark size) clear on every side of the lockup, and a quarter of the mark's height around the mark alone.
+- Smallest lockup: wordmark at 16 px (about 79 px wide); 20 mm in print.
+- Smallest vector lantern: 24 px. Below that use the pixel-fitted 16 px favicon drawing (`favicon-16.png`, `icon.svg`), and never place that drawing above 32 px yourself.
+
+**Former name.** Never set "Formerly collegedata.fyi" (or any former name) next to the mark. It stays as plain text in the footer, in a separate element from the lockup; `brand.test.tsx` checks this.
+
+**Don'ts.** No tagline inside the lockup; no stretching, rotating, outlining, shadows, badges or crests; no recolouring the lantern except forest + ink.
+
+**Icons.** `src/app/favicon.ico` (16 + 32), `src/app/icon.svg`, `src/app/apple-icon.png` (paper lantern on forest, 180 px) and `public/icon-192.png` / `public/icon-512.png` (listed in `src/app/manifest.ts`). The manifest uses paper for `theme_color` and `background_color`, never forest, which would turn the mobile browser bar green.
+
+**Share card.** The default card ([`src/app/opengraph-image.tsx`](src/app/opengraph-image.tsx)) is drawn in code: white ground, 8 px forest band, the lockup, one line ("Every figure sourced and dated.") in Libre Caslon Text at 56 px, and sources in JetBrains Mono. The renderer needs TTFs, which live in `src/app/fonts/`.
 
 ### Buttons — `.cd-btn`, `.cd-btn--ghost`
 
@@ -120,7 +150,7 @@ Inline typographic sparkline, baseline-aligned with prose numbers. Intended usag
 
 ### Nav row — `.cd-nav-row`, `.cd-nav-links`
 
-Wordmark on the left, links on the right. Stacks under the wordmark at ≤ 640 px so it doesn't collide on mobile.
+Lockup on the left, links on the right. Wraps under the lockup at ≤ 820 px so it doesn't collide on mobile.
 
 ---
 

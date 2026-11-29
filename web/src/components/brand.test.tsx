@@ -2,58 +2,54 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Footer } from "./Footer";
-import { Wordmark } from "./Wordmark";
+import { Nav } from "./Nav";
+import { HEADER_LOCKUP, HeaderLockup, LOCKUP_SRC } from "./Lockup";
 import AboutPage from "../app/about/page";
 import { LLMS_TXT } from "../lib/llms-txt";
 
-const VARIANTS = ["stamp", "corner", "bracket", "rule", "dotted", "monogram", "plain"] as const;
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ push: () => {}, prefetch: () => {} }),
+}));
+vi.mock("@/lib/supabase", () => ({ supabase: {} }));
 
-// Removes every element marked aria-hidden (they never nest in the wordmark), then the tags,
-// leaving what a screen reader would read.
-function accessibleText(html: string): string {
-  let out = html;
-  for (;;) {
-    const start = out.indexOf('<span aria-hidden="true"');
-    if (start < 0) break;
-    let depth = 0;
-    let end = start;
-    const tag = /<(\/?)span\b[^>]*>/g;
-    tag.lastIndex = start;
-    for (let m = tag.exec(out); m; m = tag.exec(out)) {
-      depth += m[1] ? -1 : 1;
-      if (depth === 0) {
-        end = tag.lastIndex;
-        break;
-      }
-    }
-    out = out.slice(0, start) + out.slice(end);
-  }
-  return out.replace(/<[^>]+>/g, "");
+// The <a> elements whose href is exactly "/", with their inner HTML.
+function homeLinks(html: string): string[] {
+  return [...html.matchAll(/<a\b[^>]*href="\/"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1]);
 }
 
-describe("wordmark", () => {
-  // Guards a variant still printing the old `collegedata` + `.fyi` pair.
-  it.each(VARIANTS)("%s shows the name in caps by CSS and nothing of the old name", (variant) => {
-    const html = renderToStaticMarkup(<Wordmark variant={variant} size={20} />);
-    expect(html).toContain("text-transform:uppercase");
-    expect(html).not.toMatch(/collegedata|\.fyi/i);
+describe("header lockup", () => {
+  // Guards the header losing the lantern lockup (back to text, or to nothing): the home link's
+  // accessible name comes from the lockup image, so removing it leaves the link nameless.
+  it("links home with the lockup image named Quadfile", () => {
+    const links = homeLinks(renderToStaticMarkup(<Nav />));
+    expect(links).toHaveLength(1);
+    const [inner] = links;
+    expect(inner).toMatch(/<img\b[^>]*src="\/brand\/quadfile-lockup-ink\.svg"/);
+    expect(inner).toMatch(/<img\b[^>]*alt="Quadfile"/);
+    // No other text in the link, so the name is exactly "Quadfile".
+    expect(inner.replace(/<[^>]+>/g, "").trim()).toBe("");
   });
 
-  // Guards a screen reader hearing "Q-U-A-D-F-I-L-E" or "section Quadfile": the name is real text
-  // and every glyph is hidden.
-  it.each(VARIANTS)("%s reads as Quadfile to assistive technology", (variant) => {
-    const html = renderToStaticMarkup(<Wordmark variant={variant} size={20} />);
-    expect(accessibleText(html)).toBe("Quadfile");
-    expect(html).not.toContain("QUADFILE");
+  // Guards phones getting the full lockup: below the nav-row breakpoint the compact file is used,
+  // and the CSS height switch uses the same breakpoint.
+  it("swaps to the compact lockup on phones at the CSS breakpoint", () => {
+    const html = renderToStaticMarkup(<HeaderLockup />);
+    expect(html).toContain(`<source media="${HEADER_LOCKUP.phoneQuery}" srcSet="${LOCKUP_SRC.compact}"`);
+    const css = readFileSync(join(SRC, "app/tokens.css"), "utf8");
+    const block = css.slice(css.indexOf(`@media ${HEADER_LOCKUP.phoneQuery}`));
+    expect(block.slice(0, block.indexOf("}\n}"))).toMatch(/\.cd-header-lockup \{ height: 24px; \}/);
   });
 
-  // Guards the mark staying 4px at every size (the design-system page shows size 28).
-  it("scales the four-square mark with size", () => {
-    const px = (size: number) => /grid-template-columns:(\d+)px/.exec(renderToStaticMarkup(<Wordmark variant="dotted" size={size} />))?.[1];
-    expect(px(20)).toBe("4");
-    expect(px(28)).toBe("6");
+  // Guards a lockup file that is missing or swapped for one with script or remote references.
+  it("ships the lockup files without scripts, handlers or external references", () => {
+    for (const src of Object.values(LOCKUP_SRC)) {
+      const svg = readFileSync(join(PUBLIC, src.slice(1)), "utf8");
+      expect(svg, src).toMatch(/^<svg /);
+      expect(svg, src).not.toMatch(/<script|<foreignObject|\son\w+=|href=|url\(/i);
+    }
   });
 });
 
@@ -64,6 +60,14 @@ describe("footer", () => {
     expect(html).toContain("Formerly collegedata.fyi.");
     // The former name is not a link or a logo.
     expect(html).not.toMatch(/<a[^>]*>[^<]*collegedata\.fyi/i);
+  });
+
+  // Guards the former name being set next to the mark: the lockup sits alone in its own element.
+  it("keeps the former name out of the lockup's element", () => {
+    const html = renderToStaticMarkup(<Footer />);
+    const lockup = /<div data-footer-lockup="[^"]*">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+    expect(lockup).toMatch(/<img\b[^>]*alt="Quadfile"/);
+    expect(lockup.replace(/<[^>]+>/g, "")).toBe("");
   });
 });
 
