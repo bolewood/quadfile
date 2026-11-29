@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { HeaderSchoolSearch } from "./HeaderSchoolSearch";
 import { CmdKCatalog } from "./CmdKCatalog";
-import { Wordmark } from "./Wordmark";
+import { HeaderLockup } from "./Lockup";
 import { dataQualityLaunched } from "@/lib/data-quality";
 import { isActive, secondaryNavLinks } from "@/lib/nav-links";
 
@@ -31,8 +31,8 @@ export function Nav() {
         className="mx-auto max-w-5xl cd-nav-row"
         style={{ padding: "18px 24px" }}
       >
-        <Link href="/" style={{ textDecoration: "none" }}>
-          <Wordmark variant="dotted" size={20} />
+        <Link href="/" className="cd-nav-home" style={{ textDecoration: "none" }}>
+          <HeaderLockup />
         </Link>
         <HeaderSchoolSearch />
         <div className="cd-nav-links">
