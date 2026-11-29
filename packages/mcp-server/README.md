@@ -5,6 +5,8 @@ Read-only MCP wrapper for the public Quadfile friendly API.
 **Default path:** paste `https://www.quadfile.org/api/mcp` as a Claude
 custom connector (Settings → Connectors → Add custom connector). Streamable
 HTTP, no API key. That is the URL for web, desktop, mobile, and Cowork.
+The hosted endpoint is listed in the official MCP Registry as
+`org.quadfile/quadfile` (`server.json` at the repository root).
 
 This stdio file is for local development and Claude Code. One Node file, no
 install (the package `@quadfile/mcp-server`, version 0.2.0, is not published
