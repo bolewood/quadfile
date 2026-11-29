@@ -15,7 +15,7 @@ export const COMPARE_CATEGORIES =
 const SCHOOL_ID_DESCRIPTION = "Canonical school_id from a search_schools result.";
 
 // Every tool only reads this site's own public data. Keep these tool
-// definitions identical to packages/mcp-server/bin/collegedata-mcp.js;
+// definitions identical to the stdio server in packages/mcp-server/bin;
 // tools.test.ts compares the two lists.
 function readOnlyAnnotations(title: string) {
   return {
