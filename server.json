@@ -3,8 +3,17 @@
   "name": "org.quadfile/quadfile",
   "title": "Quadfile",
   "description": "U.S. college Common Data Set facts, comparisons and source documents. Read-only, no API key.",
-  "version": "0.2.1",
+  "version": "0.3.1",
   "websiteUrl": "https://www.quadfile.org/api",
+  "icons": [
+    {
+      "src": "https://www.quadfile.org/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/bolewood/quadfile",
     "source": "github",

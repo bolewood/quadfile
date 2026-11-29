@@ -171,6 +171,8 @@
   display: flex; align-items: center; justify-content: space-between;
   gap: 16px;
 }
+.cd-nav-home { display: block; flex-shrink: 0; }
+.cd-header-lockup { display: block; height: 32px; width: auto; }
 .cd-nav-links {
   display: flex; gap: 24px; font-size: 14px; align-items: center;
 }
@@ -374,6 +376,7 @@
 }
 @media (max-width: 820px) {
   .cd-nav-row { flex-wrap: wrap; row-gap: 10px; }
+  .cd-header-lockup { height: 24px; }
   .cd-header-search { order: 3; flex-basis: 100%; max-width: none; min-width: 0; }
   .cd-header-search__results { position: static; margin-top: 8px; }
   .cd-nav-links { justify-content: flex-start; gap: 18px; font-size: 13px; flex-wrap: wrap; align-items: center; }

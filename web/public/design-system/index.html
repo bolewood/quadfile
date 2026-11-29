@@ -44,20 +44,44 @@
     <!-- BRAND -->
     <section class="sec">
       <div class="h-meta">§ Brand</div>
-      <h2>Wordmark</h2>
+      <h2>Logo</h2>
+      <p style="font-size:14px;color:var(--ink-2);max-width:640px;line-height:1.6">A campus lantern beside the word Quadfile in Libre Caslon Text, outlined. Use the files in <code class="inl">/brand/</code>; never set the word in live text. Rules are in <code class="inl">web/DESIGN_SYSTEM.md</code>.</p>
       <div class="grid g-2" style="margin-top:16px">
-        <div class="swatch"><div class="name">F · Call-number (default)</div>
-          <div style="padding:22px 8px"><span style="font-family:var(--serif);font-size:28px;display:inline-flex;gap:6px;align-items:center">
-            <span style="display:inline-grid;grid-template-columns:6px 6px;gap:3px"><span style="width:6px;height:6px;background:var(--ink)"></span><span style="width:6px;height:6px;background:var(--ink)"></span><span style="width:6px;height:6px;background:var(--ink)"></span><span style="width:6px;height:6px;background:var(--ink)"></span></span>
-            <span style="letter-spacing:.14em;font-size:.82em">QUADFILE</span>
-          </span></div>
-          <div class="val" style="margin-top:6px">variant="dotted"</div>
+        <div class="swatch"><div class="name">Lockup · ink (default, header at desktop)</div>
+          <div style="padding:22px 8px"><img src="/brand/quadfile-lockup-ink.svg" alt="Quadfile" height="48" style="display:block;height:48px;width:auto"></div>
+          <div class="val">quadfile-lockup-ink.svg · 32 px tall in the header</div>
         </div>
-        <div class="swatch"><div class="name">Other variants shipped</div>
-          <div class="val" style="line-height:1.9;margin-top:8px">stamp · corner · bracket · monogram · rule · plain</div>
-          <div style="font-size:13px;color:var(--ink-2);margin-top:10px;font-family:var(--serif);font-style:italic">Call-number chosen for its quiet catalog feel; others remain in the component for contexts where a stronger mark is needed.</div>
+        <div class="swatch"><div class="name">Compact lockup · wordmark below 32 px (phones, footer)</div>
+          <div style="padding:22px 8px"><img src="/brand/quadfile-lockup-compact-ink.svg" alt="Quadfile" height="24" style="display:block;height:24px;width:auto"></div>
+          <div class="val">quadfile-lockup-compact-ink.svg · 24 px tall in the header at ≤ 820 px</div>
+        </div>
+        <div class="swatch" style="background:var(--ink)"><div class="name" style="color:var(--paper)">Lockup · paper, for dark grounds</div>
+          <div style="padding:22px 8px"><img src="/brand/quadfile-lockup-paper.svg" alt="Quadfile" height="48" style="display:block;height:48px;width:auto"></div>
+          <div class="val" style="color:var(--paper)">quadfile-lockup-paper.svg</div>
+        </div>
+        <div class="swatch"><div class="name">Lockup · forest lantern + ink word (the one two-colour version)</div>
+          <div style="padding:22px 8px"><img src="/brand/quadfile-lockup-forest-ink.svg" alt="Quadfile" height="48" style="display:block;height:48px;width:auto"></div>
+          <div class="val">quadfile-lockup-forest-ink.svg · also forest, black, white</div>
+        </div>
+        <div class="swatch"><div class="name">Mark · square slots</div>
+          <div style="padding:22px 8px;display:flex;gap:24px;align-items:flex-end">
+            <img src="/brand/quadfile-mark-ink.svg" alt="Quadfile lantern" height="48" style="height:48px;width:auto">
+            <img src="/brand/quadfile-mark-forest.svg" alt="Quadfile lantern, forest" height="24" style="height:24px;width:auto">
+            <img src="/brand/favicon-16.png" alt="16 px favicon drawing" width="16" height="16" style="image-rendering:pixelated">
+            <img src="/icon-192.png" alt="App icon" width="48" height="48">
+          </div>
+          <div class="val">vector lantern ≥ 24 px · pixel drawing ≤ 32 px · app icon</div>
+        </div>
+        <div class="swatch"><div class="name">Wordmark alone</div>
+          <div style="padding:22px 8px"><img src="/brand/quadfile-wordmark-ink.svg" alt="Quadfile" height="36" style="display:block;height:36px;width:auto"></div>
+          <div class="val">where the lantern is already nearby</div>
         </div>
       </div>
+      <div class="token-row" style="margin-top:16px"><span class="k">clear space</span><span class="v">0.52 em of the wordmark (its x-height) on every side</span><span>¼ of the mark's height around the mark alone</span></div>
+      <div class="token-row"><span class="k">minimum lockup</span><span class="v">wordmark 16 px (≈ 79 px wide) · 20 mm in print</span><span>compact lockup below a 32 px wordmark</span></div>
+      <div class="token-row"><span class="k">minimum mark</span><span class="v">24 px vector lantern</span><span>below that, the 16 px favicon drawing</span></div>
+      <div class="token-row"><span class="k">dark mode</span><span class="v">ink files</span><span>the site has no dark theme; the page stays paper</span></div>
+      <div class="token-row"><span class="k">former name</span><span class="v">never next to the mark</span><span>plain text in the footer, in its own element</span></div>
     </section>
 
     <!-- COLORS -->
@@ -173,10 +197,7 @@
       <h2 style="margin-top:28px">Nav row</h2>
       <div class="demo" style="margin-top:12px;padding:0">
         <div style="padding:16px 22px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--rule)">
-          <span style="font-family:var(--serif);font-size:20px;display:inline-flex;gap:6px;align-items:center">
-            <span style="display:inline-grid;grid-template-columns:4px 4px;gap:2px"><span style="width:4px;height:4px;background:var(--ink)"></span><span style="width:4px;height:4px;background:var(--ink)"></span><span style="width:4px;height:4px;background:var(--ink)"></span><span style="width:4px;height:4px;background:var(--ink)"></span></span>
-            <span style="letter-spacing:.14em;font-size:.82em">QUADFILE</span>
-          </span>
+          <img src="/brand/quadfile-lockup-ink.svg" alt="Quadfile" height="32" style="display:block;height:32px;width:auto">
           <nav style="display:flex;gap:26px;font-size:13px;color:var(--ink-3)"><span>Schools</span><span>Recipes</span><span>About</span><span>API</span><span>GitHub</span></nav>
         </div>
       </div>

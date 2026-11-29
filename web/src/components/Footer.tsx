@@ -3,7 +3,7 @@ import { isUsageLaunched } from "@/lib/usage";
 import { dataQualityLaunched } from "@/lib/data-quality";
 import { CommunityLink } from "./CommunityInvitation";
 import { FORMER_NAME, SITE_NAME } from "@/lib/site";
-import { Wordmark } from "./Wordmark";
+import { Lockup } from "./Lockup";
 
 export function Footer() {
   return (
@@ -23,8 +23,11 @@ export function Footer() {
         }}
       >
         <div>
-          <Wordmark size={18} variant="dotted" />
-          <div style={{ marginTop: 10, maxWidth: 520, lineHeight: 1.55 }}>
+          {/* The mark stands alone: the former name is never next to it (DESIGN_SYSTEM.md). */}
+          <div data-footer-lockup>
+            <Lockup variant="compact" height={20} />
+          </div>
+          <div style={{ marginTop: 12, maxWidth: 520, lineHeight: 1.55 }}>
             Open-source college data with source-linked school publications,
             NCES/IPEDS baselines, College Scorecard context, and public APIs.
             Code: MIT License. Data: <a href="/api#credit">CC BY 4.0</a>.
