@@ -12,6 +12,21 @@ export const FACT_CATEGORIES =
 export const COMPARE_CATEGORIES =
   "identity, admissions, enrollment, cost, aid, outcomes, sources";
 
+const SCHOOL_ID_DESCRIPTION = "Canonical school_id from a search_schools result.";
+
+// Every tool only reads this site's own public data. Keep these tool
+// definitions identical to packages/mcp-server/bin/collegedata-mcp.js;
+// tools.test.ts compares the two lists.
+function readOnlyAnnotations(title: string) {
+  return {
+    title,
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  } as const;
+}
+
 export const MCP_TOOL_NAMES = [
   "search_schools",
   "get_school_facts",
@@ -25,27 +40,37 @@ export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
 export const MCP_TOOLS = [
   {
     name: "search_schools",
+    annotations: readOnlyAnnotations("Search schools"),
     description: `Find canonical ${SITE_NAME} school IDs by name, alias, city, or state.`,
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string" },
-        limit: { type: "number" },
+        query: {
+          type: "string",
+          description:
+            "Text to search for, such as a school name, an alias or abbreviation, or part of either; matching ignores case. Pass the school_id from a result to the other tools.",
+        },
+        limit: {
+          type: "number",
+          description:
+            "Maximum number of results, a whole number from 1 to 25. Defaults to 10; values outside that range are clamped to it.",
+        },
       },
       required: ["query"],
     },
   },
   {
     name: "get_school_facts",
+    annotations: readOnlyAnnotations("Get school facts"),
     description:
       `Get source-labeled ${SITE_NAME} facts for one school. Preserve source metadata when citing values.`,
     inputSchema: {
       type: "object",
       properties: {
-        school_id: { type: "string" },
+        school_id: { type: "string", description: SCHOOL_ID_DESCRIPTION },
         categories: {
           type: "string",
-          description: `Optional comma-separated categories. Valid: ${FACT_CATEGORIES}. Use "finance" for endowment values and spending (IPEDS Part H, fiscal years 2020+). Unknown categories are silently ignored.`,
+          description: `Optional comma-separated categories. Valid: ${FACT_CATEGORIES}. Use "finance" for endowment values and spending (IPEDS Part H, fiscal years 2020+). Unrecognized names are skipped, but the call fails if none is recognized. Omit to get every category.`,
         },
       },
       required: ["school_id"],
@@ -53,32 +78,46 @@ export const MCP_TOOLS = [
   },
   {
     name: "compare_schools",
+    annotations: readOnlyAnnotations("Compare schools"),
     description: "Compare schools across source-labeled fact categories. Missing values are explicit nulls.",
     inputSchema: {
       type: "object",
       properties: {
-        school_ids: { type: "array", items: { type: "string" } },
+        school_ids: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Array of canonical school_id values from search_schools results. Duplicates are removed and only the first 25 are compared. An id with no public data still gets a row, with every value null.",
+        },
         categories: {
           type: "string",
-          description: `Optional comma-separated categories. Valid for compare: ${COMPARE_CATEGORIES}. The finance category is facts-only; use get_school_facts for endowment data.`,
+          description: `Optional comma-separated categories. Valid for compare: ${COMPARE_CATEGORIES}. Defaults to admissions, cost, aid, outcomes. Finance is rejected here; use get_school_facts for endowment data. The call fails if no name is recognized. If fields is also set, fields decides the columns.`,
         },
-        fields: { type: "string" },
+        fields: {
+          type: "string",
+          description:
+            'Optional comma-separated field keys, for example "acceptance_rate,sat_composite_p50". Keys come from get_field_dictionary; its finance (endowment) entries cannot be selected here. Unknown keys are dropped. When set, fields replaces the category selection.',
+        },
       },
       required: ["school_ids"],
     },
   },
   {
     name: "get_source_documents",
+    annotations: readOnlyAnnotations("Get source documents"),
     description:
       "Get source documents, archive URLs, federal release metadata, and coverage status for one school.",
     inputSchema: {
       type: "object",
-      properties: { school_id: { type: "string" } },
+      properties: {
+        school_id: { type: "string", description: SCHOOL_ID_DESCRIPTION },
+      },
       required: ["school_id"],
     },
   },
   {
     name: "get_field_dictionary",
+    annotations: readOnlyAnnotations("Get field dictionary"),
     description:
       "List friendly fact field definitions, including federal endowment fields (category: finance).",
     inputSchema: {
@@ -86,7 +125,7 @@ export const MCP_TOOLS = [
       properties: {
         category: {
           type: "string",
-          description: `Optional single-category filter. Valid: ${FACT_CATEGORIES}.`,
+          description: `Optional single category to filter by, matched exactly. Valid: ${FACT_CATEGORIES}. An unrecognized value returns an empty list. Omit to list every field.`,
         },
       },
     },
