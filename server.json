@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "org.quadfile/quadfile",
+  "title": "Quadfile",
+  "description": "U.S. college Common Data Set facts, comparisons and source documents. Read-only, no API key.",
+  "version": "0.2.0",
+  "websiteUrl": "https://www.quadfile.org/api",
+  "repository": {
+    "url": "https://github.com/bolewood/quadfile",
+    "source": "github",
+    "id": "1208151540"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://www.quadfile.org/api/mcp"
+    }
+  ]
+}

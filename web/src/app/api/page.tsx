@@ -308,7 +308,10 @@ QUADFILE_API_BASE=${SITE_ORIGIN} node packages/cli/bin/collegedata.js export sch
             <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
               {API_HOST}
             </code>{" "}
-            is not an MCP endpoint.
+            is not an MCP endpoint. Clients that read the official MCP Registry
+            find it as{" "}
+            <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">org.quadfile/quadfile</code>
+            .
           </p>
           <p className="mt-2">
             The stdio Node file is for local development and Claude Code. Point{" "}
