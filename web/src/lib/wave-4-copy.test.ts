@@ -73,9 +73,11 @@ describe("Wave 4 methodology and API copy", () => {
     expect(page).toContain("${SITE_ORIGIN}/api/mcp");
     expect(page).toContain("Add custom connector");
     expect(page).toContain("claude_desktop_config.json");
-    expect(page).toContain(
-      "/absolute/path/to/quadfile/packages/mcp-server/bin/collegedata-mcp.js",
-    );
+    // The CLI and stdio server are installed from npm, not run from a clone.
+    expect(page).toContain('"args": ["-y", "@quadfile/mcp-server"]');
+    expect(page).toContain("npx -y @quadfile/cli search mit");
+    expect(page).not.toMatch(/node packages\/cli\/bin/);
+    expect(page).not.toMatch(/\/absolute\/path\/to\/quadfile/);
     expect(page).not.toMatch(/"args": \["packages\/mcp-server\/bin\/collegedata-mcp\.js"\]/);
     expect(page).not.toMatch(/from the repository root/);
     expect(page).not.toMatch(/The MCP server is a single Node file in the repo/);
