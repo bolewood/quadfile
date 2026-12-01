@@ -321,6 +321,34 @@ class RunTier4WithReclean(unittest.TestCase):
         self.assertEqual(inserts[0][2]["notes"]["source_sha256"], SHA)
         self.assertEqual(inserts[0][2]["producer_version"], "9.9.9")
 
+    def test_a_thin_base_the_overlay_fills_is_written_unflagged(self) -> None:
+        """#437: a re-clean of a flattened fillable PDF reads few fields, and the template overlay of the
+        same file serves the rest. The flag judges what is served, so the document is not hidden."""
+        thin = {f"{s}.{100 + i}": {"value": "12"} for s in "ABCDEF" for i in range(10)}
+        artifact = {"producer": "tier4_docling", "producer_version": "9.9.9", "schema_version": "2024-25",
+                    "stats": {"schema_fields_populated": len(thin), "page_count": 40},
+                    "values": thin, "markdown": "stored markdown"}
+        overlay = {"id": "ov", "document_id": "doc", "kind": "cleaned", "producer": "tier2_template_overlay",
+                   "producer_version": "0.7.0", "schema_version": "2024-25", "created_at": "2026-11-20T00:00:00+00:00",
+                   "notes": {"source_sha256": SHA, "held": False, "values": {
+                       f"{s}.{200 + i}": {"value": "34", "emission_class": "numeric"}
+                       for s in "ABCDEFGHIJ" for i in range(40)}}}
+        client = _Client([_artifact("a", "2026-11-23T10:00:00+00:00"), overlay])
+        guards = {name: mock.Mock(return_value=None) for name in (
+            "field_collapse_action", "field_regression_action", "headline_regression_action",
+            "table_regression_action", "previous_canonical")}
+        with mock.patch.dict("os.environ", {"OVERLAY_SERVE_CLASSES": ""}), \
+                mock.patch.multiple(worker, artifact_already_extracted=mock.Mock(return_value=False), **guards):
+            self.assertEqual(worker.extraction_quality_flag(artifact), "low_coverage")
+            outcome = self.run_tier4(
+                [], client=client, dry_run=False,
+                extract_from_bytes=mock.Mock(), reclean_from_bytes=mock.Mock(return_value=artifact),
+            )
+        self.assertTrue(outcome.action.startswith("tier4_recleaned ("), outcome.action)
+        flags = [w[2]["data_quality_flag"] for w in client.writes
+                 if w[0] == "cds_documents" and w[1] == "update" and "data_quality_flag" in w[2]]
+        self.assertEqual(flags, [None])
+
     def test_a_held_reclean_writes_no_artifact(self) -> None:
         artifact = {"producer": "tier4_docling", "producer_version": "9.9.9", "schema_version": "2024-25",
                     "stats": {"schema_fields_populated": 100}, "values": {}, "markdown": "stored markdown"}

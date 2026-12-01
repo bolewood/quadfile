@@ -11,6 +11,10 @@ heuristics (sparse long documents, the H.1501 section-swallow check) are not
 applied retroactively: on 2026-11-07 they would have hidden 600-field
 current-year documents for one bad field, a separate policy call.
 
+Both rules judge the served set: the base plus the LLM fallback and template
+overlay the projection merges onto a Tier 4 base (#437). Companions are read
+only for documents the base alone would flag.
+
 Add-only: it sets a flag on documents that have none and never clears or
 overrides an existing flag (``wrong_file``, LLM-fallback or operator flags),
 so it can only hide, never unhide.
@@ -32,9 +36,11 @@ from supabase import Client, create_client
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from worker import (  # noqa: E402
+    fetch_served_companions,
     is_single_section_source,
     load_env,
     low_field_quality_flag,
+    served_canonical,
 )
 
 PAGE = 500
@@ -42,18 +48,38 @@ PAGE = 500
 CANONICAL_CHUNK = 20
 
 
+def as_canonical(row: dict) -> dict:
+    """A fetched row in the shape ``served_canonical`` reads."""
+    return {
+        "producer": row.get("producer"),
+        "producer_version": row.get("producer_version"),
+        "schema_version": row.get("schema_version"),
+        "source_sha256": row.get("source_sha256"),
+        "source_artifact": row.get("source_artifact"),
+        "stats": row.get("stats") or {},
+        "values": row.get("values") or {},
+    }
+
+
 def plan_backfill(
     documents: list[dict],
     latest_canonical: dict[str, dict],
+    companions: dict[str, list[dict]] | None = None,
 ) -> list[dict]:
-    """Return {document_id, school_id, cds_year, producer, fields, flag} rows to set."""
+    """Return {document_id, school_id, cds_year, producer, fields, flag} rows to set.
+
+    ``companions`` maps a document id to its fallback and overlay artifacts;
+    with them the rules judge the served set, not the base alone (#437)."""
     planned: list[dict] = []
     for doc in documents:
         if doc.get("data_quality_flag"):
             continue
-        canonical = latest_canonical.get(doc["id"])
-        if not canonical:
+        row = latest_canonical.get(doc["id"])
+        if not row:
             continue
+        canonical = served_canonical(
+            doc["id"], as_canonical(row), (companions or {}).get(doc["id"]) or [], row.get("id"),
+        )
         fields = int((canonical.get("stats") or {}).get("schema_fields_populated") or 0)
         flag = low_field_quality_flag(fields)
         if not flag and is_single_section_source(canonical.get("values") or {}, fields):
@@ -64,7 +90,7 @@ def plan_backfill(
             "document_id": doc["id"],
             "school_id": doc.get("school_id"),
             "cds_year": doc.get("cds_year"),
-            "producer": canonical.get("producer"),
+            "producer": row.get("producer"),
             "fields": fields,
             "flag": flag,
         })
@@ -99,7 +125,11 @@ def fetch_latest_canonical(client: Client, document_ids: list[str]) -> dict[str,
         chunk = document_ids[i : i + CANONICAL_CHUNK]
         batch = (
             client.table("cds_artifacts")
-            .select("document_id,producer,created_at,stats:notes->stats,values:notes->values")
+            .select(
+                "id,document_id,producer,producer_version,schema_version,created_at,"
+                "source_sha256:notes->>source_sha256,source_artifact:notes->source_artifact,"
+                "stats:notes->stats,values:notes->values"
+            )
             .eq("kind", "canonical")
             .in_("document_id", chunk)
             .execute()
@@ -134,6 +164,13 @@ def main() -> int:
     documents = fetch_unflagged_documents(client)
     canonical = fetch_latest_canonical(client, [d["id"] for d in documents])
     planned = plan_backfill(documents, canonical)
+    # Judge the served set of the Tier 4 documents the base alone would flag.
+    companions = {
+        row["document_id"]: fetch_served_companions(client, row["document_id"], as_canonical(canonical[row["document_id"]]))
+        for row in planned
+        if row["producer"] == "tier4_docling"
+    }
+    planned = plan_backfill(documents, canonical, companions)
 
     out = Path(args.out_jsonl)
     out.parent.mkdir(parents=True, exist_ok=True)
