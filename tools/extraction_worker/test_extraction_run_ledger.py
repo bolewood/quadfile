@@ -379,7 +379,8 @@ class ExtractionLedgerMainIntegrationTests(unittest.TestCase):
             with (
                 patch(
                     "sys.argv",
-                    ["worker.py", "--env", f"{tmp}/.env", *extra_args],
+                    # The lease has its own tests (test_db_guards.py).
+                    ["worker.py", "--env", f"{tmp}/.env", "--no-bulk-reader-lease", *extra_args],
                 ),
                 # These tests exercise the ledger, not the lock check. CI
                 # installs tools/ci-requirements.txt, not the worker lock, so
@@ -410,6 +411,9 @@ class ExtractionLedgerMainIntegrationTests(unittest.TestCase):
                     return_value={},
                 ),
                 patch.object(worker, "count_extraction_pending", return_value=0),
+                # No network in tests: the database health check reads a
+                # metrics endpoint (db_guards.py has its own tests).
+                patch.object(worker, "read_db_mem_available_mb", return_value=None),
                 patch.object(
                     worker,
                     "finalize_extraction_run",

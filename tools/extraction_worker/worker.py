@@ -81,6 +81,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import signal
 import sys
 import tempfile
 import time
@@ -113,6 +114,16 @@ from tier2_extractor.extract import load_schema  # noqa: E402
 from html_to_markdown import html_to_markdown  # noqa: E402 (PRD 008 Tier 6)
 from pdf_text import PdfPageTexts  # noqa: E402
 from revalidate_notify import notify_school_revalidation  # noqa: E402
+from db_guards import (  # noqa: E402
+    SMALL_RUN_DOCUMENTS,
+    DEFAULT_LEASE_TTL_MINUTES,
+    DEFAULT_MEMORY_FLOOR_MB,
+    DEFAULT_MEMORY_WAIT_MINUTES,
+    BulkReaderLease,
+    MemoryFloor,
+    lease_holder_label,
+    read_db_mem_available_mb,
+)
 
 
 SCHEMA_DIR = _TOOLS_ROOT.parent / "schemas"
@@ -3948,6 +3959,43 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--db-memory-floor-mb",
+        type=float,
+        default=DEFAULT_MEMORY_FLOOR_MB,
+        help=(
+            "Before each document, wait while the database host has less "
+            f"available memory than this (default {DEFAULT_MEMORY_FLOOR_MB}; 0 turns "
+            f"the check off). Runs of {SMALL_RUN_DOCUMENTS} documents or fewer skip "
+            "it. See db_guards.py."
+        ),
+    )
+    parser.add_argument(
+        "--db-memory-wait-minutes",
+        type=float,
+        default=DEFAULT_MEMORY_WAIT_MINUTES,
+        help=(
+            "Stop the run gracefully when the database host stays below the "
+            f"floor this long (default {DEFAULT_MEMORY_WAIT_MINUTES:g})."
+        ),
+    )
+    parser.add_argument(
+        "--no-bulk-reader-lease",
+        action="store_true",
+        help=(
+            "Do not take the single-bulk-reader lease (public.worker_leases). "
+            "Only for a run the operator knows is alone."
+        ),
+    )
+    parser.add_argument(
+        "--lease-ttl-minutes",
+        type=float,
+        default=DEFAULT_LEASE_TTL_MINUTES,
+        help=(
+            "How long the lease lasts without renewal; it is renewed before "
+            f"each document (default {DEFAULT_LEASE_TTL_MINUTES:g})."
+        ),
+    )
+    parser.add_argument(
         "--summary-json",
         type=Path,
         default=None,
@@ -4003,6 +4051,10 @@ def main() -> int:
             parser.error(f"--{switch.replace('_', '-')} needs --document-ids or --requeue-document-ids")
     if args.reclean_interval < 0:
         parser.error("--reclean-interval cannot be negative")
+    if args.db_memory_floor_mb < 0 or args.db_memory_wait_minutes < 0:
+        parser.error("--db-memory-floor-mb and --db-memory-wait-minutes cannot be negative")
+    if not 0.5 <= args.lease_ttl_minutes <= 360:
+        parser.error("--lease-ttl-minutes must be between 0.5 and 360")
     global ACCEPT_HEADLINE_LOSS, ACCEPT_FIELD_LOSS, ACCEPT_TABLE_LOSS, RECLEAN
     RECLEAN = bool(args.reclean)
     ACCEPT_HEADLINE_LOSS = bool(args.accept_headline_loss)
@@ -4060,6 +4112,98 @@ def main() -> int:
             write=args.write,
         )
 
+    memory_floor = MemoryFloor(
+        args.db_memory_floor_mb,
+        args.db_memory_wait_minutes * 60,
+        lambda: read_db_mem_available_mb(url, key),
+    )
+    lease: BulkReaderLease | None = None
+    if not args.no_bulk_reader_lease:
+        lease = BulkReaderLease(
+            client,
+            lease_holder_label(args.trigger),
+            int(args.lease_ttl_minutes * 60),
+        )
+    # A cancelled CI job or a stopped service sends SIGTERM, which would skip
+    # the finally below and leave the lease held until it expires. Installed
+    # before the lease is taken and restored after it is released.
+    previous_sigterm = signal.getsignal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, _exit_on_sigterm)
+    try:
+        if lease is not None and not lease.acquire():
+            if lease.failed:
+                # The database could not answer the lease check: no time to
+                # start a bulk read. Visible as a failed run.
+                lease.release()
+                if args.summary_json:
+                    write_run_summary(args.summary_json, lease_held_summary(args, client, lease))
+                return 2
+            print(
+                f"Another run holds the bulk-reader lease ({lease.held_by}); "
+                "exiting without work.",
+                flush=True,
+            )
+            if args.summary_json:
+                write_run_summary(args.summary_json, lease_held_summary(args, client, lease))
+            return 0
+        return _process_documents(args, client, lease, memory_floor)
+    finally:
+        if lease is not None:
+            lease.release()
+        signal.signal(signal.SIGTERM, previous_sigterm)
+
+
+def _exit_on_sigterm(signum: int, _frame: Any) -> None:
+    raise SystemExit(128 + signum)
+
+
+def lease_held_summary(
+    args: argparse.Namespace,
+    client: Client,
+    lease: BulkReaderLease,
+) -> dict[str, Any]:
+    """Summary for a run that did no work because of the lease: held by
+    another run (not an error) or not checkable (an error)."""
+    now = utc_now_iso()
+    failed = lease.failed
+    pending_remaining = 0
+    if not failed:
+        # Not when the database just failed to answer the lease check.
+        try:
+            pending_remaining = count_extraction_pending(client)
+        except Exception:
+            pending_remaining = 0
+    return with_heartbeat_fields({
+        "started_at": now,
+        "finished_at": now,
+        "dry_run": args.dry_run,
+        "limit": args.limit,
+        "school": args.school,
+        "processed_count": 0,
+        "failure_count": 0,
+        "mean_fields": None,
+        "low_field_docs": [],
+        "review_docs": [],
+        "extraction_counts": {},
+        "projection_counts": {},
+        "reconcile_counts": {},
+        "stopped_early": False,
+        "early_stop_cause": None,
+        "bulk_reader_lease": "error" if failed else "held_by_other",
+        "lease_held_by": lease.held_by,
+        "db_memory_waits": 0,
+        "pending_remaining_known": not failed,
+        "documents": [],
+    }, stopped_reason="error" if failed else "complete", extracted=0, failed=0,
+        pending_remaining=pending_remaining)
+
+
+def _process_documents(
+    args: argparse.Namespace,
+    client: Client,
+    lease: BulkReaderLease | None,
+    memory_floor: MemoryFloor,
+) -> int:
     if args.schema:
         schema_path = Path(args.schema)
         schema = load_schema(schema_path)
@@ -4135,6 +4279,10 @@ def main() -> int:
             if (row_start_year(doc) or 0) >= args.min_year_start
         ]
     docs = sorted(docs, key=pending_doc_priority_key)
+    if len(docs) <= SMALL_RUN_DOCUMENTS and memory_floor.floor_mb > 0:
+        # A handful of documents (the scheduled drain) reads too little to
+        # matter; the health check is for bulk runs.
+        memory_floor.floor_mb = 0
 
     projection_definitions: dict | None = None
     projection_enabled = not args.dry_run and not args.skip_projection_refresh
@@ -4270,6 +4418,7 @@ def main() -> int:
     failure_count = 0
     reclean_skip_count = 0
     stopped_early = False
+    early_stop_cause: str | None = None
     for i, doc in enumerate(docs, 1):
         if RECLEAN and i > 1:
             reclean_pause(document_started, args.reclean_interval)
@@ -4282,6 +4431,41 @@ def main() -> int:
                 "extraction_status is unchanged and the next run will resume.",
                 flush=True,
             )
+            stopped_early = True
+            break
+        guard_stop = None
+        budget = (deadline - utc_now()).total_seconds() if deadline is not None else None
+        memory = memory_floor.wait(
+            budget_seconds=budget,
+            keep_alive=lease.renew if lease is not None else None,
+        )
+        if memory == "stopped":
+            guard_stop = "lease_lost"
+        elif deadline is not None and utc_now() >= deadline:
+            print(
+                f"Deadline reached ({args.deadline_minutes:g} min) during the "
+                "database health check; stopping gracefully.",
+                flush=True,
+            )
+            stopped_early = True
+            break
+        elif memory == "low":
+            guard_stop = "db_memory_low"
+        elif lease is not None and not lease.renew():
+            # Renewed right before the document so it starts with a full TTL.
+            guard_stop = "lease_lost"
+        if guard_stop:
+            remaining = len(docs) - (i - 1)
+            print(
+                f"Stopping gracefully ({guard_stop}) with {remaining} document(s) "
+                "unprocessed. Their extraction_status is unchanged and the next "
+                "run will resume.",
+                flush=True,
+            )
+            # Recorded as a deadline stop: the ledger's reasons are
+            # complete/cap/deadline/error, and like a deadline this leaves
+            # the rest for the next run. The summary names the cause.
+            early_stop_cause = guard_stop
             stopped_early = True
             break
         # extract_one is contracted not to raise, but schema/format setup
@@ -4416,7 +4600,7 @@ def main() -> int:
         print(f"  {bucket:30s} {n:5d}")
     print(f"  {'total':30s} {processed_count:5d}")
     if stopped_early:
-        print(f"  {'(stopped at deadline)':30s}")
+        print(f"  {'(stopped: ' + (early_stop_cause or 'deadline') + ')':30s}")
     if projection_enabled or projection_counts:
         print()
         print("=== browser projection refresh ===")
@@ -4447,6 +4631,9 @@ def main() -> int:
         "projection_counts": dict(projection_counts),
         "reconcile_counts": dict(reconcile_counts),
         "stopped_early": stopped_early,
+        "early_stop_cause": early_stop_cause if stopped_early else None,
+        "bulk_reader_lease": lease.state() if lease is not None else "skipped",
+        "db_memory_waits": memory_floor.waits,
         "documents": summary_docs,
     }, stopped_reason=infer_stopped_reason(
         stopped_early=stopped_early,
