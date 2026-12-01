@@ -50,8 +50,8 @@ class MarkStatusAfterHold(unittest.TestCase):
 
     def test_held_reextraction_of_the_served_file_marks_extracted(self):
         client = _Client(MARY_WASHINGTON)
-        worker.mark_status_after_hold(client, "doc", {"source_sha256": PDF_SHA}, "pdf_fillable")
-        self.assertEqual(_status_writes(client), [{"extraction_status": "extracted", "source_format": "pdf_fillable"}])
+        worker.mark_status_after_hold(client, "doc", {"source_sha256": PDF_SHA})
+        self.assertEqual(_status_writes(client), [{"extraction_status": "extracted"}])
 
     def test_a_recorded_hash_is_used_before_attribution(self):
         rows = [_source(PDF_SHA, "2026-04-15T00:00:00+00:00"), _source(XLSX_SHA, "2026-04-16T00:00:00+00:00"),
@@ -88,6 +88,43 @@ class Tier1HoldPath(unittest.TestCase):
         outcome, client = self.run_tier1(rows, XLSX_SHA)
         self.assertEqual(_status_writes(client), [{"extraction_status": "extracted"}])
 
+
+
+class Tier4HoldPath(unittest.TestCase):
+    RESOLUTION = SimpleNamespace(schema_version="2023-24", fallback_used=False, fallback_reason=None,
+                                 canonical_year="2023-24", schema_path=None)
+
+    def run_tier4(self, rows, source_sha, held_by):
+        import tier4_extractor
+        client = _Client(rows)
+        new = {"producer": "tier4_docling", "producer_version": "9.9.9", "schema_version": "2023-24",
+               "schema_fallback_used": False, "stats": {"schema_fields_populated": 40, "page_count": 30},
+               "values": {f"C.{100 + i}": {"value": "1"} for i in range(40)}, "markdown": "m"}
+        held = "tier4_field_regression (40 < 733 fields; kept)"
+        guards = {name: mock.Mock(return_value=None) for name in (
+            "field_collapse_action", "field_regression_action", "headline_regression_action", "table_regression_action")}
+        guards[held_by] = mock.Mock(return_value=held)
+        with mock.patch.multiple(worker, artifact_already_extracted=mock.Mock(return_value=False),
+                                 extraction_quality_flag=mock.Mock(return_value=None),
+                                 previous_canonical=mock.Mock(return_value=None), **guards), \
+                mock.patch.multiple(tier4_extractor, extract_from_bytes=mock.Mock(return_value=new)):
+            outcome = worker._run_tier4(client, "doc", "umw", b"%PDF", "pdf_flat", self.RESOLUTION, None,
+                                        {"sha256": source_sha, "storage_path": "umw/2023-24/a.pdf"}, dry_run=False)
+        return outcome, client
+
+    def test_both_tier4_hold_paths_leave_a_new_file_pending(self):
+        rows = [_source(PDF_SHA, "2026-04-15T05:44:18+00:00"), _canonical_row("2026-04-17T17:29:27+00:00"),
+                _source(XLSX_SHA, "2026-11-24T23:45:45+00:00")]
+        for held_by in ("field_collapse_action", "headline_regression_action"):
+            with self.subTest(held_by=held_by):
+                outcome, client = self.run_tier4(rows, XLSX_SHA, held_by)
+                self.assertIn("field_regression", outcome.action)
+                self.assertEqual(_status_writes(client), [])
+
+    def test_a_held_tier4_reread_of_the_served_file_is_extracted_without_a_format_change(self):
+        rows = [_source(PDF_SHA, "2026-04-15T05:44:18+00:00"), _canonical_row("2026-04-17T17:29:27+00:00", PDF_SHA)]
+        outcome, client = self.run_tier4(rows, PDF_SHA, "field_collapse_action")
+        self.assertEqual(_status_writes(client), [{"extraction_status": "extracted"}])
 
 if __name__ == "__main__":
     unittest.main()

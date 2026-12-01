@@ -2942,9 +2942,10 @@ def _run_tier4(
             client, document_id, canonical, resolution.schema_version, fields, load_previous,
         )
         if held:
-            # Keep the existing artifact (and its flag) current; the
-            # document is still extracted, just not by this run.
-            mark_status_after_hold(client, document_id, canonical, source_format)
+            # Keep the existing artifact and its flag. The document counts as
+            # extracted only if that artifact read this file; the stored
+            # source_format stays the one the served extraction was read from.
+            mark_status_after_hold(client, document_id, canonical)
             return extraction_no_project(held)
         # With both overrides a conversion needs no read; a re-clean has
         # already made it for the unchanged check.
@@ -2955,7 +2956,7 @@ def _run_tier4(
         if held:
             # Keep serving the previous extraction; the failure action puts
             # the document in the run summary for a look.
-            mark_status_after_hold(client, document_id, canonical, source_format)
+            mark_status_after_hold(client, document_id, canonical)
             return extraction_no_project(held)
 
         try:
@@ -3008,6 +3009,16 @@ def mark_status_after_hold(
     rule, which the hold paths of #425 bypassed: Mary Washington 2023-24 and
     2024-25 on 2026-11-25). A pending document is tried again on the next
     run and held again until an operator pins the file or accepts the loss.
+
+    Cost of that retry: a held Tier 4 document is converted again by Docling
+    on every scheduled run until then. Each run leaves a failed ledger item,
+    so the loop is visible. A status that takes it out of the drain needs a
+    migration and is left to a follow-up.
+
+    A document already marked extracted keeps that status when a forced
+    re-extraction of another file is held: the hold changes nothing it
+    serves, and the run's failed ledger item reports it. Callers run this only
+    outside dry runs.
     """
     if has_canonical_for_current_bytes(client, document_id, canonical.get("source_sha256")):
         mark_extraction_status(client, document_id, "extracted", source_format)
