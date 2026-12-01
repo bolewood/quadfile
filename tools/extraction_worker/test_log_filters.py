@@ -34,9 +34,10 @@ class RotatedTextTest(unittest.TestCase):
         from pypdf._text_extraction._layout_mode import _fixed_width_page
 
         self.assertEqual(_fixed_width_page.__name__, pdf_text.ROTATED_TEXT_LOGGER)
+        # pypdf logs it under this module's name (keyword or positional,
+        # depending on the release), so the filter must sit on that logger.
         source = Path(_fixed_width_page.__file__).read_text(encoding="utf-8")
-        self.assertIn('"Rotated text discovered. Output will be incomplete."', source)
-        self.assertIn("source=__name__", source)
+        self.assertIn("Rotated text discovered.", source)
         self.assertIn(pdf_text.ROTATED_TEXT, logging.getLogger(pdf_text.ROTATED_TEXT_LOGGER).filters)
 
     def test_other_pypdf_warnings_still_print(self):
