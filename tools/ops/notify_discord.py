@@ -63,7 +63,8 @@ STATION_SLA: dict[str, tuple[str, int]] = {
     "archive_enqueue": ("36h", 36 * 3600),
     "archive_process": ("2h", 2 * 3600),
     "headless_archive": ("36h", 36 * 3600),
-    "extraction_worker": ("36h", 36 * 3600),
+    # Every 4 hours on the owned machine; same window as the board's lamp.
+    "extraction_worker": ("11h", 11 * 3600),
     "coverage_refresh": ("3h", 3 * 3600),
     "serving_cache_refresh": ("3h", 3 * 3600),
     "ipeds_release_probe": ("40d", 40 * 24 * 3600),

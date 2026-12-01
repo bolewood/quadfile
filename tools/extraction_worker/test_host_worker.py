@@ -691,6 +691,11 @@ class UnitFilesTest(unittest.TestCase):
         # image build) stays up; under three intervals, so missed runs show.
         self.assertGreaterEqual(int(hours.group(1)) * 60, 2 * every_hours * 60 + deadline + 30)
         self.assertLess(int(hours.group(1)), 3 * every_hours)
+        # The Discord notifier keeps its own copy of the window.
+        notifier = (REPO / "tools/ops/notify_discord.py").read_text()
+        sla = re.search(r'"extraction_worker": \("(\d+)h", (\d+) \* 3600\)', notifier)
+        self.assertIsNotNone(sla)
+        self.assertEqual((int(sla.group(1)), int(sla.group(2))), (int(hours.group(1)), int(hours.group(1))))
 
     def test_runner_workflow_keeps_the_lease(self):
         workflow = (REPO / ".github/workflows/ops-extraction-worker.yml").read_text()
