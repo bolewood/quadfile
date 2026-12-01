@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from worker import (
+    is_guard_hold,
     annotate_tier2_unmapped_fields,
     artifact_already_extracted,
     attach_source_metadata,
@@ -545,6 +546,33 @@ class WorkerProjectionRefreshTests(unittest.TestCase):
     def test_extraction_run_fails_when_any_document_failed(self):
         self.assertEqual(extraction_run_exit_code(0), 0)
         self.assertEqual(extraction_run_exit_code(1), 1)
+
+    def test_guard_holds_alone_leave_the_run_ok(self):
+        # Actions from a run on 2026-12-01: four holds and one extraction.
+        holds = [
+            "tier4_table_field_regression (H5 lost 9 of 9; the previous extraction of this file is kept)",
+            "tier4_headline_field_regression (lost C.105, C.106, C.117, C.118; the previous extraction of this file is kept)",
+            "tier1_field_regression (136 < 616 fields, under half of the extraction being served; that extraction is kept)",
+            "tier4_field_regression (lost 40 fields; the previous extraction of this file is kept)",
+        ]
+        others = [
+            "tier4_error: boom",
+            "worker_error: RuntimeError: boom",
+            "tier4_low_fields (3 fields)",
+            "no_source_artifact",
+            "artifact_insert_error: boom",
+            "worker_error: ValueError: unexpected tier4_field_regression (doc 42)",
+            "tier4_error: tier4_table_field_regression (H5 lost 9 of 9)",
+        ]
+        for action in holds:
+            self.assertTrue(is_failure_action(action), action)
+            self.assertTrue(is_guard_hold(action), action)
+        for action in others:
+            self.assertTrue(is_failure_action(action), action)
+            self.assertFalse(is_guard_hold(action), action)
+        self.assertFalse(is_guard_hold("tier4_extracted (292 fields, 129495 chars, 41 pages)"))
+        self.assertEqual(extraction_run_exit_code(4, 4), 0)
+        self.assertEqual(extraction_run_exit_code(5, 4), 1)
 
     def test_requeued_docs_drain_whatever_their_status(self):
         # A requeue must not flip served documents to pending (which hides

@@ -289,7 +289,7 @@ jobs:
             {
               echo "## Extraction worker"
               echo
-              jq -r '"Processed: \(.processed_count)\nFailures: \(.failure_count)\nMean fields: \(.mean_fields // "n/a")\nLow-field docs: \(.low_field_docs | length)"' ops-summary/summary.json
+              jq -r '"Processed: \(.processed_count)\nFailures: \(.failure_count) (guard holds: \(.held_count // 0))\nMean fields: \(.mean_fields // "n/a")\nLow-field docs: \(.low_field_docs | length)"' ops-summary/summary.json
               echo
               echo "### Extraction counts"
               jq -r '.extraction_counts | to_entries[]? | "- \(.key): \(.value)"' ops-summary/summary.json

@@ -3,7 +3,7 @@
 
 Runs as the ``quadfile`` system user, from the systemd timer or by hand:
 
-    quadfile_worker.py scheduled            # the daily drain (systemd timer)
+    quadfile_worker.py scheduled            # the drain, every 4 hours (systemd timer)
     quadfile_worker.py run -- --limit 5     # an operator batch; worker arguments after --
     quadfile_worker.py build                # update the checkout and build the image only
 
@@ -44,7 +44,7 @@ import threading
 import time
 import json
 from pathlib import Path
-from typing import Callable, Optional, Sequence
+from typing import Callable, Mapping, Optional, Sequence
 
 DEFAULT_ROOT = Path("/srv/quadfile")
 # "local/": built here, never pushed to any registry.
@@ -82,16 +82,21 @@ WRAPPER_OPTIONS = (
     "--run-url",
     "--no-bulk-reader-lease",
 )
-# The daily drain. The runner's schedule takes 5 documents; this machine is
-# about three times faster and has no 120-minute job cap.
+# The drain, every 4 hours (the systemd timer). The runner's daily schedule
+# takes 5 documents; this machine is about three times faster and has no
+# 120-minute job cap.
 SCHEDULED_ARGS = (
     "--limit",
     "25",
     "--deadline-minutes",
     "100",
     "--reconcile-pending",
-    "--seed-projection-metadata",
 )
+# --seed-projection-metadata upserts every field definition, alias and
+# equivalence (about 8,700 rows) whether or not they changed. Once a day is
+# enough: only the batch that starts in this UTC hour (the 08:17 one) seeds.
+# A day whose 08:17 batch is missed does not seed.
+SEED_HOUR_UTC = 8
 LOG_DAYS = 30
 CONTAINER_MEMORY = "12g"
 CONTAINER_CPUS = "12"
@@ -120,6 +125,45 @@ def image_name(tag: str) -> str:
     return f"{IMAGE_REPO}:{tag}"
 
 
+HOST_LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
+
+SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+def clean_environment(environ: Mapping[str, str], root: Path) -> dict[str, str]:
+    """The environment git and docker get, whoever started the wrapper.
+
+    HOME is the root, so git and docker read quadfile's own configuration,
+    never a caller's ~/.gitconfig or ~/.docker/config.json; GIT_* and DOCKER_*
+    (DOCKER_HOST, GIT_DIR, ...) are dropped; PATH is fixed. Locale and time
+    zone pass. The revalidation values are added per command from the env
+    file, not taken from here.
+    """
+    kept = {
+        name: value for name, value in environ.items()
+        if name in ("LANG", "TZ") or name.startswith("LC_")
+    }
+    return {**kept, "HOME": str(root), "PATH": SAFE_PATH}
+
+
+def check_invocation(root: Path, host_label: str, environ: Mapping[str, str]) -> None:
+    """Refuse what would let a sudo caller steer a batch.
+
+    An operator runs batches through sudo as quadfile (README, "Operator
+    batches through sudo"), and quadfile can run Docker. The sudoers rule
+    pins the command to `run -- ...` and `build`; this is the second check.
+    Under sudo the root must be the default, so the checkout, the image built
+    from it, the env file and the mounts are the ones the service uses. The
+    worker arguments go to worker.py inside the container, after the image
+    name, so they cannot add Docker options.
+    """
+    if not HOST_LABEL_RE.fullmatch(host_label):
+        raise WrapperError("the host label must be 1-32 lowercase letters, digits or hyphens")
+    if environ.get("SUDO_USER") and root != DEFAULT_ROOT.resolve():
+        raise WrapperError(f"under sudo the root must be {DEFAULT_ROOT}")
+
+
 def check_operator_args(args: Sequence[str]) -> None:
     for token in args:
         if not token.startswith("--") or token == "--":
@@ -130,12 +174,13 @@ def check_operator_args(args: Sequence[str]) -> None:
                 raise WrapperError(f"the wrapper sets {name} itself; leave it out")
 
 
-def worker_args(trigger: str, extra: Sequence[str]) -> list[str]:
-    """The arguments passed to worker.py inside the container."""
+def worker_args(trigger: str, extra: Sequence[str], *, seed: bool = False) -> list[str]:
+    """The arguments passed to worker.py inside the container. ``seed`` adds
+    --seed-projection-metadata to a scheduled batch."""
     if trigger == "schedule":
         if extra:
             raise WrapperError("the scheduled drain takes no worker arguments")
-        chosen = list(SCHEDULED_ARGS)
+        chosen = list(SCHEDULED_ARGS) + (["--seed-projection-metadata"] if seed else [])
     elif trigger == "operator":
         if not extra:
             raise WrapperError("pass worker arguments after --, for example: run -- --limit 5")
@@ -325,7 +370,17 @@ def stale_image_tags(tags: Sequence[str], keep: str) -> list[str]:
 
 
 class Shell:
-    """Every command the wrapper runs. Tests replace it."""
+    """Every command the wrapper runs. Tests replace it.
+
+    Commands get ``env`` (main passes clean_environment) and run from ``cwd``.
+    """
+
+    def __init__(self, env: Optional[dict] = None, cwd: Optional[Path] = None):
+        self.env = env
+        self.cwd = cwd
+
+    def environment(self, **extra: str) -> dict:
+        return {**(os.environ if self.env is None else self.env), **extra}
 
     def run(self, command: Sequence[str], *, capture: bool = False, env: Optional[dict] = None) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -333,7 +388,8 @@ class Shell:
             check=False,
             text=True,
             capture_output=capture,
-            env=env,
+            env=self.env if env is None else env,
+            cwd=self.cwd,
         )
 
     def stream(
@@ -351,7 +407,7 @@ class Shell:
         with open(log_path, "a", encoding="utf-8") as log:
             process = subprocess.Popen(
                 list(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                encoding="utf-8", errors="replace", env=env,
+                encoding="utf-8", errors="replace", env=self.env if env is None else env, cwd=self.cwd,
             )
             self.process = process
 
@@ -429,7 +485,7 @@ def ensure_image(shell: Shell, repo: Path, work_dir: Path, tag: str) -> None:
         context = Path(tmp)
         build_context(repo, context)
         # The legacy builder: the host's docker.io package ships without buildx.
-        env = dict(os.environ, DOCKER_BUILDKIT="0")
+        env = shell.environment(DOCKER_BUILDKIT="0")
         built = shell.run(["docker", "build", "--pull=false", "-t", image_name(tag), str(context)], env=env)
     if built.returncode != 0:
         raise WrapperError(f"docker build of {image_name(tag)} failed")
@@ -474,7 +530,7 @@ def run_batch(
     now: Callable[[], dt.datetime], interrupted: Interrupted,
 ) -> int:
     repo, out_dir, env_file = root / "repo", root / "out", root / "etc/worker.env"
-    args = worker_args(trigger, extra)
+    args = worker_args(trigger, extra, seed=now().astimezone(dt.timezone.utc).hour == SEED_HOUR_UTC)
     passed = check_env_file(env_file)
     head = update_checkout(shell, repo)
     tag = image_tag(repo)
@@ -502,7 +558,7 @@ def run_batch(
                 host_label=host_label, args=args, passed_names=sorted(passed),
             ),
             run_dir / "worker.log",
-            env={**os.environ, **passed},
+            env=shell.environment(**passed),
             stop_requested=lambda: bool(interrupted),
             stop_command=["docker", "stop", "--time", str(STOP_SECONDS), container],
         )
@@ -546,13 +602,18 @@ def main(
         help="Recorded in the lease holder; keep machine names out of it.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("scheduled", help="The daily drain.")
+    commands.add_parser("scheduled", help="The drain the timer runs every 4 hours.")
     run_parser = commands.add_parser("run", help="An operator batch; worker arguments after --.")
     run_parser.add_argument("worker_args", nargs=argparse.REMAINDER)
     commands.add_parser("build", help="Update the checkout and build the image; no batch.")
     options = parser.parse_args(argv)
     options.root = options.root.resolve()
-    shell = shell or Shell()
+    try:
+        check_invocation(options.root, options.host_label, os.environ)
+    except WrapperError as exc:
+        say(str(exc))
+        return 2
+    shell = shell or Shell(env=clean_environment(os.environ, options.root), cwd=options.root)
 
     out_dir = options.root / "out"
     try:

@@ -25,8 +25,23 @@ import re
 import shutil
 import subprocess
 import tempfile
+import warnings
 from datetime import datetime, timezone
 from pathlib import Path
+
+# Docling's models load pages through a torch DataLoader with pin_memory=True.
+# With no GPU (the hosted runner, an owned machine run on CPU) torch warns
+# about it for every page batch: hundreds of identical lines a run. Only that
+# message is ignored; every other warning still prints.
+def ignore_noisy_warnings() -> None:
+    warnings.filterwarnings(
+        "ignore",
+        message=r"'pin_memory' argument is set as true but no accelerator is found",
+        category=UserWarning,
+    )
+
+
+ignore_noisy_warnings()
 
 
 PRODUCER_NAME = "tier4_docling"
@@ -85,10 +100,18 @@ def _matches_visual_ocr_trigger(text: str) -> bool:
 def _extract_pdf_layout_text(pdf_path: Path) -> str:
     """Best-effort embedded-text layout supplement for Docling blind spots."""
     try:
-        from pdf_text import PdfPageTexts
+        from pdf_text import ROTATED_TEXT, PdfPageTexts
 
+        before = ROTATED_TEXT.count
         pages = PdfPageTexts(pdf_path)
-        return "\n\n".join(pages.text(i, layout=True) or "" for i in range(len(pages)))
+        text = "\n\n".join(pages.text(i, layout=True) or "" for i in range(len(pages)))
+        rotated = ROTATED_TEXT.count - before
+        if rotated:
+            print(
+                f"    layout_text: rotated text on {rotated} page(s) is missing or out of place in the layout text",
+                flush=True,
+            )
+        return text
     except Exception:
         return ""
 

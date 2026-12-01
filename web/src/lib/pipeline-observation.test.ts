@@ -507,7 +507,7 @@ describe("pipeline observation freshness", () => {
         class: "daily_sla",
         last_status: "ok",
         last_scheduled_status: "ok",
-        last_scheduled_finished_at: "2026-08-21T10:00:00.000Z",
+        last_scheduled_finished_at: "2026-08-21T16:00:00.000Z",
         last_scheduled_summary: { extracted: 5, stopped_reason: "empty" },
         extraction_pending: 0,
       }),
