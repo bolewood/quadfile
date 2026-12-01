@@ -410,6 +410,9 @@ class ExtractionLedgerMainIntegrationTests(unittest.TestCase):
                     return_value={},
                 ),
                 patch.object(worker, "count_extraction_pending", return_value=0),
+                # No network in tests: the database health check reads a
+                # metrics endpoint (db_guards.py has its own tests).
+                patch.object(worker, "read_db_mem_available_mb", return_value=None),
                 patch.object(
                     worker,
                     "finalize_extraction_run",

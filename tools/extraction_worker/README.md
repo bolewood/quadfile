@@ -23,6 +23,7 @@ This is the M2 half of the pipeline. M1 (discovery) archives the source bytes; M
 | `pdf_text.py` | Per-page PDF text with a pdfium fallback when pypdf cannot read a page, so a PDF with a good text layer is not sniffed as scanned. |
 | `source_metadata.py` | Captures embedded source-file metadata (PDF `/CreationDate`, `/ModDate`, `/Producer`; XLSX `dcterms`) that the worker persists to `cds_documents`. |
 | `dependency_check.py` | Startup guard: exits unless the venv matches `requirements.lock` (override with `--allow-dependency-drift`). |
+| `db_guards.py` | Database guards for every run that processes documents: a health check before each document (`--db-memory-floor-mb`) and the single-bulk-reader lease (`public.worker_leases`). See "Database guards". |
 | `html_to_markdown.py` | Tier 6: normalizes archived HTML into the pipe-delimited markdown the Tier 4 cleaner consumes. |
 | `revalidate_notify.py` | After a run, POSTs changed `school_id`s to `/api/revalidate` so only those school pages regenerate (see below). |
 | `backfill_quality_flags.py` | Adds missing data-quality flags (`blank_template`, `low_coverage`, single-section) to already-extracted Tier 1/Tier 2 documents. |
@@ -93,6 +94,31 @@ substitutes installed fonts, so its input changes with the font set too.
 A document already extracted with Liberation installed is not redone on its
 own, because its producer version and source are unchanged. Re-extract it with
 `--requeue-document-ids <uuid> --force-reextract`.
+
+## Database guards
+
+Every run that processes documents, on any machine, uses two guards from
+`db_guards.py`:
+
+- **Health check.** Before each document the worker reads the database
+  host's available memory from the project's metrics endpoint. Below
+  `--db-memory-floor-mb` it waits, checking every 45 seconds; if the host
+  stays low for `--db-memory-wait-minutes` it stops gracefully. The rest of
+  the documents keep their status for the next run, the summary says
+  `early_stop_cause: db_memory_low`, and the ledger records the stop as
+  `deadline`. `--db-memory-floor-mb 0` turns the check off.
+- **One bulk reader at a time.** The run takes the `bulk_reader` lease in
+  `public.worker_leases` at start, renews it before each document and
+  releases it at the end. A run that finds the lease held exits 0 without
+  work and writes a summary with `bulk_reader_lease: held_by_other`. A crashed
+  run's lease expires after `--lease-ttl-minutes` (default 30). The holder is
+  `<trigger>:gha-<run id>`, `<trigger>:host-<QUADFILE_WORKER_HOST_LABEL>` or
+  `<trigger>:local`, never a hostname. `--no-bulk-reader-lease` skips it.
+  Other scripts that bulk-read `cds_artifacts` should take the same lease.
+
+Both fail open: if the metrics cannot be read, or the lease functions are not
+deployed yet, the run continues and the summary says so
+(`bulk_reader_lease: unavailable`).
 
 ## Usage
 
