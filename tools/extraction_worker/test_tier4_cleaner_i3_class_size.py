@@ -161,5 +161,169 @@ class Tier4CleanerI3ClassSizeTest(unittest.TestCase):
         self.assertEqual(i3(values, SECTIONS), [None] * 8)
 
 
+    def test_count_joined_to_the_label_under_a_size_header(self):
+        # A 2025-26 conversion: the label column's header is "2-9" and the
+        # label cell holds the first count.
+        markdown = HEADING + """
+| 2-9                |   10-19 |   20-29 |   30-39 |   40-49 |   50-99 |   100+ |   Total |
+|--------------------|---------|---------|---------|---------|---------|--------|---------|
+| CLASS SECTIONS 394 |     984 |    1110 |     559 |     201 |     221 |     44 |    3513 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["394", "984", "1110", "559", "201", "221", "44", "3513"])
+
+    def test_count_joined_to_the_label_with_a_messy_header(self):
+        markdown = HEADING + """
+| 2-9                |       | 10-19 20-29   | 30-39   | 40-49   | 50-99   | 100+   | Total               |
+|--------------------|-------|---------------|---------|---------|---------|--------|---------------------|
+| CLASS SECTIONS 192 | 320   | 214           | 108     | 41      | 27      | 0 902  |                     |
+| 2-9                | 10-19 | 20-29         | 30-39   | 40-49   | 50-99   | 100+   | Total               |
+| 25                 | 32    | 24            | 16      | 11      | 5       | 0 113  | CLASS SUB- SECTIONS |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["192", "320", "214", "108", "41", "27", "0", "902"])
+        self.assertEqual(i3(values, SUB_SECTIONS), ["25", "32", "24", "16", "11", "5", "0", "113"])
+
+    def test_size_header_the_form_names_differently(self):
+        # Cal Poly 1999-2000: the first size is "Less than 10".
+        markdown = HEADING + """
+|                |   Less than 10 |   10-19 |   20-29 |   30-39 |   40-49 |   50-99 |   100+ |   Total |
+|----------------|----------------|---------|---------|---------|---------|---------|--------|---------|
+| CLASS SECTIONS |            122 |     317 |     416 |     407 |     191 |      77 |     19 |   1,549 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["122", "317", "416", "407", "191", "77", "19", "1549"])
+
+class Tier4CleanerI3ReviewCasesTest(unittest.TestCase):
+    """Inputs from the review of the first version (constructed, not seen in
+    the saved conversions unless noted)."""
+
+    def test_bare_class_with_sub_sections_in_the_total_cell(self):
+        markdown = HEADING + """
+|       | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total            |
+|-------|-----|-------|-------|-------|-------|-------|------|------------------|
+| CLASS |  69 |   168 |    89 |     5 |     1 |     1 |    0 | SUB-SECTIONS 333 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), [None] * 8)
+        self.assertEqual(i3(values, SUB_SECTIONS), ["69", "168", "89", "5", "1", "1", "0", "333"])
+
+    def test_bare_class_rows_with_the_second_line_below(self):
+        markdown = HEADING + """
+|              | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|--------------|-----|-------|-------|-------|-------|-------|------|-------|
+| CLASS        |  53 |   323 |   669 |   224 |    59 |     3 |      |  1331 |
+| SECTIONS     |     |       |       |       |       |       |      |       |
+| CLASS        |  10 |    20 |     5 |     0 |     0 |     0 |    0 |    35 |
+| SUB-SECTIONS |     |       |       |       |       |       |      |       |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["53", "323", "669", "224", "59", "3", None, "1331"])
+        self.assertEqual(i3(values, SUB_SECTIONS), ["10", "20", "5", "0", "0", "0", "0", "35"])
+
+    def test_zero_to_one_column_with_a_blank_size(self):
+        # Older forms have a 0-1 column; a blank 100+ must not let the sum
+        # check slide every count one size.
+        markdown = HEADING + """
+|                | 0-1 | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|----------------|-----|-----|-------|-------|-------|-------|-------|------|-------|
+| CLASS SECTIONS |  12 |  53 |   323 |   669 |   224 |    59 |     3 |      |  1343 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["53", "323", "669", "224", "59", "3", None, "1343"])
+
+    def test_annotation_in_the_total_cell_of_an_incomplete_row(self):
+        markdown = HEADING + """
+|                | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total                |
+|----------------|-----|-------|-------|-------|-------|-------|------|----------------------|
+| CLASS SECTIONS |   0 |     2 |     5 |     6 |     2 |     0 |      | 15 mean=30 median=31 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["0", "2", "5", "6", "2", "0", None, "15"])
+
+    def test_digits_in_the_label_are_not_counts(self):
+        markdown = HEADING + """
+|                        | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|------------------------|-----|-------|-------|-------|-------|-------|------|-------|
+| I-3 CLASS SUB-SECTIONS |   2 |     3 |     0 |     0 |     0 |     0 |    8 |    13 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SUB_SECTIONS), ["2", "3", "0", "0", "0", "0", "8", "13"])
+
+    def test_whole_number_percentages_are_not_counts(self):
+        markdown = HEADING + """
+|                | 2-9          | 10-19        | 20-29       | 30-39      | 40-49     | 50-99     | 100+    | Total       |
+|----------------|--------------|--------------|-------------|------------|-----------|-----------|---------|-------------|
+| CLASS SECTIONS | 139 (37.3 %) | 137 (36.7 %) | 64 (17.2 %) | 21 (5.6 %) | 7 (1.9 %) | 5 (1.3 %) | 0 (0 %) | 373 (100 %) |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["139", "137", "64", "21", "7", "5", "0", "373"])
+
+    def test_no_header_row_with_a_trailing_empty_cell(self):
+        markdown = HEADING + """
+| CLASS SUB- - SECTIONS | 79 | 124 | 169 | 12 | 10 | 2 | 396 |   |
+|-----------------------|----|-----|-----|----|----|---|-----|---|
+|                       |    |     |     |    |    |   |   0 |   |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SUB_SECTIONS), [None, "79", "124", "169", "12", "10", "2", "396"])
+
+    def test_label_with_a_prefix(self):
+        markdown = HEADING + """
+|                              | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|------------------------------|-----|-------|-------|-------|-------|-------|------|-------|
+| Undergraduate Class Sections |  53 |   323 |   669 |   224 |    59 |     3 |      |  1331 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["53", "323", "669", "224", "59", "3", None, "1331"])
+
+    def test_banner_header_above_the_size_row(self):
+        markdown = HEADING + """
+| Class Size     | Undergraduate | Class | Sections | (provide | numbers) |       |      | Total |
+|----------------|---------------|-------|----------|----------|----------|-------|------|-------|
+|                | 2-9           | 10-19 | 20-29    | 30-39    | 40-49    | 50-99 | 100+ | Total |
+| CLASS SECTIONS | 53            | 323   | 669      | 224      | 59       | 3     |      | 1331  |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["53", "323", "669", "224", "59", "3", None, "1331"])
+
+    def test_bare_class_row_in_a_table_of_totals_is_not_i3(self):
+        markdown = """
+|       | Men | Total | Women | Total | FT | Total | PT | Total |
+|-------|-----|-------|-------|-------|----|-------|----|-------|
+| CLASS |  10 |    20 |    30 |    40 |  5 |    15 | 10 |   130 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), [None] * 8)
+
+    def test_sub_in_the_label_note_stays_sections(self):
+        markdown = HEADING + """
+|                                         | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|-----------------------------------------|-----|-------|-------|-------|-------|-------|------|-------|
+| CLASS SECTIONS (excluding sub-sections) | 307 |   778 |   381 |    93 |    20 |    14 |    1 |  1594 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["307", "778", "381", "93", "20", "14", "1", "1594"])
+
+    def test_percentage_row_adds_nothing(self):
+        markdown = HEADING + """
+|                    | 2-9   | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|--------------------|-------|-------|-------|-------|-------|-------|------|-------|
+| CLASS SECTIONS     |    53 |   323 |   669 |   224 |    59 |     3 |      |  1331 |
+| CLASS SECTIONS (%) |  4.0% | 24.3% | 50.3% | 16.8% |  4.4% |  0.2% | 0.0% |  100% |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["53", "323", "669", "224", "59", "3", None, "1331"])
+
+    def test_spreadsheet_numbers_with_a_zero_fraction(self):
+        # Saint Joseph's 2023-24 prints numbers from Excel as "3,721.0".
+        markdown = HEADING + """
+|                | 2-9   | 10-19   | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total   |
+|----------------|-------|---------|-------|-------|-------|-------|------|---------|
+| CLASS SECTIONS | 255.0 | 1,021.0 | 515.0 | 101.0 | 23.0  | 12.0  | 2.0  | 1,929.0 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["255", "1021", "515", "101", "23", "12", "2", "1929"])
+
 if __name__ == "__main__":
     unittest.main()
