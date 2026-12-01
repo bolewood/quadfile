@@ -325,5 +325,67 @@ class Tier4CleanerI3ReviewCasesTest(unittest.TestCase):
         values = clean(markdown)
         self.assertEqual(i3(values, SECTIONS), ["255", "1021", "515", "101", "23", "12", "2", "1929"])
 
+
+class Tier4CleanerI3FollowUpCasesTest(unittest.TestCase):
+    """Inputs from the follow-up review round (constructed)."""
+
+    def test_bare_class_row_followed_by_the_sub_sections_data_row(self):
+        markdown = HEADING + """
+|                    | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|--------------------|-----|-------|-------|-------|-------|-------|------|-------|
+| CLASS              |  53 |   323 |   190 |   120 |    80 |    50 |   15 |   831 |
+| CLASS SUB-SECTIONS |  10 |    20 |    30 |     5 |     2 |     1 |    0 |    68 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["53", "323", "190", "120", "80", "50", "15", "831"])
+        self.assertEqual(i3(values, SUB_SECTIONS), ["10", "20", "30", "5", "2", "1", "0", "68"])
+
+    def test_count_in_the_label_without_a_size_over_it(self):
+        markdown = HEADING + """
+|                    | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|--------------------|-----|-------|-------|-------|-------|-------|------|-------|
+| CLASS SECTIONS 394 | 100 |   200 |    50 |    30 |    20 |     5 |  799 |       |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["394", "100", "200", "50", "30", "20", "5", "799"])
+
+    def test_footnote_in_the_label_is_not_a_count(self):
+        markdown = HEADING + """
+| 2-9                | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|--------------------|-------|-------|-------|-------|-------|------|-------|
+| CLASS SECTIONS (1) |   100 |   200 |    50 |    30 |    20 |    5 |   405 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), [None, "100", "200", "50", "30", "20", "5", "405"])
+
+    def test_dash_for_a_blank_size_with_a_zero_to_one_column(self):
+        markdown = HEADING + """
+|                | 0-1 | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|----------------|-----|-----|-------|-------|-------|-------|-------|------|-------|
+| CLASS SECTIONS |   5 |  10 |    20 |    30 |    40 |    50 |    60 |    - |   215 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["10", "20", "30", "40", "50", "60", None, "215"])
+
+    def test_total_written_as_n_equals(self):
+        markdown = HEADING + """
+|                | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|----------------|-----|-------|-------|-------|-------|-------|------|-------|
+| CLASS SECTIONS |  10 |    20 |    30 |    40 |    50 |    60 |    5 | N=215 |
+"""
+        values = clean(markdown)
+        self.assertEqual(i3(values, SECTIONS), ["10", "20", "30", "40", "50", "60", "5", "215"])
+
+    def test_lowercase_dotted_item_code(self):
+        markdown = HEADING + """
+|                    | Less than 10 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |
+|--------------------|--------------|-------|-------|-------|-------|-------|------|-------|
+| i.3 CLASS SECTIONS |           10 |    20 |    30 |    40 |    50 |    60 |      |   210 |
+"""
+        values = clean(markdown)
+        # The item code is not a count. "Less than 10" on an incomplete row
+        # has no safe mapping, so I.301 stays empty.
+        self.assertEqual(i3(values, SECTIONS), [None, "20", "30", "40", "50", "60", None, "210"])
+
 if __name__ == "__main__":
     unittest.main()
