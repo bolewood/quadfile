@@ -799,14 +799,23 @@ class WorkerProjectionRefreshTests(unittest.TestCase):
 
     def test_worker_and_projection_share_one_test(self):
         from browser_backend.project_browser_data import artifact_is_unusable_label_acroform
-        for stats in ({"acroform_fields_total": 581, "schema_fields_populated": 0, "unmapped_acroform_fields": 581},
-                      {"acroform_fields_total": 1, "schema_fields_populated": 0, "unmapped_acroform_fields": 1},
-                      {"acroform_fields_total": 732, "schema_fields_populated": 576, "unmapped_acroform_fields": 156},
-                      {"acroform_fields_total": 9, "schema_fields_populated": 4, "unmapped_acroform_fields": 5}):
+        cases = [
+            ({"acroform_fields_total": 581, "schema_fields_populated": 0, "unmapped_acroform_fields": 581}, True),
+            ({"acroform_fields_total": 1, "schema_fields_populated": 0, "unmapped_acroform_fields": 1}, True),
+            ({"acroform_fields_total": 100, "schema_fields_populated": 0, "unmapped_acroform_fields": 0}, True),
+            ({"acroform_fields_total": 4, "schema_fields_populated": 4, "unmapped_acroform_fields": 0}, True),
+            ({"acroform_fields_total": 732, "schema_fields_populated": 576, "unmapped_acroform_fields": 156}, False),
+            ({"acroform_fields_total": 9, "schema_fields_populated": 5, "unmapped_acroform_fields": 4}, False),
+            ({}, False),
+            (None, False),
+            ({"schema_fields_populated": False}, False),
+        ]
+        for stats, expected in cases:
             with self.subTest(stats=stats):
-                self.assertEqual(
-                    should_fallback_tier2_to_tier4({"stats": stats}),
+                self.assertIs(should_fallback_tier2_to_tier4({"stats": stats}), expected)
+                self.assertIs(
                     artifact_is_unusable_label_acroform({"producer": "tier2_acroform", "notes": {"stats": stats}}),
+                    expected,
                 )
 
 if __name__ == "__main__":

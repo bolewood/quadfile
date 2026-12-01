@@ -531,8 +531,10 @@ def artifact_schema_fallback_used(row: dict[str, Any]) -> bool:
 # the form's tags are prompt labels (Austin Peay 2007-08, 262 fields, none
 # mapped), or the PDF carries a stray form object with 0 to 3 fields and the
 # values are printed text (Georgetown 2007-08 to 2010-11, Houston-Downtown,
-# Baruch; #383 bucket 10). The worker sends such a file to Tier 4 and the
-# projection ranks this read below any other. One test, used by both.
+# Baruch; #383 bucket 10). The worker sends such a file to Tier 4, and the
+# projection ranks this read below the other candidates of the same schema
+# year and schema-fallback state (the two keys sort_base_candidates applies
+# after it). One test, used by both.
 MIN_USABLE_TIER2_FIELDS = 5
 
 
@@ -540,6 +542,8 @@ def tier2_stats_unusable(stats: Any) -> bool:
     """True when a Tier 2 result's stats show fewer than MIN_USABLE_TIER2_FIELDS mapped values.
     Stats without a mapped count say nothing and are not judged unusable."""
     if not isinstance(stats, dict) or stats.get("schema_fields_populated") is None:
+        return False
+    if isinstance(stats.get("schema_fields_populated"), bool):
         return False
     try:
         mapped_fields = int(stats.get("schema_fields_populated"))

@@ -114,6 +114,7 @@ from tier2_extractor.extract import load_schema  # noqa: E402
 from html_to_markdown import html_to_markdown  # noqa: E402 (PRD 008 Tier 6)
 from pdf_text import PdfPageTexts  # noqa: E402
 from revalidate_notify import notify_school_revalidation  # noqa: E402
+from browser_backend.project_browser_data import tier2_stats_unusable  # noqa: E402 (one test, shared with the projection)
 from db_guards import (  # noqa: E402
     SMALL_RUN_DOCUMENTS,
     DEFAULT_LEASE_TTL_MINUTES,
@@ -2640,8 +2641,6 @@ def should_fallback_tier2_to_tier4(canonical: dict) -> bool:
     the projection's own (``tier2_stats_unusable``), so a read the worker
     falls back from is also one the projection would not serve.
     """
-    from browser_backend.project_browser_data import tier2_stats_unusable
-
     return tier2_stats_unusable(canonical.get("stats"))
 
 
@@ -3522,6 +3521,7 @@ def extract_one(
             print(
                 f"    tier2_label_acroform_fallback: school={school_id} "
                 f"document={document_id} "
+                f"form_fields={canonical.get('stats', {}).get('acroform_fields_total', 0)} "
                 f"mapped={canonical.get('stats', {}).get('schema_fields_populated', 0)} "
                 f"unmapped={unmapped_count}",
                 file=sys.stderr,
