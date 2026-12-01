@@ -6688,6 +6688,192 @@ _I3_SIZE_RANGES = [
 ]
 
 
+_I3_SUB_RE = re.compile(r"\bsub\b|\bsubsections?\b")
+# A whole-number count, or one printed from a spreadsheet ("3,721.0").
+# Percentages (also "0 %") and real decimals are not counts.
+_I3_TOKEN_RE = re.compile(r"\d[\d,]*(?:\.\d+)?(?:\s*%)?")
+# A leading item code in the label cell ("I-3 CLASS SECTIONS") is not a count.
+_I3_ITEM_CODE_RE = re.compile(r"(?i)^\s*I\s*[-.]?\s*3\b\.?")
+# "mean=15", "median = 13": annotations some schools print in the total cell.
+_I3_ANNOTATION_RE = re.compile(r"(?i)\b(?:mean|median|average|avg|mode)\s*=\s*\S+")
+# Cells that say "nothing here".
+_I3_BLANK_CELLS = frozenset({"-", "–", "—", "n/a", "na", "none"})
+
+
+def _i3_count(token: str) -> str | None:
+    token = token.strip()
+    if not token or token.endswith("%"):
+        return None
+    whole, _, fraction = token.replace(",", "").partition(".")
+    if fraction and fraction.strip("0"):
+        return None
+    return whole if whole.isdigit() else None
+
+
+def _i3_cell_count(cell: str) -> str | None:
+    """The cell as one count, or None if it is empty, text or several numbers."""
+    cell = _I3_ANNOTATION_RE.sub("", cell)
+    tokens = _I3_TOKEN_RE.findall(cell)
+    if len(tokens) != 1 or _I3_TOKEN_RE.sub("", cell).strip(" ()$"):
+        return None
+    return _i3_count(tokens[0])
+
+
+def _i3_row_label_holds_class(row: dict) -> bool:
+    return re.search(r"\bclass\b", _normalize_label(row["label"])) is not None
+
+
+def _i3_row_base(row: dict, size_headers: bool, next_row: dict | None = None) -> int | None:
+    """301 for a class-sections row, 309 for class sub-sections, else None.
+
+    "SUB" counts only outside the label cell when the label says "class
+    section" (Docling pushed "SUB-" into the total cell); a label such as
+    "CLASS SECTIONS (excluding sub-sections)" stays sections. A label cell
+    holding only "CLASS" (the two-line label split by Docling) counts only
+    under size-range headers, and is sub-sections when "SUB" is in its other
+    cells or labels the next row."""
+    label_norm = _normalize_label(row["label"])
+    values_norm = _normalize_label(" ".join(row["values"]))
+    joined_norm = f"{label_norm} {values_norm}"
+    if "class sub" in joined_norm:
+        return 309
+    if "class section" in joined_norm:
+        return 309 if _I3_SUB_RE.search(values_norm) else 301
+    if size_headers and label_norm == "class":
+        if _I3_SUB_RE.search(values_norm):
+            return 309
+        if (
+            next_row is not None
+            and _I3_SUB_RE.search(_normalize_label(next_row["label"]))
+            and not _i3_row_numbers(next_row)
+        ):
+            # The next row is the label's second line ("SUB-SECTIONS" with
+            # no counts), not the sub-sections data row.
+            return 309
+        return 301
+    return None
+
+
+def _i3_row_numbers(row: dict) -> list[str]:
+    """Every count in an I3 row, in reading order, one per number.
+
+    Splits cells Docling merged ("30 0", "SECTIONS 1436", "CLASS SECTIONS
+    394"); skips percentages, real decimals, "key=value" annotations and a
+    leading item code in the label ("I-3")."""
+    cells = [_I3_ITEM_CODE_RE.sub("", row["label"]), *row["values"]]
+    nums: list[str] = []
+    for cell in cells:
+        for token in _I3_TOKEN_RE.findall(_I3_ANNOTATION_RE.sub("", cell)):
+            count = _i3_count(token)
+            if count is not None:
+                nums.append(count)
+    return nums
+
+
+def _i3_complete_counts(nums: list[str]) -> list[str] | None:
+    """The first run of eight counts whose first seven sum to the eighth.
+
+    Extra numbers around the run are ignored."""
+    width = len(_I3_SIZE_RANGES)
+    for start in range(len(nums) - width + 1):
+        run = nums[start:start + width]
+        *sizes, total = (int(n) for n in run)
+        if sum(sizes) == total:
+            return run
+    return None
+
+
+def _i3_column_map(table: dict) -> tuple[list[tuple[int, int]], int | None]:
+    """Value-column index -> size offset, from the header or from the row of
+    size labels with the most distinct sizes (four or more); and the size of
+    the label column when that row names one there ("2-9" over the labels)."""
+    best: list[tuple[int, int]] = []
+    best_label: int | None = None
+    headers = table.get("headers", [])
+    sources = [(headers[0] if headers else "", headers[1:])]
+    sources += [(r["label"], r["values"]) for r in table["rows"]]
+    for label_cell, cells in sources:
+        candidate = [
+            (ci, idx) for ci, cell in enumerate(cells)
+            if (idx := _i3_size_to_offset(_normalize_label(cell))) is not None
+        ]
+        distinct = {idx for _, idx in candidate}
+        if len(distinct) >= 4 and len(distinct) > len({idx for _, idx in best}):
+            best = candidate
+            label_idx = _i3_size_to_offset(_normalize_label(label_cell))
+            best_label = label_idx if label_idx is not None and label_idx not in distinct else None
+    return best, best_label
+
+
+def _i3_header_cells(table: dict) -> list[str]:
+    """The cells of the size-label row the column map came from, label first."""
+    best: list[str] = []
+    best_n = 0
+    headers = table.get("headers", [])
+    for cells in [headers, *([r["label"], *r["values"]] for r in table["rows"])]:
+        n = len({idx for cell in cells[1:] if (idx := _i3_size_to_offset(_normalize_label(cell))) is not None})
+        if n >= 4 and n > best_n:
+            best, best_n = list(cells), n
+    return best
+
+
+def _i3_label_count(row: dict, label_offset: int | None) -> str | None:
+    """The count Docling joined to the row name in the label cell when the
+    label column is itself a size column ("CLASS SECTIONS 394" under "2-9")."""
+    if label_offset is None:
+        return None
+    label = _I3_ITEM_CODE_RE.sub("", row["label"])
+    if re.search(r"\(\s*\d+\s*\)", label):
+        return None  # a footnote marker, "(1)"
+    tokens = _I3_TOKEN_RE.findall(label)
+    return _i3_count(tokens[-1]) if len(tokens) == 1 else None
+
+
+def _i3_header_reading_is_clean(
+    row: dict,
+    col_to_size: list[tuple[int, int]],
+    label_offset: int | None = None,
+    headers: list[str] | None = None,
+) -> bool:
+    """Read the row by the header only when that is unambiguous: the header
+    names every size and the total, every mapped cell is empty or one count,
+    no count sits where the header does not explain it (in the label cell
+    without a size over it, or in a column with no header), and a full row
+    adds up."""
+    offsets = {idx for _, idx in col_to_size}
+    label_num = _i3_label_count(row, label_offset)
+    if label_offset is not None and label_num is not None:
+        offsets.add(label_offset)
+    if len(offsets) < len(_I3_SIZE_RANGES):
+        # A size the header does not name ("Less than 10" on old forms): the
+        # sum check reads the row instead.
+        return False
+    if label_num is None and _I3_TOKEN_RE.search(_I3_ITEM_CODE_RE.sub("", row["label"])):
+        return False
+    mapped = {ci for ci, _ in col_to_size}
+    header_cells = list(headers or [])[1:]
+    counts: dict[int, int] = {}
+    if label_num is not None:
+        counts[label_offset] = int(label_num)
+    for ci, cell in enumerate(row["values"]):
+        text = cell.strip()
+        if not text or text.lower() in _I3_BLANK_CELLS:
+            continue
+        if ci in mapped:
+            count = _i3_cell_count(cell)
+            if count is None:
+                return False
+            counts[dict(col_to_size)[ci]] = int(count)
+        elif _I3_TOKEN_RE.search(text) and not (ci < len(header_cells) and header_cells[ci].strip()):
+            # A count in a column the header leaves unnamed: shifted data.
+            return False
+    if len(counts) == len(_I3_SIZE_RANGES):
+        total = counts.pop(len(_I3_SIZE_RANGES) - 1)
+        if sum(counts.values()) != total:
+            return False
+    return True
+
+
 def _i3_size_to_offset(size_label_norm: str) -> int | None:
     """Map a normalized size-range label ('2 9', '10 19', '100+', 'total')
     back to its 0-based column index."""
@@ -6829,73 +7015,72 @@ def resolve_i_faculty(
 
     # --- I3 class size ---
     for table in tables:
-        # Detect I3 by CLASS SECTIONS / CLASS SUB SECTIONS rows
-        row_text_norm = [
-            _normalize_label(" ".join([r["label"], *r["values"]]))
-            for r in table["rows"]
+        rows = table["rows"]
+        col_to_size, label_offset = _i3_column_map(table)
+        header_cells = _i3_header_cells(table)
+        row_bases = [
+            _i3_row_base(row, bool(col_to_size), rows[ri + 1] if ri + 1 < len(rows) else None)
+            for ri, row in enumerate(rows)
         ]
-        is_i3 = any("class section" in n or "class sub" in n for n in row_text_norm)
-        if not is_i3:
+        if not any(row_bases):
             continue
 
-        # Docling often shifts the I3 row label to the last value cell:
-        # | 53 | 323 | ... | 1331 | CLASS SECTIONS |
-        for row in table["rows"]:
-            joined_norm = _normalize_label(" ".join([row["label"], *row["values"]]))
-            if "class sub" in joined_norm:
-                base = 309
-            elif "class section" in joined_norm:
-                base = 301
-            else:
+        for row, base in zip(rows, row_bases):
+            if base is None:
                 continue
+            label_first = _i3_row_label_holds_class(row)
+            if label_first and _i3_header_reading_is_clean(row, col_to_size, label_offset, header_cells):
+                # Name in the label cell and a clean header: read by header.
+                # Reading positionally from the label cell shifted every
+                # count one size up and lost the total.
+                label_num = _i3_label_count(row, label_offset)
+                if label_num is not None:
+                    out.setdefault(f"I.{base + label_offset}", {"value": label_num, "source": "tier4_cleaner"})
+                for col_idx, size_idx in col_to_size:
+                    if col_idx < len(row["values"]):
+                        num = _i3_cell_count(row["values"][col_idx])
+                        if num is not None:
+                            out.setdefault(f"I.{base + size_idx}", {"value": num, "source": "tier4_cleaner"})
+                continue
+            # A complete row (seven size counts and a total that is their
+            # sum) maps in order whatever the cell layout: Docling sometimes
+            # inserts an empty column, merges two counts into one cell
+            # ("30 0") or adds text to the total cell. The sum check keeps a
+            # stray number from being mapped.
+            complete = _i3_complete_counts(_i3_row_numbers(row))
+            if complete:
+                for size_idx, num in enumerate(complete):
+                    out.setdefault(f"I.{base + size_idx}", {"value": num, "source": "tier4_cleaner"})
+                continue
+            if label_first:
+                # Name in the label cell, header not clean: header columns
+                # where they exist, else value cells aligned right so the
+                # last count is the total (a blank leading size cell is
+                # usually dropped; trailing empty cells are not counts).
+                label_num = _i3_label_count(row, label_offset)
+                if label_num is not None:
+                    out.setdefault(f"I.{base + label_offset}", {"value": label_num, "source": "tier4_cleaner"})
+                row_cols = col_to_size
+                if not row_cols:
+                    values = list(row["values"])
+                    while values and not values[-1].strip():
+                        values.pop()
+                    n = min(len(values), len(_I3_SIZE_RANGES))
+                    start = len(values) - n
+                    row_cols = [(start + ci, len(_I3_SIZE_RANGES) - n + ci) for ci in range(n)]
+                for col_idx, size_idx in row_cols:
+                    if col_idx < len(row["values"]):
+                        num = _i3_cell_count(row["values"][col_idx])
+                        if num is not None:
+                            out.setdefault(f"I.{base + size_idx}", {"value": num, "source": "tier4_cleaner"})
+                continue
+            # Docling often shifts the I3 row label to the last value cell:
+            # | 53 | 323 | ... | 1331 | CLASS SECTIONS |
             cells = [row["label"], *row["values"]]
             for size_idx, cell in enumerate(cells[:len(_I3_SIZE_RANGES)]):
-                num = _extract_number(cell)
-                if num is None:
-                    continue
-                qn = f"I.{base + size_idx}"
-                out.setdefault(qn, {"value": num, "source": "tier4_cleaner"})
-
-        # Determine column → size index. Prefer the header row; fall back to
-        # the first row whose values are the size labels themselves.
-        hdr_norm = [_normalize_label(h) for h in table.get("headers", [])]
-        col_to_size: list[tuple[int, int]] = []
-        for ci, hdr in enumerate(hdr_norm[1:]):
-            idx = _i3_size_to_offset(hdr)
-            if idx is not None:
-                col_to_size.append((ci, idx))
-        if not col_to_size:
-            # Look for a data row that looks like a column-label row.
-            for row in table["rows"]:
-                vals_norm = [_normalize_label(v) for v in row["values"]]
-                candidate: list[tuple[int, int]] = []
-                for ci, v in enumerate(vals_norm):
-                    idx = _i3_size_to_offset(v)
-                    if idx is not None:
-                        candidate.append((ci, idx))
-                if len(candidate) >= 4:
-                    col_to_size = candidate
-                    break
-        if not col_to_size:
-            continue
-
-        for row in table["rows"]:
-            label_norm = _normalize_label(row["label"])
-            if "class sub" in label_norm:
-                base = 309  # I.309 - I.316
-            elif "class section" in label_norm:
-                base = 301  # I.301 - I.308
-            else:
-                continue
-            for col_idx, size_idx in col_to_size:
-                if col_idx >= len(row["values"]):
-                    continue
-                num = _extract_number(row["values"][col_idx])
-                if num is None:
-                    continue
-                qn = f"I.{base + size_idx}"
-                if qn not in out:
-                    out[qn] = {"value": num, "source": "tier4_cleaner"}
+                num = _i3_cell_count(cell)
+                if num is not None:
+                    out.setdefault(f"I.{base + size_idx}", {"value": num, "source": "tier4_cleaner"})
 
     return out
 
