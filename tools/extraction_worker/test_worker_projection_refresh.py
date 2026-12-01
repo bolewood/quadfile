@@ -784,17 +784,30 @@ class WorkerProjectionRefreshTests(unittest.TestCase):
 
         self.assertFalse(should_fallback_tier2_to_tier4(canonical))
 
-    def test_tier2_tiny_acroform_does_not_fallback_to_tier4(self):
-        canonical = {
-            "stats": {
-                "acroform_fields_total": 1,
-                "schema_fields_populated": 0,
-                "unmapped_acroform_fields": 1,
-            },
-        }
+    def test_tier2_empty_form_falls_back_to_tier4(self):
+        """#383 bucket 10: 18 of 20 documents are flat PDFs with 0 to 3 form fields (Georgetown, Houston-Downtown,
+        Baruch); Tier 2 mapped nothing and they were served empty. They go to Tier 4 like a label form."""
+        for acroform in (0, 1, 3):
+            with self.subTest(acroform=acroform):
+                canonical = {"stats": {"acroform_fields_total": acroform, "schema_fields_populated": 0,
+                                       "unmapped_acroform_fields": acroform}}
+                self.assertTrue(should_fallback_tier2_to_tier4(canonical))
 
+    def test_tier2_with_five_mapped_values_stays(self):
+        canonical = {"stats": {"acroform_fields_total": 9, "schema_fields_populated": 5, "unmapped_acroform_fields": 4}}
         self.assertFalse(should_fallback_tier2_to_tier4(canonical))
 
+    def test_worker_and_projection_share_one_test(self):
+        from browser_backend.project_browser_data import artifact_is_unusable_label_acroform
+        for stats in ({"acroform_fields_total": 581, "schema_fields_populated": 0, "unmapped_acroform_fields": 581},
+                      {"acroform_fields_total": 1, "schema_fields_populated": 0, "unmapped_acroform_fields": 1},
+                      {"acroform_fields_total": 732, "schema_fields_populated": 576, "unmapped_acroform_fields": 156},
+                      {"acroform_fields_total": 9, "schema_fields_populated": 4, "unmapped_acroform_fields": 5}):
+            with self.subTest(stats=stats):
+                self.assertEqual(
+                    should_fallback_tier2_to_tier4({"stats": stats}),
+                    artifact_is_unusable_label_acroform({"producer": "tier2_acroform", "notes": {"stats": stats}}),
+                )
 
 if __name__ == "__main__":
     unittest.main()

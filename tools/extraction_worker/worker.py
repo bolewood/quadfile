@@ -199,7 +199,6 @@ RECLEAN = False
 # takes about a second but still reads and writes the same large artifact
 # rows, so the run keeps documents at least this far apart.
 RECLEAN_INTERVAL_SECONDS = 8.0
-MIN_TIER2_LABEL_FALLBACK_ACROFORM_FIELDS = 50
 # Flattened reprint guard: when a school republishes its fillable CDS PDF as a
 # flattened copy with no form fields, compare the earlier fillable PDF's
 # >=4-digit numeric field values against the new file's page text.
@@ -2633,23 +2632,17 @@ def annotate_tier2_unmapped_fields(canonical: dict) -> int:
 
 
 def should_fallback_tier2_to_tier4(canonical: dict) -> bool:
-    """Detect fillable PDFs whose AcroForm fields are populated but unusable.
+    """Treat a Tier 2 read that maps almost nothing as a failed route.
 
-    Some schools publish fillable PDFs whose field names are visible prompt labels
-    ("Men_10", "Closing Date_5") instead of canonical CDS tags
-    ("AP_RECD_1ST_MEN_N"). Exact Tier 2 mapping will recover almost nothing even
-    though the PDF has real data. In that case, treat Tier 2 as a failed route and
-    let the Tier 4 layout cleaner parse the visible tables.
+    Either the form's field names are visible prompt labels ("Men_10") instead
+    of CDS tags, or the PDF carries a stray form object with no real fields and
+    its values are printed text. Tier 4 reads the visible tables. The test is
+    the projection's own (``tier2_stats_unusable``), so a read the worker
+    falls back from is also one the projection would not serve.
     """
-    stats = canonical.get("stats") or {}
-    acroform_fields = int(stats.get("acroform_fields_total") or 0)
-    mapped_fields = int(stats.get("schema_fields_populated") or 0)
-    unmapped_fields = int(stats.get("unmapped_acroform_fields") or 0)
-    if acroform_fields < MIN_TIER2_LABEL_FALLBACK_ACROFORM_FIELDS:
-        return False
-    if mapped_fields >= MIN_TIER1_FIELDS:
-        return False
-    return unmapped_fields >= int(acroform_fields * 0.8)
+    from browser_backend.project_browser_data import tier2_stats_unusable
+
+    return tier2_stats_unusable(canonical.get("stats"))
 
 
 def _run_tier1(

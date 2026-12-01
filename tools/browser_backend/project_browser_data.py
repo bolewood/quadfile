@@ -527,30 +527,40 @@ def artifact_schema_fallback_used(row: dict[str, Any]) -> bool:
     return bool(notes.get("schema_fallback_used"))
 
 
-def artifact_is_unusable_label_acroform(row: dict[str, Any]) -> bool:
-    """Tier 2 can be worse than Tier 4 when AcroForm tags are prompt labels.
+# A Tier 2 read that maps fewer values than this is not a usable extraction:
+# the form's tags are prompt labels (Austin Peay 2007-08, 262 fields, none
+# mapped), or the PDF carries a stray form object with 0 to 3 fields and the
+# values are printed text (Georgetown 2007-08 to 2010-11, Houston-Downtown,
+# Baruch; #383 bucket 10). The worker sends such a file to Tier 4 and the
+# projection ranks this read below any other. One test, used by both.
+MIN_USABLE_TIER2_FIELDS = 5
 
-    These artifacts have many populated AcroForm fields, but almost none match
-    the selected schema. Keep the artifact for audit, but do not let producer
-    precedence make it the browser projection source when a usable layout
-    extraction exists for the same document.
+
+def tier2_stats_unusable(stats: Any) -> bool:
+    """True when a Tier 2 result's stats show fewer than MIN_USABLE_TIER2_FIELDS mapped values.
+    Stats without a mapped count say nothing and are not judged unusable."""
+    if not isinstance(stats, dict) or stats.get("schema_fields_populated") is None:
+        return False
+    try:
+        mapped_fields = int(stats.get("schema_fields_populated"))
+    except (TypeError, ValueError):
+        return False
+    return mapped_fields < MIN_USABLE_TIER2_FIELDS
+
+
+def artifact_is_unusable_label_acroform(row: dict[str, Any]) -> bool:
+    """Tier 2 can be worse than Tier 4: prompt-label tags, or an empty form.
+
+    Keep the artifact for audit, but do not let producer precedence make it
+    the browser projection source when a layout extraction exists for the
+    same document. See ``tier2_stats_unusable``.
     """
     if row.get("producer") != "tier2_acroform":
         return False
     notes = row.get("notes") or {}
     if not isinstance(notes, dict):
         return False
-    stats = notes.get("stats") or {}
-    if not isinstance(stats, dict):
-        return False
-    acroform_fields = int(stats.get("acroform_fields_total") or 0)
-    mapped_fields = int(stats.get("schema_fields_populated") or 0)
-    unmapped_fields = int(stats.get("unmapped_acroform_fields") or 0)
-    if acroform_fields < 50:
-        return False
-    if mapped_fields >= 5:
-        return False
-    return unmapped_fields >= int(acroform_fields * 0.8)
+    return tier2_stats_unusable(notes.get("stats"))
 
 
 def sort_base_candidates(
