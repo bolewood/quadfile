@@ -11,6 +11,7 @@ unchanged; pdfium is used only for the pages pypdf fails on.
 """
 from __future__ import annotations
 
+import logging
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -19,6 +20,27 @@ from typing import Optional, Union
 import pypdf
 
 PdfSource = Union[bytes, str, Path]
+
+# pypdf's layout mode logs "Rotated text discovered. ..." once per page that
+# has rotated text: hundreds of lines for some files. Its other warnings pass.
+# The count is kept so a caller can print one line per document instead.
+ROTATED_TEXT_LOGGER = "pypdf._text_extraction._layout_mode._fixed_width_page"
+
+
+class RotatedTextCounter(logging.Filter):
+    def __init__(self) -> None:
+        super().__init__()
+        self.count = 0
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.getMessage().startswith("Rotated text discovered."):
+            self.count += 1
+            return False
+        return True
+
+
+ROTATED_TEXT = RotatedTextCounter()
+logging.getLogger(ROTATED_TEXT_LOGGER).addFilter(ROTATED_TEXT)
 
 
 class PdfPageTexts:

@@ -167,9 +167,11 @@ Files, all in `host/`:
   finish heartbeat from the run's summary. A merge to `main` needs nothing
   else; a change to an image input builds a new image on the next run. A change to the wrapper
   itself takes effect on the run after the one that fetched it.
-- `quadfile-worker.service` and `quadfile-worker.timer`: one batch daily at
-  08:17 UTC, an hour before the workflow's schedule. `Persistent=true` runs a
-  missed batch after boot. On stop or timeout the wrapper gets SIGTERM and
+- `quadfile-worker.service` and `quadfile-worker.timer`: one batch every 4
+  hours at 17 past (00:17, 04:17, ... UTC). A batch stops itself within 100
+  minutes, so batches never meet; the workflow's 09:17 schedule falls inside
+  the 08:17 batch and finds the lease held. `Persistent=true` runs a missed
+  batch after boot. On stop or timeout the wrapper gets SIGTERM and
   runs `docker stop` (the container runs under the Docker daemon, outside the
   unit): the worker releases its lease, and the finish heartbeat says error.
   A signal before the worker starts lets the current step (git, a build)
@@ -180,12 +182,13 @@ Layout on the machine:
 | Path | Owner, mode | Holds |
 |---|---|---|
 | `/srv/quadfile/repo` | `quadfile`, 755 | A clone of this repository, detached at `origin/main` |
-| `/srv/quadfile/out` | `quadfile`, 750 | One folder per batch (`<UTC time>-schedule` or `-operator`) with `summary.json`, `worker.log` and `heartbeat.json`, kept 30 days |
+| `/srv/quadfile/out` | `quadfile`, 750 (group `quadfile` reads) | One folder per batch (`<UTC time>-schedule` or `-operator`) with `summary.json`, `worker.log` and `heartbeat.json`, kept 30 days |
 | `/srv/quadfile/etc` | `quadfile`, 700 | `worker.env`, mode 600 |
 
 `quadfile` is a system user with no login shell, in the `docker` group.
-Membership of `docker` is equivalent to root, so no interactive user should
-stay in it once setup is done.
+Membership of `docker` is equivalent to root, so no interactive user stays in
+it: operators run batches through sudo as `quadfile` (below), and read batch
+output as members of the `quadfile` group.
 
 `worker.env` holds `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (required),
 and `QUADFILE_REVALIDATE_URL` and `REVALIDATE_SECRET` (optional: school pages
@@ -226,10 +229,41 @@ journalctl -u quadfile-worker.service --since today
 ```
 
 Exit codes: the worker's own; 2 when the wrapper refuses (dirty checkout,
-env file, arguments, failed build); for the timer, 0 when another batch holds
-the machine's lock (1 for an operator batch). The heartbeat turns red when the
-worker exits non-zero, so the existing lamp and notifier report a failed
-batch, and the station's daily staleness alarm reports a missed one.
+env file, arguments, a non-default root under sudo, failed build); for the
+timer, 0 when another batch holds the machine's lock (1 for an operator
+batch). The heartbeat turns red when the worker exits non-zero, so the
+existing lamp and notifier report a failed batch. A guard hold (a document
+whose new extraction would lose fields, a headline row or a table, so the
+served one is kept) is a failure for that document but not for the run: the
+worker exits 0 when holds are its only failures, and the summary counts them
+in `held_count` (the workflow behaves the same). The lamp goes down after 10
+hours with no scheduled ok run, that is two missed batches.
+
+### Operator batches through sudo
+
+Operators are not in `docker`. They run the wrapper as `quadfile` through one
+sudoers rule that allows `build` and `run -- <worker arguments>` and nothing
+else (no `--root`, no `--host-label`, no `scheduled`):
+
+```
+# /etc/sudoers.d/quadfile-worker (mode 440; replace <operator>)
+<operator> ALL=(quadfile) NOPASSWD: /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py build, /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py run -- *
+```
+
+What keeps that from reaching more than a batch:
+
+- sudo resets the environment, so `QUADFILE_ROOT` and
+  `QUADFILE_WORKER_HOST_LABEL` do not pass; the rule has no `SETENV`.
+- Under sudo the wrapper refuses any root but `/srv/quadfile`, so the
+  checkout, the image built from it, the env file and the mounts are the ones
+  the service uses.
+- The worker arguments go to `worker.py` inside the container, after the
+  image name: they cannot add Docker options or mounts (tested with `-v`,
+  `--privileged`, `--mount`, `--network`, `--entrypoint` and `--env-file`).
+  Options the wrapper sets are refused.
+- The script and the checkout belong to `quadfile` (755): an operator cannot
+  change them. Whoever can merge to `main` can change what the next batch
+  runs, as for the timer.
 
 ### Setting up a machine
 
@@ -271,6 +305,22 @@ sudo systemctl enable --now quadfile-worker.timer
 
 The unit files are copies: after a change to them, install them again and
 run `systemctl daemon-reload`.
+
+Give each operator the sudoers rule above and read access to `out/`, then
+take them out of `docker` (it takes effect at their next login). Check the
+rule with `visudo` before it goes in place:
+
+```bash
+OP=<operator>
+W=/srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py
+printf '%s ALL=(quadfile) NOPASSWD: %s build, %s run -- *\n' "$OP" "$W" "$W" > /tmp/quadfile-worker.sudoers
+sudo visudo -cf /tmp/quadfile-worker.sudoers \
+  && sudo install -o root -g root -m 440 /tmp/quadfile-worker.sudoers /etc/sudoers.d/quadfile-worker
+rm -f /tmp/quadfile-worker.sudoers
+sudo visudo -c
+sudo usermod -aG quadfile "$OP"
+sudo gpasswd -d "$OP" docker
+```
 
 ## Usage
 

@@ -268,6 +268,15 @@ def is_failure_action(action: str) -> bool:
     return False
 
 
+def is_guard_hold(action: str) -> bool:
+    """A guard kept the served extraction (count, collapse, headline or table).
+
+    A hold is a failure for the document, and the ledger and the summary say
+    so, but not for the run: the job did its work and serves nothing worse.
+    """
+    return action.split(" (", 1)[0].endswith("_field_regression")
+
+
 def drain_extraction_statuses(include_failed: bool) -> list[str]:
     return ["extraction_pending", "failed"] if include_failed else ["extraction_pending"]
 
@@ -1244,8 +1253,14 @@ def mean_or_none(values: list[int]) -> float | None:
     return round(sum(values) / len(values), 2)
 
 
-def extraction_run_exit_code(failure_count: int) -> int:
-    return 1 if failure_count > 0 else 0
+def extraction_run_exit_code(failure_count: int, hold_count: int = 0) -> int:
+    """1 when a document failed for a reason other than a guard hold.
+
+    A hold alone leaves the exit code 0, so the job and its heartbeat stay ok:
+    otherwise every scheduled run that meets a held document turns the
+    station's lamp red. Holds are counted in the summary (held_count).
+    """
+    return 1 if failure_count - hold_count > 0 else 0
 
 
 def row_start_year(row: dict[str, Any]) -> int | None:
@@ -4322,6 +4337,7 @@ def lease_held_summary(
         "school": args.school,
         "processed_count": 0,
         "failure_count": 0,
+        "held_count": 0,
         "mean_fields": None,
         "low_field_docs": [],
         "review_docs": [],
@@ -4512,6 +4528,7 @@ def _process_documents(
             "low_field_threshold": args.low_field_threshold,
             "processed_count": 0,
             "failure_count": 0,
+            "held_count": 0,
             "mean_fields": None,
             "low_field_docs": [],
             "review_docs": [],
@@ -4557,6 +4574,7 @@ def _process_documents(
     low_field_docs: list[dict[str, Any]] = []
     review_docs: list[dict[str, Any]] = []
     failure_count = 0
+    hold_count = 0
     reclean_skip_count = 0
     stopped_early = False
     early_stop_cause: str | None = None
@@ -4657,6 +4675,7 @@ def _process_documents(
                 })
         failed = is_failure_action(outcome.action)
         failure_count += int(failed)
+        hold_count += int(failed and is_guard_hold(outcome.action))
         reclean_skipped = is_reclean_skip(outcome.action)
         reclean_skip_count += int(reclean_skipped)
         if (
@@ -4765,6 +4784,7 @@ def _process_documents(
         "low_field_threshold": args.low_field_threshold,
         "processed_count": processed_count,
         "failure_count": failure_count,
+        "held_count": hold_count,
         "mean_fields": mean_or_none(field_counts),
         "low_field_docs": low_field_docs,
         "review_docs": review_docs,
@@ -4796,7 +4816,7 @@ def _process_documents(
     )
     if hit_projection_error or not ledger_ok:
         return 2
-    return extraction_run_exit_code(failure_count)
+    return extraction_run_exit_code(failure_count, hold_count)
 
 
 if __name__ == "__main__":

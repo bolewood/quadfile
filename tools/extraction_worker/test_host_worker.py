@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -362,6 +363,23 @@ class PruneTest(unittest.TestCase):
         )
 
 
+class SudoTest(unittest.TestCase):
+    """Operators run batches as quadfile through sudo; nothing they pass may
+    change the checkout, the image, the mounts or the env file."""
+
+    def test_root_is_fixed_under_sudo(self):
+        qw.check_invocation(qw.DEFAULT_ROOT.resolve(), "owned", {"SUDO_USER": "op"})
+        qw.check_invocation(Path("/tmp/elsewhere"), "owned", {})
+        with self.assertRaises(qw.WrapperError):
+            qw.check_invocation(Path("/tmp/elsewhere"), "owned", {"SUDO_USER": "op"})
+
+    def test_host_label_is_a_plain_word(self):
+        for bad in ("", "Owned", "a b", "--privileged", "x=y", "a" * 33, "-v"):
+            with self.assertRaises(qw.WrapperError, msg=bad):
+                qw.check_invocation(qw.DEFAULT_ROOT.resolve(), bad, {})
+        qw.check_invocation(qw.DEFAULT_ROOT.resolve(), "owned-a", {})
+
+
 class RunBatchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -408,6 +426,34 @@ class RunBatchTest(unittest.TestCase):
         shell = FakeShell()
         self.assertEqual(self.main(["scheduled"], shell), 2)
         self.assertEqual(shell.calls, [])
+
+    def test_other_root_under_sudo_runs_nothing(self):
+        shell = FakeShell()
+        with mock.patch.dict(os.environ, {"SUDO_USER": "op"}):
+            self.assertEqual(self.main(["run", "--", "--limit", "5"], shell), 2)
+        self.assertEqual(shell.calls, [])
+
+    def test_run_arguments_cannot_change_docker_options(self):
+        plain = FakeShell()
+        self.assertEqual(self.main(["run", "--", "--limit", "5"], plain), 0)
+        hostile = FakeShell()
+        extra = ["--limit", "5", "-v", "/:/host", "--privileged", "--entrypoint", "sh",
+                 "--root", "/tmp/x", "--image", "evil:latest", "--mount", "type=bind,src=/,dst=/h",
+                 "--env-file", "/tmp/x.env", "-e", "SUPABASE_URL=x", "--network", "host"]
+        later = NOW + dt.timedelta(minutes=1)
+        self.assertEqual(qw.main(["--root", str(self.root), "run", "--", *extra], shell=hostile, now=lambda: later), 0)
+        image = next(t for t in plain.calls[7] if t.startswith(qw.IMAGE_REPO + ":"))
+        before = plain.calls[7][: plain.calls[7].index(image) + 1]
+        # The run name (container name, run directory) differs by the minute.
+        worker = [t.replace("081800Z", "081700Z").replace("081800z", "081700z") for t in hostile.calls[7]]
+        # Everything up to the image (mounts, env file, user, limits) is the
+        # same; the operator's tokens all follow worker.py, inside the container.
+        self.assertEqual(worker[: len(before)], before)
+        self.assertEqual(worker[len(before):len(before) + 2], ["python", "/repo/tools/extraction_worker/worker.py"])
+        self.assertEqual(worker[-len(extra):], extra)
+        self.assertEqual(hostile.kinds(), plain.kinds())
+        self.assertIn(f"{self.root.resolve() / 'repo'}:/repo:ro", before)
+        self.assertIn(f"{self.root.resolve() / 'etc/worker.env'}:{qw.CONTAINER_ENV}:ro", before)
 
     def test_refused_operator_arguments_run_nothing(self):
         shell = FakeShell()
@@ -571,14 +617,24 @@ class UnitFilesTest(unittest.TestCase):
         self.assertNotIn("Restart=", service)
         self.assertIn("KillMode=mixed", service)
 
-    def test_timer_runs_before_the_runner_schedule(self):
+    def test_timer_every_4_hours_fits_the_batch_and_the_lamp(self):
         timer = (HOST / "quadfile-worker.timer").read_text()
-        when = re.search(r"^OnCalendar=\*-\*-\* (\d\d):(\d\d):00 UTC$", timer, re.M)
+        when = re.search(r"^OnCalendar=\*-\*-\* 00/(\d+):(\d\d):00 UTC$", timer, re.M)
         self.assertIsNotNone(when)
-        workflow = (REPO / ".github/workflows/ops-extraction-worker.yml").read_text()
-        cron = re.search(r'cron: "(\d+) (\d+) \* \* \*"', workflow)
-        self.assertLess((int(when.group(1)), int(when.group(2))), (int(cron.group(2)), int(cron.group(1))))
+        every_hours = int(when.group(1))
+        self.assertEqual(every_hours, 4)
         self.assertIn("Persistent=true", timer)
+        # A batch stops itself before the next one starts.
+        deadline = int(qw.SCHEDULED_ARGS[qw.SCHEDULED_ARGS.index("--deadline-minutes") + 1])
+        self.assertLess(deadline, every_hours * 60)
+        # The lamp goes down only after two runs in a row are missing.
+        lamps = (REPO / "web/src/lib/pipeline-lamps.ts").read_text()
+        check = re.search(r"function extractionLamp[^{]*\{\s*if \(!scheduledOkWithin\(input, (\w+)\)\)", lamps)
+        self.assertIsNotNone(check)
+        hours = re.search(rf"const {check.group(1)} = (\d+) \* 60 \* 60 \* 1000;", lamps)
+        self.assertIsNotNone(hours)
+        self.assertGreaterEqual(int(hours.group(1)) * 60, 2 * every_hours * 60 + deadline)
+        self.assertLess(int(hours.group(1)), 3 * every_hours)
 
     def test_runner_workflow_keeps_the_lease(self):
         workflow = (REPO / ".github/workflows/ops-extraction-worker.yml").read_text()

@@ -3,7 +3,7 @@
 
 Runs as the ``quadfile`` system user, from the systemd timer or by hand:
 
-    quadfile_worker.py scheduled            # the daily drain (systemd timer)
+    quadfile_worker.py scheduled            # the drain, every 4 hours (systemd timer)
     quadfile_worker.py run -- --limit 5     # an operator batch; worker arguments after --
     quadfile_worker.py build                # update the checkout and build the image only
 
@@ -44,7 +44,7 @@ import threading
 import time
 import json
 from pathlib import Path
-from typing import Callable, Optional, Sequence
+from typing import Callable, Mapping, Optional, Sequence
 
 DEFAULT_ROOT = Path("/srv/quadfile")
 # "local/": built here, never pushed to any registry.
@@ -82,8 +82,9 @@ WRAPPER_OPTIONS = (
     "--run-url",
     "--no-bulk-reader-lease",
 )
-# The daily drain. The runner's schedule takes 5 documents; this machine is
-# about three times faster and has no 120-minute job cap.
+# The drain, every 4 hours (quadfile-worker.timer). The runner's daily schedule
+# takes 5 documents; this machine is about three times faster and has no
+# 120-minute job cap.
 SCHEDULED_ARGS = (
     "--limit",
     "25",
@@ -118,6 +119,26 @@ def image_tag(repo: Path) -> str:
 
 def image_name(tag: str) -> str:
     return f"{IMAGE_REPO}:{tag}"
+
+
+HOST_LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
+
+def check_invocation(root: Path, host_label: str, environ: Mapping[str, str]) -> None:
+    """Refuse what would let a sudo caller steer a batch.
+
+    An operator runs batches through sudo as quadfile (README, "Operator
+    batches through sudo"), and quadfile can run Docker. The sudoers rule
+    pins the command to `run -- ...` and `build`; this is the second check.
+    Under sudo the root must be the default, so the checkout, the image built
+    from it, the env file and the mounts are the ones the service uses. The
+    worker arguments go to worker.py inside the container, after the image
+    name, so they cannot add Docker options.
+    """
+    if not HOST_LABEL_RE.match(host_label):
+        raise WrapperError("the host label must be 1-32 lowercase letters, digits or hyphens")
+    if environ.get("SUDO_USER") and root != DEFAULT_ROOT.resolve():
+        raise WrapperError(f"under sudo the root must be {DEFAULT_ROOT}")
 
 
 def check_operator_args(args: Sequence[str]) -> None:
@@ -546,12 +567,17 @@ def main(
         help="Recorded in the lease holder; keep machine names out of it.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("scheduled", help="The daily drain.")
+    commands.add_parser("scheduled", help="The drain the timer runs every 4 hours.")
     run_parser = commands.add_parser("run", help="An operator batch; worker arguments after --.")
     run_parser.add_argument("worker_args", nargs=argparse.REMAINDER)
     commands.add_parser("build", help="Update the checkout and build the image; no batch.")
     options = parser.parse_args(argv)
     options.root = options.root.resolve()
+    try:
+        check_invocation(options.root, options.host_label, os.environ)
+    except WrapperError as exc:
+        say(str(exc))
+        return 2
     shell = shell or Shell()
 
     out_dir = options.root / "out"

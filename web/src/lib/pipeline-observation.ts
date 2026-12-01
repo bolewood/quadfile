@@ -219,10 +219,10 @@ const SEED_META: Array<{
   {
     station_id: "extraction_worker",
     display_name: "Extract",
-    cadence_label: "daily · pending drain",
+    cadence_label: "every 4h · pending drain",
     class: "daily_sla",
     on_board: true,
-    help: "After a file is archived, we pull the numbers out of it. The daily job stops after a handful of files or 25 minutes. Light green means that cap was reached and a few files are still waiting for the next run.",
+    help: "After a file is archived, we pull the numbers out of it. The job runs every four hours and stops after 25 files or 100 minutes. Light green means that cap was reached and a few files are still waiting for the next run.",
   },
   {
     station_id: "coverage_refresh",

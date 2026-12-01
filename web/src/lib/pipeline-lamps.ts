@@ -56,6 +56,8 @@ const EIGHT_HOURS_MS = 8 * 60 * 60 * 1000;
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const THIRTY_SIX_HOURS_MS = 36 * 60 * 60 * 1000;
+// The extraction drain runs every 4 hours: down after two runs in a row are missing.
+const TEN_HOURS_MS = 10 * 60 * 60 * 1000;
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
 const FORTY_DAYS_MS = 40 * 24 * 60 * 60 * 1000;
 const EIGHTEEN_MONTHS_MS = 18 * 30 * 24 * 60 * 60 * 1000;
@@ -105,7 +107,7 @@ function yearlyLamp(input: StationLampInput): Lamp {
 }
 
 function extractionLamp(input: StationLampInput): Lamp {
-  if (!scheduledOkWithin(input, THIRTY_SIX_HOURS_MS)) return "down";
+  if (!scheduledOkWithin(input, TEN_HOURS_MS)) return "down";
   const summary = input.lastScheduledSummary ?? {};
   const pending = Number(input.extractionPending ?? 0);
   const extracted = Number(summary.extracted ?? 0);

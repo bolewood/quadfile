@@ -161,7 +161,7 @@ describe("stationLamp", () => {
           stationId: "extraction_worker",
           class: "daily_sla",
           lastScheduledStatus: "ok",
-          lastScheduledFinishedAt: hoursAgo(20),
+          lastScheduledFinishedAt: hoursAgo(3),
           extractionPending: 84,
           lastScheduledSummary: {
             extracted: 5,
@@ -189,6 +189,22 @@ describe("stationLamp", () => {
         }),
       ),
     ).toBe("capped");
+  });
+
+  it("extraction with no scheduled ok run for 10 hours is down", () => {
+    const at = (hours: number) =>
+      stationLamp(
+        base({
+          stationId: "extraction_worker",
+          class: "daily_sla",
+          lastScheduledStatus: "ok",
+          lastScheduledFinishedAt: hoursAgo(hours),
+          extractionPending: 0,
+          lastScheduledSummary: { extracted: 3, failed: 0, pending_remaining: 0, stopped_reason: "complete" },
+        }),
+      );
+    expect(at(9.5)).toBe("ok");
+    expect(at(10.5)).toBe("down");
   });
 
   it("extraction extracted=0 with pending is late", () => {
