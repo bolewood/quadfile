@@ -32,7 +32,8 @@ class RecleanRoutingTests(unittest.TestCase):
             "id": "doc-2024-25",
             "school_id": "example-university",
             "cds_year": "2024-25",
-            "detected_year": "2024-25",
+            # No year yet: a run that got as far as year detection would write one.
+            "detected_year": None,
             "source_format": "pdf_flat",
         }
         done = ExtractionOutcome(action="tier_ran (100 fields)", refresh_projection=True)
@@ -44,7 +45,8 @@ class RecleanRoutingTests(unittest.TestCase):
             patch("worker.select_source_for_extraction",
                   side_effect=lambda _c, _d, art, data: worker.SourceSelectionResult(art, data)),
             patch("worker.detect_year_from_bytes", return_value="2024-25"),
-            patch("worker.write_detected_year"),
+            patch("worker.write_detected_year") as write_year,
+            patch("worker.fallback_year_for_unfiled_document", return_value=None),
             patch("worker.canonical_year_for_doc", return_value="2024-25"),
             patch("worker.resolve_schema_for_year", return_value=RESOLUTION),
             patch("worker.resolve_schema_for_form", side_effect=lambda r, *_a: r),
@@ -58,7 +60,7 @@ class RecleanRoutingTests(unittest.TestCase):
         ):
             outcome = extract_one(client=MagicMock(), doc=doc, schema_registry={}, dry_run=False, cell_maps={})
         return outcome, doc, dict(tier1=tier1, tier2=tier2, tier4=tier4, tier6=tier6,
-                                  write_metadata=write_metadata, mark_status=mark_status)
+                                  write_metadata=write_metadata, mark_status=mark_status, write_year=write_year)
 
     def test_reclean_skips_a_file_that_is_not_a_pdf(self):
         for sniffed in ("xlsx", "html", "pdf_fillable", "docx"):
@@ -70,10 +72,11 @@ class RecleanRoutingTests(unittest.TestCase):
                 call.assert_not_called()
             self.assertEqual(doc["source_format"], "pdf_flat")
 
-    def test_reclean_of_a_pdf_still_goes_to_tier4(self):
-        outcome, _doc, calls = self.run_extract("pdf_flat", reclean=True)
-        calls["tier4"].assert_called_once()
-        self.assertEqual(outcome.action, "tier_ran (100 fields)")
+    def test_reclean_of_a_flat_or_scanned_pdf_still_goes_to_tier4(self):
+        for sniffed in ("pdf_flat", "pdf_scanned"):
+            outcome, _doc, calls = self.run_extract(sniffed, reclean=True)
+            calls["tier4"].assert_called_once()
+            self.assertEqual(outcome.action, "tier_ran (100 fields)")
 
     def test_without_reclean_a_workbook_still_goes_to_tier1(self):
         outcome, doc, calls = self.run_extract("xlsx", reclean=False)
