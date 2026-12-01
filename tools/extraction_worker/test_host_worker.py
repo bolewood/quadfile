@@ -77,12 +77,11 @@ class FakeShell:
             out = self.leftovers
         return subprocess.CompletedProcess(command, code, out, "")
 
-    def start(self, command):
-        self.started.append(list(command))
-
-    def stream(self, command, log_path, *, env=None):
+    def stream(self, command, log_path, *, env=None, stop_requested=None, stop_command=None):
         self.calls.append(list(command))
         self.stream_env = env
+        self.stop_command = stop_command
+        self.stop_requested = stop_requested
         if self.summary is not None:
             run_dir = Path(next(t for t in command if t.endswith(":/out")).rsplit(":", 1)[0])
             (run_dir / "summary.json").write_text(json.dumps(self.summary))
@@ -233,6 +232,9 @@ class EnvFileTest(unittest.TestCase):
             "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k \n",
             "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=\n",
             "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k\nexport X=1\n",
+            "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k\nREVALIDATE_SECRET=a\x00b\n",
+            "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k\nREVALIDATE_SECRET=abc\"\n",
+            "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k\nREVALIDATE_SECRET=abc # note\n",
             'SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY="k" \n',
         ):
             self.write(text)
@@ -291,7 +293,7 @@ class CommandTest(unittest.TestCase):
         self.assertIn("QUADFILE_WORKER_HOST_LABEL=owned", command)
         self.assertEqual(command[command.index("--user") + 1], f"{os.getuid()}:{os.getgid()}")
         self.assertEqual(command[command.index("--label") + 1], qw.CONTAINER_LABEL)
-        image_at = command.index("quadfile-worker:0123456789ab")
+        image_at = command.index("local/quadfile-worker:0123456789ab")
         self.assertEqual(command[image_at + 1 :], ["python", "/repo/tools/extraction_worker/worker.py", "--limit", "5"])
         # Docker options all come before the image; none of these belong in a CPU batch.
         for absent in ("--gpus", "--network", "--privileged", "-it"):
@@ -429,9 +431,9 @@ class RunBatchTest(unittest.TestCase):
         kinds = shell.kinds()
         self.assertLess(kinds.index("docker build --pull=false"), kinds.index("worker"))
         tag = qw.image_tag(repo)
-        self.assertIn(["docker", "build", "--pull=false", "-t", f"quadfile-worker:{tag}", str(shell.build_context)], shell.calls)
-        self.assertIn(["docker", "image", "rm", "quadfile-worker:abcdefabcdef"], shell.calls)
-        self.assertNotIn(["docker", "image", "rm", "quadfile-worker:phase2-a9ab6c7"], shell.calls)
+        self.assertIn(["docker", "build", "--pull=false", "-t", f"local/quadfile-worker:{tag}", str(shell.build_context)], shell.calls)
+        self.assertIn(["docker", "image", "rm", "local/quadfile-worker:abcdefabcdef"], shell.calls)
+        self.assertNotIn(["docker", "image", "rm", "local/quadfile-worker:phase2-a9ab6c7"], shell.calls)
         self.assertFalse(any(c[:3] == ["docker", "image", "prune"] for c in shell.calls))
         self.assertEqual(
             shell.context_files,
@@ -468,6 +470,44 @@ class RunBatchTest(unittest.TestCase):
         self.assertLess(shell.calls.index(stop), shell.kinds().index("worker"))
         self.assertIn(f"label={qw.CONTAINER_LABEL}", shell.calls[shell.kinds().index("docker ps -q")])
 
+    def test_stop_wiring_for_the_worker(self):
+        shell = FakeShell()
+        self.assertEqual(self.main(["scheduled"], shell), 0)
+        worker = shell.calls[shell.kinds().index("worker")]
+        name = worker[worker.index("--name") + 1]
+        self.assertEqual(shell.stop_command, ["docker", "stop", "--time", str(qw.STOP_SECONDS), name])
+        self.assertFalse(shell.stop_requested())
+
+    def test_signal_before_the_worker_starts_runs_no_worker(self):
+        class Signalling(FakeShell):
+            def run(self, command, *, capture=False, env=None):
+                if command[:2] == ["git", "-C"] and command[3] == "fetch":
+                    os.kill(os.getpid(), 15)
+                return super().run(command, capture=capture, env=env)
+
+        shell = Signalling()
+        self.assertEqual(self.main(["scheduled"], shell), 128 + 15)
+        self.assertNotIn("worker", shell.kinds())
+        self.assertNotIn("heartbeat running", shell.kinds())
+
+    def test_fetch_failure_refuses(self):
+        class FailingFetch(FakeShell):
+            def run(self, command, *, capture=False, env=None):
+                result = super().run(command, capture=capture, env=env)
+                if command[:2] == ["git", "-C"] and command[3] == "fetch":
+                    result.returncode = 1
+                return result
+
+        shell = FailingFetch()
+        self.assertEqual(self.main(["scheduled"], shell), 2)
+        self.assertNotIn("worker", shell.kinds())
+
+    def test_build_command_builds_and_runs_nothing_else(self):
+        shell = FakeShell(image_present=True)
+        self.assertEqual(self.main(["build"], shell), 0)
+        self.assertEqual(shell.kinds(), ["git status", "git fetch", "git checkout", "git rev-parse",
+                                         "docker image inspect"])
+
     def test_old_runs_are_pruned(self):
         old = self.root / "out/20261020T081700Z-schedule"
         old.mkdir()
@@ -491,13 +531,33 @@ class ShellTest(unittest.TestCase):
             self.assertIn("ok", log.read_text())
             self.assertIn("end", log.read_text())
 
-    def test_signal_stops_the_container_once(self):
-        shell = FakeShell()
-        handler = qw._Interrupted(shell, "quadfile-worker-x")
+    def test_handler_only_records(self):
+        handler = qw.Interrupted()
+        self.assertFalse(handler)
         handler(15, None)
-        handler(2, None)
-        self.assertEqual(shell.started, [["docker", "stop", "--time", str(qw.STOP_SECONDS), "quadfile-worker-x"]])
-        self.assertEqual(handler.signal, 2)
+        self.assertTrue(handler)
+        self.assertEqual(handler.signal, 15)
+
+    def test_stop_request_runs_the_stop_command_from_the_loop(self):
+        class Recording(qw.Shell):
+            def __init__(self):
+                self.ran = []
+
+            def run(self, command, *, capture=False, env=None):
+                self.ran.append(list(command))
+                self.process.terminate()
+                return subprocess.CompletedProcess(command, 0, "", "")
+
+        shell = Recording()
+        with tempfile.TemporaryDirectory() as tmp:
+            code = shell.stream(
+                [sys.executable, "-c", "import time; print('started', flush=True); time.sleep(60)"],
+                Path(tmp) / "worker.log",
+                stop_requested=lambda: True,
+                stop_command=["docker", "stop", "x"],
+            )
+        self.assertEqual(shell.ran, [["docker", "stop", "x"]])
+        self.assertNotEqual(code, 0)
 
 
 class UnitFilesTest(unittest.TestCase):

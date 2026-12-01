@@ -172,6 +172,8 @@ Files, all in `host/`:
   missed batch after boot. On stop or timeout the wrapper gets SIGTERM and
   runs `docker stop` (the container runs under the Docker daemon, outside the
   unit): the worker releases its lease, and the finish heartbeat says error.
+  A signal before the worker starts lets the current step (git, a build)
+  finish and starts no worker.
 
 Layout on the machine:
 
@@ -189,7 +191,7 @@ stay in it once setup is done.
 and `QUADFILE_REVALIDATE_URL` and `REVALIDATE_SECRET` (optional: school pages
 are refreshed after a run when both are set). One `NAME=value` per line,
 without quotes: Docker passes quotes on as part of the value, so the wrapper
-refuses them, as it refuses spaces around a name or value and empty required
+refuses them, as it refuses spaces, control characters and empty required
 values. The file must belong to the user running the wrapper and have mode
 600. Errors name variables, never values. The worker reads the database pair
 from the file, mounted read-only; only the two revalidation values are put in

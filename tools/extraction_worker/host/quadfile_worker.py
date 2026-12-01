@@ -40,12 +40,15 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import json
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
 DEFAULT_ROOT = Path("/srv/quadfile")
-IMAGE_REPO = "quadfile-worker"
+# "local/": built here, never pushed to any registry.
+IMAGE_REPO = "local/quadfile-worker"
 TAG_RE = re.compile(r"^[0-9a-f]{12}$")
 RUN_DIR_RE = re.compile(r"^(\d{8}T\d{6}Z)-(schedule|operator)$")
 SAMPLE_PDF = "schemas/templates/cds_2025-26_template.pdf"
@@ -65,6 +68,9 @@ REQUIRED_ENV_NAMES = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
 # pair from the mounted file.
 ENVIRONMENT_NAMES = ("QUADFILE_REVALIDATE_URL", "REVALIDATE_SECRET")
 ENV_LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+# Values are single tokens (URLs, keys): no whitespace, quotes or control
+# characters. Docker would pass quotes on as part of the value.
+ENV_VALUE_RE = re.compile(r"^[^\s'\"\x00-\x1f\x7f]*$")
 CONTAINER_LABEL = "org.quadfile.worker=batch"
 STOP_SECONDS = 60
 # Options this wrapper sets itself; an operator may not pass them, or any
@@ -178,11 +184,10 @@ def check_env_file(path: Path, *, euid: Optional[int] = None) -> dict[str, str]:
         if not match:
             raise WrapperError(f"env file {path} line {number} is not NAME=value")
         name, value = match.groups()
-        if value != value.strip():
-            raise WrapperError(f"{name} in {path} has spaces around its value")
-        # docker --env-file would pass quotes on as part of the value.
-        if value[:1] in ("'", '"'):
-            raise WrapperError(f"{name} in {path} is quoted; write it without quotes")
+        if not ENV_VALUE_RE.match(value):
+            raise WrapperError(
+                f"{name} in {path} has spaces, quotes or control characters; write the bare value"
+            )
         values[name] = value
     missing = [name for name in REQUIRED_ENV_NAMES if not values.get(name)]
     if missing:
@@ -331,28 +336,53 @@ class Shell:
             env=env,
         )
 
-    def start(self, command: Sequence[str]) -> None:
-        """Start a command without waiting (safe from a signal handler)."""
-        subprocess.Popen(list(command), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def stream(
+        self, command: Sequence[str], log_path: Path, *, env: Optional[dict] = None,
+        stop_requested: Callable[[], bool] = lambda: False,
+        stop_command: Optional[Sequence[str]] = None,
+    ) -> int:
+        """Run, copying output to the log file and to stdout (journald).
 
-    def stream(self, command: Sequence[str], log_path: Path, *, env: Optional[dict] = None) -> int:
-        """Run, copying output to the log file and to stdout (journald)."""
+        Once ``stop_requested()`` is true, runs ``stop_command`` from this
+        loop (never from a signal handler), again after 5 s if it failed
+        (the container may not exist yet) or after STOP_SECONDS + 15 s if the
+        process is still running.
+        """
         with open(log_path, "a", encoding="utf-8") as log:
             process = subprocess.Popen(
                 list(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 encoding="utf-8", errors="replace", env=env,
             )
-            assert process.stdout is not None
-            for line in process.stdout:
-                log.write(line)
-                log.flush()
-                sys.stdout.write(line)
-                sys.stdout.flush()
-            return process.wait()
+            self.process = process
+
+            def copy() -> None:
+                assert process.stdout is not None
+                for line in process.stdout:
+                    log.write(line)
+                    log.flush()
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+
+            reader = threading.Thread(target=copy, daemon=True)
+            reader.start()
+            next_stop = 0.0
+            while True:
+                try:
+                    code = process.wait(timeout=1)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                if stop_command and stop_requested() and time.monotonic() >= next_stop:
+                    stopped = self.run(stop_command, capture=True).returncode == 0
+                    next_stop = time.monotonic() + (STOP_SECONDS + 15 if stopped else 5)
+            reader.join(timeout=10)
+            if process.stdout is not None:
+                process.stdout.close()
+            return code
 
 
 def say(message: str) -> None:
-    print(f"quadfile-worker: {message}", flush=True)
+    print(f"quadfile_worker: {message}", flush=True)
 
 
 def update_checkout(shell: Shell, repo: Path) -> str:
@@ -391,6 +421,9 @@ def build_context(repo: Path, into: Path) -> None:
 def ensure_image(shell: Shell, repo: Path, work_dir: Path, tag: str) -> None:
     if shell.run(["docker", "image", "inspect", image_name(tag)], capture=True).returncode == 0:
         return
+    # Build folders a killed batch left behind (we hold the lock).
+    for stale in work_dir.glob("build-*"):
+        shutil.rmtree(stale, ignore_errors=True)
     say(f"building {image_name(tag)} (about 10 minutes)")
     with tempfile.TemporaryDirectory(dir=work_dir, prefix="build-") as tmp:
         context = Path(tmp)
@@ -415,30 +448,30 @@ def stop_leftover_containers(shell: Shell) -> None:
         shell.run(["docker", "stop", "--time", str(STOP_SECONDS), *ids])
 
 
-class _Interrupted:
-    """On SIGTERM/SIGINT, stop the container (once) and remember the signal.
+class Interrupted:
+    """Records SIGTERM/SIGINT for the whole command; does nothing else.
 
-    The container runs under dockerd, not in this process tree, so killing
-    the docker CLI would leave it running. ``docker stop`` sends the worker
-    SIGTERM, which releases the lease, and kills it after STOP_SECONDS. The
-    wrapper keeps reading until the container is gone, then sends the error
-    heartbeat.
+    A step in progress (git, a build, a heartbeat) finishes; no worker starts
+    after the signal. While the worker runs, Shell.stream sees the flag and
+    runs ``docker stop``: the container runs under dockerd, not in this
+    process tree, so killing the docker CLI would leave it running. The
+    worker gets SIGTERM, releases its lease, and the finish heartbeat says
+    error.
     """
 
-    def __init__(self, shell: Shell, container: str) -> None:
-        self.shell = shell
-        self.container = container
+    def __init__(self) -> None:
         self.signal: Optional[int] = None
 
     def __call__(self, signum, _frame) -> None:
-        if self.signal is None:
-            self.shell.start(["docker", "stop", "--time", str(STOP_SECONDS), self.container])
         self.signal = signum
+
+    def __bool__(self) -> bool:
+        return self.signal is not None
 
 
 def run_batch(
     *, shell: Shell, root: Path, trigger: str, extra: Sequence[str], host_label: str,
-    now: Callable[[], dt.datetime],
+    now: Callable[[], dt.datetime], interrupted: Interrupted,
 ) -> int:
     repo, out_dir, env_file = root / "repo", root / "out", root / "etc/worker.env"
     args = worker_args(trigger, extra)
@@ -447,6 +480,9 @@ def run_batch(
     tag = image_tag(repo)
     ensure_image(shell, repo, out_dir, tag)
     stop_leftover_containers(shell)
+    if interrupted:
+        say("stopped before the batch started")
+        return 128 + interrupted.signal
 
     started = now()
     for old in old_run_dirs(out_dir, started):
@@ -458,29 +494,25 @@ def run_batch(
 
     common = dict(tag=tag, repo=repo, env_file=env_file, trigger=trigger)
     shell.run(heartbeat_command(status="running", **common))
-    container = f"quadfile-worker-{name.lower()}"
-    interrupted = _Interrupted(shell, container)
-    previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGINT)}
+    container = f"qf-batch-{name.lower()}"
     try:
-        try:
-            code = shell.stream(
-                worker_command(
-                    tag=tag, name=container, repo=repo, env_file=env_file, run_dir=run_dir,
-                    host_label=host_label, args=args, passed_names=sorted(passed),
-                ),
-                run_dir / "worker.log",
-                env={**os.environ, **passed},
-            )
-        except OSError as exc:
-            say(f"could not start docker: {exc.strerror}")
-            code = 127
-    finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
+        code = shell.stream(
+            worker_command(
+                tag=tag, name=container, repo=repo, env_file=env_file, run_dir=run_dir,
+                host_label=host_label, args=args, passed_names=sorted(passed),
+            ),
+            run_dir / "worker.log",
+            env={**os.environ, **passed},
+            stop_requested=lambda: bool(interrupted),
+            stop_command=["docker", "stop", "--time", str(STOP_SECONDS), container],
+        )
+    except OSError as exc:
+        say(f"could not start docker: {exc.strerror}")
+        code = 127
     (run_dir / "heartbeat.json").write_text(
         json.dumps(heartbeat_summary(run_dir / "summary.json")) + "\n", encoding="utf-8"
     )
-    failed = code != 0 or interrupted.signal is not None
+    failed = code != 0 or bool(interrupted)
     shell.run(
         heartbeat_command(
             status="error" if failed else "ok",
@@ -490,7 +522,7 @@ def run_batch(
         )
     )
     say(f"run {name} finished with exit code {code}")
-    if interrupted.signal is not None and code == 0:
+    if interrupted and code == 0:
         return 128 + interrupted.signal
     return code
 
@@ -534,6 +566,8 @@ def main(
         except BlockingIOError:
             say("another batch is running on this machine; nothing to do")
             return 0 if options.command == "scheduled" else 1
+        interrupted = Interrupted()
+        previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGINT)}
         try:
             if options.command == "build":
                 update_checkout(shell, options.root / "repo")
@@ -549,10 +583,14 @@ def main(
                 extra=extra,
                 host_label=options.host_label,
                 now=now,
+                interrupted=interrupted,
             )
         except WrapperError as exc:
             say(str(exc))
             return 2
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
 
 
 if __name__ == "__main__":
