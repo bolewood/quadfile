@@ -333,11 +333,19 @@ overrides:
     direct_archive_urls:
       - { url: https://irp.cornell.edu/wp-content/uploads/2026/04/CDS-Cornell-2025-2026.xlsx, year: "2025-26" }
       - { url: https://irp.dpb.cornell.edu/wp-content/uploads/2025/07/CDS-2024-2025-v6-print.pdf, year: "2024-25" }
+    pinned_archive_urls:
+      - { url: "https://irp.cornell.edu/wp-content/uploads/2025/03/CDS_2022-2023_Cornell-University-v8.xlsx", year: "2022-23" }
+      - { url: "https://irp.cornell.edu/wp-content/uploads/2022/05/CDS_2021-2022_V5.xlsx", year: "2021-22" }
+      - { url: "https://irp.cornell.edu/wp-content/uploads/2021/06/CDS_2020-2021_FINAL.xlsx", year: "2020-21" }
+      - { url: "https://irp.cornell.edu/wp-content/uploads/2020/05/CDS_2019-2020_FINAL.xlsx", year: "2019-20" }
+      - { url: "https://irp.cornell.edu/wp-content/uploads/2019/08/CDS_2018-2019_v6.xlsx", year: "2018-19" }
+      - { url: "https://irp.cornell.edu/wp-content/uploads/2018/05/CDS_2017-2018-v5.xlsx", year: "2017-18" }
     hosting_override:
       file_storage: same_origin
       cms: wordpress
       notes: >-
         Cornell posts recent CDS files on the IRP Common Data Set page.
+        Pinned 2026-12-01 (#369): the served extraction of each pinned year read this file, and its bytes were checked equal to the archived copy (sha256) on 2026-12-01. The document had been pointed at the same report in another format (or at one section). The pin makes the archive keep this file; the reconcile pass then marks the document extracted without re-reading it. 2017-18 to 2022-23 are the workbooks.
         Current 2025-26 is XLSX; 2024-25 was PDF. The old irp.dpb.cornell.edu
         host redirects from historical links and should still be accepted.
 
@@ -1082,3 +1090,62 @@ overrides:
         but are not linked from the current page. 2018-19 is section H
         (financial aid) only, 5 pages. No 2025-26 or 2017-18 file found
         (checked 2026-11-20). Two-year school, UNITID 207935.
+
+  # #369 served-source pins, 2026-12-01: the file each served extraction read.
+
+  - school_id: northern-michigan-university
+    browse_url: https://nmu.edu/institutionalresearch/common-data-set/
+    pinned_archive_urls:
+      - { url: "https://nmu.edu/institutionaleffectiveness/sites/institutionaleffectiveness/files/2024-07/NMU%20CDS%20-%202023-2024.pdf", year: "2023-24" }
+      - { url: "https://nmu.edu/institutionaleffectiveness/sites/institutionaleffectiveness/files/2023-08/CDS%202022-2023.pdf", year: "2022-23" }
+      - { url: "https://nmu.edu/institutionaleffectiveness/sites/institutionaleffectiveness/files/2022-04/CDS%202021-22.pdf", year: "2021-22" }
+      - { url: "https://nmu.edu/institutionaleffectiveness/sites/institutionaleffectiveness/files/d7files/IR_Web_Reporting/CDS/CDS_2020-2021.pdf", year: "2020-21" }
+      - { url: "https://nmu.edu/institutionaleffectiveness/sites/institutionaleffectiveness/files/d7files/IR_Web_Reporting/CDS/CDS_2019-2020.pdf", year: "2019-20" }
+      - { url: "https://nmu.edu/institutionaleffectiveness/sites/institutionaleffectiveness/files/d7files/IR_Web_Reporting/CDS/CDS_2018-2019_1.pdf", year: "2018-19" }
+      - { url: "https://nmu.edu/institutionaleffectiveness/sites/institutionaleffectiveness/files/d7files/IR_Web_Reporting/CDS/CDS_2017-2018_updated.pdf", year: "2017-18" }
+    hosting_override:
+      notes: >-
+        Pinned 2026-12-01 (#369): the served extraction of each pinned year read this file, and its bytes were checked equal to the archived copy (sha256) on 2026-12-01. The document had been pointed at the same report in another format (or at one section). The pin makes the archive keep this file; the reconcile pass then marks the document extracted without re-reading it. The pinned files are the PDFs.
+
+  - school_id: university-of-arkansas
+    browse_url: https://osai.uark.edu/datasets/cds/
+    pinned_archive_urls:
+      - { url: "https://osai.uark.edu/datasets/cds/cds22-23v4.xlsx", year: "2022-23" }
+      - { url: "https://osai.uark.edu/datasets/cds/cds21-22v7.xlsx", year: "2021-22" }
+      - { url: "https://osai.uark.edu/datasets/cds/cds20-21v4.xlsx", year: "2020-21" }
+      - { url: "https://osai.uark.edu/datasets/cds/cds19-20v3.xlsx", year: "2019-20" }
+      - { url: "https://osai.uark.edu/datasets/cds/cds18-19v3.xlsx", year: "2018-19" }
+      - { url: "https://osai.uark.edu/datasets/cds/cds17-18v3.xlsx", year: "2017-18" }
+    hosting_override:
+      notes: >-
+        Pinned 2026-12-01 (#369): the served extraction of each pinned year read this file, and its bytes were checked equal to the archived copy (sha256) on 2026-12-01. The document had been pointed at the same report in another format (or at one section). The pin makes the archive keep this file; the reconcile pass then marks the document extracted without re-reading it. The pinned files are the workbooks.
+
+  - school_id: university-of-maine-at-presque-isle
+    browse_url: https://umpi.edu/about/institutional-research/common-data-set/
+    pinned_archive_urls:
+      - { url: "https://www.umpi.edu/wp-content/uploads/2023/09/cds-2021-2022.xlsx", year: "2021-22" }
+    hosting_override:
+      notes: >-
+        Pinned 2026-12-01 (#369): the served extraction of each pinned year read this file, and its bytes were checked equal to the archived copy (sha256) on 2026-12-01. The document had been pointed at the same report in another format (or at one section). The pin makes the archive keep this file; the reconcile pass then marks the document extracted without re-reading it. The pinned files are the workbooks.
+
+  - school_id: university-of-north-carolina-at-charlotte
+    browse_url: https://ir.charlotte.edu/common-data-set/
+    pinned_archive_urls:
+      - { url: "https://ir.charlotte.edu/wp-content/uploads/sites/871/2024/06/CDS_2023-2024.pdf", year: "2023-24" }
+      - { url: "https://ir.charlotte.edu/wp-content/uploads/sites/871/2023/11/CDS_2021-2022.pdf", year: "2021-22" }
+      - { url: "https://ir.charlotte.edu/wp-content/uploads/sites/871/2023/11/CDS_2020-2021.pdf", year: "2020-21" }
+      - { url: "https://ir.charlotte.edu/wp-content/uploads/sites/871/2023/11/CDS-2019-2020_0.pdf", year: "2019-20" }
+      - { url: "https://ir.charlotte.edu/wp-content/uploads/sites/871/2023/11/CDS-2018-2019.pdf", year: "2018-19" }
+      - { url: "https://ir.charlotte.edu/wp-content/uploads/sites/871/2023/11/Common-Data-Set-2014-2015.pdf", year: "2014-15" }
+    hosting_override:
+      notes: >-
+        Pinned 2026-12-01 (#369): the served extraction of each pinned year read this file, and its bytes were checked equal to the archived copy (sha256) on 2026-12-01. The document had been pointed at the same report in another format (or at one section). The pin makes the archive keep this file; the reconcile pass then marks the document extracted without re-reading it. The pinned files are the PDFs.
+
+  - school_id: wayne-state-university
+    browse_url: https://irda.wayne.edu/institutional-research/cds/
+    pinned_archive_urls:
+      - { url: "https://irda.wayne.edu/common-data-set/cds-2023-2024-final.pdf", year: "2023-24" }
+      - { url: "https://irda.wayne.edu/common-data-set/cds-2022-2023-final.pdf", year: "2022-23" }
+    hosting_override:
+      notes: >-
+        Pinned 2026-12-01 (#369): the served extraction of each pinned year read this file, and its bytes were checked equal to the archived copy (sha256) on 2026-12-01. The document had been pointed at the same report in another format (or at one section). The pin makes the archive keep this file; the reconcile pass then marks the document extracted without re-reading it. The pinned files are the PDFs.
