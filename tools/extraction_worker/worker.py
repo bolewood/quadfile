@@ -3573,6 +3573,16 @@ def extract_one(
             f"stored={doc.get('source_format') or 'null'} detected={source_format}",
             flush=True,
         )
+    # A re-clean re-reads the stored Tier 4 conversion with today's cleaner;
+    # it never starts another tier. Nor can a file that is not a PDF stand in
+    # for the PDF a re-clean needs: it rebuilds the text layer from these
+    # bytes, and a workbook gives none (the #402 class). Northern Michigan
+    # 2024-25, a workbook now, was run through Tier 1 by a re-clean pass on
+    # 2026-12-01 (#574). Write nothing; the stored format stays.
+    if RECLEAN and source_format not in ("pdf_flat", "pdf_scanned"):
+        return extraction_no_project(
+            f"tier4_reclean_skipped (the current file is not a PDF: {source_format})"
+        )
     # Activity is built after extract_one returns. Preserve the byte-sniffed
     # route on the in-memory row when the database label was stale or null.
     doc["source_format"] = source_format

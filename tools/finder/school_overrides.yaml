@@ -1131,6 +1131,7 @@ overrides:
   - school_id: university-of-north-carolina-at-charlotte
     browse_url: https://ir.charlotte.edu/common-data-set/
     pinned_archive_urls:
+      - { url: "https://ir.charlotte.edu/wp-content/uploads/sites/871/2025/03/CDS_2024-2025.pdf", year: "2024-25" }
       - { url: "https://ir.charlotte.edu/wp-content/uploads/sites/871/2024/06/CDS_2023-2024.pdf", year: "2023-24" }
       - { url: "https://ir.charlotte.edu/wp-content/uploads/sites/871/2023/11/CDS_2021-2022.pdf", year: "2021-22" }
       - { url: "https://ir.charlotte.edu/wp-content/uploads/sites/871/2023/11/CDS_2020-2021.pdf", year: "2020-21" }
@@ -1140,6 +1141,7 @@ overrides:
     hosting_override:
       notes: >-
         Pinned 2026-12-01 (#369): the served extraction of each pinned year read this file, and its bytes were checked equal to the archived copy (sha256) on 2026-12-01. The document had been pointed at the same report in another format (or at one section). The pin makes the archive keep this file; the reconcile pass then marks the document extracted without re-reading it. The pinned files are the PDFs.
+        2024-25 pinned 2026-12-01 (#574): the school also posts the same report as a workbook laid out in its own sheets (not the template; Tier 1 reads 136 fields of it), and the document had settled on the workbook. The served extraction read this PDF (Excel's print of that workbook, 153 pages), but records the workbook's sha256, so #369's inventory did not list it. Bytes checked equal to the archived PDF (sha256 014c6155...) on 2026-12-01. Unlike the years above, the reconcile pass cannot match the served extraction to this file: one Tier 4 conversion of the PDF follows, run watched.
 
   - school_id: wayne-state-university
     browse_url: https://irda.wayne.edu/institutional-research/cds/
