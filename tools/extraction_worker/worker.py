@@ -81,6 +81,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import signal
 import sys
 import tempfile
 import time
@@ -4117,29 +4118,55 @@ def main() -> int:
             int(args.lease_ttl_minutes * 60),
         )
         if not lease.acquire():
+            if lease.failed:
+                # The database could not answer the lease check: no time to
+                # start a bulk read. Visible as a failed run.
+                if args.summary_json:
+                    write_run_summary(args.summary_json, lease_held_summary(args, client, lease))
+                lease.release()
+                return 2
             print(
                 f"Another run holds the bulk-reader lease ({lease.held_by}); "
                 "exiting without work.",
                 flush=True,
             )
             if args.summary_json:
-                write_run_summary(args.summary_json, lease_held_summary(args, lease.held_by))
+                write_run_summary(args.summary_json, lease_held_summary(args, client, lease))
             return 0
     memory_floor = MemoryFloor(
         args.db_memory_floor_mb,
         args.db_memory_wait_minutes * 60,
         lambda: read_db_mem_available_mb(url, key),
     )
+    # A cancelled CI job or a stopped service sends SIGTERM, which would skip
+    # the finally below and leave the lease held until it expires.
+    previous_sigterm = signal.getsignal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, _exit_on_sigterm)
     try:
         return _process_documents(args, client, lease, memory_floor)
     finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
         if lease is not None:
             lease.release()
 
 
-def lease_held_summary(args: argparse.Namespace, held_by: str | None) -> dict[str, Any]:
-    """Summary for a run that found the lease taken: no work, not an error."""
+def _exit_on_sigterm(signum: int, _frame: Any) -> None:
+    raise SystemExit(128 + signum)
+
+
+def lease_held_summary(
+    args: argparse.Namespace,
+    client: Client,
+    lease: BulkReaderLease,
+) -> dict[str, Any]:
+    """Summary for a run that did no work because of the lease: held by
+    another run (not an error) or not checkable (an error)."""
     now = utc_now_iso()
+    try:
+        pending_remaining = count_extraction_pending(client)
+    except Exception:
+        pending_remaining = 0
+    failed = lease.failed
     return with_heartbeat_fields({
         "started_at": now,
         "finished_at": now,
@@ -4156,10 +4183,12 @@ def lease_held_summary(args: argparse.Namespace, held_by: str | None) -> dict[st
         "reconcile_counts": {},
         "stopped_early": False,
         "early_stop_cause": None,
-        "bulk_reader_lease": "held_by_other",
-        "lease_held_by": held_by,
+        "bulk_reader_lease": "error" if failed else "held_by_other",
+        "lease_held_by": lease.held_by,
+        "db_memory_waits": 0,
         "documents": [],
-    }, stopped_reason="complete", extracted=0, failed=0, pending_remaining=0)
+    }, stopped_reason="error" if failed else "complete", extracted=0, failed=0,
+        pending_remaining=pending_remaining)
 
 
 def _process_documents(
@@ -4394,10 +4423,26 @@ def _process_documents(
             stopped_early = True
             break
         guard_stop = None
-        if lease is not None and not lease.renew():
-            guard_stop = "lease_lost"
-        elif not memory_floor.wait():
+        budget = (deadline - utc_now()).total_seconds() if deadline is not None else None
+        memory = memory_floor.wait(
+            budget_seconds=budget,
+            keep_alive=lease.renew if lease is not None else None,
+        )
+        if memory == "low":
             guard_stop = "db_memory_low"
+        elif memory == "stopped":
+            guard_stop = "lease_lost"
+        elif deadline is not None and utc_now() >= deadline:
+            print(
+                f"Deadline reached ({args.deadline_minutes:g} min) during the "
+                "database health check; stopping gracefully.",
+                flush=True,
+            )
+            stopped_early = True
+            break
+        elif lease is not None and not lease.renew():
+            # Renewed right before the document so it starts with a full TTL.
+            guard_stop = "lease_lost"
         if guard_stop:
             remaining = len(docs) - (i - 1)
             print(

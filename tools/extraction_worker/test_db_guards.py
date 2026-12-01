@@ -42,6 +42,7 @@ class FakeLeaseStore:
     def __init__(self, holder: str | None = None, fail: Exception | None = None) -> None:
         self.holder = holder
         self.fail = fail
+        self.fail_acquire_after: int | None = None
         self.calls: list[tuple[str, dict]] = []
         self.steal_after_calls: int | None = None
 
@@ -51,6 +52,9 @@ class FakeLeaseStore:
         def execute():
             if self.fail is not None:
                 raise self.fail
+            if (self.fail_acquire_after is not None and name == "acquire_worker_lease"
+                    and len(self.calls) > self.fail_acquire_after):
+                raise TimeoutError("read timed out")
             if self.steal_after_calls is not None and len(self.calls) > self.steal_after_calls:
                 self.holder = "operator:local:thief"
             if name == "acquire_worker_lease":
@@ -82,6 +86,17 @@ class ReadMetricsTests(unittest.TestCase):
         self.assertEqual(seen["url"], "https://x.supabase.co/customer/v1/privileged/metrics")
         self.assertTrue(seen["auth"].startswith("Basic "))
 
+    def test_strict_metric_line(self) -> None:
+        def body(text):
+            return lambda request, timeout: SimpleNamespace(read=lambda: text.encode())
+
+        self.assertEqual(read_db_mem_available_mb(
+            "https://x", "k", opener=body("node_memory_MemAvailable_bytes 4.194304e+08 1733000000000\n")), 400.0)
+        self.assertIsNone(read_db_mem_available_mb(
+            "https://x", "k", opener=body("node_memory_MemAvailable_bytes NaN\n")))
+        self.assertIsNone(read_db_mem_available_mb(
+            "https://x", "k", opener=body("node_memory_MemAvailable_bytes_total 5\n")))
+
     def test_unreadable_metrics_give_none(self) -> None:
         def failing(request, timeout):
             raise OSError("down")
@@ -104,32 +119,49 @@ class MemoryFloorTests(unittest.TestCase):
 
     def test_above_floor_goes_on_without_waiting(self) -> None:
         guard, clock, _ = self.floor([500.0])
-        self.assertTrue(guard.wait())
+        self.assertEqual(guard.wait(), "ok")
         self.assertEqual(clock.sleeps, [])
         self.assertEqual(guard.waits, 0)
 
     def test_waits_until_memory_recovers(self) -> None:
         guard, clock, logs = self.floor([300.0, 350.0, 420.0])
-        self.assertTrue(guard.wait())
+        self.assertEqual(guard.wait(), "ok")
         self.assertEqual(clock.sleeps, [45, 45])
         self.assertEqual(guard.waits, 1)
         self.assertIn("recovered", logs[-1])
 
-    def test_stops_when_memory_stays_low(self) -> None:
-        guard, clock, logs = self.floor([300.0] * 100, max_wait=180)
-        self.assertFalse(guard.wait())
-        self.assertEqual(clock.now, 180)
+    def test_stops_when_memory_stays_low_without_overshooting(self) -> None:
+        guard, clock, logs = self.floor([300.0] * 100, max_wait=100)
+        self.assertEqual(guard.wait(), "low")
+        self.assertEqual(clock.sleeps, [45, 45, 10])
         self.assertIn("stopping", logs[-1])
 
-    def test_unreadable_metrics_do_not_block(self) -> None:
+    def test_unreadable_metrics_at_the_start_do_not_block(self) -> None:
         guard, clock, logs = self.floor([None, None])
-        self.assertTrue(guard.wait())
-        self.assertTrue(guard.wait())
+        self.assertEqual(guard.wait(), "ok")
+        self.assertEqual(guard.wait(), "ok")
         self.assertEqual(len(logs), 1)
+
+    def test_unreadable_metrics_after_a_low_reading_keep_waiting(self) -> None:
+        # A host short of memory may also answer the metrics call badly.
+        guard, clock, _ = self.floor([300.0, None, None, 420.0])
+        self.assertEqual(guard.wait(), "ok")
+        self.assertEqual(clock.sleeps, [45, 45, 45])
+
+    def test_wait_is_capped_by_the_run_budget(self) -> None:
+        guard, clock, _ = self.floor([300.0] * 100)
+        self.assertEqual(guard.wait(budget_seconds=60), "low")
+        self.assertEqual(clock.now, 60)
+
+    def test_keep_alive_failure_stops_the_wait(self) -> None:
+        guard, clock, _ = self.floor([300.0] * 100)
+        calls = []
+        self.assertEqual(guard.wait(keep_alive=lambda: calls.append(1) or len(calls) < 2), "stopped")
+        self.assertEqual(len(calls), 2)
 
     def test_floor_zero_turns_the_check_off(self) -> None:
         guard, _, _ = self.floor([], floor_mb=0)
-        self.assertTrue(guard.wait())
+        self.assertEqual(guard.wait(), "ok")
 
     def test_logs_carry_no_memory_figures(self) -> None:
         # GitHub workflow logs are public.
@@ -162,8 +194,31 @@ class LeaseTests(unittest.TestCase):
         lease.release()
         self.assertEqual(len(store.calls), 1)  # nothing to release
 
+    def test_timeouts_are_retried_then_end_the_run_without_work(self) -> None:
+        store = FakeLeaseStore(fail=TimeoutError("read timed out"))
+        lease = BulkReaderLease(store, "operator:local:a", 1800, log=lambda _: None, sleep=lambda _: None)
+        self.assertFalse(lease.acquire())
+        self.assertEqual(lease.state(), "error")
+        self.assertEqual(len(store.calls), 3)
+        store.fail = None
+        lease.release()  # the first call may have created the row
+        self.assertEqual(store.calls[-1][0], "release_worker_lease")
+
+    def test_renewal_failures_past_expiry_lose_the_lease(self) -> None:
+        clock = FakeClock()
+        store = FakeLeaseStore()
+        lease = BulkReaderLease(store, "operator:local:a", 60, log=lambda _: None,
+                                sleep=clock.sleep, clock=clock.clock)
+        self.assertTrue(lease.acquire())
+        store.fail_acquire_after = 1
+        clock.now = 30
+        self.assertTrue(lease.renew())   # failed, but still inside the TTL
+        clock.now = 61
+        self.assertFalse(lease.renew())
+        self.assertEqual(lease.state(), "lost")
+
     def test_missing_rpc_fails_open(self) -> None:
-        store = FakeLeaseStore(fail=RuntimeError("PGRST202 function not found"))
+        store = FakeLeaseStore(fail=RuntimeError("{'code': 'PGRST202', 'message': 'Could not find the function public.acquire_worker_lease'}"))
         lease = BulkReaderLease(store, "operator:local:a", 1800, log=lambda _: None)
         self.assertTrue(lease.acquire())
         self.assertEqual(lease.state(), "unavailable")
@@ -178,6 +233,12 @@ class LeaseTests(unittest.TestCase):
         self.assertEqual(lease.held_by, "operator:local:thief")
         lease.release()
         self.assertEqual(store.holder, "operator:local:thief")
+
+    def test_long_host_label_keeps_the_random_suffix(self) -> None:
+        a = lease_holder_label("operator", {"QUADFILE_WORKER_HOST_LABEL": "x" * 300})
+        b = lease_holder_label("operator", {"QUADFILE_WORKER_HOST_LABEL": "x" * 300})
+        self.assertLessEqual(len(a), 200)
+        self.assertNotEqual(a, b)
 
     def test_holder_label_has_no_hostname(self) -> None:
         self.assertTrue(lease_holder_label("schedule", {"GITHUB_RUN_ID": "42"}).startswith("schedule:gha-42:"))
@@ -287,6 +348,27 @@ class MainGuardIntegrationTests(unittest.TestCase):
         self.assertEqual(summary["early_stop_cause"], "db_memory_low")
         self.assertEqual(finalized[0]["summary"]["stopped_reason"], "deadline")
         self.assertIsNone(client.holder)  # released even on a guard stop
+
+    def test_lease_check_failure_exits_2_without_work(self) -> None:
+        client = FakeMainClientWithLease([DOC])
+        client.fail_acquire_after = 0
+        with patch("db_guards.time.sleep", lambda _s: None):
+            code, finalized, extracted, summary = self.run_main(client, lambda *_: 900.0)
+        self.assertEqual(code, 2)
+        self.assertEqual(extracted, [])
+        self.assertEqual(finalized, [])
+        self.assertEqual(summary["bulk_reader_lease"], "error")
+        self.assertEqual(summary["stopped_reason"], "error")
+
+    def test_lease_is_renewed_after_a_memory_wait(self) -> None:
+        client = FakeMainClientWithLease([DOC])
+        readings = iter([100.0, 900.0])
+        code, _, extracted, _ = self.run_main(client, lambda *_: next(readings))
+        self.assertEqual(code, 0)
+        self.assertEqual(extracted, [DOC["id"]])
+        names = [c[0] for c in client.calls]
+        # take, renew during the wait, renew before the document, release
+        self.assertEqual(names, ["acquire_worker_lease"] * 3 + ["release_worker_lease"])
 
     def test_no_lease_switch_skips_the_rpcs(self) -> None:
         client = FakeMainClientWithLease([DOC])

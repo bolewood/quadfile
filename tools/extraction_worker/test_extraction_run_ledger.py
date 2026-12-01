@@ -379,7 +379,8 @@ class ExtractionLedgerMainIntegrationTests(unittest.TestCase):
             with (
                 patch(
                     "sys.argv",
-                    ["worker.py", "--env", f"{tmp}/.env", *extra_args],
+                    # The lease has its own tests (test_db_guards.py).
+                    ["worker.py", "--env", f"{tmp}/.env", "--no-bulk-reader-lease", *extra_args],
                 ),
                 # These tests exercise the ledger, not the lock check. CI
                 # installs tools/ci-requirements.txt, not the worker lock, so

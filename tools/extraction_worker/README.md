@@ -102,23 +102,31 @@ Every run that processes documents, on any machine, uses two guards from
 
 - **Health check.** Before each document the worker reads the database
   host's available memory from the project's metrics endpoint. Below
-  `--db-memory-floor-mb` it waits, checking every 45 seconds; if the host
-  stays low for `--db-memory-wait-minutes` it stops gracefully. The rest of
-  the documents keep their status for the next run, the summary says
+  `--db-memory-floor-mb` it waits, checking every 45 seconds and renewing the
+  lease meanwhile; if the host stays low for `--db-memory-wait-minutes` (or
+  until the run's `--deadline-minutes`) it stops gracefully. The rest of the
+  documents keep their status for the next run, the summary says
   `early_stop_cause: db_memory_low`, and the ledger records the stop as
   `deadline`. `--db-memory-floor-mb 0` turns the check off.
 - **One bulk reader at a time.** The run takes the `bulk_reader` lease in
-  `public.worker_leases` at start, renews it before each document and
-  releases it at the end. A run that finds the lease held exits 0 without
-  work and writes a summary with `bulk_reader_lease: held_by_other`. A crashed
-  run's lease expires after `--lease-ttl-minutes` (default 30). The holder is
-  `<trigger>:gha-<run id>`, `<trigger>:host-<QUADFILE_WORKER_HOST_LABEL>` or
-  `<trigger>:local`, never a hostname. `--no-bulk-reader-lease` skips it.
-  Other scripts that bulk-read `cds_artifacts` should take the same lease.
+  `public.worker_leases` at start, renews it during waits and right before
+  each document, and releases it at the end (also on SIGTERM). A run that
+  finds the lease held exits 0 without work and writes a summary with
+  `bulk_reader_lease: held_by_other`. A crashed run's lease expires after
+  `--lease-ttl-minutes` (default 30). The holder is `<trigger>:gha-<run id>`,
+  `<trigger>:host-<QUADFILE_WORKER_HOST_LABEL>` or `<trigger>:local`, never a
+  hostname. `--no-bulk-reader-lease` skips it. Other scripts that bulk-read
+  `cds_artifacts` should take the same lease.
 
-Both fail open: if the metrics cannot be read, or the lease functions are not
-deployed yet, the run continues and the summary says so
-(`bulk_reader_lease: unavailable`).
+What happens when a guard itself fails:
+
+- Metrics unreadable when a document starts: the run continues (said once in
+  the log). Unreadable after a low reading: it keeps waiting.
+- Lease functions not deployed (before the migration is applied): the run
+  continues with `bulk_reader_lease: unavailable`.
+- Lease call failing for another reason (timeout, 5xx): retried twice, then
+  the run exits 2 without work (`bulk_reader_lease: error`). Renewals that
+  fail past the lease's expiry stop the run (`lease_lost`).
 
 ## Usage
 
