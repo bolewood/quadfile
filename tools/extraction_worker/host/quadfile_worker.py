@@ -82,7 +82,7 @@ WRAPPER_OPTIONS = (
     "--run-url",
     "--no-bulk-reader-lease",
 )
-# The drain, every 4 hours (quadfile-worker.timer). The runner's daily schedule
+# The drain, every 4 hours (the systemd timer). The runner's daily schedule
 # takes 5 documents; this machine is about three times faster and has no
 # 120-minute job cap.
 SCHEDULED_ARGS = (
