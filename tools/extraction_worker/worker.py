@@ -4112,6 +4112,11 @@ def main() -> int:
             write=args.write,
         )
 
+    memory_floor = MemoryFloor(
+        args.db_memory_floor_mb,
+        args.db_memory_wait_minutes * 60,
+        lambda: read_db_mem_available_mb(url, key),
+    )
     lease: BulkReaderLease | None = None
     if not args.no_bulk_reader_lease:
         lease = BulkReaderLease(
@@ -4119,13 +4124,19 @@ def main() -> int:
             lease_holder_label(args.trigger),
             int(args.lease_ttl_minutes * 60),
         )
-        if not lease.acquire():
+    # A cancelled CI job or a stopped service sends SIGTERM, which would skip
+    # the finally below and leave the lease held until it expires. Installed
+    # before the lease is taken and restored after it is released.
+    previous_sigterm = signal.getsignal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, _exit_on_sigterm)
+    try:
+        if lease is not None and not lease.acquire():
             if lease.failed:
                 # The database could not answer the lease check: no time to
                 # start a bulk read. Visible as a failed run.
+                lease.release()
                 if args.summary_json:
                     write_run_summary(args.summary_json, lease_held_summary(args, client, lease))
-                lease.release()
                 return 2
             print(
                 f"Another run holds the bulk-reader lease ({lease.held_by}); "
@@ -4135,21 +4146,11 @@ def main() -> int:
             if args.summary_json:
                 write_run_summary(args.summary_json, lease_held_summary(args, client, lease))
             return 0
-    memory_floor = MemoryFloor(
-        args.db_memory_floor_mb,
-        args.db_memory_wait_minutes * 60,
-        lambda: read_db_mem_available_mb(url, key),
-    )
-    # A cancelled CI job or a stopped service sends SIGTERM, which would skip
-    # the finally below and leave the lease held until it expires.
-    previous_sigterm = signal.getsignal(signal.SIGTERM)
-    signal.signal(signal.SIGTERM, _exit_on_sigterm)
-    try:
         return _process_documents(args, client, lease, memory_floor)
     finally:
-        signal.signal(signal.SIGTERM, previous_sigterm)
         if lease is not None:
             lease.release()
+        signal.signal(signal.SIGTERM, previous_sigterm)
 
 
 def _exit_on_sigterm(signum: int, _frame: Any) -> None:
@@ -4164,11 +4165,14 @@ def lease_held_summary(
     """Summary for a run that did no work because of the lease: held by
     another run (not an error) or not checkable (an error)."""
     now = utc_now_iso()
-    try:
-        pending_remaining = count_extraction_pending(client)
-    except Exception:
-        pending_remaining = 0
     failed = lease.failed
+    pending_remaining = 0
+    if not failed:
+        # Not when the database just failed to answer the lease check.
+        try:
+            pending_remaining = count_extraction_pending(client)
+        except Exception:
+            pending_remaining = 0
     return with_heartbeat_fields({
         "started_at": now,
         "finished_at": now,
@@ -4188,6 +4192,7 @@ def lease_held_summary(
         "bulk_reader_lease": "error" if failed else "held_by_other",
         "lease_held_by": lease.held_by,
         "db_memory_waits": 0,
+        "pending_remaining_known": not failed,
         "documents": [],
     }, stopped_reason="error" if failed else "complete", extracted=0, failed=0,
         pending_remaining=pending_remaining)
@@ -4434,9 +4439,7 @@ def _process_documents(
             budget_seconds=budget,
             keep_alive=lease.renew if lease is not None else None,
         )
-        if memory == "low":
-            guard_stop = "db_memory_low"
-        elif memory == "stopped":
+        if memory == "stopped":
             guard_stop = "lease_lost"
         elif deadline is not None and utc_now() >= deadline:
             print(
@@ -4446,6 +4449,8 @@ def _process_documents(
             )
             stopped_early = True
             break
+        elif memory == "low":
+            guard_stop = "db_memory_low"
         elif lease is not None and not lease.renew():
             # Renewed right before the document so it starts with a full TTL.
             guard_stop = "lease_lost"

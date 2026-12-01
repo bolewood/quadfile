@@ -148,6 +148,18 @@ class MemoryFloorTests(unittest.TestCase):
         self.assertEqual(guard.wait(), "ok")
         self.assertEqual(clock.sleeps, [45, 45, 45])
 
+    def test_slow_reads_count_against_the_budget(self) -> None:
+        clock = FakeClock()
+
+        def slow_low_read():
+            clock.now += 15
+            return 300.0
+
+        guard = MemoryFloor(380, 1800, slow_low_read, poll_seconds=45,
+                            sleep=clock.sleep, clock=clock.clock, log=lambda _: None)
+        self.assertEqual(guard.wait(budget_seconds=10), "low")
+        self.assertEqual(clock.sleeps, [])
+
     def test_wait_is_capped_by_the_run_budget(self) -> None:
         guard, clock, _ = self.floor([300.0] * 100)
         self.assertEqual(guard.wait(budget_seconds=60), "low")
@@ -211,11 +223,27 @@ class LeaseTests(unittest.TestCase):
                                 sleep=clock.sleep, clock=clock.clock)
         self.assertTrue(lease.acquire())
         store.fail_acquire_after = 1
-        clock.now = 30
-        self.assertTrue(lease.renew())   # failed, but still inside the TTL
-        clock.now = 61
-        self.assertFalse(lease.renew())
+        clock.now = 20
+        self.assertTrue(lease.renew())   # failed, but most of the TTL is left
+        clock.now = 31
+        self.assertFalse(lease.renew())  # failed with under half left
         self.assertEqual(lease.state(), "lost")
+        store.fail_acquire_after = None
+        lease.release()                  # the failed call may have extended it
+        self.assertEqual(store.calls[-1][0], "release_worker_lease")
+
+    def test_refused_lease_is_not_released(self) -> None:
+        store = FakeLeaseStore(holder="schedule:gha-1:ffff")
+        lease = BulkReaderLease(store, "operator:local:a", 1800, log=lambda _: None)
+        self.assertFalse(lease.acquire())
+        lease.release()
+        self.assertEqual([c[0] for c in store.calls], ["acquire_worker_lease"])
+
+    def test_error_text_containing_digits_is_not_a_missing_function(self) -> None:
+        store = FakeLeaseStore(fail=TimeoutError("connect to 10.0.0.1:42883 timed out"))
+        lease = BulkReaderLease(store, "operator:local:a", 1800, log=lambda _: None, sleep=lambda _: None)
+        self.assertFalse(lease.acquire())
+        self.assertEqual(lease.state(), "error")
 
     def test_missing_rpc_fails_open(self) -> None:
         store = FakeLeaseStore(fail=RuntimeError("{'code': 'PGRST202', 'message': 'Could not find the function public.acquire_worker_lease'}"))
