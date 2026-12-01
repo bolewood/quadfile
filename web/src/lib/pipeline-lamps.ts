@@ -56,9 +56,10 @@ const EIGHT_HOURS_MS = 8 * 60 * 60 * 1000;
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const THIRTY_SIX_HOURS_MS = 36 * 60 * 60 * 1000;
-// The extraction drain runs every 4 hours. One missed run plus a long next
-// batch finishes about 10 hours after the last ok one; two missed runs leave
-// 12 hours. Down at 11.
+// The extraction drain runs every 4 hours. One missed run followed by a long
+// batch finishes about 10 hours after the last ok one, so it stays up. Down
+// at 11 hours: about two missed runs (measured from when the last ok batch
+// finished, so a long batch before them can stretch that to three).
 const ELEVEN_HOURS_MS = 11 * 60 * 60 * 1000;
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
 const FORTY_DAYS_MS = 40 * 24 * 60 * 60 * 1000;

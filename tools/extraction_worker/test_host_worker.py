@@ -688,7 +688,7 @@ class UnitFilesTest(unittest.TestCase):
         hours = re.search(rf"const {check.group(1)} = (\d+) \* 60 \* 60 \* 1000;", lamps)
         self.assertIsNotNone(hours)
         # One missed run plus a long batch (deadline, the last document, an
-        # image build) stays up; two missed runs go down.
+        # image build) stays up; under three intervals, so missed runs show.
         self.assertGreaterEqual(int(hours.group(1)) * 60, 2 * every_hours * 60 + deadline + 30)
         self.assertLess(int(hours.group(1)), 3 * every_hours)
 

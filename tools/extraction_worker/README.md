@@ -238,8 +238,9 @@ served one is kept) is a failure for that document but not for the run: the
 worker exits 0 when holds are its only failures, and the summary counts them
 in `held_count` (the workflow behaves the same). A run that extracted nothing
 while files wait shows late (amber), whether its documents were held or it hit
-its cap. The lamp goes down after 11 hours with no scheduled ok run: one
-missed batch is tolerated, two are not.
+its cap. The lamp goes down after 11 hours with no scheduled ok run (measured
+from when the last ok batch finished): one missed batch followed by a long
+one stays up, and about two missed batches turn it down.
 
 ### Operator batches through sudo
 
