@@ -1,0 +1,27 @@
+# One bounded extraction batch on an owned machine (#574). Started by
+# quadfile-worker.timer; nothing stays running between batches.
+# Install: see "Running on an owned machine" in tools/extraction_worker/README.md.
+[Unit]
+Description=Quadfile extraction worker: one bounded batch
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=quadfile
+Group=quadfile
+Environment=HOME=/srv/quadfile
+Environment=QUADFILE_ROOT=/srv/quadfile
+ExecStart=/usr/bin/python3 /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py scheduled
+# The worker stops itself before --deadline-minutes 100; this only fires on a hang.
+TimeoutStartSec=3h
+# On stop or timeout, SIGTERM goes to the wrapper only: it runs `docker stop`
+# (the container lives under dockerd, outside this unit), waits for the worker
+# to release its lease, and sends the error heartbeat.
+KillMode=mixed
+TimeoutStopSec=150
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes

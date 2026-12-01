@@ -1,0 +1,13 @@
+# Daily drain on an owned machine (#574). 08:17 UTC, an hour before the GitHub
+# runner's 09:17 schedule: during the burn-in the runner then finds the
+# bulk_reader lease held, or nothing left to do. Persistent=true runs a missed
+# drain after boot.
+[Unit]
+Description=Daily Quadfile extraction drain
+
+[Timer]
+OnCalendar=*-*-* 08:17:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

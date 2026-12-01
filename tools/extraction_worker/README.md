@@ -23,6 +23,7 @@ This is the M2 half of the pipeline. M1 (discovery) archives the source bytes; M
 | `pdf_text.py` | Per-page PDF text with a pdfium fallback when pypdf cannot read a page, so a PDF with a good text layer is not sniffed as scanned. |
 | `source_metadata.py` | Captures embedded source-file metadata (PDF `/CreationDate`, `/ModDate`, `/Producer`; XLSX `dcterms`) that the worker persists to `cds_documents`. |
 | `dependency_check.py` | Startup guard: exits unless the venv matches `requirements.lock` (override with `--allow-dependency-drift`). |
+| `host/` | Running the worker on an owned machine: the image's `Dockerfile` and build-time `warmup.py`, the batch wrapper `quadfile_worker.py`, and the systemd `quadfile-worker.service` and `.timer`. See "Running on an owned machine". |
 | `db_guards.py` | Database guards for every run that processes documents: a health check before each document (`--db-memory-floor-mb`) and the single-bulk-reader lease (`public.worker_leases`). See "Database guards". |
 | `html_to_markdown.py` | Tier 6: normalizes archived HTML into the pipe-delimited markdown the Tier 4 cleaner consumes. |
 | `revalidate_notify.py` | After a run, POSTs changed `school_id`s to `/api/revalidate` so only those school pages regenerate (see below). |
@@ -84,7 +85,13 @@ found against 77 on macOS).
 
 The `ops-extraction-worker` workflow therefore deletes Liberation fonts before
 it runs the worker and makes sure a DejaVu font is installed. Do both on any
-other Linux host. The remaining setups still differ from each other on
+other Linux host. The owned-machine image (`host/Dockerfile`) also installs
+the Microsoft core fonts, which brought back two tables the DejaVu-only setup
+lost on the same PDFs. Their EULA allows installing them but not
+redistributing them, so that image is built on the machine and never pushed
+to a registry. The GitHub runner does not get them (owner decision,
+2026-12-01): it is the fallback and keeps DejaVu only, so its output differs
+more on PDFs without embedded fonts. The remaining setups still differ from each other on
 individual documents, so compare field counts when a document moves between
 machines.
 
@@ -128,6 +135,142 @@ What happens when a guard itself fails:
 - Lease call failing for another reason (timeout, 5xx): retried twice, then
   the run exits 2 without work (`bulk_reader_lease: error`). Renewals that
   fail past the lease's expiry stop the run (`lease_lost`).
+
+## Running on an owned machine
+
+The scheduled drain and operator batches (re-drains, re-clean passes) run on
+an owned Linux machine with Docker (#574). The GitHub workflow stays as the
+fallback for when that machine is down; during a two-week burn-in it keeps its
+schedule too, and the lease makes whichever run starts second exit without
+work. Nothing stays running between batches: a systemd timer starts one
+batch, the batch runs in `docker run --rm`, and the worker exits.
+
+Files, all in `host/`:
+
+- `Dockerfile`: Python from `.python-version` (pinned by digest), poppler,
+  Tesseract, DejaVu and the Microsoft core fonts, no Liberation (the build
+  fails if Liberation is present or a font is missing), `requirements.lock`,
+  and the Docling and EasyOCR models, fetched at build time by `warmup.py`.
+  Runs set `HF_HUB_OFFLINE=1`, so a missing model fails instead of
+  downloading. Code is not in the image: each run mounts the checkout
+  read-only. The tag is a hash of what goes into the image: the Dockerfile,
+  `warmup.py`, its sample PDF, `requirements.lock` and `.python-version`. A
+  code change that needs a model the image lacks must also touch the
+  Dockerfile (a comment will do). **Never push this image**: it contains the
+  Microsoft fonts.
+- `quadfile_worker.py`: the batch wrapper (standard library only; it runs on
+  the host's Python). Per batch it takes a lock, refuses a checkout with local
+  changes, moves the checkout to the latest `origin/main`, builds the image if
+  its tag is missing (about ten minutes; older hash-tagged images are then
+  removed), stops any batch container a killed wrapper left running, records
+  the `extraction_worker` start heartbeat, runs the worker, and records the
+  finish heartbeat from the run's summary. A merge to `main` needs nothing
+  else; a change to an image input builds a new image on the next run. A change to the wrapper
+  itself takes effect on the run after the one that fetched it.
+- `quadfile-worker.service` and `quadfile-worker.timer`: one batch daily at
+  08:17 UTC, an hour before the workflow's schedule. `Persistent=true` runs a
+  missed batch after boot. On stop or timeout the wrapper gets SIGTERM and
+  runs `docker stop` (the container runs under the Docker daemon, outside the
+  unit): the worker releases its lease, and the finish heartbeat says error.
+  A signal before the worker starts lets the current step (git, a build)
+  finish and starts no worker.
+
+Layout on the machine:
+
+| Path | Owner, mode | Holds |
+|---|---|---|
+| `/srv/quadfile/repo` | `quadfile`, 755 | A clone of this repository, detached at `origin/main` |
+| `/srv/quadfile/out` | `quadfile`, 750 | One folder per batch (`<UTC time>-schedule` or `-operator`) with `summary.json`, `worker.log` and `heartbeat.json`, kept 30 days |
+| `/srv/quadfile/etc` | `quadfile`, 700 | `worker.env`, mode 600 |
+
+`quadfile` is a system user with no login shell, in the `docker` group.
+Membership of `docker` is equivalent to root, so no interactive user should
+stay in it once setup is done.
+
+`worker.env` holds `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (required),
+and `QUADFILE_REVALIDATE_URL` and `REVALIDATE_SECRET` (optional: school pages
+are refreshed after a run when both are set). One `NAME=value` per line,
+without quotes: Docker passes quotes on as part of the value, so the wrapper
+refuses them, as it refuses spaces, control characters and empty required
+values. The file must belong to the user running the wrapper and have mode
+600. Errors name variables, never values. The worker reads the database pair
+from the file, mounted read-only; only the two revalidation values are put in
+the container's environment.
+The owner places this file; no script or agent handles the key.
+
+What a batch runs:
+
+- **Scheduled**: `worker.py --limit 25 --deadline-minutes 100
+  --reconcile-pending --seed-projection-metadata --trigger schedule`. That is
+  more than the runner's 5, so the health check (runs over five documents)
+  applies.
+- **Operator**: the arguments given after `--`, with `--trigger operator`.
+  The wrapper sets `--env`, `--trigger` and `--summary-json` itself and
+  refuses `--run-url` and `--no-bulk-reader-lease` (and abbreviations of all
+  five).
+
+Containers run as the wrapper's user (`docker run --user`), not as root,
+with 12 GB of memory and 12 CPUs, and keep the network
+(Supabase, Storage, the revalidation endpoint). The lease holder is
+`<trigger>:host-<label>`; the label comes from `QUADFILE_WORKER_HOST_LABEL` in
+the service environment (default `owned`). Keep machine names out of it.
+
+```bash
+# On <host>, as the operator, after the setup below
+sudo -u quadfile /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py build
+sudo -u quadfile /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py run -- --limit 5
+sudo -u quadfile /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py run -- \
+  --requeue-document-ids <uuid>,<uuid> --force-reextract
+systemctl list-timers quadfile-worker.timer
+journalctl -u quadfile-worker.service --since today
+```
+
+Exit codes: the worker's own; 2 when the wrapper refuses (dirty checkout,
+env file, arguments, failed build); for the timer, 0 when another batch holds
+the machine's lock (1 for an operator batch). The heartbeat turns red when the
+worker exits non-zero, so the existing lamp and notifier report a failed
+batch, and the station's daily staleness alarm reports a missed one.
+
+### Setting up a machine
+
+Needs Docker Engine (Ubuntu: `docker.io`), `git` and `python3`. As a user with
+sudo:
+
+```bash
+sudo useradd --system --user-group --home-dir /srv/quadfile --no-create-home \
+  --shell /usr/sbin/nologin quadfile
+sudo usermod -aG docker quadfile
+sudo install -d -o quadfile -g quadfile -m 755 /srv/quadfile /srv/quadfile/repo
+sudo install -d -o quadfile -g quadfile -m 750 /srv/quadfile/out
+sudo install -d -o quadfile -g quadfile -m 700 /srv/quadfile/etc
+sudo -u quadfile git clone --quiet https://github.com/bolewood/quadfile.git /srv/quadfile/repo
+```
+
+Place `worker.env` without printing it. On the machine that has the values,
+write a file with only the four variables above (mode 600), copy it to your
+home directory on the machine, install it, and remove both copies:
+
+```bash
+chmod 600 ./worker.env
+scp -p ./worker.env <host>:quadfile-worker.env
+ssh -t <host> 'sudo install -o quadfile -g quadfile -m 600 ~/quadfile-worker.env /srv/quadfile/etc/worker.env \
+  && shred -u ~/quadfile-worker.env'
+shred -u ./worker.env 2>/dev/null || rm -P ./worker.env   # rm -P on macOS
+```
+
+Install the units (enable the timer only after a watched first batch):
+
+```bash
+sudo install -m 644 /srv/quadfile/repo/tools/extraction_worker/host/quadfile-worker.service \
+  /srv/quadfile/repo/tools/extraction_worker/host/quadfile-worker.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo -u quadfile /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py build
+sudo -u quadfile /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py run -- --limit 5
+sudo systemctl enable --now quadfile-worker.timer
+```
+
+The unit files are copies: after a change to them, install them again and
+run `systemctl daemon-reload`.
 
 ## Usage
 
