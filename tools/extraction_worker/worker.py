@@ -268,13 +268,18 @@ def is_failure_action(action: str) -> bool:
     return False
 
 
+# The whole action name, then its detail: "tier4_table_field_regression (H5 ...".
+# An error whose message mentions a hold ("worker_error: ...") is not one.
+GUARD_HOLD_RE = re.compile(r"^tier[0-9]+_(?:headline_|table_)?field_regression \(")
+
+
 def is_guard_hold(action: str) -> bool:
     """A guard kept the served extraction (count, collapse, headline or table).
 
     A hold is a failure for the document, and the ledger and the summary say
     so, but not for the run: the job did its work and serves nothing worse.
     """
-    return action.split(" (", 1)[0].endswith("_field_regression")
+    return bool(GUARD_HOLD_RE.match(action))
 
 
 def drain_extraction_statuses(include_failed: bool) -> list[str]:

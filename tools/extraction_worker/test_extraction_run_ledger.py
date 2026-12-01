@@ -464,6 +464,40 @@ class ExtractionLedgerMainIntegrationTests(unittest.TestCase):
         self.assertNotIn("source_sha256", item)
         self.assertEqual(finalized[0]["trigger"], "dispatch")
 
+    def test_guard_hold_alone_exits_0_and_a_real_failure_still_exits_1(self) -> None:
+        def doc(n: int) -> dict:
+            return {
+                "id": f"00000000-0000-0000-0000-00000000000{n}",
+                "school_id": f"school-{n}",
+                "cds_year": "2025-26",
+                "detected_year": "2025-26",
+                "source_format": "pdf_flat",
+                "extraction_status": "extraction_pending",
+                "discovered_at": "2026-09-12T00:00:00+00:00",
+            }
+
+        hold = "tier4_table_field_regression (H5 lost 9 of 9; the previous extraction of this file is kept)"
+        outcomes = {
+            doc(1)["id"]: worker.extraction_no_project(hold),
+            doc(2)["id"]: worker.extraction_success("tier4_extracted (42 fields)"),
+            doc(3)["id"]: worker.extraction_no_project("tier4_error: boom"),
+        }
+
+        def extract(_client, selected_doc, *_args, **_kwargs):
+            return outcomes[selected_doc["id"]]
+
+        with patch.object(worker, "extract_one", side_effect=extract):
+            returncode, finalized = self.run_main([doc(1), doc(2)], "--skip-projection-refresh")
+        self.assertEqual(returncode, 0)
+        summary = finalized[0]["summary"]
+        self.assertEqual((summary["failure_count"], summary["held_count"]), (1, 1))
+        self.assertEqual(finalized[0]["ledger_items"][0]["outcome"], "failed")
+
+        with patch.object(worker, "extract_one", side_effect=extract):
+            returncode, finalized = self.run_main([doc(1), doc(3)], "--skip-projection-refresh")
+        self.assertEqual(returncode, 1)
+        self.assertEqual((finalized[0]["summary"]["failure_count"], finalized[0]["summary"]["held_count"]), (2, 1))
+
     def test_ledger_item_prefers_detected_year_over_archive_sentinel(self) -> None:
         item = extraction_ledger_item(
             {

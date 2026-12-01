@@ -54,6 +54,10 @@ class FakeShell:
         self.calls: list[list[str]] = []
         self.started: list[list[str]] = []
         self.stream_env: dict | None = None
+        self.env = {"HOME": "/srv/quadfile", "PATH": qw.SAFE_PATH}
+
+    def environment(self, **extra):
+        return {**self.env, **extra}
 
     def run(self, command, *, capture=False, env=None):
         command = list(command)
@@ -374,10 +378,48 @@ class SudoTest(unittest.TestCase):
             qw.check_invocation(Path("/tmp/elsewhere"), "owned", {"SUDO_USER": "op"})
 
     def test_host_label_is_a_plain_word(self):
-        for bad in ("", "Owned", "a b", "--privileged", "x=y", "a" * 33, "-v"):
+        for bad in ("", "Owned", "a b", "--privileged", "x=y", "a" * 33, "-v", "owned\n"):
             with self.assertRaises(qw.WrapperError, msg=bad):
                 qw.check_invocation(qw.DEFAULT_ROOT.resolve(), bad, {})
         qw.check_invocation(qw.DEFAULT_ROOT.resolve(), "owned-a", {})
+
+
+class EnvironmentTest(unittest.TestCase):
+    def test_caller_environment_does_not_reach_git_or_docker(self):
+        caller = {
+            "HOME": "/home/op", "PATH": "/home/op/bin:/usr/bin", "GIT_DIR": "/home/op/evil",
+            "GIT_CONFIG_GLOBAL": "/home/op/.gitconfig", "DOCKER_HOST": "tcp://elsewhere:2375",
+            "DOCKER_CONFIG": "/home/op/.docker", "QUADFILE_ROOT": "/tmp/x", "LD_PRELOAD": "/tmp/x.so",
+            "PYTHONPATH": "/tmp", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TZ": "UTC",
+        }
+        self.assertEqual(
+            qw.clean_environment(caller, Path("/srv/quadfile")),
+            {"HOME": "/srv/quadfile", "PATH": qw.SAFE_PATH, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TZ": "UTC"},
+        )
+
+    def test_shell_runs_with_its_environment_and_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shell = qw.Shell(env={"PATH": qw.SAFE_PATH, "MARK": "clean"}, cwd=Path(tmp))
+            with mock.patch.dict(os.environ, {"MARK": "caller"}):
+                out = shell.run(["sh", "-c", 'echo "$MARK"; pwd -P'], capture=True).stdout.split()
+                self.assertEqual(shell.environment(EXTRA="1")["MARK"], "clean")
+        self.assertEqual(out, ["clean", str(Path(tmp).resolve())])
+
+    def test_main_gives_the_shell_a_clean_environment(self):
+        made = []
+
+        def make(**kwargs):
+            made.append(kwargs)
+            return FakeShell()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_root(Path(tmp))
+            with mock.patch.object(qw, "Shell", side_effect=make), \
+                    mock.patch.dict(os.environ, {"GIT_DIR": "/evil", "HOME": "/home/op"}):
+                qw.main(["--root", str(root), "build"])
+        self.assertEqual(made[0]["cwd"], root.resolve())
+        self.assertEqual(made[0]["env"]["HOME"], str(root.resolve()))
+        self.assertNotIn("GIT_DIR", made[0]["env"])
 
 
 class RunBatchTest(unittest.TestCase):
@@ -425,6 +467,11 @@ class RunBatchTest(unittest.TestCase):
         (self.root / "etc/worker.env").chmod(0o644)
         shell = FakeShell()
         self.assertEqual(self.main(["scheduled"], shell), 2)
+        self.assertEqual(shell.calls, [])
+
+    def test_bad_host_label_runs_nothing(self):
+        shell = FakeShell()
+        self.assertEqual(self.main(["--host-label", "Owned Box", "run", "--", "--limit", "5"], shell), 2)
         self.assertEqual(shell.calls, [])
 
     def test_other_root_under_sudo_runs_nothing(self):
@@ -587,6 +634,7 @@ class ShellTest(unittest.TestCase):
     def test_stop_request_runs_the_stop_command_from_the_loop(self):
         class Recording(qw.Shell):
             def __init__(self):
+                super().__init__()
                 self.ran = []
 
             def run(self, command, *, capture=False, env=None):
@@ -633,7 +681,9 @@ class UnitFilesTest(unittest.TestCase):
         self.assertIsNotNone(check)
         hours = re.search(rf"const {check.group(1)} = (\d+) \* 60 \* 60 \* 1000;", lamps)
         self.assertIsNotNone(hours)
-        self.assertGreaterEqual(int(hours.group(1)) * 60, 2 * every_hours * 60 + deadline)
+        # One missed run plus a long batch (deadline, the last document, an
+        # image build) stays up; two missed runs go down.
+        self.assertGreaterEqual(int(hours.group(1)) * 60, 2 * every_hours * 60 + deadline + 30)
         self.assertLess(int(hours.group(1)), 3 * every_hours)
 
     def test_runner_workflow_keeps_the_lease(self):

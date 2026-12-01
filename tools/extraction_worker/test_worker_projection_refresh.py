@@ -561,6 +561,8 @@ class WorkerProjectionRefreshTests(unittest.TestCase):
             "tier4_low_fields (3 fields)",
             "no_source_artifact",
             "artifact_insert_error: boom",
+            "worker_error: ValueError: unexpected tier4_field_regression (doc 42)",
+            "tier4_error: tier4_table_field_regression (H5 lost 9 of 9)",
         ]
         for action in holds:
             self.assertTrue(is_failure_action(action), action)

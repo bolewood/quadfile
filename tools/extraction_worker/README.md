@@ -236,8 +236,10 @@ existing lamp and notifier report a failed batch. A guard hold (a document
 whose new extraction would lose fields, a headline row or a table, so the
 served one is kept) is a failure for that document but not for the run: the
 worker exits 0 when holds are its only failures, and the summary counts them
-in `held_count` (the workflow behaves the same). The lamp goes down after 10
-hours with no scheduled ok run, that is two missed batches.
+in `held_count` (the workflow behaves the same). A run that extracted nothing
+while files wait shows late (amber), whether its documents were held or it hit
+its cap. The lamp goes down after 11 hours with no scheduled ok run: one
+missed batch is tolerated, two are not.
 
 ### Operator batches through sudo
 
@@ -246,14 +248,18 @@ sudoers rule that allows `build` and `run -- <worker arguments>` and nothing
 else (no `--root`, no `--host-label`, no `scheduled`):
 
 ```
-# /etc/sudoers.d/quadfile-worker (mode 440; replace <operator>)
+# /etc/sudoers.d/quadfile-worker-<operator> (mode 440)
 <operator> ALL=(quadfile) NOPASSWD: /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py build, /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py run -- *
 ```
 
 What keeps that from reaching more than a batch:
 
 - sudo resets the environment, so `QUADFILE_ROOT` and
-  `QUADFILE_WORKER_HOST_LABEL` do not pass; the rule has no `SETENV`.
+  `QUADFILE_WORKER_HOST_LABEL` do not pass; the rule has no `SETENV`. The
+  wrapper does not rely on that alone: git and docker always get HOME set to
+  the root, a fixed PATH and no `GIT_*` or `DOCKER_*` variables, and run from
+  the root, so a caller's `~/.gitconfig`, `~/.docker` or `DOCKER_HOST` is
+  never read.
 - Under sudo the wrapper refuses any root but `/srv/quadfile`, so the
   checkout, the image built from it, the env file and the mounts are the ones
   the service uses.
@@ -311,16 +317,20 @@ take them out of `docker` (it takes effect at their next login). Check the
 rule with `visudo` before it goes in place:
 
 ```bash
-OP=<operator>
+OP=<operator>   # a login name: letters, digits, hyphens
 W=/srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py
-printf '%s ALL=(quadfile) NOPASSWD: %s build, %s run -- *\n' "$OP" "$W" "$W" > /tmp/quadfile-worker.sudoers
-sudo visudo -cf /tmp/quadfile-worker.sudoers \
-  && sudo install -o root -g root -m 440 /tmp/quadfile-worker.sudoers /etc/sudoers.d/quadfile-worker
-rm -f /tmp/quadfile-worker.sudoers
+T=$(mktemp)     # yours, mode 600: no one else can swap it before install
+printf '%s ALL=(quadfile) NOPASSWD: %s build, %s run -- *\n' "$OP" "$W" "$W" > "$T"
+sudo visudo -cf "$T" \
+  && sudo install -o root -g root -m 440 "$T" "/etc/sudoers.d/quadfile-worker-$OP"
+rm -f "$T"
 sudo visudo -c
 sudo usermod -aG quadfile "$OP"
 sudo gpasswd -d "$OP" docker
 ```
+
+One file per operator (`quadfile-worker-<operator>`), so adding one does not
+replace another.
 
 ## Usage
 

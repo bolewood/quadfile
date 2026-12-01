@@ -2,7 +2,7 @@
 # 20:17 UTC. A batch stops itself within 100 minutes, so batches never meet.
 # The GitHub runner's 09:17 schedule falls inside the 08:17 batch: it finds the
 # bulk_reader lease held, or nothing left to do. Persistent=true runs a missed
-# batch after boot. The station's lamp goes down after 10 hours with no
+# batch after boot. The station's lamp goes down after 11 hours with no
 # scheduled ok run (web/src/lib/pipeline-lamps.ts).
 [Unit]
 Description=Quadfile extraction drain every 4 hours

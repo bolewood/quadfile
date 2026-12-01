@@ -6,6 +6,7 @@ import io
 import logging
 import unittest
 import warnings
+from pathlib import Path
 from unittest import mock
 
 import pdf_text
@@ -28,6 +29,15 @@ class RotatedTextTest(unittest.TestCase):
         self.logger.warning("Rotated text discovered. Layout will be degraded.")
         self.assertEqual(pdf_text.ROTATED_TEXT.count - before, 2)
         self.assertEqual(self.stream.getvalue(), "")
+
+    def test_the_filter_sits_on_the_logger_pypdf_uses(self):
+        from pypdf._text_extraction._layout_mode import _fixed_width_page
+
+        self.assertEqual(_fixed_width_page.__name__, pdf_text.ROTATED_TEXT_LOGGER)
+        source = Path(_fixed_width_page.__file__).read_text(encoding="utf-8")
+        self.assertIn('"Rotated text discovered. Output will be incomplete."', source)
+        self.assertIn("source=__name__", source)
+        self.assertIn(pdf_text.ROTATED_TEXT, logging.getLogger(pdf_text.ROTATED_TEXT_LOGGER).filters)
 
     def test_other_pypdf_warnings_still_print(self):
         self.logger.warning("Font %s is not interpretable.", "F1")
@@ -56,6 +66,14 @@ class RotatedTextTest(unittest.TestCase):
 
 
 class PinMemoryTest(unittest.TestCase):
+    def test_import_installs_the_filter(self):
+        ignored = [
+            f for f in warnings.filters
+            if f[0] == "ignore" and f[1] is not None and f[1].pattern.startswith("'pin_memory' argument")
+        ]
+        self.assertTrue(ignored)
+        self.assertIn("\nignore_noisy_warnings()\n", Path(tier4_extractor.__file__).read_text(encoding="utf-8"))
+
     def test_only_the_pin_memory_warning_is_ignored(self):
         with warnings.catch_warnings(record=True) as seen:
             # The test runner puts its own filter first; the module's goes in

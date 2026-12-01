@@ -1,7 +1,7 @@
 -- The extraction drain runs every 4 hours (#574). Apply from main after merge;
 -- do not push from a branch.
 --
--- Only the board's cadence label changes. The lamp's window (down after 10
+-- Only the board's cadence label changes. The lamp's window (down after 11
 -- hours with no scheduled ok run) lives in web/src/lib/pipeline-lamps.ts.
 
 update public.pipeline_stations

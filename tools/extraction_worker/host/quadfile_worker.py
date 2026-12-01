@@ -124,6 +124,25 @@ def image_name(tag: str) -> str:
 HOST_LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 
 
+SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+def clean_environment(environ: Mapping[str, str], root: Path) -> dict[str, str]:
+    """The environment git and docker get, whoever started the wrapper.
+
+    HOME is the root, so git and docker read quadfile's own configuration,
+    never a caller's ~/.gitconfig or ~/.docker/config.json; GIT_* and DOCKER_*
+    (DOCKER_HOST, GIT_DIR, ...) are dropped; PATH is fixed. Locale and time
+    zone pass. The revalidation values are added per command from the env
+    file, not taken from here.
+    """
+    kept = {
+        name: value for name, value in environ.items()
+        if name in ("LANG", "TZ") or name.startswith("LC_")
+    }
+    return {**kept, "HOME": str(root), "PATH": SAFE_PATH}
+
+
 def check_invocation(root: Path, host_label: str, environ: Mapping[str, str]) -> None:
     """Refuse what would let a sudo caller steer a batch.
 
@@ -135,7 +154,7 @@ def check_invocation(root: Path, host_label: str, environ: Mapping[str, str]) ->
     worker arguments go to worker.py inside the container, after the image
     name, so they cannot add Docker options.
     """
-    if not HOST_LABEL_RE.match(host_label):
+    if not HOST_LABEL_RE.fullmatch(host_label):
         raise WrapperError("the host label must be 1-32 lowercase letters, digits or hyphens")
     if environ.get("SUDO_USER") and root != DEFAULT_ROOT.resolve():
         raise WrapperError(f"under sudo the root must be {DEFAULT_ROOT}")
@@ -346,7 +365,17 @@ def stale_image_tags(tags: Sequence[str], keep: str) -> list[str]:
 
 
 class Shell:
-    """Every command the wrapper runs. Tests replace it."""
+    """Every command the wrapper runs. Tests replace it.
+
+    Commands get ``env`` (main passes clean_environment) and run from ``cwd``.
+    """
+
+    def __init__(self, env: Optional[dict] = None, cwd: Optional[Path] = None):
+        self.env = env
+        self.cwd = cwd
+
+    def environment(self, **extra: str) -> dict:
+        return {**(os.environ if self.env is None else self.env), **extra}
 
     def run(self, command: Sequence[str], *, capture: bool = False, env: Optional[dict] = None) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -354,7 +383,8 @@ class Shell:
             check=False,
             text=True,
             capture_output=capture,
-            env=env,
+            env=self.env if env is None else env,
+            cwd=self.cwd,
         )
 
     def stream(
@@ -372,7 +402,7 @@ class Shell:
         with open(log_path, "a", encoding="utf-8") as log:
             process = subprocess.Popen(
                 list(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                encoding="utf-8", errors="replace", env=env,
+                encoding="utf-8", errors="replace", env=self.env if env is None else env, cwd=self.cwd,
             )
             self.process = process
 
@@ -450,7 +480,7 @@ def ensure_image(shell: Shell, repo: Path, work_dir: Path, tag: str) -> None:
         context = Path(tmp)
         build_context(repo, context)
         # The legacy builder: the host's docker.io package ships without buildx.
-        env = dict(os.environ, DOCKER_BUILDKIT="0")
+        env = shell.environment(DOCKER_BUILDKIT="0")
         built = shell.run(["docker", "build", "--pull=false", "-t", image_name(tag), str(context)], env=env)
     if built.returncode != 0:
         raise WrapperError(f"docker build of {image_name(tag)} failed")
@@ -523,7 +553,7 @@ def run_batch(
                 host_label=host_label, args=args, passed_names=sorted(passed),
             ),
             run_dir / "worker.log",
-            env={**os.environ, **passed},
+            env=shell.environment(**passed),
             stop_requested=lambda: bool(interrupted),
             stop_command=["docker", "stop", "--time", str(STOP_SECONDS), container],
         )
@@ -578,7 +608,7 @@ def main(
     except WrapperError as exc:
         say(str(exc))
         return 2
-    shell = shell or Shell()
+    shell = shell or Shell(env=clean_environment(os.environ, options.root), cwd=options.root)
 
     out_dir = options.root / "out"
     try:
