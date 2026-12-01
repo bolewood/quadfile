@@ -271,6 +271,12 @@ DOC = {
 }
 
 
+SIX_DOCS = [
+    dict(DOC, id=f"00000000-0000-0000-0000-00000000000{n}", school_id=f"school-{n}")
+    for n in range(1, 7)
+]
+
+
 class MainGuardIntegrationTests(unittest.TestCase):
     def run_main(self, client, memory, *extra_args: str):
         finalized: list[dict] = []
@@ -338,7 +344,7 @@ class MainGuardIntegrationTests(unittest.TestCase):
         self.assertEqual(names, ["acquire_worker_lease", "acquire_worker_lease", "release_worker_lease"])
 
     def test_low_database_memory_stops_before_the_document(self) -> None:
-        client = FakeMainClientWithLease([DOC])
+        client = FakeMainClientWithLease(SIX_DOCS)
         code, finalized, extracted, summary = self.run_main(
             client, lambda *_: 100.0, "--db-memory-wait-minutes", "0",
         )
@@ -361,14 +367,24 @@ class MainGuardIntegrationTests(unittest.TestCase):
         self.assertEqual(summary["stopped_reason"], "error")
 
     def test_lease_is_renewed_after_a_memory_wait(self) -> None:
-        client = FakeMainClientWithLease([DOC])
-        readings = iter([100.0, 900.0])
+        client = FakeMainClientWithLease(SIX_DOCS)
+        readings = iter([100.0, 900.0] + [900.0] * 5)
         code, _, extracted, _ = self.run_main(client, lambda *_: next(readings))
         self.assertEqual(code, 0)
-        self.assertEqual(extracted, [DOC["id"]])
+        self.assertEqual(len(extracted), 6)
         names = [c[0] for c in client.calls]
-        # take, renew during the wait, renew before the document, release
-        self.assertEqual(names, ["acquire_worker_lease"] * 3 + ["release_worker_lease"])
+        # take; first document: renew during the wait, renew before it;
+        # five more renewals; release
+        self.assertEqual(names, ["acquire_worker_lease"] * 8 + ["release_worker_lease"])
+
+    def test_small_run_skips_the_health_check(self) -> None:
+        client = FakeMainClientWithLease(SIX_DOCS[:5])
+        reads = []
+        code, _, extracted, summary = self.run_main(client, lambda *_: reads.append(1) or 100.0)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(extracted), 5)
+        self.assertEqual(reads, [])
+        self.assertIsNone(summary["early_stop_cause"])
 
     def test_no_lease_switch_skips_the_rpcs(self) -> None:
         client = FakeMainClientWithLease([DOC])

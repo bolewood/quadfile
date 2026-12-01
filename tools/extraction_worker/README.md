@@ -107,7 +107,8 @@ Every run that processes documents, on any machine, uses two guards from
   until the run's `--deadline-minutes`) it stops gracefully. The rest of the
   documents keep their status for the next run, the summary says
   `early_stop_cause: db_memory_low`, and the ledger records the stop as
-  `deadline`. `--db-memory-floor-mb 0` turns the check off.
+  `deadline`. `--db-memory-floor-mb 0` turns the check off; runs of five
+  documents or fewer (the scheduled drain) skip it.
 - **One bulk reader at a time.** The run takes the `bulk_reader` lease in
   `public.worker_leases` at start, renews it during waits and right before
   each document, and releases it at the end (also on SIGTERM). A run that

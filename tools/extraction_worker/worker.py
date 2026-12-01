@@ -115,6 +115,7 @@ from html_to_markdown import html_to_markdown  # noqa: E402 (PRD 008 Tier 6)
 from pdf_text import PdfPageTexts  # noqa: E402
 from revalidate_notify import notify_school_revalidation  # noqa: E402
 from db_guards import (  # noqa: E402
+    SMALL_RUN_DOCUMENTS,
     DEFAULT_LEASE_TTL_MINUTES,
     DEFAULT_MEMORY_FLOOR_MB,
     DEFAULT_MEMORY_WAIT_MINUTES,
@@ -3964,7 +3965,8 @@ def main() -> int:
         help=(
             "Before each document, wait while the database host has less "
             f"available memory than this (default {DEFAULT_MEMORY_FLOOR_MB}; 0 turns "
-            "the check off). See db_guards.py."
+            f"the check off). Runs of {SMALL_RUN_DOCUMENTS} documents or fewer skip "
+            "it. See db_guards.py."
         ),
     )
     parser.add_argument(
@@ -4272,6 +4274,10 @@ def _process_documents(
             if (row_start_year(doc) or 0) >= args.min_year_start
         ]
     docs = sorted(docs, key=pending_doc_priority_key)
+    if len(docs) <= SMALL_RUN_DOCUMENTS and memory_floor.floor_mb > 0:
+        # A handful of documents (the scheduled drain) reads too little to
+        # matter; the health check is for bulk runs.
+        memory_floor.floor_mb = 0
 
     projection_definitions: dict | None = None
     projection_enabled = not args.dry_run and not args.skip_projection_refresh

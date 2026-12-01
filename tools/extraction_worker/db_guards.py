@@ -30,6 +30,8 @@ import uuid
 from typing import Any, Callable, Optional
 
 DEFAULT_MEMORY_FLOOR_MB = 380
+# Runs this small (the scheduled drain) skip the health check.
+SMALL_RUN_DOCUMENTS = 5
 DEFAULT_MEMORY_WAIT_MINUTES = 30
 MEMORY_POLL_SECONDS = 45
 
