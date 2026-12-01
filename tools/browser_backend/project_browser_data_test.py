@@ -1606,6 +1606,59 @@ class BrowserProjectionTests(unittest.TestCase):
         self.assertEqual(selected.base_producer, "tier4_docling")
         self.assertEqual(selected.values["C.101"]["value"], "5746")
 
+    def test_selected_result_skips_an_empty_form_tier2(self):
+        """#383 bucket 10: Georgetown 2007-08 (1 form field) and Houston-Downtown 2016-17 (0) are flat PDFs
+        with a stray form object; Tier 2 maps nothing and a Tier 4 read of the printed text must be served."""
+        for stats in ({"acroform_fields_total": 1, "schema_fields_populated": 0, "unmapped_acroform_fields": 1},
+                      {"acroform_fields_total": 0, "schema_fields_populated": 0, "unmapped_acroform_fields": 0},
+                      {"acroform_fields_total": 40, "schema_fields_populated": 4, "unmapped_acroform_fields": 2}):
+            with self.subTest(stats=stats):
+                selected = select_extraction_result(
+                    "00000000-0000-0000-0000-000000000001",
+                    [
+                        artifact(producer="tier2_acroform", values={}, schema_version="2024-25",
+                                 notes_extra={"stats": stats}),
+                        artifact(producer="tier4_docling", values={"C.101": {"value": "5746"}},
+                                 schema_version="2024-25", created_at="2026-01-02T00:00:00Z"),
+                    ],
+                    expected_schema_version="2024-25",
+                )
+                assert selected is not None
+                self.assertEqual(selected.base_producer, "tier4_docling")
+
+    def test_an_empty_form_tier2_alone_is_still_selected(self):
+        selected = select_extraction_result(
+            "00000000-0000-0000-0000-000000000001",
+            [artifact(producer="tier2_acroform", values={}, schema_version="2024-25",
+                      notes_extra={"stats": {"acroform_fields_total": 0, "schema_fields_populated": 0}})],
+            expected_schema_version="2024-25",
+        )
+        assert selected is not None
+        self.assertEqual(selected.base_producer, "tier2_acroform")
+
+    def test_schema_year_still_outranks_the_unusable_test(self):
+        """Known order: an empty Tier 2 read of the expected year beats a Tier 4 read of another year."""
+        selected = select_extraction_result(
+            "00000000-0000-0000-0000-000000000001",
+            [
+                artifact(producer="tier2_acroform", values={}, schema_version="2024-25",
+                         notes_extra={"stats": {"acroform_fields_total": 0, "schema_fields_populated": 0}}),
+                artifact(producer="tier4_docling", values={"C.101": {"value": "5746"}},
+                         schema_version="2023-24", created_at="2026-01-02T00:00:00Z"),
+            ],
+            expected_schema_version="2024-25",
+        )
+        assert selected is not None
+        self.assertEqual(selected.base_producer, "tier2_acroform")
+
+    def test_tier2_with_five_mapped_values_or_no_stats_is_kept(self):
+        from tools.browser_backend.project_browser_data import artifact_is_unusable_label_acroform as unusable
+        self.assertFalse(unusable({"producer": "tier2_acroform", "notes": {"stats": {"schema_fields_populated": 5}}}))
+        self.assertFalse(unusable({"producer": "tier2_acroform", "notes": {"stats": {}}}))
+        self.assertFalse(unusable({"producer": "tier2_acroform", "notes": {}}))
+        self.assertTrue(unusable({"producer": "tier2_acroform", "notes": {"stats": {"schema_fields_populated": "0"}}}))
+        self.assertFalse(unusable({"producer": "tier4_docling", "notes": {"stats": {"schema_fields_populated": 0}}}))
+
     def test_selected_result_keeps_usable_tier2_over_tier4(self):
         selected = select_extraction_result(
             "00000000-0000-0000-0000-000000000001",

@@ -97,8 +97,9 @@ def stage1_prefilter(pdf_bytes: bytes, schema_tags: Optional[frozenset] = None) 
     """A5: a PDF of 30-70 pages with no usable AcroForm values (not `source_format` alone).
 
     "Usable" means schema-mapped: a populated field whose name is a `pdf_tag` of the CDS schema, the values Tier 2
-    reads. A label-AcroForm PDF (many populated fields named by prompts, almost none mapped) reaches Tier 4 through
-    `should_fallback_tier2_to_tier4` and is exactly the kind of document the overlay should still consider."""
+    reads. A Tier 2 read that maps fewer than 5 values (a label AcroForm, or a flat PDF with a stray form object)
+    reaches Tier 4 through `should_fallback_tier2_to_tier4` and is exactly the kind of document the overlay should
+    still consider."""
     import io
 
     info: dict[str, Any] = {}
