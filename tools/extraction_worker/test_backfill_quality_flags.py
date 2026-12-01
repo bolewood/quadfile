@@ -83,5 +83,17 @@ class PlanBackfillTests(unittest.TestCase):
             planned = plan_backfill(docs, canonical, {"overlay-served": [overlay]})
         self.assertEqual([row["document_id"] for row in planned], ["thin"])
 
+    def test_a_fallback_matched_by_markdown_needs_the_markdown(self):
+        docs = [{"id": "d", "data_quality_flag": None}]
+        base = {**_canonical([f"A.{100 + i}" for i in range(10)], "tier4_docling"),
+                "id": "base1", "schema_version": "2025-26", "producer_version": "0.3.43"}
+        fallback = {"id": "fb", "kind": "cleaned", "producer": "tier4_llm_fallback", "producer_version": "0.1.0",
+                    "schema_version": "2025-26", "created_at": "2026-11-20T00:00:00+00:00",
+                    "notes": {"schema_version": "2025-26", "cleaner_version": "0.3.43",
+                              "markdown_sha256": __import__("hashlib").sha256(b"# md").hexdigest(),
+                              "values": {f"{s}.{300 + i}": {"value": "4"} for s in "BCDEFGH" for i in range(30)}}}
+        self.assertEqual(len(plan_backfill(docs, {"d": base}, {"d": [fallback]})), 1)   # no markdown: cannot match
+        self.assertEqual(plan_backfill(docs, {"d": {**base, "markdown": "# md"}}, {"d": [fallback]}), [])
+
 if __name__ == "__main__":
     unittest.main()

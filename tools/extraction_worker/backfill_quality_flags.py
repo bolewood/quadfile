@@ -42,6 +42,7 @@ from worker import (  # noqa: E402
     low_field_quality_flag,
     served_canonical,
 )
+from browser_backend.overlay_serving import served_classes  # noqa: E402
 
 PAGE = 500
 # `values` is large; bigger chunks hit the PostgREST statement timeout.
@@ -58,7 +59,17 @@ def as_canonical(row: dict) -> dict:
         "source_artifact": row.get("source_artifact"),
         "stats": row.get("stats") or {},
         "values": row.get("values") or {},
+        "markdown": row.get("markdown"),
     }
+
+
+def fetch_markdown(client: Client, artifact_id: str) -> str | None:
+    """One canonical's markdown: a fallback without a recorded base id is
+    matched to its base by a hash of the markdown."""
+    rows = (
+        client.table("cds_artifacts").select("markdown:notes->>markdown").eq("id", artifact_id).execute().data or []
+    )
+    return rows[0].get("markdown") if rows else None
 
 
 def plan_backfill(
@@ -164,12 +175,21 @@ def main() -> int:
     documents = fetch_unflagged_documents(client)
     canonical = fetch_latest_canonical(client, [d["id"] for d in documents])
     planned = plan_backfill(documents, canonical)
-    # Judge the served set of the Tier 4 documents the base alone would flag.
-    companions = {
-        row["document_id"]: fetch_served_companions(client, row["document_id"], as_canonical(canonical[row["document_id"]]))
-        for row in planned
-        if row["producer"] == "tier4_docling"
-    }
+    # Judge the served set of the Tier 4 documents the base alone would flag,
+    # one document at a time.
+    print(f"overlay classes served: {sorted(served_classes()) or 'none'}")
+    companions: dict[str, list[dict]] = {}
+    for row in planned:
+        if row["producer"] != "tier4_docling":
+            continue
+        doc_id = row["document_id"]
+        found = fetch_served_companions(client, doc_id, as_canonical(canonical[doc_id]))
+        if not found:
+            continue
+        companions[doc_id] = found
+        if any(c.get("producer") == "tier4_llm_fallback"
+               and not (c.get("notes") or {}).get("base_artifact_id") for c in found):
+            canonical[doc_id]["markdown"] = fetch_markdown(client, canonical[doc_id]["id"])
     planned = plan_backfill(documents, canonical, companions)
 
     out = Path(args.out_jsonl)

@@ -75,11 +75,11 @@ class _Query:
 
 class _Client:
     def __init__(self, rows):
-        self.rows, self.reads = rows, []
+        self.rows, self.reads, self.calls = rows, [], []
 
     def table(self, name):
         self.reads.append(name)
-        return _Query(self.rows, [])
+        return _Query(self.rows, self.calls)
 
 
 THIN = [f"{s}.{100 + i}" for s in "ABCDEF" for i in range(10)]          # 60 fields, all sections
@@ -133,6 +133,43 @@ class ServedQualityFlagTests(unittest.TestCase):
         base = _base([f"C.{100 + i}" for i in range(20)], pages=4)
         fallback = _fallback({**base, "markdown": "# another conversion"}, [f"D.{400 + i}" for i in range(200)])
         self.assertEqual(served_quality_flag(_Client([fallback]), "d1", base), "low_coverage")
+
+    def test_the_companion_read_is_this_documents_cleaned_rows(self):
+        client = _Client([_overlay(OVERLAY_400)])
+        served_quality_flag(client, "d1", _base(THIN))
+        self.assertEqual(client.reads, ["cds_artifacts"])
+        self.assertIn(("eq", ("document_id", "d1")), client.calls)
+        self.assertIn(("eq", ("kind", "cleaned")), client.calls)
+        self.assertIn(("in_", ("producer", ["tier4_llm_fallback", "tier2_template_overlay"])), client.calls)
+
+    def test_with_the_overlay_off_overlay_rows_are_not_read(self):
+        with mock.patch.dict(os.environ, {"OVERLAY_SERVE_CLASSES": "none"}):
+            client = _Client([])
+            served_quality_flag(client, "d1", _base(THIN))
+        self.assertIn(("in_", ("producer", ["tier4_llm_fallback"])), client.calls)
+
+    def test_fallback_recorded_against_the_stored_base_id_counts(self):
+        base = _base([f"C.{100 + i}" for i in range(20)], pages=4)
+        fallback = _fallback(base, [f"{s}.{400 + i}" for s in "ABDEFGH" for i in range(30)])
+        fallback["notes"]["base_artifact_id"] = "stored-1"
+        self.assertIsNone(extraction_quality_flag(served_canonical("d1", base, [fallback], artifact_id="stored-1")))
+        # A new result has no id yet, so a fallback built on another base does not merge.
+        self.assertEqual(extraction_quality_flag(served_canonical("d1", base, [fallback])), "low_coverage")
+
+    def test_blank_fallback_values_add_nothing(self):
+        base = _base([f"C.{100 + i}" for i in range(20)], pages=4)
+        fallback = _fallback(base, [f"D.{400 + i}" for i in range(200)])
+        for record in fallback["notes"]["values"].values():
+            record["value"] = ""
+        served = served_canonical("d1", base, [fallback])
+        self.assertEqual(served["stats"]["schema_fields_populated"], 20)
+        self.assertEqual(extraction_quality_flag(served), "low_coverage")
+
+    def test_missing_base_count_falls_back_to_populated_values(self):
+        base = _base(THIN)
+        del base["stats"]["schema_fields_populated"]
+        served = served_canonical("d1", base, [_overlay({"J.900": "numeric"})])
+        self.assertEqual(served["stats"]["schema_fields_populated"], 61)
 
     def test_a_base_that_passes_reads_nothing(self):
         client = _Client([_overlay(OVERLAY_400)])

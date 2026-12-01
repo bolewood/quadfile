@@ -1159,15 +1159,25 @@ def served_canonical(
         "created_at": "9999-12-31T23:59:59+00:00",
         "notes": canonical,
     }
+    from browser_backend.project_browser_data import display_value
+
     selected = select_extraction_result(document_id, [base_row, *companions])
     if selected is None:
         return canonical
     base_values = canonical.get("values") or {}
-    added = len(set(selected.values) - set(base_values))
-    if not added and selected.values == base_values:
+    if selected.values == base_values:
         return canonical
+    # Count what the merge newly populates: a key the base lacked or held
+    # blank, now with a value. A blank fallback value adds nothing.
+    added = sum(
+        1 for key, record in selected.values.items()
+        if display_value(record) is not None and display_value(base_values.get(key)) is None
+    )
     stats = dict(canonical.get("stats") or {})
-    stats["schema_fields_populated"] = _populated_fields(canonical) + added
+    base_count = stats.get("schema_fields_populated")
+    if base_count is None:
+        base_count = sum(1 for record in base_values.values() if display_value(record) is not None)
+    stats["schema_fields_populated"] = int(base_count) + added
     return {**canonical, "values": selected.values, "stats": stats}
 
 
@@ -1178,15 +1188,20 @@ def fetch_served_companions(
 ) -> list[dict[str, Any]]:
     """The fallback and overlay artifacts that could merge onto ``canonical``.
     One read, of this document's ``cleaned`` rows only; none for a base the
-    projection merges nothing onto."""
+    projection merges nothing onto. With the overlay switched off
+    (``OVERLAY_SERVE_CLASSES=none``) overlay rows are not read."""
     if client is None or canonical.get("producer") != SERVED_COMPANION_BASE_PRODUCER:
         return []
+    from browser_backend import overlay_serving
+
+    producers = [p for p in SERVED_COMPANION_PRODUCERS
+                 if p != overlay_serving.OVERLAY_PRODUCER or overlay_serving.served_classes()]
     return (
         client.table("cds_artifacts")
         .select("id,kind,producer,producer_version,created_at,schema_version,notes")
         .eq("document_id", document_id)
         .eq("kind", "cleaned")
-        .in_("producer", list(SERVED_COMPANION_PRODUCERS))
+        .in_("producer", producers)
         .execute()
         .data
         or []
@@ -1204,7 +1219,15 @@ def served_quality_flag(
     The base is judged first. Only when it would be flagged are the
     companions read: merging adds values and never removes one, so a base
     that passes is served with at least as much. That keeps the extra read
-    off every write that passes anyway.
+    off every write that passes anyway. The one rule that is not monotone is
+    the H.1501 swallow check: a companion could in principle bring a swallowed
+    H.1501 to a thin base that passes. The overlay does not serve free text by
+    default and the fallback output is cleaned, so this is accepted.
+
+    Known limit, the same as before this change: the flag judges the result
+    being written, as its own base. When the document holds another
+    canonical the projection ranks higher (a Tier 2 read beside a new Tier 4
+    one), the projection serves that one and this flag does not describe it.
     """
     flag = extraction_quality_flag(canonical)
     if not flag:
