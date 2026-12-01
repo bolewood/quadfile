@@ -62,6 +62,8 @@ class FakeShell:
     def run(self, command, *, capture=False, env=None):
         command = list(command)
         self.calls.append(command)
+        if command[:2] == ["docker", "build"]:
+            self.build_env = env
         out = ""
         code = 0
         if command[:2] == ["git", "-C"] and command[3] == "status":
@@ -527,6 +529,8 @@ class RunBatchTest(unittest.TestCase):
         self.assertIn(["docker", "build", "--pull=false", "-t", f"local/quadfile-worker:{tag}", str(shell.build_context)], shell.calls)
         self.assertIn(["docker", "image", "rm", "local/quadfile-worker:abcdefabcdef"], shell.calls)
         self.assertNotIn(["docker", "image", "rm", "local/quadfile-worker:phase2-a9ab6c7"], shell.calls)
+        # The build gets the wrapper's clean environment, never the caller's.
+        self.assertEqual(shell.build_env, {**shell.env, "DOCKER_BUILDKIT": "0"})
         self.assertFalse(any(c[:3] == ["docker", "image", "prune"] for c in shell.calls))
         self.assertEqual(
             shell.context_files,
@@ -551,6 +555,8 @@ class RunBatchTest(unittest.TestCase):
         self.assertEqual(self.main(["scheduled"], shell), 0)
         self.assertEqual(shell.stream_env["REVALIDATE_SECRET"], "rv-secret")
         self.assertNotIn("SUPABASE_SERVICE_ROLE_KEY", shell.stream_env)
+        # Only the wrapper's clean environment plus the revalidation value.
+        self.assertEqual(shell.stream_env, {**shell.env, "REVALIDATE_SECRET": "rv-secret"})
         flat = " ".join(" ".join(c) for c in shell.calls)
         self.assertNotIn("rv-secret", flat)
         self.assertNotIn("sk-secret", flat)
