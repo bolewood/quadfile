@@ -176,6 +176,12 @@ class WorkerArgsTest(unittest.TestCase):
         self.assertIn("--reconcile-pending", args)
         self.assertNotIn("--no-bulk-reader-lease", args)
 
+    def test_scheduled_seeds_metadata_only_when_asked(self):
+        self.assertNotIn("--seed-projection-metadata", qw.worker_args("schedule", []))
+        self.assertEqual(qw.worker_args("schedule", [], seed=True)[-1], "--seed-projection-metadata")
+        # An operator batch passes its own arguments only.
+        self.assertNotIn("--seed-projection-metadata", qw.worker_args("operator", ["--limit", "5"], seed=True))
+
     def test_scheduled_takes_no_arguments(self):
         with self.assertRaises(qw.WrapperError):
             qw.worker_args("schedule", ["--limit", "500"])
@@ -450,6 +456,16 @@ class RunBatchTest(unittest.TestCase):
         self.assertIn("--reconcile-pending", worker)
         self.assertEqual(worker[worker.index("--trigger") + 1], "schedule")
         self.assertEqual(shell.calls[2][-1], "FETCH_HEAD")
+
+    def test_only_the_0817_batch_seeds_metadata(self):
+        seeded = FakeShell()
+        self.assertEqual(self.main(["scheduled"], seeded), 0)   # NOW is 08:17 UTC
+        self.assertIn("--seed-projection-metadata", seeded.calls[7])
+        later = NOW + dt.timedelta(hours=4)
+        plain = FakeShell()
+        self.assertEqual(qw.main(["--root", str(self.root), "scheduled"], shell=plain, now=lambda: later), 0)
+        self.assertNotIn("--seed-projection-metadata", plain.calls[7])
+        self.assertIn("--reconcile-pending", plain.calls[7])
 
     def test_worker_failure_sends_error_heartbeat_and_exit_code(self):
         shell = FakeShell(worker_code=2)

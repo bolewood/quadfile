@@ -204,7 +204,9 @@ The owner places this file; no script or agent handles the key.
 What a batch runs:
 
 - **Scheduled**: `worker.py --limit 25 --deadline-minutes 100
-  --reconcile-pending --seed-projection-metadata --trigger schedule`. That is
+  --reconcile-pending --trigger schedule`, plus `--seed-projection-metadata`
+  on the 08:17 UTC batch only (it rewrites about 8,700 metadata rows; once a
+  day is enough, and a day whose 08:17 batch is missed does not seed). That is
   more than the runner's 5, so the health check (runs over five documents)
   applies.
 - **Operator**: the arguments given after `--`, with `--trigger operator`.

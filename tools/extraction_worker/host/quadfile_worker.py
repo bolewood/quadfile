@@ -91,8 +91,12 @@ SCHEDULED_ARGS = (
     "--deadline-minutes",
     "100",
     "--reconcile-pending",
-    "--seed-projection-metadata",
 )
+# --seed-projection-metadata upserts every field definition, alias and
+# equivalence (about 8,700 rows) whether or not they changed. Once a day is
+# enough: only the batch that starts in this UTC hour (the 08:17 one) seeds.
+# A day whose 08:17 batch is missed does not seed.
+SEED_HOUR_UTC = 8
 LOG_DAYS = 30
 CONTAINER_MEMORY = "12g"
 CONTAINER_CPUS = "12"
@@ -170,12 +174,13 @@ def check_operator_args(args: Sequence[str]) -> None:
                 raise WrapperError(f"the wrapper sets {name} itself; leave it out")
 
 
-def worker_args(trigger: str, extra: Sequence[str]) -> list[str]:
-    """The arguments passed to worker.py inside the container."""
+def worker_args(trigger: str, extra: Sequence[str], *, seed: bool = False) -> list[str]:
+    """The arguments passed to worker.py inside the container. ``seed`` adds
+    --seed-projection-metadata to a scheduled batch."""
     if trigger == "schedule":
         if extra:
             raise WrapperError("the scheduled drain takes no worker arguments")
-        chosen = list(SCHEDULED_ARGS)
+        chosen = list(SCHEDULED_ARGS) + (["--seed-projection-metadata"] if seed else [])
     elif trigger == "operator":
         if not extra:
             raise WrapperError("pass worker arguments after --, for example: run -- --limit 5")
@@ -525,7 +530,7 @@ def run_batch(
     now: Callable[[], dt.datetime], interrupted: Interrupted,
 ) -> int:
     repo, out_dir, env_file = root / "repo", root / "out", root / "etc/worker.env"
-    args = worker_args(trigger, extra)
+    args = worker_args(trigger, extra, seed=now().astimezone(dt.timezone.utc).hour == SEED_HOUR_UTC)
     passed = check_env_file(env_file)
     head = update_checkout(shell, repo)
     tag = image_tag(repo)
