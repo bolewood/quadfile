@@ -2815,7 +2815,7 @@ def _run_tier1(
         if held:
             # The extraction being served stays, with its quality flag and
             # the source format it was read from.
-            mark_extraction_status(client, document_id, "extracted")
+            mark_status_after_hold(client, document_id, canonical)
             return extraction_no_project(held)
 
         try:
@@ -2918,7 +2918,7 @@ def _run_tier6(
 
         held = field_collapse_action(client, document_id, "tier6", canonical, resolution.canonical_year)
         if held:
-            mark_extraction_status(client, document_id, "extracted")
+            mark_status_after_hold(client, document_id, canonical)
             return extraction_no_project(held)
 
         try:
@@ -3052,9 +3052,10 @@ def _run_tier4(
             client, document_id, canonical, resolution.schema_version, fields, load_previous,
         )
         if held:
-            # Keep the existing artifact (and its flag) current; the
-            # document is still extracted, just not by this run.
-            mark_extraction_status(client, document_id, "extracted", source_format)
+            # Keep the existing artifact and its flag. The document counts as
+            # extracted only if that artifact read this file; the stored
+            # source_format stays the one the served extraction was read from.
+            mark_status_after_hold(client, document_id, canonical)
             return extraction_no_project(held)
         # With both overrides a conversion needs no read; a re-clean has
         # already made it for the unchanged check.
@@ -3065,7 +3066,7 @@ def _run_tier4(
         if held:
             # Keep serving the previous extraction; the failure action puts
             # the document in the run summary for a look.
-            mark_extraction_status(client, document_id, "extracted", source_format)
+            mark_status_after_hold(client, document_id, canonical)
             return extraction_no_project(held)
 
         try:
@@ -3102,6 +3103,35 @@ def mark_extraction_status(
         client.table("cds_documents").update(
             {"extracted_at": datetime.now(timezone.utc).isoformat()},
         ).eq("id", document_id).is_("extracted_at", "null").execute()
+
+
+def mark_status_after_hold(
+    client: Client,
+    document_id: str,
+    canonical: dict[str, Any],
+    source_format: Optional[str] = None,
+) -> None:
+    """A guard held this result, so nothing was written and the extraction
+    already served stays. Mark the document extracted only when that served
+    extraction read the file this run read (a re-extraction of the same
+    file was held). Otherwise leave its status as it was: the current file
+    has not been extracted, and saying "extracted" would hide that (#368's
+    rule, which the hold paths of #425 bypassed: Mary Washington 2023-24 and
+    2024-25 on 2026-11-25). A pending document is tried again on the next
+    run and held again until an operator pins the file or accepts the loss.
+
+    Cost of that retry: a held Tier 4 document is converted again by Docling
+    on every scheduled run until then. Each run leaves a failed ledger item,
+    so the loop is visible. A status that takes it out of the drain needs a
+    migration and is left to a follow-up.
+
+    A document already marked extracted keeps that status when a forced
+    re-extraction of another file is held: the hold changes nothing it
+    serves, and the run's failed ledger item reports it. Callers run this only
+    outside dry runs.
+    """
+    if has_canonical_for_current_bytes(client, document_id, canonical.get("source_sha256")):
+        mark_extraction_status(client, document_id, "extracted", source_format)
 
 
 def mark_document_quality_flag(
@@ -3688,7 +3718,7 @@ def extract_one(
 
         held = field_collapse_action(client, document_id, "tier2", canonical, resolution.canonical_year)
         if held:
-            mark_extraction_status(client, document_id, "extracted")
+            mark_status_after_hold(client, document_id, canonical)
             return extraction_no_project(held, needs_review=needs_review)
 
         try:
