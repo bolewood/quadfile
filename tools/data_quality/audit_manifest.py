@@ -5,6 +5,10 @@ Queries cds_artifacts for canonical artifacts and flags documents where:
   - schema_fields_populated < 5 (blank template or wrong file)
   - All field values are empty/zero (boilerplate document)
 
+A Tier 4 document is judged on its served set: the base plus the LLM
+fallback and template overlay the projection merges onto it (#437). The
+companions are read only for documents the base alone would flag.
+
 Outputs a JSON report and optionally writes data_quality_flag to cds_documents.
 
 Usage:
@@ -17,11 +21,36 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
-from dotenv import load_dotenv
 from supabase import ClientOptions, create_client
 
 LOW_FIELD_THRESHOLD = 5
+
+
+def _served_helpers():
+    """The worker's served-set functions; imported lazily (the worker pulls in the extractors)."""
+    worker_dir = str(Path(__file__).resolve().parent.parent / "extraction_worker")
+    if worker_dir not in sys.path:
+        sys.path.insert(0, worker_dir)
+    from worker import fetch_served_companions, served_canonical
+    return fetch_served_companions, served_canonical
+
+
+def served_field_count(sb, artifact: dict) -> int:
+    """Populated fields of the served set for one stored canonical artifact."""
+    fetch_served_companions, served_canonical = _served_helpers()
+    notes = artifact.get("notes") or {}
+    canonical = {
+        **notes,
+        "producer": artifact.get("producer") or notes.get("producer"),
+        "producer_version": artifact.get("producer_version") or notes.get("producer_version"),
+        "schema_version": artifact.get("schema_version") or notes.get("schema_version"),
+    }
+    companions = fetch_served_companions(sb, artifact["document_id"], canonical)
+    served = served_canonical(artifact["document_id"], canonical, companions, artifact.get("id"))
+    stats = served.get("stats") or {}
+    return int(stats.get("schema_fields_populated", len(served.get("values") or {})) or 0)
 
 
 def main():
@@ -31,6 +60,8 @@ def main():
     parser.add_argument("--school", default=None, help="Filter to a single school_id")
     parser.add_argument("--json-output", default=None, help="Write JSON report to file")
     args = parser.parse_args()
+
+    from dotenv import load_dotenv  # only the CLI needs it
 
     load_dotenv(args.env)
     url = os.environ["SUPABASE_URL"]
@@ -46,7 +77,7 @@ def main():
     offset = 0
     while True:
         batch = sb.table("cds_artifacts").select(
-            "id, document_id, notes, producer"
+            "id, document_id, notes, producer, producer_version, schema_version"
         ).eq("kind", "canonical").order(
             "created_at", desc=True
         ).range(offset, offset + page_size - 1).execute().data or []
@@ -84,6 +115,8 @@ def main():
         stats = notes.get("stats") or {}
         values = notes.get("values") or {}
         fields_populated = stats.get("schema_fields_populated", len(values))
+        if fields_populated < LOW_FIELD_THRESHOLD and artifact.get("producer") == "tier4_docling":
+            fields_populated = served_field_count(sb, artifact)
 
         reason = None
         if fields_populated < LOW_FIELD_THRESHOLD:

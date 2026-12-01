@@ -1120,6 +1120,124 @@ def extraction_quality_flag(canonical: dict, threshold: int = MIN_TIER4_FIELDS) 
     return None
 
 
+# Artifacts the projection merges onto a Tier 4 base: the LLM fallback fills
+# fields the base lacks, and the template overlay (PRD 038) replaces values.
+SERVED_COMPANION_PRODUCERS = ("tier4_llm_fallback", "tier2_template_overlay")
+SERVED_COMPANION_BASE_PRODUCER = "tier4_docling"
+
+
+def served_canonical(
+    document_id: str,
+    canonical: dict[str, Any],
+    companions: list[dict[str, Any]],
+    artifact_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """``canonical`` with the values the projection would serve on top of it.
+
+    The projection merges a matching LLM fallback and the template overlay
+    onto a Tier 4 base (``select_extraction_result``). A rule that reads the
+    base alone sees a flattened fillable PDF as thin while the site serves
+    several hundred values from the overlay (#437). This builds the same
+    merged set, with the projection's own function, so the quality flag
+    judges what is served.
+
+    ``artifact_id`` is the stored id of ``canonical`` when it has one; a
+    fallback records the id of the base it was built on. A new result has
+    no id yet, so only a fallback that matches its markdown can merge, the
+    same as when the projection later reads it.
+    """
+    if canonical.get("producer") != SERVED_COMPANION_BASE_PRODUCER or not companions:
+        return canonical
+    from browser_backend.project_browser_data import select_extraction_result
+
+    base_row = {
+        "id": artifact_id or "",
+        "kind": "canonical",
+        "producer": canonical.get("producer"),
+        "producer_version": canonical.get("producer_version"),
+        "schema_version": canonical.get("schema_version"),
+        "created_at": "9999-12-31T23:59:59+00:00",
+        "notes": canonical,
+    }
+    from browser_backend.project_browser_data import display_value
+
+    selected = select_extraction_result(document_id, [base_row, *companions])
+    if selected is None:
+        return canonical
+    base_values = canonical.get("values") or {}
+    if selected.values == base_values:
+        return canonical
+    # Count what the merge newly populates: a key the base lacked or held
+    # blank, now with a value. A blank fallback value adds nothing.
+    added = sum(
+        1 for key, record in selected.values.items()
+        if display_value(record) is not None and display_value(base_values.get(key)) is None
+    )
+    stats = dict(canonical.get("stats") or {})
+    base_count = stats.get("schema_fields_populated")
+    if base_count is None:
+        base_count = sum(1 for record in base_values.values() if display_value(record) is not None)
+    stats["schema_fields_populated"] = int(base_count) + added
+    return {**canonical, "values": selected.values, "stats": stats}
+
+
+def fetch_served_companions(
+    client: Optional[Client],
+    document_id: str,
+    canonical: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """The fallback and overlay artifacts that could merge onto ``canonical``.
+    One read, of this document's ``cleaned`` rows only; none for a base the
+    projection merges nothing onto. With the overlay switched off
+    (``OVERLAY_SERVE_CLASSES=none``) overlay rows are not read."""
+    if client is None or canonical.get("producer") != SERVED_COMPANION_BASE_PRODUCER:
+        return []
+    from browser_backend import overlay_serving
+
+    producers = [p for p in SERVED_COMPANION_PRODUCERS
+                 if p != overlay_serving.OVERLAY_PRODUCER or overlay_serving.served_classes()]
+    return (
+        client.table("cds_artifacts")
+        .select("id,kind,producer,producer_version,created_at,schema_version,notes")
+        .eq("document_id", document_id)
+        .eq("kind", "cleaned")
+        .in_("producer", producers)
+        .execute()
+        .data
+        or []
+    )
+
+
+def served_quality_flag(
+    client: Optional[Client],
+    document_id: str,
+    canonical: dict[str, Any],
+    artifact_id: Optional[str] = None,
+) -> str | None:
+    """``extraction_quality_flag`` judged on the served set (#437).
+
+    The base is judged first. Only when it would be flagged are the
+    companions read: merging adds values and never removes one, so a base
+    that passes is served with at least as much. That keeps the extra read
+    off every write that passes anyway. The one rule that is not monotone is
+    the H.1501 swallow check: a companion could in principle bring a swallowed
+    H.1501 to a thin base that passes. The overlay does not serve free text by
+    default and the fallback output is cleaned, so this is accepted.
+
+    Known limit, the same as before this change: the flag judges the result
+    being written, as its own base. When the document holds another
+    canonical the projection ranks higher (a Tier 2 read beside a new Tier 4
+    one), the projection serves that one and this flag does not describe it.
+    """
+    flag = extraction_quality_flag(canonical)
+    if not flag:
+        return None
+    companions = fetch_served_companions(client, document_id, canonical)
+    if not companions:
+        return flag
+    return extraction_quality_flag(served_canonical(document_id, canonical, companions, artifact_id))
+
+
 def mean_or_none(values: list[int]) -> float | None:
     if not values:
         return None
@@ -2690,7 +2808,7 @@ def _run_tier1(
 
     # Tier 1 used to clear the flag unconditionally, so 5-24 field XLSX
     # extractions were served unflagged.
-    quality_flag = extraction_quality_flag(canonical)
+    quality_flag = served_quality_flag(client, document_id, canonical)
 
     if not dry_run:
         if not force_reextract and artifact_already_extracted(
@@ -2792,7 +2910,7 @@ def _run_tier6(
     producer_version = canonical["producer_version"]
     stats = canonical.get("stats", {})
     fields = int(stats.get("schema_fields_populated") or 0)
-    quality_flag = extraction_quality_flag(canonical)
+    quality_flag = served_quality_flag(client, document_id, canonical)
 
     if not dry_run:
         if not force_reextract and artifact_already_extracted(
@@ -2894,7 +3012,7 @@ def _run_tier4(
     producer_version = canonical["producer_version"]
     stats = canonical.get("stats", {})
     fields = int(stats.get("schema_fields_populated") or 0)
-    quality_flag = extraction_quality_flag(canonical)
+    quality_flag = served_quality_flag(client, document_id, canonical)
 
     # One read of the previous extraction serves the unchanged check of a
     # re-clean, the count guard when it needs it, and both guards after it.
@@ -3555,7 +3673,7 @@ def extract_one(
     producer_version = canonical["producer_version"]
     # Tier 2 never evaluated quality before; a fillable PDF of one section
     # was served as a full CDS.
-    quality_flag = extraction_quality_flag(canonical)
+    quality_flag = served_quality_flag(client, document_id, canonical)
     latest_sha256 = (
         selection_note.get("latest_sha256")
         if isinstance(selection_note, dict)

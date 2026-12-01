@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -65,6 +67,33 @@ class PlanBackfillTests(unittest.TestCase):
         planned = plan_backfill(docs, {"empty": _canonical([])})
         self.assertEqual(planned[0]["flag"], "blank_template")
 
+
+    def test_judges_the_served_set_when_companions_are_given(self):
+        """#437: a Tier 4 base under 25 fields whose overlay of the same file serves hundreds is not flagged."""
+        docs = [{"id": "overlay-served", "data_quality_flag": None}, {"id": "thin", "data_quality_flag": None}]
+        base = {**_canonical([f"A.{100 + i}" for i in range(10)], "tier4_docling"),
+                "id": "base1", "schema_version": "2025-26", "source_sha256": "s" * 64}
+        overlay = {"id": "ov", "kind": "cleaned", "producer": "tier2_template_overlay", "producer_version": "0.7.0",
+                   "schema_version": "2025-26", "created_at": "2026-11-20T00:00:00+00:00",
+                   "notes": {"source_sha256": "s" * 64, "held": False, "values": {
+                       f"{s}.{200 + i}": {"value": "3", "emission_class": "numeric"} for s in "ABCDEFGH" for i in range(30)}}}
+        canonical = {"overlay-served": base, "thin": dict(base)}
+        with mock.patch.dict(os.environ, {"OVERLAY_SERVE_CLASSES": ""}):
+            self.assertEqual(len(plan_backfill(docs, canonical)), 2)
+            planned = plan_backfill(docs, canonical, {"overlay-served": [overlay]})
+        self.assertEqual([row["document_id"] for row in planned], ["thin"])
+
+    def test_a_fallback_matched_by_markdown_needs_the_markdown(self):
+        docs = [{"id": "d", "data_quality_flag": None}]
+        base = {**_canonical([f"A.{100 + i}" for i in range(10)], "tier4_docling"),
+                "id": "base1", "schema_version": "2025-26", "producer_version": "0.3.43"}
+        fallback = {"id": "fb", "kind": "cleaned", "producer": "tier4_llm_fallback", "producer_version": "0.1.0",
+                    "schema_version": "2025-26", "created_at": "2026-11-20T00:00:00+00:00",
+                    "notes": {"schema_version": "2025-26", "cleaner_version": "0.3.43",
+                              "markdown_sha256": __import__("hashlib").sha256(b"# md").hexdigest(),
+                              "values": {f"{s}.{300 + i}": {"value": "4"} for s in "BCDEFGH" for i in range(30)}}}
+        self.assertEqual(len(plan_backfill(docs, {"d": base}, {"d": [fallback]})), 1)   # no markdown: cannot match
+        self.assertEqual(plan_backfill(docs, {"d": {**base, "markdown": "# md"}}, {"d": [fallback]}), [])
 
 if __name__ == "__main__":
     unittest.main()
