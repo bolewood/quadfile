@@ -43,13 +43,16 @@ def make_root(tmp: Path) -> Path:
 
 class FakeShell:
     def __init__(self, *, dirty: bool = False, image_present: bool = True, worker_code: int = 0,
-                 summary: dict | None = None, tags: str = "") -> None:
+                 summary: dict | None = None, tags: str = "", leftovers: str = "") -> None:
         self.dirty = dirty
         self.image_present = image_present
         self.worker_code = worker_code
         self.summary = summary
         self.tags = tags
+        self.leftovers = leftovers
         self.calls: list[list[str]] = []
+        self.started: list[list[str]] = []
+        self.stream_env: dict | None = None
 
     def run(self, command, *, capture=False, env=None):
         command = list(command)
@@ -70,10 +73,16 @@ class FakeShell:
             )
         elif command[:3] == ["docker", "image", "ls"]:
             out = self.tags
+        elif command[:2] == ["docker", "ps"]:
+            out = self.leftovers
         return subprocess.CompletedProcess(command, code, out, "")
 
-    def stream(self, command, log_path):
+    def start(self, command):
+        self.started.append(list(command))
+
+    def stream(self, command, log_path, *, env=None):
         self.calls.append(list(command))
+        self.stream_env = env
         if self.summary is not None:
             run_dir = Path(next(t for t in command if t.endswith(":/out")).rsplit(":", 1)[0])
             (run_dir / "summary.json").write_text(json.dumps(self.summary))
@@ -121,6 +130,13 @@ class ImageTagTest(unittest.TestCase):
             a.write_text("x")
             b.write_text("yz")
             self.assertNotEqual(first, qw.image_tag(repo))
+
+    def test_every_build_input_is_in_the_tag(self):
+        self.assertEqual(
+            set(qw.TAG_INPUTS),
+            {"tools/extraction_worker/host/Dockerfile", "tools/extraction_worker/host/warmup.py",
+             "tools/extraction_worker/requirements.lock", ".python-version", qw.SAMPLE_PDF},
+        )
 
     def test_tag_inputs_exist_in_the_repo(self):
         for rel in qw.TAG_INPUTS:
@@ -197,6 +213,8 @@ class EnvFileTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def write(self, text: str, mode: int = 0o600) -> None:
+        if self.path.exists():
+            self.path.chmod(0o600)
         self.path.write_text(text)
         self.path.chmod(mode)
 
@@ -204,8 +222,32 @@ class EnvFileTest(unittest.TestCase):
         self.write("# comment\nSUPABASE_URL=https://example.invalid\nSUPABASE_SERVICE_ROLE_KEY=k\nREVALIDATE_SECRET=s\n")
         qw.check_env_file(self.path)
 
+    def test_returns_only_the_environment_pair(self):
+        self.write("SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k\nREVALIDATE_SECRET=s\nQUADFILE_REVALIDATE_URL=\n")
+        self.assertEqual(qw.check_env_file(self.path), {"REVALIDATE_SECRET": "s"})
+
+    def test_malformed_lines_are_refused(self):
+        for text in (
+            "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k\nREVALIDATE_SECRET = s\n",
+            "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k\n REVALIDATE_SECRET=s\n",
+            "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k \n",
+            "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=\n",
+            "SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k\nexport X=1\n",
+            'SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY="k" \n',
+        ):
+            self.write(text)
+            with self.assertRaises(qw.WrapperError, msg=repr(text)) as caught:
+                qw.check_env_file(self.path)
+            self.assertNotIn("=k", str(caught.exception))
+
+    def test_unreadable_file_is_a_refusal_not_a_crash(self):
+        self.write("SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k\n")
+        self.path.write_bytes(b"SUPABASE_URL=\xff\n")
+        with self.assertRaises(qw.WrapperError):
+            qw.check_env_file(self.path)
+
     def test_group_or_world_readable_is_refused(self):
-        for mode in (0o640, 0o604, 0o644):
+        for mode in (0o640, 0o604, 0o644, 0o700, 0o400, 0o000):
             self.write("SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=k\n", mode)
             with self.assertRaises(qw.WrapperError, msg=oct(mode)):
                 qw.check_env_file(self.path)
@@ -245,18 +287,29 @@ class CommandTest(unittest.TestCase):
         self.assertIn("/srv/quadfile/repo:/repo:ro", command)
         self.assertIn(f"/srv/quadfile/etc/worker.env:{qw.CONTAINER_ENV}:ro", command)
         self.assertIn("/srv/quadfile/out/r:/out", command)
-        self.assertEqual(command[command.index("--env-file") + 1], "/srv/quadfile/etc/worker.env")
+        self.assertNotIn("--env-file", command)
         self.assertIn("QUADFILE_WORKER_HOST_LABEL=owned", command)
+        self.assertEqual(command[command.index("--user") + 1], f"{os.getuid()}:{os.getgid()}")
+        self.assertEqual(command[command.index("--label") + 1], qw.CONTAINER_LABEL)
         image_at = command.index("quadfile-worker:0123456789ab")
         self.assertEqual(command[image_at + 1 :], ["python", "/repo/tools/extraction_worker/worker.py", "--limit", "5"])
         # Docker options all come before the image; none of these belong in a CPU batch.
         for absent in ("--gpus", "--network", "--privileged", "-it"):
             self.assertNotIn(absent, command)
 
+    def test_environment_names_are_passed_without_values(self):
+        command = qw.worker_command(
+            tag="0123456789ab", name="n", repo=Path("/r"), env_file=Path("/e"), run_dir=Path("/o"),
+            host_label="owned", args=[], passed_names=["REVALIDATE_SECRET"],
+        )
+        at = command.index("REVALIDATE_SECRET")
+        self.assertEqual(command[at - 1], "-e")
+
     def test_heartbeat_commands(self):
         start = qw.heartbeat_command(tag="0123456789ab", repo=Path("/r"), env_file=Path("/e"),
                                      status="running", trigger="schedule")
         self.assertNotIn("--summary-json", start)
+        self.assertIn("--user", start)
         self.assertIn("/repo/tools/ops/record_heartbeat.py", start)
         finish = qw.heartbeat_command(tag="0123456789ab", repo=Path("/r"), env_file=Path("/e"),
                                       status="error", trigger="operator", run_dir=Path("/o"),
@@ -324,12 +377,12 @@ class RunBatchTest(unittest.TestCase):
         self.assertEqual(
             shell.kinds(),
             ["git status", "git fetch", "git checkout", "git rev-parse", "docker image inspect",
-             "heartbeat running", "worker", "heartbeat ok"],
+             "docker ps -q", "heartbeat running", "worker", "heartbeat ok"],
         )
         run_dir = self.root / "out/20261201T081700Z-schedule"
         self.assertEqual(json.loads((run_dir / "heartbeat.json").read_text())["extracted"], 2)
         self.assertTrue((run_dir / "worker.log").exists())
-        worker = shell.calls[6]
+        worker = shell.calls[7]
         self.assertIn("--reconcile-pending", worker)
         self.assertEqual(worker[worker.index("--trigger") + 1], "schedule")
         self.assertEqual(shell.calls[2][-1], "FETCH_HEAD")
@@ -368,6 +421,8 @@ class RunBatchTest(unittest.TestCase):
             (repo / rel).parent.mkdir(parents=True, exist_ok=True)
             (repo / rel).write_bytes((real_repo_root / rel).read_bytes())
         (repo / "tools/extraction_worker/worker.py").write_text("# worker\n")
+        (repo / "tools/extraction_worker/test_worker.py").write_text("# test\n")
+        (repo / "tools/extraction_worker/.env").write_text("SECRET=x\n")
         (repo / "tools/extraction_worker/__pycache__").mkdir()
         (repo / "tools/extraction_worker/__pycache__/x.pyc").write_text("")
         self.assertEqual(self.main(["run", "--", "--limit", "5"], shell), 0)
@@ -377,10 +432,11 @@ class RunBatchTest(unittest.TestCase):
         self.assertIn(["docker", "build", "--pull=false", "-t", f"quadfile-worker:{tag}", str(shell.build_context)], shell.calls)
         self.assertIn(["docker", "image", "rm", "quadfile-worker:abcdefabcdef"], shell.calls)
         self.assertNotIn(["docker", "image", "rm", "quadfile-worker:phase2-a9ab6c7"], shell.calls)
+        self.assertFalse(any(c[:3] == ["docker", "image", "prune"] for c in shell.calls))
         self.assertEqual(
             shell.context_files,
-            ["Dockerfile", "repo/schemas/cds_schema_2025_26.json", "repo/tools/extraction_worker/requirements.lock",
-             "repo/tools/extraction_worker/worker.py", "requirements.lock", "sample.pdf", "warmup.py"],
+            ["Dockerfile", "repo/schemas/cds_schema_2025_26.json", "repo/tools/extraction_worker/worker.py",
+             "requirements.lock", "sample.pdf", "warmup.py"],
         )
 
     def test_second_batch_waits_for_the_lock(self):
@@ -393,6 +449,25 @@ class RunBatchTest(unittest.TestCase):
             self.assertEqual(self.main(["run", "--", "--limit", "5"], shell), 1)
             self.assertEqual(shell.calls, [])
 
+    def test_revalidation_values_reach_docker_only_through_its_environment(self):
+        env = self.root / "etc/worker.env"
+        env.write_text("SUPABASE_URL=u\nSUPABASE_SERVICE_ROLE_KEY=sk-secret\nREVALIDATE_SECRET=rv-secret\n")
+        shell = FakeShell()
+        self.assertEqual(self.main(["scheduled"], shell), 0)
+        self.assertEqual(shell.stream_env["REVALIDATE_SECRET"], "rv-secret")
+        self.assertNotIn("SUPABASE_SERVICE_ROLE_KEY", shell.stream_env)
+        flat = " ".join(" ".join(c) for c in shell.calls)
+        self.assertNotIn("rv-secret", flat)
+        self.assertNotIn("sk-secret", flat)
+
+    def test_leftover_containers_are_stopped_before_the_batch(self):
+        shell = FakeShell(leftovers="abc123\n")
+        self.assertEqual(self.main(["scheduled"], shell), 0)
+        stop = ["docker", "stop", "--time", str(qw.STOP_SECONDS), "abc123"]
+        self.assertIn(stop, shell.calls)
+        self.assertLess(shell.calls.index(stop), shell.kinds().index("worker"))
+        self.assertIn(f"label={qw.CONTAINER_LABEL}", shell.calls[shell.kinds().index("docker ps -q")])
+
     def test_old_runs_are_pruned(self):
         old = self.root / "out/20261020T081700Z-schedule"
         old.mkdir()
@@ -404,6 +479,27 @@ class RunBatchTest(unittest.TestCase):
         self.assertTrue(keep.exists())
 
 
+class ShellTest(unittest.TestCase):
+    def test_stream_survives_bytes_that_are_not_utf8(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "worker.log"
+            code = qw.Shell().stream(
+                [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'ok \\xff\\xfe end\\n'); sys.exit(3)"],
+                log,
+            )
+            self.assertEqual(code, 3)
+            self.assertIn("ok", log.read_text())
+            self.assertIn("end", log.read_text())
+
+    def test_signal_stops_the_container_once(self):
+        shell = FakeShell()
+        handler = qw._Interrupted(shell, "quadfile-worker-x")
+        handler(15, None)
+        handler(2, None)
+        self.assertEqual(shell.started, [["docker", "stop", "--time", str(qw.STOP_SECONDS), "quadfile-worker-x"]])
+        self.assertEqual(handler.signal, 2)
+
+
 class UnitFilesTest(unittest.TestCase):
     def test_service_runs_the_wrapper_as_quadfile(self):
         service = (HOST / "quadfile-worker.service").read_text()
@@ -413,6 +509,7 @@ class UnitFilesTest(unittest.TestCase):
         self.assertEqual(exec_start[1], "/srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py")
         self.assertEqual(exec_start[2:], ["scheduled"])
         self.assertNotIn("Restart=", service)
+        self.assertIn("KillMode=mixed", service)
 
     def test_timer_runs_before_the_runner_schedule(self):
         timer = (HOST / "quadfile-worker.timer").read_text()

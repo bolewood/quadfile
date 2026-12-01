@@ -44,11 +44,15 @@ RUN pip install -r /build/requirements.lock
 
 # Bake every model the worker uses, so runs can stay offline from Hugging Face:
 # one Tier 4 conversion with automatic OCR and one with forced OCR (forced OCR
-# alone did not fetch every EasyOCR model).
+# alone did not fetch every EasyOCR model). The models live under HOME, made
+# readable for the unprivileged user the containers run as (docker run --user).
+ENV HOME=/opt/quadfile-home
 COPY warmup.py sample.pdf /build/warmup/
 COPY repo /build/warmup/repo
-RUN python -I /build/warmup/warmup.py /build/warmup/repo /build/warmup/sample.pdf \
- && rm -rf /build/warmup
+RUN mkdir -p "$HOME" \
+ && python -I /build/warmup/warmup.py /build/warmup/repo /build/warmup/sample.pdf \
+ && rm -rf /build/warmup \
+ && chmod -R a+rX "$HOME"
 
 ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 CUDA_VISIBLE_DEVICES=
 WORKDIR /repo

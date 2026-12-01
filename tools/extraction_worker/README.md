@@ -153,21 +153,25 @@ Files, all in `host/`:
   and the Docling and EasyOCR models, fetched at build time by `warmup.py`.
   Runs set `HF_HUB_OFFLINE=1`, so a missing model fails instead of
   downloading. Code is not in the image: each run mounts the checkout
-  read-only. The tag is a hash of the Dockerfile, `requirements.lock` and
-  `.python-version`. **Never push this image**: it contains the Microsoft
-  fonts.
+  read-only. The tag is a hash of what goes into the image: the Dockerfile,
+  `warmup.py`, its sample PDF, `requirements.lock` and `.python-version`. A
+  code change that needs a model the image lacks must also touch the
+  Dockerfile (a comment will do). **Never push this image**: it contains the
+  Microsoft fonts.
 - `quadfile_worker.py`: the batch wrapper (standard library only; it runs on
   the host's Python). Per batch it takes a lock, refuses a checkout with local
   changes, moves the checkout to the latest `origin/main`, builds the image if
   its tag is missing (about ten minutes; older hash-tagged images are then
-  removed), records the `extraction_worker` start heartbeat, runs the worker,
-  and records the finish heartbeat from the run's summary. A merge to `main`
-  needs nothing else; a change to the lock, `.python-version` or the
-  Dockerfile builds a new image on the next run. A change to the wrapper
+  removed), stops any batch container a killed wrapper left running, records
+  the `extraction_worker` start heartbeat, runs the worker, and records the
+  finish heartbeat from the run's summary. A merge to `main` needs nothing
+  else; a change to an image input builds a new image on the next run. A change to the wrapper
   itself takes effect on the run after the one that fetched it.
 - `quadfile-worker.service` and `quadfile-worker.timer`: one batch daily at
   08:17 UTC, an hour before the workflow's schedule. `Persistent=true` runs a
-  missed batch after boot.
+  missed batch after boot. On stop or timeout the wrapper gets SIGTERM and
+  runs `docker stop` (the container runs under the Docker daemon, outside the
+  unit): the worker releases its lease, and the finish heartbeat says error.
 
 Layout on the machine:
 
@@ -185,8 +189,11 @@ stay in it once setup is done.
 and `QUADFILE_REVALIDATE_URL` and `REVALIDATE_SECRET` (optional: school pages
 are refreshed after a run when both are set). One `NAME=value` per line,
 without quotes: Docker passes quotes on as part of the value, so the wrapper
-refuses them. The wrapper also refuses the file unless it belongs to the user
-running it and has mode 600. It names variables in its errors, never values.
+refuses them, as it refuses spaces around a name or value and empty required
+values. The file must belong to the user running the wrapper and have mode
+600. Errors name variables, never values. The worker reads the database pair
+from the file, mounted read-only; only the two revalidation values are put in
+the container's environment.
 The owner places this file; no script or agent handles the key.
 
 What a batch runs:
@@ -200,7 +207,8 @@ What a batch runs:
   refuses `--run-url` and `--no-bulk-reader-lease` (and abbreviations of all
   five).
 
-The container gets 12 GB of memory and 12 CPUs, and keeps the network
+Containers run as the wrapper's user (`docker run --user`), not as root,
+with 12 GB of memory and 12 CPUs, and keep the network
 (Supabase, Storage, the revalidation endpoint). The lease holder is
 `<trigger>:host-<label>`; the label comes from `QUADFILE_WORKER_HOST_LABEL` in
 the service environment (default `owned`). Keep machine names out of it.

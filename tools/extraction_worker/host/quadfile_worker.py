@@ -48,13 +48,25 @@ DEFAULT_ROOT = Path("/srv/quadfile")
 IMAGE_REPO = "quadfile-worker"
 TAG_RE = re.compile(r"^[0-9a-f]{12}$")
 RUN_DIR_RE = re.compile(r"^(\d{8}T\d{6}Z)-(schedule|operator)$")
+SAMPLE_PDF = "schemas/templates/cds_2025-26_template.pdf"
+# Everything that decides what the image holds. Code is mounted at run time,
+# so it is not here; a code change that needs a new model must also change
+# the Dockerfile (a comment will do) to get a new image.
 TAG_INPUTS = (
     "tools/extraction_worker/host/Dockerfile",
+    "tools/extraction_worker/host/warmup.py",
     "tools/extraction_worker/requirements.lock",
     ".python-version",
+    SAMPLE_PDF,
 )
-SAMPLE_PDF = "schemas/templates/cds_2025-26_template.pdf"
 REQUIRED_ENV_NAMES = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
+# revalidate_notify reads these from the environment. They are the only
+# values put in the container's environment; the worker reads the database
+# pair from the mounted file.
+ENVIRONMENT_NAMES = ("QUADFILE_REVALIDATE_URL", "REVALIDATE_SECRET")
+ENV_LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+CONTAINER_LABEL = "org.quadfile.worker=batch"
+STOP_SECONDS = 60
 # Options this wrapper sets itself; an operator may not pass them, or any
 # abbreviation argparse would accept for them.
 WRAPPER_OPTIONS = (
@@ -136,58 +148,86 @@ def worker_args(trigger: str, extra: Sequence[str]) -> list[str]:
     ]
 
 
-def check_env_file(path: Path, *, euid: Optional[int] = None) -> None:
-    """Owner-only, required names present, no quoted values. Names only in errors."""
+def check_env_file(path: Path, *, euid: Optional[int] = None) -> dict[str, str]:
+    """Check the env file and return the ENVIRONMENT_NAMES values it sets.
+
+    Regular file, owned by the user running the wrapper, mode exactly 600;
+    every line ``NAME=value`` with no spaces around the name or the value and
+    no quotes; the required names set and not empty. Errors name variables
+    and line numbers, never values.
+    """
     try:
         info = path.stat()
+        if not stat.S_ISREG(info.st_mode):
+            raise WrapperError(f"env file {path} is not a regular file")
+        euid = os.geteuid() if euid is None else euid
+        if info.st_uid != euid:
+            raise WrapperError(f"env file {path} must be owned by the user running this wrapper")
+        if stat.S_IMODE(info.st_mode) != 0o600:
+            raise WrapperError(f"env file {path} must be mode 600")
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         raise WrapperError(f"env file {path} is missing") from None
-    euid = os.geteuid() if euid is None else euid
-    if info.st_uid != euid:
-        raise WrapperError(f"env file {path} must be owned by the user running this wrapper")
-    if stat.S_IMODE(info.st_mode) & 0o077:
-        raise WrapperError(f"env file {path} must be mode 600")
-    names: set[str] = set()
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
+    except (OSError, UnicodeDecodeError) as exc:
+        raise WrapperError(f"env file {path} cannot be read ({type(exc).__name__})") from None
+    values: dict[str, str] = {}
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
-        name, value = line.split("=", 1)
-        name = name.strip()
-        names.add(name)
-        # docker --env-file passes quotes through as part of the value.
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        match = ENV_LINE_RE.match(line)
+        if not match:
+            raise WrapperError(f"env file {path} line {number} is not NAME=value")
+        name, value = match.groups()
+        if value != value.strip():
+            raise WrapperError(f"{name} in {path} has spaces around its value")
+        # docker --env-file would pass quotes on as part of the value.
+        if value[:1] in ("'", '"'):
             raise WrapperError(f"{name} in {path} is quoted; write it without quotes")
-    missing = [name for name in REQUIRED_ENV_NAMES if name not in names]
+        values[name] = value
+    missing = [name for name in REQUIRED_ENV_NAMES if not values.get(name)]
     if missing:
         raise WrapperError(f"env file {path} lacks {', '.join(missing)}")
+    return {name: values[name] for name in ENVIRONMENT_NAMES if values.get(name)}
 
 
 def run_id(now: dt.datetime, trigger: str) -> str:
     return f"{now.astimezone(dt.timezone.utc):%Y%m%dT%H%M%SZ}-{trigger}"
 
 
+def container_user() -> str:
+    """Run containers as the wrapper's user: it can read the 600 env file and
+    owns what the worker writes to out/."""
+    return f"{os.getuid()}:{os.getgid()}"
+
+
 def worker_command(
-    *, tag: str, name: str, repo: Path, env_file: Path, run_dir: Path, host_label: str, args: Sequence[str]
+    *, tag: str, name: str, repo: Path, env_file: Path, run_dir: Path, host_label: str,
+    args: Sequence[str], passed_names: Sequence[str] = (), user: str = "",
 ) -> list[str]:
-    return [
+    command = [
         "docker",
         "run",
         "--rm",
         "--name",
         name,
+        "--label",
+        CONTAINER_LABEL,
+        "--user",
+        user or container_user(),
         "--memory",
         CONTAINER_MEMORY,
         "--cpus",
         CONTAINER_CPUS,
         "--security-opt",
         "no-new-privileges",
-        # revalidate_notify reads its two values from the environment; the
-        # worker reads the database pair from the same file mounted below.
-        "--env-file",
-        str(env_file),
         "-e",
         f"QUADFILE_WORKER_HOST_LABEL={host_label}",
+    ]
+    # "-e NAME" with no value: Docker copies it from the CLI's environment,
+    # so the value never appears in the command line.
+    for passed in passed_names:
+        command += ["-e", passed]
+    return command + [
         "-v",
         f"{env_file}:{CONTAINER_ENV}:ro",
         "-v",
@@ -203,12 +243,16 @@ def worker_command(
 
 def heartbeat_command(
     *, tag: str, repo: Path, env_file: Path, status: str, trigger: str,
-    run_dir: Optional[Path] = None, error_code: str = "none",
+    run_dir: Optional[Path] = None, error_code: str = "none", user: str = "",
 ) -> list[str]:
     command = [
         "docker",
         "run",
         "--rm",
+        "--label",
+        CONTAINER_LABEL,
+        "--user",
+        user or container_user(),
         "--security-opt",
         "no-new-privileges",
         "-v",
@@ -287,11 +331,16 @@ class Shell:
             env=env,
         )
 
-    def stream(self, command: Sequence[str], log_path: Path) -> int:
+    def start(self, command: Sequence[str]) -> None:
+        """Start a command without waiting (safe from a signal handler)."""
+        subprocess.Popen(list(command), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def stream(self, command: Sequence[str], log_path: Path, *, env: Optional[dict] = None) -> int:
         """Run, copying output to the log file and to stdout (journald)."""
         with open(log_path, "a", encoding="utf-8") as log:
             process = subprocess.Popen(
-                list(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+                list(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                encoding="utf-8", errors="replace", env=env,
             )
             assert process.stdout is not None
             for line in process.stdout:
@@ -323,16 +372,17 @@ def update_checkout(shell: Shell, repo: Path) -> str:
 
 
 def build_context(repo: Path, into: Path) -> None:
+    """Only what the build needs: no stray or ignored files end up in a layer."""
     host = repo / "tools/extraction_worker/host"
     shutil.copy2(host / "Dockerfile", into / "Dockerfile")
     shutil.copy2(host / "warmup.py", into / "warmup.py")
     shutil.copy2(repo / "tools/extraction_worker/requirements.lock", into / "requirements.lock")
     shutil.copy2(repo / SAMPLE_PDF, into / "sample.pdf")
-    shutil.copytree(
-        repo / "tools/extraction_worker",
-        into / "repo/tools/extraction_worker",
-        ignore=shutil.ignore_patterns("__pycache__", "host"),
-    )
+    code = into / "repo/tools/extraction_worker"
+    code.mkdir(parents=True)
+    for module in sorted((repo / "tools/extraction_worker").glob("*.py")):
+        if not module.name.startswith("test_"):
+            shutil.copy2(module, code / module.name)
     (into / "repo/schemas").mkdir(parents=True)
     for schema in sorted((repo / "schemas").glob("cds_schema_*.json")):
         shutil.copy2(schema, into / "repo/schemas" / schema.name)
@@ -353,16 +403,36 @@ def ensure_image(shell: Shell, repo: Path, work_dir: Path, tag: str) -> None:
     listed = shell.run(["docker", "image", "ls", IMAGE_REPO, "--format", "{{.Tag}}"], capture=True)
     for old in stale_image_tags(listed.stdout.split(), keep=tag):
         shell.run(["docker", "image", "rm", image_name(old)])
-    shell.run(["docker", "image", "prune", "--force"])
+
+
+def stop_leftover_containers(shell: Shell) -> None:
+    """Stop batch containers a killed wrapper left behind. We hold the lock,
+    so any running container with our label is an orphan."""
+    listed = shell.run(["docker", "ps", "-q", "--filter", f"label={CONTAINER_LABEL}"], capture=True)
+    ids = listed.stdout.split()
+    if ids:
+        say(f"stopping {len(ids)} container(s) left by an earlier batch")
+        shell.run(["docker", "stop", "--time", str(STOP_SECONDS), *ids])
 
 
 class _Interrupted:
-    """Remember SIGTERM/SIGINT while the container runs; docker forwards it."""
+    """On SIGTERM/SIGINT, stop the container (once) and remember the signal.
 
-    def __init__(self) -> None:
+    The container runs under dockerd, not in this process tree, so killing
+    the docker CLI would leave it running. ``docker stop`` sends the worker
+    SIGTERM, which releases the lease, and kills it after STOP_SECONDS. The
+    wrapper keeps reading until the container is gone, then sends the error
+    heartbeat.
+    """
+
+    def __init__(self, shell: Shell, container: str) -> None:
+        self.shell = shell
+        self.container = container
         self.signal: Optional[int] = None
 
     def __call__(self, signum, _frame) -> None:
+        if self.signal is None:
+            self.shell.start(["docker", "stop", "--time", str(STOP_SECONDS), self.container])
         self.signal = signum
 
 
@@ -372,10 +442,11 @@ def run_batch(
 ) -> int:
     repo, out_dir, env_file = root / "repo", root / "out", root / "etc/worker.env"
     args = worker_args(trigger, extra)
-    check_env_file(env_file)
+    passed = check_env_file(env_file)
     head = update_checkout(shell, repo)
     tag = image_tag(repo)
     ensure_image(shell, repo, out_dir, tag)
+    stop_leftover_containers(shell)
 
     started = now()
     for old in old_run_dirs(out_dir, started):
@@ -387,16 +458,18 @@ def run_batch(
 
     common = dict(tag=tag, repo=repo, env_file=env_file, trigger=trigger)
     shell.run(heartbeat_command(status="running", **common))
-    interrupted = _Interrupted()
+    container = f"quadfile-worker-{name.lower()}"
+    interrupted = _Interrupted(shell, container)
     previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
         try:
             code = shell.stream(
                 worker_command(
-                    tag=tag, name=f"quadfile-worker-{name.lower()}", repo=repo, env_file=env_file,
-                    run_dir=run_dir, host_label=host_label, args=args,
+                    tag=tag, name=container, repo=repo, env_file=env_file, run_dir=run_dir,
+                    host_label=host_label, args=args, passed_names=sorted(passed),
                 ),
                 run_dir / "worker.log",
+                env={**os.environ, **passed},
             )
         except OSError as exc:
             say(f"could not start docker: {exc.strerror}")
@@ -446,6 +519,7 @@ def main(
     run_parser.add_argument("worker_args", nargs=argparse.REMAINDER)
     commands.add_parser("build", help="Update the checkout and build the image; no batch.")
     options = parser.parse_args(argv)
+    options.root = options.root.resolve()
     shell = shell or Shell()
 
     out_dir = options.root / "out"
