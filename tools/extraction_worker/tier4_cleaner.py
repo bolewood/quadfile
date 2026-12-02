@@ -2127,6 +2127,33 @@ _B_TWO_YEAR_ROW_TO_BASE = {
 }
 
 
+# Numbers in a B12-B21 row that are label text, not answers: another
+# question's code ("B13"), the 150 of "within 150 percent of normal time"
+# (the label can wrap before "percent") and a cohort year, also written as
+# "2004-05 cohort" or split from "cohort" by a cell boundary.
+_B_TWO_YEAR_LABEL_NUMBER_RE = re.compile(
+    r"\b[A-J]\d{1,2}\b|\bwithin\s+150\b|\b(?:19|20)\d{2}(?:[-/]\d{2,4})?\s*\|?\s*cohort\b",
+    re.IGNORECASE,
+)
+
+
+def _drop_split_within_150(tail: str) -> str:
+    """Take out a 150 that the "within 150 percent" label left in a text cell.
+
+    When a cell boundary separates "within" from "150", the 150 lands in a
+    cell with other label text: "| two within | C or t | B17 150 C or t |"
+    on a blank B18 row was read as B.1801 = 150. Only the first 150 inside a
+    cell that also holds letters is removed; a 150 alone in its cell is an
+    answer and is kept.
+    """
+    cells = tail.split("|")
+    for index, cell in enumerate(cells):
+        if re.search(r"[A-Za-z]", cell) and re.search(r"(?<![\d,])150(?![\d,])", cell):
+            cells[index] = re.sub(r"(?<![\d,])150(?![\d,])", " ", cell, count=1)
+            break
+    return "|".join(cells)
+
+
 def resolve_b_two_year_rates(
     tables: list[dict], markdown: str, schema: SchemaIndex
 ) -> dict[str, dict]:
@@ -2142,7 +2169,18 @@ def resolve_b_two_year_rates(
             continue
         row_code = row_match.group(1)
         base = _B_TWO_YEAR_ROW_TO_BASE[row_code]
-        tail = line[row_match.end():]
+        raw_tail = line[row_match.end():]
+        # A blank block still prints its codes and labels. Read only numbers
+        # that are not part of them: "B13" in a merged table row was written
+        # as B.1201 = 13, and "within 150 percent" as 150 (Austin Peay
+        # 2007-08, a four-year school with the block blank).
+        tail = _B_TWO_YEAR_LABEL_NUMBER_RE.sub(" ", raw_tail)
+        if (
+            re.search(r"\bB1[68]\b", line)
+            and re.search(r"\bwithin\b", raw_tail, re.IGNORECASE)
+            and not re.search(r"\bwithin\s+\d", raw_tail, re.IGNORECASE)
+        ):
+            tail = _drop_split_within_150(tail)
         original_tail = tail
         if ":" in tail:
             tail = tail.rsplit(":", 1)[1]
@@ -6459,7 +6497,7 @@ def resolve_c13_application_fee(
         out["C.1801"] = {"value": c1801, "source": "tier4_cleaner"}
     if match := re.search(r"maximum period of postponement:\s+(.+?)\s*(?:\n|$)", c18, re.IGNORECASE):
         text = match.group(1).strip()
-        if text:
+        if text and not _is_table_fragment(text):
             out["C.1802"] = {"value": text, "source": "tier4_cleaner"}
 
     c19 = _section_between(markdown, r"C19\.?\b", r"C20\.?\b")
@@ -8604,7 +8642,7 @@ def resolve_d_transfer(
             re.IGNORECASE | re.DOTALL,
         ):
             text = re.sub(r"\s+", " ", match.group(1)).strip()
-            if text and text not in {"-", "—"}:
+            if text and text not in {"-", "—"} and not _is_table_fragment(text):
                 out["D.801"] = {"value": text, "source": "tier4_cleaner"}
 
         d9 = _section_between(d_block, r"D9\b", r"$")
@@ -9622,7 +9660,33 @@ def clean(
     apply_h2a_range_guards(values)
     if idx.schema_version in _NUMBERED_LIKE_2025_26:
         _fill_c1_enrolled_by_sex_totals(values)
+    _drop_table_fragments(values)
     return values
+
+
+def _drop_table_fragments(values: dict[str, dict]) -> None:
+    """Remove values that are only markdown table syntax.
+
+    A free-text reader that takes the rest of a line ("maximum period of
+    postponement: (.+)") gets bare cell separators when the line is a table
+    row with the answer blank: Georgetown 2010-11 was written C.1802 =
+    "|       |      |", and Missouri 2024-25 D.801 = "| | | | | | |------|...".
+    The C18 and D8 readers reject these when they read them. This is the
+    backstop for every reader. A real answer inside pipes ("| 2 years |") is
+    kept as it is.
+    """
+    for qn in [qn for qn, rec in values.items() if _is_table_fragment(str(rec.get("value", "")))]:
+        del values[qn]
+
+
+def _is_table_fragment(text: str) -> bool:
+    """True for a cell-separator run with nothing in its cells."""
+    return "|" in text and not _TABLE_SYNTAX_RE.sub("", text)
+
+
+# Pipes, separator dashes (ASCII, en and em), colons, form underlines and
+# spaces.
+_TABLE_SYNTAX_RE = re.compile(r"[|\-\u2013\u2014_:\s]+")
 
 
 # 2025-26 C1: total enrolled by sex = full-time + part-time rows.
