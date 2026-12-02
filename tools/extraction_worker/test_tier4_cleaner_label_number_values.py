@@ -14,8 +14,19 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from tier4_cleaner import SchemaIndex, clean, resolve_b_two_year_rates
+import tier4_cleaner
+
+from tier4_cleaner import (
+    SchemaIndex,
+    _drop_table_fragments,
+    _is_table_fragment,
+    clean,
+    resolve_b_two_year_rates,
+    resolve_c13_application_fee,
+    resolve_d_transfer,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = SchemaIndex(REPO_ROOT / "schemas" / "cds_schema_2025_26.json")
@@ -155,6 +166,30 @@ GEORGETOWN_2010_11_C18 = (
     "## C19 Early admission of high school students\n"
 )
 
+# Mac markdown, Howard University 2019-20, D8 left blank: the reader took the
+# separator row "| |------|---..." as the answer.
+HOWARD_2019_20_D8 = (
+    "## D. TRANSFER ADMISSION\n"
+    "\n"
+    "| D8   | List any other application requirements specific to transfer applicants:   |\n"
+    "|------|----------------------------------------------------------------------------|\n"
+    "\n"
+    "D9 List application priority, closing, notification, and candidate reply dates for transfer students. If applications are reviewed on a continuous or rolling basis, place a check mark in the \"Rolling admission\" column.\n"
+    "\n"
+    "| D9        | Priority Date   | Closing Date   | Notification Date   | Reply Date   | Rolling Admission   |\n"
+    "|-----------|-----------------|----------------|---------------------|--------------|---------------------|\n"
+    "| D9 Fall   |                 |                |                     |              | x                   |\n"
+    "| D9 Winter |                 |                |                     |              |                     |\n"
+    "| D9 Spring |                 |                |                     |              |                     |\n"
+    "| D9 Summer |                 |                |                     |              |                     |\n"
+    "\n"
+    "| D10   | Yes   | No   |\n"
+)
+
+
+def _wrap(rows: str) -> str:
+    return "## For Two-Year Institutions\n\n" + rows + "\n\nB22 Retention"
+
 
 def _two_year(markdown: str) -> dict[str, str]:
     return {k: v["value"] for k, v in resolve_b_two_year_rates([], markdown, SCHEMA).items()}
@@ -188,7 +223,79 @@ class TwoYearBlockLabelNumbersTest(unittest.TestCase):
         self.assertEqual(_two_year(REPEATED_B14_LABEL), {"B.1401": "0"})
 
 
+class TwoYearRealValuesKeptTest(unittest.TestCase):
+    # Rows of the shapes above with the block filled in: the answers stay.
+
+    def test_a_real_150_alone_in_its_cell_is_kept(self):
+        rows = _wrap(
+            "| B18 Completers of programs of at least two but less than four-years within | 150 | 142 |"
+        )
+        self.assertEqual(_two_year(rows), {"B.1801": "150", "B.1802": "142"})
+
+    def test_a_real_150_after_the_whole_label_is_kept(self):
+        rows = _wrap(
+            "| B16 Completers of programs of less than two years within 150 percent of normal time: | 150 | 120 |"
+        )
+        self.assertEqual(_two_year(rows), {"B.1601": "150", "B.1602": "120"})
+
+    def test_a_number_after_within_that_is_not_150_is_kept(self):
+        rows = _wrap("B16 Completers of programs of less than two years within    42    38")
+        self.assertEqual(_two_year(rows), {"B.1601": "42", "B.1602": "38"})
+
+    def test_an_academic_year_cohort_label_is_not_a_value(self):
+        rows = _wrap(
+            "| B12 Initial 2004-05 cohort, total of first-time, full-time degree/certificate-seeking students | 300 | 280 |"
+        )
+        self.assertEqual(_two_year(rows), {"B.1201": "300", "B.1202": "280"})
+
+
 class TableFragmentValuesTest(unittest.TestCase):
+    def test_the_c18_reader_rejects_a_fragment(self):
+        values = resolve_c13_application_fee([], GEORGETOWN_2010_11_C18, SCHEMA)
+
+        self.assertNotIn("C.1802", values)
+
+    def test_the_d8_reader_rejects_a_fragment(self):
+        values = resolve_d_transfer([], HOWARD_2019_20_D8, SCHEMA)
+
+        self.assertNotIn("D.801", values)
+
+    def test_the_backstop_drops_a_fragment_from_any_reader(self):
+        values = {
+            "C.1802": {"value": "|  \u2013  |  \u2014  |"},
+            "D.801": {"value": "| ____ |"},
+            "D.2202": {"value": "|:---|---:|"},
+            "A.112": {"value": "| SUNY Oneonta |"},
+        }
+
+        _drop_table_fragments(values)
+
+        self.assertEqual(list(values), ["A.112"])
+
+    def test_clean_runs_the_backstop_on_its_result(self):
+        real = tier4_cleaner._drop_table_fragments
+        with mock.patch.object(tier4_cleaner, "_drop_table_fragments", wraps=real) as backstop:
+            values = clean(GEORGETOWN_2010_11_C18, schema=SCHEMA)
+
+        backstop.assert_called_once_with(values)
+
+    def test_what_counts_as_a_fragment(self):
+        for text, fragment in (
+            ("|       |      |", True),
+            ("| |------|------|", True),
+            ("|  \u2013  |", True),
+            ("-", False),  # no pipe: a lone dash is left to each reader
+            ("| 1 year |", False),
+            ("| x |", False),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(_is_table_fragment(text), fragment)
+
+    def test_separator_row_with_dashes_is_not_an_answer(self):
+        values = clean(HOWARD_2019_20_D8, schema=SCHEMA)
+
+        self.assertNotIn("D.801", values)
+
     def test_bare_cell_separators_are_not_an_answer(self):
         values = clean(GEORGETOWN_2010_11_C18, schema=SCHEMA)
 
