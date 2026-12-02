@@ -30,6 +30,7 @@ from tools.finder.probe_urls import (
     may_mark_active,
     prioritize_probe_candidates,
     process_school,
+    stale_document_year,
     select_brave_cds_url,
     should_replace_seed,
     should_skip,
@@ -912,6 +913,60 @@ class IdentityActivateTests(unittest.TestCase):
         self.assertEqual(school["scrape_policy"], "unknown")
         self.assertEqual(school["probe_state"]["last_result"], "not_found")
         self.assertNotIn("discovery_seed_url", school)
+
+
+class StaleDocumentGuardTests(unittest.TestCase):
+    def test_stale_document_year(self) -> None:
+        floor = "2025-26"
+        self.assertEqual(
+            stale_document_year("https://s.edu/ir/CDS_2022-2023.pdf", floor=floor), "2022-23"
+        )
+        self.assertIsNone(stale_document_year("https://s.edu/ir/CDS_2025-2026.pdf", floor=floor))
+        # One cycle behind is still a late publisher worth archiving.
+        self.assertIsNone(stale_document_year("https://s.edu/ir/CDS_2024-2025.pdf", floor=floor))
+        self.assertEqual(
+            stale_document_year("https://s.edu/ir/CDS_2023-2024.pdf", floor=floor), "2023-24"
+        )
+        # Undated files and listing pages are not held back.
+        self.assertIsNone(stale_document_year("https://s.edu/ir/common-data-set.pdf", floor=floor))
+        self.assertIsNone(stale_document_year("https://s.edu/ir/cds-2019-2020/", floor=floor))
+        self.assertIsNone(stale_document_year(None, floor=floor))
+
+    def _args(self) -> SimpleNamespace:
+        return SimpleNamespace(
+            search_only=False, rps=1, school_budget_sec=1, bing_fallback=False,
+            brave_fallback=False, google_fallback=False, dry_run=False, skip_ir_hubs=True,
+        )
+
+    def _school(self) -> dict:
+        return {"id": "s", "name": "S College", "domain": "s.edu",
+                "ipeds_id": "1", "scrape_policy": "unknown"}
+
+    def test_unknown_school_is_not_promoted_to_a_stale_file(self) -> None:
+        school = self._school()
+        with mock.patch(
+            "tools.finder.probe_urls.probe_school",
+            return_value=("https://s.edu/ir/CDS_2013-2014.pdf", 3),
+        ):
+            result = process_school(school, self._args(), {})
+        self.assertIsNone(result["url"])
+        self.assertEqual(result["stale_url"], "https://s.edu/ir/CDS_2013-2014.pdf")
+        self.assertEqual(result["stale_year"], "2013-14")
+        self.assertIsNone(result["not_searched_cause"])
+        self.assertEqual(school["scrape_policy"], "unknown")
+        self.assertNotIn("discovery_seed_url", school)
+        self.assertEqual(school["probe_state"]["last_result"], "found_stale")
+
+    def test_current_file_is_still_promoted(self) -> None:
+        school = self._school()
+        url = "https://s.edu/ir/CDS_2025-2026.pdf"
+        with mock.patch("tools.finder.probe_urls.probe_school", return_value=(url, 3)), \
+                mock.patch("tools.finder.probe_urls.default_min_fresh_year", return_value="2025-26"):
+            result = process_school(school, self._args(), {})
+        self.assertEqual(result["url"], url)
+        self.assertIsNone(result["stale_url"])
+        self.assertEqual(school["discovery_seed_url"], url)
+        self.assertEqual(school["scrape_policy"], "active")
 
 
 class BraveNameQueryAndPriorityTests(unittest.TestCase):

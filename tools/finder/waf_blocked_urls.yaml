@@ -269,3 +269,11 @@ schools:
     school_name: SUNY at Fredonia
     landing_url: https://www.fredonia.edu/about/offices/institutional-research-assessment/common-data-set
     urls: []
+  ball-state-university:
+    school_name: Ball State University
+    landing_url: https://www.bsu.edu/about/administrativeoffices/oirds/data-analysis
+    urls: []
+  fordham-university:
+    school_name: Fordham University
+    landing_url: https://www.fordham.edu/about/leadership-and-administration/administrative-offices/office-of-the-provost/provost-office-units/institutional-research-and-assessment/consumer-information/common-data-set/
+    urls: []

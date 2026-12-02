@@ -129,6 +129,7 @@ class ClassifyTests(unittest.TestCase):
             "https://www.depauw.edu/files/resources/cds-c-2223-3.pdf",
             "https://irma.depaul.edu/cds/2023/2023CDS_C.pdf",
             "https://www.fsw.edu/x/CDS%202015-16%20Section%20D%20Transfer%20Admission.pdf",
+            "https://example.edu/ir/cds_c1.pdf",
         ):
             self.assertTrue(is_section_seed(url), url)
         for url in (
@@ -137,6 +138,9 @@ class ClassifyTests(unittest.TestCase):
             "https://example.edu/CDS_2022-2023.pdf",
             "https://www.ohio.edu/instres/commondataset.pdf",
             "https://example.edu/ir/cds/",
+            # "f" plus a fall year is the whole document, not Section F
+            "https://www.coastal.edu/x/externalandpublicresources/cdsf23.pdf",
+            "https://www.westga.edu/assets/iea/docs/cds-reports/cds-f2025.pdf",
         ):
             self.assertFalse(is_section_seed(url), url)
 

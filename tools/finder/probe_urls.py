@@ -61,8 +61,11 @@ from tools.finder.identity_guard import (  # noqa: E402
 )
 from tools.finder.stuck_pdf_seeds import (  # noqa: E402
     choose_canonical_school,
+    default_min_fresh_year,
     is_direct_doc_seed,
+    year_start,
 )
+from tools.finder.reprobe_outcome import newest_year_from_document_url  # noqa: E402
 from tools.finder.ir_hubs import (  # noqa: E402
     MAX_ABOUT_PAGES,
     MAX_IR_HUB_URLS,
@@ -486,6 +489,25 @@ def should_skip(school: dict, cooldown_days: float, *, reprobe_found: bool = Fal
         return True
     probed_at = ps.get("last_probed_at", "")
     return _days_since(probed_at) < cooldown_days
+
+
+def stale_document_year(url: str | None, *, floor: str | None = None) -> str | None:
+    """The URL's year when ``url`` is a dated document two cycles behind.
+
+    The floor is the current CDS year. A file one cycle behind it (2024-25
+    when the floor is 2025-26) is still promoted: late publishers post it
+    and the archive wants it. Two or more behind means the school has
+    stopped, and promoting it only refills the stuck-PDF pool. Undated
+    documents and listing pages return None: their year is unknown, so
+    they are not held back.
+    """
+    if not url or not is_direct_doc_seed(url):
+        return None
+    year = newest_year_from_document_url(url)
+    start = year_start(year)
+    if start is None:
+        return None
+    return year if start < year_start(floor or default_min_fresh_year()) - 1 else None
 
 
 def should_replace_seed(existing: str | None, new: str | None) -> bool:
@@ -1275,7 +1297,21 @@ def process_school(school: dict, args: argparse.Namespace,
         )
         url = None
         method = last_attempted_method if search_tried else method
-    if url:
+    stale_year = stale_document_year(url)
+    stale_url = None
+    if url and stale_year:
+        # A dated file two cycles behind the current one means the school stopped.
+        # Promoting it put schools that stopped publishing straight back in
+        # the stuck-PDF pool after every demotion (2026-12 hand triage).
+        print(
+            f"  skip activate {school.get('id')}: {url} is {stale_year}, "
+            f"two or more cycles behind {default_min_fresh_year()}",
+            file=sys.stderr,
+        )
+        if not args.dry_run:
+            record_probe(school, "found_stale", method, patterns_tried, search_tried)
+        stale_url, url = url, None
+    elif url:
         existing = school.get("discovery_seed_url") or school.get("cds_url_hint")
         if should_replace_seed(existing, url):
             replaced = True
@@ -1284,6 +1320,8 @@ def process_school(school: dict, args: argparse.Namespace,
                 school["scrape_policy"] = "active"
         if not args.dry_run:
             record_probe(school, "found", method, patterns_tried, search_tried)
+    elif stale_url:
+        pass
     elif not_searched_cause:
         if not args.dry_run:
             record_not_searched(school, not_searched_cause)
@@ -1299,7 +1337,9 @@ def process_school(school: dict, args: argparse.Namespace,
         "patterns_tried": patterns_tried,
         "search_tried": search_tried,
         "replaced": replaced,
-        "not_searched_cause": None if url else not_searched_cause,
+        "stale_url": stale_url,
+        "stale_year": stale_year if stale_url else None,
+        "not_searched_cause": None if (url or stale_url) else not_searched_cause,
     }
 
 
@@ -1815,6 +1855,7 @@ def main():
     completed = 0
     replaced = 0
     not_searched = 0
+    stale = 0
     not_searched_causes: dict[str, int] = {}
 
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
@@ -1839,6 +1880,13 @@ def main():
                     found += 1
                     tag = f"[{result['method']}] " if result["method"] != "pattern" else ""
                     print(f"{prefix} {result['name']} ({result['domain']}) ... {tag}FOUND: {result['url']}")
+                elif result.get("stale_url"):
+                    # Not "FOUND": apply_probe_log.py would promote it.
+                    stale += 1
+                    print(
+                        f"{prefix} {result['name']} ({result['domain']}) "
+                        f"... only a stale file ({result['stale_year']}): {result['stale_url']}"
+                    )
                 elif result.get("not_searched_cause"):
                     # Distinct wording on purpose: apply_probe_log.py replays
                     # "... not found" lines as probed-and-missed.
@@ -1886,6 +1934,8 @@ def main():
     print(f"\nProbed: {completed}, Found: {found}, Not found: {failed}", end="")
     if not_searched:
         print(f" (of which not searched: {not_searched} {not_searched_causes})", end="")
+    if stale:
+        print(f", Stale only (not promoted): {stale}", end="")
     if skipped:
         print(f", Skipped (cooldown): {skipped}", end="")
     print()
