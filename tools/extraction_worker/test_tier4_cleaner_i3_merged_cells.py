@@ -11,7 +11,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from tier4_cleaner import SchemaIndex, _i3_complete_counts, clean
+from tier4_cleaner import SchemaIndex, _i3_cell_counts, _i3_complete_counts, clean
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = SchemaIndex(REPO_ROOT / "schemas" / "cds_schema_2025_26.json")
@@ -134,6 +134,54 @@ HEADER_WITH_MERGED_SIZES = (
     "| 22.2%      | 63.9% | 13.9%         |         |         |         |     36 | SECTIONS |\n"
 )
 
+# West Chester 2025-26. PDF: 91 290 598 399 140 63 47 1,628. 399 moved to the total cell.
+WEST_CHESTER_2025_26 = (
+    "| Undergraduate   |   2-9 | 10-19   | 20-29   |   30-39 |   40-49 |   50-99 |   100+ | Total        |\n"
+    "|-----------------|-------|---------|---------|---------|---------|---------|--------|--------------|\n"
+    "| CLASS           |    91 | 290 598 |         |     140 |      63 |      47 |  1,628 | SECTIONS 399 |\n"
+    "\n"
+    "Table 49 Number of Class Sub-Sections with Undergraduates Enrolled by Class-Size\n"
+    "\n"
+    "|   Undergraduate |   2-9 |   10-19 |   20-29 |   30-39 |   40-49 |   50-99 |   100+ | Total               |\n"
+    "|-----------------|-------|---------|---------|---------|---------|---------|--------|---------------------|\n"
+    "|              10 |    53 |      50 |       5 |       0 |       0 |       0 |    118 | CLASS SUB- SECTIONS |\n"
+)
+
+# Controls read right before and after: no merged cells.
+# Saint Ambrose 2025-26. PDF: 92 177 163 24 5 0 0 461; sub-sections 6 16 0 0 0 0 0 22.
+SAINT_AMBROSE_2025_26 = (
+    "| Undergraduate   |   2-9 |   10-19 |   20-29 |   30-39 |   40-49 |   50-99 |   100+ | Total        |\n"
+    "|-----------------|-------|---------|---------|---------|---------|---------|--------|--------------|\n"
+    "| CLASS           |    92 |     177 |     163 |      24 |       5 |       0 |      0 | SECTIONS 461 |\n"
+    "\n"
+    "|   Undergraduate 2-9 |   10-19 |    |   20-29 |   30-39 |   40-49 |   50-99 |   100+ | Total               |\n"
+    "|---------------------|---------|----|---------|---------|---------|---------|--------|---------------------|\n"
+    "|                   6 |      16 |  0 |       0 |       0 |       0 |       0 |     22 | CLASS SUB- SECTIONS |\n"
+)
+
+# SUNY Canton 2024-25. PDF: 99 178 223 102 11 2 0 615; sub-sections 42 48 18 0 0 0 0 108.
+SUNY_CANTON_2024_25 = (
+    "| Undergraduate   |   2-9 |   10-19 |   20-29 |   30-39 |   40-49 |   50-99 |   100+ | Total        |\n"
+    "|-----------------|-------|---------|---------|---------|---------|---------|--------|--------------|\n"
+    "| CLASS           |    99 |     178 |     223 |     102 |      11 |       2 |      0 | SECTIONS 615 |\n"
+    "\n"
+    "|   Undergraduate |   2-9 |   10-19 |   20-29 |   30-39 |   40-49 |   50-99 |   100+ | Total               |\n"
+    "|-----------------|-------|---------|---------|---------|---------|---------|--------|---------------------|\n"
+    "|              42 |    48 |      18 |       0 |       0 |       0 |       0 |    108 | CLASS SUB- SECTIONS |\n"
+)
+
+# A school's 2023-24 sub-sections. PDF: 7 35 9 0 1 0 (100+ blank) 52. The cell after "35 9"
+# is not empty, and two choices of gap both add up: the row is left unread.
+TWO_READINGS_ADD_UP = (
+    "|                |   2-9 |   10-19 |   20-29 |   30-39 |   40-49 |   50-99 | 100+   |   Total |\n"
+    "|----------------|-------|---------|---------|---------|---------|---------|--------|---------|\n"
+    "| CLASS SECTIONS |   104 |     307 |     196 |      22 |       2 |       5 |        |     636 |\n"
+    "\n"
+    "|                     |   2-9 | 10-19   |   20-29 | 30-39   |   40-49 |   50-99 | 100+   |   Total |\n"
+    "|---------------------|-------|---------|---------|---------|---------|---------|--------|---------|\n"
+    "| CLASS SUB- SECTIONS |     7 | 35 9    |       0 |         |       1 |       0 |        |      52 |\n"
+)
+
 SECTIONS = [f"I.{n}" for n in range(301, 309)]
 SUB_SECTIONS = [f"I.{n}" for n in range(309, 317)]
 
@@ -217,6 +265,85 @@ class OtherShapesTest(unittest.TestCase):
 
         self.assertEqual(_i3_complete_counts(counts, allow_swap=True), ["96", "182", "133", "72", "31", "21", "1", "536"])
         self.assertIsNone(_i3_complete_counts(counts, allow_swap=False))
+
+class ReportedCasesTest(unittest.TestCase):
+    def test_west_chester_sections_are_left_unread_not_shifted(self):
+        values = _i3(WEST_CHESTER_2025_26)
+
+        self.assertEqual(_row(values, SECTIONS), [None] * 8)
+        self.assertEqual(_row(values, SUB_SECTIONS), ["10", "53", "50", "5", "0", "0", "0", "118"])
+
+    def test_controls_read_as_before(self):
+        self.assertEqual(
+            _row(_i3(SAINT_AMBROSE_2025_26), SECTIONS + SUB_SECTIONS),
+            ["92", "177", "163", "24", "5", "0", "0", "461", "6", "16", "0", "0", "0", "0", "0", "22"],
+        )
+        self.assertEqual(
+            _row(_i3(SUNY_CANTON_2024_25), SECTIONS + SUB_SECTIONS),
+            ["99", "178", "223", "102", "11", "2", "0", "615", "42", "48", "18", "0", "0", "0", "0", "108"],
+        )
+
+    def test_two_readings_that_add_up_leave_the_row_unread(self):
+        self.assertEqual(_row(_i3(TWO_READINGS_ADD_UP), SUB_SECTIONS), [None] * 8)
+
+
+class ReviewShapesTest(unittest.TestCase):
+    HEADER = (
+        "| | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |\n"
+        "|---|---|---|---|---|---|---|---|---|\n"
+    )
+
+    def test_a_count_equal_to_the_rest_is_only_a_total_in_the_100_plus_cell(self):
+        # 20-29 = 25 equals the sum of the others, but the row is not a swap.
+        self.assertIsNone(_i3_complete_counts(["0", "25", "25", "0", "0", "0", "0", "0"], allow_swap=True))
+
+    def test_a_merge_that_vacated_the_cell_before_it_is_not_spread_right(self):
+        # "| | 10 20 |": the counts could belong to 2-9 and 10-19, or to 10-19
+        # and 20-29; both add up, so the row is left unread.
+        row = "| CLASS SECTIONS | | 10 20 | 30 | 5 | | | | 65 |\n"
+        self.assertEqual(_row(_i3(self.HEADER + row), SECTIONS), [None] * 8)
+
+    def test_a_merge_after_an_empty_cell_is_not_spread_into_the_next_one(self):
+        # "| | 10 20 | |": the counts may belong to 2-9 and 10-19 (moved right)
+        # or to 10-19 and 20-29; both add up, so the row is left unread.
+        row = "| CLASS SECTIONS | | 10 20 | | 5 | | | | 35 |\n"
+        self.assertEqual(_row(_i3(self.HEADER + row), SECTIONS), [None] * 8)
+
+    def test_a_header_that_does_not_name_each_size_once_stops_the_spread(self):
+        # 100+ named twice and no Total: spreading would invent a total.
+        header = (
+            "| | 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | 100+ |\n"
+            "|---|---|---|---|---|---|---|---|---|\n"
+        )
+        # (a blank cell, so only the spread could read it; eight counts in
+        # order that add up are read by the complete-row path instead)
+        row = "| CLASS SECTIONS | 1 2 | | 3 | 4 | 5 | | 7 | 22 |\n"
+        self.assertNotIn("I.308", _i3(header + row))
+
+    def test_a_count_in_the_label_cell_stops_the_spread(self):
+        row = "| CLASS SECTIONS 12 | 186 | 321 159 | | 21 | 2 | 1 | | 690 |\n"
+        self.assertEqual(_row(_i3(self.HEADER + row), SECTIONS), [None] * 8)
+
+    def test_a_merge_in_a_row_named_in_its_last_cell_is_not_read_by_position(self):
+        row = "| 186 | 321 159 | 21 | 2 | 1 | | 695 | | CLASS SECTIONS |\n"
+        header = "| 2-9 | 10-19 | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total | |\n|---|---|---|---|---|---|---|---|---|\n"
+        self.assertEqual(_row(_i3(header + row), SECTIONS), [None] * 8)
+
+    def test_a_merged_row_claims_its_rows_even_when_read(self):
+        # The first row is read with 100+ blank; the second row's label also
+        # says "class sections" and must not fill 100+.
+        rows = (
+            "| CLASS SECTIONS | 186 | 321 159 | | 21 | 2 | 1 | | 690 |\n"
+            "| Class sections | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 28 |\n"
+        )
+        values = _i3(self.HEADER + rows)
+        self.assertEqual(_row(values, SECTIONS), ["186", "321", "159", "21", "2", "1", None, "690"])
+
+    def test_footnote_markers_and_merged_size_labels_are_not_counts(self):
+        self.assertEqual(_i3_cell_counts("186 (1)"), ["186"])
+        self.assertEqual(_i3_cell_counts("40-49 50-99"), [])
+        self.assertEqual(_i3_cell_counts("10-19 20-29"), [])
+        self.assertEqual(_i3_cell_counts("22 1084"), ["22", "1084"])
 
 
 if __name__ == "__main__":
