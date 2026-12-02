@@ -6886,17 +6886,132 @@ def _i3_row_numbers(row: dict) -> list[str]:
     return nums
 
 
-def _i3_complete_counts(nums: list[str]) -> list[str] | None:
+def _i3_complete_counts(nums: list[str], allow_swap: bool = False) -> list[str] | None:
     """The first run of eight counts whose first seven sum to the eighth.
 
-    Extra numbers around the run are ignored."""
+    Extra numbers around the run are ignored. With `allow_swap` (a row with
+    no merged cells), a row of exactly eight counts whose 100+ count is the
+    sum of the other seven is also complete, with 100+ and total swapped
+    back: Docling can swap the two cells
+    ("| 21 | 536 | 1 |" for 100+ = 1, total = 536, 960f77c6). In a row with
+    merged cells the reading order is not the column order, so it is not
+    used there."""
     width = len(_I3_SIZE_RANGES)
     for start in range(len(nums) - width + 1):
         run = nums[start:start + width]
         *sizes, total = (int(n) for n in run)
         if sum(sizes) == total:
             return run
+    if allow_swap and len(nums) == width:
+        *sizes, hundred, total = (int(n) for n in nums)
+        if hundred > 0 and sum(sizes) + total == hundred:
+            return [*nums[:-2], nums[-1], nums[-2]]
     return None
+
+
+_I3_SIZE_LABEL_RE = re.compile(r"(?:\d+\s*(?:[-\u2010-\u2015\u2212]|to)\s*\d+|\d+\s*\+|total)", re.IGNORECASE)
+_I3_FOOTNOTE_RE = re.compile(r"\(\s*\d+\s*\)")
+
+
+def _i3_cell_counts(cell: str) -> list[str]:
+    """Every count in one cell. Size labels ("2-9", "40-49 50-99") and
+    footnote markers ("(1)") hold none."""
+    stripped = _I3_FOOTNOTE_RE.sub(" ", _I3_ANNOTATION_RE.sub("", cell))
+    if _I3_SIZE_LABEL_RE.search(stripped) and not _I3_SIZE_LABEL_RE.sub("", stripped).strip(" ,;/"):
+        return []
+    return [c for t in _I3_TOKEN_RE.findall(stripped) if (c := _i3_count(t)) is not None]
+
+
+def _i3_row_is_merged(row: dict) -> bool:
+    """Two or more counts in one cell anywhere in the row, label included.
+
+    A repeated size header (four or more size labels, "2-9 students" among
+    them) is not a data row and never counts as merged."""
+    label = _I3_ITEM_CODE_RE.sub("", row["label"])
+    cells = [label, *row["values"]]
+    if sum(bool(_I3_SIZE_LABEL_RE.search(cell)) for cell in cells) >= 4:
+        return False
+    return any(len(_i3_cell_counts(cell)) >= 2 for cell in cells)
+
+
+def _i3_spread_merged_cells(
+    row: dict, col_to_size: list[tuple[int, int]]
+) -> dict[int, str] | None:
+    """Counts by size offset for a row with merged cells, or None.
+
+    Docling can put two or more counts in one size cell ("321 159", "22
+    1084", "0 0"). Each extra count then takes the place of another cell, and
+    an empty cell gives that place back. Read as a stream of counts and
+    gaps, the row is the stream with one gap removed per extra count.
+
+    - When the cell after each merge is empty and the cell before it is not,
+      Docling merged rightwards and that empty cell is the one: that reading
+      is used if its total equals the sum of its sizes.
+    - Otherwise every choice of gaps is tried, and the row is read only when
+      exactly one reading adds up.
+    - None when no reading or several readings add up, when the header does
+      not name each of the eight sizes once and in order, or when an unnamed
+      column or the label holds a count: the counts after the merge
+      sit left of their sizes (TAMU-CC 2025-26 read 30-39 = 123 for 186)."""
+    width = len(_I3_SIZE_RANGES)
+    ordered = sorted(col_to_size)
+    if not ordered:
+        return None
+    if [size for _, size in ordered] != list(range(width)):
+        return None  # the header must name each size once, in order
+    mapped = {col for col, _ in ordered}
+    if any(_i3_cell_counts(cell) for ci, cell in enumerate(row["values"]) if ci not in mapped):
+        return None
+    if _i3_cell_counts(_I3_ITEM_CODE_RE.sub("", row["label"])):
+        return None
+    stream: list[str | None] = []
+    extra = 0
+    for col_idx, _size in ordered:
+        found = _i3_cell_counts(row["values"][col_idx] if col_idx < len(row["values"]) else "")
+        if not found:
+            stream.append(None)
+            continue
+        stream.extend(found)
+        extra += len(found) - 1
+
+    def adds_up(reading: tuple) -> bool:
+        *sizes, total = reading
+        return total is not None and sum(int(v) for v in sizes if v is not None) == int(total)
+
+    # Rightward merge: a merged cell whose next cells (one per extra count)
+    # are empty, and whose previous cell holds a count, gives its counts to
+    # those cells.
+    cells = [
+        _i3_cell_counts(row["values"][col_idx] if col_idx < len(row["values"]) else "")
+        for col_idx, _size in ordered
+    ]
+    i = 0
+    while i < len(cells):
+        found = cells[i]
+        if len(found) > 1:
+            following = cells[i + 1:i + len(found)]
+            if (
+                len(following) < len(found) - 1
+                or any(following)
+                or (i > 0 and not cells[i - 1])
+            ):
+                break
+            cells[i:i + len(found)] = [[count] for count in found]
+        i += 1
+    else:
+        reading = tuple(found[0] if found else None for found in cells)
+        if len(reading) == width and adds_up(reading):
+            return {idx: v for idx, v in enumerate(reading) if v is not None}
+
+    gaps = [i for i, v in enumerate(stream) if v is None]
+    readings = set()
+    for chosen in itertools.combinations(gaps, extra):
+        reading = tuple(v for i, v in enumerate(stream) if i not in chosen)
+        if len(reading) == width and adds_up(reading):
+            readings.add(reading)
+    if len(readings) != 1:
+        return None
+    return {idx: v for idx, v in enumerate(readings.pop()) if v is not None}
 
 
 def _i3_column_map(table: dict) -> tuple[list[tuple[int, int]], int | None]:
@@ -7141,8 +7256,11 @@ def resolve_i_faculty(
         if not any(row_bases):
             continue
 
+        claimed_bases: set[int] = set()
         for row, base in zip(rows, row_bases):
-            if base is None:
+            if base is None or base in claimed_bases:
+                # A second row with the base of a merged row (its label names
+                # the same rows) must not fill it in.
                 continue
             label_first = _i3_row_label_holds_class(row)
             if label_first and _i3_header_reading_is_clean(row, col_to_size, label_offset, header_cells):
@@ -7163,9 +7281,23 @@ def resolve_i_faculty(
             # inserts an empty column, merges two counts into one cell
             # ("30 0") or adds text to the total cell. The sum check keeps a
             # stray number from being mapped.
-            complete = _i3_complete_counts(_i3_row_numbers(row))
+            merged = _i3_row_is_merged(row)
+            complete = _i3_complete_counts(_i3_row_numbers(row), allow_swap=not merged)
             if complete:
                 for size_idx, num in enumerate(complete):
+                    out.setdefault(f"I.{base + size_idx}", {"value": num, "source": "tier4_cleaner"})
+                continue
+            if merged:
+                # Two or more counts in one cell: read only when the counts
+                # can be put back in their columns and the row adds up (see
+                # _i3_spread_merged_cells); otherwise the row is left unread
+                # rather than read shifted (TAMU-CC, SUNY Canton and West
+                # Chester 2025-26; four more rows of the #575 pass). Either
+                # way the row claims its rows: another row whose label names
+                # them must not fill them in.
+                spread = _i3_spread_merged_cells(row, col_to_size) if label_first else None
+                claimed_bases.add(base)
+                for size_idx, num in (spread or {}).items():
                     out.setdefault(f"I.{base + size_idx}", {"value": num, "source": "tier4_cleaner"})
                 continue
             if label_first:
