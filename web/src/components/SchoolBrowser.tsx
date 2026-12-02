@@ -12,8 +12,18 @@ import {
   type BrowserSearchMetadata,
   type BrowserSort,
 } from "@/lib/browser-search";
+import {
+  readSchoolsFromSearch,
+  rowMatchesFilters,
+  sortBrowserRows,
+} from "@/lib/browse-schools";
 import { trackDownload, trackEvent, trackSourceOpened } from "@/lib/analytics";
-import { formatBadgeLabel, formatCurrency, formatPercent } from "@/lib/format";
+import {
+  formatBadgeLabel,
+  formatCurrency,
+  formatPercent,
+  isCanonicalCdsYear,
+} from "@/lib/format";
 import { SchoolGlyph } from "./SchoolGlyph";
 import { externalLinkRel } from "@/lib/client-info";
 
@@ -33,6 +43,14 @@ const PAGE_SIZE = 50;
 const DEFAULT_FILTERS: FilterState = {
   undergradMin: "3000",
   acceptanceMax: "10",
+  yieldMin: "",
+  netPriceMax: "",
+  retentionMin: "",
+};
+
+const EMPTY_FILTERS: FilterState = {
+  undergradMin: "",
+  acceptanceMax: "",
   yieldMin: "",
   netPriceMax: "",
   retentionMin: "",
@@ -192,6 +210,13 @@ export function SchoolBrowser({
 }: {
   brandColors?: Record<string, string[]>;
 }) {
+  const [urlHydrated, setUrlHydrated] = useState(false);
+  const [selectedSchools, setSelectedSchools] = useState<string[]>([]);
+  const [selectedRows, setSelectedRows] = useState<BrowserRow[]>([]);
+  const [missingSchools, setMissingSchools] = useState<string[]>([]);
+  const [useUrlOrder, setUseUrlOrder] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [sortIndex, setSortIndex] = useState(1);
   const [preset, setPreset] = useState<ColumnPreset>("overview");
@@ -204,13 +229,165 @@ export function SchoolBrowser({
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState(null as string | null);
 
+  const isSelectedMode = selectedSchools.length > 0;
   const requestFilters = useMemo(() => buildFilters(filters), [filters]);
-  const requiredLabels = metadata?.required_fields.map(metricLabel).join(", ") || "none";
-  const activeSortField = SORT_OPTIONS[sortIndex]?.sort.field;
+  const activeSortField = useUrlOrder ? undefined : SORT_OPTIONS[sortIndex]?.sort.field;
+
+  // Hydrate `?schools=slug1,slug2,...` on mount without forcing dynamic SSR on /browse
+  useEffect(() => {
+    const slugs = readSchoolsFromSearch(window.location.search);
+    if (slugs.length > 0) {
+      setSelectedSchools(slugs);
+      setFilters(EMPTY_FILTERS);
+      setUseUrlOrder(true);
+      trackEvent("browser_schools_deep_link", { count: slugs.length });
+    }
+    setUrlHydrated(true);
+  }, []);
+
+  function syncSchoolsUrl(nextSlugs: string[]) {
+    const nextUrl = new URL(window.location.href);
+    if (nextSlugs.length > 0) {
+      nextUrl.searchParams.set("schools", nextSlugs.join(","));
+    } else {
+      nextUrl.searchParams.delete("schools");
+    }
+    window.history.replaceState(null, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+  }
+
+  function removeSelectedSchool(slug: string) {
+    const next = selectedSchools.filter((id) => id !== slug);
+    setSelectedSchools(next);
+    setPage(1);
+    syncSchoolsUrl(next);
+    if (next.length === 0) {
+      setSelectedRows([]);
+      setMissingSchools([]);
+      setUseUrlOrder(false);
+      setFilters(DEFAULT_FILTERS);
+    }
+  }
+
+  function clearSelectedSchools() {
+    setSelectedSchools([]);
+    setSelectedRows([]);
+    setMissingSchools([]);
+    setUseUrlOrder(false);
+    setPage(1);
+    setFilters(DEFAULT_FILTERS);
+    syncSchoolsUrl([]);
+    trackEvent("browser_schools_cleared");
+  }
+
+  async function handleCopyLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // Clipboard API unavailable in restricted contexts
+    }
+  }
+
+  // Fetch focused comparison cohort when `?schools=` is active
+  useEffect(() => {
+    if (!urlHydrated || selectedSchools.length === 0) return;
+
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+    const query = new URLSearchParams({ schools: selectedSchools.join(",") });
+
+    (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetch(`/api/browse/schools?${query.toString()}`, { signal });
+        const payload = await res.json();
+        if (!res.ok) {
+          throw new Error(payload?.message ?? payload?.error ?? "Unable to load selected schools");
+        }
+        if (!controller.signal.aborted) {
+          setSelectedRows((payload.rows ?? []) as BrowserRow[]);
+          setMissingSchools((payload.missing ?? []) as string[]);
+        }
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          setError((e as Error).message);
+          setSelectedRows([]);
+          setMissingSchools([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [urlHydrated, selectedSchools]);
+
+  // Apply client-side filters & sorting to focused comparison cohort
+  const selectedView = useMemo(() => {
+    if (!isSelectedMode) return null;
+    const reqFields = Array.from(new Set(requestFilters.map((f) => f.field)));
+    let withRequired = 0;
+    let missingRequired = 0;
+    let failingFilters = 0;
+    const matched: BrowserRow[] = [];
+
+    for (const row of selectedRows) {
+      const hasAllRequired = reqFields.every((field) => {
+        const v = row[field as keyof BrowserRow];
+        return v !== null && v !== undefined && v !== "";
+      });
+      if (!hasAllRequired) {
+        missingRequired += 1;
+        continue;
+      }
+      withRequired += 1;
+      if (rowMatchesFilters(row, requestFilters)) {
+        matched.push(row);
+      } else {
+        failingFilters += 1;
+      }
+    }
+
+    const sorted = sortBrowserRows(
+      matched,
+      useUrlOrder ? null : SORT_OPTIONS[sortIndex]?.sort ?? null,
+      selectedSchools,
+    );
+
+    const meta: BrowserSearchMetadata = {
+      mode: "latest_per_school",
+      variant_scope: "primary_only",
+      min_year_start: 2024,
+      required_fields: reqFields,
+      schools_in_scope: selectedRows.length,
+      schools_with_required_fields: withRequired,
+      schools_missing_required_fields: missingRequired,
+      schools_failing_filters: failingFilters,
+      total_rows: sorted.length,
+      rows_returned: sorted.length,
+      page: 1,
+      page_size: PAGE_SIZE,
+      academic_profile_filters: [],
+    };
+
+    return { rows: sorted, metadata: meta };
+  }, [isSelectedMode, selectedRows, requestFilters, useUrlOrder, sortIndex, selectedSchools]);
+
+  const effectiveRows = isSelectedMode ? (selectedView?.rows ?? []) : rows;
+  const effectiveMetadata = isSelectedMode ? (selectedView?.metadata ?? null) : metadata;
+  const requiredLabels = effectiveMetadata?.required_fields.map(metricLabel).join(", ") || "none";
+  const hasIpedsFallbackRows = useMemo(
+    () => effectiveRows.some((r) => r.federal_source_mode === "ipeds_baseline_only"),
+    [effectiveRows],
+  );
 
   const inspectedRow = useMemo(
-    () => rows.find((r) => r.document_id === inspectedDocId) ?? null,
-    [rows, inspectedDocId],
+    () => effectiveRows.find((r) => r.document_id === inspectedDocId) ?? null,
+    [effectiveRows, inspectedDocId],
   );
 
   useEffect(() => {
@@ -224,6 +401,7 @@ export function SchoolBrowser({
   }, [inspectedDocId]);
 
   useEffect(() => {
+    if (!urlHydrated || isSelectedMode) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
@@ -257,7 +435,7 @@ export function SchoolBrowser({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [page, requestFilters, sortIndex]);
+  }, [urlHydrated, isSelectedMode, page, requestFilters, sortIndex]);
 
   function updateFilter(key: keyof FilterState, value: string) {
     setPage(1);
@@ -268,6 +446,7 @@ export function SchoolBrowser({
     const idx = SORT_OPTIONS.findIndex((o) => o.sort.field === field);
     if (idx >= 0) {
       setPage(1);
+      setUseUrlOrder(false);
       setSortIndex(idx);
       trackEvent("browser_sort_changed", {
         sort: SORT_OPTIONS[idx]?.sort.field,
@@ -280,6 +459,16 @@ export function SchoolBrowser({
     setExporting(true);
     setError(null);
     try {
+      if (isSelectedMode) {
+        downloadCsv(effectiveRows);
+        trackDownload({
+          surface: "school_browser",
+          fileType: "csv",
+          item: "browser_export_selected",
+          rowCount: effectiveRows.length,
+        });
+        return;
+      }
       const response = await searchBrowserRows({
         mode: "latest_per_school",
         variant_scope: "primary_only",
@@ -303,7 +492,7 @@ export function SchoolBrowser({
     }
   }
 
-  const totalRows = metadata?.total_rows ?? 0;
+  const totalRows = effectiveMetadata?.total_rows ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
   const visibleStart = totalRows === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const visibleEnd = Math.min(page * PAGE_SIZE, totalRows);
@@ -324,6 +513,92 @@ export function SchoolBrowser({
 
   return (
     <div>
+      {isSelectedMode && (
+        <section
+          className="cd-card"
+          data-testid="browser-selected-schools-bar"
+          style={{
+            padding: "14px 18px",
+            marginBottom: 16,
+            borderColor: "var(--rule-strong)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <div className="meta" style={{ marginBottom: 6 }}>
+                § Selected comparison · {selectedSchools.length}{" "}
+                {selectedSchools.length === 1 ? "school" : "schools"}
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {selectedSchools.map((slug) => {
+                  const matched = selectedRows.find((r) => r.school_id === slug);
+                  const label = matched?.school_name ?? slug;
+                  return (
+                    <span
+                      key={slug}
+                      className="cd-chip"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "3px 8px",
+                      }}
+                    >
+                      <span>{label}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${label} from comparison`}
+                        onClick={() => removeSelectedSchool(slug)}
+                        style={{
+                          background: "none",
+                          border: 0,
+                          padding: 0,
+                          cursor: "pointer",
+                          color: "var(--ink-3)",
+                          font: "inherit",
+                          lineHeight: 1,
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+              {missingSchools.length > 0 && (
+                <p className="meta" style={{ margin: "8px 0 0", color: "var(--ink-3)" }}>
+                  Not found in catalog: {missingSchools.join(", ")}
+                </p>
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="cd-btn cd-btn--ghost"
+                onClick={handleCopyLink}
+              >
+                {copiedLink ? "Link copied" : "Copy link"}
+              </button>
+              <button
+                type="button"
+                className="cd-btn cd-btn--ghost"
+                onClick={clearSelectedSchools}
+              >
+                Browse all schools
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="cd-card" style={{ padding: 18, marginBottom: 22 }}>
         <div
           style={{
@@ -384,6 +659,7 @@ export function SchoolBrowser({
                 value={sortIndex}
                 onChange={(e) => {
                   setPage(1);
+                  setUseUrlOrder(false);
                   setSortIndex(Number(e.target.value));
                   trackEvent("browser_sort_changed", {
                     sort: SORT_OPTIONS[Number(e.target.value)]?.sort.field,
@@ -476,14 +752,29 @@ export function SchoolBrowser({
           }}
           className="browser-meta-grid"
         >
-          <MetaStat label="Schools" value={metadata ? metadata.schools_in_scope.toLocaleString("en-US") : "..."} />
-          <MetaStat label="Match your filters" value={metadata ? metadata.total_rows.toLocaleString("en-US") : "..."} />
-          <MetaStat label="Have every number" value={metadata ? metadata.schools_with_required_fields.toLocaleString("en-US") : "..."} />
-          <MetaStat label="Missing a number" value={metadata ? metadata.schools_missing_required_fields.toLocaleString("en-US") : "..."} />
+          <MetaStat label="Schools" value={effectiveMetadata ? effectiveMetadata.schools_in_scope.toLocaleString("en-US") : "..."} />
+          <MetaStat label="Match your filters" value={effectiveMetadata ? effectiveMetadata.total_rows.toLocaleString("en-US") : "..."} />
+          <MetaStat label="Have every number" value={effectiveMetadata ? effectiveMetadata.schools_with_required_fields.toLocaleString("en-US") : "..."} />
+          <MetaStat label="Missing a number" value={effectiveMetadata ? effectiveMetadata.schools_missing_required_fields.toLocaleString("en-US") : "..."} />
         </div>
         <p className="meta" style={{ marginTop: 14, lineHeight: 1.55 }}>
-          Latest reports, 2024-25+. Schools missing a number your filters need are counted above. Fields needed: {requiredLabels}.{" "}
-          {metadata ? ` Filtered out by your criteria: ${metadata.schools_failing_filters.toLocaleString("en-US")}.` : ""}
+          {isSelectedMode ? (
+            <>
+              {`Comparing ${selectedSchools.length} selected ${selectedSchools.length === 1 ? "school" : "schools"}.`}
+              {hasIpedsFallbackRows
+                ? " Schools without an extracted 2024-25+ CDS show federal IPEDS / Scorecard baseline figures alongside their archived file."
+                : null}
+              {` Fields needed: ${requiredLabels}.`}
+              {effectiveMetadata
+                ? ` Filtered out by your criteria: ${effectiveMetadata.schools_failing_filters.toLocaleString("en-US")}.`
+                : null}
+            </>
+          ) : (
+            <>
+              Latest reports, 2024-25+. Schools missing a number your filters need are counted above. Fields needed: {requiredLabels}.{" "}
+              {effectiveMetadata ? ` Filtered out by your criteria: ${effectiveMetadata.schools_failing_filters.toLocaleString("en-US")}.` : ""}
+            </>
+          )}
           {" "}
           <Link href="/match">Building a list? Use Match.</Link>
         </p>
@@ -497,7 +788,7 @@ export function SchoolBrowser({
       )}
 
       <div className="browser-mobile-results" style={{ opacity: loading ? 0.62 : 1 }}>
-        {rows.map((row) => (
+        {effectiveRows.map((row) => (
           <BrowserResultCard
             key={row.document_id}
             row={row}
@@ -623,7 +914,7 @@ export function SchoolBrowser({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {effectiveRows.map((row) => {
               const isInspected = inspectedDocId === row.document_id;
               const satRange = formatScoreRange(row.sat_composite_p25, row.sat_composite_p75);
               const actRange = formatScoreRange(row.act_composite_p25, row.act_composite_p75);
@@ -900,7 +1191,7 @@ export function SchoolBrowser({
         </table>
       </div>
 
-      {!loading && rows.length === 0 && !error && (
+      {!loading && effectiveRows.length === 0 && !error && (
         <p style={{ textAlign: "center", color: "var(--ink-3)", padding: "40px 0" }}>
           No schools match the current filters.
         </p>
@@ -1076,7 +1367,7 @@ function BrowserInspectionDrawer({
       <div className="cd-browser-drawer__head">
         <div style={{ minWidth: 0 }}>
           <div className="meta" style={{ marginBottom: 4 }}>
-            § Quick inspect · {row.canonical_year} CDS
+            § Quick inspect · {isCanonicalCdsYear(row.canonical_year) ? `${row.canonical_year} CDS` : row.canonical_year}
           </div>
           <ListLink
             href={`/schools/${row.school_id}`}
@@ -1159,12 +1450,14 @@ function BrowserInspectionDrawer({
         <ListLink href={`/schools/${row.school_id}`} className="cd-btn">
           School hub →
         </ListLink>
-        <ListLink
-          href={`/schools/${row.school_id}/${row.canonical_year}`}
-          className="cd-btn cd-btn--ghost"
-        >
-          {row.canonical_year} report →
-        </ListLink>
+        {isCanonicalCdsYear(row.canonical_year) && (
+          <ListLink
+            href={`/schools/${row.school_id}/${row.canonical_year}`}
+            className="cd-btn cd-btn--ghost"
+          >
+            {row.canonical_year} report →
+          </ListLink>
+        )}
         <a
           href={row.archive_url}
           target="_blank"

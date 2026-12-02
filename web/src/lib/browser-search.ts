@@ -259,7 +259,7 @@ function canRetryWithoutFederalColumns(
   return !federalFilter && !federalSort;
 }
 
-function sanitizeBrowserRow(row: BrowserRow): BrowserRow {
+export function sanitizeBrowserRow(row: BrowserRow): BrowserRow {
   const app = row.applied;
   const adm = row.admitted;
   const enr = row.enrolled_first_year;

@@ -14,6 +14,8 @@ export function formatBadgeLabel(format: string | null): string {
       return "Word";
     case "html":
       return "HTML";
+    case "ipeds":
+      return "IPEDS";
     default:
       return format ?? "Unknown";
   }
