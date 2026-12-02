@@ -492,10 +492,14 @@ def should_skip(school: dict, cooldown_days: float, *, reprobe_found: bool = Fal
 
 
 def stale_document_year(url: str | None, *, floor: str | None = None) -> str | None:
-    """The URL's year when ``url`` is a dated document older than the floor.
+    """The URL's year when ``url`` is a dated document two cycles behind.
 
-    Undated documents and listing pages return None: their year is unknown,
-    so they are not held back.
+    The floor is the current CDS year. A file one cycle behind it (2024-25
+    when the floor is 2025-26) is still promoted: late publishers post it
+    and the archive wants it. Two or more behind means the school has
+    stopped, and promoting it only refills the stuck-PDF pool. Undated
+    documents and listing pages return None: their year is unknown, so
+    they are not held back.
     """
     if not url or not is_direct_doc_seed(url):
         return None
@@ -503,7 +507,7 @@ def stale_document_year(url: str | None, *, floor: str | None = None) -> str | N
     start = year_start(year)
     if start is None:
         return None
-    return year if start < year_start(floor or default_min_fresh_year()) else None
+    return year if start < year_start(floor or default_min_fresh_year()) - 1 else None
 
 
 def should_replace_seed(existing: str | None, new: str | None) -> bool:
@@ -1296,12 +1300,12 @@ def process_school(school: dict, args: argparse.Namespace,
     stale_year = stale_document_year(url)
     stale_url = None
     if url and stale_year:
-        # A dated file older than the current cycle cannot bring a new year.
+        # A dated file two cycles behind the current one means the school stopped.
         # Promoting it put schools that stopped publishing straight back in
         # the stuck-PDF pool after every demotion (2026-12 hand triage).
         print(
             f"  skip activate {school.get('id')}: {url} is {stale_year}, "
-            f"older than {default_min_fresh_year()}",
+            f"two or more cycles behind {default_min_fresh_year()}",
             file=sys.stderr,
         )
         if not args.dry_run:

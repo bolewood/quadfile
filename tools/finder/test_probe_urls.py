@@ -922,6 +922,11 @@ class StaleDocumentGuardTests(unittest.TestCase):
             stale_document_year("https://s.edu/ir/CDS_2022-2023.pdf", floor=floor), "2022-23"
         )
         self.assertIsNone(stale_document_year("https://s.edu/ir/CDS_2025-2026.pdf", floor=floor))
+        # One cycle behind is still a late publisher worth archiving.
+        self.assertIsNone(stale_document_year("https://s.edu/ir/CDS_2024-2025.pdf", floor=floor))
+        self.assertEqual(
+            stale_document_year("https://s.edu/ir/CDS_2023-2024.pdf", floor=floor), "2023-24"
+        )
         # Undated files and listing pages are not held back.
         self.assertIsNone(stale_document_year("https://s.edu/ir/common-data-set.pdf", floor=floor))
         self.assertIsNone(stale_document_year("https://s.edu/ir/cds-2019-2020/", floor=floor))
