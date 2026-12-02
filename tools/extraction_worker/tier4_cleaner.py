@@ -2127,6 +2127,15 @@ _B_TWO_YEAR_ROW_TO_BASE = {
 }
 
 
+# Numbers in a B12-B21 row that are label text, not answers: another
+# question's code ("B13"), "within 150" of "within 150 percent of normal
+# time" (the label can wrap before "percent") and a cohort year.
+_B_TWO_YEAR_LABEL_NUMBER_RE = re.compile(
+    r"\b[A-J]\d{1,2}\b|\bwithin\s+\d+\b|\b(?:19|20)\d{2}\s+cohort\b",
+    re.IGNORECASE,
+)
+
+
 def resolve_b_two_year_rates(
     tables: list[dict], markdown: str, schema: SchemaIndex
 ) -> dict[str, dict]:
@@ -2142,7 +2151,20 @@ def resolve_b_two_year_rates(
             continue
         row_code = row_match.group(1)
         base = _B_TWO_YEAR_ROW_TO_BASE[row_code]
-        tail = line[row_match.end():]
+        # A blank block still prints its codes and labels. Read only numbers
+        # that are not part of them: "B13" in a merged table row was written
+        # as B.1201 = 13, and "within 150 percent" as 150 (Austin Peay
+        # 2007-08, a four-year school with the block blank).
+        tail = _B_TWO_YEAR_LABEL_NUMBER_RE.sub(" ", line[row_match.end():])
+        if (
+            row_code in ("B16", "B18")
+            and re.search(r"\bwithin\b", line, re.IGNORECASE)
+            and not re.search(r"\bwithin\s+\d", line, re.IGNORECASE)
+        ):
+            # The label's "within | ... | 150" split across cells; its first
+            # standalone 150 is still label text (a school's B18 row read
+            # "| two within | C or t | B17 150 C or t |" with the row blank).
+            tail = re.sub(r"(?<![\d,])150(?![\d,])", " ", tail, count=1)
         original_tail = tail
         if ":" in tail:
             tail = tail.rsplit(":", 1)[1]
@@ -9622,7 +9644,31 @@ def clean(
     apply_h2a_range_guards(values)
     if idx.schema_version in _NUMBERED_LIKE_2025_26:
         _fill_c1_enrolled_by_sex_totals(values)
+    _drop_table_fragments(values)
     return values
+
+
+def _drop_table_fragments(values: dict[str, dict]) -> None:
+    """Remove values that are only markdown table syntax.
+
+    A free-text reader that takes the rest of a line ("maximum period of
+    postponement: (.+)") gets bare cell separators when the line is a table
+    row with the answer blank: Georgetown 2010-11 was written C.1802 =
+    "|  |  |", and Missouri 2024-25 D.801 = "| | | | | | |------|...".
+    A value is dropped, whichever reader wrote it, only when nothing is
+    left after taking out pipes, dashes, colons and spaces. A real answer
+    inside pipes ("| 2 years |") is kept as it is.
+    """
+    for qn in [
+        qn
+        for qn, rec in values.items()
+        if "|" in str(rec.get("value", ""))
+        and not _TABLE_SYNTAX_RE.sub("", str(rec.get("value", "")))
+    ]:
+        del values[qn]
+
+
+_TABLE_SYNTAX_RE = re.compile(r"[|\-:\s]+")
 
 
 # 2025-26 C1: total enrolled by sex = full-time + part-time rows.
