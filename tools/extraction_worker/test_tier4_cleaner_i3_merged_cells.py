@@ -343,7 +343,19 @@ class ReviewShapesTest(unittest.TestCase):
         self.assertEqual(_i3_cell_counts("186 (1)"), ["186"])
         self.assertEqual(_i3_cell_counts("40-49 50-99"), [])
         self.assertEqual(_i3_cell_counts("10-19 20-29"), [])
+        self.assertEqual(_i3_cell_counts("2\u20139"), [])
+        self.assertEqual(_i3_cell_counts("2 to 9"), [])
         self.assertEqual(_i3_cell_counts("22 1084"), ["22", "1084"])
+
+    def test_a_repeated_header_with_worded_sizes_does_not_claim_the_data_row(self):
+        rows = (
+            "| CLASS SECTIONS | 2-9 students | 10-19 students | 20-29 | 30-39 | 40-49 | 50-99 | 100+ | Total |\n"
+            "| CLASS SECTIONS | 465 | 1,198 | 549 | 315 | 345 | 324 | 270 | 3,466 |\n"
+        )
+        self.assertEqual(
+            _row(_i3(self.HEADER + rows), SECTIONS),
+            ["465", "1198", "549", "315", "345", "324", "270", "3466"],
+        )
 
 
 if __name__ == "__main__":

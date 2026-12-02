@@ -6909,7 +6909,7 @@ def _i3_complete_counts(nums: list[str], allow_swap: bool = False) -> list[str] 
     return None
 
 
-_I3_SIZE_LABEL_RE = re.compile(r"(?:\d+\s*-\s*\d+|\d+\s*\+|total)", re.IGNORECASE)
+_I3_SIZE_LABEL_RE = re.compile(r"(?:\d+\s*(?:[-\u2010-\u2015\u2212]|to)\s*\d+|\d+\s*\+|total)", re.IGNORECASE)
 _I3_FOOTNOTE_RE = re.compile(r"\(\s*\d+\s*\)")
 
 
@@ -6923,9 +6923,15 @@ def _i3_cell_counts(cell: str) -> list[str]:
 
 
 def _i3_row_is_merged(row: dict) -> bool:
-    """Two or more counts in one cell anywhere in the row, label included."""
+    """Two or more counts in one cell anywhere in the row, label included.
+
+    A repeated size header (four or more size labels, "2-9 students" among
+    them) is not a data row and never counts as merged."""
     label = _I3_ITEM_CODE_RE.sub("", row["label"])
-    return any(len(_i3_cell_counts(cell)) >= 2 for cell in [label, *row["values"]])
+    cells = [label, *row["values"]]
+    if sum(bool(_I3_SIZE_LABEL_RE.search(cell)) for cell in cells) >= 4:
+        return False
+    return any(len(_i3_cell_counts(cell)) >= 2 for cell in cells)
 
 
 def _i3_spread_merged_cells(
