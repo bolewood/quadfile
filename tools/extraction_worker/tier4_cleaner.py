@@ -504,8 +504,9 @@ def _strip_question_tag_column(table_lines: list[str]) -> tuple[list[str], str |
     Returns the lines and, when every tag in the column is the same one,
     that tag ("J1"), which callers can use to tell which question a table
     belongs to. A column is only dropped when every filled cell in it is a
-    bare tag, at least two rows carry one, and the next column mostly holds
-    text: compact row ids such as "C901" (three digits) and tables keyed by
+    bare tag (or a tag with the start of a split row label, see
+    _spilled_tag_cells), at least two rows carry one, and the next column
+    mostly holds text: compact row ids such as "C901" (three digits) and tables keyed by
     a short code with numbers beside it are left alone.
 
     A cell that repeats one tag ("J1 J1") counts as that tag. It marks a row
@@ -524,18 +525,91 @@ def _strip_question_tag_column(table_lines: list[str]) -> tuple[list[str], str |
     if len(filled) < 2 or len(filled) * 2 < len(data):
         return table_lines, None
     tag_matches = [_REPEATED_QUESTION_TAG_RE.fullmatch(cells[0]) for cells in filled]
-    if not all(tag_matches):
+    has_header = len(table_lines) > 1 and bool(_TABLE_SEPARATOR_RE.match(table_lines[1]))
+    spilled = _spilled_tag_cells(filled, tag_matches, header=data[0] if has_header else None)
+    if spilled is None:
         return table_lines, None
     with_text = sum(1 for cells in filled if re.search(r"[A-Za-z]", cells[1]))
     if with_text * 2 < len(filled):
         return table_lines, None
 
     out = []
-    for tl in table_lines:
-        cells = tl.split("|")[1:-1]
-        out.append("|" + "|".join(cells[1:]) + "|")
-    tags = {m.group(1).upper() for m in tag_matches}
+    for tl, cells in zip(table_lines, parsed):
+        raw = tl.split("|")[1:-1]
+        label_start = spilled.get(cells[0]) if cells else None
+        if label_start is not None:
+            # The label's first words are in the tag cell, the rest in the
+            # label cell: put them back together.
+            label = f"{label_start} {cells[1]}".strip()
+            out.append("|" + "|".join([f" {label} "] + raw[2:]) + "|")
+            continue
+        out.append("|" + "|".join(raw[1:]) + "|")
+    # Spilled cells carry one of these tags (_spilled_tag_cells checks it).
+    tags = {m.group(1).upper() for m in tag_matches if m}
     return out, (tags.pop() if len(tags) == 1 else None)
+
+
+# "B1 GRAND TOTAL ALL": the margin tag (repeated or not, as in
+# _REPEATED_QUESTION_TAG_RE) and the first words of the row label in one
+# cell. The words must start with a letter and not with another tag
+# ("B15 B16 ..." is merged rows, not a label).
+_SPILLED_TAG_CELL_RE = re.compile(r"([A-J]\d{1,2}[A-Za-z]?)\.?(?:\s+\1\.?)*\s+([A-Za-z].*)")
+_LEADING_TAG_RE = re.compile(r"[A-J]\d{1,2}[A-Za-z]?\.?(?:\s|$)")
+# A cell that is an answer, not the rest of a label.
+_ANSWER_TOKEN_RE = re.compile(r"(?i)(?:yes|no|x|n/?a|none)")
+
+
+def _spilled_tag_cells(
+    filled: list[list[str]],
+    tag_matches: list[re.Match | None],
+    header: list[str] | None = None,
+) -> dict[str, str] | None:
+    """Tag-column cells that also hold the start of the row label.
+
+    The converter can split a row label across the tag column and the label
+    column: "| B1 GRAND TOTAL ALL | STUDENTS | ... |" in a table whose other
+    rows read "| B1 | Total undergraduates | ... |". The whole column was then
+    kept, every row label read "B1", and all of B1 was lost (Houston-Downtown
+    2016-17 and UT Tyler 2002-03 as converted on a Linux worker; the same
+    files on macOS put the cell boundary after "B1").
+
+    Returns {cell: label start} for those cells (empty when every cell is a
+    bare tag), or None when the column is not a tag column. A cell counts
+    only when:
+    - its tag is one the bare cells carry. A table keyed by a different tag
+      per row (B4 to B11) whose split row has a tag of its own is left alone
+      on purpose: the tag would be the only sign the row belongs there;
+    - it is not the header row, whose cells name the columns;
+    - the label cell beside it is text: letters, no digits, not an answer
+      such as "Yes" or "X";
+    - bare-tag rows outnumber such rows two to one.
+    A table whose labels all begin with the tag is left to
+    _strip_fused_question_tag.
+    """
+    bare_tags = {m.group(1).upper() for m in tag_matches if m}
+    spilled: dict[str, str] = {}
+    spilled_rows = 0
+    for cells, match in zip(filled, tag_matches):
+        if match:
+            continue
+        split = _SPILLED_TAG_CELL_RE.fullmatch(cells[0])
+        label_rest = cells[1]
+        if (
+            not split
+            or cells is header
+            or split.group(1).upper() not in bare_tags
+            or _LEADING_TAG_RE.match(split.group(2))
+            or not re.search(r"[A-Za-z]", label_rest)
+            or re.search(r"\d", label_rest)
+            or _ANSWER_TOKEN_RE.fullmatch(label_rest)
+        ):
+            return None
+        spilled[cells[0]] = split.group(2).strip()
+        spilled_rows += 1
+    bare_rows = len(filled) - spilled_rows
+    if bare_rows < 2 * spilled_rows:
+        return None
+    return spilled
 
 
 _FUSED_ROW_TAG_RE = re.compile(r"([A-J]\d{1,2})\.?\s+(?=\S)")
@@ -568,6 +642,10 @@ def _strip_fused_question_tag(table_lines: list[str]) -> tuple[list[str], str | 
         if cells and cells[0].strip():
             firsts.append(cells[0].strip())
     matches = [_FUSED_ROW_TAG_RE.match(first) for first in firsts]
+    # A table with some bare-tag rows ("| H2 | b) Number of ... | 850 |") is
+    # left alone on purpose: dropping those tag cells to line the rows up
+    # lost F1, H1 and C5 values on 23 of 460 converted documents, which the
+    # resolvers already read from the table as it stands.
     if len(firsts) < 3 or not all(matches):
         return table_lines, None
     tags = {m.group(1) for m in matches}
