@@ -147,6 +147,13 @@ WEST_CHESTER_2025_26 = (
     "|              10 |    53 |      50 |       5 |       0 |       0 |       0 |    118 | CLASS SUB- SECTIONS |\n"
 )
 
+# VMI 2025-26. PDF: 134 435 72 2 0 0 0 643. 2 moved to the total cell.
+VMI_2025_26 = (
+    "| Undergraduate   |   2-9 | 10-19   | 20-29   |   30-39 |   40-49 | 50-99   | 100+   | Total      |\n"
+    "|-----------------|-------|---------|---------|---------|---------|---------|--------|------------|\n"
+    "| CLASS           |   134 | 435 72  |         |       0 |       0 |         | 0 643  | SECTIONS 2 |\n"
+)
+
 # Controls read right before and after: no merged cells.
 # Saint Ambrose 2025-26. PDF: 92 177 163 24 5 0 0 461; sub-sections 6 16 0 0 0 0 0 22.
 SAINT_AMBROSE_2025_26 = (
@@ -272,6 +279,9 @@ class ReportedCasesTest(unittest.TestCase):
 
         self.assertEqual(_row(values, SECTIONS), [None] * 8)
         self.assertEqual(_row(values, SUB_SECTIONS), ["10", "53", "50", "5", "0", "0", "0", "118"])
+
+    def test_vmi_sections_are_left_unread_not_shifted(self):
+        self.assertEqual(_row(_i3(VMI_2025_26), SECTIONS), [None] * 8)
 
     def test_controls_read_as_before(self):
         self.assertEqual(
