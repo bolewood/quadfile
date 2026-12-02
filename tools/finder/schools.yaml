@@ -2408,7 +2408,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.bsu.edu/-/media/www/departmentalcontent/oirds/files/common-data-set/cds_2022-2023.pdf?sc_lang=en&hash=F5A3D0A79CED46A760E8602F0F1235503568DF35
+  discovery_seed_url: https://www.bsu.edu/about/administrativeoffices/oirds/data-analysis
 - id: bank-street-college-of-education
   name: Bank Street College of Education
   domain: bankstreet.edu
@@ -3405,14 +3405,14 @@ schools:
   name: Brenau University
   domain: brenau.edu
   ipeds_id: '139199'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:48:55Z'
+    last_probed_at: '2026-12-02T21:22:28Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: http://archive.brenau.edu/facts/Survey%20Calendar/OfficialCDSCalendar2018-2019.pdf
+  notes: 'Cleared seed 2026-12-02: it was a CDS survey calendar, not a CDS; no CDS found on brenau.edu.'
 - id: brescia-university
   name: Brescia University
   domain: brescia.edu
@@ -4185,14 +4185,14 @@ schools:
   name: Calvary University
   domain: calvary.edu
   ipeds_id: '176789'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-04-14T13:17:29Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.calvary.edu/media/documents/IR/CDS20162017.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2016-17). IR page lists IPEDS reports 2015-2025 but no CDS; consumer-information page also has no CDS link. Evidence: http://www.calvary.edu/institutional-research. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: calvin-theological-seminary
   name: Calvin Theological Seminary
   domain: calvinseminary.edu
@@ -4215,7 +4215,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://calvin.edu/documents/common-data-set.pdf
+  discovery_seed_url: https://www.calvin.edu/effectiveness-analytics
 - id: cambridge-college
   name: Cambridge College
   domain: cambridgecollege.edu
@@ -5164,14 +5164,14 @@ schools:
   name: Clarke University
   domain: clarke.edu
   ipeds_id: '153126'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:49:16Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.clarke.edu/wp-content/uploads/CDS_2019-2020.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2019-20). IR page has no CDS (links NSSE 2018 and external profiles); newest CDS found is the 2019-20 seed. Evidence: https://www.clarke.edu/faculty-and-staff/institutional-research-assessment/. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: clarks-summit-university
   name: Clarks Summit University
   domain: clarkssummitu.edu
@@ -5456,14 +5456,14 @@ schools:
   name: College of Our Lady of the Elms
   domain: elms.edu
   ipeds_id: '167394'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:49:17Z'
+    last_probed_at: '2026-12-02T21:22:28Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://search.elms.edu/=32788752/krespectf/gdisappearv/wimpressh/stanford+common+data+set.pdf
+  notes: 'Cleared seed 2026-12-02: it was a spam page on search.elms.edu, not an Elms CDS; no Elms CDS found.'
 - id: college-of-saint-benedict
   name: College of Saint Benedict
   domain: csbsju.edu
@@ -6601,14 +6601,14 @@ schools:
   name: Delta State University
   domain: deltastate.edu
   ipeds_id: '175616'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:50:00Z'
+    last_probed_at: '2026-12-02T21:28:54Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.deltastate.edu/PDFFiles/irp/CDS2010_2011_1.pdf
+  notes: 'Cleared seed 2026-12-02: we hold no CDS and found none current. IR page (403 to fetch) cites CDS only via a 2010 reference; it publishes Mini Factbooks to 2024-25 but no CDS found after 2010-11. Evidence: https://www.deltastate.edu/institutional-research-and-planning. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: denison-university
   name: Denison University
   domain: denison.edu
@@ -7062,14 +7062,14 @@ schools:
   name: Eastern Kentucky University
   domain: eku.edu
   ipeds_id: '156620'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:50:01Z'
+    last_probed_at: '2026-12-02T21:22:28Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.irserver2.eku.edu/reports/datapage//data/CDS-23-24.xlsx
+  notes: 'Cleared seed 2026-12-02: the CDS-23-24.xlsx URL now redirects to a DataPage app behind a login; no public EKU CDS found.'
 - id: eastern-mennonite-university
   name: Eastern Mennonite University
   domain: emu.edu
@@ -7389,14 +7389,14 @@ schools:
   name: Emmaus Bible College
   domain: emmaus.edu
   ipeds_id: '153302'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:50:03Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.emmaus.edu/sites/default/files/2022-09/cds_2021-2022.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2021-22). IE/assessment and consumer-info pages list Quick Facts, outcomes tables (2025-26) but no CDS; none newer than 2021-22 found. Evidence: https://www.emmaus.edu/ie-assessment. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: emory-and-henry-university
   name: Emory & Henry University
   domain: ehc.edu
@@ -7689,7 +7689,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.fitnyc.edu/documents/ire/complete-common-data-set.pdf
+  discovery_seed_url: https://www.fitnyc.edu/about/administration/academic-affairs/ire/data-and-reports.php
 - id: faulkner-university
   name: Faulkner University
   domain: faulkner.edu
@@ -7959,14 +7959,14 @@ schools:
   name: Florida SouthWestern State College
   domain: fsw.edu
   ipeds_id: '133508'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:50:24Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.fsw.edu/assets/pdf/researchreporting/reports/cds/CDS%202015-16%20Section%20D%20Transfer%20Admission.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2015-16). Seed is Section D only; full 2015-16 CDS exists at url_newest; research pages incl. archivedreports (fetched) show no CDS, so likely stopped after 2015-16. Evidence: https://www.fsw.edu/assets/pdf/researchreporting/reports/cds/CDS%202015-16.pdf. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: florida-state-college-at-jacksonville
   name: Florida State College at Jacksonville
   domain: fscj.edu
@@ -8045,7 +8045,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.fordham.edu/download/downloads/id/14986/common_data_set_2019-2020.pdf
+  discovery_seed_url: https://www.fordham.edu/about/leadership-and-administration/administrative-offices/office-of-the-provost/provost-office-units/institutional-research-and-assessment/consumer-information/common-data-set/
 - id: fort-hays-state-university
   name: Fort Hays State University
   domain: fhsu.edu
@@ -8420,14 +8420,14 @@ schools:
   name: Georgia College & State University
   domain: gcsu.edu
   ipeds_id: '139861'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:50:45Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.gcsu.edu/sites/files/page-assets/node-1074/attachments/gc-cds_2015-2016.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2016-17). Files exist through 2016-17 (newer than our 2015-16); IR site (fetched) has Fact Books through 2025 but no CDS, so likely stopped after 2016-17. Evidence: https://irout.gcsu.edu/. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: georgia-gwinnett-college
   name: Georgia Gwinnett College
   domain: ggc.edu
@@ -8939,26 +8939,26 @@ schools:
   name: Guilford College
   domain: guilford.edu
   ipeds_id: '198613'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-04-14T13:18:56Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.guilford.edu/sites/default/files/2023-01/Guilford%20College%20Common%20Data%20Set%20Updated%201-24-23.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2019-20). Right-to-know page links one CDS labelled 2019-20 (same year as seed); IR now publishes a Data Digest 2024-25 instead. Evidence: https://www.guilford.edu/accreditation-and-student-right-know-information. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: gulf-coast-state-college
   name: Gulf Coast State College
   domain: gulfcoast.edu
   ipeds_id: '134343'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-04-14T13:18:56Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:22:28Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.gulfcoast.edu/about-gcsc/administrative-offices/institutional-effectiveness/documents/academicprogramreviewplan202425.pdf
+  notes: 'Cleared seed 2026-12-02: it was an academic program review plan, not a CDS; the IE data and reports page lists fact books but no CDS.'
 - id: gustavus-adolphus-college
   name: Gustavus Adolphus College
   domain: gustavus.edu
@@ -9085,7 +9085,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.hsutx.edu/wp-content/uploads/2018/07/CDS2008-2009.pdf
+  discovery_seed_url: https://www.hsutx.edu/offices/institutional-research/
 - id: harding-university
   name: Harding University
   domain: harding.edu
@@ -9534,14 +9534,14 @@ schools:
   name: Hillsdale College
   domain: hillsdale.edu
   ipeds_id: '170286'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:50:47Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.hillsdale.edu/wp-content/uploads/2017/05/Provost-2016-2017-CDS.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2018-19). Search shows CDS files 2014-15 to 2018-19 only; nothing newer, likely stopped after 2018-19. Evidence: https://www.hillsdale.edu/wp-content/uploads/2019/05/2018-2019-Common-Data-Set.pdf. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: hiram-college
   name: Hiram College
   domain: hiram.edu
@@ -10083,14 +10083,14 @@ schools:
   name: Indiana University-Indianapolis
   domain: indianapolis.iu.edu
   ipeds_id: '151111'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-04-14T13:19:16Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:22:28Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://irds.indianapolis.iu.edu/_documents/diversity/presentations/2018%20Understanding%20the%20Diversity%20of%20IUPUI%20Students,%20Faculty,%20and%20Staff.pdf
+  notes: 'Cleared seed 2026-12-02: it was a 2018 diversity presentation; IU''s CDS app and iuia.iu.edu CDS files are Bloomington, not Indianapolis.'
 - id: indiana-university-kokomo
   name: Indiana University-Kokomo
   domain: iuk.edu
@@ -10650,14 +10650,14 @@ schools:
   name: Kansas Wesleyan University
   domain: kwu.edu
   ipeds_id: '155414'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:51:09Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.kwu.edu/wp-content/uploads/KWU_Common_Data_Set_2020-2021-1.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2022-23). Only a 2022-23 CDS PDF surfaced (newer than our 2020-21); consumer-info and student-outcomes pages have no CDS links. Evidence: https://www.kwu.edu/wp-content/uploads/Common-Data-Set-2022-2023.pdf. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: kean-university
   name: Kean University
   domain: kean.edu
@@ -11769,14 +11769,14 @@ schools:
   name: Los Angeles Pacific University
   domain: lapu.edu
   ipeds_id: '474863'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:51:32Z'
+    last_probed_at: '2026-12-02T21:28:54Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: http://wwwdev.lapu.edu/wp-content/uploads/2020/12/Common_Data-Set_2017-2018-Final.pdf
+  notes: 'Cleared seed 2026-12-02: we hold no CDS and found none current. Search shows LAPU IR page listing CDS 2016-17 to 2019-20 only; lapu.edu now redirects to apuglobal.edu (domain changed; don''t confuse with Azusa Pacific apu.edu CDS). Evidence: https://lapu.edu/?p=1646. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: louisiana-christian-university
   name: Louisiana Christian University
   domain: lcuniversity.edu
@@ -11837,14 +11837,14 @@ schools:
   name: Louisiana State University-Shreveport
   domain: lsus.edu
   ipeds_id: '159416'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-04-14T13:19:48Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.lsus.edu/Documents/Institutional%20Effectiveness/Common%20data%20set%202015.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2015-16). IE&P page and its Data Profile subpage (both fetched) have no CDS (fact books and census reports instead); newest CDS found is 2015-16. Evidence: https://www.lsus.edu/community/institutional-effectiveness-and-planning. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: louisiana-tech-university
   name: Louisiana Tech University
   domain: latech.edu
@@ -11942,14 +11942,14 @@ schools:
   name: Lubbock Christian University
   domain: lcu.edu
   ipeds_id: '226383'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T23:58:49Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://documents.lcu.edu/righttoknow/CDS.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2020-21). Stable-URL seed still serves the 2020-21 CDS (created Apr 2021); no newer LCU CDS found. Evidence: https://documents.lcu.edu/righttoknow/CDS.pdf. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: luther-college
   name: Luther College
   domain: luther.edu
@@ -12145,14 +12145,14 @@ schools:
   name: Malone University
   domain: malone.edu
   ipeds_id: '203775'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:51:52Z'
+    last_probed_at: '2026-12-02T21:28:54Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.malone.edu/files/resources/cds_2022-2023.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2022-23). Consumer-info page has no CDS; site migrated to WordPress (old /files/resources/ seed path); no CDS newer than 2022-23 surfaced in 2 searches. Evidence: https://www.malone.edu/about/consumer-information/. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: manchester-university
   name: Manchester University
   domain: manchester.edu
@@ -13173,14 +13173,14 @@ schools:
   name: Midwestern State University
   domain: msutexas.edu
   ipeds_id: '226833'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-10-02T20:39:43Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://msutexas.edu/archive/departments/institutional-effectiveness/_assets/files/institutional-reports1/common-data-set/cds-2023.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2021-22). Frozen archive page lists CDS to "2023-2024" (cds-2023.pdf = 2021-22 template with Fall 2022 data; cds-2022.pdf = 2021-22); live IR page says CDS by email request only. Evidence: https://msutexas.edu/institutional-effectiveness/institutional-reports.php. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: midwestern-university-downers-grove
   name: Midwestern University-Downers Grove
   domain: midwestern.edu
@@ -13639,14 +13639,14 @@ schools:
   name: Montana State University-Northern
   domain: msun.edu
   ipeds_id: '180522'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-04-14T13:20:21Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:22:28Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.msun.edu/provost/assessment/docs/MSUNYearSevenSelfStudy.pdf
+  notes: 'Cleared seed 2026-12-02: it was an accreditation self-study; the MSU-Northern IR page has IPEDS and NSSE reports but no CDS (montana.edu CDS files are Bozeman).'
 - id: montana-technological-university
   name: Montana Technological University
   domain: mtech.edu
@@ -13942,14 +13942,14 @@ schools:
   name: Mount St. Mary's University
   domain: msmary.edu
   ipeds_id: '163462'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:52:13Z'
+    last_probed_at: '2026-12-02T21:28:54Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://msmary.edu/consumer-information/files/common-data-set-2023-2024.pdf
+  notes: 'Cleared seed 2026-12-02: we hold no CDS and found none current. Seed (2023-24 CDS) now 404s and the Consumer Information page no longer links any CDS; no newer CDS found in search. Evidence: https://msmary.edu/consumer-information/index.html. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: mount-vernon-nazarene-university
   name: Mount Vernon Nazarene University
   domain: mvnu.edu
@@ -16585,7 +16585,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.pittstate.edu/oie/_files/documents/mergedpdf.pdf
+  discovery_seed_url: https://www.pittstate.edu/oie/institutional-research.html
 - id: pittsburgh-technical-college
   name: Pittsburgh Technical College
   domain: ptcollege.edu
@@ -16940,7 +16940,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.pfw.edu/offices/institutional-research/documents/common-data/common-data-20-21.pdf
+  discovery_seed_url: https://www.pfw.edu/institutional-research-and-analysis/reports
 - id: purdue-university-global
   name: Purdue University Global
   domain: purdueglobal.edu
@@ -17899,7 +17899,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.stcloudstate.edu/air/reports/default.aspx/scsu-facts/_files/_files/documents/reports/enrollment/total-enrollment/fall-2023-total-enrollment.pdf
+  discovery_seed_url: https://www.stcloudstate.edu/air/reports/default.aspx
 - id: saint-edwards-university
   name: Saint Edward's University
   domain: stedwards.edu
@@ -18085,14 +18085,14 @@ schools:
   name: Saint Mary's University of Minnesota
   domain: smumn.edu
   ipeds_id: '174817'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:53:27Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://smumn.edu/wp-content/uploads/2022/09/CDS_2019-2020.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2019-20). Newest CDS found is 2020-21 (search hit); old CDS page 404s; consumer-info and quick-facts pages have no CDS, school now publishes a Fact Book instead. Evidence: https://www.smumn.edu/student-right-to-know/. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: saint-mary-of-the-woods-college
   name: Saint Mary-of-the-Woods College
   domain: smwc.edu
@@ -18415,14 +18415,14 @@ schools:
   name: San Jacinto Community College
   domain: sanjac.edu
   ipeds_id: '227979'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:53:45Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.sanjac.edu/sites/default/files/inline-files/San%20Jacinto%20College%20CDS_2017-2018.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2021-22). Old listing host sos.sanjac.edu no longer resolves (search snippet said it listed CDS 2016-17 to 2021-22); 2021-22 PDF still returns 200 PDF; current Facts & Figures page has dashboards but no CDS, so likely stopped after 2021-22. Evidence: https://www.sanjac.edu/sites/default/files/inline-files/San%20Jacinto%20College%20CDS_2021-2022.pdf. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: san-joaquin-college-of-law
   name: San Joaquin College of Law
   domain: sjcl.edu
@@ -18652,14 +18652,14 @@ schools:
   name: Seattle University
   domain: seattleu.edu
   ipeds_id: '236595'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-04-14T13:21:49Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:22:28Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.seattleu.edu/media/seattle-university/office-of-sponsored-projects/files/SU-Institutional-Data-Resource-Sheet.pdf
+  notes: 'Cleared seed 2026-12-02: it was the Sponsored Projects institutional data sheet, not a CDS; the IR CDS page 404s and only 2002-03 to 2009-10 CDS files remain on archive.seattleu.edu.'
 - id: selma-university
   name: Selma University
   domain: selmau.edu
@@ -19372,7 +19372,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://irs.siu.edu/_common/documents/cds_2020-2021.pdf
+  discovery_seed_url: https://irs.siu.edu/
 - id: southern-illinois-university-edwardsville
   name: Southern Illinois University-Edwardsville
   domain: siue.edu
@@ -20151,14 +20151,14 @@ schools:
   name: Stockton University
   domain: stockton.edu
   ipeds_id: '186876'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:53:49Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://stockton.edu/institutional-research/documents/analyses-reports/Stockton_University_CDS_2022-2023.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2022-23). Old Analyses & Reports page (which linked CDS) now redirects to IR index; IR index, consumer-info, fact sheet, fact book and profile pages have no CDS links; newest found is 2022-23. Evidence: https://stockton.edu/institutional-research/index.html. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: stone-child-college
   name: Stone Child College
   domain: stonechild.edu
@@ -20376,14 +20376,14 @@ schools:
   name: SUNY College of Technology at Delhi
   domain: delhi.edu
   ipeds_id: '196024'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:54:07Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.delhi.edu/academics/assessment/pdfs/CDS_2013-2014.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2013-14). IR page lists fast facts/enrollment/retention/grad rates but no CDS; two searches found no CDS after 2013-14. Evidence: https://www.delhi.edu/about/institutional-effectiveness/institutional-research/index.php. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: suny-downstate-health-sciences-university
   name: SUNY Downstate Health Sciences University
   domain: downstate.edu
@@ -21192,14 +21192,14 @@ schools:
   name: The Master's University and Seminary
   domain: masters.edu
   ipeds_id: '117751'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:54:13Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.masters.edu/wp-content/uploads/2022/06/CDS_2019-2020_TMUS.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2019-20). educational-quality page now lists only grad/retention memos and SSI; an old netlify mirror of it listed CDS 2016-17 to 2021-22. Evidence: https://www.masters.edu/educational-quality. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: the-new-england-conservatory-of-music
   name: The New England Conservatory of Music
   domain: necmusic.edu
@@ -21550,14 +21550,14 @@ schools:
   name: The University of Texas System Office
   domain: utsystem.edu
   ipeds_id: '229090'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-04-14T13:22:43Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:22:28Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.utsystem.edu/sites/default/files/documents/publication/2019/ut-system-smartbook/smartbook-mar-2019-data-sources-final.pdf
+  notes: 'Cleared seed 2026-12-02: it was a 2019 data-sources appendix; the system office enrols no students and publishes no CDS of its own.'
 - id: the-university-of-the-south
   name: The University of the South
   domain: sewanee.edu
@@ -23006,14 +23006,14 @@ schools:
   name: University of Hawaii-West Oahu
   domain: westoahu.hawaii.edu
   ipeds_id: '141981'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-04-14T13:23:11Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://westoahu.hawaii.edu/wp-content/uploads/docs/oie/surveys/UHWO_Common_Data_Set_2011.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2011-12). IR Factbook page has no CDS (uses data.hawaii.edu dashboards); only CDS found is 2011-12. Evidence: https://westoahu.hawaii.edu/academics/institutional-research/factbook/. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: university-of-health-sciences-and-pharmacy-in-st-louis
   name: University of Health Sciences and Pharmacy in St. Louis
   domain: uhsp.edu
@@ -23731,7 +23731,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.unk.edu/admissions/undergraduate/_files/hs-counselors/unk-scholarships-aid.pdf
+  discovery_seed_url: https://www.unk.edu/factbook/publications.php
 - id: university-of-nebraska-at-omaha
   name: University of Nebraska at Omaha
   domain: unomaha.edu
@@ -23955,14 +23955,14 @@ schools:
   name: University of North Carolina School of the Arts
   domain: uncsa.edu
   ipeds_id: '199184'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:54:35Z'
+    last_probed_at: '2026-12-02T21:28:54Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.uncsa.edu/about/office-of-the-provost/institutional-research/docs/CDS-2019-2020.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2019-20). IR index and By the Numbers pages have no CDS links; no uncsa.edu CDS newer than seed surfaced in search. Evidence: https://www.uncsa.edu/about/office-of-the-provost/institutional-research/by-the-numbers.aspx. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: university-of-north-carolina-system
   name: University of North Carolina System
   domain: northcarolina.edu
@@ -24038,14 +24038,14 @@ schools:
   name: University of North Texas at Dallas
   domain: untdallas.edu
   ipeds_id: '484905'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:54:49Z'
+    last_probed_at: '2026-12-02T21:28:54Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.untdallas.edu/sar/data-and-reports/cds_2017_2018.pdf
+  notes: 'Cleared seed 2026-12-02: we hold no CDS and found none current. SAR Data and Reports page now points to SharePoint dashboards and UNT System reports, no CDS; newest seen is the 2017-18 seed; UNT CDS hits are Denton. Evidence: https://www.untdallas.edu/sar/data-and-reports/index.php. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: university-of-north-texas-health-science-center
   name: University of North Texas Health Science Center
   domain: unthsc.edu
@@ -24248,14 +24248,14 @@ schools:
   name: University of Redlands
   domain: redlands.edu
   ipeds_id: '121691'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:54:51Z'
+    last_probed_at: '2026-12-02T21:28:54Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://sites.redlands.edu/globalassets/sites/institutionaleffectiveness/cds-cas-2018-2019.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2021-22). IR page has no CDS, points to staff-only SharePoint; site posts IPEDS PDFs (to 2022-23) but no public CDS found. Evidence: https://www.redlands.edu/offices-directory/offices/office-of-the-provost/institutional-research. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: university-of-rhode-island
   name: University of Rhode Island
   domain: web.uri.edu
@@ -25518,14 +25518,14 @@ schools:
   name: Wagner College
   domain: wagner.edu
   ipeds_id: '197197'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-04-14T13:24:11Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://wagner.edu/about/wp-content/blogs.dir/54/files/2013/01/Middle-States_Self-study.pdf
+  notes: 'Cleared seed 2026-12-02: we hold no CDS and found none current. Institutional Reports page no longer links any CDS; newest CDS on wagner.edu in search is 2018-19 (seed is a Middle States self-study). Evidence: https://wagner.edu/about/facts/reports/. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: walla-walla-community-college
   name: Walla Walla Community College
   domain: wwcc.edu
@@ -25641,14 +25641,14 @@ schools:
   name: Washburn University
   domain: washburn.edu
   ipeds_id: '156082'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:55:23Z'
+    last_probed_at: '2026-12-02T21:28:54Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.washburn.edu/about/facts/institutional-research/Files/Surveys-documents/CDS_2020-2021.pdf
+  notes: 'Cleared seed 2026-12-02: we hold no CDS and found none current. IR page links only retention/degree PDFs and a SharePoint data warehouse; seed CDS 2020-21 now 404; no newer CDS found. Evidence: https://www.washburn.edu/about/facts/institutional-research/index.html. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: washington-and-jefferson-college
   name: Washington & Jefferson College
   domain: washjeff.edu
@@ -25665,14 +25665,14 @@ schools:
   name: Washington Adventist University
   domain: wau.edu
   ipeds_id: '162210'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:55:16Z'
+    last_probed_at: '2026-12-02T21:22:28Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://our.wau.edu/eforms/library/Policies%20and%20Procedures/2011%20Policies%20and%20Procedures%20Manual/Institutional%20Research%20Manual/Data_Flows/CDS%20Data%20Flow.pdf
+  notes: 'Cleared seed 2026-12-02: it was a 2011 IR-manual data-flow diagram, not a CDS; no CDS found on wau.edu.'
 - id: washington-college
   name: Washington College
   domain: washcoll.edu
@@ -26394,14 +26394,14 @@ schools:
   name: Whittier College
   domain: whittier.edu
   ipeds_id: '125763'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:55:42Z'
-    last_result: found
-    last_method: brave
+    last_probed_at: '2026-12-02T21:28:54Z'
+    last_result: not_found
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.whittier.edu/sites/default/files/media/Institutional%20Effectiveness/CDS%202022-2023.pdf
+  notes: 'Cleared seed 2026-12-02: no CDS published after the newest we hold (2022-23). IR "Institutional Data" page lists only a 2025-26 Fact Book (SharePoint) and dashboards, no CDS; no CDS newer than 2022-23 surfaced. Evidence: https://www.whittier.edu/academics/ira/facts. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: whitworth-university
   name: Whitworth University
   domain: whitworth.edu
@@ -26447,7 +26447,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.widener.edu/sites/default/files/2021-03/Widener_Common-Data-Set_20-21.pdf
+  discovery_seed_url: https://www.widener.edu/consumer-information
 - id: wilberforce-university
   name: Wilberforce University
   domain: wilberforce.edu
@@ -26644,14 +26644,14 @@ schools:
   name: Wilmington University
   domain: wilmu.edu
   ipeds_id: '131113'
-  scrape_policy: active
+  scrape_policy: unknown
   probe_state:
-    last_probed_at: '2026-11-02T22:55:44Z'
+    last_probed_at: '2026-12-02T21:28:54Z'
     last_result: not_found
-    last_method: brave
+    last_method: manual_triage
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.wilmu.edu/ir/pdf/CommonDataSetFall2009.pdf
+  notes: 'Cleared seed 2026-12-02: we hold no CDS and found none current. IR reports page has no CDS (only At a Glance and password-protected intranet reports); seed is Fall 2009. Evidence: https://www.wilmu.edu/ir/reports.aspx. The monthly unknown sweep keeps searching and will not re-promote a file older than the current CDS year.'
 - id: wilson-college
   name: Wilson College
   domain: wilson.edu

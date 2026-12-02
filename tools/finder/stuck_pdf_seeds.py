@@ -73,7 +73,9 @@ def is_direct_doc_seed(url: str | None) -> bool:
 SECTION_SEED_RES = (
     re.compile(r"(?:^|[-_ .])section[-_ ]?([a-j])(?:[-_ .]|$)", re.I),
     re.compile(r"(?<![a-z])cds[-_ ]?\d{4}(?:[-_ ]?(?:\d{4}|\d{2}))?[-_ ]?([a-j])(?:[-_ .]|\d|$)", re.I),
-    re.compile(r"(?<![a-z])cds[-_ ]?([a-j])(?:[-_ .]|\d|$)", re.I),
+    # One trailing digit is a subsection (cds_c1); two or four are a fall
+    # year, so cdsf23.pdf and cds-f2025.pdf are whole documents.
+    re.compile(r"(?<![a-z])cds[-_ ]?([a-j])(?:[-_ .]|\d(?!\d)|$)", re.I),
 )
 
 

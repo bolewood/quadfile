@@ -101,6 +101,26 @@ class ApplyHitTests(unittest.TestCase):
         self.assertNotIn("discovery_seed_url", school)
         self.assertEqual(school["scrape_policy"], "unknown")
 
+    def test_stale_dated_document_is_not_promoted(self) -> None:
+        school = {
+            "id": "stockton-university",
+            "domain": "stockton.edu",
+            "ipeds_id": "186876",
+            "scrape_policy": "unknown",
+        }
+        hit = parse_probe_log(
+            "[   55/78] Stockton University (stockton.edu) ... [brave] FOUND: "
+            "https://stockton.edu/institutional-research/documents/analyses-reports/"
+            "Stockton_University_CDS_2022-2023.pdf\n"
+        )[0]
+        self.assertEqual(
+            apply_hit(school, hit, "2026-12-02T00:00:00Z", official_records=None),
+            "skipped_stale",
+        )
+        self.assertNotIn("discovery_seed_url", school)
+        self.assertEqual(school["scrape_policy"], "unknown")
+        self.assertEqual(school["probe_state"]["last_result"], "found_stale")
+
     def test_missing_official_record_does_not_flip_active(self) -> None:
         school = {
             "id": "the-continents-states-university",

@@ -35,6 +35,7 @@ from tools.finder.probe_urls import (  # noqa: E402
     may_mark_active,
     record_probe,
     should_replace_seed,
+    stale_document_year,
 )
 from tools.finder.identity_guard import (  # noqa: E402
     DEFAULT_SNAPSHOT,
@@ -135,11 +136,17 @@ def apply_hit(
     probed_at: str,
     official_records: dict[str, dict[str, str]] | None = None,
 ) -> str:
-    """Mutate school. Returns action: replaced, found_kept, not_found, skipped_junk."""
+    """Mutate school. Returns action: replaced, found_kept, not_found, skipped_junk, skipped_stale."""
     if hit.found:
         url = hit.url or ""
         if not url_is_usable(url, hit.domain or school.get("domain")):
             return "skipped_junk"
+        if stale_document_year(url):
+            # Same rule as probe_urls.process_school: an old dated file is
+            # not a seed. Logs written before that rule can still hold one.
+            record_probe(school, "found_stale", hit.method, 0, hit.method != "pattern")
+            school["probe_state"]["last_probed_at"] = probed_at
+            return "skipped_stale"
         existing = school.get("discovery_seed_url") or school.get("cds_url_hint")
         if should_replace_seed(existing, url):
             school["discovery_seed_url"] = url
@@ -274,6 +281,7 @@ def apply_logs(
         "found_kept": 0,
         "not_found": 0,
         "skipped_junk": 0,
+        "skipped_stale": 0,
     }
     changed: set[str] = set()
     for log_path in log_paths:
