@@ -84,7 +84,7 @@ class SpilledTagCellTest(unittest.TestCase):
         got = {k: v["value"] for k, v in values.items() if k.startswith("B.1")}
 
         self.assertEqual(len(got), 49)
-        # First-time freshmen: full-time men and women, part-time men and women.
+        # First-time freshmen, full-time men and full-time women.
         self.assertEqual(got["B.101"], "363")
         self.assertEqual(got["B.126"], "466")
         self.assertEqual(got["B.176"], "12865")
@@ -103,28 +103,47 @@ class SpilledTagCellTest(unittest.TestCase):
         self.assertEqual(got["B.178"], "4241")
 
     def test_merged_tag_runs_are_not_labels(self):
-        # "B15 B16" is two merged graduation-rate rows, not a label start.
+        # "B15 B16 ..." is two merged graduation-rate rows, not a label start,
+        # even though B15 is one of the column's tags.
         lines = _lines(
             """
-| B14 | Final cohort, after adjusting | 656 |
-| B15 B16 | Completed in four years | 324 |
-| B14 | Completed in five years | 420 |
+| B15 | Completed in four years | 324 |
+| B15 | Completed in five years | 420 |
+| B15 B16 Completed | in six years | 450 |
 """
         )
 
         self.assertIs(_strip_question_tag_column(lines)[0], lines)
 
-    def test_spilled_cell_needs_a_text_label_cell(self):
-        # With a number in the next cell the row is not a split label.
+    def test_repeated_tag_before_the_label_is_dropped(self):
         lines = _lines(
             """
 | B1 | Total undergraduates | 2,574 |
 | B1 | Total graduate | 34 |
-| B1 GRAND TOTAL ALL STUDENTS | 14,251 | |
+| B1 B1 GRAND TOTAL ALL | STUDENTS | 14,251 |
 """
         )
 
-        self.assertIs(_strip_question_tag_column(lines)[0], lines)
+        out, tag = _strip_question_tag_column(lines)
+
+        self.assertEqual(tag, "B1")
+        self.assertEqual(_cells(out[-1]), ["GRAND TOTAL ALL STUDENTS", "14,251"])
+
+    def test_spilled_cell_needs_a_text_label_cell(self):
+        # A number, a blank or an answer beside the cell is not the rest of
+        # a label.
+        for beside in ("14,251", "STUDENTS 14,251", "", "Yes", "X"):
+            with self.subTest(beside=beside):
+                lines = _lines(
+                    f"""
+| B1 | Total undergraduates | 2,574 |
+| B1 | Total graduate | 34 |
+| B1 | Total all graduate | 1,386 |
+| B1 GRAND TOTAL ALL STUDENTS | {beside} | |
+"""
+                )
+
+                self.assertIs(_strip_question_tag_column(lines)[0], lines)
 
     def test_spilled_cell_needs_the_same_tag(self):
         lines = _lines(
@@ -137,8 +156,44 @@ class SpilledTagCellTest(unittest.TestCase):
 
         self.assertIs(_strip_question_tag_column(lines)[0], lines)
 
+    def test_header_row_is_never_a_split_label(self):
+        # Rewriting a header would move every column name one place left.
+        lines = _lines(
+            """
+| J1 Category | Associate | Bachelor's |
+|-------------|-----------|------------|
+| J1 | Agriculture | 0.01 |
+| J1 | Architecture | 0.02 |
+| J1 | Biology | 0.03 |
+"""
+        )
+
+        self.assertIs(_strip_question_tag_column(lines)[0], lines)
+
+    def test_bare_tags_must_outnumber_split_rows_two_to_one(self):
+        rows = {
+            "B1 Degree-seeking | first-time freshmen | 363 |": "split",
+            "B1 | Other first-year, degree-seeking | 144 |": "bare",
+        }
+        cases = [
+            # (bare rows, split rows, column dropped)
+            (2, 1, True),
+            (3, 2, False),
+            (4, 2, True),
+            # The same split text on two rows counts as two rows.
+            (2, 2, False),
+        ]
+        for bare, split, dropped in cases:
+            with self.subTest(bare=bare, split=split):
+                lines = [
+                    "| " + text
+                    for text, kind in rows.items()
+                    for _ in range(bare if kind == "bare" else split)
+                ]
+                out, _ = _strip_question_tag_column(lines)
+                self.assertEqual(out is not lines, dropped)
+
     def test_mostly_fused_labels_are_left_to_the_fused_tag_pass(self):
-        # Bare tags must outnumber split cells two to one.
         lines = _lines(
             """
 | B1 | | Men | Women |
