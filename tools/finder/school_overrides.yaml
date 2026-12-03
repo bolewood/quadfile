@@ -1151,3 +1151,43 @@ overrides:
     hosting_override:
       notes: >-
         Pinned 2026-12-01 (#369): the served extraction of each pinned year read this file, and its bytes were checked equal to the archived copy (sha256) on 2026-12-01. The document had been pointed at the same report in another format (or at one section). The pin makes the archive keep this file; the reconcile pass then marks the document extracted without re-reading it. The pinned files are the PDFs.
+
+  - school_id: trinity-university
+    browse_url: https://www.trinity.edu/institutional-research
+    direct_archive_urls:
+      - { url: https://drive.google.com/file/d/1fr0Dv4n7kHxTzafo9dkIkRtnUv2lvciP/view, year: "2025-26" }
+      - { url: https://drive.google.com/file/d/1lLt8ZeHBbDybDDRYLjPHfzy45MidpchM/view, year: "2024-25" }
+      - { url: https://drive.google.com/file/d/1ZmH-ONTyfJvcyf_Nj714EAcVMmUXCagV/view, year: "2023-24" }
+      - { url: https://drive.google.com/file/d/1rFa1brAA2jguBUDfsI_XjC5V2e3ubBiQ/view, year: "2022-23" }
+      - { url: https://drive.google.com/file/d/1s-Mz-SuVZueIgEHnhZeA5xyxfY48C8Ve/view, year: "2021-22" }
+      - { url: https://drive.google.com/file/d/1s8pqLD3bmUDbkDGA1-3bUYjPGup96z4E/view, year: "2020-21" }
+      - { url: https://drive.google.com/file/d/18dDMv-tOv4TzDLTTEM46OwnAulkCsh4u/view, year: "2019-20" }
+      - { url: https://drive.google.com/file/d/1USZR8xc8RXSGdX-oBdpHsbV6AeohGXl5/view, year: "2018-19" }
+      - { url: https://drive.google.com/file/d/1OMDOVa-MT_4CnwxpxtbRljEY-TxPQgOn/view, year: "2017-18" }
+      - { url: https://drive.google.com/file/d/1IlLtuj9vAZEFROSg4MWPCVbD8i6RRjq5/view, year: "2016-17" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSQUgxakFWdFZUanM/view, year: "2015-16" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSbTVreE5kZ195Zmc/view, year: "2014-15" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSaU1SZzZ1cFFINjA/view, year: "2013-14" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSSV91bGxtVXN6ajA/view, year: "2012-13" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSdmZkOURTdUlYUGs/view, year: "2011-12" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSN0NQVXA4TFM2Y00/view, year: "2010-11" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSRFVJcHNsbml1TWc/view, year: "2009-10" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSMjRCUTBtSmZrYkE/view, year: "2008-09" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSV2JlVDVJS2tzMTQ/view, year: "2007-08" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSdndwS2o5WWtkeTg/view, year: "2006-07" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSTEZnZ1lHV2czbUk/view, year: "2005-06" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSYTM2YlNQVk9aUVE/view, year: "2004-05" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSOVRENWVOS1EtUDA/view, year: "2003-04" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpScVRaOXhMcC13X2M/view, year: "2002-03" }
+      - { url: https://drive.google.com/file/d/0B8030oGUHUpSZW9pSkZGaHlJb28/view, year: "2001-02" }
+    hosting_override:
+      file_storage: google_drive
+      notes: >-
+        Every year sits in one public Drive folder, "Common Data Sets"
+        (https://drive.google.com/drive/folders/0B8030oGUHUpSfmlMM0ZoTnQ0Sk9uM2xHdlZFbm94UmcxOGs0LUJEaGFnOHRJNDhDREFGQlE),
+        linked from the IR page. 2001-10 and 2011-20 are in subfolders.
+        File "CDS YYYY.pdf" is the YYYY-(YY+1) CDS; each year was read
+        from the file's content on 2026-12-03 and archived through
+        force_urls. The resolver cannot list Drive folders (#607), so
+        add new years here by hand and force-archive them until #607
+        lands. The 2024-25 PDF draws its text as shapes and needs OCR.
