@@ -771,6 +771,37 @@ class BrowserProjectionTests(unittest.TestCase):
         self.assertIsNone(browser["acceptance_rate"])
         self.assertEqual(browser["enrolled_first_year"], 4401)
 
+    def test_browser_funnel_clears_only_the_total_its_rows_do_not_back(self):
+        # Missouri 2024-25: the men-applied cell holds its own label and the
+        # printed applied total (14,068) is women plus unknown, beside 19,218
+        # admitted. The admitted rows by sex add up to 19,218, so admitted
+        # and yield stand; applied and the acceptance rate do not.
+        _fields, browser = self._project(
+            "2024-25",
+            {"C.101": "Total first-time, first-year men who applied", "C.102": "14037",
+             "C.103": "0", "C.104": "31", "C.105": "7933", "C.106": "11271",
+             "C.107": "0", "C.108": "14", "C.109": "2592", "C.110": "18",
+             "C.111": "3323", "C.112": "18", "C.113": "0", "C.114": "0",
+             "C.115": "2", "C.116": "0", "C.117": "14068", "C.118": "19218",
+             "C.119": "5953"},
+        )
+        self.assertIsNone(browser["applied"])
+        self.assertIsNone(browser["acceptance_rate"])
+        self.assertEqual(browser["admitted"], 19218)
+        self.assertEqual(browser["enrolled_first_year"], 5953)
+        self.assertEqual(browser["yield_rate"], "0.309762")
+
+    def test_browser_funnel_keeps_applied_when_only_applied_is_backed(self):
+        # The mirror case: applied is its rows' sum, admitted is not.
+        _fields, browser = self._project(
+            "2025-26",
+            {"C.101": "4000", "C.102": "5000", "C.103": "0", "C.116": "9000",
+             "C.105": "2000", "C.117": "12000"},
+        )
+        self.assertEqual(browser["applied"], 9000)
+        self.assertIsNone(browser["admitted"])
+        self.assertIsNone(browser["acceptance_rate"])
+
     def test_browser_funnel_enrolled_over_admitted_is_cleared(self):
         # MIT 2024-25 (tier6_html): 29,278 enrolled beside 1,658 admitted.
         _fields, browser = self._project(
