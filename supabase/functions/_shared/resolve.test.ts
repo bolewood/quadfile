@@ -20,6 +20,11 @@ import {
   extractIrHubLinks,
   extractAboutLinks,
   wellKnownIrHubUrls,
+  driveFolderDocuments,
+  parseDriveFolderListing,
+  parseDriveFolderUrl,
+  DRIVE_FOLDER_MAX_FOLDERS,
+  type FetchResult,
 } from "./resolve.ts";
 
 const BASE = "https://example.edu/ir/cds/";
@@ -1386,6 +1391,174 @@ Deno.test("resolveCdsForSchool: 30 qualifying subpages follow 25 and report 5 dr
     const r = await resolveCdsForSchool("https://example.edu/institutional-research/");
     assertEquals(childFetches.length, 25);
     assertEquals(r.kind === "blocked_url" ? undefined : r.probe?.subpagesDropped, 5);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+// ─── Public Google Drive folders (embeddedfolderview) ─────────────────────
+// Entries trimmed from Trinity University's real folder listing.
+
+const driveFile = (id: string, title: string, key = "") =>
+  `<div class="flip-entry"><div class="flip-entry-info">` +
+  `<a href="https://drive.google.com/file/d/${id}/view?usp=drive_web${key}" target="_blank">` +
+  `<div class="flip-entry-title">${title}</div></a></div></div>`;
+const driveFolder = (id: string, title: string) =>
+  `<div class="flip-entry"><div class="flip-entry-info">` +
+  `<a href="https://drive.google.com/drive/folders/${id}" target="_blank">` +
+  `<div class="flip-entry-title">${title}</div></a></div></div>`;
+const driveListing = (...entries: string[]) =>
+  `<html><body><div class="flip-entries">${entries.join("")}</div></body></html>`;
+const viewUrl = (id: string, key = "") =>
+  `https://drive.google.com/embeddedfolderview?id=${id}${key}`;
+
+function fakeDrive(pages: Record<string, string>) {
+  const requested: string[] = [];
+  const fetchPage = (url: string): Promise<FetchResult> => {
+    requested.push(url);
+    const text = pages[url];
+    return Promise.resolve({
+      ok: text !== undefined,
+      status: text !== undefined ? 200 : 404,
+      contentType: "text/html",
+      text: text ?? "",
+      finalUrl: url,
+      headers: {},
+    });
+  };
+  return { fetchPage, requested };
+}
+
+const folderAnchor = (url: string) =>
+  extractCdsAnchors(`<a href="${url}">Common Data Sets</a>`, BASE)[0];
+
+Deno.test("parseDriveFolderListing: files become document candidates, folders are listed", () => {
+  const listing = parseDriveFolderListing(driveListing(
+    driveFolder("SUB1", "2001-2010"),
+    driveFile("ID_TOC", "*Common Data Set - Table of Contents.pdf"),
+    driveFile("ID_25", "CDS 2025.pdf", "&amp;resourcekey=0-abc"),
+    driveFile("ID_NOTE", "readme.txt"),
+  ));
+  assertEquals(listing.folders, [{ id: "SUB1", resourceKey: null }]);
+  assertEquals(listing.files.map((f) => f.filename), [
+    "*Common Data Set - Table of Contents.pdf",
+    "CDS 2025.pdf",
+  ]);
+  // The resourcekey is dropped: the uc?export=download form works without it.
+  assertEquals(
+    listing.files[1].url,
+    "https://drive.google.com/uc?export=download&id=ID_25&confirm=t",
+  );
+  assertEquals(listing.files[1].kind, "document");
+});
+
+Deno.test("Drive entry year: `CDS 2025.pdf` is 2025-26, spans pass through, the table of contents has none", () => {
+  const { files } = parseDriveFolderListing(driveListing(
+    driveFile("A", "CDS 2025.pdf"),
+    driveFile("B", "CDS 2001.pdf"),
+    driveFile("C", "CDS 2024-25.pdf"),
+    driveFile("D", "*Common Data Set - Table of Contents.pdf"),
+  ));
+  assertEquals(files.map((f) => f.year), ["2025-26", "2001-02", "2024-25", null]);
+});
+
+Deno.test("parseDriveFolderUrl: keeps the resourcekey, accepts /u/0/ and query noise", () => {
+  assertEquals(
+    parseDriveFolderUrl("https://drive.google.com/drive/folders/0Babc?resourcekey=0-k1&usp=sharing"),
+    { id: "0Babc", resourceKey: "0-k1" },
+  );
+  assertEquals(
+    parseDriveFolderUrl("https://drive.google.com/drive/u/0/folders/F1?usp=sharing"),
+    { id: "F1", resourceKey: null },
+  );
+  assertEquals(parseDriveFolderUrl("https://drive.google.com/file/d/F1/view"), null);
+});
+
+Deno.test("driveFolderDocuments: top-level resourcekey is sent to embeddedfolderview", async () => {
+  const a = folderAnchor("https://drive.google.com/drive/folders/0BTOP?resourcekey=0-key");
+  const { fetchPage, requested } = fakeDrive({
+    [viewUrl("0BTOP", "&resourcekey=0-key")]: driveListing(driveFile("F1", "CDS 2021.pdf")),
+  });
+  const docs = await driveFolderDocuments([a], fetchPage);
+  assertEquals(requested, [viewUrl("0BTOP", "&resourcekey=0-key")]);
+  assertEquals(docs.map((d) => d.year), ["2021-22"]);
+});
+
+Deno.test("driveFolderDocuments: walks subfolders to depth 2, not 3", async () => {
+  const { fetchPage, requested } = fakeDrive({
+    [viewUrl("L0")]: driveListing(driveFile("F0", "CDS 2025.pdf"), driveFolder("L1", "a")),
+    [viewUrl("L1")]: driveListing(driveFile("F1", "CDS 2015.pdf"), driveFolder("L2", "b")),
+    [viewUrl("L2")]: driveListing(driveFile("F2", "CDS 2005.pdf"), driveFolder("L3", "c")),
+    [viewUrl("L3")]: driveListing(driveFile("F3", "CDS 2001.pdf")),
+  });
+  const docs = await driveFolderDocuments(
+    [folderAnchor("https://drive.google.com/drive/folders/L0")],
+    fetchPage,
+  );
+  assertEquals(docs.map((d) => d.filename), ["CDS 2025.pdf", "CDS 2015.pdf", "CDS 2005.pdf"]);
+  assertEquals(requested.includes(viewUrl("L3")), false);
+});
+
+Deno.test("driveFolderDocuments: caps listings fetched and survives folder cycles", async () => {
+  const { fetchPage, requested } = fakeDrive({
+    [viewUrl("ROOT")]: driveListing(
+      driveFolder("ROOT", "self"),
+      ...Array.from({ length: 40 }, (_, i) => driveFolder(`S${i}`, `s${i}`)),
+    ),
+  });
+  await driveFolderDocuments(
+    [folderAnchor("https://drive.google.com/drive/folders/ROOT")],
+    fetchPage,
+  );
+  assertEquals(requested.length, DRIVE_FOLDER_MAX_FOLDERS);
+  assertEquals(requested.filter((u) => u === viewUrl("ROOT")).length, 1);
+});
+
+Deno.test("driveFolderDocuments: anchors that are not Drive folders are never fetched", async () => {
+  const { fetchPage, requested } = fakeDrive({});
+  const docs = await driveFolderDocuments(
+    extractCdsAnchors(
+      `<a href="https://example.edu/cds/CDS_2024-25.pdf">CDS 2024-25</a>`,
+      BASE,
+    ),
+    fetchPage,
+  );
+  assertEquals(docs, []);
+  assertEquals(requested, []);
+});
+
+Deno.test("resolveCdsForSchool: lists a CDS Drive folder linked from a page, skips other Drive folders", async () => {
+  const page = `<html><body>
+    <a href="https://drive.google.com/drive/folders/CDSF?resourcekey=0-k">Common Data Sets</a>
+    <a href="https://drive.google.com/drive/folders/OTHER">Tiger Tidbits</a>
+    <a href="https://drive.google.com/drive/folders/IPEDS">IPEDS</a></body></html>`;
+  const listings: Record<string, string> = {
+    [viewUrl("CDSF", "&resourcekey=0-k")]: driveListing(
+      driveFile("F25", "CDS 2025.pdf"),
+      driveFile("F24", "CDS 2024.pdf"),
+      driveFile("TOC", "*Common Data Set - Table of Contents.pdf"),
+      driveFolder("OLD", "2011-2020"),
+    ),
+    [viewUrl("OLD")]: driveListing(driveFile("F20", "CDS 2020.pdf")),
+  };
+  const requested: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    requested.push(url);
+    const body = url === "https://example.edu/ir" ? page : listings[url];
+    const res = body === undefined
+      ? new Response("", { status: 404 })
+      : new Response(body, { status: 200, headers: { "content-type": "text/html" } });
+    Object.defineProperty(res, "url", { value: url });
+    return Promise.resolve(res);
+  }) as typeof fetch;
+  try {
+    const r = await resolveCdsForSchool("https://example.edu/ir");
+    assertEquals(r.kind, "resolved");
+    if (r.kind !== "resolved") return;
+    assertEquals(r.docs.map((d) => d.cds_year).sort(), ["2020-21", "2024-25", "2025-26"]);
+    assertEquals(requested.some((u) => u.includes("OTHER") || u.includes("IPEDS")), false);
   } finally {
     globalThis.fetch = realFetch;
   }

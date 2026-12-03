@@ -513,6 +513,126 @@ export async function fetchText(
   }
 }
 
+// Public Google Drive folders. A school that publishes every CDS year in one
+// shared folder (Trinity: 25 files in a folder and two subfolders) links the
+// folder, not the files, so the page has no document anchors. Drive's
+// `embeddedfolderview` returns the folder's entries as plain HTML without
+// auth. We list it, treat each file as a candidate the way a `/file/d/` link
+// is, and walk subfolders to a small depth. Only folders an anchor already
+// tied to the CDS (link text or path matched CDS_KEYWORDS_RE) are opened, so
+// an IR page's other Drive folders (IPEDS, newsletters) are never crawled.
+const DRIVE_FOLDER_RE =
+  /^https?:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)/i;
+export const DRIVE_FOLDER_MAX_DEPTH = 2; // top folder is depth 0
+export const DRIVE_FOLDER_MAX_FOLDERS = 12; // listings fetched per page
+export const DRIVE_FOLDER_MAX_FILES = 200; // candidates kept per page
+
+export interface DriveFolderRef {
+  id: string;
+  resourceKey: string | null;
+}
+
+export function parseDriveFolderUrl(url: string): DriveFolderRef | null {
+  const m = url.match(DRIVE_FOLDER_RE);
+  if (!m) return null;
+  let resourceKey: string | null = null;
+  try {
+    resourceKey = new URL(url).searchParams.get("resourcekey");
+  } catch { /* keep null */ }
+  return { id: m[1], resourceKey };
+}
+
+function embeddedFolderViewUrl(f: DriveFolderRef): string {
+  const key = f.resourceKey
+    ? `&resourcekey=${encodeURIComponent(f.resourceKey)}`
+    : "";
+  return `https://drive.google.com/embeddedfolderview?id=${f.id}${key}`;
+}
+
+// `CDS 2025.pdf` carries one four-digit year, which normalizeYear (spans
+// only) rejects. For a school's own folder it names the CDS for the year
+// that starts then: 2025-26, not 2024-25 (Trinity's `CDS 2001.pdf` is the
+// 2001-02 file). Only a hint: the worker's content check decides the year.
+function driveEntryYear(title: string): string | null {
+  const span = normalizeYear(title);
+  if (span) return span;
+  const m = title.match(/(?:^|[^0-9])(20\d{2})(?![0-9])/);
+  if (!m) return null;
+  const start = Number(m[1]);
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+}
+
+export function parseDriveFolderListing(
+  html: string,
+): { files: CdsAnchor[]; folders: DriveFolderRef[] } {
+  const files: CdsAnchor[] = [];
+  const folders: DriveFolderRef[] = [];
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  if (!doc) return { files, folders };
+  for (const node of doc.querySelectorAll(".flip-entry a[href]")) {
+    const el = node as unknown as DomElement;
+    const href = (el.getAttribute("href") ?? "").trim();
+    const title = (el.querySelector(".flip-entry-title")?.textContent ?? "")
+      .replace(/\s+/g, " ").trim();
+    const folder = parseDriveFolderUrl(href);
+    if (folder) {
+      folders.push(folder);
+      continue;
+    }
+    if (!GOOGLE_DRIVE_FILE_RE.test(href) || !DOCUMENT_EXT_RE.test(title)) continue;
+    const year = driveEntryYear(title);
+    files.push({
+      url: rewriteGoogleDriveUrl(href),
+      filename: title,
+      link_text: title,
+      year,
+      year_source: year ? "filename" : "unknown",
+      kind: "document",
+      is_section_file: isSectionFile(title),
+      is_test_artifact: TEST_ARTIFACT_RE.test(title),
+    });
+  }
+  return { files, folders };
+}
+
+// Document candidates from every Drive folder among `anchors`, breadth first,
+// within the depth, folder and file caps. Callers pass only CDS-gated anchors.
+export async function driveFolderDocuments(
+  anchors: CdsAnchor[],
+  fetchPage: typeof fetchText = fetchText,
+): Promise<CdsAnchor[]> {
+  const seen = new Set<string>();
+  let level: DriveFolderRef[] = [];
+  for (const a of anchors) {
+    const f = parseDriveFolderUrl(a.url);
+    if (f && !seen.has(f.id)) {
+      seen.add(f.id);
+      level.push(f);
+    }
+  }
+  const out: CdsAnchor[] = [];
+  let fetched = 0;
+  for (let depth = 0; depth <= DRIVE_FOLDER_MAX_DEPTH && level.length > 0; depth++) {
+    const batch = level.slice(0, DRIVE_FOLDER_MAX_FOLDERS - fetched);
+    fetched += batch.length;
+    const pages = await Promise.all(
+      batch.map((f) => fetchPage(embeddedFolderViewUrl(f), SUBPAGE_TIMEOUT_MS)),
+    );
+    level = [];
+    for (const page of pages) {
+      if (!page.ok) continue;
+      const listing = parseDriveFolderListing(page.text);
+      out.push(...listing.files);
+      for (const f of listing.folders) {
+        if (seen.has(f.id)) continue;
+        seen.add(f.id);
+        level.push(f);
+      }
+    }
+  }
+  return out.slice(0, DRIVE_FOLDER_MAX_FILES);
+}
+
 // A page can name the URL its relative links resolve against with
 // <base href>. Whitman, Lake Forest and Washington and Lee link their CDS
 // files as "documents/offices/.../CDS-2025-26.pdf" under
@@ -1641,7 +1761,22 @@ export async function resolveCdsForSchool(
 
   // Case C: HTML landing page. Extract every CDS-ish document anchor
   // and let pickCandidates decide how many to return.
-  const anchors = extractCdsAnchors(landing.text, landing.finalUrl);
+  const pageAnchors = extractCdsAnchors(landing.text, landing.finalUrl);
+  // A hint that is itself a Drive folder is the operator's own CDS pointer.
+  const hintFolder: CdsAnchor[] = parseDriveFolderUrl(hint)
+    ? [{
+      url: hint,
+      filename: "",
+      link_text: "",
+      year: null,
+      year_source: "unknown",
+      kind: "subpage",
+      is_section_file: false,
+      is_test_artifact: false,
+    }]
+    : [];
+  const driveDocs = await driveFolderDocuments([...pageAnchors, ...hintFolder]);
+  const anchors = [...pageAnchors, ...driveDocs];
   const landingDocs = anchors.filter((a) => a.kind === "document");
 
   if (landingDocs.length > 0) {
@@ -1732,7 +1867,10 @@ export async function resolveCdsForSchool(
           is_test_artifact: TEST_ARTIFACT_RE.test(filename),
         }];
       }
-      return extractSubpageDocuments(resp.text, resp.finalUrl, sub);
+      return [
+        ...extractSubpageDocuments(resp.text, resp.finalUrl, sub),
+        ...await driveFolderDocuments(extractCdsAnchors(resp.text, resp.finalUrl)),
+      ];
     }),
   );
 
