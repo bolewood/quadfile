@@ -114,6 +114,28 @@ export async function fetchMostRecentDocumentForSchool(
   return pickMostRecentDocument((data ?? []) as CdsDocumentRow[]);
 }
 
+// Live documents of a school (no sub-institutional variant) whose current
+// source bytes have this SHA. The archiver checks this before inserting a
+// new row: the unique key is (school, variant, cds_year), so the same file
+// resolved to a different year (often a real year after an earlier
+// `unknown`) would otherwise be filed twice (#540).
+export async function fetchLiveDocumentsWithSha(
+  client: SupabaseClient,
+  schoolId: string,
+  sha256: string,
+): Promise<CdsDocumentRow[]> {
+  const { data, error } = await client
+    .from("cds_documents")
+    .select("*")
+    .eq("school_id", schoolId)
+    .eq("source_sha256", sha256)
+    .is("sub_institutional", null)
+    .is("removed_at", null)
+    .order("id", { ascending: true });
+  if (error) throw new Error(`fetchLiveDocumentsWithSha: ${error.message}`);
+  return (data ?? []) as CdsDocumentRow[];
+}
+
 export async function fetchLatestSourceArtifact(
   client: SupabaseClient,
   documentId: string,

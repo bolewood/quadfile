@@ -24,6 +24,7 @@ import {
   ARCHIVER_VERSION,
   bumpVerified,
   fetchDocumentForSchoolYear,
+  fetchLiveDocumentsWithSha,
   fetchLatestSourceArtifact,
   fetchMostRecentDocumentForSchool,
   insertFreshDocument,
@@ -160,6 +161,19 @@ const ACTION_PRIORITY: ArchiveAction[] = [
   "unchanged_verified",
   "marked_removed",
 ];
+
+// The live document that already holds these exact bytes under another
+// year, if any. Called only when no row exists for the resolved year, so
+// every match is a second filing of one file. Lowest id wins so repeated
+// runs pick the same row.
+export function pickSameFileDocument<T extends { id: string; cds_year: string }>(
+  rows: T[],
+  resolvedYear: string,
+): T | null {
+  const others = rows.filter((row) => row.cds_year !== resolvedYear);
+  if (others.length === 0) return null;
+  return [...others].sort((a, b) => a.id.localeCompare(b.id))[0];
+}
 
 function rollupAction(candidates: CandidateOutcome[]): ArchiveAction {
   if (candidates.length === 0) {
@@ -1047,8 +1061,32 @@ async function archiveOneCandidate(
     resolved.cds_year,
   );
 
-  // Branch A: no existing row → fresh insert.
+  // Branch A: no existing row for this year. If the school already holds
+  // these exact bytes under another year, keep that filing instead of
+  // inserting a second copy of the same file (#540).
   if (!existing) {
+    const sameFile = pickSameFileDocument(
+      await fetchLiveDocumentsWithSha(supabase, school.school_id, sha256),
+      resolved.cds_year,
+    );
+    if (sameFile) {
+      const sameFileArtifact = await fetchLatestSourceArtifact(supabase, sameFile.id);
+      if (sameFileArtifact && await objectExists(supabase, sameFileArtifact.storage_path)) {
+        console.warn(
+          `archive: ${school.school_id} ${sourceUrl} resolved to ${resolved.cds_year}, ` +
+            `but the same file is already filed as ${sameFile.cds_year} (${sameFile.id}); not filing it twice`,
+        );
+        await bumpVerified(supabase, sameFile.id, sameFile.source_url ?? sourceUrl);
+        return {
+          action: "unchanged_verified",
+          document_id: sameFile.id,
+          cds_year: sameFile.cds_year,
+          source_sha256: sha256,
+          resolved_url: sourceUrl,
+          storage_path: sameFileArtifact.storage_path,
+        };
+      }
+    }
     await ensureObjectUploaded(supabase, storagePath, bytes, ext);
     // The directory decides the UNITID (schools.yaml is the fallback); see
     // resolveInsertIpedsId. No sibling-document inheritance.
