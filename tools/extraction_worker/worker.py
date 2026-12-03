@@ -21,7 +21,9 @@ Routing (driven by cds_documents.source_format):
     pdf_scanned     → Tier 4 with lazy OCR: same Docling pipeline. do_ocr=True
                       triggers EasyOCR on pages with no extractable text,
                       which is exactly the pdf_scanned case.
-    docx            → not yet implemented. PRD 007 originally proposed a
+    docx            → LibreOffice renders a working PDF and Tier 4 reads it
+                      (docx_to_pdf.py, #521); without LibreOffice the
+                      document fails as stub_docx. History: PRD 007 proposed a
                       direct OOXML SDT reader (Tier 3 Lane A); on
                       benchmarking against the only SDT-preserving
                       publisher (Kent State, 1 file shared by 8 campus
@@ -2968,11 +2970,14 @@ def _run_tier4(
     dry_run: bool,
     force_reextract: bool = False,
     source_selection: Optional[dict[str, Any]] = None,
+    source_conversion: Optional[dict[str, Any]] = None,
 ) -> ExtractionOutcome:
     """Tier 4 path: Docling baseline → markdown artifact.
 
     For pdf_scanned, forces full-page EasyOCR since Docling's auto OCR
-    heuristic doesn't reliably trigger on scanned documents.
+    heuristic doesn't reliably trigger on scanned documents. For a Word file
+    ``pdf_bytes`` is a rendering and ``source_conversion`` says how it was
+    made; the artifact's source is still the archived file.
     """
     from tier4_extractor import extract_from_bytes as tier4_extract
     from tier4_extractor import reclean_from_bytes as tier4_reclean
@@ -3015,6 +3020,8 @@ def _run_tier4(
                 canonical["schema_year_proxy_for"] = resolution.canonical_year
         attach_source_metadata(canonical, source_artifact)
         attach_source_selection(canonical, source_selection)
+        if source_conversion:
+            canonical["source_conversion"] = dict(source_conversion)
     except Exception as e:
         if not dry_run:
             mark_extraction_status(client, document_id, "failed", source_format)
@@ -3673,6 +3680,27 @@ def extract_one(
             source_format, resolution, schema_index, source_artifact, dry_run,
             force_reextract, source_selection=selection_note,
         )
+
+    # Word files: LibreOffice renders a working PDF, which Tier 4 reads as
+    # usual (#521). Without LibreOffice the document fails as stub_docx, as
+    # it always has.
+    if source_format == "docx":
+        from docx_to_pdf import DocxConversionError, convert_docx_to_pdf
+        try:
+            rendered = convert_docx_to_pdf(pdf_bytes)
+        except DocxConversionError as e:
+            if not dry_run:
+                mark_extraction_status(client, document_id, "failed", source_format)
+            return extraction_no_project(f"docx_conversion_error: {e}")
+        if rendered is not None:
+            from tier4_cleaner import SchemaIndex
+            schema_index = SchemaIndex(resolution.schema_path)
+            return _run_tier4(
+                client, document_id, school_id, rendered.pdf_bytes,
+                source_format, resolution, schema_index, source_artifact, dry_run,
+                force_reextract, source_selection=selection_note,
+                source_conversion=rendered.note(),
+            )
 
     if source_format != "pdf_fillable":
         if not dry_run:
