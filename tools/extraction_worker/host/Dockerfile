@@ -24,9 +24,15 @@ RUN set -eux; \
     echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | debconf-set-selections; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        poppler-utils tesseract-ocr fonts-dejavu-core fontconfig libglib2.0-0 ttf-mscorefonts-installer; \
+        poppler-utils tesseract-ocr fonts-dejavu-core fontconfig libglib2.0-0 ttf-mscorefonts-installer \
+        libreoffice-writer-nogui; \
     rm -rf /var/lib/apt/lists/*; \
-    fc-cache -f
+    fc-cache -f; \
+    soffice --version
+
+# libreoffice-writer-nogui renders Word (.docx) CDS files to PDF for Tier 4
+# (docx_to_pdf.py, #521). Without recommends it brings no Liberation fonts;
+# the check below would fail the build if it ever did.
 
 # Fail the build on the wrong font set, and print what is installed.
 RUN set -eu; \
