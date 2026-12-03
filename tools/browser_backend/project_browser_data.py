@@ -1349,7 +1349,25 @@ def evaluate_metric(
         )
         if not reported_values:
             # No total was read: only a sum that includes men and women stands in for it.
-            return evaluate_component_fallback_metric(metric, selected, schema_defs, require_both_sexes=True)
+            fallback_sum = evaluate_component_fallback_metric(
+                metric, selected, schema_defs, require_both_sexes=True,
+            )
+            if fallback_sum is not None:
+                return fallback_sum
+            # 2024-25's formula is the rows by sex, with the printed total
+            # beside it. When no row was read the printed total stands on its
+            # own (UCLA 2024-25: 6,610 enrolled, no rows by sex). A 0 there is
+            # the form's auto-sum over blank rows, not a count.
+            fallback_field_id = DERIVED_TOTAL_FALLBACK_FIELDS.get(
+                (selected.schema_version, metric.canonical_metric)
+            )
+            if fallback_field_id:
+                printed_total = parse_metric_component(
+                    fallback_field_id, selected, schema_defs, metric,
+                )
+                if printed_total is not None and printed_total > 0:
+                    return printed_total
+            return None
         fallback_value = None
         if len(reported_values) != len(values):
             fallback_field_id = DERIVED_TOTAL_FALLBACK_FIELDS.get(
@@ -1411,6 +1429,10 @@ def evaluate_component_fallback_metric(
         ]
         reported_values = [value for value in values if value is not None]
         if not reported_values:
+            continue
+        if sum(reported_values, Decimal("0")) == 0:
+            # Only blank-as-0 cells (Montana 2025-26: the unknown-sex enrolled
+            # row read 0 and hid the full-time and part-time rows below it).
             continue
         if require_both_sexes and not _sum_includes_both_sexes(
             selected.schema_version,

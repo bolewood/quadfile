@@ -802,6 +802,32 @@ class BrowserProjectionTests(unittest.TestCase):
         self.assertIsNone(browser["admitted"])
         self.assertIsNone(browser["acceptance_rate"])
 
+    def test_2024_25_printed_total_stands_when_no_row_by_sex_was_read(self):
+        # UCLA 2024-25: enrolled rows by status were blank; the printed
+        # enrolled total (6,610) was the only enrolled figure read.
+        _fields, browser = self._project(
+            "2024-25", {"C.117": "146276", "C.118": "13114", "C.119": "6610"}
+        )
+        self.assertEqual(browser["enrolled_first_year"], 6610)
+        self.assertEqual(browser["yield_rate"], "0.504041")
+
+    def test_2024_25_printed_zero_total_is_not_a_count(self):
+        _fields, browser = self._project(
+            "2024-25", {"C.117": "18722", "C.118": "4056", "C.119": "0"}
+        )
+        self.assertIsNone(browser["enrolled_first_year"])
+
+    def test_component_fallback_skips_a_group_of_blank_zeros(self):
+        # Montana 2025-26: the total and the unknown-sex enrolled row read 0;
+        # the full-time and part-time rows by sex hold the class (1,502).
+        _fields, browser = self._project(
+            "2025-26",
+            {"C.116": "9080", "C.117": "8643", "C.118": "0", "C.109": "0",
+             "C.110": "586", "C.111": "50", "C.112": "803", "C.113": "63",
+             "C.114": "0", "C.115": "0"},
+        )
+        self.assertEqual(browser["enrolled_first_year"], 1502)
+
     def test_browser_funnel_enrolled_over_admitted_is_cleared(self):
         # MIT 2024-25 (tier6_html): 29,278 enrolled beside 1,658 admitted.
         _fields, browser = self._project(
