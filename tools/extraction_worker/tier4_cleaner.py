@@ -3929,13 +3929,18 @@ _OTHER_QUESTION_START_RE = re.compile(
 )
 
 
-# Row labels of the 2023-24 workbook's C1 table by sex, which has one column
-# per sex: "Total first-time, first-year students who applied in Fall 2023",
-# "... students admitted in Fall 2023", "Full-time, first-time, first-year
-# students enrolled in Fall 2023".
+# Row labels of a C1 table by sex, which has one column per sex. The 2023-24
+# workbook prints "Total first-time, first-year students who applied in Fall
+# 2023", "... students admitted in Fall 2023", "Full-time, first-time,
+# first-year students enrolled in Fall 2023". UNC-Chapel Hill 2024-25 and
+# 2025-26 print "Total first-time, first-year who applied" and "Total
+# full-time, first-time, first-year who enrolled" under Men / Women /
+# Unknown / Total columns; without "students" and with "total full time"
+# their enrolled rows were never read, which left yield blank.
 _C1_SENTENCE_ROW_RE = re.compile(
-    r"(total|full time|part time) first time first year students"
-    r" (?:who )?(applied|were admitted|admitted|enrolled)(?: in fall \d{4})?"
+    r"(total|(?:total )?full time|(?:total )?part time) first time first year"
+    r"(?: students)? (?:who )?(applied|were admitted|admitted|enrolled)"
+    r"(?: in fall \d{4})?"
 )
 
 
@@ -3951,7 +3956,7 @@ def _c1_sentence_row(label_norm: str) -> tuple[str, str] | None:
         return stage, "All"
     if stage != "enrolled":
         return None
-    return stage, "FT" if prefix == "full time" else "PT"
+    return stage, "FT" if prefix.endswith("full time") else "PT"
 
 
 def _is_c1_residency_header(header_norm: str) -> bool:
@@ -4762,6 +4767,11 @@ def resolve_c1_applications(
 
             total_enrolled = 0
             saw_total_enrolled = False
+            # The total enrolled is the full-time plus the part-time Total
+            # cells. Without the full-time one it is not a total: an older
+            # Docling conversion of UNC 2025-26 lost that row's label, and
+            # the part-time row alone (7) became the enrolled total.
+            saw_full_time_total = False
             for row in table["rows"]:
                 label_norm = _normalize_label(row["label"])
                 sentence_row = _c1_sentence_row(label_norm)
@@ -4817,12 +4827,14 @@ def resolve_c1_applications(
                     if gender == "All" and action == "enrolled":
                         total_enrolled += int(float(num))
                         saw_total_enrolled = True
+                        if unit_load == "FT":
+                            saw_full_time_total = True
                         continue
                     qn = _lookup_compact_gender_column(gender, action, unit_load)
                     if qn and qn not in out:
                         out[qn] = {"value": num, "source": "tier4_cleaner"}
 
-            if saw_total_enrolled:
+            if saw_total_enrolled and saw_full_time_total:
                 qn = _lookup("All", "All", "enrolled")
                 if qn and qn not in out:
                     out[qn] = {"value": str(total_enrolled), "source": "tier4_cleaner"}
