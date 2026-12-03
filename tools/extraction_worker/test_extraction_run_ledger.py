@@ -59,6 +59,13 @@ class FakeDocumentsQuery:
     def in_(self, *_args, **_kwargs):
         return self
 
+    def is_(self, column: str, value: str):
+        if value != "null":
+            raise AssertionError(f"unexpected is_ filter: {column}={value}")
+        return FakeDocumentsQuery(
+            [doc for doc in self.docs if doc.get(column) is None]
+        )
+
     def order(self, *_args, **_kwargs):
         return self
 
@@ -628,6 +635,38 @@ class ExtractionLedgerMainIntegrationTests(unittest.TestCase):
         self.assertEqual(item["outcome"], "failed")
         self.assertEqual(item["failure_code"], "source_download_failed")
         self.assertNotIn("private signed URL", json.dumps(item))
+
+    def test_hidden_documents_are_never_drained(self) -> None:
+        base = {
+            "cds_year": "2025-26",
+            "detected_year": "2025-26",
+            "source_format": "pdf_flat",
+            "extraction_status": "failed",
+            "discovered_at": "2026-09-12T00:00:00+00:00",
+            "source_sha256": "hash",
+        }
+        live = {**base, "id": "00000000-0000-0000-0000-000000000001",
+                "school_id": "live-college", "removed_at": None}
+        hidden = {**base, "id": "00000000-0000-0000-0000-000000000002",
+                  "school_id": "hidden-college",
+                  "removed_at": "2026-12-03T12:16:00+00:00"}
+        seen: list[str] = []
+
+        def fake_extract(_client, doc, *_args, **_kwargs):
+            seen.append(doc["id"])
+            return worker.extraction_no_project("download_error: gone")
+
+        with patch.object(worker, "extract_one", side_effect=fake_extract):
+            self.run_main(
+                [hidden, live], "--include-failed", "--skip-projection-refresh",
+            )
+            self.assertEqual(seen, [live["id"]])
+            seen.clear()
+            self.run_main(
+                [hidden, live], "--include-failed", "--document-ids",
+                f"{hidden['id']},{live['id']}", "--skip-projection-refresh",
+            )
+            self.assertEqual(seen, [live["id"]])
 
     def test_deadline_stop_finalizes_without_opening_unprocessed_item(self) -> None:
         doc = {
