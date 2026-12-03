@@ -8,6 +8,7 @@ import {
   pdfPageCount,
   PermanentError,
   archiveOnePerYear,
+  pickSameFileDocument,
   sectionPartsMatchSourceNotes,
 } from "./archive.ts";
 
@@ -297,4 +298,19 @@ Deno.test("downloadThroughPdfViewer: follows one hop only, and refuses a named f
   );
   assertEquals(fetches, 2);
   assertEquals(error.category, "wrong_content_type");
+});
+
+Deno.test("pickSameFileDocument: an earlier unknown filing of the same bytes is kept (#540)", () => {
+  const rows = [{ id: "b", cds_year: "unknown" }];
+  assertEquals(pickSameFileDocument(rows, "2024-25"), rows[0]);
+});
+
+Deno.test("pickSameFileDocument: the same file under another real year is not filed again", () => {
+  const rows = [{ id: "z", cds_year: "2023-24" }, { id: "a", cds_year: "2022-23" }];
+  assertEquals(pickSameFileDocument(rows, "2024-25")?.id, "a");
+});
+
+Deno.test("pickSameFileDocument: no match, or a match in the resolved year, inserts as before", () => {
+  assertEquals(pickSameFileDocument([], "2024-25"), null);
+  assertEquals(pickSameFileDocument([{ id: "a", cds_year: "2024-25" }], "2024-25"), null);
 });
