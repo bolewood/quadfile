@@ -202,6 +202,13 @@ RECLEAN = False
 # takes about a second but still reads and writes the same large artifact
 # rows, so the run keeps documents at least this far apart.
 RECLEAN_INTERVAL_SECONDS = 8.0
+# Documents an operator named for full-page OCR. Format sniffing reads only
+# the first three pages' text, so a PDF that draws its body text as shapes
+# but keeps a few real headers (Trinity University 2024-25) is classed
+# pdf_flat and never OCR'd. Naming it here forces the same full-page OCR a
+# pdf_scanned file gets, for that document only; the archived file is still
+# the source.
+FORCE_OCR_DOCUMENT_IDS: frozenset[str] = frozenset()
 # Flattened reprint guard: when a school republishes its fillable CDS PDF as a
 # flattened copy with no form fields, compare the earlier fillable PDF's
 # >=4-digit numeric field values against the new file's page text.
@@ -3032,7 +3039,7 @@ def _run_tier4(
     from tier4_extractor import extract_from_bytes as tier4_extract
     from tier4_extractor import reclean_from_bytes as tier4_reclean
 
-    force_ocr = source_format == "pdf_scanned"
+    force_ocr = source_format == "pdf_scanned" or document_id in FORCE_OCR_DOCUMENT_IDS
     conversion = None
     if RECLEAN:
         try:
@@ -4098,6 +4105,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--force-ocr-document-ids",
+        default=None,
+        help=(
+            "Comma-separated cds_documents.id values to convert with full-page OCR, as a "
+            "pdf_scanned file is. For a PDF whose text is drawn as shapes but whose first pages "
+            "hold enough real text to be read as pdf_flat. Use with --requeue-document-ids and "
+            "--force-reextract to redo a document already extracted."
+        ),
+    )
+    parser.add_argument(
         "--requeue-document-ids",
         default=None,
         help=(
@@ -4308,8 +4325,11 @@ def main() -> int:
         parser.error("--db-memory-floor-mb and --db-memory-wait-minutes cannot be negative")
     if not 0.5 <= args.lease_ttl_minutes <= 360:
         parser.error("--lease-ttl-minutes must be between 0.5 and 360")
-    global ACCEPT_HEADLINE_LOSS, ACCEPT_FIELD_LOSS, ACCEPT_TABLE_LOSS, RECLEAN
+    global ACCEPT_HEADLINE_LOSS, ACCEPT_FIELD_LOSS, ACCEPT_TABLE_LOSS, RECLEAN, FORCE_OCR_DOCUMENT_IDS
     RECLEAN = bool(args.reclean)
+    FORCE_OCR_DOCUMENT_IDS = frozenset(
+        value.strip() for value in (args.force_ocr_document_ids or "").split(",") if value.strip()
+    )
     ACCEPT_HEADLINE_LOSS = bool(args.accept_headline_loss)
     ACCEPT_FIELD_LOSS = bool(args.accept_field_loss)
     ACCEPT_TABLE_LOSS = bool(args.accept_table_loss)
