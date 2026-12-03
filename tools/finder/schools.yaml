@@ -21998,7 +21998,8 @@ schools:
   name: Trinity University
   domain: new.trinity.edu
   ipeds_id: '229267'
-  scrape_policy: unknown
+  discovery_seed_url: https://www.trinity.edu/institutional-research
+  scrape_policy: active
   probe_state:
     last_probed_at: '2026-11-03T00:55:22Z'
     last_result: not_found
