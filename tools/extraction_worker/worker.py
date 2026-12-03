@@ -1487,6 +1487,7 @@ def count_extraction_pending(client: Client) -> int:
             client.table("cds_documents")
             .select("id", count="exact", head=True)
             .eq("extraction_status", "extraction_pending")
+            .is_("removed_at", "null")
             .execute()
         )
         return int(result.count or 0)
@@ -4509,10 +4510,13 @@ def _process_documents(
     drain_statuses = drain_extraction_statuses(args.include_failed)
 
     def drain_query():
+        # Hidden documents (removed_at set: duplicates, wrong files) are
+        # never drained, even by id: their stored files are often gone, and
+        # re-extracting them only spends a run on rows nobody can see.
         query = client.table("cds_documents").select(
             "id, school_id, school_name, ipeds_id, cds_year, detected_year, "
             "source_format, extraction_status, discovered_at, source_sha256",
-        )
+        ).is_("removed_at", "null")
         if not requeue_document_ids:
             query = query.in_("extraction_status", drain_statuses)
         if args.school:
