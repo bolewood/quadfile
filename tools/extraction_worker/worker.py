@@ -1430,6 +1430,55 @@ def finalize_extraction_run(
     return False
 
 
+# PostgREST returns at most max_rows (1,000) rows per request. A read that
+# can exceed that must page, or rows past the cap vanish without an error.
+DRAIN_PAGE_SIZE = 1000
+
+
+def fetch_all_pages(
+    build_query: Callable[[], Any], page_size: int = DRAIN_PAGE_SIZE,
+) -> list[dict[str, Any]]:
+    """Every row of ``build_query()``, read in pages.
+
+    The order is fixed (school_id, then id) so pages neither skip nor repeat
+    rows, and a short page is taken to be the last. ``build_query`` returns a
+    fresh builder per page because builders are mutated by ``order``/``range``.
+    The year priority sort runs afterwards over the whole set (#483).
+    """
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        page = (
+            build_query()
+            .order("school_id")
+            .order("id")
+            .range(offset, offset + page_size - 1)
+            .execute()
+            .data
+            or []
+        )
+        rows.extend(page)
+        if len(page) < page_size:
+            return rows
+        offset += page_size
+
+
+def count_live_failed(client: Client) -> int | None:
+    """Live documents in ``failed``. The scheduled drain never selects them,
+    so without this count they leave every report (#477)."""
+    try:
+        result = (
+            client.table("cds_documents")
+            .select("id", count="exact", head=True)
+            .eq("extraction_status", "failed")
+            .is_("removed_at", "null")
+            .execute()
+        )
+        return int(result.count or 0)
+    except Exception:
+        return None
+
+
 def count_extraction_pending(client: Client) -> int:
     try:
         result = (
@@ -4429,25 +4478,27 @@ def _process_documents(
             flush=True,
         )
 
-    query = client.table("cds_documents").select(
-        "id, school_id, school_name, ipeds_id, cds_year, detected_year, "
-        "source_format, extraction_status, discovered_at, source_sha256",
-    )
     drain_statuses = drain_extraction_statuses(args.include_failed)
-    if not requeue_document_ids:
-        query = query.in_("extraction_status", drain_statuses)
-    if args.school:
-        query = query.eq("school_id", args.school)
-    if document_ids:
-        query = query.in_("id", document_ids)
-    if source_formats:
-        query = query.in_("source_format", source_formats)
-    query = query.order("school_id")
+
+    def drain_query():
+        query = client.table("cds_documents").select(
+            "id, school_id, school_name, ipeds_id, cds_year, detected_year, "
+            "source_format, extraction_status, discovered_at, source_sha256",
+        )
+        if not requeue_document_ids:
+            query = query.in_("extraction_status", drain_statuses)
+        if args.school:
+            query = query.eq("school_id", args.school)
+        if document_ids:
+            query = query.in_("id", document_ids)
+        if source_formats:
+            query = query.in_("source_format", source_formats)
+        return query
 
     run_id = str(uuid.uuid4())
     started_at = utc_now_iso()
     docs = select_drain_docs(
-        query.execute().data or [], drain_statuses, requeue_document_ids,
+        fetch_all_pages(drain_query), drain_statuses, requeue_document_ids,
     )
     if args.min_year_start is not None:
         docs = [
@@ -4792,6 +4843,10 @@ def _process_documents(
         or reconcile_counts["projection_errors"]
     )
     pending_remaining = count_extraction_pending(client)
+    failed_live = count_live_failed(client)
+    if failed_live:
+        # Not selected without --include-failed; say so every run (#477).
+        print(f"  {'failed (live, not retried)':30s} {failed_live:5d}")
     extracted = max(0, processed_count - failure_count - reclean_skip_count)
     summary = with_heartbeat_fields({
         "started_at": started_at,
@@ -4814,6 +4869,7 @@ def _process_documents(
         "early_stop_cause": early_stop_cause if stopped_early else None,
         "bulk_reader_lease": lease.state() if lease is not None else "skipped",
         "db_memory_waits": memory_floor.waits,
+        "failed_live": failed_live,
         "documents": summary_docs,
     }, stopped_reason=infer_stopped_reason(
         stopped_early=stopped_early,

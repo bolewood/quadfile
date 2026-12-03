@@ -65,6 +65,11 @@ class FakeDocumentsQuery:
     def limit(self, *_args, **_kwargs):
         return self
 
+    def range(self, start: int, end: int):
+        # The drain reads in pages (#483); serve each page's slice.
+        page = FakeDocumentsQuery(self.docs[start:end + 1])
+        return page
+
     def execute(self):
         return SimpleNamespace(data=self.docs)
 
