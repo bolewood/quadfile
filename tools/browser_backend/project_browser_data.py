@@ -1349,7 +1349,25 @@ def evaluate_metric(
         )
         if not reported_values:
             # No total was read: only a sum that includes men and women stands in for it.
-            return evaluate_component_fallback_metric(metric, selected, schema_defs, require_both_sexes=True)
+            fallback_sum = evaluate_component_fallback_metric(
+                metric, selected, schema_defs, require_both_sexes=True,
+            )
+            if fallback_sum is not None:
+                return fallback_sum
+            # 2024-25's formula is the rows by sex, with the printed total
+            # beside it. When no row was read the printed total stands on its
+            # own (UCLA 2024-25: 6,610 enrolled, no rows by sex). A 0 there is
+            # the form's auto-sum over blank rows, not a count.
+            fallback_field_id = DERIVED_TOTAL_FALLBACK_FIELDS.get(
+                (selected.schema_version, metric.canonical_metric)
+            )
+            if fallback_field_id:
+                printed_total = parse_metric_component(
+                    fallback_field_id, selected, schema_defs, metric,
+                )
+                if printed_total is not None and printed_total > 0:
+                    return printed_total
+            return None
         fallback_value = None
         if len(reported_values) != len(values):
             fallback_field_id = DERIVED_TOTAL_FALLBACK_FIELDS.get(
@@ -1412,6 +1430,10 @@ def evaluate_component_fallback_metric(
         reported_values = [value for value in values if value is not None]
         if not reported_values:
             continue
+        if sum(reported_values, Decimal("0")) == 0:
+            # Only blank-as-0 cells (Montana 2025-26: the unknown-sex enrolled
+            # row read 0 and hid the full-time and part-time rows below it).
+            continue
         if require_both_sexes and not _sum_includes_both_sexes(
             selected.schema_version,
             metric.canonical_metric,
@@ -1457,6 +1479,44 @@ def _c1_gender_component_values(
         for field_id in fallback_groups[0]
     ]
     return [value for value in values if value is not None]
+
+
+def _c1_stage_rows(schema_version: str, canonical_metric: str) -> tuple[str, ...]:
+    """Every C1 row by sex (men, women, another gender, unknown) behind an
+    applied or admitted total."""
+    groups = DERIVED_COMPONENT_FALLBACK_FIELDS.get((schema_version, canonical_metric))
+    if groups:
+        return groups[0]
+    definition = DIRECT_METRIC_DEFINITIONS.get(canonical_metric)
+    if definition is not None and isinstance(definition.source_spec, DerivedFormula):
+        # 2024-25 has no total field in its formula: the rows are the formula.
+        if (schema_version, canonical_metric) in DERIVED_TOTAL_FALLBACK_FIELDS:
+            return tuple(definition.source_spec.per_year_formulas.get(schema_version, ()))
+    return ()
+
+
+def _c1_total_corroborated(
+    canonical_metric: str,
+    total: Optional[int],
+    selected: SelectedExtractionResult,
+    schema_defs: dict[str, FieldDefinition],
+) -> bool:
+    """True when ``total`` equals the sum of its own C1 rows by sex and those
+    rows include both men and women."""
+    if total is None:
+        return False
+    definition = DIRECT_METRIC_DEFINITIONS.get(canonical_metric)
+    rows = _c1_stage_rows(selected.schema_version, canonical_metric)
+    if definition is None or not rows:
+        return False
+    values = {
+        field_id: parse_metric_component(field_id, selected, schema_defs, definition)
+        for field_id in rows
+    }
+    reported = {field_id for field_id, value in values.items() if value is not None}
+    if not _sum_includes_both_sexes(selected.schema_version, canonical_metric, reported):
+        return False
+    return sum((values[f] for f in reported), Decimal("0")) == Decimal(total)
 
 
 def _c1_total_impossible_vs_gender(
@@ -1636,6 +1696,21 @@ def build_browser_row(
     # class beside thousands of admits) is published as NULL: one side is
     # wrong and the rows cannot say which. See sanity_rules.implausible_funnel.
     funnel_flags = _sanity.implausible_funnel(applied, admitted, enrolled)
+    if (
+        funnel_flags.get("applied") == "admitted_exceeds_applied"
+        and funnel_flags.get("admitted") == "admitted_exceeds_applied"
+    ):
+        # The rows can say which side is wrong when one total is the sum of
+        # its own rows for men and women and the other is not. Missouri
+        # 2024-25 printed its label in the men-applied cell and an applied
+        # total of 14,068 (women plus unknown) beside 19,218 admitted, which
+        # its admitted rows add up to exactly; only applied is dropped.
+        applied_ok = _c1_total_corroborated("applied", applied, selected, schema_defs)
+        admitted_ok = _c1_total_corroborated("admitted", admitted, selected, schema_defs)
+        if admitted_ok and not applied_ok:
+            del funnel_flags["admitted"]
+        elif applied_ok and not admitted_ok:
+            del funnel_flags["applied"]
     if "applied" in funnel_flags:
         applied = None
     if "admitted" in funnel_flags:
