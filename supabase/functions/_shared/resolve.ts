@@ -286,6 +286,64 @@ export function rewriteGoogleDriveUrl(url: string): string {
   return url;
 }
 
+// Set `key=value` in a URL's query string without re-encoding the rest of it
+// (share links carry opaque tokens we must not disturb).
+function setQueryParam(url: string, key: string, value: string): string {
+  const hashAt = url.indexOf("#");
+  const base = hashAt === -1 ? url : url.slice(0, hashAt);
+  const hash = hashAt === -1 ? "" : url.slice(hashAt);
+  const qAt = base.indexOf("?");
+  const path = qAt === -1 ? base : base.slice(0, qAt);
+  const parts = qAt === -1 ? [] : base.slice(qAt + 1).split("&").filter(Boolean);
+  const kept = parts.filter((p) => p.split("=")[0] !== key);
+  kept.push(`${key}=${value}`);
+  return `${path}?${kept.join("&")}${hash}`;
+}
+
+// Dropbox share links ending dl=0 return an HTML viewer; dl=1 returns the
+// file. rlkey (the access key) is kept as is.
+const DROPBOX_SHARE_PATH_RE = /^\/(?:scl\/fi|scl\/fo|s)\//;
+
+export function rewriteDropboxUrl(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== "dropbox.com" && host !== "www.dropbox.com") return url;
+  if (!DROPBOX_SHARE_PATH_RE.test(parsed.pathname)) return url;
+  return setQueryParam(url, "dl", "1");
+}
+
+// SharePoint/OneDrive anonymous share links (/:b:/g/..., /:x:/s/...) serve
+// the file only when asked to download. The /r/ form requires sign-in, so
+// it is left alone.
+const SHAREPOINT_SHARE_PATH_RE = /^\/:[bxw]:\/[gs]\//;
+
+export function rewriteSharePointUrl(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (!parsed.hostname.toLowerCase().endsWith(".sharepoint.com")) return url;
+  if (!SHAREPOINT_SHARE_PATH_RE.test(parsed.pathname)) return url;
+  return setQueryParam(url, "download", "1");
+}
+
+// Every share-viewer / toolbar rewrite in one place. Callers that turn a
+// link into download bytes must use this, so a new host is added once.
+export function rewriteShareUrl(url: string): string {
+  return rewriteWaybackUrl(
+    rewriteSharePointUrl(
+      rewriteDropboxUrl(rewriteBoxUrl(rewriteGoogleDriveUrl(url))),
+    ),
+  );
+}
+
 export function isSafeUrl(raw: string): boolean {
   let parsed: URL;
   try {
@@ -582,7 +640,7 @@ export function parseDriveFolderListing(
     if (!GOOGLE_DRIVE_FILE_RE.test(href) || !DOCUMENT_EXT_RE.test(title)) continue;
     const year = driveEntryYear(title);
     files.push({
-      url: rewriteGoogleDriveUrl(href),
+      url: rewriteShareUrl(href),
       filename: title,
       link_text: title,
       year,
@@ -700,9 +758,7 @@ export function extractCdsAnchors(html: string, baseUrl: string): CdsAnchor[] {
     // before any classification. Without this, the subsequent two-hop
     // fetch lands on a viewer/toolbar HTML page and we can't classify
     // it as a document.
-    absoluteUrl = rewriteGoogleDriveUrl(absoluteUrl);
-    absoluteUrl = rewriteBoxUrl(absoluteUrl);
-    absoluteUrl = rewriteWaybackUrl(absoluteUrl);
+    absoluteUrl = rewriteShareUrl(absoluteUrl);
 
     const parsed = new URL(absoluteUrl);
 
@@ -845,9 +901,7 @@ export function findDownloadLinks(html: string, baseUrl: string): CdsAnchor[] {
     }
 
     // Same Drive / Box / Wayback rewrite as extractCdsAnchors.
-    absoluteUrl = rewriteGoogleDriveUrl(absoluteUrl);
-    absoluteUrl = rewriteBoxUrl(absoluteUrl);
-    absoluteUrl = rewriteWaybackUrl(absoluteUrl);
+    absoluteUrl = rewriteShareUrl(absoluteUrl);
 
     const parsed = new URL(absoluteUrl);
     if (isExcludedDocumentHost(parsed.hostname)) continue;
@@ -1079,7 +1133,7 @@ export function applyPinnedUrls(
 ): ResolvedCandidate[] {
   const pinnedByYear = new Map<string, ResolvedDocument>();
   for (const pin of pins) {
-    const url = rewriteWaybackUrl(rewriteBoxUrl(rewriteGoogleDriveUrl(pin.url)));
+    const url = rewriteShareUrl(pin.url);
     if (!isSafeUrl(url) || pinnedByYear.has(pin.year)) continue;
     let filename = "";
     try {
@@ -1651,9 +1705,7 @@ export async function resolveCdsForSchool(
   // that year and walk past every other year in the same directory. The
   // parent walk is best-effort: if every ancestor 403s or has no CDS
   // anchors, we still return the direct doc (current pre-upgrade behavior).
-  const rewrittenHint = rewriteWaybackUrl(
-    rewriteBoxUrl(rewriteGoogleDriveUrl(hint)),
-  );
+  const rewrittenHint = rewriteShareUrl(hint);
   if (DOCUMENT_EXT_RE.test(hint) || DOCUMENT_EXT_RE.test(rewrittenHint)) {
     const parsed = new URL(rewrittenHint);
     const filename = decodeURIComponent(
