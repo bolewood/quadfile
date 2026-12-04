@@ -24,6 +24,19 @@ test("ipedsForFall: the same fall when loaded, else the fall before, never sever
   assert.ok(ipedsForFall(rows, 2024).facts.every((f) => f.data_year === 2024));
 });
 
+test("ipedsForFall: HD attributes survive a year without ADM counts (open admission, administrative unit)", () => {
+  // 2025 has only HD rows (an open-admission school reports no applicants); 2026 has nothing.
+  const rows = [...ipeds(2024, 10000, 3000), ["open_admissions_policy", 2025, null, "Yes"], ["sector", 2025, null, "Administrative Unit Only"]]
+    .map((r: any) => (Array.isArray(r) ? { ipeds_id: "999001", field_key: r[0], data_year: r[1], value_numeric: r[2], value_label: r[3] } : r));
+  const f25 = ipedsForFall(rows as any, 2025);
+  assert.equal(f25.usedYear, 2024);
+  assert.equal(f25.facts.find((f) => f.field_key === "open_admissions_policy")!.value_label, "Yes");
+  assert.equal(f25.facts.find((f) => f.field_key === "sector")!.value_label, "Administrative Unit Only");
+  const f27 = ipedsForFall(rows as any, 2027);
+  assert.equal(f27.usedYear, null);
+  assert.equal(f27.facts.find((f) => f.field_key === "sector")!.value_label, "Administrative Unit Only", "falls back to the latest year");
+});
+
 test("gate: a reading IPEDS corroborates is shown", () => {
   const [y] = gatedC1Years({
     schoolId: "example-college", ipedsId: "999001", documents: [doc("2024-25")],

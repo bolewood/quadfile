@@ -24,6 +24,9 @@ export const RULES = {
   banned_terms: "no banned product-voice terms or causal claims",
   unknown_fact: "tags name a fact in the sheet",
   quotable_sentence: "every sentence carries a tagged value and a year (PRD 041 quotable sentences)",
+  direction_matches_fact: "up/down words agree with the fact's direction; no 'up 0%' or 'down 0 points'",
+  endpoint_order: "each endpoint value is paired with its own year",
+  combined_filing_disclosure: "a combined-campus filer says its CDS covers more than one campus",
 } as const;
 
 export type Rule = keyof typeof RULES;
@@ -73,6 +76,41 @@ function factYears(f: Fact): Set<string> {
   return out;
 }
 
+const UP_WORDS = /\b(up|rose|risen|rising|grew|grown|growing|increased?|increasing|climbed|climbing|higher|gained|jumped)\b/i;
+const DOWN_WORDS = /\b(down|fell|fallen|falling|dropped|declined?|declining|decreased?|decreasing|lower|slipped|shrank)\b/i;
+const ZERO_MOVE = /\b(?:up|down|rose|fell|increased|decreased)\s+(?:by\s+)?0(?:\.0)?(?:%|\{[a-z0-9_]+\}(?:%| points?)|\s+points?)/i;
+
+/**
+ * Direction words must agree with each tagged change fact's direction, and
+ * two endpoint values must sit in the same order as their years. A fact's
+ * context runs from the end of the previous other-fact tag to its own last tag.
+ */
+function checkDirectionAndEndpoints(raw: string, plain: string, tagged: Fact[], v: (rule: Rule, sentence: string, detail: string) => void) {
+  if (ZERO_MOVE.test(raw)) v("direction_matches_fact", plain, `"${raw.match(ZERO_MOVE)![0].replace(/\{[a-z0-9_]+\}/g, "")}" for a change that rounds to zero`);
+  const tagRe = /\{([a-z0-9_]+)\}/g;
+  const occurrences = [...raw.matchAll(tagRe)].map((m) => ({ id: m[1], start: m.index, end: m.index + m[0].length }));
+  for (const f of new Map(tagged.map((x) => [x.id, x])).values()) {
+    if (f.level_only || !f.change) continue;
+    const mine = occurrences.filter((o) => o.id === f.id);
+    const firstMine = mine[0].start;
+    const prevOther = occurrences.filter((o) => o.id !== f.id && o.end <= firstMine).pop();
+    const ctx = stripTags(raw.slice(prevOther ? prevOther.end : 0, mine[mine.length - 1].end));
+    const up = UP_WORDS.test(ctx), down = DOWN_WORDS.test(ctx);
+    const dir = f.change.direction;
+    if (up && dir !== "up") v("direction_matches_fact", plain, `"${ctx.match(UP_WORDS)![0]}" but ${f.id} is ${dir}`);
+    if (down && dir !== "down") v("direction_matches_fact", plain, `"${ctx.match(DOWN_WORDS)![0]}" but ${f.id} is ${dir}`);
+
+    // Endpoint order: from-value before to-value exactly when from-year comes before to-year.
+    const from = f.change.from, to = f.change.to;
+    if (from.display === to.display) continue;
+    const valAt = (d: string) => raw.indexOf(`${d}{${f.id}}`);
+    const yearAt = (label: string) => { const m = label.match(/\d{4}(?:–\d{2})?/); return m ? raw.indexOf(m[0]) : -1; };
+    const fv = valAt(from.display), tv = valAt(to.display), fy = yearAt(from.label), ty = yearAt(to.label);
+    if (fv < 0 || tv < 0 || fy < 0 || ty < 0 || fy === ty) continue;
+    if ((fv < tv) !== (fy < ty)) v("endpoint_order", plain, `${f.id}: ${from.display} belongs to ${from.label} and ${to.display} to ${to.label}, but the sentence pairs them the other way`);
+  }
+}
+
 export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
   const facts = new Map(sheet.facts.map((f) => [f.id, f]));
   const violations: Violation[] = [];
@@ -84,8 +122,20 @@ export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
   const sentences = splitSentences(tagged);
   const allTagged = new Set<string>();
 
+  // Combined-campus filers must say so; the disclosure sentence carries no figures.
+  const isDisclosure = (plain: string) => Boolean(sheet.combined_filing_note) && /\bcampus(?:es)?\b/i.test(plain) && !/\d/.test(plain);
+  if (sheet.combined_filing_note && !sentences.some((s) => isDisclosure(stripTags(s)))) {
+    v("combined_filing_disclosure", "", "combined-campus filer without the campus disclosure");
+  }
+
   for (const raw of sentences) {
     const plain = stripTags(raw);
+    if (isDisclosure(plain)) {
+      // Exempt from quotable_sentence and source_has_years; still voice-checked.
+      if (BANNED.test(plain)) v("banned_terms", plain, `"${plain.match(BANNED)![0]}"`);
+      if (plain.includes("—")) v("banned_terms", plain, "em dash");
+      continue;
+    }
     const tags = [...raw.matchAll(/\{([a-z0-9_]+)\}/g)].map((m) => m[1]);
     const tagged = tags.map((t) => facts.get(t)).filter((f): f is Fact => Boolean(f));
     for (const t of tags) {
@@ -148,6 +198,17 @@ export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
       const pat = LABEL_PATTERNS[f.id];
       if (pat && !pat.test(plain)) v("label_matches_fact", plain, `tagged ${f.id} but the sentence does not name "${f.label}"`);
     }
+    // Product-voice label rules (web/VOICE.md): a private school's price is not in-state;
+    // public prices say "sticker price"; test-submission shares are not about admits.
+    if (tagged.some((f) => f.id === "sticker_price") && /\b(?:in-state|out-of-state)\b/i.test(plain)) {
+      v("label_matches_fact", plain, "private published sticker price described as in-state or out-of-state");
+    }
+    if (tagged.some((f) => f.id === "sticker_price_in_state" || f.id === "sticker_price_out_of_state") && !/\bsticker price\b/i.test(plain)) {
+      v("label_matches_fact", plain, "public price sentence does not say \"sticker price\"");
+    }
+    if (tagged.some((f) => f.id === "sat_submit" || f.id === "act_submit") && /\badmit(?:s|ted)?\b/i.test(plain)) {
+      v("label_matches_fact", plain, "test-submission share described in terms of admits");
+    }
     // A sentence that names a metric must tag that metric if it prints a number for it.
     if (/\bsticker price\b/i.test(plain) && tagged.length && !tagged.some((f) => f.id.startsWith("sticker_price"))) {
       v("label_matches_fact", plain, "names sticker price but no sticker-price fact is tagged");
@@ -160,9 +221,16 @@ export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
       }
     }
 
-    const dollarTrend = tagged.some((f) => f.unit === "dollars" && !f.level_only) &&
-      (raw.match(/\$\d/g) ?? []).length + (raw.match(/\d%\{/g) ?? []).length >= 2;
+    // A dollar trend: a non-level dollar fact with its change value, two or more
+    // dollar/percent figures, or a trend word over two or more years.
+    const dollarFacts = tagged.filter((f) => f.unit === "dollars" && !f.level_only);
+    const dollarTrend = dollarFacts.length > 0 && (
+      dollarFacts.some((f) => f.change && (raw.includes(`${f.change.display}{${f.id}}`) || (f.change.absoluteDisplay != null && raw.includes(`${f.change.absoluteDisplay}{${f.id}}`)))) ||
+      (raw.match(/\$\d/g) ?? []).length + (raw.match(/\d%\{/g) ?? []).length >= 2 ||
+      (TREND_WORDS.test(plain) && yearSpans.length >= 2));
     if (dollarTrend && !/\b(nominal|inflation-adjusted)\b/i.test(plain)) v("dollar_basis", plain, "dollar trend without nominal or inflation-adjusted");
+
+    checkDirectionAndEndpoints(raw, plain, tagged, v);
 
     if (SOURCE_MENTION.test(plain) && yearSpans.length === 0) v("source_has_years", plain, "source named without its years");
 
@@ -179,11 +247,13 @@ export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
     if (sc.length) {
       const release = sc[0].year_range;
       if (!plain.includes(release) && !plain.includes(release.replace("–", "-"))) v("scorecard_release_and_caveat", plain, `Scorecard release ${release} not named`);
+      if (!/\bScorecard\b/.test(plain)) v("scorecard_release_and_caveat", plain, "College Scorecard not named");
       if (!/federal (?:student )?(?:aid|loans?|grants?)/i.test(plain)) v("scorecard_release_and_caveat", plain, "federal-aid caveat missing");
       if (TREND_WORDS.test(plain)) v("scorecard_release_and_caveat", plain, `trend word "${plain.match(TREND_WORDS)![0]}" on a level-only Scorecard figure`);
     }
 
     if (BANNED.test(plain)) v("banned_terms", plain, `"${plain.match(BANNED)![0]}"`);
+    if (plain.includes("—")) v("banned_terms", plain, "em dash (web/VOICE.md)");
   }
 
   // Joiners across sources with different spans (checked once for the paragraph).

@@ -82,15 +82,26 @@ export function extractFromArtifacts(rows: ArtifactRow[]): HistoryExtract | null
  * accepts both, with different tolerances).
  */
 export function ipedsForFall(rows: IpedsRow[], yearStart: number) {
-  const keys = new Set(["applicants_total", "admissions_total", "open_admissions_policy", "sector", "degree_granting_status"]);
-  const pick = (year: number) => rows.filter((r) => keys.has(r.field_key) && r.data_year === year);
+  // ADM counts: the same fall, else the fall before.
+  const countKeys = new Set(["applicants_total", "admissions_total"]);
+  const counts = (year: number) => rows.filter((r) => countKeys.has(r.field_key) && r.data_year === year);
   const hasCounts = (xs: IpedsRow[]) => xs.some((r) => r.field_key === "applicants_total" && r.value_numeric != null);
-  let slice = pick(yearStart);
+  let slice = counts(yearStart);
   let usedYear: number | null = yearStart;
   if (!hasCounts(slice)) {
-    slice = pick(yearStart - 1);
+    slice = counts(yearStart - 1);
     usedYear = hasCounts(slice) ? yearStart - 1 : null;
   }
+  // HD attributes are picked separately: the same year, else the latest year
+  // that has the attribute, so an administrative unit or an open-admission
+  // school without ADM counts never loses its flag.
+  const attrs: IpedsRow[] = [];
+  for (const key of ["open_admissions_policy", "sector", "degree_granting_status"]) {
+    const withKey = rows.filter((r) => r.field_key === key);
+    const row = withKey.find((r) => r.data_year === yearStart) ?? [...withKey].sort((a, b) => b.data_year - a.data_year)[0];
+    if (row) attrs.push(row);
+  }
+  slice = [...slice, ...attrs];
   return {
     usedYear,
     facts: slice.map((r) => ({

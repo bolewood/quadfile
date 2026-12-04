@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkDraft, stripTags } from "./checks.ts";
-import { rankSignals } from "./factsheet.ts";
+import { buildFact, rankSignals, SPECS } from "./factsheet.ts";
 import { c1Year, exampleInput, exampleSheet } from "./fixtures.ts";
 import { buildFactSheet } from "./factsheet.ts";
 import { writerA } from "./writer-a.ts";
@@ -45,6 +45,26 @@ test("Writer B prompt carries the Rev 3 rules and the same facts Writer A sees",
   const view = factView(sheet);
   assert.deepEqual(view.facts.map((f) => f.id), sheet.facts.filter((f) => !f.suppression_flags.some((x) => x.startsWith("large_change_review"))).map((f) => f.id));
   assert.match(userPrompt(sheet, rankSignals(sheet)), /1\. applicants \(change\)/);
+});
+
+test("Writer A: an unchanged need-based grant is 'held', never 'down 0%' (UW-Parkside case)", () => {
+  const f = buildFact(SPECS.need_grant, [{ yearStart: 2022, value: 7602 }, { yearStart: 2023, value: 7602 }])!;
+  assert.equal(f.change!.direction, "unchanged");
+  const sheet = { ...exampleSheet(), facts: [f] };
+  const text = stripTags(writerA(sheet, rankSignals(sheet)));
+  assert.match(text, /average need-based grant of \$7,602 in both 2022–23 and 2023–24/);
+  assert.doesNotMatch(text, /\b(?:up|down) 0%/);
+  const price = buildFact(SPECS.sticker_private, [{ yearStart: 2022, value: 50000 }, { yearStart: 2024, value: 50000 }])!;
+  const ps = { ...exampleSheet(), facts: [price] };
+  assert.match(stripTags(writerA(ps, rankSignals(ps))), /published sticker price held at \$50,000 for both 2022–23 and 2024–25/);
+});
+
+test("Writer A names the school in the first sentence even without an admit-rate sentence", () => {
+  const sheet = exampleSheet();
+  const sig = rankSignals(sheet).filter((s) => !["admit_rate", "applicants"].includes(s.fact_id));
+  const text = stripTags(writerA(sheet, sig));
+  assert.ok(text.startsWith(`At ${sheet.name}, `) || text.startsWith(`For ${sheet.name}, `), text.slice(0, 80));
+  assert.equal(checkDraft(writerA(sheet, sig), sheet).pass, true);
 });
 
 test("Writer A anchors on the admit rate even when it ranks low", () => {

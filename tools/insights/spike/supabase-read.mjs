@@ -13,7 +13,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const ROOT = resolve(HERE, "../../..");
 export const SCRATCH = join(ROOT, "scratch", "prd041-spike");
 const CACHE = join(SCRATCH, "cache");
-const ENV_FILE = "/Users/santhonys/Projects/quadfile/.env";
+// The repo's .env, or QUADFILE_ENV_FILE (a worktree can point at the main checkout's file).
+export const ENV_FILE = process.env.QUADFILE_ENV_FILE ?? join(ROOT, ".env");
 
 function loadEnv() {
   const env = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_ANON_KEY };

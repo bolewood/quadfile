@@ -128,12 +128,14 @@ export function readCdsYear(y: CdsYear, log: GateLog[], enrolled: number | null 
   }
   const sat25 = n("C.905"), sat75 = n("C.907"), act25 = n("C.914"), act75 = n("C.916");
   if (sat25 != null && sat75 != null) {
-    const ok = sat25 >= 400 && sat75 <= 1600 && sat25 <= sat75 && sat25 % 10 === 0 && sat75 % 10 === 0;
+    // Same bounds as web/src/lib/school-summary.ts: interpolated quartiles (1075, 1268) are valid.
+    const ok = sat25 >= 400 && sat75 <= 1600 && sat25 <= sat75;
     note("c9_sat_range", ok, ok ? "ok" : "sat_range_out_of_bounds", `${sat25}-${sat75}`);
     if (ok) { out.sat25 = sat25; out.sat75 = sat75; }
   }
   if (act25 != null && act75 != null) {
-    const ok = act25 >= 1 && act75 <= 36 && act25 <= act75 && Number.isInteger(act25) && Number.isInteger(act75);
+    // Fractional quartiles (23.5) are valid interpolations.
+    const ok = act25 >= 1 && act75 <= 36 && act25 <= act75;
     note("c9_act_range", ok, ok ? "ok" : "act_range_out_of_bounds", `${act25}-${act75}`);
     if (ok) { out.act25 = act25; out.act75 = act75; }
   }
@@ -180,6 +182,9 @@ function gapsOf(points: { yearStart: number }[]): number[] {
 }
 
 /** Strictly one direction over at least three consecutive, gap-free points. */
+/** The number a display string shows: "$7,602" → 7602, "9.3%" → 9.3. */
+export const displayNumber = (display: string) => Number(display.replace(/[^0-9.\-]/g, ""));
+
 export function isMonotonic(values: number[], hasGaps: boolean): boolean {
   if (hasGaps || values.length < 3) return false;
   const diffs = values.slice(1).map((v, i) => v - values[i]);
@@ -244,7 +249,8 @@ export function buildFact(spec: FactSpec, raw: RawSeries, flags: string[] = [], 
     year_range: series.length === 1 ? first : `${first} to ${last}`,
     series,
     change,
-    monotonic: isMonotonic(series.map((p) => p.value), gaps.length > 0),
+    // On the rounded displays: "71% → 71% → 69%" is not monotonic to a reader.
+    monotonic: isMonotonic(series.map((p) => displayNumber(p.display)), gaps.length > 0),
     sparkline: series.length >= 3,
     gaps: gaps.map((g) => spec.labelFor(g)),
     level_only: false,
@@ -498,16 +504,35 @@ export function attachPeers(sheet: FactSheet, peers: PeerSchool[], peerWindows: 
 
 export type Signal = { fact_id: string; kind: "change" | "steady" | "level"; score: number; why: string };
 
-/** Steady: a rate within 1 point, or a count/dollar within 2%, over the window. */
+/** A peer z at or above this, over the narrated window, is news even for a small move. */
+export const STEADY_MAX_PEER_Z = 0.75;
+/** Logit-scale threshold: a 1-point move at 4% is not steady, at 50% it is. */
+export const STEADY_MAX_LOGIT = 0.1;
+/** Logit change that counts as 1.0 on the fixed scale (about 5 points near 50%). */
+export const LOGIT_SCALE_UNIT = 0.2;
+
+const narratedWindow = (f: Fact) => `${f.change!.from.label} to ${f.change!.to.label}`;
+const rateLogitChange = (f: Fact) => scaledChange("percent", f.change!.from.value, f.change!.to.value) ?? 0;
+
+/**
+ * Steady: a rate within 1 point AND within 0.1 on the logit scale, or a
+ * count/dollar within 2%, over the window, and no narrated-window peer z of
+ * 0.75 or more. The logit test keeps a 4.0% → 3.2% admit rate from reading
+ * as steady at a very selective school.
+ */
 export function isSteady(f: Fact): boolean {
   if (!f.change) return false;
-  if (f.change.unit === "points") return Math.abs(f.change.value) < 1;
+  // A change that rounds to zero cannot be narrated as a move, whatever the logit says.
+  if (f.change.direction === "unchanged") return true;
+  if (f.peer && f.peer.window === narratedWindow(f) && Math.abs(f.peer.z) >= STEADY_MAX_PEER_Z) return false;
+  if (f.change.unit === "points") return Math.abs(f.change.value) < 1 && Math.abs(rateLogitChange(f)) < STEADY_MAX_LOGIT;
   return Math.abs(f.change.value) < 0.02;
 }
 
 /**
  * Ranked signals. Score is |peer z| when the peer window is the narrated
- * window. Otherwise a change is scored on a fixed scale (5 points or 10% =
+ * window. Otherwise a change is scored on a fixed scale (a logit change of
+ * 0.2 for rates, about 5 points near 50%, or 10% for counts and dollars =
  * 1.0) and halved, so peer-backed signals lead. Steady facts get a small score so a stable school
  * still says "held steady". Level-only facts rank on |level z|.
  */
@@ -517,7 +542,7 @@ export function rankSignals(sheet: FactSheet): Signal[] {
   const out: Signal[] = [];
   for (const f of sheet.facts) {
     if (f.level_only) {
-      if (f.peer) out.push({ fact_id: f.id, kind: "level", score: Math.abs(f.peer.z) * 0.6, why: `level z ${f.peer.z} (${f.peer.bucket}, n=${f.peer.n})` });
+      if (f.peer) out.push({ fact_id: f.id, kind: "level", score: Number((Math.abs(f.peer.z) * 0.6).toFixed(2)), why: `level z ${f.peer.z} (${f.peer.bucket}, n=${f.peer.n})` });
       continue;
     }
     if (!f.change) continue;
@@ -527,8 +552,9 @@ export function rankSignals(sheet: FactSheet): Signal[] {
       out.push({ fact_id: f.id, kind: "steady", score: 0.3, why: `held within ${f.change.unit === "points" ? "1 point" : "2%"}` });
       continue;
     }
-    const narrated = `${f.change.from.label} to ${f.change.to.label}`;
-    const mag = f.change.unit === "points" ? Math.abs(f.change.value) / 5 : Math.abs(f.change.value) / 0.1;
+    const narrated = narratedWindow(f);
+    // Rates on the logit scale, so a small move at a very low or very high rate still registers.
+    const mag = f.change.unit === "points" ? Math.abs(rateLogitChange(f)) / LOGIT_SCALE_UNIT : Math.abs(f.change.value) / 0.1;
     if (f.peer && f.peer.window === narrated) {
       out.push({ fact_id: f.id, kind: "change", score: Math.abs(f.peer.z), why: `peer z ${f.peer.z} over ${f.peer.window} (${f.peer.bucket}, n=${f.peer.n})` });
     } else if (f.peer) {

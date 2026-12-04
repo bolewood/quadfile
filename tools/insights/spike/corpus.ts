@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { mergeAliasDocuments } from "../../../web/src/lib/school-alias.ts";
 import { excludeHiddenQualityDocuments } from "../../../web/src/lib/public-documents.ts";
-import { combinedFilingNote } from "../../../web/src/lib/campus-filings.ts";
+import { campusFiling, combinedFilingNote } from "../../../web/src/lib/campus-filings.ts";
 import { academicYearStart, type BrowserCounts, type HistoryExtract } from "../../../web/src/lib/acceptance-history.ts";
 import type { FieldValue } from "../../../web/src/lib/types.ts";
 import { gatedC1Years, ipedsForFall, type IpedsRow } from "./c1.ts";
@@ -47,6 +47,9 @@ export function indexCorpus(b: Bundle) {
 
 /** fetchSchoolDocuments without the network. */
 export function schoolDocuments(c: Corpus, schoolId: string): any[] {
+  // A campus whose filing belongs to another campus (campus-filings.ts `not_included`)
+  // has its file hidden on the site, so it contributes no CDS series, here or as a peer.
+  if (campusFiling(schoolId)?.kind === "not_included") return [];
   const aliases = (c.aliasesOf.get(schoolId) ?? []).map((r: any) => r.alias);
   const rows = [schoolId, ...aliases].flatMap((id) => c.manifestBySchool.get(id) ?? []);
   const ipedsId = (c.b.crosswalk.find((r: any) => r.school_id === schoolId && r.is_primary) ?? {}).ipeds_id ?? null;

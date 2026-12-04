@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Fact, FactSheet, Signal } from "./factsheet.ts";
-import { checkDraft } from "./checks.ts";
+import { checkDraft, stripTags } from "./checks.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, "out");
@@ -89,8 +89,12 @@ p();
 // ------------------------------------------------------------ headline numbers
 const aPass = schools.filter((s: any) => s.writer_a.check.pass).length;
 const bRes = schools.map((s: any) => wb.results[s.sheet.school_id]).filter(Boolean);
-const bFirst = bRes.filter((r: any) => r.attempts[0].pass).length;
-const bFinal = bRes.filter((r: any) => r.final.pass).length;
+// Round 2 drafts carry prompt_sha (revised prompt, current checks at generation); round 1 drafts do not.
+const bR2 = bRes.filter((r: any) => r.prompt_sha);
+const bR1 = bRes.filter((r: any) => !r.prompt_sha);
+const bFirst = bR2.filter((r: any) => r.attempts[0].pass).length;
+const bFinal = bR2.filter((r: any) => r.final.pass).length;
+const r1Names = schools.filter((s: any) => wb.results[s.sheet.school_id] && !wb.results[s.sheet.school_id].prompt_sha).map((s: any) => s.sheet.name);
 const bCalls = bRes.reduce((n: number, r: any) => n + r.attempts.length, 0);
 const bUsd = bRes.reduce((n: number, r: any) => n + r.attempts.reduce((m: number, a: any) => m + a.usd, 0), 0);
 const bRecheckFails: string[] = [];
@@ -103,7 +107,9 @@ for (const s of schools) {
   else bRecheckFails.push(`${s.sheet.name} (${[...new Set(c.violations.map((v) => `${v.rule}: ${v.detail}`))].join(", ")})`);
 }
 const aTexts =schools.map((s: any) => ({ name: s.sheet.name, text: s.writer_a.text }));
-const bTexts = schools.filter((s: any) => wb.results[s.sheet.school_id]?.final.pass).map((s: any) => ({ name: s.sheet.name, text: wb.results[s.sheet.school_id].final.text }));
+// Distinctness over the B drafts that pass the current checks (what would publish).
+const bTexts = schools.filter((s: any) => wb.results[s.sheet.school_id] && checkDraft(wb.results[s.sheet.school_id].final.tagged ?? "", s.sheet).pass)
+  .map((s: any) => ({ name: s.sheet.name, text: stripTags(wb.results[s.sheet.school_id].final.tagged) }));
 const dA = distinctness(aTexts), dB = distinctness(bTexts);
 const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
 const avg = (xs: number[]) => (xs.length ? (xs.reduce((s, x) => s + x, 0) / xs.length).toFixed(0) : "n/a");
@@ -113,9 +119,9 @@ p();
 p(`Writer B ran through the **${wb.backend === "claude-cli" ? "`claude -p` CLI backend on the local Claude subscription" : "Anthropic Messages API"}**, model \`${wb.model ?? "n/a"}\`, effort ${wb.effort ?? "n/a"}${wb.backend === "claude-cli" ? " (the `.env` API key returned 401, so the coordinator chose this backend; the API backend is still in `writer-b.ts`)" : ""}. Exact command: \`env -u ANTHROPIC_API_KEY claude -p --model ${wb.model} --no-session-persistence --tools "" --strict-mcp-config --disable-slash-commands --system-prompt <prompt.ts SYSTEM_PROMPT> --output-format json\`, run from an empty temporary folder.`);
 p();
 table(["", "Writer A (clause composer)", "Writer B (LLM, `" + (wb.model ?? "n/a") + "`)"], [
-  ["Pass all code checks, first try", `${aPass}/${schools.length} (${pct(aPass, schools.length)})`, `${bFirst}/${bRes.length} (${pct(bFirst, bRes.length)})`],
-  ["Pass after one retry (PRD: retry once, then no paragraph)", "n/a (deterministic)", `${bFinal}/${bRes.length} (${pct(bFinal, bRes.length)})`],
-  ["Final drafts re-scored with the current checks (adds `quotable_sentence` and the full earnings label; no new calls)", `${aPass}/${schools.length} (Writer A is rebuilt on every run)`, `${bRecheck}/${bRes.length} (${pct(bRecheck, bRes.length)})${bRecheckFails.length ? `; failing: ${bRecheckFails.join("; ")}` : ""}`],
+  ["Round 2 (revised prompt, current checks): pass all checks, first try", `${aPass}/${schools.length} (${pct(aPass, schools.length)})`, `${bFirst}/${bR2.length} (${pct(bFirst, bR2.length)}) of the ${bR2.length} schools regenerated`],
+  ["Round 2: pass after one retry (PRD: retry once, then no paragraph)", "n/a (deterministic)", `${bFinal}/${bR2.length} (${pct(bFinal, bR2.length)})`],
+  ["All 20 final drafts scored with the current checks (no new calls)", `${aPass}/${schools.length} (Writer A is rebuilt on every run)`, `${bRecheck}/${bRes.length} (${pct(bRecheck, bRes.length)})${bR1.length ? `, including ${bR1.length} round-1 drafts kept because their ranked signals did not change (${r1Names.join(", ")})` : ""}${bRecheckFails.length ? `; failing: ${bRecheckFails.join("; ")}` : ""}`],
   ["Average words (passing drafts)", avg(schools.filter((s: any) => s.writer_a.check.pass).map((s: any) => words(s.writer_a.text))), avg(bTexts.map((t: any) => words(t.text)))],
   ["Mean pairwise trigram Jaccard, masked (lower = more distinct)", dA.mean.toFixed(3), dB.mean.toFixed(3)],
   ["Max pairwise Jaccard (pair)", `${dA.max.toFixed(3)} (${dA.maxPair})`, `${dB.max.toFixed(3)} (${dB.maxPair || "n/a"})`],
@@ -177,10 +183,13 @@ for (const s of schools) {
   } else {
     const a0 = b.attempts[0];
     const status = a0.pass ? "passes all checks on the first try" : b.final.pass ? `first try failed (${a0.violations.map((v: any) => v.rule).join(", ")}); retry passes` : `fails after retry: ${b.attempts[b.attempts.length - 1].violations.map((v: any) => `${v.rule} (${v.detail})`).join("; ")}`;
-    p(`**Writer B** — ${status} (${b.attempts[b.attempts.length - 1].words} words)`);
+    const now = checkDraft(b.final.tagged ?? "", sh);
+    const round = b.prompt_sha ? "round 2, revised prompt" : "round 1 draft kept (ranked signals unchanged), original prompt";
+    const nowNote = now.pass ? "passes the current checks" : `fails the current checks: ${[...new Set(now.violations.map((v: any) => `${v.rule} (${v.detail})`))].join("; ")}`;
+    p(`**Writer B** (${round}): ${status} at generation; ${nowNote} (${b.attempts[b.attempts.length - 1].words} words)`);
     p();
-    const shown = b.final.pass ? b.final.text : b.attempts[b.attempts.length - 1].tagged.replace(/\{[a-z0-9_]+\}/g, "");
-    p(`> ${shown}${b.final.pass ? "" : " _(would not publish)_"}`);
+    const shown = stripTags(b.final.tagged ?? "");
+    p(`> ${shown}${now.pass ? "" : " _(would not publish)_"}`);
     if (!a0.pass) {
       p();
       p(`<details><summary>First-try violations</summary>\n\n${a0.violations.map((v: any) => `- ${v.rule}: ${v.detail}`).join("\n")}\n\n</details>`);
@@ -279,7 +288,7 @@ const fallback = withZ.filter((x: any) => x.f.peer.level === "control+carnegie")
 const noWindow = allFacts.filter((x: any) => x.f.suppression_flags.some((g: string) => g.startsWith("no_comparable_peer_window")));
 const small = allFacts.filter((x: any) => x.f.suppression_flags.includes("peer_n_below_20"));
 const shortZ = withZ.filter((x: any) => x.f.peer.window !== `${x.f.change.from.label} to ${x.f.change.to.label}`);
-p(`Of ${allFacts.length} trend facts with a change, ${withZ.length} got a peer z, but for ${shortZ.length} of those the peer window is shorter than the change the paragraph narrates (CDS peers exist only for 2024-25 → 2025-26), so ranking used the fixed-scale magnitude instead; ${withZ.length - shortZ.length} were ranked on a z over the narrated window. Of the ${withZ.length}, ${fallback.length} used the control + Carnegie fallback.${noWindow.length} had no comparable peer window (the school lacks one of the window's two years) and ${small.length} had fewer than 20 peers even after fallback. Peer windows: ${Object.entries(meta.peer_windows).map(([k, v]: any) => `\`${k}\` ${v[0]}→${v[1]}`).join(", ")}. Peer schools: ${meta.peer_schools}.`);
+p(`Of ${allFacts.length} trend facts with a change, ${withZ.length} got a peer z, but for ${shortZ.length} of those the peer window is shorter than the change the paragraph narrates (CDS peers exist only for 2024-25 → 2025-26), so ranking used the fixed-scale magnitude instead; ${withZ.length - shortZ.length} were ranked on a z over the narrated window. Of the ${withZ.length}, ${fallback.length} used the control + Carnegie fallback. ${noWindow.length} had no comparable peer window (the school lacks one of the window's two years) and ${small.length} had fewer than 20 peers even after fallback. Peer windows: ${Object.entries(meta.peer_windows).map(([k, v]: any) => `\`${k}\` ${v[0]}→${v[1]}`).join(", ")}. Peer schools: ${meta.peer_schools}.`);
 p();
 
 p("### Parity checks");
@@ -290,7 +299,8 @@ const par = schools.flatMap((s: any) => s.parity.c1.map((r: any) => [sheetOf(s).
 const same = par.filter((r: any) => r[4] === "same").length;
 p(`${same} of ${par.length} school-years agree exactly (applied/admitted/enrolled or suppression reason).`);
 p();
-table(["School", "Year", "Artifact reading", "cds_fields reading", ""], par.filter((r: any) => r[4] !== "same"));
+const parDiffs = par.filter((r: any) => r[4] !== "same");
+if (parDiffs.length) table(["School", "Year", "Artifact reading", "cds_fields reading", ""], parDiffs);
 p("**Latest gated year vs the public facts API** (`/api/schools/{id}/facts`, which serves the projected browser row):");
 p();
 table(["School", "API year", "API admitted", "API rate", "Gated year", "Gated admitted", "Gated rate", ""], schools.map((s: any) => {

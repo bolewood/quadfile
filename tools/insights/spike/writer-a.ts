@@ -20,6 +20,18 @@ function rateMove(f: Fact): string {
   return `${c.direction} ${ptsOf(f)}`;
 }
 
+/** "rose from $X for A to $Y for B", or "held at $Y for both A and B" when unchanged. */
+function dollarSpan(f: Fact): string {
+  const c = f.change!;
+  if (c.direction === "unchanged") {
+    // Under 0.5% apart: say both values unless they print the same.
+    return first(f).display === last(f).display
+      ? `held at ${t(last(f).display, f.id)} for both ${first(f).label} and ${last(f).label}`
+      : `was ${t(first(f).display, f.id)} for ${first(f).label} and ${t(last(f).display, f.id)} for ${last(f).label}`;
+  }
+  return `${c.direction === "up" ? "rose" : "fell"} from ${t(first(f).display, f.id)} for ${first(f).label} to ${t(last(f).display, f.id)} for ${last(f).label}`;
+}
+
 function submitSentence(f: Fact, test: "SAT" | "ACT"): string | null {
   if (!f.change) return null;
   return f.change.direction === "unchanged"
@@ -57,19 +69,25 @@ const SENTENCES: Record<string, (f: Fact, s: FactSheet, facts: Map<string, Fact>
       ? `First-year students returned for a second year at ${pct(f, last(f).display)} ${when(last(f).label)}, the same as ${when(first(f).label)} (${src}).`
       : `The share of first-year students who returned for a second year was ${pct(f, last(f).display)} ${when(last(f).label)}, ${rateMove(f)} from ${pct(f, first(f).display)} ${when(first(f).label)} (${src}).`;
   },
-  need_grant: (f) => f.change
-    ? `Students receiving need-based aid got an average need-based grant of ${t(last(f).display, f.id)} in ${last(f).label}, ${f.change.direction === "up" ? "up" : "down"} ${t(f.change.display, f.id)} from ${t(first(f).display, f.id)} in ${first(f).label} (Common Data Set, nominal dollars).`
-    : null,
-  sticker_price: (f) => f.change
-    ? `The published sticker price ${f.change.direction === "up" ? "rose" : "fell"} from ${t(first(f).display, f.id)} for ${first(f).label} to ${t(last(f).display, f.id)} for ${last(f).label} (IPEDS, nominal dollars).`
-    : null,
+  need_grant: (f) => {
+    if (!f.change) return null;
+    if (f.change.direction === "unchanged") {
+      return first(f).display === last(f).display
+        ? `Students receiving need-based aid got an average need-based grant of ${t(last(f).display, f.id)} in both ${first(f).label} and ${last(f).label} (Common Data Set, nominal dollars).`
+        : `Students receiving need-based aid got an average need-based grant of ${t(first(f).display, f.id)} in ${first(f).label} and ${t(last(f).display, f.id)} in ${last(f).label} (Common Data Set, nominal dollars).`;
+    }
+    return `Students receiving need-based aid got an average need-based grant of ${t(last(f).display, f.id)} in ${last(f).label}, ${f.change.direction} ${t(f.change.display, f.id)} from ${t(first(f).display, f.id)} in ${first(f).label} (Common Data Set, nominal dollars).`;
+  },
+  sticker_price: (f) => (f.change ? `The published sticker price ${dollarSpan(f)} (IPEDS, nominal dollars).` : null),
   sticker_price_in_state: (f, _s, facts) => {
     if (!f.change) return null;
     const out = facts.get("sticker_price_out_of_state");
     const outClause = out?.change && last(out).value !== last(f).value && out.change.from.yearStart === first(f).yearStart && out.change.to.yearStart === last(f).yearStart
-      ? `; for out-of-state students it went from ${t(first(out).display, out.id)} to ${t(last(out).display, out.id)}`
+      ? out.change.direction === "unchanged"
+        ? `; the out-of-state sticker price held at ${t(last(out).display, out.id)}`
+        : `; the out-of-state sticker price ${out.change.direction === "up" ? "rose" : "fell"} from ${t(first(out).display, out.id)} to ${t(last(out).display, out.id)}`
       : "";
-    return `The in-state sticker price ${f.change.direction === "up" ? "rose" : "fell"} from ${t(first(f).display, f.id)} for ${first(f).label} to ${t(last(f).display, f.id)} for ${last(f).label}${outClause} (IPEDS, nominal dollars).`;
+    return `The in-state sticker price ${dollarSpan(f)}${outClause} (IPEDS, nominal dollars).`;
   },
 };
 
@@ -105,13 +123,26 @@ export function writerA(sheet: FactSheet, signals: Signal[]): string {
   const ids = picked.includes("admit_rate") ? picked.filter((id) => id !== "applicants") : picked;
   const ranked = ids.map((id) => ({ id, text: SENTENCES[id](facts.get(id)!, sheet, facts) })).filter((x): x is { id: string; text: string } => Boolean(x.text));
   const ordered = () => [...ranked].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).map((x) => x.text);
-  let sentences = ordered();
+  // A combined-campus filer always carries its disclosure (campus-filings.ts note, verbatim).
+  const note = sheet.combined_filing_note ? [sheet.combined_filing_note] : [];
   const sc = scorecardSentence(facts);
-  if (sc && wordCount([...sentences, sc].join(" ")) <= 120) sentences.push(sc);
+  const assemble = () => {
+    const body = ordered();
+    if (sc && wordCount([...body, sc, ...note].join(" ")) <= 120) body.push(sc);
+    if (body.length) body[0] = namedOpener(body[0], sheet.name);
+    return [...body, ...note];
+  };
+  let sentences = assemble();
   while (wordCount(sentences.join(" ")) > 120 && ranked.length > 1) {
     ranked.pop();
-    sentences = ordered();
-    if (sc && wordCount([...sentences, sc].join(" ")) <= 120) sentences.push(sc);
+    sentences = assemble();
   }
   return sentences.join(" ");
+}
+
+/** The first sentence always names the school. */
+export function namedOpener(sentence: string, name: string): string {
+  if (sentence.startsWith(name)) return sentence;
+  if (/^(The|Applications|Students|First-year|Among) /.test(sentence)) return `At ${name}, ${sentence[0].toLowerCase()}${sentence.slice(1)}`;
+  return `For ${name}, ${sentence}`;
 }

@@ -6,19 +6,19 @@ Rollout step 1 of [PRD 041 rev 3](../prd/041-school-page-trends-and-insights.md)
 
 ## Recommendation
 
-**Ship Writer A (the clause composer) for the hidden launch. Keep Writer B (the LLM writer) as the candidate for public launch: it wins on variety, but on this run it does not yet clear the full check suite often enough.** Revisit the choice after one prompt revision and a second 20-school run. Figures are from the tables that follow.
+**Use Writer B (the LLM writer) for the hidden launch, generated offline and stored, with Writer A (the clause composer) as the fallback for any school whose B draft fails the checks twice. Before launch, add a check that the first sentence names the school, and add the PRD's LLM judge.** This reverses round 1's recommendation, which was Writer A. Round 2 fixed the prompt problems round 1 found, and the revised checks no longer favor A by design. Figures are from the tables that follow.
 
-- **Writer A passes everything; Writer B passes after a retry, then loses ground under the full checks.** Writer A passed all checks on 20 of 20 schools, including the two checks added after the first read. Writer B (`claude-sonnet-5-5` through `claude -p`) passed 10 of 20 on its first try and 20 of 20 after the single retry the PRD allows, as checked at the time. Two checks were added after reading the drafts: the PRD's "quotable sentences" rule (every sentence carries a value and its years) and the full earnings label ("10 years after entry"). Re-scoring the same final drafts with them, with no new calls, gives B **14 of 20**. Under "retry once, then no paragraph", 6 schools would get no B paragraph. Michigan and Pomona dropped "10 years" from the earnings label. Four drafts have sentences with no year or no value, such as "The in-state sticker price rose 7% in nominal dollars over those years."
-- **Most of B's first-try failures are prompt fixes.** 13 of its 19 first-try violations were a Scorecard caveat or release year left out. The quotable-sentence rule was not in the prompt B saw. Both are cheap to fix, so B's pass rate is likely to rise on a second run. That is a guess, not a measurement.
-- **Only B meets the PRD's distinctness goal.** A's paragraphs share a skeleton. Its mean masked trigram overlap is 0.464 against B's 0.223. Earlham's and Pomona's A paragraphs are structurally identical (overlap 1.000). A produced 19 distinct sentence skeletons in 84 sentences, B 97 in 106. A reader comparing schools will see a template in A. That is the cost of shipping A, and the reason B stays the candidate.
-- **What each writer does well.** A always prints both endpoints, the years and the source. B chooses what to stress (it led with applications at Duke) and uses the combined-campus note it is given at Fairleigh Dickinson, which A never prints. If B ships, the note itself needs a check.
-- **Cost is not a deciding factor.** 30 kept calls came to $2.710 at the CLI's API-price equivalent, on the subscription. The `.env` API key returned 401, so Opus 5.5 on the API was not measured.
+- **Both writers now pass the full check suite.** The checks were revised after the round 1 review. Additions: direction words must match the fact; endpoint values must pair with their own years; single-number dollar trends must say "nominal dollars"; product-voice label rules; Scorecard must be named; no em dashes; a combined-campus disclosure is required. Writer A passes 20 of 20. Writer B was regenerated with the revised prompt for the 16 schools whose ranked signals changed, and all 16 passed on the first try. Across all 20 schools, 19 of B's final drafts pass the current checks. The exception is Michigan's round 1 draft, kept because its signals did not change, which drops "10 years" from the earnings label. Under "retry once, then no paragraph", Michigan would need a fresh draft.
+- **Round 1's B failures were mostly placement, not omission.** In round 1, 10 schools failed on the first try. 9 of them failed the Scorecard rule. All 9 had the release year and the federal-aid caveat in the paragraph, but in the sentence next to the number rather than the same one, and round 1's prompt never asked for the same sentence. Round 2's prompt does. Round 1 also counted Fairleigh Dickinson's B draft as failing for a sentence that was the combined-campus disclosure. That disclosure is now required, and it is exempt from the value-and-year rule. Writer A now prints it too; in round 1 it left it out.
+- **B is still the less templated writer, though by less than in round 1.** Mean masked trigram overlap: A 0.442, B 0.271 (round 1: 0.464 and 0.223). The tighter prompt made B more uniform: "the share of …" opens 11 of its 19 passing drafts. Earlham's and Pomona's A paragraphs are still structurally identical (overlap 1.000). A produced 24 distinct sentence skeletons in 84 sentences, B 91 in 104.
+- **Where A is still better.** A names the school in every opening sentence (20 of 20, after the round 1 fix). B names it in 7 of 20, and no check requires it. The PRD's quotable-sentence rule asks for school and source in every sentence, and neither writer does that. A always prints both endpoint values; B often gives only the change ("up 12% in nominal dollars from 2022–23 to 2024–25").
+- **Caveats on the evidence.** Several checks were written after reading B's drafts. Round 2 used those checks and the revised prompt together on 16 schools, so its 16 of 16 is one run, not a rate. A second 20-school run with an unchanged prompt and checks would show whether it holds. Cost is small either way: 23 kept calls came to $3.144 at the CLI's API-price equivalent, on the subscription. 50 CLI calls were made across both rounds (method notes).
 
 Data findings that matter whichever writer ships:
-- **Multi-year CDS peers need `school_trend_years`.** `cds_fields` holds only 2024-25 onward. For 63 of the 105 peer z-scores, the peer window was shorter than the narrated change, so ranking used a fixed-scale magnitude for those.
+- **Multi-year CDS peers need `school_trend_years`.** `cds_fields` holds only 2024-25 onward. For 63 of the 105 peer z-scores, the peer window was shorter than the narrated change, so ranking used a logit-scale or relative magnitude for those.
 - **Per-year gating removes real years.** Purdue fall 2024 (`ipeds_suppress`), Lake Superior State fall 2024 (`insane_suppress`), and every Fairleigh Dickinson Metropolitan year before fall 2024 (`ipeds_suppress`: a combined filing checked against single-campus IPEDS). Only Purdue's fall 2025 survives, so Purdue gets no admissions trend.
-- **C9 needs the count cross-check.** In the corpus it rejected 16 SAT and 24 ACT submit shares whose printed submitter counts disagree. Some are percents under 1 that the fraction rule would misread: C.902 = 0.44 with 1 ACT submitter of 226 enrolled is 0.44%, not 44%. It also caught Purdue's 2024-25 counts, which were stored as fractions.
-- **Very large moves need the review hold, applied to the whole C1 row.** The hold caught Lake Superior State's fall 2025 row (1,834 applied, 1,834 admitted: admit rate 68% to 100%). Because applications and the enrolled share come from the same row, all three C1 facts are now held together. It also flagged Harvard's SAT submit share (54% to 79%), which its submitter count supports (1,325 of 1,675 enrolled). An operator has to tell the two cases apart.
+- **C9 needs the count cross-check, and looser range bounds.** In the corpus the cross-check rejected 16 SAT and 24 ACT submit shares whose printed submitter counts disagree. Some are percents under 1 that the fraction rule would misread: C.902 = 0.44 with 1 ACT submitter of 226 enrolled is 0.44%, not 44%. It also caught Purdue's 2024-25 counts, which were stored as fractions. Score ranges now use the site's bounds. Interpolated quartiles are valid, and only 4 ACT ranges are rejected.
+- **Very large moves need the review hold, applied to the whole C1 row.** The hold caught Lake Superior State's fall 2025 row (1,834 applied, 1,834 admitted: admit rate 68% to 100%). Because applications and the enrolled share come from the same row, all three C1 facts are held together. It also flagged Harvard's SAT submit share (54% to 79%), which its submitter count supports (1,325 of 1,675 enrolled). An operator has to tell the two cases apart.
 
 ## Results at a glance
 
@@ -26,15 +26,15 @@ Writer B ran through the **`claude -p` CLI backend on the local Claude subscript
 
 |  | Writer A (clause composer) | Writer B (LLM, `claude-sonnet-5-5`) |
 | --- | --- | --- |
-| Pass all code checks, first try | 20/20 (100%) | 10/20 (50%) |
-| Pass after one retry (PRD: retry once, then no paragraph) | n/a (deterministic) | 20/20 (100%) |
-| Final drafts re-scored with the current checks (adds `quotable_sentence` and the full earnings label; no new calls) | 20/20 (Writer A is rebuilt on every run) | 14/20 (70%); failing: Fairleigh Dickinson University-Metropolitan Campus (quotable_sentence: no tagged value, quotable_sentence: no year); University of Texas at Austin (quotable_sentence: no year); University of Michigan (label_matches_fact: tagged earnings_10yr but the sentence does not name "median earnings 10 years after entry"); James Madison University (quotable_sentence: no year); Pomona College (label_matches_fact: tagged earnings_10yr but the sentence does not name "median earnings 10 years after entry"); Grinnell College (quotable_sentence: no year) |
-| Average words (passing drafts) | 97 | 98 |
-| Mean pairwise trigram Jaccard, masked (lower = more distinct) | 0.464 | 0.223 |
-| Max pairwise Jaccard (pair) | 1.000 (Earlham College / Pomona College) | 0.385 (University of North Carolina at Chapel Hill / University of Texas at Austin) |
-| Most common 4-token opener (masked) | "school metric num of" (15 of 20) | "the share of metric" (7 of 20) |
-| Distinct sentence skeletons / sentences | 19/84 | 97/106 |
-| Model calls kept / cost | 0 / $0 | 30 / $2.710 (CLI's API-price equivalent; subscription, not billed per call) |
+| Round 2 (revised prompt, current checks): pass all checks, first try | 20/20 (100%) | 16/16 (100%) of the 16 schools regenerated |
+| Round 2: pass after one retry (PRD: retry once, then no paragraph) | n/a (deterministic) | 16/16 (100%) |
+| All 20 final drafts scored with the current checks (no new calls) | 20/20 (Writer A is rebuilt on every run) | 19/20 (95%), including 4 round-1 drafts kept because their ranked signals did not change (Goshen College, University of Michigan, University of California, Berkeley, Northwestern University); failing: University of Michigan (label_matches_fact: tagged earnings_10yr but the sentence does not name "median earnings 10 years after entry") |
+| Average words (passing drafts) | 98 | 101 |
+| Mean pairwise trigram Jaccard, masked (lower = more distinct) | 0.442 | 0.271 |
+| Max pairwise Jaccard (pair) | 1.000 (Earlham College / Pomona College) | 0.539 (University of North Carolina at Chapel Hill / Duke University) |
+| Most common 4-token opener (masked) | "school metric num of" (15 of 20) | "the share of metric" (11 of 19) |
+| Distinct sentence skeletons / sentences | 24/84 | 91/104 |
+| Model calls kept / cost | 0 / $0 | 23 / $3.144 (CLI's API-price equivalent; subscription, not billed per call) |
 
 Masking replaces the school name, years, numbers and metric words before comparing, so the score measures sentence structure, not facts (the PRD's distinctness check compares structure, not only openings).
 
@@ -55,7 +55,7 @@ Masking replaces the school name, years, numbers and metric words before compari
 | Appalachian State University (`appalachian-state-university`) | regional public (master's, 80%+ admit) | public · 18 · 80%+ | fall 2021, 2022, 2023, 2024, 2025 | 2020-21 no reliable applicant count; 2019-20 no reliable applicant count | 2022–23 to 2024–25 | public · carnegie 18 · admit 80%+ (n=30, full) |
 | James Madison University (`james-madison-university`) | regional public (doctoral/professional) | public · 16 · 50-79% | fall 2020, 2021, 2022, 2023, 2024, 2025 | 2019-20 no reliable applicant count | 2022–23 to 2024–25 | public · carnegie 16 (n=37, fallback) |
 | University of Wisconsin-Parkside (`university-of-wisconsin-parkside`) | regional public; latest CDS 2024-25 | public · 19 · 50-79% | fall 2024 | 2023-24 ipeds_suppress; 2022-23 ipeds_suppress; 2021-22 no reliable applicant count; 2020-21 no reliable applicant count; 2019-20 ipeds_suppress | 2022–23 to 2024–25 | none: no_comparable_peer_window(2024->2025) |
-| Lake Superior State University (`lake-superior-state-university`) | small regional public; second suppressed-year candidate (2024-25) | public · 22 · 50-79% | fall 2019, 2020, 2022, 2023, 2025 | 2024-25 insane_suppress; 2021-22 no reliable applicant count | 2022–23 to 2024–25 | none: no_comparable_peer_window(2024->2025) |
+| Lake Superior State University (`lake-superior-state-university`) | small regional public; second suppressed-year candidate (2024-25) | public · 22 · 50-79% | fall 2019, 2020, 2022, 2023, 2024, 2025 | 2021-22 no reliable applicant count | 2022–23 to 2024–25 | none: peer_n_below_20 |
 | Duke University (`duke`) | selective private; missing 2022-23 (gap at the window start) | private · 15 · under 15% | fall 2019, 2020, 2021, 2023, 2024, 2025 | none | 2022–23 to 2024–25 | private · carnegie 15 · admit under 15% (n=24, full) |
 | Vanderbilt University (`vanderbilt`) | selective private; has an 'unknown'-year document | private · 15 · under 15% | fall 2024, 2025 | 2022-23 older XLSX layout read with the 2025-26 cell map; 2021-22 older XLSX layout read with the 2025-26 cell map; 2020-21 older XLSX layout read with the 2025-26 cell map; 2019-20 older XLSX layout read with the 2025-26 cell map | 2022–23 to 2024–25 | private · carnegie 15 · admit under 15% (n=24, full) |
 | Northwestern University (`northwestern`) | selective private; near-stable admissions | private · 15 · under 15% | fall 2019, 2020, 2022, 2023, 2024, 2025 | 2021-22 no reliable applicant count | 2022–23 to 2024–25 | private · carnegie 15 · admit under 15% (n=24, full) |
@@ -77,37 +77,37 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 - `sticker_price` change, score 1.2: $83,538 (2022–23) → $89,315 (2024–25); peer z -1.2 over 2022–23 to 2024–25 (private · carnegie 15 · admit under 15%, n=27)
 - `applicants` change, score 1.09: 61,221 (fall 2022) → 47,893 (fall 2025); fixed-scale magnitude of the narrated change; peer z -1.54 covers only fall 2024 to fall 2025 (n=24)
+- `admit_rate` change, score 0.66: 3.2% (fall 2022) → 4.2% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.78 covers only fall 2024 to fall 2025 (n=24)
 - `need_grant` change, score 0.55: $65,595 (2022–23) → $72,749 (2025–26); fixed-scale magnitude of the narrated change; peer z -1.05 covers only 2024–25 to 2025–26 (n=26)
 - `enrolled_share` steady, score 0.3: 84% (fall 2023) → 84% (fall 2025); held within 1 point
-- `net_price` level, score 0.3: $19,066 (2022–23); level z -0.5 (private · carnegie 15 · admit under 15%, n=27)
 
 **Writer A** — passes all checks (93 words)
 
 > Harvard University admitted 4.2% of applicants for fall 2025, up 1.0 points from 3.2% for fall 2022, while applications fell 22% to 47,893 (Common Data Set). The published sticker price rose from $83,538 for 2022–23 to $89,315 for 2024–25 (IPEDS, nominal dollars). Students receiving need-based aid got an average need-based grant of $72,749 in 2025–26, up 11% from $65,595 in 2022–23 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $19,066 and median earnings of $101,817 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (105 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (103 words)
 
-> Harvard's share of applicants admitted rose each year, up 1.0 points from fall 2022 to fall 2025 in its Common Data Set. The published sticker price also climbed every year, up 7% in nominal dollars from 2022–23 to 2024–25 in IPEDS. Applications fell steadily, down 22% from fall 2022 to fall 2025. The average need-based grant for students receiving need-based aid was up 11% in nominal dollars from 2022–23 to 2025–26. The share of admitted students who enrolled was 84% in both fall 2023 and fall 2025. College Scorecard's 2022–23 release shows an average net price of $19,066, counting only students who received federal aid.
+> Harvard's share of applicants admitted rose steadily, from 3.2% in fall 2022 to 4.2% in fall 2025, up 1.0 points. The published sticker price rose each year, up 7% in nominal dollars from 2022–23 to 2024–25. Applications fell every year, down 22% from fall 2022 to fall 2025. For students receiving need-based aid, the average need-based grant was up 11% in nominal dollars from 2022–23 to 2025–26. The share of admitted students who enrolled held at 84% in fall 2023 and 84% in fall 2025. College Scorecard's 2022–23 release shows an average net price of $19,066, counting only students who received federal aid.
 
 ### Earlham College
 
-*named: small private liberal arts college.* Band cells: 8.
+*named: small private liberal arts college.* Band cells: 9 (over the cap of 8).
 
 **Top signals**
 
+- `enrolled_share` change, score 1.22: 15% (fall 2023) → 10% (fall 2025); fixed-scale magnitude of the narrated change; peer z -1.48 covers only fall 2024 to fall 2025 (n=22)
 - `applicants` change, score 1.03: 1,765 (fall 2023) → 2,128 (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.46 covers only fall 2024 to fall 2025 (n=22)
-- `earnings_10yr` level, score 0.618: $50,797 (2022–23); level z -1.03 (private · carnegie 21 · admit 50-79%, n=47)
-- `admit_rate` change, score 0.5: 74% (fall 2023) → 79% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.28 covers only fall 2024 to fall 2025 (n=22)
-- `enrolled_share` change, score 0.5: 15% (fall 2023) → 10% (fall 2025); fixed-scale magnitude of the narrated change; peer z -1.48 covers only fall 2024 to fall 2025 (n=22)
-- `act_submit` change, score 0.2: 22% (fall 2023) → 20% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.86 covers only fall 2024 to fall 2025 (n=20)
+- `admit_rate` change, score 0.67: 74% (fall 2023) → 79% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.28 covers only fall 2024 to fall 2025 (n=22)
+- `earnings_10yr` level, score 0.62: $50,797 (2022–23); level z -1.03 (private · carnegie 21 · admit 50-79%, n=47)
+- `act_submit` change, score 0.3: 22% (fall 2023) → 20% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.86 covers only fall 2024 to fall 2025 (n=20)
 
 **Writer A** — passes all checks (87 words)
 
 > Earlham College admitted 79% of applicants for fall 2025, up 5 points from 74% for fall 2023, while applications rose 21% to 2,128 (Common Data Set). Among admitted students, 10% enrolled for fall 2025, compared with 15% for fall 2023. The share of enrolled first-years who sent ACT scores went from 22% for fall 2023 to 20% for fall 2025. College Scorecard's 2022–23 release shows an average net price of $24,714 and median earnings of $50,797 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (108 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (113 words)
 
-> The share of applicants admitted was 79% in fall 2025, up 5 points from fall 2023. Applications rose each year, reaching 2,128 in fall 2025, up 21% from fall 2023. College Scorecard's 2022–23 release shows median earnings 10 years after entry of $50,797, counting only students who received federal aid. The share of admitted students who enrolled fell each year, down 5 points from fall 2023 to fall 2025. Among enrolled first-years, the share who submitted ACT scores was down 2 points in fall 2025 compared with fall 2023. The share of first-year students who returned for a second year was up 2 points from 2023–24 to 2025–26.
+> At Earlham College, the share of applicants admitted rose from 74% in fall 2023 to 79% in fall 2025, up 5 points. The share of admitted students who enrolled fell each year, from 15% in fall 2023 to 10% in fall 2025. Applications rose each year, up 21% from fall 2023 to fall 2025. College Scorecard's 2022–23 release shows median earnings 10 years after entry of $50,797, counting only students who received federal aid. The share of enrolled first-years who submitted ACT scores was 22% in fall 2023 and 20% in fall 2025. The share of first-year students who returned for a second year went from 80% in 2023–24 to 82% in 2025–26.
 
 ### Goshen College
 
@@ -115,16 +115,16 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 **Top signals**
 
-- `net_price` level, score 1.032: $14,493 (2022–23); level z -1.72 (private · carnegie 22, n=20)
+- `net_price` level, score 1.03: $14,493 (2022–23); level z -1.72 (private · carnegie 22, n=20)
 - `retention` steady, score 0.3: 80% (fall 2022) → 80% (fall 2024); held within 1 point
 - `sticker_price` change, score 0.23: $51,410 (2022–23) → $54,470 (2024–25); peer z -0.23 over 2022–23 to 2024–25 (private · carnegie 22, n=20)
-- `earnings_10yr` level, score 0.156: $51,943 (2022–23); level z 0.26 (private · carnegie 22, n=20)
+- `earnings_10yr` level, score 0.16: $51,943 (2022–23); level z 0.26 (private · carnegie 22, n=20)
 
-**Writer A** — passes all checks (62 words)
+**Writer A** — passes all checks (65 words)
 
-> First-year students returned for a second year at 80% in fall 2024, the same as in fall 2022 (IPEDS). The published sticker price rose from $51,410 for 2022–23 to $54,470 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $14,493 and median earnings of $51,943 10 years after entry, counting only students who received federal aid.
+> At Goshen College, first-year students returned for a second year at 80% in fall 2024, the same as in fall 2022 (IPEDS). The published sticker price rose from $51,410 for 2022–23 to $54,470 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $14,493 and median earnings of $51,943 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — first try failed (scorecard_release_and_caveat); retry passes (93 words)
+**Writer B** (round 1 draft kept (ranked signals unchanged), original prompt): first try failed (scorecard_release_and_caveat); retry passes at generation; passes the current checks (93 words)
 
 > College Scorecard's 2022–23 release, which counts only students who received federal aid, shows an average net price of $14,493. In IPEDS data from fall 2022 to fall 2024, the share of first-year students who returned for a second year was 80% at both the start and end, with 78% in fall 2023. IPEDS also shows the published sticker price rising each year from 2022–23 to 2024–25, up 6% in nominal dollars to $54,470. College Scorecard's 2022–23 release lists median earnings 10 years after entry of $51,943, counting only students who received federal aid.
 
@@ -143,16 +143,16 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 - `enrolled_share` change, score 1.92: 45% (fall 2024) → 40% (fall 2025); peer z -1.92 over fall 2024 to fall 2025 (public · carnegie 15, n=75)
 - `need_grant` change, score 1.67: $15,704 (2022–23) → $20,939 (2025–26); fixed-scale magnitude of the narrated change; peer z 0.59 covers only 2024–25 to 2025–26 (n=50)
 - `applicants` change, score 1.58: 57,902 (fall 2023) → 76,247 (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.32 covers only fall 2024 to fall 2025 (n=75)
-- `act_submit` change, score 0.9: 32% (fall 2022) → 41% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.4 covers only fall 2024 to fall 2025 (n=56)
-- `net_price` level, score 0.522: $11,655 (2022–23); level z -0.87 (public · carnegie 15 · admit 15-49%, n=23)
+- `act_submit` change, score 0.97: 32% (fall 2022) → 41% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.4 covers only fall 2024 to fall 2025 (n=56)
+- `retention` change, score 0.9: 96% (2022–23) → 97% (2023–24); no peer z; fixed-scale magnitude
 
 **Writer A** — passes all checks (96 words)
 
 > University of North Carolina at Chapel Hill admitted 17% of applicants for fall 2025, down 2 points from 19% for fall 2023, while applications rose 32% to 76,247 (Common Data Set). Among admitted students, 40% enrolled for fall 2025, compared with 45% for fall 2024. Students receiving need-based aid got an average need-based grant of $20,939 in 2025–26, up 33% from $15,704 in 2022–23 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $11,655 and median earnings of $72,200 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (107 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (106 words)
 
-> The share of applicants admitted was down 2 points from fall 2023 to fall 2025, though it did not move in one direction. The share of admitted students who enrolled fell 5 points from fall 2024 to fall 2025. For students receiving need-based aid, the average need-based grant rose 33% in nominal dollars from 2022–23 to 2025–26. Applications went up every year from fall 2023 to fall 2025, rising 32%. The share of enrolled first-years who submitted ACT scores was up 9 points from fall 2022 to fall 2025. College Scorecard's 2022–23 release shows an average net price of $11,655, counting only students who received federal aid.
+> The share of applicants admitted was 19% in fall 2023 and 17% in fall 2025, down 2 points. The share of admitted students who enrolled fell from 45% in fall 2024 to 40% in fall 2025. For students receiving need-based aid, the average need-based grant rose 33% in nominal dollars from 2022–23 to 2025–26. Applications rose every year, up 32% from fall 2023 to fall 2025. The share of enrolled first-years who submitted ACT scores went from 32% in fall 2022 to 41% in fall 2025. Also, the share of first-year students who returned for a second year was 96% in 2022–23 and 97% in 2023–24.
 
 ### Purdue University
 
@@ -163,24 +163,16 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 - `sticker_price_in_state` change, score 1.53: $22,922 (2022–23) → $26,172 (2024–25); peer z 1.53 over 2022–23 to 2024–25 (public · carnegie 15 · admit 15-49%, n=23)
 - `retention` change, score 0.81: 90% (fall 2022) → 93% (fall 2024); peer z 0.81 over fall 2022 to fall 2024 (public · carnegie 15 · admit 15-49%, n=23)
 - `sticker_price_out_of_state` change, score 0.15: $41,724 (2022–23) → $44,974 (2024–25); peer z -0.15 over 2022–23 to 2024–25 (public · carnegie 15 · admit 15-49%, n=23)
-- `net_price` level, score 0.054: $14,600 (2022–23); level z -0.09 (public · carnegie 15 · admit 15-49%, n=23)
-- `earnings_10yr` level, score 0.048: $72,424 (2022–23); level z -0.08 (public · carnegie 15 · admit 15-49%, n=23)
+- `earnings_10yr` level, score 0.05: $72,424 (2022–23); level z -0.08 (public · carnegie 15 · admit 15-49%, n=23)
+- `net_price` level, score 0.05: $14,600 (2022–23); level z -0.09 (public · carnegie 15 · admit 15-49%, n=23)
 
-**Writer A** — passes all checks (77 words)
+**Writer A** — passes all checks (80 words)
 
-> The share of first-year students who returned for a second year was 93% in fall 2024, up 3 points from 90% in fall 2022 (IPEDS). The in-state sticker price rose from $22,922 for 2022–23 to $26,172 for 2024–25; for out-of-state students it went from $41,724 to $44,974 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $14,600 and median earnings of $72,424 10 years after entry, counting only students who received federal aid.
+> At Purdue University, the share of first-year students who returned for a second year was 93% in fall 2024, up 3 points from 90% in fall 2022 (IPEDS). The in-state sticker price rose from $22,922 for 2022–23 to $26,172 for 2024–25; the out-of-state sticker price rose from $41,724 to $44,974 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $14,600 and median earnings of $72,424 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — first try failed (year_in_fact_range, scorecard_release_and_caveat, scorecard_release_and_caveat); retry passes (86 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (91 words)
 
-> Purdue's in-state sticker price rose 14% in nominal dollars from 2022–23 to 2024–25, reaching $26,172, according to IPEDS. The share of first-year students who returned for a second year was up 3 points, rising every year to 93% in IPEDS figures from fall 2022 to fall 2024. Out-of-state sticker price increased 8% in nominal dollars from 2022–23 to 2024–25. In College Scorecard's 2022–23 release, which counts only students who received federal aid, average net price was $14,600 and median earnings 10 years after entry were $72,424.
-
-<details><summary>First-try violations</summary>
-
-- year_in_fact_range: 2022–23 is not in the year range of a tagged fact
-- scorecard_release_and_caveat: Scorecard release 2022–23 not named
-- scorecard_release_and_caveat: federal-aid caveat missing
-
-</details>
+> Purdue University's in-state sticker price rose 14% in nominal dollars from 2022–23 to 2024–25, reaching $26,172. The share of first-year students who returned for a second year went up steadily, from 90% in fall 2022 to 93% in fall 2024. Out-of-state sticker price was up 8% in nominal dollars between 2022–23 and 2024–25. In College Scorecard's 2022–23 release, median earnings 10 years after entry were $72,424, counting only students who received federal aid. Average net price was $14,600 in College Scorecard's 2022–23 release, which counts only students who received federal aid.
 
 ### Fairleigh Dickinson University-Metropolitan Campus
 
@@ -188,26 +180,19 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 **Top signals**
 
-- `net_price` level, score 1.158: $15,404 (2022–23); level z -1.93 (private · carnegie 18, n=46)
+- `net_price` level, score 1.16: $15,404 (2022–23); level z -1.93 (private · carnegie 18, n=46)
+- `sat_submit` change, score 1.16: 15% (fall 2022) → 10% (fall 2023); no peer z; fixed-scale magnitude
 - `need_grant` change, score 0.6: $29,822 (2022–23) → $33,400 (2024–25); no peer z; fixed-scale magnitude
-- `sat_submit` change, score 0.5: 15% (fall 2022) → 10% (fall 2023); no peer z; fixed-scale magnitude
 - `retention` steady, score 0.3: 78% (2022–23) → 78% (2024–25); held within 1 point
-- `earnings_10yr` level, score 0.132: $57,273 (2022–23); level z -0.22 (private · carnegie 18, n=46)
+- `earnings_10yr` level, score 0.13: $57,273 (2022–23); level z -0.22 (private · carnegie 18, n=46)
 
-**Writer A** — passes all checks (110 words)
+**Writer A** — passes all checks (106 words)
 
-> The share of enrolled first-years who sent SAT scores went from 15% for fall 2022 to 10% for fall 2023. First-year students returned for a second year at 78% in the 2024–25 report, the same as in the 2022–23 report (Common Data Set). The published sticker price rose from $56,390 for 2022–23 to $61,326 for 2024–25 (IPEDS, nominal dollars). Students receiving need-based aid got an average need-based grant of $33,400 in 2024–25, up 12% from $29,822 in 2022–23 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $15,404 and median earnings of $57,273 10 years after entry, counting only students who received federal aid.
+> At Fairleigh Dickinson University-Metropolitan Campus, the share of enrolled first-years who sent SAT scores went from 15% for fall 2022 to 10% for fall 2023. First-year students returned for a second year at 78% in the 2024–25 report, the same as in the 2022–23 report (Common Data Set). Students receiving need-based aid got an average need-based grant of $33,400 in 2024–25, up 12% from $29,822 in 2022–23 (Common Data Set, nominal dollars). Fairleigh Dickinson University publishes one Common Data Set for its Florham and Metropolitan campuses together. The numbers from the school’s report on this page cover both; the federal numbers are for this campus alone.
 
-**Writer B** — first try failed (source_has_years, scorecard_release_and_caveat); retry passes (114 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (103 words)
 
-> College Scorecard's 2022–23 release shows an average net price of $15,404, counting only students who received federal aid. The average need-based grant for students receiving need-based aid rose 12% in nominal dollars from 2022–23 to 2024–25. That grant figure covers this campus and Florham together. The share of enrolled first-years who submitted SAT scores went down 5 points from fall 2022 to fall 2023. The share of first-year students who returned for a second year was 78% in both 2022–23 and 2024–25. College Scorecard's 2022–23 release also shows median earnings 10 years after entry of $57,273 for students who received federal aid. Published sticker price rose 9% in nominal dollars from 2022–23 to 2024–25.
-
-<details><summary>First-try violations</summary>
-
-- source_has_years: source named without its years
-- scorecard_release_and_caveat: Scorecard release 2022–23 not named
-
-</details>
+> College Scorecard's 2022–23 release, which counts only students who received federal aid, shows an average net price of $15,404 and median earnings 10 years after entry of $57,273. The school's Common Data Set covers both its Florham and Metropolitan campuses. The share of enrolled first-years who submitted SAT scores fell from 15% in fall 2022 to 10% in fall 2023. The average need-based grant for students receiving need-based aid rose from $29,822 in 2022–23 to $33,400 in 2024–25, up 12% in nominal dollars. The share of first-year students who returned for a second year was 78% in 2022–23 and the same in 2024–25.
 
 ### Ramapo College of New Jersey
 
@@ -215,19 +200,19 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 **Top signals**
 
+- `sat_submit` change, score 4.08: 5.0% (fall 2023) → 21% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.3 covers only fall 2024 to fall 2025 (n=32)
 - `applicants` change, score 1.79: 7,207 (fall 2022) → 9,784 (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.78 covers only fall 2024 to fall 2025 (n=45)
-- `sat_submit` change, score 1.6: 5.0% (fall 2023) → 21% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.3 covers only fall 2024 to fall 2025 (n=32)
-- `earnings_10yr` level, score 1.062: $67,541 (2022–23); level z 1.77 (public · carnegie 18 · admit 50-79%, n=23)
-- `sticker_price_out_of_state` change, score 0.48: $44,759 (2022–23) → $47,778 (2024–25); peer z 0.48 over 2022–23 to 2024–25 (public · carnegie 18 · admit 50-79%, n=21)
-- `net_price` level, score 0.46799999999999997: $18,173 (2022–23); level z 0.78 (public · carnegie 18 · admit 50-79%, n=23)
+- `earnings_10yr` level, score 1.06: $67,541 (2022–23); level z 1.77 (public · carnegie 18 · admit 50-79%, n=23)
+- `act_submit` change, score 0.73: 2.0% (fall 2023) → 1.5% (fall 2025); no peer z; fixed-scale magnitude
+- `retention` change, score 0.67: 84% (2022–23) → 87% (2023–24); no peer z; fixed-scale magnitude
 
-**Writer A** — passes all checks (98 words)
+**Writer A** — passes all checks (94 words)
 
-> Ramapo College of New Jersey admitted 70% of applicants for fall 2025, unchanged from 70% for fall 2022, while applications rose 36% to 9,784 (Common Data Set). The share of enrolled first-years who sent SAT scores went from 5.0% for fall 2023 to 21% for fall 2025. Students receiving need-based aid got an average need-based grant of $12,652 in 2025–26, up 8% from $11,705 in 2022–23 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $18,173 and median earnings of $67,541 10 years after entry, counting only students who received federal aid.
+> Ramapo College of New Jersey admitted 70% of applicants for fall 2025, unchanged from 70% for fall 2022, while applications rose 36% to 9,784 (Common Data Set). The share of enrolled first-years who sent SAT scores went from 5.0% for fall 2023 to 21% for fall 2025. The share of enrolled first-years who sent ACT scores went from 2.0% for fall 2023 to 1.5% for fall 2025. College Scorecard's 2022–23 release shows an average net price of $18,173 and median earnings of $67,541 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (99 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (106 words)
 
-> Ramapo College of New Jersey's share of applicants admitted was 70% in both fall 2022 and fall 2025, according to the Common Data Set. Applications rose each year, up 36% to 9,784 over the Common Data Set's fall 2022 to fall 2025 span. The share of enrolled first-years who submitted SAT scores went from 5.0% in fall 2023 to 21% in fall 2025. College Scorecard's 2022–23 release shows median earnings 10 years after entry of $67,541, counting only students who received federal aid. The out-of-state sticker price rose 7% in nominal dollars from 2022–23 to 2024–25, based on IPEDS.
+> The share of applicants admitted was 70% in fall 2022 and the same, 70%, in fall 2025. The share of enrolled first-years who submitted SAT scores was up 16.0 points from fall 2023 to fall 2025. Applications rose each year, up 36% from fall 2022 to fall 2025. College Scorecard's 2022–23 release reports median earnings 10 years after entry of $67,541, counting only students who received federal aid. The share of enrolled first-years who submitted ACT scores fell 0.5 points from fall 2023 to fall 2025. Also, the share of first-year students who returned for a second year was up 3 points from 2022–23 to 2023–24.
 
 ### University of Texas at Austin
 
@@ -237,23 +222,17 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 - `applicants` change, score 1.86: 66,109 (fall 2023) → 90,690 (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.54 covers only fall 2024 to fall 2025 (n=75)
 - `need_grant` change, score 1.58: $15,233 (2022–23) → $20,052 (2025–26); fixed-scale magnitude of the narrated change; peer z 0.87 covers only 2024–25 to 2025–26 (n=50)
-- `admit_rate` change, score 0.7: 29% (fall 2023) → 22% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.56 covers only fall 2024 to fall 2025 (n=75)
-- `net_price` level, score 0.582: $19,857 (2022–23); level z 0.97 (public · carnegie 15 · admit 15-49%, n=23)
-- `sticker_price_out_of_state` change, score 0.5: $59,618 (2022–23) → $65,666 (2024–25); peer z 0.5 over 2022–23 to 2024–25 (public · carnegie 15 · admit 15-49%, n=23)
+- `admit_rate` change, score 0.91: 29% (fall 2023) → 22% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.56 covers only fall 2024 to fall 2025 (n=75)
+- `retention` change, score 0.77: 96% (2023–24) → 97% (2025–26); no peer z; fixed-scale magnitude
+- `net_price` level, score 0.58: $19,857 (2022–23); level z 0.97 (public · carnegie 15 · admit 15-49%, n=23)
 
-**Writer A** — passes all checks (105 words)
+**Writer A** — passes all checks (109 words)
 
-> University of Texas at Austin admitted 22% of applicants for fall 2025, down 7 points from 29% for fall 2023, while applications rose 37% to 90,690 (Common Data Set). The in-state sticker price rose from $30,246 for 2022–23 to $32,446 for 2024–25; for out-of-state students it went from $59,618 to $65,666 (IPEDS, nominal dollars). Students receiving need-based aid got an average need-based grant of $20,052 in 2025–26, up 32% from $15,233 in 2022–23 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $19,857 and median earnings of $75,121 10 years after entry, counting only students who received federal aid.
+> University of Texas at Austin admitted 22% of applicants for fall 2025, down 7 points from 29% for fall 2023, while applications rose 37% to 90,690 (Common Data Set). The share of first-year students who returned for a second year was 97% in the 2025–26 report, up 1 point from 96% in the 2023–24 report (Common Data Set). Students receiving need-based aid got an average need-based grant of $20,052 in 2025–26, up 32% from $15,233 in 2022–23 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $19,857 and median earnings of $75,121 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — first try failed (scorecard_release_and_caveat); retry passes (97 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (91 words)
 
-> At the University of Texas at Austin, the share of applicants admitted fell 7 points from fall 2023 to fall 2025, reaching 22%. Applications rose 37% from fall 2023 to fall 2025, increasing every year. For students receiving need-based aid, the average need-based grant went up 32% in nominal dollars from 2022–23 to 2025–26. College Scorecard's 2022–23 release shows an average net price of $19,857, counting only students who received federal aid. The out-of-state sticker price rose 10% in nominal dollars from 2022–23 to 2024–25. The in-state sticker price rose 7% in nominal dollars over those years.
-
-<details><summary>First-try violations</summary>
-
-- scorecard_release_and_caveat: federal-aid caveat missing
-
-</details>
+> The share of applicants admitted at the University of Texas at Austin fell each year, from 29% in fall 2023 to 22% in fall 2025. Applications rose 37% from fall 2023 to fall 2025, reaching 90,690. The average need-based grant for students receiving need-based aid went up 32% in nominal dollars from 2022–23 to 2025–26. The share of first-year students who returned for a second year rose 1 point from 2023–24 to 2025–26. College Scorecard's 2022–23 release shows an average net price of $19,857, counting only students who received federal aid.
 
 ### University of Michigan
 
@@ -263,17 +242,17 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 - `need_grant` change, score 2.77: $19,514 (2022–23) → $30,307 (2025–26); fixed-scale magnitude of the narrated change; peer z 0.28 covers only 2024–25 to 2025–26 (n=50)
 - `sticker_price_out_of_state` change, score 0.75: $72,154 (2022–23) → $80,142 (2024–25); peer z 0.75 over 2022–23 to 2024–25 (public · carnegie 15 · admit 15-49%, n=23)
-- `earnings_10yr` level, score 0.708: $83,648 (2022–23); level z 1.18 (public · carnegie 15 · admit 15-49%, n=23)
+- `earnings_10yr` level, score 0.71: $83,648 (2022–23); level z 1.18 (public · carnegie 15 · admit 15-49%, n=23)
 - `sticker_price_in_state` change, score 0.37: $33,556 (2022–23) → $36,932 (2024–25); peer z 0.37 over 2022–23 to 2024–25 (public · carnegie 15 · admit 15-49%, n=23)
 - `act_submit` steady, score 0.3: 18% (fall 2023) → 18% (fall 2025); held within 1 point
 
 **Writer A** — passes all checks (119 words)
 
-> University of Michigan admitted 16% of applicants for fall 2025, unchanged from 16% for fall 2024, while applications rose 11% to 109,112 (Common Data Set). The share of enrolled first-years who sent ACT scores held at 18% from fall 2023 to fall 2025. The in-state sticker price rose from $33,556 for 2022–23 to $36,932 for 2024–25; for out-of-state students it went from $72,154 to $80,142 (IPEDS, nominal dollars). Students receiving need-based aid got an average need-based grant of $30,307 in 2025–26, up 55% from $19,514 in 2022–23 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $13,138 and median earnings of $83,648 10 years after entry, counting only students who received federal aid.
+> University of Michigan admitted 16% of applicants for fall 2025, unchanged from 16% for fall 2024, while applications rose 11% to 109,112 (Common Data Set). The share of enrolled first-years who sent ACT scores held at 18% from fall 2023 to fall 2025. The in-state sticker price rose from $33,556 for 2022–23 to $36,932 for 2024–25; the out-of-state sticker price rose from $72,154 to $80,142 (IPEDS, nominal dollars). Students receiving need-based aid got an average need-based grant of $30,307 in 2025–26, up 55% from $19,514 in 2022–23 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $13,138 and median earnings of $83,648 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — first try failed (year_in_fact_range, scorecard_release_and_caveat, scorecard_release_and_caveat); retry passes (105 words)
+**Writer B** (round 1 draft kept (ranked signals unchanged), original prompt): first try failed (year_in_fact_range, scorecard_release_and_caveat, scorecard_release_and_caveat); retry passes at generation; fails the current checks: label_matches_fact (tagged earnings_10yr but the sentence does not name "median earnings 10 years after entry") (105 words)
 
-> The share of applicants admitted held at 16% in the Common Data Set for fall 2024 to fall 2025. The average need-based grant for students receiving need-based aid rose every year in the Common Data Set for 2022–23 to 2025–26, up 55% to $30,307 in nominal dollars. IPEDS figures for 2022–23 to 2024–25 show out-of-state sticker price up 11% and in-state sticker price up 10%, both in nominal dollars. College Scorecard's 2022–23 release, counting only students who received federal aid, lists median earnings after entry at $83,648. The share of enrolled first-years who submitted ACT scores stayed at 18% from fall 2023 to fall 2025.
+> The share of applicants admitted held at 16% in the Common Data Set for fall 2024 to fall 2025. The average need-based grant for students receiving need-based aid rose every year in the Common Data Set for 2022–23 to 2025–26, up 55% to $30,307 in nominal dollars. IPEDS figures for 2022–23 to 2024–25 show out-of-state sticker price up 11% and in-state sticker price up 10%, both in nominal dollars. College Scorecard's 2022–23 release, counting only students who received federal aid, lists median earnings after entry at $83,648. The share of enrolled first-years who submitted ACT scores stayed at 18% from fall 2023 to fall 2025. _(would not publish)_
 
 <details><summary>First-try violations</summary>
 
@@ -289,17 +268,17 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 **Top signals**
 
-- `earnings_10yr` level, score 1.296: $92,446 (2022–23); level z 2.16 (public · carnegie 15, n=102)
+- `earnings_10yr` level, score 1.3: $92,446 (2022–23); level z 2.16 (public · carnegie 15, n=102)
 - `sticker_price_out_of_state` change, score 1.05: $73,115 (2022–23) → $82,459 (2024–25); peer z 1.05 over 2022–23 to 2024–25 (public · carnegie 15, n=102)
 - `sticker_price_in_state` change, score 0.53: $43,043 (2022–23) → $48,259 (2024–25); peer z 0.53 over 2022–23 to 2024–25 (public · carnegie 15, n=102)
-- `net_price` level, score 0.49799999999999994: $13,481 (2022–23); level z -0.83 (public · carnegie 15, n=102)
+- `net_price` level, score 0.5: $13,481 (2022–23); level z -0.83 (public · carnegie 15, n=102)
 - `retention` steady, score 0.3: 97% (2023–24) → 97% (2025–26); held within 1 point
 
 **Writer A** — passes all checks (103 words)
 
-> University of California, Berkeley admitted 11% of applicants for fall 2025, down 1 point from 12% for fall 2023, while applications rose 6% to 126,864 (Common Data Set). First-year students returned for a second year at 97% in the 2025–26 report, the same as in the 2023–24 report (Common Data Set). The in-state sticker price rose from $43,043 for 2022–23 to $48,259 for 2024–25; for out-of-state students it went from $73,115 to $82,459 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $13,481 and median earnings of $92,446 10 years after entry, counting only students who received federal aid.
+> University of California, Berkeley admitted 11% of applicants for fall 2025, down 1 point from 12% for fall 2023, while applications rose 6% to 126,864 (Common Data Set). First-year students returned for a second year at 97% in the 2025–26 report, the same as in the 2023–24 report (Common Data Set). The in-state sticker price rose from $43,043 for 2022–23 to $48,259 for 2024–25; the out-of-state sticker price rose from $73,115 to $82,459 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $13,481 and median earnings of $92,446 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (96 words)
+**Writer B** (round 1 draft kept (ranked signals unchanged), original prompt): passes all checks on the first try at generation; passes the current checks (96 words)
 
 > The share of applicants admitted was 12% in fall 2023 and 11% in fall 2025, down 1 point. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings of $92,446 a decade after entry and an average net price of $13,481. In nominal dollars, IPEDS data from 2022–23 to 2024–25 show out-of-state sticker price up 13% and in-state sticker price up 12%. The share of first-year students who returned for a second year was 97% in both 2023–24 and 2025–26. Applications rose each year, up 6% from fall 2023 to fall 2025.
 
@@ -309,19 +288,19 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 **Top signals**
 
-- `admit_rate` change, score 1.1: 83% (fall 2022) → 94% (fall 2025); fixed-scale magnitude of the narrated change; peer z 1.54 covers only fall 2024 to fall 2025 (n=30)
-- `act_submit` change, score 0.9: 29% (fall 2022) → 20% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.02 covers only fall 2024 to fall 2025 (n=27)
+- `admit_rate` change, score 2.85: 83% (fall 2022) → 94% (fall 2025); fixed-scale magnitude of the narrated change; peer z 1.54 covers only fall 2024 to fall 2025 (n=30)
+- `sat_submit` change, score 1.49: 12% (fall 2022) → 7.0% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.43 covers only fall 2024 to fall 2025 (n=20)
+- `act_submit` change, score 1.24: 29% (fall 2022) → 20% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.02 covers only fall 2024 to fall 2025 (n=27)
 - `need_grant` change, score 0.7: $9,401 (2022–23) → $10,715 (2025–26); fixed-scale magnitude of the narrated change; peer z 0.72 covers only 2024–25 to 2025–26 (n=22)
-- `sat_submit` change, score 0.5: 12% (fall 2022) → 7.0% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.43 covers only fall 2024 to fall 2025 (n=20)
 - `sticker_price_in_state` change, score 0.5: $22,702 (2022–23) → $24,063 (2024–25); peer z -0.5 over 2022–23 to 2024–25 (public · carnegie 18 · admit 80%+, n=59)
 
 **Writer A** — passes all checks (116 words)
 
 > Appalachian State University admitted 94% of applicants for fall 2025, up 11 points from 83% for fall 2022, with applications at 22,184 (Common Data Set). The share of enrolled first-years who sent SAT scores went from 12% for fall 2022 to 7.0% for fall 2025. The share of enrolled first-years who sent ACT scores went from 29% for fall 2022 to 20% for fall 2025. Students receiving need-based aid got an average need-based grant of $10,715 in 2025–26, up 14% from $9,401 in 2022–23 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $16,836 and median earnings of $51,836 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (110 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (98 words)
 
-> At Appalachian State, the share of applicants admitted rose each year, from 83% in fall 2022 to 94% in fall 2025, up 11 points. The share of enrolled first-years who submitted ACT scores fell 9 points to 20% in fall 2025. The average need-based grant for students receiving need-based aid went up 14% in nominal dollars, reaching $10,715 in 2025–26. For SAT scores, the share of enrolled first-years who submitted them was down 5.0 points to 7.0% in fall 2025. In-state sticker price rose 6% in nominal dollars, to $24,063 in 2024–25. College Scorecard's 2022–23 release shows an average net price of $16,836, counting only students who received federal aid.
+> The share of applicants admitted rose steadily, reaching 94% in fall 2025, up 11 points from fall 2022. The share of enrolled first-years who submitted SAT scores fell 5.0 points from fall 2022 to fall 2025. For ACT scores, that share was down 9 points between fall 2022 and fall 2025. The average need-based grant for students receiving need-based aid rose 14% in nominal dollars from 2022–23 to 2025–26. In-state sticker price increased 6% in nominal dollars from 2022–23 to 2024–25. College Scorecard's 2022–23 release lists average net price at $16,836, counting only students who received federal aid.
 
 ### James Madison University
 
@@ -330,25 +309,18 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 **Top signals**
 
 - `applicants` change, score 1.93: 30,727 (fall 2022) → 42,595 (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.41 covers only fall 2024 to fall 2025 (n=37)
-- `earnings_10yr` level, score 0.954: $69,954 (2022–23); level z 1.59 (public · carnegie 16 · admit 50-79%, n=26)
-- `admit_rate` change, score 0.9: 78% (fall 2022) → 69% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.42 covers only fall 2024 to fall 2025 (n=37)
-- `sat_submit` change, score 0.7: 23% (fall 2022) → 16% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.69 covers only fall 2024 to fall 2025 (n=35)
-- `net_price` level, score 0.6779999999999999: $23,322 (2022–23); level z 1.13 (public · carnegie 16 · admit 50-79%, n=25)
+- `admit_rate` change, score 1.23: 78% (fall 2022) → 69% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.42 covers only fall 2024 to fall 2025 (n=37)
+- `sat_submit` change, score 1.12: 23% (fall 2022) → 16% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.69 covers only fall 2024 to fall 2025 (n=35)
+- `earnings_10yr` level, score 0.95: $69,954 (2022–23); level z 1.59 (public · carnegie 16 · admit 50-79%, n=26)
+- `net_price` level, score 0.68: $23,322 (2022–23); level z 1.13 (public · carnegie 16 · admit 50-79%, n=25)
 
-**Writer A** — passes all checks (92 words)
+**Writer A** — passes all checks (88 words)
 
-> James Madison University admitted 69% of applicants for fall 2025, down 9 points from 78% for fall 2022, while applications rose 39% to 42,595 (Common Data Set). The share of enrolled first-years who sent SAT scores went from 23% for fall 2022 to 16% for fall 2025. The share of enrolled first-years who sent ACT scores held at 3.0% from fall 2022 to fall 2025. College Scorecard's 2022–23 release shows an average net price of $23,322 and median earnings of $69,954 10 years after entry, counting only students who received federal aid.
+> James Madison University admitted 69% of applicants for fall 2025, down 9 points from 78% for fall 2022, while applications rose 39% to 42,595 (Common Data Set). Among admitted students, 17% enrolled for fall 2025, compared with 20% for fall 2022. The share of enrolled first-years who sent SAT scores went from 23% for fall 2022 to 16% for fall 2025. College Scorecard's 2022–23 release shows an average net price of $23,322 and median earnings of $69,954 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — first try failed (scorecard_release_and_caveat, scorecard_release_and_caveat); retry passes (97 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (103 words)
 
-> Applications to James Madison University rose 39% from fall 2022 to fall 2025. The share of applicants admitted went down 9 points over that span, to 69%. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings 10 years after entry of $69,954. College Scorecard's 2022–23 release also lists an average net price of $23,322 for students who received federal aid. The share of enrolled first-years who submitted SAT scores was down 7 points from fall 2022 to fall 2025. In nominal dollars, the out-of-state sticker price rose 6% from 2022–23 to 2024–25.
-
-<details><summary>First-try violations</summary>
-
-- scorecard_release_and_caveat: Scorecard release 2022–23 not named
-- scorecard_release_and_caveat: federal-aid caveat missing
-
-</details>
+> James Madison University's share of applicants admitted fell each year, from 78% in fall 2022 to 69% in fall 2025, down 9 points. Applications rose every year, from 30,727 in fall 2022 to 42,595 in fall 2025, up 39%. The share of enrolled first-years who submitted SAT scores was 23% in fall 2022 and 16% in fall 2025. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings 10 years after entry of $69,954 and an average net price of $23,322. The share of admitted students who enrolled went from 20% in fall 2022 to 17% in fall 2025.
 
 ### University of Wisconsin-Parkside
 
@@ -356,19 +328,19 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 **Top signals**
 
+- `sat_submit` change, score 1.78: 2.0% (fall 2022) → 4.0% (fall 2024); no peer z; fixed-scale magnitude
 - `sticker_price_out_of_state` change, score 0.6: $28,450 (2022–23) → $31,777 (2024–25); peer z 0.6 over 2022–23 to 2024–25 (public · carnegie 19, n=22)
-- `act_submit` change, score 0.3: 32% (fall 2022) → 29% (fall 2024); no peer z; fixed-scale magnitude
+- `act_submit` change, score 0.35: 32% (fall 2022) → 29% (fall 2024); no peer z; fixed-scale magnitude
+- `retention` change, score 0.31: 71% (2022–23) → 69% (2024–25); no peer z; fixed-scale magnitude
 - `need_grant` steady, score 0.3: $7,602 (2022–23) → $7,602 (2023–24); held within 2%
-- `sticker_price_in_state` change, score 0.25: $20,180 (2022–23) → $22,618 (2024–25); peer z 0.25 over 2022–23 to 2024–25 (public · carnegie 19, n=22)
-- `retention` change, score 0.2: 71% (2022–23) → 69% (2024–25); no peer z; fixed-scale magnitude
 
-**Writer A** — passes all checks (98 words)
+**Writer A** — passes all checks (100 words)
 
-> The share of enrolled first-years who sent ACT scores went from 32% for fall 2022 to 29% for fall 2024. The share of first-year students who returned for a second year was 69% in the 2024–25 report, down 2 points from 71% in the 2022–23 report (Common Data Set). The in-state sticker price rose from $20,180 for 2022–23 to $22,618 for 2024–25; for out-of-state students it went from $28,450 to $31,777 (IPEDS, nominal dollars). Students receiving need-based aid got an average need-based grant of $7,602 in 2023–24, down 0% from $7,602 in 2022–23 (Common Data Set, nominal dollars).
+> At University of Wisconsin-Parkside, the share of enrolled first-years who sent SAT scores went from 2.0% for fall 2022 to 4.0% for fall 2024. The share of enrolled first-years who sent ACT scores went from 32% for fall 2022 to 29% for fall 2024. The share of first-year students who returned for a second year was 69% in the 2024–25 report, down 2 points from 71% in the 2022–23 report (Common Data Set). College Scorecard's 2022–23 release shows an average net price of $11,772 and median earnings of $51,129 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (104 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (103 words)
 
-> Out-of-state sticker price rose each year, from $28,450 in 2022–23 to $31,777 in 2024–25, up 12% in nominal dollars. In-state sticker price went from $20,180 to $22,618 over 2022–23 to 2024–25, up 12% in nominal dollars. The share of enrolled first-years who submitted ACT scores was down 3 points from fall 2022 to fall 2024, while the share who submitted SAT scores was up 2.0 points. For students receiving need-based aid, the average need-based grant was $7,602 in both 2022–23 and 2023–24, in nominal dollars. The share of first-year students who returned for a second year was down 2 points from 2022–23 to 2024–25.
+> The share of enrolled first-years who submitted SAT scores rose from 2.0% in fall 2022 to 4.0% in fall 2024. Out-of-state sticker price went up 12% in nominal dollars from 2022–23 to 2024–25. The share of enrolled first-years who submitted ACT scores was down 3 points from fall 2022 to fall 2024. The share of first-year students who returned for a second year fell 2 points between 2022–23 and 2024–25. The average need-based grant for students receiving need-based aid held at $7,602 in nominal dollars in both 2022–23 and 2023–24. In-state sticker price also rose 12% in nominal dollars from 2022–23 to 2024–25.
 
 ### Lake Superior State University
 
@@ -376,26 +348,19 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 **Top signals**
 
-- `sat_submit` change, score 1: 50% (fall 2022) → 40% (fall 2024); no peer z; fixed-scale magnitude
-- `retention` change, score 0.7: 72% (fall 2022) → 79% (fall 2024); no peer z; fixed-scale magnitude
+- `act_submit` change, score 1.78: 4.0% (fall 2022) → 2.0% (fall 2024); no peer z; fixed-scale magnitude
+- `sat_submit` change, score 1.01: 50% (fall 2022) → 40% (fall 2024); no peer z; fixed-scale magnitude
+- `retention` change, score 0.95: 72% (fall 2022) → 79% (fall 2024); no peer z; fixed-scale magnitude
 - `sticker_price_in_state` change, score 0.42: $27,694 (2022–23) → $30,019 (2024–25); no peer z; fixed-scale magnitude
 - `sticker_price_out_of_state` change, score 0.42: $27,694 (2022–23) → $30,019 (2024–25); no peer z; fixed-scale magnitude
-- `act_submit` change, score 0.2: 4.0% (fall 2022) → 2.0% (fall 2024); no peer z; fixed-scale magnitude
 
-**Writer A** — passes all checks (108 words)
+**Writer A** — passes all checks (113 words)
 
-> The share of enrolled first-years who sent SAT scores went from 50% for fall 2022 to 40% for fall 2024. The share of enrolled first-years who sent ACT scores went from 4.0% for fall 2022 to 2.0% for fall 2024. The share of first-year students who returned for a second year was 79% in fall 2024, up 7 points from 72% in fall 2022 (IPEDS). The in-state sticker price rose from $27,694 for 2022–23 to $30,019 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $12,822 and median earnings of $49,045 10 years after entry, counting only students who received federal aid.
+> At Lake Superior State University, the share of enrolled first-years who sent SAT scores went from 50% for fall 2022 to 40% for fall 2024. The share of enrolled first-years who sent ACT scores went from 4.0% for fall 2022 to 2.0% for fall 2024. The share of first-year students who returned for a second year was 79% in fall 2024, up 7 points from 72% in fall 2022 (IPEDS). The in-state sticker price rose from $27,694 for 2022–23 to $30,019 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $12,822 and median earnings of $49,045 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — first try failed (quotable_sentence, quotable_sentence); retry passes (90 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (91 words)
 
-> The share of enrolled first-years who submitted SAT scores fell each year, from 50% in fall 2022 to 40% in fall 2024. The share of first-year students who returned for a second year was up 7 points, from 72% in fall 2022 to 79% in fall 2024. In nominal dollars, both in-state sticker price and out-of-state sticker price went from $27,694 in 2022–23 to $30,019 in 2024–25, up 8%. The share of enrolled first-years who submitted ACT scores also slipped, from 4.0% in fall 2022 to 2.0% in fall 2024.
-
-<details><summary>First-try violations</summary>
-
-- quotable_sentence: no tagged value
-- quotable_sentence: no year
-
-</details>
+> The share of enrolled first-years who submitted SAT scores fell steadily, down 10 points from fall 2022 to fall 2024. The share of enrolled first-years who submitted ACT scores was down 2.0 points from fall 2022 to fall 2024. The share of first-year students who returned for a second year was 72% in fall 2022 and 79% in fall 2024. In nominal dollars, the in-state sticker price rose 8% from 2022–23 to 2024–25, reaching $30,019. The out-of-state sticker price was also $30,019 in 2024–25, up 8% in nominal dollars since 2022–23.
 
 ### Duke University
 
@@ -403,25 +368,19 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 **Top signals**
 
+- `retention` change, score 1.04: 98% (2023–24) → 97% (2025–26); no peer z; fixed-scale magnitude
 - `applicants` change, score 0.99: 46,366 (fall 2023) → 55,541 (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.68 covers only fall 2024 to fall 2025 (n=24)
+- `admit_rate` change, score 0.69: 6.8% (fall 2023) → 5.2% (fall 2025); fixed-scale magnitude of the narrated change; peer z -1.05 covers only fall 2024 to fall 2025 (n=24)
 - `need_grant` change, score 0.56: $70,439 (2024–25) → $76,455 (2025–26); peer z 0.56 over 2024–25 to 2025–26 (private · carnegie 15, n=26)
-- `enrolled_share` change, score 0.5: 55% (fall 2023) → 60% (fall 2025); fixed-scale magnitude of the narrated change; peer z 1.04 covers only fall 2024 to fall 2025 (n=24)
-- `net_price` level, score 0.348: $29,612 (2022–23); level z 0.58 (private · carnegie 15 · admit under 15%, n=27)
-- `act_submit` change, score 0.3: 30% (fall 2023) → 27% (fall 2025); fixed-scale magnitude of the narrated change; peer z -1.49 covers only fall 2024 to fall 2025 (n=21)
+- `enrolled_share` change, score 0.48: 55% (fall 2023) → 60% (fall 2025); fixed-scale magnitude of the narrated change; peer z 1.04 covers only fall 2024 to fall 2025 (n=24)
 
-**Writer A** — passes all checks (91 words)
+**Writer A** — passes all checks (106 words)
 
-> Duke University admitted 5.2% of applicants for fall 2025, down 1.6 points from 6.8% for fall 2023, while applications rose 20% to 55,541 (Common Data Set). Among admitted students, 60% enrolled for fall 2025, compared with 55% for fall 2023. Students receiving need-based aid got an average need-based grant of $76,455 in 2025–26, up 9% from $70,439 in 2024–25 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $29,612 and median earnings of $97,800 10 years after entry, counting only students who received federal aid.
+> Duke University admitted 5.2% of applicants for fall 2025, down 1.6 points from 6.8% for fall 2023, while applications rose 20% to 55,541 (Common Data Set). The share of first-year students who returned for a second year was 97% in the 2025–26 report, down 1 point from 98% in the 2023–24 report (Common Data Set). Students receiving need-based aid got an average need-based grant of $76,455 in 2025–26, up 9% from $70,439 in 2024–25 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $29,612 and median earnings of $97,800 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — first try failed (scorecard_release_and_caveat); retry passes (95 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (106 words)
 
-> Duke's Common Data Set shows applications up 20% from fall 2023 to fall 2025, rising each year. In the Common Data Set for 2024–25 to 2025–26, the average need-based grant for students receiving need-based aid increased 9% in nominal dollars. The Common Data Set also shows the share of admitted students who enrolled up 5 points from fall 2023 to fall 2025. College Scorecard's 2022–23 release, counting only students who received federal aid, lists an average net price of $29,612. The share of applicants admitted went down 1.6 points from fall 2023 to fall 2025.
-
-<details><summary>First-try violations</summary>
-
-- scorecard_release_and_caveat: federal-aid caveat missing
-
-</details>
+> The share of applicants admitted to Duke University fell steadily, from 6.8% in fall 2023 to 5.2% in fall 2025. The share of first-year students who returned for a second year was 98% in 2023–24 and 97% in 2025–26. Applications rose 20% from fall 2023 to fall 2025. For students receiving need-based aid, the average need-based grant rose from $70,439 in 2024–25 to $76,455 in 2025–26 in nominal dollars. The share of admitted students who enrolled was up 5 points from fall 2023 to fall 2025. The share of enrolled first-years who submitted ACT scores went from 30% in fall 2023 to 27% in fall 2025.
 
 ### Vanderbilt University
 
@@ -430,18 +389,18 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 **Top signals**
 
 - `enrolled_share` change, score 1.37: 61% (fall 2024) → 63% (fall 2025); peer z 1.37 over fall 2024 to fall 2025 (private · carnegie 15 · admit under 15%, n=24)
+- `admit_rate` change, score 1.06: 5.9% (fall 2024) → 5.4% (fall 2025); peer z -1.06 over fall 2024 to fall 2025 (private · carnegie 15 · admit under 15%, n=24)
 - `sticker_price` change, score 0.8: $84,412 (2022–23) → $94,142 (2024–25); peer z 0.8 over 2022–23 to 2024–25 (private · carnegie 15 · admit under 15%, n=27)
-- `net_price` level, score 0.582: $15,846 (2022–23); level z -0.97 (private · carnegie 15 · admit under 15%, n=27)
+- `net_price` level, score 0.58: $15,846 (2022–23); level z -0.97 (private · carnegie 15 · admit under 15%, n=27)
 - `applicants` change, score 0.56: 45,409 (fall 2024) → 48,196 (fall 2025); peer z 0.56 over fall 2024 to fall 2025 (private · carnegie 15 · admit under 15%, n=24)
-- `admit_rate` steady, score 0.3: 5.9% (fall 2024) → 5.4% (fall 2025); held within 1 point
 
 **Writer A** — passes all checks (83 words)
 
 > Vanderbilt University admitted 5.4% of applicants for fall 2025, down 0.5 points from 5.9% for fall 2024, while applications rose 6% to 48,196 (Common Data Set). Among admitted students, 63% enrolled for fall 2025, compared with 61% for fall 2024. The published sticker price rose from $84,412 for 2022–23 to $94,142 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $15,846 and median earnings of $91,565 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (96 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (99 words)
 
-> Vanderbilt University's share of applicants admitted was 5.4% in fall 2025, down 0.5 points from fall 2024. The share of admitted students who enrolled rose 2 points to 63% in fall 2025. According to IPEDS, the published sticker price rose each year from 2022–23 to 2024–25, up 12% in nominal dollars. College Scorecard's 2022–23 release lists an average net price of $15,846, counting only students who received federal aid. Applications grew 6% in fall 2025. The share of first-year students who returned for a second year was 96% in fall 2022, fall 2023 and fall 2024.
+> From fall 2024 to fall 2025, the share of applicants admitted fell 0.5 points to 5.4%. The share of admitted students who enrolled rose from 61% in fall 2024 to 63% in fall 2025. The published sticker price increased every year, up 12% in nominal dollars from 2022–23 to 2024–25. College Scorecard's 2022–23 release shows an average net price of $15,846, counting only students who received federal aid. Applications were up 6% from fall 2024 to fall 2025. The share of first-year students who returned for a second year held at 96% in both fall 2022 and fall 2024.
 
 ### Northwestern University
 
@@ -450,16 +409,16 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 **Top signals**
 
 - `sticker_price` change, score 1.58: $89,394 (2022–23) → $94,878 (2024–25); peer z -1.58 over 2022–23 to 2024–25 (private · carnegie 15 · admit under 15%, n=27)
-- `act_submit` change, score 0.6: 31% (fall 2022) → 25% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.5 covers only fall 2024 to fall 2025 (n=21)
+- `act_submit` change, score 0.75: 31% (fall 2022) → 25% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.5 covers only fall 2024 to fall 2025 (n=21)
 - `net_price` level, score 0.33: $29,167 (2022–23); level z 0.55 (private · carnegie 15 · admit under 15%, n=27)
-- `earnings_10yr` level, score 0.306: $89,363 (2022–23); level z -0.51 (private · carnegie 15 · admit under 15%, n=27)
+- `earnings_10yr` level, score 0.31: $89,363 (2022–23); level z -0.51 (private · carnegie 15 · admit under 15%, n=27)
 - `admit_rate` steady, score 0.3: 7.2% (fall 2022) → 7.5% (fall 2025); held within 1 point
 
 **Writer A** — passes all checks (112 words)
 
 > Northwestern University admitted 7.5% of applicants for fall 2025, up 0.3 points from 7.2% for fall 2022, while applications rose 3% to 52,648 (Common Data Set). The share of enrolled first-years who sent ACT scores went from 31% for fall 2022 to 25% for fall 2025. First-year students returned for a second year at 98% in the 2025–26 report, the same as in the 2022–23 report (Common Data Set). The published sticker price rose from $89,394 for 2022–23 to $94,878 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $29,167 and median earnings of $89,363 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — first try failed (year_in_fact_range, scorecard_release_and_caveat, scorecard_release_and_caveat); retry passes (82 words)
+**Writer B** (round 1 draft kept (ranked signals unchanged), original prompt): first try failed (year_in_fact_range, scorecard_release_and_caveat, scorecard_release_and_caveat); retry passes at generation; passes the current checks (82 words)
 
 > The share of applicants admitted was up 0.3 points, from 7.2% in fall 2022 to 7.5% in fall 2025. Published sticker price rose each year in nominal dollars, from $89,394 in 2022–23 to $94,878 in 2024–25. The share of enrolled first-years who submitted ACT scores went down 6 points between fall 2022 and fall 2025. College Scorecard's 2022–23 release, counting only students who received federal aid, lists an average net price of $29,167 and median earnings 10 years after entry of $89,363.
 
@@ -477,19 +436,19 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 **Top signals**
 
+- `act_submit` change, score 1.19: 18% (fall 2022) → 12% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.28 covers only fall 2024 to fall 2025 (n=60)
 - `applicants` change, score 0.85: 10,666 (fall 2022) → 12,470 (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.4 covers only fall 2024 to fall 2025 (n=66)
-- `enrolled_share` change, score 0.8: 55% (fall 2022) → 47% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.52 covers only fall 2024 to fall 2025 (n=65)
-- `net_price` level, score 0.768: $19,285 (2022–23); level z -1.28 (private · carnegie 21, n=117)
-- `act_submit` change, score 0.6: 18% (fall 2022) → 12% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.28 covers only fall 2024 to fall 2025 (n=60)
-- `earnings_10yr` level, score 0.528: $77,779 (2022–23); level z 0.88 (private · carnegie 21, n=116)
+- `enrolled_share` change, score 0.79: 55% (fall 2022) → 47% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.52 covers only fall 2024 to fall 2025 (n=65)
+- `net_price` level, score 0.77: $19,285 (2022–23); level z -1.28 (private · carnegie 21, n=117)
+- `retention` change, score 0.58: 96% (2023–24) → 95% (2025–26); no peer z; fixed-scale magnitude
 
 **Writer A** — passes all checks (87 words)
 
 > Pomona College admitted 7.1% of applicants for fall 2025, up 0.1 points from 7.0% for fall 2022, while applications rose 17% to 12,470 (Common Data Set). Among admitted students, 47% enrolled for fall 2025, compared with 55% for fall 2022. The share of enrolled first-years who sent ACT scores went from 18% for fall 2022 to 12% for fall 2025. College Scorecard's 2022–23 release shows an average net price of $19,285 and median earnings of $77,779 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (93 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (116 words)
 
-> The share of applicants admitted rose 0.1 points, from 7.0% in fall 2022 to 7.1% in fall 2025. Applications grew each year, up 17% to 12,470 in fall 2025. The share of admitted students who enrolled fell 8 points, ending at 47% in fall 2025. College Scorecard's 2022–23 release, which counts only students who received federal aid, lists an average net price of $19,285 and median earnings of $77,779 after entry. The share of enrolled first-years who submitted ACT scores declined every year, from 18% in fall 2022 to 12% in fall 2025.
+> The share of applicants admitted edged up 0.1 points, from 7.0% in fall 2022 to 7.1% in fall 2025. The share of enrolled first-years who submitted ACT scores fell each year, from 18% in fall 2022 to 12% in fall 2025. Applications rose every year, up 17% from fall 2022 to fall 2025. The share of admitted students who enrolled went from 55% in fall 2022 to 47% in fall 2025. The share of first-year students who returned for a second year was 96% in 2023–24 and 95% in 2025–26. College Scorecard's 2022–23 release, counting only students who received federal aid, shows average net price at $19,285 and median earnings 10 years after entry at $77,779.
 
 ### Grinnell College
 
@@ -497,19 +456,19 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 
 **Top signals**
 
-- `enrolled_share` change, score 1: 41% (fall 2022) → 31% (fall 2024); no peer z; fixed-scale magnitude
-- `net_price` level, score 0.9839999999999999: $17,648 (2022–23); level z -1.64 (private · carnegie 21, n=117)
-- `act_submit` change, score 0.6: 27% (fall 2022) → 21% (fall 2024); no peer z; fixed-scale magnitude
-- `admit_rate` change, score 0.4: 11% (fall 2022) → 15% (fall 2024); no peer z; fixed-scale magnitude
+- `enrolled_share` change, score 1.06: 41% (fall 2022) → 31% (fall 2024); no peer z; fixed-scale magnitude
+- `net_price` level, score 0.98: $17,648 (2022–23); level z -1.64 (private · carnegie 21, n=117)
+- `admit_rate` change, score 0.85: 11% (fall 2022) → 15% (fall 2024); no peer z; fixed-scale magnitude
+- `act_submit` change, score 0.83: 27% (fall 2022) → 21% (fall 2024); no peer z; fixed-scale magnitude
 - `sticker_price` change, score 0.38: $79,628 (2022–23) → $87,598 (2024–25); peer z 0.38 over 2022–23 to 2024–25 (private · carnegie 21, n=118)
 
 **Writer A** — passes all checks (103 words)
 
 > Grinnell College admitted 15% of applicants for fall 2024, up 4 points from 11% for fall 2022, while applications fell 2% to 9,758 (Common Data Set). Among admitted students, 31% enrolled for fall 2024, compared with 41% for fall 2022. The share of enrolled first-years who sent ACT scores went from 27% for fall 2022 to 21% for fall 2024. The published sticker price rose from $79,628 for 2022–23 to $87,598 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $17,648 and median earnings of $62,830 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (96 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (111 words)
 
-> At Grinnell College, the share of applicants admitted rose 4 points from fall 2022 to fall 2024, reaching 15%. The share of admitted students who enrolled fell steadily, down 10 points to 31%. College Scorecard's 2022–23 release lists an average net price of $17,648, counting only students who received federal aid. The share of enrolled first-years who submitted ACT scores was down 6 points from fall 2022 to fall 2024. Published sticker price rose 10% in nominal dollars from 2022–23 to 2024–25. The share of first-year students who returned for a second year held at 93%.
+> The share of applicants admitted rose 4 points, from 11% in fall 2022 to 15% in fall 2024. The share of admitted students who enrolled fell 10 points, from 41% in fall 2022 to 31% in fall 2024. College Scorecard's 2022–23 release lists an average net price of $17,648, counting only students who received federal aid. The share of enrolled first-years who submitted ACT scores fell 6 points between fall 2022 and fall 2024. Published sticker price was up 10% in nominal dollars from 2022–23 to 2024–25, when it reached $87,598. The share of first-year students who returned for a second year was 93% in both fall 2022 and fall 2024.
 
 ### Wabash College
 
@@ -518,24 +477,18 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 **Top signals**
 
 - `applicants` change, score 1.52: 1,914 (fall 2022) → 2,496 (fall 2025); fixed-scale magnitude of the narrated change; peer z 1.03 covers only fall 2024 to fall 2025 (n=22)
-- `sat_submit` change, score 1.1: 52% (fall 2022) → 41% (fall 2025); fixed-scale magnitude of the narrated change; peer z -1.08 covers only fall 2024 to fall 2025 (n=22)
+- `sat_submit` change, score 1.15: 52% (fall 2022) → 41% (fall 2025); fixed-scale magnitude of the narrated change; peer z -1.08 covers only fall 2024 to fall 2025 (n=22)
 - `need_grant` change, score 0.99: $39,846 (2023–24) → $47,705 (2025–26); no peer z; fixed-scale magnitude
-- `earnings_10yr` level, score 0.732: $69,952 (2022–23); level z 1.22 (private · carnegie 21 · admit 50-79%, n=47)
-- `admit_rate` change, score 0.4: 61% (fall 2022) → 57% (fall 2025); fixed-scale magnitude of the narrated change; peer z -0.87 covers only fall 2024 to fall 2025 (n=22)
+- `act_submit` change, score 0.73: 13% (fall 2022) → 10% (fall 2025); fixed-scale magnitude of the narrated change; peer z 0.23 covers only fall 2024 to fall 2025 (n=20)
+- `earnings_10yr` level, score 0.73: $69,952 (2022–23); level z 1.22 (private · carnegie 21 · admit 50-79%, n=47)
 
 **Writer A** — passes all checks (97 words)
 
 > Wabash College admitted 57% of applicants for fall 2025, down 4 points from 61% for fall 2022, while applications rose 30% to 2,496 (Common Data Set). The share of enrolled first-years who sent SAT scores went from 52% for fall 2022 to 41% for fall 2025. Students receiving need-based aid got an average need-based grant of $47,705 in 2025–26, up 20% from $39,846 in 2023–24 (Common Data Set, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $24,336 and median earnings of $69,952 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — first try failed (scorecard_release_and_caveat); retry passes (88 words)
+**Writer B** (round 2, revised prompt): passes all checks on the first try at generation; passes the current checks (104 words)
 
-> At Wabash College, the share of applicants admitted went from 61% in fall 2022 to 57% in fall 2025, down 4 points. Applications rose 30% from fall 2022 to fall 2025. The share of enrolled first-years who submitted SAT scores was down 11 points, reaching 41% in fall 2025. For students receiving need-based aid, the average need-based grant grew 20% in nominal dollars from 2023–24 to 2025–26. College Scorecard's 2022–23 release, which counts only students who received federal aid, lists median earnings 10 years after entry at $69,952.
-
-<details><summary>First-try violations</summary>
-
-- scorecard_release_and_caveat: federal-aid caveat missing
-
-</details>
+> Wabash College's share of applicants admitted fell 4 points, from 61% in fall 2022 to 57% in fall 2025. Applications rose 30% between fall 2022 and fall 2025. The share of enrolled first-years who submitted SAT scores was down 11 points from fall 2022 to fall 2025. For students receiving need-based aid, the average need-based grant went up 20% in nominal dollars from 2023–24 to 2025–26. The share of enrolled first-years who submitted ACT scores fell 3 points from fall 2022 to fall 2025. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings 10 years after entry of $69,952.
 
 ## Open questions: measurements
 
@@ -556,10 +509,9 @@ Outcomes of the spike's gates over every CDS school's 2024-25 and later extract 
 | c9_act_submit | ambiguous_one | 30 |
 | c9_act_submit | disagrees_with_submitter_count | 24 |
 | c9_act_submit | submitter_count_malformed | 1 |
-| c9_sat_range | ok | 619 |
-| c9_sat_range | sat_range_out_of_bounds | 137 |
-| c9_act_range | ok | 754 |
-| c9_act_range | act_range_out_of_bounds | 35 |
+| c9_sat_range | ok | 756 |
+| c9_act_range | ok | 785 |
+| c9_act_range | act_range_out_of_bounds | 4 |
 | b22 | ok | 546 |
 | b22 | fraction_form | 59 |
 | b22 | implausible_retention | 4 |
@@ -569,10 +521,9 @@ Outcomes of the spike's gates over every CDS school's 2024-25 and later extract 
 
 Real rejected cells (first three per reason, corpus, raw values as stored):
 
-- `c9_sat_range:sat_range_out_of_bounds`: 2025-26 1098-1280; 2025-26 1155-1360; 2024-25 1165-1355
 - `c9_act_submit:disagrees_with_submitter_count`: 2024-25 C.902=0.44 C.904=1 enrolled=226; 2025-26 C.902=0.34 C.904=3 enrolled=909; 2025-26 C.902=0.5 C.904=8 enrolled=2041
-- `c9_act_range:act_range_out_of_bounds`: 2025-26 21.25-28; 2024-25 0-21; 2024-25 23.5-30
 - `c9_sat_submit:ambiguous_one`: 2025-26 C.901=1 C.903=21 enrolled=1847; 2024-25 C.901=1 C.903=9 enrolled=1018; 2025-26 C.901=1 C.903=2 enrolled=344
+- `c9_act_range:act_range_out_of_bounds`: 2024-25 0-21; 2025-26 0-0; 2024-25 0-0
 - `c9_act_submit:ambiguous_one`: 2025-26 C.902=1 C.904=21 enrolled=3720; 2025-26 C.902=1 C.904=20 enrolled=1591; 2025-26 C.902=1 C.904=8 enrolled=1366
 - `c9_sat_submit:disagrees_with_submitter_count`: 2025-26 C.901=72 C.903=434 enrolled=513; 2025-26 C.901=30 C.903=227 enrolled=603; 2025-26 C.901=8 C.903=532 enrolled=4452
 - `c9_sat_submit:submitter_count_malformed`: 2025-26 C.901=86 C.903=57.3 enrolled=151; 2024-25 C.901=0.0925 C.903=0.0026
@@ -580,14 +531,12 @@ Real rejected cells (first three per reason, corpus, raw values as stored):
 - `c9_act_submit:submitter_count_malformed`: 2024-25 C.902=0.0432 C.904=0.0005
 - `b22:out_of_range`: 2025-26 B.2201=null B.2202=null B.2203=1083
 - `b22:implausible_retention`: 2024-25 B.2201=27; 2024-25 B.2201=38; 2024-25 B.2201=0
+- `h211:grant_out_of_range`: 2025-26 H.211=306628
 
 Cohort rejections and flags:
 
 | School | Metric | Year | Outcome | Raw |
 | --- | --- | --- | --- | --- |
-| Earlham College | c9_sat_range | 2025-26 | sat_range_out_of_bounds | 1075-1268 |
-| Earlham College | c9_sat_range | 2024-25 | sat_range_out_of_bounds | 1125-1285 |
-| Earlham College | c9_sat_range | 2023-24 | sat_range_out_of_bounds | 1200-1325 |
 | Earlham College | c9 | 2022-23 | unknown_template |  |
 | Earlham College | b22 | 2022-23 | unknown_template |  |
 | Earlham College | h211 | 2022-23 | unknown_template |  |
@@ -609,20 +558,12 @@ Cohort rejections and flags:
 | Purdue University | b22 | 2019-20 | unknown_template |  |
 | Purdue University | h211 | 2019-20 | unknown_template |  |
 | Fairleigh Dickinson University-Metropolitan Campus | c9_act_submit | 2023-24 | ambiguous_one | C.902=1 C.904=7 |
-| Fairleigh Dickinson University-Metropolitan Campus | c9_sat_range | 2022-23 | sat_range_out_of_bounds | 987.5-1272.5 |
-| Fairleigh Dickinson University-Metropolitan Campus | c9_act_range | 2022-23 | act_range_out_of_bounds | 19.5-27 |
-| Fairleigh Dickinson University-Metropolitan Campus | c9_sat_range | 2021-22 | sat_range_out_of_bounds | 1023-1228 |
-| Ramapo College of New Jersey | c9_sat_range | 2025-26 | sat_range_out_of_bounds | 1145-1280 |
 | Ramapo College of New Jersey | c9_act_submit | 2024-25 | ambiguous_one | C.902=1 C.904=14 enrolled=1078 |
-| Ramapo College of New Jersey | c9_act_range | 2023-24 | act_range_out_of_bounds | 20.75-27 |
-| Ramapo College of New Jersey | c9_act_range | 2022-23 | act_range_out_of_bounds | 20.5-28 |
 | Ramapo College of New Jersey | c9_sat_submit | 2021-22 | disagrees_with_submitter_count | C.901=0 C.903=272 enrolled=878 |
 | Ramapo College of New Jersey | c9_sat_submit | 2019-20 | disagrees_with_submitter_count | C.901=91.1 C.903=9 enrolled=1003 |
 | Ramapo College of New Jersey | c9_act_submit | 2019-20 | disagrees_with_submitter_count | C.902=18.4 C.904=9 enrolled=1003 |
 | University of California, Berkeley | b22 | 2025-26 | fraction_form | B.2201=6260 B.2202=6074 B.2203=0.9703 |
 | University of Wisconsin-Parkside | c9_sat_submit | 2023-24 | ambiguous_one | C.901=1 C.903=8 |
-| University of Wisconsin-Parkside | c9_sat_range | 2021-22 | sat_range_out_of_bounds | 910-1158 |
-| Lake Superior State University | c9_sat_range | 2022-23 | sat_range_out_of_bounds | 930-1147 |
 | Vanderbilt University | c9_sat_submit | 2025-26 | fraction_form | C.901=0.24 C.903=395 enrolled=1635 |
 | Vanderbilt University | c9_act_submit | 2025-26 | fraction_form | C.902=0.28 C.904=453 enrolled=1635 |
 | Vanderbilt University | c9_sat_submit | 2024-25 | fraction_form | C.901=0.274 C.903=447 enrolled=1630 |
@@ -643,14 +584,9 @@ Cohort rejections and flags:
 | Vanderbilt University | h211 | 2019-20 | unknown_template |  |
 | Wabash College | c9_sat_submit | 2025-26 | fraction_form | C.901=0.405 C.903=107 enrolled=264 |
 | Wabash College | c9_act_submit | 2025-26 | fraction_form | C.902=0.102 C.904=27 enrolled=264 |
-| Wabash College | c9_sat_range | 2025-26 | sat_range_out_of_bounds | 1130-1335 |
-| Wabash College | c9_act_range | 2025-26 | act_range_out_of_bounds | 24-29.5 |
 | Wabash College | b22 | 2025-26 | fraction_form | B.2201=null B.2202=null B.2203=0.8398 |
 | Wabash College | c9_sat_submit | 2024-25 | fraction_form | C.901=0.523 C.903=134 enrolled=256 |
 | Wabash College | c9_act_submit | 2024-25 | fraction_form | C.902=0.074 C.904=19 enrolled=256 |
-| Wabash College | c9_sat_range | 2024-25 | sat_range_out_of_bounds | 1070-1267.5 |
-| Wabash College | c9_act_range | 2023-24 | act_range_out_of_bounds | 23.75-29 |
-| Wabash College | c9_act_range | 2022-23 | act_range_out_of_bounds | 22.25-29.75 |
 | Wabash College | c9 | 2020-21 | unknown_template |  |
 | Wabash College | b22 | 2020-21 | unknown_template |  |
 | Wabash College | h211 | 2020-21 | unknown_template |  |
@@ -665,7 +601,7 @@ Corpus (cds_fields reading, 2024-25 onward, no markdown):
 | Outcome | School-years |
 | --- | --- |
 | excluded_by_history:no extract | 2337 |
-| shown:unchanged | 811 |
+| shown:unchanged | 812 |
 | shown:pilot_resolver | 72 |
 | shown:no_resolver_keep_projection | 27 |
 | excluded_by_history:no reliable applicant count | 11 |
@@ -675,7 +611,7 @@ Corpus (cds_fields reading, 2024-25 onward, no markdown):
 | shown:ipeds_keep_projection_closer | 3 |
 | excluded_by_history:admitted exceeds applied | 3 |
 | suppressed_by_gate:ipeds_suppress | 2 |
-| suppressed_by_gate:insane_suppress | 2 |
+| suppressed_by_gate:insane_suppress | 1 |
 | suppressed_by_gate:no_ipeds_suppress | 1 |
 
 ### Pre-2020 anchor (2019-20) vs fall-2022 baseline
@@ -707,10 +643,11 @@ A gated fall 2019 (2019-20) C1 year is available for **5 of 20** schools; a gate
 
 ### Nine candidate cells for an eight-cell band
 
-14 of 20 schools have all nine candidate cells. Candidate tie-breakers, written down before running: **R1** drop median earnings (level-only, oldest federal release, federal-aid recipients only); **R2** drop the test-score cell whose submit share is lower in the latest year; **R3** drop the cell with the smallest |peer z| (least news).
+15 of 20 schools have all nine candidate cells. Candidate tie-breakers, written down before running: **R1** drop median earnings (level-only, oldest federal release, federal-aid recipients only); **R2** drop the test-score cell whose submit share is lower in the latest year; **R3** drop the cell with the smallest |peer z| (least news).
 
 | School | Cells | R1 drops | R2 drops | R3 drops |
 | --- | --- | --- | --- | --- |
+| Earlham College | 9 | earnings_10yr | act_range | need_grant (\|z\| 0.08; 1 cells without z) |
 | University of North Carolina at Chapel Hill | 9 | earnings_10yr | sat_range | admit_rate (\|z\| 0.07; 2 cells without z) |
 | Fairleigh Dickinson University-Metropolitan Campus | 9 | earnings_10yr | act_range | sticker_price (\|z\| 0.08; 6 cells without z) |
 | Ramapo College of New Jersey | 9 | earnings_10yr | act_range | admit_rate (\|z\| 0.03; 3 cells without z) |
@@ -726,7 +663,7 @@ A gated fall 2019 (2019-20) C1 year is available for **5 of 20** schools; a gate
 | Grinnell College | 9 | earnings_10yr | act_range | earnings_10yr (\|z\| 0.14; 5 cells without z) |
 | Wabash College | 9 | earnings_10yr | act_range | enrolled_share (\|z\| 0.07; 2 cells without z) |
 
-Cells per school: 9 cells: 14; 8 cells: 3; 7 cells: 2; 4 cells: 1.
+Cells per school: 9 cells: 15; 8 cells: 2; 7 cells: 2; 4 cells: 1.
 
 ### Public sticker price: in-state and out-of-state
 
@@ -750,22 +687,19 @@ PRD 041 asks for a second source or operator sign-off before a paragraph narrate
 | School | Fact | Step |
 | --- | --- | --- |
 | Harvard University | sat_submit | fall 2024 54% -> fall 2025 79% |
-| Lake Superior State University | admit_rate | fall 2023 68% -> fall 2025 100% |
+| Lake Superior State University | admit_rate | fall 2023 68% -> fall 2024 100% |
 | Lake Superior State University | applicants | same C1 rows as admit_rate |
 | Lake Superior State University | enrolled_share | same C1 rows as admit_rate |
 
 ### Peer z-scores: coverage
 
-Of 142 trend facts with a change, 105 got a peer z, but for 63 of those the peer window is shorter than the change the paragraph narrates (CDS peers exist only for 2024-25 → 2025-26), so ranking used the fixed-scale magnitude instead; 42 were ranked on a z over the narrated window. Of the 105, 48 used the control + Carnegie fallback.31 had no comparable peer window (the school lacks one of the window's two years) and 6 had fewer than 20 peers even after fallback. Peer windows: `cds:admit_rate` 2024→2025, `cds:applicants` 2024→2025, `cds:enrolled_share` 2024→2025, `cds:sat_submit` 2024→2025, `cds:act_submit` 2024→2025, `cds:retention` 2024→2025, `cds:need_grant` 2024→2025, `ipeds:retention` 2022→2024, `ipeds:sticker_price` 2022→2024, `ipeds:sticker_price_in_state` 2022→2024, `ipeds:sticker_price_out_of_state` 2022→2024. Peer schools: 718.
+Of 142 trend facts with a change, 105 got a peer z, but for 63 of those the peer window is shorter than the change the paragraph narrates (CDS peers exist only for 2024-25 → 2025-26), so ranking used the fixed-scale magnitude instead; 42 were ranked on a z over the narrated window. Of the 105, 48 used the control + Carnegie fallback. 28 had no comparable peer window (the school lacks one of the window's two years) and 9 had fewer than 20 peers even after fallback. Peer windows: `cds:admit_rate` 2024→2025, `cds:applicants` 2024→2025, `cds:enrolled_share` 2024→2025, `cds:sat_submit` 2024→2025, `cds:act_submit` 2024→2025, `cds:retention` 2024→2025, `cds:need_grant` 2024→2025, `ipeds:retention` 2022→2024, `ipeds:sticker_price` 2022→2024, `ipeds:sticker_price_in_state` 2022→2024, `ipeds:sticker_price_out_of_state` 2022→2024. Peer schools: 718.
 
 ### Parity checks
 
 **Same gate, two readings.** The cohort reads C1 from the artifacts (values + markdown + LLM fallback merge, as `fetchExtract` does); corpus peers read the same fields from `cds_fields` (no markdown). Both go through `acceptance-history.ts` and `c1-hub-gate.ts`.
 
 35 of 35 school-years agree exactly (applied/admitted/enrolled or suppression reason).
-
-| School | Year | Artifact reading | cds_fields reading |  |
-| --- | --- | --- | --- | --- |
 
 **Latest gated year vs the public facts API** (`/api/schools/{id}/facts`, which serves the projected browser row):
 
@@ -800,19 +734,41 @@ Of 142 trend facts with a change, 105 got a peer z, but for 63 of those the peer
 
 **Per-year gating.** The hub gates only its latest year. For trends the spike gates every year the same way: the PRD 031 history reading is the resolver (null when it came from the projection), the browser row is the projection (2024-25 on), and IPEDS admissions for the same fall (else the fall before) is the corroboration. `ipedsAdmissions()` takes the first row per field, so it is handed one IPEDS year at a time; passing every year would silently corroborate against the oldest. A year the history reader rejects is `excluded_by_history`; a year it reads but the gate withholds is `suppressed_by_gate`. Both become gaps, never interpolated.
 
-**Windows.** Fall 2022 (2022-23 CDS) onward; fall 2021 is never an anchor. CDS C1 and C9 are labeled by fall, B22 and H.211 by CDS year, IPEDS prices by academic year (IPEDS ends a year before CDS), IPEDS retention by fall, Scorecard by release. A trend needs two points for a change and three for a sparkline; `monotonic` needs three consecutive, gap-free points in one direction. Changes are computed from the rounded displays, so "31% to 24%, down 7 points" always adds up.
+**Windows.** Fall 2022 (2022-23 CDS) onward; fall 2021 is never an anchor. CDS C1 and C9 are labeled by fall, B22 and H.211 by CDS year, IPEDS prices by academic year (IPEDS ends a year before CDS), IPEDS retention by fall, Scorecard by release. A trend needs two points for a change and three for a sparkline. `monotonic` needs three consecutive, gap-free points that move in one direction as displayed, so a rounded 71%, 71%, 69% is not monotonic. Changes are computed from the rounded displays, so "31% to 24%, down 7 points" always adds up.
 
-**Peers.** Bucket = control + Carnegie Basic (Scorecard) + admit band from the latest IPEDS admit rate (under 15%, 15-49%, 50-79%, 80%+, open admission); at least 20 peers excluding the school, else control + Carnegie, else no z. Change on logit scale for rates and log scale for counts and dollars. Comparable windows mean the same two years for every peer. `cds_fields` holds only 2024-25 onward, so CDS facts are compared on the 2024-25 → 2025-26 step and IPEDS facts on fall 2022 → fall 2024 (2022-23 → 2024-25 for prices). Peer CDS values come from `cds_fields` through the same history and gate code, without the markdown (see parity table).
+**Peers.** Bucket = control + Carnegie Basic (Scorecard) + admit band from the latest IPEDS admit rate (under 15%, 15-49%, 50-79%, 80%+, open admission); at least 20 peers excluding the school, else control + Carnegie, else no z. Change on logit scale for rates and log scale for counts and dollars. Comparable windows mean the same two years for every peer. `cds_fields` holds only 2024-25 onward, so CDS facts are compared on the 2024-25 → 2025-26 step and IPEDS facts on fall 2022 → fall 2024 (2022-23 → 2024-25 for prices). Peer CDS values come from `cds_fields` through the same history and gate code, without the markdown (see parity table). Campuses that `campus-filings.ts` marks `not_included` contribute no CDS series. IPEDS admission counts come from the same fall, else the fall before. The institution attributes (sector, degree-granting status, open admission) come from the same year, else the latest year, so a year without counts keeps its administrative-unit and open-admission flags.
+
+**Ranking.** Score is |peer z| when the peer window is the narrated window. Otherwise it is a fixed-scale magnitude, halved: rates on the logit scale (0.2 = 1.0, about 5 points near 50%), counts and dollars on 10% = 1.0. A fact is "steady" when it rounds to no change, or when a rate moved under 1 point and under 0.1 on the logit scale (counts and dollars: under 2%), and no narrated-window peer z reaches 0.75. Round 1 tested only the 1-point rule, ahead of the peer z, which demoted Vanderbilt's 5.9% to 5.4% (z −1.06) to "steady".
 
 **Gates proposed for B22, C9 and H.211** (the spike's implementation in `factsheet.ts`; numbers in the gate table above):
 - *Template first.* Read a cell only when `c1TemplateForArtifact` resolves the extract's numbering; the same rule C1 uses.
-- *C9 submit shares (C.901, C.902).* 1 to 100 is a percent; a value strictly between 0 and 1 is a fraction and is multiplied by 100; exactly 1 is ambiguous and rejected; outside 0 to 100 is rejected. Then the printed submitter count (C.903 SAT, C.904 ACT) must be a whole number, and when the year's C1 enrolled count is shown, count ÷ enrolled must be within 3 points of the share. SAT and ACT are never added. SAT 25th/75th must be 400 to 1600 in steps of 10 and ordered; ACT 1 to 36, whole numbers, ordered.
+- *C9 submit shares (C.901, C.902).* 1 to 100 is a percent; a value strictly between 0 and 1 is a fraction and is multiplied by 100; exactly 1 is ambiguous and rejected; outside 0 to 100 is rejected. Then the printed submitter count (C.903 SAT, C.904 ACT) must be a whole number, and when the year's C1 enrolled count is shown, count ÷ enrolled must be within 3 points of the share. SAT and ACT are never added. SAT 25th/75th must be within 400 to 1600 and ordered; ACT within 1 to 36 and ordered. These are the same bounds as `web/src/lib/school-summary.ts`. Interpolated quartiles such as 1075–1268 or 23.5 are valid. Round 1 also required SAT multiples of 10 and whole-number ACT scores; that wrongly rejected 137 corpus SAT rows, including Earlham's, and was dropped after review.
 - *B22 retention.* The 2025-26 template splits B22 into cohort (B.2201), returned (B.2202) and percent (B.2203). Read B.2203, else B.2202 ÷ B.2201; on 2023-24 and 2024-25 numbering read B.2201 as the percent. Reject anything outside 40% to 100%. Prefer CDS when it has two or more window years, else IPEDS; never join the two in one line.
 - *H.211.* Dollars between $500 and $100,000; label always "for students receiving need-based aid".
 
 **Writers.** Both read the same fact sheet and ranked signals. Facts with a very large one-step move are held for review and given to neither writer. Writer A (`writer-a.ts`) leads with the admit rate when it has a change, adds sentences for the next top signals (four sentences at most), in a fixed reading order, adds the Scorecard levels if the paragraph is still short, and trims to 120 words. Writer B (`writer-b.ts`, `prompt.ts`) has two backends with the same prompts: the Anthropic Messages API (`claude-opus-5-5`, effort low, server-side refusal fallback on, caps of 40 calls and $0.75) and, used for this report, `claude -p` with `claude-sonnet-5-5` on the local subscription (40-call cap; the CLI's dollar figure is recorded, not capped). Both allow one retry with the failed checks; the CLI has no conversation memory, so the retry sends the first draft back in the prompt. The first CLI run, without `--strict-mcp-config --disable-slash-commands` and the empty working folder, loaded about $0.74 of context per call; those two drafts were discarded and are not in the results. In all, 34 CLI calls were made, all under the 40-call cap: 30 kept; the 2 discarded high-context drafts; 1 call (Michigan) killed by the 300-second timeout after it printed its result, which was thrown away (`writer-b.ts` now accepts a complete result printed before such a kill); and 1 Lake Superior State draft replaced after its C1 facts were held for review. The coordinator authorized the CLI backend with "the same 40-call cap". The $0.75 dollar cap was not applied to it, because the CLI's figure is an API-price equivalent and the subscription is not billed per call. That is a deviation from the brief's dollar cap.
 
-**Checks added after the first read.** `quotable_sentence` (PRD 041 "Quotable sentences": each sentence carries a tagged value and a year) and the full earnings label ("10 years", "ten years" or "a decade" after entry) were added after reading Writer B's drafts. Writer A is rebuilt and checked with them on every run. For Writer B, the first-try and retry figures are as checked at generation time (Lake Superior State's two attempts already used the new checks), and the report re-scores the stored final drafts with the current checks without new calls. Not checked by code, though the PRD's quotable-sentence line asks for them: the school name and the source in every sentence. Neither writer does that.
+**Checks added after reading the drafts.** Round 1 added `quotable_sentence` (PRD 041 "Quotable sentences": each sentence carries a tagged value and a year) and the full earnings label ("10 years", "ten years" or "a decade" after entry).
+
+Round 2 followed the PR #626 review and added:
+- `direction_matches_fact`: up/down words must agree with the fact's direction, and "up 0%" or "down 0 points" is rejected;
+- `endpoint_order`: two endpoint values must sit in the same order as their years;
+- `dollar_basis` on single-number dollar trends;
+- product-voice label rules: no in-state or out-of-state on a private price, public prices say "sticker price", and SAT/ACT shares are never described in terms of admits;
+- "Scorecard" named in every Scorecard sentence;
+- no em dashes;
+- `combined_filing_disclosure`: a combined-campus filer must say so, in a figure-free sentence that is exempt from `quotable_sentence`.
+
+Writer A also changed in round 2. It says "held at" for a dollar fact that did not change; round 1 printed "down 0%" for Wisconsin-Parkside's grant. Its first sentence always names the school. It prints the combined-filing note.
+
+**Writer B rounds.**
+- Round 1 used the original prompt for all 20 schools.
+- Round 2 revised the prompt: the Scorecard release and caveat go in the same sentence as the number, every sentence needs a value and a year, direction words must match, and the combined-campus sentence is required. Round 2 regenerated only the 16 schools whose top six ranked signals changed after the ranking and gate fixes. The other 4 (Goshen, Michigan, Berkeley, Northwestern) keep their round 1 drafts, marked in the report.
+- Each result records the hash of the system prompt it was written under (`prompt_sha`, round 2 only).
+- The report scores every stored final draft with the current checks; no new calls are made to do it.
+- Round 2 made 16 calls, all passing on the first try, so 50 CLI calls were made across both rounds.
+
+**Not checked by code.** The PRD's quotable-sentence line also asks for the school name and the source in every sentence. Neither writer does that, and B often leaves the school name out entirely.
 
 **Offline tests.** `npm test` preloads `offline-guard.mjs`, which makes `fetch`, `child_process`, `net`, `tls`, `http` and `https` calls throw. A test asserts the guard is active inside the test processes. Both tag every number with its fact id; `checks.ts` runs on the tagged text and the tags are stripped only for display.
 

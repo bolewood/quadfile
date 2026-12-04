@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkDraft, RULES, stripTags, type Rule } from "./checks.ts";
 import { rankSignals } from "./factsheet.ts";
-import { exampleSheet } from "./fixtures.ts";
+import { buildFactSheet } from "./factsheet.ts";
+import { c1Year, exampleInput, exampleSheet } from "./fixtures.ts";
 import { writerA } from "./writer-a.ts";
 
 const sheet = exampleSheet();
@@ -80,10 +81,55 @@ test("offline: the guard is active in test processes (npm test preloads offline-
   assert.throws(() => cp.spawnSync("claude", ["-p"]), /offline-guard/);
 });
 
+test("direction_matches_fact: flipped direction words fail", () => {
+  fails("direction_matches_fact", swap("down 7{admit_rate} points", "up 7{admit_rate} points"));
+  fails("direction_matches_fact", swap("applications rose 34%{applicants}", "applications fell 34%{applicants}"));
+});
+test("direction_matches_fact: 'down 0%' and 'up 0 points' fail", () => {
+  const flat = buildFactSheet(exampleInput({ c1: [c1Year(2025, 10000, 3000, 900), c1Year(2022, 10000, 3000, 900)] }));
+  const draft = writerA(flat, rankSignals(flat));
+  const r = checkDraft(`${draft} Admissions moved up 0{admit_rate} points from fall 2022 to fall 2025.`, flat);
+  assert.ok(r.violations.some((x) => x.rule === "direction_matches_fact"), JSON.stringify(r.violations));
+  fails("direction_matches_fact", swap("up 13%{need_grant}", "down 0%{need_grant} and up 13%{need_grant}"));
+});
+test("endpoint_order: values swapped between their years fail", () => {
+  fails("endpoint_order", swap("admitted 24%{admit_rate} of applicants for fall 2025, down 7{admit_rate} points from 31%{admit_rate} for fall 2022",
+    "admitted 31%{admit_rate} of applicants for fall 2025, down 7{admit_rate} points from 24%{admit_rate} for fall 2022"));
+});
+test("dollar_basis: a single-number dollar trend without nominal fails", () => {
+  fails("dollar_basis", swap("The published sticker price rose from $71,200{sticker_price} for 2022–23 to $79,800{sticker_price} for 2024–25 (IPEDS, nominal dollars).",
+    "The published sticker price rose 12%{sticker_price} from 2022–23 to 2024–25 (IPEDS)."));
+});
+test("label_matches_fact: product-voice label rules", () => {
+  fails("label_matches_fact", swap("The published sticker price rose", "The published in-state sticker price rose"));
+  const pub = exampleSheet({ control: "public" });
+  const pubDraft = writerA(pub, rankSignals(pub));
+  assert.ok(pubDraft.includes("The in-state sticker price rose"));
+  const r = checkDraft(pubDraft.replace("The in-state sticker price rose", "In-state tuition rose"), pub);
+  assert.ok(r.violations.some((x) => x.rule === "label_matches_fact"));
+  const sat = sheet.facts.find((f) => f.id === "sat_submit")!;
+  const latest = sat.series[sat.series.length - 1];
+  const good = `The share of enrolled first-years who sent SAT scores was ${latest.display}{sat_submit} for ${latest.label}.`;
+  assert.equal(checkDraft(good, sheet).violations.some((x) => x.rule === "label_matches_fact"), false);
+  const bad = checkDraft(good.replace("enrolled first-years", "admits"), sheet);
+  assert.ok(bad.violations.some((x) => x.rule === "label_matches_fact" && /admits/.test(x.detail)));
+});
+test("scorecard: 'Scorecard' must be named, not only the release year", () => fails("scorecard_release_and_caveat", swap("College Scorecard's 2022–23 release shows", "The 2022–23 federal release shows")));
+test("banned_terms: em dash fails", () => fails("banned_terms", swap("while applications rose", "— while applications rose")));
+test("combined_filing_disclosure: a combined filer must disclose; the disclosure sentence is exempt from quotable_sentence", () => {
+  const note = "Example College publishes one Common Data Set for its two campuses together.";
+  const comb = exampleSheet({ combinedFilingNote: note });
+  const draft = writerA(comb, rankSignals(comb));
+  assert.ok(draft.includes(note));
+  assert.deepEqual(checkDraft(draft, comb).violations, []);
+  const r = checkDraft(draft.replace(` ${note}`, ""), comb);
+  assert.ok(r.violations.some((x) => x.rule === "combined_filing_disclosure"));
+});
+
 test("every rule has at least one reinsertion test above", () => {
   // Keep this list in step with RULES: adding a rule without a test fails here.
   assert.deepEqual(Object.keys(RULES).sort(), [
-    "banned_terms", "dollar_basis", "label_matches_fact", "length", "monotonic_words", "need_grant_recipients", "no_approximate_fractions",
+    "banned_terms", "combined_filing_disclosure", "direction_matches_fact", "dollar_basis", "endpoint_order", "label_matches_fact", "length", "monotonic_words", "need_grant_recipients", "no_approximate_fractions",
     "no_cross_source_joiner", "number_matches_fact", "quotable_sentence", "rate_change_in_points", "scorecard_release_and_caveat", "source_has_years", "unknown_fact", "year_in_fact_range",
   ]);
 });

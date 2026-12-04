@@ -89,7 +89,14 @@ function main() {
   }
   const gateStats: Record<string, Record<string, number>> = {};
   for (const l of corpusLog) { (gateStats[l.metric] ??= {})[l.reason] = (gateStats[l.metric][l.reason] ?? 0) + 1; }
-  const gateExamples = corpusLog.filter((l) => !l.ok || l.reason !== "ok").slice(0, 400);
+  // The report prints three examples per metric and reason; keep only those.
+  const perReason = new Map<string, number>();
+  const gateExamples = corpusLog.filter((l) => {
+    if (l.ok && l.reason === "ok") return false;
+    const k = `${l.metric}:${l.reason}`;
+    perReason.set(k, (perReason.get(k) ?? 0) + 1);
+    return perReason.get(k)! <= 3;
+  });
 
   mkdirSync(OUT, { recursive: true });
   const meta = {
@@ -101,7 +108,8 @@ function main() {
     peer_schools: peers.length,
     peer_windows: PEER_WINDOWS,
   };
-  writeFileSync(join(OUT, "factsheets.json"), `${JSON.stringify({ meta, schools }, null, 1)}\n`);
+  // One line per school keeps the file small and its diffs readable per school.
+  writeFileSync(join(OUT, "factsheets.json"), `{"meta":${JSON.stringify(meta)},\n"schools":[\n${schools.map((s) => JSON.stringify(s)).join(",\n")}\n]}\n`);
   const passed = schools.filter((s) => s.writer_a.check.pass).length;
   console.log(`built ${schools.length} fact sheets; Writer A passes checks for ${passed}/${schools.length}`);
   for (const s of schools) {

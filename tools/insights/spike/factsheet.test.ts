@@ -231,3 +231,47 @@ test("a very large C1 move holds all three C1 facts (they share the row)", () =>
   }
   assert.equal(rankSignals(sheet).some((s) => ["admit_rate", "applicants", "enrolled_share"].includes(s.fact_id)), false);
 });
+
+test("C9 ranges accept interpolated quartiles (as school-summary.ts does) and still reject bad bounds", () => {
+  const ok = readCdsYear(cdsYear(2024, { "C.905": 1075, "C.907": 1268, "C.914": 23.5, "C.916": 30 }), []);
+  assert.equal(ok.sat25, 1075);
+  assert.equal(ok.act25, 23.5);
+  const log: GateLog[] = [];
+  const bad = readCdsYear(cdsYear(2024, { "C.905": 1300, "C.907": 1200, "C.914": 20, "C.916": 40 }), log);
+  assert.equal(bad.sat25 ?? null, null);
+  assert.equal(bad.act25 ?? null, null);
+  assert.ok(log.some((l) => l.reason === "sat_range_out_of_bounds") && log.some((l) => l.reason === "act_range_out_of_bounds"));
+});
+
+test("monotonic is judged on the rounded displays: 71% → 71% → 69% is not monotonic", () => {
+  const f = buildFact(SPECS.retention_cds, [{ yearStart: 2022, value: 0.7133 }, { yearStart: 2023, value: 0.71 }, { yearStart: 2024, value: 0.6872 }])!;
+  assert.deepEqual(f.series.map((p) => p.display), ["71%", "71%", "69%"]);
+  assert.equal(f.monotonic, false);
+});
+
+test("ranking: 4.0% → 3.2% with a narrated-window peer z of -1.2 is a change, not steady", () => {
+  const f = buildFact(SPECS.admit_rate, [{ yearStart: 2022, value: 0.04 }, { yearStart: 2025, value: 0.032 }])!;
+  f.peer = { bucket: "b", level: "control+carnegie+band", n: 30, window: "fall 2022 to fall 2025", z: -1.2 };
+  assert.equal(isSteady(f), false);
+  const sheet = { ...exampleSheet(), facts: [f] };
+  const s = rankSignals(sheet).find((x) => x.fact_id === "admit_rate")!;
+  assert.equal(s.kind, "change");
+  assert.equal(s.score, 1.2);
+});
+
+test("ranking: a sub-point move at a very low rate still counts on the logit scale without a peer z", () => {
+  // 5.9% → 5.4% is under 1 point; Vanderbilt's case. With a narrated-window |z| ≥ 0.75 it is a change.
+  const f = buildFact(SPECS.admit_rate, [{ yearStart: 2024, value: 0.059 }, { yearStart: 2025, value: 0.054 }])!;
+  f.peer = { bucket: "b", level: "control+carnegie+band", n: 24, window: "fall 2024 to fall 2025", z: -1.06 };
+  assert.equal(rankSignals({ ...exampleSheet(), facts: [f] })[0].kind, "change");
+  // Harvard's 3.2% → 4.2% with no comparable window: logit change ≈ 0.28 → fixed-scale score ≈ 0.7.
+  const h = buildFact(SPECS.admit_rate, [{ yearStart: 2022, value: 0.032 }, { yearStart: 2025, value: 0.042 }])!;
+  const hs = rankSignals({ ...exampleSheet(), facts: [h] })[0];
+  assert.equal(hs.kind, "change");
+  assert.ok(hs.score > 0.6 && hs.score < 0.8, String(hs.score));
+});
+
+test("level signal scores are rounded to 2 decimals", () => {
+  const sheet = exampleSheet();
+  for (const s of rankSignals(sheet)) assert.equal(s.score, Number(s.score.toFixed(2)));
+});

@@ -17,12 +17,14 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkDraft } from "./checks.ts";
 import { retryPrompt, SYSTEM_PROMPT, userPrompt } from "./prompt.ts";
+import { ENV_FILE } from "./supabase-read.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, "out");
@@ -31,12 +33,15 @@ if (BACKEND !== "api" && BACKEND !== "claude-cli") throw new Error(`unknown back
 const MODEL = BACKEND === "claude-cli" ? "claude-sonnet-5-5" : "claude-opus-5-5";
 const EFFORT = BACKEND === "claude-cli" ? "CLI default" : "low";
 const PRICE = { input: 4 / 1e6, output: 20 / 1e6, cacheRead: 0.2 / 1e6, cacheWrite: 5 / 1e6 };
+/** New calls per run; results kept from earlier runs do not count. */
 const MAX_CALLS = 40;
+/** Identifies the system prompt a draft was written under (prompt.ts changes between runs). */
+const PROMPT_SHA = createHash("sha256").update(SYSTEM_PROMPT).digest("hex").slice(0, 12);
 const MAX_USD = 0.75;
 
 function apiKey(): string {
   if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY;
-  const env = "/Users/santhonys/Projects/quadfile/.env";
+  const env = ENV_FILE;
   const line = existsSync(env) ? readFileSync(env, "utf8").split("\n").find((l) => l.startsWith("ANTHROPIC_API_KEY=")) : null;
   if (!line) throw new Error("ANTHROPIC_API_KEY not set");
   return line.slice("ANTHROPIC_API_KEY=".length).trim().replace(/^['"]|['"]$/g, "");
@@ -118,9 +123,13 @@ async function main() {
   const prior = existsSync(cachePath) ? JSON.parse(readFileSync(cachePath, "utf8")) : { results: {} };
   const results: Record<string, any> = {};
   const header = { backend: BACKEND, model: MODEL, effort: EFFORT };
+  // --only a,b,c regenerates just those schools; every other school keeps its
+  // stored result (the report re-scores stored drafts with the current checks).
+  const only = process.argv.includes("--only") ? new Set(process.argv[process.argv.indexOf("--only") + 1].split(",")) : null;
   for (const s of schools) {
     const id = s.sheet.school_id;
-    if (prior.results[id]?.hash === s.hash && prior.results[id]?.backend === BACKEND) { results[id] = prior.results[id]; calls += prior.results[id].attempts.length; continue; }
+    const keep = only ? !only.has(id) && prior.results[id] : prior.results[id]?.hash === s.hash && prior.results[id]?.backend === BACKEND;
+    if (keep) { results[id] = prior.results[id]; continue; }
     const messages: any[] = [{ role: "user", content: userPrompt(s.sheet, s.signals) }];
     const attempts = [];
     const first = await call(messages);
@@ -134,7 +143,7 @@ async function main() {
       attempts.push({ tagged: second.text, pass: check.pass, violations: check.violations, words: check.words, usd: second.usd, usage: second.usage, stop: second.stop, model: second.model });
     }
     const final = attempts[attempts.length - 1];
-    results[id] = { hash: s.hash, ...header, attempts, final: { pass: final.pass, text: final.pass ? check.text : null, tagged: final.tagged } };
+    results[id] = { hash: s.hash, ...header, prompt_sha: PROMPT_SHA, generated_at: new Date().toISOString().slice(0, 10), attempts, final: { pass: final.pass, text: final.pass ? check.text : null, tagged: final.tagged } };
     console.log(`${id}: first ${attempts[0].pass ? "pass" : "fail"}${attempts.length > 1 ? `, retry ${final.pass ? "pass" : "fail"}` : ""} ($${spend.toFixed(3)} so far)`);
     writeFileSync(cachePath, `${JSON.stringify({ ...header, results: { ...prior.results, ...results } }, null, 1)}\n`);
   }
