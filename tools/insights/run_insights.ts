@@ -296,6 +296,15 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
   const published: string[] = [];
   let stoppedBy: string | null = null;
   let processed = 0;
+  // Outcome counts, so a run whose judge or writer calls all errored cannot look like a success.
+  const quality = {
+    judge_verdicts: { pass: 0, fail: 0, flagged: 0, skipped: 0 } as Record<string, number>,
+    judge_errors: 0,
+    writer_errors: 0,
+    writer_fallbacks: 0,
+    llm_first_try_pass: 0,
+    llm_first_tries: 0,
+  };
 
   for (const id of targets) {
     const input = peerInputs.get(id);
@@ -341,7 +350,21 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
         }
       }
       if (!options.apply) (summary as Record<string, unknown>).bundle = result.bundle;
-      if (result.action === "write") (summary as Record<string, unknown>).attempts = result.attempts.length;
+      if (result.action === "write") {
+        (summary as Record<string, unknown>).attempts = result.attempts.length;
+        const ins = result.bundle.insight;
+        quality.judge_verdicts[ins.judge_verdict] = (quality.judge_verdicts[ins.judge_verdict] ?? 0) + 1;
+        for (const a of result.attempts) {
+          if (a.error) quality.writer_errors++;
+          if (a.judge?.notes.some((n) => n.startsWith("judge error:"))) quality.judge_errors++;
+        }
+        if (ins.writer_kind === "clause_composer" && ins.flag_reasons.includes("writer_fallback")) quality.writer_fallbacks++;
+        const first = result.attempts[0];
+        if (first?.writer_kind === "llm") {
+          quality.llm_first_tries++;
+          if (first.checks?.pass && first.judge && first.judge.verdict !== "fail") quality.llm_first_try_pass++;
+        }
+      }
     }
     results.push(summary);
   }
@@ -365,6 +388,9 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       not_processed_due_to_budget: Math.max(0, notProcessed),
       budget: deps.budget?.summary() ?? null,
       revalidation,
+      ...quality,
+      // PRD 041 success metric: 85% or more of LLM drafts pass checks and the judge on the first try.
+      llm_first_try_pass_rate: quality.llm_first_tries ? Number((quality.llm_first_try_pass / quality.llm_first_tries).toFixed(3)) : null,
     },
     notes,
     skipped: skipped.filter((s) => targets.includes(s.school_id)),
@@ -396,10 +422,17 @@ async function main() {
       `sheet only ${s.fact_sheet_only}, published ${s.published}, failed ${s.failed_schools}` +
       (s.budget ? `; calls ${s.budget.calls}/${s.budget.max_calls}, $${s.budget.spent_usd.toFixed(4)}/$${s.budget.max_usd} (${s.budget.calls_with_estimated_cost} estimated)` : "; no model calls (--no-llm)"),
   );
+  console.log(
+    `judge: ${Object.entries(s.judge_verdicts).map(([k, v]) => `${k} ${v}`).join(", ")}; writer fallbacks ${s.writer_fallbacks}; ` +
+      `LLM first-try pass ${s.llm_first_try_pass}/${s.llm_first_tries}${s.llm_first_try_pass_rate == null ? "" : ` (${Math.round(s.llm_first_try_pass_rate * 100)}%, target 85%)`}`,
+  );
+  if (s.judge_errors || s.writer_errors) {
+    console.log(`MODEL CALL ERRORS: judge ${s.judge_errors}, writer ${s.writer_errors}. Affected drafts were flagged or fell back to Writer A; check the model slugs and the report's judge_details before trusting this run.`);
+  }
   if (s.stopped_by_budget) console.log(`STOPPED BY BUDGET: ${s.stopped_by_budget}; ${s.not_processed_due_to_budget} school(s) not processed`);
   for (const n of report.notes) console.log(`note: ${n}`);
   console.log(`report: ${out}`);
-  if (report.failures.length > 0 || s.stopped_by_budget) process.exitCode = 1;
+  if (report.failures.length > 0 || s.stopped_by_budget || s.judge_errors || s.writer_errors) process.exitCode = 1;
 }
 
 // Run only as the entry script (tests import runInsights without starting a run).

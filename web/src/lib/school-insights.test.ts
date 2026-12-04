@@ -93,6 +93,7 @@ describe("publicInsightBlock", () => {
       generated_by: "quadfile",
       license: DATA_LICENSE,
       license_url: "https://creativecommons.org/licenses/by/4.0/",
+      attribution: "Summary from Quadfile (https://www.quadfile.org/schools/example-college), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).",
       note: INSIGHT_NOTE,
     });
   });

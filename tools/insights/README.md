@@ -140,6 +140,12 @@ stops **between** schools (nothing half-written), prints `STOPPED BY BUDGET`,
 reports how many schools were not processed, and exits 1. A default dry run
 therefore spends at most $2 and 40 calls; `--no-llm` spends nothing.
 
+**Did it work?** The summary line counts judge verdicts, judge and writer call
+errors, Writer A fallbacks and the LLM first-try pass rate (PRD target 85%). Any
+judge or writer call error prints `MODEL CALL ERRORS` and exits 1: affected
+drafts are safely flagged or fall back to Writer A, but a run where the judge
+never answered is not a working run (check the slugs first).
+
 Reads: one paged read of passing `school_trend_years` rows (the peer buckets
 need every school), then `institution_directory`, `scorecard_summary`
 (Carnegie) and `ipeds_facts` (`open_admissions_policy`) in chunks of 100,

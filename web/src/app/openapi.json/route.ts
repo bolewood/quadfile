@@ -105,7 +105,7 @@ export async function GET() {
                         insight: {
                           type: ["object", "null"],
                           description:
-                            `A reviewed multi-year summary paragraph ${SITE_NAME} generated from these facts (paragraph, source_summary, updated_with_cds_year, published_at, license CC-BY-4.0). Null until one is published.`,
+                            `A multi-year summary paragraph ${SITE_NAME} generated from these facts and checked against them (paragraph, source_summary, updated_with_cds_year, published_at, license CC-BY-4.0, attribution). Null until one is published.`,
                           additionalProperties: true,
                         },
                       },

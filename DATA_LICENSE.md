@@ -58,6 +58,11 @@ you changed the data. Use this line:
 
   Common Data Set extracts from Quadfile (https://www.quadfile.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Figures as published in each school's Common Data Set.
 
+For a generated school summary (the `insight` block), use the `attribution`
+line that comes with it, for example:
+
+  Summary from Quadfile (https://www.quadfile.org/schools/harvard), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+
 If you changed, filtered or recomputed the data, say so (for example "adapted
 from…"). Where it's practical, please also link the school's page,
 `https://www.quadfile.org/schools/<school_id>`. That link is a request, not

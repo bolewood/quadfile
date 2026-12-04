@@ -404,6 +404,14 @@ describe("runInsights", () => {
     expect(report.summary.skipped_unchanged).toBe(1);
   });
 
+  it("counts judge errors, verdicts and the first-try pass rate, so a broken judge cannot look like success", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => json({ error: "unknown model" }, 400) });
+    const { rest } = fakeRest();
+    const report = await runInsights(baseOptions({ delayMs: 0 }), { rest, client: client(f.impl), budget: null });
+    expect(report.summary).toMatchObject({ judge_errors: 1, writer_errors: 0, judge_verdicts: { flagged: 1 }, llm_first_try_pass: 1, llm_first_tries: 1, llm_first_try_pass_rate: 1 });
+    expect((report.results[0] as any).bundle.insight.flag_reasons).toContain("judge_low_confidence");
+  });
+
   it("stops between schools when the budget runs out and says how many were not processed", async () => {
     const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
     const { rest, rpcs } = fakeRest();
