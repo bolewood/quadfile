@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CPI_U_ANNUAL_AVERAGE,
   CPI_U_BASE_YEAR,
+  CPI_U_PARTIAL_YEARS,
   cpiYearForAcademicYear,
   toBaseYearDollars,
 } from "./cpi-u";
@@ -12,6 +13,11 @@ describe("CPI-U table", () => {
     expect(CPI_U_ANNUAL_AVERAGE[2024]).toBe(313.689);
     expect(CPI_U_ANNUAL_AVERAGE[2025]).toBe(321.943);
     expect(CPI_U_BASE_YEAR).toBe(2025);
+  });
+
+  it("flags only 2025 as a partial-year average", () => {
+    expect(Object.keys(CPI_U_PARTIAL_YEARS)).toEqual(["2025"]);
+    expect(CPI_U_PARTIAL_YEARS[2025]).toMatch(/11 months/);
   });
 
   it("rises every year in the table (a typo would usually break this)", () => {

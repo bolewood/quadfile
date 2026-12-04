@@ -19,6 +19,7 @@ import { pct } from "@/lib/acceptance-rate-copy";
 import type { SchoolTrendYearRow } from "@/lib/trend-years";
 import { fullSchool, series, trendRow } from "@/lib/__fixtures__/trend-row-fixtures";
 import type { SchoolYearFacts } from "@/lib/school-summary";
+import { buildHubRibbonCells } from "./SchoolFactRibbon";
 import type { ScorecardSummary, SchoolFactUnifiedRow } from "@/lib/types";
 
 function keys(cells: MetricBandCell[]): BandCellKey[] {
@@ -353,6 +354,19 @@ describe("fallback band", () => {
       expect(cell.deltaText).toBeNull();
     }
     expect(render(cells)).not.toMatch(BANNED);
+  });
+
+  it("shows the same values as the old hub ribbon for the metrics both show", () => {
+    const inputs = { schoolId: "example", latestFacts, scorecard, federalFacts };
+    const band = buildFallbackBandCells({ ...inputs, control: schoolControl(federalFacts) });
+    const ribbon = buildHubRibbonCells({ ...inputs, shownFacts: [latestFacts] });
+    const old = (key: string) => ribbon.find((cell) => cell.key === key)?.value;
+    expect(cellByKey(band, "admit_rate").value).toBe(old("hub-acceptance"));
+    expect(cellByKey(band, "enrolled_share").value).toBe(old("hub-yield"));
+    expect(cellByKey(band, "sat").value).toBe(old("hub-sat"));
+    expect(cellByKey(band, "act").value).toBe(old("hub-act"));
+    expect(cellByKey(band, "retention").value).toBe(old("hub-retention"));
+    expect(cellByKey(band, "net_price").value).toBe(old("hub-net-price"));
   });
 
   it("renders nothing when there is nothing to show", () => {

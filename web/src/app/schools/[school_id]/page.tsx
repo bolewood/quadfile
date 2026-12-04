@@ -327,9 +327,12 @@ export default async function SchoolDetailPage({ params }: {
   // PRD 041 metric band: gated trend rows when the table has them, otherwise
   // the latest values from the hub's existing inputs.
   const control = schoolControl(federalFacts);
+  // Belt and braces: the builder already suppresses CDS rows for an
+  // administrative unit. Filter once so the band and charts read the same rows.
+  const shownTrendRows = administrativeUnit ? trendRows.filter((row) => row.source !== "cds") : trendRows;
   const bandCells =
     trendRows.length > 0
-      ? buildTrendBandCells({ schoolId: school_id, rows: trendRows, control, administrativeUnit })
+      ? buildTrendBandCells({ schoolId: school_id, rows: shownTrendRows, control })
       : buildFallbackBandCells({
           schoolId: school_id,
           latestFacts: administrativeUnit ? null : latestFacts,
@@ -527,8 +530,8 @@ export default async function SchoolDetailPage({ params }: {
         </nav>
       )}
 
-      {trendRows.length > 0 ? (
-        <TrendCharts schoolName={name} rows={trendRows} control={control} />
+      {shownTrendRows.length > 0 ? (
+        <TrendCharts schoolName={name} rows={shownTrendRows} control={control} />
       ) : null}
 
       {positioningSchool && (

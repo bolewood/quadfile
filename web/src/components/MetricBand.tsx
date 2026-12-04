@@ -39,9 +39,9 @@ function BandCell({ cell }: { cell: MetricBandCell }) {
       <div className="cd-ribbon__value-row">
         <span className="nums cd-ribbon__value">{cell.value}</span>
         {cell.sparkline ? (
-          <span className="cd-ribbon__spark" title={`Trend, ${cell.sparkline.yearSpan}`} data-testid={`band-spark-${cell.key}`}>
+          <span className="cd-ribbon__spark" title={`${cell.sparkline.label}, ${cell.sparkline.yearSpan}`} data-testid={`band-spark-${cell.key}`}>
             <Sparkline segments={cell.sparkline.segments} w={44} h={14} color="var(--forest)" />
-            <span className="sr-only">Trend, {cell.sparkline.yearSpan}</span>
+            <span className="sr-only">{`${cell.sparkline.label}, ${cell.sparkline.yearSpan}`}</span>
           </span>
         ) : null}
       </div>

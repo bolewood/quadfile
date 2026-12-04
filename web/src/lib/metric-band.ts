@@ -38,6 +38,8 @@ export type BandSparkline = {
   segments: { x: number; y: number }[][];
   /** "2022–23 to 2025–26". */
   yearSpan: string;
+  /** What the line shows, for its tooltip and screen readers: "Trend" or "Share sending the SAT". */
+  label: string;
 };
 
 export type MetricBandCell = {
@@ -197,6 +199,7 @@ function trendParts(
   const sparkline: BandSparkline = {
     segments: series.segments.map((segment) => segment.points.map((p) => ({ x: p.yearStart, y: p.value * scale }))),
     yearSpan: `${academic(points[0].academicYear)} to ${academic(points[points.length - 1].academicYear)}`,
+    label: "Trend",
   };
   // The change runs over the newest unbroken segment only, never across a gap or a source switch.
   const newest = series.segments[series.segments.length - 1];
@@ -341,7 +344,7 @@ export function buildTrendBandCells({
         sourceHref: sourceHref(schoolId, low.source, low.academicYear, "C"),
         caption: submitLatest ? `${wholePct(submitLatest.value)} of enrolled first-years sent the ${name}${submitYear}` : null,
         rangeBar: test === "sat" ? { low: low.value, high: high.value, min: 400, max: 1600 } : { low: low.value, high: high.value, min: 1, max: 36 },
-        sparkline: parts.sparkline,
+        sparkline: parts.sparkline ? { ...parts.sparkline, label: `Share sending the ${name}` } : null,
         // The line and change describe the share sending the test, not the scores.
         deltaText: parts.deltaText ? `Share sending: ${parts.deltaText.charAt(0).toLowerCase()}${parts.deltaText.slice(1)}` : null,
         note: parts.note,

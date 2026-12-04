@@ -141,6 +141,7 @@ function Panel({ panel, mode }: { panel: ChartPanel; mode: ChartMode | null }) {
             width={g.slotWidth}
             height={innerBottom - g.margin.top}
             tabIndex={0}
+            role="img"
             aria-label={readout(panel, plotted.lines, effectiveMode, year)}
             onMouseEnter={() => setActive(year)}
             onFocus={() => setActive(year)}

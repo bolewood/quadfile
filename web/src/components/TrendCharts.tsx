@@ -1,4 +1,4 @@
-import { CPI_U_BASE_YEAR, toBaseYearDollars } from "@/lib/cpi-u";
+import { CPI_U_BASE_YEAR, CPI_U_PARTIAL_YEARS, toBaseYearDollars } from "@/lib/cpi-u";
 import type { SchoolControl } from "@/lib/metric-band";
 import {
   admissionsChartData,
@@ -21,7 +21,8 @@ import { TrendPanelGroup, type GroupToggle } from "./TrendPanelGroup";
 export const CPI_NOTE =
   `Adjusted for inflation to ${CPI_U_BASE_YEAR} dollars with the CPI-U (Consumer Price Index for All Urban Consumers, ` +
   `U.S. city average, from the Bureau of Labor Statistics). Each academic year uses the annual average for the ` +
-  `calendar year it starts in; the ${CPI_U_BASE_YEAR} average covers 11 months because October ${CPI_U_BASE_YEAR} was not published.`;
+  `calendar year it starts in` +
+  (CPI_U_PARTIAL_YEARS[CPI_U_BASE_YEAR] ? `; ${CPI_U_PARTIAL_YEARS[CPI_U_BASE_YEAR]}.` : ".");
 
 const NOMINAL_NOTE = "Nominal dollars: each year as published, not adjusted for inflation.";
 

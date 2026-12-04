@@ -33,6 +33,11 @@ export const CPI_U_ANNUAL_AVERAGE: Readonly<Record<number, number>> = {
   2025: 321.943,
 };
 
+/** Years whose BLS annual average does not cover twelve months, and why. */
+export const CPI_U_PARTIAL_YEARS: Readonly<Record<number, string>> = {
+  2025: "the 2025 average covers 11 months because BLS did not publish an October 2025 index",
+};
+
 /** Adjusted figures are stated in this year's dollars. */
 export const CPI_U_BASE_YEAR = 2025;
 
