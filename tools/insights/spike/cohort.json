@@ -1,0 +1,22 @@
+[
+  { "school_id": "harvard", "archetype": "named: private R1, very low admit rate (logit-scale z)" },
+  { "school_id": "earlham-college", "archetype": "named: small private liberal arts college" },
+  { "school_id": "goshen-college", "archetype": "named: small private college (no public CDS in the archive; IPEDS and Scorecard only)" },
+  { "school_id": "unc", "archetype": "named: public flagship (GASB, no endowment draw data, in-state and out-of-state price)" },
+  { "school_id": "purdue", "archetype": "suppressed C1 year (2024-25 gated out by c1-hub-gate in the corpus scan); public flagship" },
+  { "school_id": "fairleigh-dickinson-university-metropolitan-campus", "archetype": "combined-campus filer (campus-filings.ts); latest CDS 2024-25" },
+  { "school_id": "ramapo-college-of-new-jersey", "archetype": "stable school (smallest combined movement in IPEDS admit rate, CDS admit rate and retention among schools with four CDS years); regional public" },
+  { "school_id": "ut-austin", "archetype": "public flagship" },
+  { "school_id": "umich", "archetype": "public flagship; has an 'unknown'-year document" },
+  { "school_id": "uc-berkeley", "archetype": "public flagship; CDS only from 2023-24" },
+  { "school_id": "appalachian-state-university", "archetype": "regional public (master's, 80%+ admit)" },
+  { "school_id": "james-madison-university", "archetype": "regional public (doctoral/professional)" },
+  { "school_id": "university-of-wisconsin-parkside", "archetype": "regional public; latest CDS 2024-25" },
+  { "school_id": "lake-superior-state-university", "archetype": "small regional public; second suppressed-year candidate (2024-25)" },
+  { "school_id": "duke", "archetype": "selective private; missing 2022-23 (gap at the window start)" },
+  { "school_id": "vanderbilt", "archetype": "selective private; has an 'unknown'-year document" },
+  { "school_id": "northwestern", "archetype": "selective private; near-stable admissions" },
+  { "school_id": "pomona-college", "archetype": "selective liberal arts college" },
+  { "school_id": "grinnell-college", "archetype": "liberal arts college; latest CDS 2024-25" },
+  { "school_id": "wabash-college", "archetype": "small men's liberal arts college" }
+]

@@ -1,0 +1,798 @@
+{
+ "backend": "claude-cli",
+ "model": "claude-sonnet-5-5",
+ "effort": "CLI default",
+ "total_calls": 29,
+ "total_usd": 2.7166,
+ "results": {
+  "harvard": {
+   "hash": "5ef246be01105708",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "Harvard's share of applicants admitted rose each year, up 1.0{admit_rate} points from fall 2022 to fall 2025 in its Common Data Set. The published sticker price also climbed every year, up 7%{sticker_price} in nominal dollars from 2022–23 to 2024–25 in IPEDS. Applications fell steadily, down 22%{applicants} from fall 2022 to fall 2025. The average need-based grant for students receiving need-based aid was up 11%{need_grant} in nominal dollars from 2022–23 to 2025–26. The share of admitted students who enrolled was 84%{enrolled_share} in both fall 2023 and fall 2025. College Scorecard's 2022–23 release shows an average net price of $19,066{net_price}, counting only students who received federal aid.",
+     "pass": true,
+     "violations": [],
+     "words": 105,
+     "usd": 0.0456779,
+     "usage": {
+      "input": 2,
+      "output": 552,
+      "cache_read": 939,
+      "cache_write": 10015
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "Harvard's share of applicants admitted rose each year, up 1.0 points from fall 2022 to fall 2025 in its Common Data Set. The published sticker price also climbed every year, up 7% in nominal dollars from 2022–23 to 2024–25 in IPEDS. Applications fell steadily, down 22% from fall 2022 to fall 2025. The average need-based grant for students receiving need-based aid was up 11% in nominal dollars from 2022–23 to 2025–26. The share of admitted students who enrolled was 84% in both fall 2023 and fall 2025. College Scorecard's 2022–23 release shows an average net price of $19,066, counting only students who received federal aid.",
+    "tagged": "Harvard's share of applicants admitted rose each year, up 1.0{admit_rate} points from fall 2022 to fall 2025 in its Common Data Set. The published sticker price also climbed every year, up 7%{sticker_price} in nominal dollars from 2022–23 to 2024–25 in IPEDS. Applications fell steadily, down 22%{applicants} from fall 2022 to fall 2025. The average need-based grant for students receiving need-based aid was up 11%{need_grant} in nominal dollars from 2022–23 to 2025–26. The share of admitted students who enrolled was 84%{enrolled_share} in both fall 2023 and fall 2025. College Scorecard's 2022–23 release shows an average net price of $19,066{net_price}, counting only students who received federal aid."
+   }
+  },
+  "earlham-college": {
+   "hash": "70d33c273ac74be3",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "The share of applicants admitted was 79%{admit_rate} in fall 2025, up 5{admit_rate} points from fall 2023. Applications rose each year, reaching 2,128{applicants} in fall 2025, up 21%{applicants} from fall 2023. College Scorecard's 2022–23 release shows median earnings 10{earnings_10yr} years after entry of $50,797{earnings_10yr}, counting only students who received federal aid. The share of admitted students who enrolled fell each year, down 5{enrolled_share} points from fall 2023 to fall 2025. Among enrolled first-years, the share who submitted ACT scores was down 2{act_submit} points in fall 2025 compared with fall 2023. The share of first-year students who returned for a second year was up 2{retention} points from 2023–24 to 2025–26.",
+     "pass": true,
+     "violations": [],
+     "words": 108,
+     "usd": 0.15078629999999998,
+     "usage": {
+      "input": 4,
+      "output": 975,
+      "cache_read": 12838,
+      "cache_write": 10879
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "The share of applicants admitted was 79% in fall 2025, up 5 points from fall 2023. Applications rose each year, reaching 2,128 in fall 2025, up 21% from fall 2023. College Scorecard's 2022–23 release shows median earnings 10 years after entry of $50,797, counting only students who received federal aid. The share of admitted students who enrolled fell each year, down 5 points from fall 2023 to fall 2025. Among enrolled first-years, the share who submitted ACT scores was down 2 points in fall 2025 compared with fall 2023. The share of first-year students who returned for a second year was up 2 points from 2023–24 to 2025–26.",
+    "tagged": "The share of applicants admitted was 79%{admit_rate} in fall 2025, up 5{admit_rate} points from fall 2023. Applications rose each year, reaching 2,128{applicants} in fall 2025, up 21%{applicants} from fall 2023. College Scorecard's 2022–23 release shows median earnings 10{earnings_10yr} years after entry of $50,797{earnings_10yr}, counting only students who received federal aid. The share of admitted students who enrolled fell each year, down 5{enrolled_share} points from fall 2023 to fall 2025. Among enrolled first-years, the share who submitted ACT scores was down 2{act_submit} points in fall 2025 compared with fall 2023. The share of first-year students who returned for a second year was up 2{retention} points from 2023–24 to 2025–26."
+   }
+  },
+  "goshen-college": {
+   "hash": "58bb45eea45ea631",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "In College Scorecard's 2022–23 release, the average net price was $14,493{net_price}. This counts only students who received federal aid. IPEDS data from fall 2022 to fall 2024 show the share of first-year students who returned for a second year at 80%{retention} in fall 2022, 78%{retention} in fall 2023 and 80%{retention} in fall 2024. The published sticker price rose each year in IPEDS figures from 2022–23 to 2024–25, up 6%{sticker_price} in nominal dollars to $54,470{sticker_price}. College Scorecard's 2022–23 release also lists median earnings 10{earnings_10yr} years after entry of $51,943{earnings_10yr}, again only for students who received federal aid.",
+     "pass": false,
+     "violations": [
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "In College Scorecard's 2022–23 release, the average net price was $14,493.",
+       "detail": "federal-aid caveat missing"
+      }
+     ],
+     "words": 96,
+     "usd": 0.1955244,
+     "usage": {
+      "input": 4,
+      "output": 742,
+      "cache_read": 11514,
+      "cache_write": 9480
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    },
+    {
+     "tagged": "College Scorecard's 2022–23 release, which counts only students who received federal aid, shows an average net price of $14,493{net_price}. In IPEDS data from fall 2022 to fall 2024, the share of first-year students who returned for a second year was 80%{retention} at both the start and end, with 78%{retention} in fall 2023. IPEDS also shows the published sticker price rising each year from 2022–23 to 2024–25, up 6%{sticker_price} in nominal dollars to $54,470{sticker_price}. College Scorecard's 2022–23 release lists median earnings 10{earnings_10yr} years after entry of $51,943{earnings_10yr}, counting only students who received federal aid.",
+     "pass": true,
+     "violations": [],
+     "words": 93,
+     "usd": 0.0385454,
+     "usage": {
+      "input": 2,
+      "output": 491,
+      "cache_read": 1754,
+      "cache_write": 8364
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "College Scorecard's 2022–23 release, which counts only students who received federal aid, shows an average net price of $14,493. In IPEDS data from fall 2022 to fall 2024, the share of first-year students who returned for a second year was 80% at both the start and end, with 78% in fall 2023. IPEDS also shows the published sticker price rising each year from 2022–23 to 2024–25, up 6% in nominal dollars to $54,470. College Scorecard's 2022–23 release lists median earnings 10 years after entry of $51,943, counting only students who received federal aid.",
+    "tagged": "College Scorecard's 2022–23 release, which counts only students who received federal aid, shows an average net price of $14,493{net_price}. In IPEDS data from fall 2022 to fall 2024, the share of first-year students who returned for a second year was 80%{retention} at both the start and end, with 78%{retention} in fall 2023. IPEDS also shows the published sticker price rising each year from 2022–23 to 2024–25, up 6%{sticker_price} in nominal dollars to $54,470{sticker_price}. College Scorecard's 2022–23 release lists median earnings 10{earnings_10yr} years after entry of $51,943{earnings_10yr}, counting only students who received federal aid."
+   }
+  },
+  "unc": {
+   "hash": "b03f33943a44c219",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "The share of applicants admitted was down 2{admit_rate} points from fall 2023 to fall 2025, though it did not move in one direction. The share of admitted students who enrolled fell 5{enrolled_share} points from fall 2024 to fall 2025. For students receiving need-based aid, the average need-based grant rose 33%{need_grant} in nominal dollars from 2022–23 to 2025–26. Applications went up every year from fall 2023 to fall 2025, rising 32%{applicants}. The share of enrolled first-years who submitted ACT scores was up 9{act_submit} points from fall 2022 to fall 2025. College Scorecard's 2022–23 release shows an average net price of $11,655{net_price}, counting only students who received federal aid.",
+     "pass": true,
+     "violations": [],
+     "words": 107,
+     "usd": 0.0475574,
+     "usage": {
+      "input": 2,
+      "output": 895,
+      "cache_read": 1754,
+      "cache_write": 9607
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "The share of applicants admitted was down 2 points from fall 2023 to fall 2025, though it did not move in one direction. The share of admitted students who enrolled fell 5 points from fall 2024 to fall 2025. For students receiving need-based aid, the average need-based grant rose 33% in nominal dollars from 2022–23 to 2025–26. Applications went up every year from fall 2023 to fall 2025, rising 32%. The share of enrolled first-years who submitted ACT scores was up 9 points from fall 2022 to fall 2025. College Scorecard's 2022–23 release shows an average net price of $11,655, counting only students who received federal aid.",
+    "tagged": "The share of applicants admitted was down 2{admit_rate} points from fall 2023 to fall 2025, though it did not move in one direction. The share of admitted students who enrolled fell 5{enrolled_share} points from fall 2024 to fall 2025. For students receiving need-based aid, the average need-based grant rose 33%{need_grant} in nominal dollars from 2022–23 to 2025–26. Applications went up every year from fall 2023 to fall 2025, rising 32%{applicants}. The share of enrolled first-years who submitted ACT scores was up 9{act_submit} points from fall 2022 to fall 2025. College Scorecard's 2022–23 release shows an average net price of $11,655{net_price}, counting only students who received federal aid."
+   }
+  },
+  "purdue": {
+   "hash": "59639a5f8aff5627",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "Purdue's in-state sticker price rose 14%{sticker_price_in_state} in nominal dollars from 2022–23 to 2024–25, according to IPEDS, reaching $26,172{sticker_price_in_state}. The share of first-year students who returned for a second year was up 3{retention} points, rising every year to 93%{retention} in IPEDS figures from fall 2022 to fall 2024. Out-of-state sticker price increased 8%{sticker_price_out_of_state} in nominal dollars from 2022–23 to 2024–25, to $44,974{sticker_price_out_of_state}. College Scorecard's 2022–23 release counts only students who received federal aid. For them, average net price was $14,600{net_price}, and median earnings 10{earnings_10yr} years after entry were $72,424{earnings_10yr}.",
+     "pass": false,
+     "violations": [
+      {
+       "rule": "year_in_fact_range",
+       "sentence": "College Scorecard's 2022–23 release counts only students who received federal aid.",
+       "detail": "2022–23 is not in the year range of a tagged fact"
+      },
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "For them, average net price was $14,600, and median earnings 10 years after entry were $72,424.",
+       "detail": "Scorecard release 2022–23 not named"
+      },
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "For them, average net price was $14,600, and median earnings 10 years after entry were $72,424.",
+       "detail": "federal-aid caveat missing"
+      }
+     ],
+     "words": 88,
+     "usd": 0.0415614,
+     "usage": {
+      "input": 2,
+      "output": 571,
+      "cache_read": 1754,
+      "cache_write": 8918
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    },
+    {
+     "tagged": "Purdue's in-state sticker price rose 14%{sticker_price_in_state} in nominal dollars from 2022–23 to 2024–25, reaching $26,172{sticker_price_in_state}, according to IPEDS. The share of first-year students who returned for a second year was up 3{retention} points, rising every year to 93%{retention} in IPEDS figures from fall 2022 to fall 2024. Out-of-state sticker price increased 8%{sticker_price_out_of_state} in nominal dollars from 2022–23 to 2024–25. In College Scorecard's 2022–23 release, which counts only students who received federal aid, average net price was $14,600{net_price} and median earnings 10{earnings_10yr} years after entry were $72,424{earnings_10yr}.",
+     "pass": true,
+     "violations": [],
+     "words": 86,
+     "usd": 0.0427434,
+     "usage": {
+      "input": 2,
+      "output": 482,
+      "cache_read": 1754,
+      "cache_write": 9436
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "Purdue's in-state sticker price rose 14% in nominal dollars from 2022–23 to 2024–25, reaching $26,172, according to IPEDS. The share of first-year students who returned for a second year was up 3 points, rising every year to 93% in IPEDS figures from fall 2022 to fall 2024. Out-of-state sticker price increased 8% in nominal dollars from 2022–23 to 2024–25. In College Scorecard's 2022–23 release, which counts only students who received federal aid, average net price was $14,600 and median earnings 10 years after entry were $72,424.",
+    "tagged": "Purdue's in-state sticker price rose 14%{sticker_price_in_state} in nominal dollars from 2022–23 to 2024–25, reaching $26,172{sticker_price_in_state}, according to IPEDS. The share of first-year students who returned for a second year was up 3{retention} points, rising every year to 93%{retention} in IPEDS figures from fall 2022 to fall 2024. Out-of-state sticker price increased 8%{sticker_price_out_of_state} in nominal dollars from 2022–23 to 2024–25. In College Scorecard's 2022–23 release, which counts only students who received federal aid, average net price was $14,600{net_price} and median earnings 10{earnings_10yr} years after entry were $72,424{earnings_10yr}."
+   }
+  },
+  "fairleigh-dickinson-university-metropolitan-campus": {
+   "hash": "5e00fac441d6491f",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "College Scorecard's 2022–23 release shows an average net price of $15,404{net_price}, counting only students who received federal aid. In the Common Data Set, which covers this campus and Florham together, the average need-based grant for students receiving need-based aid rose 12%{need_grant} in nominal dollars from 2022–23 to 2024–25. The share of enrolled first-years who submitted SAT scores went down 5{sat_submit} points from fall 2022 to fall 2023. The share of first-year students who returned for a second year was 78%{retention} in both 2022–23 and 2024–25. Median earnings 10{earnings_10yr} years after entry were $57,273{earnings_10yr} in that Scorecard release, again for federal aid recipients. Published sticker price rose 9%{sticker_price} in nominal dollars from 2022–23 to 2024–25.",
+     "pass": false,
+     "violations": [
+      {
+       "rule": "source_has_years",
+       "sentence": "Median earnings 10 years after entry were $57,273 in that Scorecard release, again for federal aid recipients.",
+       "detail": "source named without its years"
+      },
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "Median earnings 10 years after entry were $57,273 in that Scorecard release, again for federal aid recipients.",
+       "detail": "Scorecard release 2022–23 not named"
+      }
+     ],
+     "words": 114,
+     "usd": 0.04569859999999999,
+     "usage": {
+      "input": 4,
+      "output": 615,
+      "cache_read": 12586,
+      "cache_write": 9078
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    },
+    {
+     "tagged": "College Scorecard's 2022–23 release shows an average net price of $15,404{net_price}, counting only students who received federal aid. The average need-based grant for students receiving need-based aid rose 12%{need_grant} in nominal dollars from 2022–23 to 2024–25. That grant figure covers this campus and Florham together. The share of enrolled first-years who submitted SAT scores went down 5{sat_submit} points from fall 2022 to fall 2023. The share of first-year students who returned for a second year was 78%{retention} in both 2022–23 and 2024–25. College Scorecard's 2022–23 release also shows median earnings 10{earnings_10yr} years after entry of $57,273{earnings_10yr} for students who received federal aid. Published sticker price rose 9%{sticker_price} in nominal dollars from 2022–23 to 2024–25.",
+     "pass": true,
+     "violations": [],
+     "words": 114,
+     "usd": 0.044209399999999996,
+     "usage": {
+      "input": 2,
+      "output": 585,
+      "cache_read": 1754,
+      "cache_write": 9545
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "College Scorecard's 2022–23 release shows an average net price of $15,404, counting only students who received federal aid. The average need-based grant for students receiving need-based aid rose 12% in nominal dollars from 2022–23 to 2024–25. That grant figure covers this campus and Florham together. The share of enrolled first-years who submitted SAT scores went down 5 points from fall 2022 to fall 2023. The share of first-year students who returned for a second year was 78% in both 2022–23 and 2024–25. College Scorecard's 2022–23 release also shows median earnings 10 years after entry of $57,273 for students who received federal aid. Published sticker price rose 9% in nominal dollars from 2022–23 to 2024–25.",
+    "tagged": "College Scorecard's 2022–23 release shows an average net price of $15,404{net_price}, counting only students who received federal aid. The average need-based grant for students receiving need-based aid rose 12%{need_grant} in nominal dollars from 2022–23 to 2024–25. That grant figure covers this campus and Florham together. The share of enrolled first-years who submitted SAT scores went down 5{sat_submit} points from fall 2022 to fall 2023. The share of first-year students who returned for a second year was 78%{retention} in both 2022–23 and 2024–25. College Scorecard's 2022–23 release also shows median earnings 10{earnings_10yr} years after entry of $57,273{earnings_10yr} for students who received federal aid. Published sticker price rose 9%{sticker_price} in nominal dollars from 2022–23 to 2024–25."
+   }
+  },
+  "ramapo-college-of-new-jersey": {
+   "hash": "1cec12442ffc59da",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "Ramapo College of New Jersey's share of applicants admitted was 70%{admit_rate} in both fall 2022 and fall 2025, according to the Common Data Set. Applications rose each year, up 36%{applicants} to 9,784{applicants} over the Common Data Set's fall 2022 to fall 2025 span. The share of enrolled first-years who submitted SAT scores went from 5.0%{sat_submit} in fall 2023 to 21%{sat_submit} in fall 2025. College Scorecard's 2022–23 release shows median earnings 10{earnings_10yr} years after entry of $67,541{earnings_10yr}, counting only students who received federal aid. The out-of-state sticker price rose 7%{sticker_price_out_of_state} in nominal dollars from 2022–23 to 2024–25, based on IPEDS.",
+     "pass": true,
+     "violations": [],
+     "words": 99,
+     "usd": 0.0449634,
+     "usage": {
+      "input": 2,
+      "output": 626,
+      "cache_read": 1754,
+      "cache_write": 9631
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "Ramapo College of New Jersey's share of applicants admitted was 70% in both fall 2022 and fall 2025, according to the Common Data Set. Applications rose each year, up 36% to 9,784 over the Common Data Set's fall 2022 to fall 2025 span. The share of enrolled first-years who submitted SAT scores went from 5.0% in fall 2023 to 21% in fall 2025. College Scorecard's 2022–23 release shows median earnings 10 years after entry of $67,541, counting only students who received federal aid. The out-of-state sticker price rose 7% in nominal dollars from 2022–23 to 2024–25, based on IPEDS.",
+    "tagged": "Ramapo College of New Jersey's share of applicants admitted was 70%{admit_rate} in both fall 2022 and fall 2025, according to the Common Data Set. Applications rose each year, up 36%{applicants} to 9,784{applicants} over the Common Data Set's fall 2022 to fall 2025 span. The share of enrolled first-years who submitted SAT scores went from 5.0%{sat_submit} in fall 2023 to 21%{sat_submit} in fall 2025. College Scorecard's 2022–23 release shows median earnings 10{earnings_10yr} years after entry of $67,541{earnings_10yr}, counting only students who received federal aid. The out-of-state sticker price rose 7%{sticker_price_out_of_state} in nominal dollars from 2022–23 to 2024–25, based on IPEDS."
+   }
+  },
+  "ut-austin": {
+   "hash": "d8174ad976a7c557",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "At the University of Texas at Austin, the share of applicants admitted fell 7{admit_rate} points from fall 2023 to fall 2025, reaching 22%{admit_rate}. Applications rose 37%{applicants} over that span, increasing every year. For students receiving need-based aid, the average need-based grant went up 32%{need_grant} in nominal dollars from 2022–23 to 2025–26. College Scorecard's 2022–23 release shows an average net price of $19,857{net_price}. That figure counts only students who received federal aid. The out-of-state sticker price rose 10%{sticker_price_out_of_state} in nominal dollars from 2022–23 to 2024–25, while the in-state sticker price rose 7%{sticker_price_in_state}.",
+     "pass": false,
+     "violations": [
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "College Scorecard's 2022–23 release shows an average net price of $19,857.",
+       "detail": "federal-aid caveat missing"
+      }
+     ],
+     "words": 91,
+     "usd": 0.042039400000000005,
+     "usage": {
+      "input": 2,
+      "output": 514,
+      "cache_read": 1754,
+      "cache_write": 9180
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    },
+    {
+     "tagged": "At the University of Texas at Austin, the share of applicants admitted fell 7{admit_rate} points from fall 2023 to fall 2025, reaching 22%{admit_rate}. Applications rose 37%{applicants} from fall 2023 to fall 2025, increasing every year. For students receiving need-based aid, the average need-based grant went up 32%{need_grant} in nominal dollars from 2022–23 to 2025–26. College Scorecard's 2022–23 release shows an average net price of $19,857{net_price}, counting only students who received federal aid. The out-of-state sticker price rose 10%{sticker_price_out_of_state} in nominal dollars from 2022–23 to 2024–25. The in-state sticker price rose 7%{sticker_price_in_state} in nominal dollars over those years.",
+     "pass": true,
+     "violations": [],
+     "words": 97,
+     "usd": 0.043279399999999996,
+     "usage": {
+      "input": 2,
+      "output": 492,
+      "cache_read": 1754,
+      "cache_write": 9545
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "At the University of Texas at Austin, the share of applicants admitted fell 7 points from fall 2023 to fall 2025, reaching 22%. Applications rose 37% from fall 2023 to fall 2025, increasing every year. For students receiving need-based aid, the average need-based grant went up 32% in nominal dollars from 2022–23 to 2025–26. College Scorecard's 2022–23 release shows an average net price of $19,857, counting only students who received federal aid. The out-of-state sticker price rose 10% in nominal dollars from 2022–23 to 2024–25. The in-state sticker price rose 7% in nominal dollars over those years.",
+    "tagged": "At the University of Texas at Austin, the share of applicants admitted fell 7{admit_rate} points from fall 2023 to fall 2025, reaching 22%{admit_rate}. Applications rose 37%{applicants} from fall 2023 to fall 2025, increasing every year. For students receiving need-based aid, the average need-based grant went up 32%{need_grant} in nominal dollars from 2022–23 to 2025–26. College Scorecard's 2022–23 release shows an average net price of $19,857{net_price}, counting only students who received federal aid. The out-of-state sticker price rose 10%{sticker_price_out_of_state} in nominal dollars from 2022–23 to 2024–25. The in-state sticker price rose 7%{sticker_price_in_state} in nominal dollars over those years."
+   }
+  },
+  "umich": {
+   "hash": "130d8c0d7c85a399",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "The share of applicants admitted held at 16%{admit_rate} in the Common Data Set for fall 2024 to fall 2025. The average need-based grant for students receiving need-based aid rose every year in the Common Data Set for 2022–23 to 2025–26, up 55%{need_grant} to $30,307{need_grant} in nominal dollars. IPEDS figures for 2022–23 to 2024–25 show out-of-state sticker price up 11%{sticker_price_out_of_state} and in-state sticker price up 10%{sticker_price_in_state}, both in nominal dollars. College Scorecard's 2022–23 release counts only students who received federal aid. It lists median earnings a decade after entry at $83,648{earnings_10yr}. The share of enrolled first-years who submitted ACT scores stayed at 18%{act_submit} from fall 2023 to fall 2025.",
+     "pass": false,
+     "violations": [
+      {
+       "rule": "year_in_fact_range",
+       "sentence": "College Scorecard's 2022–23 release counts only students who received federal aid.",
+       "detail": "2022–23 is not in the year range of a tagged fact"
+      },
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "It lists median earnings a decade after entry at $83,648.",
+       "detail": "Scorecard release 2022–23 not named"
+      },
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "It lists median earnings a decade after entry at $83,648.",
+       "detail": "federal-aid caveat missing"
+      }
+     ],
+     "words": 108,
+     "usd": 0.1828687,
+     "usage": {
+      "input": 4,
+      "output": 1833,
+      "cache_read": 13112,
+      "cache_write": 11567
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    },
+    {
+     "tagged": "The share of applicants admitted held at 16%{admit_rate} in the Common Data Set for fall 2024 to fall 2025. The average need-based grant for students receiving need-based aid rose every year in the Common Data Set for 2022–23 to 2025–26, up 55%{need_grant} to $30,307{need_grant} in nominal dollars. IPEDS figures for 2022–23 to 2024–25 show out-of-state sticker price up 11%{sticker_price_out_of_state} and in-state sticker price up 10%{sticker_price_in_state}, both in nominal dollars. College Scorecard's 2022–23 release, counting only students who received federal aid, lists median earnings after entry at $83,648{earnings_10yr}. The share of enrolled first-years who submitted ACT scores stayed at 18%{act_submit} from fall 2023 to fall 2025.",
+     "pass": true,
+     "violations": [],
+     "words": 105,
+     "usd": 0.0435834,
+     "usage": {
+      "input": 2,
+      "output": 294,
+      "cache_read": 1754,
+      "cache_write": 10116
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "The share of applicants admitted held at 16% in the Common Data Set for fall 2024 to fall 2025. The average need-based grant for students receiving need-based aid rose every year in the Common Data Set for 2022–23 to 2025–26, up 55% to $30,307 in nominal dollars. IPEDS figures for 2022–23 to 2024–25 show out-of-state sticker price up 11% and in-state sticker price up 10%, both in nominal dollars. College Scorecard's 2022–23 release, counting only students who received federal aid, lists median earnings after entry at $83,648. The share of enrolled first-years who submitted ACT scores stayed at 18% from fall 2023 to fall 2025.",
+    "tagged": "The share of applicants admitted held at 16%{admit_rate} in the Common Data Set for fall 2024 to fall 2025. The average need-based grant for students receiving need-based aid rose every year in the Common Data Set for 2022–23 to 2025–26, up 55%{need_grant} to $30,307{need_grant} in nominal dollars. IPEDS figures for 2022–23 to 2024–25 show out-of-state sticker price up 11%{sticker_price_out_of_state} and in-state sticker price up 10%{sticker_price_in_state}, both in nominal dollars. College Scorecard's 2022–23 release, counting only students who received federal aid, lists median earnings after entry at $83,648{earnings_10yr}. The share of enrolled first-years who submitted ACT scores stayed at 18%{act_submit} from fall 2023 to fall 2025."
+   }
+  },
+  "uc-berkeley": {
+   "hash": "0613113c3f3a59f7",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "The share of applicants admitted was 12%{admit_rate} in fall 2023 and 11%{admit_rate} in fall 2025, down 1{admit_rate} point. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings of $92,446{earnings_10yr} a decade after entry and an average net price of $13,481{net_price}. In nominal dollars, IPEDS data from 2022–23 to 2024–25 show out-of-state sticker price up 13%{sticker_price_out_of_state} and in-state sticker price up 12%{sticker_price_in_state}. The share of first-year students who returned for a second year was 97%{retention} in both 2023–24 and 2025–26. Applications rose each year, up 6%{applicants} from fall 2023 to fall 2025.",
+     "pass": true,
+     "violations": [],
+     "words": 96,
+     "usd": 0.1615703,
+     "usage": {
+      "input": 4,
+      "output": 663,
+      "cache_read": 12578,
+      "cache_write": 10303
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "The share of applicants admitted was 12% in fall 2023 and 11% in fall 2025, down 1 point. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings of $92,446 a decade after entry and an average net price of $13,481. In nominal dollars, IPEDS data from 2022–23 to 2024–25 show out-of-state sticker price up 13% and in-state sticker price up 12%. The share of first-year students who returned for a second year was 97% in both 2023–24 and 2025–26. Applications rose each year, up 6% from fall 2023 to fall 2025.",
+    "tagged": "The share of applicants admitted was 12%{admit_rate} in fall 2023 and 11%{admit_rate} in fall 2025, down 1{admit_rate} point. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings of $92,446{earnings_10yr} a decade after entry and an average net price of $13,481{net_price}. In nominal dollars, IPEDS data from 2022–23 to 2024–25 show out-of-state sticker price up 13%{sticker_price_out_of_state} and in-state sticker price up 12%{sticker_price_in_state}. The share of first-year students who returned for a second year was 97%{retention} in both 2023–24 and 2025–26. Applications rose each year, up 6%{applicants} from fall 2023 to fall 2025."
+   }
+  },
+  "appalachian-state-university": {
+   "hash": "f04c61b7e06fde24",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "At Appalachian State, the share of applicants admitted rose each year, from 83%{admit_rate} in fall 2022 to 94%{admit_rate} in fall 2025, up 11{admit_rate} points. The share of enrolled first-years who submitted ACT scores fell 9{act_submit} points to 20%{act_submit} in fall 2025. The average need-based grant for students receiving need-based aid went up 14%{need_grant} in nominal dollars, reaching $10,715{need_grant} in 2025–26. For SAT scores, the share of enrolled first-years who submitted them was down 5.0{sat_submit} points to 7.0%{sat_submit} in fall 2025. In-state sticker price rose 6%{sticker_price_in_state} in nominal dollars, to $24,063{sticker_price_in_state} in 2024–25. College Scorecard's 2022–23 release shows an average net price of $16,836{net_price}, counting only students who received federal aid.",
+     "pass": true,
+     "violations": [],
+     "words": 110,
+     "usd": 0.1663934,
+     "usage": {
+      "input": 4,
+      "output": 657,
+      "cache_read": 13179,
+      "cache_write": 11078
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "At Appalachian State, the share of applicants admitted rose each year, from 83% in fall 2022 to 94% in fall 2025, up 11 points. The share of enrolled first-years who submitted ACT scores fell 9 points to 20% in fall 2025. The average need-based grant for students receiving need-based aid went up 14% in nominal dollars, reaching $10,715 in 2025–26. For SAT scores, the share of enrolled first-years who submitted them was down 5.0 points to 7.0% in fall 2025. In-state sticker price rose 6% in nominal dollars, to $24,063 in 2024–25. College Scorecard's 2022–23 release shows an average net price of $16,836, counting only students who received federal aid.",
+    "tagged": "At Appalachian State, the share of applicants admitted rose each year, from 83%{admit_rate} in fall 2022 to 94%{admit_rate} in fall 2025, up 11{admit_rate} points. The share of enrolled first-years who submitted ACT scores fell 9{act_submit} points to 20%{act_submit} in fall 2025. The average need-based grant for students receiving need-based aid went up 14%{need_grant} in nominal dollars, reaching $10,715{need_grant} in 2025–26. For SAT scores, the share of enrolled first-years who submitted them was down 5.0{sat_submit} points to 7.0%{sat_submit} in fall 2025. In-state sticker price rose 6%{sticker_price_in_state} in nominal dollars, to $24,063{sticker_price_in_state} in 2024–25. College Scorecard's 2022–23 release shows an average net price of $16,836{net_price}, counting only students who received federal aid."
+   }
+  },
+  "james-madison-university": {
+   "hash": "61e3fa767ac8e11f",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "Applications to James Madison University rose 39%{applicants} from fall 2022 to fall 2025. Over that span, the share of applicants admitted went down 9{admit_rate} points, to 69%{admit_rate}. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings 10{earnings_10yr} years after entry of $69,954{earnings_10yr}. It lists an average net price of $23,322{net_price} for such students. The share of enrolled first-years who submitted SAT scores was down 7{sat_submit} points from fall 2022 to fall 2025. In nominal dollars, the out-of-state sticker price rose 6%{sticker_price_out_of_state} from 2022–23 to 2024–25.",
+     "pass": false,
+     "violations": [
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "It lists an average net price of $23,322 for such students.",
+       "detail": "Scorecard release 2022–23 not named"
+      },
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "It lists an average net price of $23,322 for such students.",
+       "detail": "federal-aid caveat missing"
+      }
+     ],
+     "words": 90,
+     "usd": 0.046997399999999995,
+     "usage": {
+      "input": 2,
+      "output": 811,
+      "cache_read": 1754,
+      "cache_write": 9677
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    },
+    {
+     "tagged": "Applications to James Madison University rose 39%{applicants} from fall 2022 to fall 2025. The share of applicants admitted went down 9{admit_rate} points over that span, to 69%{admit_rate}. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings 10{earnings_10yr} years after entry of $69,954{earnings_10yr}. College Scorecard's 2022–23 release also lists an average net price of $23,322{net_price} for students who received federal aid. The share of enrolled first-years who submitted SAT scores was down 7{sat_submit} points from fall 2022 to fall 2025. In nominal dollars, the out-of-state sticker price rose 6%{sticker_price_out_of_state} from 2022–23 to 2024–25.",
+     "pass": true,
+     "violations": [],
+     "words": 97,
+     "usd": 0.0431894,
+     "usage": {
+      "input": 2,
+      "output": 269,
+      "cache_read": 1754,
+      "cache_write": 10080
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "Applications to James Madison University rose 39% from fall 2022 to fall 2025. The share of applicants admitted went down 9 points over that span, to 69%. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings 10 years after entry of $69,954. College Scorecard's 2022–23 release also lists an average net price of $23,322 for students who received federal aid. The share of enrolled first-years who submitted SAT scores was down 7 points from fall 2022 to fall 2025. In nominal dollars, the out-of-state sticker price rose 6% from 2022–23 to 2024–25.",
+    "tagged": "Applications to James Madison University rose 39%{applicants} from fall 2022 to fall 2025. The share of applicants admitted went down 9{admit_rate} points over that span, to 69%{admit_rate}. College Scorecard's 2022–23 release, counting only students who received federal aid, shows median earnings 10{earnings_10yr} years after entry of $69,954{earnings_10yr}. College Scorecard's 2022–23 release also lists an average net price of $23,322{net_price} for students who received federal aid. The share of enrolled first-years who submitted SAT scores was down 7{sat_submit} points from fall 2022 to fall 2025. In nominal dollars, the out-of-state sticker price rose 6%{sticker_price_out_of_state} from 2022–23 to 2024–25."
+   }
+  },
+  "university-of-wisconsin-parkside": {
+   "hash": "38592c0df538a6c2",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "Out-of-state sticker price rose each year, from $28,450{sticker_price_out_of_state} in 2022–23 to $31,777{sticker_price_out_of_state} in 2024–25, up 12%{sticker_price_out_of_state} in nominal dollars. In-state sticker price went from $20,180{sticker_price_in_state} to $22,618{sticker_price_in_state} over 2022–23 to 2024–25, up 12%{sticker_price_in_state} in nominal dollars. The share of enrolled first-years who submitted ACT scores was down 3{act_submit} points from fall 2022 to fall 2024, while the share who submitted SAT scores was up 2.0{sat_submit} points. For students receiving need-based aid, the average need-based grant was $7,602{need_grant} in both 2022–23 and 2023–24, in nominal dollars. The share of first-year students who returned for a second year was down 2{retention} points from 2022–23 to 2024–25.",
+     "pass": true,
+     "violations": [],
+     "words": 104,
+     "usd": 0.1848475,
+     "usage": {
+      "input": 4,
+      "output": 488,
+      "cache_read": 12840,
+      "cache_write": 10463
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "Out-of-state sticker price rose each year, from $28,450 in 2022–23 to $31,777 in 2024–25, up 12% in nominal dollars. In-state sticker price went from $20,180 to $22,618 over 2022–23 to 2024–25, up 12% in nominal dollars. The share of enrolled first-years who submitted ACT scores was down 3 points from fall 2022 to fall 2024, while the share who submitted SAT scores was up 2.0 points. For students receiving need-based aid, the average need-based grant was $7,602 in both 2022–23 and 2023–24, in nominal dollars. The share of first-year students who returned for a second year was down 2 points from 2022–23 to 2024–25.",
+    "tagged": "Out-of-state sticker price rose each year, from $28,450{sticker_price_out_of_state} in 2022–23 to $31,777{sticker_price_out_of_state} in 2024–25, up 12%{sticker_price_out_of_state} in nominal dollars. In-state sticker price went from $20,180{sticker_price_in_state} to $22,618{sticker_price_in_state} over 2022–23 to 2024–25, up 12%{sticker_price_in_state} in nominal dollars. The share of enrolled first-years who submitted ACT scores was down 3{act_submit} points from fall 2022 to fall 2024, while the share who submitted SAT scores was up 2.0{sat_submit} points. For students receiving need-based aid, the average need-based grant was $7,602{need_grant} in both 2022–23 and 2023–24, in nominal dollars. The share of first-year students who returned for a second year was down 2{retention} points from 2022–23 to 2024–25."
+   }
+  },
+  "lake-superior-state-university": {
+   "hash": "2bceea7e72f1259c",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "The share of enrolled first-years who submitted SAT scores fell each year, from 50%{sat_submit} in fall 2022 to 40%{sat_submit} in fall 2024. Applications were down 20%{applicants} from fall 2022 to fall 2025, though not in a straight line. The share of first-year students who returned for a second year rose 7{retention} points from fall 2022 to fall 2024. Prices went up too. In nominal dollars, the in-state sticker price rose every year, reaching $30,019{sticker_price_in_state} in 2024–25. The out-of-state sticker price also climbed each year in nominal dollars, up 8%{sticker_price_out_of_state} from 2022–23 to 2024–25.",
+     "pass": true,
+     "violations": [],
+     "words": 93,
+     "usd": 0.19820300000000002,
+     "usage": {
+      "input": 4,
+      "output": 914,
+      "cache_read": 12820,
+      "cache_write": 10930
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "The share of enrolled first-years who submitted SAT scores fell each year, from 50% in fall 2022 to 40% in fall 2024. Applications were down 20% from fall 2022 to fall 2025, though not in a straight line. The share of first-year students who returned for a second year rose 7 points from fall 2022 to fall 2024. Prices went up too. In nominal dollars, the in-state sticker price rose every year, reaching $30,019 in 2024–25. The out-of-state sticker price also climbed each year in nominal dollars, up 8% from 2022–23 to 2024–25.",
+    "tagged": "The share of enrolled first-years who submitted SAT scores fell each year, from 50%{sat_submit} in fall 2022 to 40%{sat_submit} in fall 2024. Applications were down 20%{applicants} from fall 2022 to fall 2025, though not in a straight line. The share of first-year students who returned for a second year rose 7{retention} points from fall 2022 to fall 2024. Prices went up too. In nominal dollars, the in-state sticker price rose every year, reaching $30,019{sticker_price_in_state} in 2024–25. The out-of-state sticker price also climbed each year in nominal dollars, up 8%{sticker_price_out_of_state} from 2022–23 to 2024–25."
+   }
+  },
+  "duke": {
+   "hash": "a29ccf1dc9e2ceb6",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "Duke's Common Data Set shows applications up 20%{applicants} from fall 2023 to fall 2025, rising each year. The share of applicants admitted went down 1.6{admit_rate} points over fall 2023 to fall 2025. The share of admitted students who enrolled rose 5{enrolled_share} points in that span. In the Common Data Set for 2024–25 to 2025–26, the average need-based grant for students receiving need-based aid increased 9%{need_grant} in nominal dollars. College Scorecard's 2022–23 release lists an average net price of $29,612{net_price}. That figure counts only students who received federal aid.",
+     "pass": false,
+     "violations": [
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "College Scorecard's 2022–23 release lists an average net price of $29,612.",
+       "detail": "federal-aid caveat missing"
+      }
+     ],
+     "words": 88,
+     "usd": 0.0437274,
+     "usage": {
+      "input": 2,
+      "output": 616,
+      "cache_read": 1754,
+      "cache_write": 9347
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    },
+    {
+     "tagged": "Duke's Common Data Set shows applications up 20%{applicants} from fall 2023 to fall 2025, rising each year. In the Common Data Set for 2024–25 to 2025–26, the average need-based grant for students receiving need-based aid increased 9%{need_grant} in nominal dollars. The Common Data Set also shows the share of admitted students who enrolled up 5{enrolled_share} points from fall 2023 to fall 2025. College Scorecard's 2022–23 release, counting only students who received federal aid, lists an average net price of $29,612{net_price}. The share of applicants admitted went down 1.6{admit_rate} points from fall 2023 to fall 2025.",
+     "pass": true,
+     "violations": [],
+     "words": 95,
+     "usd": 0.0411554,
+     "usage": {
+      "input": 2,
+      "output": 230,
+      "cache_read": 1754,
+      "cache_write": 9669
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "Duke's Common Data Set shows applications up 20% from fall 2023 to fall 2025, rising each year. In the Common Data Set for 2024–25 to 2025–26, the average need-based grant for students receiving need-based aid increased 9% in nominal dollars. The Common Data Set also shows the share of admitted students who enrolled up 5 points from fall 2023 to fall 2025. College Scorecard's 2022–23 release, counting only students who received federal aid, lists an average net price of $29,612. The share of applicants admitted went down 1.6 points from fall 2023 to fall 2025.",
+    "tagged": "Duke's Common Data Set shows applications up 20%{applicants} from fall 2023 to fall 2025, rising each year. In the Common Data Set for 2024–25 to 2025–26, the average need-based grant for students receiving need-based aid increased 9%{need_grant} in nominal dollars. The Common Data Set also shows the share of admitted students who enrolled up 5{enrolled_share} points from fall 2023 to fall 2025. College Scorecard's 2022–23 release, counting only students who received federal aid, lists an average net price of $29,612{net_price}. The share of applicants admitted went down 1.6{admit_rate} points from fall 2023 to fall 2025."
+   }
+  },
+  "vanderbilt": {
+   "hash": "456316c56993ea54",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "Vanderbilt University's share of applicants admitted was 5.4%{admit_rate} in fall 2025, down 0.5{admit_rate} points from fall 2024. The share of admitted students who enrolled rose 2{enrolled_share} points to 63%{enrolled_share} in fall 2025. According to IPEDS, the published sticker price rose each year from 2022–23 to 2024–25, up 12%{sticker_price} in nominal dollars. College Scorecard's 2022–23 release lists an average net price of $15,846{net_price}, counting only students who received federal aid. Applications grew 6%{applicants} in fall 2025. The share of first-year students who returned for a second year was 96%{retention} in fall 2022, fall 2023 and fall 2024.",
+     "pass": true,
+     "violations": [],
+     "words": 96,
+     "usd": 0.16896260000000002,
+     "usage": {
+      "input": 4,
+      "output": 902,
+      "cache_read": 12736,
+      "cache_write": 10790
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "Vanderbilt University's share of applicants admitted was 5.4% in fall 2025, down 0.5 points from fall 2024. The share of admitted students who enrolled rose 2 points to 63% in fall 2025. According to IPEDS, the published sticker price rose each year from 2022–23 to 2024–25, up 12% in nominal dollars. College Scorecard's 2022–23 release lists an average net price of $15,846, counting only students who received federal aid. Applications grew 6% in fall 2025. The share of first-year students who returned for a second year was 96% in fall 2022, fall 2023 and fall 2024.",
+    "tagged": "Vanderbilt University's share of applicants admitted was 5.4%{admit_rate} in fall 2025, down 0.5{admit_rate} points from fall 2024. The share of admitted students who enrolled rose 2{enrolled_share} points to 63%{enrolled_share} in fall 2025. According to IPEDS, the published sticker price rose each year from 2022–23 to 2024–25, up 12%{sticker_price} in nominal dollars. College Scorecard's 2022–23 release lists an average net price of $15,846{net_price}, counting only students who received federal aid. Applications grew 6%{applicants} in fall 2025. The share of first-year students who returned for a second year was 96%{retention} in fall 2022, fall 2023 and fall 2024."
+   }
+  },
+  "northwestern": {
+   "hash": "5ee3beeae6c023b1",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "The share of applicants admitted was up 0.3{admit_rate} points, from 7.2%{admit_rate} in fall 2022 to 7.5%{admit_rate} in fall 2025. Published sticker price rose each year in nominal dollars, from $89,394{sticker_price} in 2022–23 to $94,878{sticker_price} in 2024–25. The share of enrolled first-years who submitted ACT scores went down 6{act_submit} points between fall 2022 and fall 2025. College Scorecard's 2022–23 release counts only students who received federal aid. For them, it lists an average net price of $29,167{net_price} and median earnings 10{earnings_10yr} years after entry of $89,363{earnings_10yr}.",
+     "pass": false,
+     "violations": [
+      {
+       "rule": "year_in_fact_range",
+       "sentence": "College Scorecard's 2022–23 release counts only students who received federal aid.",
+       "detail": "2022–23 is not in the year range of a tagged fact"
+      },
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "For them, it lists an average net price of $29,167 and median earnings 10 years after entry of $89,363.",
+       "detail": "Scorecard release 2022–23 not named"
+      },
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "For them, it lists an average net price of $29,167 and median earnings 10 years after entry of $89,363.",
+       "detail": "federal-aid caveat missing"
+      }
+     ],
+     "words": 85,
+     "usd": 0.1582568,
+     "usage": {
+      "input": 4,
+      "output": 1023,
+      "cache_read": 12943,
+      "cache_write": 11032
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    },
+    {
+     "tagged": "The share of applicants admitted was up 0.3{admit_rate} points, from 7.2%{admit_rate} in fall 2022 to 7.5%{admit_rate} in fall 2025. Published sticker price rose each year in nominal dollars, from $89,394{sticker_price} in 2022–23 to $94,878{sticker_price} in 2024–25. The share of enrolled first-years who submitted ACT scores went down 6{act_submit} points between fall 2022 and fall 2025. College Scorecard's 2022–23 release, counting only students who received federal aid, lists an average net price of $29,167{net_price} and median earnings 10{earnings_10yr} years after entry of $89,363{earnings_10yr}.",
+     "pass": true,
+     "violations": [],
+     "words": 82,
+     "usd": 0.044593400000000005,
+     "usage": {
+      "input": 2,
+      "output": 471,
+      "cache_read": 1754,
+      "cache_write": 9926
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "The share of applicants admitted was up 0.3 points, from 7.2% in fall 2022 to 7.5% in fall 2025. Published sticker price rose each year in nominal dollars, from $89,394 in 2022–23 to $94,878 in 2024–25. The share of enrolled first-years who submitted ACT scores went down 6 points between fall 2022 and fall 2025. College Scorecard's 2022–23 release, counting only students who received federal aid, lists an average net price of $29,167 and median earnings 10 years after entry of $89,363.",
+    "tagged": "The share of applicants admitted was up 0.3{admit_rate} points, from 7.2%{admit_rate} in fall 2022 to 7.5%{admit_rate} in fall 2025. Published sticker price rose each year in nominal dollars, from $89,394{sticker_price} in 2022–23 to $94,878{sticker_price} in 2024–25. The share of enrolled first-years who submitted ACT scores went down 6{act_submit} points between fall 2022 and fall 2025. College Scorecard's 2022–23 release, counting only students who received federal aid, lists an average net price of $29,167{net_price} and median earnings 10{earnings_10yr} years after entry of $89,363{earnings_10yr}."
+   }
+  },
+  "pomona-college": {
+   "hash": "c10bd057eed9dbca",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "The share of applicants admitted rose 0.1{admit_rate} points, from 7.0%{admit_rate} in fall 2022 to 7.1%{admit_rate} in fall 2025. Applications grew each year, up 17%{applicants} to 12,470{applicants} in fall 2025. The share of admitted students who enrolled fell 8{enrolled_share} points, ending at 47%{enrolled_share} in fall 2025. College Scorecard's 2022–23 release, which counts only students who received federal aid, lists an average net price of $19,285{net_price} and median earnings of $77,779{earnings_10yr} after entry. The share of enrolled first-years who submitted ACT scores declined every year, from 18%{act_submit} in fall 2022 to 12%{act_submit} in fall 2025.",
+     "pass": true,
+     "violations": [],
+     "words": 93,
+     "usd": 0.1851515,
+     "usage": {
+      "input": 4,
+      "output": 968,
+      "cache_read": 12830,
+      "cache_write": 11015
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "The share of applicants admitted rose 0.1 points, from 7.0% in fall 2022 to 7.1% in fall 2025. Applications grew each year, up 17% to 12,470 in fall 2025. The share of admitted students who enrolled fell 8 points, ending at 47% in fall 2025. College Scorecard's 2022–23 release, which counts only students who received federal aid, lists an average net price of $19,285 and median earnings of $77,779 after entry. The share of enrolled first-years who submitted ACT scores declined every year, from 18% in fall 2022 to 12% in fall 2025.",
+    "tagged": "The share of applicants admitted rose 0.1{admit_rate} points, from 7.0%{admit_rate} in fall 2022 to 7.1%{admit_rate} in fall 2025. Applications grew each year, up 17%{applicants} to 12,470{applicants} in fall 2025. The share of admitted students who enrolled fell 8{enrolled_share} points, ending at 47%{enrolled_share} in fall 2025. College Scorecard's 2022–23 release, which counts only students who received federal aid, lists an average net price of $19,285{net_price} and median earnings of $77,779{earnings_10yr} after entry. The share of enrolled first-years who submitted ACT scores declined every year, from 18%{act_submit} in fall 2022 to 12%{act_submit} in fall 2025."
+   }
+  },
+  "grinnell-college": {
+   "hash": "30c62418416abd47",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "At Grinnell College, the share of applicants admitted rose 4{admit_rate} points from fall 2022 to fall 2024, reaching 15%{admit_rate}. The share of admitted students who enrolled fell steadily, down 10{enrolled_share} points to 31%{enrolled_share}. College Scorecard's 2022–23 release lists an average net price of $17,648{net_price}, counting only students who received federal aid. The share of enrolled first-years who submitted ACT scores was down 6{act_submit} points from fall 2022 to fall 2024. Published sticker price rose 10%{sticker_price} in nominal dollars from 2022–23 to 2024–25. The share of first-year students who returned for a second year held at 93%{retention}.",
+     "pass": true,
+     "violations": [],
+     "words": 96,
+     "usd": 0.0424314,
+     "usage": {
+      "input": 2,
+      "output": 522,
+      "cache_read": 1754,
+      "cache_write": 9258
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "At Grinnell College, the share of applicants admitted rose 4 points from fall 2022 to fall 2024, reaching 15%. The share of admitted students who enrolled fell steadily, down 10 points to 31%. College Scorecard's 2022–23 release lists an average net price of $17,648, counting only students who received federal aid. The share of enrolled first-years who submitted ACT scores was down 6 points from fall 2022 to fall 2024. Published sticker price rose 10% in nominal dollars from 2022–23 to 2024–25. The share of first-year students who returned for a second year held at 93%.",
+    "tagged": "At Grinnell College, the share of applicants admitted rose 4{admit_rate} points from fall 2022 to fall 2024, reaching 15%{admit_rate}. The share of admitted students who enrolled fell steadily, down 10{enrolled_share} points to 31%{enrolled_share}. College Scorecard's 2022–23 release lists an average net price of $17,648{net_price}, counting only students who received federal aid. The share of enrolled first-years who submitted ACT scores was down 6{act_submit} points from fall 2022 to fall 2024. Published sticker price rose 10%{sticker_price} in nominal dollars from 2022–23 to 2024–25. The share of first-year students who returned for a second year held at 93%{retention}."
+   }
+  },
+  "wabash-college": {
+   "hash": "d26fff98b601a558",
+   "backend": "claude-cli",
+   "model": "claude-sonnet-5-5",
+   "effort": "CLI default",
+   "attempts": [
+    {
+     "tagged": "At Wabash College, the share of applicants admitted went from 61%{admit_rate} in fall 2022 to 57%{admit_rate} in fall 2025, down 4{admit_rate} points. Applications rose 30%{applicants} from fall 2022 to fall 2025. The share of enrolled first-years who submitted SAT scores was down 11{sat_submit} points, reaching 41%{sat_submit} in fall 2025. For students receiving need-based aid, the average need-based grant grew 20%{need_grant} in nominal dollars from 2023–24 to 2025–26. College Scorecard's 2022–23 release lists median earnings 10{earnings_10yr} years after entry at $69,952{earnings_10yr}. This counts only students who received federal aid.",
+     "pass": false,
+     "violations": [
+      {
+       "rule": "scorecard_release_and_caveat",
+       "sentence": "College Scorecard's 2022–23 release lists median earnings 10 years after entry at $69,952.",
+       "detail": "federal-aid caveat missing"
+      }
+     ],
+     "words": 88,
+     "usd": 0.1774265,
+     "usage": {
+      "input": 4,
+      "output": 639,
+      "cache_read": 12905,
+      "cache_write": 10641
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5,claude-opus-5-5"
+    },
+    {
+     "tagged": "At Wabash College, the share of applicants admitted went from 61%{admit_rate} in fall 2022 to 57%{admit_rate} in fall 2025, down 4{admit_rate} points. Applications rose 30%{applicants} from fall 2022 to fall 2025. The share of enrolled first-years who submitted SAT scores was down 11{sat_submit} points, reaching 41%{sat_submit} in fall 2025. For students receiving need-based aid, the average need-based grant grew 20%{need_grant} in nominal dollars from 2023–24 to 2025–26. College Scorecard's 2022–23 release, which counts only students who received federal aid, lists median earnings 10{earnings_10yr} years after entry at $69,952{earnings_10yr}.",
+     "pass": true,
+     "violations": [],
+     "words": 88,
+     "usd": 0.0446734,
+     "usage": {
+      "input": 2,
+      "output": 541,
+      "cache_read": 1754,
+      "cache_write": 9771
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
+    }
+   ],
+   "final": {
+    "pass": true,
+    "text": "At Wabash College, the share of applicants admitted went from 61% in fall 2022 to 57% in fall 2025, down 4 points. Applications rose 30% from fall 2022 to fall 2025. The share of enrolled first-years who submitted SAT scores was down 11 points, reaching 41% in fall 2025. For students receiving need-based aid, the average need-based grant grew 20% in nominal dollars from 2023–24 to 2025–26. College Scorecard's 2022–23 release, which counts only students who received federal aid, lists median earnings 10 years after entry at $69,952.",
+    "tagged": "At Wabash College, the share of applicants admitted went from 61%{admit_rate} in fall 2022 to 57%{admit_rate} in fall 2025, down 4{admit_rate} points. Applications rose 30%{applicants} from fall 2022 to fall 2025. The share of enrolled first-years who submitted SAT scores was down 11{sat_submit} points, reaching 41%{sat_submit} in fall 2025. For students receiving need-based aid, the average need-based grant grew 20%{need_grant} in nominal dollars from 2023–24 to 2025–26. College Scorecard's 2022–23 release, which counts only students who received federal aid, lists median earnings 10{earnings_10yr} years after entry at $69,952{earnings_10yr}."
+   }
+  }
+ }
+}
