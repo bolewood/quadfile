@@ -1,5 +1,5 @@
 import type { BrowserRow } from "./browser-search";
-import { formatCurrency, formatPercent } from "./format";
+import { formatCurrency, formatPercent, isCanonicalCdsYear } from "./format";
 
 export type ComparisonMetricId =
   | "acceptance_rate"
@@ -12,6 +12,10 @@ export type ComparisonBarItem = {
   schoolName: string;
   shortName: string;
   canonicalYear: string;
+  /** Year label displayed beside the school name, or null when omitted (e.g. uniform federal vintage in card subtitle). */
+  yearLabel: string | null;
+  /** True when this school's CDS year is older than the newest CDS year in the comparison. */
+  isStaleYear: boolean;
   isHero: boolean;
   value: number | null;
   formattedValue: string;
@@ -37,6 +41,8 @@ export type SatRangeItem = {
   p50: number | null;
   p75: number | null;
   submitRate: number | null;
+  testPolicy: "test_blind" | null;
+  testPolicySource: BrowserRow["test_policy_source"];
   leftPercent: number;
   widthPercent: number;
   medianPercent: number | null;
@@ -47,16 +53,28 @@ export type SatComparisonCard = {
   items: SatRangeItem[];
 };
 
+export type HeroHighlight = {
+  sectionCode: string;
+  label: string;
+  value: string;
+};
+
 const SHORT_NAME_OVERRIDES: Record<string, string> = {
   "University of North Carolina at Chapel Hill": "UNC-Chapel Hill",
   "University of Virginia-Main Campus": "UVA",
+  "University of Virginia": "UVA",
   "University of Michigan-Ann Arbor": "Michigan",
+  "University of Michigan": "Michigan",
   "University of California-Berkeley": "UC Berkeley",
+  "University of California, Berkeley": "UC Berkeley",
   "University of California-Los Angeles": "UCLA",
+  "University of California, Los Angeles": "UCLA",
   "University of California-Riverside": "UC Riverside",
+  "University of California, Riverside": "UC Riverside",
   "Georgia Institute of Technology-Main Campus": "Georgia Tech",
   "Georgia Institute of Technology": "Georgia Tech",
   "University of Wisconsin-Madison": "UW-Madison",
+  "University of Wisconsin, Madison": "UW-Madison",
   "University of Maryland-College Park": "Maryland",
   "University of Washington-Seattle Campus": "U. of Washington",
   "University of Missouri-Columbia": "Missouri",
@@ -67,11 +85,21 @@ const SHORT_NAME_OVERRIDES: Record<string, string> = {
   "Colorado State University-Fort Collins": "Colorado State",
   "University of Massachusetts-Lowell": "UMass Lowell",
   "University of Oklahoma-Norman Campus": "Oklahoma",
+  "University of Texas at Austin": "UT Austin",
+  "University of Illinois Urbana-Champaign": "UIUC",
+  "University of Illinois at Urbana-Champaign": "UIUC",
+  "Virginia Polytechnic Institute and State University": "Virginia Tech",
+  "Massachusetts Institute of Technology": "MIT",
+  "California Institute of Technology": "Caltech",
+  "Pennsylvania State University-Main Campus": "Penn State",
+  "Ohio State University-Main Campus": "Ohio State",
 };
 
 export function shortComparisonName(name: string): string {
   const trimmed = name.trim();
   if (SHORT_NAME_OVERRIDES[trimmed]) return SHORT_NAME_OVERRIDES[trimmed];
+  const ucMatch = /^University of California(?:,\s*|-)([A-Za-z ]+)$/.exec(trimmed);
+  if (ucMatch) return `UC ${ucMatch[1].trim()}`;
   return trimmed.replace(/-(?:Main|Seattle|Norman) Campus$/, "");
 }
 
@@ -112,9 +140,154 @@ function joinNames(names: string[]): string {
   return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
 }
 
+function countSubject(populatedCount: number, totalSchools: number): string {
+  const words: Record<number, string> = {
+    2: "Both",
+    3: "All three",
+    4: "All four",
+    5: "All five",
+  };
+  const base = words[populatedCount] ?? `All ${populatedCount}`;
+  return populatedCount === totalSchools ? base : `${base} reporting schools`;
+}
+
+/**
+ * Returns a single note when compared schools' latest canonical CDS years differ
+ * (e.g. UVA at 2024-25 while the other four are 2025-26). Returns null when all
+ * CDS schools share the same year.
+ */
+export function buildMixedYearsNote(rows: BrowserRow[]): string | null {
+  const cdsRows = rows.filter((r) => isCanonicalCdsYear(r.canonical_year));
+  const distinctYears = Array.from(
+    new Set(cdsRows.map((r) => r.canonical_year)),
+  ).sort((a, b) => b.localeCompare(a));
+
+  if (distinctYears.length < 2) return null;
+
+  const newestYear = distinctYears[0];
+  const newestRows = cdsRows.filter((r) => r.canonical_year === newestYear);
+  const olderRows = cdsRows.filter((r) => r.canonical_year !== newestYear);
+
+  if (olderRows.length === 1) {
+    const older = olderRows[0];
+    if (newestRows.length === 1) {
+      return `Report years differ: ${older.school_name}'s newest file on record is ${older.canonical_year}, compared with ${newestYear} for ${newestRows[0].school_name}.`;
+    }
+    return `Report years differ: ${older.school_name}'s newest file on record is ${older.canonical_year}; the others are ${newestYear}.`;
+  }
+
+  const olderYears = Array.from(new Set(olderRows.map((r) => r.canonical_year)));
+  if (olderYears.length === 1) {
+    const names = joinNames(
+      olderRows.map((r) => shortComparisonName(r.school_name)),
+    );
+    return `Report years differ: ${names} have ${olderYears[0]} as their newest file on record; the others are ${newestYear}.`;
+  }
+
+  const parts = olderRows.map(
+    (r) => `${shortComparisonName(r.school_name)} (${r.canonical_year})`,
+  );
+  return `Report years differ: newest files on record include ${joinNames(parts)}; the others are ${newestYear}.`;
+}
+
+/**
+ * Pick up to three headline stats for the featured-school spotlight card so it
+ * carries concrete numbers rather than generic boilerplate.
+ */
+export function buildHeroHighlights(hero: BrowserRow): HeroHighlight[] {
+  const highlights: HeroHighlight[] = [];
+
+  if (hero.acceptance_rate != null && Number.isFinite(hero.acceptance_rate)) {
+    highlights.push({
+      sectionCode: "§C1",
+      label: "Acceptance rate",
+      value: formatPercent(hero.acceptance_rate, 1),
+    });
+  }
+
+  if (hero.retention_rate != null && Number.isFinite(hero.retention_rate)) {
+    highlights.push({
+      sectionCode: "§B22",
+      label: "First-year retention",
+      value: formatPercent(hero.retention_rate, 0),
+    });
+  }
+
+  if (hero.avg_net_price != null && Number.isFinite(hero.avg_net_price)) {
+    highlights.push({
+      sectionCode: hero.scorecard_data_year
+        ? `Scorecard ${hero.scorecard_data_year}`
+        : "Scorecard",
+      label: "Avg net price",
+      value: formatCurrency(hero.avg_net_price),
+    });
+  }
+
+  if (
+    highlights.length < 3 &&
+    hero.yield_rate != null &&
+    Number.isFinite(hero.yield_rate)
+  ) {
+    highlights.push({
+      sectionCode: "§C1",
+      label: "Yield rate",
+      value: formatPercent(hero.yield_rate, 1),
+    });
+  }
+
+  if (
+    highlights.length < 3 &&
+    hero.sat_composite_p25 != null &&
+    hero.sat_composite_p75 != null
+  ) {
+    highlights.push({
+      sectionCode: "§C9",
+      label: "SAT 25th–75th",
+      value: `${Math.round(hero.sat_composite_p25)}–${Math.round(hero.sat_composite_p75)}`,
+    });
+  }
+
+  if (
+    highlights.length < 3 &&
+    hero.undergrad_enrollment_scorecard != null &&
+    Number.isFinite(hero.undergrad_enrollment_scorecard)
+  ) {
+    highlights.push({
+      sectionCode: hero.scorecard_data_year
+        ? `Scorecard ${hero.scorecard_data_year}`
+        : "Scorecard",
+      label: "Undergrads",
+      value: Math.round(hero.undergrad_enrollment_scorecard).toLocaleString("en-US"),
+    });
+  }
+
+  return highlights.slice(0, 3);
+}
+
+const RATE_NARROW_SPREAD = 0.02;
+const NET_PRICE_NARROW_SPREAD = 1000;
+
+function isNarrowSpread(
+  id: ComparisonMetricId,
+  minVal: number,
+  maxVal: number,
+): boolean {
+  const spread = maxVal - minVal;
+  if (id === "avg_net_price") {
+    return spread <= NET_PRICE_NARROW_SPREAD;
+  }
+  if (id === "retention_rate") {
+    // Retention displays at whole-percent precision; treat <= 2 displayed percentage points as narrow
+    const displayedPts = Math.round(maxVal * 100) - Math.round(minVal * 100);
+    return spread <= RATE_NARROW_SPREAD || displayedPts <= 2;
+  }
+  return spread <= RATE_NARROW_SPREAD;
+}
+
 function buildTakeaway(
   id: ComparisonMetricId,
   populated: Array<{ shortName: string; value: number; formatted: string }>,
+  totalSchools: number,
 ): string | null {
   if (populated.length < 2) return null;
 
@@ -123,10 +296,16 @@ function buildTakeaway(
   const maxVal = sorted[sorted.length - 1].value;
   const minFormatted = sorted[0].formatted;
   const maxFormatted = sorted[sorted.length - 1].formatted;
+  const subject = countSubject(populated.length, totalSchools);
 
   // All schools display identically at this precision
   if (minFormatted === maxFormatted) {
-    return `All ${populated.length} reporting schools are at ${minFormatted}.`;
+    return `${subject} are at ${minFormatted}.`;
+  }
+
+  // Spread is too small to justify naming "highest" vs "lowest"
+  if (isNarrowSpread(id, minVal, maxVal)) {
+    return `${subject} are within ${minFormatted}–${maxFormatted}.`;
   }
 
   const lowest = sorted.filter((x) => x.formatted === minFormatted).map((x) => x.shortName);
@@ -161,11 +340,32 @@ export function buildMetricComparisons(rows: BrowserRow[]): ComparisonMetricCard
   if (rows.length === 0) return [];
   const heroId = rows[0].school_id;
 
+  const cdsYears = Array.from(
+    new Set(
+      rows
+        .filter((r) => isCanonicalCdsYear(r.canonical_year))
+        .map((r) => r.canonical_year),
+    ),
+  ).sort((a, b) => b.localeCompare(a));
+  const hasMixedCdsYears = cdsYears.length >= 2;
+  const newestCdsYear = cdsYears[0] ?? null;
+
+  const scorecardVintages = Array.from(
+    new Set(
+      rows
+        .map((r) => r.scorecard_data_year)
+        .filter((y): y is string => Boolean(y)),
+    ),
+  );
+  const uniformScorecardVintage =
+    scorecardVintages.length === 1 ? scorecardVintages[0] : null;
+
   const specs: Array<{
     id: ComparisonMetricId;
     sectionCode: string;
     title: string;
     subtitle: string;
+    isFederal?: boolean;
     extract: (r: BrowserRow) => number | null;
     format: (v: number) => string;
     fixedMax?: number;
@@ -199,7 +399,10 @@ export function buildMetricComparisons(rows: BrowserRow[]): ComparisonMetricCard
       id: "avg_net_price",
       sectionCode: "§ Federal",
       title: "Average net price",
-      subtitle: "College Scorecard annual average",
+      subtitle: uniformScorecardVintage
+        ? `College Scorecard · ${uniformScorecardVintage}`
+        : "College Scorecard annual average",
+      isFederal: true,
       extract: (r) => r.avg_net_price,
       format: (v) => formatCurrency(v),
     },
@@ -229,26 +432,42 @@ export function buildMetricComparisons(rows: BrowserRow[]): ComparisonMetricCard
     const scaleMax =
       spec.fixedMax ?? (maxObserved > 0 ? maxObserved * 1.12 : 1);
 
-    const items: ComparisonBarItem[] = rawItems.map(({ row, shortName, value, formatted }) => ({
-      schoolId: row.school_id,
-      schoolName: row.school_name,
-      shortName,
-      canonicalYear: row.canonical_year,
-      isHero: row.school_id === heroId,
-      value,
-      formattedValue: formatted,
-      barPercent:
-        value != null && scaleMax > 0
-          ? Math.max(3, Math.min(100, (value / scaleMax) * 100))
-          : 0,
-    }));
+    const items: ComparisonBarItem[] = rawItems.map(({ row, shortName, value, formatted }) => {
+      const yearLabel = spec.isFederal
+        ? uniformScorecardVintage
+          ? null
+          : (row.scorecard_data_year ?? null)
+        : row.canonical_year;
+      const isStaleYear =
+        !spec.isFederal &&
+        hasMixedCdsYears &&
+        newestCdsYear != null &&
+        isCanonicalCdsYear(row.canonical_year) &&
+        row.canonical_year !== newestCdsYear;
+
+      return {
+        schoolId: row.school_id,
+        schoolName: row.school_name,
+        shortName,
+        canonicalYear: row.canonical_year,
+        yearLabel,
+        isStaleYear,
+        isHero: row.school_id === heroId,
+        value,
+        formattedValue: formatted,
+        barPercent:
+          value != null && scaleMax > 0
+            ? Math.max(3, Math.min(100, (value / scaleMax) * 100))
+            : 0,
+      };
+    });
 
     return {
       id: spec.id,
       sectionCode: spec.sectionCode,
       title: spec.title,
       subtitle: spec.subtitle,
-      takeaway: buildTakeaway(spec.id, populated),
+      takeaway: buildTakeaway(spec.id, populated, rows.length),
       items,
     };
   });
@@ -257,6 +476,9 @@ export function buildMetricComparisons(rows: BrowserRow[]): ComparisonMetricCard
 const SAT_MIN = 800;
 const SAT_MAX = 1600;
 const SAT_SPAN = SAT_MAX - SAT_MIN;
+const SAT_TIGHT_P75_SPREAD = 30;
+const SAT_TIGHT_P25_SPREAD = 50;
+const SAT_NOTABLE_SUBMIT_SPREAD = 0.15;
 
 function satScalePct(score: number): number {
   return Math.max(0, Math.min(100, ((score - SAT_MIN) / SAT_SPAN) * 100));
@@ -283,6 +505,8 @@ export function buildSatComparison(rows: BrowserRow[]): SatComparisonCard | null
       p50: hasBand ? p50 : null,
       p75: hasBand ? p75 : null,
       submitRate: row.sat_submit_rate,
+      testPolicy: row.test_policy ?? null,
+      testPolicySource: row.test_policy_source ?? null,
       leftPercent,
       widthPercent: hasBand ? Math.max(2, rightPercent - leftPercent) : 0,
       medianPercent: hasBand && p50 != null ? satScalePct(p50) : null,
@@ -294,15 +518,64 @@ export function buildSatComparison(rows: BrowserRow[]): SatComparisonCard | null
 
   const byP75 = populated.toSorted((a, b) => (b.p75 ?? 0) - (a.p75 ?? 0));
   const topP75 = byP75[0].p75!;
+  const bottomP75 = byP75[byP75.length - 1].p75!;
   const topSchools = byP75.filter((x) => x.p75 === topP75).map((x) => x.shortName);
+
   const byP25 = populated.toSorted((a, b) => (a.p25 ?? 0) - (b.p25 ?? 0));
   const lowP25 = byP25[0].p25!;
+  const highP25 = byP25[byP25.length - 1].p25!;
   const lowSchools = byP25.filter((x) => x.p25 === lowP25).map((x) => x.shortName);
 
-  const takeaway =
-    topP75 === byP75[byP75.length - 1].p75 && lowP25 === byP25[byP25.length - 1].p25
-      ? `Middle-50% SAT bands match across all ${populated.length} reporting schools (${Math.round(lowP25)}–${Math.round(topP75)}).`
-      : `Highest 75th percentile: ${joinNames(topSchools)} (${Math.round(topP75)}); lowest 25th percentile: ${joinNames(lowSchools)} (${Math.round(lowP25)}).`;
+  const p75Spread = topP75 - bottomP75;
+  const p25Spread = highP25 - lowP25;
+  const bandsAreTight =
+    p75Spread <= SAT_TIGHT_P75_SPREAD && p25Spread <= SAT_TIGHT_P25_SPREAD;
+
+  const withSubmit = populated.filter(
+    (item): item is SatRangeItem & { submitRate: number } =>
+      item.submitRate != null && Number.isFinite(item.submitRate),
+  );
+  let submitClause: {
+    minPct: number;
+    maxPct: number;
+    minNames: string;
+    maxNames: string;
+  } | null = null;
+
+  if (withSubmit.length >= 2) {
+    const bySub = withSubmit.toSorted((a, b) => a.submitRate - b.submitRate);
+    const minSub = bySub[0].submitRate;
+    const maxSub = bySub[bySub.length - 1].submitRate;
+    if (maxSub - minSub >= SAT_NOTABLE_SUBMIT_SPREAD) {
+      const minPct = Math.round(minSub * 100);
+      const maxPct = Math.round(maxSub * 100);
+      const minNames = joinNames(
+        bySub
+          .filter((x) => Math.round(x.submitRate * 100) === minPct)
+          .map((x) => x.shortName),
+      );
+      const maxNames = joinNames(
+        bySub
+          .filter((x) => Math.round(x.submitRate * 100) === maxPct)
+          .map((x) => x.shortName),
+      );
+      submitClause = { minPct, maxPct, minNames, maxNames };
+    }
+  }
+
+  let takeaway: string;
+  if (bandsAreTight && submitClause) {
+    takeaway = `Score bands are close (${Math.round(lowP25)}–${Math.round(topP75)}), but the share submitting SATs ranges from ${submitClause.minPct}% (${submitClause.minNames}) to ${submitClause.maxPct}% (${submitClause.maxNames}).`;
+  } else if (p75Spread === 0 && p25Spread === 0) {
+    takeaway = `Middle-50% SAT bands match across ${countSubject(populated.length, rows.length).toLowerCase()} (${Math.round(lowP25)}–${Math.round(topP75)}).`;
+  } else if (bandsAreTight) {
+    takeaway = `Middle-50% SAT bands are closely clustered (${Math.round(lowP25)}–${Math.round(topP75)} across ${countSubject(populated.length, rows.length).toLowerCase()}).`;
+  } else {
+    const scorePart = `Highest 75th percentile: ${joinNames(topSchools)} (${Math.round(topP75)}); lowest 25th percentile: ${joinNames(lowSchools)} (${Math.round(lowP25)}).`;
+    takeaway = submitClause
+      ? `${scorePart} Share submitting ranges from ${submitClause.minPct}% (${submitClause.minNames}) to ${submitClause.maxPct}% (${submitClause.maxNames}).`
+      : scorePart;
+  }
 
   return { takeaway, items };
 }

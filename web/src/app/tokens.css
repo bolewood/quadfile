@@ -3663,7 +3663,9 @@ a.cd-ribbon__source:hover {
 /* Segmented controls (Column Presets & Density Toggle) */
 .cd-segmented {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  max-inline-size: 100%;
   border: 1px solid var(--rule-strong);
   border-radius: 2px;
   background: #faf6ec;
@@ -3693,10 +3695,25 @@ a.cd-ribbon__source:hover {
   color: var(--paper);
 }
 
+/* Browse / Compare page outer container — 16px mobile gutter so cards fit 375px viewports cleanly */
+.browse-page-shell {
+  padding: 52px 24px 72px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+@media (max-width: 640px) {
+  .browse-page-shell {
+    padding: 28px 16px 56px;
+  }
+}
+
 /* High-density SchoolBrowser table & sticky context */
 .browser-table-wrap {
   container-type: inline-size;
   max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-gutter: stable;
 }
 .browser-table thead {

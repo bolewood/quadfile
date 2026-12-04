@@ -98,7 +98,7 @@ export default async function BrowsePage() {
   );
 
   return (
-    <div className="mx-auto max-w-7xl" style={{ padding: "52px 24px 72px" }}>
+    <div className="mx-auto max-w-7xl browse-page-shell">
       <SchoolBrowser brandColors={brandColors} defaultHero={defaultHero} />
     </div>
   );
