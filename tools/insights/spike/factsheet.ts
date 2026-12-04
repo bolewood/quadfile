@@ -361,6 +361,15 @@ export function buildFactSheet(input: SchoolInput): FactSheet {
     }
   }
 
+  // The three C1 facts come from the same row: a very large move in one holds all three.
+  const C1_FACTS = ["admit_rate", "applicants", "enrolled_share"];
+  const c1Held = facts.filter((f) => C1_FACTS.includes(f.id) && f.suppression_flags.some((x) => x.startsWith("large_change_review")));
+  if (c1Held.length) {
+    for (const f of facts) {
+      if (C1_FACTS.includes(f.id) && !c1Held.includes(f)) f.suppression_flags.push(`large_change_review(same C1 rows as ${c1Held.map((h) => h.id).join(", ")})`);
+    }
+  }
+
   // Latest SAT/ACT 25th–75th (band cells).
   const latestWith = (k: "sat25" | "act25") => [...readings].sort((a, b) => b.y.yearStart - a.y.yearStart).find(({ r }) => r[k] != null);
   const s = latestWith("sat25"), a = latestWith("act25");

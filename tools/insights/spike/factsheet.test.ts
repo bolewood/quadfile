@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  attachPeers, bandCells, buildFact, isMonotonic, isSteady, logit, MAX_BAND_CELLS, peerZ, rankSignals, readCdsYear, readShare,
+  attachPeers, bandCells, buildFact, buildFactSheet, isMonotonic, isSteady, logit, MAX_BAND_CELLS, peerZ, rankSignals, readCdsYear, readShare,
   scaledChange, selectivityBand, SPECS, type GateLog,
 } from "./factsheet.ts";
-import { cdsYear, exampleSheet, peerSet } from "./fixtures.ts";
+import { c1Year, cdsYear, exampleInput, exampleSheet, peerSet } from "./fixtures.ts";
 import { pointsChange } from "./format.ts";
 
 const fact = (sheet: ReturnType<typeof exampleSheet>, id: string) => sheet.facts.find((f) => f.id === id)!;
@@ -222,4 +222,12 @@ test("ranking: a peer z over a shorter window than the narrated change does not 
   assert.match(s.why, /covers only fall 2024 to fall 2025/);
   f.peer = { ...f.peer, window: "fall 2022 to fall 2025" };
   assert.equal(rankSignals(sheet).find((x) => x.fact_id === "sat_submit")!.score, 9);
+});
+
+test("a very large C1 move holds all three C1 facts (they share the row)", () => {
+  const sheet = buildFactSheet(exampleInput({ c1: [c1Year(2025, 1834, 1834, 234), c1Year(2023, 2465, 1678, 254), c1Year(2022, 2286, 1803, 250)] }));
+  for (const id of ["admit_rate", "applicants", "enrolled_share"]) {
+    assert.ok(fact(sheet, id).suppression_flags.some((s) => s.startsWith("large_change_review")), id);
+  }
+  assert.equal(rankSignals(sheet).some((s) => ["admit_rate", "applicants", "enrolled_share"].includes(s.fact_id)), false);
 });

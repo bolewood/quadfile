@@ -64,10 +64,26 @@ test("banned_terms: causes and loaded words fail", () => {
 });
 test("unknown_fact: a tag that names no fact fails", () => fails("unknown_fact", swap("13,400{applicants}", "13,400{applications_total}")));
 
+test("quotable_sentence: a sentence without a value or a year fails", () => {
+  fails("quotable_sentence", swap("(IPEDS, nominal dollars).", "(IPEDS, nominal dollars). Prices went up too."));
+  fails("quotable_sentence", swap("for 2024–25 (IPEDS, nominal dollars)", "(IPEDS, nominal dollars)").replace("from $71,200{sticker_price} for 2022–23 ", "from $71,200{sticker_price} "));
+});
+test("label_matches_fact: earnings must keep '10 years after entry'", () => {
+  fails("label_matches_fact", swap("median earnings of $", "median earnings after entry of $").replace(" 10 years after entry", ""));
+  const decade = swap(" 10 years after entry", " a decade after entry");
+  assert.equal(checkDraft(decade, sheet).violations.filter((v) => v.rule === "label_matches_fact").length, 0);
+});
+
+test("offline: the guard is active in test processes (npm test preloads offline-guard.mjs)", async () => {
+  assert.throws(() => fetch("https://example.invalid"), /offline-guard/);
+  const cp = await import("node:child_process");
+  assert.throws(() => cp.spawnSync("claude", ["-p"]), /offline-guard/);
+});
+
 test("every rule has at least one reinsertion test above", () => {
   // Keep this list in step with RULES: adding a rule without a test fails here.
   assert.deepEqual(Object.keys(RULES).sort(), [
     "banned_terms", "dollar_basis", "label_matches_fact", "length", "monotonic_words", "need_grant_recipients", "no_approximate_fractions",
-    "no_cross_source_joiner", "number_matches_fact", "rate_change_in_points", "scorecard_release_and_caveat", "source_has_years", "unknown_fact", "year_in_fact_range",
+    "no_cross_source_joiner", "number_matches_fact", "quotable_sentence", "rate_change_in_points", "scorecard_release_and_caveat", "source_has_years", "unknown_fact", "year_in_fact_range",
   ]);
 });

@@ -6,19 +6,19 @@ Rollout step 1 of [PRD 041 rev 3](../prd/041-school-page-trends-and-insights.md)
 
 ## Recommendation
 
-**Build Writer B (the LLM writer) for v1, generated offline and stored, with Writer A as the fallback for any school whose B draft fails the checks twice. Before launch, add the three checks listed below.** Figures are from the tables that follow.
+**Ship Writer A (the clause composer) for the hidden launch. Keep Writer B (the LLM writer) as the candidate for public launch: it wins on variety, but on this run it does not yet clear the full check suite often enough.** Revisit the choice after one prompt revision and a second 20-school run. Figures are from the tables that follow.
 
-- **Both writers can meet the code checks.** Writer A passed 20 of 20 on its first try. Writer B (`claude-sonnet-5-5` through `claude -p`) passed 11 of 20 on its first try and 20 of 20 after the single retry the PRD allows. 13 of the 17 first-try violations were the Scorecard caveat or release year left out (`scorecard_release_and_caveat`). That is a prompt fix, not a model limit.
-- **Only B meets the PRD's distinctness goal.** A's paragraphs share a skeleton. Its mean masked trigram overlap is 0.464 against B's 0.222. Earlham's and Pomona's A paragraphs are structurally identical (overlap 1.000). A produced 20 distinct sentence skeletons in 84 sentences, B 99 in 108. A reader comparing two schools would see a template in A.
-- **A is safer about context, B about emphasis.** A always prints both endpoints and the years. B sometimes gives a change without the level, and 6 of its 108 final sentences carry no year at all ("Prices went up too.", "...held at 93%."). The checks passed them because those sentences have no tagged number, or because the year sits in the sentence before. B also dropped "10 years" from one earnings label (Michigan: "median earnings after entry"), and the label check did not catch it. On the other side, B chooses what to say: it led with applications at Duke, and it used the combined-campus note at Fairleigh Dickinson without being told to.
-- **Checks to add before shipping B:** (1) every sentence that states a trend or level names its years, or follows a sentence about the same fact that does; (2) a whole-label check for Scorecard earnings ("10 years after entry") and for every other fact whose label carries a qualifier; (3) no sentence without a tagged number unless it is the combined-campus or source note. Then add the PRD's LLM judge as the second stage.
-- **Cost is not a deciding factor.** 29 kept calls came to $2.717 at the CLI's API-price equivalent, on the subscription. A few hundred schools a year, stored and not generated per page view, stays small either way. The `.env` API key returned 401, so Opus 5.5 on the API was not measured.
+- **Writer A passes everything; Writer B passes after a retry, then loses ground under the full checks.** Writer A passed all checks on 20 of 20 schools, including the two checks added after the first read. Writer B (`claude-sonnet-5-5` through `claude -p`) passed 10 of 20 on its first try and 20 of 20 after the single retry the PRD allows, as checked at the time. Two checks were added after reading the drafts: the PRD's "quotable sentences" rule (every sentence carries a value and its years) and the full earnings label ("10 years after entry"). Re-scoring the same final drafts with them, with no new calls, gives B **14 of 20**. Under "retry once, then no paragraph", 6 schools would get no B paragraph. Michigan and Pomona dropped "10 years" from the earnings label. Four drafts have sentences with no year or no value, such as "The in-state sticker price rose 7% in nominal dollars over those years."
+- **Most of B's first-try failures are prompt fixes.** 13 of its 19 first-try violations were a Scorecard caveat or release year left out. The quotable-sentence rule was not in the prompt B saw. Both are cheap to fix, so B's pass rate is likely to rise on a second run. That is a guess, not a measurement.
+- **Only B meets the PRD's distinctness goal.** A's paragraphs share a skeleton. Its mean masked trigram overlap is 0.464 against B's 0.223. Earlham's and Pomona's A paragraphs are structurally identical (overlap 1.000). A produced 19 distinct sentence skeletons in 84 sentences, B 97 in 106. A reader comparing schools will see a template in A. That is the cost of shipping A, and the reason B stays the candidate.
+- **What each writer does well.** A always prints both endpoints, the years and the source. B chooses what to stress (it led with applications at Duke) and uses the combined-campus note it is given at Fairleigh Dickinson, which A never prints. If B ships, the note itself needs a check.
+- **Cost is not a deciding factor.** 30 kept calls came to $2.710 at the CLI's API-price equivalent, on the subscription. The `.env` API key returned 401, so Opus 5.5 on the API was not measured.
 
 Data findings that matter whichever writer ships:
-- **Multi-year CDS peers need `school_trend_years`.** `cds_fields` holds only 2024-25 onward, so 63 of the 105 peer z-scores covered a shorter window than the narrated change, and ranking fell back to a fixed-scale magnitude for them.
-- **Per-year gating removes real years.** Examples: Purdue fall 2024 (`ipeds_suppress`), Lake Superior State fall 2024 (`insane_suppress`), and every Fairleigh Dickinson Metropolitan year before fall 2024 (`ipeds_suppress`, the combined filing against single-campus IPEDS). Only Purdue's fall 2025 survives, so Purdue gets no admissions trend.
-- **The C9 count cross-check is worth keeping.** It rejected 16 SAT and 24 ACT submit shares in the corpus whose printed submitter counts disagree with the share. It also caught Purdue's 2024-25 counts, which were stored as fractions.
-- **Very large moves need the review hold.** It caught one data problem (Lake Superior State, admit rate 68% to 100%, 1,834 admitted of 1,834) and one plausible real change (Harvard's SAT submit share, 54% to 79%; C.903 counts 1,325 of 1,675 enrolled, which agrees). An operator has to tell those two apart.
+- **Multi-year CDS peers need `school_trend_years`.** `cds_fields` holds only 2024-25 onward. For 63 of the 105 peer z-scores, the peer window was shorter than the narrated change, so ranking used a fixed-scale magnitude for those.
+- **Per-year gating removes real years.** Purdue fall 2024 (`ipeds_suppress`), Lake Superior State fall 2024 (`insane_suppress`), and every Fairleigh Dickinson Metropolitan year before fall 2024 (`ipeds_suppress`: a combined filing checked against single-campus IPEDS). Only Purdue's fall 2025 survives, so Purdue gets no admissions trend.
+- **C9 needs the count cross-check.** In the corpus it rejected 16 SAT and 24 ACT submit shares whose printed submitter counts disagree. Some are percents under 1 that the fraction rule would misread: C.902 = 0.44 with 1 ACT submitter of 226 enrolled is 0.44%, not 44%. It also caught Purdue's 2024-25 counts, which were stored as fractions.
+- **Very large moves need the review hold, applied to the whole C1 row.** The hold caught Lake Superior State's fall 2025 row (1,834 applied, 1,834 admitted: admit rate 68% to 100%). Because applications and the enrolled share come from the same row, all three C1 facts are now held together. It also flagged Harvard's SAT submit share (54% to 79%), which its submitter count supports (1,325 of 1,675 enrolled). An operator has to tell the two cases apart.
 
 ## Results at a glance
 
@@ -26,14 +26,15 @@ Writer B ran through the **`claude -p` CLI backend on the local Claude subscript
 
 |  | Writer A (clause composer) | Writer B (LLM, `claude-sonnet-5-5`) |
 | --- | --- | --- |
-| Pass all code checks, first try | 20/20 (100%) | 11/20 (55%) |
+| Pass all code checks, first try | 20/20 (100%) | 10/20 (50%) |
 | Pass after one retry (PRD: retry once, then no paragraph) | n/a (deterministic) | 20/20 (100%) |
+| Final drafts re-scored with the current checks (adds `quotable_sentence` and the full earnings label; no new calls) | 20/20 (Writer A is rebuilt on every run) | 14/20 (70%); failing: Fairleigh Dickinson University-Metropolitan Campus (quotable_sentence: no tagged value, quotable_sentence: no year); University of Texas at Austin (quotable_sentence: no year); University of Michigan (label_matches_fact: tagged earnings_10yr but the sentence does not name "median earnings 10 years after entry"); James Madison University (quotable_sentence: no year); Pomona College (label_matches_fact: tagged earnings_10yr but the sentence does not name "median earnings 10 years after entry"); Grinnell College (quotable_sentence: no year) |
 | Average words (passing drafts) | 97 | 98 |
-| Mean pairwise trigram Jaccard, masked (lower = more distinct) | 0.464 | 0.222 |
+| Mean pairwise trigram Jaccard, masked (lower = more distinct) | 0.464 | 0.223 |
 | Max pairwise Jaccard (pair) | 1.000 (Earlham College / Pomona College) | 0.385 (University of North Carolina at Chapel Hill / University of Texas at Austin) |
 | Most common 4-token opener (masked) | "school metric num of" (15 of 20) | "the share of metric" (7 of 20) |
-| Distinct sentence skeletons / sentences | 20/84 | 99/108 |
-| Model calls kept / cost | 0 / $0 | 29 / $2.717 (CLI's API-price equivalent; subscription, not billed per call) |
+| Distinct sentence skeletons / sentences | 19/84 | 97/106 |
+| Model calls kept / cost | 0 / $0 | 30 / $2.710 (CLI's API-price equivalent; subscription, not billed per call) |
 
 Masking replaces the school name, years, numbers and metric words before comparing, so the score measures sentence structure, not facts (the PRD's distinctness check compares structure, not only openings).
 
@@ -376,18 +377,25 @@ Signals are ranked by |peer z| (logit for rates, log for counts and dollars, sam
 **Top signals**
 
 - `sat_submit` change, score 1: 50% (fall 2022) → 40% (fall 2024); no peer z; fixed-scale magnitude
-- `applicants` change, score 0.99: 2,286 (fall 2022) → 1,834 (fall 2025); no peer z; fixed-scale magnitude
 - `retention` change, score 0.7: 72% (fall 2022) → 79% (fall 2024); no peer z; fixed-scale magnitude
 - `sticker_price_in_state` change, score 0.42: $27,694 (2022–23) → $30,019 (2024–25); no peer z; fixed-scale magnitude
 - `sticker_price_out_of_state` change, score 0.42: $27,694 (2022–23) → $30,019 (2024–25); no peer z; fixed-scale magnitude
+- `act_submit` change, score 0.2: 4.0% (fall 2022) → 2.0% (fall 2024); no peer z; fixed-scale magnitude
 
-**Writer A** — passes all checks (104 words)
+**Writer A** — passes all checks (108 words)
 
-> Applications fell 20%, from 2,286 for fall 2022 to 1,834 for fall 2025 (Common Data Set). The share of enrolled first-years who sent SAT scores went from 50% for fall 2022 to 40% for fall 2024. The share of first-year students who returned for a second year was 79% in fall 2024, up 7 points from 72% in fall 2022 (IPEDS). The in-state sticker price rose from $27,694 for 2022–23 to $30,019 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $12,822 and median earnings of $49,045 10 years after entry, counting only students who received federal aid.
+> The share of enrolled first-years who sent SAT scores went from 50% for fall 2022 to 40% for fall 2024. The share of enrolled first-years who sent ACT scores went from 4.0% for fall 2022 to 2.0% for fall 2024. The share of first-year students who returned for a second year was 79% in fall 2024, up 7 points from 72% in fall 2022 (IPEDS). The in-state sticker price rose from $27,694 for 2022–23 to $30,019 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $12,822 and median earnings of $49,045 10 years after entry, counting only students who received federal aid.
 
-**Writer B** — passes all checks on the first try (93 words)
+**Writer B** — first try failed (quotable_sentence, quotable_sentence); retry passes (90 words)
 
-> The share of enrolled first-years who submitted SAT scores fell each year, from 50% in fall 2022 to 40% in fall 2024. Applications were down 20% from fall 2022 to fall 2025, though not in a straight line. The share of first-year students who returned for a second year rose 7 points from fall 2022 to fall 2024. Prices went up too. In nominal dollars, the in-state sticker price rose every year, reaching $30,019 in 2024–25. The out-of-state sticker price also climbed each year in nominal dollars, up 8% from 2022–23 to 2024–25.
+> The share of enrolled first-years who submitted SAT scores fell each year, from 50% in fall 2022 to 40% in fall 2024. The share of first-year students who returned for a second year was up 7 points, from 72% in fall 2022 to 79% in fall 2024. In nominal dollars, both in-state sticker price and out-of-state sticker price went from $27,694 in 2022–23 to $30,019 in 2024–25, up 8%. The share of enrolled first-years who submitted ACT scores also slipped, from 4.0% in fall 2022 to 2.0% in fall 2024.
+
+<details><summary>First-try violations</summary>
+
+- quotable_sentence: no tagged value
+- quotable_sentence: no year
+
+</details>
 
 ### Duke University
 
@@ -743,6 +751,8 @@ PRD 041 asks for a second source or operator sign-off before a paragraph narrate
 | --- | --- | --- |
 | Harvard University | sat_submit | fall 2024 54% -> fall 2025 79% |
 | Lake Superior State University | admit_rate | fall 2023 68% -> fall 2025 100% |
+| Lake Superior State University | applicants | same C1 rows as admit_rate |
+| Lake Superior State University | enrolled_share | same C1 rows as admit_rate |
 
 ### Peer z-scores: coverage
 
@@ -800,7 +810,11 @@ Of 142 trend facts with a change, 105 got a peer z, but for 63 of those the peer
 - *B22 retention.* The 2025-26 template splits B22 into cohort (B.2201), returned (B.2202) and percent (B.2203). Read B.2203, else B.2202 ÷ B.2201; on 2023-24 and 2024-25 numbering read B.2201 as the percent. Reject anything outside 40% to 100%. Prefer CDS when it has two or more window years, else IPEDS; never join the two in one line.
 - *H.211.* Dollars between $500 and $100,000; label always "for students receiving need-based aid".
 
-**Writers.** Both read the same fact sheet and ranked signals. Facts with a very large one-step move are held for review and given to neither writer. Writer A (`writer-a.ts`) leads with the admit rate when it has a change, adds sentences for the next top signals (four sentences at most), in a fixed reading order, adds the Scorecard levels if the paragraph is still short, and trims to 120 words. Writer B (`writer-b.ts`, `prompt.ts`) has two backends with the same prompts: the Anthropic Messages API (`claude-opus-5-5`, effort low, server-side refusal fallback on, caps of 40 calls and $0.75) and, used for this report, `claude -p` with `claude-sonnet-5-5` on the local subscription (40-call cap; the CLI's dollar figure is recorded, not capped). Both allow one retry with the failed checks; the CLI has no conversation memory, so the retry sends the first draft back in the prompt. The first CLI run, without `--strict-mcp-config --disable-slash-commands` and the empty working folder, loaded about $0.74 of context per call; those two drafts were discarded and are not in the results. Both tag every number with its fact id; `checks.ts` runs on the tagged text and the tags are stripped only for display.
+**Writers.** Both read the same fact sheet and ranked signals. Facts with a very large one-step move are held for review and given to neither writer. Writer A (`writer-a.ts`) leads with the admit rate when it has a change, adds sentences for the next top signals (four sentences at most), in a fixed reading order, adds the Scorecard levels if the paragraph is still short, and trims to 120 words. Writer B (`writer-b.ts`, `prompt.ts`) has two backends with the same prompts: the Anthropic Messages API (`claude-opus-5-5`, effort low, server-side refusal fallback on, caps of 40 calls and $0.75) and, used for this report, `claude -p` with `claude-sonnet-5-5` on the local subscription (40-call cap; the CLI's dollar figure is recorded, not capped). Both allow one retry with the failed checks; the CLI has no conversation memory, so the retry sends the first draft back in the prompt. The first CLI run, without `--strict-mcp-config --disable-slash-commands` and the empty working folder, loaded about $0.74 of context per call; those two drafts were discarded and are not in the results. In all, 34 CLI calls were made, all under the 40-call cap: 30 kept; the 2 discarded high-context drafts; 1 call (Michigan) killed by the 300-second timeout after it printed its result, which was thrown away (`writer-b.ts` now accepts a complete result printed before such a kill); and 1 Lake Superior State draft replaced after its C1 facts were held for review. The coordinator authorized the CLI backend with "the same 40-call cap". The $0.75 dollar cap was not applied to it, because the CLI's figure is an API-price equivalent and the subscription is not billed per call. That is a deviation from the brief's dollar cap.
+
+**Checks added after the first read.** `quotable_sentence` (PRD 041 "Quotable sentences": each sentence carries a tagged value and a year) and the full earnings label ("10 years", "ten years" or "a decade" after entry) were added after reading Writer B's drafts. Writer A is rebuilt and checked with them on every run. For Writer B, the first-try and retry figures are as checked at generation time (Lake Superior State's two attempts already used the new checks), and the report re-scores the stored final drafts with the current checks without new calls. Not checked by code, though the PRD's quotable-sentence line asks for them: the school name and the source in every sentence. Neither writer does that.
+
+**Offline tests.** `npm test` preloads `offline-guard.mjs`, which makes `fetch`, `child_process`, `net`, `tls`, `http` and `https` calls throw. A test asserts the guard is active inside the test processes. Both tag every number with its fact id; `checks.ts` runs on the tagged text and the tags are stripped only for display.
 
 **Not done in the spike.** No LLM judge pass (the PRD's second stage); the code checks are the whole gate here. No endowment chart work (PRD 027 Phase 2 does not exist). No `school_trend_years` table (rollout step 2; another worker owns it). No inflation adjustment (all dollars nominal).
 

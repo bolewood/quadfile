@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Fact, FactSheet, Signal } from "./factsheet.ts";
+import { checkDraft } from "./checks.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, "out");
@@ -92,7 +93,16 @@ const bFirst = bRes.filter((r: any) => r.attempts[0].pass).length;
 const bFinal = bRes.filter((r: any) => r.final.pass).length;
 const bCalls = bRes.reduce((n: number, r: any) => n + r.attempts.length, 0);
 const bUsd = bRes.reduce((n: number, r: any) => n + r.attempts.reduce((m: number, a: any) => m + a.usd, 0), 0);
-const aTexts = schools.map((s: any) => ({ name: s.sheet.name, text: s.writer_a.text }));
+const bRecheckFails: string[] = [];
+let bRecheck = 0;
+for (const s of schools) {
+  const r = wb.results[s.sheet.school_id];
+  if (!r) continue;
+  const c = checkDraft(r.final.tagged ?? "", s.sheet);
+  if (c.pass) bRecheck++;
+  else bRecheckFails.push(`${s.sheet.name} (${[...new Set(c.violations.map((v) => `${v.rule}: ${v.detail}`))].join(", ")})`);
+}
+const aTexts =schools.map((s: any) => ({ name: s.sheet.name, text: s.writer_a.text }));
 const bTexts = schools.filter((s: any) => wb.results[s.sheet.school_id]?.final.pass).map((s: any) => ({ name: s.sheet.name, text: wb.results[s.sheet.school_id].final.text }));
 const dA = distinctness(aTexts), dB = distinctness(bTexts);
 const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
@@ -105,6 +115,7 @@ p();
 table(["", "Writer A (clause composer)", "Writer B (LLM, `" + (wb.model ?? "n/a") + "`)"], [
   ["Pass all code checks, first try", `${aPass}/${schools.length} (${pct(aPass, schools.length)})`, `${bFirst}/${bRes.length} (${pct(bFirst, bRes.length)})`],
   ["Pass after one retry (PRD: retry once, then no paragraph)", "n/a (deterministic)", `${bFinal}/${bRes.length} (${pct(bFinal, bRes.length)})`],
+  ["Final drafts re-scored with the current checks (adds `quotable_sentence` and the full earnings label; no new calls)", `${aPass}/${schools.length} (Writer A is rebuilt on every run)`, `${bRecheck}/${bRes.length} (${pct(bRecheck, bRes.length)})${bRecheckFails.length ? `; failing: ${bRecheckFails.join("; ")}` : ""}`],
   ["Average words (passing drafts)", avg(schools.filter((s: any) => s.writer_a.check.pass).map((s: any) => words(s.writer_a.text))), avg(bTexts.map((t: any) => words(t.text)))],
   ["Mean pairwise trigram Jaccard, masked (lower = more distinct)", dA.mean.toFixed(3), dB.mean.toFixed(3)],
   ["Max pairwise Jaccard (pair)", `${dA.max.toFixed(3)} (${dA.maxPair})`, `${dB.max.toFixed(3)} (${dB.maxPair || "n/a"})`],

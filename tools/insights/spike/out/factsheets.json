@@ -14663,6 +14663,7 @@
       "peer": null,
       "suppression_flags": [
        "fall 2024 suppressed_by_gate:insane_suppress",
+       "large_change_review(same C1 rows as admit_rate)",
        "no_comparable_peer_window(2024->2025)"
       ],
       "notes": []
@@ -14725,6 +14726,7 @@
       "peer": null,
       "suppression_flags": [
        "fall 2024 suppressed_by_gate:insane_suppress",
+       "large_change_review(same C1 rows as admit_rate)",
        "no_comparable_peer_window(2024->2025)"
       ],
       "notes": []
@@ -15391,12 +15393,6 @@
      "why": "no peer z; fixed-scale magnitude"
     },
     {
-     "fact_id": "applicants",
-     "kind": "change",
-     "score": 0.99,
-     "why": "no peer z; fixed-scale magnitude"
-    },
-    {
      "fact_id": "retention",
      "kind": "change",
      "score": 0.7,
@@ -15419,15 +15415,9 @@
      "kind": "change",
      "score": 0.2,
      "why": "no peer z; fixed-scale magnitude"
-    },
-    {
-     "fact_id": "enrolled_share",
-     "kind": "change",
-     "score": 0.1,
-     "why": "no peer z; fixed-scale magnitude"
     }
    ],
-   "hash": "2bceea7e72f1259c",
+   "hash": "ff08dc6ef3bc839c",
    "band": {
     "cells": [
      "admit_rate",
@@ -15465,11 +15455,11 @@
     }
    },
    "writer_a": {
-    "tagged": "Applications fell 20%{applicants}, from 2,286{applicants} for fall 2022 to 1,834{applicants} for fall 2025 (Common Data Set). The share of enrolled first-years who sent SAT scores went from 50%{sat_submit} for fall 2022 to 40%{sat_submit} for fall 2024. The share of first-year students who returned for a second year was 79%{retention} in fall 2024, up 7{retention} points from 72%{retention} in fall 2022 (IPEDS). The in-state sticker price rose from $27,694{sticker_price_in_state} for 2022–23 to $30,019{sticker_price_in_state} for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $12,822{net_price} and median earnings of $49,045{earnings_10yr} 10 years after entry, counting only students who received federal aid.",
-    "text": "Applications fell 20%, from 2,286 for fall 2022 to 1,834 for fall 2025 (Common Data Set). The share of enrolled first-years who sent SAT scores went from 50% for fall 2022 to 40% for fall 2024. The share of first-year students who returned for a second year was 79% in fall 2024, up 7 points from 72% in fall 2022 (IPEDS). The in-state sticker price rose from $27,694 for 2022–23 to $30,019 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $12,822 and median earnings of $49,045 10 years after entry, counting only students who received federal aid.",
+    "tagged": "The share of enrolled first-years who sent SAT scores went from 50%{sat_submit} for fall 2022 to 40%{sat_submit} for fall 2024. The share of enrolled first-years who sent ACT scores went from 4.0%{act_submit} for fall 2022 to 2.0%{act_submit} for fall 2024. The share of first-year students who returned for a second year was 79%{retention} in fall 2024, up 7{retention} points from 72%{retention} in fall 2022 (IPEDS). The in-state sticker price rose from $27,694{sticker_price_in_state} for 2022–23 to $30,019{sticker_price_in_state} for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $12,822{net_price} and median earnings of $49,045{earnings_10yr} 10 years after entry, counting only students who received federal aid.",
+    "text": "The share of enrolled first-years who sent SAT scores went from 50% for fall 2022 to 40% for fall 2024. The share of enrolled first-years who sent ACT scores went from 4.0% for fall 2022 to 2.0% for fall 2024. The share of first-year students who returned for a second year was 79% in fall 2024, up 7 points from 72% in fall 2022 (IPEDS). The in-state sticker price rose from $27,694 for 2022–23 to $30,019 for 2024–25 (IPEDS, nominal dollars). College Scorecard's 2022–23 release shows an average net price of $12,822 and median earnings of $49,045 10 years after entry, counting only students who received federal aid.",
     "check": {
      "pass": true,
-     "words": 104,
+     "words": 108,
      "violations": []
     }
    }

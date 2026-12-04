@@ -2,8 +2,8 @@
  "backend": "claude-cli",
  "model": "claude-sonnet-5-5",
  "effort": "CLI default",
- "total_calls": 29,
- "total_usd": 2.7166,
+ "total_calls": 30,
+ "total_usd": 2.7097,
  "results": {
   "harvard": {
    "hash": "5ef246be01105708",
@@ -526,31 +526,57 @@
    }
   },
   "lake-superior-state-university": {
-   "hash": "2bceea7e72f1259c",
+   "hash": "ff08dc6ef3bc839c",
    "backend": "claude-cli",
    "model": "claude-sonnet-5-5",
    "effort": "CLI default",
    "attempts": [
     {
-     "tagged": "The share of enrolled first-years who submitted SAT scores fell each year, from 50%{sat_submit} in fall 2022 to 40%{sat_submit} in fall 2024. Applications were down 20%{applicants} from fall 2022 to fall 2025, though not in a straight line. The share of first-year students who returned for a second year rose 7{retention} points from fall 2022 to fall 2024. Prices went up too. In nominal dollars, the in-state sticker price rose every year, reaching $30,019{sticker_price_in_state} in 2024–25. The out-of-state sticker price also climbed each year in nominal dollars, up 8%{sticker_price_out_of_state} from 2022–23 to 2024–25.",
-     "pass": true,
-     "violations": [],
-     "words": 93,
-     "usd": 0.19820300000000002,
+     "tagged": "The share of enrolled first-years who submitted SAT scores fell each year, from 50%{sat_submit} in fall 2022 to 40%{sat_submit} in fall 2024. The share of first-year students who returned for a second year was 72%{retention} in fall 2022, 69%{retention} in fall 2023 and 79%{retention} in fall 2024. In nominal dollars, in-state sticker price went from $27,694{sticker_price_in_state} in 2022–23 to $30,019{sticker_price_in_state} in 2024–25, up 8%{sticker_price_in_state}. The out-of-state sticker price was the same in each of those years. The share of enrolled first-years who submitted ACT scores also slipped, from 4.0%{act_submit} in fall 2022 to 2.0%{act_submit} in fall 2024.",
+     "pass": false,
+     "violations": [
+      {
+       "rule": "quotable_sentence",
+       "sentence": "The out-of-state sticker price was the same in each of those years.",
+       "detail": "no tagged value"
+      },
+      {
+       "rule": "quotable_sentence",
+       "sentence": "The out-of-state sticker price was the same in each of those years.",
+       "detail": "no year"
+      }
+     ],
+     "words": 97,
+     "usd": 0.1495809,
      "usage": {
       "input": 4,
-      "output": 914,
-      "cache_read": 12820,
-      "cache_write": 10930
+      "output": 894,
+      "cache_read": 12379,
+      "cache_write": 10349
      },
      "stop": "success",
      "model": "claude-sonnet-5-5,claude-opus-5-5"
+    },
+    {
+     "tagged": "The share of enrolled first-years who submitted SAT scores fell each year, from 50%{sat_submit} in fall 2022 to 40%{sat_submit} in fall 2024. The share of first-year students who returned for a second year was up 7{retention} points, from 72%{retention} in fall 2022 to 79%{retention} in fall 2024. In nominal dollars, both in-state sticker price and out-of-state sticker price went from $27,694{sticker_price_in_state} in 2022–23 to $30,019{sticker_price_out_of_state} in 2024–25, up 8%{sticker_price_in_state}. The share of enrolled first-years who submitted ACT scores also slipped, from 4.0%{act_submit} in fall 2022 to 2.0%{act_submit} in fall 2024.",
+     "pass": true,
+     "violations": [],
+     "words": 90,
+     "usd": 0.0417314,
+     "usage": {
+      "input": 2,
+      "output": 444,
+      "cache_read": 1754,
+      "cache_write": 9278
+     },
+     "stop": "success",
+     "model": "claude-sonnet-5-5"
     }
    ],
    "final": {
     "pass": true,
-    "text": "The share of enrolled first-years who submitted SAT scores fell each year, from 50% in fall 2022 to 40% in fall 2024. Applications were down 20% from fall 2022 to fall 2025, though not in a straight line. The share of first-year students who returned for a second year rose 7 points from fall 2022 to fall 2024. Prices went up too. In nominal dollars, the in-state sticker price rose every year, reaching $30,019 in 2024–25. The out-of-state sticker price also climbed each year in nominal dollars, up 8% from 2022–23 to 2024–25.",
-    "tagged": "The share of enrolled first-years who submitted SAT scores fell each year, from 50%{sat_submit} in fall 2022 to 40%{sat_submit} in fall 2024. Applications were down 20%{applicants} from fall 2022 to fall 2025, though not in a straight line. The share of first-year students who returned for a second year rose 7{retention} points from fall 2022 to fall 2024. Prices went up too. In nominal dollars, the in-state sticker price rose every year, reaching $30,019{sticker_price_in_state} in 2024–25. The out-of-state sticker price also climbed each year in nominal dollars, up 8%{sticker_price_out_of_state} from 2022–23 to 2024–25."
+    "text": "The share of enrolled first-years who submitted SAT scores fell each year, from 50% in fall 2022 to 40% in fall 2024. The share of first-year students who returned for a second year was up 7 points, from 72% in fall 2022 to 79% in fall 2024. In nominal dollars, both in-state sticker price and out-of-state sticker price went from $27,694 in 2022–23 to $30,019 in 2024–25, up 8%. The share of enrolled first-years who submitted ACT scores also slipped, from 4.0% in fall 2022 to 2.0% in fall 2024.",
+    "tagged": "The share of enrolled first-years who submitted SAT scores fell each year, from 50%{sat_submit} in fall 2022 to 40%{sat_submit} in fall 2024. The share of first-year students who returned for a second year was up 7{retention} points, from 72%{retention} in fall 2022 to 79%{retention} in fall 2024. In nominal dollars, both in-state sticker price and out-of-state sticker price went from $27,694{sticker_price_in_state} in 2022–23 to $30,019{sticker_price_out_of_state} in 2024–25, up 8%{sticker_price_in_state}. The share of enrolled first-years who submitted ACT scores also slipped, from 4.0%{act_submit} in fall 2022 to 2.0%{act_submit} in fall 2024."
    }
   },
   "duke": {

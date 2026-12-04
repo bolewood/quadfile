@@ -4,7 +4,7 @@
   "type": "module",
   "description": "PRD 041 rollout step 1: fact sheets, two writers and code checks for 20 schools. One dependency (@anthropic-ai/sdk, Writer B only); tests need none. Node >= 23.6 (type stripping).",
   "scripts": {
-    "test": "node --import ./register.mjs --test --test-reporter=spec \"*.test.ts\"",
+    "test": "node --import ./register.mjs --import ./offline-guard.mjs --test --test-reporter=spec \"*.test.ts\"",
     "fetch:corpus": "node fetch.mjs corpus",
     "build": "node --import ./register.mjs build.ts",
     "write:b": "node --import ./register.mjs writer-b.ts",

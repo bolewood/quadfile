@@ -23,6 +23,7 @@ export const RULES = {
   scorecard_release_and_caveat: "Scorecard figures name the release and the federal-aid caveat; level only",
   banned_terms: "no banned product-voice terms or causal claims",
   unknown_fact: "tags name a fact in the sheet",
+  quotable_sentence: "every sentence carries a tagged value and a year (PRD 041 quotable sentences)",
 } as const;
 
 export type Rule = keyof typeof RULES;
@@ -40,7 +41,8 @@ export const LABEL_PATTERNS: Record<string, RegExp> = {
   sticker_price_in_state: /\bin-state\b.*\bsticker price\b|\bsticker price\b.*\bin-state\b|\bin-state\b/i,
   sticker_price_out_of_state: /\bout-of-state\b/i,
   net_price: /\bnet price\b/i,
-  earnings_10yr: /\bearnings\b/i,
+  // The whole label: "median earnings ... 10 years after entry" (dropping the horizon changes the meaning).
+  earnings_10yr: /\bearnings\b.*\b(?:10 years|ten years|a decade) after entry\b|\b(?:10 years|ten years|a decade) after entry\b.*\bearnings\b/i,
 };
 
 const SOURCE_MENTION = /\b(Common Data Set|IPEDS|College Scorecard|Scorecard|federal (?:data|records|figures))\b/i;
@@ -103,6 +105,9 @@ export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
       if (!allowedYears.has(label)) v("year_in_fact_range", plain, `${m[0]} is not in the year range of a tagged fact`);
     }
     const inYear = (i: number) => yearSpans.some(([a, b]) => i >= a && i < b);
+    // PRD 041 "Quotable sentences": each sentence carries a value and its years.
+    if (!tags.length) v("quotable_sentence", plain, "no tagged value");
+    if (!yearSpans.length) v("quotable_sentence", plain, "no year");
 
     for (const m of raw.matchAll(NUMBER)) {
       if (inYear(m.index)) continue;
