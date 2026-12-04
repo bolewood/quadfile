@@ -2,10 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { ACCEPTANCE_PILOT_SCHOOLS, acceptanceRatePath } from "../src/lib/acceptance-pilot";
 
 // One fact, one number: the latest year's applicants, admits, and rate
-// agree across the acceptance-rate page, the school hub's headline ribbon,
+// agree across the acceptance-rate page, the school hub's metric band (PRD 041),
 // and the year page's key stats, lead, and meta description (#518 moved
 // latest-year prose and metaFactFragment off the hub to avoid SERP
-// duplication, while keeping the hub ribbon on the same gated figures).
+// duplication, while keeping the hub band on the same gated figures).
 const num = (text: string) => Number(text.replace(/,/g, ""));
 
 type HubAcceptance = {
@@ -17,13 +17,14 @@ type HubAcceptance = {
 
 async function hubAcceptanceStat(page: Page): Promise<HubAcceptance | null> {
   return page.evaluate(() => {
-    const cell = document.querySelector('[data-testid="ribbon-cell-hub-acceptance"]');
+    // PRD 041 MetricBand: the "Share of applicants admitted" cell.
+    const cell = document.querySelector('[data-testid="band-cell-admit_rate"]');
     if (!cell) return null;
     const value = cell.querySelector(".cd-ribbon__value")?.textContent?.trim() ?? "";
     const sub = cell.querySelector(".cd-ribbon__sub-text")?.textContent?.trim() ?? "";
     const href = cell.querySelector("a.cd-ribbon__source")?.getAttribute("href") ?? "";
     const yearMatch = /\/schools\/[^/]+\/(\d{4}-\d{2})/.exec(href);
-    const countsMatch = /^([\d,]+) of ([\d,]+)$/.exec(sub);
+    const countsMatch = /^([\d,]+) of ([\d,]+) applicants$/.exec(sub);
     if (!yearMatch || !countsMatch || !value) return null;
     return {
       year: yearMatch[1],

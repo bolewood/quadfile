@@ -1,0 +1,699 @@
+// PRD 041: the hub's metric band (replaces SchoolFactRibbon on /schools/[id]).
+//
+// Pure: turns public.school_trend_years rows (or, before that table is
+// populated, the hub's existing inputs) into at most eight plain cells.
+// MetricBand.tsx only renders what this returns.
+
+import type { ScorecardSummary, SchoolFactUnifiedRow } from "./types";
+import type { SchoolAcademicProfile } from "./positioning";
+import { acceptanceRateOf, type SchoolYearFacts } from "./school-summary";
+import { pct } from "./acceptance-rate-copy";
+import { formatCurrency } from "./format";
+import { STICKER_PRICE_BOUNDS_USD } from "./trend-gates";
+import {
+  TREND_SPARKLINE_MIN_YEARS,
+  segmentChange,
+  trendSeries,
+  type SchoolTrendYearRow,
+  type TrendMetricKey,
+  type TrendSeries,
+  type TrendSource,
+} from "./trend-years";
+
+export type BandCellKey =
+  | "admit_rate"
+  | "enrolled_share"
+  | "sat"
+  | "act"
+  | "retention"
+  | "sticker"
+  | "net_price"
+  | "need_grant"
+  | "earnings";
+
+export type BandRangeBar = { low: number; high: number; min: number; max: number; median?: number | null };
+
+export type BandSparkline = {
+  /** One run per segment, x = year start; a gap or source switch starts a new run. */
+  segments: { x: number; y: number }[][];
+  /** "2022–23 to 2025–26". */
+  yearSpan: string;
+  /** What the line shows, for its tooltip and screen readers: "Trend" or "Share sending the SAT". */
+  label: string;
+};
+
+/** One of two equal-weight values inside a cell: in-state and out-of-state sticker price (decision D3: B). */
+export type BandValueLine = {
+  label: string;
+  value: string;
+  deltaText: string | null;
+  sparkline: BandSparkline | null;
+};
+
+export type MetricBandCell = {
+  key: BandCellKey;
+  label: string;
+  value: string;
+  /** Per-source label printed next to the number: "2025-26 CDS", "2024-25 IPEDS", "Scorecard 2022-23". */
+  sourceLabel: string;
+  sourceHref: string | null;
+  caption: string | null;
+  deltaText: string | null;
+  /** Shown when the line breaks on a change of source. */
+  note: string | null;
+  rangeBar: BandRangeBar | null;
+  sparkline: BandSparkline | null;
+  /** When set, the cell shows these lines with equal weight instead of its single value. */
+  lines: BandValueLine[] | null;
+};
+
+export const MAX_BAND_CELLS = 8;
+
+/**
+ * Which cells win when a school has more than eight (PRD 041 decision D2).
+ * Earnings is ninth, so it shows only when one of the first eight is missing.
+ */
+export const BAND_PRIORITY: readonly BandCellKey[] = [
+  "admit_rate",
+  "enrolled_share",
+  "sat",
+  "act",
+  "retention",
+  "sticker",
+  "net_price",
+  "need_grant",
+  "earnings",
+];
+
+/**
+ * Reading order. Net price sits right after sticker price, and the grant is
+ * kept away from sticker price (arrangeBandCells moves it when a missing cell
+ * would bring them together), so the band never invites a reader to subtract
+ * a grant some students get from a price every student is quoted.
+ */
+export const BAND_DISPLAY_ORDER: readonly BandCellKey[] = [
+  "admit_rate",
+  "enrolled_share",
+  "sat",
+  "act",
+  "sticker",
+  "net_price",
+  "retention",
+  "need_grant",
+  "earnings",
+];
+
+/** Column counts the band uses: four on wide screens, two on narrow ones (tokens.css .cd-band). */
+export const BAND_LAYOUT_COLUMNS: readonly number[] = [4, 2];
+
+/**
+ * True when cells i and j are next to each other in reading order (what a
+ * screen reader announces back to back), or side by side or one above the
+ * other in any band layout.
+ */
+export function cellsTouch(i: number, j: number, count: number): boolean {
+  if (i === j) return false;
+  if (Math.abs(i - j) === 1) return true;
+  for (const maxCols of BAND_LAYOUT_COLUMNS) {
+    const cols = Math.min(maxCols, count);
+    const [ri, ci, rj, cj] = [Math.floor(i / cols), i % cols, Math.floor(j / cols), j % cols];
+    if (ri === rj && Math.abs(ci - cj) === 1) return true;
+    if (ci === cj && Math.abs(ri - rj) === 1) return true;
+  }
+  return false;
+}
+
+/**
+ * Pick at most eight cells by priority, put them in reading order, and keep
+ * the need-based grant from touching sticker price: first by moving the grant
+ * alone, then by moving both. Only with three or fewer cells is there no safe
+ * layout; the grant is then left out of the band (the cost chart still shows it).
+ */
+export function arrangeBandCells<T extends { key: BandCellKey }>(cells: readonly T[]): T[] {
+  const byKey = new Map(cells.map((cell) => [cell.key, cell]));
+  const chosen = new Set(BAND_PRIORITY.filter((key) => byKey.has(key)).slice(0, MAX_BAND_CELLS));
+  const ordered = BAND_DISPLAY_ORDER.filter((key) => chosen.has(key)).map((key) => byKey.get(key)!);
+  const grantAt = ordered.findIndex((cell) => cell.key === "need_grant");
+  if (grantAt === -1 || !chosen.has("sticker")) return ordered;
+  const ok = (list: T[]) => {
+    const g = list.findIndex((cell) => cell.key === "need_grant");
+    const s = list.findIndex((cell) => cell.key === "sticker");
+    return !cellsTouch(g, s, list.length);
+  };
+  if (ok(ordered)) return ordered;
+  const grant = ordered[grantAt];
+  const rest = ordered.filter((cell) => cell !== grant);
+  // Nearest position to the default one, later positions first on a tie.
+  const positions = Array.from({ length: rest.length + 1 }, (_, i) => i).sort(
+    (a, b) => Math.abs(a - grantAt) - Math.abs(b - grantAt) || b - a,
+  );
+  for (const at of positions) {
+    const candidate = [...rest.slice(0, at), grant, ...rest.slice(at)];
+    if (ok(candidate)) return candidate;
+  }
+  // Move sticker price as well: try every pair of positions, least total
+  // displacement from the reading order first (four cells: corners 0 and 3).
+  const stickerAt = ordered.findIndex((cell) => cell.key === "sticker");
+  const sticker = ordered[stickerAt];
+  const others = ordered.filter((cell) => cell !== grant && cell !== sticker);
+  let best: { list: T[]; cost: number } | null = null;
+  for (let s = 0; s < ordered.length; s++) {
+    for (let g = 0; g < ordered.length; g++) {
+      if (s === g) continue;
+      const list: T[] = [];
+      let k = 0;
+      for (let i = 0; i < ordered.length; i++) list.push(i === s ? sticker : i === g ? grant : others[k++]);
+      if (!ok(list)) continue;
+      const cost = Math.abs(s - stickerAt) + Math.abs(g - grantAt);
+      if (!best || cost < best.cost) best = { list, cost };
+    }
+  }
+  return best ? best.list : rest;
+}
+
+// ── Formatting ──────────────────────────────────────────────────────────────
+
+const MINUS = "−";
+
+/** "2022-23" → "2022–23". */
+function academic(year: string): string {
+  return year.replace("-", "–");
+}
+
+function wholePct(rate01: number): string {
+  return `${Math.round(rate01 * 100)}%`;
+}
+
+/** Percentage-point change between two shown values, never a percent change. */
+function pointsDelta(fromShown: number, toShown: number, since: string): string {
+  const d = Math.round((toShown - fromShown) * 10) / 10;
+  if (d === 0) return `No change since ${since}`;
+  const size = Number.isInteger(d) ? String(Math.abs(d)) : Math.abs(d).toFixed(1);
+  return `${d > 0 ? "+" : MINUS}${size} pts since ${since}`;
+}
+
+function dollarsDelta(from: number, to: number, since: string): string {
+  const d = Math.round(to) - Math.round(from);
+  if (d === 0) return `No change since ${since}`;
+  return `${d > 0 ? "+" : MINUS}${formatCurrency(Math.abs(d))} since ${since}`;
+}
+
+type DeltaStyle = "pct1" | "pctWhole" | "usd";
+
+/** Rates shown to one decimal (admit rate, enrolled share), so the delta uses the same rounding. */
+function shownPct1(rate01: number): number {
+  return Number((rate01 * 100).toFixed(1));
+}
+
+/** C1 and C9 describe a fall entering class; other CDS and IPEDS figures an academic year. */
+const FALL_METRICS: ReadonlySet<TrendMetricKey> = new Set([
+  "admit_rate",
+  "enrolled_share",
+  "sat_submit_rate",
+  "act_submit_rate",
+]);
+
+/** The cell's line, change and break note from one series, when its history allows. */
+function trendParts(
+  series: TrendSeries,
+  style: DeltaStyle,
+): Pick<MetricBandCell, "sparkline" | "deltaText" | "note"> {
+  const none = { sparkline: null, deltaText: null, note: null };
+  if (series.isLevelOnly) return none;
+  const points = series.segments.flatMap((segment) => segment.points);
+  if (points.length < TREND_SPARKLINE_MIN_YEARS) return none;
+  const scale = series.unit === "rate" ? 100 : 1;
+  const sparkline: BandSparkline = {
+    segments: series.segments.map((segment) => segment.points.map((p) => ({ x: p.yearStart, y: p.value * scale }))),
+    yearSpan: `${academic(points[0].academicYear)} to ${academic(points[points.length - 1].academicYear)}`,
+    label: "Trend",
+  };
+  // The change runs over the newest unbroken segment only, never across a gap or a source switch.
+  const newest = series.segments[series.segments.length - 1];
+  const change = segmentChange(series, newest);
+  let deltaText: string | null = null;
+  if (change) {
+    const since = FALL_METRICS.has(series.metric) ? `fall ${change.from.yearStart}` : academic(change.from.academicYear);
+    if (style === "usd") deltaText = dollarsDelta(change.from.value, change.to.value, since);
+    else if (style === "pct1") deltaText = pointsDelta(shownPct1(change.from.value), shownPct1(change.to.value), since);
+    else deltaText = pointsDelta(Math.round(change.from.value * 100), Math.round(change.to.value * 100), since);
+  }
+  const sources = new Set(series.segments.map((segment) => segment.source));
+  const note = sources.size > 1 ? sourceSwitchNote(series.segments.map((segment) => segment.source)) : null;
+  return { sparkline, deltaText, note };
+}
+
+const SOURCE_WORDS: Record<TrendSource, string> = {
+  cds: "the school's Common Data Set",
+  ipeds: "federal IPEDS data",
+  scorecard: "College Scorecard",
+};
+
+function sourceSwitchNote(order: TrendSource[]): string {
+  const switches: string[] = [];
+  for (let i = 1; i < order.length; i++) {
+    if (order[i] !== order[i - 1]) switches.push(`from ${SOURCE_WORDS[order[i - 1]]} to ${SOURCE_WORDS[order[i]]}`);
+  }
+  return `Line breaks where the source changes ${switches.join(", then ")}.`;
+}
+
+export type SchoolControl = "public" | "private" | "unknown";
+
+/** Public or private, from the IPEDS `control` (else `sector`) label the hub already loads. */
+export function schoolControl(
+  federalFacts: readonly Pick<SchoolFactUnifiedRow, "field_key" | "value_label">[] | null | undefined,
+): SchoolControl {
+  const label = (key: string) =>
+    (federalFacts ?? []).find((fact) => fact.field_key === key)?.value_label?.trim().toLowerCase() ?? "";
+  const text = label("control") || label("sector");
+  if (text.startsWith("public")) return "public";
+  if (text.startsWith("private")) return "private";
+  return "unknown";
+}
+
+/**
+ * "In-state" and "out-of-state" only for a confirmed public college; anyone
+ * else publishes one price. A public college with both shows the two with
+ * equal weight under "Sticker price" (decision D3: B).
+ */
+export function stickerLabel(control: SchoolControl, which: "in" | "out" | "both" = "in"): string {
+  if (control !== "public") return "Published sticker price";
+  if (which === "both") return "Sticker price";
+  return which === "in" ? "In-state sticker price" : "Out-of-state sticker price";
+}
+
+const STICKER_CAPTION = "Living on campus, before aid";
+
+type StickerPrice = {
+  value: number;
+  yearStart: number;
+  academicYear: string;
+  sourceYearLabel: string;
+  sourceHref: string | null;
+  /** Line and change, from the trend table only. */
+  trend: Pick<MetricBandCell, "sparkline" | "deltaText" | "note"> | null;
+};
+
+/**
+ * The sticker-price cell, shared by the trend and fallback paths. Public
+ * colleges with both prices get two equal lines; each line names its own year
+ * when the two years differ.
+ */
+function stickerCell(control: SchoolControl, inState: StickerPrice | null, outOfState: StickerPrice | null): MetricBandCell | null {
+  if (control !== "public") {
+    const price = inState ?? outOfState;
+    if (!price) return null;
+    return cell("sticker", {
+      label: stickerLabel(control),
+      value: formatCurrency(price.value),
+      sourceLabel: price.sourceYearLabel,
+      sourceHref: price.sourceHref,
+      caption: STICKER_CAPTION,
+      ...(price.trend ?? {}),
+    });
+  }
+  if (inState && outOfState) {
+    const newer = outOfState.yearStart > inState.yearStart ? outOfState : inState;
+    const sameYear = inState.yearStart === outOfState.yearStart;
+    const line = (label: string, price: StickerPrice): BandValueLine => ({
+      label: sameYear || price === newer ? label : `${label} (${academic(price.academicYear)})`,
+      value: formatCurrency(price.value),
+      deltaText: price.trend?.deltaText ?? null,
+      sparkline: price.trend?.sparkline ?? null,
+    });
+    const lines = [line("In-state", inState), line("Out-of-state", outOfState)];
+    return cell("sticker", {
+      label: stickerLabel(control, "both"),
+      value: lines.map((l) => `${l.label} ${l.value}`).join(" \u00b7 "),
+      sourceLabel: newer.sourceYearLabel,
+      sourceHref: newer.sourceHref,
+      caption: STICKER_CAPTION,
+      note: inState.trend?.note ?? outOfState.trend?.note ?? null,
+      lines,
+    });
+  }
+  const price = inState ?? outOfState;
+  if (!price) return null;
+  return cell("sticker", {
+    label: stickerLabel(control, inState ? "in" : "out"),
+    value: formatCurrency(price.value),
+    sourceLabel: price.sourceYearLabel,
+    sourceHref: price.sourceHref,
+    caption: STICKER_CAPTION,
+    ...(price.trend ?? {}),
+  });
+}
+
+const NEED_GRANT_LABEL = "Average need-based grant for students receiving need-based aid";
+const NET_PRICE_CAPTION = "After grants, for students with federal aid";
+const EARNINGS_CAPTION = "Students who received federal aid";
+
+function sourceHref(schoolId: string, source: TrendSource, academicYear: string, section: string): string {
+  if (source === "cds") return `/schools/${schoolId}/${academicYear}#sec-${section}`;
+  if (source === "ipeds") return "#federal-baseline-heading";
+  return "#outcomes";
+}
+
+function cell(key: BandCellKey, fields: Partial<MetricBandCell> & Pick<MetricBandCell, "label" | "value" | "sourceLabel">): MetricBandCell {
+  return {
+    key,
+    sourceHref: null,
+    caption: null,
+    deltaText: null,
+    note: null,
+    rangeBar: null,
+    sparkline: null,
+    lines: null,
+    ...fields,
+  };
+}
+
+// ── From school_trend_years ─────────────────────────────────────────────────
+
+export function buildTrendBandCells({
+  schoolId,
+  rows,
+  control,
+  administrativeUnit = false,
+}: {
+  schoolId: string;
+  rows: readonly SchoolTrendYearRow[];
+  control: SchoolControl;
+  /** Belt and braces: the builder already suppresses CDS rows for administrative units. */
+  administrativeUnit?: boolean;
+}): MetricBandCell[] {
+  const usable = administrativeUnit ? rows.filter((row) => row.source !== "cds") : rows;
+  const series = (metric: TrendMetricKey) => trendSeries(usable, metric);
+  const cells: MetricBandCell[] = [];
+
+  const admit = series("admit_rate");
+  if (admit.latest) {
+    const applicants = series("applicants").latest;
+    const admitted = series("admitted").latest;
+    const sameYear = applicants && admitted && applicants.yearStart === admit.latest.yearStart && admitted.yearStart === admit.latest.yearStart;
+    cells.push(
+      cell("admit_rate", {
+        label: "Share of applicants admitted",
+        value: pct(admit.latest.value),
+        sourceLabel: admit.latest.sourceYearLabel,
+        sourceHref: sourceHref(schoolId, admit.latest.source, admit.latest.academicYear, "C"),
+        caption: sameYear
+          ? `${admitted.value.toLocaleString("en-US")} of ${applicants.value.toLocaleString("en-US")} applicants`
+          : null,
+        ...trendParts(admit, "pct1"),
+      }),
+    );
+  }
+
+  const share = series("enrolled_share");
+  if (share.latest) {
+    const enrolled = series("enrolled").latest;
+    cells.push(
+      cell("enrolled_share", {
+        label: "Share of admitted students who enrolled",
+        value: pct(share.latest.value),
+        sourceLabel: share.latest.sourceYearLabel,
+        sourceHref: sourceHref(schoolId, share.latest.source, share.latest.academicYear, "C"),
+        caption:
+          enrolled && enrolled.yearStart === share.latest.yearStart
+            ? `${enrolled.value.toLocaleString("en-US")} enrolled`
+            : null,
+        ...trendParts(share, "pct1"),
+      }),
+    );
+  }
+
+  for (const test of ["sat", "act"] as const) {
+    const low = series(`${test}_25`).latest;
+    const high = series(`${test}_75`).latest;
+    if (!low || !high || low.yearStart !== high.yearStart || low.value > high.value) continue;
+    const name = test.toUpperCase();
+    const submit = series(`${test}_submit_rate`);
+    const submitLatest = submit.latest;
+    const submitYear = submitLatest && submitLatest.yearStart !== low.yearStart ? ` (${academic(submitLatest.academicYear)})` : "";
+    const parts = trendParts(submit, "pctWhole");
+    cells.push(
+      cell(test, {
+        label: `${name} 25th–75th`,
+        value: `${low.value}–${high.value}`,
+        sourceLabel: low.sourceYearLabel,
+        sourceHref: sourceHref(schoolId, low.source, low.academicYear, "C"),
+        caption: submitLatest ? `${wholePct(submitLatest.value)} of enrolled first-years sent the ${name}${submitYear}` : null,
+        rangeBar: test === "sat" ? { low: low.value, high: high.value, min: 400, max: 1600 } : { low: low.value, high: high.value, min: 1, max: 36 },
+        sparkline: parts.sparkline ? { ...parts.sparkline, label: `Share sending the ${name}` } : null,
+        // The line and change describe the share sending the test, not the scores.
+        deltaText: parts.deltaText ? `Share sending: ${parts.deltaText.charAt(0).toLowerCase()}${parts.deltaText.slice(1)}` : null,
+        note: parts.note,
+      }),
+    );
+  }
+
+  const retention = series("retention_rate");
+  if (retention.latest) {
+    cells.push(
+      cell("retention", {
+        label: "First-year students who return",
+        value: wholePct(retention.latest.value),
+        sourceLabel: retention.latest.sourceYearLabel,
+        sourceHref: sourceHref(schoolId, retention.latest.source, retention.latest.academicYear, "B"),
+        caption: "Full-time, for a second year",
+        ...trendParts(retention, "pctWhole"),
+      }),
+    );
+  }
+
+  const stickerPrice = (metric: TrendMetricKey): StickerPrice | null => {
+    const sticker = series(metric);
+    const latest = sticker.latest;
+    if (!latest) return null;
+    return {
+      value: latest.value,
+      yearStart: latest.yearStart,
+      academicYear: latest.academicYear,
+      sourceYearLabel: latest.sourceYearLabel,
+      sourceHref: sourceHref(schoolId, latest.source, latest.academicYear, "G"),
+      trend: trendParts(sticker, "usd"),
+    };
+  };
+  const sticker = stickerCell(control, stickerPrice("sticker_price_in_state"), stickerPrice("sticker_price_out_of_state"));
+  if (sticker) cells.push(sticker);
+
+  // Scorecard levels are single snapshots, not trends: no fall-2022 window.
+  const level = (metric: TrendMetricKey) => trendSeries(usable, metric, { minYearStart: 0 }).latest;
+  const net = level("avg_net_price");
+  if (net) {
+    cells.push(
+      cell("net_price", {
+        label: "Average net price",
+        value: formatCurrency(net.value),
+        sourceLabel: net.sourceYearLabel,
+        sourceHref: "#outcomes",
+        caption: NET_PRICE_CAPTION,
+      }),
+    );
+  }
+
+  const grant = series("avg_need_grant");
+  if (grant.latest) {
+    cells.push(
+      cell("need_grant", {
+        label: NEED_GRANT_LABEL,
+        value: formatCurrency(grant.latest.value),
+        sourceLabel: grant.latest.sourceYearLabel,
+        sourceHref: sourceHref(schoolId, grant.latest.source, grant.latest.academicYear, "H"),
+        ...trendParts(grant, "usd"),
+      }),
+    );
+  }
+
+  const earnings = level("earnings_10yr_median");
+  if (earnings) {
+    cells.push(
+      cell("earnings", {
+        label: "Median earnings 10 years after entry",
+        value: formatCurrency(earnings.value),
+        sourceLabel: earnings.sourceYearLabel,
+        sourceHref: "#outcomes",
+        caption: EARNINGS_CAPTION,
+      }),
+    );
+  }
+
+  return arrangeBandCells(cells);
+}
+
+// ── Fallback: before school_trend_years has rows for this school ────────────
+
+function validScore(n: number | null | undefined, min: number, max: number): number | null {
+  if (n == null || !Number.isFinite(n) || n < min || n > max) return null;
+  return Math.round(n);
+}
+
+/**
+ * Latest values only, from the inputs the hub already loads. Only the latest
+ * CDS year is gated in that data, so there is no sparkline or change here:
+ * those wait for the gated table.
+ */
+export function buildFallbackBandCells({
+  schoolId,
+  latestFacts,
+  positioningSchool,
+  scorecard,
+  federalFacts,
+  control,
+}: {
+  schoolId: string;
+  latestFacts: SchoolYearFacts | null;
+  positioningSchool?: SchoolAcademicProfile | null;
+  scorecard?: ScorecardSummary | null;
+  federalFacts?: readonly SchoolFactUnifiedRow[];
+  control: SchoolControl;
+}): MetricBandCell[] {
+  const cells: MetricBandCell[] = [];
+  const cdsYear = latestFacts?.canonical_year ?? positioningSchool?.cdsYear ?? null;
+  const cdsLabel = cdsYear ? `${cdsYear} CDS` : "CDS";
+  const cdsHref = (section: string) => (cdsYear ? `/schools/${schoolId}/${cdsYear}#sec-${section}` : null);
+
+  const admit = latestFacts ? acceptanceRateOf(latestFacts) : positioningSchool?.acceptanceRate ?? null;
+  if (admit != null && admit > 0 && admit <= 1) {
+    cells.push(
+      cell("admit_rate", {
+        label: "Share of applicants admitted",
+        value: pct(admit),
+        sourceLabel: cdsLabel,
+        sourceHref: cdsHref("C"),
+        caption:
+          latestFacts?.applied && latestFacts.admitted != null
+            ? `${latestFacts.admitted.toLocaleString("en-US")} of ${latestFacts.applied.toLocaleString("en-US")} applicants`
+            : null,
+      }),
+    );
+  }
+
+  const admitted = latestFacts?.admitted ?? null;
+  const enrolled = latestFacts?.enrolledFirstYear ?? null;
+  if (admitted != null && enrolled != null && admitted > 0 && enrolled > 0 && enrolled <= admitted) {
+    cells.push(
+      cell("enrolled_share", {
+        label: "Share of admitted students who enrolled",
+        value: pct(enrolled / admitted),
+        sourceLabel: cdsLabel,
+        sourceHref: cdsHref("C"),
+        caption: `${enrolled.toLocaleString("en-US")} enrolled`,
+      }),
+    );
+  }
+
+  const tests = [
+    {
+      key: "sat" as const,
+      low: validScore(latestFacts?.satCompositeP25, 400, 1600) ?? validScore(positioningSchool?.satCompositeP25, 400, 1600),
+      high: validScore(latestFacts?.satCompositeP75, 400, 1600) ?? validScore(positioningSchool?.satCompositeP75, 400, 1600),
+      median: validScore(positioningSchool?.satCompositeP50, 400, 1600),
+      submit: positioningSchool?.satSubmitRate ?? null,
+      bounds: { min: 400, max: 1600 },
+    },
+    {
+      key: "act" as const,
+      low: validScore(latestFacts?.actCompositeP25, 1, 36) ?? validScore(positioningSchool?.actCompositeP25, 1, 36),
+      high: validScore(latestFacts?.actCompositeP75, 1, 36) ?? validScore(positioningSchool?.actCompositeP75, 1, 36),
+      median: validScore(positioningSchool?.actCompositeP50, 1, 36),
+      submit: positioningSchool?.actSubmitRate ?? null,
+      bounds: { min: 1, max: 36 },
+    },
+  ];
+  for (const test of tests) {
+    if (test.low == null || test.high == null || test.low > test.high) continue;
+    const name = test.key.toUpperCase();
+    const median = test.median != null && test.median >= test.low && test.median <= test.high ? test.median : null;
+    cells.push(
+      cell(test.key, {
+        label: `${name} 25th–75th`,
+        value: `${test.low}–${test.high}`,
+        sourceLabel: cdsLabel,
+        sourceHref: cdsHref("C"),
+        caption:
+          test.submit != null && test.submit >= 0 && test.submit <= 1
+            ? `${wholePct(test.submit)} of enrolled first-years sent the ${name}`
+            : null,
+        rangeBar: { low: test.low, high: test.high, ...test.bounds, median },
+      }),
+    );
+  }
+
+  const ipedsRetention = (federalFacts ?? [])
+    .filter((f) => f.field_key === "retention_rate_full_time" && f.value_numeric != null && f.value_numeric > 0 && f.value_numeric <= 100)
+    .sort((a, b) => a.data_year - b.data_year)
+    .at(-1);
+  if (scorecard?.retention_rate_ft != null && scorecard.retention_rate_ft > 0 && scorecard.retention_rate_ft <= 1) {
+    cells.push(
+      cell("retention", {
+        label: "First-year students who return",
+        value: wholePct(scorecard.retention_rate_ft),
+        sourceLabel: `Scorecard ${scorecard.scorecard_data_year}`,
+        sourceHref: "#outcomes",
+        caption: "Full-time, for a second year",
+      }),
+    );
+  } else if (ipedsRetention?.value_numeric != null) {
+    cells.push(
+      cell("retention", {
+        label: "First-year students who return",
+        value: `${Math.round(ipedsRetention.value_numeric)}%`,
+        sourceLabel: `${ipedsRetention.collection_year} IPEDS`,
+        sourceHref: "#federal-baseline-heading",
+        caption: "Full-time, for a second year",
+      }),
+    );
+  }
+
+  const ipedsPrice = (key: string): StickerPrice | null => {
+    const fact = (federalFacts ?? [])
+      .filter((f) => f.field_key === key && f.value_numeric != null)
+      .sort((a, b) => a.data_year - b.data_year)
+      .at(-1);
+    const v = fact?.value_numeric ?? null;
+    return fact && v != null && v >= STICKER_PRICE_BOUNDS_USD.min && v <= STICKER_PRICE_BOUNDS_USD.max
+      ? {
+          value: v,
+          yearStart: fact.data_year,
+          academicYear: fact.collection_year,
+          sourceYearLabel: `${fact.collection_year} IPEDS`,
+          sourceHref: "#federal-baseline-heading",
+          trend: null,
+        }
+      : null;
+  };
+  const sticker = stickerCell(
+    control,
+    ipedsPrice("total_price_in_state_on_campus"),
+    ipedsPrice("total_price_out_of_state_on_campus"),
+  );
+  if (sticker) cells.push(sticker);
+
+  if (scorecard?.avg_net_price != null && scorecard.avg_net_price > 0) {
+    cells.push(
+      cell("net_price", {
+        label: "Average net price",
+        value: formatCurrency(scorecard.avg_net_price),
+        sourceLabel: `Scorecard ${scorecard.scorecard_data_year}`,
+        sourceHref: "#outcomes",
+        caption: NET_PRICE_CAPTION,
+      }),
+    );
+  }
+
+  if (scorecard?.earnings_10yr_median != null && scorecard.earnings_10yr_median > 0) {
+    cells.push(
+      cell("earnings", {
+        label: "Median earnings 10 years after entry",
+        value: formatCurrency(scorecard.earnings_10yr_median),
+        sourceLabel: `Scorecard ${scorecard.scorecard_data_year}`,
+        sourceHref: "#outcomes",
+        caption: EARNINGS_CAPTION,
+      }),
+    );
+  }
+
+  return arrangeBandCells(cells);
+}
