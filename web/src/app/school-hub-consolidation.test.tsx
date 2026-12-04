@@ -254,7 +254,7 @@ describe("AdmissionStrategyCard condensed", () => {
     const html = renderToStaticMarkup(<AdmissionStrategyCard school={strategySchool()} sourceHref={null} />);
     expect(html).toContain('data-testid="admission-strategy-compact"');
     expect(html).toContain("Restrictive Early Action offered");
-    expect(html).toContain("Wait list used; counts not reported in this CDS year.");
+    expect(html).toContain("No Early Decision lane reported; wait list used, but counts not reported in this CDS year.");
     expect(html).toContain("Overall yield: 84%.");
     expect(html).not.toContain("Adjusted admission flow");
     expect(html).not.toContain("Exact admission data");
@@ -287,6 +287,28 @@ describe("AdmissionStrategyCard condensed", () => {
     expect(html).not.toContain("admission-strategy-condensed-note");
     expect(html).toContain("Adjusted admission flow");
     expect(html).toContain("Wait list attrition");
+  });
+
+  it("says ED counts are missing, not that ED is absent, when ED is offered without counts", () => {
+    const html = renderToStaticMarkup(
+      <AdmissionStrategyCard school={strategySchool({ edOffered: true, eaOffered: false })} sourceHref={null} />,
+    );
+    expect(html).toContain("Early Decision offered");
+    expect(html).toContain("Early Decision counts not reported; wait list used, but counts not reported in this CDS year.");
+    expect(html).not.toContain("No Early Decision lane reported");
+  });
+
+  it("keeps the full card when ED counts were suppressed as inconsistent", () => {
+    const html = renderToStaticMarkup(
+      <AdmissionStrategyCard
+        school={strategySchool({ edOffered: true, edApplicants: 5_000, edAdmitted: 800, quality: "ed_math_inconsistent" })}
+        sourceHref={null}
+      />,
+    );
+    expect(html).toContain("ED counts for this school could not be reconciled");
+    expect(html).not.toContain("admission-strategy-condensed-note");
+    expect(html).not.toContain("admission-strategy-compact");
+    expect(html).toContain("Adjusted admission flow");
   });
 
   it("keeps the ED flow untouched when the school reports Early Decision", () => {

@@ -407,11 +407,11 @@ function FactorsBlock({ factors }: { factors: Factor[] }) {
 // Applicants, admits and enrolled already sit in the key figures above; yield
 // does not, so it stays here.
 function CondensedNote({ school, waitListCountsMissing }: { school: AdmissionStrategySchool; waitListCountsMissing: boolean }) {
-  const parts = [
-    waitListCountsMissing
-      ? "No Early Decision lane reported. Wait list used; counts not reported in this CDS year."
-      : "No Early Decision lane or wait-list counts reported in this CDS year.",
-  ];
+  // Say what is missing, not whether the round exists: a school can offer ED
+  // and still leave its ED counts blank.
+  const ed = school.edOffered === true ? "Early Decision counts not reported" : "No Early Decision lane reported";
+  const waitList = waitListCountsMissing ? "wait list used, but counts not reported" : "no wait-list counts reported";
+  const parts = [`${ed}; ${waitList} in this CDS year.`];
   if (school.yieldRate != null) parts.push(`Overall yield: ${pct(school.yieldRate)}.`);
   return (
     <p
@@ -448,6 +448,7 @@ export function AdmissionStrategyCard({
   // No ED lane and no wait-list counts: the single-lane flow repeats the key
   // figures and the wait-list panel would be all n/a, so both drop out.
   const condensed =
+    !showEdSuppressed &&
     !derived.hasEdFlow &&
     derived.edAdmitRate == null &&
     (!showWaitList || derived.waitListCountsMissing);
@@ -519,7 +520,7 @@ export function AdmissionStrategyCard({
   const titleId = `${sectionId}-title`;
   const flowTitleId = `${sectionId}-flow-title`;
 
-  if (condensed && !hasDetailPanels && !showEdSuppressed) {
+  if (condensed && !hasDetailPanels) {
     return (
       <section
         className="admission-strategy-card rule-2"
