@@ -104,6 +104,60 @@ const SCENARIOS: Scenario[] = [
     ]),
     years: [{ year: "2025-26", printed: [1_000, 500, 200], browser: [1_000, 500, 200] }],
   },
+  {
+    name: "non-pilot: no printed table, sane projection kept (enrolled 0 and -5 are not reported)",
+    schoolId: "sixth-college",
+    federal: [],
+    years: [
+      { year: "2025-26", printed: null, browser: [9_000, 3_000, 0] },
+      { year: "2024-25", printed: null, browser: [8_800, 2_900, -5] },
+    ],
+  },
+  {
+    name: "non-pilot: both agree with IPEDS, the projection is closer",
+    schoolId: "seventh-college",
+    federal: federalAdmissions(2025, 10_000, 2_000),
+    years: [{ year: "2025-26", printed: [10_500, 2_100, 600], browser: [10_050, 2_010, 600] }],
+  },
+  {
+    name: "non-pilot: IPEDS usable, neither reading agrees",
+    schoolId: "eighth-college",
+    federal: federalAdmissions(2025, 10_000, 2_000),
+    years: [{ year: "2025-26", printed: [20_000, 4_000, 900], browser: [30_000, 6_000, 900] }],
+  },
+  {
+    name: "non-pilot: no IPEDS year, printed within 2% of the projection, and more than 2% off",
+    schoolId: "ninth-college",
+    federal: [],
+    years: [
+      { year: "2025-26", printed: [10_150, 2_030, 500], browser: [10_000, 2_000, 500] },
+      { year: "2024-25", printed: [12_000, 2_400, 500], browser: [10_000, 2_000, 500] },
+    ],
+  },
+  {
+    name: "non-pilot: printed equals projection but both fail the sanity check",
+    schoolId: "tenth-college",
+    federal: [],
+    years: [{ year: "2025-26", printed: [40, 30, 10], browser: [40, 30, 10] }],
+  },
+];
+
+/** Every GateReason in c1-hub-gate.ts. */
+const ALL_GATE_REASONS = [
+  "administrative_unit",
+  "insane_suppress",
+  "ipeds_accept_resolver",
+  "ipeds_keep_projection",
+  "ipeds_keep_projection_closer",
+  "ipeds_suppress",
+  "no_ipeds_keep_projection",
+  "no_ipeds_projection_broken_accept_resolver",
+  "no_ipeds_suppress",
+  "no_resolver_keep_projection",
+  "no_resolver_suppress",
+  "pilot_resolver",
+  "tiny_adjustment",
+  "unchanged",
 ];
 
 function scenarioInput(s: Scenario): { input: SchoolTrendInput; extracts: Map<string, HistoryExtract> } {
@@ -191,7 +245,11 @@ describe("C1 parity with the hub gate (gatedYearFacts)", () => {
         expect(built.reason, `${y.year} reason`).toBe(hub!.c1Reason);
         expect(built.applied, `${y.year} applied`).toBe(hub!.applied);
         expect(built.admitted, `${y.year} admitted`).toBe(hub!.admitted);
-        expect(built.enrolled, `${y.year} enrolled`).toBe(hub!.enrolledFirstYear);
+        // One deliberate difference: the hub gate passes an enrolled count of
+        // zero or less through; the table, like acceptance-history.ts and the
+        // year page, treats it as not reported (and its CHECKs reject it).
+        const hubEnrolled = hub!.enrolledFirstYear != null && hub!.enrolledFirstYear > 0 ? hub!.enrolledFirstYear : null;
+        expect(built.enrolled, `${y.year} enrolled`).toBe(hubEnrolled);
         if (hub!.applied != null && hub!.admitted != null) {
           expect(built.rate).toBe(hub!.admitted / hub!.applied);
           expect(built.status).toBe("passed");
@@ -222,9 +280,9 @@ describe("C1 parity with /acceptance-rate (buildAcceptanceHistory)", () => {
         if (built.status === "passed" && shown) {
           const agrees =
             built.applied === shown.applied && built.admitted === shown.admitted && built.enrolled === shown.enrolled;
-          // A difference is allowed only where the hub gate kept a corroborated
-          // projection, and the builder must report it.
-          if (!agrees) expect(built.reason).toMatch(/^ipeds_keep_projection/);
+          // A difference is allowed only where the hub gate kept the projected
+          // row over the printed reading, and the builder must report it.
+          if (!agrees) expect(built.reason).toMatch(/keep_projection/);
           expect(y.historyAgrees).toBe(agrees);
           if (agrees) {
             expect(built.rate).toBe(shown.rate);
@@ -240,22 +298,20 @@ describe("C1 parity with /acceptance-rate (buildAcceptanceHistory)", () => {
     });
   }
 
-  it("the scenarios exercise every gate branch the hub can take", () => {
+  it("the scenarios exercise all 14 GateReason branches", () => {
     const reasons = new Set(
       SCENARIOS.flatMap((s) => buildSchoolTrendRows(scenarioInput(s).input).years.map((y) => y.c1Reason)),
     );
-    expect([...reasons].sort()).toEqual(
-      [
-        "administrative_unit",
-        "ipeds_accept_resolver",
-        "ipeds_keep_projection",
-        "no_ipeds_projection_broken_accept_resolver",
-        "no_resolver_suppress",
-        "pilot_resolver",
-        "tiny_adjustment",
-        "unchanged",
-      ].sort(),
-    );
+    expect([...reasons].sort()).toEqual([...ALL_GATE_REASONS].sort());
+  });
+
+  it("MUST 2: a kept projection with enrolled 0 or -5 emits no enrolled or enrolled-share row", () => {
+    const scenario = SCENARIOS.find((s) => s.schoolId === "sixth-college")!;
+    const { rows } = buildSchoolTrendRows(scenarioInput(scenario).input);
+    for (const year of ["2025-26", "2024-25"]) {
+      expect(c1(rows, year)).toMatchObject({ status: "passed", reason: "no_resolver_keep_projection", enrolled: null, enrolledShare: null });
+    }
+    expect(rows.some((r) => r.value_numeric != null && r.value_numeric < 0)).toBe(false);
   });
 
   it("pins the designed difference: IPEDS-kept projection differs from the printed history and is reported", () => {
@@ -326,6 +382,9 @@ describe("migration contract", () => {
     expect(MIGRATION).toContain("alter table public.school_trend_years enable row level security");
     expect(MIGRATION).toMatch(/for select to anon, authenticated\s+using \(gate_status = 'passed'\)/);
     expect(MIGRATION).not.toMatch(/grant (insert|update|delete)[^;]*school_trend_years[^;]*to anon/i);
+    expect(MIGRATION).toContain("revoke all on table public.school_trend_years from anon, authenticated;");
+    // The refresh RPCs are security invoker: the service role needs its own table grant.
+    expect(MIGRATION).toContain("grant all on table public.school_trend_years to service_role;");
   });
 
   it("refresh RPCs write every column the builder produces and are service-role only", () => {
@@ -401,6 +460,8 @@ describe("trendSeries", () => {
     expect(sparklineSegment(two)).toBeNull();
     const level = trendSeries([row("avg_net_price", "scorecard", 2022, 19_066)], "avg_net_price");
     expect(level.isLevelOnly).toBe(true);
+    // Same wording order as source_year_label ("Scorecard 2022-23").
+    expect(level.segments[0].label).toBe("Scorecard 2022-23");
     expect(sparklineSegment(level)).toBeNull();
     expect(segmentChange(level, level.segments[0])).toBeNull();
   });

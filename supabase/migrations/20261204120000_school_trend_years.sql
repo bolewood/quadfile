@@ -109,7 +109,14 @@ create policy school_trend_years_public_read on public.school_trend_years
   for select to anon, authenticated
   using (gate_status = 'passed');
 
+-- Read-only for the public (Supabase's default privileges would also grant
+-- writes, which RLS already blocks; revoke them so intent is explicit). The
+-- refresh RPCs are security invoker, so the service role writes the table
+-- with its own privileges: grant them explicitly rather than rely on defaults.
+revoke all on table public.school_trend_years from public;
+revoke all on table public.school_trend_years from anon, authenticated;
 grant select on public.school_trend_years to anon, authenticated;
+grant all on table public.school_trend_years to service_role;
 
 -- Atomic per-school refresh: the builder computes a school's rows, then hands
 -- them to this RPC; delete + insert run in one transaction, so a failure

@@ -51,10 +51,12 @@ export const TREND_GATE_REASONS = {
   /** Submit share negative, above 100%, or unreadable. */
   c9SubmitBounds: "c9_submit_bounds",
   /**
-   * Year before the 2022-23 template, which added the 50th-percentile
-   * columns. Extracts read with 2025-26 ids put shifted cells at C.905–C.916
-   * there (Harvard 2019-20: the ACT 75th sits in C.915), so a value at those
-   * ids may be a different score that still fits the scale.
+   * Year before the 2022-23 template, or an extract with no verified
+   * template (c1TemplateForArtifact returns none, e.g. a pre-2024 XLSX read
+   * with the 2025-26 cell map). The 2022-23 template added the 50th-percentile
+   * columns; older extracts read with 2025-26 ids put shifted cells at
+   * C.905–C.916 (Harvard 2019-20: the ACT 75th sits in C.915), so a value at
+   * those ids may be a different score that still fits the scale.
    */
   c9TemplateUnverified: "c9_template_unverified",
 
@@ -68,6 +70,8 @@ export const TREND_GATE_REASONS = {
   b22NoTemplate: "b22_no_template",
 
   h2Reported: "h2_reported",
+  /** The extract has no verified template (e.g. a pre-2024 XLSX read with the 2025-26 cell map). */
+  h2TemplateUnverified: "h2_template_unverified",
   /** Zero, negative or unreadable average grant. */
   h2Bounds: "h2_bounds",
   /** H.205 (line e, the students the H.211 average is taken over) reported as zero. */
@@ -186,18 +190,34 @@ export function readNumber(values: Record<string, FieldValue>, id: string): numb
 }
 
 /**
- * A percentage cell as a percent on [0, 100]: "68%", "68" and "0.68" all
- * read as 68. Same rule as parsePercentField in SchoolFactRibbon.tsx (a
- * component, so not importable here); a bare value in (0, 1] is a fraction.
+ * Producers whose percentage cells can hold a fraction of one: a percent-formatted
+ * spreadsheet or form cell stores 54% as 0.54, and 100% as 1.
+ */
+const FRACTION_PRODUCERS: ReadonlySet<string> = new Set(["tier1_xlsx", "tier2_acroform"]);
+
+/**
+ * A percentage cell as a percent on [0, 100]. "68%" and "68" read as 68.
+ * A value below one written with a decimal point ("0.68") is a fraction from
+ * any producer. A bare "1" is 1% unless the producer stores fractions
+ * (FRACTION_PRODUCERS), where it is 100%: the PDF and HTML cleaners strip the
+ * "%" sign, so a test-optional school's 1% submit share arrives as "1".
+ * (parsePercentField in SchoolFactRibbon.tsx reads every bare value in (0, 1]
+ * as a fraction; this is the stricter rule.)
  * Null when absent; NaN when present but invalid (negative, over 100, text).
  */
-export function readPercent(values: Record<string, FieldValue>, id: string): number | null {
+export function readPercent(
+  values: Record<string, FieldValue>,
+  id: string,
+  producer: string | null = null,
+): number | null {
   const raw = rawText(values, id);
   if (raw == null) return null;
   const n = readNumber(values, id) as number;
   if (!Number.isFinite(n) || n < 0) return Number.NaN;
   if (raw.includes("%")) return n <= 100 ? n : Number.NaN;
-  if (n > 0 && n <= 1) return n * 100;
+  const fractionProducer = producer != null && FRACTION_PRODUCERS.has(producer);
+  if (n > 0 && n < 1 && raw.includes(".")) return n * 100;
+  if (n > 0 && n <= 1 && fractionProducer) return n * 100;
   return n <= 100 ? n : Number.NaN;
 }
 
@@ -253,7 +273,7 @@ export function readB22Percent(
   }
   if (template === "2025-26") {
     // 2025-26 on: B.2201 cohort count, B.2202 still enrolled, B.2203 the rate.
-    const rate = readPercent(extract.values, "B.2203");
+    const rate = readPercent(extract.values, "B.2203", extract.producer);
     if (rate != null) return { percent: rate };
     const cohort = readNumber(extract.values, "B.2201");
     const retained = readNumber(extract.values, "B.2202");
@@ -264,7 +284,7 @@ export function readB22Percent(
     return { percent: (retained / cohort) * 100 };
   }
   // 2023-24 and 2024-25 (and the C1 template years before them): B.2201 is the rate.
-  return { percent: readPercent(extract.values, "B.2201") };
+  return { percent: readPercent(extract.values, "B.2201", extract.producer) };
 }
 
 /**
@@ -319,7 +339,7 @@ export function latestIpedsFacts(facts: readonly IpedsHistoryFact[]): IpedsHisto
     if (
       !held ||
       releaseRank(fact.release_type) > releaseRank(held.release_type) ||
-      (releaseRank(fact.release_type) === releaseRank(held.release_type) && fact.created_at > held.created_at)
+      (releaseRank(fact.release_type) === releaseRank(held.release_type) && Date.parse(fact.created_at) > Date.parse(held.created_at))
     ) {
       best.set(key, fact);
     }
@@ -507,13 +527,16 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
       ipeds,
     });
     const counts = gate.counts;
+    // The gate's sanity check allows enrolled <= 0; acceptance-history.ts and
+    // the year page treat that as "not reported", and the table's CHECKs reject it.
+    const enrolled = counts?.enrolled != null && counts.enrolled > 0 ? counts.enrolled : null;
     if (counts && counts.applied != null && counts.admitted != null) {
       cds("applicants", pass(counts.applied, gate.reason));
       cds("admitted", pass(counts.admitted, gate.reason));
       cds("admit_rate", pass(counts.admitted / counts.applied, gate.reason));
-      if (counts.enrolled != null) {
-        cds("enrolled", pass(counts.enrolled, gate.reason));
-        cds("enrolled_share", pass(counts.enrolled / counts.admitted, gate.reason));
+      if (enrolled != null) {
+        cds("enrolled", pass(enrolled, gate.reason));
+        cds("enrolled_share", pass(enrolled / counts.admitted, gate.reason));
       }
     } else {
       for (const metric of C1_METRICS) cds(metric, suppress(gate.reason));
@@ -528,16 +551,25 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
         historyRow && counts
           ? historyRow.applied === counts.applied &&
             historyRow.admitted === counts.admitted &&
-            historyRow.enrolled === counts.enrolled
+            historyRow.enrolled === enrolled
           : null,
     });
 
     if (!extract) continue;
     const values = extract.values;
+    // Which question numbering the extract uses, decided once per year the
+    // same way C1 and B22 decide it. Null for layouts with no verified map
+    // (older XLSX files read with the 2025-26 cell map, unknown producers).
+    const { template } = c1TemplateForArtifact({
+      schemaVersion: extract.schemaVersion,
+      producer: extract.producer,
+      yearStart,
+    });
 
-    // C9. Before the 2022-23 template the ids are not verified: record what
-    // was there as suppressed rather than risk a shifted cell.
-    if (yearStart < C9_VERIFIED_MIN_YEAR_START) {
+    // C9. Before the 2022-23 template, or with no verified template, the ids
+    // are not trusted: record what was there as suppressed rather than risk a
+    // shifted cell.
+    if (yearStart < C9_VERIFIED_MIN_YEAR_START || template == null) {
       const unverified = suppress(R.c9TemplateUnverified);
       const present = (ids: string[]) => ids.some((id) => values[id] != null);
       if (present(["C.905", "C.907"])) {
@@ -561,9 +593,9 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
         cds("act_25", act.p25);
         cds("act_75", act.p75);
       }
-      const satSubmit = gateSubmitRate(readPercent(values, "C.901"));
+      const satSubmit = gateSubmitRate(readPercent(values, "C.901", extract.producer));
       if (satSubmit) cds("sat_submit_rate", satSubmit);
-      const actSubmit = gateSubmitRate(readPercent(values, "C.902"));
+      const actSubmit = gateSubmitRate(readPercent(values, "C.902", extract.producer));
       if (actSubmit) cds("act_submit_rate", actSubmit);
     }
 
@@ -575,10 +607,17 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
       if (outcome) cds("retention_rate", outcome);
     }
 
-    // H2 (H.211 over line e, H.205).
-    const sticker = stickerMax.get(yearStart) ?? stickerMax.get(yearStart - 1) ?? null;
-    const grant = gateAvgNeedGrant(readNumber(values, "H.211"), readNumber(values, "H.205"), sticker);
-    if (grant) cds("avg_need_grant", grant);
+    // H2 (H.211 over line e, H.205). H2's lines have not changed since
+    // 2019-20; legacy Tier 4 extracts carry them at the same ids (checked on
+    // 2020-21 to 2022-23 files: A >= B >= ... >= E, J package >= K grant).
+    // Only extracts with no verified template are refused.
+    if (template == null) {
+      if (values["H.211"] != null) cds("avg_need_grant", suppress(R.h2TemplateUnverified));
+    } else {
+      const sticker = stickerMax.get(yearStart) ?? stickerMax.get(yearStart - 1) ?? null;
+      const grant = gateAvgNeedGrant(readNumber(values, "H.211"), readNumber(values, "H.205"), sticker);
+      if (grant) cds("avg_need_grant", grant);
+    }
   }
 
   // Scorecard levels.

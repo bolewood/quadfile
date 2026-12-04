@@ -147,8 +147,8 @@ export type TrendSeries = {
   latest: (TrendPoint & { source: TrendSource; sourceYearLabel: string }) | null;
 };
 
-function sourceSuffix(source: TrendSource): string {
-  return source === "cds" ? "CDS" : source === "ipeds" ? "IPEDS" : "Scorecard";
+function sourceSuffix(source: Exclude<TrendSource, "scorecard">): string {
+  return source === "cds" ? "CDS" : "IPEDS";
 }
 
 /**
@@ -196,7 +196,9 @@ export function trendSeries(
   for (const segment of segments) {
     const first = segment.points[0].academicYear;
     const last = segment.points.at(-1)!.academicYear;
-    segment.label = `${first === last ? first : `${first} to ${last}`} ${sourceSuffix(segment.source)}`;
+    const span = first === last ? first : `${first} to ${last}`;
+    // Same order as source_year_label: "2022-23 to 2024-25 CDS", "Scorecard 2022-23".
+    segment.label = segment.source === "scorecard" ? `Scorecard ${span}` : `${span} ${sourceSuffix(segment.source)}`;
   }
   const newest = ordered.at(-1) ?? null;
   return {

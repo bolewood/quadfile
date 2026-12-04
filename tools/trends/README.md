@@ -22,8 +22,11 @@ modules, so the table holds the numbers the site computes:
 | `web/src/lib/school-alias.ts` | Alias merge, as the hub does it |
 | `web/src/lib/trend-years.ts` | Row type, metric catalogue, chart-series helpers |
 
-`build_school_trend_years.ts` only reads PostgREST and writes the report or
-the RPC. `register-ts.mjs` lets Node resolve the web code's extensionless
+`trend-builder.ts` reads PostgREST and assembles each school's inputs the way
+the hub's query layer does (takedowns dropped, alias merge, then
+quality-hidden filings dropped; projected counts kept only for served
+documents). `build_school_trend_years.ts` is the CLI over it: options, keys,
+report file. `register-ts.mjs` lets Node resolve the web code's extensionless
 imports, the `@/` alias and bare JSON imports (no dependencies; Node 22.15+,
 types stripped natively from Node 23.6).
 
@@ -62,15 +65,22 @@ each school costs one artifact read per CDS year.
 ## Rows and gates
 
 - **Rates are fractions** on [0, 1]; IPEDS percentages are divided by 100.
+  A percent cell reads "54%" and "54" as 54, and "0.54" as 54 from any
+  producer. A bare "1" is 1%: the PDF and HTML cleaners strip "%". Only
+  spreadsheet and form producers (`tier1_xlsx`, `tier2_acroform`), which store
+  percent cells as fractions, read it as 100%.
 - **C1** (`applicants`, `admitted`, `enrolled`, `admit_rate`,
   `enrolled_share`): the hub gate's decision for every CDS year, with its
-  `GateReason` verbatim. IPEDS corroboration uses the current IPEDS year, as
+  `GateReason` verbatim. An enrolled count of zero or less is not reported
+  (as on `/acceptance-rate` and the year page). IPEDS corroboration uses the current IPEDS year, as
   the hub does, so older years pass on the printed counts.
 - **C9**: SAT 400–1600 and ACT 1–36 whole numbers, 25th ≤ 75th, both ends
   present; submit shares 0–100% stored as fractions, SAT and ACT separate.
   Years before fall 2022 are suppressed (`c9_template_unverified`): the
   2022-23 template added 50th-percentile columns, and older extracts read
-  with 2025-26 ids hold shifted cells at C.905–C.916.
+  with 2025-26 ids hold shifted cells at C.905–C.916. So is any year whose
+  extract has no verified template (`c1TemplateForArtifact`, e.g. a pre-2024
+  XLSX read with the 2025-26 cell map).
 - **B22**: the cell depends on the template (B.2201 is the rate through
   2024-25; from 2025-26 it is the cohort count and B.2203 is the rate).
   (0, 100], and within ±15 points of IPEDS full-time retention for the same
@@ -79,7 +89,10 @@ each school costs one artifact read per CDS year.
 - **H2** (`avg_need_grant`, H.211): positive; H.205 (line e, the students
   H.211 averages over) not zero; at most 1.25× the higher IPEDS sticker price
   for the same or prior year, or $120,000 without one
-  (`h2_total_vs_average_sanity`).
+  (`h2_total_vs_average_sanity`). Suppressed when the extract has no verified
+  template (`h2_template_unverified`). H2's lines have not changed since
+  2019-20, and legacy Tier 4 extracts from 2020-21 to 2022-23 were checked:
+  A ≥ B ≥ … ≥ E, and the J package ≥ the K grant.
 - **IPEDS** retention and sticker prices: latest release per year (final,
   provisional, preliminary), prices $2,000–$150,000.
 - **Scorecard** net price and earnings: `is_level_only`, labelled with the
@@ -97,11 +110,15 @@ each school costs one artifact read per CDS year.
 
 ```sh
 cd web
-npx vitest run src/lib/trend-gates.test.ts src/lib/trend-years.test.ts
+npx vitest run src/lib/trend-gates.test.ts src/lib/trend-years.test.ts trend-builder
 npx tsc --noEmit
 node_modules/.bin/tsc -p ../tools/trends/tsconfig.json
 ```
 
 `trend-years.test.ts` runs the real `gatedYearFacts` (queries mocked) and
-`buildAcceptanceHistory` against the builder, and pins the migration's
-columns, CHECK lists, policy, indexes and RPCs to `trend-years.ts`.
+`buildAcceptanceHistory` against the builder across all 14 `GateReason`
+branches, and pins the migration's columns, CHECK lists, grants, policy,
+indexes and RPCs to `trend-years.ts`. `tools/trends/trend-builder.test.ts`
+drives the I/O half against a fake PostgREST (pagination order, 429 retry,
+row-cap guard, filtering order, prune skipped after a failure); `web/`'s
+vitest config includes it, so `npm test` and CI run it.

@@ -69,7 +69,7 @@ describe("value readers", () => {
     expect(readNumber(v, "missing")).toBeNull();
   });
 
-  it("reads percentages the way SchoolFactRibbon's parsePercentField does", () => {
+  it("reads percent, whole-number and decimal-fraction cells", () => {
     const v = vals({ pct: "68%", whole: "68", frac: "0.68", over: "140", neg: "-3", overPct: "101%" });
     expect(readPercent(v, "pct")).toBeCloseTo(68);
     expect(readPercent(v, "whole")).toBeCloseTo(68);
@@ -78,6 +78,47 @@ describe("value readers", () => {
     expect(readPercent(v, "neg")).toBeNaN();
     expect(readPercent(v, "overPct")).toBeNaN();
     expect(readPercent(v, "missing")).toBeNull();
+  });
+});
+
+describe("readPercent and the producer (MUST 3)", () => {
+  const v = vals({ one: "1", half: "0.5", onePct: "1%", hundredth: "0.01" });
+
+  it("PDF and HTML cleaners strip the % sign, so a bare 1 is 1%, never 100%", () => {
+    for (const producer of ["tier4_docling", "tier6_html", null]) {
+      expect(readPercent(v, "one", producer)).toBe(1);
+      expect(readPercent(v, "onePct", producer)).toBe(1);
+      // A decimal below one is a fraction from any producer.
+      expect(readPercent(v, "half", producer)).toBeCloseTo(50);
+      expect(readPercent(v, "hundredth", producer)).toBeCloseTo(1);
+    }
+  });
+
+  it("spreadsheet and form producers store percent cells as fractions, so a bare 1 is 100%", () => {
+    for (const producer of ["tier1_xlsx", "tier2_acroform"]) {
+      expect(readPercent(v, "one", producer)).toBe(100);
+      expect(readPercent(v, "half", producer)).toBeCloseTo(50);
+      expect(readPercent(v, "onePct", producer)).toBe(1);
+    }
+  });
+
+  it("a 1% submit share from a PDF stays 1% through the build", () => {
+    const d = doc(SCHOOL, "2025-26");
+    const { rows } = buildSchoolTrendRows(schoolInput(SCHOOL, {
+      documents: [d],
+      extracts: new Map([[d.document_id as string, extract2526([20_000, 4_000, 1_000], { "C.902": "1" })]]),
+    }));
+    expect(find(rows, "act_submit_rate", "cds", "2025-26")?.value_numeric).toBeCloseTo(0.01);
+  });
+
+  it("a garbled bare 1 in B22 is 1%, which IPEDS corroboration then rejects", () => {
+    const d = doc(SCHOOL, "2025-26");
+    const { rows } = buildSchoolTrendRows(schoolInput(SCHOOL, {
+      documents: [d],
+      extracts: new Map([[d.document_id as string, extract2526([20_000, 4_000, 1_000], { "B.2203": "1" })]]),
+      ipedsHistory: [ipedsFact("retention_rate_full_time", 2025, 90)],
+    }));
+    expect(find(rows, "retention_rate", "cds", "2025-26")?.gate_reason).toBe(R.b22IpedsMismatch);
   });
 });
 
@@ -151,6 +192,55 @@ describe("B22 gates", () => {
   });
 });
 
+describe("template gating for C9 and H2 (MUST 4)", () => {
+  /** An older XLSX filing read with the 2025-26 cell map: c1TemplateForArtifact has no template for it. */
+  const xlsx = (c1: [number, number, number | null], extra: Record<string, number | string>) => ({
+    ...extract2526(c1, extra),
+    producer: "tier1_xlsx",
+  });
+  const C9_H2 = { "C.901": "0.5", "C.905": 1350, "C.907": 1500, "C.914": 30, "C.916": 34, "H.205": 600, "H.211": 41_000 };
+
+  for (const year of ["2022-23", "2023-24"]) {
+    it(`suppresses C9 and H2 on a ${year} tier1_xlsx extract`, () => {
+      const d = doc(SCHOOL, year);
+      const { rows } = buildSchoolTrendRows(schoolInput(SCHOOL, {
+        documents: [d],
+        extracts: new Map([[d.document_id as string, xlsx([20_000, 4_000, 1_000], C9_H2)]]),
+      }));
+      for (const metric of ["sat_25", "sat_75", "act_25", "act_75", "sat_submit_rate"]) {
+        expect(find(rows, metric, "cds", year), metric).toMatchObject({
+          gate_status: "suppressed",
+          gate_reason: R.c9TemplateUnverified,
+        });
+      }
+      expect(find(rows, "avg_need_grant", "cds", year)).toMatchObject({
+        gate_status: "suppressed",
+        gate_reason: R.h2TemplateUnverified,
+      });
+    });
+  }
+
+  it("keeps C9 and H2 on a 2024-25 tier1_xlsx extract, whose cell map is verified", () => {
+    const d = doc(SCHOOL, "2024-25");
+    const { rows } = buildSchoolTrendRows(schoolInput(SCHOOL, {
+      documents: [d],
+      extracts: new Map([[d.document_id as string, xlsx([20_000, 4_000, 1_000], C9_H2)]]),
+    }));
+    expect(find(rows, "sat_25", "cds", "2024-25")?.gate_status).toBe("passed");
+    expect(find(rows, "sat_submit_rate", "cds", "2024-25")?.value_numeric).toBeCloseTo(0.5);
+    expect(find(rows, "avg_need_grant", "cds", "2024-25")?.gate_status).toBe("passed");
+  });
+
+  it("keeps H2 on a 2022-23 legacy Tier 4 extract (H2 ids unchanged; checked on real 2020-21 to 2022-23 files)", () => {
+    const d = doc(SCHOOL, "2022-23");
+    const { rows } = buildSchoolTrendRows(schoolInput(SCHOOL, {
+      documents: [d],
+      extracts: new Map([[d.document_id as string, extract2526([20_000, 4_000, 1_000], { "H.205": 1091, "H.211": 65_595 })]]),
+    }));
+    expect(find(rows, "avg_need_grant", "cds", "2022-23")).toMatchObject({ gate_status: "passed", value_numeric: 65_595 });
+  });
+});
+
 describe("H2 gates", () => {
   it("passes a plausible average need-based grant", () => {
     expect(gateAvgNeedGrant(52_310, 640, 80_000)).toEqual({ value: 52_310, reason: R.h2Reported, passed: true });
@@ -179,6 +269,15 @@ describe("IPEDS and Scorecard gates", () => {
     ]);
     expect(facts).toHaveLength(1);
     expect(facts[0].value_numeric).toBe(92);
+  });
+
+  it("compares load times as instants, not strings (SHOULD 7)", () => {
+    // As strings "…00Z" sorts after "…00.500Z", though it is the earlier instant.
+    const facts = latestIpedsFacts([
+      ipedsFact("retention_rate_full_time", 2023, 91, { release_type: "provisional", created_at: "2026-06-01T00:00:00.500Z" }),
+      ipedsFact("retention_rate_full_time", 2023, 90, { release_type: "provisional", created_at: "2026-06-01T00:00:00Z" }),
+    ]);
+    expect(facts[0].value_numeric).toBe(91);
   });
 
   it("divides IPEDS percentages to fractions and bounds sticker prices", () => {

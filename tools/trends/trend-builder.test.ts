@@ -1,0 +1,270 @@
+// Offline tests for the trend builder's I/O half: a fake PostgREST answers
+// every request, so pagination, retries, truncation guards, the hub's
+// document filtering order, and the prune guard run with no network.
+// Run from web/ (vitest.config.ts includes ../tools/trends/**/*.test.ts).
+import { describe, expect, it, vi } from "vitest";
+import {
+  PAGE,
+  buildSchool,
+  catalogSchoolIds,
+  getUnpaged,
+  loadCrosswalk,
+  makeRest,
+  publicSchoolDocuments,
+  retryableStatus,
+  runBuild,
+  servedBrowserCounts,
+  type Rest,
+} from "./trend-builder.ts";
+import type { TrendManifestDocument } from "../../web/src/lib/trend-gates.ts";
+
+type Row = Record<string, unknown>;
+type Tables = Record<string, Row[]>;
+
+const noSleep = async () => {};
+
+function manifestRow(schoolId: string, year: string, overrides: Row = {}): Row {
+  return {
+    document_id: `${schoolId}-${year}`,
+    school_id: schoolId,
+    school_name: schoolId,
+    ipeds_id: "100001",
+    canonical_year: year,
+    extraction_status: "extracted",
+    data_quality_flag: null,
+    sub_institutional: null,
+    source_storage_path: null,
+    source_format: "pdf_flat",
+    participation_status: "published",
+    removed_at: null,
+    ...overrides,
+  };
+}
+
+function artifact(documentId: string, values: Record<string, string>): Row {
+  return {
+    id: `art-${documentId}`,
+    document_id: documentId,
+    kind: "canonical",
+    producer: "tier4_docling",
+    producer_version: "1",
+    notes: { schema_version: "2025-26", markdown: null, values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { value: v }])) },
+  };
+}
+
+/** Values for a filing with a sane C1 table (2025-26 ids, totals and rows by sex). */
+const C1 = { "C.101": "500", "C.102": "500", "C.103": "0", "C.116": "1000", "C.104": "100", "C.105": "100", "C.106": "0", "C.117": "200" };
+
+/**
+ * A minimal PostgREST: eq / in / is filters on the columns the builder uses,
+ * limit and offset. Records every URL. `respond` can override a request.
+ */
+function fakePostgrest(tables: Tables, respond?: (url: URL) => Response | null) {
+  const urls: URL[] = [];
+  const rpcs: { fn: string; body: unknown }[] = [];
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    urls.push(url);
+    const override = respond?.(url);
+    if (override) return override;
+    const path = url.pathname.replace(/^\/rest\/v1\//, "");
+    if (path.startsWith("rpc/")) {
+      rpcs.push({ fn: path.slice(4), body: JSON.parse(String(init?.body)) });
+      return Response.json(path === "rpc/prune_school_trend_years" ? 0 : 1);
+    }
+    let rows = [...(tables[path] ?? [])];
+    for (const [key, raw] of url.searchParams) {
+      if (["select", "order", "limit", "offset"].includes(key)) continue;
+      const value = raw;
+      if (value.startsWith("eq.")) rows = rows.filter((r) => String(r[key]) === value.slice(3));
+      else if (value.startsWith("in.(")) {
+        const set = new Set(value.slice(4, -1).split(",").map((v) => v.replace(/^"|"$/g, "")));
+        rows = rows.filter((r) => set.has(String(r[key])));
+      } else if (value.startsWith("not.in.(")) {
+        const set = new Set(value.slice(8, -1).split(","));
+        rows = rows.filter((r) => !set.has(String(r[key])));
+      } else if (value === "is.null") rows = rows.filter((r) => r[key] == null);
+      else if (value === "is.true") rows = rows.filter((r) => r[key] !== false);
+    }
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    const limit = Number(url.searchParams.get("limit") ?? PAGE);
+    return Response.json(rows.slice(offset, offset + Math.min(limit, PAGE)));
+  }) as typeof fetch;
+  return { rest: makeRest("https://db.test", "key", { fetchImpl, sleepImpl: noSleep }), urls, rpcs };
+}
+
+function school(schoolId: string, overrides: Partial<Tables> = {}): Tables {
+  const docs = [manifestRow(schoolId, "2025-26"), manifestRow(schoolId, "2024-25")];
+  return {
+    institution_slug_crosswalk: [{ school_id: schoolId, alias: schoolId, is_primary: true, ipeds_id: "100001" }],
+    cds_manifest: docs,
+    cds_artifacts: docs.map((d) => artifact(String(d.document_id), C1)),
+    school_browser_rows: [],
+    school_facts_unified: [],
+    ipeds_facts: [],
+    scorecard_summary: [],
+    ...overrides,
+  };
+}
+
+describe("makeRest", () => {
+  it("retries rate limiting, timeouts and server errors, and nothing else", () => {
+    expect([429, 408, 500, 502, 503].every(retryableStatus)).toBe(true);
+    expect([400, 401, 404, 409].some(retryableStatus)).toBe(false);
+  });
+
+  it("backs off and retries a 429, then returns the rows", async () => {
+    let calls = 0;
+    const sleeps: number[] = [];
+    const fetchImpl = (async () => {
+      calls++;
+      return calls === 1 ? new Response("slow down", { status: 429 }) : Response.json([{ ok: 1 }]);
+    }) as typeof fetch;
+    const rest = makeRest("https://db.test", "key", { fetchImpl, sleepImpl: async (ms) => void sleeps.push(ms) });
+    await expect(rest.get("t?select=*")).resolves.toEqual([{ ok: 1 }]);
+    expect(calls).toBe(2);
+    expect(sleeps).toEqual([2000]);
+  });
+
+  it("fails a 404 at once and gives up on a persistent 500 after three tries", async () => {
+    let calls = 0;
+    const notFound = makeRest("https://db.test", "key", {
+      fetchImpl: (async () => (calls++, new Response("no", { status: 404 }))) as typeof fetch,
+      sleepImpl: noSleep,
+    });
+    await expect(notFound.get("t")).rejects.toThrow(/HTTP 404/);
+    expect(calls).toBe(1);
+    calls = 0;
+    const down = makeRest("https://db.test", "key", {
+      fetchImpl: (async () => (calls++, new Response("down", { status: 500 }))) as typeof fetch,
+      sleepImpl: noSleep,
+    });
+    await expect(down.get("t")).rejects.toThrow(/HTTP 500/);
+    expect(calls).toBe(3);
+  });
+});
+
+describe("pagination and truncation", () => {
+  it("pages the catalog on a unique order and keeps every school across the page boundary", async () => {
+    const rows = Array.from({ length: PAGE + 1 }, (_, i) =>
+      manifestRow(i < PAGE - 1 ? "aaa-college" : i === PAGE - 1 ? "bbb-college" : "ccc-college", `20${10 + (i % 15)}-${11 + (i % 15)}`, {
+        document_id: `doc-${String(i).padStart(5, "0")}`,
+      }),
+    );
+    const { rest, urls } = fakePostgrest({ cds_manifest: rows, institution_slug_crosswalk: [] });
+    const ids = await catalogSchoolIds(rest, await loadCrosswalk(rest));
+    expect(ids).toEqual(["aaa-college", "bbb-college", "ccc-college"]);
+    const catalog = urls.filter((u) => u.pathname.endsWith("/cds_manifest"));
+    expect(catalog.map((u) => u.searchParams.get("offset"))).toEqual(["0", String(PAGE)]);
+    // Unique tie-breaker: school_id alone ties across a school's filings.
+    expect(catalog.every((u) => u.searchParams.get("order") === "school_id,document_id")).toBe(true);
+  });
+
+  it("refuses a one-school read that hits the row cap instead of building from a truncated list", async () => {
+    const rest: Rest = { get: async () => Array.from({ length: PAGE }, () => ({})) as never, rpc: async () => null as never };
+    await expect(getUnpaged(rest, "cds_manifest?school_id=eq.x")).rejects.toThrow(/row cap/);
+    const tables = school("x-college", {
+      cds_manifest: Array.from({ length: PAGE }, (_, i) => manifestRow("x-college", "2025-26", { document_id: `d${i}` })),
+    });
+    const fake = fakePostgrest(tables);
+    await expect(buildSchool(fake.rest, await loadCrosswalk(fake.rest), "x-college")).rejects.toThrow(/row cap/);
+  });
+
+  it("does not select the unused cds_artifacts.schema_version column", async () => {
+    const fake = fakePostgrest(school("x-college"));
+    await buildSchool(fake.rest, await loadCrosswalk(fake.rest), "x-college");
+    const artifactReads = fake.urls.filter((u) => u.pathname.endsWith("/cds_artifacts"));
+    expect(artifactReads.length).toBe(4);
+    for (const u of artifactReads) expect(u.searchParams.get("select")).toBe("id,producer,producer_version,notes");
+  });
+});
+
+describe("document filtering in fetchSchoolDocuments' order", () => {
+  const doc = (schoolId: string, year: string, overrides: Row = {}) => manifestRow(schoolId, year, overrides) as TrendManifestDocument;
+
+  it("drops a withdrawn own filing before the alias merge, so the alias filing serves the year", () => {
+    const docs = publicSchoolDocuments(
+      "canon",
+      [doc("canon", "2024-25", { participation_status: "withdrawn" }), doc("old-slug", "2024-25")],
+      "100001",
+    );
+    expect(docs.map((d) => d.document_id)).toEqual(["old-slug-2024-25"]);
+  });
+
+  it("drops a blank-template own filing after the merge, so the year is hidden as on the hub", () => {
+    const docs = publicSchoolDocuments(
+      "canon",
+      [doc("canon", "2024-25", { data_quality_flag: "blank_template" }), doc("old-slug", "2024-25"), doc("canon", "2023-24")],
+      "100001",
+    );
+    expect(docs.map((d) => d.document_id)).toEqual(["canon-2023-24"]);
+  });
+
+  it("keeps projected counts only for documents the page serves", () => {
+    const served = [doc("canon", "2024-25")];
+    const counts = servedBrowserCounts(
+      "canon",
+      [
+        { document_id: "canon-2024-25", school_id: "canon", ipeds_id: "100001", canonical_year: "2024-25", sub_institutional: null, applied: 10, admitted: 5, enrolled_first_year: 2, ed_applicants: null, ed_admitted: null },
+        { document_id: "canon-withdrawn", school_id: "canon", ipeds_id: "100001", canonical_year: "2023-24", sub_institutional: null, applied: 99, admitted: 9, enrolled_first_year: 1, ed_applicants: null, ed_admitted: null },
+      ],
+      served,
+      "100001",
+    );
+    expect([...counts.keys()]).toEqual(["canon-2024-25"]);
+  });
+});
+
+describe("runBuild", () => {
+  const two = (): Tables => {
+    const a = school("a-college");
+    const b = school("b-college");
+    return Object.fromEntries(Object.keys(a).map((k) => [k, [...a[k], ...b[k]]]));
+  };
+
+  it("a dry run never writes", async () => {
+    const fake = fakePostgrest(two());
+    const report = await runBuild(fake.rest, { schools: null, apply: false, delayMs: 0, limit: null, log: () => {}, warn: () => {} });
+    expect(report.failures).toEqual([]);
+    expect(report.summary.schools).toBe(2);
+    expect(fake.rpcs).toEqual([]);
+  });
+
+  it("a clean full-catalog apply replaces each school and then prunes to exactly the built list", async () => {
+    const fake = fakePostgrest(two());
+    const report = await runBuild(fake.rest, { schools: null, apply: true, delayMs: 0, limit: null, log: () => {}, warn: () => {} });
+    expect(fake.rpcs.map((r) => r.fn)).toEqual(["replace_school_trend_years", "replace_school_trend_years", "prune_school_trend_years"]);
+    expect(fake.rpcs[2].body).toEqual({ p_keep_school_ids: ["a-college", "b-college"] });
+    expect(report.pruned).toBe(0);
+  });
+
+  it("skips the prune when any school fails, so a failed read never deletes a school's rows", async () => {
+    const warn = vi.fn();
+    const fake = fakePostgrest(two(), (url) =>
+      url.pathname.endsWith("/school_facts_unified") && url.searchParams.get("school_id") === "eq.b-college"
+        ? new Response("bad request", { status: 400 })
+        : null,
+    );
+    const report = await runBuild(fake.rest, { schools: null, apply: true, delayMs: 0, limit: null, log: () => {}, warn });
+    expect(report.failures.map((f) => f.school_id)).toEqual(["b-college"]);
+    expect(fake.rpcs.map((r) => r.fn)).toEqual(["replace_school_trend_years"]);
+    expect(report.pruned).toBeNull();
+    expect(warn).toHaveBeenCalledWith("not pruning: 1 school(s) failed");
+  });
+
+  it("never prunes a named-school or limited run", async () => {
+    for (const options of [{ schools: ["a-college"], limit: null }, { schools: null, limit: 1 }]) {
+      const fake = fakePostgrest(two());
+      await runBuild(fake.rest, { ...options, apply: true, delayMs: 0, log: () => {}, warn: () => {} });
+      expect(fake.rpcs.some((r) => r.fn === "prune_school_trend_years")).toBe(false);
+    }
+  });
+
+  it("warns on a slug the crosswalk does not know", async () => {
+    const warn = vi.fn();
+    const fake = fakePostgrest(two());
+    const report = await runBuild(fake.rest, { schools: ["earlham"], apply: false, delayMs: 0, limit: null, log: () => {}, warn });
+    expect(warn).toHaveBeenCalledWith("warning: earlham is not in institution_slug_crosswalk; check the slug");
+    expect(report.summary.rows).toBe(0);
+  });
+});
