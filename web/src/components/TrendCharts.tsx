@@ -141,17 +141,9 @@ export function TrendCharts({
             First-year applicants, admitted students and enrolled students by fall entering class, as the school
             reported them in its Common Data Set. A break in a line is a year with no usable figure.
           </p>
-          <TrendPanelGroup
-            panels={[admissions.counts, admissions.rates].filter((p): p is ChartPanel => p != null)}
-            toggle={admissions.counts ? COUNT_TOGGLE : null}
-          />
+          <TrendPanelGroup panels={[admissions.counts]} toggle={COUNT_TOGGLE} />
           <Disclosure summary="Exact admissions data">
-            {admissions.counts ? (
-              <PanelTable panel={admissions.counts} adjusted={false} caption={`${schoolName} applicants, admitted and enrolled by fall entering class`} />
-            ) : null}
-            {admissions.rates ? (
-              <PanelTable panel={admissions.rates} adjusted={false} caption={`${schoolName} share admitted and share who enrolled`} />
-            ) : null}
+            <PanelTable panel={admissions.counts} adjusted={false} caption={`${schoolName} applicants, admitted and enrolled by fall entering class`} />
           </Disclosure>
         </div>
       ) : null}

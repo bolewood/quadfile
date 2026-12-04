@@ -6,6 +6,13 @@ import { ArchiveLead } from "./ArchiveLead";
 const lead: ArchiveLeadModel = {
   heading: "Example College Common Data Set",
   paragraphs: [[{ type: "text", text: "Quadfile archives Example College's Common Data Set." }]],
+  utility: [
+    [{ type: "text", text: "Trends: " }, { type: "link", href: "/schools/example/acceptance-rate", text: "acceptance rate" }],
+    [{ type: "link", href: "https://www.example.edu/cds", text: "School's own CDS page", external: true }],
+    [{ type: "text", text: "What is a " }, { type: "link", href: "/about/common-data-set", text: "Common Data Set" }, { type: "text", text: "?" }],
+    [{ type: "text", text: "File date from the server: Oct 1, 2026." }],
+    [{ type: "text", text: "New reports by " }, { type: "link", href: "/schools/example/feed.xml", text: "RSS" }],
+  ],
 };
 
 const insight = {
@@ -18,7 +25,7 @@ function count(html: string, needle: string): number {
 }
 
 describe("ArchiveLead", () => {
-  it("renders the lead and the summary paragraph as one prose block", () => {
+  it("puts the summary paragraph and its sources first, then the lead, then one utility line (#631)", () => {
     const html = renderToStaticMarkup(<ArchiveLead lead={lead} insight={insight} showHeading={false} />);
     expect(count(html, 'class="cd-archive-lead"')).toBe(1);
     expect(html).toContain('data-testid="school-insight"');
@@ -27,9 +34,36 @@ describe("ArchiveLead", () => {
     const leadAt = html.indexOf("Quadfile archives Example College");
     const insightAt = html.indexOf('data-testid="school-insight"');
     const sourcesAt = html.indexOf('data-testid="school-insight-sources"');
-    expect(leadAt).toBeGreaterThan(-1);
-    expect(insightAt).toBeGreaterThan(leadAt);
+    const utilityAt = html.indexOf('class="cd-archive-lead__utility"');
+    expect(insightAt).toBeGreaterThan(-1);
     expect(sourcesAt).toBeGreaterThan(insightAt);
+    expect(leadAt).toBeGreaterThan(sourcesAt);
+    expect(utilityAt).toBeGreaterThan(leadAt);
+    // Prose block: paragraph, sources, one lead sentence, one utility line.
+    expect(count(html, "<p")).toBe(4);
+  });
+
+  it("puts every utility link on one line, keeping each link and the file date", () => {
+    for (const html of [
+      renderToStaticMarkup(<ArchiveLead lead={lead} showHeading={false} />),
+      renderToStaticMarkup(<ArchiveLead lead={lead} insight={insight} showHeading={false} />),
+    ]) {
+      expect(count(html, 'class="cd-archive-lead__utility"')).toBe(1);
+      const line = html.slice(html.indexOf('class="cd-archive-lead__utility"'), html.indexOf("</p>", html.indexOf('class="cd-archive-lead__utility"')));
+      for (const href of ["/schools/example/acceptance-rate", "https://www.example.edu/cds", "/about/common-data-set", "/schools/example/feed.xml"]) {
+        expect(line).toContain(`href="${href}"`);
+      }
+      expect(line).toContain('target="_blank"');
+      expect(line).toContain('rel="noopener noreferrer"');
+      expect(line).toContain('title="example.edu CDS page"');
+      expect(line).toContain("File date from the server: Oct 1, 2026.");
+      expect(count(line, 'aria-hidden="true"> · </span>')).toBe(4);
+    }
+  });
+
+  it("renders no utility line when the lead has none", () => {
+    const html = renderToStaticMarkup(<ArchiveLead lead={{ ...lead, utility: [] }} />);
+    expect(html).not.toContain("cd-archive-lead__utility");
   });
 
   it("renders the lead only when there is no paragraph", () => {

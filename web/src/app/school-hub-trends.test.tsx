@@ -241,6 +241,9 @@ describe("school hub with PRD 041 band and charts", () => {
     const sources = html.indexOf('data-testid="school-insight-sources"');
     expect(paragraph).toBeGreaterThan(lead);
     expect(sources).toBeGreaterThan(paragraph);
+    // Paragraph first (#631): the archive sentence and utility line follow it.
+    expect(html.indexOf("Common Data Set archive", lead)).toBeGreaterThan(sources);
+    expect(html.indexOf('class="cd-archive-lead__utility"')).toBeGreaterThan(sources);
     expect(html.slice(lead, paragraph)).not.toContain("</div>");
     expect(paragraph).toBeLessThan(html.indexOf('data-testid="metric-band"'));
   });

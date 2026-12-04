@@ -228,9 +228,15 @@ function trendParts(
     yearSpan: `${academic(points[0].academicYear)} to ${academic(points[points.length - 1].academicYear)}`,
     label: "Trend",
   };
-  // The change runs over the newest unbroken segment only, never across a gap or a source switch.
-  const newest = series.segments[series.segments.length - 1];
-  const change = segmentChange(series, newest);
+  // The line breaks at every gap and source switch, but the change runs over
+  // the newest same-source run: across a missing year when the source stays
+  // the same (so it matches the year span and the summary paragraph), never
+  // across a change of source.
+  const newestSource = series.segments[series.segments.length - 1].source;
+  let runStart = series.segments.length - 1;
+  while (runStart > 0 && series.segments[runStart - 1].source === newestSource) runStart--;
+  const run = series.segments.slice(runStart);
+  const change = segmentChange(series, { ...run[0], points: run.flatMap((segment) => segment.points) });
   let deltaText: string | null = null;
   if (change) {
     const since = FALL_METRICS.has(series.metric) ? `fall ${change.from.yearStart}` : academic(change.from.academicYear);

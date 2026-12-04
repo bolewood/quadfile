@@ -325,8 +325,8 @@ describe("values, changes and sparklines", () => {
       [2022, 2023],
       [2025, 2026],
     ]);
-    // The change covers the newest unbroken run only.
-    expect(gapped.deltaText).toBe("−2 pts since fall 2025");
+    // Same source on both sides of the gap: the change spans the whole run, like the year span.
+    expect(gapped.deltaText).toBe("−7 pts since fall 2022");
     const { paths } = sparklinePaths(gapped.sparkline!.segments, 44, 14);
     expect(paths).toHaveLength(2);
     expect(paths.every((d) => (d.match(/M/g) ?? []).length === 1)).toBe(true);

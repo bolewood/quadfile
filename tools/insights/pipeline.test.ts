@@ -83,6 +83,17 @@ describe("OpenRouter client", () => {
     expect(r.action).toBe("write");
   });
 
+  it("asks for one Common Data Set attribution, not one per sentence (#631)", () => {
+    const rule = (n: number) => SYSTEM_PROMPT.split("\n").find((line) => line.startsWith(`${n}. `)) ?? "";
+    expect(rule(6)).toMatch(/source line printed below the paragraph/);
+    expect(rule(6)).toMatch(/Name "Common Data Set" at most once/);
+    expect(rule(6)).toMatch(/name "IPEDS" when you introduce an IPEDS figure/);
+    expect(rule(6)).toMatch(/over the same years", "meanwhile"/);
+    // Rules 9 and 12 are unchanged: Scorecard sentences still name the release and caveat; every sentence is quotable.
+    expect(rule(9)).toMatch(/must name "College Scorecard", its release year/);
+    expect(rule(12)).toMatch(/^12\. Every sentence carries at least one tagged number and the year it belongs to/);
+  });
+
   it("retries 429 (honouring Retry-After) and 5xx, but not other 4xx", async () => {
     const sleeps: number[] = [];
     let n = 0;

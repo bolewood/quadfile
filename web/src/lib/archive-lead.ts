@@ -55,7 +55,14 @@ export type LeadPart =
 
 export type ArchiveLead = {
   heading: string;
+  /** Prose: the one-sentence archive description and any summary sentences. */
   paragraphs: LeadPart[][];
+  /**
+   * Short utility items (trend pages, the publisher's page, what a CDS is,
+   * file date, RSS), shown together on one line joined with " · " so they
+   * never push the prose and the documents ledger down (#631).
+   */
+  utility: LeadPart[][];
 };
 
 const FORMAT_LABELS: Record<string, string> = {
@@ -154,6 +161,7 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
   const heading = `${facts.schoolName} Common Data Set`;
 
   const paragraphs: LeadPart[][] = [];
+  const utility: LeadPart[][] = [];
 
   const first: LeadPart[] = [];
   if (years.length >= 2 && range && latest) {
@@ -227,7 +235,7 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
       trendLinks.push({ href: facts.gpaHref, text: "entering GPA" });
     }
     if (trendLinks.length > 0) {
-      const parts: LeadPart[] = [{ type: "text", text: "Multi-year trends: " }];
+      const parts: LeadPart[] = [{ type: "text", text: "Trends: " }];
       trendLinks.forEach((item, index) => {
         if (index > 0) {
           parts.push({
@@ -242,65 +250,38 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
         }
         parts.push({ type: "link", href: item.href, text: item.text });
       });
-      parts.push({ type: "text", text: "." });
-      paragraphs.push(parts);
+      utility.push(parts);
     }
   }
 
   const official = officialSource(facts.schoolId, facts.ipedsId);
   if (official) {
-    const sourceLink: LeadPart = {
-      type: "link",
-      href: official.url,
-      text: "school's own page",
-      external: true,
-    };
-    if (official.access === "request") {
-      paragraphs.push([
-        { type: "text", text: "The " },
-        sourceLink,
-        {
-          type: "text",
-          text: " currently asks you to request the file. The original is here.",
-        },
-      ]);
-    } else {
-      paragraphs.push([
-        { type: "text", text: "The " },
-        sourceLink,
-        {
-          type: "text",
-          text: " is the publisher. This page is the public copy, with the numbers next to the file.",
-        },
-      ]);
-    }
+    utility.push([
+      { type: "link", href: official.url, text: "The school's own CDS page", external: true },
+      {
+        type: "text",
+        text:
+          official.access === "request"
+            ? " asks you to request the file; the original is here"
+            : " is the publisher; this page is the public copy, with the numbers next to the file",
+      },
+    ]);
   }
 
-  paragraphs.push([
+  utility.push([
     { type: "text", text: "What is a " },
-    {
-      type: "link",
-      href: "/about/common-data-set",
-      text: "Common Data Set",
-    },
+    { type: "link", href: "/about/common-data-set", text: "Common Data Set" },
     { type: "text", text: "?" },
   ]);
 
   const freshness = freshnessSentence(latestDocumentFreshness(facts.documents));
-  if (freshness) {
-    paragraphs.push([{ type: "text", text: freshness }]);
-  }
-  paragraphs.push([
-    { type: "text", text: "Subscribe to new reports via " },
-    {
-      type: "link",
-      href: schoolFeedPath(facts.schoolId),
-      text: "RSS",
-    },
-    { type: "text", text: "." },
+  if (freshness) utility.push([{ type: "text", text: freshness }]);
+  utility.push([
+    { type: "text", text: "New reports by " },
+    { type: "link", href: schoolFeedPath(facts.schoolId), text: "RSS" },
   ]);
 
-  return { heading, paragraphs };
+  return { heading, paragraphs, utility };
 }
 
 export function directoryOnlyLead(hasFederal: boolean): string {
@@ -329,30 +310,20 @@ export function yearArchiveLead(facts: YearArchiveLeadFacts): ArchiveLead {
     parts.push({ type: "text", text: "." });
   }
 
+  const utility: LeadPart[][] = [];
   if (official) {
-    parts.push({ type: "text", text: " See the " });
-    parts.push({
-      type: "link",
-      href: official.url,
-      text: "school's page for these reports",
-      external: true,
-    });
-    parts.push({ type: "text", text: "." });
+    utility.push([
+      { type: "link", href: official.url, text: "School's page for these reports", external: true },
+    ]);
   }
 
   const freshness = freshnessSentence(pickFreshnessSignal(facts));
-  if (freshness) {
-    parts.push({ type: "text", text: " " });
-    parts.push({ type: "text", text: freshness });
-  }
+  if (freshness) utility.push([{ type: "text", text: freshness }]);
 
-  parts.push({ type: "text", text: " Subscribe via " });
-  parts.push({
-    type: "link",
-    href: schoolFeedPath(facts.schoolId),
-    text: "RSS",
-  });
-  parts.push({ type: "text", text: "." });
+  utility.push([
+    { type: "text", text: "New reports by " },
+    { type: "link", href: schoolFeedPath(facts.schoolId), text: "RSS" },
+  ]);
 
   const paragraphs: LeadPart[][] = [parts];
   const numbers = [...(facts.summary ?? []), facts.yearOverYear ?? ""]
@@ -363,15 +334,16 @@ export function yearArchiveLead(facts: YearArchiveLeadFacts): ArchiveLead {
   return {
     heading: `${facts.schoolName} Common Data Set ${facts.year}`,
     paragraphs,
+    utility,
   };
 }
 
 export function leadPlainText(lead: ArchiveLead | null): string {
   if (!lead) return "";
-  const paragraphs = lead.paragraphs
-    .map((parts) => parts.map((part) => part.text).join(""))
-    .join(" ");
-  return `${lead.heading} ${paragraphs}`.replace(/\s+/g, " ").trim();
+  const text = (parts: LeadPart[]) => parts.map((part) => part.text).join("");
+  const paragraphs = lead.paragraphs.map(text).join(" ");
+  const utility = lead.utility.map(text).join(" · ");
+  return `${lead.heading} ${paragraphs} ${utility}`.replace(/\s+/g, " ").trim();
 }
 
 export function leadContainsBannedCopy(text: string): boolean {
