@@ -508,9 +508,7 @@ export async function archiveManualUrls(
   const { normalizeYear } = await import("./year.ts");
   const {
     UNKNOWN_YEAR_SENTINEL,
-    rewriteBoxUrl,
-    rewriteGoogleDriveUrl,
-    rewriteWaybackUrl,
+    rewriteShareUrl,
   } = await import("./resolve.ts");
 
   const candidates: CandidateOutcome[] = [];
@@ -521,9 +519,7 @@ export async function archiveManualUrls(
 
     // Rewrite share-viewer / Wayback toolbar URLs into raw-byte form
     // before handing to the downloader.
-    let url = rewriteGoogleDriveUrl(rawUrl);
-    url = rewriteBoxUrl(url);
-    url = rewriteWaybackUrl(url);
+    const url = rewriteShareUrl(rawUrl);
 
     let parsedUrl: URL;
     try {
@@ -1362,7 +1358,61 @@ export async function downloadThroughPdfViewer(
   return { ...raw, finalUrl: first.finalUrl };
 }
 
-async function downloadWithCaps(url: string): Promise<DownloadResult> {
+const SHAREPOINT_MAX_HOPS = 10;
+
+// SharePoint anonymous share links hand out a FedAuth cookie on the first
+// 302 and only serve the file when it comes back. fetch(redirect:"follow")
+// drops Set-Cookie between hops, so for *.sharepoint.com we walk the chain
+// by hand, carrying cookies set by the same host. The first off-host hop
+// (login.microsoftonline.com, an auth wall) ends the walk and is fetched
+// without cookies exactly as before, so authWallOutcome still sees it.
+async function fetchWithSharePointCookies(
+  startUrl: string,
+  signal: AbortSignal,
+): Promise<{ resp: Response; finalUrl: string }> {
+  const jar = new Map<string, string>();
+  let current = startUrl;
+  for (let hop = 0; hop <= SHAREPOINT_MAX_HOPS; hop++) {
+    const host = new URL(current).host;
+    const headers: Record<string, string> = { "User-Agent": USER_AGENT };
+    if (jar.size > 0) {
+      headers["Cookie"] = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+    }
+    const resp = await fetch(current, { headers, signal, redirect: "manual" });
+    for (const line of resp.headers.getSetCookie()) {
+      const pair = line.split(";")[0];
+      const eq = pair.indexOf("=");
+      if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+    }
+    const location = resp.headers.get("location");
+    if (resp.status < 300 || resp.status >= 400 || !location) {
+      return { resp, finalUrl: current };
+    }
+    await resp.body?.cancel();
+    const next = new URL(location, current).toString();
+    if (!isSafeUrl(next)) {
+      throw new PermanentError(
+        `download redirect target blocked as unsafe URL: ${next}`,
+        "blocked_url",
+      );
+    }
+    if (new URL(next).host !== host) {
+      const off = await fetch(next, {
+        headers: { "User-Agent": USER_AGENT },
+        signal,
+        redirect: "follow",
+      });
+      return { resp: off, finalUrl: off.url };
+    }
+    current = next;
+  }
+  throw new PermanentError(
+    `download redirected more than ${SHAREPOINT_MAX_HOPS} times at ${startUrl}`,
+    "permanent_other",
+  );
+}
+
+export async function downloadWithCaps(url: string): Promise<DownloadResult> {
   if (!isSafeUrl(url)) {
     // Resolver should already have rejected this, but double-check at the
     // actual download boundary so there is no single-point-of-failure in
@@ -1371,19 +1421,27 @@ async function downloadWithCaps(url: string): Promise<DownloadResult> {
   }
 
   let resp: Response;
+  let finalUrl: string;
   try {
-    resp = await fetch(url, {
-      headers: { "User-Agent": USER_AGENT },
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-      redirect: "follow",
-    });
+    const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+    if (new URL(url).hostname.toLowerCase().endsWith(".sharepoint.com")) {
+      ({ resp, finalUrl } = await fetchWithSharePointCookies(url, signal));
+    } else {
+      resp = await fetch(url, {
+        headers: { "User-Agent": USER_AGENT },
+        signal,
+        redirect: "follow",
+      });
+      finalUrl = resp.url;
+    }
   } catch (e) {
+    if (e instanceof PermanentError) throw e;
     throw new TransientError(`download fetch failed: ${(e as Error).message}`, "transient");
   }
 
-  if (!isSafeUrl(resp.url)) {
+  if (!isSafeUrl(finalUrl)) {
     throw new PermanentError(
-      `download redirect target blocked as unsafe URL: ${resp.url}`,
+      `download redirect target blocked as unsafe URL: ${finalUrl}`,
       "blocked_url",
     );
   }
@@ -1463,7 +1521,7 @@ async function downloadWithCaps(url: string): Promise<DownloadResult> {
   const wafChallenge = detectBotChallenge(resp, bytes);
   if (wafChallenge) {
     throw new PermanentError(
-      `${wafChallenge} bot challenge at ${resp.url} (HTTP ${resp.status})`,
+      `${wafChallenge} bot challenge at ${finalUrl} (HTTP ${resp.status})`,
       "bot_challenge",
     );
   }
@@ -1492,7 +1550,7 @@ async function downloadWithCaps(url: string): Promise<DownloadResult> {
     bytes,
     sha256,
     contentType,
-    finalUrl: resp.url,
+    finalUrl,
     httpLastModified,
   };
 }

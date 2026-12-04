@@ -93,7 +93,7 @@ Deno.test("extractCdsAnchors: SharePoint :x: link with CDS title is a document",
   assertEquals(anchors[0].kind, "document");
   assertEquals(
     anchors[0].url,
-    "https://catmailohio.sharepoint.com/:x:/s/PRO-IeaWebdocs2/IQC__vQsqLFdQ732wvQ8Z4M2Af3jwIEccxlwEDYLMr8U6r8",
+    "https://catmailohio.sharepoint.com/:x:/s/PRO-IeaWebdocs2/IQC__vQsqLFdQ732wvQ8Z4M2Af3jwIEccxlwEDYLMr8U6r8?download=1",
   );
 });
 
