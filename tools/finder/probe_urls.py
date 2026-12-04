@@ -1642,6 +1642,14 @@ def main():
         action="store_true",
         help="Skip the homepage/IR-hub crawl (pattern ladder and search only).",
     )
+    ap.add_argument(
+        "--max-runtime-sec",
+        type=float,
+        default=0,
+        help="Stop taking new schools after this many seconds (0 = no limit), "
+             "then save and summarize as usual. Keeps a long run inside the "
+             "workflow's timeout so later steps still run.",
+    )
     ap.add_argument("--school-budget-sec", type=float, default=DEFAULT_SCHOOL_BUDGET_SEC,
                     help=f"Per-school wall-clock budget for the pattern "
                          f"ladder in seconds (default: {DEFAULT_SCHOOL_BUDGET_SEC}). "
@@ -1857,6 +1865,10 @@ def main():
     not_searched = 0
     stale = 0
     not_searched_causes: dict[str, int] = {}
+    run_deadline = (
+        time.monotonic() + args.max_runtime_sec if args.max_runtime_sec > 0 else None
+    )
+    stopped_at_deadline = False
 
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
         # Submit all schools; keep a mapping so we can attribute results
@@ -1864,6 +1876,8 @@ def main():
 
         try:
             for future in as_completed(futures):
+                if future.cancelled():
+                    continue
                 completed += 1
                 try:
                     result = future.result()
@@ -1907,6 +1921,20 @@ def main():
                     dedupe_identical_seeds(schools)
                     _save_yaml(data)
                     print(f"  [checkpoint saved at {completed}/{total}]")
+
+                if (
+                    run_deadline is not None
+                    and not stopped_at_deadline
+                    and time.monotonic() >= run_deadline
+                ):
+                    # Stop taking new schools; the ones already running finish.
+                    stopped_at_deadline = True
+                    for pending in futures:
+                        pending.cancel()
+                    print(
+                        f"  [--max-runtime-sec {args.max_runtime_sec:g} reached at "
+                        f"{completed}/{total}; not starting the rest]"
+                    )
         except KeyboardInterrupt:
             print(f"\n[interrupted at {completed}/{total}] — cancelling pending workers")
             executor.shutdown(wait=False, cancel_futures=True)
@@ -1938,6 +1966,8 @@ def main():
         print(f", Stale only (not promoted): {stale}", end="")
     if skipped:
         print(f", Skipped (cooldown): {skipped}", end="")
+    if stopped_at_deadline:
+        print(f", Not started (runtime limit): {total - completed}", end="")
     print()
     if tracker.get("calls"):
         print(f"Brave API calls this run: {tracker['calls']}")

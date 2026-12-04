@@ -11,6 +11,7 @@ from tools.finder.ir_hubs import (
     extract_about_links,
     extract_ir_hub_links,
     host_belongs_to_domain,
+    off_domain_host_may_publish,
     result_matches_school,
     well_known_ir_hub_urls,
 )
@@ -191,6 +192,87 @@ class NameCollisionGuardTests(unittest.TestCase):
         self.assertEqual(enrollment_to_instsize(25000), 5)
         self.assertIsNone(enrollment_to_instsize(None))
 
+
+
+# Every off-domain, non-.edu seed in the closed seed PR #612: college-profile
+# aggregators the name query accepted because their titles name the school.
+PR612_AGGREGATOR_SEEDS = (
+    "https://careerspy.org/amarillo-college-amarillo-tx/",
+    "https://careerspy.org/central-texas-college-killeen-tx/",
+    "https://careerspy.org/cisco-college-cisco-tx/",
+    "https://careerspy.org/coastal-bend-college-beeville-tx/",
+    "https://careerspy.org/holyoke-community-college-holyoke-ma/",
+    "https://careerspy.org/kilgore-college-kilgore-tx/",
+    "https://careerspy.org/massasoit-community-college-brockton-ma/",
+    "https://careerspy.org/mclennan-community-college-waco-tx/",
+    "https://careerspy.org/middlesex-community-college-bedford-ma/",
+    "https://careerspy.org/south-plains-college-levelland-tx/",
+    "https://collegecalcai.com/schools/berea-college",
+    "https://collegelister.com/lists/common-data-set-library/",
+    "https://meritmore.com/college/118347/Merit-Aid-College-of-Marin",
+    "https://meritmore.com/college/183938/Merit-Aid-Camden-County-College",
+    "https://meritmore.com/colleges/new-mexico-junior-college/merit-aid",
+    "https://www.acceptancerate.com/schools/framingham-state-university/",
+    "https://www.collegedata.fyi/schools/columbia-college",
+    "https://www.collegedata.fyi/schools/university-of-st-thomas",
+    "https://www.collegevine.com/faq/24901/how-to-interpret-a-college-s-common-data-set",
+    "https://www.forwardpathway.us/school/108807",
+    "https://www.forwardpathway.us/school/114938",
+    "https://www.forwardpathway.us/school/122746",
+    "https://www.forwardpathway.us/school/161864",
+    "https://www.forwardpathway.us/school/162779",
+    "https://www.forwardpathway.us/school/165112",
+    "https://www.forwardpathway.us/school/170550",
+    "https://www.forwardpathway.us/school/172963",
+    "https://www.forwardpathway.us/school/173461",
+    "https://www.forwardpathway.us/school/174738",
+    "https://www.forwardpathway.us/school/176239",
+    "https://www.forwardpathway.us/school/183141",
+    "https://www.forwardpathway.us/school/190619",
+    "https://www.forwardpathway.us/school/198552",
+    "https://www.forwardpathway.us/school/203599",
+    "https://www.forwardpathway.us/school/367459",
+    "https://www.forwardpathway.us/school/441371",
+    "https://www.kidtocollege.com/college/jones-county-junior-college",
+    "https://www.kolly.ai/colleges/union-college",
+)
+
+
+class OffDomainPublisherTests(unittest.TestCase):
+    def test_pr612_aggregator_seeds_are_refused(self) -> None:
+        for url in PR612_AGGREGATOR_SEEDS:
+            with self.subTest(url=url):
+                self.assertFalse(off_domain_host_may_publish(url))
+
+    def test_name_query_refuses_an_aggregator_page_that_names_the_school(self) -> None:
+        self.assertFalse(
+            result_matches_school(
+                "https://careerspy.org/kilgore-college-kilgore-tx/",
+                "Kilgore College Common Data Set",
+                "Kilgore College admissions, Common Data Set and more",
+                school_name="Kilgore College",
+                school_domain="kilgore.edu",
+            )
+        )
+
+    def test_our_own_sites_are_never_a_seed(self) -> None:
+        for url in (
+            "https://www.collegedata.fyi/schools/columbia-college",
+            "https://www.quadfile.org/schools/columbia-college",
+        ):
+            with self.subTest(url=url):
+                self.assertFalse(off_domain_host_may_publish(url))
+
+    def test_official_publishers_are_allowed(self) -> None:
+        for url in (
+            "https://www.georgiasouthern.edu/offices/institutional-research/facts-and-figures",
+            "https://nces.ed.gov/collegenavigator/",
+            "https://drive.google.com/file/d/abc/view",
+            "https://stlawu.sharepoint.com/sites/IR/cds.pdf",
+            "https://okhighered.org/reports/tulsa-community-college-cds.pdf",
+        ):
+            with self.subTest(url=url):
+                self.assertTrue(off_domain_host_may_publish(url))
 
 if __name__ == "__main__":
     unittest.main()

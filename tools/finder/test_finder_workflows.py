@@ -32,6 +32,20 @@ class FinderProbeWorkflowTests(unittest.TestCase):
         )
 
     
+    def test_unknown_probe_leaves_time_for_the_steps_after_it(self) -> None:
+        # 2026-12-03: the unknown probe used the job's whole 240 minutes, the
+        # job was cancelled, and the stuck-PDF judge never ran (lamp DOWN).
+        job_timeout = int(FINDER.split("timeout-minutes:", 1)[1].split()[0])
+        _, step = FINDER.split("name: Probe unknown schools", 1)
+        step = step.split("- name:", 1)[0]
+        self.assertIn("timeout-minutes:", step)
+        step_timeout = int(step.split("timeout-minutes:", 1)[1].split()[0])
+        self.assertLessEqual(step_timeout, job_timeout - 60)
+        run = step.split("run: |", 1)[1]
+        self.assertIn("--max-runtime-sec", run)
+        runtime = int(run.split("--max-runtime-sec", 1)[1].split()[0])
+        self.assertLess(runtime, step_timeout * 60)
+
     def test_stuck_reprobe_avoids_nested_heredocs_and_uses_pipefail(self) -> None:
         _, step = FINDER.split("id: re_probe_stuck", 1)
         run = step.split("- name:", 1)[0]
