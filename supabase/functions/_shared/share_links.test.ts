@@ -4,7 +4,7 @@ import {
   rewriteShareUrl,
   rewriteSharePointUrl,
 } from "./resolve.ts";
-import { downloadWithCaps, PermanentError } from "./archive.ts";
+import { downloadWithCaps, PermanentError, provenanceUrl } from "./archive.ts";
 import { authWallOutcome } from "./probe_outcome.ts";
 
 // --- rewrites ---------------------------------------------------------
@@ -190,4 +190,18 @@ Deno.test("downloadWithCaps: SharePoint redirect to an unsafe host is blocked", 
   await withFetch(handler, async () => {
     await assertRejects(() => downloadWithCaps(SHARE), PermanentError, "unsafe");
   });
+});
+
+Deno.test("provenanceUrl keeps the Dropbox share link, not the signed download", () => {
+  const share = "https://www.dropbox.com/scl/fi/abc/CDS.xlsx?rlkey=k&dl=1";
+  const signed = "https://uc434a106fd.dl.dropboxusercontent.com/cd/0/get/XYZ/file?dl=1";
+  assertEquals(provenanceUrl(share, signed), share);
+});
+
+Deno.test("provenanceUrl keeps the final URL for ordinary redirects", () => {
+  const start = "https://example.edu/cds";
+  const final = "https://example.edu/files/cds-2025-26.pdf";
+  assertEquals(provenanceUrl(start, final), final);
+  const sp = "https://csustan.sharepoint.com/sites/x/Shared%20Documents/cds.pdf?ga=1";
+  assertEquals(provenanceUrl("https://csustan.sharepoint.com/:b:/s/x/abc?download=1", sp), sp);
 });
