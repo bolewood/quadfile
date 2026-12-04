@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildFallbackBrowserRow,
+  classifyTestPolicyFromCdsFields,
+  hasNoReportedTestScores,
   parseSchoolsParam,
   readSchoolsFromSearch,
   rowMatchesFilters,
@@ -67,6 +69,7 @@ describe("buildFallbackBrowserRow", () => {
       scorecard: {
         ipeds_id: "206622",
         school_name: "Xavier University",
+        scorecard_data_year: "2022-23",
         enrollment: 4207,
         avg_net_price: 32997,
         pell_grant_rate: 0.1627,
@@ -82,6 +85,7 @@ describe("buildFallbackBrowserRow", () => {
     expect(row?.acceptance_rate).toBeCloseTo(12642 / 14631, 4);
     expect(row?.yield_rate).toBeCloseTo(927 / 12642, 4);
     expect(row?.avg_net_price).toBe(32997);
+    expect(row?.scorecard_data_year).toBe("2022-23");
     expect(row?.act_composite_p25).toBe(22);
     expect(row?.act_composite_p75).toBe(29);
     expect(row?.act_submit_rate).toBeCloseTo(0.28, 4);
@@ -158,5 +162,97 @@ describe("sortBrowserRows & rowMatchesFilters", () => {
     expect(
       rowMatchesFilters(row, [{ field: "acceptance_rate", op: "<=", value: 0.2 }]),
     ).toBe(false);
+  });
+});
+
+describe("classifyTestPolicyFromCdsFields & hasNoReportedTestScores", () => {
+  it("classifies C.704 Not Considered and C.802 Not Used / Not considered as test_blind", () => {
+    expect(
+      classifyTestPolicyFromCdsFields("doc-25", [
+        {
+          document_id: "doc-25",
+          school_id: "ucla",
+          canonical_year: "2025-26",
+          year_start: 2025,
+          field_id: "C.704",
+          value_text: "Not Considered",
+        },
+      ]),
+    ).toEqual({
+      policy: "test_blind",
+      source: { field: "C.704", year: "2025-26", value: "Not Considered" },
+    });
+
+    // Falls back to prior year only when current doc lacks policy fields
+    expect(
+      classifyTestPolicyFromCdsFields("doc-25", [
+        {
+          document_id: "doc-24",
+          school_id: "uc-berkeley",
+          canonical_year: "2024-25",
+          year_start: 2024,
+          field_id: "C.802",
+          value_text: "Not considered for admission, even if submitted",
+        },
+      ]),
+    ).toEqual({
+      policy: "test_blind",
+      source: {
+        field: "C.802",
+        year: "2024-25",
+        value: "Not considered for admission, even if submitted",
+      },
+    });
+  });
+
+  it("does not misclassify test-optional schools as test_blind", () => {
+    expect(
+      classifyTestPolicyFromCdsFields("doc-25", [
+        {
+          document_id: "doc-25",
+          school_id: "william-and-mary",
+          canonical_year: "2025-26",
+          year_start: 2025,
+          field_id: "C.802",
+          value_text: "Not required for admission, but considered if submitted",
+        },
+      ]),
+    ).toBeNull();
+
+    // Current doc says Considered -> do not fall back to older test_blind year
+    expect(
+      classifyTestPolicyFromCdsFields("doc-25", [
+        {
+          document_id: "doc-25",
+          school_id: "caltech",
+          canonical_year: "2025-26",
+          year_start: 2025,
+          field_id: "C.704",
+          value_text: "Very Important",
+        },
+        {
+          document_id: "doc-24",
+          school_id: "caltech",
+          canonical_year: "2024-25",
+          year_start: 2024,
+          field_id: "C.704",
+          value_text: "Not Considered",
+        },
+      ]),
+    ).toBeNull();
+  });
+
+  it("detects blank test rows accurately", () => {
+    const blankRow = {
+      sat_composite_p25: null,
+      sat_composite_p75: null,
+      sat_ebrw_p25: null,
+      sat_math_p25: null,
+      act_composite_p25: null,
+      sat_submit_rate: null,
+      act_submit_rate: null,
+    } as BrowserRow;
+    expect(hasNoReportedTestScores(blankRow)).toBe(true);
+    expect(hasNoReportedTestScores({ ...blankRow, sat_ebrw_p25: 700 })).toBe(false);
   });
 });

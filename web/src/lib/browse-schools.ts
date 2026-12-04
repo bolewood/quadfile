@@ -39,11 +39,159 @@ export type UnifiedFactRow = {
 export type ScorecardFallbackRow = {
   ipeds_id: string;
   school_name: string | null;
+  scorecard_data_year?: string | null;
   enrollment: number | null;
   avg_net_price: number | null;
   pell_grant_rate: number | string | null;
   retention_rate_ft: number | string | null;
 };
+
+export type CdsTestPolicyFieldRow = {
+  document_id: string;
+  school_id: string;
+  canonical_year: string;
+  year_start: number;
+  field_id: string;
+  value_text: string | null;
+};
+
+export type TestPolicyDecision = {
+  policy: "test_blind";
+  source: {
+    field: string;
+    year: string;
+    value: string;
+  };
+};
+
+export function hasNoReportedTestScores(row: BrowserRow): boolean {
+  return (
+    row.sat_composite_p25 == null &&
+    row.sat_composite_p75 == null &&
+    row.sat_ebrw_p25 == null &&
+    row.sat_math_p25 == null &&
+    row.act_composite_p25 == null &&
+    row.sat_submit_rate == null &&
+    row.act_submit_rate == null
+  );
+}
+
+function classifySingleDocTestPolicy(
+  fields: CdsTestPolicyFieldRow[],
+): { kind: "test_blind" | "considers"; field: string; value: string } | null {
+  const byId = new Map<string, string>();
+  for (const f of fields) {
+    const text = (f.value_text ?? "").trim();
+    if (text) byId.set(f.field_id, text);
+  }
+
+  for (const fid of ["C.8A02", "C.802"]) {
+    const raw = byId.get(fid);
+    if (!raw) continue;
+    const v = raw.toLowerCase();
+    if (
+      v.includes("test-blind") ||
+      v.includes("test-free") ||
+      v.includes("not used") ||
+      (v.includes("not consider") && !v.includes("but considered"))
+    ) {
+      return { kind: "test_blind", field: fid, value: raw };
+    }
+    if (
+      v.includes("required") ||
+      v.includes("considered") ||
+      v.includes("recommended") ||
+      v.includes("optional")
+    ) {
+      return { kind: "considers", field: fid, value: raw };
+    }
+  }
+
+  const c704 = byId.get("C.704");
+  if (c704) {
+    const v = c704.toLowerCase();
+    if (v.includes("not consider")) {
+      return { kind: "test_blind", field: "C.704", value: c704 };
+    }
+    if (
+      v.includes("very important") ||
+      v.includes("important") ||
+      v.includes("considered")
+    ) {
+      return { kind: "considers", field: "C.704", value: c704 };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Determine whether a school with blank SAT/ACT scores is explicitly test-blind
+ * according to CDS policy fields (C.8A02, C.802, C.704). Checks the current
+ * document first, and only falls back to the most recent prior CDS year when
+ * the current document has no policy field extracted.
+ */
+export function classifyTestPolicyFromCdsFields(
+  currentDocumentId: string,
+  fields: CdsTestPolicyFieldRow[],
+): TestPolicyDecision | null {
+  if (fields.length === 0) return null;
+
+  const currentFields = fields.filter((f) => f.document_id === currentDocumentId);
+  const currentDecision = classifySingleDocTestPolicy(currentFields);
+  if (currentDecision) {
+    if (currentDecision.kind === "test_blind") {
+      return {
+        policy: "test_blind",
+        source: {
+          field: currentDecision.field,
+          year: currentFields[0]?.canonical_year ?? "",
+          value: currentDecision.value,
+        },
+      };
+    }
+    return null;
+  }
+
+  const byDoc = new Map<
+    string,
+    { yearStart: number; canonicalYear: string; rows: CdsTestPolicyFieldRow[] }
+  >();
+  for (const f of fields) {
+    if (f.document_id === currentDocumentId) continue;
+    const entry = byDoc.get(f.document_id);
+    if (entry) {
+      entry.rows.push(f);
+    } else {
+      byDoc.set(f.document_id, {
+        yearStart: f.year_start,
+        canonicalYear: f.canonical_year,
+        rows: [f],
+      });
+    }
+  }
+
+  const priorDocs = Array.from(byDoc.values()).sort(
+    (a, b) => b.yearStart - a.yearStart,
+  );
+  for (const doc of priorDocs) {
+    const decision = classifySingleDocTestPolicy(doc.rows);
+    if (!decision) continue;
+    if (decision.kind === "test_blind") {
+      return {
+        policy: "test_blind",
+        source: {
+          field: decision.field,
+          year: doc.canonicalYear,
+          value: decision.value,
+        },
+      };
+    }
+    return null;
+  }
+
+  return null;
+}
 
 export const IPEDS_FALLBACK_FIELDS = [
   "applicants_total",
@@ -205,6 +353,7 @@ export function buildFallbackBrowserRow(input: {
     acceptance_rate: acceptanceRate,
     yield_rate: yieldRate,
     undergrad_enrollment_scorecard: undergradEnrollment,
+    scorecard_data_year: scorecard?.scorecard_data_year ?? null,
     retention_rate: retentionRate,
     avg_net_price: toFiniteNumber(scorecard?.avg_net_price),
     pell_rate: pellRate,

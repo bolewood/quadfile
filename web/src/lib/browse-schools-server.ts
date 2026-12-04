@@ -1,8 +1,11 @@
 import { sanitizeBrowserRow, type BrowserRow } from "./browser-search";
 import {
   buildFallbackBrowserRow,
+  classifyTestPolicyFromCdsFields,
+  hasNoReportedTestScores,
   IPEDS_FALLBACK_FIELDS,
   parseSchoolsParam,
+  type CdsTestPolicyFieldRow,
   type DirectoryRow,
   type ManifestFallbackRow,
   type ScorecardFallbackRow,
@@ -27,6 +30,7 @@ const BROWSER_SELECT_COLUMNS = [
   "acceptance_rate",
   "yield_rate",
   "undergrad_enrollment_scorecard",
+  "scorecard_data_year",
   "retention_rate",
   "avg_net_price",
   "pell_rate",
@@ -143,7 +147,9 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
     if (ipedsIds.length > 0) {
       const { data: scData } = await db
         .from("scorecard_summary")
-        .select("ipeds_id, school_name, enrollment, avg_net_price, pell_grant_rate, retention_rate_ft")
+        .select(
+          "ipeds_id, school_name, scorecard_data_year, enrollment, avg_net_price, pell_grant_rate, retention_rate_ft",
+        )
         .in("ipeds_id", ipedsIds);
       for (const row of (scData ?? []) as ScorecardFallbackRow[]) {
         scorecardByIpeds.set(row.ipeds_id, row);
@@ -165,6 +171,43 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
       });
       if (fallback) {
         rowBySchool.set(slug, fallback);
+      }
+    }
+  }
+
+  // Enrich schools that report no SAT/ACT scores with source-backed CDS test policy (C.8A02 / C.802 / C.704)
+  const blankTestSchoolIds = Array.from(rowBySchool.values())
+    .filter(hasNoReportedTestScores)
+    .map((r) => r.school_id);
+
+  if (blankTestSchoolIds.length > 0) {
+    const { data: policyData } = await db
+      .from("cds_fields")
+      .select("document_id, school_id, canonical_year, year_start, field_id, value_text")
+      .in("school_id", blankTestSchoolIds)
+      .in("field_id", ["C.704", "C.802", "C.8A02"])
+      .gte("year_start", 2023);
+
+    const fieldsBySchool = new Map<string, CdsTestPolicyFieldRow[]>();
+    for (const f of (policyData ?? []) as CdsTestPolicyFieldRow[]) {
+      const list = fieldsBySchool.get(f.school_id) ?? [];
+      list.push(f);
+      fieldsBySchool.set(f.school_id, list);
+    }
+
+    for (const sid of blankTestSchoolIds) {
+      const row = rowBySchool.get(sid);
+      if (!row) continue;
+      const decision = classifyTestPolicyFromCdsFields(
+        row.document_id,
+        fieldsBySchool.get(sid) ?? [],
+      );
+      if (decision) {
+        rowBySchool.set(sid, {
+          ...row,
+          test_policy: decision.policy,
+          test_policy_source: decision.source,
+        });
       }
     }
   }

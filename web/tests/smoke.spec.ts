@@ -397,8 +397,17 @@ test("opening a school hub does not prefetch every year page", async ({ page }) 
 test("mobile launch surfaces do not overflow", async ({ page, isMobile }) => {
   test.skip(!isMobile, "mobile project only");
 
-  for (const path of ["/", "/coverage", "/browse", "/schools/bowdoin/2024-25"]) {
+  for (const path of [
+    "/",
+    "/coverage",
+    "/browse",
+    "/browse?schools=unc,umich,uva,uc-berkeley,georgia-tech",
+    "/schools/bowdoin/2024-25",
+  ]) {
     await page.goto(path);
+    if (path.includes("schools=")) {
+      await expect(page.locator('[data-testid="comparison-charts-grid"]')).toBeVisible();
+    }
     await expectNoBodyOverflow(page);
   }
 });

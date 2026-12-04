@@ -2,7 +2,9 @@
 
 import type { BrowserRow } from "@/lib/browser-search";
 import {
+  buildHeroHighlights,
   buildMetricComparisons,
+  buildMixedYearsNote,
   buildSatComparison,
   formatComparisonTitle,
   shortComparisonName,
@@ -21,6 +23,14 @@ function barFillForSchool(
   const inks = deriveInks(brandColors?.[schoolId]);
   if (isHero) return inks.a;
   return inks.house ? "var(--ink-2)" : inks.a;
+}
+
+function formatTestPolicyTitle(
+  source: BrowserRow["test_policy_source"],
+): string {
+  if (!source) return "Standardized test scores are not considered in admissions.";
+  const yearPart = source.year ? ` (${source.year})` : "";
+  return `CDS ${source.field}${yearPart}: ${source.value}`;
 }
 
 export function ComparisonDossier({
@@ -50,21 +60,23 @@ export function ComparisonDossier({
 }) {
   const hero = rows[0] ?? null;
   const heroInks = hero ? deriveInks(brandColors?.[hero.school_id]) : null;
+  const heroHighlights = hero ? buildHeroHighlights(hero) : [];
   const headline = formatComparisonTitle(rows);
   const metricCards = buildMetricComparisons(rows);
   const satCard = buildSatComparison(rows);
+  const mixedYearsNote = buildMixedYearsNote(rows);
   const hasIpedsFallback = rows.some(
     (r) => r.federal_source_mode === "ipeds_baseline_only",
   );
 
   return (
-    <div data-testid="comparison-dossier">
+    <div data-testid="comparison-dossier" style={{ minWidth: 0, maxWidth: "100%" }}>
       {/* Editorial Dossier Header — replaces generic 956-school hero */}
       <section
         className="comparison-hero"
         style={{
           display: "grid",
-          gridTemplateColumns: "160px 1fr",
+          gridTemplateColumns: "160px minmax(0, 1fr)",
           gap: 34,
           alignItems: "start",
           marginBottom: 28,
@@ -76,13 +88,13 @@ export function ComparisonDossier({
             {`${selectedSchools.length} ${selectedSchools.length === 1 ? "institution" : "institutions"}`}
           </div>
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <h1
             style={{
               margin: 0,
               fontFamily: "var(--serif)",
               fontWeight: 400,
-              fontSize: "clamp(34px, 5vw, 56px)",
+              fontSize: "clamp(32px, 5vw, 56px)",
               lineHeight: 1.04,
               letterSpacing: "-0.02em",
             }}
@@ -123,6 +135,7 @@ export function ComparisonDossier({
                     alignItems: "center",
                     gap: 6,
                     padding: "4px 9px",
+                    maxWidth: "100%",
                   }}
                 >
                   <SchoolGlyph
@@ -195,24 +208,23 @@ export function ComparisonDossier({
       {/* Hero Spotlight Card for the primary (first) school */}
       {hero && heroInks && (
         <section
-          className="cd-card"
+          className="cd-card comparison-metric-card"
           data-testid="comparison-hero-spotlight"
           style={{
-            padding: "16px 20px",
-            marginBottom: 24,
+            marginBottom: 20,
             borderLeft: `4px solid ${heroInks.a}`,
           }}
         >
           <div
             style={{
               display: "flex",
-              alignItems: "center",
+              alignItems: "flex-start",
               justifyContent: "space-between",
               gap: 16,
               flexWrap: "wrap",
             }}
           >
-            <div style={{ minWidth: 0 }}>
+            <div style={{ minWidth: 0, flex: "1 1 240px" }}>
               <div className="meta" style={{ marginBottom: 4 }}>
                 {isCanonicalCdsYear(hero.canonical_year)
                   ? `§ Featured school · ${hero.canonical_year} Common Data Set`
@@ -237,14 +249,14 @@ export function ComparisonDossier({
               <p
                 style={{
                   margin: "6px 0 0",
-                  fontSize: 14,
+                  fontSize: 13.5,
                   color: "var(--ink-2)",
                   lineHeight: 1.5,
                 }}
               >
                 {hero.federal_source_mode === "ipeds_baseline_only"
-                  ? "Built from federal IPEDS and College Scorecard records alongside the school's archived Common Data Set."
-                  : `Built from the ${hero.canonical_year} Common Data Set published by ${hero.school_name}, with the archived file one click away.`}
+                  ? "Built from federal IPEDS and College Scorecard records alongside the archived Common Data Set."
+                  : `Built from the ${hero.canonical_year} Common Data Set as published, with the archived file linked.`}
               </p>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", flexShrink: 0 }}>
@@ -261,7 +273,58 @@ export function ComparisonDossier({
               </a>
             </div>
           </div>
+
+          {heroHighlights.length > 0 && (
+            <div
+              className="rule comparison-hero-highlights"
+              data-testid="comparison-hero-highlights"
+              style={{
+                marginTop: 14,
+                paddingTop: 12,
+                display: "grid",
+                gridTemplateColumns: `repeat(${heroHighlights.length}, minmax(0, 1fr))`,
+                gap: 14,
+              }}
+            >
+              {heroHighlights.map((stat) => (
+                <div key={stat.label} style={{ minWidth: 0 }}>
+                  <div className="meta" style={{ fontSize: 10, marginBottom: 3 }}>
+                    {`${stat.sectionCode} · ${stat.label}`}
+                  </div>
+                  <div
+                    className="nums"
+                    style={{
+                      fontFamily: "var(--serif)",
+                      fontSize: 22,
+                      lineHeight: 1.1,
+                      color: "var(--ink)",
+                    }}
+                  >
+                    {stat.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
+      )}
+
+      {/* Single note when schools' latest canonical CDS years differ */}
+      {mixedYearsNote && (
+        <p
+          data-testid="comparison-mixed-years-note"
+          style={{
+            margin: "0 0 16px",
+            padding: "8px 12px",
+            borderLeft: "2px solid var(--ochre)",
+            background: "rgba(138, 106, 43, 0.06)",
+            fontSize: 13.5,
+            lineHeight: 1.5,
+            color: "var(--ink-2)",
+          }}
+        >
+          {mixedYearsNote}
+        </p>
       )}
 
       {/* Visual Metric Comparison Grid (2x2 horizontal bar cards) */}
@@ -269,7 +332,7 @@ export function ComparisonDossier({
         <section
           aria-label="Visual metric comparisons"
           data-testid="comparison-charts-grid"
-          style={{ marginBottom: 24, opacity: loading ? 0.62 : 1 }}
+          style={{ marginBottom: 24, opacity: loading ? 0.62 : 1, minWidth: 0 }}
         >
           <div
             className="comparison-charts-grid"
@@ -282,8 +345,8 @@ export function ComparisonDossier({
             {metricCards.map((card) => (
               <article
                 key={card.id}
-                className="cd-card"
-                style={{ padding: "18px 20px" }}
+                className="cd-card comparison-metric-card"
+                data-metric-id={card.id}
               >
                 <div
                   style={{
@@ -292,6 +355,7 @@ export function ComparisonDossier({
                     justifyContent: "space-between",
                     gap: 8,
                     marginBottom: 4,
+                    flexWrap: "wrap",
                   }}
                 >
                   <span className="meta">{card.sectionCode}</span>
@@ -350,6 +414,7 @@ export function ComparisonDossier({
                           borderLeft: item.isHero
                             ? `2px solid ${fill}`
                             : "2px solid transparent",
+                          minWidth: 0,
                         }}
                       >
                         <div
@@ -359,6 +424,7 @@ export function ComparisonDossier({
                             justifyContent: "space-between",
                             gap: 10,
                             marginBottom: 5,
+                            minWidth: 0,
                           }}
                         >
                           <div
@@ -376,6 +442,8 @@ export function ComparisonDossier({
                             <ListLink
                               href={`/schools/${item.schoolId}`}
                               style={{
+                                display: "block",
+                                minWidth: 0,
                                 fontFamily: "var(--serif)",
                                 fontSize: item.isHero ? 15.5 : 14.5,
                                 fontWeight: item.isHero ? 600 : 400,
@@ -384,15 +452,24 @@ export function ComparisonDossier({
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
                               }}
+                              title={item.schoolName}
                             >
                               {item.shortName}
                             </ListLink>
-                            <span
-                              className="mono"
-                              style={{ fontSize: 10, color: "var(--ink-3)", flexShrink: 0 }}
-                            >
-                              {item.canonicalYear}
-                            </span>
+                            {item.yearLabel && (
+                              <span
+                                className="mono"
+                                style={{
+                                  fontSize: 10,
+                                  color: item.isStaleYear
+                                    ? "var(--ochre-ink)"
+                                    : "var(--ink-3)",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {item.yearLabel}
+                              </span>
+                            )}
                           </div>
                           <span
                             className="nums mono"
@@ -447,8 +524,9 @@ export function ComparisonDossier({
           {/* Optional full-width SAT 25th–75th range strip */}
           {satCard && (
             <article
-              className="cd-card"
-              style={{ padding: "18px 20px", marginTop: 16 }}
+              className="cd-card comparison-metric-card"
+              data-metric-id="sat_band"
+              style={{ marginTop: 16 }}
             >
               <div
                 style={{
@@ -494,13 +572,15 @@ export function ComparisonDossier({
                   );
                   const lowSubmit =
                     item.submitRate != null && item.submitRate < 0.35;
+                  const isTestBlind =
+                    item.p25 == null && item.testPolicy === "test_blind";
                   return (
                     <div
                       key={item.schoolId}
                       className="sat-band-row"
                       style={{
                         display: "grid",
-                        gridTemplateColumns: "minmax(140px, 210px) 1fr 140px",
+                        gridTemplateColumns: "minmax(140px, 200px) minmax(0, 1fr) minmax(145px, 180px)",
                         gap: 14,
                         alignItems: "center",
                         padding: item.isHero ? "5px 8px" : "2px 8px",
@@ -511,6 +591,7 @@ export function ComparisonDossier({
                         borderLeft: item.isHero
                           ? `2px solid ${fill}`
                           : "2px solid transparent",
+                        minWidth: 0,
                       }}
                     >
                       <div
@@ -528,12 +609,15 @@ export function ComparisonDossier({
                         <span
                           className="serif"
                           style={{
+                            display: "block",
+                            minWidth: 0,
                             fontSize: item.isHero ? 15 : 14,
                             fontWeight: item.isHero ? 600 : 400,
                             whiteSpace: "nowrap",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                           }}
+                          title={item.schoolName}
                         >
                           {item.shortName}
                         </span>
@@ -546,6 +630,7 @@ export function ComparisonDossier({
                           height: 14,
                           background: "var(--paper-2)",
                           borderRadius: 1,
+                          minWidth: 0,
                         }}
                       >
                         {item.p25 != null && item.p75 != null && (
@@ -579,13 +664,18 @@ export function ComparisonDossier({
                       </div>
 
                       <div
-                        className="nums mono"
+                        className="nums mono sat-band-value"
                         style={{
                           textAlign: "right",
-                          fontSize: 12.5,
+                          fontSize: isTestBlind ? 11.5 : 12.5,
                           color: item.p25 == null ? "var(--ink-3)" : "var(--ink)",
                           whiteSpace: "nowrap",
                         }}
+                        title={
+                          isTestBlind
+                            ? formatTestPolicyTitle(item.testPolicySource)
+                            : undefined
+                        }
                       >
                         {item.p25 != null && item.p75 != null ? (
                           <>
@@ -604,6 +694,8 @@ export function ComparisonDossier({
                               </span>
                             )}
                           </>
+                        ) : isTestBlind ? (
+                          "Not used in admissions"
                         ) : (
                           "Not reported"
                         )}
@@ -612,25 +704,25 @@ export function ComparisonDossier({
                   );
                 })}
                 <div
-                  className="mono"
+                  className="mono sat-axis-row"
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "minmax(140px, 210px) 1fr 140px",
+                    gridTemplateColumns: "minmax(140px, 200px) minmax(0, 1fr) minmax(145px, 180px)",
                     gap: 14,
                     fontSize: 10,
                     color: "var(--ink-3)",
                     marginTop: 2,
                   }}
                 >
-                  <span />
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span className="sat-axis-spacer" />
+                  <div style={{ display: "flex", justifyContent: "space-between", minWidth: 0 }}>
                     <span>800</span>
                     <span>1000</span>
                     <span>1200</span>
                     <span>1400</span>
                     <span>1600</span>
                   </div>
-                  <span />
+                  <span className="sat-axis-spacer" />
                 </div>
               </div>
             </article>
@@ -645,17 +737,40 @@ export function ComparisonDossier({
       )}
 
       <style>{`
+        .comparison-metric-card {
+          padding: 18px 20px;
+          min-width: 0;
+          max-width: 100%;
+          box-sizing: border-box;
+        }
         @media (max-width: 820px) {
           .comparison-hero {
-            grid-template-columns: 1fr !important;
+            grid-template-columns: minmax(0, 1fr) !important;
             gap: 12px !important;
           }
           .comparison-charts-grid {
-            grid-template-columns: 1fr !important;
+            grid-template-columns: minmax(0, 1fr) !important;
           }
-          .sat-band-row {
-            grid-template-columns: 1fr !important;
+          .sat-band-row,
+          .sat-axis-row {
+            grid-template-columns: minmax(0, 1fr) !important;
             gap: 6px !important;
+          }
+          .sat-axis-spacer {
+            display: none !important;
+          }
+          .sat-band-value {
+            text-align: left !important;
+            white-space: normal !important;
+          }
+        }
+        @media (max-width: 640px) {
+          .comparison-metric-card {
+            padding: 16px;
+          }
+          .comparison-hero-highlights {
+            grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)) !important;
+            gap: 10px 14px !important;
           }
         }
       `}</style>

@@ -26,6 +26,7 @@ import {
 } from "@/lib/format";
 import { SchoolGlyph } from "./SchoolGlyph";
 import { ComparisonDossier } from "./ComparisonDossier";
+import { shortComparisonName } from "@/lib/comparison-insights";
 import { externalLinkRel } from "@/lib/client-info";
 
 type FilterState = {
@@ -165,6 +166,7 @@ function downloadCsv(rows: BrowserRow[]) {
     { key: "canonical_year", label: "canonical_year" },
     { key: "sub_institutional", label: "sub_institutional" },
     { key: "undergrad_enrollment_scorecard", label: "undergrad_enrollment_scorecard" },
+    { key: "scorecard_data_year", label: "scorecard_data_year" },
     { key: "applied", label: "applied" },
     { key: "admitted", label: "admitted" },
     { key: "enrolled_first_year", label: "enrolled_first_year" },
@@ -700,7 +702,7 @@ export function SchoolBrowser({
   );
 
   return (
-    <div>
+    <div style={{ minWidth: 0, maxWidth: "100%" }}>
       {!isSelectedMode && defaultHero}
 
       {isSelectedMode ? (
@@ -903,6 +905,10 @@ export function SchoolBrowser({
               const actRange = formatScoreRange(row.act_composite_p25, row.act_composite_p75);
               const ebrwRange = formatScoreRange(row.sat_ebrw_p25, row.sat_ebrw_p75);
               const mathRange = formatScoreRange(row.sat_math_p25, row.sat_math_p75);
+              const tableSchoolName = isSelectedMode
+                ? shortComparisonName(row.school_name)
+                : row.school_name;
+              const isTestBlind = !satRange && row.test_policy === "test_blind";
 
               return (
                 <tr
@@ -925,6 +931,7 @@ export function SchoolBrowser({
                         alignItems: "baseline",
                         gap: 8,
                         flexWrap: isCompact ? "nowrap" : "wrap",
+                        minWidth: 0,
                       }}
                     >
                       <ListLink
@@ -934,10 +941,8 @@ export function SchoolBrowser({
                           fontFamily: "var(--serif)",
                           fontSize: isCompact ? 15.5 : 18,
                           lineHeight: 1.2,
-                          whiteSpace: isCompact ? "nowrap" : "normal",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
                           maxWidth: isCompact ? 230 : undefined,
+                          minWidth: 0,
                         }}
                         title={row.school_name}
                         onClick={() =>
@@ -949,7 +954,16 @@ export function SchoolBrowser({
                         }
                       >
                         <SchoolGlyph size="sm" brandColors={brandColors?.[row.school_id]} />
-                        {row.school_name}
+                        <span
+                          style={{
+                            minWidth: 0,
+                            whiteSpace: isCompact ? "nowrap" : "normal",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {tableSchoolName}
+                        </span>
                       </ListLink>
                       {isCompact && row.sub_institutional && (
                         <span
@@ -1063,6 +1077,18 @@ export function SchoolBrowser({
                             {formatSubmitTag(row.sat_submit_rate)}
                           </span>
                         </div>
+                      ) : isTestBlind ? (
+                        <span
+                          className="mono"
+                          style={{ fontSize: 11, color: "var(--ink-3)" }}
+                          title={
+                            row.test_policy_source
+                              ? `CDS ${row.test_policy_source.field}${row.test_policy_source.year ? ` (${row.test_policy_source.year})` : ""}: ${row.test_policy_source.value}`
+                              : "Standardized test scores not used in admissions"
+                          }
+                        >
+                          Not used
+                        </span>
                       ) : (
                         "-"
                       )}
@@ -1408,20 +1434,30 @@ function BrowserInspectionDrawer({
         <div className="cd-browser-drawer__grid">
           <DrawerStat
             label="SAT composite"
-            value={satRange || "—"}
+            value={
+              satRange ||
+              (row.test_policy === "test_blind" ? "Not used" : "—")
+            }
             sub={
-              row.sat_composite_p50 != null
-                ? `${formatSubmitTag(row.sat_submit_rate)} · med ${Math.round(row.sat_composite_p50)}`
-                : formatSubmitTag(row.sat_submit_rate)
+              !satRange && row.test_policy === "test_blind"
+                ? "Not used in admissions"
+                : row.sat_composite_p50 != null
+                  ? `${formatSubmitTag(row.sat_submit_rate)} · med ${Math.round(row.sat_composite_p50)}`
+                  : formatSubmitTag(row.sat_submit_rate)
             }
           />
           <DrawerStat
             label="ACT composite"
-            value={actRange || "—"}
+            value={
+              actRange ||
+              (row.test_policy === "test_blind" ? "Not used" : "—")
+            }
             sub={
-              row.act_composite_p50 != null
-                ? `${formatSubmitTag(row.act_submit_rate)} · med ${Math.round(row.act_composite_p50)}`
-                : formatSubmitTag(row.act_submit_rate)
+              !actRange && row.test_policy === "test_blind"
+                ? "Not used in admissions"
+                : row.act_composite_p50 != null
+                  ? `${formatSubmitTag(row.act_submit_rate)} · med ${Math.round(row.act_composite_p50)}`
+                  : formatSubmitTag(row.act_submit_rate)
             }
           />
           <DrawerStat label="SAT EBRW" value={ebrwRange || "—"} />
@@ -1430,7 +1466,11 @@ function BrowserInspectionDrawer({
       </div>
 
       <div className="cd-browser-drawer__section rule-d">
-        <div className="meta" style={{ marginBottom: 8 }}>§ Federal context (Scorecard / IPEDS)</div>
+        <div className="meta" style={{ marginBottom: 8 }}>
+          {row.scorecard_data_year
+            ? `§ Federal context · Scorecard ${row.scorecard_data_year}`
+            : "§ Federal context (Scorecard / IPEDS)"}
+        </div>
         <div className="cd-browser-drawer__grid">
           <DrawerStat label="Avg net price" value={formatCurrency(row.avg_net_price) || "—"} />
           <DrawerStat label="Pell share" value={formatPercent(row.pell_rate, 0) || "—"} />
@@ -1506,7 +1546,7 @@ function BrowserResultCard({
 }) {
   const satRange = formatScoreRange(row.sat_composite_p25, row.sat_composite_p75);
   return (
-    <article className="cd-card" style={{ padding: 14 }}>
+    <article className="cd-card" style={{ padding: 14, minWidth: 0, maxWidth: "100%" }}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start", justifyContent: "space-between" }}>
         <div style={{ minWidth: 0 }}>
           <ListLink
@@ -1547,8 +1587,14 @@ function BrowserResultCard({
         <CardMetric label="Accept" value={formatPercent(row.acceptance_rate, 1) || "-"} />
         <CardMetric label="Yield" value={formatPercent(row.yield_rate, 1) || "-"} />
         <CardMetric label="Retention" value={formatPercent(row.retention_rate, 0) || "-"} />
-        <CardMetric label="SAT 25–75" value={satRange || "-"} />
-        <CardMetric label="Net price" value={formatCurrency(row.avg_net_price) || "-"} />
+        <CardMetric
+          label="SAT 25–75"
+          value={satRange || (row.test_policy === "test_blind" ? "Not used" : "-")}
+        />
+        <CardMetric
+          label={row.scorecard_data_year ? `Net price (${row.scorecard_data_year})` : "Net price"}
+          value={formatCurrency(row.avg_net_price) || "-"}
+        />
       </div>
       <div className="rule" style={{ marginTop: 12, paddingTop: 10, display: "flex", gap: 8, alignItems: "center" }}>
         <a

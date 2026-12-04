@@ -110,6 +110,7 @@ export type BrowserRow = {
   acceptance_rate: number | null;
   yield_rate: number | null;
   undergrad_enrollment_scorecard: number | null;
+  scorecard_data_year?: string | null;
   retention_rate: number | null;
   avg_net_price: number | null;
   pell_rate: number | null;
@@ -132,6 +133,12 @@ export type BrowserRow = {
   archive_url: string;
   federal_baseline_available: boolean;
   federal_source_mode: "cds_only" | "cds_plus_ipeds_baseline" | "ipeds_baseline_only";
+  test_policy?: "test_blind" | null;
+  test_policy_source?: {
+    field: string;
+    year: string;
+    value: string;
+  } | null;
 };
 
 export type BrowserSearchResponse = {
@@ -151,6 +158,7 @@ export const BROWSER_COLUMNS: BrowserField[] = [
   "acceptance_rate",
   "yield_rate",
   "undergrad_enrollment_scorecard",
+  "scorecard_data_year",
   "retention_rate",
   "avg_net_price",
   "pell_rate",
