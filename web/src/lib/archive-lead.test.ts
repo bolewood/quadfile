@@ -31,7 +31,7 @@ describe("archiveLead", () => {
       documents: vtDocs,
     });
     expect(leadPlainText(lead)).toMatchInlineSnapshot(
-      `"Virginia Tech Common Data Set The Virginia Tech Common Data Set archive collects 3 reports (2011–2025), through the 2025-26 report. Open any year below for full section tables and original files, or scroll for federal cost, debt, and earnings data. Downloads include PDF, XLSX, and CSV. School's own CDS page (asks you to request the file) · What is a Common Data Set? · New reports by RSS"`,
+      `"Virginia Tech Common Data Set The Virginia Tech Common Data Set archive collects 3 reports (2011–2025), through the 2025-26 report. Open any year below for full section tables and original files, or scroll for federal cost, debt, and earnings data. Downloads include PDF, XLSX, and CSV. The school's own CDS page asks you to request the file; the original is here · What is a Common Data Set? · New reports by RSS"`,
     );
     expect(leadContainsBannedCopy(leadPlainText(lead))).toBe(false);
     const latestLink = lead?.paragraphs[0].find(
@@ -52,7 +52,7 @@ describe("archiveLead", () => {
       documents: hmcDocs,
     });
     expect(leadPlainText(lead)).toMatchInlineSnapshot(
-      `"Harvey Mudd College Common Data Set The Harvey Mudd College Common Data Set archive collects 16 reports (2010–2025), through the 2025-26 report. Open any year below for full section tables and original files, or scroll for federal cost, debt, and earnings data. Downloads include PDF, XLSX, and CSV. School's own CDS page (the publisher) · What is a Common Data Set? · New reports by RSS"`,
+      `"Harvey Mudd College Common Data Set The Harvey Mudd College Common Data Set archive collects 16 reports (2010–2025), through the 2025-26 report. Open any year below for full section tables and original files, or scroll for federal cost, debt, and earnings data. Downloads include PDF, XLSX, and CSV. The school's own CDS page is the publisher; this page is the public copy, with the numbers next to the file · What is a Common Data Set? · New reports by RSS"`,
     );
     expect(leadContainsBannedCopy(leadPlainText(lead))).toBe(false);
   });

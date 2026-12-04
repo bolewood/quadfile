@@ -257,10 +257,13 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
   const official = officialSource(facts.schoolId, facts.ipedsId);
   if (official) {
     utility.push([
-      { type: "link", href: official.url, text: "School's own CDS page", external: true },
+      { type: "link", href: official.url, text: "The school's own CDS page", external: true },
       {
         type: "text",
-        text: official.access === "request" ? " (asks you to request the file)" : " (the publisher)",
+        text:
+          official.access === "request"
+            ? " asks you to request the file; the original is here"
+            : " is the publisher; this page is the public copy, with the numbers next to the file",
       },
     ]);
   }
