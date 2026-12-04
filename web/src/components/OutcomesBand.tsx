@@ -65,17 +65,18 @@ function nonpaymentHint(row: FsaNonpaymentCurrent): string {
 // metric-band cells already shown above on the hub; earnings and net price drop
 // out here only when the band actually carries them (the band drops earnings
 // first when it is full, PRD 041 D2).
-export function OutcomesBand({
-  scorecard,
-  nonpayment,
-  omitBandKeys,
-}: {
+type OutcomesBandProps = {
   scorecard?: ScorecardSummary | null;
   nonpayment?: FsaNonpaymentCurrent | null;
   omitBandKeys?: readonly BandCellKey[];
-}) {
+};
+
+type OutcomesBandCard = { label: string; value: string; hint?: string; sourceTag: string };
+
+/** The cards the band would show; OutcomesSection uses it to tell whether the band renders at all. */
+export function outcomesBandCards({ scorecard, nonpayment, omitBandKeys }: OutcomesBandProps): OutcomesBandCard[] {
   const inBand = (key: BandCellKey) => omitBandKeys?.includes(key) ?? false;
-  const cards: { label: string; value: string; hint?: string; sourceTag: string }[] = [];
+  const cards: OutcomesBandCard[] = [];
 
   if (scorecard?.earnings_10yr_median != null && !inBand("earnings")) {
     cards.push({
@@ -118,6 +119,11 @@ export function OutcomesBand({
     });
   }
 
+  return cards;
+}
+
+export function OutcomesBand(props: OutcomesBandProps) {
+  const cards = outcomesBandCards(props);
   if (cards.length === 0) return null;
 
   return (

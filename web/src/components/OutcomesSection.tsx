@@ -1,8 +1,8 @@
 import type { ScorecardSummary, FsaNonpaymentCurrent } from "@/lib/types";
 import { formatPercent } from "@/lib/format";
 import type { BandCellKey } from "@/lib/metric-band";
-import { OutcomesBand } from "./OutcomesBand";
-import { NetPriceByIncome } from "./NetPriceByIncome";
+import { OutcomesBand, outcomesBandCards } from "./OutcomesBand";
+import { NetPriceByIncome, hasNetPriceByIncome } from "./NetPriceByIncome";
 import { EarningsDistribution } from "./EarningsDistribution";
 
 function SmallKpi({ label, value }: { label: string; value: string }) {
@@ -83,6 +83,13 @@ export function OutcomesSection({
       : null;
 
   if (!scorecard && !nonpayment) return null;
+
+  // With omitBandKeys the band above can carry every populated Scorecard
+  // field; then nothing is left here and the heading would stand alone.
+  const hasBandCards = outcomesBandCards({ scorecard, nonpayment, omitBandKeys }).length > 0;
+  const hasNetPrice = scorecard != null && hasNetPriceByIncome(scorecard);
+  if (!hasBandCards && !hasEarnings && !hasNetPrice && completion.length === 0) return null;
+  const hasRetention = completion.some((s) => s.label === "Retention");
 
   return (
     <>
@@ -170,7 +177,7 @@ export function OutcomesSection({
         </section>
       )}
 
-      {scorecard && (
+      {scorecard && hasNetPrice && (
       <section style={{ marginTop: 48 }}>
         <NetPriceByIncome scorecard={scorecard} />
       </section>
@@ -179,7 +186,7 @@ export function OutcomesSection({
       {completion.length > 0 && (
         <section style={{ marginTop: 48 }}>
           <div className="meta" style={{ marginBottom: 6 }}>
-            §B · Completion and retention
+            {hasRetention ? "§B · Completion and retention" : "§B · Completion"}
           </div>
           <div
             className="rule-2"
