@@ -50,6 +50,13 @@ export const TREND_GATE_REASONS = {
   c9Incomplete: "c9_incomplete",
   /** Submit share negative, above 100%, or unreadable. */
   c9SubmitBounds: "c9_submit_bounds",
+  /**
+   * Year before the 2022-23 template, which added the 50th-percentile
+   * columns. Extracts read with 2025-26 ids put shifted cells at C.905–C.916
+   * there (Harvard 2019-20: the ACT 75th sits in C.915), so a value at those
+   * ids may be a different score that still fits the scale.
+   */
+  c9TemplateUnverified: "c9_template_unverified",
 
   /** Matches IPEDS full-time retention for the same or an adjacent fall within the tolerance. */
   b22IpedsCorroborated: "b22_ipeds_corroborated",
@@ -79,6 +86,8 @@ export const TREND_GATE_REASONS = {
 } as const;
 const R = TREND_GATE_REASONS;
 
+/** First fall whose C9 cells (C.901–C.916) are verified against the template: 2022-23 added the 50th percentiles. */
+export const C9_VERIFIED_MIN_YEAR_START = 2022;
 export const C9_SAT_BOUNDS = { min: 400, max: 1600 } as const;
 export const C9_ACT_BOUNDS = { min: 1, max: 36 } as const;
 /** Largest gap, in percentage points, between CDS B22 and IPEDS retention for the same or an adjacent fall. */
@@ -526,21 +535,37 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
     if (!extract) continue;
     const values = extract.values;
 
-    // C9.
-    const sat = gateScoreRange(readNumber(values, "C.905"), readNumber(values, "C.907"), C9_SAT_BOUNDS);
-    if (sat) {
-      cds("sat_25", sat.p25);
-      cds("sat_75", sat.p75);
+    // C9. Before the 2022-23 template the ids are not verified: record what
+    // was there as suppressed rather than risk a shifted cell.
+    if (yearStart < C9_VERIFIED_MIN_YEAR_START) {
+      const unverified = suppress(R.c9TemplateUnverified);
+      const present = (ids: string[]) => ids.some((id) => values[id] != null);
+      if (present(["C.905", "C.907"])) {
+        cds("sat_25", unverified);
+        cds("sat_75", unverified);
+      }
+      if (present(["C.914", "C.916"])) {
+        cds("act_25", unverified);
+        cds("act_75", unverified);
+      }
+      if (present(["C.901"])) cds("sat_submit_rate", unverified);
+      if (present(["C.902"])) cds("act_submit_rate", unverified);
+    } else {
+      const sat = gateScoreRange(readNumber(values, "C.905"), readNumber(values, "C.907"), C9_SAT_BOUNDS);
+      if (sat) {
+        cds("sat_25", sat.p25);
+        cds("sat_75", sat.p75);
+      }
+      const act = gateScoreRange(readNumber(values, "C.914"), readNumber(values, "C.916"), C9_ACT_BOUNDS);
+      if (act) {
+        cds("act_25", act.p25);
+        cds("act_75", act.p75);
+      }
+      const satSubmit = gateSubmitRate(readPercent(values, "C.901"));
+      if (satSubmit) cds("sat_submit_rate", satSubmit);
+      const actSubmit = gateSubmitRate(readPercent(values, "C.902"));
+      if (actSubmit) cds("act_submit_rate", actSubmit);
     }
-    const act = gateScoreRange(readNumber(values, "C.914"), readNumber(values, "C.916"), C9_ACT_BOUNDS);
-    if (act) {
-      cds("act_25", act.p25);
-      cds("act_75", act.p75);
-    }
-    const satSubmit = gateSubmitRate(readPercent(values, "C.901"));
-    if (satSubmit) cds("sat_submit_rate", satSubmit);
-    const actSubmit = gateSubmitRate(readPercent(values, "C.902"));
-    if (actSubmit) cds("act_submit_rate", actSubmit);
 
     // B22.
     const b22 = readB22Percent(extract, yearStart);

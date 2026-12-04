@@ -68,6 +68,9 @@ each school costs one artifact read per CDS year.
   the hub does, so older years pass on the printed counts.
 - **C9**: SAT 400–1600 and ACT 1–36 whole numbers, 25th ≤ 75th, both ends
   present; submit shares 0–100% stored as fractions, SAT and ACT separate.
+  Years before fall 2022 are suppressed (`c9_template_unverified`): the
+  2022-23 template added 50th-percentile columns, and older extracts read
+  with 2025-26 ids hold shifted cells at C.905–C.916.
 - **B22**: the cell depends on the template (B.2201 is the rate through
   2024-25; from 2025-26 it is the cohort count and B.2203 is the rate).
   (0, 100], and within ±15 points of IPEDS full-time retention for the same

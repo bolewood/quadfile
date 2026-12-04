@@ -260,6 +260,26 @@ describe("buildSchoolTrendRows", () => {
     });
   });
 
+  it("reinsertion c9_template_unverified: C9 cells before the 2022-23 template are not trusted", () => {
+    // Harvard 2019-20 shape: legacy Tier 4 extract, no 50th-percentile columns,
+    // so the ACT 75th landed in C.915 and C.916 holds another score.
+    const d = doc(SCHOOL, "2019-20");
+    const { rows } = buildSchoolTrendRows(schoolInput(SCHOOL, {
+      documents: [d],
+      extracts: new Map([[d.document_id as string, extract2526([40_000, 2_000, 1_600], {
+        "C.901": "71", "C.902": "45", "C.905": 1460, "C.907": 1580, "C.914": 33, "C.915": 35, "C.916": 34,
+      })]]),
+    }));
+    for (const metric of ["sat_25", "sat_75", "act_25", "act_75", "sat_submit_rate", "act_submit_rate"]) {
+      expect(find(rows, metric, "cds", "2019-20"), metric).toMatchObject({
+        gate_status: "suppressed",
+        gate_reason: R.c9TemplateUnverified,
+      });
+    }
+    // C1 for the same year still passes through the hub gate.
+    expect(find(rows, "admit_rate", "cds", "2019-20")?.gate_status).toBe("passed");
+  });
+
   it("keeps CDS and IPEDS retention as separate sources for the same year", () => {
     const { rows } = buildSchoolTrendRows(school());
     expect(find(rows, "retention_rate", "cds", "2025-26")).toBeDefined();
