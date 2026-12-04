@@ -13,7 +13,7 @@ import { gateC1Counts, ipedsAdmissions, type GateReason } from "./c1-hub-gate";
 import {
   buildAcceptanceHistory,
   isHistoryCandidate,
-  readAcceptanceYear,
+  printedC1Counts,
   type AcceptanceHistory,
   type BrowserCounts,
   type HistoryExtract,
@@ -123,21 +123,7 @@ const printedCountsForDocument = cache(async function printedCountsForDocument(
 ): Promise<BrowserCounts | null> {
   try {
     const extract = await fetchHistoryExtract(documentId, schoolId);
-    const reading = readAcceptanceYear(
-      {
-        document_id: documentId,
-        canonical_year: canonicalYear,
-        extraction_status: "extracted",
-        data_quality_flag: null,
-        sub_institutional: null,
-        source_storage_path: null,
-        source_format: null,
-      },
-      extract,
-      { applied, admitted, enrolled },
-    );
-    if (!reading.ok || reading.row.source === "projection") return null;
-    return { applied: reading.row.applied, admitted: reading.row.admitted, enrolled: reading.row.enrolled };
+    return printedC1Counts(documentId, canonicalYear, extract, { applied, admitted, enrolled });
   } catch (error) {
     console.warn(`printedCountsForDocument: ${String(error)}`);
     return null;

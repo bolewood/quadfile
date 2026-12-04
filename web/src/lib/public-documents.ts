@@ -9,6 +9,24 @@ after merge (not from a feature branch):
    where id = '<document_id>'
      and data_quality_flag = 'blank_template';
 */
+// Documents with these participation_status values are excluded from every
+// public-facing manifest query. 'withdrawn' = takedown per ADR 0008.
+// 'verified_absent' = school is publicly known not to publish CDS.
+// blank_template rows are hidden separately via excludeHiddenQualityDocuments
+// (school, year, and manifest listings). To hide a row from PostgREST as
+// well, set removed_at from main after merge — see the note above.
+// Consumers who need the full manifest (audit, transparency log reconciliation)
+// can query cds_documents directly via PostgREST.
+export const PUBLIC_EXCLUDED_STATUSES = ["withdrawn", "verified_absent"];
+
+/** False for a takedown (ADR 0008), a verified-absent row, or a removed row. */
+export function isPublicParticipation(doc: {
+  participation_status?: string | null;
+  removed_at?: string | null;
+}): boolean {
+  return !PUBLIC_EXCLUDED_STATUSES.includes(doc.participation_status ?? "") && doc.removed_at == null;
+}
+
 export const PUBLIC_HIDDEN_QUALITY_FLAGS = ["blank_template"] as const;
 
 export type PublicQualityFlag = (typeof PUBLIC_HIDDEN_QUALITY_FLAGS)[number];
