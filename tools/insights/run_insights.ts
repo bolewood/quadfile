@@ -3,8 +3,9 @@
 //
 // Reads gated public.school_trend_years rows (never recomputes a gate), builds
 // each school's fact sheet and ranked signals, and runs the D1: B flow in
-// pipeline.ts: OpenRouter writer → code checks → Jev / chat judge → one retry
-// → Writer A fallback. Writes one fact sheet + paragraph per school through
+// pipeline.ts: OpenRouter writer → code checks → Jev / chat judge →
+// distinctness → up to two rewrites → no paragraph (fact sheet only; #634), or
+// Writer A with --writer-a-fallback and in --no-llm previews. Writes one fact sheet + paragraph per school through
 // replace_school_insight_bundle().
 //
 // Safe by default:
@@ -30,7 +31,7 @@ import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "../../web/sr
 import { attachPeers, buildFactSheet, peerSchool, type FactSheetInput, type OpenAdmissionYear, type PeerSchool } from "./fact_sheet.ts";
 import { DEFAULT_JUDGE_MODEL, DEFAULT_MIN_JUDGE_CONFIDENCE, type JudgeMode } from "./judge.ts";
 import { Budget, BudgetExceededError, createOpenRouterClient, type OpenRouterClient } from "./openrouter.ts";
-import { processSchool, type ExistingState, type RunMode, type SchoolResult } from "./pipeline.ts";
+import { DEFAULT_MAX_RETRIES, firstTryPassed, processSchool, type ExistingState, type RunMode, type SchoolResult } from "./pipeline.ts";
 import type { ExistingParagraph } from "./distinctness.ts";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -62,6 +63,12 @@ export type RunOptions = {
   fallbackUsdPerCall: number;
   delayMs: number;
   out: string | null;
+  /** Rewrites after the first LLM attempt (#634). */
+  maxRetries: number;
+  /** Write Writer A's draft when no LLM attempt passes, instead of no paragraph (#634). */
+  writerAFallback: boolean;
+  /** Ask the judge #634's added_value question (opt-in; off by default after the blind read). */
+  checkAddedValue: boolean;
 };
 
 const num = (v: string | undefined, name: string, fallback: number, { min = 0, max = Infinity } = {}) => {
@@ -94,6 +101,9 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
       "fallback-usd-per-call": { type: "string" },
       "delay-ms": { type: "string", default: "500" },
       out: { type: "string" },
+      "max-retries": { type: "string" },
+      "writer-a-fallback": { type: "boolean", default: false },
+      "check-added-value": { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
   });
@@ -102,7 +112,8 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
       "Usage: run_insights.ts [--schools a,b] [--limit N] [--dry-run | --apply] [--mode launch-hidden|steady-state]\n" +
         "  [--writer-model slug] [--judge-model slug] [--judge-mode auto|decisions|chat|off] [--escalate-judge slug]\n" +
         "  [--min-judge-confidence 0.75] [--auto-publish-confidence 0.9] [--max-calls 40] [--max-usd 2]\n" +
-        "  [--fallback-usd-per-call 0.05] [--no-llm] [--no-peers] [--force] [--delay-ms 500] [--out path]",
+        "  [--fallback-usd-per-call 0.05] [--no-llm] [--no-peers] [--force] [--delay-ms 500] [--out path]\n" +
+        "  [--max-retries 2] [--writer-a-fallback] [--check-added-value]",
     );
     process.exit(0);
   }
@@ -131,6 +142,9 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
     fallbackUsdPerCall: num(values["fallback-usd-per-call"], "--fallback-usd-per-call", DEFAULT_FALLBACK_USD_PER_CALL),
     delayMs: num(values["delay-ms"], "--delay-ms", 500),
     out: values.out ?? null,
+    maxRetries: Math.floor(num(values["max-retries"], "--max-retries", DEFAULT_MAX_RETRIES, { max: 5 })),
+    writerAFallback: Boolean(values["writer-a-fallback"]),
+    checkAddedValue: Boolean(values["check-added-value"]),
   };
 }
 
@@ -315,6 +329,9 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
     judge_errors: 0,
     writer_errors: 0,
     writer_fallbacks: 0,
+    /** #634: live runs that shipped no paragraph because no LLM attempt passed. */
+    no_paragraph_after_retries: 0,
+    llm_attempts: 0,
     llm_first_try_pass: 0,
     llm_first_tries: 0,
   };
@@ -330,11 +347,14 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       result = await processSchool(sheet, existing.get(id) ?? { fact_sheet_hash: null, insight: null }, {
         client: deps.client,
         writerModel: options.writerModel,
-        judge: { model: options.judgeModel, mode: options.judgeMode, minConfidence: options.minJudgeConfidence, escalateModel: options.escalateJudge },
+        judge: { model: options.judgeModel, mode: options.judgeMode, minConfidence: options.minJudgeConfidence, escalateModel: options.escalateJudge, checkAddedValue: options.checkAddedValue },
         mode: options.mode,
         autoPublishMinConfidence: options.autoPublishConfidence,
         existingParagraphs: paragraphs,
         force: options.force,
+        maxRetries: options.maxRetries,
+        // Default (#634): a live run ships no paragraph rather than Writer A; --no-llm previews still use Writer A.
+        ...(options.writerAFallback ? { fallbackToClauseComposer: true } : {}),
       });
     } catch (error) {
       if (error instanceof BudgetExceededError) { stoppedBy = error.message; attempted--; break; }
@@ -368,18 +388,27 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       }
       if (!options.apply) (summary as Record<string, unknown>).bundle = result.bundle;
       if (result.action === "write") {
-        (summary as Record<string, unknown>).attempts = result.attempts.length;
         const ins = result.bundle.insight;
         quality.judge_verdicts[ins.judge_verdict] = (quality.judge_verdicts[ins.judge_verdict] ?? 0) + 1;
-        for (const a of result.attempts) {
+        if (ins.writer_kind === "clause_composer" && ins.flag_reasons.includes("writer_fallback")) quality.writer_fallbacks++;
+      }
+      // Attempts count whether or not a paragraph shipped, so a run whose writer always failed cannot look better.
+      const attempts = result.action === "write" ? result.attempts : result.attempts ?? [];
+      if (attempts.length) {
+        (summary as Record<string, unknown>).attempts = attempts.length;
+        if (result.action === "fact_sheet_only" && attempts.some((a) => a.writer_kind === "llm")) {
+          quality.no_paragraph_after_retries++;
+          (summary as Record<string, unknown>).reason = result.reason;
+        }
+        for (const a of attempts) {
+          if (a.writer_kind === "llm") quality.llm_attempts++;
           if (a.error) quality.writer_errors++;
           if (a.judge?.notes.some((n) => n.startsWith("judge error:"))) quality.judge_errors++;
         }
-        if (ins.writer_kind === "clause_composer" && ins.flag_reasons.includes("writer_fallback")) quality.writer_fallbacks++;
-        const first = result.attempts[0];
+        const first = attempts[0];
         if (first?.writer_kind === "llm") {
           quality.llm_first_tries++;
-          if (first.checks?.pass && first.judge?.verdict === "pass") quality.llm_first_try_pass++;
+          if (firstTryPassed(first)) quality.llm_first_try_pass++;
         }
       }
     }
@@ -442,7 +471,7 @@ async function main() {
       (s.budget ? `; calls ${s.budget.calls}/${s.budget.max_calls}, $${s.budget.spent_usd.toFixed(4)}/$${s.budget.max_usd} (${s.budget.calls_with_estimated_cost} estimated)` : "; no model calls (--no-llm)"),
   );
   console.log(
-    `judge: ${Object.entries(s.judge_verdicts).map(([k, v]) => `${k} ${v}`).join(", ")}; writer fallbacks ${s.writer_fallbacks}; ` +
+    `judge: ${Object.entries(s.judge_verdicts).map(([k, v]) => `${k} ${v}`).join(", ")}; writer fallbacks ${s.writer_fallbacks}; no paragraph after retries ${s.no_paragraph_after_retries}; ` +
       `LLM first-try pass ${s.llm_first_try_pass}/${s.llm_first_tries}${s.llm_first_try_pass_rate == null ? "" : ` (${Math.round(s.llm_first_try_pass_rate * 100)}%, target 85%)`}`,
   );
   if (s.judge_errors || s.writer_errors) {

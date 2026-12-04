@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ArchiveLead as ArchiveLeadModel } from "@/lib/archive-lead";
-import { ArchiveLead } from "./ArchiveLead";
+import { ArchiveLead, INSIGHT_DISCLOSURE, insightSourceLine, linkFirstPhraseInsensitive } from "./ArchiveLead";
 
 const lead: ArchiveLeadModel = {
   heading: "Example College Common Data Set",
@@ -84,10 +84,68 @@ describe("ArchiveLead", () => {
     expect(html).not.toContain("cd-archive-lead__heading");
   });
 
-  it("omits the source line when the summary is blank", () => {
-    const html = renderToStaticMarkup(<ArchiveLead lead={lead} insight={{ ...insight, sourceSummary: " " }} />);
-    expect(html).toContain('data-testid="school-insight"');
-    expect(html).not.toContain("school-insight-sources");
+  it("#634: folds the generation disclosure into the one source line, with no double period", () => {
+    const html = renderToStaticMarkup(<ArchiveLead lead={lead} insight={insight} showHeading={false} />);
+    expect(html).toContain(`Common Data Set, 2021-22 to 2025-26. ${INSIGHT_DISCLOSURE}</p>`);
+    expect(html).not.toContain("..");
+    expect(count(html, 'data-testid="school-insight-sources"')).toBe(1);
+    expect(insightSourceLine("Based on CDS 2022–23 to 2025–26 (dollar figures in nominal dollars)")).toBe(
+      "Based on CDS 2022–23 to 2025–26 (dollar figures in nominal dollars). Generated from these figures and checked against them.",
+    );
+    // Prose block keeps its height: paragraph, sources, one lead sentence, one utility line.
+    expect(count(html, "<p")).toBe(4);
+  });
+
+  it("#634: shows the disclosure alone when the summary is blank or missing", () => {
+    for (const sourceSummary of [" ", null, undefined]) {
+      const html = renderToStaticMarkup(<ArchiveLead lead={lead} insight={{ ...insight, sourceSummary }} />);
+      expect(html).toContain('data-testid="school-insight"');
+      expect(html).toContain(`data-testid="school-insight-sources">${INSIGHT_DISCLOSURE}</p>`);
+    }
+  });
+
+  it("#634: links the paragraph's first 'acceptance rate', keeping its capitalization", () => {
+    const href = "/schools/example/acceptance-rate";
+    const text = "Acceptance rate at Example College fell 7 points to 24% for fall 2025; the acceptance rate was 31% for fall 2022.";
+    const html = renderToStaticMarkup(<ArchiveLead lead={null} insight={{ paragraph: text, acceptanceRateHref: href }} />);
+    const p = html.slice(html.indexOf('data-testid="school-insight"'), html.indexOf("</p>", html.indexOf('data-testid="school-insight"')));
+    expect(p).toContain(`<a href="${href}">Acceptance rate</a> at Example College`);
+    expect(count(p, "<a ")).toBe(1);
+    expect(p).toContain("; the acceptance rate was 31%");
+    expect(linkFirstPhraseInsensitive("No such phrase.", "acceptance rate", href)).toEqual([{ type: "text", text: "No such phrase." }]);
+    expect(linkFirstPhraseInsensitive("the ACCEPTANCE RATE", "acceptance rate", href)).toEqual([
+      { type: "text", text: "the " },
+      { type: "link", href, text: "ACCEPTANCE RATE" },
+    ]);
+  });
+
+  it("pr635-r1: links whole words only, never splitting 'acceptance rates'", () => {
+    const href = "/schools/example/acceptance-rate";
+    expect(linkFirstPhraseInsensitive("Acceptance rates fell.", "acceptance rate", href)).toEqual([{ type: "text", text: "Acceptance rates fell." }]);
+    // The first whole-word match is linked, past a plural one.
+    expect(linkFirstPhraseInsensitive("Acceptance rates vary; its acceptance rate fell.", "acceptance rate", href)).toEqual([
+      { type: "text", text: "Acceptance rates vary; its " },
+      { type: "link", href, text: "acceptance rate" },
+      { type: "text", text: " fell." },
+    ]);
+    expect(linkFirstPhraseInsensitive("Its acceptance rate.", "acceptance rate", href)[1]).toEqual({ type: "link", href, text: "acceptance rate" });
+    // No empty link for an empty phrase; regex characters in a phrase are literal.
+    expect(linkFirstPhraseInsensitive("Some text.", "", href)).toEqual([{ type: "text", text: "Some text." }]);
+    expect(linkFirstPhraseInsensitive("axb then a.b", "a.b", href)).toEqual([
+      { type: "text", text: "axb then " },
+      { type: "link", href, text: "a.b" },
+    ]);
+    const html = renderToStaticMarkup(<ArchiveLead lead={null} insight={{ paragraph: "Acceptance rates at Example College fell to 24% for fall 2025.", acceptanceRateHref: href }} />);
+    expect(html).not.toContain("</a>s");
+    expect(html).not.toContain("<a ");
+  });
+
+  it("#634: no link when the school has no acceptance-rate page", () => {
+    const text = "Example College's acceptance rate fell 7 points to 24% for fall 2025.";
+    for (const acceptanceRateHref of [null, undefined]) {
+      const html = renderToStaticMarkup(<ArchiveLead lead={null} insight={{ paragraph: text, acceptanceRateHref }} />);
+      expect(html).toContain(`<p data-testid="school-insight">${text.replace("'", "&#x27;")}</p>`);
+    }
   });
 
   it("renders nothing with neither a lead nor a paragraph", () => {

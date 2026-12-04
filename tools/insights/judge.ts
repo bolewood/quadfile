@@ -6,7 +6,8 @@
 // Two judges, one key (OPENROUTER_API_KEY), chosen by model slug or --judge-mode:
 //   - decisions: TypeSafe Jev (~typesafe/jev-latest; OpenRouter's alias needs the
 //     leading ~) on OpenRouter's Decisions
-//     API, POST /api/alpha/decisions. Four choice questions, each pass/fail
+//     API, POST /api/alpha/decisions. Four choice questions (five with the
+//     #634 added_value question, opt-in: checkAddedValue), each pass/fail
 //     with a confidence. Any "fail" fails the draft; any confidence below
 //     MIN_JUDGE_CONFIDENCE flags it for review (or escalates, see below).
 //   - chat: any generative model (google/gemini-2.5-flash, ...) on
@@ -29,6 +30,11 @@ export type JudgeConfig = {
   minConfidence: number;
   /** Chat model a borderline (low-confidence) Jev verdict escalates to; null to only flag. */
   escalateModel: string | null;
+  /**
+   * #634: ask the fifth question, added_value. Default false (opt-in): in the
+   * 20-school blind read it blanked schools readers preferred (Purdue, Michigan).
+   */
+  checkAddedValue?: boolean;
 };
 
 export type JudgeOutcome = {
@@ -87,6 +93,26 @@ export const JEV_QUESTIONS: Record<string, DecisionQuestion> = {
   },
 };
 
+/**
+ * #634: does the paragraph add something a reader would not get from the
+ * metric tiles alone? Judged on observable properties (what it leads with,
+ * whether it connects moving figures), never on whether it "sounds human".
+ */
+export const ADDED_VALUE_QUESTION: DecisionQuestion = {
+  type: "choice",
+  instructions:
+    "Read the paragraph against the fact sheet. Does it add value beyond mechanically restating individual metric tiles — for example by leading with the most notable shift, connecting at least two moving figures, or showing how trends moved together — rather than listing unrelated facts in the same repeated sentence pattern?",
+  criteria: {
+    pass: "Adds clear summary value by foregrounding what stands out or connecting moving figures without mechanical tile-by-tile repetition.",
+    fail: "Mechanically restates individual metric tiles in a repetitive pattern without foregrounding or connecting what moved.",
+  },
+};
+
+/** The questions one judge config asks: the original four, plus added_value only when checkAddedValue is true. */
+export function activeQuestions(config: Pick<JudgeConfig, "checkAddedValue">): Record<string, DecisionQuestion> {
+  return config.checkAddedValue === true ? { ...JEV_QUESTIONS, added_value: ADDED_VALUE_QUESTION } : JEV_QUESTIONS;
+}
+
 /** The state Jev reads: the fact sheet the writer saw and the paragraph (tags stripped). */
 export function judgeState(sheet: FactSheet, paragraph: string): string {
   return JSON.stringify({ task: "Judge a generated summary paragraph about a college against its fact sheet.", fact_sheet: factView(sheet), paragraph }, null, 1);
@@ -103,11 +129,16 @@ export const asUnitProb = (x: unknown) => (typeof x === "number" && Number.isFin
  * probability the answer gives its own chosen label. Each must lie on [0, 1];
  * a missing or out-of-range figure is null, flags the draft, and counts as 0.
  */
-export function interpretDecisions(result: Pick<DecisionResult, "answers" | "confidence" | "model">, minConfidence: number): JudgeOutcome {
+export function interpretDecisions(
+  result: Pick<DecisionResult, "answers" | "confidence" | "model">,
+  minConfidence: number,
+  questions: Record<string, DecisionQuestion> = JEV_QUESTIONS,
+): JudgeOutcome {
   const notes: string[] = [];
   const perQuestion: Record<string, { choice: string | null; confidence: number | null }> = {};
   let failed = false, borderline = false;
-  for (const [key, q] of Object.entries(JEV_QUESTIONS)) {
+  // Only the questions asked: an added_value answer is not expected when it was not asked.
+  for (const [key, q] of Object.entries(questions)) {
     const a = result.answers?.[key];
     if (!a) {
       borderline = true;
@@ -146,12 +177,26 @@ export function interpretDecisions(result: Pick<DecisionResult, "answers" | "con
   };
 }
 
-export const CHAT_JUDGE_SYSTEM = `You review one short paragraph about a college, written for parents, students and school counselors, against the fact sheet it was written from. Fail the paragraph if any of these is true:
-1. unsupported_claim: a statement or comparison does not follow from the fact sheet (values, years, directions), or compares the school with other schools or national trends.
-2. causal_or_motive: it explains why something changed or gives the school or applicants a motive or strategy.
-3. prediction_or_verdict: it predicts, ranks, or judges the school or its trend ("harder to get into", "worrying", "elite", "struggling").
-4. product_voice: it uses analyst terms ("yield", "draw rate", "Carnegie", "cohort"), hype, headline phrasing or em dashes.
-Answer with JSON only: {"pass": true|false, "confidence": <0 to 1>, "violations": [{"rule": "<one of the four names>", "sentence": "<quoted sentence>", "detail": "<why>"}]}`;
+const CHAT_RULES = [
+  "unsupported_claim: a statement or comparison does not follow from the fact sheet (values, years, directions), or compares the school with other schools or national trends.",
+  "causal_or_motive: it explains why something changed or gives the school or applicants a motive or strategy.",
+  'prediction_or_verdict: it predicts, ranks, or judges the school or its trend ("harder to get into", "worrying", "elite", "struggling").',
+  'product_voice: it uses analyst terms ("yield", "draw rate", "Carnegie", "cohort"), hype, headline phrasing or em dashes.',
+];
+const CHAT_ADDED_VALUE_RULE =
+  "added_value: it only restates individual metric tiles one by one in the same repeated sentence pattern, without leading with what stands out or connecting figures that moved together.";
+
+/** The chat judge's system prompt for the active question set (four rules, or five with added_value). */
+export function chatJudgeSystem(checkAddedValue = false): string {
+  const rules = checkAddedValue ? [...CHAT_RULES, CHAT_ADDED_VALUE_RULE] : CHAT_RULES;
+  const count = rules.length === 5 ? "five" : "four";
+  return `You review one short paragraph about a college, written for parents, students and school counselors, against the fact sheet it was written from. Fail the paragraph if any of these is true:
+${rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}
+Answer with JSON only: {"pass": true|false, "confidence": <0 to 1>, "violations": [{"rule": "<one of the ${count} names>", "sentence": "<quoted sentence>", "detail": "<why>"}]}`;
+}
+
+/** The default chat judge prompt: the four rules (added_value is opt-in). */
+export const CHAT_JUDGE_SYSTEM = chatJudgeSystem(false);
 
 export type ChatJudgeParse = { pass: boolean | null; confidence: number | null; violations: { rule: string; sentence: string; detail: string }[]; error: string | null };
 
@@ -174,12 +219,12 @@ export function parseChatJudge(text: string): ChatJudgeParse {
   return { pass, confidence: asUnitProb(obj.confidence), violations, error: pass == null ? "judge response has no boolean 'pass'" : null };
 }
 
-async function chatJudge(client: OpenRouterClient, model: string, sheet: FactSheet, paragraph: string): Promise<JudgeOutcome> {
+async function chatJudge(client: OpenRouterClient, model: string, sheet: FactSheet, paragraph: string, checkAddedValue = false): Promise<JudgeOutcome> {
   const res = await client.chat(
     {
       model,
       messages: [
-        { role: "system", content: CHAT_JUDGE_SYSTEM },
+        { role: "system", content: chatJudgeSystem(checkAddedValue) },
         { role: "user", content: judgeState(sheet, paragraph) },
       ],
       temperature: 0,
@@ -207,13 +252,15 @@ export async function runJudge(client: OpenRouterClient | null, config: JudgeCon
   if (mode === "off" || !client) {
     return { kind: "code_only", model: null, verdict: "skipped", confidence: null, notes: [], details: { reason: mode === "off" ? "judge mode off" : "no model client (--no-llm)" } };
   }
+  const addedValue = config.checkAddedValue === true;
   try {
-    if (mode === "chat") return await chatJudge(client, config.model, sheet, paragraph);
-    const res = await client.decide({ model: config.model, state: judgeState(sheet, paragraph), questions: JEV_QUESTIONS }, `judge-jev:${sheet.school_id}`);
-    const jev = interpretDecisions(res, config.minConfidence);
+    if (mode === "chat") return await chatJudge(client, config.model, sheet, paragraph, addedValue);
+    const questions = activeQuestions(config);
+    const res = await client.decide({ model: config.model, state: judgeState(sheet, paragraph), questions }, `judge-jev:${sheet.school_id}`);
+    const jev = interpretDecisions(res, config.minConfidence, questions);
     if (jev.verdict !== "flagged" || !config.escalateModel) return jev;
     // Two-stage: a borderline Jev verdict goes to a chat judge, which decides pass or fail.
-    const chat = await chatJudge(client, config.escalateModel, sheet, paragraph);
+    const chat = await chatJudge(client, config.escalateModel, sheet, paragraph, addedValue);
     return {
       kind: "openrouter_chat",
       model: chat.model,

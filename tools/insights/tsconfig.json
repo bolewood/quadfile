@@ -20,7 +20,7 @@
     "paths": { "@/*": ["../../web/src/*"], "vitest": ["../../web/node_modules/vitest"] }
   },
   "files": [
-    "fact_sheet.ts", "checks.ts", "check_text.ts", "distinctness.ts", "openrouter.ts", "writer.ts", "judge.ts", "pipeline.ts", "run_insights.ts",
+    "fact_sheet.ts", "checks.ts", "check_text.ts", "distinctness.ts", "openrouter.ts", "writer.ts", "judge.ts", "pipeline.ts", "run_insights.ts", "compare_arms.ts",
     "fixtures.ts", "checks.test.ts", "fact_sheet.test.ts", "pipeline.test.ts"
   ]
 }

@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkDraft, opensWithSchoolName, RULES, stripTags, type Rule } from "./checks";
+import { checkDraft, MAX_WORDS, MIN_WORDS, opensWithSchoolName, RULES, stripTags, type Rule } from "./checks";
 import type { FactSheet, Signal } from "./fact_sheet";
 import { exampleRows, exampleSheetAndSignals, row } from "./fixtures";
 import { hasNarratableTrend } from "./fact_sheet";
@@ -35,8 +35,8 @@ describe("checkDraft baseline", () => {
   it("Writer A's draft for the fixture passes every check", () => {
     const r = checkDraft(base, sheet);
     expect(r.violations).toEqual([]);
-    expect(r.words).toBeGreaterThanOrEqual(60);
-    expect(r.words).toBeLessThanOrEqual(120);
+    expect(r.words).toBeGreaterThanOrEqual(MIN_WORDS);
+    expect(r.words).toBeLessThanOrEqual(MAX_WORDS);
     expect(stripTags(base)).not.toContain("{");
   });
 });
@@ -45,6 +45,14 @@ describe("spike rules (carried forward)", () => {
   it("length", () => {
     fails("length", base.split(". ")[0] + ".");
     fails("length", `${base} ${base}`);
+  });
+  it("length: #634 bounds are 45 to 115 words, and a caller can score against other bounds", () => {
+    expect([MIN_WORDS, MAX_WORDS]).toEqual([45, 115]);
+    expect(RULES.length).toBe("45 to 115 words");
+    const words = checkDraft(base, sheet).words;
+    // The legacy 60–120 bounds (compare_arms.ts Arm A) only move the length rule.
+    expect(checkDraft(base, sheet, { min: 60, max: 120 }).violations).toEqual([]);
+    expect(checkDraft(base, sheet, { min: words + 1, max: 200 }).violations.map((v) => v.rule)).toEqual(["length"]);
   });
   it("number_matches_fact", () => {
     fails("number_matches_fact", swap("24%{admit_rate}", "25%{admit_rate}"));
@@ -74,11 +82,24 @@ describe("spike rules (carried forward)", () => {
     passesRule("monotonic_words", swap("The published sticker price rose from", "The published sticker price rose each year, from"));
   });
   it("dollar_basis", () => {
-    fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS)"));
-    fails("dollar_basis", swap(
+    // #634: every figure is nominal; claiming an adjustment fails.
+    fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, inflation-adjusted)"));
+    fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, in constant dollars)"));
+    fails("dollar_basis", swap("(Common Data Set, nominal dollars)", "(Common Data Set, in real dollars)"));
+    fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, adjusted for inflation)"));
+    // pr635-r1: hyphenated and singular forms.
+    fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, in constant-dollar terms)"));
+    fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, real-dollar figures)"));
+    fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, in real dollar terms)"));
+    passesRule("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, a real increase)"));
+  });
+  it("dollar_basis: #634 a dollar trend need not say 'nominal' mid-sentence (the source line says it once)", () => {
+    passesRule("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS)"));
+    passesRule("dollar_basis", swap(
       "The published sticker price rose from $71,200{sticker_price} for 2022–23 to $79,800{sticker_price} for 2024–25 (IPEDS, nominal dollars).",
       "The published sticker price rose 12%{sticker_price} from 2022–23 to 2024–25 (IPEDS).",
     ));
+    expect(violationsOf(base.replace(/, nominal dollars\)/g, ")"))).toEqual([]);
   });
   it("source_has_years", () => fails("source_has_years", swap(" (Common Data Set).", ". The Common Data Set is the source.")));
   it("no_cross_source_joiner", () => {
@@ -89,15 +110,51 @@ describe("spike rules (carried forward)", () => {
     fails("no_approximate_fractions", swap("admitted 24%{admit_rate}", "admitted about a third (24%{admit_rate})"));
     fails("no_approximate_fractions", swap("counting only students", "counting 3 in 10 students"));
   });
+  it("no_approximate_fractions: every word denominator (pr635-r1; prompt rule 7 names 'one in seven')", () => {
+    for (const ratio of ["one in seven", "one in six", "one in eight", "two in nine", "one in two", "one out of twelve", "nine in ten", "one in twenty", "one in a hundred".replace(" a ", " "), "about one in seven"]) {
+      fails("no_approximate_fractions", swap("counting only students", `counting ${ratio} students`));
+    }
+    // Ordinary words around "in" are not ratios.
+    passesRule("no_approximate_fractions", swap("counting only students", "counting only students in seven programs"));
+  });
   it("need_grant_recipients", () => {
     fails("need_grant_recipients", swap("Students receiving need-based aid got", "Students got"));
+    fails("need_grant_recipients", swap("Students receiving need-based aid got", "Students at the college got"));
     fails("need_grant_recipients", swap("(Common Data Set, nominal dollars).", "(Common Data Set, nominal dollars), below the sticker price."));
+  });
+  it("need_grant_recipients: #634 accepts natural recipient wording, never a sticker-price sentence", () => {
+    for (const who of ["Need-based aid recipients got", "Recipients of need-based aid got", "Students with financial need got", "Students receiving financial aid got", "Students who receive need-based aid got"]) {
+      passesRule("need_grant_recipients", swap("Students receiving need-based aid got", who));
+    }
+    fails("need_grant_recipients", swap("Students receiving need-based aid got", "Need-based aid recipients got").replace("(Common Data Set, nominal dollars).", "(Common Data Set), well under the sticker price."));
   });
   it("scorecard_release_and_caveat", () => {
     fails("scorecard_release_and_caveat", swap("College Scorecard's 2022–23 release shows", "College Scorecard shows"));
     fails("scorecard_release_and_caveat", swap(", counting only students who received federal aid", ", for all students"));
     fails("scorecard_release_and_caveat", swap("release shows an average net price", "release shows a net price that rose to an average net price"));
     fails("scorecard_release_and_caveat", swap("College Scorecard's 2022–23 release shows", "The 2022–23 federal release shows"));
+  });
+  it("stock_phrases", () => {
+    fails("stock_phrases", swap("Example College admitted", "Per the Common Data Set for fall 2025, Example College admitted"));
+    fails("stock_phrases", swap("The published sticker price rose", "According to the Common Data Set for 2025–26, the published sticker price rose"));
+    // One plain mention of the source is fine.
+    passesRule("stock_phrases", base);
+    // "rose steadily" stays a prompt and distinctness rule, not a check: the spike's stored Writer B drafts use it.
+    passesRule("stock_phrases", swap("The published sticker price rose from", "The published sticker price rose steadily from"));
+    // pr635-r1: compare_arms.ts Arm A scores the pre-#634 prompt without this rule.
+    const stock = swap("Example College admitted", "Per the Common Data Set for fall 2025, Example College admitted");
+    expect(checkDraft(stock, sheet, undefined, { checkStockPhrases: false }).violations).toEqual([]);
+    expect(checkDraft(stock, sheet).violations.map((v) => v.rule)).toEqual(["stock_phrases"]);
+  });
+  it("label_matches_fact: #634 plain enrolled-share wording", () => {
+    const enrolled = "Among admitted students, 30%{enrolled_share} enrolled for fall 2025, compared with 30%{enrolled_share} for fall 2022.";
+    const draft = `${base} ${enrolled}`;
+    for (const phrase of ["The share of admitted students who enrolled was 30%{enrolled_share} for fall 2025", "Of admitted students, 30%{enrolled_share} enrolled for fall 2025"]) {
+      expect(violationsOf(draft.replace("Among admitted students, 30%{enrolled_share} enrolled for fall 2025", phrase)).filter((v) => v.rule === "label_matches_fact"), phrase).toEqual([]);
+    }
+    expect(violationsOf(draft.replace("Among admitted students, 30%{enrolled_share} enrolled for fall 2025", "Some 30%{enrolled_share} signed up for fall 2025")).map((v) => v.rule)).toContain("label_matches_fact");
+    // "acceptance rate" names the admit rate.
+    passesRule("label_matches_fact", swap("Example College admitted 24%{admit_rate} of applicants for fall 2025", "Example College's acceptance rate was 24%{admit_rate} for fall 2025"));
   });
   it("banned_terms", () => {
     fails("banned_terms", swap("while applications rose", "because applications rose"));
@@ -135,6 +192,32 @@ describe("pr626-r2 hardening 1: school_name_in_opening", () => {
     expect(opensWithSchoolName("At the University of Wisconsin–Parkside, applications rose.", "University of Wisconsin-Parkside")).toBe(true);
     expect(opensWithSchoolName("The University of Michigan admitted 18%.", "University of Michigan")).toBe(true);
     expect(opensWithSchoolName("Michigan admitted 18%.", "University of Michigan")).toBe(false);
+  });
+});
+
+describe("pr635-r3: an opening combined-campus disclosure (prompt rule 14) and school_name_in_opening", () => {
+  // A campus of a multi-campus filer: the disclosure names the filer, the campus name comes with the figures.
+  const name = "Example College-Metropolitan Campus";
+  const disclosure = "Example College files one Common Data Set covering both campuses together.";
+  const comb = exampleSheetAndSignals({ name, combinedFilingNote: disclosure });
+  const body = clauseComposer(comb.sheet, comb.signals).replace(` ${disclosure}`, "");
+  it("passes when the disclosure names the filer and the first sentence with figures names the campus", () => {
+    expect(body.startsWith(name)).toBe(true);
+    const draft = `${disclosure} ${body}`;
+    expect(opensWithSchoolName(disclosure, name)).toBe(false);
+    expect(violationsOf(draft, comb.sheet)).toEqual([]);
+  });
+  it("still fails when neither the disclosure nor the first sentence with figures names the campus", () => {
+    const draft = `${disclosure} ${body.replace(name, "The campus")}`;
+    expect(violationsOf(draft, comb.sheet).map((v) => v.rule)).toContain("school_name_in_opening");
+  });
+  it("only an opening disclosure earns the second chance: a plain opener must name the school itself", () => {
+    const plain = exampleSheetAndSignals({ name });
+    const draft = `Example College has changed. ${clauseComposer(plain.sheet, plain.signals)}`;
+    expect(violationsOf(draft, plain.sheet).map((v) => v.rule)).toContain("school_name_in_opening");
+    // Without a combined_filing_note the same campus sentence is no disclosure either.
+    const noNote = `${disclosure} ${clauseComposer(plain.sheet, plain.signals)}`;
+    expect(violationsOf(noNote, plain.sheet).map((v) => v.rule)).toContain("school_name_in_opening");
   });
 });
 
@@ -275,7 +358,7 @@ describe("rule coverage", () => {
   it("every rule has a reinsertion test in this file", () => {
     const src = readFileSync(resolve(__dirname, "checks.test.ts"), "utf8");
     for (const rule of Object.keys(RULES)) expect(src, rule).toMatch(new RegExp(`fails\\("${rule}"`));
-    expect(Object.keys(RULES)).toHaveLength(20);
+    expect(Object.keys(RULES)).toHaveLength(21);
   });
 });
 
@@ -284,10 +367,15 @@ describe("spike regression set (tools/insights/spike/out, 20 real schools)", () 
   const sheets = JSON.parse(readFileSync(resolve(dir, "factsheets.json"), "utf8")).schools as { sheet: FactSheet; signals: Signal[]; writer_a: { tagged: string } }[];
   const writerB = JSON.parse(readFileSync(resolve(dir, "writer-b.json"), "utf8")).results as Record<string, { final: { tagged: string } }>;
 
+  // The stored drafts were written to the spike's 60–120 bound; #634's 45–115 puts umich (119), appalachian (116)
+  // and pomona's Writer B draft (116) over it. They are a historical record, so they are read without `length`.
+  const historical = (draft: string, s: FactSheet) => violationsOf(draft, s).filter((v) => v.rule !== "length");
+
   it("Writer A: 20/20 pass, both the spike's drafts and this composer's (the spike reported 20/20)", () => {
     expect(sheets).toHaveLength(20);
     for (const s of sheets) {
-      expect(violationsOf(s.writer_a.tagged, s.sheet), s.sheet.school_id).toEqual([]);
+      expect(historical(s.writer_a.tagged, s.sheet), s.sheet.school_id).toEqual([]);
+      // This composer trims to MAX_WORDS, so it passes in full.
       expect(violationsOf(clauseComposer(s.sheet, s.signals), s.sheet), s.sheet.school_id).toEqual([]);
     }
   });
@@ -295,8 +383,8 @@ describe("spike regression set (tools/insights/spike/out, 20 real schools)", () 
   it("Writer B: the spike's 19/20 falls to 6/20, every new failure is school_name_in_opening only", () => {
     const failing: Record<string, string[]> = {};
     for (const s of sheets) {
-      const r = checkDraft(writerB[s.sheet.school_id].final.tagged, s.sheet);
-      if (!r.pass) failing[s.sheet.school_id] = [...new Set(r.violations.map((v) => v.rule))];
+      const r = historical(writerB[s.sheet.school_id].final.tagged, s.sheet);
+      if (r.length) failing[s.sheet.school_id] = [...new Set(r.map((v) => v.rule))];
     }
     expect(Object.keys(failing)).toHaveLength(14);
     // Michigan already failed in the spike (earnings label); the other 13 fail only the new opening-name rule.

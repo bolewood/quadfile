@@ -4,16 +4,22 @@
 // ranked signals and the fact sheet, tagging every number with its fact id.
 // Writer A, the fallback: the spike's deterministic clause composer
 // (tools/insights/spike/writer-a.ts), used when Writer B fails the checks or
-// the judge twice. Both only ever print display strings from the fact sheet.
+// the judge and the fallback is enabled (offline --no-llm runs; live runs ship
+// no paragraph instead, #634). Both only ever print display strings from the
+// fact sheet.
 
 import type { Fact, FactSheet, Signal } from "./fact_sheet.ts";
 import { isHeldForReview } from "./fact_sheet.ts";
-import type { Violation } from "./checks.ts";
+import { MAX_WORDS, type Violation } from "./checks.ts";
 import type { OpenRouterClient } from "./openrouter.ts";
 
 // ---------------------------------------------------------------- Writer B (LLM)
 
-export const SYSTEM_PROMPT = `You write one short paragraph for a college's page on a public site that shows each college's published numbers. Readers are parents, students and school counselors.
+/**
+ * The prompt as of 06fce655 (PRD 041 step 5, #631), kept verbatim so the #634
+ * blind comparison (compare_arms.ts, Arm A) runs exactly what shipped before.
+ */
+export const LEGACY_SYSTEM_PROMPT = `You write one short paragraph for a college's page on a public site that shows each college's published numbers. Readers are parents, students and school counselors.
 
 Write 60 to 120 words of plain, calm, everyday English about where this school has been heading. Cover the share of applicants admitted when the fact sheet has a change for it, then the most important other signals (they are ranked for you). Vary sentence length; no em dashes; no headline phrasing; no throat-clearing.
 
@@ -34,6 +40,41 @@ Hard rules. A draft that breaks any of them is thrown away.
 14. If combined_filing_note is set, include one sentence, with no numbers, saying the school's Common Data Set covers its campuses together. That sentence is the only one without a number.
 15. Describe SAT and ACT shares as shares of enrolled first-years who submitted scores, never in terms of admits.
 16. The first sentence names the school exactly as given in "school".
+
+Return only the paragraph, with the tags, and nothing else.`;
+
+/**
+ * #634 style rewrite. Rule numbers 1 to 16 keep their meaning (tests and
+ * review notes cite them); rules 3 to 8, 14 and the opening are rewritten,
+ * 17 to 20 are new. The blind read's polish (#634 follow-up): lead with a
+ * shift a family would notice, no bolted-on Scorecard sentence, and a
+ * combined-campus disclosure before the first CDS figure.
+ */
+export const SYSTEM_PROMPT = `You write one short paragraph for a college's page on a public site that shows each college's published numbers. Readers are parents, students and school counselors.
+
+Write 45 to 110 words, two to four crisp sentences, of plain, calm, everyday English about what stands out in where this school has been heading. Lead with the strongest substantive shift a family would notice: applications, acceptance rate, sticker price, need-based grant or the share of admitted students who enrolled. Among those, follow the ranked order; do not force the acceptance rate first. Do not open on a one- or two-point move in a minor figure (retention going from 98% to 97%, or the share submitting test scores going from 2% to 4%) when a clearer admissions or cost shift is in the ranked signals. When applications and the acceptance rate (or the enrolled share) moved over the same years, join them in the first sentence. Then add one or two more signals that matter. Two or three strong signals beat four: leave out a weak or unchanged figure rather than pad. Use the words people search for: "acceptance rate", "applications", "share of admitted students who enrolled". When two figures from the same source moved over the same years, connect them in one sentence ("applications rose 34% while the acceptance rate fell 7 points") without saying one caused the other. Vary sentence length; no em dashes; no headline phrasing; no throat-clearing.
+
+Hard rules. A draft that breaks any of them is thrown away.
+1. Use only numbers that appear in the fact sheet, exactly as displayed. Immediately after every number write the id of the fact it came from in braces, with no space: 24%{admit_rate}, 7{admit_rate} points, $79,800{sticker_price}, 34%{applicants}. Years are not tagged, but every year you print must belong to a fact you tag in the same sentence.
+2. Rates (any fact whose unit is "percent") change in points: "down 7 points". Never write a rate change as a percent. A percent change is only for counts and dollars, and only the change value given in the fact sheet.
+3. Name the metric in the same sentence as its number, in words from the fact's label or its everyday name: "acceptance rate" for admit_rate, "applications" for applicants, "share of admitted students who enrolled" for enrolled_share.
+4. Say "each year", "every year" or similar only for a fact whose "monotonic" is true.
+5. Do not write "nominal dollars" or "in nominal dollars" in the paragraph: the source line printed below it says once that every dollar figure is nominal. Never call a dollar figure inflation-adjusted, real or constant.
+6. A source line printed below the paragraph already lists every source and its full year span, so do not attribute every sentence: never write "per the Common Data Set for ..." or "according to the Common Data Set for ...". Name "Common Data Set" at most once, or not at all when the figures are plainly the school's own; name "IPEDS" when you introduce an IPEDS figure; College Scorecard follows rule 9. Any sentence that does name a source also gives that source's years. Never join sources with "over the same years", "meanwhile", "at the same time" or similar: their year spans differ.
+7. No approximate fractions or ratios ("about a third", "one in seven", "half", "3 in 10", "majority", "doubled"); use the rounded figures given.
+8. The average need-based grant always names who receives it, in natural words such as "need-based aid recipients" or "students receiving need-based aid" (say it once; no stock phrase), and never shares a sentence with sticker price.
+9. College Scorecard figures are levels, not trends. The same sentence that prints a Scorecard number must name "College Scorecard", its release year (for example "College Scorecard's 2022–23 release") and say the figures count only students who received federal aid; putting the caveat in the next sentence fails. Write "median earnings 10 years after entry" in full.
+10. Never use: yield, draw rate, Carnegie, struggling, elite, because, in response to, due to, as a result. Do not explain why anything changed, predict, rank or judge the school. Do not mention SAT or ACT score ranges.
+11. For a private college say "published sticker price" (never in-state or out-of-state); for a public college say "in-state sticker price" and "out-of-state sticker price".
+12. Every sentence carries at least one tagged number and the year it belongs to, so each sentence can be quoted alone. When you give a value, put it next to its own year; when you give two values for one fact, pair each with its own year.
+13. "Up", "rose", "increased" and similar only for a change whose direction is up; "down", "fell" and similar only when it is down; for an unchanged fact say it held or was the same. Never write "up 0%" or "down 0 points".
+14. If combined_filing_note is set, include one sentence, with no numbers, saying the school's Common Data Set covers its campuses together, and put it before any Common Data Set figure (as the opening sentence or ahead of the first CDS rate), so a combined-campus rate is never read as one campus's. That sentence is the only one without a number.
+15. Describe SAT and ACT shares as shares of enrolled first-years who submitted scores, never in terms of admits.
+16. The first sentence names the school exactly as given in "school".
+17. After the first sentence, use a natural short name or "the university" / "the college" instead of repeating the full name.
+18. Prefer signals that span the same years as the lead signal; switch to a different span only for a standout shift, and then give its own years.
+19. Never write "rose steadily" or "fell steadily", and never repeat one sentence pattern fact after fact ("X rose from A for Y1 to B for Y2. Z fell from ..."). Vary how each sentence is built.
+20. Do not end an admissions or cost paragraph with a detached College Scorecard sentence (net price or earnings). Use a Scorecard figure only when net_price or earnings_10yr is one of the top two ranked signals or it directly bears on the cost story you are telling; otherwise leave it out.
 
 Return only the paragraph, with the tags, and nothing else.`;
 
@@ -65,11 +106,16 @@ export function userPrompt(sheet: FactSheet, signals: readonly Signal[]): string
   return `Ranked signals, most important first:\n${ranked}\n\nFact sheet:\n${JSON.stringify(factView(sheet), null, 1)}`;
 }
 
-/** The retry carries the exact code-check violations and judge notes the first draft got. */
-export function retryPrompt(violations: readonly Violation[], judgeNotes: readonly string[]): string {
+/**
+ * The retry carries the exact code-check violations and judge notes the
+ * previous draft got, and (#634) the phrases it shared with another school's
+ * paragraph, so the rewrite avoids them.
+ */
+export function retryPrompt(violations: readonly Violation[], judgeNotes: readonly string[], distinctnessNotes: readonly string[] = []): string {
   const checks = violations.map((v) => `- ${v.rule}: ${v.detail}${v.sentence ? ` (in: "${v.sentence}")` : ""}`);
   const judge = judgeNotes.map((n) => `- judge: ${n}`);
-  return `The draft failed these checks:\n${[...checks, ...judge].join("\n")}\n\nRewrite the whole paragraph so it passes every rule. Return only the paragraph, with the tags.`;
+  const distinct = distinctnessNotes.map((n) => `- too similar to another school's paragraph: ${n}`);
+  return `The draft failed these checks:\n${[...checks, ...judge, ...distinct].join("\n")}\n\nRewrite the whole paragraph so it passes every rule${distinct.length ? " and is built differently from those phrases and sentence patterns" : ""}. Return only the paragraph, with the tags.`;
 }
 
 /** Models sometimes wrap the paragraph in quotes or a code fence; take the paragraph only. */
@@ -79,24 +125,34 @@ export function cleanDraft(text: string): string {
 
 export type LlmDraft = { tagged: string; model: string; usd: number | null };
 
+export type PreviousDraft = {
+  tagged: string;
+  violations: readonly Violation[];
+  judgeNotes: readonly string[];
+  /** #634: colliding phrases and sentence patterns from distinctness.ts. */
+  distinctnessNotes?: readonly string[];
+};
+
 /**
- * One Writer B call. `previous` (the first draft plus what it failed) turns
- * it into the single retry, as a multi-turn conversation.
+ * One Writer B call. `previous` (the last draft plus what it failed) turns
+ * it into a retry, as a multi-turn conversation. `systemPrompt` defaults to
+ * SYSTEM_PROMPT; compare_arms.ts passes LEGACY_SYSTEM_PROMPT for Arm A.
  */
 export async function writeWithLlm(
   client: OpenRouterClient,
   model: string,
   sheet: FactSheet,
   signals: readonly Signal[],
-  previous?: { tagged: string; violations: readonly Violation[]; judgeNotes: readonly string[] },
+  previous?: PreviousDraft,
+  systemPrompt: string = SYSTEM_PROMPT,
 ): Promise<LlmDraft> {
   const messages = [
-    { role: "system" as const, content: SYSTEM_PROMPT },
+    { role: "system" as const, content: systemPrompt },
     { role: "user" as const, content: userPrompt(sheet, signals) },
     ...(previous
       ? [
           { role: "assistant" as const, content: previous.tagged },
-          { role: "user" as const, content: retryPrompt(previous.violations, previous.judgeNotes) },
+          { role: "user" as const, content: retryPrompt(previous.violations, previous.judgeNotes, previous.distinctnessNotes ?? []) },
         ]
       : []),
   ];
@@ -232,7 +288,7 @@ export function namedOpener(sentence: string, name: string): string {
  * Writer A: the admit rate (when it has a change) plus the top-ranked
  * change/steady signals, four sentences at most, in a fixed reading order,
  * then the Scorecard levels if the paragraph is still short; trimmed from the
- * lowest-ranked sentence to stay within 120 words. Held facts are never said.
+ * lowest-ranked sentence to stay within MAX_WORDS (checks.ts). Held facts are never said.
  */
 export function clauseComposer(sheet: FactSheet, signals: readonly Signal[]): string {
   const facts = new Map(sheet.facts.map((f) => [f.id, f]));
@@ -249,12 +305,12 @@ export function clauseComposer(sheet: FactSheet, signals: readonly Signal[]): st
   const sc = scorecardSentence(facts);
   const assemble = () => {
     const body = ordered();
-    if (sc && wordCount([...body, sc, ...note].join(" ")) <= 120) body.push(sc);
+    if (sc && wordCount([...body, sc, ...note].join(" ")) <= MAX_WORDS) body.push(sc);
     if (body.length) body[0] = namedOpener(body[0], sheet.name);
     return [...body, ...note];
   };
   let sentences = assemble();
-  while (wordCount(sentences.join(" ")) > 120 && ranked.length > 1) {
+  while (wordCount(sentences.join(" ")) > MAX_WORDS && ranked.length > 1) {
     ranked.pop();
     sentences = assemble();
   }

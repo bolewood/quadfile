@@ -23,7 +23,39 @@ function Part({ part }: { part: LeadPart }) {
 export type ArchiveLeadInsight = {
   paragraph: string;
   sourceSummary?: string | null;
+  /** #634: the school's acceptance-rate page, linked from the paragraph's first "acceptance rate". */
+  acceptanceRateHref?: string | null;
 };
+
+/** #634: the one-line generation disclosure that follows the source summary. */
+export const INSIGHT_DISCLOSURE = "Generated from these figures and checked against them.";
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Link the first case-insensitive, whole-word occurrence of `phrase`, keeping
+ * the paragraph's own capitalization ("Acceptance rate" at a sentence start).
+ * Whole words only: "acceptance rates" is never split into a link plus "s".
+ */
+export function linkFirstPhraseInsensitive(text: string, phrase: string, href: string | null | undefined): LeadPart[] {
+  if (!href || !phrase) return [{ type: "text", text }];
+  const match = new RegExp(`\\b${escapeRegExp(phrase)}\\b`, "i").exec(text);
+  if (!match) return [{ type: "text", text }];
+  const at = match.index;
+  const end = at + match[0].length;
+  const parts: LeadPart[] = [];
+  if (at > 0) parts.push({ type: "text", text: text.slice(0, at) });
+  parts.push({ type: "link", href, text: match[0] });
+  const rest = text.slice(end);
+  if (rest) parts.push({ type: "text", text: rest });
+  return parts;
+}
+
+/** "Based on CDS 2022–23 to 2025–26" → "Based on CDS 2022–23 to 2025–26. Generated from …"; no double period. */
+export function insightSourceLine(sourceSummary: string | null | undefined): string {
+  const summary = sourceSummary?.trim().replace(/\.+$/, "") ?? "";
+  return summary ? `${summary}. ${INSIGHT_DISCLOSURE}` : INSIGHT_DISCLOSURE;
+}
 
 function Parts({ parts }: { parts: LeadPart[] }) {
   return (
@@ -52,7 +84,7 @@ export function ArchiveLead({
   showHeading?: boolean;
 }) {
   const paragraph = insight?.paragraph?.trim() || null;
-  const sourceSummary = paragraph ? insight?.sourceSummary?.trim() || null : null;
+  const sourceLine = paragraph ? insightSourceLine(insight?.sourceSummary) : null;
   if (!lead && !paragraph) return null;
   const utility = lead?.utility ?? [];
   return (
@@ -60,10 +92,14 @@ export function ArchiveLead({
       {lead && showHeading && (
         <h2 className="cd-archive-lead__heading">{lead.heading}</h2>
       )}
-      {paragraph && <p data-testid="school-insight">{paragraph}</p>}
-      {sourceSummary && (
+      {paragraph && (
+        <p data-testid="school-insight">
+          <Parts parts={linkFirstPhraseInsensitive(paragraph, "acceptance rate", insight?.acceptanceRateHref)} />
+        </p>
+      )}
+      {sourceLine && (
         <p className="cd-archive-lead__meta" data-testid="school-insight-sources">
-          {sourceSummary}
+          {sourceLine}
         </p>
       )}
       {lead?.paragraphs.map((parts, i) => (
