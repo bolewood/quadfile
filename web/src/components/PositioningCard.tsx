@@ -19,8 +19,12 @@ function formatScore(value: number | null): string {
   return value == null ? "-" : value.toLocaleString();
 }
 
+function testNameOf(label: string): string {
+  return label.split(" ")[0] ?? "Test";
+}
+
 function submitRateCaption(label: string, submitRate: number | null): string {
-  const testName = label.split(" ")[0] ?? "Test";
+  const testName = testNameOf(label);
   return submitRate == null
     ? "SUBMIT RATE NOT REPORTED"
     : `${formatPercent(submitRate)} OF ENROLLED FIRST-YEARS SUBMITTED ${testName} SCORES`;
@@ -52,7 +56,13 @@ function RangeStrip({
     <div className="positioning-range">
       <div className="positioning-range__head">
         <span>{label}</span>
-        <span>{hasRange ? "Middle 50% of score submitters" : "Not reported"}</span>
+        <span>
+          {hasRange
+            ? "Middle 50% of score submitters"
+            : submitRate != null
+              ? "Composite not reported"
+              : "Not reported"}
+        </span>
       </div>
       {hasRange && (
         <>
@@ -76,6 +86,12 @@ function RangeStrip({
           <>
             § {submitRateCaption(label, submitRate)} · {year} CDS ·{" "}
             <Link href="/methodology/positioning">METHOD →</Link>
+          </>
+        ) : submitRate != null ? (
+          // A submit rate with no composite range reads as a contradiction
+          // beside "SAT SUBMIT 79%" unless the caption says which part is missing.
+          <>
+            {`§ ${formatPercent(submitRate)} SUBMITTED ${testNameOf(label)} SCORES · COMBINED COMPOSITE NOT REPORTED IN THIS CDS YEAR`}
           </>
         ) : (
           <>§ {label} NOT REPORTED IN THIS CDS YEAR</>

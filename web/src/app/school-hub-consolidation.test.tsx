@@ -1,0 +1,375 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { fullSchool } from "@/lib/__fixtures__/trend-row-fixtures";
+import type { SchoolYearFacts } from "@/lib/school-summary";
+import type { AdmissionStrategySchool } from "@/lib/admission-strategy";
+import type { SchoolAcademicProfile } from "@/lib/positioning";
+import type { ScorecardSummary, SchoolFactUnifiedRow } from "@/lib/types";
+import { FederalBaselineTable } from "@/components/FederalBaselineTable";
+import { OutcomesSection } from "@/components/OutcomesSection";
+import { AdmissionStrategyCard } from "@/components/AdmissionStrategyCard";
+import { PositioningCard } from "@/components/PositioningCard";
+
+// Issue #631: the school hub repeated the same figures in several sections.
+// These tests pin the consolidation: federal tables behind a closed disclosure,
+// outcome tiles the band already shows dropped (only when the band shows them),
+// the admission card condensed when it has no ED lane or wait-list counts, and
+// a submit rate beside a missing composite explained.
+
+const mocks = vi.hoisted(() => ({
+  trendRows: [] as unknown[],
+  scorecard: null as unknown,
+  federalFacts: [] as unknown[],
+}));
+
+const latestFacts: SchoolYearFacts = {
+  document_id: "doc-2025",
+  school_id: "example-college",
+  ipeds_id: "100001",
+  canonical_year: "2025-26",
+  sub_institutional: null,
+  yearStart: 2025,
+  dataQualityFlag: null,
+  applied: 52_000,
+  admitted: 12_480,
+  enrolledFirstYear: 3_744,
+  acceptanceRate: null,
+  satCompositeP25: 1350,
+  satCompositeP75: 1520,
+  actCompositeP25: 31,
+  actCompositeP75: 34,
+  edApplicants: null,
+  edAdmitted: null,
+  waitListOffered: null,
+  waitListAccepted: null,
+  waitListAdmitted: null,
+};
+
+vi.mock("@/lib/queries", () => ({
+  fetchCanonicalSchoolId: vi.fn(async () => "example-college"),
+  fetchSchoolDocuments: vi.fn(async () => [
+    {
+      document_id: "doc-2025",
+      school_id: "example-college",
+      school_name: "Example College",
+      ipeds_id: "100001",
+      canonical_year: "2025-26",
+      extraction_status: "extracted",
+      extracted_at: "2026-11-15T10:00:00Z",
+      discovered_at: "2026-10-01T00:00:00Z",
+      source_modification_date: null,
+      sub_institutional: null,
+      source_storage_path: null,
+    },
+  ]),
+  fetchScorecardByIpedsId: vi.fn(async () => mocks.scorecard),
+  fetchInstitutionCoverage: vi.fn(async () => null),
+  fetchBrowserRowBySchoolId: vi.fn(async () => null),
+  fetchAvgGpaBySchoolId: vi.fn(async () => null),
+  fetchAdmissionStrategyBySchoolId: vi.fn(async () => null),
+  fetchMeritProfileBySchoolId: vi.fn(async () => null),
+  fetchChangeEventsBySchoolId: vi.fn(async () => []),
+  fetchSchoolFederalFacts: vi.fn(async () => mocks.federalFacts),
+  fetchFsaNonpaymentBySchoolId: vi.fn(async () => null),
+  fetchSchoolBrandColors: vi.fn(async () => null),
+  fetchSchoolYearFacts: vi.fn(async () => [latestFacts]),
+  fetchExtract: vi.fn(async () => null),
+  fetchSchoolTrendYears: vi.fn(async () => mocks.trendRows),
+  fetchSchoolInsight: vi.fn(async () => null),
+}));
+
+vi.mock("@/lib/acceptance-history-data", () => ({
+  fetchAcceptancePageServed: vi.fn(async () => false),
+  fetchEarlyDecisionPageServed: vi.fn(async () => false),
+  fetchGpaPageServed: vi.fn(async () => false),
+  gatedYearFacts: vi.fn(async (facts: SchoolYearFacts | null) => facts),
+}));
+
+vi.mock("@/lib/scholarships-data", () => ({
+  fetchScholarshipsBySchoolId: vi.fn(async () => ({ programs: [], names: {} })),
+}));
+
+vi.mock("next/navigation", () => ({ permanentRedirect: vi.fn(), notFound: vi.fn() }));
+
+import SchoolPage from "./schools/[school_id]/page";
+
+function federalFact(field_key: string, numeric: number): SchoolFactUnifiedRow {
+  return {
+    ipeds_id: "100001",
+    school_id: "example-college",
+    school_name: "Example College",
+    city: null,
+    state: null,
+    in_scope: true,
+    collection_year: "2024-25",
+    data_year: 2024,
+    field_key,
+    field_label: field_key,
+    display_value: String(numeric),
+    value_numeric: numeric,
+    value_text: null,
+    value_label: null,
+    unit: "usd",
+    cohort: null,
+    population: null,
+    source_layer: "ipeds",
+    source_table: "IC2024",
+    source_variable: field_key.toUpperCase(),
+    source_title: "IPEDS",
+    release_type: "final",
+    imputation_flag: null,
+    imputation_label: null,
+    quality_flag: "reported",
+    definition_alignment: "near",
+    definition_note: null,
+    display_group: "Costs",
+    created_at: "2026-06-01T00:00:00Z",
+  } as SchoolFactUnifiedRow;
+}
+
+const FACTS = [
+  federalFact("total_price_in_state_on_campus", 30_005),
+  federalFact("total_price_out_of_state_on_campus", 60_505),
+];
+
+const SCORECARD = {
+  ipeds_id: "100001",
+  school_name: "Example College",
+  scorecard_data_year: "2022-23",
+  refreshed_at: "2026-11-01T00:00:00Z",
+  avg_net_price: 21_500,
+  earnings_10yr_median: 81_000,
+  earnings_10yr_p25: 52_000,
+  earnings_10yr_p75: 120_000,
+  graduation_rate_6yr: 0.91,
+  median_debt_completers: 15_000,
+  retention_rate_ft: 0.97,
+  graduation_rate_4yr: 0.85,
+} as unknown as ScorecardSummary;
+
+async function renderHub(): Promise<string> {
+  const element = await SchoolPage({ params: Promise.resolve({ school_id: "example-college" }) });
+  return renderToStaticMarkup(element);
+}
+
+/** The federal-outcomes headline band (OutcomesBand) only. */
+function outcomesBand(html: string): string {
+  const start = html.indexOf('class="rule-2 outcomes-band"');
+  return start < 0 ? "" : html.slice(start, html.indexOf("</section>", start));
+}
+
+function completionStrip(html: string): string {
+  const start = html.indexOf("Completion and retention");
+  return start < 0 ? "" : html.slice(start, html.indexOf("</section>", start));
+}
+
+describe("FederalBaselineTable collapsible", () => {
+  it("wraps the tables in a closed disclosure that names the fact count and release", () => {
+    const html = renderToStaticMarkup(<FederalBaselineTable facts={FACTS} collapsible />);
+    expect(html).toContain('<details data-testid="federal-baseline-details">');
+    expect(html).not.toMatch(/<details[^>]* open/);
+    expect(html).toContain("Show federal baseline (2 IPEDS facts · Final 2024-25 release, data year 2024)");
+    // Header stays outside the disclosure; tables stay in the server HTML.
+    expect(html.indexOf("Source-labeled federal facts")).toBeLessThan(html.indexOf("<details"));
+    expect(html.indexOf("<table")).toBeGreaterThan(html.indexOf("<summary"));
+  });
+
+  it("stays open by default (directory-only pages)", () => {
+    const html = renderToStaticMarkup(<FederalBaselineTable facts={FACTS} compact />);
+    expect(html).not.toContain("<details");
+    expect(html).toContain("<table");
+  });
+});
+
+describe("OutcomesSection omitBandKeys", () => {
+  it("keeps every tile without omitBandKeys", () => {
+    const html = renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} />);
+    const band = outcomesBand(html);
+    for (const label of ["Median earnings", "Graduation rate", "Average net price", "Median debt at grad."]) {
+      expect(band).toContain(label);
+    }
+    expect(completionStrip(html)).toContain("Retention");
+  });
+
+  it("drops only the tiles whose band keys are listed", () => {
+    const html = renderToStaticMarkup(
+      <OutcomesSection scorecard={SCORECARD} omitBandKeys={["earnings", "net_price", "retention"]} />,
+    );
+    const band = outcomesBand(html);
+    expect(band).not.toContain("Median earnings");
+    expect(band).not.toContain("Average net price");
+    expect(band).toContain("Graduation rate");
+    expect(band).toContain("Median debt at grad.");
+    const strip = completionStrip(html);
+    expect(strip).not.toContain("Retention");
+    expect(strip).toContain("4-yr grad");
+    expect(strip).toContain("6-yr grad");
+    // The breakdown widgets stay.
+    expect(html).toContain("Earnings distribution");
+  });
+
+  it("keeps median earnings when the band shows net price but not earnings", () => {
+    const band = outcomesBand(renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} omitBandKeys={["net_price"]} />));
+    expect(band).toContain("Median earnings");
+    expect(band).not.toContain("Average net price");
+  });
+});
+
+function strategySchool(overrides: Partial<AdmissionStrategySchool> = {}): AdmissionStrategySchool {
+  return {
+    schoolId: "harvard",
+    schoolName: "Harvard University",
+    cdsYear: "2024-25",
+    archiveUrl: null,
+    dataQualityFlag: null,
+    applied: 54_000,
+    admitted: 1_970,
+    enrolledFirstYear: 1_650,
+    acceptanceRate: 0.036,
+    yieldRate: 0.84,
+    edOffered: false,
+    edApplicants: null,
+    edAdmitted: null,
+    edHasSecondDeadline: null,
+    eaOffered: true,
+    eaRestrictive: true,
+    waitListPolicy: true,
+    waitListOffered: null,
+    waitListAccepted: null,
+    waitListAdmitted: null,
+    firstGenFactor: null,
+    legacyFactor: null,
+    geographyFactor: null,
+    stateResidencyFactor: null,
+    demonstratedInterestFactor: null,
+    appFeeAmount: null,
+    appFeeWaiverOffered: null,
+    quality: null,
+    ...overrides,
+  };
+}
+
+describe("AdmissionStrategyCard condensed", () => {
+  it("collapses to a one-line strip with no ED lane, no wait-list counts and no detail panels", () => {
+    const html = renderToStaticMarkup(<AdmissionStrategyCard school={strategySchool()} sourceHref={null} />);
+    expect(html).toContain('data-testid="admission-strategy-compact"');
+    expect(html).toContain("Restrictive Early Action offered");
+    expect(html).toContain("Wait list used; counts not reported in this CDS year.");
+    expect(html).toContain("Overall yield: 84%.");
+    expect(html).not.toContain("Adjusted admission flow");
+    expect(html).not.toContain("Exact admission data");
+    expect(html).not.toContain("Wait list attrition");
+    expect(html).not.toContain("n/a");
+  });
+
+  it("keeps factor and fee panels under a one-line summary when they have data", () => {
+    const html = renderToStaticMarkup(
+      <AdmissionStrategyCard
+        school={strategySchool({ legacyFactor: "Considered", firstGenFactor: "Important", appFeeAmount: 85 })}
+        sourceHref={null}
+      />,
+    );
+    expect(html).not.toContain("admission-strategy-compact");
+    expect(html).toContain('data-testid="admission-strategy-condensed-note"');
+    expect(html).toContain("Factors this school weighs");
+    expect(html).toContain("Application fee: $85.");
+    expect(html).not.toContain("Adjusted admission flow");
+    expect(html).not.toContain("Wait list attrition");
+  });
+
+  it("keeps the full flow and wait list when wait-list counts are reported", () => {
+    const html = renderToStaticMarkup(
+      <AdmissionStrategyCard
+        school={strategySchool({ waitListOffered: 1_000, waitListAccepted: 700, waitListAdmitted: 20 })}
+        sourceHref={null}
+      />,
+    );
+    expect(html).not.toContain("admission-strategy-condensed-note");
+    expect(html).toContain("Adjusted admission flow");
+    expect(html).toContain("Wait list attrition");
+  });
+
+  it("keeps the ED flow untouched when the school reports Early Decision", () => {
+    const html = renderToStaticMarkup(
+      <AdmissionStrategyCard
+        school={strategySchool({ edOffered: true, edApplicants: 5_000, edAdmitted: 800, eaOffered: false, waitListPolicy: null })}
+        sourceHref={null}
+      />,
+    );
+    expect(html).not.toContain("admission-strategy-condensed-note");
+    expect(html).toContain("Adjusted admission flow");
+    expect(html).toContain("Early Decision");
+    expect(html).toContain("ED admit-rate multiple");
+  });
+});
+
+function profile(overrides: Partial<SchoolAcademicProfile> = {}): SchoolAcademicProfile {
+  return {
+    schoolId: "harvard",
+    schoolName: "Harvard University",
+    cdsYear: "2024-25",
+    acceptanceRate: 0.036,
+    satSubmitRate: 0.79,
+    actSubmitRate: 0.21,
+    satCompositeP25: null,
+    satCompositeP50: null,
+    satCompositeP75: null,
+    actCompositeP25: 34,
+    actCompositeP50: 35,
+    actCompositeP75: 36,
+    avgHsGpa: null,
+    hsGpaSubmitRate: null,
+    dataQualityFlag: null,
+    ...overrides,
+  };
+}
+
+describe("PositioningCard missing composite", () => {
+  it("explains a submit rate beside a missing composite", () => {
+    const html = renderToStaticMarkup(<PositioningCard school={profile()} sourceHref={null} />);
+    expect(html).toContain("Composite not reported");
+    expect(html).toContain("§ 79% SUBMITTED SAT SCORES · COMBINED COMPOSITE NOT REPORTED IN THIS CDS YEAR");
+    expect(html).not.toContain("§ SAT composite NOT REPORTED IN THIS CDS YEAR");
+  });
+
+  it("keeps the plain caption when no submit rate is reported", () => {
+    const html = renderToStaticMarkup(<PositioningCard school={profile({ satSubmitRate: null })} sourceHref={null} />);
+    expect(html).toContain("§ SAT composite NOT REPORTED IN THIS CDS YEAR");
+    expect(html).not.toContain("Composite not reported");
+  });
+});
+
+describe("school hub consolidation", () => {
+  beforeEach(() => {
+    mocks.trendRows = [];
+    mocks.scorecard = SCORECARD;
+    mocks.federalFacts = FACTS;
+  });
+
+  it("collapses the federal baseline on a CDS hub", async () => {
+    const html = await renderHub();
+    expect(html).toContain('data-testid="federal-baseline-details"');
+    expect(html).toContain("Show federal baseline (2 IPEDS facts");
+  });
+
+  it("drops outcome tiles the fallback band already shows", async () => {
+    const html = await renderHub();
+    const band = html.slice(html.indexOf('data-testid="metric-band"'));
+    expect(band).toContain('data-band-key="earnings"');
+    expect(band).toContain('data-band-key="net_price"');
+    const outcomes = outcomesBand(html);
+    expect(outcomes).toContain("Graduation rate");
+    expect(outcomes).not.toContain("Median earnings");
+    expect(outcomes).not.toContain("Average net price");
+  });
+
+  it("keeps median earnings in outcomes when a full band drops it (PRD 041 D2)", async () => {
+    mocks.trendRows = fullSchool();
+    const html = await renderHub();
+    const bandStart = html.indexOf('data-testid="metric-band"');
+    const band = html.slice(bandStart, html.indexOf("</section>", bandStart));
+    expect(band.match(/data-band-key=/g)).toHaveLength(8);
+    expect(band).not.toContain('data-band-key="earnings"');
+    expect(outcomesBand(html)).toContain("Median earnings");
+  });
+});

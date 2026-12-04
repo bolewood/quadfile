@@ -1,6 +1,7 @@
 import type { ScorecardSummary } from "@/lib/types";
 import type { FsaNonpaymentCurrent } from "@/lib/types";
 import { formatCurrency, formatPercent } from "@/lib/format";
+import type { BandCellKey } from "@/lib/metric-band";
 
 function Kpi({
   label,
@@ -60,17 +61,23 @@ function nonpaymentHint(row: FsaNonpaymentCurrent): string {
 }
 
 // Compact headline for federal outcomes. Null fields drop out. Render when
-// Scorecard or a current FSA nonpayment row exists.
+// Scorecard or a current FSA nonpayment row exists. `omitBandKeys` lists the
+// metric-band cells already shown above on the hub; earnings and net price drop
+// out here only when the band actually carries them (the band drops earnings
+// first when it is full, PRD 041 D2).
 export function OutcomesBand({
   scorecard,
   nonpayment,
+  omitBandKeys,
 }: {
   scorecard?: ScorecardSummary | null;
   nonpayment?: FsaNonpaymentCurrent | null;
+  omitBandKeys?: readonly BandCellKey[];
 }) {
+  const inBand = (key: BandCellKey) => omitBandKeys?.includes(key) ?? false;
   const cards: { label: string; value: string; hint?: string; sourceTag: string }[] = [];
 
-  if (scorecard?.earnings_10yr_median != null) {
+  if (scorecard?.earnings_10yr_median != null && !inBand("earnings")) {
     cards.push({
       label: "Median earnings",
       value: formatCurrency(scorecard.earnings_10yr_median),
@@ -86,7 +93,7 @@ export function OutcomesBand({
       sourceTag: "SCORECARD",
     });
   }
-  if (scorecard?.avg_net_price != null) {
+  if (scorecard?.avg_net_price != null && !inBand("net_price")) {
     cards.push({
       label: "Average net price",
       value: formatCurrency(scorecard.avg_net_price),

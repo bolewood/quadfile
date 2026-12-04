@@ -584,10 +584,14 @@ export default async function SchoolDetailPage({ params }: {
 
       <WhatChangedCard events={changeEvents} />
 
-      <FederalBaselineTable facts={federalFacts} />
+      <FederalBaselineTable facts={federalFacts} collapsible />
 
       {scorecard || nonpayment ? (
-        <OutcomesSection scorecard={scorecard} nonpayment={nonpayment} />
+        <OutcomesSection
+          scorecard={scorecard}
+          nonpayment={nonpayment}
+          omitBandKeys={bandCells.map((cell) => cell.key)}
+        />
       ) : ipedsId ? (
         <p
           className="mono"
