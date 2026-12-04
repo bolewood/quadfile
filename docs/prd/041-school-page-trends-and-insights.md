@@ -1,296 +1,316 @@
 # PRD 041: School page trends and five-year insights
 
-**Status:** Draft (2026-12-04). Nothing built.
+**Status:** Draft rev 2 (2026-12-04), revised after red-team review against the repo. Nothing built.
 **Created:** 2026-12-04
 **Author:** Anthony Showalter (with Claude)
-**Related:** [PRD 019](019-cds-change-intelligence.md) (change intelligence and the operator review workflow), [PRD 023](023-admission-visualization-upgrades.md) (admission visuals; its Phase 3 trend strip is not built), [PRD 027](027-endowment-financial-health.md) (endowment health facts), [PRD 035](035-calibrated-information-density.md) (information density, hub ribbon sparklines), [design system](../../web/DESIGN_SYSTEM.md), [voice](../../web/VOICE.md)
+**Related:** [PRD 019](019-cds-change-intelligence.md) (change intelligence), [PRD 023](023-admission-visualization-upgrades.md) (admission visuals; Phase 3 trend strip not built), [PRD 027](027-endowment-financial-health.md) (endowment health; Phase 2 view not built), [PRD 031](031-school-stat-pages.md) (gated acceptance history), [PRD 035](035-calibrated-information-density.md) (hub ribbon), [PRD 040](040-data-quality-page.md) (data-quality snapshot), [ADR 0008](../decisions/) (takedowns), [ADR 0009](../decisions/0009-derived-dataset-cc-by.md) (data license), [design system](../../web/DESIGN_SYSTEM.md), [voice](../../web/VOICE.md)
 
 ---
 
+## What changed in rev 2
+
+Rev 1 was red-teamed against migrations, loaders, web code and earlier PRDs.
+Changes:
+
+- **Metrics narrowed to series that actually have history.** `scorecard_summary`
+  is one snapshot per school (`ipeds_id` primary key), and `ipeds_facts` does
+  not map IPEDS average net price. Net price and Scorecard earnings are now
+  level-only comparisons, not trends. Cost trends use IPEDS sticker price and
+  CDS H.211 average need-based grant.
+- **Endowment draw is gated on PRD 027 Phase 2.** Raw Part H rows load
+  verbatim, about 15% of FY2020–21 filers report the opposite sign, and the
+  normalized `school_endowment_health` view was never built. Only FASB private
+  filers (form F2) are loaded; GASB publics (F1A) have no draw data. The 7%
+  line is never framed as a federal flag (PRD 027's UPMIFA rule).
+- **One gated number everywhere.** Trend data reuses the C1 gate
+  (`c1-hub-gate.ts`) and PRD 031 history (`acceptance-history-data.ts`) through
+  a shared materialized projection, not a new unmaterialized SQL view.
+- **No duplicate metrics above the fold.** `SchoolFactRibbon` and the trend
+  strip merge into one metric band; full charts move below the documents
+  ledger.
+- **Voice and SEO contracts kept.** Hub copy stays in the product voice layer
+  (no "yield" or "draw rate"), and `hubMetadataDescription` keeps its
+  "{School} Common Data Set" lead.
+- **Correct API.** `/api/schools/{school_id}/facts`, not the deprecated
+  `/api/facts/{school_id}`.
+- **Realistic scope.** A few hundred CDS schools with 3+ consecutive years, not
+  "thousands." IPEDS-only pages are `noindex` and out of v1.
+- **Writer decided by the spike.** The spike compares an LLM writer with a
+  deterministic clause composer on the same fact sheets.
+
 ## Summary
 
-The school hub page (`/schools/[school_id]`) should answer "what is this
-school's story over the last five years?" in one screen. Today it answers
-"which files do you have?" This PRD adds three things above the documents
-ledger:
+The school hub page (`/schools/[school_id]`) should show where a school has
+been heading over the last several years, not only which files exist. This
+PRD adds:
 
-1. **A five-year insight paragraph** written by a model from computed facts,
-   checked by a second model, and regenerated once per new CDS release.
-2. **A sparkline strip** of about eight headline metrics, each with its latest
-   value and five-year change.
-3. **A small set of trend charts** for admissions, cost and aid, and financial
-   health.
+1. **A unified metric band** that replaces `SchoolFactRibbon`: each cell shows
+   the latest value, and where real history exists, a sparkline and the change
+   over its own source's years.
+2. **A short multi-year summary paragraph** above the documents ledger,
+   generated from computed facts and regenerated when a school publishes a new
+   CDS. It ships only if the spike and hand review show it reads as real,
+   distinct analysis.
+3. **Trend charts below the ledger** for admissions, cost and aid, and (for
+   private colleges, once PRD 027 Phase 2 exists) endowment spending.
 
-Every number on the page, including every number in the paragraph, traces to
-a CDS, IPEDS or College Scorecard value already in the database.
+Every number traces to a gated value already in the database, and each source
+is labeled with its own year range.
 
 ## Problem
 
-The hub page lists each year's CDS file and shows the latest year's facts. The
-multi-year data already exists, but a reader has to open several year pages
-and compare them by hand to see a trend.
+The hub page lists each year's CDS file and shows the latest facts. Multi-year
+CDS and IPEDS data already exist for many schools, but a reader has to open
+several year pages to see a trend.
 
-- **Readers miss the story.** A family cannot tell whether a school is getting
-  more selective, more expensive or financially weaker.
-- **The pieces are scattered.** Admissions history lives in CDS extracts,
-  endowment draw in IPEDS Finance Part H (FY2020 to FY2024), and earnings in
-  Scorecard. No surface puts them side by side.
-- **Hub pages read alike.** Thousands of pages share one template and differ
-  mostly in numbers, which limits search value.
+- **Readers miss the direction.** A family cannot tell whether a school is
+  getting more selective or more expensive.
+- **The pieces are scattered.** Admissions history is in CDS extracts and PRD
+  031's gated history; sticker price and aid history in IPEDS; endowment detail
+  in raw IPEDS Finance Part H.
+- **Hub pages carry little unique prose.** The `ArchiveLead` is useful but
+  similar across schools.
 
 ## Goals and non-goals
 
 **Goals**
 
-- A reader understands a school's five-year direction in under 30 seconds.
-- Each school gets its own paragraph: Harvard's should read nothing like
-  Earlham's, because their data says different things.
-- The paragraph covers admissions, cost and aid, financial health and
-  outcomes, and leads with whatever moved most.
-- Zero unsupported claims. Every number and comparison in the paragraph is
-  checked against the fact list before it ships.
-- Hub pages become distinct, citable pages for search engines and AI answer
-  engines.
+- A reader sees a school's multi-year direction in under 30 seconds without
+  scrolling past the documents ledger to find it.
+- Every number shown matches the same gated number used elsewhere on the site.
+- If the paragraph ships, each school's reads as its own: Harvard's should not
+  read like Earlham's.
+- Zero unsupported claims in generated text.
 
 **Non-goals**
 
-- Rankings, grades or "buy/avoid" verdicts on schools.
-- Predictions about future admit rates or finances.
-- Explaining *why* something changed (policy, leadership, strategy). The
-  paragraph reports what the data shows.
-- Live, on-request generation. Text is generated in batch and served as static
-  content.
+- Rankings, grades or verdicts on schools.
+- Predictions, or explanations of *why* something changed.
+- Trends for metrics without stored history (net price, Scorecard earnings).
+- Paragraphs for IPEDS-only (`noindex`) schools in v1.
+- Live, on-request generation.
 
 ## Users and use cases
 
 | Reader | What they want from the hub | What this adds |
 | --- | --- | --- |
-| Families and students | Is this school getting harder to get into or more expensive? | Admit-rate and net-price trends, plain-English paragraph |
-| School counselors | Quick context before advising on a list | Five-year direction across many schools at a glance |
-| IR offices | How their published numbers are presented | Source links on every value; a reason to keep CDS current |
-| Journalists and researchers | Notable shifts worth a story | Cross-source signals (admissions vs. endowment vs. earnings) |
-| Search and AI answer engines | Quotable, dated, sourced facts | Plain sentences with years and sources, structured data |
+| Families and students | Is this school getting harder to get into or more expensive? | Admit-rate and sticker-price trends in plain English |
+| School counselors | Quick context before advising on a list | Multi-year direction at a glance |
+| IR offices | How their published numbers are presented | Same gated numbers everywhere, source links, `/feedback` |
+| Journalists and researchers | Notable shifts worth a story | Peer-relative signals, labeled sources |
+| Search and AI answer engines | Quotable, dated, sourced facts | Plain sentences with years and sources |
 
 ## Page layout
 
-The new blocks sit between the existing header and the documents ledger, in
-this order from top to bottom:
+Top to bottom:
 
-1. **Header** (existing): name, glyph, brand colors, share button,
-   `SchoolFactRibbon`.
-2. **Five-year story** (new): the insight paragraph, a "Based on CDS 2021–22
-   to 2025–26, IPEDS and College Scorecard" line, and a generated date. Hidden
-   when no approved paragraph exists.
-3. **Trend strip** (new): eight sparkline tiles in a 4×2 grid on desktop and a
-   2×4 grid on mobile.
-4. **Trend charts** (new): three charts in tabs or stacked sections, collapsed
-   below the fold on mobile.
-5. **What changed** (existing `WhatChangedCard`, PRD 019): stays as the
-   year-over-year detail.
-6. **Documents ledger and existing cards** (unchanged).
+1. **Header** (existing): name, glyph, colors, share button.
+2. **Lead** (existing `ArchiveLead`), followed directly by the **summary
+   paragraph** when one is approved, so the page has one prose block, not two.
+3. **Unified metric band** (replaces `SchoolFactRibbon`): one cell per metric,
+   no metric shown twice.
+4. **Documents ledger** (existing, position preserved near the top).
+5. **Trend charts** (new), then `WhatChangedCard` and existing cards.
 
-The ribbon's 3-year sparklines from PRD 035 move into the new strip so the
-page does not show two sets of sparklines.
+## Metric band
 
-## Charts and sparklines
+Each cell shows the metric in plain words, its latest value with year and
+source, and, where history exists, a sparkline plus the change over that
+source's own years. Rates show change in percentage points ("down 9 points
+since fall 2022"), never as a percent change.
 
-**Sparkline tiles.** Each tile shows the metric name, its latest value with
-year, a five-year sparkline, and the change over the window ("−9 pts since
-2021–22"). Tiles link to the year page or the source section.
+| Cell (plain-English label) | Source | Trend in v1? | Notes |
+| --- | --- | --- | --- |
+| Share of applicants admitted | CDS C1 via `c1-hub-gate.ts` | Yes | PRD 031 gated history |
+| Share of admitted students who enrolled | CDS C1, same gate | Yes | Not labeled "yield" on the hub |
+| Applicants | CDS C1, same gate | Yes | Count |
+| Share submitting SAT / ACT | CDS C.901, C.902 | Yes | Shown separately; never summed (dual submitters) |
+| First-year students who return | CDS B22, else IPEDS | Yes, after B22 gate | Line breaks on a source switch |
+| Sticker price | IPEDS `total_price_in_state_on_campus` / `out_of_state` | Yes | Nominal dollars; IPEDS year labeled |
+| Average need-based grant | CDS H.211 | Yes, after H gate | |
+| Average net price | Scorecard | No (level only) | Scorecard release named |
+| Median earnings 10 years after entry | Scorecard | No (level only) | Federal-aid recipients; release named |
 
-| Tile | Source | Notes |
-| --- | --- | --- |
-| Applicants | CDS C1 | Count |
-| Admit rate | CDS C1 | Admits ÷ applicants |
-| Yield | CDS C1 | Enrolled ÷ admits |
-| SAT/ACT submit rate | CDS C9 | Test-optional signal |
-| Average net price | Scorecard / IPEDS | Labeled with source and vintage |
-| First-year retention | CDS B22, else IPEDS | Source shown on tile |
-| Endowment draw rate | IPEDS Finance Part H | FASB filers only, FY2020 on |
-| Median earnings, 10 yr | Scorecard | Vintage noted; federal-aid recipients only |
+**Rules.**
 
-**Trend charts.**
-
-1. **Admissions funnel over time:** applicants, admits and enrolled as lines on
-   a log or indexed scale, with admit rate and yield on a secondary panel.
-   Reuses PRD 023 Phase 3 data (`school_admission_strategy_years`), which this
-   PRD would build.
-2. **Cost and aid:** sticker cost of attendance next to average net price and
-   average need-based grant, in nominal dollars with an inflation-adjusted
-   toggle.
-3. **Financial health:** endowment value and draw rate by fiscal year, with the
-   5% and 7% draw lines marked (matching the endowment draw-rate recipe).
-
-**Rules for gaps.**
-
-- A tile needs at least three of the five years to show a sparkline; otherwise
-  it shows the latest value only.
-- Missing years render as breaks in the line, never as interpolated values.
-- A change in source or definition between years (for example, retention
-  switching from CDS to IPEDS) breaks the line and adds a note.
-- Values flagged by extraction QA are excluded from charts and from the
+- A sparkline needs at least three QA-passing years; otherwise the cell shows
+  the latest value only.
+- Missing years break the line; nothing is interpolated.
+- A source or definition change (CDS template change, CDS to IPEDS) breaks the
+  line and adds a note.
+- Combined-campus and sub-institutional filings (`campus-filings.ts`) and
+  administrative-unit suppression follow the existing hub rules.
+- Values suppressed by any gate are excluded from cells, charts and the
   paragraph.
 
-## Five-year insight paragraph
+## Trend charts
 
-One paragraph of 90 to 140 words per school, regenerated each time that school
-publishes a new CDS. Code decides what is true and what matters; the model
-only writes it up, and a second pass checks it.
+Below the documents ledger:
+
+1. **Admissions over time:** applicants, admits and enrolled (indexed or log
+   scale), with admit rate and the enrolled share on a second panel. Builds the
+   PRD 023 Phase 3 data from the shared projection.
+2. **Cost and aid:** IPEDS sticker price next to CDS average need-based grant.
+   Nominal dollars by default; an inflation-adjusted toggle names its deflator
+   (CPI-U) and base year.
+3. **Endowment spending (private colleges only):** shown only after PRD 027
+   Phase 2 (`school_endowment_health`, sign-normalized) ships. Any threshold
+   line follows PRD 027's UPMIFA wording: some states' statutes presume
+   imprudence above 7% on a three-year average; never a federal flag or a
+   per-school claim. Public colleges show no endowment chart.
+
+## Summary paragraph
+
+About 60 to 120 words, regenerated when a school publishes a new CDS. Code
+decides what is true and what matters; text generation only phrases it.
 
 ```mermaid
 flowchart LR
-  A[New CDS release<br/>extracted, passes QA] --> B[Fact sheet - code<br/>5 years, signals ranked]
-  B --> C[Writer model<br/>one paragraph, facts only]
-  C --> D[Checks + judge model]
+  A[New CDS release<br/>extracted, gated] --> B[Fact sheet - code<br/>per-source windows, signals ranked]
+  B --> C[Writer<br/>LLM or clause composer]
+  C --> D[Code checks + judge]
   D --> E{Every claim traced?}
-  E -- yes --> F[Publish to hub page]
-  E -- no --> G[Retry once, then charts only]
+  E -- yes --> F[Hidden until reviewed, then hub page]
+  E -- no --> G[Retry once, then no paragraph]
 ```
 
-A failed check never shows on the page; the school falls back to charts only
-and lands in the operator review queue.
+**1. Fact sheet (deterministic).** Per school, from the shared projection:
+each metric by year, its change over its own source's window, its position in
+a peer bucket, and suppression flags. Each fact carries an id, unit (points,
+percent, dollars, count), source and year range, and whether the series is
+monotonic.
 
-**1. Fact sheet (deterministic).** For each school, code builds a JSON fact
-sheet: each metric by year, its five-year change, its percentile against a
-Carnegie peer bucket, and data-quality flags. Each fact has an id (for example
-`f_admit_rate_5yr_change`).
+**2. Signal ranking (deterministic).**
 
-**2. Signal ranking (deterministic).** Code scores what stands out, so each
-school's paragraph leads with its own story:
+- **Peer buckets:** control (public/private) + Carnegie Basic + selectivity
+  band, minimum 20 schools; fall back to Carnegie + control.
+- **Change size:** z-scores within the peer bucket, on logit scale for rates
+  and log scale for counts, so Harvard's 4.0% → 3.2% registers as a real move.
+- **Comparable windows only:** a school's change is compared only with
+  changes over the same number of years.
+- **Baseline:** default to fall 2022 or later; never anchor on fall 2021 alone
+  (COVID and test-optional shock year).
+- **Trend breaks and unusual levels** as in rev 1. Cross-source pairs use only
+  metrics with real history.
 
-- **Size of change** compared with how much that metric typically moves across
-  all schools (a z-score), not raw points.
-- **Trend breaks**, such as yield falling after three years of growth.
-- **Cross-source pairs**, such as flat applications with a rising endowment
-  draw, or net price up while median earnings stay flat.
-- **Unusual levels**, such as top or bottom 5% of the peer bucket.
+**3. Writer.** The spike runs two writers on the same 20 fact sheets:
 
-The top three to five signals, with their facts, go to the writer. A stable
-school gets a short paragraph saying so, which is a finding too.
+- **LLM writer:** ranked signals, fact sheet and `VOICE.md` product-layer rules;
+  every number tagged with its fact id.
+- **Clause composer:** deterministic sentences in the style of
+  `school-summary.ts`.
 
-**3. Writer.** The writer gets the ranked signals, the fact sheet and the
-rules from `VOICE.md`. It tags every number with its fact id; tags are
-stripped before display.
+Anthony picks one from the side-by-side read. If the LLM writer wins, the judge
+uses a different provider.
 
-**4. Checks and judge.** First, code pulls every number out of the draft and
-matches it to a fact (with fixed rounding rules). Then a separate judge model
-reviews each sentence against the fact sheet and fails the draft on any of
-these:
+**4. Checks.** Code checks run first and catch what a judge misses:
 
-- A number, year or direction word that does not match its fact.
-- A comparison or ranking the fact sheet does not support.
-- Cause or motive ("because," "in response to," "to boost rankings").
-- Predictions, advice, or loaded labels such as "struggling" or "elite."
-- Scorecard earnings presented without the federal-aid and vintage caveat.
+- Every number matches a fact, with the right **unit**: a rate change is in
+  points; "percent" appears only for relative changes of counts or dollars.
+- Metric labels match the fact the number came from.
+- "Each year," "every year," "steadily" and similar only when the fact's
+  monotonic flag is true.
+- Dollar trends say nominal or inflation-adjusted.
+- Every source mention carries its year range; Scorecard figures name the
+  release and the federal-aid caveat.
 
-**5. Gate.** On pass, the paragraph is stored with the fact-sheet hash, both
-model versions and the date. On fail, the writer gets one retry with the
-judge's notes; a second fail means no paragraph and an entry in the PRD 019
-operator review queue.
+The judge then reviews each sentence and fails the draft on unsupported
+comparisons, causes or motives, predictions, loaded labels ("struggling,"
+"elite"), or analytical terms outside the product voice ("yield," "draw
+rate," "Carnegie").
 
-**Illustrative example** (invented numbers, Example College):
+**5. Gate and review.** Passing paragraphs are stored with
+`public_visible=false` until reviewed. A small CLI (`tools/insights/review.py`)
+lists pending and failed paragraphs with judge notes and supports approve,
+edit and suppress. On publish the worker calls `/api/revalidate` for that
+school (hub pages otherwise revalidate every 7 days).
 
-> Example College drew more applicants and admitted a smaller share each year
-> since 2021–22: applications rose 41% and the admit rate fell from 38% to
-> 24%. Yield held near 30%. Cost moved the other way for families, with average
-> net price up 18% to $31,400, faster than at most similar colleges. The
-> endowment draw rate stayed between 4% and 5% each year, below the 7% line
-> federal data often flags. Ten years after entry, graduates who received
-> federal aid earn a median $58,000, about level with peers.
+**Illustrative example** (invented numbers and school):
+
+> Example College has become harder to get into: it admitted 24% of applicants
+> for fall 2025, down from 31% for fall 2022, while applications rose by about
+> a third. Among admitted students, about 3 in 10 enrolled, a share that has
+> held steady. The published sticker price rose from $71,200 to $79,800 over
+> the same years (IPEDS, nominal dollars), and the average need-based grant
+> rose from $48,100 to $55,300 (Common Data Set).
 
 ## SEO and AI search
 
-The paragraph is the first block of unique prose on each hub page, so it
-carries most of the search value.
-
-- **Server-rendered text.** The paragraph is in the HTML, not loaded by
-  script, so crawlers and AI agents read it.
-- **Quotable sentences.** Each sentence names the school, the metric, the
-  years and the value, so it stands alone when an answer engine lifts it.
-- **Visible freshness.** "Updated with the 2025–26 CDS on Nov 28, 2026" sits
-  under the paragraph and in `dateModified`.
-- **Structured data.** Add `Dataset` JSON-LD for the trend data (with
-  `temporalCoverage` and source `citation`s) next to the existing
-  `CollegeOrUniversity` markup.
-- **Meta description.** Use the paragraph's first sentence when it fits within
-  160 characters, through `hubMetadataDescription`.
-- **Distinctness check.** Before publish, compare each paragraph's opening
-  against all others; reject near-duplicates so thousands of pages do not read
-  as templated.
-- **Machine access.** Expose the paragraph and fact sheet in
-  `/api/facts/{school_id}` and the MCP `get_school_facts` tool, and list them
-  in `/llms.txt`.
+- **Server-rendered text** for the paragraph and metric band.
+- **Quotable sentences:** school, metric, years, value and source in each.
+- **Visible freshness:** "Updated with the 2025–26 Common Data Set" plus the
+  date, and `dateModified`.
+- **Metadata unchanged:** `hubMetadataDescription` keeps its "{School} Common
+  Data Set" lead (`school-seo.ts`); the paragraph does not replace it.
+- **No new `Dataset` JSON-LD in v1.** Mixed CDS, IPEDS and Scorecard data cannot
+  carry one CC BY 4.0 license (ADR 0009), and a `Dataset` block without a
+  license field draws a Search Console warning.
+- **Scaled-content risk.** Charts and the metric band ship first and carry the
+  page's value. The paragraph ships only if the 100-paragraph review finds it
+  distinct; the distinctness check compares sentence structure, not only
+  openings.
+- **Machine access:** add `trends` and `insight` to
+  `/api/schools/{school_id}/facts` and the MCP `get_school_facts` tool. Open
+  question below on the license for generated text.
 
 ## Data, architecture and API
 
 | Piece | Change |
 | --- | --- |
-| `school_trend_years` view | One row per school, metric and year across CDS, IPEDS and Scorecard, with source, vintage and QA flag. Absorbs PRD 023's `school_admission_strategy_years`. |
-| `school_fact_sheets` table | The JSON fact sheet, ranked signals, input hash and build date per school. |
-| `school_insights` table | Paragraph text, fact-id tags, writer and judge model versions, judge verdict, `public_visible`, `published_at`. |
-| Insight worker | Python job in `tools/`, triggered after extraction finishes for a new canonical CDS year, plus a full re-run after each IPEDS or Scorecard release. |
-| Hub page | New `SchoolStory`, `TrendStrip` and `TrendCharts` components; reuse `Sparkline` and the existing chart styles. Static with revalidation on publish. |
-| API and MCP | `trends` and `insight` blocks on `/api/facts/{school_id}`; same fields in the MCP facts tool. |
-| Operator review | Failed or flagged paragraphs appear in the PRD 019 review workflow. |
-
-The fact sheet is hashed; if a re-run produces the same hash, the existing
-paragraph stays and no model call is made.
+| `school_trend_years` table | **Materialized**, refreshed in batch (like `school_browser_rows` and `ipeds_current_facts_cache`); a live view over `ipeds_facts` would exceed PostgREST's 8-second timeout. One row per school, metric and year, with source, year label, unit and gate status. |
+| Shared gate | C1 gate, PRD 031 history and campus-filing rules applied once when building the table, so the band, `/acceptance-rate`, charts and paragraph read the same numbers. Per-metric gates for B22, C9 and H2 defined before their cells show trends. |
+| `school_fact_sheets` | JSON fact sheet, ranked signals, input hash, build date. |
+| `school_insights` | Text, fact-id tags, writer type and versions, verdicts, `public_visible`, `published_at`. |
+| Takedowns | ADR 0008 `participation_status` withdrawals delete or hide fact sheets and insights at once. |
+| Insight worker | Python job in `tools/`, run from the ops runner after extraction for a new canonical CDS year; per-run cost cap and retry with backoff. Same hash, no regeneration. |
+| Hub page | New `MetricBand` (replaces `SchoolFactRibbon` content), `SchoolSummary` and `TrendCharts`; reuse `Sparkline`. |
+| API and MCP | `trends`, `insight` on `/api/schools/{school_id}/facts`. |
 
 ## Success metrics
 
 | Metric | Target | How measured |
 | --- | --- | --- |
-| Judge pass rate, first try | 85% or more | `school_insights` verdicts |
-| Factual errors found after publish | 0 per 100 audited | Monthly hand audit of 20 random paragraphs |
-| Hub pages with a paragraph | 80% of schools with 3+ CDS years | Coverage query |
-| Organic clicks to hub pages | Up vs. 8 weeks before launch | Google Search Console |
-| AI referrals and citations | Tracked from launch | Referrer analytics, spot checks in answer engines |
-| Correction requests from IR offices | Logged and resolved within 7 days | `/feedback` |
+| Band and charts match other surfaces | 100% agreement | Test comparing band values with `/acceptance-rate` and the year page |
+| Check pass rate, first try (if paragraph ships) | 85% or more | `school_insights` verdicts |
+| Factual errors after publish | 0 per 100 audited | Monthly audit of 20 random paragraphs |
+| Hub pages with a multi-year band | 80% of schools with 3+ gated CDS years | Coverage query |
+| Organic clicks to hub pages | Up vs. 8 weeks before launch | Search Console |
+| Correction requests | Resolved within 7 days | `/feedback` |
 
 ## Rollout
 
-1. **Spike (2 days).** Build fact sheets and signal ranking for 20 schools
-   across types, including Harvard, Earlham, Goshen, UNC and a small private
-   college with a high endowment draw. Write paragraphs by hand from the ranked
-   signals to check the signals are interesting.
-2. **Charts and sparklines.** Ship `school_trend_years`, the trend strip and
-   the three charts. No model calls yet.
-3. **Insight pipeline, hidden.** Run writer and judge for all eligible schools
-   with `public_visible=false`. Hand-review 100 paragraphs and tune prompts and
-   checks.
-4. **Public launch.** Turn on paragraphs for schools that pass; add JSON-LD,
-   meta descriptions and API fields.
-5. **Steady state.** Regenerate on each new CDS release and after federal data
-   releases; monthly audit of 20 random paragraphs.
+1. **Spike (2 days).** 20 schools, including Harvard, Earlham, Goshen, UNC (a
+   public with no endowment draw data), a school with suppressed C1 years, a
+   combined-campus filer and a stable school. Build fact sheets and signals,
+   then run both writers side by side.
+2. **Shared projection and metric band.** Materialized `school_trend_years`
+   with the shared gates; merged metric band. No generated text.
+3. **Trend charts** for admissions and cost and aid.
+4. **Paragraph, hidden.** Generate for eligible schools, review 100 with the
+   CLI, tune.
+5. **Paragraph launch** only if the review passes.
+6. **Endowment chart** after PRD 027 Phase 2 ships.
 
 ## Risks and open questions
 
 **Risks**
 
-- **A wrong number on a school's page.** Mitigated by code-level number
-  matching, the judge, the hidden rollout and a "Spot something wrong?" link to
-  `/feedback`.
-- **Tone that reads as a verdict.** A paragraph about rising endowment draws
-  can feel like an accusation to the school. The banned-language list and
-  neutral phrasing rules apply, and IR offices can flag wording.
-- **Bad source data drives the story.** An extraction error can become the
-  "biggest change." Only QA-passing values enter the fact sheet, and very large
+- **A wrong number.** Mitigated by the shared gate, unit-aware code checks,
+  hidden rollout, and `/feedback`.
+- **Tone that reads as a verdict** to a school's IR office. Product-voice rules,
+  banned labels, and quick corrections.
+- **Bad source data becomes the headline.** Only gated values enter; very large
   changes need a second source or operator sign-off.
-- **Definition changes over time.** CDS templates and IPEDS variables shift;
-  the fact sheet must not compare values across a definition break.
-- **Templated feel at scale.** Mitigated by signal-led openings and the
-  distinctness check.
+- **Definition breaks** across CDS templates and IPEDS variables.
+- **Generated prose that reads as mass-produced.** The paragraph is optional;
+  the band and charts stand on their own.
 
 **Open questions**
 
-- [ ] Which model pair to use for writer and judge, and should they come from
-  different providers?
-- [ ] Five CDS years, or five fiscal years for IPEDS finance? They do not line
-  up.
-- [ ] How to word Scorecard earnings briefly while keeping the federal-aid and
-  vintage caveat?
-- [ ] Should IR offices be able to preview or comment on their paragraph before
-  it publishes?
-- [ ] Do we show the paragraph on schools with only IPEDS data (no CDS)?
-- [ ] Peer buckets: Carnegie classification alone, or Carnegie plus size and
-  selectivity bands?
+- [ ] LLM writer or clause composer (decided by the spike)?
+- [ ] How is generated text licensed under `DATA_LICENSE.md`?
+- [ ] Should sticker price show in-state, out-of-state, or both for publics?
+- [ ] Add an IPEDS average net price mapping and backfill later (public in-state
+  Title IV vs. private definitions differ)?
+- [ ] Exact gates for B22, C9 and H2 before their cells show trends.
+- [ ] No pre-publish preview for IR offices (proposed); confirm.
