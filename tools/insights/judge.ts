@@ -7,7 +7,7 @@
 //   - decisions: TypeSafe Jev (~typesafe/jev-latest; OpenRouter's alias needs the
 //     leading ~) on OpenRouter's Decisions
 //     API, POST /api/alpha/decisions. Four choice questions (five with the
-//     #634 added_value question, on by default), each pass/fail
+//     #634 added_value question, opt-in: checkAddedValue), each pass/fail
 //     with a confidence. Any "fail" fails the draft; any confidence below
 //     MIN_JUDGE_CONFIDENCE flags it for review (or escalates, see below).
 //   - chat: any generative model (google/gemini-2.5-flash, ...) on
@@ -30,7 +30,10 @@ export type JudgeConfig = {
   minConfidence: number;
   /** Chat model a borderline (low-confidence) Jev verdict escalates to; null to only flag. */
   escalateModel: string | null;
-  /** #634: ask the fifth question, added_value. Default true; false runs the original four. */
+  /**
+   * #634: ask the fifth question, added_value. Default false (opt-in): in the
+   * 20-school blind read it blanked schools readers preferred (Purdue, Michigan).
+   */
   checkAddedValue?: boolean;
 };
 
@@ -105,9 +108,9 @@ export const ADDED_VALUE_QUESTION: DecisionQuestion = {
   },
 };
 
-/** The questions one judge config asks: the original four, plus added_value unless checkAddedValue is false. */
+/** The questions one judge config asks: the original four, plus added_value only when checkAddedValue is true. */
 export function activeQuestions(config: Pick<JudgeConfig, "checkAddedValue">): Record<string, DecisionQuestion> {
-  return config.checkAddedValue === false ? JEV_QUESTIONS : { ...JEV_QUESTIONS, added_value: ADDED_VALUE_QUESTION };
+  return config.checkAddedValue === true ? { ...JEV_QUESTIONS, added_value: ADDED_VALUE_QUESTION } : JEV_QUESTIONS;
 }
 
 /** The state Jev reads: the fact sheet the writer saw and the paragraph (tags stripped). */
@@ -184,7 +187,7 @@ const CHAT_ADDED_VALUE_RULE =
   "added_value: it only restates individual metric tiles one by one in the same repeated sentence pattern, without leading with what stands out or connecting figures that moved together.";
 
 /** The chat judge's system prompt for the active question set (four rules, or five with added_value). */
-export function chatJudgeSystem(checkAddedValue = true): string {
+export function chatJudgeSystem(checkAddedValue = false): string {
   const rules = checkAddedValue ? [...CHAT_RULES, CHAT_ADDED_VALUE_RULE] : CHAT_RULES;
   const count = rules.length === 5 ? "five" : "four";
   return `You review one short paragraph about a college, written for parents, students and school counselors, against the fact sheet it was written from. Fail the paragraph if any of these is true:
@@ -192,8 +195,8 @@ ${rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}
 Answer with JSON only: {"pass": true|false, "confidence": <0 to 1>, "violations": [{"rule": "<one of the ${count} names>", "sentence": "<quoted sentence>", "detail": "<why>"}]}`;
 }
 
-/** The default chat judge prompt: all five rules, added_value included (#634). */
-export const CHAT_JUDGE_SYSTEM = chatJudgeSystem(true);
+/** The default chat judge prompt: the four rules (added_value is opt-in). */
+export const CHAT_JUDGE_SYSTEM = chatJudgeSystem(false);
 
 export type ChatJudgeParse = { pass: boolean | null; confidence: number | null; violations: { rule: string; sentence: string; detail: string }[]; error: string | null };
 
@@ -216,7 +219,7 @@ export function parseChatJudge(text: string): ChatJudgeParse {
   return { pass, confidence: asUnitProb(obj.confidence), violations, error: pass == null ? "judge response has no boolean 'pass'" : null };
 }
 
-async function chatJudge(client: OpenRouterClient, model: string, sheet: FactSheet, paragraph: string, checkAddedValue = true): Promise<JudgeOutcome> {
+async function chatJudge(client: OpenRouterClient, model: string, sheet: FactSheet, paragraph: string, checkAddedValue = false): Promise<JudgeOutcome> {
   const res = await client.chat(
     {
       model,
@@ -249,7 +252,7 @@ export async function runJudge(client: OpenRouterClient | null, config: JudgeCon
   if (mode === "off" || !client) {
     return { kind: "code_only", model: null, verdict: "skipped", confidence: null, notes: [], details: { reason: mode === "off" ? "judge mode off" : "no model client (--no-llm)" } };
   }
-  const addedValue = config.checkAddedValue !== false;
+  const addedValue = config.checkAddedValue === true;
   try {
     if (mode === "chat") return await chatJudge(client, config.model, sheet, paragraph, addedValue);
     const questions = activeQuestions(config);

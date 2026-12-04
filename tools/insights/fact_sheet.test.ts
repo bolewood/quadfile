@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { attachPeers, buildFactSheet, canonicalJson, INSIGHT_PIPELINE_VERSION, peerSchool, rankSignals, selectivityBand, sourceSummary } from "./fact_sheet";
+import { attachPeers, buildFact, buildFactSheet, canonicalJson, INSIGHT_PIPELINE_VERSION, peerSchool, pointsChange, rankSignals, selectivityBand, sourceSummary, SPECS, trimFactDisplays, trimZeroTenths } from "./fact_sheet";
+import { clauseComposer } from "./writer";
 import { exampleInput, exampleRows, exampleSheet, peerSet, row } from "./fixtures";
 import { checkDistinctness, distinctnessNotes, MAX_COLLISION_EXAMPLES, MAX_TRIGRAM_JACCARD, skeleton } from "./distinctness";
 
@@ -56,6 +57,36 @@ describe("buildFactSheet reads gated school_trend_years rows only", () => {
     const grantOnly = sheet.facts.filter((f) => f.id === "need_grant");
     expect(sourceSummary(grantOnly)).toBe("Based on CDS 2022–23 to 2025–26 (dollar figures in nominal dollars)");
     expect(sheet.source_summary.match(/nominal/g)).toHaveLength(1);
+  });
+
+  it("blind-read polish: rate and point displays drop a machine '.0' but keep non-zero tenths", () => {
+    expect(["5.0%", "1.0", "16.0", "0.0", "3.2%", "4.2%", "0.5", "1.6", "7.5%", "10%", "100%", "$1,000"].map(trimZeroTenths))
+      .toEqual(["5%", "1", "16", "0", "3.2%", "4.2%", "0.5", "1.6", "7.5%", "10%", "100%", "$1,000"]);
+    expect(pointsChange("3.2%", "4.2%").display).toBe("1");
+    expect(pointsChange("5%", "21%").display).toBe("16");
+    expect(pointsChange("3.2%", "3.7%").display).toBe("0.5");
+    expect(pointsChange("5%", "3.4%").display).toBe("1.6");
+    const f = buildFact(SPECS.admit_rate, [{ yearStart: 2022, value: 0.032 }, { yearStart: 2023, value: 0.05 }, { yearStart: 2025, value: 0.042 }])!;
+    expect(f.series.map((p) => p.display)).toEqual(["3.2%", "5%", "4.2%"]);
+    expect(f.change).toMatchObject({ display: "1", direction: "up", from: { display: "3.2%" }, to: { display: "4.2%" } });
+  });
+
+  it("blind-read polish: Writer A says '1 point', never '1.0 points'", () => {
+    const rows = exampleRows().map((r) => (r.metric_key === "admit_rate" ? { ...r, value_numeric: r.year_start === 2022 ? 0.032 : r.year_start === 2025 ? 0.042 : r.value_numeric == null ? null : 0.035 } : r));
+    const s = buildFactSheet(exampleInput({ rows }));
+    const draft = clauseComposer(s, rankSignals(s));
+    expect(draft).toContain("up 1{admit_rate} point from 3.2%{admit_rate}");
+    expect(draft).not.toMatch(/\d\.0\{|\.0 points/);
+  });
+
+  it("trimFactDisplays brings a stored spike fact into line, and leaves non-rate facts alone", () => {
+    const old = buildFact(SPECS.admit_rate, [{ yearStart: 2022, value: 0.032 }, { yearStart: 2025, value: 0.042 }])!;
+    const stored = { ...old, series: old.series.map((p) => ({ ...p, display: p.display === "4.2%" ? "5.0%" : p.display })), change: { ...old.change!, display: "1.0", to: { ...old.change!.to, display: "5.0%" } } };
+    const t = trimFactDisplays(stored);
+    expect(t.series.map((p) => p.display)).toEqual(["3.2%", "5%"]);
+    expect(t.change).toMatchObject({ display: "1", to: { display: "5%" } });
+    const grant = sheet.facts.find((f) => f.id === "need_grant")!;
+    expect(trimFactDisplays(grant)).toBe(grant);
   });
 
   it("#634: keeps a 2022–23 series whole even when C1 starts later", () => {

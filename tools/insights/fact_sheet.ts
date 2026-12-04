@@ -40,6 +40,13 @@ export const yearLabel = (start: number) => `${start}–${String((start + 1) % 1
 export const fallLabel = (start: number) => `fall ${start}`;
 export { share };
 
+/**
+ * Drop a machine trailing ".0" from a rate or point display: "5.0%" → "5%",
+ * "1.0" → "1", "16.0" → "16"; non-zero tenths stay ("3.2%", "0.5", "7.5%").
+ * The paragraph reads these strings, so "up 1 point" rather than "up 1.0 points".
+ */
+export const trimZeroTenths = (display: string) => display.replace(/\.0+(?=%?$)/, "");
+
 const decimals = (display: string) => /\.(\d+)/.exec(display)?.[1].length ?? 0;
 /** The number a display string shows: "$7,602" → 7602, "9.3%" → 9.3. */
 export const displayNumber = (display: string) => Number(display.replace(/[^0-9.\-]/g, ""));
@@ -48,7 +55,7 @@ export const displayNumber = (display: string) => Number(display.replace(/[^0-9.
 export function pointsChange(fromDisplay: string, toDisplay: string): { value: number; display: string } {
   const d = Math.max(decimals(fromDisplay), decimals(toDisplay));
   const value = Number((displayNumber(toDisplay) - displayNumber(fromDisplay)).toFixed(d));
-  return { value, display: Math.abs(value).toFixed(d) };
+  return { value, display: trimZeroTenths(Math.abs(value).toFixed(d)) };
 }
 
 /** Relative change of a count or dollar amount, whole percent. */
@@ -173,7 +180,21 @@ export const SPECS = {
   sticker_private: spec("sticker_price", "sticker_price_in_state", "published sticker price", "dollars", "ipeds", yearLabel),
 } as const;
 
-const displayOf = (unit: Unit, v: number) => (unit === "percent" ? share(v) : unit === "dollars" ? dollars(v) : count(v));
+const displayOf = (unit: Unit, v: number) => (unit === "percent" ? trimZeroTenths(share(v)) : unit === "dollars" ? dollars(v) : count(v));
+
+/**
+ * The same trim on a fact built before it existed (the spike's stored sheets,
+ * read by compare_arms.ts): rate levels, endpoints and point changes.
+ */
+export function trimFactDisplays(f: Fact): Fact {
+  if (f.unit !== "percent") return f;
+  const pt = (p: Point): Point => ({ ...p, display: trimZeroTenths(p.display) });
+  return {
+    ...f,
+    series: f.series.map(pt),
+    change: f.change ? { ...f.change, from: pt(f.change.from), to: pt(f.change.to), display: f.change.unit === "points" ? trimZeroTenths(f.change.display) : f.change.display } : null,
+  };
+}
 
 export const LARGE_STEP_POINTS = 20;
 export const LARGE_STEP_RELATIVE = 0.5;

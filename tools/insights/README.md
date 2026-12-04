@@ -14,8 +14,8 @@ school_trend_years (gated rows only)
   → same hash as stored? skip: no model calls
   → writer.ts       Writer B: LLM on OpenRouter Chat Completions
   → checks.ts       21 deterministic rules on the tagged draft
-  → judge.ts        TypeSafe Jev (Decisions API) or a chat judge; five questions
-                    with #634's added_value
+  → judge.ts        TypeSafe Jev (Decisions API) or a chat judge; four
+                    questions (#634's added_value is opt-in: --check-added-value)
   → distinctness.ts sentence-skeleton and trigram overlap with stored paragraphs
   → failed any of them? rewrite with the exact violations, judge notes and
     colliding phrases, up to --max-retries 2 (three attempts in all)
@@ -38,13 +38,26 @@ is kept unchanged as the record; its outputs double as a regression set in
 | `checks.ts` | The spike's 18 rules plus four hardenings from the PR #626 round 2 review: `school_name_in_opening`, direction words after a fact's last tag (to the next clause boundary), `value_year_membership` (a single endpoint next to the wrong year), and a multi-campus cue for the combined-filing disclosure. #634: 45 to 115 words; `dollar_basis` fails only a false inflation-adjusted, real or constant-dollar claim (the source line says "nominal dollars" once); `need_grant_recipients` accepts natural recipient wording; `stock_phrases` fails "per/according to the Common Data Set for". Approximate fractions stay banned. |
 | `distinctness.ts` | A draft whose sentence skeletons or word trigrams mostly match another paragraph (trigram Jaccard over 0.40, or over half its sentence skeletons) is rewritten, and the rewrite is told which phrases and patterns collided. A Writer A draft only carries `not_distinct` (blocks auto-publish). |
 | `openrouter.ts` | Native `fetch` client: Chat Completions and Decisions, retry on 408/429/5xx (honours `Retry-After`), one shared budget. |
-| `writer.ts` | Writer B prompt and call; Writer A clause composer. |
+| `writer.ts` | Writer B prompt and call (`SYSTEM_PROMPT`; `LEGACY_SYSTEM_PROMPT` is the 06fce655 prompt kept for comparison); Writer A clause composer. |
 | `judge.ts` | Jev Decisions questions and verdict rules; chat judge with defensive JSON parsing; optional escalation. |
 | `pipeline.ts` | The per-school flow above. Pure: the client and stored state are passed in. |
 | `run_insights.ts` | The worker CLI: reads, peers, budget, `--apply`, revalidation, JSON report in `scratch/insights/`. |
 | `compare_arms.ts` | #634 blind A/B/C comparison on the spike's 20 fact sheets: Arm A the prompt as of 06fce655, Arm B the style rewrite, Arm C the rewrite plus the added_value and distinctness loop. Writes `results.json`, `blind-read.md` (no arm labels, seeded order) and `answer-key.md` to `scratch/insights/compare-634/`. No database reads or writes. |
 | `check_text.ts` | Runs `checks.ts` on one paragraph (used by `review.py edit`). |
 | `review.py` | Operator CLI, standard library only. |
+
+**#634 blind read.** Two independent readers (Codex, Grok 4.7) read all 20
+schools: Arm B won 21 of 40 picks, Arm C 18, Arm A 1 (rated worst 36 of 40),
+with 16 of 20 schools in exact agreement. Arm C's `added_value` question blanked
+schools the readers preferred (Purdue, Michigan), so it is opt-in
+(`--check-added-value`). The production defaults keep the style prompt, the
+distinctness retry, `--max-retries 2` and no Writer A on live runs. The readers'
+polish is in `SYSTEM_PROMPT`: open on a shift a family would notice (not a
+one- or two-point move in a minor figure), join applications with the
+acceptance rate when they moved together, no detached College Scorecard
+sentence at the end (rule 20), and a combined-campus disclosure before the
+first CDS figure (rule 14). Rate and point displays drop a machine ".0"
+("5%", "up 1 point").
 
 Storage: `supabase/migrations/20261204130000_school_insights.sql`
 (`school_fact_sheets`, `school_insights`, `replace_school_insight_bundle`, ADR

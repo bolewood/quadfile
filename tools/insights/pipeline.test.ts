@@ -45,7 +45,7 @@ const chatReply = (text: string, cost: number | null = 0.002) =>
 
 /** Answers every question a judge may ask (the four, plus #634's added_value); a four-question judge ignores the fifth. */
 const jevAnswers = (choice = "pass", confidence = 0.95) =>
-  Object.fromEntries(Object.keys(activeQuestions({})).map((k) => [k, { choice, confidence, probabilities: { pass: confidence, fail: 1 - confidence } }]));
+  Object.fromEntries(Object.keys(activeQuestions({ checkAddedValue: true })).map((k) => [k, { choice, confidence, probabilities: { pass: confidence, fail: 1 - confidence } }]));
 const jevReply = (answers: Record<string, unknown> = jevAnswers(), extra: Record<string, unknown> = {}) =>
   json({ model: "typesafe/jev-latest", answers, usage: { cost: 0.0004 }, ...extra });
 
@@ -173,7 +173,7 @@ describe("judge", () => {
     expect(resolveJudgeMode("google/gemini-2.5-pro", "decisions")).toBe("decisions");
   });
 
-  it("Jev calls POST /api/alpha/decisions with state and the five choice questions (#634 added_value), never /v1/chat/completions", async () => {
+  it("Jev calls POST /api/alpha/decisions with state and the four choice questions by default, never /v1/chat/completions", async () => {
     const f = fakeFetch({ jev: () => jevReply() });
     const out = await runJudge(client(f.impl), JEV, sheet, "Example College admitted 24% of applicants.");
     expect(f.calls.map((c) => c.url)).toEqual(["https://openrouter.ai/api/alpha/decisions"]);
@@ -181,8 +181,8 @@ describe("judge", () => {
     expect(body.model).toBe("~typesafe/jev-latest");
     expect(typeof body.state).toBe("string");
     expect(JSON.parse(body.state).paragraph).toContain("Example College");
-    expect(Object.keys(body.questions).sort()).toEqual(["added_value", "causal_or_motive", "prediction_or_verdict", "product_voice", "unsupported_claim"]);
-    expect(body.questions.added_value).toEqual(ADDED_VALUE_QUESTION);
+    // added_value is opt-in after the 20-school blind read.
+    expect(Object.keys(body.questions).sort()).toEqual(["causal_or_motive", "prediction_or_verdict", "product_voice", "unsupported_claim"]);
     for (const q of Object.values(body.questions) as any[]) {
       expect(q.type).toBe("choice");
       expect(Object.keys(q.criteria).sort()).toEqual(["fail", "pass"]);
@@ -190,7 +190,11 @@ describe("judge", () => {
     expect(out).toMatchObject({ kind: "jev_decisions", verdict: "pass", confidence: 0.95 });
   });
 
-  it("#634: checkAddedValue false asks only the original four, and a missing added_value answer then flags nothing", async () => {
+  it("#634: checkAddedValue true asks the fifth question; false (the default) asks the original four and needs no added_value answer", async () => {
+    const on = fakeFetch({ jev: () => jevReply() });
+    await runJudge(client(on.impl), { ...JEV, checkAddedValue: true }, sheet, "Example College admitted 24% of applicants.");
+    expect(Object.keys(on.calls[0].body.questions).sort()).toEqual(["added_value", "causal_or_motive", "prediction_or_verdict", "product_voice", "unsupported_claim"]);
+    expect(on.calls[0].body.questions.added_value).toEqual(ADDED_VALUE_QUESTION);
     const f = fakeFetch({ jev: () => jevReply(Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass", confidence: 0.95 }]))) });
     const out = await runJudge(client(f.impl), { ...JEV, checkAddedValue: false }, sheet, "Example College admitted 24% of applicants.");
     expect(Object.keys(f.calls[0].body.questions).sort()).toEqual(["causal_or_motive", "prediction_or_verdict", "product_voice", "unsupported_claim"]);
@@ -200,23 +204,27 @@ describe("judge", () => {
     const five = interpretDecisions({ answers: four, confidence: null, model: "j" }, 0.75, activeQuestions({ checkAddedValue: true }));
     expect(five.verdict).toBe("flagged");
     expect(five.notes).toContain("added_value: no answer from the judge");
-    expect(Object.keys(activeQuestions({}))).toHaveLength(5);
+    expect(Object.keys(activeQuestions({}))).toHaveLength(4);
     expect(Object.keys(activeQuestions({ checkAddedValue: false }))).toHaveLength(4);
+    expect(Object.keys(activeQuestions({ checkAddedValue: true }))).toHaveLength(5);
   });
 
   it("#634: an added_value fail fails the draft, with the criterion as the retry note", () => {
     const answers = { ...jevAnswers(), added_value: { choice: "fail", confidence: 0.9 } };
-    const r = interpretDecisions({ answers, confidence: null, model: "j" }, 0.75, activeQuestions({}));
+    const r = interpretDecisions({ answers, confidence: null, model: "j" }, 0.75, activeQuestions({ checkAddedValue: true }));
     expect(r.verdict).toBe("fail");
+    // Not asked (the default), an added_value fail is ignored.
+    expect(interpretDecisions({ answers, confidence: null, model: "j" }, 0.75, activeQuestions({})).verdict).toBe("pass");
     expect(r.notes).toContain(`added_value: ${ADDED_VALUE_QUESTION.criteria.fail}`);
   });
 
   it("#634: the chat judge prompt carries a fifth rule only when added_value is on; never an AI-detector rule", () => {
-    expect(CHAT_JUDGE_SYSTEM).toMatch(/^5\. added_value: /m);
-    expect(CHAT_JUDGE_SYSTEM).toContain("<one of the five names>");
-    expect(chatJudgeSystem(false)).not.toContain("added_value");
-    expect(chatJudgeSystem(false)).toContain("<one of the four names>");
-    for (const text of [CHAT_JUDGE_SYSTEM, ADDED_VALUE_QUESTION.instructions, ...Object.values(ADDED_VALUE_QUESTION.criteria)]) {
+    expect(CHAT_JUDGE_SYSTEM).toBe(chatJudgeSystem(false));
+    expect(CHAT_JUDGE_SYSTEM).not.toContain("added_value");
+    expect(CHAT_JUDGE_SYSTEM).toContain("<one of the four names>");
+    expect(chatJudgeSystem(true)).toMatch(/^5\. added_value: /m);
+    expect(chatJudgeSystem(true)).toContain("<one of the five names>");
+    for (const text of [chatJudgeSystem(true), ADDED_VALUE_QUESTION.instructions, ...Object.values(ADDED_VALUE_QUESTION.criteria)]) {
       expect(text).not.toMatch(/\bhuman\b|\bAI\b|machine-written|detector/i);
     }
   });
@@ -470,7 +478,7 @@ describe("processSchool: #634 retry loop", () => {
     const one = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { maxRetries: 0 }));
     expect(one).toMatchObject({ action: "fact_sheet_only", attempts: [expect.anything()] });
     const g = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply({ ...jevAnswers(), added_value: { choice: "fail", confidence: 0.9 } }) });
-    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(g.impl)));
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(g.impl), { judge: { ...JEV, checkAddedValue: true } }));
     expect(r).toMatchObject({ action: "fact_sheet_only", reason: expect.stringContaining("(last: judge: added_value)") });
     expect(g.calls.filter((c) => c.url === DECISIONS_URL)).toHaveLength(3);
     // The rewrite is told what the judge said.
@@ -541,14 +549,25 @@ describe("#634 style prompt", () => {
   });
   it("asks for 45 to 110 words led by the top signal, searched words, connected moves, short names", () => {
     expect(SYSTEM_PROMPT).toContain("Write 45 to 110 words");
-    expect(SYSTEM_PROMPT).toContain("Lead with the first ranked signal");
+    expect(SYSTEM_PROMPT).toContain("Lead with the strongest substantive shift a family would notice: applications, acceptance rate, sticker price, need-based grant or the share of admitted students who enrolled");
     expect(SYSTEM_PROMPT).toContain("do not force the acceptance rate first");
+    expect(SYSTEM_PROMPT).toMatch(/Do not open on a one- or two-point move in a minor figure \(retention going from 98% to 97%/);
+    expect(SYSTEM_PROMPT).toMatch(/join them in the first sentence/);
     expect(SYSTEM_PROMPT).toMatch(/"acceptance rate", "applications"/);
     expect(SYSTEM_PROMPT).toMatch(/connect them in one sentence/);
     expect(SYSTEM_PROMPT).toMatch(/without saying one caused the other/);
     expect(rule(SYSTEM_PROMPT, 17)).toMatch(/natural short name or "the university" \/ "the college"/);
     expect(rule(SYSTEM_PROMPT, 18)).toMatch(/same years as the lead signal/);
     expect(rule(SYSTEM_PROMPT, 19)).toMatch(/"rose steadily" or "fell steadily"/);
+  });
+  it("blind-read polish: no bolted-on Scorecard sentence; a combined-campus disclosure comes before any CDS figure", () => {
+    expect(rule(SYSTEM_PROMPT, 20)).toMatch(/^20\. Do not end an admissions or cost paragraph with a detached College Scorecard sentence/);
+    expect(rule(SYSTEM_PROMPT, 20)).toMatch(/top two ranked signals/);
+    expect(rule(SYSTEM_PROMPT, 14)).toMatch(/put it before any Common Data Set figure \(as the opening sentence or ahead of the first CDS rate\)/);
+    expect(rule(SYSTEM_PROMPT, 14)).toMatch(/That sentence is the only one without a number\.$/);
+    // The legacy prompt (Arm A) is untouched.
+    expect(rule(LEGACY_SYSTEM_PROMPT, 20)).toBe("");
+    expect(LEGACY_SYSTEM_PROMPT).not.toContain("before any Common Data Set figure");
   });
   it("moves nominal dollars to the source line, relaxes the grant wording, bans stock attribution", () => {
     expect(rule(SYSTEM_PROMPT, 5)).toMatch(/^5\. Do not write "nominal dollars" or "in nominal dollars" in the paragraph/);
@@ -561,7 +580,7 @@ describe("#634 style prompt", () => {
     expect(rule(SYSTEM_PROMPT, 7)).toMatch(/No approximate fractions or ratios \("about a third", "one in seven"/);
     expect(rule(SYSTEM_PROMPT, 1)).toBe(rule(LEGACY_SYSTEM_PROMPT, 1));
     expect(rule(SYSTEM_PROMPT, 2)).toBe(rule(LEGACY_SYSTEM_PROMPT, 2));
-    for (const n of [9, 10, 11, 12, 13, 14, 15, 16]) expect(rule(SYSTEM_PROMPT, n), String(n)).toBe(rule(LEGACY_SYSTEM_PROMPT, n));
+    for (const n of [9, 10, 11, 12, 13, 15, 16]) expect(rule(SYSTEM_PROMPT, n), String(n)).toBe(rule(LEGACY_SYSTEM_PROMPT, n));
     expect(SYSTEM_PROMPT).not.toMatch(/\bhuman\b/i);
   });
 });
@@ -676,6 +695,17 @@ describe("runInsights", () => {
     // #634: up to two rewrites, and no Writer A on a live run unless asked.
     expect(parseOptions([], {})).toMatchObject({ maxRetries: 2, writerAFallback: false });
     expect(parseOptions(["--max-retries", "1", "--writer-a-fallback"], {})).toMatchObject({ maxRetries: 1, writerAFallback: true });
+    // After the blind read: added_value is opt-in.
+    expect(parseOptions([], {})).toMatchObject({ checkAddedValue: false });
+    expect(parseOptions(["--check-added-value"], {})).toMatchObject({ checkAddedValue: true });
+  });
+
+  it("--check-added-value asks Jev the fifth question; the default asks four", async () => {
+    for (const [flag, n] of [[false, 4], [true, 5]] as const) {
+      const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+      await runInsights(baseOptions({ delayMs: 0, checkAddedValue: flag }), { rest: fakeRest().rest, client: client(f.impl), budget: null });
+      expect(Object.keys(f.calls.find((c) => c.url === DECISIONS_URL)!.body.questions)).toHaveLength(n);
+    }
   });
 
   it("#634: a school whose writer never passed counts as no paragraph, and its attempts still count", async () => {
@@ -829,6 +859,9 @@ describe("compare_arms (#634 blind A/B/C harness, offline)", () => {
     expect(harvard.sheet.source_summary).toMatch(/^Based on CDS 2022–23 to 2025–26, IPEDS .*\(dollar figures in nominal dollars\)$/);
     expect(harvard.sheet).not.toHaveProperty("c1_years");
     expect(harvard.signals[0].fact_id).toBe(harvard.spike_signals[0].fact_id);
+    // The spike stored "1.0" points; the adapter trims it as fact_sheet.ts now does.
+    expect(spike.find((e) => e.sheet.school_id === "harvard")!.sheet.facts.find((f) => f.id === "admit_rate")!.change!.display).toBe("1.0");
+    expect(harvard.sheet.facts.find((f) => f.id === "admit_rate")!.change).toMatchObject({ display: "1", from: { display: "3.2%" }, to: { display: "4.2%" } });
     for (const s of schools) {
       expect(s.sheet.facts.length, s.sheet.school_id).toBeGreaterThan(0);
       expect(s.signals.length, s.sheet.school_id).toBeGreaterThan(0);

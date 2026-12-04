@@ -35,7 +35,7 @@ import { parseArgs } from "node:util";
 
 import { stripTags, type WordBounds } from "./checks.ts";
 import { pairJaccard, checkDistinctness, type ExistingParagraph } from "./distinctness.ts";
-import { rankSignals, sourceSummary, yearLabel, type FactSheet, type Signal } from "./fact_sheet.ts";
+import { rankSignals, sourceSummary, trimFactDisplays, yearLabel, type FactSheet, type Signal } from "./fact_sheet.ts";
 import { DEFAULT_JUDGE_MODEL, DEFAULT_MIN_JUDGE_CONFIDENCE, type JudgeConfig } from "./judge.ts";
 import { Budget, BudgetExceededError, createOpenRouterClient, type OpenRouterClient } from "./openrouter.ts";
 import { attemptFailure, firstTryPassed, processSchool, type Attempt, type PipelineOptions, type SchoolResult } from "./pipeline.ts";
@@ -86,7 +86,8 @@ export type SpikeEntry = {
 export type CompareSchool = { archetype: string; sheet: FactSheet; signals: Signal[]; spike_signals: Signal[] };
 
 /**
- * The spike stored sheets without the production fields: add the source line
+ * The spike stored sheets without the production fields (and with machine
+ * ".0" rate displays, trimmed here as fact_sheet.ts now does): add the source line
  * (with #634's nominal-dollars note) and the newest CDS year, and leave
  * source_document_ids empty (nothing is written). Signals are re-ranked with
  * rankSignals, as processSchool does, so the reading pack shows what the
@@ -103,7 +104,8 @@ export function adaptSpikeEntry(entry: SpikeEntry): CompareSchool {
     carnegie: s.carnegie ?? null,
     selectivity_band: s.selectivity_band ?? null,
     combined_filing_note: s.combined_filing_note ?? null,
-    facts: s.facts,
+    // The spike stored "5.0%" and "1.0" points; production now prints "5%" and "1".
+    facts: s.facts.map(trimFactDisplays),
     ranges: s.ranges ?? { sat: null, act: null },
     source_document_ids: [],
     source_summary: sourceSummary(s.facts),

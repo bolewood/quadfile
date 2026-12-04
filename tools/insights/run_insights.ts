@@ -67,6 +67,8 @@ export type RunOptions = {
   maxRetries: number;
   /** Write Writer A's draft when no LLM attempt passes, instead of no paragraph (#634). */
   writerAFallback: boolean;
+  /** Ask the judge #634's added_value question (opt-in; off by default after the blind read). */
+  checkAddedValue: boolean;
 };
 
 const num = (v: string | undefined, name: string, fallback: number, { min = 0, max = Infinity } = {}) => {
@@ -101,6 +103,7 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
       out: { type: "string" },
       "max-retries": { type: "string" },
       "writer-a-fallback": { type: "boolean", default: false },
+      "check-added-value": { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
   });
@@ -110,7 +113,7 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
         "  [--writer-model slug] [--judge-model slug] [--judge-mode auto|decisions|chat|off] [--escalate-judge slug]\n" +
         "  [--min-judge-confidence 0.75] [--auto-publish-confidence 0.9] [--max-calls 40] [--max-usd 2]\n" +
         "  [--fallback-usd-per-call 0.05] [--no-llm] [--no-peers] [--force] [--delay-ms 500] [--out path]\n" +
-        "  [--max-retries 2] [--writer-a-fallback]",
+        "  [--max-retries 2] [--writer-a-fallback] [--check-added-value]",
     );
     process.exit(0);
   }
@@ -141,6 +144,7 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
     out: values.out ?? null,
     maxRetries: Math.floor(num(values["max-retries"], "--max-retries", DEFAULT_MAX_RETRIES, { max: 5 })),
     writerAFallback: Boolean(values["writer-a-fallback"]),
+    checkAddedValue: Boolean(values["check-added-value"]),
   };
 }
 
@@ -343,7 +347,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       result = await processSchool(sheet, existing.get(id) ?? { fact_sheet_hash: null, insight: null }, {
         client: deps.client,
         writerModel: options.writerModel,
-        judge: { model: options.judgeModel, mode: options.judgeMode, minConfidence: options.minJudgeConfidence, escalateModel: options.escalateJudge },
+        judge: { model: options.judgeModel, mode: options.judgeMode, minConfidence: options.minJudgeConfidence, escalateModel: options.escalateJudge, checkAddedValue: options.checkAddedValue },
         mode: options.mode,
         autoPublishMinConfidence: options.autoPublishConfidence,
         existingParagraphs: paragraphs,
