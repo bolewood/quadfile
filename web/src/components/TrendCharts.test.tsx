@@ -62,8 +62,7 @@ describe("TrendCharts visibility", () => {
   it("uses plain labels and none of the banned analytical terms", () => {
     for (const control of ["public", "private"] as const) {
       const html = render(fullSchool(), control);
-      expect(html).toContain("Share of applicants admitted");
-      expect(html).toContain("Share of admitted students who enrolled");
+      expect(html).toContain("Applicants, admitted and enrolled");
       expect(html).not.toMatch(BANNED);
     }
   });
@@ -308,23 +307,25 @@ describe("edge cases", () => {
     expect(formatValue(0.3, "rate", { axis: true, step: 0.1 })).toBe("30%");
   });
 
-  it("hides the counts panel and its scale toggle when counts have fewer than two years", () => {
+  it("charts admission counts only: no shared-axis rate panel (#631)", () => {
+    const html = render(fullSchool());
+    expect(html).toContain("trend-panel-admissions-counts");
+    expect(html).not.toContain("trend-panel-admissions-rates");
+    expect(html).not.toContain("Share admitted and share who enrolled");
+    expect(admissionsChartData(fullSchool())).not.toHaveProperty("rates");
+  });
+
+  it("shows no admissions chart when only rates have two years (the band carries them)", () => {
     const rows = [
       ...series("admit_rate", { 2023: 0.3, 2024: 0.28, 2025: 0.26 }),
       ...series("applicants", { 2025: 50_000 }),
       ...series("admitted", { 2025: 13_000 }),
     ];
-    const data = admissionsChartData(rows)!;
-    expect(data.counts).toBeNull();
-    expect(data.rates).not.toBeNull();
-    const html = render(rows);
-    expect(html).toContain("trend-panel-admissions-rates");
-    expect(html).not.toContain("trend-panel-admissions-counts");
-    expect(html).not.toContain("Log scale");
-    expect(html).not.toContain("Common Data Set, <");
+    expect(admissionsChartData(rows)).toBeNull();
+    expect(render(rows)).not.toContain("trend-admissions");
   });
 
-  it("shows no admissions chart when neither panel has two years of its own", () => {
+  it("shows no admissions chart when counts lack two years of their own", () => {
     const rows = [...series("applicants", { 2022: 40_000 }), ...series("admit_rate", { 2024: 0.3 })];
     expect(admissionsChartData(rows)).toBeNull();
   });

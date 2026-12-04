@@ -470,6 +470,17 @@
   font-size: 12.5px;
   line-height: 1.5;
 }
+/* #631 — trend links, the publisher's page, what a CDS is, file date and
+   RSS on one compact line under the prose instead of five paragraphs. Same
+   color as the lead's prose (AA-checked on the school header); only the
+   size changes, and links keep the header's underline. */
+.cd-archive-lead p.cd-archive-lead__utility {
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.cd-archive-lead__sep {
+  white-space: pre;
+}
 
 /* PRD 028 — long-form source literacy pages off /about */
 .cd-source-story {

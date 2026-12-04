@@ -23,7 +23,7 @@ Hard rules. A draft that breaks any of them is thrown away.
 3. Name the metric with words from the fact's label in the same sentence as its number.
 4. Say "each year", "every year", "steadily" or similar only for a fact whose "monotonic" is true.
 5. Any dollar trend says "nominal dollars".
-6. Every sentence that names a source (Common Data Set, IPEDS, College Scorecard) also gives that source's years. Never join sources with "over the same years", "meanwhile", "at the same time" or similar: their year spans differ.
+6. A source line printed below the paragraph already lists every source and its full year span, so do not attribute every sentence: never repeat "per the Common Data Set for ..." or "according to the Common Data Set" sentence after sentence. Name "Common Data Set" at most once, when you first introduce its figures; name "IPEDS" when you introduce an IPEDS figure; College Scorecard follows rule 9. Any sentence that does name a source also gives that source's years. Never join sources with "over the same years", "meanwhile", "at the same time" or similar: their year spans differ.
 7. No approximate fractions or ratios ("about a third", "half", "3 in 10", "majority", "doubled"); use the rounded figures given.
 8. The average need-based grant is always described as the grant for students receiving need-based aid, and never shares a sentence with sticker price.
 9. College Scorecard figures are levels, not trends. The same sentence that prints a Scorecard number must name "College Scorecard", its release year (for example "College Scorecard's 2022–23 release") and say the figures count only students who received federal aid; putting the caveat in the next sentence fails. Write "median earnings 10 years after entry" in full.

@@ -31,7 +31,7 @@ describe("archiveLead", () => {
       documents: vtDocs,
     });
     expect(leadPlainText(lead)).toMatchInlineSnapshot(
-      `"Virginia Tech Common Data Set The Virginia Tech Common Data Set archive collects 3 reports (2011–2025), through the 2025-26 report. Open any year below for full section tables and original files, or scroll for federal cost, debt, and earnings data. Downloads include PDF, XLSX, and CSV. The school's own page currently asks you to request the file. The original is here. What is a Common Data Set? Subscribe to new reports via RSS."`,
+      `"Virginia Tech Common Data Set The Virginia Tech Common Data Set archive collects 3 reports (2011–2025), through the 2025-26 report. Open any year below for full section tables and original files, or scroll for federal cost, debt, and earnings data. Downloads include PDF, XLSX, and CSV. School's own CDS page (asks you to request the file) · What is a Common Data Set? · New reports by RSS"`,
     );
     expect(leadContainsBannedCopy(leadPlainText(lead))).toBe(false);
     const latestLink = lead?.paragraphs[0].find(
@@ -52,7 +52,7 @@ describe("archiveLead", () => {
       documents: hmcDocs,
     });
     expect(leadPlainText(lead)).toMatchInlineSnapshot(
-      `"Harvey Mudd College Common Data Set The Harvey Mudd College Common Data Set archive collects 16 reports (2010–2025), through the 2025-26 report. Open any year below for full section tables and original files, or scroll for federal cost, debt, and earnings data. Downloads include PDF, XLSX, and CSV. The school's own page is the publisher. This page is the public copy, with the numbers next to the file. What is a Common Data Set? Subscribe to new reports via RSS."`,
+      `"Harvey Mudd College Common Data Set The Harvey Mudd College Common Data Set archive collects 16 reports (2010–2025), through the 2025-26 report. Open any year below for full section tables and original files, or scroll for federal cost, debt, and earnings data. Downloads include PDF, XLSX, and CSV. School's own CDS page (the publisher) · What is a Common Data Set? · New reports by RSS"`,
     );
     expect(leadContainsBannedCopy(leadPlainText(lead))).toBe(false);
   });
@@ -70,7 +70,7 @@ describe("archiveLead", () => {
       ],
     });
     expect(leadPlainText(lead)).toMatchInlineSnapshot(
-      `"Thin College Common Data Set The Thin College Common Data Set archive has the 2023-24 report on file alongside federal enrollment, cost, and post-college outcome records. Downloads include PDF, XLSX, and CSV. What is a Common Data Set? Subscribe to new reports via RSS."`,
+      `"Thin College Common Data Set The Thin College Common Data Set archive has the 2023-24 report on file alongside federal enrollment, cost, and post-college outcome records. Downloads include PDF, XLSX, and CSV. What is a Common Data Set? · New reports by RSS"`,
     );
   });
 
@@ -84,12 +84,33 @@ describe("archiveLead", () => {
       gpaHref: "/schools/virginia-tech/gpa",
     });
     expect(leadPlainText(lead)).toContain(
-      "Multi-year trends: acceptance rate, early decision, and entering GPA.",
+      "Trends: acceptance rate, early decision, and entering GPA",
     );
-    const links = lead!.paragraphs.flat().filter((part) => part.type === "link");
+    // Trend links live on the compact utility line, not in the prose.
+    expect(lead!.paragraphs).toHaveLength(1);
+    const links = lead!.utility.flat().filter((part) => part.type === "link");
     expect(links.map((link) => link.href)).toContain("/schools/virginia-tech/acceptance-rate");
     expect(links.map((link) => link.href)).toContain("/schools/virginia-tech/early-decision");
     expect(links.map((link) => link.href)).toContain("/schools/virginia-tech/gpa");
+  });
+
+  it("keeps prose to one paragraph and every utility link on the utility line (#631)", () => {
+    const lead = archiveLead({
+      schoolId: "harvey-mudd",
+      schoolName: "Harvey Mudd College",
+      ipedsId: "115409",
+      documents: hmcDocs.map((doc) => ({ ...doc, source_http_last_modified: "2026-10-01T00:00:00Z" })),
+      acceptanceRateHref: "/schools/harvey-mudd/acceptance-rate",
+    })!;
+    expect(lead.paragraphs).toHaveLength(1);
+    const hrefs = lead.utility.flat().flatMap((part) => (part.type === "link" ? [part.href] : []));
+    expect(hrefs).toEqual(
+      expect.arrayContaining(["/schools/harvey-mudd/acceptance-rate", "/about/common-data-set", "/schools/harvey-mudd/feed.xml"]),
+    );
+    const external = lead.utility.flat().find((part) => part.type === "link" && part.external);
+    expect(external).toMatchObject({ type: "link", external: true });
+    expect(external && external.type === "link" && external.href.startsWith("http")).toBe(true);
+    expect(lead.utility.some((parts) => parts.some((part) => part.text.startsWith("File date from")))).toBe(true);
   });
 
   it("does not claim an archive for directory-only schools", () => {
@@ -126,7 +147,7 @@ describe("archiveLead", () => {
     expect(text).toContain("The 2025-26 Common Data Set for Virginia Tech");
     expect(text).toContain("as the school published them");
     expect(text).toContain("Download the original file");
-    expect(text).toContain("school's page for these reports");
+    expect(text).toContain("School's page for these reports");
     expect(text).toContain("RSS");
     expect(text).not.toMatch(/extracted/i);
     expect(leadContainsBannedCopy(text)).toBe(false);

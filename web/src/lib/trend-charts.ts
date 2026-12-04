@@ -81,9 +81,14 @@ function spanLabel(years: number[], axis: YearAxis): string {
   return first === last ? first : `${first} to ${last}`;
 }
 
-export type AdmissionsChartData = { counts: ChartPanel | null; rates: ChartPanel | null; years: number[] };
+export type AdmissionsChartData = { counts: ChartPanel; years: number[] };
 
-/** Admissions over time. Each panel needs two gated years of its own; null when neither has them. */
+/**
+ * Admissions over time: applicant, admitted and enrolled counts. Null without
+ * two gated years. The admit rate and enrolled share are not charted here:
+ * the metric band above already draws each with its own line and change, and
+ * on one shared 0–100% axis a selective school's admit rate reads as flat (#631).
+ */
 export function admissionsChartData(rows: readonly SchoolTrendYearRow[]): AdmissionsChartData | null {
   const counts: ChartPanel = {
     id: "admissions-counts",
@@ -98,27 +103,10 @@ export function admissionsChartData(rows: readonly SchoolTrendYearRow[]): Admiss
       { key: "enrolled", label: "Enrolled", style: "dashed" },
     ]),
   };
-  const rates: ChartPanel = {
-    id: "admissions-rates",
-    title: "Share admitted and share who enrolled",
-    sourceLabel: "",
-    axis: "fall",
-    format: "rate",
-    transform: null,
-    lines: linesFrom(rows, [
-      { key: "admit_rate", label: "Share of applicants admitted", style: "ink" },
-      { key: "enrolled_share", label: "Share of admitted students who enrolled", style: "accent" },
-    ]),
-  };
-  const shown = [counts, rates].filter((panel) => panelYears(panel).length >= MIN_CHART_YEARS);
-  if (shown.length === 0) return null;
-  for (const panel of shown) panel.sourceLabel = `Common Data Set, ${spanLabel(panelYears(panel), "fall")}`;
-  const years = Array.from(new Set(shown.flatMap((panel) => panelYears(panel)))).sort((a, b) => a - b);
-  return {
-    counts: shown.includes(counts) ? counts : null,
-    rates: shown.includes(rates) ? rates : null,
-    years,
-  };
+  const years = panelYears(counts);
+  if (years.length < MIN_CHART_YEARS) return null;
+  counts.sourceLabel = `Common Data Set, ${spanLabel(years, "fall")}`;
+  return { counts, years };
 }
 
 export type CostAidChartData = { sticker: ChartPanel | null; grant: ChartPanel | null };
