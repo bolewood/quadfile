@@ -918,6 +918,11 @@ describe("compare_arms (#634 blind A/B/C harness, offline)", () => {
     expect(statuses.filter((x) => x === "ran").length).toBeGreaterThan(0);
     expect(formatBlindRead(r)).toContain("_(not run: the budget ran out first)_");
     expect(formatAnswerKey(r)).toContain("**Stopped by budget:**");
+    // Calls spent on the school the cap cut short still count, so the arms add up to the run's total.
+    const perArm = Object.values(r.metrics).reduce((n, m) => n + m.calls, 0);
+    expect(perArm).toBe(r.budget!.calls);
+    expect(r.budget!.calls).toBe(5);
+    expect(r.schools.flatMap((s) => Object.values(s.drafts)).some((d) => d.status === "not_run" && d.calls > 0)).toBe(true);
     // School 2 starts with arm B (the run order rotates), so the stop does not always starve the same arm.
     expect(Object.keys(r.schools[1].drafts)[0]).toBe("b");
   });

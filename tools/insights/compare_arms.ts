@@ -259,9 +259,10 @@ function draftOf(arm: ArmKey, r: SchoolResult, calls: number, usd: number): ArmD
   };
 }
 
-const notRun = (arm: ArmKey): ArmDraft => ({
+/** A school the budget stopped: calls already spent on it (before the cap) are kept, so per-arm costs add up to the run's. */
+const notRun = (arm: ArmKey, calls = 0, usd = 0): ArmDraft => ({
   arm, status: "not_run", action: null, paragraph: null, tagged: null, writer_kind: null, judge_verdict: null, judge_confidence: null,
-  judge_notes: [], flags: [], reason: "not run: budget reached", calls: 0, usd: 0, attempts: [], first_try_pass: null,
+  judge_notes: [], flags: [], reason: "not run: budget reached", calls, usd: Number(usd.toFixed(6)), attempts: [], first_try_pass: null,
 });
 
 /** Shipped paragraphs of one arm, pairwise: max and mean trigram Jaccard, worst shared-skeleton share. */
@@ -286,8 +287,9 @@ export function corpusDistinctness(paragraphs: readonly ExistingParagraph[]): Ar
 
 export function armMetrics(arm: ArmKey, drafts: readonly ArmDraft[], corpus: readonly ExistingParagraph[]): ArmMetrics {
   const ran = drafts.filter((d) => d.status === "ran");
-  const calls = ran.reduce((n, d) => n + d.calls, 0);
-  const usd = ran.reduce((n, d) => n + d.usd, 0);
+  // Spend counts every draft, including a school the cap cut short, so the arms add up to the run's total.
+  const calls = drafts.reduce((n, d) => n + d.calls, 0);
+  const usd = drafts.reduce((n, d) => n + d.usd, 0);
   const firstTries = ran.filter((d) => d.first_try_pass != null);
   const firstPass = firstTries.filter((d) => d.first_try_pass).length;
   const shipped = ran.filter((d) => d.paragraph);
@@ -301,7 +303,7 @@ export function armMetrics(arm: ArmKey, drafts: readonly ArmDraft[], corpus: rea
     schools_not_run: drafts.length - ran.length,
     calls,
     usd: Number(usd.toFixed(4)),
-    avg_calls_per_school: ratio(calls, ran.length),
+    avg_calls_per_school: ratio(ran.reduce((n, d) => n + d.calls, 0), ran.length),
     first_try_pass: firstPass,
     first_try_pass_rate: ratio(firstPass, firstTries.length),
     shipped: shipped.length,
@@ -364,7 +366,7 @@ export async function runComparison(
       } catch (error) {
         if (!(error instanceof BudgetExceededError)) throw error;
         stoppedBy = error.message;
-        drafts[arm] = notRun(arm);
+        drafts[arm] = notRun(arm, (deps.budget?.calls ?? 0) - before.calls, (deps.budget?.spentUsd ?? 0) - before.usd);
       }
     }
     rows.push({
