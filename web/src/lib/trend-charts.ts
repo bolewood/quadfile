@@ -81,9 +81,9 @@ function spanLabel(years: number[], axis: YearAxis): string {
   return first === last ? first : `${first} to ${last}`;
 }
 
-export type AdmissionsChartData = { counts: ChartPanel; rates: ChartPanel | null; years: number[] };
+export type AdmissionsChartData = { counts: ChartPanel | null; rates: ChartPanel | null; years: number[] };
 
-/** Admissions over time. Null when fewer than two gated years exist. */
+/** Admissions over time. Each panel needs two gated years of its own; null when neither has them. */
 export function admissionsChartData(rows: readonly SchoolTrendYearRow[]): AdmissionsChartData | null {
   const counts: ChartPanel = {
     id: "admissions-counts",
@@ -110,13 +110,13 @@ export function admissionsChartData(rows: readonly SchoolTrendYearRow[]): Admiss
       { key: "enrolled_share", label: "Share of admitted students who enrolled", style: "accent" },
     ]),
   };
-  const years = Array.from(new Set([...panelYears(counts), ...panelYears(rates)])).sort((a, b) => a - b);
-  if (years.length < MIN_CHART_YEARS) return null;
-  counts.sourceLabel = `Common Data Set, ${spanLabel(panelYears(counts), "fall")}`;
-  rates.sourceLabel = `Common Data Set, ${spanLabel(panelYears(rates), "fall")}`;
+  const shown = [counts, rates].filter((panel) => panelYears(panel).length >= MIN_CHART_YEARS);
+  if (shown.length === 0) return null;
+  for (const panel of shown) panel.sourceLabel = `Common Data Set, ${spanLabel(panelYears(panel), "fall")}`;
+  const years = Array.from(new Set(shown.flatMap((panel) => panelYears(panel)))).sort((a, b) => a - b);
   return {
-    counts,
-    rates: panelYears(rates).length >= MIN_CHART_YEARS ? rates : null,
+    counts: shown.includes(counts) ? counts : null,
+    rates: shown.includes(rates) ? rates : null,
     years,
   };
 }
@@ -279,7 +279,9 @@ export function panelGeometry(
   const lo = values.length ? Math.min(...values) : 0;
   const hi = values.length ? Math.max(...values) : 1;
   let ticks: number[];
-  if (plotted.scale === "log") ticks = logTicks(Math.max(lo, 1), Math.max(hi, 1));
+  // Nothing to plot (every dollar year lacks a CPI-U average): no axis, rather than invented $0 to $1 gridlines.
+  if (values.length === 0) ticks = [];
+  else if (plotted.scale === "log") ticks = logTicks(Math.max(lo, 1), Math.max(hi, 1));
   // Dollars and rates start at zero; an index is read against 100, so it hugs the data.
   else if (plotted.format === "index") ticks = niceLinearTicks(Math.min(lo, 100), Math.max(hi, 100));
   else ticks = niceLinearTicks(0, hi);
@@ -291,6 +293,7 @@ export function panelGeometry(
   const x = (yearStart: number) => margin.left + (slots.indexOf(yearStart) + 0.5) * slotWidth;
   const t = (v: number) => (plotted.scale === "log" ? Math.log10(v) : v);
   const y = (v: number) => {
+    if (ticks.length === 0) return margin.top + innerH / 2;
     const [a, b] = [t(d0), t(d1)];
     return margin.top + (b === a ? innerH / 2 : (1 - (t(v) - a) / (b - a)) * innerH);
   };
@@ -306,8 +309,21 @@ export function linePaths(segments: ChartPoint[][], g: Pick<Geometry, "x" | "y">
 
 // ── Formatting ──────────────────────────────────────────────────────────────
 
-export function formatValue(value: number, format: ValueFormat, { axis = false }: { axis?: boolean } = {}): string {
-  if (format === "rate") return axis ? `${Math.round(value * 100)}%` : `${(value * 100).toFixed(1)}%`;
+/** Distance between ticks, so axis labels can keep a decimal when steps are finer than one point. */
+export function tickStep(ticks: readonly number[]): number | null {
+  return ticks.length >= 2 ? ticks[1] - ticks[0] : null;
+}
+
+export function formatValue(
+  value: number,
+  format: ValueFormat,
+  { axis = false, step = null }: { axis?: boolean; step?: number | null } = {},
+): string {
+  if (format === "rate") {
+    if (!axis) return `${(value * 100).toFixed(1)}%`;
+    // Steps under one point (rates at or below 2%) need a decimal, or labels repeat.
+    return step != null && step < 0.01 ? `${(value * 100).toFixed(1)}%` : `${Math.round(value * 100)}%`;
+  }
   if (format === "index") return axis ? String(Math.round(value)) : value.toFixed(0);
   if (format === "usd") {
     if (axis && Math.abs(value) >= 1000) return `$${Number((value / 1000).toFixed(1))}k`;

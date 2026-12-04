@@ -330,9 +330,13 @@ export default async function SchoolDetailPage({ params }: {
   // Belt and braces: the builder already suppresses CDS rows for an
   // administrative unit. Filter once so the band and charts read the same rows.
   const shownTrendRows = administrativeUnit ? trendRows.filter((row) => row.source !== "cds") : trendRows;
+  const trendCells =
+    shownTrendRows.length > 0 ? buildTrendBandCells({ schoolId: school_id, rows: shownTrendRows, control }) : [];
+  // Fall back whenever the table gives the band nothing: no rows yet, rows all
+  // before fall 2022, or only CDS rows filtered out for an administrative unit.
   const bandCells =
-    trendRows.length > 0
-      ? buildTrendBandCells({ schoolId: school_id, rows: shownTrendRows, control })
+    trendCells.length > 0
+      ? trendCells
       : buildFallbackBandCells({
           schoolId: school_id,
           latestFacts: administrativeUnit ? null : latestFacts,

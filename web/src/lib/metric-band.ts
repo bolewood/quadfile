@@ -115,9 +115,9 @@ export function cellsTouch(i: number, j: number, count: number): boolean {
 
 /**
  * Pick at most eight cells by priority, put them in reading order, and keep
- * the need-based grant from touching sticker price. When no position works
- * (three or fewer cells), the grant is left out of the band; the cost chart
- * below still shows it.
+ * the need-based grant from touching sticker price: first by moving the grant
+ * alone, then by moving both. Only with three or fewer cells is there no safe
+ * layout; the grant is then left out of the band (the cost chart still shows it).
  */
 export function arrangeBandCells<T extends { key: BandCellKey }>(cells: readonly T[]): T[] {
   const byKey = new Map(cells.map((cell) => [cell.key, cell]));
@@ -141,7 +141,24 @@ export function arrangeBandCells<T extends { key: BandCellKey }>(cells: readonly
     const candidate = [...rest.slice(0, at), grant, ...rest.slice(at)];
     if (ok(candidate)) return candidate;
   }
-  return rest;
+  // Move sticker price as well: try every pair of positions, least total
+  // displacement from the reading order first (four cells: corners 0 and 3).
+  const stickerAt = ordered.findIndex((cell) => cell.key === "sticker");
+  const sticker = ordered[stickerAt];
+  const others = ordered.filter((cell) => cell !== grant && cell !== sticker);
+  let best: { list: T[]; cost: number } | null = null;
+  for (let s = 0; s < ordered.length; s++) {
+    for (let g = 0; g < ordered.length; g++) {
+      if (s === g) continue;
+      const list: T[] = [];
+      let k = 0;
+      for (let i = 0; i < ordered.length; i++) list.push(i === s ? sticker : i === g ? grant : others[k++]);
+      if (!ok(list)) continue;
+      const cost = Math.abs(s - stickerAt) + Math.abs(g - grantAt);
+      if (!best || cost < best.cost) best = { list, cost };
+    }
+  }
+  return best ? best.list : rest;
 }
 
 // ── Formatting ──────────────────────────────────────────────────────────────
@@ -334,7 +351,7 @@ export function buildTrendBandCells({
     const name = test.toUpperCase();
     const submit = series(`${test}_submit_rate`);
     const submitLatest = submit.latest;
-    const submitYear = submitLatest && submitLatest.yearStart !== low.yearStart ? ` (${submitLatest.academicYear})` : "";
+    const submitYear = submitLatest && submitLatest.yearStart !== low.yearStart ? ` (${academic(submitLatest.academicYear)})` : "";
     const parts = trendParts(submit, "pctWhole");
     cells.push(
       cell(test, {
@@ -385,7 +402,9 @@ export function buildTrendBandCells({
     );
   }
 
-  const net = series("avg_net_price").latest;
+  // Scorecard levels are single snapshots, not trends: no fall-2022 window.
+  const level = (metric: TrendMetricKey) => trendSeries(usable, metric, { minYearStart: 0 }).latest;
+  const net = level("avg_net_price");
   if (net) {
     cells.push(
       cell("net_price", {
@@ -411,7 +430,7 @@ export function buildTrendBandCells({
     );
   }
 
-  const earnings = series("earnings_10yr_median").latest;
+  const earnings = level("earnings_10yr_median");
   if (earnings) {
     cells.push(
       cell("earnings", {

@@ -142,11 +142,13 @@ export function TrendCharts({
             reported them in its Common Data Set. A break in a line is a year with no usable figure.
           </p>
           <TrendPanelGroup
-            panels={[admissions.counts, ...(admissions.rates ? [admissions.rates] : [])]}
-            toggle={COUNT_TOGGLE}
+            panels={[admissions.counts, admissions.rates].filter((p): p is ChartPanel => p != null)}
+            toggle={admissions.counts ? COUNT_TOGGLE : null}
           />
           <Disclosure summary="Exact admissions data">
-            <PanelTable panel={admissions.counts} adjusted={false} caption={`${schoolName} applicants, admitted and enrolled by fall entering class`} />
+            {admissions.counts ? (
+              <PanelTable panel={admissions.counts} adjusted={false} caption={`${schoolName} applicants, admitted and enrolled by fall entering class`} />
+            ) : null}
             {admissions.rates ? (
               <PanelTable panel={admissions.rates} adjusted={false} caption={`${schoolName} share admitted and share who enrolled`} />
             ) : null}

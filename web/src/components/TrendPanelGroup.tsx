@@ -6,6 +6,7 @@ import {
   linePaths,
   panelGeometry,
   plotPanel,
+  tickStep,
   valueAt,
   yearLabel,
   yearSlots,
@@ -55,6 +56,14 @@ function readout(panel: ChartPanel, plottedLines: ChartLine[], mode: ChartMode |
   return `${yearLabel(yearStart, panel.axis)}: ${parts.join("; ")}.`;
 }
 
+/** "Not adjusted for 2026–27: CPI-U for that year is not published yet, so the point is left off." Plural for several years. */
+export function unadjustedNote(years: string[]): string {
+  const list = years.length <= 2 ? years.join(" and ") : `${years.slice(0, -1).join(", ")} and ${years[years.length - 1]}`;
+  return years.length === 1
+    ? `Not adjusted for ${list}: CPI-U for that year is not published yet, so the point is left off.`
+    : `Not adjusted for ${list}: CPI-U for those years is not published yet, so those points are left off.`;
+}
+
 function Panel({ panel, mode }: { panel: ChartPanel; mode: ChartMode | null }) {
   const titleId = useId();
   const plotted = plotPanel(panel, panel.transform ? mode : null);
@@ -91,7 +100,7 @@ function Panel({ panel, mode }: { panel: ChartPanel; mode: ChartMode | null }) {
           <g key={t}>
             <line x1={g.margin.left} x2={g.width - g.margin.right} y1={g.y(t)} y2={g.y(t)} stroke="var(--chart-grid)" />
             <text x={g.margin.left - 6} y={g.y(t) + 3.5} textAnchor="end">
-              {formatValue(t, plotted.format, { axis: true })}
+              {formatValue(t, plotted.format, { axis: true, step: tickStep(g.ticks) })}
             </text>
           </g>
         ))}
@@ -154,8 +163,7 @@ function Panel({ panel, mode }: { panel: ChartPanel; mode: ChartMode | null }) {
       </p>
       {plotted.unadjusted.length > 0 ? (
         <p className="trend-panel__caption">
-          Not adjusted for {plotted.unadjusted.map((y) => yearLabel(y, panel.axis)).join(", ")}: CPI-U for that year is not
-          published yet, so the point is left off.
+          {unadjustedNote(plotted.unadjusted.map((y) => yearLabel(y, panel.axis)))}
         </p>
       ) : null}
     </figure>

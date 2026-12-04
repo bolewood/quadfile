@@ -8,7 +8,11 @@ import type { SchoolYearFacts } from "@/lib/school-summary";
 // table not applied yet: fetchSchoolTrendYears returns []), and keeps
 // SchoolDocumentsLedger directly under the band.
 
-const mocks = vi.hoisted(() => ({ trendRows: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({
+  trendRows: [] as unknown[],
+  ipedsId: "100001",
+  scorecard: null as unknown,
+}));
 
 const latestFacts: SchoolYearFacts = {
   document_id: "doc-2025",
@@ -40,7 +44,7 @@ vi.mock("@/lib/queries", () => ({
       document_id: "doc-2025",
       school_id: "example-college",
       school_name: "Example College",
-      ipeds_id: "100001",
+      ipeds_id: mocks.ipedsId,
       canonical_year: "2025-26",
       extraction_status: "extracted",
       extracted_at: "2026-11-15T10:00:00Z",
@@ -50,7 +54,7 @@ vi.mock("@/lib/queries", () => ({
       source_storage_path: null,
     },
   ]),
-  fetchScorecardByIpedsId: vi.fn(async () => null),
+  fetchScorecardByIpedsId: vi.fn(async () => mocks.scorecard),
   fetchInstitutionCoverage: vi.fn(async () => null),
   fetchBrowserRowBySchoolId: vi.fn(async () => null),
   fetchAvgGpaBySchoolId: vi.fn(async () => null),
@@ -80,6 +84,18 @@ vi.mock("@/lib/scholarships-data", () => ({
 vi.mock("next/navigation", () => ({ permanentRedirect: vi.fn(), notFound: vi.fn() }));
 
 import SchoolPage from "./schools/[school_id]/page";
+import { series, trendRow } from "@/lib/__fixtures__/trend-row-fixtures";
+
+/** A Scorecard row with only the fields the band reads filled in. */
+const SCORECARD = {
+  ipeds_id: "100733",
+  school_name: "Example College",
+  scorecard_data_year: "2022-23",
+  refreshed_at: "2026-11-01T00:00:00Z",
+  avg_net_price: 21_500,
+  earnings_10yr_median: 81_000,
+  retention_rate_ft: null,
+};
 
 async function renderHub(): Promise<string> {
   const element = await SchoolPage({ params: Promise.resolve({ school_id: "example-college" }) });
@@ -99,6 +115,8 @@ function bandHtml(html: string): string {
 describe("school hub with PRD 041 band and charts", () => {
   beforeEach(() => {
     mocks.trendRows = [];
+    mocks.ipedsId = "100001";
+    mocks.scorecard = null;
   });
 
   it("falls back to the existing hub inputs when the trend table has no rows", async () => {
@@ -147,5 +165,32 @@ describe("school hub with PRD 041 band and charts", () => {
     expect(byType("DataCatalog").dateModified).toBe("2026-11-15");
     expect(byType("CollegeOrUniversity")).not.toHaveProperty("dateModified");
     expect(nodes.filter((node) => node["@type"] === "Dataset")).toHaveLength(0);
+  });
+
+  it("falls back when every trend row is from before fall 2022", async () => {
+    mocks.trendRows = [
+      ...series("admit_rate", { 2019: 0.3, 2020: 0.29, 2021: 0.28 }),
+      ...series("applicants", { 2021: 50_000 }),
+    ];
+    const band = bandHtml(await renderHub());
+    // The band still shows the hub's own latest values instead of vanishing.
+    expect(band).toContain("Share of applicants admitted");
+    expect(band).toContain("24.0%");
+    expect(band).not.toContain("band-spark-");
+  });
+
+  it("falls back to federal cells for an administrative unit whose trend rows are all CDS", async () => {
+    mocks.ipedsId = "100733";
+    mocks.scorecard = SCORECARD;
+    mocks.trendRows = [
+      ...series("admit_rate", { 2022: 0.31, 2023: 0.3, 2024: 0.28 }),
+      trendRow("avg_net_price", 2022, 99_999, "cds"),
+    ];
+    const html = await renderHub();
+    const band = bandHtml(html);
+    expect(band).not.toContain("Share of applicants admitted");
+    expect(band).toContain("Average net price");
+    expect(band).toContain("$21,500");
+    expect(html).not.toContain('data-testid="trend-charts"');
   });
 });

@@ -114,10 +114,31 @@ describe("need-based grant placement", () => {
         expect(cellsTouch(g, s, out.length), `mask ${mask}`).toBe(false);
       }
       if (present.some((c) => c.key === "need_grant") && chosen.has("need_grant") && g === -1) {
-        // Only dropped when there is nowhere safe: three or fewer cells.
-        expect(out.length).toBeLessThanOrEqual(3);
+        // Only dropped when there is nowhere safe: three or fewer chosen cells (counted before the drop).
+        expect(chosen.size, `mask ${mask}`).toBeLessThanOrEqual(3);
       }
     }
+  });
+
+  it("keeps the grant in every four-cell band by moving sticker price too", () => {
+    for (const cells of [
+      ["admit_rate", "sticker", "net_price", "need_grant"],
+      ["admit_rate", "retention", "sticker", "need_grant"],
+    ] as BandCellKey[][]) {
+      const out = arrangeBandCells(cells.map((key) => ({ key })));
+      expect(out.map((c) => c.key)).toHaveLength(4);
+      const g = out.findIndex((c) => c.key === "need_grant");
+      const s = out.findIndex((c) => c.key === "sticker");
+      expect(new Set([g, s])).toEqual(new Set([0, 3]));
+      expect(cellsTouch(g, s, 4)).toBe(false);
+    }
+  });
+
+  it("drops the grant only from bands of three or fewer cells", () => {
+    expect(keys(arrangeBandCells(["sticker", "net_price", "need_grant"].map((key) => ({ key: key as BandCellKey }))) as MetricBandCell[])).toEqual([
+      "sticker",
+      "net_price",
+    ]);
   });
 
   it("puts net price between sticker price and the grant in the full band", () => {
@@ -272,6 +293,13 @@ describe("values, changes and sparklines", () => {
     for (const d of paths) expect(d.includes(x2023) && d.includes(x2025)).toBe(false);
   });
 
+  it("draws one end dot, not two, when the newest run is a single year", () => {
+    const cell = band(series("admit_rate", { 2022: 0.31, 2023: 0.3, 2025: 0.26 }))[0];
+    const html = render([cell]);
+    expect(html.match(/<circle /g)).toHaveLength(1);
+    expect(html.match(/<path /g)).toHaveLength(1);
+  });
+
   it("splits retention where the source switches from CDS B22 to IPEDS and says so", () => {
     const rows = [
       ...series("retention_rate", { 2022: 0.9, 2023: 0.91 }),
@@ -287,6 +315,25 @@ describe("values, changes and sparklines", () => {
     const html = render([cell]);
     expect(html.match(/<path /g)).toHaveLength(1);
     expect(html).toContain("Line breaks where the source changes");
+  });
+
+  it("keeps Scorecard levels from releases before fall 2022", () => {
+    const rows = [
+      trendRow("avg_net_price", 2020, 18_400, "scorecard"),
+      trendRow("earnings_10yr_median", 2020, 66_000, "scorecard"),
+    ];
+    const cells = band(rows);
+    expect(keys(cells)).toEqual(["net_price", "earnings"]);
+    expect(cellByKey(cells, "net_price").sourceLabel).toBe("Scorecard 2020-21");
+  });
+
+  it("writes the submit-share year with an en dash when it differs from the score year", () => {
+    const rows = [
+      ...series("sat_25", { 2025: 1350 }),
+      ...series("sat_75", { 2025: 1520 }),
+      ...series("sat_submit_rate", { 2024: 0.35 }),
+    ];
+    expect(cellByKey(band(rows), "sat").caption).toBe("35% of enrolled first-years sent the SAT (2024\u201325)");
   });
 
   it("drops CDS cells for an administrative unit", () => {

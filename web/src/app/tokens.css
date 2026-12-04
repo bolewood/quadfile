@@ -3790,10 +3790,6 @@ a.cd-ribbon__source:hover {
   fill: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
-.trend-panel__svg .trend-panel__line-label {
-  font-size: 10.5px;
-  fill: var(--ink);
-}
 .trend-panel__slot {
   fill: transparent;
   cursor: crosshair;

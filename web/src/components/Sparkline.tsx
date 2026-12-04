@@ -61,9 +61,12 @@ export function Sparkline({
     if (paths.length === 0) return null;
     return (
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={svgStyle} aria-hidden="true">
-        {paths.map((d) =>
-          // A one-point run is drawn as a dot so an isolated year still shows.
-          d.includes(" L ") ? (
+        {paths.map((d) => {
+          const [cx, cy] = d.slice(1).split(",").map(Number);
+          // A one-point run is drawn as a dot so an isolated year still shows,
+          // unless it is the last point, which gets the larger end dot below.
+          if (!d.includes(" L ") && dot && last && Math.abs(cx - last.x) < 0.01 && Math.abs(cy - last.y) < 0.01) return null;
+          return d.includes(" L ") ? (
             <path
               key={d}
               d={d}
@@ -74,15 +77,9 @@ export function Sparkline({
               strokeLinejoin="round"
             />
           ) : (
-            <circle
-              key={d}
-              cx={Number(d.slice(1).split(",")[0])}
-              cy={Number(d.slice(1).split(",")[1])}
-              r="1.1"
-              fill={color}
-            />
-          ),
-        )}
+            <circle key={d} cx={cx} cy={cy} r="1.1" fill={color} />
+          );
+        })}
         {dot && last && <circle cx={last.x} cy={last.y} r="1.6" fill={color} />}
       </svg>
     );

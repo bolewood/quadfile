@@ -9,9 +9,11 @@ import {
   indexLine,
   linePaths,
   logTicks,
+  formatValue,
   niceLinearTicks,
   panelGeometry,
   plotPanel,
+  tickStep,
   yearSlots,
   type ChartPanel,
 } from "@/lib/trend-charts";
@@ -76,8 +78,8 @@ describe("admissions over time", () => {
       2026: [55_000, 12_400, 3_700],
     });
     const data = admissionsChartData(rows)!;
-    expect(yearSlots(data.counts)).toEqual([2022, 2023, 2024, 2025, 2026]);
-    for (const line of data.counts.lines) {
+    expect(yearSlots(data.counts!)).toEqual([2022, 2023, 2024, 2025, 2026]);
+    for (const line of data.counts!.lines) {
       expect(line.segments.map((s) => s.map((p) => p.yearStart))).toEqual([
         [2022, 2023],
         [2025, 2026],
@@ -123,13 +125,13 @@ describe("admissions over time", () => {
 
   it("indexes each count line to its own first year and offers a log scale", () => {
     const data = admissionsChartData(fullSchool())!;
-    const applicants = data.counts.lines.find((l) => l.key === "applicants")!;
+    const applicants = data.counts!.lines.find((l) => l.key === "applicants")!;
     const indexed = indexLine(applicants);
     expect(indexed.segments[0].map((p) => Math.round(p.value))).toEqual([100, 110, 120, 130]);
-    expect(plotPanel(data.counts, "indexed").format).toBe("index");
-    const log = plotPanel(data.counts, "log");
+    expect(plotPanel(data.counts!, "indexed").format).toBe("index");
+    const log = plotPanel(data.counts!, "log");
     expect(log.scale).toBe("log");
-    expect(log.lines[0].segments).toEqual(data.counts.lines[0].segments);
+    expect(log.lines[0].segments).toEqual(data.counts!.lines[0].segments);
     expect(logTicks(3_600, 52_000)).toEqual([2_000, 5_000, 10_000, 20_000, 50_000, 100_000]);
   });
 
@@ -245,5 +247,85 @@ describe("chart geometry", () => {
   it("keeps each panel's own years even when another panel has more", () => {
     const panel: ChartPanel = costAidChartData(fullSchool(), "private")!.sticker!;
     expect(yearSlots(panel)).toEqual([2022, 2023, 2024]);
+  });
+});
+
+describe("edge cases", () => {
+  it("leaves zero and negative counts off a log scale, breaking the line there", () => {
+    const panel: ChartPanel = {
+      id: "p",
+      title: "Counts",
+      sourceLabel: "",
+      axis: "fall",
+      format: "count",
+      transform: "counts",
+      lines: [
+        {
+          key: "applicants",
+          label: "Applicants",
+          style: "ink",
+          segments: [
+            [
+              { yearStart: 2022, value: 100 },
+              { yearStart: 2023, value: 0 },
+              { yearStart: 2024, value: 200 },
+              { yearStart: 2025, value: -5 },
+              { yearStart: 2026, value: 300 },
+            ],
+          ],
+        },
+      ],
+    };
+    const log = plotPanel(panel, "log");
+    expect(log.lines[0].segments.map((s) => s.map((p) => p.yearStart))).toEqual([[2022], [2024], [2026]]);
+    const g = panelGeometry(log, yearSlots(panel));
+    expect(g.ticks.every((t) => t > 0 && Number.isFinite(t))).toBe(true);
+    expect(Number.isFinite(g.y(100))).toBe(true);
+  });
+
+  it("draws no invented axis when no year of a dollar panel has a CPI-U average", () => {
+    const data = costAidChartData(series("avg_need_grant", { 2026: 57_000, 2027: 59_000 }), "private")!;
+    const plotted = plotPanel(data.grant!, "cpi");
+    expect(plotted.unadjusted).toEqual([2026, 2027]);
+    expect(plotted.lines[0].segments).toEqual([]);
+    expect(panelGeometry(plotted, yearSlots(data.grant!)).ticks).toEqual([]);
+    const html = renderToStaticMarkup(
+      <TrendPanelGroup panels={[data.grant!]} toggle={{ ...DOLLAR_TOGGLE, initial: "cpi" }} />,
+    );
+    const svg = html.slice(html.indexOf("<svg"), html.indexOf("</svg>"));
+    expect(svg).not.toMatch(/\$0|\$1</);
+    expect(html).toContain(
+      "Not adjusted for 2026–27 and 2027–28: CPI-U for those years is not published yet, so those points are left off.",
+    );
+  });
+
+  it("keeps a decimal on rate ticks finer than one point", () => {
+    const ticks = niceLinearTicks(0, 0.018);
+    const step = tickStep(ticks);
+    expect(step).toBeLessThan(0.01);
+    const labels = ticks.map((t) => formatValue(t, "rate", { axis: true, step }));
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(formatValue(0.3, "rate", { axis: true, step: 0.1 })).toBe("30%");
+  });
+
+  it("hides the counts panel and its scale toggle when counts have fewer than two years", () => {
+    const rows = [
+      ...series("admit_rate", { 2023: 0.3, 2024: 0.28, 2025: 0.26 }),
+      ...series("applicants", { 2025: 50_000 }),
+      ...series("admitted", { 2025: 13_000 }),
+    ];
+    const data = admissionsChartData(rows)!;
+    expect(data.counts).toBeNull();
+    expect(data.rates).not.toBeNull();
+    const html = render(rows);
+    expect(html).toContain("trend-panel-admissions-rates");
+    expect(html).not.toContain("trend-panel-admissions-counts");
+    expect(html).not.toContain("Log scale");
+    expect(html).not.toContain("Common Data Set, <");
+  });
+
+  it("shows no admissions chart when neither panel has two years of its own", () => {
+    const rows = [...series("applicants", { 2022: 40_000 }), ...series("admit_rate", { 2024: 0.3 })];
+    expect(admissionsChartData(rows)).toBeNull();
   });
 });
