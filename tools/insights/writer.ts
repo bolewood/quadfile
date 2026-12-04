@@ -100,7 +100,7 @@ export async function writeWithLlm(
         ]
       : []),
   ];
-  const res = await client.chat({ model, messages, temperature: 0.3, max_tokens: 700 }, `writer:${sheet.school_id}:${previous ? "retry" : "first"}`);
+  const res = await client.chat({ model, messages, temperature: 0.3, max_tokens: 4000, reasoning: { effort: "low" } }, `writer:${sheet.school_id}:${previous ? "retry" : "first"}`);
   return { tagged: cleanDraft(res.text), model: res.model, usd: res.usd };
 }
 
