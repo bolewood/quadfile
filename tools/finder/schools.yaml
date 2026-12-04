@@ -3389,7 +3389,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://dev.bradley.edu/offices/academic/institutionaleffectiveness/assets/documents/CDS_2023_2024.pdf
+  discovery_seed_url: https://www.bradley.edu/academics/academic-offices/institutional-effectiveness/
 - id: brazosport-college
   name: Brazosport College
   domain: brazosport.edu
@@ -7139,7 +7139,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.eastern.edu/sites/default/files/inline-files/2022_common_data_set.pdf
+  discovery_seed_url: https://www.eastern.edu/about/offices-centers/office-institutional-strategy-and-effectiveness/research-and-reporting
 - id: eastern-virginia-medical-school
   name: Eastern Virginia Medical School
   domain: evms.edu
@@ -7849,7 +7849,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.fau.edu/iea/documents/pdf/cds/cds-2024-2025.pdf
+  discovery_seed_url: https://www.fau.edu/administration/iea/data/cds/
 - id: florida-college
   name: Florida College
   domain: floridacollege.edu
@@ -8188,7 +8188,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.olin.edu/sites/default/files/2023-02/CDS_2022-2023.pdf
+  discovery_seed_url: https://www.olin.edu/about-offices-and-services/institutional-research-and-decision-support
 - id: freed-hardeman-university
   name: Freed-Hardeman University
   domain: fhu.edu
@@ -9724,7 +9724,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.hiu.edu/pdf/CDS20252026_HIU.pdf
+  discovery_seed_url: https://www.hiu.edu/about-hiu/consumer-information.php
 - id: horizon-university
   name: Horizon University
   domain: horizonuniversity.edu
@@ -10363,7 +10363,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.jsu.edu/ire/research/CDS/cds_2023-2024.pdf
+  discovery_seed_url: https://jsu.edu/ire/common-data-set/index.html
 - id: jacksonville-university
   name: Jacksonville University
   domain: ju.edu
@@ -11359,7 +11359,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.lawrence.edu/sites/default/files/2025-02/CDS%202024-25_0.pdf
+  discovery_seed_url: https://inside.lawrence.edu/offices/office-institutional-research/sharing-data
 - id: le-moyne-college
   name: Le Moyne College
   domain: lemoyne.edu
@@ -17009,7 +17009,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.qu.edu/499cd4/globalassets/global/media/qu/documents/about/institutional-research/cds_2020-2021_quinnipiac.pdf
+  discovery_seed_url: https://www.qu.edu/about-quinnipiac/institutional-research/
 - id: rabbi-jacob-joseph-school
   name: Rabbi Jacob Joseph School
   domain: rabbijacobjoseph.com
@@ -17199,7 +17199,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.rmc.edu/wp-content/uploads/2024/05/CDS_2023_2024_F.pdf
+  discovery_seed_url: https://www.rmc.edu/about-rmc/offices-departments/institutional-effectiveness-and-research/consumer-information/
 - id: ranken-technical-college
   name: Ranken Technical College
   domain: ranken.edu
@@ -23986,7 +23986,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://uncw.edu/irp/ir/analysis/documents/cds_2022-2023_post_update.pdf
+  discovery_seed_url: https://uncw.edu/about/university-administration/academic-affairs/division/areas/irp/data-analytics/common-data-sets
 - id: university-of-north-dakota
   name: University of North Dakota
   domain: und.edu
@@ -24499,7 +24499,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.usd.edu/-/media/Project/USD/DotEdu/About/Departments-Offices-and-Resources/Institutional-Research-Planning-and-Assessment/USD-Common-Data-Set.pdf?rev=1ddcb14196e140a9bec776ebd5bc7b88&hash=F12AD65AC125F221B48CB947AD4702C0
+  discovery_seed_url: https://www.usd.edu/about/departments-offices-and-resources/institutional-research-planning-and-assessment
 - id: university-of-south-florida
   name: University of South Florida
   domain: usf.edu

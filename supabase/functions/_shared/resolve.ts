@@ -334,6 +334,28 @@ export function rewriteSharePointUrl(url: string): string {
   return setQueryParam(url, "download", "1");
 }
 
+// Cascade CMS publishes files at the school's own host, but some pages
+// link the CMS back end instead: <tenant>.cascadecms.com/renderfile/<hash>/
+// <path>. That host redirects to the school's login; the same <path> on
+// the page's own host serves the file (Central Washington, #617).
+const CASCADE_RENDERFILE_RE = /^\/renderfile\/[0-9a-f]{16,}(\/.+)$/i;
+
+export function rewriteCmsBackendUrl(url: string, pageUrl: string | URL): string {
+  let parsed: URL;
+  let page: URL;
+  try {
+    parsed = new URL(url);
+    page = new URL(pageUrl);
+  } catch {
+    return url;
+  }
+  if (!parsed.hostname.toLowerCase().endsWith(".cascadecms.com")) return url;
+  if (page.hostname.toLowerCase().endsWith(".cascadecms.com")) return url;
+  const m = CASCADE_RENDERFILE_RE.exec(parsed.pathname);
+  if (!m) return url;
+  return new URL(m[1] + parsed.search, page.origin).toString();
+}
+
 // Every share-viewer / toolbar rewrite in one place. Callers that turn a
 // link into download bytes must use this, so a new host is added once.
 export function rewriteShareUrl(url: string): string {
@@ -759,6 +781,7 @@ export function extractCdsAnchors(html: string, baseUrl: string): CdsAnchor[] {
     // fetch lands on a viewer/toolbar HTML page and we can't classify
     // it as a document.
     absoluteUrl = rewriteShareUrl(absoluteUrl);
+    absoluteUrl = rewriteCmsBackendUrl(absoluteUrl, base);
 
     const parsed = new URL(absoluteUrl);
 
@@ -900,8 +923,9 @@ export function findDownloadLinks(html: string, baseUrl: string): CdsAnchor[] {
       continue;
     }
 
-    // Same Drive / Box / Wayback rewrite as extractCdsAnchors.
+    // Same Drive / Box / Wayback / CMS back-end rewrites as extractCdsAnchors.
     absoluteUrl = rewriteShareUrl(absoluteUrl);
+    absoluteUrl = rewriteCmsBackendUrl(absoluteUrl, base);
 
     const parsed = new URL(absoluteUrl);
     if (isExcludedDocumentHost(parsed.hostname)) continue;
