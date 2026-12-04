@@ -464,6 +464,12 @@
 .cd-archive-lead p:last-child {
   margin-bottom: 0;
 }
+/* PRD 041 — the summary paragraph's source line. Smaller type only: the
+   color stays the lead's own (AA-checked on the school header). */
+.cd-archive-lead p.cd-archive-lead__meta {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
 
 /* PRD 028 — long-form source literacy pages off /about */
 .cd-source-story {

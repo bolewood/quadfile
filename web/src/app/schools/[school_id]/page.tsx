@@ -18,6 +18,7 @@ import {
   fetchSchoolYearFacts,
   fetchExtract,
   fetchSchoolTrendYears,
+  fetchSchoolInsight,
 } from "@/lib/queries";
 import {
   servedFacts,
@@ -227,6 +228,7 @@ export default async function SchoolDetailPage({ params }: {
     latestExtract,
     scholarships,
     trendRows,
+    schoolInsight,
   ] = await Promise.all([
     fetchScorecardByIpedsId(ipedsId),
     fetchBrowserRowBySchoolId(school_id),
@@ -249,6 +251,8 @@ export default async function SchoolDetailPage({ params }: {
     fetchScholarshipsBySchoolId(school_id),
     // PRD 041: [] until the school_trend_years table exists and has this school.
     fetchSchoolTrendYears(school_id),
+    // PRD 041: null unless an approved, public paragraph exists for this school.
+    fetchSchoolInsight(school_id),
   ]);
   const schemaFallbackCopy = schemaFallbackNoteFromArtifact(
     (latestExtract?.canonical?.notes as ArtifactNotes | null) ?? null,
@@ -330,6 +334,8 @@ export default async function SchoolDetailPage({ params }: {
   // Belt and braces: the builder already suppresses CDS rows for an
   // administrative unit. Filter once so the band and charts read the same rows.
   const shownTrendRows = administrativeUnit ? trendRows.filter((row) => row.source !== "cds") : trendRows;
+  // A system office or administrative unit never shows campus-level trend prose.
+  const shownInsight = administrativeUnit ? null : schoolInsight;
   const trendCells =
     shownTrendRows.length > 0 ? buildTrendBandCells({ schoolId: school_id, rows: shownTrendRows, control }) : [];
   // Fall back whenever the table gives the band nothing: no rows yet, rows all
@@ -432,7 +438,17 @@ export default async function SchoolDetailPage({ params }: {
               name
             )}
           </h1>
-          {schoolLead ? <ArchiveLead lead={schoolLead} showHeading={false} /> : null}
+          {schoolLead || shownInsight ? (
+            <ArchiveLead
+              lead={schoolLead}
+              insight={
+                shownInsight
+                  ? { paragraph: shownInsight.paragraph_text, sourceSummary: shownInsight.source_summary }
+                  : null
+              }
+              showHeading={false}
+            />
+          ) : null}
           {schemaFallbackCopy ? <SchemaFallbackNote note={schemaFallbackCopy} /> : null}
           {combinedCampusCopy ? <SchemaFallbackNote note={combinedCampusCopy} /> : null}
           <div
