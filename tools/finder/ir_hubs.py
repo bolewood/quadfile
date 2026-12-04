@@ -396,6 +396,33 @@ def better_name_match_exists(
     return False
 
 
+# Off-domain Brave hits (the name query) must come from a publisher that can
+# speak for the school: another .edu or .gov host, a file host the school
+# uploads to, or an official system office. College-profile aggregators
+# (forwardpathway.us, careerspy.org, meritmore.com, kolly.ai, ...) name the
+# school in their title too; 41 of them reached the closed seed PR #612.
+OFFICIAL_THIRD_PARTY_HOSTS = ("okhighered.org",)
+FILE_HOSTS = (
+    "drive.google.com", "docs.google.com", "box.com", "dropbox.com",
+    "onedrive.live.com", "sharepoint.com",
+)
+OWN_SITE_HOSTS = ("quadfile.org", "collegedata.fyi")
+
+
+def _host_in(host: str, suffixes: Iterable[str]) -> bool:
+    return any(host == s or host.endswith("." + s) for s in suffixes)
+
+
+def off_domain_host_may_publish(url: str) -> bool:
+    """True when an off-domain host could be the school's official publisher."""
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if not host or _host_in(host, OWN_SITE_HOSTS):
+        return False
+    if host.endswith(".edu") or host.endswith(".gov"):
+        return True
+    return _host_in(host, FILE_HOSTS) or _host_in(host, OFFICIAL_THIRD_PARTY_HOSTS)
+
+
 def result_matches_school(
     url: str,
     title: str,
@@ -408,13 +435,16 @@ def result_matches_school(
 ) -> bool:
     """A Brave hit counts only when the host or the institution name matches.
 
-    Off-domain hits are allowed only when the document names this school and
-    does not name a different known school more specifically.
+    Off-domain hits are allowed only from a host that could publish for the
+    school (see off_domain_host_may_publish), when the document names this
+    school and does not name a different known school more specifically.
     """
     if not url:
         return False
     if host_belongs_to_domain(url, school_domain):
         return True
+    if not off_domain_host_may_publish(url):
+        return False
     if other_school_owns_host(url, school_domain, other_domains):
         return False
     haystack = _haystack(url, title, description)
