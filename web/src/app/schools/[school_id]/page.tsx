@@ -17,6 +17,7 @@ import {
   fetchSchoolBrandColors,
   fetchSchoolYearFacts,
   fetchExtract,
+  fetchSchoolTrendYears,
 } from "@/lib/queries";
 import {
   servedFacts,
@@ -34,15 +35,19 @@ import { WhatChangedCard } from "@/components/WhatChangedCard";
 import { SchoolDocumentsLedger } from "@/components/SchoolDocumentsLedger";
 import { ScorecardVintageNote } from "@/components/ScorecardVintageNote";
 import { Sparkline } from "@/components/Sparkline";
+import { MetricBand } from "@/components/MetricBand";
+import { TrendCharts } from "@/components/TrendCharts";
 import {
-  buildHubRibbonCells,
-  SchoolFactRibbon,
-} from "@/components/SchoolFactRibbon";
+  buildFallbackBandCells,
+  buildTrendBandCells,
+  schoolControl,
+} from "@/lib/metric-band";
+import { hubDateModified, hubJsonLd } from "@/lib/school-hub-jsonld";
 import { CoverageBadge } from "@/components/CoverageBadge";
 import { SubmissionForm } from "@/components/SubmissionForm";
 import { FederalBaselineTable } from "@/components/FederalBaselineTable";
 import { ListLink } from "@/components/ListLink";
-import { isCanonicalCdsYear, storageUrl, yearRange } from "@/lib/format";
+import { isCanonicalCdsYear, storageUrl } from "@/lib/format";
 import { archiveLead, directoryOnlyLead } from "@/lib/archive-lead";
 import { fetchAcceptancePageServed, fetchEarlyDecisionPageServed, fetchGpaPageServed, gatedYearFacts } from "@/lib/acceptance-history-data";
 import { ipedsAdmissions } from "@/lib/c1-hub-gate";
@@ -221,6 +226,7 @@ export default async function SchoolDetailPage({ params }: {
     gpaPageServed,
     latestExtract,
     scholarships,
+    trendRows,
   ] = await Promise.all([
     fetchScorecardByIpedsId(ipedsId),
     fetchBrowserRowBySchoolId(school_id),
@@ -241,6 +247,8 @@ export default async function SchoolDetailPage({ params }: {
       : Promise.resolve(null),
     // Empty on a missing view or any error: the card renders nothing then.
     fetchScholarshipsBySchoolId(school_id),
+    // PRD 041: [] until the school_trend_years table exists and has this school.
+    fetchSchoolTrendYears(school_id),
   ]);
   const schemaFallbackCopy = schemaFallbackNoteFromArtifact(
     (latestExtract?.canonical?.notes as ArtifactNotes | null) ?? null,
@@ -277,7 +285,6 @@ export default async function SchoolDetailPage({ params }: {
     groups.push({ label: null, docs });
   }
 
-  const schoolUrl = `${SITE_ORIGIN}/schools/${school_id}`;
   const uniqueYears = Array.from(new Set(years));
   const earliestYear = years.length > 0 ? years[0]?.split("-")[0] : null;
   const latestYear =
@@ -306,53 +313,33 @@ export default async function SchoolDetailPage({ params }: {
       }
     : projectedPositioning;
 
-  const jsonLd = [
-    {
-      "@context": "https://schema.org",
-      "@type": "CollegeOrUniversity",
-      name,
-      ...(alternateNames.length > 0 ? { alternateName: alternateNames } : {}),
-      url: schoolUrl,
-      description: `${docs.length} Common Data Set report${docs.length !== 1 ? "s" : ""} for ${name}${years.length > 0 ? `, ${yearRange(years[0], years[years.length - 1])}` : ""}.`,
-      ...(coverage?.city || coverage?.state
-        ? {
-            address: {
-              "@type": "PostalAddress",
-              addressLocality: coverage.city ?? undefined,
-              addressRegion: coverage.state ?? undefined,
-            },
-          }
-        : {}),
-    },
-    {
-      "@context": "https://schema.org",
-      "@type": "BreadcrumbList",
-      itemListElement: [
-        { "@type": "ListItem", position: 1, name: "Schools", item: `${SITE_ORIGIN}/schools` },
-        { "@type": "ListItem", position: 2, name, item: schoolUrl },
-      ],
-    },
-    {
-      "@context": "https://schema.org",
-      "@type": "DataCatalog",
-      name: `${name} Common Data Set`,
-      url: schoolUrl,
-      description: `Every Common Data Set year we have for ${name}, as the school published it.`,
-      creator: { "@type": "Organization", name, url: schoolUrl },
-      provider: { "@type": "Organization", name: SITE_NAME, url: SITE_ORIGIN },
-      isAccessibleForFree: true,
-      dataset: uniqueYears.map((year) => ({
-        "@type": "Dataset",
-        name: `${name} Common Data Set ${year}`,
-        description: `Common Data Set ${year} for ${name}: admissions, cost, and aid as the school published them.`,
-        url: `${SITE_ORIGIN}/schools/${school_id}/${year}`,
-        creator: { "@type": "Organization", name },
-        provider: { "@type": "Organization", name: SITE_NAME, url: SITE_ORIGIN },
-        temporalCoverage: year,
-        isAccessibleForFree: true,
-      })),
-    },
-  ];
+  const jsonLd = hubJsonLd({
+    schoolId: school_id,
+    name,
+    alternateNames,
+    documentCount: docs.length,
+    years,
+    city: coverage?.city,
+    state: coverage?.state,
+    dateModified: hubDateModified(docs),
+  });
+
+  // PRD 041 metric band: gated trend rows when the table has them, otherwise
+  // the latest values from the hub's existing inputs.
+  const control = schoolControl(federalFacts);
+  const bandCells =
+    trendRows.length > 0
+      ? buildTrendBandCells({ schoolId: school_id, rows: trendRows, control, administrativeUnit })
+      : buildFallbackBandCells({
+          schoolId: school_id,
+          latestFacts: administrativeUnit ? null : latestFacts,
+          positioningSchool,
+          scorecard,
+          federalFacts,
+          control,
+        });
+  const bandYear =
+    (!administrativeUnit && latestFacts?.canonical_year) || positioningSchool?.cdsYear || null;
 
   const history = archiveHistory(docs);
   const schoolLead = archiveLead({
@@ -512,41 +499,16 @@ export default async function SchoolDetailPage({ params }: {
         </div>
       </header>
 
-      {(() => {
-        const hubCells = buildHubRibbonCells({
-          schoolId: school_id,
-          latestFacts: administrativeUnit ? null : latestFacts,
-          shownFacts: administrativeUnit ? [] : shownFacts,
-          positioningSchool,
-          scorecard,
-          federalFacts,
-        });
-        if (hubCells.length === 0) return null;
-        const latestCdsYear =
-          (!administrativeUnit && latestFacts?.canonical_year) ||
-          positioningSchool?.cdsYear ||
-          null;
-        return (
-          <div style={{ marginTop: 22, marginBottom: 8 }}>
-            <SchoolFactRibbon
-              ariaLabel={`${name} headline statistics`}
-              bands={[
-                {
-                  key: "hub-summary",
-                  heading: latestCdsYear
-                    ? `Headline profile · ${latestCdsYear} CDS & federal baseline`
-                    : "Headline profile · federal baseline",
-                  sectionCode: latestCdsYear ? `§ ${latestCdsYear} REPORT` : "§ SUMMARY",
-                  sectionHref: latestCdsYear
-                    ? `/schools/${school_id}/${latestCdsYear}`
-                    : "#outcomes",
-                  cells: hubCells,
-                },
-              ]}
-            />
-          </div>
-        );
-      })()}
+      {bandCells.length > 0 ? (
+        <div style={{ marginTop: 22, marginBottom: 8 }}>
+          <MetricBand
+            cells={bandCells}
+            ariaLabel={`${name} key figures`}
+            reportHref={bandYear ? `/schools/${school_id}/${bandYear}` : null}
+            reportYear={bandYear}
+          />
+        </div>
+      ) : null}
 
       <SchoolDocumentsLedger groups={groups} />
       {uniqueYears.length > 0 && (
@@ -564,6 +526,10 @@ export default async function SchoolDetailPage({ params }: {
           ))}
         </nav>
       )}
+
+      {trendRows.length > 0 ? (
+        <TrendCharts schoolName={name} rows={trendRows} control={control} />
+      ) : null}
 
       {positioningSchool && (
         <PositioningCard

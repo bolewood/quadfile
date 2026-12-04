@@ -57,6 +57,7 @@ import {
 } from "./school-cache-tags";
 import { PUBLIC_EXCLUDED_STATUSES, excludeHiddenQualityDocuments } from "./public-documents";
 import { fallbackMatchesCanonical, mergeFallbackValues } from "./extract-merge";
+import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "./trend-years";
 
 // Moved to extract-merge.ts so the PRD 041 trend builder can import it; re-exported for existing callers.
 export { fallbackMatchesCanonical };
@@ -1264,6 +1265,46 @@ export const fetchSchoolFederalFacts = cache(
 
       throwIfPostgrestError(error, "fetchSchoolFederalFacts");
       return (data as SchoolFactUnifiedRow[]) ?? [];
+    });
+  },
+);
+
+/**
+ * PostgREST's answer when a table or view is not in its schema cache (the
+ * migration has not been applied yet): PGRST205, Postgres 42P01, or a 404.
+ */
+export function isMissingRelationError(
+  error: { code?: string | null; message?: string | null } | null | undefined,
+  status?: number | null,
+): boolean {
+  if (!error) return false;
+  return error.code === "PGRST205" || error.code === "42P01" || status === 404;
+}
+
+/**
+ * PRD 041: the school's gated trend rows (public.school_trend_years), passing
+ * rows only, oldest first. Returns [] when the table does not exist yet or
+ * has no rows for the school, so the hub falls back to its existing inputs;
+ * any other error throws, like the other hub queries. After the migration is
+ * applied and the table is built, run `python tools/ops/revalidate_pages.py
+ * --all` so hub pages drop a cached [] before the 7-day window ends.
+ */
+export const fetchSchoolTrendYears = cache(
+  async function fetchSchoolTrendYears(schoolId: string): Promise<SchoolTrendYearRow[]> {
+    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolTrendYears", schoolId], async () => {
+      const { data, error, status } = await (supabase as unknown as UntypedSupabase)
+        .from("school_trend_years")
+        .select(SCHOOL_TREND_YEARS_SELECT)
+        .eq("school_id", schoolId)
+        .eq("gate_status", "passed")
+        .order("metric_key", { ascending: true })
+        .order("year_start", { ascending: true });
+      if (isMissingRelationError(error, status)) return [];
+      throwIfPostgrestError(error, "fetchSchoolTrendYears");
+      return ((data as SchoolTrendYearRow[] | null) ?? []).map((row) => ({
+        ...row,
+        value_numeric: row.value_numeric == null ? null : Number(row.value_numeric),
+      }));
     });
   },
 );

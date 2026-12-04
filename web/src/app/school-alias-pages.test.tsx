@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   fetchSchoolFederalFacts: vi.fn(),
   fetchSchoolBrandColors: vi.fn(),
   fetchSchoolYearFacts: vi.fn(),
+  fetchSchoolTrendYears: vi.fn(async () => []),
   permanentRedirect: vi.fn(),
   notFound: vi.fn(),
   imageResponse: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("@/lib/queries", () => ({
   fetchSchoolFederalFacts: mocks.fetchSchoolFederalFacts,
   fetchSchoolBrandColors: mocks.fetchSchoolBrandColors,
   fetchSchoolYearFacts: mocks.fetchSchoolYearFacts,
+  fetchSchoolTrendYears: mocks.fetchSchoolTrendYears,
 }));
 
 vi.mock("@/lib/scholarships-data", () => ({

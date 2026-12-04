@@ -1,0 +1,363 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MetricBand } from "./MetricBand";
+import { sparklinePaths } from "./Sparkline";
+import {
+  BAND_PRIORITY,
+  MAX_BAND_CELLS,
+  arrangeBandCells,
+  buildFallbackBandCells,
+  buildTrendBandCells,
+  cellsTouch,
+  schoolControl,
+  stickerLabel,
+  type BandCellKey,
+  type MetricBandCell,
+  type SchoolControl,
+} from "@/lib/metric-band";
+import { pct } from "@/lib/acceptance-rate-copy";
+import type { SchoolTrendYearRow } from "@/lib/trend-years";
+import { fullSchool, series, trendRow } from "@/lib/__fixtures__/trend-row-fixtures";
+import type { SchoolYearFacts } from "@/lib/school-summary";
+import type { ScorecardSummary, SchoolFactUnifiedRow } from "@/lib/types";
+
+function keys(cells: MetricBandCell[]): BandCellKey[] {
+  return cells.map((cell) => cell.key);
+}
+
+function band(rows: SchoolTrendYearRow[], control: SchoolControl = "private", administrativeUnit = false) {
+  return buildTrendBandCells({ schoolId: "example", rows, control, administrativeUnit });
+}
+
+function render(cells: MetricBandCell[]): string {
+  return renderToStaticMarkup(<MetricBand cells={cells} ariaLabel="Example key figures" />);
+}
+
+function cellByKey(cells: MetricBandCell[], key: BandCellKey): MetricBandCell {
+  const found = cells.find((cell) => cell.key === key);
+  if (!found) throw new Error(`no ${key} cell`);
+  return found;
+}
+
+const BANNED = /\byield\b|draw rate|carnegie|extracted|canonical year/i;
+
+// ── Cap and tie-breaker ─────────────────────────────────────────────────────
+
+describe("MetricBand cap and tie-breaker", () => {
+  it("keeps eight cells when all nine metrics exist and leaves earnings out", () => {
+    const cells = band(fullSchool());
+    expect(cells).toHaveLength(MAX_BAND_CELLS);
+    expect(keys(cells)).not.toContain("earnings");
+    expect(new Set(keys(cells))).toEqual(
+      new Set(["admit_rate", "enrolled_share", "sat", "act", "retention", "sticker", "net_price", "need_grant"]),
+    );
+  });
+
+  it("shows earnings, level only, when one of the first eight is missing", () => {
+    const rows = fullSchool().filter((row) => row.metric_key !== "retention_rate");
+    const cells = band(rows);
+    expect(cells).toHaveLength(8);
+    const earnings = cellByKey(cells, "earnings");
+    expect(earnings.label).toBe("Median earnings 10 years after entry");
+    expect(earnings.sourceLabel).toBe("Scorecard 2022-23");
+    expect(earnings.caption).toMatch(/federal aid/);
+    expect(earnings.sparkline).toBeNull();
+    expect(earnings.deltaText).toBeNull();
+  });
+
+  it("drops cells with no value instead of rendering empty placeholders", () => {
+    const rows = series("admit_rate", { 2025: 0.5 });
+    const html = render(band(rows));
+    expect(html.match(/data-band-key=/g)).toHaveLength(1);
+    expect(html).not.toMatch(/N\/A|—/);
+  });
+
+  it("keeps the SAT and ACT 25th to 75th ranges with their range bars", () => {
+    const cells = band(fullSchool());
+    const sat = cellByKey(cells, "sat");
+    const act = cellByKey(cells, "act");
+    expect(sat.label).toBe("SAT 25th–75th");
+    expect(sat.value).toBe("1350–1520");
+    expect(sat.rangeBar).toMatchObject({ low: 1350, high: 1520, min: 400, max: 1600 });
+    expect(act.value).toBe("31–34");
+    expect(act.rangeBar).toMatchObject({ low: 31, high: 34, min: 1, max: 36 });
+  });
+
+  it("captions each test with its own submit share and never sums SAT and ACT", () => {
+    const cells = band(fullSchool());
+    expect(cellByKey(cells, "sat").caption).toMatch(/^34% .*SAT/);
+    expect(cellByKey(cells, "act").caption).toMatch(/^40% .*ACT/);
+    const html = render(cells);
+    expect(html).not.toContain("74%");
+    // The sparkline under a test range is the submit share, in points.
+    expect(cellByKey(cells, "sat").deltaText).toBe("Share sending: −3 pts since fall 2023");
+  });
+});
+
+// ── Grant and sticker price never touch ─────────────────────────────────────
+
+describe("need-based grant placement", () => {
+  it("never puts the grant beside or above/below sticker price, for every set of present cells", () => {
+    const all = BAND_PRIORITY;
+    for (let mask = 0; mask < 1 << all.length; mask++) {
+      const present = all.filter((_, i) => mask & (1 << i)).map((key) => ({ key }));
+      const out = arrangeBandCells(present);
+      const chosen = new Set(all.filter((key) => present.some((c) => c.key === key)).slice(0, MAX_BAND_CELLS));
+      expect(out.length).toBeLessThanOrEqual(MAX_BAND_CELLS);
+      // Every chosen cell survives, except a grant that cannot be placed safely.
+      for (const key of chosen) if (key !== "need_grant") expect(out.some((c) => c.key === key)).toBe(true);
+      const g = out.findIndex((c) => c.key === "need_grant");
+      const s = out.findIndex((c) => c.key === "sticker");
+      if (g !== -1 && s !== -1) {
+        expect(Math.abs(g - s), `mask ${mask}: ${out.map((c) => c.key).join(",")}`).toBeGreaterThan(1);
+        expect(cellsTouch(g, s, out.length), `mask ${mask}`).toBe(false);
+      }
+      if (present.some((c) => c.key === "need_grant") && chosen.has("need_grant") && g === -1) {
+        // Only dropped when there is nowhere safe: three or fewer cells.
+        expect(out.length).toBeLessThanOrEqual(3);
+      }
+    }
+  });
+
+  it("puts net price between sticker price and the grant in the full band", () => {
+    const order = keys(band(fullSchool()));
+    const s = order.indexOf("sticker");
+    const n = order.indexOf("net_price");
+    const g = order.indexOf("need_grant");
+    expect(s).toBeLessThan(n);
+    expect(n).toBeLessThan(g);
+  });
+
+  it("moves the grant away from sticker price when net price is missing", () => {
+    const rows = fullSchool().filter((row) => row.metric_key !== "avg_net_price");
+    const order = keys(band(rows));
+    expect(order).toContain("need_grant");
+    expect(Math.abs(order.indexOf("need_grant") - order.indexOf("sticker"))).toBeGreaterThan(1);
+  });
+
+  it("always says who receives the grant", () => {
+    const grant = cellByKey(band(fullSchool()), "need_grant");
+    expect(grant.label).toContain("for students receiving need-based aid");
+    expect(grant.value).toBe("$55,000");
+    expect(grant.sourceLabel).toBe("2025-26 CDS");
+  });
+});
+
+// ── Labels and voice ────────────────────────────────────────────────────────
+
+describe("labels and product voice", () => {
+  it("labels sticker price in-state only for public colleges", () => {
+    expect(stickerLabel("public")).toBe("In-state sticker price");
+    expect(stickerLabel("private")).toBe("Published sticker price");
+    expect(stickerLabel("unknown")).toBe("Published sticker price");
+    const privateHtml = render(band(fullSchool(), "private"));
+    expect(privateHtml).toContain("Published sticker price");
+    expect(privateHtml).not.toMatch(/in-state/i);
+    expect(privateHtml).not.toMatch(/out-of-state/i);
+  });
+
+  it("shows out-of-state alongside in-state for a public college", () => {
+    const rows = fullSchool()
+      .filter((row) => row.metric_key !== "sticker_price_out_of_state")
+      .concat(series("sticker_price_out_of_state", { 2022: 52_000, 2023: 54_000, 2024: 56_100 }, "ipeds"));
+    const sticker = cellByKey(band(rows, "public"), "sticker");
+    expect(sticker.label).toBe("In-state sticker price");
+    expect(sticker.caption).toContain("Out-of-state $56,100");
+    expect(sticker.sourceLabel).toBe("2024-25 IPEDS");
+    expect(sticker.deltaText).toBe("+$8,600 since 2022–23");
+  });
+
+  it("reads public or private from the IPEDS control label", () => {
+    const fact = (field_key: string, value_label: string) => ({ field_key, value_label });
+    expect(schoolControl([fact("control", "Public")])).toBe("public");
+    expect(schoolControl([fact("control", "Private not-for-profit")])).toBe("private");
+    expect(schoolControl([fact("sector", "Public, 4-year or above")])).toBe("public");
+    expect(schoolControl([])).toBe("unknown");
+    expect(schoolControl(undefined)).toBe("unknown");
+  });
+
+  it("uses plain labels and none of the banned analytical terms", () => {
+    const cells = band(fullSchool(), "public");
+    expect(cellByKey(cells, "admit_rate").label).toBe("Share of applicants admitted");
+    expect(cellByKey(cells, "enrolled_share").label).toBe("Share of admitted students who enrolled");
+    expect(cellByKey(cells, "retention").label).toBe("First-year students who return");
+    const html = render(cells);
+    expect(html).not.toMatch(BANNED);
+    const rows = fullSchool().filter((row) => row.metric_key !== "retention_rate");
+    expect(render(band(rows))).not.toMatch(BANNED);
+  });
+});
+
+// ── Numbers, changes and lines ──────────────────────────────────────────────
+
+describe("values, changes and sparklines", () => {
+  it("formats the admit rate exactly as /acceptance-rate does and states change in points", () => {
+    const cells = band(fullSchool());
+    const admit = cellByKey(cells, "admit_rate");
+    expect(admit.value).toBe(pct(0.24));
+    expect(admit.caption).toBe("12,480 of 52,000 applicants");
+    expect(admit.deltaText).toBe("−7 pts since fall 2022");
+    expect(admit.deltaText).not.toMatch(/%/);
+    expect(admit.sourceHref).toBe("/schools/example/2025-26#sec-C");
+  });
+
+  it("takes the change from the shown, rounded values", () => {
+    const rows = series("admit_rate", { 2022: 0.31049, 2023: 0.3, 2024: 0.27, 2025: 0.23951 });
+    // Shown as 31.0% and 24.0%, so the change reads 7 points, not 7.1.
+    expect(cellByKey(band(rows), "admit_rate").deltaText).toBe("−7 pts since fall 2022");
+  });
+
+  it("needs three passing years for a sparkline", () => {
+    const two = band(series("admit_rate", { 2024: 0.3, 2025: 0.28 }));
+    expect(two[0].sparkline).toBeNull();
+    expect(two[0].deltaText).toBeNull();
+    const three = band(series("admit_rate", { 2023: 0.3, 2024: 0.29, 2025: 0.28 }));
+    expect(three[0].sparkline?.segments).toHaveLength(1);
+    expect(three[0].sparkline?.yearSpan).toBe("2023–24 to 2025–26");
+  });
+
+  it("never draws a line or a change for level-only Scorecard figures", () => {
+    // Even if the table ever held several releases, net price and earnings stay levels.
+    const inWindow = [
+      ...series("avg_net_price", { 2022: 19_000, 2023: 20_000, 2024: 21_500 }, "scorecard"),
+      ...series("earnings_10yr_median", { 2022: 70_000, 2023: 75_000, 2024: 81_000 }, "scorecard"),
+    ];
+    const cells = band(inWindow);
+    expect(keys(cells)).toEqual(["net_price", "earnings"]);
+    for (const cell of cells) {
+      expect(cell.sparkline).toBeNull();
+      expect(cell.deltaText).toBeNull();
+    }
+    const html = render(band(inWindow));
+    expect(html).not.toContain("band-spark-");
+    expect(html).toContain("After grants");
+  });
+
+  it("breaks the line at a missing year and never joins the years around it", () => {
+    const gapped = band(series("admit_rate", { 2022: 0.31, 2023: 0.3, 2025: 0.26, 2026: 0.24 }))[0];
+    expect(gapped.sparkline?.segments.map((s) => s.map((p) => p.x))).toEqual([
+      [2022, 2023],
+      [2025, 2026],
+    ]);
+    // The change covers the newest unbroken run only.
+    expect(gapped.deltaText).toBe("−2 pts since fall 2025");
+    const { paths } = sparklinePaths(gapped.sparkline!.segments, 44, 14);
+    expect(paths).toHaveLength(2);
+    expect(paths.every((d) => (d.match(/M/g) ?? []).length === 1)).toBe(true);
+    const html = render([gapped]);
+    expect(html.match(/<path /g)).toHaveLength(2);
+
+    // Reinsertion: fill the missing year and the same data draws one line.
+    const filled = band(series("admit_rate", { 2022: 0.31, 2023: 0.3, 2024: 0.28, 2025: 0.26, 2026: 0.24 }))[0];
+    expect(filled.sparkline?.segments).toHaveLength(1);
+    expect(render([filled]).match(/<path /g)).toHaveLength(1);
+  });
+
+  it("draws an interpolated path only if the gap is bridged (guards sparklinePaths itself)", () => {
+    const segments = [
+      [
+        { x: 2022, y: 31 },
+        { x: 2023, y: 30 },
+      ],
+      [
+        { x: 2025, y: 26 },
+        { x: 2026, y: 24 },
+      ],
+    ];
+    const { paths } = sparklinePaths(segments, 44, 14);
+    // x for 2023 and 2025 on a 2022–2026 axis.
+    const x2023 = (1.5 + (1 / 4) * 41).toFixed(2);
+    const x2025 = (1.5 + (3 / 4) * 41).toFixed(2);
+    for (const d of paths) expect(d.includes(x2023) && d.includes(x2025)).toBe(false);
+  });
+
+  it("splits retention where the source switches from CDS B22 to IPEDS and says so", () => {
+    const rows = [
+      ...series("retention_rate", { 2022: 0.9, 2023: 0.91 }),
+      ...series("retention_rate", { 2024: 0.93 }, "ipeds"),
+    ];
+    const cell = band(rows)[0];
+    expect(cell.key).toBe("retention");
+    expect(cell.sourceLabel).toBe("2024-25 IPEDS");
+    expect(cell.sparkline?.segments.map((s) => s.length)).toEqual([2, 1]);
+    expect(cell.note).toMatch(/source changes from the school's Common Data Set to federal IPEDS data/);
+    // No change across a source switch: the newest run has one year.
+    expect(cell.deltaText).toBeNull();
+    const html = render([cell]);
+    expect(html.match(/<path /g)).toHaveLength(1);
+    expect(html).toContain("Line breaks where the source changes");
+  });
+
+  it("drops CDS cells for an administrative unit", () => {
+    const cells = band(fullSchool(), "private", true);
+    expect(keys(cells).sort()).toEqual(["earnings", "net_price", "sticker"].sort());
+  });
+});
+
+// ── Fallback before the table has rows ──────────────────────────────────────
+
+describe("fallback band", () => {
+  const latestFacts: SchoolYearFacts = {
+    document_id: "doc-2025",
+    school_id: "example",
+    ipeds_id: "100001",
+    canonical_year: "2025-26",
+    sub_institutional: null,
+    yearStart: 2025,
+    dataQualityFlag: null,
+    applied: 52_000,
+    admitted: 12_480,
+    enrolledFirstYear: 3_744,
+    acceptanceRate: null,
+    satCompositeP25: 1350,
+    satCompositeP75: 1520,
+    actCompositeP25: 31,
+    actCompositeP75: 34,
+    edApplicants: null,
+    edAdmitted: null,
+    waitListOffered: null,
+    waitListAccepted: null,
+    waitListAdmitted: null,
+  };
+  const scorecard = {
+    avg_net_price: 21_500,
+    retention_rate_ft: 0.97,
+    earnings_10yr_median: 81_000,
+    scorecard_data_year: "2022-23",
+  } as ScorecardSummary;
+  const federalFacts = [
+    { field_key: "control", value_label: "Private not-for-profit", value_numeric: null, data_year: 2024, collection_year: "2024-25" },
+    { field_key: "total_price_in_state_on_campus", value_label: null, value_numeric: 79_800, data_year: 2024, collection_year: "2024-25" },
+  ] as SchoolFactUnifiedRow[];
+
+  it("shows the hub's existing gated latest values with no line or change", () => {
+    const cells = buildFallbackBandCells({
+      schoolId: "example",
+      latestFacts,
+      scorecard,
+      federalFacts,
+      control: schoolControl(federalFacts),
+    });
+    expect(cellByKey(cells, "admit_rate").value).toBe(pct(12_480 / 52_000));
+    expect(cellByKey(cells, "admit_rate").sourceLabel).toBe("2025-26 CDS");
+    expect(cellByKey(cells, "enrolled_share").value).toBe(pct(3_744 / 12_480));
+    expect(cellByKey(cells, "sat").value).toBe("1350–1520");
+    expect(cellByKey(cells, "act").value).toBe("31–34");
+    expect(cellByKey(cells, "retention").value).toBe("97%");
+    expect(cellByKey(cells, "sticker").label).toBe("Published sticker price");
+    expect(cellByKey(cells, "sticker").value).toBe("$79,800");
+    expect(cellByKey(cells, "net_price").value).toBe("$21,500");
+    expect(cells.length).toBeLessThanOrEqual(MAX_BAND_CELLS);
+    for (const cell of cells) {
+      expect(cell.sparkline).toBeNull();
+      expect(cell.deltaText).toBeNull();
+    }
+    expect(render(cells)).not.toMatch(BANNED);
+  });
+
+  it("renders nothing when there is nothing to show", () => {
+    const cells = buildFallbackBandCells({ schoolId: "example", latestFacts: null, control: "unknown" });
+    expect(cells).toEqual([]);
+    expect(render(cells)).toBe("");
+  });
+});

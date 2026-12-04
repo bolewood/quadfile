@@ -1,0 +1,176 @@
+import { CPI_U_BASE_YEAR, toBaseYearDollars } from "@/lib/cpi-u";
+import type { SchoolControl } from "@/lib/metric-band";
+import {
+  admissionsChartData,
+  costAidChartData,
+  formatValue,
+  valueAt,
+  yearLabel,
+  yearSlots,
+  type ChartPanel,
+} from "@/lib/trend-charts";
+import type { SchoolTrendYearRow } from "@/lib/trend-years";
+import { TrendPanelGroup, type GroupToggle } from "./TrendPanelGroup";
+
+// PRD 041 trend charts, below the documents ledger on /schools/[school_id]:
+// admissions over time, and cost and aid on two separate axes. Server
+// component: it builds the panels from school_trend_years rows and renders
+// the exact-value tables; TrendPanelGroup adds the toggles and hover readout.
+// No endowment chart (waits for PRD 027 Phase 2) and no summary paragraph.
+
+export const CPI_NOTE =
+  `Adjusted for inflation to ${CPI_U_BASE_YEAR} dollars with the CPI-U (Consumer Price Index for All Urban Consumers, ` +
+  `U.S. city average, from the Bureau of Labor Statistics). Each academic year uses the annual average for the ` +
+  `calendar year it starts in; the ${CPI_U_BASE_YEAR} average covers 11 months because October ${CPI_U_BASE_YEAR} was not published.`;
+
+const NOMINAL_NOTE = "Nominal dollars: each year as published, not adjusted for inflation.";
+
+export const COUNT_TOGGLE: GroupToggle = {
+  label: "Scale for applicant, admitted and enrolled counts",
+  options: [
+    { id: "indexed", label: "Indexed" },
+    { id: "log", label: "Log scale" },
+  ],
+  initial: "indexed",
+  notes: {
+    indexed: "Counts are indexed: each line starts at 100 in its first year, so the lines show relative change.",
+    log: "Counts on a log scale, so equal percentage changes look the same size on every line.",
+  },
+};
+
+export const DOLLAR_TOGGLE: GroupToggle = {
+  label: "Dollars",
+  options: [
+    { id: "nominal", label: "Nominal" },
+    { id: "cpi", label: `${CPI_U_BASE_YEAR} dollars (CPI-U)` },
+  ],
+  initial: "nominal",
+  notes: { nominal: NOMINAL_NOTE, cpi: CPI_NOTE },
+};
+
+function cellText(value: number | null, panel: ChartPanel): string {
+  return value == null ? "—" : formatValue(value, panel.format);
+}
+
+function PanelTable({ panel, adjusted, caption }: { panel: ChartPanel; adjusted: boolean; caption: string }) {
+  const slots = yearSlots(panel);
+  return (
+    <table>
+      <caption className="sr-only">{caption}</caption>
+      <thead>
+        <tr>
+          <th scope="col">{panel.axis === "fall" ? "Fall entering class" : "Academic year"}</th>
+          {panel.lines.map((line) => (
+            <th key={line.key} scope="col">
+              {line.label}
+            </th>
+          ))}
+          {adjusted
+            ? panel.lines.map((line) => (
+                <th key={`${line.key}-cpi`} scope="col">
+                  {line.label}, {CPI_U_BASE_YEAR} dollars
+                </th>
+              ))
+            : null}
+        </tr>
+      </thead>
+      <tbody>
+        {[...slots].reverse().map((year) => (
+          <tr key={year}>
+            <th scope="row">{yearLabel(year, panel.axis)}</th>
+            {panel.lines.map((line) => (
+              <td key={line.key} className="nums">
+                {cellText(valueAt(line, year), panel)}
+              </td>
+            ))}
+            {adjusted
+              ? panel.lines.map((line) => {
+                  const raw = valueAt(line, year);
+                  const real = raw == null ? null : toBaseYearDollars(raw, year);
+                  return (
+                    <td key={`${line.key}-cpi`} className="nums">
+                      {raw == null ? "—" : real == null ? "Not yet published" : formatValue(real, "usd")}
+                    </td>
+                  );
+                })
+              : null}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Disclosure({ summary, children }: { summary: string; children: React.ReactNode }) {
+  return (
+    <details className="admission-strategy-data">
+      <summary>{summary}</summary>
+      <div className="admission-strategy-data__wrap">{children}</div>
+    </details>
+  );
+}
+
+export function TrendCharts({
+  schoolName,
+  rows,
+  control,
+}: {
+  schoolName: string;
+  rows: readonly SchoolTrendYearRow[];
+  control: SchoolControl;
+}) {
+  const admissions = admissionsChartData(rows);
+  const cost = costAidChartData(rows, control);
+  if (!admissions && !cost) return null;
+  const costPanels = cost ? [cost.sticker, cost.grant].filter((p): p is ChartPanel => p != null) : [];
+
+  return (
+    <section className="trend-charts rule-2" aria-labelledby="trend-charts-title" data-testid="trend-charts">
+      <div className="meta">§ Over time</div>
+      <h2 id="trend-charts-title" className="serif trend-charts__title">
+        How the numbers have moved.
+      </h2>
+
+      {admissions ? (
+        <div className="trend-charts__card cd-card" data-testid="trend-admissions">
+          <div className="trend-charts__card-head">
+            <h3 className="serif trend-charts__card-title">Admissions over time</h3>
+          </div>
+          <p className="trend-charts__lede">
+            First-year applicants, admitted students and enrolled students by fall entering class, as the school
+            reported them in its Common Data Set. A break in a line is a year with no usable figure.
+          </p>
+          <TrendPanelGroup
+            panels={[admissions.counts, ...(admissions.rates ? [admissions.rates] : [])]}
+            toggle={COUNT_TOGGLE}
+          />
+          <Disclosure summary="Exact admissions data">
+            <PanelTable panel={admissions.counts} adjusted={false} caption={`${schoolName} applicants, admitted and enrolled by fall entering class`} />
+            {admissions.rates ? (
+              <PanelTable panel={admissions.rates} adjusted={false} caption={`${schoolName} share admitted and share who enrolled`} />
+            ) : null}
+          </Disclosure>
+        </div>
+      ) : null}
+
+      {cost && costPanels.length > 0 ? (
+        <div className="trend-charts__card cd-card" data-testid="trend-cost-aid">
+          <div className="trend-charts__card-head">
+            <h3 className="serif trend-charts__card-title">Cost and aid</h3>
+          </div>
+          <p className="trend-charts__lede">
+            The published price from federal IPEDS data and the average need-based grant from the school’s
+            Common Data Set. Each panel has its own years: federal price data usually ends a year before the
+            school’s report.
+          </p>
+          <TrendPanelGroup panels={costPanels} toggle={DOLLAR_TOGGLE} />
+          <Disclosure summary="Exact cost and aid data">
+            {costPanels.map((panel) => (
+              <PanelTable key={panel.id} panel={panel} adjusted caption={`${schoolName}: ${panel.title}`} />
+            ))}
+          </Disclosure>
+        </div>
+      ) : null}
+    </section>
+  );
+}
