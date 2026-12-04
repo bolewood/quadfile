@@ -1,0 +1,411 @@
+#!/usr/bin/env node
+// PRD 041 Rollout step 4: the insight worker.
+//
+// Reads gated public.school_trend_years rows (never recomputes a gate), builds
+// each school's fact sheet and ranked signals, and runs the D1: B flow in
+// pipeline.ts: OpenRouter writer → code checks → Jev / chat judge → one retry
+// → Writer A fallback. Writes one fact sheet + paragraph per school through
+// replace_school_insight_bundle().
+//
+// Safe by default:
+//   --dry-run is the default: nothing is written; a JSON report goes to
+//     scratch/insights/. It still calls models unless --no-llm, within the caps.
+//   --mode launch-hidden is the default: every row stays public_visible=false,
+//     review_status pending/failed, until the 100-paragraph review passes.
+//   --max-calls 40 and --max-usd 2 cap one run; the run stops between schools.
+//
+//   node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
+//     --schools harvard,earlham-college --no-llm
+//
+// See tools/insights/README.md.
+
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { makeRest, sleep, type Rest } from "../trends/trend-builder.ts";
+import { campusFiling, combinedFilingNote } from "../../web/src/lib/campus-filings.ts";
+import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "../../web/src/lib/trend-years.ts";
+import { attachPeers, buildFactSheet, peerSchool, type FactSheetInput, type OpenAdmissionYear, type PeerSchool } from "./fact_sheet.ts";
+import { DEFAULT_JUDGE_MODEL, DEFAULT_MIN_JUDGE_CONFIDENCE, type JudgeMode } from "./judge.ts";
+import { Budget, BudgetExceededError, createOpenRouterClient, type OpenRouterClient } from "./openrouter.ts";
+import { processSchool, type ExistingState, type RunMode, type SchoolResult } from "./pipeline.ts";
+import type { ExistingParagraph } from "./distinctness.ts";
+
+const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+
+export const DEFAULT_WRITER_MODEL = "anthropic/claude-sonnet-4.5";
+export const DEFAULT_MAX_CALLS = 40;
+export const DEFAULT_MAX_USD = 2;
+/** Charged per call when OpenRouter returns no usage.cost (and assumed before each call). */
+export const DEFAULT_FALLBACK_USD_PER_CALL = 0.05;
+const PAGE = 1000;
+const ID_CHUNK = 100;
+
+export type RunOptions = {
+  schools: string[] | null;
+  limit: number | null;
+  apply: boolean;
+  mode: RunMode;
+  noLlm: boolean;
+  noPeers: boolean;
+  force: boolean;
+  writerModel: string;
+  judgeModel: string;
+  judgeMode: JudgeMode;
+  escalateJudge: string | null;
+  minJudgeConfidence: number;
+  autoPublishConfidence: number;
+  maxCalls: number;
+  maxUsd: number;
+  fallbackUsdPerCall: number;
+  delayMs: number;
+  out: string | null;
+};
+
+const num = (v: string | undefined, name: string, fallback: number, { min = 0, max = Infinity } = {}) => {
+  if (v == null || v === "") return fallback;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < min || n > max) throw new Error(`${name} must be a number from ${min} to ${max}`);
+  return n;
+};
+
+export function parseOptions(argv: string[], env: Record<string, string | undefined> = process.env): RunOptions {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      schools: { type: "string" },
+      limit: { type: "string" },
+      apply: { type: "boolean", default: false },
+      "dry-run": { type: "boolean", default: false },
+      mode: { type: "string", default: "launch-hidden" },
+      "no-llm": { type: "boolean", default: false },
+      "no-peers": { type: "boolean", default: false },
+      force: { type: "boolean", default: false },
+      "writer-model": { type: "string" },
+      "judge-model": { type: "string" },
+      "judge-mode": { type: "string", default: "auto" },
+      "escalate-judge": { type: "string" },
+      "min-judge-confidence": { type: "string" },
+      "auto-publish-confidence": { type: "string" },
+      "max-calls": { type: "string" },
+      "max-usd": { type: "string" },
+      "fallback-usd-per-call": { type: "string" },
+      "delay-ms": { type: "string", default: "500" },
+      out: { type: "string" },
+      help: { type: "boolean", default: false },
+    },
+  });
+  if (values.help) {
+    console.log(
+      "Usage: run_insights.ts [--schools a,b] [--limit N] [--dry-run | --apply] [--mode launch-hidden|steady-state]\n" +
+        "  [--writer-model slug] [--judge-model slug] [--judge-mode auto|decisions|chat|off] [--escalate-judge slug]\n" +
+        "  [--min-judge-confidence 0.75] [--auto-publish-confidence 0.9] [--max-calls 40] [--max-usd 2]\n" +
+        "  [--fallback-usd-per-call 0.05] [--no-llm] [--no-peers] [--force] [--delay-ms 500] [--out path]",
+    );
+    process.exit(0);
+  }
+  if (values.apply && values["dry-run"]) throw new Error("--apply and --dry-run are exclusive");
+  if (values.mode !== "launch-hidden" && values.mode !== "steady-state") throw new Error("--mode must be launch-hidden or steady-state");
+  const judgeMode = values["judge-mode"] as JudgeMode;
+  if (!["auto", "decisions", "chat", "off"].includes(judgeMode)) throw new Error("--judge-mode must be auto, decisions, chat or off");
+  const limit = values.limit == null ? null : num(values.limit, "--limit", 0, { min: 1 });
+  const minJudgeConfidence = num(values["min-judge-confidence"] ?? env.INSIGHT_MIN_JUDGE_CONFIDENCE, "--min-judge-confidence", DEFAULT_MIN_JUDGE_CONFIDENCE, { max: 1 });
+  return {
+    schools: values.schools ? values.schools.split(",").map((s) => s.trim()).filter(Boolean) : null,
+    limit: limit == null ? null : Math.floor(limit),
+    apply: Boolean(values.apply),
+    mode: values.mode as RunMode,
+    noLlm: Boolean(values["no-llm"]),
+    noPeers: Boolean(values["no-peers"]),
+    force: Boolean(values.force),
+    writerModel: values["writer-model"] ?? env.INSIGHT_WRITER_MODEL ?? DEFAULT_WRITER_MODEL,
+    judgeModel: values["judge-model"] ?? env.INSIGHT_JUDGE_MODEL ?? DEFAULT_JUDGE_MODEL,
+    judgeMode,
+    escalateJudge: values["escalate-judge"] ?? env.INSIGHT_ESCALATE_JUDGE_MODEL ?? null,
+    minJudgeConfidence,
+    autoPublishConfidence: num(values["auto-publish-confidence"], "--auto-publish-confidence", Math.max(0.9, minJudgeConfidence), { max: 1 }),
+    maxCalls: Math.floor(num(values["max-calls"] ?? env.INSIGHT_MAX_CALLS, "--max-calls", DEFAULT_MAX_CALLS)),
+    maxUsd: num(values["max-usd"] ?? env.INSIGHT_MAX_USD, "--max-usd", DEFAULT_MAX_USD),
+    fallbackUsdPerCall: num(values["fallback-usd-per-call"], "--fallback-usd-per-call", DEFAULT_FALLBACK_USD_PER_CALL),
+    delayMs: num(values["delay-ms"], "--delay-ms", 500),
+    out: values.out ?? null,
+  };
+}
+
+// ---------------------------------------------------------------- reads
+
+const inList = (ids: readonly string[]) => `in.(${ids.map((id) => `"${id.replace(/"/g, '\\"')}"`).join(",")})`;
+const chunks = <T>(xs: readonly T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+
+/** A table the migration has not created yet (dry runs before the owner applies it). */
+export const isMissingTable = (error: unknown) => /HTTP 404|PGRST205|42P01|does not exist|schema cache/i.test(String((error as Error)?.message ?? error));
+
+async function paged<T>(rest: Rest, path: string, delayMs: number): Promise<T[]> {
+  const out: T[] = [];
+  for (let offset = 0; ; offset += PAGE) {
+    const sep = path.includes("?") ? "&" : "?";
+    const page = await rest.get<T[]>(`${path}${sep}limit=${PAGE}&offset=${offset}`);
+    out.push(...page);
+    if (page.length < PAGE) return out;
+    if (delayMs > 0) await sleep(delayMs);
+  }
+}
+
+async function byIds<T>(rest: Rest, table: string, column: string, ids: readonly string[], query: string, delayMs: number): Promise<T[]> {
+  const out: T[] = [];
+  for (const chunk of chunks([...new Set(ids)], ID_CHUNK)) {
+    out.push(...(await paged<T>(rest, `${table}?${column}=${inList(chunk)}&${query}`, delayMs)));
+  }
+  return out;
+}
+
+type DirectoryRow = { school_id: string; school_name: string; ipeds_id: string; control: number | null };
+
+/** institution_directory.control: 1 public; 2 private nonprofit and 3 private for-profit both print "published sticker price". */
+const controlOf = (c: number | null): "public" | "private" | null => (c === 1 ? "public" : c === 2 || c === 3 ? "private" : null);
+
+export type Inputs = { inputs: Map<string, FactSheetInput>; skipped: { school_id: string; reason: string }[] };
+
+/** Build FactSheetInputs for these schools from rows already read. */
+export async function loadInputs(rest: Rest, rowsBySchool: Map<string, SchoolTrendYearRow[]>, schoolIds: readonly string[], delayMs: number): Promise<Inputs> {
+  const skipped: Inputs["skipped"] = [];
+  const dir = await byIds<DirectoryRow>(rest, "institution_directory", "school_id", schoolIds, "select=school_id,school_name,ipeds_id,control", delayMs);
+  const dirById = new Map(dir.map((d) => [d.school_id, d]));
+  const ipedsIds = [...new Set(schoolIds.map((id) => dirById.get(id)?.ipeds_id ?? rowsBySchool.get(id)?.find((r) => r.ipeds_id)?.ipeds_id).filter((x): x is string => Boolean(x)))];
+  const carnegie = await byIds<{ ipeds_id: string; carnegie_basic: number | null }>(rest, "scorecard_summary", "ipeds_id", ipedsIds, "select=ipeds_id,carnegie_basic", delayMs);
+  const carnegieBy = new Map(carnegie.map((c) => [c.ipeds_id, c.carnegie_basic]));
+  const open = await byIds<{ ipeds_id: string; data_year: number; value_label: string | null }>(rest, "ipeds_facts", "ipeds_id", ipedsIds, "field_key=eq.open_admissions_policy&select=ipeds_id,data_year,value_label", delayMs);
+  const openBy = new Map<string, OpenAdmissionYear[]>();
+  for (const o of open) {
+    if (o.value_label == null) continue;
+    (openBy.get(o.ipeds_id) ?? openBy.set(o.ipeds_id, []).get(o.ipeds_id)!).push({ yearStart: o.data_year, open: o.value_label.toLowerCase().startsWith("yes") });
+  }
+  const inputs = new Map<string, FactSheetInput>();
+  for (const id of schoolIds) {
+    const d = dirById.get(id);
+    const rows = rowsBySchool.get(id) ?? [];
+    if (campusFiling(id)?.kind === "not_included") { skipped.push({ school_id: id, reason: "campus has no filing of its own (campus-filings.ts not_included)" }); continue; }
+    if (!d) { skipped.push({ school_id: id, reason: "no institution_directory row" }); continue; }
+    const control = controlOf(d.control);
+    if (!control) { skipped.push({ school_id: id, reason: `unknown control ${d.control}` }); continue; }
+    if (rows.length === 0) { skipped.push({ school_id: id, reason: "no school_trend_years rows" }); continue; }
+    const ipedsId = d.ipeds_id ?? null;
+    inputs.set(id, {
+      schoolId: id,
+      name: d.school_name,
+      ipedsId,
+      control,
+      carnegie: ipedsId ? (carnegieBy.get(ipedsId) ?? null) : null,
+      combinedFilingNote: combinedFilingNote(id),
+      rows,
+      openAdmissions: ipedsId ? (openBy.get(ipedsId) ?? []) : [],
+    });
+  }
+  return { inputs, skipped };
+}
+
+async function readExisting(rest: Rest, schoolIds: readonly string[], delayMs: number, notes: string[]): Promise<Map<string, ExistingState>> {
+  const out = new Map<string, ExistingState>(schoolIds.map((id) => [id, { fact_sheet_hash: null, insight: null }]));
+  try {
+    for (const s of await byIds<{ school_id: string; input_hash: string }>(rest, "school_fact_sheets", "school_id", schoolIds, "select=school_id,input_hash", delayMs)) {
+      out.get(s.school_id)!.fact_sheet_hash = s.input_hash;
+    }
+    for (const i of await byIds<NonNullable<ExistingState["insight"]> & { school_id: string }>(rest, "school_insights", "school_id", schoolIds, "select=school_id,input_hash,review_status,public_visible,published_at", delayMs)) {
+      out.get(i.school_id)!.insight = i;
+    }
+  } catch (error) {
+    if (!isMissingTable(error)) throw error;
+    notes.push("school_fact_sheets / school_insights not found: migration 20261204130000 not applied; every school is treated as new");
+  }
+  return out;
+}
+
+async function readParagraphs(rest: Rest, names: Map<string, string>, delayMs: number, notes: string[]): Promise<ExistingParagraph[]> {
+  try {
+    const rows = await paged<{ school_id: string; paragraph_text: string }>(rest, "school_insights?select=school_id,paragraph_text&review_status=in.(pending,approved,edited)", delayMs);
+    return rows.map((r) => ({ school_id: r.school_id, school_name: names.get(r.school_id) ?? "", text: r.paragraph_text }));
+  } catch (error) {
+    if (!isMissingTable(error)) throw error;
+    notes.push("school_insights not found: distinctness compares only within this run");
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------- revalidate
+
+/** POST published school ids to /api/revalidate (QUADFILE_REVALIDATE_URL, REVALIDATE_SECRET), 100 per request. */
+export async function revalidateSchools(schoolIds: readonly string[], env: Record<string, string | undefined>, fetchImpl: typeof fetch = fetch) {
+  const url = (env.QUADFILE_REVALIDATE_URL || env.COLLEGEDATA_REVALIDATE_URL || "").trim();
+  const secret = env.REVALIDATE_SECRET ?? "";
+  const result = { enabled: Boolean(url && secret), sent: 0, errors: 0 };
+  if (!result.enabled || schoolIds.length === 0) return result;
+  for (const batch of chunks([...new Set(schoolIds)].sort(), 100)) {
+    try {
+      const res = await fetchImpl(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ school_ids: batch }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) result.sent += batch.length; else result.errors += 1;
+    } catch {
+      result.errors += 1;
+    }
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------- run
+
+export type RunDeps = {
+  rest: Rest;
+  client: OpenRouterClient | null;
+  budget: Budget | null;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+};
+
+export async function runInsights(options: RunOptions, deps: RunDeps) {
+  const notes: string[] = [];
+  const { rest } = deps;
+  // One read of every passing row: the school list and the peer buckets (comparable windows need everyone's years).
+  const select = SCHOOL_TREND_YEARS_SELECT.replace(/, refreshed_at$/, "");
+  const all = options.noPeers && options.schools
+    ? await byIds<SchoolTrendYearRow>(rest, "school_trend_years", "school_id", options.schools, `gate_status=eq.passed&select=${select}`, options.delayMs)
+    : await paged<SchoolTrendYearRow>(rest, `school_trend_years?gate_status=eq.passed&select=${select}&order=school_id,metric_key,source,year_start`, options.delayMs);
+  const rowsBySchool = new Map<string, SchoolTrendYearRow[]>();
+  for (const r of all) (rowsBySchool.get(r.school_id) ?? rowsBySchool.set(r.school_id, []).get(r.school_id)!).push(r);
+
+  let targets = options.schools ?? [...rowsBySchool.keys()].sort();
+  if (options.limit != null) targets = targets.slice(0, options.limit);
+
+  let peers: PeerSchool[] = [];
+  const peerIds = options.noPeers ? targets : [...rowsBySchool.keys()];
+  const { inputs: peerInputs, skipped } = await loadInputs(rest, rowsBySchool, [...new Set([...peerIds, ...targets])], options.delayMs);
+  if (!options.noPeers) peers = [...peerInputs.values()].map(peerSchool);
+  else notes.push("--no-peers: signals ranked on fixed-scale magnitudes only");
+
+  const existing = await readExisting(rest, targets, options.delayMs, notes);
+  const names = new Map([...peerInputs.values()].map((i) => [i.schoolId, i.name]));
+  const paragraphs = await readParagraphs(rest, names, options.delayMs, notes);
+
+  const results: (Omit<SchoolResult, "bundle"> & { written?: string; review_status?: string; public_visible?: boolean; flags?: string[] })[] = [];
+  const failures: { school_id: string; error: string }[] = [];
+  const published: string[] = [];
+  let stoppedBy: string | null = null;
+  let processed = 0;
+
+  for (const id of targets) {
+    const input = peerInputs.get(id);
+    if (!input) continue; // in `skipped`
+    let result: SchoolResult;
+    try {
+      const sheet = buildFactSheet(input);
+      attachPeers(sheet, peers);
+      result = await processSchool(sheet, existing.get(id) ?? { fact_sheet_hash: null, insight: null }, {
+        client: deps.client,
+        writerModel: options.writerModel,
+        judge: { model: options.judgeModel, mode: options.judgeMode, minConfidence: options.minJudgeConfidence, escalateModel: options.escalateJudge },
+        mode: options.mode,
+        autoPublishMinConfidence: options.autoPublishConfidence,
+        existingParagraphs: paragraphs,
+        force: options.force,
+      });
+    } catch (error) {
+      if (error instanceof BudgetExceededError) { stoppedBy = error.message; break; }
+      failures.push({ school_id: id, error: (error as Error).message.slice(0, 500) });
+      continue;
+    }
+    processed++;
+    const summary: (typeof results)[number] = { action: result.action, school_id: result.school_id, input_hash: result.input_hash } as never;
+    if (result.action !== "skip_unchanged") {
+      const insight = result.bundle.insight;
+      // Belt and braces: launch-hidden never publishes, whatever pipeline.ts returned.
+      if (insight && options.mode === "launch-hidden" && (insight.public_visible || insight.review_status === "approved")) {
+        throw new Error(`refusing to publish ${id} in launch-hidden mode`);
+      }
+      if (insight) {
+        summary.review_status = insight.review_status;
+        summary.public_visible = insight.public_visible;
+        summary.flags = insight.flag_reasons;
+        paragraphs.push({ school_id: id, school_name: input.name, text: insight.paragraph_text });
+      }
+      if (options.apply) {
+        try {
+          summary.written = await rest.rpc<string>("replace_school_insight_bundle", { p_school_id: id, p_fact_sheet: result.bundle.fact_sheet, p_insight: insight });
+          if (insight?.public_visible) published.push(id);
+        } catch (error) {
+          failures.push({ school_id: id, error: (error as Error).message.slice(0, 500) });
+        }
+      }
+      if (!options.apply) (summary as Record<string, unknown>).bundle = result.bundle;
+      if (result.action === "write") (summary as Record<string, unknown>).attempts = result.attempts.length;
+    }
+    results.push(summary);
+  }
+
+  const revalidation = options.apply && published.length ? await revalidateSchools(published, deps.env ?? process.env, deps.fetchImpl) : null;
+  const notProcessed = stoppedBy ? targets.filter((id) => peerInputs.has(id)).length - processed - failures.length : 0;
+  const count = (a: string) => results.filter((r) => r.action === a).length;
+  return {
+    generated_at: new Date().toISOString(),
+    options: { ...options },
+    summary: {
+      targets: targets.length,
+      processed,
+      skipped_unchanged: count("skip_unchanged"),
+      fact_sheet_only: count("fact_sheet_only"),
+      written_drafts: count("write"),
+      published: published.length,
+      failed_schools: failures.length,
+      skipped_inputs: skipped.filter((s) => targets.includes(s.school_id)).length,
+      stopped_by_budget: stoppedBy,
+      not_processed_due_to_budget: Math.max(0, notProcessed),
+      budget: deps.budget?.summary() ?? null,
+      revalidation,
+    },
+    notes,
+    skipped: skipped.filter((s) => targets.includes(s.school_id)),
+    failures,
+    results,
+  };
+}
+
+async function main() {
+  const options = parseOptions(process.argv.slice(2));
+  const baseUrl = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/$/, "");
+  if (!baseUrl) throw new Error("Set SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL).");
+  // Hidden drafts are service-role only: a dry run without it cannot see stored hashes and treats every school as new.
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? (options.apply ? undefined : process.env.SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  if (!key) throw new Error(options.apply ? "--apply needs SUPABASE_SERVICE_ROLE_KEY." : "Set SUPABASE_SERVICE_ROLE_KEY (or an anon key for a dry run).");
+  const budget = options.noLlm ? null : new Budget({ maxCalls: options.maxCalls, maxUsd: options.maxUsd, fallbackUsdPerCall: options.fallbackUsdPerCall });
+  const client = budget ? createOpenRouterClient({ apiKey: process.env.OPENROUTER_API_KEY ?? "", budget }) : null;
+
+  const report = await runInsights(options, { rest: makeRest(baseUrl, key), client, budget, env: process.env });
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) report.notes.push("read with the anon key: stored hashes are hidden, so no school was hash-skipped");
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const out = options.out ?? join(ROOT, "scratch", "insights", `run-${stamp}.json`);
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, `${JSON.stringify(report, null, 2)}\n`);
+  const s = report.summary;
+  console.log(
+    `${options.apply ? "APPLY" : "DRY RUN"} ${options.mode}: ${s.processed}/${s.targets} schools; drafts ${s.written_drafts}, unchanged ${s.skipped_unchanged}, ` +
+      `sheet only ${s.fact_sheet_only}, published ${s.published}, failed ${s.failed_schools}` +
+      (s.budget ? `; calls ${s.budget.calls}/${s.budget.max_calls}, $${s.budget.spent_usd.toFixed(4)}/$${s.budget.max_usd} (${s.budget.calls_with_estimated_cost} estimated)` : "; no model calls (--no-llm)"),
+  );
+  if (s.stopped_by_budget) console.log(`STOPPED BY BUDGET: ${s.stopped_by_budget}; ${s.not_processed_due_to_budget} school(s) not processed`);
+  for (const n of report.notes) console.log(`note: ${n}`);
+  console.log(`report: ${out}`);
+  if (report.failures.length > 0 || s.stopped_by_budget) process.exitCode = 1;
+}
+
+// Run only as the entry script (tests import runInsights without starting a run).
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

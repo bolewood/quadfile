@@ -1,0 +1,26 @@
+{
+  // Typechecks the insight worker against the web modules it imports.
+  // Run: web/node_modules/.bin/tsc -p tools/insights/tsconfig.json
+  // tools/insights/spike/ is the historical spike and is not included.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": false,
+    "types": ["node"],
+    "typeRoots": ["../../web/node_modules/@types"],
+    "baseUrl": ".",
+    "paths": { "@/*": ["../../web/src/*"], "vitest": ["../../web/node_modules/vitest"] }
+  },
+  "files": [
+    "fact_sheet.ts", "checks.ts", "distinctness.ts", "openrouter.ts", "writer.ts", "judge.ts", "pipeline.ts", "run_insights.ts",
+    "fixtures.ts", "checks.test.ts", "fact_sheet.test.ts", "pipeline.test.ts"
+  ]
+}

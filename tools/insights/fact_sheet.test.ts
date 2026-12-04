@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { attachPeers, buildFactSheet, canonicalJson, peerSchool, rankSignals, selectivityBand } from "./fact_sheet";
+import { exampleInput, exampleRows, exampleSheet, peerSet, row } from "./fixtures";
+import { checkDistinctness, skeleton } from "./distinctness";
+
+describe("buildFactSheet reads gated school_trend_years rows only", () => {
+  const sheet = exampleSheet();
+  const fact = (id: string) => sheet.facts.find((f) => f.id === id)!;
+
+  it("D4: A. trends start at fall 2022; the fall 2021 row is never an anchor", () => {
+    expect(fact("admit_rate").series.map((p) => p.label)).toEqual(["fall 2022", "fall 2023", "fall 2025"]);
+    expect(fact("admit_rate").change).toMatchObject({ display: "7", direction: "down", unit: "points" });
+    expect(fact("applicants").change).toMatchObject({ display: "34%", absoluteDisplay: "3,400" });
+  });
+
+  it("a suppressed year is absent, shown as a gap, and breaks monotonic (no gate recomputed here)", () => {
+    expect(fact("admit_rate").gaps).toEqual(["fall 2024"]);
+    expect(fact("admit_rate").monotonic).toBe(false);
+    // A suppressed row with a value smuggled in is still ignored.
+    const smuggled = buildFactSheet(exampleInput({ rows: [...exampleRows(), { ...row("admit_rate", "cds", 2024, 0.5), gate_status: "suppressed" }] }));
+    expect(smuggled.facts.find((f) => f.id === "admit_rate")!.series.map((p) => p.label)).not.toContain("fall 2024");
+  });
+
+  it("Scorecard levels are level-only facts with no 2022 floor", () => {
+    const old = buildFactSheet(exampleInput({ rows: [...exampleRows().filter((r) => r.source !== "scorecard"), row("avg_net_price", "scorecard", 2019, 30000)] }));
+    expect(old.facts.find((f) => f.id === "net_price")).toMatchObject({ level_only: true, year_range: "2019–20", change: null });
+  });
+
+  it("D3: B. public colleges get in-state and out-of-state facts; private colleges one published sticker price", () => {
+    expect(sheet.facts.filter((f) => f.id.startsWith("sticker_price")).map((f) => [f.id, f.label])).toEqual([["sticker_price", "published sticker price"]]);
+    const pub = exampleSheet({ control: "public" });
+    expect(pub.facts.filter((f) => f.id.startsWith("sticker_price")).map((f) => f.label)).toEqual(["in-state sticker price", "out-of-state sticker price"]);
+  });
+
+  it("retention uses CDS when it has two passing years, never mixed with IPEDS", () => {
+    expect(fact("retention")).toMatchObject({ source: "cds", source_name: "Common Data Set" });
+    const ipedsOnly = buildFactSheet(exampleInput({ rows: exampleRows().filter((r) => !(r.metric_key === "retention_rate" && r.source === "cds")) }));
+    expect(ipedsOnly.facts.find((f) => f.id === "retention")).toMatchObject({ source: "ipeds", series: expect.arrayContaining([expect.objectContaining({ label: "fall 2022" })]) });
+  });
+
+  it("records source documents, a source summary and the CDS year it was updated with", () => {
+    expect(sheet.source_document_ids).toContain("00000000-0000-0000-0000-000000002025");
+    expect(sheet.source_summary).toBe("Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23");
+    expect(sheet.updated_with_cds_year).toBe("2025–26");
+    expect(sheet.ranges).toEqual({ sat: { year: "fall 2025", display: "1310–1490" }, act: { year: "fall 2025", display: "28–33" } });
+  });
+});
+
+describe("selectivityBand (pr626-r2 hardening: open admission first)", () => {
+  it("a school that turned open-admission leaves its old admit-rate band at once (Lake Superior State, fall 2024)", () => {
+    const input = exampleInput({ openAdmissions: [{ yearStart: 2023, open: false }, { yearStart: 2024, open: true }] });
+    expect(selectivityBand(input)).toBe("open admission");
+  });
+  it("a school that left open admission goes back to its admit rate", () => {
+    expect(selectivityBand(exampleInput({ openAdmissions: [{ yearStart: 2023, open: true }, { yearStart: 2024, open: false }] }))).toBe("15-49%");
+  });
+});
+
+describe("peers and signals", () => {
+  it("compares a change only with peers over the same two years, and ranks on the peer z", () => {
+    const sheet = exampleSheet();
+    attachPeers(sheet, peerSet(25));
+    const admit = sheet.facts.find((f) => f.id === "admit_rate")!;
+    expect(admit.peer).toMatchObject({ level: "control+carnegie+band", n: 25, window: "fall 2022 to fall 2025" });
+    const signals = rankSignals(sheet);
+    expect(signals.find((s) => s.fact_id === "admit_rate")).toMatchObject({ kind: "change", score: Math.abs(admit.peer!.z) });
+  });
+  it("fewer than 20 peers: no z, flagged", () => {
+    const sheet = exampleSheet();
+    attachPeers(sheet, peerSet(19));
+    expect(sheet.facts.find((f) => f.id === "admit_rate")!.suppression_flags).toContain("peer_n_below_20");
+  });
+  it("combined-campus filings stay out of peer buckets", () => {
+    const p = peerSchool(exampleInput({ rows: exampleRows().map((r) => ({ ...r, combined_filing: r.source === "cds" })) }));
+    expect(Object.keys(p.series).every((k) => !k.startsWith("cds:"))).toBe(true);
+  });
+});
+
+describe("canonicalJson", () => {
+  it("sorts keys at every depth", () => {
+    expect(canonicalJson({ b: 1, a: { d: [2, { y: 1, x: 2 }], c: null } })).toBe('{"a":{"c":null,"d":[2,{"x":2,"y":1}]},"b":1}');
+  });
+});
+
+describe("distinctness", () => {
+  const a = "Example College admitted 24%{admit_rate} of applicants for fall 2025, down 7{admit_rate} points from 31%{admit_rate} for fall 2022 (Common Data Set). The published sticker price rose from $71,200{sticker_price} for 2022–23 to $79,800{sticker_price} for 2024–25 (IPEDS, nominal dollars).";
+  it("masks names, years and numbers into sentence skeletons", () => {
+    expect(skeleton("Example College admitted 24%{admit_rate} for fall 2025.", "Example College")).toBe("s admitted # for fall y");
+  });
+  it("flags a paragraph that copies another school's structure, and passes a different one", () => {
+    const twin = { school_id: "other", school_name: "Other College", text: a.replace("Example College", "Other College").replace("24%", "40%") };
+    expect(checkDistinctness(a, "Example College", [twin])).toMatchObject({ distinct: false, nearest_school_id: "other" });
+    const different = { school_id: "x", school_name: "X University", text: "Students receiving need-based aid at X University got an average need-based grant of $45,000 in 2025–26. Applications fell 3% from fall 2022 to fall 2025." };
+    expect(checkDistinctness(a, "Example College", [different]).distinct).toBe(true);
+    expect(checkDistinctness(a, "Example College", [{ ...twin, school_id: "example-college" }], "example-college").compared).toBe(0);
+  });
+});

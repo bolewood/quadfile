@@ -1,0 +1,435 @@
+// OpenRouter client, judge, pipeline and worker tests. No network: the global
+// fetch is replaced with one that throws, and every client gets a mocked fetch
+// that records the URLs it was asked for.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { exampleRows, exampleSheetAndSignals } from "./fixtures";
+import { inputHash, type FactSheet } from "./fact_sheet";
+import { clauseComposer, SYSTEM_PROMPT } from "./writer";
+import { interpretDecisions, parseChatJudge, resolveJudgeMode, runJudge, JEV_QUESTIONS, type JudgeConfig } from "./judge";
+import { Budget, BudgetExceededError, CHAT_COMPLETIONS_URL, createOpenRouterClient, DECISIONS_URL } from "./openrouter";
+import { processSchool, type ExistingState, type PipelineOptions } from "./pipeline";
+import { parseOptions, revalidateSchools, runInsights, type RunOptions } from "./run_insights";
+import type { Rest } from "../trends/trend-builder";
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", () => {
+    throw new Error("network call in a test");
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+// ---------------------------------------------------------------- fakes
+
+const { sheet, signals } = exampleSheetAndSignals();
+const GOOD = clauseComposer(sheet, signals);
+const BAD = GOOD.replace("down 7{admit_rate} points", "up 7{admit_rate} points");
+
+type Call = { url: string; body: Record<string, any>; headers: Record<string, string> };
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
+
+const chatReply = (text: string, cost: number | null = 0.002) =>
+  json({ model: "anthropic/claude-sonnet-4.5", choices: [{ message: { role: "assistant", content: text } }], usage: { prompt_tokens: 100, completion_tokens: 50, ...(cost == null ? {} : { cost }) } });
+
+const jevAnswers = (choice = "pass", confidence = 0.95) =>
+  Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice, confidence, probabilities: { pass: confidence, fail: 1 - confidence } }]));
+const jevReply = (answers: Record<string, unknown> = jevAnswers(), extra: Record<string, unknown> = {}) =>
+  json({ model: "typesafe/jev-latest", answers, usage: { cost: 0.0004 }, ...extra });
+
+/** A fetch that answers writer calls from `writer`, chat-judge calls from `chatJudge`, Jev calls from `jev`. */
+function fakeFetch(handlers: { writer?: () => Response; chatJudge?: () => Response; jev?: () => Response }) {
+  const calls: Call[] = [];
+  const impl = (async (url: string | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    calls.push({ url: String(url), body, headers: init?.headers as Record<string, string> });
+    if (String(url) === DECISIONS_URL) return handlers.jev!();
+    if (String(url) === CHAT_COMPLETIONS_URL) {
+      const isJudge = body.response_format?.type === "json_object";
+      return isJudge ? handlers.chatJudge!() : handlers.writer!();
+    }
+    throw new Error(`unexpected URL ${url}`);
+  }) as unknown as typeof fetch;
+  return { calls, impl };
+}
+
+const budget = (maxCalls = 20, maxUsd = 5, fallbackUsdPerCall = 0.05) => new Budget({ maxCalls, maxUsd, fallbackUsdPerCall });
+const client = (impl: typeof fetch, b = budget()) => createOpenRouterClient({ apiKey: "test-key", budget: b, fetchImpl: impl, sleepImpl: async () => {} });
+
+const JEV: JudgeConfig = { model: "typesafe/jev-latest", mode: "auto", minConfidence: 0.75, escalateModel: null };
+const NEW: ExistingState = { fact_sheet_hash: null, insight: null };
+const PUBLISHED_BEFORE: ExistingState = { fact_sheet_hash: "0".repeat(64), insight: { input_hash: "0".repeat(64), review_status: "approved", public_visible: true, published_at: "2026-11-01T00:00:00Z" } };
+const opts = (c: ReturnType<typeof client> | null, over: Partial<PipelineOptions> = {}): PipelineOptions => ({
+  client: c, writerModel: "anthropic/claude-sonnet-4.5", judge: JEV, mode: "launch-hidden", autoPublishMinConfidence: 0.9, existingParagraphs: [], ...over,
+});
+
+// ---------------------------------------------------------------- client
+
+describe("OpenRouter client", () => {
+  it("writer calls POST /api/v1/chat/completions with the model, the key and usage accounting", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    const r = await processSchool(sheet, NEW, opts(client(f.impl)));
+    const writer = f.calls.filter((c) => c.url === CHAT_COMPLETIONS_URL);
+    expect(writer).toHaveLength(1);
+    expect(writer[0].url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(writer[0].body.model).toBe("anthropic/claude-sonnet-4.5");
+    expect(writer[0].body.usage).toEqual({ include: true });
+    expect(writer[0].body.messages[0]).toEqual({ role: "system", content: SYSTEM_PROMPT });
+    expect(writer[0].headers.Authorization).toBe("Bearer test-key");
+    expect(r.action).toBe("write");
+  });
+
+  it("retries 429 (honouring Retry-After) and 5xx, but not other 4xx", async () => {
+    const sleeps: number[] = [];
+    let n = 0;
+    const impl = (async () => (++n === 1 ? json({ error: "rate" }, 429, { "Retry-After": "3" }) : n === 2 ? json({ error: "down" }, 503) : chatReply("ok"))) as unknown as typeof fetch;
+    const b = budget();
+    const c = createOpenRouterClient({ apiKey: "k", budget: b, fetchImpl: impl, sleepImpl: async (ms) => { sleeps.push(ms); } });
+    await expect(c.chat({ model: "m", messages: [] }, "t")).resolves.toMatchObject({ text: "ok" });
+    expect(n).toBe(3);
+    expect(sleeps).toEqual([3000, 2000]);
+    expect(b.calls).toBe(1);
+
+    let m = 0;
+    const bad = createOpenRouterClient({ apiKey: "k", budget: budget(), fetchImpl: (async () => { m++; return json({ error: "bad" }, 400); }) as unknown as typeof fetch, sleepImpl: async () => {} });
+    await expect(bad.chat({ model: "m", messages: [] }, "t")).rejects.toThrow(/OpenRouter 400/);
+    expect(m).toBe(1);
+  });
+
+  it("enforces the call cap before calling", async () => {
+    const f = fakeFetch({ writer: () => chatReply("x") });
+    const c = client(f.impl, budget(1));
+    await c.chat({ model: "m", messages: [] }, "one");
+    await expect(c.chat({ model: "m", messages: [] }, "two")).rejects.toBeInstanceOf(BudgetExceededError);
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it("charges the stated fallback when usage.cost is missing, and the dollar cap counts it", async () => {
+    const f = fakeFetch({ writer: () => chatReply("x", null) });
+    const b = budget(100, 0.1, 0.05);
+    const c = client(f.impl, b);
+    await c.chat({ model: "m", messages: [] }, "one");
+    await c.chat({ model: "m", messages: [] }, "two");
+    expect(b.summary()).toMatchObject({ calls: 2, spent_usd: 0.1, calls_with_estimated_cost: 2 });
+    await expect(c.chat({ model: "m", messages: [] }, "three")).rejects.toThrow(/dollar cap/);
+    expect(f.calls).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------- judge
+
+describe("judge", () => {
+  it("routes Jev slugs to the Decisions API and other slugs to chat", () => {
+    expect(resolveJudgeMode("typesafe/jev-latest", "auto")).toBe("decisions");
+    expect(resolveJudgeMode("google/gemini-2.5-flash", "auto")).toBe("chat");
+    expect(resolveJudgeMode("google/gemini-2.5-pro", "decisions")).toBe("decisions");
+  });
+
+  it("Jev calls POST /api/alpha/decisions with state and the four choice questions, never /v1/chat/completions", async () => {
+    const f = fakeFetch({ jev: () => jevReply() });
+    const out = await runJudge(client(f.impl), JEV, sheet, "Example College admitted 24% of applicants.");
+    expect(f.calls.map((c) => c.url)).toEqual(["https://openrouter.ai/api/alpha/decisions"]);
+    const body = f.calls[0].body;
+    expect(body.model).toBe("typesafe/jev-latest");
+    expect(typeof body.state).toBe("string");
+    expect(JSON.parse(body.state).paragraph).toContain("Example College");
+    expect(Object.keys(body.questions).sort()).toEqual(["causal_or_motive", "prediction_or_verdict", "product_voice", "unsupported_claim"]);
+    for (const q of Object.values(body.questions) as any[]) {
+      expect(q.type).toBe("choice");
+      expect(Object.keys(q.criteria).sort()).toEqual(["fail", "pass"]);
+    }
+    expect(out).toMatchObject({ kind: "jev_decisions", verdict: "pass", confidence: 0.95 });
+  });
+
+  it("fails on any 'fail' choice and flags any confidence below the minimum", () => {
+    const fail = { ...jevAnswers(), causal_or_motive: { choice: "fail", confidence: 0.99 } };
+    expect(interpretDecisions({ answers: fail, confidence: null, model: "j" }, 0.75).verdict).toBe("fail");
+    const low = { ...jevAnswers(), product_voice: { choice: "pass", confidence: 0.6 } };
+    const r = interpretDecisions({ answers: low, confidence: null, model: "j" }, 0.75);
+    expect(r).toMatchObject({ verdict: "flagged", confidence: 0.6 });
+    expect(r.notes.join(" ")).toMatch(/product_voice: confidence 0.60 below 0.75/);
+  });
+
+  it("reads confidence per answer, else top-level, else the largest probability; a missing answer is flagged", () => {
+    const top = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass" }]));
+    expect(interpretDecisions({ answers: top, confidence: 0.9, model: "j" }, 0.75)).toMatchObject({ verdict: "pass", confidence: 0.9 });
+    const probs = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass", probabilities: { pass: 0.88, fail: 0.12 } }]));
+    expect(interpretDecisions({ answers: probs, confidence: null, model: "j" }, 0.75)).toMatchObject({ verdict: "pass", confidence: 0.88 });
+    const { product_voice: _gone, ...missing } = jevAnswers();
+    expect(interpretDecisions({ answers: missing, confidence: null, model: "j" }, 0.75).verdict).toBe("flagged");
+    const none = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass" }]));
+    expect(interpretDecisions({ answers: none, confidence: null, model: "j" }, 0.75).verdict).toBe("flagged");
+  });
+
+  it("chat-judge mode calls chat completions in JSON mode on a non-Jev slug and parses defensively", async () => {
+    const f = fakeFetch({ chatJudge: () => chatReply("```json\n{\"pass\": false, \"confidence\": 0.8, \"violations\": [{\"rule\": \"causal_or_motive\", \"sentence\": \"x\", \"detail\": \"gives a cause\"}]}\n```") });
+    const out = await runJudge(client(f.impl), { ...JEV, model: "google/gemini-2.5-flash" }, sheet, "text");
+    expect(f.calls.map((c) => c.url)).toEqual([CHAT_COMPLETIONS_URL]);
+    expect(f.calls[0].body.response_format).toEqual({ type: "json_object" });
+    expect(out).toMatchObject({ kind: "openrouter_chat", verdict: "fail", confidence: 0.8 });
+    expect(out.notes[0]).toMatch(/causal_or_motive: gives a cause/);
+    expect(parseChatJudge("Sure! {\"pass\": true, \"violations\": []} done").pass).toBe(true);
+    expect(parseChatJudge("not json").error).toMatch(/no JSON/);
+    expect(parseChatJudge("{\"pass\": true, \"violations\": [\"bad\"]}").violations[0].detail).toBe("bad");
+  });
+
+  it("an unreadable chat verdict or a judge error flags the draft, never passes it", async () => {
+    const f = fakeFetch({ chatJudge: () => chatReply("I think it is fine.") });
+    expect((await runJudge(client(f.impl), { ...JEV, model: "google/gemini-2.5-flash" }, sheet, "t")).verdict).toBe("flagged");
+    const err = fakeFetch({ jev: () => json({ error: "bad request" }, 400) });
+    expect(await runJudge(client(err.impl), JEV, sheet, "t")).toMatchObject({ kind: "jev_decisions", verdict: "flagged" });
+  });
+
+  it("escalates a borderline Jev verdict to the chat judge when --escalate-judge is set", async () => {
+    const f = fakeFetch({ jev: () => jevReply(jevAnswers("pass", 0.6)), chatJudge: () => chatReply("{\"pass\": true, \"confidence\": 0.97, \"violations\": []}") });
+    const out = await runJudge(client(f.impl), { ...JEV, escalateModel: "google/gemini-2.5-pro" }, sheet, "t");
+    expect(f.calls.map((c) => c.url)).toEqual([DECISIONS_URL, CHAT_COMPLETIONS_URL]);
+    expect(f.calls[1].body.model).toBe("google/gemini-2.5-pro");
+    // Escalated pass keeps Jev's low confidence, so it can never auto-publish.
+    expect(out).toMatchObject({ kind: "openrouter_chat", verdict: "pass", confidence: 0.6 });
+  });
+});
+
+// ---------------------------------------------------------------- pipeline
+
+describe("processSchool", () => {
+  it("unchanged hash: skips without a single model call", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    const hash = inputHash(sheet, signals);
+    const r = await processSchool(sheet, { ...PUBLISHED_BEFORE, fact_sheet_hash: hash }, opts(client(f.impl)));
+    expect(r).toEqual({ action: "skip_unchanged", school_id: "example-college", input_hash: hash });
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it("the hash ignores peer z-scores but follows the facts", () => {
+    const peered = exampleSheetAndSignals({}, []).sheet;
+    peered.facts[0].peer = { bucket: "b", level: "control+carnegie", n: 30, window: "w", z: 1.7 };
+    expect(inputHash(peered, signals)).toBe(inputHash(sheet, signals));
+    const moved = exampleSheetAndSignals({ rows: exampleRows().map((r) => (r.metric_key === "applicants" && r.year_start === 2025 ? { ...r, value_numeric: 13500 } : r)) });
+    expect(inputHash(moved.sheet, moved.signals)).not.toBe(inputHash(sheet, signals));
+    expect(inputHash(sheet, signals)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("first-try pass: an LLM draft, judged by Jev, stored hidden and pending (launch-hidden)", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl)));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.insight).toMatchObject({
+      writer_kind: "llm", judge_kind: "jev_decisions", judge_verdict: "pass", judge_confidence: 0.95,
+      review_status: "pending", public_visible: false, paragraph_text: expect.not.stringContaining("{"), tagged_text: GOOD,
+      source_summary: "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23", updated_with_cds_year: "2025–26",
+    });
+    expect(f.calls.map((c) => c.url)).toEqual([CHAT_COMPLETIONS_URL, DECISIONS_URL]);
+  });
+
+  it("retries once with the exact check violations, then passes", async () => {
+    let n = 0;
+    const f = fakeFetch({ writer: () => chatReply(++n === 1 ? BAD : GOOD), jev: () => jevReply() });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl)));
+    if (r.action !== "write") throw new Error(r.action);
+    const writes = f.calls.filter((c) => c.url === CHAT_COMPLETIONS_URL);
+    expect(writes).toHaveLength(2);
+    const retry = writes[1].body.messages;
+    expect(retry.at(-2)).toEqual({ role: "assistant", content: BAD });
+    expect(retry.at(-1).content).toMatch(/direction_matches_fact: "up" but admit_rate is down/);
+    expect(r.bundle.insight.writer_kind).toBe("llm");
+    expect(r.attempts).toHaveLength(2);
+  });
+
+  it("a judge failure is retried with the judge's notes", async () => {
+    let n = 0;
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(++n === 1 ? { ...jevAnswers(), causal_or_motive: { choice: "fail", confidence: 0.99 } } : jevAnswers()) });
+    await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl)));
+    const retry = f.calls.filter((c) => c.url === CHAT_COMPLETIONS_URL)[1].body.messages.at(-1).content;
+    expect(retry).toMatch(/judge: causal_or_motive: The paragraph gives a cause/);
+  });
+
+  it("double failure falls back to Writer A, checked and judged, flagged for review", async () => {
+    const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply() });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state" }));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.insight).toMatchObject({ writer_kind: "clause_composer", writer_model: "clause_composer/v1", tagged_text: GOOD, judge_verdict: "pass", review_status: "pending", public_visible: false });
+    expect(r.bundle.insight.flag_reasons).toContain("writer_fallback");
+    // Two writer calls, then one Jev call on Writer A (the bad drafts never reached the judge).
+    expect(f.calls.map((c) => c.url)).toEqual([CHAT_COMPLETIONS_URL, CHAT_COMPLETIONS_URL, DECISIONS_URL]);
+  });
+
+  it("writer errors also fall back to Writer A", async () => {
+    const f = fakeFetch({ writer: () => json({ error: "no such model" }, 404), jev: () => jevReply() });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl)));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.insight.writer_kind).toBe("clause_composer");
+    expect(r.bundle.insight.flag_reasons).toEqual(expect.arrayContaining(["writer_fallback", "writer_error"]));
+  });
+
+  it("a Writer A draft the judge fails is stored as failed, hidden", async () => {
+    const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply(jevAnswers("fail", 0.99)) });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state" }));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.insight).toMatchObject({ writer_kind: "clause_composer", judge_verdict: "fail", review_status: "failed", public_visible: false });
+  });
+
+  it("launch-hidden never publishes, even a flawless high-confidence draft", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.99)) });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "launch-hidden" }));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.insight.flag_reasons).toEqual([]);
+    expect(r.bundle.insight).toMatchObject({ public_visible: false, review_status: "pending" });
+  });
+
+  it("steady-state publishes only an unflagged, high-confidence LLM pass", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.99)) });
+    const pub = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state" }));
+    if (pub.action !== "write") throw new Error(pub.action);
+    expect(pub.bundle.insight).toMatchObject({ public_visible: true, review_status: "approved" });
+
+    // A school's first paragraph always waits for review.
+    const first = await processSchool(sheet, NEW, opts(client(f.impl), { mode: "steady-state" }));
+    if (first.action !== "write") throw new Error(first.action);
+    expect(first.bundle.insight).toMatchObject({ public_visible: false, review_status: "pending", flag_reasons: ["first_paragraph"] });
+
+    // Below the auto-publish confidence: review.
+    const g = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.8)) });
+    const mid = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(g.impl), { mode: "steady-state" }));
+    if (mid.action !== "write") throw new Error(mid.action);
+    expect(mid.bundle.insight.public_visible).toBe(false);
+
+    // A near-copy of another school's paragraph is not distinct: review.
+    const copy = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), {
+      mode: "steady-state",
+      existingParagraphs: [{ school_id: "other-college", school_name: "Other College", text: GOOD.replace(/Example College/g, "Other College") }],
+    }));
+    if (copy.action !== "write") throw new Error(copy.action);
+    expect(copy.bundle.insight.flag_reasons).toContain("not_distinct");
+    expect(copy.bundle.insight.public_visible).toBe(false);
+  });
+
+  it("a very large one-step move is flagged and kept out of the paragraph", async () => {
+    const rows = exampleRows().map((r) => (r.metric_key === "avg_need_grant" && r.year_start === 2025 ? { ...r, value_numeric: 90000 } : r));
+    const big = exampleSheetAndSignals({ rows });
+    const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply(jevAnswers("pass", 0.99)) });
+    const r = await processSchool(big.sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state" }));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.insight.flag_reasons).toContain("large_change_review");
+    expect(r.bundle.insight.tagged_text).not.toContain("{need_grant}");
+    expect(r.bundle.insight.public_visible).toBe(false);
+  });
+
+  it("--no-llm: Writer A with code checks only, judge skipped", async () => {
+    const r = await processSchool(sheet, NEW, opts(null));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.insight).toMatchObject({ writer_kind: "clause_composer", judge_kind: "code_only", judge_verdict: "skipped", review_status: "pending", public_visible: false });
+    expect(r.bundle.insight.flag_reasons).toEqual(expect.arrayContaining(["judge_skipped", "first_paragraph"]));
+  });
+
+  it("budget exhaustion propagates (the run stops between schools, nothing half-written)", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    await expect(processSchool(sheet, NEW, opts(client(f.impl, budget(1))))).rejects.toBeInstanceOf(BudgetExceededError);
+  });
+
+  it("a sheet with no trend fact writes the fact sheet only", async () => {
+    const levels = exampleSheetAndSignals({ rows: exampleRows().filter((r) => r.source === "scorecard") });
+    const r = await processSchool(levels.sheet, NEW, opts(null));
+    expect(r.action).toBe("fact_sheet_only");
+  });
+});
+
+// ---------------------------------------------------------------- worker
+
+function fakeRest(extra: { existingHash?: string } = {}) {
+  const rpcs: { fn: string; body: any }[] = [];
+  const gets: string[] = [];
+  const rest: Rest = {
+    async get<T>(path: string) {
+      gets.push(path);
+      const table = path.split("?")[0];
+      const page = (rows: unknown[]) => ((/offset=0/.test(path) ? rows : []) as T);
+      if (table === "school_trend_years") return page(exampleRows().filter((r) => r.gate_status === "passed"));
+      if (table === "institution_directory") return page([{ school_id: "example-college", school_name: "Example College", ipeds_id: "999001", control: 2 }]);
+      if (table === "scorecard_summary") return page([{ ipeds_id: "999001", carnegie_basic: 21 }]);
+      if (table === "ipeds_facts") return page([{ ipeds_id: "999001", data_year: 2024, value_label: "No" }]);
+      if (table === "school_fact_sheets") return page(extra.existingHash ? [{ school_id: "example-college", input_hash: extra.existingHash }] : []);
+      if (table === "school_insights") {
+        if (path.includes("paragraph_text")) return page([]);
+        return page(extra.existingHash ? [{ school_id: "example-college", ...PUBLISHED_BEFORE.insight }] : []);
+      }
+      throw new Error(`unexpected read ${path}`);
+    },
+    async rpc<T>(fn: string, body: unknown) {
+      rpcs.push({ fn, body });
+      return "hidden" as T;
+    },
+  };
+  return { rest, rpcs, gets };
+}
+
+const baseOptions = (over: Partial<RunOptions> = {}): RunOptions => ({ ...parseOptions([], {}), ...over });
+
+describe("runInsights", () => {
+  it("defaults: dry run, launch-hidden, capped, Jev judge", () => {
+    expect(parseOptions([], {})).toMatchObject({
+      apply: false, mode: "launch-hidden", maxCalls: 40, maxUsd: 2, fallbackUsdPerCall: 0.05,
+      writerModel: "anthropic/claude-sonnet-4.5", judgeModel: "typesafe/jev-latest", judgeMode: "auto", minJudgeConfidence: 0.75,
+    });
+    expect(parseOptions(["--writer-model", "openai/gpt-5"], { INSIGHT_WRITER_MODEL: "x/y", INSIGHT_JUDGE_MODEL: "google/gemini-2.5-flash" }))
+      .toMatchObject({ writerModel: "openai/gpt-5", judgeModel: "google/gemini-2.5-flash" });
+    expect(() => parseOptions(["--mode", "live"], {})).toThrow(/--mode/);
+  });
+
+  it("--apply in launch-hidden writes the bundle hidden through the RPC", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.99)) });
+    const { rest, rpcs } = fakeRest();
+    const b = budget();
+    const report = await runInsights(baseOptions({ apply: true, delayMs: 0 }), { rest, client: client(f.impl, b), budget: b });
+    expect(rpcs).toHaveLength(1);
+    expect(rpcs[0].fn).toBe("replace_school_insight_bundle");
+    expect(rpcs[0].body.p_school_id).toBe("example-college");
+    expect(rpcs[0].body.p_fact_sheet.input_hash).toBe(rpcs[0].body.p_insight.input_hash);
+    expect(rpcs[0].body.p_fact_sheet.fact_sheet_json.source_document_ids.length).toBeGreaterThan(0);
+    expect(rpcs[0].body.p_insight).toMatchObject({ public_visible: false, review_status: "pending" });
+    expect(report.summary).toMatchObject({ written_drafts: 1, published: 0, budget: { calls: 2 } });
+  });
+
+  it("a second run on unchanged rows makes zero model calls and writes nothing", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    const first = fakeRest();
+    await runInsights(baseOptions({ apply: true, delayMs: 0 }), { rest: first.rest, client: client(f.impl), budget: null });
+    const hash = first.rpcs[0].body.p_fact_sheet.input_hash;
+    const before = f.calls.length;
+    const second = fakeRest({ existingHash: hash });
+    const report = await runInsights(baseOptions({ apply: true, delayMs: 0 }), { rest: second.rest, client: client(f.impl), budget: null });
+    expect(f.calls.length).toBe(before);
+    expect(second.rpcs).toHaveLength(0);
+    expect(report.summary.skipped_unchanged).toBe(1);
+  });
+
+  it("stops between schools when the budget runs out and says how many were not processed", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    const { rest, rpcs } = fakeRest();
+    const b = budget(1);
+    const report = await runInsights(baseOptions({ apply: true, delayMs: 0 }), { rest, client: client(f.impl, b), budget: b });
+    expect(rpcs).toHaveLength(0);
+    expect(report.summary.stopped_by_budget).toMatch(/call cap/);
+    expect(report.summary.not_processed_due_to_budget).toBe(1);
+  });
+
+  it("dry run writes nothing and keeps the bundle in the report", async () => {
+    const { rest, rpcs } = fakeRest();
+    const report = await runInsights(baseOptions({ delayMs: 0, noLlm: true }), { rest, client: null, budget: null });
+    expect(rpcs).toHaveLength(0);
+    expect((report.results[0] as any).bundle.insight.public_visible).toBe(false);
+  });
+
+  it("revalidates published schools in steady-state with the bearer secret", async () => {
+    const calls: { url: string; body: string; auth: string }[] = [];
+    const impl = (async (url: string, init: RequestInit) => {
+      calls.push({ url, body: String(init.body), auth: (init.headers as Record<string, string>).Authorization });
+      return json({ revalidated: true });
+    }) as unknown as typeof fetch;
+    const r = await revalidateSchools(["b", "a"], { QUADFILE_REVALIDATE_URL: "https://www.quadfile.org/api/revalidate", REVALIDATE_SECRET: "s" }, impl);
+    expect(r).toEqual({ enabled: true, sent: 2, errors: 0 });
+    expect(calls).toEqual([{ url: "https://www.quadfile.org/api/revalidate", body: "{\"school_ids\":[\"a\",\"b\"]}", auth: "Bearer s" }]);
+    expect(await revalidateSchools(["a"], {}, impl)).toEqual({ enabled: false, sent: 0, errors: 0 });
+  });
+});
