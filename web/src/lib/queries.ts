@@ -58,6 +58,7 @@ import {
 import { PUBLIC_EXCLUDED_STATUSES, excludeHiddenQualityDocuments } from "./public-documents";
 import { fallbackMatchesCanonical, mergeFallbackValues } from "./extract-merge";
 import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "./trend-years";
+import { PUBLIC_INSIGHT_SELECT, type PublicInsightRow } from "./school-insights";
 
 // Moved to extract-merge.ts so the PRD 041 trend builder can import it; re-exported for existing callers.
 export { fallbackMatchesCanonical };
@@ -1305,6 +1306,35 @@ export const fetchSchoolTrendYears = cache(
         ...row,
         value_numeric: row.value_numeric == null ? null : Number(row.value_numeric),
       }));
+    });
+  },
+);
+
+/**
+ * PRD 041 Rollout step 5: the school's published summary paragraph
+ * (public.school_insights), or null. RLS already limits the anon key to
+ * public rows; the query asks for them too, and the row is checked again
+ * here so a hidden or blank draft never renders. Null when the table does
+ * not exist yet; any other error throws, like the other hub queries.
+ * Cached per school for up to 7 days: after publishing OR suppressing a
+ * paragraph, run `python tools/ops/revalidate_pages.py --school-id <id>`
+ * (or `--all`) so the hub page picks up the change.
+ */
+export const fetchSchoolInsight = cache(
+  async function fetchSchoolInsight(schoolId: string): Promise<PublicInsightRow | null> {
+    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolInsight", schoolId], async () => {
+      const { data, error, status } = await (supabase as unknown as UntypedSupabase)
+        .from("school_insights")
+        .select(PUBLIC_INSIGHT_SELECT)
+        .eq("school_id", schoolId)
+        .eq("public_visible", true)
+        .limit(1)
+        .maybeSingle();
+      if (isMissingRelationError(error, status)) return null;
+      throwIfPostgrestError(error, "fetchSchoolInsight");
+      const row = data as PublicInsightRow | null;
+      if (!row || row.public_visible !== true || !row.paragraph_text?.trim()) return null;
+      return row;
     });
   },
 );

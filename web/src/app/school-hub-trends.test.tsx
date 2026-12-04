@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   ipedsId: "100001",
   scorecard: null as unknown,
   federalFacts: [] as unknown[],
+  insight: null as unknown,
 }));
 
 const latestFacts: SchoolYearFacts = {
@@ -69,6 +70,7 @@ vi.mock("@/lib/queries", () => ({
   fetchSchoolYearFacts: vi.fn(async () => [latestFacts]),
   fetchExtract: vi.fn(async () => null),
   fetchSchoolTrendYears: vi.fn(async () => mocks.trendRows),
+  fetchSchoolInsight: vi.fn(async () => mocks.insight),
 }));
 
 vi.mock("@/lib/acceptance-history-data", () => ({
@@ -159,6 +161,7 @@ describe("school hub with PRD 041 band and charts", () => {
     mocks.ipedsId = "100001";
     mocks.scorecard = null;
     mocks.federalFacts = [];
+    mocks.insight = null;
   });
 
   it("falls back to the existing hub inputs when the trend table has no rows", async () => {
@@ -219,6 +222,41 @@ describe("school hub with PRD 041 band and charts", () => {
     expect(band).toContain("Share of applicants admitted");
     expect(band).toContain("24.0%");
     expect(band).not.toContain("band-spark-");
+  });
+
+  it("shows an approved summary paragraph inside the lead, and nothing without one", async () => {
+    expect(await renderHub()).not.toContain('data-testid="school-insight"');
+    mocks.insight = {
+      school_id: "example-college",
+      paragraph_text: "Example College admitted 24% of applicants in 2025-26.",
+      source_summary: "Common Data Set, 2022-23 to 2025-26.",
+      updated_with_cds_year: "2025-26",
+      published_at: "2026-12-04T00:00:00Z",
+      public_visible: true,
+    };
+    const html = await renderHub();
+    expect(html.match(/class="cd-archive-lead"/g)).toHaveLength(1);
+    const lead = html.indexOf('class="cd-archive-lead"');
+    const paragraph = html.indexOf('data-testid="school-insight"');
+    const sources = html.indexOf('data-testid="school-insight-sources"');
+    expect(paragraph).toBeGreaterThan(lead);
+    expect(sources).toBeGreaterThan(paragraph);
+    expect(html.slice(lead, paragraph)).not.toContain("</div>");
+    expect(paragraph).toBeLessThan(html.indexOf('data-testid="metric-band"'));
+  });
+
+  it("never shows the summary paragraph for an administrative unit", async () => {
+    mocks.ipedsId = "100733";
+    mocks.scorecard = SCORECARD;
+    mocks.insight = {
+      school_id: "example-college",
+      paragraph_text: "Example College admitted 24% of applicants in 2025-26.",
+      source_summary: "Common Data Set.",
+      updated_with_cds_year: "2025-26",
+      published_at: "2026-12-04T00:00:00Z",
+      public_visible: true,
+    };
+    expect(await renderHub()).not.toContain("school-insight");
   });
 
   it("falls back to federal cells for an administrative unit whose trend rows are all CDS", async () => {
