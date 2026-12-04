@@ -1,5 +1,4 @@
 import { cache } from "react";
-import { createHash } from "crypto";
 import {
   OVERLAY_BASE_PRODUCER,
   OVERLAY_PRODUCER,
@@ -56,17 +55,14 @@ import {
   SCHOOL_DATA_TAG,
   schoolCacheTag,
 } from "./school-cache-tags";
-import { excludeHiddenQualityDocuments } from "./public-documents";
+import { PUBLIC_EXCLUDED_STATUSES, excludeHiddenQualityDocuments } from "./public-documents";
+import { fallbackMatchesCanonical, mergeFallbackValues } from "./extract-merge";
 
-// Documents with these participation_status values are excluded from every
-// public-facing manifest query. 'withdrawn' = takedown per ADR 0008.
-// 'verified_absent' = school is publicly known not to publish CDS.
-// blank_template rows are hidden separately via excludeHiddenQualityDocuments
-// (school, year, and manifest listings). To hide a row from PostgREST as
-// well, set removed_at from main after merge — see public-documents.ts.
-// Consumers who need the full manifest (audit, transparency log reconciliation)
-// can query cds_documents directly via PostgREST.
-const PUBLIC_EXCLUDED_STATUSES = ["withdrawn", "verified_absent"];
+// Moved to extract-merge.ts so the PRD 041 trend builder can import it; re-exported for existing callers.
+export { fallbackMatchesCanonical };
+
+// PUBLIC_EXCLUDED_STATUSES (ADR 0008 takedowns and verified_absent) now lives in
+// public-documents.ts, shared with the PRD 041 trend builder.
 const STATIC_BUILD_QUERY_TIMEOUT_MS = 8_000;
 // Seven-day last-resort window (see school-cache-tags.ts). Writers call
 // /api/revalidate for the schools they touch and a daily sweep covers the rest,
@@ -588,10 +584,6 @@ async function fetchSiteStatsForStaticBuild(): Promise<SiteStats> {
   return fetchLiveSiteStatsForStaticBuild();
 }
 
-function sha256Text(value: string): string {
-  return createHash("sha256").update(value, "utf8").digest("hex");
-}
-
 function mapAdmissionStrategyRow(data: any): BrowserAdmissionStrategyRow {
   return {
     documentId: String(data.document_id),
@@ -625,34 +617,6 @@ function mapAdmissionStrategyRow(data: any): BrowserAdmissionStrategyRow {
     appFeeWaiverOffered: data.app_fee_waiver_offered ?? null,
     quality: (data.admission_strategy_card_quality ?? null) as AdmissionStrategyQuality | null,
   };
-}
-
-export function fallbackMatchesCanonical(
-  canonical: ArtifactRow | null,
-  fallback: ArtifactRow | null,
-): boolean {
-  if (!canonical || !fallback || canonical.producer !== "tier4_docling") return false;
-  // PRD 038: only the LLM fallback may be treated as one. The template overlay is `kind='cleaned'` too and has its
-  // own merge (overlay-serving.ts); it must never be read through this legacy fill-gaps path.
-  if (fallback.producer !== "tier4_llm_fallback") return false;
-
-  const canonicalNotes = canonical.notes as ArtifactNotes | null;
-  const fallbackNotes = fallback.notes as ArtifactNotes | null;
-  if (!canonicalNotes || !fallbackNotes) return false;
-
-  if (fallbackNotes.base_artifact_id) {
-    return (
-      fallbackNotes.base_artifact_id === canonical.id &&
-      (!fallbackNotes.base_producer_version ||
-        fallbackNotes.base_producer_version === canonical.producer_version)
-    );
-  }
-
-  if (!canonicalNotes.markdown || !fallbackNotes.markdown_sha256) return false;
-  return (
-    fallbackNotes.markdown_sha256 === sha256Text(canonicalNotes.markdown) &&
-    (fallbackNotes.cleaner_version ?? "") === (canonical.producer_version ?? "")
-  );
 }
 
 function numberOrNull(value: unknown): number | null {
@@ -1949,13 +1913,12 @@ export const fetchExtract = cache(async function fetchExtract(
 
     if (overlayClasses.size === 0) {
       // Mode B merge: fallback is the base, canonical overlays on top so the
-      // deterministic cleaner's values always win on collision.
-      const canonicalValues =
-        ((canonicalRes.data?.notes as ArtifactNotes | null)?.values ?? {}) as Record<string, FieldValue>;
+      // deterministic cleaner's values always win on collision (extract-merge.ts,
+      // shared with the PRD 041 trend builder).
       return {
         canonical: canonicalRes.data ?? null,
         fallback: compatibleFallback,
-        mergedValues: { ...fallbackValues, ...canonicalValues },
+        mergedValues: mergeFallbackValues(canonicalRes.data ?? null, compatibleFallback),
       };
     }
 

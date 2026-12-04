@@ -219,6 +219,39 @@ export function readAcceptanceYear(
   };
 }
 
+/**
+ * The "resolver" side of the hub C1 gate (c1-hub-gate.ts): the school's
+ * printed C1 counts for one document, read the way the acceptance-rate page
+ * reads them, with the projected row only as the fallback that fills an
+ * enrolled count. Null when the extract has no usable reading of its own
+ * (the reading fell back to the projection), so the gate keeps the projected
+ * row. The document's quality flag is deliberately not consulted: the hub
+ * gates every served year, not only history candidates. Shared by the hub
+ * (acceptance-history-data.ts) and the PRD 041 trend builder.
+ */
+export function printedC1Counts(
+  documentId: string,
+  canonicalYear: string,
+  extract: HistoryExtract | null,
+  browser: BrowserCounts | null,
+): BrowserCounts | null {
+  const reading = readAcceptanceYear(
+    {
+      document_id: documentId,
+      canonical_year: canonicalYear,
+      extraction_status: "extracted",
+      data_quality_flag: null,
+      sub_institutional: null,
+      source_storage_path: null,
+      source_format: null,
+    },
+    extract,
+    browser,
+  );
+  if (!reading.ok || reading.row.source === "projection") return null;
+  return { applied: reading.row.applied, admitted: reading.row.admitted, enrolled: reading.row.enrolled };
+}
+
 export function hasEarlyDecision(history: AcceptanceHistory): boolean {
   return history.years.some((row) => row.ed != null);
 }

@@ -1,0 +1,104 @@
+# School trend years (PRD 041)
+
+Builds `public.school_trend_years`, the materialized trend projection behind
+the hub's metric band and trend charts
+([PRD 041](../../docs/prd/041-school-page-trends-and-insights.md), Rollout
+step 2). One row per school, metric, source and year, with a gate status and
+reason for every row.
+
+## One implementation of the gates
+
+The builder is TypeScript run by plain Node. It imports the web app's own
+modules, so the table holds the numbers the site computes:
+
+| Module | Role |
+| --- | --- |
+| `web/src/lib/trend-gates.ts` | `buildSchoolTrendRows()` and the B22, C9, H2, IPEDS and Scorecard gates |
+| `web/src/lib/c1-hub-gate.ts` | C1 gate (`gateC1Counts`, `ipedsAdmissions`), called as `gatedYearFacts` calls it |
+| `web/src/lib/acceptance-history.ts` | Printed C1 counts (`printedC1Counts`, `buildAcceptanceHistory`) |
+| `web/src/lib/campus-filings.ts` | Not-included and combined campuses |
+| `web/src/lib/extract-merge.ts` | Canonical + LLM-fallback merge, the same one `fetchExtract` uses |
+| `web/src/lib/public-documents.ts` | ADR 0008 takedown and hidden-quality filters |
+| `web/src/lib/school-alias.ts` | Alias merge, as the hub does it |
+| `web/src/lib/trend-years.ts` | Row type, metric catalogue, chart-series helpers |
+
+`build_school_trend_years.ts` only reads PostgREST and writes the report or
+the RPC. `register-ts.mjs` lets Node resolve the web code's extensionless
+imports, the `@/` alias and bare JSON imports (no dependencies; Node 22.15+,
+types stripped natively from Node 23.6).
+
+## Run
+
+Dry run (default): reads with the anon key and writes a JSON report to
+`scratch/trends/`. Always name schools; artifact reads are spaced
+`--delay-ms` apart (default 1500) because the production database is small.
+
+```sh
+cd /Users/santhonys/Projects/quadfile
+set -a && source web/.env.local && set +a
+node --import ./tools/trends/register-ts.mjs tools/trends/build_school_trend_years.ts \
+  --dry-run --schools harvard,unc,earlham-college,tufts
+```
+
+The summary line reports C1 agreement with `/acceptance-rate`: years whose
+counts differ (only possible where the hub gate kept an IPEDS-corroborated
+projected row), years withheld here but shown there, and the reverse.
+
+Apply (owner only, after the migration is applied from `main`): writes each
+school through `replace_school_trend_years` with the service-role key, one
+transaction per school. A full-catalog apply (no `--schools`, no `--limit`)
+then prunes schools the build no longer produced, unless any school failed.
+
+```sh
+cd /Users/santhonys/Projects/quadfile
+set -a && source .env && set +a
+node --import ./tools/trends/register-ts.mjs tools/trends/build_school_trend_years.ts \
+  --apply --schools harvard
+```
+
+Never run a full-catalog pass against production without spacing it out:
+each school costs one artifact read per CDS year.
+
+## Rows and gates
+
+- **Rates are fractions** on [0, 1]; IPEDS percentages are divided by 100.
+- **C1** (`applicants`, `admitted`, `enrolled`, `admit_rate`,
+  `enrolled_share`): the hub gate's decision for every CDS year, with its
+  `GateReason` verbatim. IPEDS corroboration uses the current IPEDS year, as
+  the hub does, so older years pass on the printed counts.
+- **C9**: SAT 400–1600 and ACT 1–36 whole numbers, 25th ≤ 75th, both ends
+  present; submit shares 0–100% stored as fractions, SAT and ACT separate.
+- **B22**: the cell depends on the template (B.2201 is the rate through
+  2024-25; from 2025-26 it is the cohort count and B.2203 is the rate).
+  (0, 100], and within ±15 points of IPEDS full-time retention for the same
+  or an adjacent fall when IPEDS has one (`b22_ipeds_mismatch`), else
+  `b22_no_ipeds`. CDS and IPEDS rows are kept as separate sources.
+- **H2** (`avg_need_grant`, H.211): positive; H.205 (line e, the students
+  H.211 averages over) not zero; at most 1.25× the higher IPEDS sticker price
+  for the same or prior year, or $120,000 without one
+  (`h2_total_vs_average_sanity`).
+- **IPEDS** retention and sticker prices: latest release per year (final,
+  provisional, preliminary), prices $2,000–$150,000.
+- **Scorecard** net price and earnings: `is_level_only`, labelled with the
+  Scorecard release.
+- **Takedowns** (ADR 0008): withdrawn, verified-absent, removed and
+  blank-template filings are dropped before anything is built; a school with
+  none left gets no rows, so the refresh deletes its old ones. The migration's
+  trigger also deletes a document's rows the moment it is taken down.
+- **Campuses**: a `not_included` campus gets its CDS rows suppressed
+  (`not_included_campus`); a `combined` filing keeps them with
+  `combined_filing = true` so peer buckets can leave it out. IPEDS
+  administrative units get every CDS row suppressed (`administrative_unit`).
+
+## Tests
+
+```sh
+cd web
+npx vitest run src/lib/trend-gates.test.ts src/lib/trend-years.test.ts
+npx tsc --noEmit
+node_modules/.bin/tsc -p ../tools/trends/tsconfig.json
+```
+
+`trend-years.test.ts` runs the real `gatedYearFacts` (queries mocked) and
+`buildAcceptanceHistory` against the builder, and pins the migration's
+columns, CHECK lists, policy, indexes and RPCs to `trend-years.ts`.

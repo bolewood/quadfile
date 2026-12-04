@@ -1,0 +1,570 @@
+// PRD 041: per-metric gates and the pure row builder for public.school_trend_years.
+//
+// C1 is not re-gated here: every admissions number goes through the hub's own
+// gate (c1-hub-gate.ts gateC1Counts), fed exactly as gatedYearFacts feeds it
+// (acceptance-history-data.ts), with the printed counts read by
+// acceptance-history.ts. B22, C9 and H2 have no gate elsewhere on the site,
+// so their gates are defined here, each with a reason code for the audit trail.
+//
+// Pure: no I/O. tools/trends/build_school_trend_years.ts fetches the inputs
+// and imports this file; the web tests run it offline.
+
+import { gateC1Counts, ipedsAdmissions, type C1Counts, type IpedsAdmissions } from "./c1-hub-gate";
+import {
+  academicYearStart,
+  buildAcceptanceHistory,
+  isHistoryCandidate,
+  printedC1Counts,
+  type BrowserCounts,
+  type HistoryDocument,
+  type HistoryExtract,
+} from "./acceptance-history";
+import { isAcceptancePilotSchool } from "./acceptance-pilot";
+import { c1TemplateForArtifact } from "./c1-headline-totals";
+import { campusFiling } from "./campus-filings";
+import { isPublicParticipation, isPubliclyListedDocument } from "./public-documents";
+import type { FieldValue, SchoolFactUnifiedRow } from "./types";
+import {
+  LEVEL_ONLY_METRICS,
+  TREND_METRIC_UNITS,
+  type SchoolTrendYearRow,
+  type TrendMetricKey,
+  type TrendSource,
+} from "./trend-years";
+
+// ── Reason codes ────────────────────────────────────────────────────────────
+// C1 rows carry c1-hub-gate's GateReason verbatim. Everything else uses these.
+
+export const TREND_GATE_REASONS = {
+  /** CDS rows for an IPEDS administrative unit (system office): it reports no students of its own. */
+  administrativeUnit: "administrative_unit",
+  /** campus-filings.ts `not_included`: the filing belongs to another campus. */
+  notIncludedCampus: "not_included_campus",
+
+  c9Reported: "c9_reported",
+  /** Score outside the scale (SAT 400–1600, ACT 1–36) or not a whole number. */
+  c9Bounds: "c9_bounds",
+  /** 25th percentile above the 75th. */
+  c9Order: "c9_order",
+  /** Only one end of the 25th–75th range was read. */
+  c9Incomplete: "c9_incomplete",
+  /** Submit share negative, above 100%, or unreadable. */
+  c9SubmitBounds: "c9_submit_bounds",
+
+  /** Matches IPEDS full-time retention for the same or an adjacent fall within the tolerance. */
+  b22IpedsCorroborated: "b22_ipeds_corroborated",
+  /** No IPEDS retention for the same or an adjacent fall: passes on its own bounds. */
+  b22NoIpeds: "b22_no_ipeds",
+  b22IpedsMismatch: "b22_ipeds_mismatch",
+  b22Bounds: "b22_bounds",
+  /** The extract's template is unknown, so which B22 cell holds the rate is unknown. */
+  b22NoTemplate: "b22_no_template",
+
+  h2Reported: "h2_reported",
+  /** Zero, negative or unreadable average grant. */
+  h2Bounds: "h2_bounds",
+  /** H.205 (line e, the students the H.211 average is taken over) reported as zero. */
+  h2NoRecipients: "h2_no_recipients",
+  /** Average larger than the sticker-price ceiling: usually total aid dollars read as an average. */
+  h2TotalVsAverageSanity: "h2_total_vs_average_sanity",
+
+  ipedsReported: "ipeds_reported",
+  ipedsBounds: "ipeds_bounds",
+  /** IPEDS marked the value suppressed, missing or unusable. */
+  ipedsQualityFlag: "ipeds_quality_flag",
+
+  /** Scorecard level: passes, and is_level_only is set. */
+  levelOnly: "level_only",
+  scorecardBounds: "scorecard_bounds",
+} as const;
+const R = TREND_GATE_REASONS;
+
+export const C9_SAT_BOUNDS = { min: 400, max: 1600 } as const;
+export const C9_ACT_BOUNDS = { min: 1, max: 36 } as const;
+/** Largest gap, in percentage points, between CDS B22 and IPEDS retention for the same or an adjacent fall. */
+export const B22_IPEDS_TOLERANCE_POINTS = 15;
+/** H.211 may not exceed this multiple of the IPEDS sticker price for the same or the prior year. */
+export const H2_STICKER_MULTIPLE = 1.25;
+/** H.211 ceiling when no sticker price is known. */
+export const H2_HARD_CEILING_USD = 120_000;
+export const STICKER_PRICE_BOUNDS_USD = { min: 2_000, max: 150_000 } as const;
+export const SCORECARD_BOUNDS_USD: Readonly<Record<"avg_net_price" | "earnings_10yr_median", number>> = {
+  avg_net_price: 150_000,
+  earnings_10yr_median: 500_000,
+};
+/** IPEDS quality flags whose values must not be shown. */
+const IPEDS_HIDDEN_QUALITY = new Set(["suppressed", "missing", "unusable", "not_applicable"]);
+
+export const IPEDS_TREND_FIELDS = {
+  retention_rate_full_time: "retention_rate",
+  total_price_in_state_on_campus: "sticker_price_in_state",
+  total_price_out_of_state_on_campus: "sticker_price_out_of_state",
+} as const satisfies Record<string, TrendMetricKey>;
+export type IpedsTrendField = keyof typeof IPEDS_TREND_FIELDS;
+
+// ── Inputs ──────────────────────────────────────────────────────────────────
+
+/** A cds_manifest row with the columns the builder reads. */
+export type TrendManifestDocument = HistoryDocument & {
+  school_id: string | null;
+  ipeds_id: string | null;
+  participation_status: string | null;
+  removed_at: string | null;
+};
+
+/** One ipeds_facts row (history, every release). */
+export type IpedsHistoryFact = {
+  field_key: string;
+  data_year: number;
+  collection_year: string;
+  value_numeric: number | null;
+  release_type: string;
+  quality_flag: string | null;
+  created_at: string;
+};
+
+export type ScorecardLevels = {
+  scorecard_data_year: string | null;
+  avg_net_price: number | null;
+  earnings_10yr_median: number | null;
+};
+
+export type SchoolTrendInput = {
+  /** Canonical school id (the hub slug). */
+  schoolId: string;
+  /** Manifest rows for the school and its live aliases, already alias-merged, newest first. */
+  documents: readonly TrendManifestDocument[];
+  /** Merged extract values per document id (extract-merge.ts). Missing = no artifact. */
+  extracts: ReadonlyMap<string, HistoryExtract | null>;
+  /** Projected browser counts per document id (school_browser_rows). */
+  browserByDocument: ReadonlyMap<string, BrowserCounts>;
+  /** Current federal facts (school_facts_unified), as the hub passes them to ipedsAdmissions. */
+  federalFacts: Pick<SchoolFactUnifiedRow, "field_key" | "value_numeric" | "value_label" | "data_year">[];
+  ipedsHistory: readonly IpedsHistoryFact[];
+  scorecard: ScorecardLevels | null;
+};
+
+export type SchoolTrendBuild = {
+  rows: SchoolTrendYearRow[];
+  /** Per CDS year: the document used and the C1 gate decision, for the dry-run report. */
+  years: {
+    year: string;
+    documentId: string;
+    c1Reason: string;
+    /** /acceptance-rate (buildAcceptanceHistory) lists this year. */
+    inAcceptanceHistory: boolean;
+    /** Both list the year: do the counts match? Null when either withholds it. */
+    historyAgrees: boolean | null;
+  }[];
+};
+
+// ── Value readers ───────────────────────────────────────────────────────────
+
+function rawText(values: Record<string, FieldValue>, id: string): string | null {
+  const field = values[id];
+  if (!field) return null;
+  const raw = (field.value_decoded ?? field.value ?? "").trim();
+  return raw === "" ? null : raw;
+}
+
+/** A plain number from an extract cell, ignoring $ , % and spaces. Null when absent or unreadable. */
+export function readNumber(values: Record<string, FieldValue>, id: string): number | null {
+  const raw = rawText(values, id);
+  if (raw == null) return null;
+  const cleaned = raw.replace(/[,%$\s]/g, "");
+  if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return Number.NaN;
+  return Number(cleaned);
+}
+
+/**
+ * A percentage cell as a percent on [0, 100]: "68%", "68" and "0.68" all
+ * read as 68. Same rule as parsePercentField in SchoolFactRibbon.tsx (a
+ * component, so not importable here); a bare value in (0, 1] is a fraction.
+ * Null when absent; NaN when present but invalid (negative, over 100, text).
+ */
+export function readPercent(values: Record<string, FieldValue>, id: string): number | null {
+  const raw = rawText(values, id);
+  if (raw == null) return null;
+  const n = readNumber(values, id) as number;
+  if (!Number.isFinite(n) || n < 0) return Number.NaN;
+  if (raw.includes("%")) return n <= 100 ? n : Number.NaN;
+  if (n > 0 && n <= 1) return n * 100;
+  return n <= 100 ? n : Number.NaN;
+}
+
+// ── Gates ───────────────────────────────────────────────────────────────────
+
+export type GateOutcome = { value: number | null; reason: string; passed: boolean };
+const pass = (value: number, reason: string): GateOutcome => ({ value, reason, passed: true });
+const suppress = (reason: string): GateOutcome => ({ value: null, reason, passed: false });
+
+/** SAT or ACT 25th–75th: both ends whole numbers on the scale, 25th ≤ 75th. Null when neither end was reported. */
+export function gateScoreRange(
+  p25: number | null,
+  p75: number | null,
+  bounds: { min: number; max: number },
+): { p25: GateOutcome; p75: GateOutcome } | null {
+  if (p25 == null && p75 == null) return null;
+  if (p25 == null || p75 == null) {
+    const s = suppress(R.c9Incomplete);
+    return { p25: s, p75: s };
+  }
+  const inScale = (n: number) => Number.isInteger(n) && n >= bounds.min && n <= bounds.max;
+  if (!inScale(p25) || !inScale(p75)) {
+    const s = suppress(R.c9Bounds);
+    return { p25: s, p75: s };
+  }
+  if (p25 > p75) {
+    const s = suppress(R.c9Order);
+    return { p25: s, p75: s };
+  }
+  return { p25: pass(p25, R.c9Reported), p75: pass(p75, R.c9Reported) };
+}
+
+/** Submit share, as a fraction. Input is readPercent's output. SAT and ACT shares are gated separately and never summed. */
+export function gateSubmitRate(percent: number | null): GateOutcome | null {
+  if (percent == null) return null;
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) return suppress(R.c9SubmitBounds);
+  return pass(percent / 100, R.c9Reported);
+}
+
+/** B22 rate for one extract, as a percent, choosing the cell by template. */
+export function readB22Percent(
+  extract: HistoryExtract,
+  yearStart: number,
+): { percent: number | null } | { noTemplate: true } {
+  const { template } = c1TemplateForArtifact({
+    schemaVersion: extract.schemaVersion,
+    producer: extract.producer,
+    yearStart,
+  });
+  if (template == null) {
+    const anyB22 = ["B.2201", "B.2202", "B.2203"].some((id) => extract.values[id] != null);
+    return anyB22 ? { noTemplate: true } : { percent: null };
+  }
+  if (template === "2025-26") {
+    // 2025-26 on: B.2201 cohort count, B.2202 still enrolled, B.2203 the rate.
+    const rate = readPercent(extract.values, "B.2203");
+    if (rate != null) return { percent: rate };
+    const cohort = readNumber(extract.values, "B.2201");
+    const retained = readNumber(extract.values, "B.2202");
+    if (cohort == null || retained == null) return { percent: null };
+    if (!Number.isFinite(cohort) || !Number.isFinite(retained) || cohort <= 0 || retained < 0 || retained > cohort) {
+      return { percent: Number.NaN };
+    }
+    return { percent: (retained / cohort) * 100 };
+  }
+  // 2023-24 and 2024-25 (and the C1 template years before them): B.2201 is the rate.
+  return { percent: readPercent(extract.values, "B.2201") };
+}
+
+/**
+ * CDS B22 retention: (0, 100] and, when IPEDS full-time retention exists for
+ * the same fall (or the one before or after), within ±15 points of it. A CDS
+ * year starting in fall Y reports the cohort that returned in fall Y, which
+ * IPEDS files under data_year Y.
+ */
+export function gateB22(percent: number | null, yearStart: number, ipedsRetention: ReadonlyMap<number, number>): GateOutcome | null {
+  if (percent == null) return null;
+  if (!Number.isFinite(percent) || percent <= 0 || percent > 100) return suppress(R.b22Bounds);
+  const federal = ipedsRetention.get(yearStart) ?? ipedsRetention.get(yearStart - 1) ?? ipedsRetention.get(yearStart + 1);
+  if (federal == null) return pass(percent / 100, R.b22NoIpeds);
+  if (Math.abs(percent - federal * 100) > B22_IPEDS_TOLERANCE_POINTS) return suppress(R.b22IpedsMismatch);
+  return pass(percent / 100, R.b22IpedsCorroborated);
+}
+
+/**
+ * H.211, the average need-based grant for first-time, full-time first-year
+ * students awarded need-based aid (line e, H.205). Positive; H.205 not zero
+ * when reported; at most 1.25× the higher IPEDS sticker price for the same
+ * or the prior year, or $120,000 when no sticker price is known.
+ */
+export function gateAvgNeedGrant(
+  grant: number | null,
+  recipients: number | null,
+  stickerCeilingBase: number | null,
+): GateOutcome | null {
+  if (grant == null) return null;
+  if (!Number.isFinite(grant) || grant <= 0) return suppress(R.h2Bounds);
+  if (recipients != null && (!Number.isFinite(recipients) || recipients <= 0)) return suppress(R.h2NoRecipients);
+  const ceiling = stickerCeilingBase != null ? H2_STICKER_MULTIPLE * stickerCeilingBase : H2_HARD_CEILING_USD;
+  if (grant > ceiling) return suppress(R.h2TotalVsAverageSanity);
+  return pass(Math.round(grant), R.h2Reported);
+}
+
+function releaseRank(type: string): number {
+  return type === "final" ? 3 : type === "provisional" ? 2 : type === "preliminary" ? 1 : 0;
+}
+
+/**
+ * One IPEDS fact per field and data year: the latest release (final, then
+ * provisional, then preliminary, then newest load), the same order as
+ * ipeds_current_facts_cache.
+ */
+export function latestIpedsFacts(facts: readonly IpedsHistoryFact[]): IpedsHistoryFact[] {
+  const best = new Map<string, IpedsHistoryFact>();
+  for (const fact of facts) {
+    if (!(fact.field_key in IPEDS_TREND_FIELDS)) continue;
+    const key = `${fact.field_key}|${fact.data_year}`;
+    const held = best.get(key);
+    if (
+      !held ||
+      releaseRank(fact.release_type) > releaseRank(held.release_type) ||
+      (releaseRank(fact.release_type) === releaseRank(held.release_type) && fact.created_at > held.created_at)
+    ) {
+      best.set(key, fact);
+    }
+  }
+  return Array.from(best.values()).sort((a, b) => a.field_key.localeCompare(b.field_key) || a.data_year - b.data_year);
+}
+
+export function gateIpedsFact(fact: IpedsHistoryFact): GateOutcome {
+  if (IPEDS_HIDDEN_QUALITY.has(fact.quality_flag ?? "")) return suppress(R.ipedsQualityFlag);
+  const v = fact.value_numeric;
+  if (v == null || !Number.isFinite(v)) return suppress(R.ipedsBounds);
+  if (fact.field_key === "retention_rate_full_time") {
+    return v > 0 && v <= 100 ? pass(v / 100, R.ipedsReported) : suppress(R.ipedsBounds);
+  }
+  return v >= STICKER_PRICE_BOUNDS_USD.min && v <= STICKER_PRICE_BOUNDS_USD.max
+    ? pass(v, R.ipedsReported)
+    : suppress(R.ipedsBounds);
+}
+
+export function gateScorecardLevel(metric: "avg_net_price" | "earnings_10yr_median", value: number | null): GateOutcome | null {
+  if (value == null) return null;
+  if (!Number.isFinite(value) || value <= 0 || value > SCORECARD_BOUNDS_USD[metric]) return suppress(R.scorecardBounds);
+  return pass(value, R.levelOnly);
+}
+
+// ── Row builder ─────────────────────────────────────────────────────────────
+
+function sourceYearLabel(source: TrendSource, academicYear: string): string {
+  if (source === "cds") return `${academicYear} CDS`;
+  if (source === "ipeds") return `${academicYear} IPEDS`;
+  return `Scorecard ${academicYear}`;
+}
+
+type RowContext = {
+  schoolId: string;
+  ipedsId: string | null;
+  combined: boolean;
+};
+
+function makeRow(
+  ctx: RowContext,
+  metric: TrendMetricKey,
+  source: TrendSource,
+  academicYear: string,
+  yearStart: number,
+  outcome: GateOutcome,
+  documentId: string | null,
+): SchoolTrendYearRow {
+  return {
+    school_id: ctx.schoolId,
+    ipeds_id: ctx.ipedsId,
+    metric_key: metric,
+    academic_year: academicYear,
+    year_start: yearStart,
+    value_numeric: outcome.passed ? outcome.value : null,
+    unit: TREND_METRIC_UNITS[metric],
+    source,
+    source_year_label: sourceYearLabel(source, academicYear),
+    gate_status: outcome.passed ? "passed" : "suppressed",
+    gate_reason: outcome.reason,
+    is_level_only: LEVEL_ONLY_METRICS.has(metric),
+    combined_filing: source === "cds" && ctx.combined,
+    source_document_id: source === "cds" ? documentId : null,
+  };
+}
+
+/** The C1 decision for one CDS year, composed exactly as gatedYearFacts composes it. */
+export function gateYearC1({
+  schoolId,
+  documentId,
+  canonicalYear,
+  yearStart,
+  extract,
+  browser,
+  ipeds,
+}: {
+  schoolId: string;
+  documentId: string;
+  canonicalYear: string;
+  yearStart: number;
+  extract: HistoryExtract | null;
+  browser: BrowserCounts | null;
+  ipeds: IpedsAdmissions;
+}): { counts: C1Counts | null; reason: string } {
+  const projection: C1Counts | null = browser
+    ? { applied: browser.applied, admitted: browser.admitted, enrolled: browser.enrolled }
+    : null;
+  const resolver = printedC1Counts(
+    documentId,
+    canonicalYear,
+    extract,
+    browser ? { applied: browser.applied, admitted: browser.admitted, enrolled: browser.enrolled } : null,
+  );
+  return gateC1Counts({ pilot: isAcceptancePilotSchool(schoolId), yearStart, projection, resolver, ipeds });
+}
+
+const C1_METRICS: TrendMetricKey[] = ["applicants", "admitted", "enrolled", "admit_rate", "enrolled_share"];
+const CDS_METRICS: TrendMetricKey[] = [
+  ...C1_METRICS,
+  "sat_25",
+  "sat_75",
+  "sat_submit_rate",
+  "act_25",
+  "act_75",
+  "act_submit_rate",
+  "retention_rate",
+  "avg_need_grant",
+];
+
+/**
+ * Every trend row for one school. A school with no public document (every
+ * filing withdrawn under ADR 0008, verified absent, removed or hidden) gets
+ * no rows at all, federal ones included: v1 covers CDS schools only, and the
+ * refresh then deletes whatever the table held for it.
+ */
+export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild {
+  const publicDocs = input.documents.filter((doc) => isPublicParticipation(doc) && isPubliclyListedDocument(doc));
+  if (publicDocs.length === 0) return { rows: [], years: [] };
+
+  const ipedsId = publicDocs.find((doc) => doc.ipeds_id)?.ipeds_id ?? null;
+  const filing = campusFiling(input.schoolId);
+  const ctx: RowContext = { schoolId: input.schoolId, ipedsId, combined: filing?.kind === "combined" };
+  const ipeds = ipedsAdmissions(input.federalFacts, ipedsId);
+  const rows: SchoolTrendYearRow[] = [];
+
+  // Federal history first: B22 and H2 gates read it.
+  const ipedsRetention = new Map<number, number>();
+  const stickerMax = new Map<number, number>();
+  for (const fact of latestIpedsFacts(input.ipedsHistory)) {
+    const metric = IPEDS_TREND_FIELDS[fact.field_key as IpedsTrendField];
+    const outcome = gateIpedsFact(fact);
+    rows.push(makeRow(ctx, metric, "ipeds", fact.collection_year, fact.data_year, outcome, null));
+    if (!outcome.passed || outcome.value == null) continue;
+    if (metric === "retention_rate") ipedsRetention.set(fact.data_year, outcome.value);
+    else stickerMax.set(fact.data_year, Math.max(stickerMax.get(fact.data_year) ?? 0, outcome.value));
+  }
+
+  // One document per CDS year: the year acceptance history uses, else the first candidate.
+  const candidates = publicDocs.filter(isHistoryCandidate);
+  const history = buildAcceptanceHistory(
+    candidates.map((doc) => ({ doc, extract: input.extracts.get(doc.document_id as string) ?? null })),
+    input.browserByDocument,
+  );
+  const historyByYear = new Map(history.years.map((row) => [row.year, row]));
+  const yearDocs = new Map<string, TrendManifestDocument>();
+  for (const doc of candidates) {
+    const year = doc.canonical_year as string;
+    const chosen = historyByYear.get(year)?.documentId;
+    if (chosen ? doc.document_id === chosen : !yearDocs.has(year)) yearDocs.set(year, doc);
+  }
+
+  const years: SchoolTrendBuild["years"] = [];
+  for (const [year, doc] of yearDocs) {
+    const yearStart = academicYearStart(year) as number;
+    const documentId = doc.document_id as string;
+    const extract = input.extracts.get(documentId) ?? null;
+    const cds = (metric: TrendMetricKey, outcome: GateOutcome) =>
+      rows.push(makeRow(ctx, metric, "cds", year, yearStart, outcome, documentId));
+
+    const wholeYearSuppression = filing?.kind === "not_included"
+      ? R.notIncludedCampus
+      : ipeds.administrativeUnit
+        ? R.administrativeUnit
+        : null;
+    if (wholeYearSuppression) {
+      for (const metric of CDS_METRICS) cds(metric, suppress(wholeYearSuppression));
+      years.push({
+        year,
+        documentId,
+        c1Reason: wholeYearSuppression,
+        inAcceptanceHistory: historyByYear.has(year),
+        historyAgrees: null,
+      });
+      continue;
+    }
+
+    // C1, through the hub gate.
+    const gate = gateYearC1({
+      schoolId: input.schoolId,
+      documentId,
+      canonicalYear: year,
+      yearStart,
+      extract,
+      browser: input.browserByDocument.get(documentId) ?? null,
+      ipeds,
+    });
+    const counts = gate.counts;
+    if (counts && counts.applied != null && counts.admitted != null) {
+      cds("applicants", pass(counts.applied, gate.reason));
+      cds("admitted", pass(counts.admitted, gate.reason));
+      cds("admit_rate", pass(counts.admitted / counts.applied, gate.reason));
+      if (counts.enrolled != null) {
+        cds("enrolled", pass(counts.enrolled, gate.reason));
+        cds("enrolled_share", pass(counts.enrolled / counts.admitted, gate.reason));
+      }
+    } else {
+      for (const metric of C1_METRICS) cds(metric, suppress(gate.reason));
+    }
+    const historyRow = historyByYear.get(year);
+    years.push({
+      year,
+      documentId,
+      c1Reason: gate.reason,
+      inAcceptanceHistory: historyRow != null,
+      historyAgrees:
+        historyRow && counts
+          ? historyRow.applied === counts.applied &&
+            historyRow.admitted === counts.admitted &&
+            historyRow.enrolled === counts.enrolled
+          : null,
+    });
+
+    if (!extract) continue;
+    const values = extract.values;
+
+    // C9.
+    const sat = gateScoreRange(readNumber(values, "C.905"), readNumber(values, "C.907"), C9_SAT_BOUNDS);
+    if (sat) {
+      cds("sat_25", sat.p25);
+      cds("sat_75", sat.p75);
+    }
+    const act = gateScoreRange(readNumber(values, "C.914"), readNumber(values, "C.916"), C9_ACT_BOUNDS);
+    if (act) {
+      cds("act_25", act.p25);
+      cds("act_75", act.p75);
+    }
+    const satSubmit = gateSubmitRate(readPercent(values, "C.901"));
+    if (satSubmit) cds("sat_submit_rate", satSubmit);
+    const actSubmit = gateSubmitRate(readPercent(values, "C.902"));
+    if (actSubmit) cds("act_submit_rate", actSubmit);
+
+    // B22.
+    const b22 = readB22Percent(extract, yearStart);
+    if ("noTemplate" in b22) cds("retention_rate", suppress(R.b22NoTemplate));
+    else {
+      const outcome = gateB22(b22.percent, yearStart, ipedsRetention);
+      if (outcome) cds("retention_rate", outcome);
+    }
+
+    // H2 (H.211 over line e, H.205).
+    const sticker = stickerMax.get(yearStart) ?? stickerMax.get(yearStart - 1) ?? null;
+    const grant = gateAvgNeedGrant(readNumber(values, "H.211"), readNumber(values, "H.205"), sticker);
+    if (grant) cds("avg_need_grant", grant);
+  }
+
+  // Scorecard levels.
+  const release = input.scorecard?.scorecard_data_year ?? null;
+  const releaseStart = academicYearStart(release);
+  if (input.scorecard && release && releaseStart != null) {
+    for (const metric of ["avg_net_price", "earnings_10yr_median"] as const) {
+      const outcome = gateScorecardLevel(metric, input.scorecard[metric]);
+      if (outcome) rows.push(makeRow(ctx, metric, "scorecard", release, releaseStart, outcome, null));
+    }
+  }
+
+  return { rows, years: years.sort((a, b) => b.year.localeCompare(a.year)) };
+}
