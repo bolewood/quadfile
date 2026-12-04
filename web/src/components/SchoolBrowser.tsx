@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { ListLink } from "./ListLink";
 import {
@@ -25,6 +25,7 @@ import {
   isCanonicalCdsYear,
 } from "@/lib/format";
 import { SchoolGlyph } from "./SchoolGlyph";
+import { ComparisonDossier } from "./ComparisonDossier";
 import { externalLinkRel } from "@/lib/client-info";
 
 type FilterState = {
@@ -207,8 +208,10 @@ function downloadCsv(rows: BrowserRow[]) {
 
 export function SchoolBrowser({
   brandColors,
+  defaultHero,
 }: {
   brandColors?: Record<string, string[]>;
+  defaultHero?: ReactNode;
 }) {
   const [urlHydrated, setUrlHydrated] = useState(false);
   const [selectedSchools, setSelectedSchools] = useState<string[]>([]);
@@ -511,94 +514,8 @@ export function SchoolBrowser({
   const showNetPrice = preset === "overview" || preset === "cost" || preset === "all";
   const showPell = preset === "cost" || preset === "all";
 
-  return (
-    <div>
-      {isSelectedMode && (
-        <section
-          className="cd-card"
-          data-testid="browser-selected-schools-bar"
-          style={{
-            padding: "14px 18px",
-            marginBottom: 16,
-            borderColor: "var(--rule-strong)",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
-          >
-            <div>
-              <div className="meta" style={{ marginBottom: 6 }}>
-                § Selected comparison · {selectedSchools.length}{" "}
-                {selectedSchools.length === 1 ? "school" : "schools"}
-              </div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {selectedSchools.map((slug) => {
-                  const matched = selectedRows.find((r) => r.school_id === slug);
-                  const label = matched?.school_name ?? slug;
-                  return (
-                    <span
-                      key={slug}
-                      className="cd-chip"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        padding: "3px 8px",
-                      }}
-                    >
-                      <span>{label}</span>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${label} from comparison`}
-                        onClick={() => removeSelectedSchool(slug)}
-                        style={{
-                          background: "none",
-                          border: 0,
-                          padding: 0,
-                          cursor: "pointer",
-                          color: "var(--ink-3)",
-                          font: "inherit",
-                          lineHeight: 1,
-                        }}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  );
-                })}
-              </div>
-              {missingSchools.length > 0 && (
-                <p className="meta" style={{ margin: "8px 0 0", color: "var(--ink-3)" }}>
-                  Not found in catalog: {missingSchools.join(", ")}
-                </p>
-              )}
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="cd-btn cd-btn--ghost"
-                onClick={handleCopyLink}
-              >
-                {copiedLink ? "Link copied" : "Copy link"}
-              </button>
-              <button
-                type="button"
-                className="cd-btn cd-btn--ghost"
-                onClick={clearSelectedSchools}
-              >
-                Browse all schools
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
+  const workbenchControls = (
+    <>
       <section className="cd-card" style={{ padding: 18, marginBottom: 22 }}>
         <div
           style={{
@@ -762,7 +679,7 @@ export function SchoolBrowser({
             <>
               {`Comparing ${selectedSchools.length} selected ${selectedSchools.length === 1 ? "school" : "schools"}.`}
               {hasIpedsFallbackRows
-                ? " Schools without an extracted 2024-25+ CDS show federal IPEDS / Scorecard baseline figures alongside their archived file."
+                ? " Schools without a 2024-25+ structured CDS show federal IPEDS and Scorecard baseline figures alongside their archived file."
                 : null}
               {` Fields needed: ${requiredLabels}.`}
               {effectiveMetadata
@@ -771,14 +688,80 @@ export function SchoolBrowser({
             </>
           ) : (
             <>
-              Latest reports, 2024-25+. Schools missing a number your filters need are counted above. Fields needed: {requiredLabels}.{" "}
-              {effectiveMetadata ? ` Filtered out by your criteria: ${effectiveMetadata.schools_failing_filters.toLocaleString("en-US")}.` : ""}
+              {`Latest reports, 2024-25+. Schools missing a number your filters need are counted above. Fields needed: ${requiredLabels}.`}
+              {effectiveMetadata ? ` Filtered out by your criteria: ${effectiveMetadata.schools_failing_filters.toLocaleString("en-US")}.` : null}
             </>
           )}
           {" "}
           <Link href="/match">Building a list? Use Match.</Link>
         </p>
       </section>
+    </>
+  );
+
+  return (
+    <div>
+      {!isSelectedMode && defaultHero}
+
+      {isSelectedMode ? (
+        <>
+          <ComparisonDossier
+            selectedSchools={selectedSchools}
+            rows={effectiveRows}
+            missingSchools={missingSchools}
+            loading={loading}
+            brandColors={brandColors}
+            copiedLink={copiedLink}
+            exporting={exporting}
+            onCopyLink={handleCopyLink}
+            onExport={handleExport}
+            onRemoveSchool={removeSelectedSchool}
+            onClearSelection={clearSelectedSchools}
+          />
+
+          <div
+            className="rule-2"
+            style={{
+              paddingTop: 18,
+              marginBottom: 14,
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <span className="meta">§ Complete data table</span>
+              <span style={{ marginLeft: 10, fontSize: 13.5, color: "var(--ink-3)" }}>
+                Click any row's § button for full admissions and testing details.
+              </span>
+            </div>
+          </div>
+
+          <details
+            data-testid="comparison-workbench-disclosure"
+            style={{ marginBottom: 18 }}
+          >
+            <summary
+              className="meta"
+              style={{
+                cursor: "pointer",
+                padding: "8px 0",
+                color: "var(--ink-2)",
+                userSelect: "none",
+              }}
+            >
+              Refine filters, sort, and workbench columns
+            </summary>
+            <div style={{ marginTop: 12 }}>
+              {workbenchControls}
+            </div>
+          </details>
+        </>
+      ) : (
+        workbenchControls
+      )}
 
       {error && (
         <div className="cd-card" style={{ padding: 16, borderColor: "var(--brick)", marginBottom: 18 }}>
@@ -1197,54 +1180,56 @@ export function SchoolBrowser({
         </p>
       )}
 
-      <div
-        className="rule"
-        style={{
-          marginTop: 18,
-          paddingTop: 14,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <p className="meta" style={{ margin: 0 }}>
-          Showing {visibleStart.toLocaleString("en-US")}-{visibleEnd.toLocaleString("en-US")} of {totalRows.toLocaleString("en-US")}
-        </p>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            type="button"
-            className="cd-btn cd-btn--ghost"
-            disabled={page <= 1 || loading}
-            onClick={() => {
-              trackEvent("browser_page_changed", {
-                direction: "previous",
-                current_page: page,
-                total_pages: totalPages,
-              });
-              setPage((p) => Math.max(1, p - 1));
-            }}
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            className="cd-btn cd-btn--ghost"
-            disabled={page >= totalPages || loading}
-            onClick={() => {
-              trackEvent("browser_page_changed", {
-                direction: "next",
-                current_page: page,
-                total_pages: totalPages,
-              });
-              setPage((p) => Math.min(totalPages, p + 1));
-            }}
-          >
-            Next
-          </button>
+      {(!isSelectedMode || totalPages > 1) && (
+        <div
+          className="rule"
+          style={{
+            marginTop: 18,
+            paddingTop: 14,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <p className="meta" style={{ margin: 0 }}>
+            Showing {visibleStart.toLocaleString("en-US")}-{visibleEnd.toLocaleString("en-US")} of {totalRows.toLocaleString("en-US")}
+          </p>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              className="cd-btn cd-btn--ghost"
+              disabled={page <= 1 || loading}
+              onClick={() => {
+                trackEvent("browser_page_changed", {
+                  direction: "previous",
+                  current_page: page,
+                  total_pages: totalPages,
+                });
+                setPage((p) => Math.max(1, p - 1));
+              }}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="cd-btn cd-btn--ghost"
+              disabled={page >= totalPages || loading}
+              onClick={() => {
+                trackEvent("browser_page_changed", {
+                  direction: "next",
+                  current_page: page,
+                  total_pages: totalPages,
+                });
+                setPage((p) => Math.min(totalPages, p + 1));
+              }}
+            >
+              Next
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {inspectedRow && (
         <BrowserInspectionDrawer
@@ -1258,6 +1243,20 @@ export function SchoolBrowser({
         .cd-theme button:disabled {
           cursor: not-allowed;
           opacity: 0.45;
+        }
+        @media (max-width: 760px) {
+          .browser-hero {
+            grid-template-columns: 1fr !important;
+            gap: 14px !important;
+          }
+          .browser-hero-stats {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+          }
+        }
+        @media (max-width: 520px) {
+          .browser-hero-stats {
+            grid-template-columns: 1fr !important;
+          }
         }
         @media (max-width: 900px) {
           .browser-filter-grid,
