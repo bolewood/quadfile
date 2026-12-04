@@ -60,7 +60,9 @@ function jaccard(a: Set<string>, b: Set<string>): number {
 export function checkDistinctness(draft: string, schoolName: string, existing: readonly ExistingParagraph[], selfSchoolId?: string): DistinctnessResult {
   const mine = splitSentences(draft).map((s) => skeleton(s, schoolName)).filter(Boolean);
   const mineGrams = trigrams(mine.join(" "));
-  let best = { id: null as string | null, jac: 0, share: 0 };
+  // Track the nearest school for each metric, so nearest_school_id names the school that failed the draft.
+  const byJac = { id: null as string | null, value: 0 };
+  const byShare = { id: null as string | null, value: 0 };
   let compared = 0;
   for (const other of existing) {
     if (other.school_id === selfSchoolId || !other.text?.trim()) continue;
@@ -69,14 +71,15 @@ export function checkDistinctness(draft: string, schoolName: string, existing: r
     const set = new Set(theirs);
     const share = mine.length ? mine.filter((s) => set.has(s)).length / mine.length : 0;
     const jac = jaccard(mineGrams, trigrams(theirs.join(" ")));
-    if (jac > best.jac || (jac === best.jac && share > best.share)) best = { id: other.school_id, jac, share: Math.max(share, best.share) };
-    else best.share = Math.max(best.share, share);
+    if (jac > byJac.value) Object.assign(byJac, { id: other.school_id, value: jac });
+    if (share > byShare.value) Object.assign(byShare, { id: other.school_id, value: share });
   }
-  const jac = Number(best.jac.toFixed(3)), share = Number(best.share.toFixed(3));
+  const jac = Number(byJac.value.toFixed(3)), share = Number(byShare.value.toFixed(3));
+  const jacFails = jac > MAX_TRIGRAM_JACCARD, shareFails = share > MAX_SHARED_SKELETON_SHARE;
   return {
-    distinct: jac <= MAX_TRIGRAM_JACCARD && share <= MAX_SHARED_SKELETON_SHARE,
+    distinct: !jacFails && !shareFails,
     compared,
-    nearest_school_id: best.id,
+    nearest_school_id: shareFails && !jacFails ? byShare.id : (byJac.id ?? byShare.id),
     max_trigram_jaccard: jac,
     max_shared_skeleton_share: share,
   };

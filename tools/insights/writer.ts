@@ -135,20 +135,36 @@ function submitSentence(f: Fact, test: "SAT" | "ACT"): string | null {
     : `The share of enrolled first-years who sent ${test} scores went from ${t(first(f).display, f.id)} for ${first(f).label} to ${t(last(f).display, f.id)} for ${last(f).label}.`;
 }
 
+const sameSpan = (a: Fact, b: Fact) => a.change!.from.yearStart === b.change!.from.yearStart && a.change!.to.yearStart === b.change!.to.yearStart;
+
+/** The admit-rate sentence carries applications only when both span the same years; otherwise applications get their own sentence. */
+const appsEmbedded = (admit: Fact | undefined, apps: Fact | undefined) =>
+  Boolean(admit?.change && apps?.change && !isHeldForReview(apps) && sameSpan(admit, apps));
+
+/** D3: B. The in-state sentence carries the out-of-state price only when both span the same years. */
+const outEmbedded = (inState: Fact | undefined, out: Fact | undefined) =>
+  Boolean(inState?.change && out?.change && !isHeldForReview(out) && sameSpan(inState, out));
+
 const SENTENCES: Record<string, (f: Fact, s: FactSheet, facts: Map<string, Fact>) => string | null> = {
   admit_rate: (f, s, facts) => {
     if (!f.change) return `${s.name} admitted ${t(last(f).display, f.id)} of applicants for ${last(f).label} (Common Data Set).`;
     const apps = facts.get("applicants");
-    const appsClause = apps?.change && !isHeldForReview(apps) && apps.change.from.yearStart === first(f).yearStart && apps.change.to.yearStart === last(f).yearStart
-      ? apps.change.direction === "unchanged"
+    const appsClause = apps && appsEmbedded(f, apps)
+      ? apps.change!.direction === "unchanged"
         ? `, with applications at ${t(last(apps).display, apps.id)}`
-        : `, while applications ${apps.change.direction === "up" ? "rose" : "fell"} ${t(apps.change.display, apps.id)} to ${t(last(apps).display, apps.id)}`
+        : `, while applications ${apps.change!.direction === "up" ? "rose" : "fell"} ${t(apps.change!.display, apps.id)} to ${t(last(apps).display, apps.id)}`
       : "";
     return `${s.name} admitted ${t(last(f).display, f.id)} of applicants for ${last(f).label}, ${rateMove(f)} from ${t(first(f).display, f.id)} for ${first(f).label}${appsClause} (Common Data Set).`;
   },
-  applicants: (f) => f.change && f.change.direction !== "unchanged"
-    ? `Applications ${f.change.direction === "up" ? "rose" : "fell"} ${t(f.change.display, f.id)}, from ${t(first(f).display, f.id)} for ${first(f).label} to ${t(last(f).display, f.id)} for ${last(f).label} (Common Data Set).`
-    : null,
+  applicants: (f) => {
+    if (!f.change) return null;
+    if (f.change.direction === "unchanged") {
+      return first(f).display === last(f).display
+        ? `Applications held at ${t(last(f).display, f.id)} for both ${first(f).label} and ${last(f).label} (Common Data Set).`
+        : `Applications were ${t(first(f).display, f.id)} for ${first(f).label} and ${t(last(f).display, f.id)} for ${last(f).label} (Common Data Set).`;
+    }
+    return `Applications ${f.change.direction === "up" ? "rose" : "fell"} ${t(f.change.display, f.id)}, from ${t(first(f).display, f.id)} for ${first(f).label} to ${t(last(f).display, f.id)} for ${last(f).label} (Common Data Set).`;
+  },
   enrolled_share: (f) => f.change
     ? f.change.direction === "unchanged"
       ? `Among admitted students, ${t(last(f).display, f.id)} enrolled for both ${first(f).label} and ${last(f).label}.`
@@ -178,16 +194,18 @@ const SENTENCES: Record<string, (f: Fact, s: FactSheet, facts: Map<string, Fact>
   sticker_price_in_state: (f, _s, facts) => {
     if (!f.change) return null;
     const out = facts.get("sticker_price_out_of_state");
-    const outClause = out?.change && !isHeldForReview(out) && out.change.from.yearStart === first(f).yearStart && out.change.to.yearStart === last(f).yearStart
-      ? out.change.direction === "unchanged"
+    const outClause = out && outEmbedded(f, out)
+      ? out.change!.direction === "unchanged"
         ? `; the out-of-state sticker price held at ${t(last(out).display, out.id)}`
-        : `; the out-of-state sticker price ${out.change.direction === "up" ? "rose" : "fell"} from ${t(first(out).display, out.id)} to ${t(last(out).display, out.id)}`
+        : `; the out-of-state sticker price ${out.change!.direction === "up" ? "rose" : "fell"} from ${t(first(out).display, out.id)} to ${t(last(out).display, out.id)}`
       : "";
     return `The in-state sticker price ${dollarSpan(f)}${outClause} (IPEDS, nominal dollars).`;
   },
+  // Said on its own when there is no in-state sentence over the same years to carry it.
+  sticker_price_out_of_state: (f) => (f.change ? `The out-of-state sticker price ${dollarSpan(f)} (IPEDS, nominal dollars).` : null),
 };
 
-const ORDER = ["admit_rate", "applicants", "enrolled_share", "sat_submit", "act_submit", "retention", "sticker_price", "sticker_price_in_state", "need_grant"];
+const ORDER = ["admit_rate", "applicants", "enrolled_share", "sat_submit", "act_submit", "retention", "sticker_price", "sticker_price_in_state", "sticker_price_out_of_state", "need_grant"];
 
 export function scorecardSentence(facts: Map<string, Fact>): string | null {
   const net = facts.get("net_price"), earn = facts.get("earnings_10yr");
@@ -221,7 +239,10 @@ export function clauseComposer(sheet: FactSheet, signals: readonly Signal[]): st
   const usable = signals.filter((s) => s.kind !== "level" && SENTENCES[s.fact_id] && !isHeldForReview(facts.get(s.fact_id)!)).map((s) => s.fact_id);
   const anchor = usable.includes("admit_rate") ? ["admit_rate"] : [];
   const picked = [...anchor, ...usable.filter((id) => !anchor.includes(id))].slice(0, 4);
-  const ids = picked.includes("admit_rate") ? picked.filter((id) => id !== "applicants") : picked;
+  // A fact another picked sentence already carries is not said twice; one it does not carry keeps its own sentence.
+  const ids = picked.filter((id) =>
+    !(id === "applicants" && picked.includes("admit_rate") && appsEmbedded(facts.get("admit_rate"), facts.get("applicants"))) &&
+    !(id === "sticker_price_out_of_state" && picked.includes("sticker_price_in_state") && outEmbedded(facts.get("sticker_price_in_state"), facts.get("sticker_price_out_of_state"))));
   const ranked = ids.map((id) => ({ id, text: SENTENCES[id](facts.get(id)!, sheet, facts) })).filter((x): x is { id: string; text: string } => Boolean(x.text));
   const ordered = () => [...ranked].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).map((x) => x.text);
   const note = sheet.combined_filing_note ? [sheet.combined_filing_note] : [];

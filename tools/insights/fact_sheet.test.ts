@@ -76,6 +76,20 @@ describe("peers and signals", () => {
   });
 });
 
+describe("peerSchool level-only rows (pr628-r1)", () => {
+  it("uses the latest Scorecard release whatever order the rows come in, as buildFactSheet does", () => {
+    const rows = [
+      ...exampleRows().filter((r) => r.metric_key !== "avg_net_price"),
+      row("avg_net_price", "scorecard", 2023, 33000),
+      row("avg_net_price", "scorecard", 2019, 28000),
+      row("avg_net_price", "scorecard", 2021, 30000),
+    ];
+    expect(peerSchool(exampleInput({ rows })).levels.avg_net_price).toBe(33000);
+    expect(peerSchool(exampleInput({ rows: [...rows].reverse() })).levels.avg_net_price).toBe(33000);
+    expect(buildFactSheet(exampleInput({ rows })).facts.find((f) => f.id === "net_price")!.series[0].display).toBe("$33,000");
+  });
+});
+
 describe("canonicalJson", () => {
   it("sorts keys at every depth", () => {
     expect(canonicalJson({ b: 1, a: { d: [2, { y: 1, x: 2 }], c: null } })).toBe('{"a":{"c":null,"d":[2,{"x":2,"y":1}]},"b":1}');
@@ -93,5 +107,21 @@ describe("distinctness", () => {
     const different = { school_id: "x", school_name: "X University", text: "Students receiving need-based aid at X University got an average need-based grant of $45,000 in 2025–26. Applications fell 3% from fall 2022 to fall 2025." };
     expect(checkDistinctness(a, "Example College", [different]).distinct).toBe(true);
     expect(checkDistinctness(a, "Example College", [{ ...twin, school_id: "example-college" }], "example-college").compared).toBe(0);
+  });
+
+  it("nearest_school_id names the school that made the draft fail, not one with a higher score that passed (pr628-r1)", () => {
+    const s1 = "Example College admitted 24%{admit_rate} of applicants for fall 2025, down 7{admit_rate} points from 31%{admit_rate} for fall 2022 (Common Data Set).";
+    const s2 = "The published sticker price rose from $71,200{sticker_price} for 2022–23 to $79,800{sticker_price} for 2024–25 (IPEDS, nominal dollars).";
+    const s3 = "Students receiving need-based aid got an average need-based grant of $45,000{need_grant} in 2025–26 (Common Data Set, nominal dollars).";
+    const draft = [s1, s2, s3].join(" ");
+    const filler = "Graduates of this school report broad satisfaction with advising, housing, dining, internships, athletics, clubs, libraries, laboratories, studios, theaters and many other services offered across the residential campus and its surrounding neighborhoods every single semester.";
+    // Two of three sentence skeletons copied (share fails), but diluted trigrams.
+    const share = { school_id: "share", school_name: "Share College", text: `${[s1, s2].join(" ").replace("Example College", "Share College")} ${filler} ${filler.replace(/s\b/g, "")}` };
+    // Reworded throughout: more shared trigrams than `share`, but under both limits.
+    const jac = { school_id: "jac", school_name: "Jac College", text: draft.replace("Example College", "Jac College").replace("admitted", "accepted").replace("published sticker price rose", "listed sticker price climbed").replace("receiving need-based aid got", "with need-based aid received") };
+    expect(checkDistinctness(draft, "Example College", [jac]).distinct).toBe(true);
+    const both = checkDistinctness(draft, "Example College", [jac, share]);
+    expect(both).toMatchObject({ distinct: false, nearest_school_id: "share" });
+    expect(both.max_trigram_jaccard).toBeGreaterThan(checkDistinctness(draft, "Example College", [share]).max_trigram_jaccard);
   });
 });

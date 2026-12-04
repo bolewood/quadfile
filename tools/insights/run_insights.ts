@@ -136,13 +136,15 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
 
 // ---------------------------------------------------------------- reads
 
-const inList = (ids: readonly string[]) => `in.(${ids.map((id) => `"${id.replace(/"/g, '\\"')}"`).join(",")})`;
+const inList = (ids: readonly string[]) => encodeURIComponent(`in.(${ids.map((id) => `"${id.replace(/"/g, '\\"')}"`).join(",")})`);
 const chunks = <T>(xs: readonly T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
 /** A table the migration has not created yet (dry runs before the owner applies it). */
 export const isMissingTable = (error: unknown) => /HTTP 404|PGRST205|42P01|does not exist|schema cache/i.test(String((error as Error)?.message ?? error));
 
+/** Every paged read must carry a total order, or limit/offset pages can skip or repeat rows. */
 async function paged<T>(rest: Rest, path: string, delayMs: number): Promise<T[]> {
+  if (!/[?&]order=/.test(path)) throw new Error(`paged read without order=: ${path}`);
   const out: T[] = [];
   for (let offset = 0; ; offset += PAGE) {
     const sep = path.includes("?") ? "&" : "?";
@@ -171,12 +173,12 @@ export type Inputs = { inputs: Map<string, FactSheetInput>; skipped: { school_id
 /** Build FactSheetInputs for these schools from rows already read. */
 export async function loadInputs(rest: Rest, rowsBySchool: Map<string, SchoolTrendYearRow[]>, schoolIds: readonly string[], delayMs: number): Promise<Inputs> {
   const skipped: Inputs["skipped"] = [];
-  const dir = await byIds<DirectoryRow>(rest, "institution_directory", "school_id", schoolIds, "select=school_id,school_name,ipeds_id,control", delayMs);
+  const dir = await byIds<DirectoryRow>(rest, "institution_directory", "school_id", schoolIds, "select=school_id,school_name,ipeds_id,control&order=school_id", delayMs);
   const dirById = new Map(dir.map((d) => [d.school_id, d]));
   const ipedsIds = [...new Set(schoolIds.map((id) => dirById.get(id)?.ipeds_id ?? rowsBySchool.get(id)?.find((r) => r.ipeds_id)?.ipeds_id).filter((x): x is string => Boolean(x)))];
-  const carnegie = await byIds<{ ipeds_id: string; carnegie_basic: number | null }>(rest, "scorecard_summary", "ipeds_id", ipedsIds, "select=ipeds_id,carnegie_basic", delayMs);
+  const carnegie = await byIds<{ ipeds_id: string; carnegie_basic: number | null }>(rest, "scorecard_summary", "ipeds_id", ipedsIds, "select=ipeds_id,carnegie_basic&order=ipeds_id", delayMs);
   const carnegieBy = new Map(carnegie.map((c) => [c.ipeds_id, c.carnegie_basic]));
-  const open = await byIds<{ ipeds_id: string; data_year: number; value_label: string | null }>(rest, "ipeds_facts", "ipeds_id", ipedsIds, "field_key=eq.open_admissions_policy&select=ipeds_id,data_year,value_label", delayMs);
+  const open = await byIds<{ ipeds_id: string; data_year: number; value_label: string | null }>(rest, "ipeds_facts", "ipeds_id", ipedsIds, "field_key=eq.open_admissions_policy&select=ipeds_id,data_year,value_label&order=ipeds_id,data_year", delayMs);
   const openBy = new Map<string, OpenAdmissionYear[]>();
   for (const o of open) {
     if (o.value_label == null) continue;
@@ -209,10 +211,10 @@ export async function loadInputs(rest: Rest, rowsBySchool: Map<string, SchoolTre
 async function readExisting(rest: Rest, schoolIds: readonly string[], delayMs: number, notes: string[]): Promise<Map<string, ExistingState>> {
   const out = new Map<string, ExistingState>(schoolIds.map((id) => [id, { fact_sheet_hash: null, insight: null }]));
   try {
-    for (const s of await byIds<{ school_id: string; input_hash: string }>(rest, "school_fact_sheets", "school_id", schoolIds, "select=school_id,input_hash", delayMs)) {
+    for (const s of await byIds<{ school_id: string; input_hash: string }>(rest, "school_fact_sheets", "school_id", schoolIds, "select=school_id,input_hash&order=school_id", delayMs)) {
       out.get(s.school_id)!.fact_sheet_hash = s.input_hash;
     }
-    for (const i of await byIds<NonNullable<ExistingState["insight"]> & { school_id: string }>(rest, "school_insights", "school_id", schoolIds, "select=school_id,input_hash,review_status,public_visible,published_at", delayMs)) {
+    for (const i of await byIds<NonNullable<ExistingState["insight"]> & { school_id: string }>(rest, "school_insights", "school_id", schoolIds, "select=school_id,input_hash,review_status,public_visible,published_at&order=school_id", delayMs)) {
       out.get(i.school_id)!.insight = i;
     }
   } catch (error) {
@@ -224,8 +226,16 @@ async function readExisting(rest: Rest, schoolIds: readonly string[], delayMs: n
 
 async function readParagraphs(rest: Rest, names: Map<string, string>, delayMs: number, notes: string[]): Promise<ExistingParagraph[]> {
   try {
-    const rows = await paged<{ school_id: string; paragraph_text: string }>(rest, "school_insights?select=school_id,paragraph_text&review_status=in.(pending,approved,edited)", delayMs);
-    return rows.map((r) => ({ school_id: r.school_id, school_name: names.get(r.school_id) ?? "", text: r.paragraph_text }));
+    const rows = await paged<{ school_id: string; paragraph_text: string }>(rest, "school_insights?select=school_id,paragraph_text&review_status=in.(pending,approved,edited)&order=school_id", delayMs);
+    // Distinctness masks each stored paragraph's own school name; under --no-peers the names map holds only the targets.
+    const missing = rows.map((r) => r.school_id).filter((id) => !names.has(id));
+    const known = new Map(names);
+    if (missing.length) {
+      for (const d of await byIds<{ school_id: string; school_name: string }>(rest, "institution_directory", "school_id", missing, "select=school_id,school_name&order=school_id", delayMs)) {
+        known.set(d.school_id, d.school_name);
+      }
+    }
+    return rows.map((r) => ({ school_id: r.school_id, school_name: known.get(r.school_id) ?? "", text: r.paragraph_text }));
   } catch (error) {
     if (!isMissingTable(error)) throw error;
     notes.push("school_insights not found: distinctness compares only within this run");
@@ -273,7 +283,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
   // One read of every passing row: the school list and the peer buckets (comparable windows need everyone's years).
   const select = SCHOOL_TREND_YEARS_SELECT.replace(/, refreshed_at$/, "");
   const all = options.noPeers && options.schools
-    ? await byIds<SchoolTrendYearRow>(rest, "school_trend_years", "school_id", options.schools, `gate_status=eq.passed&select=${select}`, options.delayMs)
+    ? await byIds<SchoolTrendYearRow>(rest, "school_trend_years", "school_id", options.schools, `gate_status=eq.passed&select=${select}&order=school_id,metric_key,source,year_start`, options.delayMs)
     : await paged<SchoolTrendYearRow>(rest, `school_trend_years?gate_status=eq.passed&select=${select}&order=school_id,metric_key,source,year_start`, options.delayMs);
   const rowsBySchool = new Map<string, SchoolTrendYearRow[]>();
   for (const r of all) (rowsBySchool.get(r.school_id) ?? rowsBySchool.set(r.school_id, []).get(r.school_id)!).push(r);
@@ -294,8 +304,11 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
   const results: (Omit<SchoolResult, "bundle"> & { written?: string; review_status?: string; public_visible?: boolean; flags?: string[] })[] = [];
   const failures: { school_id: string; error: string }[] = [];
   const published: string[] = [];
+  // Published now, or public before this run and now hidden or removed: the hub page must drop the old paragraph.
+  const toRevalidate: string[] = [];
   let stoppedBy: string | null = null;
   let processed = 0;
+  let attempted = 0;
   // Outcome counts, so a run whose judge or writer calls all errored cannot look like a success.
   const quality = {
     judge_verdicts: { pass: 0, fail: 0, flagged: 0, skipped: 0 } as Record<string, number>,
@@ -310,6 +323,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
     const input = peerInputs.get(id);
     if (!input) continue; // in `skipped`
     let result: SchoolResult;
+    attempted++;
     try {
       const sheet = buildFactSheet(input);
       attachPeers(sheet, peers);
@@ -323,7 +337,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
         force: options.force,
       });
     } catch (error) {
-      if (error instanceof BudgetExceededError) { stoppedBy = error.message; break; }
+      if (error instanceof BudgetExceededError) { stoppedBy = error.message; attempted--; break; }
       failures.push({ school_id: id, error: (error as Error).message.slice(0, 500) });
       continue;
     }
@@ -339,12 +353,15 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
         summary.review_status = insight.review_status;
         summary.public_visible = insight.public_visible;
         summary.flags = insight.flag_reasons;
-        paragraphs.push({ school_id: id, school_name: input.name, text: insight.paragraph_text });
       }
+      // Later schools compare against this school's current paragraph only: drop its old one, add the new one unless it failed.
+      for (let i = paragraphs.length - 1; i >= 0; i--) if (paragraphs[i].school_id === id) paragraphs.splice(i, 1);
+      if (insight && insight.review_status !== "failed") paragraphs.push({ school_id: id, school_name: input.name, text: insight.paragraph_text });
       if (options.apply) {
         try {
           summary.written = await rest.rpc<string>("replace_school_insight_bundle", { p_school_id: id, p_fact_sheet: result.bundle.fact_sheet, p_insight: insight });
           if (insight?.public_visible) published.push(id);
+          if (insight?.public_visible || existing.get(id)?.insight?.public_visible) toRevalidate.push(id);
         } catch (error) {
           failures.push({ school_id: id, error: (error as Error).message.slice(0, 500) });
         }
@@ -362,15 +379,16 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
         const first = result.attempts[0];
         if (first?.writer_kind === "llm") {
           quality.llm_first_tries++;
-          if (first.checks?.pass && first.judge && first.judge.verdict !== "fail") quality.llm_first_try_pass++;
+          if (first.checks?.pass && first.judge?.verdict === "pass") quality.llm_first_try_pass++;
         }
       }
     }
     results.push(summary);
   }
 
-  const revalidation = options.apply && published.length ? await revalidateSchools(published, deps.env ?? process.env, deps.fetchImpl) : null;
-  const notProcessed = stoppedBy ? targets.filter((id) => peerInputs.has(id)).length - processed - failures.length : 0;
+  const revalidation = options.apply && toRevalidate.length ? await revalidateSchools(toRevalidate, deps.env ?? process.env, deps.fetchImpl) : null;
+  // `attempted` counts each school once, whether it was processed, failed in processing, or failed at the write.
+  const notProcessed = stoppedBy ? targets.filter((id) => peerInputs.has(id)).length - attempted : 0;
   const count = (a: string) => results.filter((r) => r.action === a).length;
   return {
     generated_at: new Date().toISOString(),
@@ -382,6 +400,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       fact_sheet_only: count("fact_sheet_only"),
       written_drafts: count("write"),
       published: published.length,
+      unpublished: toRevalidate.length - published.length,
       failed_schools: failures.length,
       skipped_inputs: skipped.filter((s) => targets.includes(s.school_id)).length,
       stopped_by_budget: stoppedBy,

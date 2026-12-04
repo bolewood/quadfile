@@ -70,6 +70,8 @@ const BANNED = /\b(yield|draw rate|carnegie|struggling|elite|because|in response
 const TREND_WORDS = /\b(rose|risen|fell|fallen|increased?|decreased?|grew|grown|dropped|climbed|declined|up|down)\b/i;
 /** pr626-r2 #4: a disclosure must say more than one campus is covered. */
 const MULTI_CAMPUS_CUE = /\b(?:campuses|together|both|more than one campus|combined)\b/i;
+/** pr628-r1: and a cue that it is about the filing or its figures ("both campus dining halls" is not a disclosure). */
+const FILING_CUE = /\b(?:common data set|cds|filing|files|report|figures|numbers|data)\b/i;
 
 const NUMBER = /(\$)?(\d[\d,]*\d|\d)(\.\d+)?(%)?(?:\{([a-z0-9_]+)\})?( percent\b| percentage points?\b| points?\b)?/g;
 const YEAR = /\b((?:19|20)\d{2})(?:[–-](\d{2}))?\b/g;
@@ -105,8 +107,24 @@ const ZERO_MOVE = /\b(?:up|down|rose|fell|increased|decreased)\s+(?:by\s+)?0(?:\
  */
 function clauseEnd(text: string, from: number): number {
   const rest = text.slice(from);
+  return from + clauseBoundary(rest);
+}
+
+function clauseBoundary(rest: string): number {
   const boundary = /[,;:(]|\b(?:while|whereas|but|compared)\b|\band\b(?!\s+(?:then\s+)?(?:up|rose|risen|grew|increased|climbed|gained|jumped|down|fell|dropped|declined|decreased|slipped|shrank)\b)/i.exec(rest);
-  return boundary ? from + boundary.index : text.length;
+  return boundary ? boundary.index : rest.length;
+}
+
+/**
+ * pr628-r1: when no other fact is tagged later in the sentence, the fact's
+ * context runs to the source note's "(" (or the sentence end), so
+ * "..., declining (IPEDS)" and "... and ended lower" are read. An explicit
+ * contrast ("while", "whereas", "but") still starts another subject's clause.
+ */
+function tailEnd(text: string, from: number): number {
+  const rest = text.slice(from);
+  const stop = /\(|\b(?:while|whereas|but)\b/i.exec(rest);
+  return stop ? from + stop.index : text.length;
 }
 
 /**
@@ -126,7 +144,7 @@ function checkDirectionAndEndpoints(raw: string, plain: string, tagged: Fact[], 
     const nextOther = occurrences.find((o) => o.id !== f.id && o.start >= lastMine);
     // The number before the next other-fact tag belongs to that fact: stop before it.
     const nextOtherNumber = nextOther ? raw.slice(0, nextOther.start).search(/\$?[\d,.]+%?$/) : -1;
-    const end = Math.min(clauseEnd(raw, lastMine), nextOtherNumber >= 0 ? nextOtherNumber : raw.length);
+    const end = nextOther ? Math.min(clauseEnd(raw, lastMine), nextOtherNumber >= 0 ? nextOtherNumber : raw.length) : tailEnd(raw, lastMine);
     const ctx = stripTags(raw.slice(prevOther ? prevOther.end : 0, Math.max(end, lastMine)));
     const up = UP_WORDS.test(ctx), down = DOWN_WORDS.test(ctx);
     const dir = f.change.direction;
@@ -154,7 +172,11 @@ function checkValueYearMembership(raw: string, plain: string, tagged: Fact[], pr
     const yearsForFact = [...printedYears].filter((y) => factYears(f).has(y));
     if (yearsForFact.length === 0) continue;
     const re = new RegExp(`(\\$?[\\d,]+(?:\\.\\d+)?%?)\\{${f.id}\\}`, "g");
-    for (const m of raw.matchAll(re)) {
+    const matches = [...raw.matchAll(re)];
+    // Year tokens this fact prints, with positions, for the one-value case below.
+    const yearTokens = [...raw.matchAll(YEAR)].map((y) => ({ text: norm(y[0]), at: y.index })).filter((y) => factYears(f).has(y.text) || factYears(f).has(y.text.slice(0, 4)));
+    const levelValues = new Set(matches.map((m) => m[1]).filter((d) => f.series.some((p) => p.display === d)));
+    for (const m of matches) {
       const shown = m[1];
       // Unit words ("7{admit_rate} points") and changes ("34%{applicants}") are not levels.
       const after = raw.slice(m.index + m[0].length);
@@ -166,6 +188,20 @@ function checkValueYearMembership(raw: string, plain: string, tagged: Fact[], pr
       if (points.length === 0) continue; // number_matches_fact reports values that are no level at all
       if (!points.some((p) => labelYears(p.label).some((y) => yearsForFact.includes(y)))) {
         v("value_year_membership", plain, `${shown} is ${f.id} for ${points.map((p) => p.label).join(", ")}, not ${yearsForFact.join(" or ")}`);
+        continue;
+      }
+      // pr628-r1: one level printed beside two of the fact's years ("31% for fall 2025, compared with fall 2022"):
+      // the year it is read with (the next one in its clause, else the one before it in its clause) must be its own.
+      if (levelValues.size === 1 && new Set(yearTokens.map((y) => y.text.slice(0, 4))).size >= 2) {
+        const valueEnd = m.index + m[0].length;
+        const clauseStop = valueEnd + clauseBoundary(raw.slice(valueEnd));
+        const clauseStart = Math.max(0, ...[...raw.slice(0, m.index).matchAll(/[,;:(]|\b(?:while|whereas|but|compared)\b/gi)].map((b) => b.index + b[0].length));
+        // Only a year in the value's own clause; a year in another fact's clause says nothing about this value.
+        const near = yearTokens.find((y) => y.at >= valueEnd && y.at < clauseStop) ?? [...yearTokens].reverse().find((y) => y.at < m.index && y.at >= clauseStart);
+        const own = new Set(points.flatMap((p) => labelYears(p.label)));
+        if (near && !own.has(near.text) && !own.has(near.text.slice(0, 4))) {
+          v("value_year_membership", plain, `${shown} is ${f.id} for ${points.map((p) => p.label).join(", ")}, but the sentence reads it with ${near.text}`);
+        }
       }
     }
   }
@@ -195,7 +231,7 @@ export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
 
   // Combined-campus filers must say so; the disclosure carries no figures and a multi-campus cue.
   const isDisclosure = (plain: string) =>
-    Boolean(sheet.combined_filing_note) && /\bcampus(?:es)?\b/i.test(plain) && MULTI_CAMPUS_CUE.test(plain) && !/\d/.test(plain);
+    Boolean(sheet.combined_filing_note) && /\bcampus(?:es)?\b/i.test(plain) && MULTI_CAMPUS_CUE.test(plain) && FILING_CUE.test(plain) && !/\d/.test(plain);
   if (sheet.combined_filing_note && !sentences.some((s) => isDisclosure(stripTags(s)))) {
     v("combined_filing_disclosure", "", "combined-campus filer without the campus disclosure");
   }

@@ -73,7 +73,9 @@ questions (`unsupported_claim`, `causal_or_motive`, `prediction_or_verdict`,
 answer is `fail`, and is **flagged** for review if any confidence is below
 `--min-judge-confidence` (`INSIGHT_MIN_JUDGE_CONFIDENCE`, default 0.75) or an
 answer is missing. Confidence is read from the answer, else the response's top
-level, else the answer's largest probability. With `--escalate-judge`, a flagged
+level, else the probability the answer gives its own chosen label (never the
+largest probability across choices). Every figure must lie on [0, 1]; anything
+else counts as missing. With `--escalate-judge`, a flagged
 Jev verdict goes to that chat model, which decides pass or fail; the row keeps
 Jev's low confidence, so an escalated pass never auto-publishes.
 
@@ -91,7 +93,7 @@ launch review passes. The worker refuses to write a public row in that mode.
 Offline preview, no model calls (Writer A + code checks only):
 
 ```sh
-cd /Users/santhonys/Projects/quadfile
+cd "$(git rev-parse --show-toplevel)"
 set -a && source .env && set +a
 node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
   --schools harvard,earlham-college,unc --no-llm
@@ -100,7 +102,7 @@ node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
 With models, still a dry run, capped:
 
 ```sh
-cd /Users/santhonys/Projects/quadfile
+cd "$(git rev-parse --show-toplevel)"
 set -a && source .env && set +a
 node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
   --schools harvard,earlham-college,unc --max-calls 12 --max-usd 0.50
@@ -109,7 +111,7 @@ node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
 Write hidden drafts (owner, after the migration is applied from `main`):
 
 ```sh
-cd /Users/santhonys/Projects/quadfile
+cd "$(git rev-parse --show-toplevel)"
 set -a && source .env && set +a
 node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
   --apply --limit 100 --max-calls 400 --max-usd 20
@@ -123,7 +125,9 @@ check, the judge passed it with confidence at or above
 `large_change_review` (a very large one-step move, held out of the text),
 `writer_fallback`, `writer_error`, `judge_low_confidence`, `judge_skipped`,
 `not_distinct`, `previously_suppressed`. Published schools are then sent to
-`/api/revalidate` (`QUADFILE_REVALIDATE_URL`, `REVALIDATE_SECRET`).
+`/api/revalidate` (`QUADFILE_REVALIDATE_URL`, `REVALIDATE_SECRET`), and so is
+any school whose public paragraph this run replaced with a hidden draft or
+removed (the summary's `unpublished`), so the hub page drops it at once.
 
 A changed input hash replaces the stored row, so a school whose numbers changed
 loses its old paragraph until the new draft is approved (or auto-published):
@@ -141,7 +145,9 @@ reports how many schools were not processed, and exits 1. A default dry run
 therefore spends at most $2 and 40 calls; `--no-llm` spends nothing.
 
 **Did it work?** The summary line counts judge verdicts, judge and writer call
-errors, Writer A fallbacks and the LLM first-try pass rate (PRD target 85%). Any
+errors, Writer A fallbacks and the LLM first-try pass rate (PRD target 85%): a
+first try counts only when its checks pass and the judge says `pass`; a flagged
+(low-confidence or errored) or skipped judge is not a pass. Any
 judge or writer call error prints `MODEL CALL ERRORS` and exits 1: affected
 drafts are safely flagged or fall back to Writer A, but a run where the judge
 never answered is not a working run (check the slugs first).
@@ -158,7 +164,7 @@ Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (drafts are invisible to th
 anon key). Every write command is a dry run unless `--apply`.
 
 ```sh
-cd /Users/santhonys/Projects/quadfile
+cd "$(git rev-parse --show-toplevel)"
 set -a && source .env && set +a
 python tools/insights/review.py list --status flagged --limit 20     # pending|failed|flagged|approved|edited|suppressed
 python tools/insights/review.py show harvard                          # paragraph, judge notes, checks, flags, facts, signals
@@ -195,7 +201,7 @@ draft.
 All offline (no network, no keys):
 
 ```sh
-cd /Users/santhonys/Projects/quadfile/web
+cd "$(git rev-parse --show-toplevel)/web"
 npx vitest run ../tools/insights/                  # checks, fact sheet, client, judge, pipeline, worker
 node_modules/.bin/tsc -p ../tools/insights/tsconfig.json
 cd ..

@@ -122,6 +122,11 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
     if (opts.client) flags.push("writer_fallback");
   }
 
+  // Belt and braces: never store an empty paragraph (the table's text CHECK would reject it anyway).
+  if (!stripTags(chosen.tagged ?? "").trim()) {
+    return { action: "fact_sheet_only", school_id, input_hash: hash, reason: "no writer produced a paragraph", bundle: { fact_sheet: factSheet, insight: null } };
+  }
+
   const judge = chosen.judge;
   const checksPass = Boolean(chosen.checks?.pass);
   if (attempts.some((a) => a.error)) flags.push("writer_error");

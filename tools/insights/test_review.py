@@ -267,6 +267,16 @@ def test_edit_without_tags_needs_skip_checks(tmp_path):
     assert "operator_edit_unchecked" in opener.patches()[0]["body"]["flag_reasons"]
 
 
+def test_edit_refuses_a_takedown_even_with_skip_checks(tmp_path):
+    text = tmp_path / "p.txt"
+    text.write_text("Example College admitted 24% of applicants for fall 2025.", encoding="utf-8")
+    opener = FakeOpener(row={**ROW, "review_status": "suppressed", "flag_reasons": ["takedown"]})
+    code, _ = run(["edit", "example-college", "--text-file", str(text), "--apply", "--skip-checks"], opener)
+    assert code == 1 and opener.patches() == []
+    code, _ = run(["edit", "example-college", "--text-file", str(text), "--apply", "--skip-checks", "--force"], opener)
+    assert code == 0 and len(opener.patches()) == 1
+
+
 # ------------------------------------------------------------------ suppress
 
 

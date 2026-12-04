@@ -393,9 +393,14 @@ export const MIN_PEERS = 20;
 export function peerSchool(input: FactSheetInput): PeerSchool {
   const series: PeerSchool["series"] = {};
   const levels: PeerSchool["levels"] = {};
+  const levelYear: Record<string, number> = {};
   for (const r of input.rows) {
     if (r.gate_status !== "passed" || r.value_numeric == null || r.combined_filing) continue;
-    if (r.is_level_only) { if (!(r.metric_key in levels)) levels[r.metric_key] = r.value_numeric; continue; }
+    // Level-only (Scorecard) rows: the latest release, as buildFactSheet shows it, whatever order the rows came in.
+    if (r.is_level_only) {
+      if (!(r.metric_key in levelYear) || r.year_start > levelYear[r.metric_key]) { levels[r.metric_key] = r.value_numeric; levelYear[r.metric_key] = r.year_start; }
+      continue;
+    }
     (series[`${r.source}:${r.metric_key}`] ??= {})[r.year_start] = r.value_numeric;
   }
   return { schoolId: input.schoolId, control: input.control, carnegie: input.carnegie, band: selectivityBand(input), series, levels };

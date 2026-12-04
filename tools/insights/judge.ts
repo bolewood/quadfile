@@ -92,12 +92,15 @@ export function judgeState(sheet: FactSheet, paragraph: string): string {
 }
 
 const asNumber = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+/** A probability on [0, 1], or null: an out-of-range figure (85, -0.1, 1.2) is not trusted and flags the draft. */
+export const asUnitProb = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1 ? x : null);
 
 /**
  * Read a Decisions response. The response shape for confidence is not pinned
  * by the brief, so each answer's confidence is taken from, in order: the
  * answer's own `confidence`, the response's top-level `confidence`, the
- * largest of the answer's `probabilities`. No figure at all is treated as 0.
+ * probability the answer gives its own chosen label. Each must lie on [0, 1];
+ * a missing or out-of-range figure is null, flags the draft, and counts as 0.
  */
 export function interpretDecisions(result: Pick<DecisionResult, "answers" | "confidence" | "model">, minConfidence: number): JudgeOutcome {
   const notes: string[] = [];
@@ -112,8 +115,12 @@ export function interpretDecisions(result: Pick<DecisionResult, "answers" | "con
       continue;
     }
     const choice = typeof a.choice === "string" ? a.choice.trim().toLowerCase() : null;
-    const probs = a.probabilities && typeof a.probabilities === "object" ? Object.values(a.probabilities).map(asNumber).filter((x): x is number => x != null) : [];
-    const confidence = asNumber(a.confidence) ?? asNumber(result.confidence) ?? (probs.length ? Math.max(...probs) : null);
+    const probs = a.probabilities && typeof a.probabilities === "object" ? (a.probabilities as Record<string, unknown>) : null;
+    // Never the largest probability across choices: { pass: 0.2, fail: 0.8 } is not 0.8 confidence in "pass".
+    const ownProb = choice && probs ? asUnitProb(probs[choice] ?? probs[Object.keys(probs).find((k) => k.trim().toLowerCase() === choice) ?? ""]) : null;
+    const raw = a.confidence ?? result.confidence;
+    const confidence = raw != null ? asUnitProb(raw) : ownProb;
+    if (raw != null && confidence == null) notes.push(`${key}: confidence ${JSON.stringify(raw)} is not a probability on [0, 1]`);
     perQuestion[key] = { choice, confidence };
     if (choice === "fail") {
       failed = true;
@@ -163,8 +170,7 @@ export function parseChatJudge(text: string): ChatJudgeParse {
     ? { rule: "unspecified", sentence: "", detail: v }
     : { rule: String((v as Record<string, unknown>)?.rule ?? "unspecified"), sentence: String((v as Record<string, unknown>)?.sentence ?? ""), detail: String((v as Record<string, unknown>)?.detail ?? "") });
   const pass = typeof obj.pass === "boolean" ? obj.pass : null;
-  const c = asNumber(obj.confidence);
-  return { pass, confidence: c != null && c >= 0 && c <= 1 ? c : null, violations, error: pass == null ? "judge response has no boolean 'pass'" : null };
+  return { pass, confidence: asUnitProb(obj.confidence), violations, error: pass == null ? "judge response has no boolean 'pass'" : null };
 }
 
 async function chatJudge(client: OpenRouterClient, model: string, sheet: FactSheet, paragraph: string): Promise<JudgeOutcome> {

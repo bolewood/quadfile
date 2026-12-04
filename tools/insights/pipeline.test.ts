@@ -4,6 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exampleRows, exampleSheetAndSignals } from "./fixtures";
+import { stripTags } from "./checks";
 import { inputHash, type FactSheet } from "./fact_sheet";
 import { clauseComposer, SYSTEM_PROMPT } from "./writer";
 import { interpretDecisions, parseChatJudge, resolveJudgeMode, runJudge, JEV_QUESTIONS, type JudgeConfig } from "./judge";
@@ -151,7 +152,7 @@ describe("judge", () => {
     expect(r.notes.join(" ")).toMatch(/product_voice: confidence 0.60 below 0.75/);
   });
 
-  it("reads confidence per answer, else top-level, else the largest probability; a missing answer is flagged", () => {
+  it("reads confidence per answer, else top-level, else the chosen label's probability; a missing answer is flagged", () => {
     const top = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass" }]));
     expect(interpretDecisions({ answers: top, confidence: 0.9, model: "j" }, 0.75)).toMatchObject({ verdict: "pass", confidence: 0.9 });
     const probs = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass", probabilities: { pass: 0.88, fail: 0.12 } }]));
@@ -160,6 +161,27 @@ describe("judge", () => {
     expect(interpretDecisions({ answers: missing, confidence: null, model: "j" }, 0.75).verdict).toBe("flagged");
     const none = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass" }]));
     expect(interpretDecisions({ answers: none, confidence: null, model: "j" }, 0.75).verdict).toBe("flagged");
+  });
+
+  it("an out-of-range confidence is not a probability: it flags the draft and never reaches the table (pr628-r1)", () => {
+    for (const bad of [85, -0.1, 1.2]) {
+      const perAnswer = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass", confidence: bad }]));
+      const r1 = interpretDecisions({ answers: perAnswer, confidence: null, model: "j" }, 0.75);
+      expect(r1.verdict, String(bad)).toBe("flagged");
+      expect(r1.confidence, String(bad)).toBe(0); // within numeric(5,4) and the 0–1 CHECK
+      expect(r1.notes.join(" ")).toContain("is not a probability on [0, 1]");
+      const top = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass" }]));
+      expect(interpretDecisions({ answers: top, confidence: bad, model: "j" }, 0.75)).toMatchObject({ verdict: "flagged", confidence: 0 });
+      const probs = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass", probabilities: { pass: bad, fail: 0.1 } }]));
+      expect(interpretDecisions({ answers: probs, confidence: null, model: "j" }, 0.75)).toMatchObject({ verdict: "flagged", confidence: 0 });
+    }
+  });
+
+  it("reads the probability of the chosen label, never the largest across choices (pr628-r1)", () => {
+    const mismatched = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass", probabilities: { pass: 0.2, fail: 0.8 } }]));
+    expect(interpretDecisions({ answers: mismatched, confidence: null, model: "j" }, 0.75)).toMatchObject({ verdict: "flagged", confidence: 0.2 });
+    const noLabel = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass", probabilities: { fail: 0.9 } }]));
+    expect(interpretDecisions({ answers: noLabel, confidence: null, model: "j" }, 0.75)).toMatchObject({ verdict: "flagged", confidence: 0 });
   });
 
   it("chat-judge mode calls chat completions in JSON mode on a non-Jev slug and parses defensively", async () => {
@@ -328,6 +350,15 @@ describe("processSchool", () => {
     await expect(processSchool(sheet, NEW, opts(client(f.impl, budget(1))))).rejects.toBeInstanceOf(BudgetExceededError);
   });
 
+  it("never stores an empty paragraph: no writer output means fact sheet only (pr628-r1)", async () => {
+    // A narratable fact Writer A has no sentence for (a renamed id) and no LLM: the composer returns "".
+    const odd: FactSheet = { ...sheet, facts: sheet.facts.filter((f) => f.id === "applicants").map((f) => ({ ...f, id: "mystery_metric" })) };
+    expect(clauseComposer(odd, [{ fact_id: "mystery_metric", kind: "change", score: 1, why: "" }])).toBe("");
+    const r = await processSchool(odd, NEW, opts(null));
+    expect(r).toMatchObject({ action: "fact_sheet_only", reason: "no writer produced a paragraph" });
+    expect(r.action !== "skip_unchanged" && r.bundle.insight).toBeNull();
+  });
+
   it("a sheet with no trend fact writes the fact sheet only", async () => {
     const levels = exampleSheetAndSignals({ rows: exampleRows().filter((r) => r.source === "scorecard") });
     const r = await processSchool(levels.sheet, NEW, opts(null));
@@ -365,6 +396,73 @@ function fakeRest(extra: { existingHash?: string } = {}) {
 }
 
 const baseOptions = (over: Partial<RunOptions> = {}): RunOptions => ({ ...parseOptions([], {}), ...over });
+
+/**
+ * A small PostgREST: eq and in filters, order, limit/offset. A paged read
+ * (limit=) without order= throws, as unordered pages can skip or repeat rows.
+ */
+function tableRest(tables: Record<string, Record<string, unknown>[]>, rpcImpl: (fn: string, body: any) => unknown = () => "hidden") {
+  const gets: string[] = [];
+  const rpcs: { fn: string; body: any }[] = [];
+  const rest: Rest = {
+    async get<T>(path: string) {
+      gets.push(path);
+      const [table, query = ""] = path.split("?");
+      if (!(table in tables)) throw new Error(`unexpected read ${path}`);
+      const params = query.split("&").filter(Boolean).map((kv) => { const i = kv.indexOf("="); return [kv.slice(0, i), decodeURIComponent(kv.slice(i + 1))]; });
+      const get = (k: string) => params.find(([key]) => key === k)?.[1];
+      if (get("limit") != null && get("order") == null) throw new Error(`unordered paged read ${path}`);
+      let rows = [...tables[table]];
+      for (const [k, v] of params) {
+        if (["select", "order", "limit", "offset"].includes(k)) continue;
+        if (v.startsWith("eq.")) rows = rows.filter((row) => String(row[k]) === v.slice(3));
+        else if (v.startsWith("in.(")) {
+          const set = new Set(v.slice(4, -1).split(",").map((x) => x.replace(/^"|"$/g, "")));
+          rows = rows.filter((row) => set.has(String(row[k])));
+        }
+      }
+      const order = (get("order") ?? "").split(",").filter(Boolean);
+      rows.sort((a, b) => { for (const c of order) { const x = a[c] as any, y = b[c] as any; if (x < y) return -1; if (x > y) return 1; } return 0; });
+      const offset = Number(get("offset") ?? 0), limit = Number(get("limit") ?? rows.length);
+      return rows.slice(offset, offset + limit) as T;
+    },
+    async rpc<T>(fn: string, body: unknown) {
+      rpcs.push({ fn, body });
+      return rpcImpl(fn, body) as T;
+    },
+  };
+  return { rest, gets, rpcs };
+}
+
+const OLD = "0".repeat(64);
+function worldTables(opts: { oldParagraphs?: number; publishedBefore?: string[]; twinOf?: number } = {}) {
+  const beta = exampleRows().map((row) => ({ ...row, school_id: "beta-college", ipeds_id: "999002" }));
+  const scorecardOnly = exampleRows().filter((row) => row.source === "scorecard").map((row) => ({ ...row, school_id: "levels-college", ipeds_id: "999003" }));
+  const n = opts.oldParagraphs ?? 0;
+  const old = Array.from({ length: n }, (_, i) => `old-${String(i).padStart(4, "0")}`);
+  return {
+    school_trend_years: [...exampleRows(), ...beta, ...scorecardOnly] as unknown as Record<string, unknown>[],
+    institution_directory: [
+      { school_id: "example-college", school_name: "Example College", ipeds_id: "999001", control: 2 },
+      { school_id: "beta-college", school_name: "Beta College", ipeds_id: "999002", control: 2 },
+      { school_id: "levels-college", school_name: "Levels College", ipeds_id: "999003", control: 2 },
+      ...old.map((id, i) => ({ school_id: id, school_name: `Old School ${i}`, ipeds_id: `8${String(i).padStart(5, "0")}`, control: 2 })),
+    ],
+    scorecard_summary: [{ ipeds_id: "999001", carnegie_basic: 21 }],
+    ipeds_facts: [{ ipeds_id: "999001", data_year: 2024, field_key: "open_admissions_policy", value_label: "No" }],
+    school_fact_sheets: (opts.publishedBefore ?? []).map((id) => ({ school_id: id, input_hash: OLD })),
+    school_insights: [
+      ...(opts.publishedBefore ?? []).map((id) => ({ school_id: id, input_hash: OLD, review_status: "approved", public_visible: true, published_at: "2026-11-01T00:00:00Z", paragraph_text: "Old." })),
+      ...old.map((id, i) => ({
+        school_id: id,
+        review_status: "pending",
+        public_visible: false,
+        // One stored paragraph is Writer A's draft under that school's own name.
+        paragraph_text: i === opts.twinOf ? stripTags(GOOD).replace(/Example College/g, `Old School ${i}`) : `Old School ${i} filed ${i} reports.`,
+      })),
+    ],
+  };
+}
 
 describe("runInsights", () => {
   it("defaults: dry run, launch-hidden, capped, Jev judge", () => {
@@ -408,8 +506,60 @@ describe("runInsights", () => {
     const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => json({ error: "unknown model" }, 400) });
     const { rest } = fakeRest();
     const report = await runInsights(baseOptions({ delayMs: 0 }), { rest, client: client(f.impl), budget: null });
-    expect(report.summary).toMatchObject({ judge_errors: 1, writer_errors: 0, judge_verdicts: { flagged: 1 }, llm_first_try_pass: 1, llm_first_tries: 1, llm_first_try_pass_rate: 1 });
+    expect(report.summary).toMatchObject({ judge_errors: 1, writer_errors: 0, judge_verdicts: { flagged: 1 }, llm_first_try_pass: 0, llm_first_tries: 1, llm_first_try_pass_rate: 0 });
     expect((report.results[0] as any).bundle.insight.flag_reasons).toContain("judge_low_confidence");
+  });
+
+  it("counts a first try as a pass only when the checks pass and the judge says pass (pr628-r1)", async () => {
+    const pass = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.95)) });
+    const a = await runInsights(baseOptions({ delayMs: 0 }), { rest: fakeRest().rest, client: client(pass.impl), budget: null });
+    expect(a.summary).toMatchObject({ judge_verdicts: { pass: 1 }, llm_first_try_pass: 1, llm_first_tries: 1, llm_first_try_pass_rate: 1 });
+    // Low confidence is flagged, not passed.
+    const low = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.5)) });
+    const b = await runInsights(baseOptions({ delayMs: 0 }), { rest: fakeRest().rest, client: client(low.impl), budget: null });
+    expect(b.summary).toMatchObject({ judge_errors: 0, judge_verdicts: { flagged: 1 }, llm_first_try_pass: 0, llm_first_try_pass_rate: 0 });
+  });
+
+  it("--no-peers: every paged read is ordered, pages past 1,000 rows, and stored paragraphs keep their school names (pr628-r1)", async () => {
+    const { rest, gets } = tableRest(worldTables({ oldParagraphs: 1500, twinOf: 1234 }));
+    const report = await runInsights(baseOptions({ delayMs: 0, noLlm: true, noPeers: true, schools: ["example-college"] }), { rest, client: null, budget: null });
+    expect(gets.filter((g) => g.includes("limit=")).every((g) => g.includes("order="))).toBe(true);
+    expect(gets.some((g) => g.startsWith("school_insights?select=school_id,paragraph_text") && g.includes("offset=1000"))).toBe(true);
+    // Names for stored paragraphs outside the targets are read from institution_directory.
+    expect(gets.some((g) => g.startsWith("institution_directory?") && decodeURIComponent(g).includes('"old-1234"'))).toBe(true);
+    const insight = (report.results[0] as any).bundle.insight;
+    expect(insight.paragraph_text).toBe(stripTags(GOOD).replace(/\s+/g, " ").trim());
+    // With "Old School 1234" masked the twin matches sentence for sentence (share 1); unmasked, its opener would not.
+    expect(insight.judge_details.distinctness).toMatchObject({ compared: 1500, nearest_school_id: "old-1234", max_shared_skeleton_share: 1 });
+    expect(insight.flag_reasons).toContain("not_distinct");
+  });
+
+  it("an id list is URL-encoded", async () => {
+    const { rest, gets } = tableRest(worldTables());
+    await runInsights(baseOptions({ delayMs: 0, noLlm: true, noPeers: true, schools: ["example-college"] }), { rest, client: null, budget: null });
+    const read = gets.find((g) => g.startsWith("institution_directory?school_id="))!;
+    expect(read).toContain("school_id=in.(%22example-college%22)");
+  });
+
+  it("revalidates a school whose public paragraph a new hidden draft or a fact-sheet-only write replaced (pr628-r1)", async () => {
+    const { rest, rpcs } = tableRest(worldTables({ publishedBefore: ["example-college", "levels-college"] }));
+    const calls: string[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => { calls.push(String(init.body)); return json({ revalidated: true }); }) as unknown as typeof fetch;
+    const report = await runInsights(baseOptions({ apply: true, delayMs: 0, noLlm: true, schools: ["example-college", "levels-college"] }), {
+      rest, client: null, budget: null, fetchImpl, env: { QUADFILE_REVALIDATE_URL: "https://www.quadfile.org/api/revalidate", REVALIDATE_SECRET: "s" },
+    });
+    expect(rpcs.map((c) => [c.body.p_school_id, c.body.p_insight?.public_visible ?? null])).toEqual([["example-college", false], ["levels-college", null]]);
+    expect(report.summary).toMatchObject({ published: 0, unpublished: 2, revalidation: { enabled: true, sent: 2, errors: 0 } });
+    expect(calls).toEqual(['{"school_ids":["example-college","levels-college"]}']);
+  });
+
+  it("a school whose write failed is not also counted as not processed (pr628-r1)", async () => {
+    const { rest } = tableRest(worldTables(), () => { throw new Error("HTTP 500 rpc"); });
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    const b = budget(2); // the first school's writer and judge calls, then the cap
+    const report = await runInsights(baseOptions({ apply: true, delayMs: 0, schools: ["example-college", "beta-college"] }), { rest, client: client(f.impl, b), budget: b });
+    expect(report.summary).toMatchObject({ failed_schools: 1, not_processed_due_to_budget: 1 });
+    expect(report.summary.stopped_by_budget).toMatch(/call cap/);
   });
 
   it("stops between schools when the budget runs out and says how many were not processed", async () => {

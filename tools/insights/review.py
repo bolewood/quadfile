@@ -246,6 +246,9 @@ def cmd_approve(api: Api, args: argparse.Namespace, out=sys.stdout) -> int:
 
 def cmd_edit(api: Api, args: argparse.Namespace, out=sys.stdout, runner: Runner = subprocess.run) -> int:
     row = fetch_insight(api, args.school_id)
+    # Same ADR 0008 guard as approve: an edit publishes, so it must not bring back a takedown.
+    if row["review_status"] == "suppressed" and "takedown" in (row.get("flag_reasons") or []) and not args.force:
+        raise ReviewError(f"{args.school_id} was hidden by an ADR 0008 takedown; wait for the next worker run")
     tagged = re.sub(r"\s+", " ", Path(args.text_file).read_text(encoding="utf-8")).strip()
     if not tagged:
         raise ReviewError("the text file is empty")
@@ -309,7 +312,7 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         c.add_argument("--apply", action="store_true", help="write the change (default: dry run)")
         c.add_argument("--revalidate", action="store_true", help="expire the school page after writing")
         if name in ("approve", "edit"):
-            c.add_argument("--force", action="store_true", help="approve a failed draft / keep an edit that fails checks")
+            c.add_argument("--force", action="store_true", help="approve a failed draft / keep an edit that fails checks / override the takedown guard (ADR 0008: only after the source is back)")
         if name == "edit":
             c.add_argument("--text-file", required=True, help="the new paragraph, with fact tags")
             c.add_argument("--skip-checks", action="store_true", help="store untagged text without running the checks")

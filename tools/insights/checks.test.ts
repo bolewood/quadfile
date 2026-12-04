@@ -8,7 +8,8 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkDraft, opensWithSchoolName, RULES, stripTags, type Rule } from "./checks";
 import type { FactSheet, Signal } from "./fact_sheet";
-import { exampleRows, exampleSheetAndSignals } from "./fixtures";
+import { exampleRows, exampleSheetAndSignals, row } from "./fixtures";
+import { hasNarratableTrend } from "./fact_sheet";
 import { clauseComposer } from "./writer";
 import { CAMPUS_FILINGS, combinedFilingNote } from "../../web/src/lib/campus-filings";
 
@@ -191,6 +192,82 @@ describe("pr626-r2 hardening 4: combined_filing_disclosure needs a multi-campus 
       const s = exampleSheetAndSignals({ combinedFilingNote: combinedFilingNote(id), name: "Example College" });
       expect(violationsOf(clauseComposer(s.sheet, s.signals), s.sheet), id).toEqual([]);
     }
+  });
+});
+
+describe("pr628-r1: remaining loopholes", () => {
+  const stickerSentence = "The published sticker price rose from $71,200{sticker_price} for 2022–23 to $79,800{sticker_price} for 2024–25 (IPEDS, nominal dollars).";
+  it("reads a direction word after a comma or an 'and' when no other fact follows", () => {
+    fails("direction_matches_fact", swap(stickerSentence, stickerSentence.replace("rose from", "went from").replace(" (IPEDS", ", declining (IPEDS")));
+    fails("direction_matches_fact", swap(stickerSentence, stickerSentence.replace("rose from", "went from").replace(" (IPEDS", " and ended lower (IPEDS")));
+    // The right direction after a comma still passes.
+    passesRule("direction_matches_fact", swap(stickerSentence, stickerSentence.replace("rose from", "went from").replace(" (IPEDS", ", rising (IPEDS")));
+  });
+  it("fails one level printed beside two of the fact's years when its own clause gives it the wrong year", () => {
+    const admit = "admitted 24%{admit_rate} of applicants for fall 2025, down 7{admit_rate} points from 31%{admit_rate} for fall 2022";
+    fails("value_year_membership", swap(admit, "admitted 31%{admit_rate} of applicants for fall 2025, compared with fall 2022"));
+    passesRule("value_year_membership", swap(admit, "admitted 24%{admit_rate} of applicants for fall 2025, compared with fall 2022"));
+  });
+  it("a campus sentence with no filing or data cue is not a disclosure", () => {
+    const note = "Example College publishes one Common Data Set for its two campuses together.";
+    const comb = exampleSheetAndSignals({ combinedFilingNote: note });
+    const draft = clauseComposer(comb.sheet, comb.signals);
+    const r = violationsOf(draft.replace(note, "Students love both campus dining halls."), comb.sheet).map((v) => v.rule);
+    expect(r).toContain("combined_filing_disclosure");
+    expect(violationsOf(draft, comb.sheet)).toEqual([]);
+  });
+});
+
+describe("pr628-r1: Writer A never drops a narratable fact or returns an empty draft", () => {
+  const only = (rows: ReturnType<typeof exampleRows>, control: "public" | "private" = "public") => {
+    const s = exampleSheetAndSignals({ control, rows });
+    return { ...s, draft: clauseComposer(s.sheet, s.signals) };
+  };
+  // Short drafts fail only `length`; every other rule must pass.
+  const beyondLength = (draft: string, s: FactSheet) => violationsOf(draft, s).filter((v) => v.rule !== "length");
+
+  it("a public college with only an out-of-state price says it", () => {
+    const { sheet: s, draft } = only([row("sticker_price_out_of_state", "ipeds", 2022, 40000), row("sticker_price_out_of_state", "ipeds", 2024, 44000)]);
+    expect(hasNarratableTrend(s)).toBe(true);
+    expect(draft).toContain("the out-of-state sticker price rose from $40,000{sticker_price_out_of_state} for 2022–23 to $44,000{sticker_price_out_of_state} for 2024–25");
+    expect(beyondLength(draft, s)).toEqual([]);
+  });
+
+  it("in-state and out-of-state over different years: each gets its own sentence", () => {
+    const { sheet: s, draft } = only([
+      row("sticker_price_in_state", "ipeds", 2022, 12000), row("sticker_price_in_state", "ipeds", 2024, 13000),
+      row("sticker_price_out_of_state", "ipeds", 2023, 40000), row("sticker_price_out_of_state", "ipeds", 2024, 44000),
+    ]);
+    expect(draft).toContain("in-state sticker price rose from $12,000{sticker_price_in_state} for 2022–23 to $13,000{sticker_price_in_state} for 2024–25 (IPEDS");
+    expect(draft).toContain("The out-of-state sticker price rose from $40,000{sticker_price_out_of_state} for 2023–24 to $44,000{sticker_price_out_of_state} for 2024–25");
+    expect(beyondLength(draft, s)).toEqual([]);
+  });
+
+  it("over the same years the in-state sentence carries the out-of-state price once", () => {
+    const { draft } = only([
+      row("sticker_price_in_state", "ipeds", 2022, 12000), row("sticker_price_in_state", "ipeds", 2024, 13000),
+      row("sticker_price_out_of_state", "ipeds", 2022, 40000), row("sticker_price_out_of_state", "ipeds", 2024, 44000),
+    ]);
+    expect(draft.match(/\{sticker_price_out_of_state\}/g)).toHaveLength(2);
+    expect(draft).toContain("; the out-of-state sticker price rose from $40,000{sticker_price_out_of_state} to $44,000{sticker_price_out_of_state}");
+  });
+
+  it("only unchanged applications: a sentence with both years, not an empty draft", () => {
+    const { sheet: s, draft } = only([row("applicants", "cds", 2022, 10000), row("applicants", "cds", 2025, 10020)], "private");
+    expect(hasNarratableTrend(s)).toBe(true);
+    expect(s.facts.find((f) => f.id === "applicants")!.change!.direction).toBe("unchanged");
+    expect(draft).toContain("applications were 10,000{applicants} for fall 2022 and 10,020{applicants} for fall 2025 (Common Data Set).");
+    expect(beyondLength(draft, s)).toEqual([]);
+  });
+
+  it("applications over different years from the admit rate keep their own sentence", () => {
+    const rows = [
+      row("admit_rate", "cds", 2022, 0.31), row("admit_rate", "cds", 2025, 0.24),
+      row("applicants", "cds", 2023, 11000), row("applicants", "cds", 2025, 13400),
+    ];
+    const { sheet: s, draft } = only(rows, "private");
+    expect(draft).toContain("Applications rose 22%{applicants}, from 11,000{applicants} for fall 2023 to 13,400{applicants} for fall 2025");
+    expect(beyondLength(draft, s)).toEqual([]);
   });
 });
 
