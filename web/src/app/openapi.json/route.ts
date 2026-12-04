@@ -96,6 +96,18 @@ export async function GET() {
                       properties: {
                         school_id: { type: "string" },
                         facts: { type: "array", items: { $ref: "#/components/schemas/PublicFact" } },
+                        trends: {
+                          type: ["object", "null"],
+                          description:
+                            "Gated yearly values per metric and source from fall 2022 on (school_trend_years). Rates are fractions; a year that failed a quality gate is left out. College Scorecard metrics are single-release levels. Null when none.",
+                          additionalProperties: true,
+                        },
+                        insight: {
+                          type: ["object", "null"],
+                          description:
+                            `A reviewed multi-year summary paragraph ${SITE_NAME} generated from these facts (paragraph, source_summary, updated_with_cds_year, published_at, license CC-BY-4.0). Null until one is published.`,
+                          additionalProperties: true,
+                        },
                       },
                     },
                   },

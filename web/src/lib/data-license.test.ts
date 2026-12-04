@@ -43,6 +43,11 @@ describe("data license wording", () => {
     expect(DATA_LICENSE_SCOPE).toContain("Does not cover the schools' Common Data Set documents");
     expect(DATA_LICENSE_SCOPE).toContain("federal IPEDS, College Scorecard and FSA facts");
   });
+
+  it("covers the generated multi-year school summaries (PRD 041 D5)", () => {
+    expect(DATA_LICENSE_SCOPE).toContain("generated multi-year school summaries authored by Quadfile");
+    expect(repo("DATA_LICENSE.md")).toContain("The multi-year school summaries Quadfile generates");
+  });
 });
 
 describe("machine-readable license surfaces", () => {

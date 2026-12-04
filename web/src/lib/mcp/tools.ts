@@ -63,7 +63,7 @@ export const MCP_TOOLS = [
     name: "get_school_facts",
     annotations: readOnlyAnnotations("Get school facts"),
     description:
-      `Get source-labeled ${SITE_NAME} facts for one school. Preserve source metadata when citing values.`,
+      `Get source-labeled ${SITE_NAME} facts for one school, plus trends (gated yearly series from fall 2022 on) and insight (a reviewed multi-year summary paragraph, CC BY 4.0, or null). Preserve source metadata when citing values.`,
     inputSchema: {
       type: "object",
       properties: {

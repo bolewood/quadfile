@@ -8,6 +8,16 @@
 // school-insights.test.ts pins the migration to this file.
 
 import { DATA_LICENSE, DATA_LICENSE_URL } from "./data-license";
+import {
+  LEVEL_ONLY_METRICS,
+  TREND_DEFAULT_MIN_YEAR_START,
+  TREND_METRIC_KEYS,
+  trendSeries,
+  type SchoolTrendYearRow,
+  type TrendMetricKey,
+  type TrendSource,
+  type TrendUnit,
+} from "./trend-years";
 
 export const WRITER_KINDS = ["llm", "clause_composer"] as const;
 export type WriterKind = (typeof WRITER_KINDS)[number];
@@ -112,4 +122,55 @@ export function isMissingRelationError(error: unknown): boolean {
   if (e.code === "PGRST205" || e.code === "42P01") return true;
   if (e.status === 404) return true;
   return typeof e.message === "string" && /relation .* does not exist|could not find the table/i.test(e.message);
+}
+
+// ---------------------------------------------------------------- trends block
+
+/** The `trends` block on /api/schools/{school_id}/facts and MCP get_school_facts. */
+export type PublicTrendsBlock = {
+  source: "school_trend_years";
+  /** D4: A. Trend years start here; Scorecard levels are snapshots with no floor. */
+  min_year_start: number;
+  note: string;
+  metrics: {
+    metric: TrendMetricKey;
+    /** "rate" values are fractions on [0, 1] (0.24 = 24%). */
+    unit: TrendUnit;
+    is_level_only: boolean;
+    latest: { academic_year: string; year_start: number; value: number; source: TrendSource; source_year_label: string } | null;
+    /** One unbroken run per source; a gap year or a source switch starts a new segment. */
+    segments: { source: TrendSource; label: string; points: { academic_year: string; year_start: number; value: number; source_document_id: string | null }[] }[];
+  }[];
+};
+
+export const TRENDS_NOTE =
+  "Gated yearly values from each source, fall 2022 onward; a year that failed a quality gate is left out, never interpolated. Rates are fractions (0.24 = 24%). Dollars are nominal. College Scorecard values are single-release levels, not trends. Keep each point's source and year label when citing.";
+
+/**
+ * Build the trends block from school_trend_years rows, through the hub's own
+ * trendSeries(). Passing rows only; null when there is nothing to show.
+ */
+export function publicTrendsBlock(rows: readonly SchoolTrendYearRow[]): PublicTrendsBlock | null {
+  const passed = rows.filter((r) => r.gate_status === "passed" && r.value_numeric != null);
+  const metrics: PublicTrendsBlock["metrics"] = [];
+  for (const metric of TREND_METRIC_KEYS) {
+    if (!passed.some((r) => r.metric_key === metric)) continue;
+    const levelOnly = LEVEL_ONLY_METRICS.has(metric);
+    const series = trendSeries(passed, metric, { minYearStart: levelOnly ? 0 : TREND_DEFAULT_MIN_YEAR_START });
+    if (series.segments.length === 0) continue;
+    metrics.push({
+      metric,
+      unit: series.unit,
+      is_level_only: series.isLevelOnly,
+      latest: series.latest
+        ? { academic_year: series.latest.academicYear, year_start: series.latest.yearStart, value: series.latest.value, source: series.latest.source, source_year_label: series.latest.sourceYearLabel }
+        : null,
+      segments: series.segments.map((seg) => ({
+        source: seg.source,
+        label: seg.label,
+        points: seg.points.map((p) => ({ academic_year: p.academicYear, year_start: p.yearStart, value: p.value, source_document_id: p.sourceDocumentId })),
+      })),
+    });
+  }
+  return metrics.length ? { source: "school_trend_years", min_year_start: TREND_DEFAULT_MIN_YEAR_START, note: TRENDS_NOTE, metrics } : null;
 }

@@ -17,6 +17,12 @@ Copyright © 2026 S. Anthony Showalter and Bolewood Group, LLC.
 - Field documentation and methodology notes we wrote.
 - Definitions of derived metrics we wrote (for example how an acceptance or
   yield rate is computed).
+- The multi-year school summaries Quadfile generates: the short paragraph on a
+  school's page that describes its published numbers from fall 2022 on, also
+  served as the `insight` block of `/api/schools/{school_id}/facts` and the MCP
+  `get_school_facts` tool. The figures a summary quotes keep their own sources
+  (a CDS figure is a CDS extract; an IPEDS or College Scorecard figure stays
+  federal data, below); the license covers our wording and selection.
 
 ## What it does not cover
 
