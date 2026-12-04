@@ -57,15 +57,21 @@ by environment or flag:
 | Role | Env | Flag | Default | Endpoint |
 | --- | --- | --- | --- | --- |
 | Writer | `INSIGHT_WRITER_MODEL` | `--writer-model` | `anthropic/claude-sonnet-4.5` | `POST https://openrouter.ai/api/v1/chat/completions` |
-| Judge | `INSIGHT_JUDGE_MODEL` | `--judge-model` | `typesafe/jev-latest` | see below |
+| Judge | `INSIGHT_JUDGE_MODEL` | `--judge-model` | `~typesafe/jev-latest` | see below |
 | Escalation | `INSIGHT_ESCALATE_JUDGE_MODEL` | `--escalate-judge` | none | chat completions |
 
-The judge endpoint follows the slug (`--judge-mode auto`): a `typesafe/…` or
-`…/jev…` slug calls the **Decisions API**, `POST https://openrouter.ai/api/alpha/decisions`,
+The judge endpoint follows the slug (`--judge-mode auto`): a `~typesafe/…` (or
+`typesafe/…`) or `…/jev…` slug calls the **Decisions API**, `POST https://openrouter.ai/api/alpha/decisions`,
 never chat completions; any other slug (`google/gemini-2.5-flash`,
 `google/gemini-2.5-pro`, …) is a **chat judge** asked for
 `{"pass", "confidence", "violations"}`. `--judge-mode decisions|chat` forces one;
 `--judge-mode off` runs code checks only (verdict `skipped`, never auto-published).
+OpenRouter's TypeSafe Jev alias needs the leading `~`: `typesafe/jev-latest`
+returns HTTP 400 (model does not exist), `~typesafe/jev-latest` resolves to the
+current dated Jev release. The writer and chat judge send `max_tokens: 4000`
+with `reasoning: { effort: "low" }`, because reasoning models spend the token
+budget thinking first; a cutoff shows as `no message content (finish_reason=length,
+reasoning_tokens=…)` in the run report.
 
 Jev is sent the fact sheet and paragraph as `state` and four `choice`
 questions (`unsupported_claim`, `causal_or_motive`, `prediction_or_verdict`,

@@ -4,7 +4,7 @@
 //   - Chat Completions, POST https://openrouter.ai/api/v1/chat/completions:
 //     the writer, and any generative judge (google/gemini-2.5-flash, ...).
 //   - Decisions (alpha), POST https://openrouter.ai/api/alpha/decisions:
-//     the TypeSafe Jev decision model (typesafe/jev-latest), a structured
+//     the TypeSafe Jev decision model (~typesafe/jev-latest), a structured
 //     pass/fail validator. Never sent to /v1/chat/completions.
 //
 // Every call goes through one Budget shared by the writer, the judge and any
@@ -100,6 +100,19 @@ export type ChatRequest = {
   max_tokens?: number;
   /** { type: "json_object" } for the chat judge. */
   response_format?: { type: "json_object" };
+  /**
+   * OpenRouter's unified reasoning control. Reasoning models spend max_tokens
+   * on thinking first, so a small budget can end with finish_reason "length"
+   * and no content; callers pair a roomy max_tokens with a low effort.
+   */
+  reasoning?: ReasoningConfig;
+};
+
+export type ReasoningConfig = {
+  effort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+  max_tokens?: number;
+  enabled?: boolean;
+  exclude?: boolean;
 };
 
 export type ChatResult = { text: string; model: string; usd: number | null; raw: unknown };
@@ -221,12 +234,23 @@ export function createOpenRouterClient(options: ClientOptions): OpenRouterClient
     budget,
     async chat(request, label) {
       const json = (await post(CHAT_COMPLETIONS_URL, { ...request, usage: { include: true } }, label, request.model)) as {
-        choices?: { message?: { content?: unknown } }[];
+        choices?: { message?: { content?: unknown }; finish_reason?: unknown }[];
         model?: string;
-        usage?: { cost?: unknown };
+        usage?: { cost?: unknown; completion_tokens_details?: { reasoning_tokens?: unknown } };
       };
-      const content = json?.choices?.[0]?.message?.content;
-      if (typeof content !== "string") throw new OpenRouterError(`OpenRouter chat on ${label}: no message content`, 200, JSON.stringify(json).slice(0, 500));
+      const choice = json?.choices?.[0];
+      const content = choice?.message?.content;
+      if (typeof content !== "string" || !content.trim()) {
+        // Name the cutoff: a reasoning model that spent max_tokens thinking
+        // returns finish_reason "length" with null or empty content.
+        const detail = [
+          `finish_reason=${choice?.finish_reason == null ? "unknown" : String(choice.finish_reason)}`,
+          ...(json?.usage?.completion_tokens_details?.reasoning_tokens != null
+            ? [`reasoning_tokens=${String(json.usage.completion_tokens_details.reasoning_tokens)}`]
+            : []),
+        ].join(", ");
+        throw new OpenRouterError(`OpenRouter chat on ${label}: no message content (${detail})`, 200, JSON.stringify(json).slice(0, 500));
+      }
       const cost = json.usage?.cost;
       return { text: content, model: json.model ?? request.model, usd: typeof cost === "number" ? cost : null, raw: json };
     },

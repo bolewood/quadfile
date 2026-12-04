@@ -4,7 +4,8 @@
 // analytical terms outside the product voice.
 //
 // Two judges, one key (OPENROUTER_API_KEY), chosen by model slug or --judge-mode:
-//   - decisions: TypeSafe Jev (typesafe/jev-latest) on OpenRouter's Decisions
+//   - decisions: TypeSafe Jev (~typesafe/jev-latest; OpenRouter's alias needs the
+//     leading ~) on OpenRouter's Decisions
 //     API, POST /api/alpha/decisions. Four choice questions, each pass/fail
 //     with a confidence. Any "fail" fails the draft; any confidence below
 //     MIN_JUDGE_CONFIDENCE flags it for review (or escalates, see below).
@@ -17,7 +18,7 @@ import { factView } from "./writer.ts";
 import { BudgetExceededError, type DecisionQuestion, type DecisionResult, type OpenRouterClient } from "./openrouter.ts";
 import type { JudgeKind, JudgeVerdict } from "../../web/src/lib/school-insights.ts";
 
-export const DEFAULT_JUDGE_MODEL = "typesafe/jev-latest";
+export const DEFAULT_JUDGE_MODEL = "~typesafe/jev-latest";
 export const DEFAULT_MIN_JUDGE_CONFIDENCE = 0.75;
 
 export type JudgeMode = "auto" | "decisions" | "chat" | "off";
@@ -44,7 +45,7 @@ export type JudgeOutcome = {
 /** auto: a TypeSafe/Jev slug goes to the Decisions API, anything else to Chat Completions. */
 export function resolveJudgeMode(model: string, mode: JudgeMode): Exclude<JudgeMode, "auto"> {
   if (mode !== "auto") return mode;
-  return /^typesafe\//i.test(model) || /(^|\/)jev\b/i.test(model) ? "decisions" : "chat";
+  return /^~?typesafe\//i.test(model) || /(^|\/)jev\b/i.test(model) ? "decisions" : "chat";
 }
 
 export const JEV_QUESTIONS: Record<string, DecisionQuestion> = {
@@ -182,7 +183,9 @@ async function chatJudge(client: OpenRouterClient, model: string, sheet: FactShe
         { role: "user", content: judgeState(sheet, paragraph) },
       ],
       temperature: 0,
-      max_tokens: 800,
+      // Reasoning judges (google/gemini-4-hydrogen) spend ~800 tokens thinking.
+      max_tokens: 4000,
+      reasoning: { effort: "low" },
       response_format: { type: "json_object" },
     },
     `judge-chat:${sheet.school_id}`,

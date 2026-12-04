@@ -7,8 +7,8 @@ import { exampleRows, exampleSheetAndSignals } from "./fixtures";
 import { stripTags } from "./checks";
 import { inputHash, type FactSheet } from "./fact_sheet";
 import { clauseComposer, SYSTEM_PROMPT } from "./writer";
-import { interpretDecisions, parseChatJudge, resolveJudgeMode, runJudge, JEV_QUESTIONS, type JudgeConfig } from "./judge";
-import { Budget, BudgetExceededError, CHAT_COMPLETIONS_URL, createOpenRouterClient, DECISIONS_URL } from "./openrouter";
+import { DEFAULT_JUDGE_MODEL, interpretDecisions, parseChatJudge, resolveJudgeMode, runJudge, JEV_QUESTIONS, type JudgeConfig } from "./judge";
+import { Budget, BudgetExceededError, CHAT_COMPLETIONS_URL, createOpenRouterClient, DECISIONS_URL, OpenRouterError } from "./openrouter";
 import { processSchool, type ExistingState, type PipelineOptions } from "./pipeline";
 import { parseOptions, revalidateSchools, runInsights, type RunOptions } from "./run_insights";
 import type { Rest } from "../trends/trend-builder";
@@ -58,7 +58,7 @@ function fakeFetch(handlers: { writer?: () => Response; chatJudge?: () => Respon
 const budget = (maxCalls = 20, maxUsd = 5, fallbackUsdPerCall = 0.05) => new Budget({ maxCalls, maxUsd, fallbackUsdPerCall });
 const client = (impl: typeof fetch, b = budget()) => createOpenRouterClient({ apiKey: "test-key", budget: b, fetchImpl: impl, sleepImpl: async () => {} });
 
-const JEV: JudgeConfig = { model: "typesafe/jev-latest", mode: "auto", minConfidence: 0.75, escalateModel: null };
+const JEV: JudgeConfig = { model: "~typesafe/jev-latest", mode: "auto", minConfidence: 0.75, escalateModel: null };
 const NEW: ExistingState = { fact_sheet_hash: null, insight: null };
 const PUBLISHED_BEFORE: ExistingState = { fact_sheet_hash: "0".repeat(64), insight: { input_hash: "0".repeat(64), review_status: "approved", public_visible: true, published_at: "2026-11-01T00:00:00Z" } };
 const opts = (c: ReturnType<typeof client> | null, over: Partial<PipelineOptions> = {}): PipelineOptions => ({
@@ -76,6 +76,8 @@ describe("OpenRouter client", () => {
     expect(writer[0].url).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(writer[0].body.model).toBe("anthropic/claude-sonnet-4.5");
     expect(writer[0].body.usage).toEqual({ include: true });
+    // A reasoning writer spent all of max_tokens: 700 thinking live; 4000 + low effort finishes.
+    expect(writer[0].body).toMatchObject({ max_tokens: 4000, reasoning: { effort: "low" } });
     expect(writer[0].body.messages[0]).toEqual({ role: "system", content: SYSTEM_PROMPT });
     expect(writer[0].headers.Authorization).toBe("Bearer test-key");
     expect(r.action).toBe("write");
@@ -116,6 +118,25 @@ describe("OpenRouter client", () => {
     await expect(c.chat({ model: "m", messages: [] }, "three")).rejects.toThrow(/dollar cap/);
     expect(f.calls).toHaveLength(2);
   });
+
+  it("names finish_reason and reasoning_tokens when a reasoning model returns no content", async () => {
+    const cutoff = (content: unknown) => () =>
+      json({ model: "anthropic/claude-sonnet-5.5", choices: [{ finish_reason: "length", message: { role: "assistant", content } }], usage: { cost: 0.01, completion_tokens: 700, completion_tokens_details: { reasoning_tokens: 700 } } });
+    for (const content of [null, "", "  "]) {
+      const f = fakeFetch({ writer: cutoff(content) });
+      const err = await client(f.impl).chat({ model: "m", messages: [] }, "writer:x:first").catch((e) => e);
+      expect(err).toBeInstanceOf(OpenRouterError);
+      expect(err.message).toMatch(/no message content \(finish_reason=length, reasoning_tokens=700\)/);
+    }
+    const bare = fakeFetch({ writer: () => json({ choices: [{ message: {} }], usage: { cost: 0 } }) });
+    await expect(client(bare.impl).chat({ model: "m", messages: [] }, "t")).rejects.toThrow(/no message content \(finish_reason=unknown\)$/);
+  });
+
+  it("forwards reasoning on chat requests", async () => {
+    const f = fakeFetch({ writer: () => chatReply("ok") });
+    await client(f.impl).chat({ model: "m", messages: [], reasoning: { effort: "low" } }, "t");
+    expect(f.calls[0].body.reasoning).toEqual({ effort: "low" });
+  });
 });
 
 // ---------------------------------------------------------------- judge
@@ -123,6 +144,10 @@ describe("OpenRouter client", () => {
 describe("judge", () => {
   it("routes Jev slugs to the Decisions API and other slugs to chat", () => {
     expect(resolveJudgeMode("typesafe/jev-latest", "auto")).toBe("decisions");
+    expect(resolveJudgeMode("~typesafe/jev-latest", "auto")).toBe("decisions");
+    expect(resolveJudgeMode("~typesafe/other", "auto")).toBe("decisions");
+    expect(DEFAULT_JUDGE_MODEL).toBe("~typesafe/jev-latest");
+    expect(resolveJudgeMode(DEFAULT_JUDGE_MODEL, "auto")).toBe("decisions");
     expect(resolveJudgeMode("google/gemini-2.5-flash", "auto")).toBe("chat");
     expect(resolveJudgeMode("google/gemini-2.5-pro", "decisions")).toBe("decisions");
   });
@@ -132,7 +157,7 @@ describe("judge", () => {
     const out = await runJudge(client(f.impl), JEV, sheet, "Example College admitted 24% of applicants.");
     expect(f.calls.map((c) => c.url)).toEqual(["https://openrouter.ai/api/alpha/decisions"]);
     const body = f.calls[0].body;
-    expect(body.model).toBe("typesafe/jev-latest");
+    expect(body.model).toBe("~typesafe/jev-latest");
     expect(typeof body.state).toBe("string");
     expect(JSON.parse(body.state).paragraph).toContain("Example College");
     expect(Object.keys(body.questions).sort()).toEqual(["causal_or_motive", "prediction_or_verdict", "product_voice", "unsupported_claim"]);
@@ -189,6 +214,8 @@ describe("judge", () => {
     const out = await runJudge(client(f.impl), { ...JEV, model: "google/gemini-2.5-flash" }, sheet, "text");
     expect(f.calls.map((c) => c.url)).toEqual([CHAT_COMPLETIONS_URL]);
     expect(f.calls[0].body.response_format).toEqual({ type: "json_object" });
+    // Reasoning judges need room to think before answering (live: ~800 reasoning tokens).
+    expect(f.calls[0].body).toMatchObject({ max_tokens: 4000, reasoning: { effort: "low" } });
     expect(out).toMatchObject({ kind: "openrouter_chat", verdict: "fail", confidence: 0.8 });
     expect(out.notes[0]).toMatch(/causal_or_motive: gives a cause/);
     expect(parseChatJudge("Sure! {\"pass\": true, \"violations\": []} done").pass).toBe(true);
@@ -468,7 +495,7 @@ describe("runInsights", () => {
   it("defaults: dry run, launch-hidden, capped, Jev judge", () => {
     expect(parseOptions([], {})).toMatchObject({
       apply: false, mode: "launch-hidden", maxCalls: 40, maxUsd: 2, fallbackUsdPerCall: 0.05,
-      writerModel: "anthropic/claude-sonnet-4.5", judgeModel: "typesafe/jev-latest", judgeMode: "auto", minJudgeConfidence: 0.75,
+      writerModel: "anthropic/claude-sonnet-4.5", judgeModel: "~typesafe/jev-latest", judgeMode: "auto", minJudgeConfidence: 0.75,
     });
     expect(parseOptions(["--writer-model", "openai/gpt-5"], { INSIGHT_WRITER_MODEL: "x/y", INSIGHT_JUDGE_MODEL: "google/gemini-2.5-flash" }))
       .toMatchObject({ writerModel: "openai/gpt-5", judgeModel: "google/gemini-2.5-flash" });
