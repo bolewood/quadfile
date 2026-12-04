@@ -119,6 +119,27 @@ describe("ArchiveLead", () => {
     ]);
   });
 
+  it("pr635-r1: links whole words only, never splitting 'acceptance rates'", () => {
+    const href = "/schools/example/acceptance-rate";
+    expect(linkFirstPhraseInsensitive("Acceptance rates fell.", "acceptance rate", href)).toEqual([{ type: "text", text: "Acceptance rates fell." }]);
+    // The first whole-word match is linked, past a plural one.
+    expect(linkFirstPhraseInsensitive("Acceptance rates vary; its acceptance rate fell.", "acceptance rate", href)).toEqual([
+      { type: "text", text: "Acceptance rates vary; its " },
+      { type: "link", href, text: "acceptance rate" },
+      { type: "text", text: " fell." },
+    ]);
+    expect(linkFirstPhraseInsensitive("Its acceptance rate.", "acceptance rate", href)[1]).toEqual({ type: "link", href, text: "acceptance rate" });
+    // No empty link for an empty phrase; regex characters in a phrase are literal.
+    expect(linkFirstPhraseInsensitive("Some text.", "", href)).toEqual([{ type: "text", text: "Some text." }]);
+    expect(linkFirstPhraseInsensitive("axb then a.b", "a.b", href)).toEqual([
+      { type: "text", text: "axb then " },
+      { type: "link", href, text: "a.b" },
+    ]);
+    const html = renderToStaticMarkup(<ArchiveLead lead={null} insight={{ paragraph: "Acceptance rates at Example College fell to 24% for fall 2025.", acceptanceRateHref: href }} />);
+    expect(html).not.toContain("</a>s");
+    expect(html).not.toContain("<a ");
+  });
+
   it("#634: no link when the school has no acceptance-rate page", () => {
     const text = "Example College's acceptance rate fell 7 points to 24% for fall 2025.";
     for (const acceptanceRateHref of [null, undefined]) {

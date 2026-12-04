@@ -57,6 +57,8 @@ export type PipelineOptions = {
   fallbackToClauseComposer?: boolean;
   /** Override the length rule's word bounds (compare_arms.ts scores Arm A at its own 60–120). */
   wordBounds?: WordBounds;
+  /** Run checks.ts's stock_phrases rule. Default true; compare_arms.ts turns it off for Arm A (pre-#634 checks). */
+  checkStockPhrases?: boolean;
 };
 
 export type Attempt = {
@@ -112,11 +114,19 @@ async function llmAttempt(opts: PipelineOptions, sheet: FactSheet, signals: Sign
     attempt.error = (error as Error).message.slice(0, 500);
     return attempt;
   }
-  const r = checkDraft(attempt.tagged, sheet, opts.wordBounds);
+  const r = checkDraft(attempt.tagged, sheet, opts.wordBounds, { checkStockPhrases: opts.checkStockPhrases });
   attempt.checks = { pass: r.pass, violations: r.violations, words: r.words };
   await judgeDraft(opts, sheet, attempt);
   return attempt;
 }
+
+/**
+ * A first try passes only when its checks pass, the judge says pass, and (when
+ * distinctness ran on it) it was distinct: a first draft rewritten for being a
+ * near-copy is not a first-try pass (pr635-r1).
+ */
+export const firstTryPassed = (a: Attempt | undefined) =>
+  a?.writer_kind === "llm" && Boolean(a.checks?.pass) && a.judge?.verdict === "pass" && a.distinctness?.distinct !== false;
 
 /** Why an attempt was not shipped, for the fact-sheet-only reason and compare_arms.ts. */
 export function attemptFailure(a: Attempt): string {
@@ -173,7 +183,7 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
   if (!chosen) {
     // Writer A: the deterministic fallback, still checked and judged.
     const a: Attempt = { writer_kind: "clause_composer", writer_model: CLAUSE_COMPOSER_MODEL, tagged: clauseComposer(sheet, signals), checks: null, judge: null, error: null };
-    const r = checkDraft(a.tagged!, sheet, opts.wordBounds);
+    const r = checkDraft(a.tagged!, sheet, opts.wordBounds, { checkStockPhrases: opts.checkStockPhrases });
     a.checks = { pass: r.pass, violations: r.violations, words: r.words };
     await judgeDraft(opts, sheet, a);
     attempts.push(a);

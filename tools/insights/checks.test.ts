@@ -87,6 +87,11 @@ describe("spike rules (carried forward)", () => {
     fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, in constant dollars)"));
     fails("dollar_basis", swap("(Common Data Set, nominal dollars)", "(Common Data Set, in real dollars)"));
     fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, adjusted for inflation)"));
+    // pr635-r1: hyphenated and singular forms.
+    fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, in constant-dollar terms)"));
+    fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, real-dollar figures)"));
+    fails("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, in real dollar terms)"));
+    passesRule("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS, a real increase)"));
   });
   it("dollar_basis: #634 a dollar trend need not say 'nominal' mid-sentence (the source line says it once)", () => {
     passesRule("dollar_basis", swap("(IPEDS, nominal dollars)", "(IPEDS)"));
@@ -104,6 +109,13 @@ describe("spike rules (carried forward)", () => {
   it("no_approximate_fractions", () => {
     fails("no_approximate_fractions", swap("admitted 24%{admit_rate}", "admitted about a third (24%{admit_rate})"));
     fails("no_approximate_fractions", swap("counting only students", "counting 3 in 10 students"));
+  });
+  it("no_approximate_fractions: every word denominator (pr635-r1; prompt rule 7 names 'one in seven')", () => {
+    for (const ratio of ["one in seven", "one in six", "one in eight", "two in nine", "one in two", "one out of twelve", "nine in ten", "one in twenty", "one in a hundred".replace(" a ", " "), "about one in seven"]) {
+      fails("no_approximate_fractions", swap("counting only students", `counting ${ratio} students`));
+    }
+    // Ordinary words around "in" are not ratios.
+    passesRule("no_approximate_fractions", swap("counting only students", "counting only students in seven programs"));
   });
   it("need_grant_recipients", () => {
     fails("need_grant_recipients", swap("Students receiving need-based aid got", "Students got"));
@@ -129,6 +141,10 @@ describe("spike rules (carried forward)", () => {
     passesRule("stock_phrases", base);
     // "rose steadily" stays a prompt and distinctness rule, not a check: the spike's stored Writer B drafts use it.
     passesRule("stock_phrases", swap("The published sticker price rose from", "The published sticker price rose steadily from"));
+    // pr635-r1: compare_arms.ts Arm A scores the pre-#634 prompt without this rule.
+    const stock = swap("Example College admitted", "Per the Common Data Set for fall 2025, Example College admitted");
+    expect(checkDraft(stock, sheet, undefined, { checkStockPhrases: false }).violations).toEqual([]);
+    expect(checkDraft(stock, sheet).violations.map((v) => v.rule)).toEqual(["stock_phrases"]);
   });
   it("label_matches_fact: #634 plain enrolled-share wording", () => {
     const enrolled = "Among admitted students, 30%{enrolled_share} enrolled for fall 2025, compared with 30%{enrolled_share} for fall 2022.";

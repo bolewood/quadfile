@@ -71,11 +71,11 @@ export const LABEL_PATTERNS: Record<string, RegExp> = {
 const SOURCE_MENTION = /\b(Common Data Set|IPEDS|College Scorecard|Scorecard|federal (?:data|records|figures))\b/i;
 const MONOTONIC_WORDS = /\b(each year|every year|steadily|year after year|consistently|continuously|year over year)\b/i;
 const JOINERS = /\b(over the same (?:years|period|span|time)|meanwhile|at the same time|during the same (?:years|period)|in that time|over that period|in the same years)\b/i;
-const FRACTIONS = /\b(?:a|one|two|three)[- ](?:third|quarter|half|fifth|tenth)s?\b|\bhalf\b|(?<![\d,.$])\d{1,2} (?:in|out of) \d{1,3}\b(?![\d,])|\b(?:one|two|three|four|five|six|seven|eight|nine) (?:in|out of) (?:ten|five|four|three|\d+)\b|\b(?:majority|minority)\b|\b(?:doubled|tripled|halved)\b/i;
+const FRACTIONS = /\b(?:a|one|two|three)[- ](?:third|quarter|half|fifth|tenth)s?\b|\bhalf\b|(?<![\d,.$])\d{1,2} (?:in|out of) \d{1,3}\b(?![\d,])|\b(?:one|two|three|four|five|six|seven|eight|nine) (?:in|out of) (?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred|\d+)\b|\b(?:majority|minority)\b|\b(?:doubled|tripled|halved)\b/i;
 /** #634: stock attributions the source line under the paragraph makes redundant. */
 const STOCK_PHRASES = /\b(?:per|according to) the Common Data Set for\b/i;
 /** #634: every dollar figure is nominal; a claim of adjustment is false. */
-const FALSE_DOLLAR_BASIS = /\b(?:inflation[- ]adjusted|adjusted for inflation|real dollars|constant dollars|in real terms)\b/i;
+const FALSE_DOLLAR_BASIS = /\b(?:inflation[- ]adjusted|adjusted for inflation|(?:real|constant)[- ]dollars?|in real terms)\b/i;
 /** #634: who receives the average need-based grant. */
 const NEED_GRANT_RECIPIENTS = /\breceiv(?:e|es|ed|ing) (?:need-based (?:aid|financial aid)|financial aid)\b|\bneed-based (?:aid|financial aid) recipients?\b|\brecipients? of need-based (?:aid|financial aid)\b|\bstudents with (?:financial )?need\b/i;
 const BANNED = /\b(yield|draw rate|carnegie|struggling|elite|because|in response to|due to|as a result|thanks to)\b/i;
@@ -228,8 +228,18 @@ export function opensWithSchoolName(firstSentence: string, name: string): boolea
 
 export type WordBounds = { min: number; max: number };
 
-/** `bounds` overrides the length rule only (compare_arms.ts scores the legacy prompt against its own 60–120). */
-export function checkDraft(tagged: string, sheet: FactSheet, bounds: WordBounds = { min: MIN_WORDS, max: MAX_WORDS }): CheckResult {
+export type CheckOptions = {
+  /** Run the #634 stock_phrases rule (default true). compare_arms.ts turns it off for Arm A: the 06fce655 checks had no such rule. */
+  checkStockPhrases?: boolean;
+};
+
+/**
+ * `bounds` overrides the length rule only (compare_arms.ts scores the legacy
+ * prompt against its own 60–120); `options` can turn off rules the legacy
+ * prompt was never held to.
+ */
+export function checkDraft(tagged: string, sheet: FactSheet, bounds: WordBounds = { min: MIN_WORDS, max: MAX_WORDS }, options: CheckOptions = {}): CheckResult {
+  const checkStockPhrases = options.checkStockPhrases !== false;
   const facts = new Map(sheet.facts.map((f) => [f.id, f]));
   const violations: Violation[] = [];
   const v = (rule: Rule, sentence: string, detail: string) => violations.push({ rule, sentence, detail });
@@ -370,7 +380,7 @@ export function checkDraft(tagged: string, sheet: FactSheet, bounds: WordBounds 
 
     if (BANNED.test(plain)) v("banned_terms", plain, `"${plain.match(BANNED)![0]}"`);
     if (plain.includes("—")) v("banned_terms", plain, "em dash (web/VOICE.md)");
-    if (STOCK_PHRASES.test(plain)) v("stock_phrases", plain, `"${plain.match(STOCK_PHRASES)![0]}"`);
+    if (checkStockPhrases && STOCK_PHRASES.test(plain)) v("stock_phrases", plain, `"${plain.match(STOCK_PHRASES)![0]}"`);
   }
 
   const spans = new Set([...allTagged].map((t) => facts.get(t)).filter(Boolean).map((f) => `${f!.source}:${f!.year_range}`));

@@ -31,7 +31,7 @@ import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "../../web/sr
 import { attachPeers, buildFactSheet, peerSchool, type FactSheetInput, type OpenAdmissionYear, type PeerSchool } from "./fact_sheet.ts";
 import { DEFAULT_JUDGE_MODEL, DEFAULT_MIN_JUDGE_CONFIDENCE, type JudgeMode } from "./judge.ts";
 import { Budget, BudgetExceededError, createOpenRouterClient, type OpenRouterClient } from "./openrouter.ts";
-import { DEFAULT_MAX_RETRIES, processSchool, type ExistingState, type RunMode, type SchoolResult } from "./pipeline.ts";
+import { DEFAULT_MAX_RETRIES, firstTryPassed, processSchool, type ExistingState, type RunMode, type SchoolResult } from "./pipeline.ts";
 import type { ExistingParagraph } from "./distinctness.ts";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -404,7 +404,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
         const first = attempts[0];
         if (first?.writer_kind === "llm") {
           quality.llm_first_tries++;
-          if (first.checks?.pass && first.judge?.verdict === "pass") quality.llm_first_try_pass++;
+          if (firstTryPassed(first)) quality.llm_first_try_pass++;
         }
       }
     }

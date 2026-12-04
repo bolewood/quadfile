@@ -9,12 +9,12 @@ import { inputHash, type FactSheet } from "./fact_sheet";
 import { clauseComposer, LEGACY_SYSTEM_PROMPT, retryPrompt, SYSTEM_PROMPT } from "./writer";
 import { activeQuestions, ADDED_VALUE_QUESTION, CHAT_JUDGE_SYSTEM, chatJudgeSystem, DEFAULT_JUDGE_MODEL, interpretDecisions, parseChatJudge, resolveJudgeMode, runJudge, JEV_QUESTIONS, type JudgeConfig } from "./judge";
 import { Budget, BudgetExceededError, CHAT_COMPLETIONS_URL, createOpenRouterClient, DECISIONS_URL, OpenRouterError } from "./openrouter";
-import { processSchool, type ExistingState, type PipelineOptions } from "./pipeline";
+import { firstTryPassed, processSchool, type ExistingState, type PipelineOptions } from "./pipeline";
 import { parseOptions, revalidateSchools, runInsights, type RunOptions } from "./run_insights";
 import type { Rest } from "../trends/trend-builder";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { adaptSpikeEntry, ARMS, blindOrder, formatAnswerKey, formatBlindRead, parseCompareArgs, runComparison, seededRandom, selectSchools, shuffle, type CompareOptions, type SpikeEntry } from "./compare_arms";
+import { adaptSpikeEntry, ARMS, blindOrder, formatAnswerKey, formatBlindRead, parseCompareArgs, pipelineOptionsFor, runComparison, seededRandom, selectSchools, shuffle, type CompareOptions, type SpikeEntry } from "./compare_arms";
 
 beforeEach(() => {
   vi.stubGlobal("fetch", () => {
@@ -724,6 +724,15 @@ describe("runInsights", () => {
     expect((report.results[0] as any).bundle.insight.flag_reasons).toContain("judge_low_confidence");
   });
 
+  it("pr635-r1: a first draft rewritten for being a near-copy is not a first-try pass", async () => {
+    let n = 0;
+    const f = fakeFetch({ writer: () => chatReply(++n === 1 ? GOOD : ALT), jev: () => jevReply() });
+    const { rest } = tableRest(worldTables({ oldParagraphs: 1, twinOf: 0 }));
+    const report = await runInsights(baseOptions({ delayMs: 0, noPeers: true, schools: ["example-college"] }), { rest, client: client(f.impl), budget: null });
+    expect(report.summary).toMatchObject({ written_drafts: 1, llm_attempts: 2, llm_first_tries: 1, llm_first_try_pass: 0 });
+    expect(firstTryPassed(undefined)).toBe(false);
+  });
+
   it("counts a first try as a pass only when the checks pass and the judge says pass (pr628-r1)", async () => {
     const pass = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.95)) });
     const a = await runInsights(baseOptions({ delayMs: 0 }), { rest: fakeRest().rest, client: client(pass.impl), budget: null });
@@ -881,6 +890,8 @@ describe("compare_arms (#634 blind A/B/C harness, offline)", () => {
     expect(r.stopped_by_budget).toBeNull();
     // A and B ship both schools; C ships the first and refuses Beta's near-copy of it after three attempts.
     expect(r.metrics.a).toMatchObject({ schools_run: 2, shipped: 2, shipped_llm: 2, no_paragraph: 0, writer_a_fallbacks: 0, first_try_pass: 2, first_try_pass_rate: 1 });
+    // pr635-r1: Beta's first Arm C draft passed checks and judge but was a near-copy, so it is not a first-try pass.
+    expect(r.metrics.c).toMatchObject({ first_try_pass: 1, first_try_pass_rate: 0.5 });
     expect(r.metrics.b).toMatchObject({ schools_run: 2, shipped: 2, no_paragraph: 0 });
     expect(r.metrics.c).toMatchObject({ schools_run: 2, shipped: 1, no_paragraph: 1, no_paragraph_share: 0.5, failure_reasons: { "not distinct from example-college": 1 } });
     expect(r.metrics.a.corpus).toMatchObject({ paragraphs: 2, pairs: 1, max_trigram_jaccard: 1, mean_trigram_jaccard: 1, max_shared_skeleton_share: 1, not_distinct_paragraphs: 2 });
@@ -906,6 +917,38 @@ describe("compare_arms (#634 blind A/B/C harness, offline)", () => {
     expect(key).toContain("- Arm C (style_loop): not distinct from example-college 1");
     // The key maps every option of every school to its arm, in the blind order.
     for (const s of r.schools) for (const [k, arm] of s.options.entries()) expect(key).toContain(`| Option ${k + 1} | Arm ${arm.toUpperCase()} (`);
+  });
+
+  it("pr635-r1: Arm A is not rejected by #634's stock_phrases rule; Arms B and C are", async () => {
+    expect(ARMS.a.checkStockPhrases).toBe(false);
+    const stock = GOOD.replace("Example College admitted", "Per the Common Data Set for fall 2025, Example College admitted");
+    const [school] = twoSchools();
+    const runArm = async (arm: "a" | "b") => {
+      const f = fakeFetch({ writer: () => chatReply(stock), jev: () => jevReply() });
+      const r = await processSchool(school.sheet, NEW, pipelineOptionsFor(ARMS[arm], compareOpts(), client(f.impl), []));
+      return { r, writes: f.calls.filter((c) => c.url === CHAT_COMPLETIONS_URL).length };
+    };
+    const a = await runArm("a");
+    if (a.r.action !== "write") throw new Error(a.r.action);
+    expect(a.r.bundle.insight).toMatchObject({ writer_kind: "llm", tagged_text: stock });
+    expect(a.writes).toBe(1);
+    const b = await runArm("b");
+    expect(b.r).toMatchObject({ action: "fact_sheet_only", reason: expect.stringContaining("checks: stock_phrases") });
+    expect(b.writes).toBe(2);
+    expect(formatAnswerKey(await runComparison([], compareOpts(), { client: null, budget: null }))).toMatch(/without #634's stock_phrases rule/);
+  });
+
+  it("pr635-r1: a Writer A draft stored as failed is not shipped, compared or shown", async () => {
+    const [school] = twoSchools();
+    const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply(jevAnswers("fail", 0.99)) });
+    const r = await runComparison([school], compareOpts({ arms: ["a"] }), { client: client(f.impl), budget: null });
+    const d = r.schools[0].drafts.a;
+    expect(d).toMatchObject({ paragraph: null, writer_kind: "clause_composer", reason: "clause_composer draft stored as failed (judge fail)" });
+    expect(d.failed_paragraph).toBe(stripTags(GOOD).replace(/\s+/g, " ").trim());
+    expect(r.metrics.a).toMatchObject({ shipped: 0, no_paragraph: 1, writer_a_fallbacks: 0, failure_reasons: { "failed draft stored": 1 }, corpus: { paragraphs: 0 } });
+    expect(formatBlindRead(r)).toContain("_(no paragraph shipped)_");
+    expect(formatBlindRead(r)).not.toContain("Example College admitted 24%");
+    expect(formatAnswerKey(r)).toContain("no paragraph (clause_composer draft failed)");
   });
 
   it("a budget stop still produces the files, with what it did not reach marked not run", async () => {

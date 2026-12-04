@@ -5,7 +5,8 @@
 //
 //   Arm A (current):    LEGACY_SYSTEM_PROMPT, one retry, the original four
 //                       judge questions, no distinctness retry, Writer A
-//                       fallback. Scored at its own prompt's 60–120 words.
+//                       fallback. Scored at its own prompt's 60–120 words and
+//                       without #634's stock_phrases rule (pre-#634 checks).
 //   Arm B (style):      the #634 SYSTEM_PROMPT, one retry, four questions, no
 //                       distinctness retry, no paragraph when nothing passes.
 //   Arm C (style_loop): the #634 SYSTEM_PROMPT, two retries, five questions
@@ -37,7 +38,7 @@ import { pairJaccard, checkDistinctness, type ExistingParagraph } from "./distin
 import { rankSignals, sourceSummary, yearLabel, type FactSheet, type Signal } from "./fact_sheet.ts";
 import { DEFAULT_JUDGE_MODEL, DEFAULT_MIN_JUDGE_CONFIDENCE, type JudgeConfig } from "./judge.ts";
 import { Budget, BudgetExceededError, createOpenRouterClient, type OpenRouterClient } from "./openrouter.ts";
-import { attemptFailure, processSchool, type Attempt, type PipelineOptions, type SchoolResult } from "./pipeline.ts";
+import { attemptFailure, firstTryPassed, processSchool, type Attempt, type PipelineOptions, type SchoolResult } from "./pipeline.ts";
 import { DEFAULT_FALLBACK_USD_PER_CALL, DEFAULT_WRITER_MODEL } from "./run_insights.ts";
 import { LEGACY_SYSTEM_PROMPT, SYSTEM_PROMPT } from "./writer.ts";
 
@@ -62,10 +63,12 @@ export type ArmSpec = {
   retryOnDistinctness: boolean;
   fallbackToClauseComposer: boolean;
   wordBounds?: WordBounds;
+  /** false: skip #634's stock_phrases rule (Arm A; its prompt and checks predate it). */
+  checkStockPhrases?: boolean;
 };
 
 export const ARMS: Record<ArmKey, ArmSpec> = {
-  a: { key: "a", name: "current", systemPrompt: LEGACY_SYSTEM_PROMPT, maxRetries: 1, checkAddedValue: false, retryOnDistinctness: false, fallbackToClauseComposer: true, wordBounds: LEGACY_WORD_BOUNDS },
+  a: { key: "a", name: "current", systemPrompt: LEGACY_SYSTEM_PROMPT, maxRetries: 1, checkAddedValue: false, retryOnDistinctness: false, fallbackToClauseComposer: true, wordBounds: LEGACY_WORD_BOUNDS, checkStockPhrases: false },
   b: { key: "b", name: "style", systemPrompt: SYSTEM_PROMPT, maxRetries: 1, checkAddedValue: false, retryOnDistinctness: false, fallbackToClauseComposer: false },
   c: { key: "c", name: "style_loop", systemPrompt: SYSTEM_PROMPT, maxRetries: 2, checkAddedValue: true, retryOnDistinctness: true, fallbackToClauseComposer: false },
 };
@@ -167,7 +170,10 @@ export type ArmDraft = {
   arm: ArmKey;
   status: "ran" | "not_run";
   action: SchoolResult["action"] | null;
+  /** The paragraph that would ship; null when none did, including a Writer A draft the judge failed (review_status failed). */
   paragraph: string | null;
+  /** A written draft stored as review_status failed: kept for the answer key, never shipped, read or compared. */
+  failed_paragraph: string | null;
   tagged: string | null;
   writer_kind: string | null;
   judge_verdict: string | null;
@@ -239,29 +245,32 @@ const summarizeAttempt = (a: Attempt): AttemptSummary => ({
 function draftOf(arm: ArmKey, r: SchoolResult, calls: number, usd: number): ArmDraft {
   const attempts = r.action === "write" ? r.attempts : r.action === "fact_sheet_only" ? r.attempts ?? [] : [];
   const insight = r.action === "write" ? r.bundle.insight : null;
+  // As run_insights.ts does: a failed row is never public, so it is not a shipped paragraph.
+  const failed = insight?.review_status === "failed";
   const first = attempts[0];
   return {
     arm,
     status: "ran",
     action: r.action,
-    paragraph: insight?.paragraph_text ?? null,
+    paragraph: insight && !failed ? insight.paragraph_text : null,
+    failed_paragraph: insight && failed ? insight.paragraph_text : null,
     tagged: insight?.tagged_text ?? null,
     writer_kind: insight?.writer_kind ?? null,
     judge_verdict: insight?.judge_verdict ?? null,
     judge_confidence: insight?.judge_confidence ?? null,
     judge_notes: (insight?.judge_details as { notes?: string[] } | undefined)?.notes ?? [],
     flags: insight?.flag_reasons ?? [],
-    reason: r.action === "fact_sheet_only" ? r.reason : null,
+    reason: r.action === "fact_sheet_only" ? r.reason : failed ? `${insight!.writer_kind} draft stored as failed (judge ${insight!.judge_verdict})` : null,
     calls,
     usd: Number(usd.toFixed(6)),
     attempts: attempts.map(summarizeAttempt),
-    first_try_pass: first?.writer_kind === "llm" ? Boolean(first.checks?.pass && first.judge?.verdict === "pass") : null,
+    first_try_pass: first?.writer_kind === "llm" ? firstTryPassed(first) : null,
   };
 }
 
 /** A school the budget stopped: calls already spent on it (before the cap) are kept, so per-arm costs add up to the run's. */
 const notRun = (arm: ArmKey, calls = 0, usd = 0): ArmDraft => ({
-  arm, status: "not_run", action: null, paragraph: null, tagged: null, writer_kind: null, judge_verdict: null, judge_confidence: null,
+  arm, status: "not_run", action: null, paragraph: null, failed_paragraph: null, tagged: null, writer_kind: null, judge_verdict: null, judge_confidence: null,
   judge_notes: [], flags: [], reason: "not run: budget reached", calls, usd: Number(usd.toFixed(6)), attempts: [], first_try_pass: null,
 });
 
@@ -313,7 +322,7 @@ export function armMetrics(arm: ArmKey, drafts: readonly ArmDraft[], corpus: rea
     writer_a_fallbacks: shipped.filter((d) => d.writer_kind === "clause_composer").length,
     judge_verdicts: tally(shipped.map((d) => d.judge_verdict)),
     // The last attempt's outcome for every school that shipped nothing.
-    failure_reasons: tally(ran.filter((d) => !d.paragraph).map((d) => d.attempts.at(-1)?.outcome.split(":")[0] ?? d.reason)),
+    failure_reasons: tally(ran.filter((d) => !d.paragraph).map((d) => (d.failed_paragraph ? "failed draft stored" : d.attempts.at(-1)?.outcome.split(":")[0] ?? d.reason))),
     corpus: corpusDistinctness(corpus),
   };
 }
@@ -333,6 +342,7 @@ export function pipelineOptionsFor(arm: ArmSpec, opts: CompareOptions, client: O
     retryOnDistinctness: arm.retryOnDistinctness,
     fallbackToClauseComposer: arm.fallbackToClauseComposer,
     wordBounds: arm.wordBounds,
+    checkStockPhrases: arm.checkStockPhrases,
   };
 }
 
@@ -445,10 +455,11 @@ export function formatAnswerKey(result: ComparisonResult): string {
   lines.push(
     "",
     "Notes:",
-    "- Arm A runs the prompt as of 06fce655 and is scored at that prompt's own 60–120 words, so it is not failed for following its instructions; every other #634 check applies to all three arms.",
+    "- Arm A runs the prompt as of 06fce655 and is scored at that prompt's own 60–120 words and without #634's stock_phrases rule, so it is not failed for following its instructions; every other #634 check applies to all three arms.",
+    "- A draft stored as failed (Arm A's Writer A fallback when the judge fails it) is not shipped: it is left out of the shipped count, the corpus and the blind read, as run_insights.ts leaves it off the page.",
     "- Arm A falls back to Writer A when both LLM attempts fail, as it did before #634; Arms B and C ship no paragraph instead.",
     "- Corpus figures compare each arm's shipped paragraphs with each other (school names masked). Mean Jaccard is over all pairs; 'Not distinct' counts paragraphs over a #634 limit (Jaccard 0.40, shared skeletons 0.5) against another paragraph of the same arm.",
-    "- First-try pass: the first LLM draft passed the checks and the judge said pass. Arm C's judge asks five questions (added_value); A and B ask four.",
+    "- First-try pass: the first LLM draft passed the checks, the judge said pass, and (Arm C) it was distinct. Arm C's judge asks five questions (added_value); A and B ask four.",
   );
   const reasons = result.arms.map((a) => [a, result.metrics[a].failure_reasons] as const).filter(([, r]) => Object.keys(r).length);
   if (reasons.length) {
@@ -460,7 +471,7 @@ export function formatAnswerKey(result: ComparisonResult): string {
     lines.push(`### ${i + 1}. ${s.name}`, "", "| Option | Arm | Outcome | Judge | Attempts | Notes |", "| --- | --- | --- | --- | --- | --- |");
     for (const [k, arm] of s.options.entries()) {
       const d = s.drafts[arm];
-      const outcome = !d || d.status === "not_run" ? "not run" : d.paragraph ? `shipped (${d.writer_kind})` : "no paragraph";
+      const outcome = !d || d.status === "not_run" ? "not run" : d.paragraph ? `shipped (${d.writer_kind})` : d.failed_paragraph ? `no paragraph (${d.writer_kind} draft failed)` : "no paragraph";
       const judge = d?.judge_verdict ? `${d.judge_verdict}${d.judge_confidence == null ? "" : ` ${d.judge_confidence}`}` : "–";
       const trail = d?.attempts.map((a) => a.outcome).join(" → ") || "–";
       const notes = [...(d?.flags.length ? [`flags: ${d.flags.join(", ")}`] : []), ...(d?.judge_notes ?? [])].join("; ").replace(/\|/g, "\\|") || "–";
