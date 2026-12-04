@@ -24499,7 +24499,7 @@ schools:
     last_method: brave
     patterns_tried: 0
     search_fallback_tried: true
-  discovery_seed_url: https://www.usd.edu/-/media/Project/USD/DotEdu/About/Departments-Offices-and-Resources/Institutional-Research-Planning-and-Assessment/USD-Common-Data-Set.pdf?rev=1ddcb14196e140a9bec776ebd5bc7b88&hash=F12AD65AC125F221B48CB947AD4702C0
+  discovery_seed_url: https://www.usd.edu/about/departments-offices-and-resources/institutional-research-planning-and-assessment
 - id: university-of-south-florida
   name: University of South Florida
   domain: usf.edu

@@ -1,5 +1,7 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert";
 import {
+  extractCdsAnchors,
+  rewriteCmsBackendUrl,
   rewriteDropboxUrl,
   rewriteShareUrl,
   rewriteSharePointUrl,
@@ -204,4 +206,37 @@ Deno.test("provenanceUrl keeps the final URL for ordinary redirects", () => {
   assertEquals(provenanceUrl(start, final), final);
   const sp = "https://csustan.sharepoint.com/sites/x/Shared%20Documents/cds.pdf?ga=1";
   assertEquals(provenanceUrl("https://csustan.sharepoint.com/:b:/s/x/abc?download=1", sp), sp);
+});
+
+Deno.test("rewriteCmsBackendUrl maps a Cascade renderfile link to the page's host", () => {
+  const backend =
+    "https://cwu.cascadecms.com/renderfile/53dc57e10a0000431d7b610f5694c9b7/about/offices/institutional-effectiveness/_documents/cwu_cds_2024-25.pdf";
+  const page = "https://www.cwu.edu/about/offices/institutional-effectiveness/reports/index.php";
+  assertEquals(
+    rewriteCmsBackendUrl(backend, page),
+    "https://www.cwu.edu/about/offices/institutional-effectiveness/_documents/cwu_cds_2024-25.pdf",
+  );
+});
+
+Deno.test("rewriteCmsBackendUrl leaves other links alone", () => {
+  const page = "https://www.cwu.edu/reports/index.php";
+  const plain = "https://www.cwu.edu/_documents/cds.pdf";
+  assertEquals(rewriteCmsBackendUrl(plain, page), plain);
+  // Not a renderfile path.
+  const other = "https://cwu.cascadecms.com/entity/open.act?id=1";
+  assertEquals(rewriteCmsBackendUrl(other, page), other);
+  // Page itself on the CMS host: no public host to map to.
+  const backend = "https://cwu.cascadecms.com/renderfile/53dc57e10a0000431d7b610f5694c9b7/a/cds.pdf";
+  assertEquals(rewriteCmsBackendUrl(backend, "https://cwu.cascadecms.com/a/index.php"), backend);
+});
+
+Deno.test("extractCdsAnchors finds the public URL behind a Cascade back-end link", () => {
+  const page = "https://www.cwu.edu/about/offices/institutional-effectiveness/reports/index.php";
+  const html = `<html><body>
+    <a href="https://cwu.cascadecms.com/renderfile/53dc57e10a0000431d7b610f5694c9b7/about/offices/institutional-effectiveness/_documents/cwu_cds_2024-25.pdf">2024-25 Common Data Set</a>
+  </body></html>`;
+  const urls = extractCdsAnchors(html, page).map((a) => a.url);
+  assertEquals(urls, [
+    "https://www.cwu.edu/about/offices/institutional-effectiveness/_documents/cwu_cds_2024-25.pdf",
+  ]);
 });
