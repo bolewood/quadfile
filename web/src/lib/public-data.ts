@@ -19,6 +19,16 @@ import {
   type PublicFactCategory,
 } from "./public-fact-category";
 import { SITE_NAME, SITE_ORIGIN } from "./site";
+import {
+  isMissingRelationError,
+  PUBLIC_INSIGHT_SELECT,
+  publicInsightBlock,
+  publicTrendsBlock,
+  type PublicInsightBlock,
+  type PublicInsightRow,
+  type PublicTrendsBlock,
+} from "./school-insights";
+import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "./trend-years";
 
 export type { PublicFactCategory } from "./public-fact-category";
 
@@ -726,6 +736,51 @@ async function fetchMeritFactsRow(schoolId: string): Promise<MeritRow | null> {
   return data ?? null;
 }
 
+// PRD 041: trends and insight blocks. Each read stands alone and returns null
+// on any error, so the API and MCP keep working before the
+// school_trend_years / school_insights migrations are applied (PGRST205,
+// 42P01, 404) and when either read times out.
+async function fetchTrendsBlock(schoolId: string): Promise<PublicTrendsBlock | null> {
+  try {
+    const { data, error } = await (supabase as unknown as UntypedSupabase)
+      .from("school_trend_years")
+      .select(SCHOOL_TREND_YEARS_SELECT)
+      .eq("school_id", schoolId)
+      .eq("gate_status", "passed")
+      .order("year_start", { ascending: true })
+      .limit(1000);
+    if (error) {
+      if (!isMissingRelationError(error)) console.warn(`fetchTrendsBlock: ${error.message}`);
+      return null;
+    }
+    return publicTrendsBlock((data ?? []) as SchoolTrendYearRow[]);
+  } catch (error) {
+    console.warn(`fetchTrendsBlock: ${(error as Error).message}`);
+    return null;
+  }
+}
+
+async function fetchInsightBlock(schoolId: string): Promise<PublicInsightBlock | null> {
+  try {
+    const { data, error } = await (supabase as unknown as UntypedSupabase)
+      .from("school_insights")
+      .select(PUBLIC_INSIGHT_SELECT)
+      .eq("school_id", schoolId)
+      // RLS already limits the anon key to published rows; ask for them explicitly too.
+      .eq("public_visible", true)
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      if (!isMissingRelationError(error)) console.warn(`fetchInsightBlock: ${error.message}`);
+      return null;
+    }
+    return publicInsightBlock(data as PublicInsightRow | null);
+  } catch (error) {
+    console.warn(`fetchInsightBlock: ${(error as Error).message}`);
+    return null;
+  }
+}
+
 async function resolveIpedsId(schoolId: string): Promise<string | null> {
   const [docs, coverage, federalFacts] = await Promise.all([
     fetchSchoolDocuments(schoolId),
@@ -915,10 +970,16 @@ export async function findSchoolsByIpedsId(ipedsId: string) {
 
 export async function getSchoolFacts(
   schoolId: string,
-  options: { categories?: PublicFactCategory[]; fields?: string[] } = {},
+  options: { categories?: PublicFactCategory[]; fields?: string[]; includeSummaries?: boolean } = {},
   scorecardByIpedsId?: Map<string, NonNullable<PublicSchoolContext["scorecard"]>>,
 ) {
-  const context = await buildSchoolContext(schoolId, scorecardByIpedsId);
+  // compareSchools passes includeSummaries: false; it never shows trends or prose.
+  const includeSummaries = options.includeSummaries ?? true;
+  const [context, trends, insight] = await Promise.all([
+    buildSchoolContext(schoolId, scorecardByIpedsId),
+    includeSummaries ? fetchTrendsBlock(schoolId) : Promise.resolve(null),
+    includeSummaries ? fetchInsightBlock(schoolId) : Promise.resolve(null),
+  ]);
   if (!context) return null;
 
   const categories = options.categories?.length ? new Set(options.categories) : null;
@@ -937,6 +998,8 @@ export async function getSchoolFacts(
     generated_at: new Date().toISOString(),
     ...dataLicenseFields(),
     facts,
+    // PRD 041: gated multi-year series (fall 2022 on) and the reviewed summary paragraph, or null.
+    ...(includeSummaries ? { trends, insight } : {}),
     sources: [
       {
         kind: "school_page",
@@ -1023,7 +1086,7 @@ export async function compareSchools(
   const scorecards = await fetchScorecardByIpedsIds(ipedsIds);
   const payloads = await Promise.all(
     uniqueSchoolIds.map((id) =>
-      getSchoolFacts(id, { fields: fieldKeys }, scorecards).then((payload) => [id, payload] as const),
+      getSchoolFacts(id, { fields: fieldKeys, includeSummaries: false }, scorecards).then((payload) => [id, payload] as const),
     ),
   );
   const columns = fieldKeys.map((key) => {

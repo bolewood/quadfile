@@ -20,6 +20,8 @@ When summarizing values, preserve the source metadata in each fact. Do not blend
 
 ${DERIVED_DATA_LICENSE_SENTENCE} ${SOURCE_OWNERSHIP_SENTENCE} When you reuse CDS extracts, credit them: ${DATA_ATTRIBUTION}
 
+School facts (\`/api/schools/{school_id}/facts\` and the MCP \`get_school_facts\` tool) also carry two summary blocks. \`trends\` holds gated yearly values per metric and source from fall 2022 on (rates are fractions; a year that failed a quality gate is left out, never interpolated; College Scorecard values are single-release levels). \`insight\` is a short multi-year summary of the school's published numbers that ${SITE_NAME} generates and checks number by number against those facts before publishing, with its own credit line; it is null until a summary is published. When you quote a figure, cite the fact and its source, not the summary.
+
 Endowment health (IPEDS Finance Part H, fiscal years 2020+): request categories=finance for per-school endowment values, gifts, investment return, spending distribution, and the residual change line. Caveats travel inside each fact's quality.note — keep them when citing.
 
 ## API
@@ -29,7 +31,7 @@ Endowment health (IPEDS Finance Part H, fiscal years 2020+): request categories=
 - [Stdio MCP server](https://www.npmjs.com/package/@quadfile/mcp-server): \`npx -y @quadfile/mcp-server\` for local MCP clients. CLI: \`npx -y @quadfile/cli\`
 - [Search schools](${SITE_URL}/api/schools/search?q=mit): Find a school by name or alias
 - [Look up a school by IPEDS id](${SITE_URL}/api/schools/search?ipeds_id=166683): Exact match on the six-digit federal unit id
-- [School facts](${SITE_URL}/api/schools/mit/facts): Source-labeled facts for one school
+- [School facts](${SITE_URL}/api/schools/mit/facts): Source-labeled facts for one school, with \`trends\` (multi-year series) and \`insight\` (generated summary paragraph, or null)
 - [School facts by category](${SITE_URL}/api/schools/mit/facts?categories=finance): categories: identity, admissions, enrollment, cost, aid, finance, outcomes, sources
 - [School sources](${SITE_URL}/api/schools/mit/sources): Source ledger for one school
 - [Compare schools](${SITE_URL}/api/compare?schools=mit,yale,university-of-chicago): Sparse comparison matrix

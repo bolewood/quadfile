@@ -1,0 +1,221 @@
+# School insights (PRD 041 Rollout step 4)
+
+Generates the short multi-year summary paragraph on each school's hub page
+([PRD 041](../../docs/prd/041-school-page-trends-and-insights.md), "Summary
+paragraph"), keeps it **hidden** until an operator reviews it, and serves
+published paragraphs as the `insight` block of `/api/schools/{school_id}/facts`
+and MCP `get_school_facts`, licensed CC BY 4.0 ([`DATA_LICENSE.md`](../../DATA_LICENSE.md), decision D5).
+
+Code decides what is true and what matters; the model only phrases it.
+
+```
+school_trend_years (gated rows only)
+  → fact_sheet.ts   facts, changes, flags, peer z, ranked signals, input_hash
+  → same hash as stored? skip: no model calls
+  → writer.ts       Writer B: LLM on OpenRouter Chat Completions
+  → checks.ts       20 deterministic rules on the tagged draft
+  → judge.ts        TypeSafe Jev (Decisions API) or a chat judge
+  → failed? one retry with the exact violations and judge notes
+  → failed again? Writer A (deterministic clause composer), checked and judged
+  → distinctness.ts sentence-skeleton and trigram overlap with stored paragraphs
+  → pipeline.ts     flags, review_status, public_visible
+  → run_insights.ts replace_school_insight_bundle() (only with --apply)
+  → review.py       list / show / approve / edit / suppress
+```
+
+`tools/insights/spike/` is the 20-school spike that chose this design (PR #626). It
+is kept unchanged as the record; its outputs double as a regression set in
+`checks.test.ts`.
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `fact_sheet.ts` | Fact sheet and signal ranking from **passing** `school_trend_years` rows, through `web/src/lib/trend-years.ts` `trendSeries()`. Never re-reads a CDS cell or recomputes a C1, B22, C9 or H2 gate. Fall 2022 onward (D4); Scorecard levels have no floor. Selectivity band checks the newest IPEDS `open_admissions_policy` year first. `inputHash()` is SHA-256 over key-sorted JSON of what the writer sees (no peer z-scores, so other schools' refreshes do not regenerate this one). |
+| `checks.ts` | The spike's 18 rules plus four hardenings from the PR #626 round 2 review: `school_name_in_opening`, direction words after a fact's last tag (to the next clause boundary), `value_year_membership` (a single endpoint next to the wrong year), and a multi-campus cue for the combined-filing disclosure. |
+| `distinctness.ts` | Flags a draft whose sentence skeletons or word trigrams mostly match another stored paragraph (`not_distinct`; blocks auto-publish). |
+| `openrouter.ts` | Native `fetch` client: Chat Completions and Decisions, retry on 408/429/5xx (honours `Retry-After`), one shared budget. |
+| `writer.ts` | Writer B prompt and call; Writer A clause composer. |
+| `judge.ts` | Jev Decisions questions and verdict rules; chat judge with defensive JSON parsing; optional escalation. |
+| `pipeline.ts` | The per-school flow above. Pure: the client and stored state are passed in. |
+| `run_insights.ts` | The worker CLI: reads, peers, budget, `--apply`, revalidation, JSON report in `scratch/insights/`. |
+| `check_text.ts` | Runs `checks.ts` on one paragraph (used by `review.py edit`). |
+| `review.py` | Operator CLI, standard library only. |
+
+Storage: `supabase/migrations/20261204130000_school_insights.sql`
+(`school_fact_sheets`, `school_insights`, `replace_school_insight_bundle`, ADR
+0008 takedown trigger). **Not applied to production**: the owner applies it from
+`main` after the PR merges, after `20261204120000_school_trend_years.sql`. Until
+then the API returns `"trends": null, "insight": null` and the worker's dry run
+notes that the tables are missing.
+
+## Models (D7): one key, swap by slug
+
+Everything goes through `OPENROUTER_API_KEY`. Models are OpenRouter slugs, set
+by environment or flag:
+
+| Role | Env | Flag | Default | Endpoint |
+| --- | --- | --- | --- | --- |
+| Writer | `INSIGHT_WRITER_MODEL` | `--writer-model` | `anthropic/claude-sonnet-4.5` | `POST https://openrouter.ai/api/v1/chat/completions` |
+| Judge | `INSIGHT_JUDGE_MODEL` | `--judge-model` | `typesafe/jev-latest` | see below |
+| Escalation | `INSIGHT_ESCALATE_JUDGE_MODEL` | `--escalate-judge` | none | chat completions |
+
+The judge endpoint follows the slug (`--judge-mode auto`): a `typesafe/…` or
+`…/jev…` slug calls the **Decisions API**, `POST https://openrouter.ai/api/alpha/decisions`,
+never chat completions; any other slug (`google/gemini-2.5-flash`,
+`google/gemini-2.5-pro`, …) is a **chat judge** asked for
+`{"pass", "confidence", "violations"}`. `--judge-mode decisions|chat` forces one;
+`--judge-mode off` runs code checks only (verdict `skipped`, never auto-published).
+
+Jev is sent the fact sheet and paragraph as `state` and four `choice`
+questions (`unsupported_claim`, `causal_or_motive`, `prediction_or_verdict`,
+`product_voice`), each with `pass`/`fail` criteria. A draft **fails** if any
+answer is `fail`, and is **flagged** for review if any confidence is below
+`--min-judge-confidence` (`INSIGHT_MIN_JUDGE_CONFIDENCE`, default 0.75) or an
+answer is missing. Confidence is read from the answer, else the response's top
+level, else the probability the answer gives its own chosen label (never the
+largest probability across choices). Every figure must lie on [0, 1]; anything
+else counts as missing. With `--escalate-judge`, a flagged
+Jev verdict goes to that chat model, which decides pass or fail; the row keeps
+Jev's low confidence, so an escalated pass never auto-publishes.
+
+To try another writer, for example: `--writer-model openai/gpt-5` or
+`--writer-model google/gemini-2.5-pro`. Keep the judge on a different provider
+from the writer (PRD 041).
+
+## Run
+
+Dry run is the default: nothing is written, a JSON report (with each bundle) goes
+to `scratch/insights/`. Mode `launch-hidden` is the default: **every row is
+stored `public_visible = false`** (pending or failed) until the 100-paragraph
+launch review passes. The worker refuses to write a public row in that mode.
+
+Offline preview, no model calls (Writer A + code checks only):
+
+```sh
+cd "$(git rev-parse --show-toplevel)"
+set -a && source .env && set +a
+node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
+  --schools harvard,earlham-college,unc --no-llm
+```
+
+With models, still a dry run, capped:
+
+```sh
+cd "$(git rev-parse --show-toplevel)"
+set -a && source .env && set +a
+node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
+  --schools harvard,earlham-college,unc --max-calls 12 --max-usd 0.50
+```
+
+Write hidden drafts (owner, after the migration is applied from `main`):
+
+```sh
+cd "$(git rev-parse --show-toplevel)"
+set -a && source .env && set +a
+node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
+  --apply --limit 100 --max-calls 400 --max-usd 20
+```
+
+`--mode steady-state` (only after the launch review) publishes a draft without
+review when **all** of these hold: Writer B wrote it, it passed every code
+check, the judge passed it with confidence at or above
+`--auto-publish-confidence` (default 0.9), and it carries no flag. Flags:
+`first_paragraph` (the school never had a published paragraph),
+`large_change_review` (a very large one-step move, held out of the text),
+`writer_fallback`, `writer_error`, `judge_low_confidence`, `judge_skipped`,
+`not_distinct`, `previously_suppressed`. Published schools are then sent to
+`/api/revalidate` (`QUADFILE_REVALIDATE_URL`, `REVALIDATE_SECRET`), and so is
+any school whose public paragraph this run replaced with a hidden draft or
+removed (the summary's `unpublished`), so the hub page drops it at once.
+
+A changed input hash replaces the stored row, so a school whose numbers changed
+loses its old paragraph until the new draft is approved (or auto-published):
+an old paragraph would contradict the new band and charts.
+
+**Costs and caps.** Each school costs one writer call and one judge call when
+the first draft passes, up to five calls (two writer, two judge, one judge on
+Writer A) when it does not, plus one escalation call per borderline Jev
+verdict. One budget covers all of them: `--max-calls` (default 40) and
+`--max-usd` (default $2). A response without `usage.cost` is charged
+`--fallback-usd-per-call` (default $0.05), which is also assumed before each
+call, and the report counts those estimated calls. When a cap is reached the run
+stops **between** schools (nothing half-written), prints `STOPPED BY BUDGET`,
+reports how many schools were not processed, and exits 1. A default dry run
+therefore spends at most $2 and 40 calls; `--no-llm` spends nothing.
+
+**Did it work?** The summary line counts judge verdicts, judge and writer call
+errors, Writer A fallbacks and the LLM first-try pass rate (PRD target 85%): a
+first try counts only when its checks pass and the judge says `pass`; a flagged
+(low-confidence or errored) or skipped judge is not a pass. Any
+judge or writer call error prints `MODEL CALL ERRORS` and exits 1: affected
+drafts are safely flagged or fall back to Writer A, but a run where the judge
+never answered is not a working run (check the slugs first).
+
+Reads: one paged read of passing `school_trend_years` rows (the peer buckets
+need every school), then `institution_directory`, `scorecard_summary`
+(Carnegie) and `ipeds_facts` (`open_admissions_policy`) in chunks of 100,
+spaced `--delay-ms` apart (default 500; the production database is small).
+`--no-peers` with `--schools` reads only those schools.
+
+## Review (`review.py`)
+
+Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (drafts are invisible to the
+anon key). Every write command is a dry run unless `--apply`.
+
+```sh
+cd "$(git rev-parse --show-toplevel)"
+set -a && source .env && set +a
+python tools/insights/review.py list --status flagged --limit 20     # pending|failed|flagged|approved|edited|suppressed
+python tools/insights/review.py show harvard                          # paragraph, judge notes, checks, flags, facts, signals
+python tools/insights/review.py approve harvard --apply --revalidate
+python tools/insights/review.py edit harvard --text-file /tmp/harvard.txt --apply --revalidate
+python tools/insights/review.py suppress harvard --reason "IPEDS price looks wrong" --apply --revalidate
+```
+
+- `approve` publishes (`approved`, `public_visible = true`, `published_at = now()`).
+  It refuses a `failed` draft without `--force`, and a takedown.
+- `edit` takes the paragraph **with fact tags** (`24%{admit_rate}`, copy the
+  tagged text from `show`), runs the worker's own `checks.ts` on it through
+  `check_text.ts`, and refuses an edit that fails unless `--force`. It stores
+  `edited`, public, with the tagged text as the audit trail. `--skip-checks`
+  stores plain text unchecked and records `operator_edit_unchecked`.
+- `suppress` hides the paragraph and records the reason in `flag_reasons`.
+- `approve` and `edit` patch only the draft that was shown (same `input_hash`);
+  if the worker wrote a newer draft in between, the command stops.
+- `--revalidate` (with `--apply`) expires the school page through
+  `tools/extraction_worker/revalidate_notify.py`.
+
+## Takedowns (ADR 0008)
+
+When a `cds_documents` row is withdrawn, marked verified absent, or removed,
+the trigger hides the paragraph (`suppressed`, flag `takedown`) of the school
+that files it **and** of any school whose fact sheet quoted it, and deletes
+those fact sheets at once. This is wider than "the school has no public document
+left": a paragraph can quote the withdrawn year while other years remain. The
+next worker run rebuilds the sheet from what is left and writes a new hidden
+draft.
+
+## Tests
+
+All offline (no network, no keys):
+
+```sh
+cd "$(git rev-parse --show-toplevel)/web"
+npx vitest run ../tools/insights/                  # checks, fact sheet, client, judge, pipeline, worker
+node_modules/.bin/tsc -p ../tools/insights/tsconfig.json
+cd ..
+python -m pytest tools/insights/test_review.py -q
+```
+
+`pipeline.test.ts` replaces the global `fetch` with one that throws and gives
+each client a recording mock, so it proves:
+
+- the writer uses `/api/v1/chat/completions`;
+- Jev uses `/api/alpha/decisions` only;
+- low confidence flags a draft;
+- non-Jev slugs use the chat judge;
+- `429` is retried and the call and dollar caps hold;
+- Writer A takes over after two failures;
+- an unchanged hash makes zero calls;
+- `launch-hidden` never publishes.

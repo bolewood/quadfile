@@ -71,6 +71,8 @@ jobs:
         run: python -m pytest tools/discovery -q
       - name: Run scholarship record tests
         run: python -m pytest tools/scholarships -q
+      - name: Run PRD 041 insight review CLI tests
+        run: python -m pytest tools/insights/test_review.py -q
       - name: Validate scholarship records
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -236,6 +238,9 @@ jobs:
       - name: Typecheck web app
         working-directory: web
         run: npm run typecheck
+      - name: Typecheck the PRD 041 insight worker (tools/insights)
+        working-directory: web
+        run: node_modules/.bin/tsc -p ../tools/insights/tsconfig.json
       - name: Run web unit tests
         working-directory: web
         run: npm test

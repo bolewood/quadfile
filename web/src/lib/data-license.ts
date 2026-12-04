@@ -6,9 +6,11 @@ import { REPO_URL } from "./repo";
  * imports from here so the wording can't drift. A test pins DATA_ATTRIBUTION
  * and the effective date to /DATA_LICENSE.md.
  *
- * What we license: our code (MIT) and the structured Common Data Set extracts
- * we derive (CC BY 4.0, ADR 0009). What we can't: the schools' Common Data Set
- * documents and the federal IPEDS, College Scorecard and FSA records.
+ * What we license: our code (MIT), the structured Common Data Set extracts
+ * we derive and the multi-year school summaries we generate (CC BY 4.0,
+ * ADR 0009; summaries added by PRD 041 decision D5). What we can't: the
+ * schools' Common Data Set documents and the federal IPEDS, College Scorecard
+ * and FSA records.
  */
 
 export const CODE_LICENSE_NAME = "MIT";
@@ -28,11 +30,11 @@ export const DATA_ATTRIBUTION =
 
 /** What the data license covers, for machine-readable envelopes. */
 export const DATA_LICENSE_SCOPE =
-  "Covers the structured Common Data Set extracts, field documentation and derived-metric definitions authored by Quadfile. Does not cover the schools' Common Data Set documents, CDS Initiative template text, or federal IPEDS, College Scorecard and FSA facts. Say so if you changed the data.";
+  "Covers the structured Common Data Set extracts, field documentation, derived-metric definitions and generated multi-year school summaries authored by Quadfile. Does not cover the schools' Common Data Set documents, CDS Initiative template text, or federal IPEDS, College Scorecard and FSA facts. Say so if you changed the data.";
 
 /** Our code and the structured CDS extracts we derive. */
 export const DERIVED_DATA_LICENSE_SENTENCE =
-  "Our code is MIT-licensed, and the structured Common Data Set extracts we derive are licensed CC BY 4.0.";
+  "Our code is MIT-licensed, and the structured Common Data Set extracts we derive and the multi-year school summaries we generate are licensed CC BY 4.0.";
 
 /** Who owns what our license does not cover. */
 export const SOURCE_OWNERSHIP_SENTENCE =

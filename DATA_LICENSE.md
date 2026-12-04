@@ -17,6 +17,12 @@ Copyright © 2026 S. Anthony Showalter and Bolewood Group, LLC.
 - Field documentation and methodology notes we wrote.
 - Definitions of derived metrics we wrote (for example how an acceptance or
   yield rate is computed).
+- The multi-year school summaries Quadfile generates: the short paragraph on a
+  school's page that describes its published numbers from fall 2022 on, also
+  served as the `insight` block of `/api/schools/{school_id}/facts` and the MCP
+  `get_school_facts` tool. The figures a summary quotes keep their own sources
+  (a CDS figure is a CDS extract; an IPEDS or College Scorecard figure stays
+  federal data, below); the license covers our wording and selection.
 
 ## What it does not cover
 
@@ -51,6 +57,11 @@ CC BY 4.0 asks for three things: credit, a link to the license, and a note if
 you changed the data. Use this line:
 
   Common Data Set extracts from Quadfile (https://www.quadfile.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Figures as published in each school's Common Data Set.
+
+For a generated school summary (the `insight` block), use the `attribution`
+line that comes with it, for example:
+
+  Summary from Quadfile (https://www.quadfile.org/schools/harvard), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 
 If you changed, filtered or recomputed the data, say so (for example "adapted
 from…"). Where it's practical, please also link the school's page,
