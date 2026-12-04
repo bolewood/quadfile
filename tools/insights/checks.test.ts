@@ -195,6 +195,32 @@ describe("pr626-r2 hardening 1: school_name_in_opening", () => {
   });
 });
 
+describe("pr635-r3: an opening combined-campus disclosure (prompt rule 14) and school_name_in_opening", () => {
+  // A campus of a multi-campus filer: the disclosure names the filer, the campus name comes with the figures.
+  const name = "Example College-Metropolitan Campus";
+  const disclosure = "Example College files one Common Data Set covering both campuses together.";
+  const comb = exampleSheetAndSignals({ name, combinedFilingNote: disclosure });
+  const body = clauseComposer(comb.sheet, comb.signals).replace(` ${disclosure}`, "");
+  it("passes when the disclosure names the filer and the first sentence with figures names the campus", () => {
+    expect(body.startsWith(name)).toBe(true);
+    const draft = `${disclosure} ${body}`;
+    expect(opensWithSchoolName(disclosure, name)).toBe(false);
+    expect(violationsOf(draft, comb.sheet)).toEqual([]);
+  });
+  it("still fails when neither the disclosure nor the first sentence with figures names the campus", () => {
+    const draft = `${disclosure} ${body.replace(name, "The campus")}`;
+    expect(violationsOf(draft, comb.sheet).map((v) => v.rule)).toContain("school_name_in_opening");
+  });
+  it("only an opening disclosure earns the second chance: a plain opener must name the school itself", () => {
+    const plain = exampleSheetAndSignals({ name });
+    const draft = `Example College has changed. ${clauseComposer(plain.sheet, plain.signals)}`;
+    expect(violationsOf(draft, plain.sheet).map((v) => v.rule)).toContain("school_name_in_opening");
+    // Without a combined_filing_note the same campus sentence is no disclosure either.
+    const noNote = `${disclosure} ${clauseComposer(plain.sheet, plain.signals)}`;
+    expect(violationsOf(noNote, plain.sheet).map((v) => v.rule)).toContain("school_name_in_opening");
+  });
+});
+
 describe("pr626-r2 hardening 2: direction words after a fact's last tag", () => {
   it("fails the review's 'went from ... to ... and declined' sentence", () => {
     fails("direction_matches_fact", swap(

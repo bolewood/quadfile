@@ -250,13 +250,19 @@ export function checkDraft(tagged: string, sheet: FactSheet, bounds: WordBounds 
   const sentences = splitSentences(tagged);
   const allTagged = new Set<string>();
 
-  if (!sentences.length || !opensWithSchoolName(stripTags(sentences[0]), sheet.name)) {
-    v("school_name_in_opening", sentences.length ? stripTags(sentences[0]) : "", `opening sentence does not name "${sheet.name}"`);
-  }
-
   // Combined-campus filers must say so; the disclosure carries no figures and a multi-campus cue.
   const isDisclosure = (plain: string) =>
     Boolean(sheet.combined_filing_note) && /\bcampus(?:es)?\b/i.test(plain) && MULTI_CAMPUS_CUE.test(plain) && FILING_CUE.test(plain) && !/\d/.test(plain);
+
+  // pr635-r3: prompt rule 14 lets the combined-campus disclosure open the paragraph, and it may name the
+  // filer ("Fairleigh Dickinson University") rather than the campus. Then the first sentence with figures
+  // may carry the school's own name instead. Any other opening must name the school itself.
+  const opener = sentences.length ? stripTags(sentences[0]) : "";
+  const firstFigures = sentences.length && isDisclosure(opener) ? sentences.find((s) => !isDisclosure(stripTags(s))) : undefined;
+  const named = opensWithSchoolName(opener, sheet.name) || (firstFigures != null && opensWithSchoolName(stripTags(firstFigures), sheet.name));
+  if (!sentences.length || !named) {
+    v("school_name_in_opening", opener, `opening sentence${firstFigures != null ? " (a campus disclosure) and the first sentence with figures do" : " does"} not name "${sheet.name}"`);
+  }
   if (sheet.combined_filing_note && !sentences.some((s) => isDisclosure(stripTags(s)))) {
     v("combined_filing_disclosure", "", "combined-campus filer without the campus disclosure");
   }
