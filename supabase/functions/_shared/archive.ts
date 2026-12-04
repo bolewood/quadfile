@@ -166,6 +166,25 @@ const ACTION_PRIORITY: ArchiveAction[] = [
 // year, if any. Called only when no row exists for the resolved year, so
 // every match is a second filing of one file. Lowest id wins so repeated
 // runs pick the same row.
+// Hosts whose download URLs are signed and expire within hours. A Dropbox
+// share link (`dl=1`) redirects to `<id>.dl.dropboxusercontent.com/cd/0/get/...`,
+// which stops working soon after, so the share link we requested is the
+// lasting address of the file.
+const EPHEMERAL_DOWNLOAD_HOST_SUFFIXES = [".dropboxusercontent.com"];
+
+export function provenanceUrl(requestedUrl: string, finalUrl: string): string {
+  let host: string;
+  try {
+    host = new URL(finalUrl).hostname.toLowerCase();
+  } catch {
+    return finalUrl;
+  }
+  const ephemeral = EPHEMERAL_DOWNLOAD_HOST_SUFFIXES.some((suffix) =>
+    host === suffix.slice(1) || host.endsWith(suffix)
+  );
+  return ephemeral ? requestedUrl : finalUrl;
+}
+
 export function pickSameFileDocument<T extends { id: string; cds_year: string }>(
   rows: T[],
   resolvedYear: string,
@@ -1041,8 +1060,9 @@ async function archiveOneCandidate(
 
   // Use the post-redirect URL when persisting provenance. A school may
   // rewrite its hint to a short CDN URL that 302s to the real file; we
-  // want to remember the final location, not the entry point.
-  const sourceUrl = finalUrl;
+  // want to remember the final location, not the entry point. Signed
+  // download hosts are the exception (see provenanceUrl).
+  const sourceUrl = provenanceUrl(resolved.url, finalUrl);
   const storagePath = buildSourcePath(
     school.school_id,
     resolved.cds_year,
