@@ -6,12 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exampleRows, exampleSheetAndSignals } from "./fixtures";
 import { stripTags } from "./checks";
 import { inputHash, type FactSheet } from "./fact_sheet";
-import { clauseComposer, SYSTEM_PROMPT } from "./writer";
-import { DEFAULT_JUDGE_MODEL, interpretDecisions, parseChatJudge, resolveJudgeMode, runJudge, JEV_QUESTIONS, type JudgeConfig } from "./judge";
+import { clauseComposer, LEGACY_SYSTEM_PROMPT, retryPrompt, SYSTEM_PROMPT } from "./writer";
+import { activeQuestions, ADDED_VALUE_QUESTION, CHAT_JUDGE_SYSTEM, chatJudgeSystem, DEFAULT_JUDGE_MODEL, interpretDecisions, parseChatJudge, resolveJudgeMode, runJudge, JEV_QUESTIONS, type JudgeConfig } from "./judge";
 import { Budget, BudgetExceededError, CHAT_COMPLETIONS_URL, createOpenRouterClient, DECISIONS_URL, OpenRouterError } from "./openrouter";
 import { processSchool, type ExistingState, type PipelineOptions } from "./pipeline";
 import { parseOptions, revalidateSchools, runInsights, type RunOptions } from "./run_insights";
 import type { Rest } from "../trends/trend-builder";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { adaptSpikeEntry, ARMS, blindOrder, formatAnswerKey, formatBlindRead, parseCompareArgs, runComparison, seededRandom, selectSchools, shuffle, type CompareOptions, type SpikeEntry } from "./compare_arms";
 
 beforeEach(() => {
   vi.stubGlobal("fetch", () => {
@@ -25,6 +28,12 @@ afterEach(() => vi.unstubAllGlobals());
 const { sheet, signals } = exampleSheetAndSignals();
 const GOOD = clauseComposer(sheet, signals);
 const BAD = GOOD.replace("down 7{admit_rate} points", "up 7{admit_rate} points");
+/** A differently built draft that passes every check (#634): leads with applications, connects the acceptance rate. */
+const ALT =
+  "Applications to Example College rose 34%{applicants} between fall 2022 and fall 2025, reaching 13,400{applicants}, as its acceptance rate fell 7{admit_rate} points to 24%{admit_rate} for fall 2025. " +
+  "Need-based aid recipients saw the average need-based grant climb from $40,000{need_grant} in 2022–23 to $45,000{need_grant} in 2025–26. " +
+  "The college's published sticker price went from $71,200{sticker_price} for 2022–23 to $79,800{sticker_price} for 2024–25 (IPEDS).";
+const TWIN = [{ school_id: "other-college", school_name: "Other College", text: GOOD.replace(/Example College/g, "Other College") }];
 
 type Call = { url: string; body: Record<string, any>; headers: Record<string, string> };
 
@@ -34,8 +43,9 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 const chatReply = (text: string, cost: number | null = 0.002) =>
   json({ model: "anthropic/claude-sonnet-4.5", choices: [{ message: { role: "assistant", content: text } }], usage: { prompt_tokens: 100, completion_tokens: 50, ...(cost == null ? {} : { cost }) } });
 
+/** Answers every question a judge may ask (the four, plus #634's added_value); a four-question judge ignores the fifth. */
 const jevAnswers = (choice = "pass", confidence = 0.95) =>
-  Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice, confidence, probabilities: { pass: confidence, fail: 1 - confidence } }]));
+  Object.fromEntries(Object.keys(activeQuestions({})).map((k) => [k, { choice, confidence, probabilities: { pass: confidence, fail: 1 - confidence } }]));
 const jevReply = (answers: Record<string, unknown> = jevAnswers(), extra: Record<string, unknown> = {}) =>
   json({ model: "typesafe/jev-latest", answers, usage: { cost: 0.0004 }, ...extra });
 
@@ -163,7 +173,7 @@ describe("judge", () => {
     expect(resolveJudgeMode("google/gemini-2.5-pro", "decisions")).toBe("decisions");
   });
 
-  it("Jev calls POST /api/alpha/decisions with state and the four choice questions, never /v1/chat/completions", async () => {
+  it("Jev calls POST /api/alpha/decisions with state and the five choice questions (#634 added_value), never /v1/chat/completions", async () => {
     const f = fakeFetch({ jev: () => jevReply() });
     const out = await runJudge(client(f.impl), JEV, sheet, "Example College admitted 24% of applicants.");
     expect(f.calls.map((c) => c.url)).toEqual(["https://openrouter.ai/api/alpha/decisions"]);
@@ -171,12 +181,44 @@ describe("judge", () => {
     expect(body.model).toBe("~typesafe/jev-latest");
     expect(typeof body.state).toBe("string");
     expect(JSON.parse(body.state).paragraph).toContain("Example College");
-    expect(Object.keys(body.questions).sort()).toEqual(["causal_or_motive", "prediction_or_verdict", "product_voice", "unsupported_claim"]);
+    expect(Object.keys(body.questions).sort()).toEqual(["added_value", "causal_or_motive", "prediction_or_verdict", "product_voice", "unsupported_claim"]);
+    expect(body.questions.added_value).toEqual(ADDED_VALUE_QUESTION);
     for (const q of Object.values(body.questions) as any[]) {
       expect(q.type).toBe("choice");
       expect(Object.keys(q.criteria).sort()).toEqual(["fail", "pass"]);
     }
     expect(out).toMatchObject({ kind: "jev_decisions", verdict: "pass", confidence: 0.95 });
+  });
+
+  it("#634: checkAddedValue false asks only the original four, and a missing added_value answer then flags nothing", async () => {
+    const f = fakeFetch({ jev: () => jevReply(Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass", confidence: 0.95 }]))) });
+    const out = await runJudge(client(f.impl), { ...JEV, checkAddedValue: false }, sheet, "Example College admitted 24% of applicants.");
+    expect(Object.keys(f.calls[0].body.questions).sort()).toEqual(["causal_or_motive", "prediction_or_verdict", "product_voice", "unsupported_claim"]);
+    expect(out).toMatchObject({ verdict: "pass", confidence: 0.95 });
+    // With the fifth question on, the same four answers leave added_value unanswered: flagged, never passed.
+    const four = Object.fromEntries(Object.keys(JEV_QUESTIONS).map((k) => [k, { choice: "pass", confidence: 0.95 }]));
+    const five = interpretDecisions({ answers: four, confidence: null, model: "j" }, 0.75, activeQuestions({ checkAddedValue: true }));
+    expect(five.verdict).toBe("flagged");
+    expect(five.notes).toContain("added_value: no answer from the judge");
+    expect(Object.keys(activeQuestions({}))).toHaveLength(5);
+    expect(Object.keys(activeQuestions({ checkAddedValue: false }))).toHaveLength(4);
+  });
+
+  it("#634: an added_value fail fails the draft, with the criterion as the retry note", () => {
+    const answers = { ...jevAnswers(), added_value: { choice: "fail", confidence: 0.9 } };
+    const r = interpretDecisions({ answers, confidence: null, model: "j" }, 0.75, activeQuestions({}));
+    expect(r.verdict).toBe("fail");
+    expect(r.notes).toContain(`added_value: ${ADDED_VALUE_QUESTION.criteria.fail}`);
+  });
+
+  it("#634: the chat judge prompt carries a fifth rule only when added_value is on; never an AI-detector rule", () => {
+    expect(CHAT_JUDGE_SYSTEM).toMatch(/^5\. added_value: /m);
+    expect(CHAT_JUDGE_SYSTEM).toContain("<one of the five names>");
+    expect(chatJudgeSystem(false)).not.toContain("added_value");
+    expect(chatJudgeSystem(false)).toContain("<one of the four names>");
+    for (const text of [CHAT_JUDGE_SYSTEM, ADDED_VALUE_QUESTION.instructions, ...Object.values(ADDED_VALUE_QUESTION.criteria)]) {
+      expect(text).not.toMatch(/\bhuman\b|\bAI\b|machine-written|detector/i);
+    }
   });
 
   it("fails on any 'fail' choice and flags any confidence below the minimum", () => {
@@ -278,7 +320,7 @@ describe("processSchool", () => {
     expect(r.bundle.insight).toMatchObject({
       writer_kind: "llm", judge_kind: "jev_decisions", judge_verdict: "pass", judge_confidence: 0.95,
       review_status: "pending", public_visible: false, paragraph_text: expect.not.stringContaining("{"), tagged_text: GOOD,
-      source_summary: "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23", updated_with_cds_year: "2025–26",
+      source_summary: "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23 (dollar figures in nominal dollars)", updated_with_cds_year: "2025–26",
     });
     expect(f.calls.map((c) => c.url)).toEqual([CHAT_COMPLETIONS_URL, DECISIONS_URL]);
   });
@@ -305,9 +347,9 @@ describe("processSchool", () => {
     expect(retry).toMatch(/judge: causal_or_motive: The paragraph gives a cause/);
   });
 
-  it("double failure falls back to Writer A, checked and judged, flagged for review", async () => {
+  it("with fallbackToClauseComposer, double failure falls back to Writer A, checked and judged, flagged for review", async () => {
     const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply() });
-    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state" }));
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state", fallbackToClauseComposer: true, maxRetries: 1 }));
     if (r.action !== "write") throw new Error(r.action);
     expect(r.bundle.insight).toMatchObject({ writer_kind: "clause_composer", writer_model: "clause_composer/v1", tagged_text: GOOD, judge_verdict: "pass", review_status: "pending", public_visible: false });
     expect(r.bundle.insight.flag_reasons).toContain("writer_fallback");
@@ -315,9 +357,9 @@ describe("processSchool", () => {
     expect(f.calls.map((c) => c.url)).toEqual([CHAT_COMPLETIONS_URL, CHAT_COMPLETIONS_URL, DECISIONS_URL]);
   });
 
-  it("writer errors also fall back to Writer A", async () => {
+  it("with fallbackToClauseComposer, writer errors also fall back to Writer A", async () => {
     const f = fakeFetch({ writer: () => json({ error: "no such model" }, 404), jev: () => jevReply() });
-    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl)));
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { fallbackToClauseComposer: true }));
     if (r.action !== "write") throw new Error(r.action);
     expect(r.bundle.insight.writer_kind).toBe("clause_composer");
     expect(r.bundle.insight.flag_reasons).toEqual(expect.arrayContaining(["writer_fallback", "writer_error"]));
@@ -325,7 +367,7 @@ describe("processSchool", () => {
 
   it("a Writer A draft the judge fails is stored as failed, hidden", async () => {
     const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply(jevAnswers("fail", 0.99)) });
-    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state" }));
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state", fallbackToClauseComposer: true }));
     if (r.action !== "write") throw new Error(r.action);
     expect(r.bundle.insight).toMatchObject({ writer_kind: "clause_composer", judge_verdict: "fail", review_status: "failed", public_visible: false });
   });
@@ -355,21 +397,22 @@ describe("processSchool", () => {
     if (mid.action !== "write") throw new Error(mid.action);
     expect(mid.bundle.insight.public_visible).toBe(false);
 
-    // A near-copy of another school's paragraph is not distinct: review.
-    const copy = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), {
-      mode: "steady-state",
-      existingParagraphs: [{ school_id: "other-college", school_name: "Other College", text: GOOD.replace(/Example College/g, "Other College") }],
-    }));
+    // A near-copy of another school's paragraph is not distinct: with the retry trigger off, it waits for review.
+    const twin = [{ school_id: "other-college", school_name: "Other College", text: GOOD.replace(/Example College/g, "Other College") }];
+    const copy = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state", existingParagraphs: twin, retryOnDistinctness: false }));
     if (copy.action !== "write") throw new Error(copy.action);
     expect(copy.bundle.insight.flag_reasons).toContain("not_distinct");
     expect(copy.bundle.insight.public_visible).toBe(false);
+    // With it on (the default), a draft that stays a near-copy through every rewrite ships no paragraph (#634).
+    const kept = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state", existingParagraphs: twin }));
+    expect(kept).toMatchObject({ action: "fact_sheet_only", reason: expect.stringMatching(/after 3 attempts \(last: not distinct from other-college\)/) });
   });
 
   it("a very large one-step move is flagged and kept out of the paragraph", async () => {
     const rows = exampleRows().map((r) => (r.metric_key === "avg_need_grant" && r.year_start === 2025 ? { ...r, value_numeric: 90000 } : r));
     const big = exampleSheetAndSignals({ rows });
     const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply(jevAnswers("pass", 0.99)) });
-    const r = await processSchool(big.sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state" }));
+    const r = await processSchool(big.sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state", fallbackToClauseComposer: true }));
     if (r.action !== "write") throw new Error(r.action);
     expect(r.bundle.insight.flag_reasons).toContain("large_change_review");
     expect(r.bundle.insight.tagged_text).not.toContain("{need_grant}");
@@ -401,6 +444,125 @@ describe("processSchool", () => {
     const levels = exampleSheetAndSignals({ rows: exampleRows().filter((r) => r.source === "scorecard") });
     const r = await processSchool(levels.sheet, NEW, opts(null));
     expect(r.action).toBe("fact_sheet_only");
+  });
+});
+
+describe("processSchool: #634 retry loop", () => {
+  it("default live run: three failed attempts ship no paragraph (no Writer A boilerplate), with every attempt kept", async () => {
+    const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply() });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl)));
+    if (r.action !== "fact_sheet_only") throw new Error(r.action);
+    expect(r.bundle.insight).toBeNull();
+    expect(r.bundle.fact_sheet.school_id).toBe("example-college");
+    expect(r.reason).toMatch(/^writer failed checks, judge or distinctness after 3 attempts \(last: checks: direction_matches_fact\)$/);
+    expect(r.attempts).toHaveLength(3);
+    expect(r.attempts!.every((a) => a.writer_kind === "llm")).toBe(true);
+    // Three writer calls; the failing drafts never reach the judge.
+    expect(f.calls.map((c) => c.url)).toEqual([CHAT_COMPLETIONS_URL, CHAT_COMPLETIONS_URL, CHAT_COMPLETIONS_URL]);
+    // Each rewrite answers the draft before it.
+    const writes = f.calls.map((c) => c.body.messages);
+    expect(writes[0]).toHaveLength(2);
+    expect(writes[2].at(-2)).toEqual({ role: "assistant", content: BAD });
+  });
+
+  it("the attempt cap follows maxRetries (0: one attempt), and a judge fail on every try also ships nothing", async () => {
+    const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply() });
+    const one = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { maxRetries: 0 }));
+    expect(one).toMatchObject({ action: "fact_sheet_only", attempts: [expect.anything()] });
+    const g = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply({ ...jevAnswers(), added_value: { choice: "fail", confidence: 0.9 } }) });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(g.impl)));
+    expect(r).toMatchObject({ action: "fact_sheet_only", reason: expect.stringContaining("(last: judge: added_value)") });
+    expect(g.calls.filter((c) => c.url === DECISIONS_URL)).toHaveLength(3);
+    // The rewrite is told what the judge said.
+    expect(g.calls.filter((c) => c.url === CHAT_COMPLETIONS_URL)[1].body.messages.at(-1).content).toMatch(/judge: added_value: Mechanically restates/);
+  });
+
+  it("a draft that is not distinct is rewritten with the colliding phrases, and the distinct rewrite ships", async () => {
+    let n = 0;
+    const f = fakeFetch({ writer: () => chatReply(++n === 1 ? GOOD : ALT), jev: () => jevReply() });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { existingParagraphs: TWIN }));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.attempts).toHaveLength(2);
+    expect(r.attempts[0].distinctness).toMatchObject({ distinct: false, nearest_school_id: "other-college" });
+    expect(r.attempts[0].distinctness!.shared_skeletons.length).toBeGreaterThan(0);
+    const retry = f.calls.filter((c) => c.url === CHAT_COMPLETIONS_URL)[1].body.messages.at(-1).content as string;
+    expect(retry).toMatch(/too similar to another school's paragraph: word overlap 1 is above 0\.4; avoid these phrases/);
+    expect(retry).toContain(`"${r.attempts[0].distinctness!.shared_trigrams[0]}"`);
+    expect(retry).toMatch(/repeat another paragraph's sentence pattern/);
+    expect(retry).toMatch(/built differently from those phrases/);
+    expect(r.bundle.insight).toMatchObject({ writer_kind: "llm", tagged_text: ALT, flag_reasons: [] });
+    expect(r.distinctness).toMatchObject({ distinct: true });
+    expect((r.bundle.insight.judge_details as any).attempts.map((a: any) => a.distinct)).toEqual([false, true]);
+  });
+
+  it("a flagged (low-confidence) judge verdict is not retried: it is kept and flagged for review", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.5)) });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl)));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.attempts).toHaveLength(1);
+    expect(r.bundle.insight.flag_reasons).toContain("judge_low_confidence");
+  });
+
+  it("systemPrompt and wordBounds reach the writer and the checks (compare_arms.ts Arm A)", async () => {
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { systemPrompt: LEGACY_SYSTEM_PROMPT }));
+    expect(f.calls[0].body.messages[0]).toEqual({ role: "system", content: LEGACY_SYSTEM_PROMPT });
+    const g = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    const r = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(g.impl), { wordBounds: { min: 200, max: 300 }, maxRetries: 0 }));
+    expect(r).toMatchObject({ action: "fact_sheet_only", reason: expect.stringContaining("(last: checks: length)") });
+  });
+
+  it("--no-llm still writes Writer A (offline preview), never a fact-sheet-only result for a narratable sheet", async () => {
+    const r = await processSchool(sheet, NEW, opts(null, { existingParagraphs: TWIN }));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.insight.writer_kind).toBe("clause_composer");
+    // Writer A is never retried; a near-copy is only flagged.
+    expect(r.bundle.insight.flag_reasons).toContain("not_distinct");
+    expect(r.attempts).toHaveLength(1);
+  });
+
+  it("retryPrompt lists check violations, judge notes and distinctness notes together", () => {
+    const text = retryPrompt([{ rule: "length", sentence: "", detail: "130 words" }], ["product_voice: hype"], ["word overlap 0.5 is above 0.4; avoid these phrases: \"a b c\""]);
+    expect(text).toContain("- length: 130 words");
+    expect(text).toContain("- judge: product_voice: hype");
+    expect(text).toContain("- too similar to another school's paragraph: word overlap 0.5");
+    expect(retryPrompt([], ["x"])).not.toMatch(/built differently/);
+  });
+});
+
+describe("#634 style prompt", () => {
+  const rule = (prompt: string, n: number) => prompt.split("\n").find((line) => line.startsWith(`${n}. `)) ?? "";
+  it("keeps the shipped prompt verbatim as LEGACY_SYSTEM_PROMPT", () => {
+    expect(LEGACY_SYSTEM_PROMPT).toMatch(/^You write one short paragraph/);
+    expect(LEGACY_SYSTEM_PROMPT).toContain("Write 60 to 120 words");
+    expect(LEGACY_SYSTEM_PROMPT).toContain("Cover the share of applicants admitted when the fact sheet has a change for it");
+    expect(rule(LEGACY_SYSTEM_PROMPT, 5)).toBe('5. Any dollar trend says "nominal dollars".');
+    expect(LEGACY_SYSTEM_PROMPT).not.toBe(SYSTEM_PROMPT);
+  });
+  it("asks for 45 to 110 words led by the top signal, searched words, connected moves, short names", () => {
+    expect(SYSTEM_PROMPT).toContain("Write 45 to 110 words");
+    expect(SYSTEM_PROMPT).toContain("Lead with the first ranked signal");
+    expect(SYSTEM_PROMPT).toContain("do not force the acceptance rate first");
+    expect(SYSTEM_PROMPT).toMatch(/"acceptance rate", "applications"/);
+    expect(SYSTEM_PROMPT).toMatch(/connect them in one sentence/);
+    expect(SYSTEM_PROMPT).toMatch(/without saying one caused the other/);
+    expect(rule(SYSTEM_PROMPT, 17)).toMatch(/natural short name or "the university" \/ "the college"/);
+    expect(rule(SYSTEM_PROMPT, 18)).toMatch(/same years as the lead signal/);
+    expect(rule(SYSTEM_PROMPT, 19)).toMatch(/"rose steadily" or "fell steadily"/);
+  });
+  it("moves nominal dollars to the source line, relaxes the grant wording, bans stock attribution", () => {
+    expect(rule(SYSTEM_PROMPT, 5)).toMatch(/^5\. Do not write "nominal dollars" or "in nominal dollars" in the paragraph/);
+    expect(rule(SYSTEM_PROMPT, 5)).toMatch(/Never call a dollar figure inflation-adjusted, real or constant/);
+    expect(rule(SYSTEM_PROMPT, 6)).toMatch(/never write "per the Common Data Set for \.\.\."/);
+    expect(rule(SYSTEM_PROMPT, 8)).toMatch(/"need-based aid recipients"/);
+    expect(rule(SYSTEM_PROMPT, 8)).toMatch(/never shares a sentence with sticker price/);
+  });
+  it("keeps exact figures (rule 7 still bans approximate fractions) and the other hard rules", () => {
+    expect(rule(SYSTEM_PROMPT, 7)).toMatch(/No approximate fractions or ratios \("about a third", "one in seven"/);
+    expect(rule(SYSTEM_PROMPT, 1)).toBe(rule(LEGACY_SYSTEM_PROMPT, 1));
+    expect(rule(SYSTEM_PROMPT, 2)).toBe(rule(LEGACY_SYSTEM_PROMPT, 2));
+    for (const n of [9, 10, 11, 12, 13, 14, 15, 16]) expect(rule(SYSTEM_PROMPT, n), String(n)).toBe(rule(LEGACY_SYSTEM_PROMPT, n));
+    expect(SYSTEM_PROMPT).not.toMatch(/\bhuman\b/i);
   });
 });
 
@@ -511,6 +673,20 @@ describe("runInsights", () => {
     expect(parseOptions(["--writer-model", "openai/gpt-5"], { INSIGHT_WRITER_MODEL: "x/y", INSIGHT_JUDGE_MODEL: "google/gemini-2.5-flash" }))
       .toMatchObject({ writerModel: "openai/gpt-5", judgeModel: "google/gemini-2.5-flash" });
     expect(() => parseOptions(["--mode", "live"], {})).toThrow(/--mode/);
+    // #634: up to two rewrites, and no Writer A on a live run unless asked.
+    expect(parseOptions([], {})).toMatchObject({ maxRetries: 2, writerAFallback: false });
+    expect(parseOptions(["--max-retries", "1", "--writer-a-fallback"], {})).toMatchObject({ maxRetries: 1, writerAFallback: true });
+  });
+
+  it("#634: a school whose writer never passed counts as no paragraph, and its attempts still count", async () => {
+    const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply() });
+    const report = await runInsights(baseOptions({ delayMs: 0 }), { rest: fakeRest().rest, client: client(f.impl), budget: null });
+    expect(report.summary).toMatchObject({ fact_sheet_only: 1, written_drafts: 0, no_paragraph_after_retries: 1, writer_fallbacks: 0, llm_attempts: 3, llm_first_tries: 1, llm_first_try_pass: 0, llm_first_try_pass_rate: 0 });
+    expect(report.results[0]).toMatchObject({ action: "fact_sheet_only", attempts: 3, reason: expect.stringMatching(/after 3 attempts/) });
+    // --writer-a-fallback restores Writer A.
+    const g = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply() });
+    const withA = await runInsights(baseOptions({ delayMs: 0, writerAFallback: true }), { rest: fakeRest().rest, client: client(g.impl), budget: null });
+    expect(withA.summary).toMatchObject({ written_drafts: 1, writer_fallbacks: 1, no_paragraph_after_retries: 0 });
   });
 
   it("--apply in launch-hidden writes the bundle hidden through the RPC", async () => {
@@ -627,5 +803,122 @@ describe("runInsights", () => {
     expect(r).toEqual({ enabled: true, sent: 2, errors: 0 });
     expect(calls).toEqual([{ url: "https://www.quadfile.org/api/revalidate", body: "{\"school_ids\":[\"a\",\"b\"]}", auth: "Bearer s" }]);
     expect(await revalidateSchools(["a"], {}, impl)).toEqual({ enabled: false, sent: 0, errors: 0 });
+  });
+});
+
+// ---------------------------------------------------------------- #634 compare_arms.ts (offline)
+
+describe("compare_arms (#634 blind A/B/C harness, offline)", () => {
+  const spikePath = resolve(__dirname, "spike/out/factsheets.json");
+  const spike = JSON.parse(readFileSync(spikePath, "utf8")).schools as SpikeEntry[];
+
+  it("adapts the spike's 20 sheets into production fact sheets: source line, CDS year, no documents", () => {
+    const schools = spike.map(adaptSpikeEntry);
+    expect(schools).toHaveLength(20);
+    const harvard = schools.find((s) => s.sheet.school_id === "harvard")!;
+    expect(harvard.sheet).toMatchObject({ name: "Harvard University", control: "private", source_document_ids: [], updated_with_cds_year: "2025–26" });
+    expect(harvard.sheet.source_summary).toMatch(/^Based on CDS 2022–23 to 2025–26, IPEDS .*\(dollar figures in nominal dollars\)$/);
+    expect(harvard.sheet).not.toHaveProperty("c1_years");
+    expect(harvard.signals[0].fact_id).toBe(harvard.spike_signals[0].fact_id);
+    for (const s of schools) {
+      expect(s.sheet.facts.length, s.sheet.school_id).toBeGreaterThan(0);
+      expect(s.signals.length, s.sheet.school_id).toBeGreaterThan(0);
+    }
+    expect(selectSchools(schools, ["duke", "harvard"], null).map((s) => s.sheet.school_id)).toEqual(["harvard", "duke"]);
+    expect(selectSchools(schools, null, 3)).toHaveLength(3);
+    expect(() => selectSchools(schools, ["nope"], null)).toThrow(/not in the fact sheets: nope/);
+  });
+
+  it("arm settings follow the #634 design", () => {
+    expect(ARMS.a).toMatchObject({ name: "current", systemPrompt: LEGACY_SYSTEM_PROMPT, maxRetries: 1, checkAddedValue: false, retryOnDistinctness: false, fallbackToClauseComposer: true, wordBounds: { min: 60, max: 120 } });
+    expect(ARMS.b).toMatchObject({ name: "style", systemPrompt: SYSTEM_PROMPT, maxRetries: 1, checkAddedValue: false, retryOnDistinctness: false, fallbackToClauseComposer: false });
+    expect(ARMS.c).toMatchObject({ name: "style_loop", systemPrompt: SYSTEM_PROMPT, maxRetries: 2, checkAddedValue: true, retryOnDistinctness: true, fallbackToClauseComposer: false });
+    expect(parseCompareArgs([], {})).toMatchObject({ arms: ["a", "b", "c"], maxCalls: 180, maxUsd: 2.5, seed: 634, outDir: "scratch/insights/compare-634", schools: null, limit: null, escalateJudge: null });
+    expect(parseCompareArgs(["--arms", "c,a", "--seed", "7", "--limit", "5", "--escalate-judge", "google/gemini-2.5-pro"], {})).toMatchObject({ arms: ["c", "a"], seed: 7, limit: 5, escalateJudge: "google/gemini-2.5-pro" });
+    expect(() => parseCompareArgs(["--arms", "a,d"], {})).toThrow(/--arms/);
+  });
+
+  it("the blind order is a seeded permutation per school: same seed, same order; another seed, another order", () => {
+    const ids = spike.map((e) => e.sheet.school_id);
+    const one = blindOrder(ids, ["a", "b", "c"], 634);
+    expect(blindOrder(ids, ["a", "b", "c"], 634)).toEqual(one);
+    for (const id of ids) expect([...one[id]].sort()).toEqual(["a", "b", "c"]);
+    expect(Object.values(one).map((o) => o.join(""))).not.toEqual(Object.values(blindOrder(ids, ["a", "b", "c"], 635)).map((o) => o.join("")));
+    // Over 20 schools no arm always sits in the same slot.
+    for (const arm of ["a", "b", "c"]) expect(new Set(Object.values(one).map((o) => o.indexOf(arm as "a"))).size).toBeGreaterThan(1);
+    const rand = seededRandom(1);
+    const xs = [1, 2, 3, 4, 5];
+    expect(shuffle(xs, rand).sort()).toEqual(xs);
+    expect(xs).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  /** Two schools from the fixture; the writer answers each with Writer A's draft under that school's name. */
+  function twoSchools() {
+    const a = exampleSheetAndSignals();
+    const b = exampleSheetAndSignals({ schoolId: "beta-college", name: "Beta College" });
+    return [a, b].map((x) => ({ archetype: `fixture ${x.sheet.name}`, sheet: x.sheet, signals: x.signals, spike_signals: x.signals }));
+  }
+  function namedFetch() {
+    const calls: Call[] = [];
+    const impl = (async (url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      calls.push({ url: String(url), body, headers: {} });
+      if (String(url) === DECISIONS_URL) return jevReply();
+      const name = /"school": "([^"]+)"/.exec(body.messages[1].content)![1];
+      return chatReply(GOOD.replace(/Example College/g, name));
+    }) as unknown as typeof fetch;
+    return { calls, impl };
+  }
+  const compareOpts = (over: Partial<CompareOptions> = {}): CompareOptions => ({
+    arms: ["a", "b", "c"], seed: 634, writerModel: "anthropic/claude-sonnet-4.5", judgeModel: "~typesafe/jev-latest", escalateJudge: null,
+    minJudgeConfidence: 0.75, maxCalls: 180, maxUsd: 2.5, factsheets: "spike/out/factsheets.json", ...over,
+  });
+
+  it("runs every arm per school, keeps a corpus per arm, and the loop arm refuses a near-copy", async () => {
+    const f = namedFetch();
+    const b = budget(100, 5);
+    const r = await runComparison(twoSchools(), compareOpts(), { client: client(f.impl, b), budget: b, now: () => new Date("2026-12-04T00:00:00Z") });
+    expect(r.stopped_by_budget).toBeNull();
+    // A and B ship both schools; C ships the first and refuses Beta's near-copy of it after three attempts.
+    expect(r.metrics.a).toMatchObject({ schools_run: 2, shipped: 2, shipped_llm: 2, no_paragraph: 0, writer_a_fallbacks: 0, first_try_pass: 2, first_try_pass_rate: 1 });
+    expect(r.metrics.b).toMatchObject({ schools_run: 2, shipped: 2, no_paragraph: 0 });
+    expect(r.metrics.c).toMatchObject({ schools_run: 2, shipped: 1, no_paragraph: 1, no_paragraph_share: 0.5, failure_reasons: { "not distinct from example-college": 1 } });
+    expect(r.metrics.a.corpus).toMatchObject({ paragraphs: 2, pairs: 1, max_trigram_jaccard: 1, mean_trigram_jaccard: 1, max_shared_skeleton_share: 1, not_distinct_paragraphs: 2 });
+    expect(r.metrics.c.corpus).toMatchObject({ paragraphs: 1, pairs: 0, max_trigram_jaccard: null });
+    // Calls: A and B make writer + judge per school (2 each); C makes 2 for the first school and 6 for the second.
+    expect([r.metrics.a.calls, r.metrics.b.calls, r.metrics.c.calls]).toEqual([4, 4, 8]);
+    expect(r.budget).toMatchObject({ calls: 16 });
+    // Arm A sends the legacy prompt; C asks Jev five questions, A and B four.
+    const judged = f.calls.filter((c) => c.url === DECISIONS_URL).map((c) => Object.keys(c.body.questions).length);
+    expect(new Set(judged)).toEqual(new Set([4, 5]));
+    expect(f.calls.some((c) => c.body.messages?.[0]?.content === LEGACY_SYSTEM_PROMPT)).toBe(true);
+    expect(r.schools[1].drafts.c.attempts.map((a) => a.outcome)).toEqual(Array(3).fill("not distinct from example-college"));
+
+    const blind = formatBlindRead(r);
+    expect(blind).toContain("## 2. Beta College");
+    expect(blind).toContain("**Option 3**");
+    expect(blind).toContain("_(no paragraph shipped)_");
+    expect(blind).toContain("Source line: Based on CDS 2022–23 to 2025–26");
+    expect(blind).not.toMatch(/\bArm [ABC]\b|\bcurrent\b|style_loop|\bstyle\b|clause_composer|\bllm\b|judge|legacy/i);
+    const key = formatAnswerKey(r);
+    expect(key).toContain("| Arm C (style_loop) | 2 | 8 |");
+    expect(key).toMatch(/scored at that prompt's own 60–120 words/);
+    expect(key).toContain("- Arm C (style_loop): not distinct from example-college 1");
+    // The key maps every option of every school to its arm, in the blind order.
+    for (const s of r.schools) for (const [k, arm] of s.options.entries()) expect(key).toContain(`| Option ${k + 1} | Arm ${arm.toUpperCase()} (`);
+  });
+
+  it("a budget stop still produces the files, with what it did not reach marked not run", async () => {
+    const f = namedFetch();
+    const b = budget(5, 5);
+    const r = await runComparison(twoSchools(), compareOpts(), { client: client(f.impl, b), budget: b });
+    expect(r.stopped_by_budget).toMatch(/call cap/);
+    const statuses = r.schools.flatMap((s) => Object.values(s.drafts).map((d) => d.status));
+    expect(statuses.filter((x) => x === "not_run").length).toBeGreaterThan(0);
+    expect(statuses.filter((x) => x === "ran").length).toBeGreaterThan(0);
+    expect(formatBlindRead(r)).toContain("_(not run: the budget ran out first)_");
+    expect(formatAnswerKey(r)).toContain("**Stopped by budget:**");
+    // School 2 starts with arm B (the run order rotates), so the stop does not always starve the same arm.
+    expect(Object.keys(r.schools[1].drafts)[0]).toBe("b");
   });
 });

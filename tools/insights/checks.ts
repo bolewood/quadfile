@@ -19,18 +19,22 @@ import type { Fact, FactSheet } from "./fact_sheet.ts";
 export type Violation = { rule: string; sentence: string; detail: string };
 export type CheckResult = { pass: boolean; violations: Violation[]; words: number; text: string };
 
+/** #634: 45 to 115 words; two or three strong signals beat a padded fourth. Writer A trims to the same bound. */
+export const MIN_WORDS = 45;
+export const MAX_WORDS = 115;
+
 export const RULES = {
-  length: "60 to 120 words",
+  length: `${MIN_WORDS} to ${MAX_WORDS} words`,
   number_matches_fact: "every number is tagged and matches its fact, in the fact's unit",
   rate_change_in_points: "rate changes in points; % change only for counts and dollars",
   label_matches_fact: "the metric named in the sentence matches the tagged fact",
   year_in_fact_range: "every year printed belongs to a tagged fact in the sentence",
   monotonic_words: "'each year', 'every year', 'steadily' only when the fact is monotonic",
-  dollar_basis: "dollar trends say nominal or inflation-adjusted",
+  dollar_basis: "dollar figures never claim inflation adjustment (the source line states nominal dollars once, #634)",
   source_has_years: "every source mention carries its own year range",
   no_cross_source_joiner: "no 'over the same years' / 'meanwhile' joining sources with different spans",
   no_approximate_fractions: "no approximate fractions",
-  need_grant_recipients: "need-based grant names who receives it and is never in a sticker-price sentence",
+  need_grant_recipients: "need-based grant names who receives it (need-based aid recipients) and is never in a sticker-price sentence",
   scorecard_release_and_caveat: "Scorecard figures name the release and the federal-aid caveat; level only",
   banned_terms: "no banned product-voice terms or causal claims",
   unknown_fact: "tags name a fact in the sheet",
@@ -40,6 +44,7 @@ export const RULES = {
   combined_filing_disclosure: "a combined-campus filer says its CDS covers more than one campus",
   school_name_in_opening: "the opening sentence names the school",
   value_year_membership: "a printed value belongs to a year printed for the same fact",
+  stock_phrases: "no stock attribution ('per the Common Data Set for', 'according to the Common Data Set for'); #634",
 } as const;
 
 export type Rule = keyof typeof RULES;
@@ -47,7 +52,8 @@ export type Rule = keyof typeof RULES;
 /** Plain-English patterns that name each fact's metric. */
 export const LABEL_PATTERNS: Record<string, RegExp> = {
   admit_rate: /\badmit(?:ted|s)?\b.*\bapplicants?\b|\bapplicants?\b.*\badmit(?:ted)?\b|acceptance rate/i,
-  enrolled_share: /\badmitted students?\b.*\benrolled\b|\benrolled\b.*\badmitted\b/i,
+  // "share of admitted students who enrolled", "admitted students enrolled", "enrolled ... of those admitted"; never "yield" (banned).
+  enrolled_share: /\badmitted students?\b.*\benroll(?:ed|ing)\b|\benroll(?:ed|ing)\b.*\badmitted\b/i,
   applicants: /\bappli(?:cations|cants)\b/i,
   sat_submit: /\bSAT\b/,
   act_submit: /\bACT\b/,
@@ -66,6 +72,12 @@ const SOURCE_MENTION = /\b(Common Data Set|IPEDS|College Scorecard|Scorecard|fed
 const MONOTONIC_WORDS = /\b(each year|every year|steadily|year after year|consistently|continuously|year over year)\b/i;
 const JOINERS = /\b(over the same (?:years|period|span|time)|meanwhile|at the same time|during the same (?:years|period)|in that time|over that period|in the same years)\b/i;
 const FRACTIONS = /\b(?:a|one|two|three)[- ](?:third|quarter|half|fifth|tenth)s?\b|\bhalf\b|(?<![\d,.$])\d{1,2} (?:in|out of) \d{1,3}\b(?![\d,])|\b(?:one|two|three|four|five|six|seven|eight|nine) (?:in|out of) (?:ten|five|four|three|\d+)\b|\b(?:majority|minority)\b|\b(?:doubled|tripled|halved)\b/i;
+/** #634: stock attributions the source line under the paragraph makes redundant. */
+const STOCK_PHRASES = /\b(?:per|according to) the Common Data Set for\b/i;
+/** #634: every dollar figure is nominal; a claim of adjustment is false. */
+const FALSE_DOLLAR_BASIS = /\b(?:inflation[- ]adjusted|adjusted for inflation|real dollars|constant dollars|in real terms)\b/i;
+/** #634: who receives the average need-based grant. */
+const NEED_GRANT_RECIPIENTS = /\breceiv(?:e|es|ed|ing) (?:need-based (?:aid|financial aid)|financial aid)\b|\bneed-based (?:aid|financial aid) recipients?\b|\brecipients? of need-based (?:aid|financial aid)\b|\bstudents with (?:financial )?need\b/i;
 const BANNED = /\b(yield|draw rate|carnegie|struggling|elite|because|in response to|due to|as a result|thanks to)\b/i;
 const TREND_WORDS = /\b(rose|risen|fell|fallen|increased?|decreased?|grew|grown|dropped|climbed|declined|up|down)\b/i;
 /** pr626-r2 #4: a disclosure must say more than one campus is covered. */
@@ -214,13 +226,16 @@ export function opensWithSchoolName(firstSentence: string, name: string): boolea
   return nameKey(firstSentence).includes(nameKey(name));
 }
 
-export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
+export type WordBounds = { min: number; max: number };
+
+/** `bounds` overrides the length rule only (compare_arms.ts scores the legacy prompt against its own 60–120). */
+export function checkDraft(tagged: string, sheet: FactSheet, bounds: WordBounds = { min: MIN_WORDS, max: MAX_WORDS }): CheckResult {
   const facts = new Map(sheet.facts.map((f) => [f.id, f]));
   const violations: Violation[] = [];
   const v = (rule: Rule, sentence: string, detail: string) => violations.push({ rule, sentence, detail });
   const text = stripTags(tagged).replace(/\s+/g, " ").trim();
   const words = text.split(" ").filter(Boolean).length;
-  if (words < 60 || words > 120) v("length", "", `${words} words`);
+  if (words < bounds.min || words > bounds.max) v("length", "", `${words} words`);
 
   const sentences = splitSentences(tagged);
   const allTagged = new Set<string>();
@@ -327,12 +342,9 @@ export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
       }
     }
 
-    const dollarFacts = taggedFacts.filter((f) => f.unit === "dollars" && !f.level_only);
-    const dollarTrend = dollarFacts.length > 0 && (
-      dollarFacts.some((f) => f.change && (raw.includes(`${f.change.display}{${f.id}}`) || (f.change.absoluteDisplay != null && raw.includes(`${f.change.absoluteDisplay}{${f.id}}`)))) ||
-      (raw.match(/\$\d/g) ?? []).length + (raw.match(/\d%\{/g) ?? []).length >= 2 ||
-      (TREND_WORDS.test(plain) && yearSpans.length >= 2));
-    if (dollarTrend && !/\b(nominal|inflation-adjusted)\b/i.test(plain)) v("dollar_basis", plain, "dollar trend without nominal or inflation-adjusted");
+    // #634: the source line under the paragraph says "nominal dollars" once, so a sentence need not.
+    // Every figure is nominal, so any claim of inflation adjustment is false.
+    if (FALSE_DOLLAR_BASIS.test(plain)) v("dollar_basis", plain, `"${plain.match(FALSE_DOLLAR_BASIS)![0]}" but every dollar figure is nominal`);
 
     checkDirectionAndEndpoints(raw, plain, taggedFacts, v);
     checkValueYearMembership(raw, plain, taggedFacts, printedYears, v);
@@ -341,7 +353,7 @@ export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
     if (FRACTIONS.test(plain)) v("no_approximate_fractions", plain, `"${plain.match(FRACTIONS)![0]}"`);
 
     if (taggedFacts.some((f) => f.id === "need_grant")) {
-      if (!/\breceiv(?:e|es|ed|ing) need-based (?:aid|financial aid)\b/i.test(plain)) v("need_grant_recipients", plain, "need-based grant without 'receiving need-based aid'");
+      if (!NEED_GRANT_RECIPIENTS.test(plain)) v("need_grant_recipients", plain, "need-based grant without naming who receives it (for example 'need-based aid recipients')");
     }
     if (/need-based grant/i.test(plain) && (/\bsticker price\b|cost of attendance/i.test(plain) || taggedFacts.some((f) => f.id.startsWith("sticker_price")))) {
       v("need_grant_recipients", plain, "need-based grant in the same sentence as sticker price");
@@ -358,6 +370,7 @@ export function checkDraft(tagged: string, sheet: FactSheet): CheckResult {
 
     if (BANNED.test(plain)) v("banned_terms", plain, `"${plain.match(BANNED)![0]}"`);
     if (plain.includes("—")) v("banned_terms", plain, "em dash (web/VOICE.md)");
+    if (STOCK_PHRASES.test(plain)) v("stock_phrases", plain, `"${plain.match(STOCK_PHRASES)![0]}"`);
   }
 
   const spans = new Set([...allTagged].map((t) => facts.get(t)).filter(Boolean).map((f) => `${f!.source}:${f!.year_range}`));

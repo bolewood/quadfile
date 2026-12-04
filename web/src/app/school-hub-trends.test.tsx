@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   scorecard: null as unknown,
   federalFacts: [] as unknown[],
   insight: null as unknown,
+  acceptanceServed: false,
 }));
 
 const latestFacts: SchoolYearFacts = {
@@ -74,7 +75,7 @@ vi.mock("@/lib/queries", () => ({
 }));
 
 vi.mock("@/lib/acceptance-history-data", () => ({
-  fetchAcceptancePageServed: vi.fn(async () => false),
+  fetchAcceptancePageServed: vi.fn(async () => mocks.acceptanceServed),
   fetchEarlyDecisionPageServed: vi.fn(async () => false),
   fetchGpaPageServed: vi.fn(async () => false),
   gatedYearFacts: vi.fn(async (facts: SchoolYearFacts | null) => facts),
@@ -162,6 +163,7 @@ describe("school hub with PRD 041 band and charts", () => {
     mocks.scorecard = null;
     mocks.federalFacts = [];
     mocks.insight = null;
+    mocks.acceptanceServed = false;
   });
 
   it("falls back to the existing hub inputs when the trend table has no rows", async () => {
@@ -246,6 +248,27 @@ describe("school hub with PRD 041 band and charts", () => {
     expect(html.indexOf('class="cd-archive-lead__utility"')).toBeGreaterThan(sources);
     expect(html.slice(lead, paragraph)).not.toContain("</div>");
     expect(paragraph).toBeLessThan(html.indexOf('data-testid="metric-band"'));
+  });
+
+  it("#634: links the paragraph's acceptance rate when the page is served, and adds the disclosure to the source line", async () => {
+    mocks.insight = {
+      school_id: "example-college",
+      paragraph_text: "Applications to Example College rose 34% while its acceptance rate fell 7 points to 24% for fall 2025.",
+      source_summary: "Based on CDS 2022–23 to 2025–26",
+      updated_with_cds_year: "2025–26",
+      published_at: "2026-12-04T00:00:00Z",
+      public_visible: true,
+    };
+    const paragraphOf = (html: string) => {
+      const at = html.indexOf('data-testid="school-insight"');
+      return html.slice(at, html.indexOf("</p>", at));
+    };
+    const plain = await renderHub();
+    expect(paragraphOf(plain)).not.toContain("<a ");
+    expect(plain).toContain("Based on CDS 2022–23 to 2025–26. Generated from these figures and checked against them.</p>");
+    mocks.acceptanceServed = true;
+    const linked = paragraphOf(await renderHub());
+    expect(linked).toContain('while its <a href="/schools/example-college/acceptance-rate">acceptance rate</a> fell 7 points');
   });
 
   it("never shows the summary paragraph for an administrative unit", async () => {

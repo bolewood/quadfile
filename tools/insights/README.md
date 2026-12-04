@@ -13,11 +13,14 @@ school_trend_years (gated rows only)
   → fact_sheet.ts   facts, changes, flags, peer z, ranked signals, input_hash
   → same hash as stored? skip: no model calls
   → writer.ts       Writer B: LLM on OpenRouter Chat Completions
-  → checks.ts       20 deterministic rules on the tagged draft
-  → judge.ts        TypeSafe Jev (Decisions API) or a chat judge
-  → failed? one retry with the exact violations and judge notes
-  → failed again? Writer A (deterministic clause composer), checked and judged
+  → checks.ts       21 deterministic rules on the tagged draft
+  → judge.ts        TypeSafe Jev (Decisions API) or a chat judge; five questions
+                    with #634's added_value
   → distinctness.ts sentence-skeleton and trigram overlap with stored paragraphs
+  → failed any of them? rewrite with the exact violations, judge notes and
+    colliding phrases, up to --max-retries 2 (three attempts in all)
+  → none passed? no paragraph (fact sheet only); Writer A (deterministic
+    clause composer) only with --writer-a-fallback or in --no-llm previews
   → pipeline.ts     flags, review_status, public_visible
   → run_insights.ts replace_school_insight_bundle() (only with --apply)
   → review.py       list / show / approve / edit / suppress
@@ -32,13 +35,14 @@ is kept unchanged as the record; its outputs double as a regression set in
 | File | Role |
 | --- | --- |
 | `fact_sheet.ts` | Fact sheet and signal ranking from **passing** `school_trend_years` rows, through `web/src/lib/trend-years.ts` `trendSeries()`. Never re-reads a CDS cell or recomputes a C1, B22, C9 or H2 gate. Fall 2022 onward (D4); Scorecard levels have no floor. Selectivity band checks the newest IPEDS `open_admissions_policy` year first. `inputHash()` is SHA-256 over key-sorted JSON of what the writer sees (no peer z-scores, so other schools' refreshes do not regenerate this one). |
-| `checks.ts` | The spike's 18 rules plus four hardenings from the PR #626 round 2 review: `school_name_in_opening`, direction words after a fact's last tag (to the next clause boundary), `value_year_membership` (a single endpoint next to the wrong year), and a multi-campus cue for the combined-filing disclosure. |
-| `distinctness.ts` | Flags a draft whose sentence skeletons or word trigrams mostly match another stored paragraph (`not_distinct`; blocks auto-publish). |
+| `checks.ts` | The spike's 18 rules plus four hardenings from the PR #626 round 2 review: `school_name_in_opening`, direction words after a fact's last tag (to the next clause boundary), `value_year_membership` (a single endpoint next to the wrong year), and a multi-campus cue for the combined-filing disclosure. #634: 45 to 115 words; `dollar_basis` fails only a false inflation-adjusted, real or constant-dollar claim (the source line says "nominal dollars" once); `need_grant_recipients` accepts natural recipient wording; `stock_phrases` fails "per/according to the Common Data Set for". Approximate fractions stay banned. |
+| `distinctness.ts` | A draft whose sentence skeletons or word trigrams mostly match another paragraph (trigram Jaccard over 0.40, or over half its sentence skeletons) is rewritten, and the rewrite is told which phrases and patterns collided. A Writer A draft only carries `not_distinct` (blocks auto-publish). |
 | `openrouter.ts` | Native `fetch` client: Chat Completions and Decisions, retry on 408/429/5xx (honours `Retry-After`), one shared budget. |
 | `writer.ts` | Writer B prompt and call; Writer A clause composer. |
 | `judge.ts` | Jev Decisions questions and verdict rules; chat judge with defensive JSON parsing; optional escalation. |
 | `pipeline.ts` | The per-school flow above. Pure: the client and stored state are passed in. |
 | `run_insights.ts` | The worker CLI: reads, peers, budget, `--apply`, revalidation, JSON report in `scratch/insights/`. |
+| `compare_arms.ts` | #634 blind A/B/C comparison on the spike's 20 fact sheets: Arm A the prompt as of 06fce655, Arm B the style rewrite, Arm C the rewrite plus the added_value and distinctness loop. Writes `results.json`, `blind-read.md` (no arm labels, seeded order) and `answer-key.md` to `scratch/insights/compare-634/`. No database reads or writes. |
 | `check_text.ts` | Runs `checks.ts` on one paragraph (used by `review.py edit`). |
 | `review.py` | Operator CLI, standard library only. |
 
@@ -140,9 +144,8 @@ loses its old paragraph until the new draft is approved (or auto-published):
 an old paragraph would contradict the new band and charts.
 
 **Costs and caps.** Each school costs one writer call and one judge call when
-the first draft passes, up to five calls (two writer, two judge, one judge on
-Writer A) when it does not, plus one escalation call per borderline Jev
-verdict. One budget covers all of them: `--max-calls` (default 40) and
+the first draft passes, up to six calls (three writer, three judge) when it
+does not, plus one escalation call per borderline Jev verdict. One budget covers all of them: `--max-calls` (default 40) and
 `--max-usd` (default $2). A response without `usage.cost` is charged
 `--fallback-usd-per-call` (default $0.05), which is also assumed before each
 call, and the report counts those estimated calls. When a cap is reached the run
@@ -151,7 +154,8 @@ reports how many schools were not processed, and exits 1. A default dry run
 therefore spends at most $2 and 40 calls; `--no-llm` spends nothing.
 
 **Did it work?** The summary line counts judge verdicts, judge and writer call
-errors, Writer A fallbacks and the LLM first-try pass rate (PRD target 85%): a
+errors, Writer A fallbacks, schools left with no paragraph after every rewrite
+failed (`no_paragraph_after_retries`) and the LLM first-try pass rate (PRD target 85%): a
 first try counts only when its checks pass and the judge says `pass`; a flagged
 (low-confidence or errored) or skipped judge is not a pass. Any
 judge or writer call error prints `MODEL CALL ERRORS` and exits 1: affected
@@ -163,6 +167,24 @@ need every school), then `institution_directory`, `scorecard_summary`
 (Carnegie) and `ipeds_facts` (`open_admissions_policy`) in chunks of 100,
 spaced `--delay-ms` apart (default 500; the production database is small).
 `--no-peers` with `--schools` reads only those schools.
+
+### Blind comparison (#634)
+
+Runs the three writer setups on the spike's 20 cohort fact sheets, school by
+school (the arm order rotates), within one budget. Each arm keeps its own
+corpus, so its distinctness figures compare its own paragraphs. A budget stop
+still writes all three files, with what it did not reach marked not run.
+
+```sh
+cd "$(git rev-parse --show-toplevel)"
+node --env-file=.env --import ./tools/trends/register-ts.mjs tools/insights/compare_arms.ts \
+  --max-calls 180 --max-usd 2.50 --seed 634
+```
+
+Flags: `--schools a,b`, `--limit N`, `--arms a,b,c`, `--writer-model`,
+`--judge-model`, `--escalate-judge`, `--out-dir` (default
+`scratch/insights/compare-634`). Read `blind-read.md` before opening
+`answer-key.md`.
 
 ## Review (`review.py`)
 
@@ -222,6 +244,7 @@ each client a recording mock, so it proves:
 - low confidence flags a draft;
 - non-Jev slugs use the chat judge;
 - `429` is retried and the call and dollar caps hold;
-- Writer A takes over after two failures;
+- three failed attempts ship no paragraph, and Writer A takes over only when asked;
+- a draft that is not distinct is rewritten with the colliding phrases;
 - an unchanged hash makes zero calls;
 - `launch-hidden` never publishes.

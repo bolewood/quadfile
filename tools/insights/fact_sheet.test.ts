@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { attachPeers, buildFactSheet, canonicalJson, peerSchool, rankSignals, selectivityBand } from "./fact_sheet";
+import { attachPeers, buildFactSheet, canonicalJson, INSIGHT_PIPELINE_VERSION, peerSchool, rankSignals, selectivityBand, sourceSummary } from "./fact_sheet";
 import { exampleInput, exampleRows, exampleSheet, peerSet, row } from "./fixtures";
-import { checkDistinctness, skeleton } from "./distinctness";
+import { checkDistinctness, distinctnessNotes, MAX_COLLISION_EXAMPLES, MAX_TRIGRAM_JACCARD, skeleton } from "./distinctness";
 
 describe("buildFactSheet reads gated school_trend_years rows only", () => {
   const sheet = exampleSheet();
@@ -40,9 +40,29 @@ describe("buildFactSheet reads gated school_trend_years rows only", () => {
 
   it("records source documents, a source summary and the CDS year it was updated with", () => {
     expect(sheet.source_document_ids).toContain("00000000-0000-0000-0000-000000002025");
-    expect(sheet.source_summary).toBe("Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23");
+    expect(sheet.source_summary).toBe("Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23 (dollar figures in nominal dollars)");
     expect(sheet.updated_with_cds_year).toBe("2025–26");
     expect(sheet.ranges).toEqual({ sat: { year: "fall 2025", display: "1310–1490" }, act: { year: "fall 2025", display: "28–33" } });
+  });
+
+  it("#634: the source line says nominal dollars once, only when a dollar trend is on the sheet", () => {
+    expect(INSIGHT_PIPELINE_VERSION).toBe("2026-12-04.2");
+    const noDollars = sheet.facts.filter((f) => f.unit !== "dollars");
+    expect(sourceSummary(noDollars)).toBe("Based on CDS 2022–23 to 2025–26");
+    // Scorecard's net price is a level, not a trend: no nominal note for it alone.
+    const levelDollars = sheet.facts.filter((f) => f.unit !== "dollars" || f.level_only);
+    expect(levelDollars.some((f) => f.unit === "dollars")).toBe(true);
+    expect(sourceSummary(levelDollars)).not.toContain("nominal");
+    const grantOnly = sheet.facts.filter((f) => f.id === "need_grant");
+    expect(sourceSummary(grantOnly)).toBe("Based on CDS 2022–23 to 2025–26 (dollar figures in nominal dollars)");
+    expect(sheet.source_summary.match(/nominal/g)).toHaveLength(1);
+  });
+
+  it("#634: keeps a 2022–23 series whole even when C1 starts later", () => {
+    const rows = exampleRows().filter((r) => !(["admit_rate", "applicants", "enrolled_share"].includes(r.metric_key) && r.year_start === 2022));
+    const s = buildFactSheet(exampleInput({ rows }));
+    expect(s.facts.find((f) => f.id === "admit_rate")!.series[0].label).toBe("fall 2023");
+    expect(s.facts.find((f) => f.id === "sticker_price")!.series[0].label).toBe("2022–23");
   });
 });
 
@@ -117,11 +137,40 @@ describe("distinctness", () => {
     const filler = "Graduates of this school report broad satisfaction with advising, housing, dining, internships, athletics, clubs, libraries, laboratories, studios, theaters and many other services offered across the residential campus and its surrounding neighborhoods every single semester.";
     // Two of three sentence skeletons copied (share fails), but diluted trigrams.
     const share = { school_id: "share", school_name: "Share College", text: `${[s1, s2].join(" ").replace("Example College", "Share College")} ${filler} ${filler.replace(/s\b/g, "")}` };
-    // Reworded throughout: more shared trigrams than `share`, but under both limits.
-    const jac = { school_id: "jac", school_name: "Jac College", text: draft.replace("Example College", "Jac College").replace("admitted", "accepted").replace("published sticker price rose", "listed sticker price climbed").replace("receiving need-based aid got", "with need-based aid received") };
+    // Reworded throughout: more shared trigrams than `share`, but under both limits (0.389 against #634's 0.40).
+    const jac = { school_id: "jac", school_name: "Jac College", text: draft.replace("Example College", "Jac College").replace("admitted", "accepted").replace("of applicants for fall 2025, down", "of its applicants in fall 2025, a drop of").replace("published sticker price rose", "listed sticker price climbed").replace("receiving need-based aid got", "with need-based aid received") };
     expect(checkDistinctness(draft, "Example College", [jac]).distinct).toBe(true);
     const both = checkDistinctness(draft, "Example College", [jac, share]);
     expect(both).toMatchObject({ distinct: false, nearest_school_id: "share" });
     expect(both.max_trigram_jaccard).toBeGreaterThan(checkDistinctness(draft, "Example College", [share]).max_trigram_jaccard);
+  });
+
+  it("#634: trigram overlap above 0.40 fails (0.6 let it through), and the result names what collided", () => {
+    expect(MAX_TRIGRAM_JACCARD).toBe(0.4);
+    // The pr628-r1 rewording before #634: 0.548, distinct under 0.6, not under 0.40.
+    const reworded = { school_id: "jac", school_name: "Jac College", text: a.replace("Example College", "Jac College").replace("admitted", "accepted").replace("published sticker price rose", "listed sticker price climbed") };
+    const r = checkDistinctness(a, "Example College", [reworded]);
+    expect(r.max_trigram_jaccard).toBeGreaterThan(0.4);
+    expect(r.max_trigram_jaccard).toBeLessThanOrEqual(0.6);
+    expect(r.distinct).toBe(false);
+    expect(r.shared_trigrams.length).toBeGreaterThan(0);
+    expect(r.shared_trigrams.length).toBeLessThanOrEqual(MAX_COLLISION_EXAMPLES);
+    expect(r.shared_trigrams).toContain("of applicants for");
+    // Wordier trigrams come first: an all-mask trigram ("# y #") tells a writer nothing.
+    expect(r.shared_trigrams[0].split(" ").some((w) => !["s", "y", "#"].includes(w))).toBe(true);
+    const notes = distinctnessNotes(r);
+    expect(notes[0]).toMatch(/word overlap 0\.\d+ is above 0\.4; avoid these phrases/);
+    expect(notes[0]).toContain('"of applicants for"');
+    expect(notes.at(-1)).toMatch(/rose steadily/);
+  });
+
+  it("#634: a copied sentence pattern is reported as a skeleton, and a distinct draft gets no notes", () => {
+    const twin = { school_id: "other", school_name: "Other College", text: a.replace("Example College", "Other College").replace("24%", "40%") };
+    const r = checkDistinctness(a, "Example College", [twin]);
+    expect(r.shared_skeletons).toContain("s admitted # of applicants for fall y down # points from # for fall y common data set");
+    expect(distinctnessNotes(r).join(" ")).toMatch(/100% of sentences repeat another paragraph's sentence pattern/);
+    const none = checkDistinctness(a, "Example College", []);
+    expect(none).toMatchObject({ distinct: true, compared: 0, shared_trigrams: [], shared_skeletons: [] });
+    expect(distinctnessNotes(none)).toEqual([]);
   });
 });

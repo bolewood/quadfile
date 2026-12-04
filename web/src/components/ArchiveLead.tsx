@@ -23,7 +23,33 @@ function Part({ part }: { part: LeadPart }) {
 export type ArchiveLeadInsight = {
   paragraph: string;
   sourceSummary?: string | null;
+  /** #634: the school's acceptance-rate page, linked from the paragraph's first "acceptance rate". */
+  acceptanceRateHref?: string | null;
 };
+
+/** #634: the one-line generation disclosure that follows the source summary. */
+export const INSIGHT_DISCLOSURE = "Generated from these figures and checked against them.";
+
+/**
+ * Link the first case-insensitive occurrence of `phrase`, keeping the
+ * paragraph's own capitalization ("Acceptance rate" at a sentence start).
+ */
+export function linkFirstPhraseInsensitive(text: string, phrase: string, href: string | null | undefined): LeadPart[] {
+  const at = href ? text.toLowerCase().indexOf(phrase.toLowerCase()) : -1;
+  if (!href || at < 0) return [{ type: "text", text }];
+  const parts: LeadPart[] = [];
+  if (at > 0) parts.push({ type: "text", text: text.slice(0, at) });
+  parts.push({ type: "link", href, text: text.slice(at, at + phrase.length) });
+  const rest = text.slice(at + phrase.length);
+  if (rest) parts.push({ type: "text", text: rest });
+  return parts;
+}
+
+/** "Based on CDS 2022–23 to 2025–26" → "Based on CDS 2022–23 to 2025–26. Generated from …"; no double period. */
+export function insightSourceLine(sourceSummary: string | null | undefined): string {
+  const summary = sourceSummary?.trim().replace(/\.+$/, "") ?? "";
+  return summary ? `${summary}. ${INSIGHT_DISCLOSURE}` : INSIGHT_DISCLOSURE;
+}
 
 function Parts({ parts }: { parts: LeadPart[] }) {
   return (
@@ -52,7 +78,7 @@ export function ArchiveLead({
   showHeading?: boolean;
 }) {
   const paragraph = insight?.paragraph?.trim() || null;
-  const sourceSummary = paragraph ? insight?.sourceSummary?.trim() || null : null;
+  const sourceLine = paragraph ? insightSourceLine(insight?.sourceSummary) : null;
   if (!lead && !paragraph) return null;
   const utility = lead?.utility ?? [];
   return (
@@ -60,10 +86,14 @@ export function ArchiveLead({
       {lead && showHeading && (
         <h2 className="cd-archive-lead__heading">{lead.heading}</h2>
       )}
-      {paragraph && <p data-testid="school-insight">{paragraph}</p>}
-      {sourceSummary && (
+      {paragraph && (
+        <p data-testid="school-insight">
+          <Parts parts={linkFirstPhraseInsensitive(paragraph, "acceptance rate", insight?.acceptanceRateHref)} />
+        </p>
+      )}
+      {sourceLine && (
         <p className="cd-archive-lead__meta" data-testid="school-insight-sources">
-          {sourceSummary}
+          {sourceLine}
         </p>
       )}
       {lead?.paragraphs.map((parts, i) => (

@@ -26,7 +26,7 @@ import {
  * Bump when the fact sheet, signal ranking, prompt or checks change in a way
  * that should regenerate every paragraph. Part of the input hash.
  */
-export const INSIGHT_PIPELINE_VERSION = "2026-12-04.1";
+export const INSIGHT_PIPELINE_VERSION = "2026-12-04.2";
 
 /** D4: A. Trends start at fall 2022 (2022–23); never anchor on fall 2021. */
 export const WINDOW_START = TREND_DEFAULT_MIN_YEAR_START;
@@ -120,7 +120,7 @@ export type FactSheet = {
   ranges: { sat: { year: string; display: string } | null; act: { year: string; display: string } | null };
   /** Every school_trend_years source_document_id the sheet read (ADR 0008 takedown trigger). */
   source_document_ids: string[];
-  /** "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23". */
+  /** "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23 (dollar figures in nominal dollars)". */
   source_summary: string;
   /** Newest CDS year on the sheet ("2025–26"), or null when the sheet has no CDS fact. */
   updated_with_cds_year: string | null;
@@ -276,7 +276,7 @@ function span(labels: string[]): string {
   return sorted.length === 1 ? sorted[0] : `${sorted[0]} to ${sorted[sorted.length - 1]}`;
 }
 
-/** "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23". */
+/** "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23 (dollar figures in nominal dollars)". */
 export function sourceSummary(facts: readonly Fact[]): string {
   const parts: string[] = [];
   for (const [source, name] of [["cds", "CDS"], ["ipeds", "IPEDS"], ["scorecard", "College Scorecard"]] as const) {
@@ -285,7 +285,9 @@ export function sourceSummary(facts: readonly Fact[]): string {
   }
   if (parts.length === 0) return "Based on no published facts";
   const list = parts.length <= 2 ? parts.join(" and ") : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
-  return `Based on ${list}`;
+  // #634: the paragraph no longer says "in nominal dollars" mid-sentence; the source line says it once.
+  const nominal = facts.some((f) => f.unit === "dollars" && !f.level_only) ? " (dollar figures in nominal dollars)" : "";
+  return `Based on ${list}${nominal}`;
 }
 
 export function buildFactSheet(input: FactSheetInput): FactSheet {

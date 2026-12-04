@@ -3,19 +3,26 @@
 // in, so tests drive it with a mocked fetch and no database.
 //
 //   fact sheet + signals → input_hash → same hash as stored? skip (no calls)
-//   → Writer B (LLM) → code checks → judge
-//   → failed? one retry with the exact check violations and judge notes
-//   → failed again? Writer A (clause composer) → code checks → judge
+//   → Writer B (LLM) → code checks → judge → distinctness (#634)
+//   → failed any of them? rewrite with the exact check violations, judge
+//     notes and colliding phrases, up to maxRetries times (default 2: three
+//     attempts in all)
+//   → none passed? live runs ship no paragraph (fact sheet only, #634);
+//     offline --no-llm runs, or fallbackToClauseComposer, use Writer A
+//     (clause composer) → code checks → judge
 //   → flags → hidden row (launch-hidden), or published row (steady-state, only
-//     a first-try-or-retry LLM draft that passed everything with no flag)
+//     an LLM draft that passed everything with no flag)
 
-import { checkDraft, stripTags, type CheckResult } from "./checks.ts";
-import { checkDistinctness, type DistinctnessResult, type ExistingParagraph } from "./distinctness.ts";
+import { checkDraft, stripTags, type CheckResult, type WordBounds } from "./checks.ts";
+import { checkDistinctness, distinctnessNotes, type DistinctnessResult, type ExistingParagraph } from "./distinctness.ts";
 import { hasNarratableTrend, inputHash, isHeldForReview, rankSignals, type FactSheet, type Signal } from "./fact_sheet.ts";
 import { runJudge, type JudgeConfig, type JudgeOutcome } from "./judge.ts";
 import { BudgetExceededError, type OpenRouterClient } from "./openrouter.ts";
-import { CLAUSE_COMPOSER_MODEL, clauseComposer, writeWithLlm } from "./writer.ts";
+import { CLAUSE_COMPOSER_MODEL, clauseComposer, SYSTEM_PROMPT, writeWithLlm } from "./writer.ts";
 import type { ReviewStatus, SchoolInsightRow, WriterKind } from "../../web/src/lib/school-insights.ts";
+
+/** #634: up to two rewrites, three LLM attempts in all. */
+export const DEFAULT_MAX_RETRIES = 2;
 
 export type RunMode = "launch-hidden" | "steady-state";
 
@@ -36,6 +43,20 @@ export type PipelineOptions = {
   existingParagraphs: readonly ExistingParagraph[];
   /** Regenerate even when the hash is unchanged. */
   force?: boolean;
+  /** Writer B's system prompt. Default SYSTEM_PROMPT (compare_arms.ts Arm A passes LEGACY_SYSTEM_PROMPT). */
+  systemPrompt?: string;
+  /** Rewrites after the first LLM attempt. Default 2 (three attempts in all). */
+  maxRetries?: number;
+  /** Rewrite a draft that is not distinct from the existing paragraphs. Default true. */
+  retryOnDistinctness?: boolean;
+  /**
+   * When no LLM attempt passes: true writes Writer A's clause-composer draft
+   * (flagged writer_fallback); false ships no paragraph (fact sheet only).
+   * Default: false with a model client (#634), true without one (--no-llm).
+   */
+  fallbackToClauseComposer?: boolean;
+  /** Override the length rule's word bounds (compare_arms.ts scores Arm A at its own 60–120). */
+  wordBounds?: WordBounds;
 };
 
 export type Attempt = {
@@ -45,6 +66,8 @@ export type Attempt = {
   checks: Pick<CheckResult, "pass" | "violations" | "words"> | null;
   judge: Pick<JudgeOutcome, "kind" | "model" | "verdict" | "confidence" | "notes"> | null;
   error: string | null;
+  /** Set when the draft was usable and distinctness was checked as a retry trigger (#634). */
+  distinctness?: DistinctnessResult | null;
 };
 
 export type InsightPayload = Omit<SchoolInsightRow, "generated_at" | "updated_at" | "published_at">;
@@ -56,7 +79,7 @@ export type Bundle = {
 
 export type SchoolResult =
   | { action: "skip_unchanged"; school_id: string; input_hash: string }
-  | { action: "fact_sheet_only"; school_id: string; input_hash: string; reason: string; bundle: Bundle }
+  | { action: "fact_sheet_only"; school_id: string; input_hash: string; reason: string; bundle: Bundle; attempts?: Attempt[] }
   | { action: "write"; school_id: string; input_hash: string; bundle: Bundle & { insight: InsightPayload }; attempts: Attempt[]; distinctness: DistinctnessResult };
 
 /** A draft is usable when the checks pass and the judge did not fail it (flagged means "review", not "wrong"). */
@@ -73,7 +96,15 @@ async function llmAttempt(opts: PipelineOptions, sheet: FactSheet, signals: Sign
   const attempt: Attempt = { writer_kind: "llm", writer_model: opts.writerModel, tagged: null, checks: null, judge: null, error: null };
   try {
     const draft = await writeWithLlm(opts.client!, opts.writerModel, sheet, signals,
-      previous?.tagged ? { tagged: previous.tagged, violations: previous.checks?.violations ?? [], judgeNotes: previous.judge?.notes ?? [] } : undefined);
+      previous?.tagged
+        ? {
+            tagged: previous.tagged,
+            violations: previous.checks?.violations ?? [],
+            judgeNotes: previous.judge?.notes ?? [],
+            distinctnessNotes: previous.distinctness ? distinctnessNotes(previous.distinctness) : [],
+          }
+        : undefined,
+      opts.systemPrompt ?? SYSTEM_PROMPT);
     attempt.tagged = draft.tagged;
     attempt.writer_model = draft.model;
   } catch (error) {
@@ -81,10 +112,19 @@ async function llmAttempt(opts: PipelineOptions, sheet: FactSheet, signals: Sign
     attempt.error = (error as Error).message.slice(0, 500);
     return attempt;
   }
-  const r = checkDraft(attempt.tagged, sheet);
+  const r = checkDraft(attempt.tagged, sheet, opts.wordBounds);
   attempt.checks = { pass: r.pass, violations: r.violations, words: r.words };
   await judgeDraft(opts, sheet, attempt);
   return attempt;
+}
+
+/** Why an attempt was not shipped, for the fact-sheet-only reason and compare_arms.ts. */
+export function attemptFailure(a: Attempt): string {
+  if (a.error) return `writer error: ${a.error}`;
+  if (!a.checks?.pass) return `checks: ${[...new Set(a.checks?.violations.map((v) => v.rule) ?? [])].join(", ")}`;
+  if (a.judge?.verdict === "fail") return `judge: ${a.judge.notes.map((n) => n.split(":")[0]).join(", ")}`;
+  if (a.distinctness && !a.distinctness.distinct) return `not distinct from ${a.distinctness.nearest_school_id}`;
+  return "passed";
 }
 
 export async function processSchool(sheet: FactSheet, existing: ExistingState, opts: PipelineOptions): Promise<SchoolResult> {
@@ -100,21 +140,40 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
 
   const attempts: Attempt[] = [];
   let chosen: Attempt | null = null;
+  const maxRetries = Math.max(0, Math.floor(opts.maxRetries ?? DEFAULT_MAX_RETRIES));
+  const retryOnDistinctness = opts.retryOnDistinctness ?? true;
+  const fallback = opts.fallbackToClauseComposer ?? !opts.client;
   if (opts.client) {
-    const first = await llmAttempt(opts, sheet, signals);
-    attempts.push(first);
-    if (usable(first)) chosen = first;
-    else {
-      const second = await llmAttempt(opts, sheet, signals, first.tagged ? first : undefined);
-      attempts.push(second);
-      if (usable(second)) chosen = second;
+    // The draft the next rewrite answers: the last one that produced text.
+    let previous: Attempt | undefined;
+    for (let i = 0; i <= maxRetries; i++) {
+      const a = await llmAttempt(opts, sheet, signals, previous);
+      attempts.push(a);
+      if (a.tagged) previous = a;
+      if (!usable(a)) continue;
+      if (retryOnDistinctness) {
+        a.distinctness = checkDistinctness(a.tagged ?? "", sheet.name, opts.existingParagraphs, school_id);
+        if (!a.distinctness.distinct) continue;
+      }
+      chosen = a;
+      break;
     }
   }
   const flags: string[] = [];
+  if (!chosen && !fallback) {
+    // #634: no templated boilerplate on a live run. The fact sheet still lands; the hub shows no paragraph.
+    const last = attempts[attempts.length - 1];
+    return {
+      action: "fact_sheet_only", school_id, input_hash: hash,
+      reason: `writer failed checks, judge or distinctness after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"} (last: ${last ? attemptFailure(last) : "no attempt"})`,
+      bundle: { fact_sheet: factSheet, insight: null },
+      attempts,
+    };
+  }
   if (!chosen) {
     // Writer A: the deterministic fallback, still checked and judged.
     const a: Attempt = { writer_kind: "clause_composer", writer_model: CLAUSE_COMPOSER_MODEL, tagged: clauseComposer(sheet, signals), checks: null, judge: null, error: null };
-    const r = checkDraft(a.tagged!, sheet);
+    const r = checkDraft(a.tagged!, sheet, opts.wordBounds);
     a.checks = { pass: r.pass, violations: r.violations, words: r.words };
     await judgeDraft(opts, sheet, a);
     attempts.push(a);
@@ -124,7 +183,7 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
 
   // Belt and braces: never store an empty paragraph (the table's text CHECK would reject it anyway).
   if (!stripTags(chosen.tagged ?? "").trim()) {
-    return { action: "fact_sheet_only", school_id, input_hash: hash, reason: "no writer produced a paragraph", bundle: { fact_sheet: factSheet, insight: null } };
+    return { action: "fact_sheet_only", school_id, input_hash: hash, reason: "no writer produced a paragraph", bundle: { fact_sheet: factSheet, insight: null }, attempts };
   }
 
   const judge = chosen.judge;
@@ -135,7 +194,7 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
   if (!judge || judge.verdict === "skipped") flags.push("judge_skipped");
   else if (judge.verdict === "flagged" || judge.confidence == null || judge.confidence < opts.judge.minConfidence) flags.push("judge_low_confidence");
   if (existing.insight?.review_status === "suppressed") flags.push("previously_suppressed");
-  const distinctness = checkDistinctness(chosen.tagged ?? "", sheet.name, opts.existingParagraphs, school_id);
+  const distinctness = chosen.distinctness ?? checkDistinctness(chosen.tagged ?? "", sheet.name, opts.existingParagraphs, school_id);
   if (!distinctness.distinct) flags.push("not_distinct");
 
   const failed = !checksPass || judge?.verdict === "fail";
@@ -164,6 +223,7 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
         writer_kind: a.writer_kind, writer_model: a.writer_model, checks_pass: a.checks?.pass ?? null,
         violations: a.checks?.violations.map((v) => `${v.rule}: ${v.detail}`) ?? [], judge_verdict: a.judge?.verdict ?? null,
         judge_notes: a.judge?.notes ?? [], error: a.error,
+        ...(a.distinctness ? { distinct: a.distinctness.distinct, max_trigram_jaccard: a.distinctness.max_trigram_jaccard, max_shared_skeleton_share: a.distinctness.max_shared_skeleton_share } : {}),
       })),
       distinctness,
     },

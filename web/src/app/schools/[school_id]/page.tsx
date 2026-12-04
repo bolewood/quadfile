@@ -443,7 +443,11 @@ export default async function SchoolDetailPage({ params }: {
               lead={schoolLead}
               insight={
                 shownInsight
-                  ? { paragraph: shownInsight.paragraph_text, sourceSummary: shownInsight.source_summary }
+                  ? {
+                      paragraph: shownInsight.paragraph_text,
+                      sourceSummary: shownInsight.source_summary,
+                      acceptanceRateHref: acceptancePageServed ? acceptanceRatePath(school_id) : null,
+                    }
                   : null
               }
               showHeading={false}
