@@ -143,6 +143,7 @@ export function writerA(sheet: FactSheet, signals: Signal[]): string {
 /** The first sentence always names the school. */
 export function namedOpener(sentence: string, name: string): string {
   if (sentence.startsWith(name)) return sentence;
-  if (/^(The|Applications|Students|First-year|Among) /.test(sentence)) return `At ${name}, ${sentence[0].toLowerCase()}${sentence.slice(1)}`;
-  return `For ${name}, ${sentence}`;
+  const the = /^University\b/.test(name) ? "the " : "";
+  if (/^(The|Applications|Students|First-year|Among) /.test(sentence)) return `At ${the}${name}, ${sentence[0].toLowerCase()}${sentence.slice(1)}`;
+  return `For ${the}${name}, ${sentence}`;
 }
