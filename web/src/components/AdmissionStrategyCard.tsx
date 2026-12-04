@@ -402,6 +402,27 @@ function FactorsBlock({ factors }: { factors: Factor[] }) {
   );
 }
 
+// The line that replaces the single-lane flow and an all-n/a wait-list panel
+// when a CDS year reports neither an Early Decision lane nor wait-list counts.
+// Applicants, admits and enrolled already sit in the key figures above; yield
+// does not, so it stays here.
+function CondensedNote({ school, waitListCountsMissing }: { school: AdmissionStrategySchool; waitListCountsMissing: boolean }) {
+  // Say what is missing, not whether the round exists: a school can offer ED
+  // and still leave its ED counts blank.
+  const ed = school.edOffered === true ? "Early Decision counts not reported" : "No Early Decision lane reported";
+  const waitList = waitListCountsMissing ? "wait list used, but counts not reported" : "no wait-list counts reported";
+  const parts = [`${ed}; ${waitList} in this CDS year.`];
+  if (school.yieldRate != null) parts.push(`Overall yield: ${pct(school.yieldRate)}.`);
+  return (
+    <p
+      data-testid="admission-strategy-condensed-note"
+      style={{ margin: "10px 0 0", color: "var(--ink-2)", fontSize: 14, lineHeight: 1.55, maxWidth: 680 }}
+    >
+      {parts.join(" ")}
+    </p>
+  );
+}
+
 export function AdmissionStrategyCard({
   school,
   sourceHref,
@@ -424,6 +445,17 @@ export function AdmissionStrategyCard({
       derived.waitListCountsMissing);
   const showAppFee = school.appFeeAmount != null || school.appFeeWaiverOffered != null;
   const showFlow = derived.hasEdFlow || derived.hasSingleApplicantFlow;
+  // No ED lane and no wait-list counts: the single-lane flow repeats the key
+  // figures and the wait-list panel would be all n/a, so both drop out.
+  const condensed =
+    !showEdSuppressed &&
+    !derived.hasEdFlow &&
+    derived.edAdmitRate == null &&
+    (!showWaitList || derived.waitListCountsMissing);
+  const hasDetailPanels =
+    factors.some((factor) => important(factor.value)) ||
+    showAppFee ||
+    interestIsRelevant(school.demonstratedInterestFactor);
   const edClassShareNote =
     school.enrolledFirstYear != null && school.edAdmitted != null
       ? `${maybeCount(school.edAdmitted)} ED admits / ${maybeCount(school.enrolledFirstYear)} enrolled first-years`
@@ -488,6 +520,32 @@ export function AdmissionStrategyCard({
   const titleId = `${sectionId}-title`;
   const flowTitleId = `${sectionId}-flow-title`;
 
+  if (condensed && !hasDetailPanels) {
+    return (
+      <section
+        className="admission-strategy-card rule-2"
+        aria-labelledby={titleId}
+        data-testid="admission-strategy-compact"
+      >
+        <div id={titleId} className="meta">
+          § Admission rounds
+        </div>
+        <RoundLine school={school} />
+        <CondensedNote school={school} waitListCountsMissing={derived.waitListCountsMissing} />
+        <div className="admission-strategy-card__source card-source-actions rule mono">
+          <span>§ SOURCE: COMMON DATA SET {school.cdsYear} · §C.21 §C.22 §C.2</span>
+          {sourceHref ? (
+            <span>
+              <a href={sourceHref} target="_blank" rel={externalLinkRel(sourceHref)}>
+                ARCHIVED SOURCE →
+              </a>
+            </span>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="admission-strategy-card rule-2" aria-labelledby={titleId}>
       <div className="meta">§ Admission rounds</div>
@@ -498,6 +556,9 @@ export function AdmissionStrategyCard({
               How the class gets assembled.
             </h2>
             <RoundLine school={school} />
+            {condensed && (
+              <CondensedNote school={school} waitListCountsMissing={derived.waitListCountsMissing} />
+            )}
           </div>
         </div>
 
@@ -507,7 +568,7 @@ export function AdmissionStrategyCard({
           </div>
         )}
 
-        {(showFlow || derived.edAdmitRate != null) && (
+        {!condensed && (showFlow || derived.edAdmitRate != null) && (
           <div className="admission-strategy-model">
             {derived.edAdmitRate != null && (
               <div className="admission-strategy-insights">
@@ -580,7 +641,7 @@ export function AdmissionStrategyCard({
         )}
 
         <div className="admission-strategy-grid">
-          {showWaitList && (
+          {showWaitList && !condensed && (
             <WaitListView
               accepted={school.waitListAccepted}
               admitted={school.waitListAdmitted}

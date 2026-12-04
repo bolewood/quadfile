@@ -9,14 +9,83 @@ type FactGroup = {
 export function FederalBaselineTable({
   facts,
   compact = false,
+  collapsible = false,
 }: {
   facts: SchoolFactUnifiedRow[];
   compact?: boolean;
+  /** Closed-by-default disclosure for the tables (CDS hubs). The tables stay in
+   * the server-rendered HTML; only the header shows until the reader opens it. */
+  collapsible?: boolean;
 }) {
   if (facts.length === 0) return null;
 
   const groups = groupFacts(facts);
   const releaseLabel = releaseSummary(facts);
+
+  const tables = (
+    <>
+        {groups.map((group) => (
+          <div key={group.name} style={{ marginTop: 24 }}>
+            <h3
+              className="meta"
+              style={{
+                margin: "0 0 8px",
+                color: "var(--ink)",
+                letterSpacing: "0.06em",
+              }}
+            >
+              {group.name}
+            </h3>
+            <div
+              className="cd-reconstructed"
+              style={{
+                border: "1px solid var(--rule)",
+                borderRadius: 8,
+                overflow: "hidden",
+              }}
+            >
+              <div
+                className="cd-reconstructed__table-wrap"
+                tabIndex={0}
+                aria-label={`${group.name} IPEDS baseline facts table. Scroll horizontally to read all columns.`}
+                style={{ overflowX: "auto" }}
+              >
+              <table className="cd-reconstructed__table" style={{ width: "100%", minWidth: 660, borderCollapse: "collapse", fontSize: 14 }}>
+                <caption className="sr-only">{group.name} IPEDS baseline facts</caption>
+                <thead>
+                  <tr className="meta" style={{ textAlign: "left", borderBottom: "1px solid var(--rule-strong)" }}>
+                    <th style={{ padding: "9px 12px", width: "42%" }}>Fact</th>
+                    <th style={{ padding: "9px 12px", width: "18%" }}>Value</th>
+                    <th style={{ padding: "9px 12px", width: "40%" }}>Source</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {group.facts.map((fact) => (
+                    <tr key={`${fact.field_key}-${fact.source_table}-${fact.source_variable}`} className="rule">
+                      <th scope="row" style={{ padding: "11px 12px", textAlign: "left", fontWeight: 500 }}>
+                        {fact.field_label}
+                        {fact.population && (
+                          <div className="meta" style={{ marginTop: 3, lineHeight: 1.35 }}>
+                            {fact.population}
+                          </div>
+                        )}
+                      </th>
+                      <td className="nums" style={{ padding: "11px 12px", whiteSpace: "nowrap" }}>
+                        {formatFactValue(fact)}
+                      </td>
+                      <td style={{ padding: "11px 12px" }}>
+                        <SourceCell fact={fact} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </div>
+            </div>
+          </div>
+        ))}
+    </>
+  );
 
   return (
     <section style={{ marginTop: compact ? 36 : 52 }} aria-labelledby="federal-baseline-heading">
@@ -56,66 +125,28 @@ export function FederalBaselineTable({
         )}
       </div>
 
-      {groups.map((group) => (
-        <div key={group.name} style={{ marginTop: 24 }}>
-          <h3
-            className="meta"
+      {collapsible ? (
+        <details data-testid="federal-baseline-details">
+          <summary
+            className="mono"
             style={{
-              margin: "0 0 8px",
-              color: "var(--ink)",
+              cursor: "pointer",
+              padding: "10px 0",
+              borderTop: "1px dashed var(--rule)",
+              borderBottom: "1px dashed var(--rule)",
+              color: "var(--ink-2)",
+              fontSize: 11,
               letterSpacing: "0.06em",
+              textTransform: "uppercase",
             }}
           >
-            {group.name}
-          </h3>
-          <div
-            className="cd-reconstructed"
-            style={{
-              border: "1px solid var(--rule)",
-              borderRadius: 8,
-              overflow: "hidden",
-            }}
-          >
-            <div
-              className="cd-reconstructed__table-wrap"
-              tabIndex={0}
-              aria-label={`${group.name} IPEDS baseline facts table. Scroll horizontally to read all columns.`}
-              style={{ overflowX: "auto" }}
-            >
-            <table className="cd-reconstructed__table" style={{ width: "100%", minWidth: 660, borderCollapse: "collapse", fontSize: 14 }}>
-              <caption className="sr-only">{group.name} IPEDS baseline facts</caption>
-              <thead>
-                <tr className="meta" style={{ textAlign: "left", borderBottom: "1px solid var(--rule-strong)" }}>
-                  <th style={{ padding: "9px 12px", width: "42%" }}>Fact</th>
-                  <th style={{ padding: "9px 12px", width: "18%" }}>Value</th>
-                  <th style={{ padding: "9px 12px", width: "40%" }}>Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {group.facts.map((fact) => (
-                  <tr key={`${fact.field_key}-${fact.source_table}-${fact.source_variable}`} className="rule">
-                    <th scope="row" style={{ padding: "11px 12px", textAlign: "left", fontWeight: 500 }}>
-                      {fact.field_label}
-                      {fact.population && (
-                        <div className="meta" style={{ marginTop: 3, lineHeight: 1.35 }}>
-                          {fact.population}
-                        </div>
-                      )}
-                    </th>
-                    <td className="nums" style={{ padding: "11px 12px", whiteSpace: "nowrap" }}>
-                      {formatFactValue(fact)}
-                    </td>
-                    <td style={{ padding: "11px 12px" }}>
-                      <SourceCell fact={fact} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </div>
-          </div>
-        </div>
-      ))}
+            {`Show federal baseline (${facts.length} IPEDS fact${facts.length === 1 ? "" : "s"}${releaseLabel ? ` · ${releaseLabel}` : ""})`}
+          </summary>
+          {tables}
+        </details>
+      ) : (
+        tables
+      )}
     </section>
   );
 }

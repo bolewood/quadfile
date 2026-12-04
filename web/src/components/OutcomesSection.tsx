@@ -1,7 +1,8 @@
 import type { ScorecardSummary, FsaNonpaymentCurrent } from "@/lib/types";
 import { formatPercent } from "@/lib/format";
-import { OutcomesBand } from "./OutcomesBand";
-import { NetPriceByIncome } from "./NetPriceByIncome";
+import type { BandCellKey } from "@/lib/metric-band";
+import { OutcomesBand, outcomesBandCards } from "./OutcomesBand";
+import { NetPriceByIncome, hasNetPriceByIncome } from "./NetPriceByIncome";
 import { EarningsDistribution } from "./EarningsDistribution";
 
 function SmallKpi({ label, value }: { label: string; value: string }) {
@@ -26,12 +27,17 @@ type Stat = { label: string; value: string };
 // 4-cell headline band, earnings spread, net-price-by-income widget, and
 // the completion / retention strip. Every grid filters out null fields so
 // the section shrinks gracefully for schools with partial Scorecard data.
+// `omitBandKeys` names the metric-band cells shown above on a CDS hub, so the
+// tiles they already carry (earnings, net price, retention) are not repeated.
+// Directory-only pages pass nothing and keep every tile.
 export function OutcomesSection({
   scorecard,
   nonpayment,
+  omitBandKeys,
 }: {
   scorecard?: ScorecardSummary | null;
   nonpayment?: FsaNonpaymentCurrent | null;
+  omitBandKeys?: readonly BandCellKey[];
 }) {
   const completion: Stat[] = [];
   if (scorecard?.graduation_rate_4yr != null)
@@ -49,7 +55,7 @@ export function OutcomesSection({
       label: "8-yr grad",
       value: formatPercent(scorecard.graduation_rate_8yr, 0),
     });
-  if (scorecard?.retention_rate_ft != null)
+  if (scorecard?.retention_rate_ft != null && !omitBandKeys?.includes("retention"))
     completion.push({
       label: "Retention",
       value: formatPercent(scorecard.retention_rate_ft, 0),
@@ -77,6 +83,13 @@ export function OutcomesSection({
       : null;
 
   if (!scorecard && !nonpayment) return null;
+
+  // With omitBandKeys the band above can carry every populated Scorecard
+  // field; then nothing is left here and the heading would stand alone.
+  const hasBandCards = outcomesBandCards({ scorecard, nonpayment, omitBandKeys }).length > 0;
+  const hasNetPrice = scorecard != null && hasNetPriceByIncome(scorecard);
+  if (!hasBandCards && !hasEarnings && !hasNetPrice && completion.length === 0) return null;
+  const hasRetention = completion.some((s) => s.label === "Retention");
 
   return (
     <>
@@ -124,7 +137,11 @@ export function OutcomesSection({
           )}
         </div>
 
-        <OutcomesBand scorecard={scorecard} nonpayment={nonpayment} />
+        <OutcomesBand
+          scorecard={scorecard}
+          nonpayment={nonpayment}
+          omitBandKeys={omitBandKeys}
+        />
         {nonpayment?.nonpayment_rate != null && (
           <p
             className="mono"
@@ -160,7 +177,7 @@ export function OutcomesSection({
         </section>
       )}
 
-      {scorecard && (
+      {scorecard && hasNetPrice && (
       <section style={{ marginTop: 48 }}>
         <NetPriceByIncome scorecard={scorecard} />
       </section>
@@ -169,7 +186,7 @@ export function OutcomesSection({
       {completion.length > 0 && (
         <section style={{ marginTop: 48 }}>
           <div className="meta" style={{ marginBottom: 6 }}>
-            §B · Completion and retention
+            {hasRetention ? "§B · Completion and retention" : "§B · Completion"}
           </div>
           <div
             className="rule-2"

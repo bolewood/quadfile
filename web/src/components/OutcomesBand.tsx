@@ -1,6 +1,7 @@
 import type { ScorecardSummary } from "@/lib/types";
 import type { FsaNonpaymentCurrent } from "@/lib/types";
 import { formatCurrency, formatPercent } from "@/lib/format";
+import type { BandCellKey } from "@/lib/metric-band";
 
 function Kpi({
   label,
@@ -60,17 +61,24 @@ function nonpaymentHint(row: FsaNonpaymentCurrent): string {
 }
 
 // Compact headline for federal outcomes. Null fields drop out. Render when
-// Scorecard or a current FSA nonpayment row exists.
-export function OutcomesBand({
-  scorecard,
-  nonpayment,
-}: {
+// Scorecard or a current FSA nonpayment row exists. `omitBandKeys` lists the
+// metric-band cells already shown above on the hub; earnings and net price drop
+// out here only when the band actually carries them (the band drops earnings
+// first when it is full, PRD 041 D2).
+type OutcomesBandProps = {
   scorecard?: ScorecardSummary | null;
   nonpayment?: FsaNonpaymentCurrent | null;
-}) {
-  const cards: { label: string; value: string; hint?: string; sourceTag: string }[] = [];
+  omitBandKeys?: readonly BandCellKey[];
+};
 
-  if (scorecard?.earnings_10yr_median != null) {
+type OutcomesBandCard = { label: string; value: string; hint?: string; sourceTag: string };
+
+/** The cards the band would show; OutcomesSection uses it to tell whether the band renders at all. */
+export function outcomesBandCards({ scorecard, nonpayment, omitBandKeys }: OutcomesBandProps): OutcomesBandCard[] {
+  const inBand = (key: BandCellKey) => omitBandKeys?.includes(key) ?? false;
+  const cards: OutcomesBandCard[] = [];
+
+  if (scorecard?.earnings_10yr_median != null && !inBand("earnings")) {
     cards.push({
       label: "Median earnings",
       value: formatCurrency(scorecard.earnings_10yr_median),
@@ -86,7 +94,7 @@ export function OutcomesBand({
       sourceTag: "SCORECARD",
     });
   }
-  if (scorecard?.avg_net_price != null) {
+  if (scorecard?.avg_net_price != null && !inBand("net_price")) {
     cards.push({
       label: "Average net price",
       value: formatCurrency(scorecard.avg_net_price),
@@ -111,6 +119,11 @@ export function OutcomesBand({
     });
   }
 
+  return cards;
+}
+
+export function OutcomesBand(props: OutcomesBandProps) {
+  const cards = outcomesBandCards(props);
   if (cards.length === 0) return null;
 
   return (

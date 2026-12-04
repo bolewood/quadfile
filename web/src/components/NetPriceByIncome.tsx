@@ -16,6 +16,11 @@ const BRACKETS: Bracket[] = [
   { label: "$110,001 and up", field: "net_price_110k_plus", low: 110001, high: Infinity },
 ];
 
+/** True when at least one income bracket has a net price, i.e. the widget renders. */
+export function hasNetPriceByIncome(scorecard: ScorecardSummary): boolean {
+  return BRACKETS.some((b) => scorecard[b.field] != null);
+}
+
 // Horizontal bars of average net price (sticker minus grants) per income
 // bracket. Bars are ink; the bracket containing the school's median family
 // income is highlighted in forest as the modal bracket. Bar widths are scaled
