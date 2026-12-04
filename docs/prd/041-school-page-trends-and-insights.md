@@ -1,11 +1,35 @@
-# PRD 041: School page trends and five-year insights
+# PRD 041: School page trends and multi-year insights
 
-**Status:** Draft rev 2 (2026-12-04), revised after red-team review against the repo. Nothing built.
+**Status:** Draft rev 3 (2026-12-04), revised after two red-team passes against the repo. Nothing built.
 **Created:** 2026-12-04
 **Author:** Anthony Showalter (with Claude)
-**Related:** [PRD 019](019-cds-change-intelligence.md) (change intelligence), [PRD 023](023-admission-visualization-upgrades.md) (admission visuals; Phase 3 trend strip not built), [PRD 027](027-endowment-financial-health.md) (endowment health; Phase 2 view not built), [PRD 031](031-school-stat-pages.md) (gated acceptance history), [PRD 035](035-calibrated-information-density.md) (hub ribbon), [PRD 040](040-data-quality-page.md) (data-quality snapshot), [ADR 0008](../decisions/) (takedowns), [ADR 0009](../decisions/0009-derived-dataset-cc-by.md) (data license), [design system](../../web/DESIGN_SYSTEM.md), [voice](../../web/VOICE.md)
+**Related:** [PRD 019](019-cds-change-intelligence.md) (change intelligence), [PRD 023](023-admission-visualization-upgrades.md) (admission visuals; Phase 3 trend strip not built), [PRD 027](027-endowment-financial-health.md) (endowment health; Phase 2 view not built), [PRD 031](031-school-stat-pages.md) (gated acceptance history), [PRD 035](035-calibrated-information-density.md) (hub ribbon), [PRD 040](040-data-quality-page.md) (data-quality snapshot), [ADR 0008](../decisions/0008-takedown-process.md) (takedowns), [ADR 0009](../decisions/0009-derived-dataset-cc-by.md) (data license), [design system](../../web/DESIGN_SYSTEM.md), [voice](../../web/VOICE.md)
 
 ---
+
+## What changed in rev 3
+
+A second red-team pass found five gaps. Changes:
+
+- **SAT and ACT score ranges stay in the band.** The 25th–75th ranges that
+  `SchoolFactRibbon` shows today remain; the submit share becomes each cell's
+  caption and sparkline. The band is capped at eight cells.
+- **One implementation of the gates.** The `school_trend_years` builder is a
+  Node script that imports `web/src/lib/c1-hub-gate.ts` and the PRD 031
+  history code directly (like `tools/snapshots/build_public_snapshots.mjs`).
+  Hub, `/acceptance-rate` and year pages then read the table, with a parity
+  test during cutover. No Python copy of the gate.
+- **Writer rules tightened** from traps in rev 2's own example: no "over the
+  same years" across sources with different spans; no approximate fractions;
+  need-based grant always says who receives it and never sits where a reader
+  could subtract it from sticker price.
+- **"Five-year" renamed "multi-year."** v1 covers fall 2022 onward: three to
+  four CDS years at most, fewer for schools whose latest file is 2024–25.
+- **Review gate clarified.** Manual approval applies to the hidden launch; in
+  steady state, drafts that pass every check publish automatically and only
+  failed or flagged drafts go to review.
+- **Nits:** `dateModified` goes on the existing `DataCatalog` node (schema.org
+  has no `dateModified` on organizations); ADR 0008 link fixed.
 
 ## What changed in rev 2
 
@@ -55,7 +79,8 @@ PRD adds:
    private colleges, once PRD 027 Phase 2 exists) endowment spending.
 
 Every number traces to a gated value already in the database, and each source
-is labeled with its own year range.
+is labeled with its own year range. v1 covers fall 2022 onward, so a school
+shows three to four CDS years at most.
 
 ## Problem
 
@@ -123,16 +148,21 @@ since fall 2022"), never as a percent change.
 | --- | --- | --- | --- |
 | Share of applicants admitted | CDS C1 via `c1-hub-gate.ts` | Yes | PRD 031 gated history |
 | Share of admitted students who enrolled | CDS C1, same gate | Yes | Not labeled "yield" on the hub |
-| Applicants | CDS C1, same gate | Yes | Count |
-| Share submitting SAT / ACT | CDS C.901, C.902 | Yes | Shown separately; never summed (dual submitters) |
+| SAT 25th–75th | CDS C9 | Range latest; submit share trend | Range bar as today; caption and sparkline show share submitting SAT (C.901) |
+| ACT 25th–75th | CDS C9 | Range latest; submit share trend | Same, with share submitting ACT (C.902); SAT and ACT shares never summed |
 | First-year students who return | CDS B22, else IPEDS | Yes, after B22 gate | Line breaks on a source switch |
 | Sticker price | IPEDS `total_price_in_state_on_campus` / `out_of_state` | Yes | Nominal dollars; IPEDS year labeled |
-| Average need-based grant | CDS H.211 | Yes, after H gate | |
+| Average need-based grant, students receiving need-based aid | CDS H.211 | Yes, after H gate | Not placed next to sticker price; label always names who receives it |
 | Average net price | Scorecard | No (level only) | Scorecard release named |
 | Median earnings 10 years after entry | Scorecard | No (level only) | Federal-aid recipients; release named |
 
+Applicants, admits and enrolled counts appear in the admissions chart below
+the ledger rather than as a band cell.
+
 **Rules.**
 
+- **At most eight cells** above the ledger. Cells without a value for a school
+  are dropped, not shown empty.
 - A sparkline needs at least three QA-passing years; otherwise the cell shows
   the latest value only.
 - Missing years break the line; nothing is interpolated.
@@ -150,8 +180,10 @@ Below the documents ledger:
 1. **Admissions over time:** applicants, admits and enrolled (indexed or log
    scale), with admit rate and the enrolled share on a second panel. Builds the
    PRD 023 Phase 3 data from the shared projection.
-2. **Cost and aid:** IPEDS sticker price next to CDS average need-based grant.
-   Nominal dollars by default; an inflation-adjusted toggle names its deflator
+2. **Cost and aid:** IPEDS sticker price and CDS average need-based grant in
+   separate panels with their own year axes (IPEDS runs a year behind CDS), and
+   the grant labeled "for students receiving need-based aid." Nominal dollars by
+   default; an inflation-adjusted toggle names its deflator
    (CPI-U) and base year.
 3. **Endowment spending (private colleges only):** shown only after PRD 027
    Phase 2 (`school_endowment_health`, sign-normalized) ships. Any threshold
@@ -161,7 +193,7 @@ Below the documents ledger:
 
 ## Summary paragraph
 
-About 60 to 120 words, regenerated when a school publishes a new CDS. Code
+About 60 to 120 words, covering fall 2022 onward, regenerated when a school publishes a new CDS. Code
 decides what is true and what matters; text generation only phrases it.
 
 ```mermaid
@@ -170,7 +202,7 @@ flowchart LR
   B --> C[Writer<br/>LLM or clause composer]
   C --> D[Code checks + judge]
   D --> E{Every claim traced?}
-  E -- yes --> F[Hidden until reviewed, then hub page]
+  E -- yes --> F[Hub page<br/>hidden during launch review]
   E -- no --> G[Retry once, then no paragraph]
 ```
 
@@ -211,35 +243,48 @@ uses a different provider.
 - "Each year," "every year," "steadily" and similar only when the fact's
   monotonic flag is true.
 - Dollar trends say nominal or inflation-adjusted.
-- Every source mention carries its year range; Scorecard figures name the
-  release and the federal-aid caveat.
+- Every source mention carries its own year range. "Over the same years,"
+  "meanwhile" and similar never join sources with different spans (IPEDS
+  typically ends a year before CDS).
+- No approximate fractions ("about a third," "3 in 10"): only the rounded
+  figures in the fact sheet (34%, 30%), so every number can be checked.
+- Need-based grant always names who receives it and never appears in the same
+  sentence as sticker price.
+- Scorecard figures name the release and the federal-aid caveat.
 
 The judge then reviews each sentence and fails the draft on unsupported
 comparisons, causes or motives, predictions, loaded labels ("struggling,"
 "elite"), or analytical terms outside the product voice ("yield," "draw
 rate," "Carnegie").
 
-**5. Gate and review.** Passing paragraphs are stored with
-`public_visible=false` until reviewed. A small CLI (`tools/insights/review.py`)
-lists pending and failed paragraphs with judge notes and supports approve,
-edit and suppress. On publish the worker calls `/api/revalidate` for that
+**5. Gate and review.**
+
+- **During the hidden launch (Rollout step 4):** every passing draft is stored
+  with `public_visible=false` until the 100-paragraph review passes.
+- **In steady state:** drafts that pass the code checks and the judge, and
+  carry no large-change flag, publish automatically. Failed drafts and
+  flagged drafts (very large changes, first paragraph for a school) wait in
+  review.
+- A small CLI (`tools/insights/review.py`) lists waiting and failed drafts
+  with judge notes and supports approve, edit and suppress. A monthly audit
+  of 20 random published paragraphs continues. On publish the worker calls `/api/revalidate` for that
 school (hub pages otherwise revalidate every 7 days).
 
 **Illustrative example** (invented numbers and school):
 
 > Example College has become harder to get into: it admitted 24% of applicants
-> for fall 2025, down from 31% for fall 2022, while applications rose by about
-> a third. Among admitted students, about 3 in 10 enrolled, a share that has
-> held steady. The published sticker price rose from $71,200 to $79,800 over
-> the same years (IPEDS, nominal dollars), and the average need-based grant
-> rose from $48,100 to $55,300 (Common Data Set).
+> for fall 2025, down 7 points from 31% for fall 2022, while applications rose
+> 34% (Common Data Set). Among admitted students, 30% enrolled in both fall
+> 2022 and fall 2025. The published in-state sticker price rose from $71,200
+> for 2022–23 to $79,800 for 2024–25 (IPEDS, nominal dollars).
 
 ## SEO and AI search
 
 - **Server-rendered text** for the paragraph and metric band.
 - **Quotable sentences:** school, metric, years, value and source in each.
 - **Visible freshness:** "Updated with the 2025–26 Common Data Set" plus the
-  date, and `dateModified`.
+  date, and `dateModified` on the page's existing `DataCatalog` node (not on
+  `CollegeOrUniversity`, which has no such property).
 - **Metadata unchanged:** `hubMetadataDescription` keeps its "{School} Common
   Data Set" lead (`school-seo.ts`); the paragraph does not replace it.
 - **No new `Dataset` JSON-LD in v1.** Mixed CDS, IPEDS and Scorecard data cannot
@@ -257,12 +302,12 @@ school (hub pages otherwise revalidate every 7 days).
 
 | Piece | Change |
 | --- | --- |
-| `school_trend_years` table | **Materialized**, refreshed in batch (like `school_browser_rows` and `ipeds_current_facts_cache`); a live view over `ipeds_facts` would exceed PostgREST's 8-second timeout. One row per school, metric and year, with source, year label, unit and gate status. |
-| Shared gate | C1 gate, PRD 031 history and campus-filing rules applied once when building the table, so the band, `/acceptance-rate`, charts and paragraph read the same numbers. Per-metric gates for B22, C9 and H2 defined before their cells show trends. |
+| `school_trend_years` table | **Materialized**, built by a Node script in `tools/` that imports the TypeScript gates (pattern: `tools/snapshots/build_public_snapshots.mjs`), refreshed in batch (like `school_browser_rows` and `ipeds_current_facts_cache`); a live view over `ipeds_facts` would exceed PostgREST's 8-second timeout. One row per school, metric and year, with source, year label, unit and gate status. |
+| Shared gate | One implementation: `c1-hub-gate.ts`, PRD 031 history and `campus-filings.ts`, imported by the builder, never reimplemented in Python. After the table exists, the hub, `/acceptance-rate` and year pages read it, with a parity test during cutover. Per-metric gates for B22, C9 and H2 defined before their cells show trends. |
 | `school_fact_sheets` | JSON fact sheet, ranked signals, input hash, build date. |
 | `school_insights` | Text, fact-id tags, writer type and versions, verdicts, `public_visible`, `published_at`. |
 | Takedowns | ADR 0008 `participation_status` withdrawals delete or hide fact sheets and insights at once. |
-| Insight worker | Python job in `tools/`, run from the ops runner after extraction for a new canonical CDS year; per-run cost cap and retry with backoff. Same hash, no regeneration. |
+| Insight worker | Job in `tools/` that reads `school_trend_years` (it never recomputes gates), run from the ops runner after extraction for a new canonical CDS year; per-run cost cap and retry with backoff. Same hash, no regeneration. |
 | Hub page | New `MetricBand` (replaces `SchoolFactRibbon` content), `SchoolSummary` and `TrendCharts`; reuse `Sparkline`. |
 | API and MCP | `trends`, `insight` on `/api/schools/{school_id}/facts`. |
 
@@ -287,8 +332,9 @@ school (hub pages otherwise revalidate every 7 days).
    with the shared gates; merged metric band. No generated text.
 3. **Trend charts** for admissions and cost and aid.
 4. **Paragraph, hidden.** Generate for eligible schools, review 100 with the
-   CLI, tune.
-5. **Paragraph launch** only if the review passes.
+   CLI, tune. Nothing publishes in this step.
+5. **Paragraph launch** only if the review passes; from then on, passing
+   drafts publish automatically and only failed or flagged drafts wait.
 6. **Endowment chart** after PRD 027 Phase 2 ships.
 
 ## Risks and open questions
@@ -314,3 +360,5 @@ school (hub pages otherwise revalidate every 7 days).
   Title IV vs. private definitions differ)?
 - [ ] Exact gates for B22, C9 and H2 before their cells show trends.
 - [ ] No pre-publish preview for IR offices (proposed); confirm.
+- [ ] Allow a pre-2020 anchor year when a school has one, or keep v1 strictly
+  fall 2022 onward?
