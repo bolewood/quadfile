@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { BandRangeBar, MetricBandCell } from "@/lib/metric-band";
+import type { BandRangeBar, BandSparkline, MetricBandCell } from "@/lib/metric-band";
 import { Sparkline } from "./Sparkline";
 
 // PRD 041 metric band: one cell per metric, at most eight, above the
@@ -23,6 +23,15 @@ function RangeTickBar({ bar }: { bar: BandRangeBar }) {
   );
 }
 
+function Spark({ sparkline, testId }: { sparkline: BandSparkline; testId: string }) {
+  return (
+    <span className="cd-ribbon__spark" title={`${sparkline.label}, ${sparkline.yearSpan}`} data-testid={testId}>
+      <Sparkline segments={sparkline.segments} w={44} h={14} color="var(--forest)" />
+      <span className="sr-only">{`${sparkline.label}, ${sparkline.yearSpan}`}</span>
+    </span>
+  );
+}
+
 function BandCell({ cell }: { cell: MetricBandCell }) {
   return (
     <div className="cd-ribbon__cell" data-testid={`band-cell-${cell.key}`} data-band-key={cell.key}>
@@ -36,15 +45,27 @@ function BandCell({ cell }: { cell: MetricBandCell }) {
           <span className="mono cd-ribbon__source">{cell.sourceLabel}</span>
         )}
       </div>
-      <div className="cd-ribbon__value-row">
-        <span className="nums cd-ribbon__value">{cell.value}</span>
-        {cell.sparkline ? (
-          <span className="cd-ribbon__spark" title={`${cell.sparkline.label}, ${cell.sparkline.yearSpan}`} data-testid={`band-spark-${cell.key}`}>
-            <Sparkline segments={cell.sparkline.segments} w={44} h={14} color="var(--forest)" />
-            <span className="sr-only">{`${cell.sparkline.label}, ${cell.sparkline.yearSpan}`}</span>
-          </span>
-        ) : null}
-      </div>
+      {cell.lines ? (
+        // Equal-weight values (in-state and out-of-state sticker price, decision D3: B).
+        <dl className="cd-band__lines">
+          {cell.lines.map((line) => (
+            <div key={line.label} className="cd-band__line" data-testid={`band-line-${cell.key}`}>
+              <dt className="mono cd-band__line-label">{line.label}</dt>
+              <dd className="cd-ribbon__value-row">
+                <span className="nums cd-ribbon__value">{line.value}</span>{line.sparkline ? (
+                  <Spark sparkline={line.sparkline} testId={`band-spark-${cell.key}`} />
+                ) : null}
+              </dd>
+              {line.deltaText ? <dd className="mono cd-ribbon__delta cd-band__line-delta">{line.deltaText}</dd> : null}
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <div className="cd-ribbon__value-row">
+          <span className="nums cd-ribbon__value">{cell.value}</span>
+          {cell.sparkline ? <Spark sparkline={cell.sparkline} testId={`band-spark-${cell.key}`} /> : null}
+        </div>
+      )}
       {cell.rangeBar ? <RangeTickBar bar={cell.rangeBar} /> : null}
       {cell.caption || cell.deltaText || cell.note ? (
         <div className="mono cd-ribbon__sub">

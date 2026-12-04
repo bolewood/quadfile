@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { fullSchool } from "@/lib/__fixtures__/trend-row-fixtures";
+import { fullSchool, series, trendRow } from "@/lib/__fixtures__/trend-row-fixtures";
 import type { SchoolYearFacts } from "@/lib/school-summary";
 
 // PRD 041: the hub renders the metric band from school_trend_years when the
@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   trendRows: [] as unknown[],
   ipedsId: "100001",
   scorecard: null as unknown,
+  federalFacts: [] as unknown[],
 }));
 
 const latestFacts: SchoolYearFacts = {
@@ -61,8 +62,8 @@ vi.mock("@/lib/queries", () => ({
   fetchAdmissionStrategyBySchoolId: vi.fn(async () => null),
   fetchMeritProfileBySchoolId: vi.fn(async () => null),
   fetchChangeEventsBySchoolId: vi.fn(async () => []),
-  // No IPEDS control label: the band still says "Published sticker price", never "in-state".
-  fetchSchoolFederalFacts: vi.fn(async () => []),
+  // No IPEDS control label by default: the band says "Published sticker price", never "in-state".
+  fetchSchoolFederalFacts: vi.fn(async () => mocks.federalFacts),
   fetchFsaNonpaymentBySchoolId: vi.fn(async () => null),
   fetchSchoolBrandColors: vi.fn(async () => null),
   fetchSchoolYearFacts: vi.fn(async () => [latestFacts]),
@@ -84,7 +85,47 @@ vi.mock("@/lib/scholarships-data", () => ({
 vi.mock("next/navigation", () => ({ permanentRedirect: vi.fn(), notFound: vi.fn() }));
 
 import SchoolPage from "./schools/[school_id]/page";
-import { series, trendRow } from "@/lib/__fixtures__/trend-row-fixtures";
+
+/** A school_facts_unified row as the federal baseline table reads it. */
+function federalFact(field_key: string, value: { label?: string; numeric?: number; unit?: string }) {
+  return {
+    ipeds_id: "100001",
+    school_id: "example-college",
+    school_name: "Example College",
+    city: null,
+    state: null,
+    in_scope: true,
+    collection_year: "2024-25",
+    data_year: 2024,
+    field_key,
+    field_label: field_key,
+    display_value: value.label ?? String(value.numeric ?? ""),
+    value_numeric: value.numeric ?? null,
+    value_text: null,
+    value_label: value.label ?? null,
+    unit: value.unit ?? null,
+    cohort: null,
+    population: null,
+    source_layer: "ipeds",
+    source_table: "HD2024",
+    source_variable: field_key.toUpperCase(),
+    source_title: "IPEDS",
+    release_type: "final",
+    imputation_flag: null,
+    imputation_label: null,
+    quality_flag: "reported",
+    definition_alignment: "near",
+    definition_note: null,
+    display_group: field_key === "control" ? "Identity" : "Costs",
+    created_at: "2026-06-01T00:00:00Z",
+  };
+}
+
+const PUBLIC_FACTS = [
+  federalFact("control", { label: "Public" }),
+  federalFact("total_price_in_state_on_campus", { numeric: 30_005, unit: "usd" }),
+  federalFact("total_price_out_of_state_on_campus", { numeric: 60_505, unit: "usd" }),
+];
 
 /** A Scorecard row with only the fields the band reads filled in. */
 const SCORECARD = {
@@ -117,6 +158,7 @@ describe("school hub with PRD 041 band and charts", () => {
     mocks.trendRows = [];
     mocks.ipedsId = "100001";
     mocks.scorecard = null;
+    mocks.federalFacts = [];
   });
 
   it("falls back to the existing hub inputs when the trend table has no rows", async () => {
@@ -192,5 +234,28 @@ describe("school hub with PRD 041 band and charts", () => {
     expect(band).toContain("Average net price");
     expect(band).toContain("$21,500");
     expect(html).not.toContain('data-testid="trend-charts"');
+  });
+
+  it("shows a public college's in-state and out-of-state prices with equal weight, before and after the table", async () => {
+    mocks.federalFacts = PUBLIC_FACTS;
+    const fallback = bandHtml(await renderHub());
+    expect(fallback).toContain("Sticker price");
+    expect(fallback.match(/data-testid="band-line-sticker"/g)).toHaveLength(2);
+    expect(fallback).toContain("$30,005");
+    expect(fallback).toContain("$60,505");
+
+    mocks.trendRows = [
+      ...fullSchool().filter((row) => !row.metric_key.startsWith("sticker_price")),
+      ...series("sticker_price_in_state", { 2022: 27_000, 2023: 28_500, 2024: 30_005 }, "ipeds"),
+      ...series("sticker_price_out_of_state", { 2022: 55_000, 2023: 57_500, 2024: 60_505 }, "ipeds"),
+    ];
+    const html = await renderHub();
+    const band = bandHtml(html);
+    expect(band.match(/data-band-key=/g)).toHaveLength(8);
+    expect(band.match(/data-testid="band-line-sticker"/g)).toHaveLength(2);
+    expect(band.match(/data-testid="band-spark-sticker"/g)).toHaveLength(2);
+    expect(band).toContain("+$3,005 since 2022–23");
+    expect(band).toContain("+$5,505 since 2022–23");
+    expect(band).not.toContain("Published sticker price");
   });
 });

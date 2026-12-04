@@ -3706,6 +3706,31 @@ a.cd-ribbon__source:hover {
   color: var(--ink-2);
   font-style: italic;
 }
+/* Two equal-weight values in one cell (public sticker price: in-state and out-of-state). */
+.cd-band__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: auto 0 0;
+}
+.cd-band__line {
+  min-width: 0;
+}
+.cd-band__line dd {
+  margin: 0;
+}
+.cd-band__line-label {
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.cd-band__line-delta {
+  display: block;
+  font-size: 10.5px;
+  letter-spacing: 0.01em;
+  white-space: normal;
+}
 @media (max-width: 720px) {
   .cd-band__grid {
     grid-template-columns: repeat(var(--band-cols-narrow, 2), minmax(0, 1fr));

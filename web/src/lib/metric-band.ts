@@ -42,6 +42,14 @@ export type BandSparkline = {
   label: string;
 };
 
+/** One of two equal-weight values inside a cell: in-state and out-of-state sticker price (decision D3: B). */
+export type BandValueLine = {
+  label: string;
+  value: string;
+  deltaText: string | null;
+  sparkline: BandSparkline | null;
+};
+
 export type MetricBandCell = {
   key: BandCellKey;
   label: string;
@@ -55,6 +63,8 @@ export type MetricBandCell = {
   note: string | null;
   rangeBar: BandRangeBar | null;
   sparkline: BandSparkline | null;
+  /** When set, the cell shows these lines with equal weight instead of its single value. */
+  lines: BandValueLine[] | null;
 };
 
 export const MAX_BAND_CELLS = 8;
@@ -261,9 +271,77 @@ export function schoolControl(
   return "unknown";
 }
 
-/** "In-state" only for a confirmed public college; anyone else publishes one price. */
-export function stickerLabel(control: SchoolControl): string {
-  return control === "public" ? "In-state sticker price" : "Published sticker price";
+/**
+ * "In-state" and "out-of-state" only for a confirmed public college; anyone
+ * else publishes one price. A public college with both shows the two with
+ * equal weight under "Sticker price" (decision D3: B).
+ */
+export function stickerLabel(control: SchoolControl, which: "in" | "out" | "both" = "in"): string {
+  if (control !== "public") return "Published sticker price";
+  if (which === "both") return "Sticker price";
+  return which === "in" ? "In-state sticker price" : "Out-of-state sticker price";
+}
+
+const STICKER_CAPTION = "Living on campus, before aid";
+
+type StickerPrice = {
+  value: number;
+  yearStart: number;
+  academicYear: string;
+  sourceYearLabel: string;
+  sourceHref: string | null;
+  /** Line and change, from the trend table only. */
+  trend: Pick<MetricBandCell, "sparkline" | "deltaText" | "note"> | null;
+};
+
+/**
+ * The sticker-price cell, shared by the trend and fallback paths. Public
+ * colleges with both prices get two equal lines; each line names its own year
+ * when the two years differ.
+ */
+function stickerCell(control: SchoolControl, inState: StickerPrice | null, outOfState: StickerPrice | null): MetricBandCell | null {
+  if (control !== "public") {
+    const price = inState ?? outOfState;
+    if (!price) return null;
+    return cell("sticker", {
+      label: stickerLabel(control),
+      value: formatCurrency(price.value),
+      sourceLabel: price.sourceYearLabel,
+      sourceHref: price.sourceHref,
+      caption: STICKER_CAPTION,
+      ...(price.trend ?? {}),
+    });
+  }
+  if (inState && outOfState) {
+    const newer = outOfState.yearStart > inState.yearStart ? outOfState : inState;
+    const sameYear = inState.yearStart === outOfState.yearStart;
+    const line = (label: string, price: StickerPrice): BandValueLine => ({
+      label: sameYear || price === newer ? label : `${label} (${academic(price.academicYear)})`,
+      value: formatCurrency(price.value),
+      deltaText: price.trend?.deltaText ?? null,
+      sparkline: price.trend?.sparkline ?? null,
+    });
+    const lines = [line("In-state", inState), line("Out-of-state", outOfState)];
+    return cell("sticker", {
+      label: stickerLabel(control, "both"),
+      value: lines.map((l) => `${l.label} ${l.value}`).join(" \u00b7 "),
+      sourceLabel: newer.sourceYearLabel,
+      sourceHref: newer.sourceHref,
+      caption: STICKER_CAPTION,
+      note: inState.trend?.note ?? outOfState.trend?.note ?? null,
+      lines,
+    });
+  }
+  const price = inState ?? outOfState;
+  if (!price) return null;
+  return cell("sticker", {
+    label: stickerLabel(control, inState ? "in" : "out"),
+    value: formatCurrency(price.value),
+    sourceLabel: price.sourceYearLabel,
+    sourceHref: price.sourceHref,
+    caption: STICKER_CAPTION,
+    ...(price.trend ?? {}),
+  });
 }
 
 const NEED_GRANT_LABEL = "Average need-based grant for students receiving need-based aid";
@@ -285,6 +363,7 @@ function cell(key: BandCellKey, fields: Partial<MetricBandCell> & Pick<MetricBan
     note: null,
     rangeBar: null,
     sparkline: null,
+    lines: null,
     ...fields,
   };
 }
@@ -383,24 +462,21 @@ export function buildTrendBandCells({
     );
   }
 
-  const sticker = series("sticker_price_in_state");
-  if (sticker.latest) {
-    const outOfState = series("sticker_price_out_of_state").latest;
-    const showOut =
-      control === "public" && outOfState && outOfState.yearStart === sticker.latest.yearStart && outOfState.value !== sticker.latest.value;
-    cells.push(
-      cell("sticker", {
-        label: stickerLabel(control),
-        value: formatCurrency(sticker.latest.value),
-        sourceLabel: sticker.latest.sourceYearLabel,
-        sourceHref: sourceHref(schoolId, sticker.latest.source, sticker.latest.academicYear, "G"),
-        caption: showOut
-          ? `Out-of-state ${formatCurrency(outOfState.value)}; living on campus, before aid`
-          : "Living on campus, before aid",
-        ...trendParts(sticker, "usd"),
-      }),
-    );
-  }
+  const stickerPrice = (metric: TrendMetricKey): StickerPrice | null => {
+    const sticker = series(metric);
+    const latest = sticker.latest;
+    if (!latest) return null;
+    return {
+      value: latest.value,
+      yearStart: latest.yearStart,
+      academicYear: latest.academicYear,
+      sourceYearLabel: latest.sourceYearLabel,
+      sourceHref: sourceHref(schoolId, latest.source, latest.academicYear, "G"),
+      trend: trendParts(sticker, "usd"),
+    };
+  };
+  const sticker = stickerCell(control, stickerPrice("sticker_price_in_state"), stickerPrice("sticker_price_out_of_state"));
+  if (sticker) cells.push(sticker);
 
   // Scorecard levels are single snapshots, not trends: no fall-2022 window.
   const level = (metric: TrendMetricKey) => trendSeries(usable, metric, { minYearStart: 0 }).latest;
@@ -571,32 +647,29 @@ export function buildFallbackBandCells({
     );
   }
 
-  const ipedsPrice = (key: string) => {
+  const ipedsPrice = (key: string): StickerPrice | null => {
     const fact = (federalFacts ?? [])
       .filter((f) => f.field_key === key && f.value_numeric != null)
       .sort((a, b) => a.data_year - b.data_year)
       .at(-1);
     const v = fact?.value_numeric ?? null;
     return fact && v != null && v >= STICKER_PRICE_BOUNDS_USD.min && v <= STICKER_PRICE_BOUNDS_USD.max
-      ? { value: v, year: fact.data_year, label: `${fact.collection_year} IPEDS` }
+      ? {
+          value: v,
+          yearStart: fact.data_year,
+          academicYear: fact.collection_year,
+          sourceYearLabel: `${fact.collection_year} IPEDS`,
+          sourceHref: "#federal-baseline-heading",
+          trend: null,
+        }
       : null;
   };
-  const inState = ipedsPrice("total_price_in_state_on_campus");
-  if (inState) {
-    const outOfState = ipedsPrice("total_price_out_of_state_on_campus");
-    const showOut = control === "public" && outOfState && outOfState.year === inState.year && outOfState.value !== inState.value;
-    cells.push(
-      cell("sticker", {
-        label: stickerLabel(control),
-        value: formatCurrency(inState.value),
-        sourceLabel: inState.label,
-        sourceHref: "#federal-baseline-heading",
-        caption: showOut
-          ? `Out-of-state ${formatCurrency(outOfState.value)}; living on campus, before aid`
-          : "Living on campus, before aid",
-      }),
-    );
-  }
+  const sticker = stickerCell(
+    control,
+    ipedsPrice("total_price_in_state_on_campus"),
+    ipedsPrice("total_price_out_of_state_on_campus"),
+  );
+  if (sticker) cells.push(sticker);
 
   if (scorecard?.avg_net_price != null && scorecard.avg_net_price > 0) {
     cells.push(

@@ -178,15 +178,79 @@ describe("labels and product voice", () => {
     expect(privateHtml).not.toMatch(/out-of-state/i);
   });
 
-  it("shows out-of-state alongside in-state for a public college", () => {
+  it("shows in-state and out-of-state with equal weight for a public college (D3: B)", () => {
     const rows = fullSchool()
       .filter((row) => row.metric_key !== "sticker_price_out_of_state")
       .concat(series("sticker_price_out_of_state", { 2022: 52_000, 2023: 54_000, 2024: 56_100 }, "ipeds"));
     const sticker = cellByKey(band(rows, "public"), "sticker");
-    expect(sticker.label).toBe("In-state sticker price");
-    expect(sticker.caption).toContain("Out-of-state $56,100");
+    expect(sticker.label).toBe("Sticker price");
     expect(sticker.sourceLabel).toBe("2024-25 IPEDS");
-    expect(sticker.deltaText).toBe("+$8,600 since 2022–23");
+    expect(sticker.caption).toBe("Living on campus, before aid");
+    expect(sticker.lines).toEqual([
+      expect.objectContaining({ label: "In-state", value: "$79,800", deltaText: "+$8,600 since 2022\u201323" }),
+      expect.objectContaining({ label: "Out-of-state", value: "$56,100", deltaText: "+$4,100 since 2022\u201323" }),
+    ]);
+    expect(sticker.lines!.every((line) => line.sparkline != null)).toBe(true);
+    // Both lines render with the same markup, so neither is primary.
+    const html = render([sticker]);
+    const values = html.match(/<span class="nums cd-ribbon__value">[^<]*<\/span>/g);
+    expect(values).toEqual([
+      '<span class="nums cd-ribbon__value">$79,800</span>',
+      '<span class="nums cd-ribbon__value">$56,100</span>',
+    ]);
+    expect(html.match(/data-testid="band-spark-sticker"/g)).toHaveLength(2);
+    expect(html).toContain("In-state");
+    expect(html).toContain("Out-of-state");
+  });
+
+  it("labels whichever price a public college has when only one exists", () => {
+    const base = fullSchool().filter((row) => !row.metric_key.startsWith("sticker_price"));
+    const onlyIn = cellByKey(band([...base, ...series("sticker_price_in_state", { 2024: 30_005 }, "ipeds")], "public"), "sticker");
+    expect(onlyIn.label).toBe("In-state sticker price");
+    expect(onlyIn.lines).toBeNull();
+    const onlyOut = cellByKey(band([...base, ...series("sticker_price_out_of_state", { 2024: 60_505 }, "ipeds")], "public"), "sticker");
+    expect(onlyOut.label).toBe("Out-of-state sticker price");
+    expect(onlyOut.value).toBe("$60,505");
+  });
+
+  it("names the older year on a line when the two prices come from different years", () => {
+    const base = fullSchool().filter((row) => !row.metric_key.startsWith("sticker_price"));
+    const rows = [
+      ...base,
+      ...series("sticker_price_in_state", { 2024: 30_005 }, "ipeds"),
+      ...series("sticker_price_out_of_state", { 2023: 58_000 }, "ipeds"),
+    ];
+    const sticker = cellByKey(band(rows, "public"), "sticker");
+    expect(sticker.sourceLabel).toBe("2024-25 IPEDS");
+    expect(sticker.lines!.map((line) => line.label)).toEqual(["In-state", "Out-of-state (2023\u201324)"]);
+  });
+
+  it("keeps the dual sticker cell within eight cells and away from the grant", () => {
+    const rows = fullSchool()
+      .filter((row) => row.metric_key !== "sticker_price_out_of_state")
+      .concat(series("sticker_price_out_of_state", { 2022: 52_000, 2023: 54_000, 2024: 56_100 }, "ipeds"));
+    for (const drop of [null, "avg_net_price", "retention_rate", "sat_25"] as const) {
+      const cells = band(drop ? rows.filter((row) => row.metric_key !== drop) : rows, "public");
+      expect(cells.length).toBeLessThanOrEqual(MAX_BAND_CELLS);
+      const g = cells.findIndex((cell) => cell.key === "need_grant");
+      const s = cells.findIndex((cell) => cell.key === "sticker");
+      expect(cellByKey(cells, "sticker").lines).toHaveLength(2);
+      expect(g).toBeGreaterThan(-1);
+      expect(cellsTouch(g, s, cells.length)).toBe(false);
+    }
+  });
+
+  it("shows one published price for a private college even when IPEDS has both", () => {
+    const rows = fullSchool()
+      .filter((row) => row.metric_key !== "sticker_price_out_of_state")
+      .concat(series("sticker_price_out_of_state", { 2022: 52_000, 2023: 54_000, 2024: 56_100 }, "ipeds"));
+    for (const control of ["private", "unknown"] as const) {
+      const sticker = cellByKey(band(rows, control), "sticker");
+      expect(sticker.label).toBe("Published sticker price");
+      expect(sticker.lines).toBeNull();
+      expect(sticker.value).toBe("$79,800");
+      expect(render([sticker])).not.toMatch(/in-state|out-of-state/i);
+    }
   });
 
   it("reads public or private from the IPEDS control label", () => {
@@ -414,6 +478,32 @@ describe("fallback band", () => {
     expect(cellByKey(band, "act").value).toBe(old("hub-act"));
     expect(cellByKey(band, "retention").value).toBe(old("hub-retention"));
     expect(cellByKey(band, "net_price").value).toBe(old("hub-net-price"));
+  });
+
+  it("shows both public sticker prices with equal weight on the fallback path too (D3: B)", () => {
+    const publicFacts = [
+      { field_key: "control", value_label: "Public", value_numeric: null, data_year: 2024, collection_year: "2024-25" },
+      { field_key: "total_price_in_state_on_campus", value_label: null, value_numeric: 30_005, data_year: 2024, collection_year: "2024-25" },
+      { field_key: "total_price_out_of_state_on_campus", value_label: null, value_numeric: 60_505, data_year: 2024, collection_year: "2024-25" },
+    ] as SchoolFactUnifiedRow[];
+    const cells = buildFallbackBandCells({
+      schoolId: "example",
+      latestFacts,
+      scorecard,
+      federalFacts: publicFacts,
+      control: schoolControl(publicFacts),
+    });
+    const sticker = cellByKey(cells, "sticker");
+    expect(sticker.label).toBe("Sticker price");
+    expect(sticker.sourceLabel).toBe("2024-25 IPEDS");
+    expect(sticker.lines).toEqual([
+      { label: "In-state", value: "$30,005", deltaText: null, sparkline: null },
+      { label: "Out-of-state", value: "$60,505", deltaText: null, sparkline: null },
+    ]);
+    expect(cells.length).toBeLessThanOrEqual(MAX_BAND_CELLS);
+    // The private fallback above still shows one published price.
+    const privateCells = buildFallbackBandCells({ schoolId: "example", latestFacts, scorecard, federalFacts, control: "private" });
+    expect(cellByKey(privateCells, "sticker").lines).toBeNull();
   });
 
   it("renders nothing when there is nothing to show", () => {
