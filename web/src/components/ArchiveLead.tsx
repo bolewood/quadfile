@@ -19,7 +19,7 @@ function Part({ part }: { part: LeadPart }) {
   );
 }
 
-/** PRD 041: the approved multi-year summary paragraph shown under the lead. */
+/** PRD 041: the approved multi-year summary paragraph shown above the lead. */
 export type ArchiveLeadInsight = {
   paragraph: string;
   sourceSummary?: string | null;

@@ -46,10 +46,13 @@ describe("trend change across a gap year and a source switch", () => {
 
   it("spans a gap inside the newest same-source run after a source switch", () => {
     const cell = grantCell([
-      ...series("avg_need_grant", { 2020: 50_000, 2021: 51_000 }, "ipeds"),
-      ...series("avg_need_grant", { 2022: 60_000, 2024: 64_000, 2025: 65_000 }),
+      ...series("avg_need_grant", { 2022: 50_000 }, "ipeds"),
+      ...series("avg_need_grant", { 2023: 60_000, 2025: 64_000, 2026: 65_000 }),
     ]);
-    expect(cell.sparkline?.segments.map((s) => s.length)).toEqual([1, 2]);
-    expect(cell.deltaText).toBe("+$5,000 since 2022–23");
+    // IPEDS 2022, then CDS 2023, gap, CDS 2025-2026: three runs on the line.
+    expect(cell.sparkline?.segments.map((s) => s.length)).toEqual([1, 1, 2]);
+    // The change spans the CDS gap but not the switch from IPEDS.
+    expect(cell.deltaText).toBe("+$5,000 since 2023\u201324");
+    expect(cell.note).toMatch(/source changes/);
   });
 });
