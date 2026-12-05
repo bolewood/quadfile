@@ -70,6 +70,7 @@ class CellMapChoiceTests(unittest.TestCase):
                 cell_maps={"2025-26": TEMPLATE_MAP},
             )
         run_tier1.assert_called_once()
+        self.assertIn("source_selection", run_tier1.call_args.kwargs)
         return run_tier1.call_args.args[6]
 
     def test_an_older_year_does_not_get_the_fallback_schemas_map(self):
@@ -108,7 +109,7 @@ class Tier1FallbackTests(unittest.TestCase):
         with (
             patch.object(worker, "tier1_extract", return_value=tier1_result),
             patch("docx_to_pdf.convert_xlsx_to_pdf", **convert_kwargs) as converter,
-            patch.object(worker, "_run_tier4", return_value=tier4_done) as tier4,
+            patch.object(worker, "_run_tier4", autospec=True, return_value=tier4_done) as tier4,
             patch.object(worker, "served_quality_flag", return_value=None),
             patch.object(worker, "artifact_already_extracted", return_value=False),
             patch.object(worker, "field_collapse_action", return_value=None),
