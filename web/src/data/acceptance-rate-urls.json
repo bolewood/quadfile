@@ -40,7 +40,16 @@
     "/schools/skidmore-college/acceptance-rate",
     "/schools/boston-college/acceptance-rate",
     "/schools/the-university-of-alabama/acceptance-rate",
-    "/schools/howard-university/acceptance-rate"
+    "/schools/howard-university/acceptance-rate",
+    "/schools/texas-christian-university/acceptance-rate",
+    "/schools/udel/acceptance-rate",
+    "/schools/bentley-university/acceptance-rate",
+    "/schools/university-of-california-merced/acceptance-rate",
+    "/schools/harvey-mudd/acceptance-rate",
+    "/schools/towson-university/acceptance-rate",
+    "/schools/west-chester-university-of-pennsylvania/acceptance-rate",
+    "/schools/university-of-illinois-chicago/acceptance-rate",
+    "/schools/lee-university/acceptance-rate"
   ],
   "gone": []
 }

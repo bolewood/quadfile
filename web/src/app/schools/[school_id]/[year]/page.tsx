@@ -24,9 +24,16 @@ import {
 } from "@/lib/school-summary";
 import { yearMetadataDescription, yearMetadataTitle } from "@/lib/school-seo";
 import type { FieldValue, ArtifactNotes, ManifestRow, SchoolFactUnifiedRow } from "@/lib/types";
-import { gatedYearFacts } from "@/lib/acceptance-history-data";
+import {
+  fetchAcceptancePageServed,
+  fetchEarlyDecisionPageServed,
+  fetchGpaPageServed,
+  gatedYearFacts,
+} from "@/lib/acceptance-history-data";
 import { gateC1Counts, ipedsAdmissions, type IpedsAdmissions } from "@/lib/c1-hub-gate";
-import { isAcceptancePilotSchool } from "@/lib/acceptance-pilot";
+import { acceptanceRatePath, isAcceptancePilotSchool } from "@/lib/acceptance-pilot";
+import { earlyDecisionPath } from "@/lib/early-decision-pilot";
+import { gpaPath } from "@/lib/gpa-pilot";
 import { readC1Totals, type C1HeadlineTotals } from "@/lib/c1-headline-totals";
 import { academicYearStart } from "@/lib/acceptance-history";
 import { storageUrl, formatBadgeLabel, sourceDownloadLabel } from "@/lib/format";
@@ -39,6 +46,7 @@ import { AdmissionStrategyCard } from "@/components/AdmissionStrategyCard";
 import { SpreadsheetDownloadLinks } from "@/components/SpreadsheetDownloadLinks";
 import { ArchiveLead } from "@/components/ArchiveLead";
 import { YearKeyFacts } from "@/components/YearKeyFacts";
+import { YearTrendLinks, yearTrendLinks } from "@/components/YearTrendLinks";
 import { SchemaFallbackNote } from "@/components/SchemaFallbackNote";
 import { combinedFilingNote } from "@/lib/campus-filings";
 import { yearArchiveLead } from "@/lib/archive-lead";
@@ -128,12 +136,30 @@ export default async function SchoolYearPage({ params }: {
   // Scorecard is per-school, not per-year — pull once at the page level
   // and render under KeyStats in each document variant.
   const ipedsId = docs.find((d) => d.ipeds_id)?.ipeds_id ?? null;
-  const [scorecard, brandColors, nonpayment, school] = await Promise.all([
+  const [
+    scorecard,
+    brandColors,
+    nonpayment,
+    school,
+    acceptancePageServed,
+    earlyDecisionPageServed,
+    gpaPageServed,
+  ] = await Promise.all([
     fetchScorecardByIpedsId(ipedsId),
     fetchSchoolBrandColors(school_id),
     fetchFsaNonpaymentBySchoolId(school_id),
     schoolContext(school_id, docs[0].school_name),
+    // Same served checks as the hub (cached per school), so the year page
+    // links to a trend page only when that page renders.
+    fetchAcceptancePageServed(school_id),
+    fetchEarlyDecisionPageServed(school_id),
+    fetchGpaPageServed(school_id),
   ]);
+  const trendLinks = yearTrendLinks({
+    acceptanceRate: acceptancePageServed ? acceptanceRatePath(school_id) : null,
+    earlyDecision: earlyDecisionPageServed ? earlyDecisionPath(school_id) : null,
+    gpa: gpaPageServed ? gpaPath(school_id) : null,
+  });
 
   const schoolName = school.name;
   const { current: projectedCurrent, prior: priorFacts } = factsForYear(school.facts, year);
@@ -266,6 +292,7 @@ export default async function SchoolYearPage({ params }: {
         </div>
       </header>
       <ArchiveLead lead={yearLead} showHeading={false} />
+      <YearTrendLinks links={trendLinks} />
       <YearKeyFacts
         schoolId={school_id}
         schoolName={schoolName}
