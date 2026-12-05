@@ -139,6 +139,10 @@ def convert_office_to_pdf(
             )
         except subprocess.TimeoutExpired as e:
             raise DocxConversionError(f"LibreOffice timed out after {timeout}s") from e
+        except OSError as e:
+            # A binary that is found but cannot run (a broken link, no
+            # execute permission) fails the render, not the worker.
+            raise DocxConversionError(f"LibreOffice could not start: {e}") from e
         pdf = out_dir / "source.pdf"
         if result.returncode != 0 or not pdf.exists():
             detail = (result.stderr or result.stdout or "").strip()[:300]

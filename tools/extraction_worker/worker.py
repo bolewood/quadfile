@@ -282,8 +282,13 @@ def is_failure_action(action: str) -> bool:
 
 
 # The whole action name, then its detail: "tier4_table_field_regression (H5 ...".
+# A fallback wraps the Tier 4 action it ran ("tier1_xlsx_libreoffice_fallback_
+# tier4_field_regression (..."), and its hold is still a hold.
 # An error whose message mentions a hold ("worker_error: ...") is not one.
-GUARD_HOLD_RE = re.compile(r"^tier[0-9]+_(?:headline_|table_)?field_regression \(")
+GUARD_HOLD_RE = re.compile(
+    r"^(?:(?:tier1_xlsx_libreoffice|tier2_label_acroform)_fallback_)?"
+    r"tier[0-9]+_(?:headline_|table_)?field_regression \("
+)
 
 
 def is_guard_hold(action: str) -> bool:
@@ -346,10 +351,13 @@ def _projection_candidate(row: dict[str, Any]) -> dict[str, Any]:
             # the year recorded in the notes.
             "schema_version": row.get("notes_schema_version"),
             "schema_fallback_used": row.get("schema_fallback_used"),
+            "schema_fallback_reason": row.get("schema_fallback_reason"),
             "stats": {
                 "schema_fields_populated": row.get("fields"),
                 "acroform_fields_total": row.get("acroform_fields_total"),
                 "unmapped_acroform_fields": row.get("unmapped_acroform_fields"),
+                "cell_map_fields_total": row.get("cell_map_fields_total"),
+                "extraction_layout": row.get("extraction_layout"),
             },
         },
     }
@@ -378,7 +386,11 @@ def field_collapse_action(
     """
     if ACCEPT_FIELD_LOSS:
         return None
-    from browser_backend.project_browser_data import BASE_PRODUCER_RANK, sort_base_candidates
+    from browser_backend.project_browser_data import (
+        BASE_PRODUCER_RANK,
+        sort_base_candidates,
+        tier1_xlsx_unusable,
+    )
 
     rows = (
         client.table("cds_artifacts")
@@ -387,8 +399,11 @@ def field_collapse_action(
             "notes_schema_version:notes->>schema_version,"
             "fields:notes->stats->schema_fields_populated,"
             "schema_fallback_used:notes->schema_fallback_used,"
+            "schema_fallback_reason:notes->>schema_fallback_reason,"
             "acroform_fields_total:notes->stats->acroform_fields_total,"
-            "unmapped_acroform_fields:notes->stats->unmapped_acroform_fields"
+            "unmapped_acroform_fields:notes->stats->unmapped_acroform_fields,"
+            "cell_map_fields_total:notes->stats->cell_map_fields_total,"
+            "extraction_layout:notes->stats->>extraction_layout"
         )
         .eq("document_id", document_id)
         .eq("kind", "canonical")
@@ -412,10 +427,22 @@ def field_collapse_action(
         "schema_version": canonical.get("schema_version"),
         "notes": {
             "schema_fallback_used": canonical.get("schema_fallback_used"),
+            "schema_fallback_reason": canonical.get("schema_fallback_reason"),
             "stats": canonical.get("stats") or {},
         },
     }
-    if sort_base_candidates(candidates + [incoming], canonical_year)[0] is not incoming:
+    if (
+        sort_base_candidates(candidates + [incoming], canonical_year)[0] is not incoming
+        # A Tier 1 read with no map and few fields ranks below the others,
+        # but writing it would still flag the document low_coverage beside
+        # the read being served (Mary Washington 2023-24, 8 fields beside
+        # 733): it is held, as before. Judged on its stats alone, which is
+        # the field-count rule of tier1_xlsx_unusable.
+        and not (
+            incoming["producer"] == "tier1_xlsx"
+            and tier1_xlsx_unusable({"stats": incoming["notes"]["stats"]})
+        )
+    ):
         # It would be stored but not served, so nothing visible is lost.
         return None
     return (
@@ -482,15 +509,18 @@ def previous_canonical_field_count(
     schema_version: Optional[str],
 ) -> Optional[int]:
     """Field count of the newest canonical artifact, when it was built from
-    the same source PDF under the same schema. None otherwise (or when the
-    source is unknown): another year's schema numbers its fields differently,
-    so its count is not comparable to within ten fields."""
+    the same source PDF under the same schema by Tier 4. None otherwise (or
+    when the source is unknown): another year's schema numbers its fields
+    differently, so its count is not comparable to within ten fields, and
+    another tier counts differently (a Tier 1 read of an older workbook at the
+    2025-26 cells, replaced by the Tier 4 read of its PDF rendering, #622).
+    field_collapse_action guards a drop across tiers."""
     if not source_sha256:
         return None
     rows = (
         client.table("cds_artifacts")
         .select(
-            "schema_version,notes->stats->schema_fields_populated,"
+            "producer,schema_version,notes->stats->schema_fields_populated,"
             "notes->source_sha256,notes->source_artifact->sha256"
         )
         .eq("document_id", document_id)
@@ -504,6 +534,8 @@ def previous_canonical_field_count(
     if not rows:
         return None
     row = rows[0]
+    if row.get("producer") and row.get("producer") != "tier4_docling":
+        return None
     if str(row.get("schema_version") or "") != str(schema_version or ""):
         return None
     if source_sha256 not in (row.get("source_sha256"), row.get("sha256")):
@@ -552,6 +584,19 @@ def headline_fields_lost(
 _NOT_FETCHED: Any = object()
 
 
+def same_producer(previous: Any, canonical: dict[str, Any]) -> bool:
+    """Whether the previous extraction came from the same tier as this one.
+
+    The headline and table guards compare values with the previous read of
+    the same file. A read by another tier is not that: the Tier 1 read of an
+    older workbook at the 2025-26 cells holds numbers the workbook does not
+    have, and its Tier 4 replacement must not be held for losing them (#622).
+    A drop across tiers is field_collapse_action's. A previous read that does
+    not name its producer is compared, as before."""
+    producer = getattr(previous, "producer", None)
+    return not producer or producer == canonical.get("producer")
+
+
 def headline_regression_action(
     client: Client,
     document_id: str,
@@ -576,6 +621,8 @@ def headline_regression_action(
         return None
     if previous is _NOT_FETCHED:
         previous = previous_canonical(client, document_id, canonical.get("source_sha256"))
+    if not same_producer(previous, canonical):
+        return None
     same_schema = previous is not None and str(previous[0] or "") == str(schema_version or "")
     lost = headline_fields_lost(
         previous[1] if same_schema else None,
@@ -895,7 +942,7 @@ def table_regression_action(
     across the form years' numberings, and the extractions that most need it
     (April and May 2026, cleaned under the 2025-26 schema whatever the year)
     never share a schema with their re-extraction."""
-    if ACCEPT_TABLE_LOSS or previous is None:
+    if ACCEPT_TABLE_LOSS or previous is None or not same_producer(previous, canonical):
         return None
     lost = tables_lost(previous[1], canonical.get("values") or {})
     if not lost:
@@ -922,7 +969,11 @@ def normalized_ledger_source_format(value: Any) -> str:
 def extraction_ledger_tier(source_format: str, action: str) -> str:
     if action == "reconciled":
         return "reconciliation"
-    if "fallback_tier4" in action:
+    if "fallback_tier4" in action or action.startswith(
+        ("tier1_xlsx_libreoffice_fallback_", "tier2_label_acroform_fallback_")
+    ):
+        # Every action a fallback wraps came from its Tier 4 run, including
+        # "..._fallback_already_extracted".
         return "tier4_fallback"
     if action.startswith("overlay"):
         # PRD 038: the template overlay writes no ledger row (its own entry point, no run ledger). If one ever
@@ -3746,7 +3797,7 @@ def extract_one(
     # those years empty. Tier 1 still works for many filled workbooks via the
     # embedded Question Number / Answer column scanner — pass an empty map so
     # that fallback can run instead of hard-failing the cron on tier1_no_cell_map.
-    # A year with no schema of its own falls back to the newest schema, whose
+    # A year with no schema of its own falls back to another year's schema, whose
     # cell map points at the wrong cells of an older layout (#622), so the map
     # is used only when the schema is the workbook's own form: its year's, or
     # the earlier form resolve_schema_for_form found in the workbook itself.

@@ -381,6 +381,7 @@ def percentile(values: list[int], pct: float) -> Optional[int]:
 def _true_key(row: dict[str, Any], expected: Optional[str], recency: int) -> tuple:
     return (
         0 if not expected or projection.artifact_schema_version(row) == expected else 1,
+        1 if projection.artifact_is_unusable_tier1_xlsx(row, expected) else 0,
         1 if projection.artifact_schema_fallback_used(row) else 0,
         1 if projection.artifact_is_unusable_label_acroform(row) else 0,
         projection.BASE_PRODUCER_RANK.get(str(row.get("producer")), 99),
@@ -391,8 +392,18 @@ def _true_key(row: dict[str, Any], expected: Optional[str], recency: int) -> tup
 def _best_possible_key(row: dict[str, Any], expected: Optional[str], recency: int) -> tuple:
     column = row.get("schema_version")  # an empty column falls through to notes, as in the projection
     known_mismatch = bool(expected) and bool(column) and str(column) != expected
-    return (1 if known_mismatch else 0, 0, 0,
+    return (1 if known_mismatch else 0, 0, 0, 0,
             projection.BASE_PRODUCER_RANK.get(str(row.get("producer")), 99), recency)
+
+
+def cached_notes_are_current(row: dict[str, Any]) -> bool:
+    """Whether a cached artifact read holds everything the ordering reads.
+
+    Rows cached before the fallback reason was read (#622) are read again
+    when the reason matters: a Tier 1 read under ``form_is_*`` is the
+    workbook's own form, any other fallback is another year's cells."""
+    notes = row.get("notes") or {}
+    return not (notes.get("schema_fallback_used") and "schema_fallback_reason" not in notes)
 
 
 def pick_served_artifact(
@@ -986,12 +997,16 @@ def gather(api: Api, years: tuple[str, ...], out_dir: Path, artifact_interval: f
         nonlocal artifact_reads
         cached = cache_dir / f"{row['id']}.json"
         if cached.exists():
-            return {**json.loads(cached.read_text()), **row}
+            hit = {**json.loads(cached.read_text()), **row}
+            if cached_notes_are_current(hit):
+                return hit
         if artifact_reads % 10 == 0:
             api.wait_for_memory()
         fetched = api.get("cds_artifacts", {
             "select": "id,notes_schema_version:notes->>schema_version,"
-                      "schema_fallback_used:notes->schema_fallback_used,stats:notes->stats,values:notes->values",
+                      "schema_fallback_used:notes->schema_fallback_used,"
+                      "schema_fallback_reason:notes->>schema_fallback_reason,"
+                      "stats:notes->stats,values:notes->values",
             "id": f"eq.{row['id']}",
         })
         artifact_reads += 1
@@ -1002,6 +1017,7 @@ def gather(api: Api, years: tuple[str, ...], out_dir: Path, artifact_interval: f
         loaded = {**row, "notes": {
             "schema_version": got.get("notes_schema_version"),
             "schema_fallback_used": got.get("schema_fallback_used"),
+            "schema_fallback_reason": got.get("schema_fallback_reason"),
             "stats": got.get("stats"),
             "values": got.get("values") or {},
         }}

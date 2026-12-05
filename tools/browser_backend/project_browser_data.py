@@ -567,6 +567,92 @@ def artifact_is_unusable_label_acroform(row: dict[str, Any]) -> bool:
     return tier2_stats_unusable(notes.get("stats"))
 
 
+# A Tier 1 read is not usable when it had no template cell map and read fewer
+# than this many fields: a visual-only workbook (2023-24 and older templates
+# have no hidden lookup layer) with no Question Number / Answer columns. The
+# worker renders such a workbook to PDF for Tier 4 (MIN_TIER4_FIELDS, #622),
+# and the projection ranks the Tier 1 read below it. One test, used by both.
+MIN_USABLE_TIER1_FIELDS = 25
+# The first CDS year whose template ships the hidden lookup layer a cell map
+# is built from. A workbook from an earlier year read with such a map was
+# read at the wrong cells: the layouts differ.
+FIRST_TEMPLATE_MAP_YEAR = 2024
+
+
+def _year_start(value: Any) -> Optional[int]:
+    match = re.match(r"^(\d{4})-\d{2}$", str(value or ""))
+    return int(match.group(1)) if match else None
+
+
+def tier1_xlsx_unusable(
+    notes: Any,
+    *,
+    schema_version: Optional[str] = None,
+    expected_schema_version: Optional[str] = None,
+) -> bool:
+    """True when a Tier 1 result is not a usable read of its workbook (#622).
+
+    Either it had no template cell map and read fewer than
+    MIN_USABLE_TIER1_FIELDS fields, or it read the workbook's cells with
+    another year's template map:
+
+    - the schema was a fallback (``schema_fallback_used``) other than the
+      earlier form the worker found in the workbook itself (``form_is_*``); or
+    - the document's year (``expected_schema_version``) is before
+      FIRST_TEMPLATE_MAP_YEAR and the schema is a template-map year. The
+      April 2026 reads (tier1_xlsx 0.1.0) used the 2025-26 map for every year
+      and recorded no fallback.
+
+    A read from the workbook's own Question Number / Answer columns
+    (``embedded_answer_columns``) is a read by question number, not by cell,
+    so only the field-count rule applies to it. Stats without a field count
+    say nothing and are not judged unusable."""
+    if not isinstance(notes, dict):
+        return False
+    stats = notes.get("stats")
+    if not isinstance(stats, dict):
+        stats = {}
+    populated = stats.get("schema_fields_populated")
+    if populated is not None and not isinstance(populated, bool):
+        try:
+            fields: Optional[int] = int(populated)
+        except (TypeError, ValueError):
+            fields = None
+        if fields is not None and not stats.get("cell_map_fields_total") and fields < MIN_USABLE_TIER1_FIELDS:
+            return True
+    if stats.get("extraction_layout") == "embedded_answer_columns":
+        return False
+    if str(notes.get("schema_fallback_reason") or "").startswith("form_is_"):
+        return False
+    if notes.get("schema_fallback_used") is True:
+        return True
+    expected_start = _year_start(expected_schema_version)
+    schema_start = _year_start(schema_version or notes.get("schema_version"))
+    return (
+        expected_start is not None
+        and expected_start < FIRST_TEMPLATE_MAP_YEAR
+        and schema_start is not None
+        and schema_start >= FIRST_TEMPLATE_MAP_YEAR
+    )
+
+
+def artifact_is_unusable_tier1_xlsx(
+    row: dict[str, Any],
+    expected_schema_version: Optional[str] = None,
+) -> bool:
+    """Tier 1 can be worse than Tier 4: a visual-only workbook, or one read
+    at another year's cells. Keep the artifact for audit, but rank it below
+    the other candidates of the same schema year. See ``tier1_xlsx_unusable``.
+    """
+    if row.get("producer") != "tier1_xlsx":
+        return False
+    return tier1_xlsx_unusable(
+        row.get("notes"),
+        schema_version=artifact_schema_version(row),
+        expected_schema_version=expected_schema_version,
+    )
+
+
 def sort_base_candidates(
     candidates: list[dict[str, Any]],
     expected_schema_version: Optional[str] = None,
@@ -587,6 +673,12 @@ def sort_base_candidates(
     sorted_candidates = sorted(
         sorted_candidates,
         key=lambda row: 1 if artifact_schema_fallback_used(row) else 0,
+    )
+    # Above the fallback key: the April 2026 Tier 1 reads recorded no
+    # fallback, while the Tier 4 read that replaces them does.
+    sorted_candidates = sorted(
+        sorted_candidates,
+        key=lambda row: 1 if artifact_is_unusable_tier1_xlsx(row, expected_schema_version) else 0,
     )
     if expected_schema_version:
         sorted_candidates = sorted(

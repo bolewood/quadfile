@@ -181,6 +181,59 @@ class PickServedArtifact(unittest.TestCase):
             self.assertEqual(picked and picked["id"], expected and expected["id"], f"case {case}")
             self.assertEqual(len(loaded), len(set(loaded)))
 
+    def test_agrees_with_the_projection_on_tier1_reads(self) -> None:
+        # Visual-only, other-year-cells, own-form and embedded-column Tier 1
+        # reads beside Tier 4 reads, for documents of every era (#622).
+        rng = random.Random(622)
+        for case in range(400):
+            expected = rng.choice(["2018-19", "2022-23", "2023-24", "2024-25", "2026-27", None])
+            full = []
+            for index in range(rng.randint(1, 6)):
+                producer = rng.choice(["tier1_xlsx", "tier1_xlsx", "tier4_docling", "tier2_acroform"])
+                fallback = rng.random() < 0.4
+                stats = {"schema_fields_populated": rng.choice([7, 24, 25, 302, 537])}
+                if rng.random() < 0.8:
+                    stats["cell_map_fields_total"] = rng.choice([0, 1083, 1105])
+                if rng.random() < 0.6:
+                    stats["extraction_layout"] = rng.choice(["template_cell_map", "embedded_answer_columns"])
+                notes = {"schema_version": rng.choice([None, "2023-24", "2025-26"]),
+                         "schema_fallback_used": fallback, "stats": stats, "values": {}}
+                if fallback:
+                    notes["schema_fallback_reason"] = rng.choice(["form_is_2025-26", "no_schema_for_2022-23"])
+                full.append({
+                    "id": f"{case}-{index}", "kind": "canonical", "producer": producer,
+                    "schema_version": rng.choice([None, "2023-24", "2024-25", "2025-26"]),
+                    "created_at": f"2026-{rng.randint(1, 12):02d}-01", "notes": notes,
+                })
+            by_id = {row["id"]: row for row in full}
+            bare = [{k: v for k, v in row.items() if k != "notes"} for row in full]
+            picked = scoreboard.pick_served_artifact(bare, expected, lambda row: by_id[row["id"]])
+            served = projection.sort_base_candidates(full, expected)[0]
+            self.assertEqual(picked["id"], served["id"], f"case {case}")
+
+    def test_william_and_mary_is_served_from_the_rendering(self) -> None:
+        april = {"id": "t1", "kind": "canonical", "producer": "tier1_xlsx", "schema_version": "2025-26",
+                 "created_at": "2026-04-20",
+                 "notes": {"schema_version": "2025-26",
+                           "stats": {"schema_fields_populated": 297, "cell_map_fields_total": 1105}}}
+        rendered = {"id": "t4", "kind": "canonical", "producer": "tier4_docling", "schema_version": "2025-26",
+                    "created_at": "2026-12-05",
+                    "notes": {"schema_version": "2025-26", "schema_fallback_used": True,
+                              "schema_fallback_reason": "no_schema_for_2018-19",
+                              "stats": {"schema_fields_populated": 284}}}
+        by_id = {"t1": april, "t4": rendered}
+        picked = scoreboard.pick_served_artifact(
+            [{k: v for k, v in r.items() if k != "notes"} for r in (april, rendered)], "2018-19",
+            lambda row: by_id[row["id"]])
+        self.assertEqual(picked["id"], "t4")
+
+    def test_a_cached_fallback_read_without_its_reason_is_read_again(self) -> None:
+        self.assertFalse(scoreboard.cached_notes_are_current({"notes": {"schema_fallback_used": True}}))
+        self.assertTrue(scoreboard.cached_notes_are_current(
+            {"notes": {"schema_fallback_used": True, "schema_fallback_reason": None}}))
+        self.assertTrue(scoreboard.cached_notes_are_current({"notes": {"schema_fallback_used": False}}))
+        self.assertTrue(scoreboard.cached_notes_are_current({}))
+
     def test_reads_one_artifact_when_the_newest_is_the_plain_choice(self) -> None:
         rows = [
             {"id": "old", "kind": "canonical", "producer": "tier4_docling", "schema_version": None, "created_at": "2026-05-01"},
