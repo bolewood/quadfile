@@ -62,8 +62,8 @@ function nonpaymentHint(row: FsaNonpaymentCurrent): string {
 
 // Compact headline for federal outcomes. Null fields drop out. Render when
 // Scorecard or a current FSA nonpayment row exists. `omitBandKeys` lists the
-// metric-band cells already shown above on the hub; earnings and net price drop
-// out here only when the band actually carries them (the band drops earnings
+// metric-band cells already shown above on the hub; earnings, net price and the
+// graduation rate drop out here only when the band actually carries them (the band drops earnings
 // first when it is full, PRD 041 D2).
 type OutcomesBandProps = {
   scorecard?: ScorecardSummary | null;
@@ -86,7 +86,7 @@ export function outcomesBandCards({ scorecard, nonpayment, omitBandKeys }: Outco
       sourceTag: "SCORECARD",
     });
   }
-  if (scorecard?.graduation_rate_6yr != null) {
+  if (scorecard?.graduation_rate_6yr != null && !inBand("grad_rate_6yr")) {
     cards.push({
       label: "Graduation rate",
       value: formatPercent(scorecard.graduation_rate_6yr, 0),

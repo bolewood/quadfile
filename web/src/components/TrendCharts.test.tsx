@@ -330,3 +330,23 @@ describe("edge cases", () => {
     expect(admissionsChartData(rows)).toBeNull();
   });
 });
+
+describe("Admissions card deep link (#622)", () => {
+  it("links to the multi-year acceptance-rate page only when given one", () => {
+    expect(render(fullSchool())).not.toContain("trend-admissions-deep-link");
+    const html = renderToStaticMarkup(
+      <TrendCharts
+        schoolName="Example College"
+        rows={fullSchool()}
+        control="private"
+        acceptanceRateHref="/schools/example/acceptance-rate"
+      />,
+    );
+    const card = html.slice(html.indexOf('data-testid="trend-admissions"'));
+    const link = card.match(/<a[^>]*data-testid="trend-admissions-deep-link"[^>]*>([^<]*)<\/a>/);
+    expect(link?.[0]).toContain('href="/schools/example/acceptance-rate"');
+    expect(link?.[1]).toBe("Full multi-year acceptance rate →");
+    // In the card head, before the chart.
+    expect(card.indexOf("trend-admissions-deep-link")).toBeLessThan(card.indexOf("trend-charts__lede"));
+  });
+});

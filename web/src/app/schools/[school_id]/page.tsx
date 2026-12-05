@@ -41,6 +41,7 @@ import { TrendCharts } from "@/components/TrendCharts";
 import {
   buildFallbackBandCells,
   buildTrendBandCells,
+  enrollmentGradFacts,
   schoolControl,
 } from "@/lib/metric-band";
 import { hubDateModified, hubJsonLd } from "@/lib/school-hub-jsonld";
@@ -337,7 +338,16 @@ export default async function SchoolDetailPage({ params }: {
   // A system office or administrative unit never shows campus-level trend prose.
   const shownInsight = administrativeUnit ? null : schoolInsight;
   const trendCells =
-    shownTrendRows.length > 0 ? buildTrendBandCells({ schoolId: school_id, rows: shownTrendRows, control }) : [];
+    shownTrendRows.length > 0
+      ? buildTrendBandCells({
+          schoolId: school_id,
+          rows: shownTrendRows,
+          control,
+          administrativeUnit,
+          federalFacts,
+          scorecard,
+        })
+      : [];
   // Fall back whenever the table gives the band nothing: no rows yet, rows all
   // before fall 2022, or only CDS rows filtered out for an administrative unit.
   const bandCells =
@@ -350,9 +360,17 @@ export default async function SchoolDetailPage({ params }: {
           scorecard,
           federalFacts,
           control,
+          administrativeUnit,
         });
   const bandYear =
     (!administrativeUnit && latestFacts?.canonical_year) || positioningSchool?.cdsYear || null;
+
+  const acceptanceRateHref = acceptancePageServed ? acceptanceRatePath(school_id) : null;
+  // #622: undergraduate enrollment and six-year graduation rate, as one plain
+  // sentence in the lead. Same figures as the band; none for an administrative unit.
+  const enrollmentGrad = administrativeUnit ? null : enrollmentGradFacts({ federalFacts, scorecard });
+  const sourceName = (source: "ipeds" | "scorecard" | null) =>
+    source === "ipeds" ? "IPEDS" : source === "scorecard" ? "College Scorecard" : null;
 
   const history = archiveHistory(docs);
   const schoolLead = archiveLead({
@@ -360,9 +378,19 @@ export default async function SchoolDetailPage({ params }: {
     schoolName: name,
     ipedsId,
     documents: docs,
-    acceptanceRateHref: acceptancePageServed ? acceptanceRatePath(school_id) : null,
+    acceptanceRateHref,
     earlyDecisionHref: earlyDecisionPageServed ? earlyDecisionPath(school_id) : null,
     gpaHref: gpaPageServed ? gpaPath(school_id) : null,
+    enrollmentGrad: enrollmentGrad
+      ? {
+          undergradEnrollment: enrollmentGrad.undergradEnrollment,
+          totalEnrollment: enrollmentGrad.totalEnrollment,
+          enrollmentFall: enrollmentGrad.enrollmentFall,
+          enrollmentSource: sourceName(enrollmentGrad.enrollmentSource),
+          gradRate6yr: enrollmentGrad.gradRate6yr,
+          gradRateSource: sourceName(enrollmentGrad.gradRateSource),
+        }
+      : null,
   });
   const carnegieCode = scorecard?.carnegie_basic;
   const positioningSourceDoc = positioningSchool
@@ -446,7 +474,7 @@ export default async function SchoolDetailPage({ params }: {
                   ? {
                       paragraph: shownInsight.paragraph_text,
                       sourceSummary: shownInsight.source_summary,
-                      acceptanceRateHref: acceptancePageServed ? acceptanceRatePath(school_id) : null,
+                      acceptanceRateHref,
                     }
                   : null
               }
@@ -533,6 +561,7 @@ export default async function SchoolDetailPage({ params }: {
             ariaLabel={`${name} key figures`}
             reportHref={bandYear ? `/schools/${school_id}/${bandYear}` : null}
             reportYear={bandYear}
+            acceptanceRateHref={acceptanceRateHref}
           />
         </div>
       ) : null}
@@ -555,7 +584,12 @@ export default async function SchoolDetailPage({ params }: {
       )}
 
       {shownTrendRows.length > 0 ? (
-        <TrendCharts schoolName={name} rows={shownTrendRows} control={control} />
+        <TrendCharts
+          schoolName={name}
+          rows={shownTrendRows}
+          control={control}
+          acceptanceRateHref={acceptanceRateHref}
+        />
       ) : null}
 
       {positioningSchool && (
