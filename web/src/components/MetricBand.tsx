@@ -79,7 +79,7 @@ function BandCell({ cell, deepLinkHref }: { cell: MetricBandCell; deepLinkHref?:
           style={{ marginTop: 6 }}
           data-testid={`band-deep-link-${cell.key}`}
         >
-          Full history →
+          Full history<span className="sr-only"> of the acceptance rate</span> →
         </Link>
       ) : null}
     </div>

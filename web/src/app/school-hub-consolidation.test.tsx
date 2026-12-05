@@ -486,6 +486,18 @@ describe("school hub consolidation", () => {
     expect(html.indexOf("enrolled 16,264")).toBeLessThan(html.indexOf("school-documents-ledger"));
   });
 
+  it("links the Admissions over time chart to the acceptance-rate page only when it is served (#622)", async () => {
+    mocks.trendRows = fullSchool();
+    const html = await renderHub();
+    expect(html).toContain('data-testid="trend-admissions"');
+    expect(html).not.toContain("trend-admissions-deep-link");
+    const data = await import("@/lib/acceptance-history-data");
+    vi.mocked(data.fetchAcceptancePageServed).mockResolvedValueOnce(true);
+    const served = await renderHub();
+    const link = served.match(/<a[^>]*data-testid="trend-admissions-deep-link"[^>]*>/);
+    expect(link?.[0]).toContain('href="/schools/example-college/acceptance-rate"');
+  });
+
   it("links the admit-rate cell to the acceptance-rate page only when it is served (#622)", async () => {
     const html = await renderHub();
     expect(html).not.toContain('data-testid="band-deep-link-admit_rate"');
@@ -493,9 +505,9 @@ describe("school hub consolidation", () => {
     vi.mocked(data.fetchAcceptancePageServed).mockResolvedValueOnce(true);
     const served = await renderHub();
     const cellStart = served.indexOf('data-testid="band-cell-admit_rate"');
-    const link = served.slice(cellStart).match(/<a[^>]*data-testid="band-deep-link-admit_rate"[^>]*>([^<]*)<\/a>/);
+    const link = served.slice(cellStart).match(/<a[^>]*data-testid="band-deep-link-admit_rate"[^>]*>(.*?)<\/a>/);
     expect(link?.[0]).toContain('href="/schools/example-college/acceptance-rate"');
-    expect(link?.[1]).toBe("Full history →");
+    expect(link?.[1]).toBe('Full history<span class="sr-only"> of the acceptance rate</span> →');
     // Only the admit-rate cell carries it; the source label still reads the CDS year.
     expect(served.match(/band-deep-link-/g)).toHaveLength(1);
     expect(served).toMatch(/data-testid="band-cell-admit_rate".*?2025-26 CDS/);

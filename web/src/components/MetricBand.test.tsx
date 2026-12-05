@@ -526,7 +526,9 @@ describe("admit-rate deep link (#622)", () => {
     );
     expect(html.match(/band-deep-link-/g)).toHaveLength(1);
     const admit = html.slice(html.indexOf('data-testid="band-cell-admit_rate"'), html.indexOf('data-testid="band-cell-enrolled_share"'));
-    expect(admit).toMatch(/<a[^>]*href="\/schools\/example\/acceptance-rate"[^>]*>Full history →<\/a>/);
+    expect(admit).toMatch(
+      /<a[^>]*href="\/schools\/example\/acceptance-rate"[^>]*>Full history<span class="sr-only"> of the acceptance rate<\/span> →<\/a>/,
+    );
     // The source label still names the CDS year and still links to the year page.
     expect(admit).toMatch(/href="\/schools\/example\/2025-26#sec-C">2025-26 CDS</);
   });
