@@ -399,9 +399,12 @@ def _best_possible_key(row: dict[str, Any], expected: Optional[str], recency: in
 def cached_notes_are_current(row: dict[str, Any]) -> bool:
     """Whether a cached artifact read holds everything the ordering reads.
 
-    Rows cached before the fallback reason was read (#622) are read again
-    when the reason matters: a Tier 1 read under ``form_is_*`` is the
-    workbook's own form, any other fallback is another year's cells."""
+    Tier 1 rows cached before the fallback reason was read (#622) are read
+    again when the reason matters: a Tier 1 read under ``form_is_*`` is the
+    workbook's own form, any other fallback is another year's cells. No other
+    producer's ordering reads the reason, so their cached rows stand."""
+    if row.get("producer") != "tier1_xlsx":
+        return True
     notes = row.get("notes") or {}
     return not (notes.get("schema_fallback_used") and "schema_fallback_reason" not in notes)
 

@@ -382,6 +382,21 @@ class ServedArtifactTests(unittest.TestCase):
         action = worker.field_collapse_action(_Rows(rows), "doc", "tier4", incoming, "2023-24")
         self.assertTrue(action.startswith("tier4_field_regression (200 < 600 fields"), action)
 
+    def test_a_count_read_at_another_years_cells_does_not_hold_the_rendering(self):
+        # A 2020-21 workbook: the April 2026 read at the 2025-26 cells is the
+        # only read, so it is served; the Tier 4 read of its rendering may
+        # have fewer than half its fields and still replace it.
+        rows = [{"id": "t1", "producer": "tier1_xlsx", "created_at": "2026-04-20T00:00:00+00:00",
+                 "schema_version": "2025-26", "notes_schema_version": "2025-26", "fields": 435,
+                 "schema_fallback_used": None, "cell_map_fields_total": 1105}]
+        incoming = {"producer": "tier4_docling", "schema_version": "2025-26", "schema_fallback_used": True,
+                    "schema_fallback_reason": "no_schema_for_2020-21",
+                    "stats": {"schema_fields_populated": 200}}
+        self.assertIsNone(worker.field_collapse_action(_Rows(rows), "doc", "tier4", incoming, "2020-21"))
+        # A Tier 4 read served the same way still guards its replacement.
+        tier4_rows = [dict(rows[0], producer="tier4_docling", schema_fallback_used=True)]
+        self.assertIsNotNone(worker.field_collapse_action(_Rows(tier4_rows), "doc", "tier4", incoming, "2020-21"))
+
     def test_a_visual_only_tier1_read_beside_a_full_read_is_still_held(self):
         # Without LibreOffice. Mary Washington 2023-24: 8 fields with no map,
         # beside the 733 being served. Written, it would not be served, but it

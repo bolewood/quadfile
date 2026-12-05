@@ -388,6 +388,7 @@ def field_collapse_action(
         return None
     from browser_backend.project_browser_data import (
         BASE_PRODUCER_RANK,
+        artifact_is_unusable_tier1_xlsx,
         sort_base_candidates,
         tier1_xlsx_unusable,
     )
@@ -415,6 +416,11 @@ def field_collapse_action(
     if not candidates:
         return None
     served = sort_base_candidates(candidates, canonical_year)[0]
+    if artifact_is_unusable_tier1_xlsx(served, canonical_year):
+        # Served only for want of another read. Its count is of a visual-only
+        # workbook or of another year's cells, not a measure of what a new
+        # read loses (#622).
+        return None
     served_fields = _populated_fields(served["notes"])
     new_fields = _populated_fields(canonical)
     if not is_field_collapse(served_fields, new_fields):

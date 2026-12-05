@@ -228,11 +228,15 @@ class PickServedArtifact(unittest.TestCase):
         self.assertEqual(picked["id"], "t4")
 
     def test_a_cached_fallback_read_without_its_reason_is_read_again(self) -> None:
-        self.assertFalse(scoreboard.cached_notes_are_current({"notes": {"schema_fallback_used": True}}))
+        t1 = {"producer": "tier1_xlsx"}
+        self.assertFalse(scoreboard.cached_notes_are_current({**t1, "notes": {"schema_fallback_used": True}}))
         self.assertTrue(scoreboard.cached_notes_are_current(
-            {"notes": {"schema_fallback_used": True, "schema_fallback_reason": None}}))
-        self.assertTrue(scoreboard.cached_notes_are_current({"notes": {"schema_fallback_used": False}}))
-        self.assertTrue(scoreboard.cached_notes_are_current({}))
+            {**t1, "notes": {"schema_fallback_used": True, "schema_fallback_reason": None}}))
+        self.assertTrue(scoreboard.cached_notes_are_current({**t1, "notes": {"schema_fallback_used": False}}))
+        self.assertTrue(scoreboard.cached_notes_are_current(t1))
+        # Only a Tier 1 read's ordering reads the reason: other cached rows stand.
+        self.assertTrue(scoreboard.cached_notes_are_current(
+            {"producer": "tier4_docling", "notes": {"schema_fallback_used": True}}))
 
     def test_reads_one_artifact_when_the_newest_is_the_plain_choice(self) -> None:
         rows = [
