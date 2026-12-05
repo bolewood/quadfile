@@ -10,13 +10,20 @@ import {
   getUnpaged,
   loadCrosswalk,
   makeRest,
+  parseSchoolList,
   publicSchoolDocuments,
+  readSchoolsFile,
+  redactError,
   retryableStatus,
   runBuild,
   servedBrowserCounts,
   type Rest,
 } from "./trend-builder.ts";
 import type { TrendManifestDocument } from "../../web/src/lib/trend-gates.ts";
+import { parseOptions as parseBuildOptions } from "./build_school_trend_years.ts";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 type Row = Record<string, unknown>;
 type Tables = Record<string, Row[]>;
@@ -294,5 +301,85 @@ describe("runBuild", () => {
     const report = await runBuild(fake.rest, { schools: ["earlham"], apply: false, delayMs: 0, limit: null, log: () => {}, warn });
     expect(warn).toHaveBeenCalledWith("warning: earlham is not in institution_slug_crosswalk; check the slug");
     expect(report.summary.rows).toBe(0);
+  });
+});
+
+describe("daily refresh inputs (ops-page-refresh.yml)", () => {
+  const two = (): Tables => {
+    const a = school("a-college");
+    const b = school("b-college");
+    return Object.fromEntries(Object.keys(a).map((k) => [k, [...a[k], ...b[k]]]));
+  };
+  const file = (text: string) => {
+    const path = join(mkdtempSync(join(tmpdir(), "trend-schools-")), "schools.txt");
+    writeFileSync(path, text);
+    return path;
+  };
+
+  it("schools: [] builds nothing, reads nothing, writes nothing and never prunes", async () => {
+    for (const apply of [false, true]) {
+      const fake = fakePostgrest(two());
+      const report = await runBuild(fake.rest, { schools: [], apply, delayMs: 0, limit: null, log: () => {}, warn: () => {} });
+      expect(report.summary.schools).toBe(0);
+      expect(report.full_catalog).toBe(false);
+      expect(report.pruned).toBeNull();
+      expect(fake.urls).toEqual([]);
+      expect(fake.rpcs).toEqual([]);
+    }
+  });
+
+  it("quiet: no line names a school, the report still does", async () => {
+    const lines: string[] = [];
+    const fake = fakePostgrest(two(), (url) =>
+      url.pathname.endsWith("/school_facts_unified") && url.searchParams.get("school_id") === "eq.b-college"
+        ? new Response("bad request for b-college", { status: 400 })
+        : null,
+    );
+    const report = await runBuild(fake.rest, {
+      schools: ["a-college", "b-college", "earlham"],
+      apply: true,
+      quiet: true,
+      delayMs: 0,
+      limit: null,
+      log: (l) => lines.push(l),
+      warn: (l) => lines.push(l),
+    });
+    const printed = lines.join("\n");
+    for (const id of ["a-college", "b-college", "earlham"]) expect(printed).not.toContain(id);
+    expect(printed).toContain("APPLY: 3 school(s)");
+    expect(printed).toContain("1 not in institution_slug_crosswalk");
+    expect(printed).toMatch(/FAILED HTTP 400 https:\/\/db\.test\/rest\/v1\/school_facts_unified$/m);
+    expect(report.schools.map((r) => r.school_id)).toEqual(["a-college", "earlham"]);
+    expect(report.failures.map((f) => f.school_id)).toEqual(["b-college"]);
+
+    // Without quiet, the per-school lines are back.
+    const loud: string[] = [];
+    await runBuild(fakePostgrest(two()).rest, { schools: ["a-college"], apply: false, delayMs: 0, limit: null, log: (l) => loud.push(l), warn: () => {} });
+    expect(loud.join("\n")).toContain("[1/1] a-college:");
+  });
+
+  it("parses newline- or comma-separated school lists; empty text is []", () => {
+    expect(parseSchoolList("yale\n mit ,brown\n\n")).toEqual(["yale", "mit", "brown"]);
+    expect(parseSchoolList("")).toEqual([]);
+    expect(parseSchoolList("\n \n")).toEqual([]);
+  });
+
+  it("--schools-file: a populated file is the list, an empty file is [] (never the full catalog)", () => {
+    expect(readSchoolsFile(file("b-college\na-college\n"))).toEqual(["b-college", "a-college"]);
+    expect(parseBuildOptions(["--schools-file", file("b-college\na-college\n"), "--quiet"])).toMatchObject({
+      schools: ["b-college", "a-college"],
+      quiet: true,
+    });
+    expect(parseBuildOptions(["--schools-file", file("")]).schools).toEqual([]);
+    expect(parseBuildOptions([]).schools).toBeNull();
+    expect(parseBuildOptions(["--schools", ""]).schools).toEqual([]);
+    expect(() => parseBuildOptions(["--schools", "a", "--schools-file", file("b")])).toThrow(/exclusive/);
+  });
+
+  it("redactError keeps ids out of a public log line", () => {
+    const http = new Error('HTTP 500 https://db.test/rest/v1/cds_manifest?school_id=in.(%22yale%22): {"message":"Key (school_id)=(yale)"}');
+    expect(redactError(http)).toBe("HTTP 500 https://db.test/rest/v1/cds_manifest");
+    expect(redactError(new Error("rows from x?school_id=eq.yale cut"))).toBe("Error: rows from x?… cut");
+    expect(redactError(new Error("read x?updated_at=gt.2026-12-05T11:35:00Z&school_id=eq.yale failed"))).toBe("Error: read x?… failed");
   });
 });

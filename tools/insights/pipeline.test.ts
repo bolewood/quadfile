@@ -3,14 +3,17 @@
 // that records the URLs it was asked for.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { exampleRows, exampleSheetAndSignals } from "./fixtures";
+import { exampleRows, exampleSheetAndSignals, row } from "./fixtures";
 import { stripTags } from "./checks";
 import { inputHash, type FactSheet } from "./fact_sheet";
 import { clauseComposer, LEGACY_SYSTEM_PROMPT, retryPrompt, SYSTEM_PROMPT } from "./writer";
 import { activeQuestions, ADDED_VALUE_QUESTION, CHAT_JUDGE_SYSTEM, chatJudgeSystem, DEFAULT_JUDGE_MODEL, interpretDecisions, parseChatJudge, resolveJudgeMode, runJudge, JEV_QUESTIONS, type JudgeConfig } from "./judge";
 import { Budget, BudgetExceededError, CHAT_COMPLETIONS_URL, createOpenRouterClient, DECISIONS_URL, OpenRouterError } from "./openrouter";
 import { firstTryPassed, processSchool, type ExistingState, type PipelineOptions } from "./pipeline";
-import { parseOptions, revalidateSchools, runInsights, type RunOptions } from "./run_insights";
+import { cdsYearsFrom2022, parseOptions, revalidateSchools, runInsights, type RunOptions } from "./run_insights";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Rest } from "../trends/trend-builder";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -842,6 +845,115 @@ describe("runInsights", () => {
     expect(r).toEqual({ enabled: true, sent: 2, errors: 0 });
     expect(calls).toEqual([{ url: "https://www.quadfile.org/api/revalidate", body: "{\"school_ids\":[\"a\",\"b\"]}", auth: "Bearer s" }]);
     expect(await revalidateSchools(["a"], {}, impl)).toEqual({ enabled: false, sent: 0, errors: 0 });
+  });
+});
+
+// ---------------------------------------------------------------- daily refresh (ops-page-refresh.yml)
+
+describe("runInsights: daily refresh inputs", () => {
+  const file = (text: string) => {
+    const path = join(mkdtempSync(join(tmpdir(), "insight-schools-")), "schools.txt");
+    writeFileSync(path, text);
+    return path;
+  };
+
+  it("--schools-file: a populated file is the list, an empty one is [] (never every school)", () => {
+    expect(parseOptions(["--schools-file", file("beta-college\nexample-college\n")], {})).toMatchObject({
+      schools: ["beta-college", "example-college"], canonicalizeSchools: true,
+    });
+    expect(parseOptions(["--schools-file", file("a, b\n\nc")], {}).schools).toEqual(["a", "b", "c"]);
+    expect(parseOptions(["--schools-file", file("")], {}).schools).toEqual([]);
+    expect(parseOptions(["--schools", "a,b"], {})).toMatchObject({ schools: ["a", "b"], canonicalizeSchools: false });
+    expect(parseOptions([], {}).schools).toBeNull();
+    expect(parseOptions(["--schools", ""], {}).schools).toEqual([]);
+    expect(() => parseOptions(["--schools", "a", "--schools-file", file("b")], {})).toThrow(/exclusive/);
+  });
+
+  it("--min-cds-years: a whole number, 0 (off) by default", () => {
+    expect(parseOptions([], {}).minCdsYears).toBe(0);
+    expect(parseOptions(["--min-cds-years", "3"], {}).minCdsYears).toBe(3);
+    expect(() => parseOptions(["--min-cds-years", "-1"], {})).toThrow(/--min-cds-years/);
+    expect(() => parseOptions(["--min-cds-years", "2.5"], {})).toThrow(/--min-cds-years/);
+  });
+
+  it("schools: [] is zero targets: no reads, no model calls, no writes", async () => {
+    const { rest, gets, rpcs } = tableRest(worldTables());
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    const b = budget();
+    const report = await runInsights(baseOptions({ apply: true, delayMs: 0, schools: [], canonicalizeSchools: true }), { rest, client: client(f.impl, b), budget: b });
+    expect(gets).toEqual([]);
+    expect(rpcs).toEqual([]);
+    expect(f.calls).toEqual([]);
+    expect(report.summary).toMatchObject({ targets: 0, processed: 0, written_drafts: 0, failed_schools: 0, stopped_by_budget: null, revalidation: null });
+    expect(report.summary.budget).toMatchObject({ calls: 0 });
+  });
+
+  it("file slugs map to canonical ids; a file of retired aliases is zero targets", async () => {
+    const tables = {
+      ...worldTables(),
+      institution_slug_crosswalk: [
+        { school_id: "example-college", alias: "example-college", is_primary: true, ipeds_id: "999001" },
+        { school_id: "example-college", alias: "example", is_primary: false, ipeds_id: "999001" },
+      ],
+    };
+    const { rest } = tableRest(tables);
+    const report = await runInsights(baseOptions({ delayMs: 0, noLlm: true, schools: ["example"], canonicalizeSchools: true }), { rest, client: null, budget: null });
+    expect(report.results.map((r) => r.school_id)).toEqual(["example-college"]);
+
+    // An alias with "&" maps to its school (the id is encoded in the crosswalk-backed read).
+    const wm = tableRest({ ...tables, institution_slug_crosswalk: [...tables.institution_slug_crosswalk, { school_id: "william-and-mary", alias: "w&m", is_primary: false, ipeds_id: "231624" }] });
+    const wmReport = await runInsights(baseOptions({ delayMs: 0, noLlm: true, schools: ["w&m"], canonicalizeSchools: true }), { rest: wm.rest, client: null, budget: null });
+    expect(wmReport.options.schools).toEqual(["william-and-mary"]);
+
+    // A retired alias (web/src/data/school-redirects.json) drops out: zero targets, no trend-row read.
+    const retired = tableRest(tables);
+    const retiredReport = await runInsights(baseOptions({ delayMs: 0, noLlm: true, schools: ["california-institute-of-technology"], canonicalizeSchools: true }), { rest: retired.rest, client: null, budget: null });
+    expect(retiredReport.summary.targets).toBe(0);
+    expect(retiredReport.notes).toContain("1 retired alias slug(s) dropped");
+    expect(retired.gets.some((g) => g.startsWith("school_trend_years"))).toBe(false);
+  });
+
+  it("--min-cds-years 3 skips schools under three CDS years from 2022 on, and peers still count them", async () => {
+    const world = worldTables();
+    const cdsOnly = (id: string, ipeds: string, years: number[]) =>
+      exampleRows().filter((r) => r.source !== "cds" || years.includes(r.year_start)).map((r) => ({ ...r, school_id: id, ipeds_id: ipeds }));
+    // Two passing CDS years from 2022 (2021 is outside the window): skipped.
+    const two = cdsOnly("two-year-college", "999004", [2021, 2022, 2023]);
+    // Twenty two-year peers in example-college's bucket (private, Carnegie 21): skipped as targets, still peers.
+    const peerIds = Array.from({ length: 20 }, (_, i) => `peer-${String(i).padStart(2, "0")}`);
+    const peerRows = peerIds.flatMap((id, i) => [
+      row("admit_rate", "cds", 2022, 0.3 + i * 0.005, { school_id: id, ipeds_id: `7000${String(i).padStart(2, "0")}` }),
+      row("admit_rate", "cds", 2025, 0.28 + i * 0.003, { school_id: id, ipeds_id: `7000${String(i).padStart(2, "0")}` }),
+    ]);
+    const tables = {
+      ...world,
+      school_trend_years: [...world.school_trend_years, ...two, ...peerRows] as unknown as Record<string, unknown>[],
+      institution_directory: [
+        ...world.institution_directory,
+        { school_id: "two-year-college", school_name: "Two Year College", ipeds_id: "999004", control: 2 },
+        ...peerIds.map((id, i) => ({ school_id: id, school_name: `Peer ${i}`, ipeds_id: `7000${String(i).padStart(2, "0")}`, control: 2 })),
+      ],
+      scorecard_summary: [...world.scorecard_summary, ...peerIds.map((_, i) => ({ ipeds_id: `7000${String(i).padStart(2, "0")}`, carnegie_basic: 21 }))],
+    };
+    expect(cdsYearsFrom2022(exampleRows())).toBe(4);
+    expect(cdsYearsFrom2022(two as never)).toBe(2);
+
+    const run = (minCdsYears: number) =>
+      runInsights(baseOptions({ delayMs: 0, noLlm: true, minCdsYears }), { rest: tableRest(tables).rest, client: null, budget: null });
+    const report = await run(3);
+    const processed = report.results.map((r) => r.school_id).sort();
+    expect(processed).toEqual(["beta-college", "example-college"]);
+    const reasons = Object.fromEntries(report.skipped.map((s) => [s.school_id, s.reason]));
+    expect(reasons["two-year-college"]).toBe("fewer than 3 CDS years from 2022 on");
+    expect(reasons["levels-college"]).toBe("fewer than 3 CDS years from 2022 on"); // Scorecard rows only: 0 CDS years
+    expect(reasons["peer-00"]).toBe("fewer than 3 CDS years from 2022 on"); // 2 CDS years
+    expect(report.summary).toMatchObject({ skipped_min_cds_years: 22, not_processed_due_to_budget: 0 });
+
+    // The skipped schools still fill example-college's peer bucket: same sheet as with the filter off.
+    const sheetOf = (r: Awaited<ReturnType<typeof run>>) => (r.results.find((x) => x.school_id === "example-college") as any).bundle.fact_sheet.fact_sheet_json;
+    const withFilter = sheetOf(report);
+    expect(withFilter.facts.some((f: { peer_bucket: string | null }) => f.peer_bucket)).toBe(true);
+    expect(withFilter).toEqual(sheetOf(await run(0)));
   });
 });
 

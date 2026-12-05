@@ -7,7 +7,16 @@ name: Page refresh sweep
 # artifacts, projection refreshes, scholarship monitor findings), so nothing
 # waits for the 7-day window. See tools/ops/revalidate_pages.py.
 #
-# This repository is public: the script prints counts only, never school ids.
+# Before the pages, it rebuilds what those schools' hubs read from derived
+# tables (#622): school_trend_years (tools/trends) and the school_insights
+# paragraph (tools/insights). Only schools whose CDS data changed are rebuilt;
+# scholarship-only changes are left out. The page refresh runs even when the
+# trend or insight step fails or hits its budget, and the insight step runs
+# even when the trend step failed (unchanged rows hash-skip at no cost).
+#
+# This repository is public: every step prints counts only, never school ids.
+# The changed-school list passes between steps in a runner temp file, and the
+# tools' JSON reports (which name schools) stay on the runner.
 
 on:
   schedule:
@@ -22,7 +31,12 @@ on:
         required: false
         default: "26"
       dry_run:
-        description: "Report how many schools would be refreshed; send nothing."
+        description: "Report how many schools would be refreshed; write and send nothing, call no model."
+        type: boolean
+        required: false
+        default: false
+      skip_insights:
+        description: "Skip the insight paragraph refresh (trends and pages still refresh)."
         type: boolean
         required: false
         default: false
@@ -37,19 +51,91 @@ permissions:
 jobs:
   sweep:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
+    env:
+      SWEEP_HOURS: ${{ inputs.hours || '26' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Refresh pages for schools whose data changed
+      # Node 24 strips TypeScript types itself: the tools run through
+      # register-ts.mjs with no npm install.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Find schools whose CDS data changed
+        id: discover
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          python tools/ops/revalidate_pages.py --changed-since-hours "${SWEEP_HOURS}" \
+            --write-cds-schools-file "${RUNNER_TEMP}/changed-cds-schools.txt" --no-revalidate
+          if grep -q '[^[:space:]]' "${RUNNER_TEMP}/changed-cds-schools.txt"; then
+            echo "has_cds_changes=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "has_cds_changes=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Refresh school_trend_years
+        id: trends
+        if: steps.discover.outputs.has_cds_changes == 'true'
+        # Measured 47-135 s a school (artifact reads spaced 1.5 s apart on a
+        # small database); a typical day has about 16 changed schools.
+        timeout-minutes: 40
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TRENDS_MODE: ${{ inputs.dry_run && '--dry-run' || '--apply' }}
+        run: |
+          set -euo pipefail
+          node --import ./tools/trends/register-ts.mjs tools/trends/build_school_trend_years.ts \
+            --schools-file "${RUNNER_TEMP}/changed-cds-schools.txt" --quiet "${TRENDS_MODE}"
+
+      # Runs even when the trends step failed or timed out (the run still
+      # shows red): schools whose rows rebuilt get fresh paragraphs, and a
+      # school whose rows did not rebuild keeps its input hash, so it is
+      # skipped with no model call.
+      - name: Refresh school_insights
+        id: insights
+        if: ${{ !cancelled() && steps.discover.outcome == 'success' && steps.discover.outputs.has_cds_changes == 'true' && inputs.skip_insights != true }}
+        timeout-minutes: 10
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          QUADFILE_REVALIDATE_URL: ${{ vars.QUADFILE_REVALIDATE_URL || vars.COLLEGEDATA_REVALIDATE_URL }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+          INSIGHT_WRITER_MODEL: ${{ vars.INSIGHT_WRITER_MODEL || 'anthropic/claude-sonnet-5.5' }}
+          INSIGHT_JUDGE_MODEL: ${{ vars.INSIGHT_JUDGE_MODEL || '~typesafe/jev-latest' }}
+          INSIGHT_ESCALATE_JUDGE_MODEL: ${{ vars.INSIGHT_ESCALATE_JUDGE_MODEL || 'google/gemini-4-hydrogen' }}
+          INSIGHT_MAX_USD: ${{ vars.INSIGHT_DAILY_MAX_USD || '1.50' }}
+          INSIGHT_MAX_CALLS: ${{ vars.INSIGHT_DAILY_MAX_CALLS || '120' }}
+          # A dry run calls no model, so it spends nothing.
+          INSIGHT_RUN_MODE: ${{ inputs.dry_run && '--dry-run --no-llm' || '--apply' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OPENROUTER_API_KEY:-}" ]; then
+            echo "insights refresh skipped: OPENROUTER_API_KEY secret is not configured"
+            exit 0
+          fi
+          # shellcheck disable=SC2086
+          node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
+            --schools-file "${RUNNER_TEMP}/changed-cds-schools.txt" --mode steady-state --min-cds-years 3 \
+            --max-usd "${INSIGHT_MAX_USD}" --max-calls "${INSIGHT_MAX_CALLS}" ${INSIGHT_RUN_MODE}
+
+      - name: Refresh cached school pages
+        id: revalidate
+        # !cancelled(), not always(): a cancelled or timed-out run sends no refresh during teardown.
+        if: ${{ !cancelled() && steps.discover.outcome == 'success' }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           QUADFILE_REVALIDATE_URL: ${{ vars.QUADFILE_REVALIDATE_URL || vars.COLLEGEDATA_REVALIDATE_URL }}
           REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
-          SWEEP_HOURS: ${{ inputs.hours || '26' }}
           SWEEP_DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: |
           set -euo pipefail

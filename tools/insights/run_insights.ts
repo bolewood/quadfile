@@ -18,6 +18,13 @@
 //   node --import ./tools/trends/register-ts.mjs tools/insights/run_insights.ts \
 //     --schools harvard,earlham-college --no-llm
 //
+// --schools-file PATH reads the list from a file (one slug per line, or
+// comma-separated); an empty file is zero schools: no reads, no model calls,
+// no writes. --min-cds-years N skips targets with fewer than N passing CDS
+// years from 2022 on (they still count as peers). The console prints counts
+// only, never school ids: the daily refresh (ops-page-refresh.yml) runs in a
+// public repository's logs. The JSON report keeps the ids.
+//
 // See tools/insights/README.md.
 
 import { mkdir, writeFile } from "node:fs/promises";
@@ -25,7 +32,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { makeRest, sleep, type Rest } from "../trends/trend-builder.ts";
+import { canonicalId, loadCrosswalk, makeRest, parseSchoolList, readSchoolsFile, redactError, sleep, type Rest } from "../trends/trend-builder.ts";
 import { campusFiling, combinedFilingNote } from "../../web/src/lib/campus-filings.ts";
 import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "../../web/src/lib/trend-years.ts";
 import { attachPeers, buildFactSheet, peerSchool, type FactSheetInput, type OpenAdmissionYear, type PeerSchool } from "./fact_sheet.ts";
@@ -43,9 +50,18 @@ export const DEFAULT_MAX_USD = 2;
 export const DEFAULT_FALLBACK_USD_PER_CALL = 0.05;
 const PAGE = 1000;
 const ID_CHUNK = 100;
+/** --min-cds-years counts passing CDS years from this fall on: PRD 041's narratable window. */
+export const MIN_CDS_YEAR_START = 2022;
 
 export type RunOptions = {
   schools: string[] | null;
+  /**
+   * Map --schools-file slugs to the canonical school ids school_trend_years
+   * is keyed by (alias slugs to their school; retired aliases dropped).
+   */
+  canonicalizeSchools?: boolean;
+  /** Skip targets with fewer passing CDS years from 2022 on; 0 turns it off. */
+  minCdsYears: number;
   limit: number | null;
   apply: boolean;
   mode: RunMode;
@@ -83,6 +99,8 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
     args: argv,
     options: {
       schools: { type: "string" },
+      "schools-file": { type: "string" },
+      "min-cds-years": { type: "string" },
       limit: { type: "string" },
       apply: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
@@ -109,7 +127,7 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
   });
   if (values.help) {
     console.log(
-      "Usage: run_insights.ts [--schools a,b] [--limit N] [--dry-run | --apply] [--mode launch-hidden|steady-state]\n" +
+      "Usage: run_insights.ts [--schools a,b | --schools-file path] [--min-cds-years N] [--limit N] [--dry-run | --apply] [--mode launch-hidden|steady-state]\n" +
         "  [--writer-model slug] [--judge-model slug] [--judge-mode auto|decisions|chat|off] [--escalate-judge slug]\n" +
         "  [--min-judge-confidence 0.75] [--auto-publish-confidence 0.9] [--max-calls 40] [--max-usd 2]\n" +
         "  [--fallback-usd-per-call 0.05] [--no-llm] [--no-peers] [--force] [--delay-ms 500] [--out path]\n" +
@@ -118,13 +136,24 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
     process.exit(0);
   }
   if (values.apply && values["dry-run"]) throw new Error("--apply and --dry-run are exclusive");
+  if (values.schools != null && values["schools-file"] != null) throw new Error("--schools and --schools-file are exclusive");
+  const minCdsYears = num(values["min-cds-years"], "--min-cds-years", 0);
+  if (!Number.isInteger(minCdsYears)) throw new Error("--min-cds-years must be a whole number");
   if (values.mode !== "launch-hidden" && values.mode !== "steady-state") throw new Error("--mode must be launch-hidden or steady-state");
   const judgeMode = values["judge-mode"] as JudgeMode;
   if (!["auto", "decisions", "chat", "off"].includes(judgeMode)) throw new Error("--judge-mode must be auto, decisions, chat or off");
   const limit = values.limit == null ? null : num(values.limit, "--limit", 0, { min: 1 });
   const minJudgeConfidence = num(values["min-judge-confidence"] ?? env.INSIGHT_MIN_JUDGE_CONFIDENCE, "--min-judge-confidence", DEFAULT_MIN_JUDGE_CONFIDENCE, { max: 1 });
   return {
-    schools: values.schools ? values.schools.split(",").map((s) => s.trim()).filter(Boolean) : null,
+    // An empty --schools-file is [] (zero targets), never null (every school).
+    schools:
+      values["schools-file"] != null
+        ? readSchoolsFile(values["schools-file"])
+        : values.schools != null
+          ? parseSchoolList(values.schools)
+          : null,
+    canonicalizeSchools: values["schools-file"] != null,
+    minCdsYears,
     limit: limit == null ? null : Math.floor(limit),
     apply: Boolean(values.apply),
     mode: values.mode as RunMode,
@@ -291,9 +320,55 @@ export type RunDeps = {
   fetchImpl?: typeof fetch;
 };
 
+/** Passing CDS years from fall 2022 on: what --min-cds-years counts. */
+export function cdsYearsFrom2022(rows: readonly SchoolTrendYearRow[]): number {
+  return new Set(rows.filter((r) => r.gate_status === "passed" && r.source === "cds" && Number(r.year_start) >= MIN_CDS_YEAR_START).map((r) => Number(r.year_start))).size;
+}
+
+const emptyQuality = () => ({
+  judge_verdicts: { pass: 0, fail: 0, flagged: 0, skipped: 0 } as Record<string, number>,
+  judge_errors: 0,
+  writer_errors: 0,
+  writer_fallbacks: 0,
+  /** #634: live runs that shipped no paragraph because no LLM attempt passed. */
+  no_paragraph_after_retries: 0,
+  llm_attempts: 0,
+  llm_first_try_pass: 0,
+  llm_first_tries: 0,
+});
+
 export async function runInsights(options: RunOptions, deps: RunDeps) {
   const notes: string[] = [];
   const { rest } = deps;
+
+  // Map file slugs to canonical ids before the empty check: a file of retired aliases is zero targets too.
+  if (options.canonicalizeSchools && options.schools && options.schools.length > 0) {
+    const crosswalk = await loadCrosswalk(rest);
+    const canonical = [...new Set(options.schools.map((slug) => canonicalId(crosswalk, slug)).filter((id): id is string => Boolean(id)))];
+    const dropped = options.schools.length - options.schools.filter((slug) => canonicalId(crosswalk, slug)).length;
+    if (dropped) notes.push(`${dropped} retired alias slug(s) dropped`);
+    options = { ...options, schools: canonical };
+  }
+
+  // An empty list is zero targets: no table reads, no model calls, no writes.
+  if (options.schools && options.schools.length === 0) {
+    notes.push("no target schools");
+    return {
+      generated_at: new Date().toISOString(),
+      options: { ...options },
+      summary: {
+        targets: 0, processed: 0, skipped_unchanged: 0, fact_sheet_only: 0, written_drafts: 0, published: 0, unpublished: 0,
+        failed_schools: 0, skipped_inputs: 0, skipped_min_cds_years: 0, stopped_by_budget: null as string | null, not_processed_due_to_budget: 0,
+        budget: deps.budget?.summary() ?? null, revalidation: null as Awaited<ReturnType<typeof revalidateSchools>> | null,
+        ...emptyQuality(), llm_first_try_pass_rate: null as number | null,
+      },
+      notes,
+      skipped: [] as Inputs["skipped"],
+      failures: [] as { school_id: string; error: string }[],
+      results: [] as (Omit<SchoolResult, "bundle"> & { written?: string; review_status?: string; public_visible?: boolean; flags?: string[] })[],
+    };
+  }
+
   // One read of every passing row: the school list and the peer buckets (comparable windows need everyone's years).
   const select = SCHOOL_TREND_YEARS_SELECT.replace(/, refreshed_at$/, "");
   const all = options.noPeers && options.schools
@@ -311,7 +386,20 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
   if (!options.noPeers) peers = [...peerInputs.values()].map(peerSchool);
   else notes.push("--no-peers: signals ranked on fixed-scale magnitudes only");
 
-  const existing = await readExisting(rest, targets, options.delayMs, notes);
+  // --min-cds-years drops thin targets before the loop (so the budget count never sees them); peers keep everyone.
+  let eligible = targets;
+  if (options.minCdsYears > 0) {
+    const reason = `fewer than ${options.minCdsYears} CDS years from ${MIN_CDS_YEAR_START} on`;
+    eligible = targets.filter((id) => {
+      if (!peerInputs.has(id)) return true; // already in `skipped`
+      if (cdsYearsFrom2022(rowsBySchool.get(id) ?? []) >= options.minCdsYears) return true;
+      skipped.push({ school_id: id, reason });
+      return false;
+    });
+  }
+  const minCdsSkipped = targets.length - eligible.length;
+
+  const existing = await readExisting(rest, eligible, options.delayMs, notes);
   const names = new Map([...peerInputs.values()].map((i) => [i.schoolId, i.name]));
   const paragraphs = await readParagraphs(rest, names, options.delayMs, notes);
 
@@ -324,19 +412,9 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
   let processed = 0;
   let attempted = 0;
   // Outcome counts, so a run whose judge or writer calls all errored cannot look like a success.
-  const quality = {
-    judge_verdicts: { pass: 0, fail: 0, flagged: 0, skipped: 0 } as Record<string, number>,
-    judge_errors: 0,
-    writer_errors: 0,
-    writer_fallbacks: 0,
-    /** #634: live runs that shipped no paragraph because no LLM attempt passed. */
-    no_paragraph_after_retries: 0,
-    llm_attempts: 0,
-    llm_first_try_pass: 0,
-    llm_first_tries: 0,
-  };
+  const quality = emptyQuality();
 
-  for (const id of targets) {
+  for (const id of eligible) {
     const input = peerInputs.get(id);
     if (!input) continue; // in `skipped`
     let result: SchoolResult;
@@ -367,7 +445,8 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       const insight = result.bundle.insight;
       // Belt and braces: launch-hidden never publishes, whatever pipeline.ts returned.
       if (insight && options.mode === "launch-hidden" && (insight.public_visible || insight.review_status === "approved")) {
-        throw new Error(`refusing to publish ${id} in launch-hidden mode`);
+        // No school id in the message: the console prints it, and the daily refresh's logs are public.
+        throw new Error("refusing to publish in launch-hidden mode");
       }
       if (insight) {
         summary.review_status = insight.review_status;
@@ -417,7 +496,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
 
   const revalidation = options.apply && toRevalidate.length ? await revalidateSchools(toRevalidate, deps.env ?? process.env, deps.fetchImpl) : null;
   // `attempted` counts each school once, whether it was processed, failed in processing, or failed at the write.
-  const notProcessed = stoppedBy ? targets.filter((id) => peerInputs.has(id)).length - attempted : 0;
+  const notProcessed = stoppedBy ? eligible.filter((id) => peerInputs.has(id)).length - attempted : 0;
   const count = (a: string) => results.filter((r) => r.action === a).length;
   return {
     generated_at: new Date().toISOString(),
@@ -432,6 +511,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       unpublished: toRevalidate.length - published.length,
       failed_schools: failures.length,
       skipped_inputs: skipped.filter((s) => targets.includes(s.school_id)).length,
+      skipped_min_cds_years: minCdsSkipped,
       stopped_by_budget: stoppedBy,
       not_processed_due_to_budget: Math.max(0, notProcessed),
       budget: deps.budget?.summary() ?? null,
@@ -467,7 +547,8 @@ async function main() {
   const s = report.summary;
   console.log(
     `${options.apply ? "APPLY" : "DRY RUN"} ${options.mode}: ${s.processed}/${s.targets} schools; drafts ${s.written_drafts}, unchanged ${s.skipped_unchanged}, ` +
-      `sheet only ${s.fact_sheet_only}, published ${s.published}, failed ${s.failed_schools}` +
+      `sheet only ${s.fact_sheet_only}, published ${s.published}, failed ${s.failed_schools}, ` +
+      `skipped ${s.skipped_inputs} (${s.skipped_min_cds_years} under --min-cds-years)` +
       (s.budget ? `; calls ${s.budget.calls}/${s.budget.max_calls}, $${s.budget.spent_usd.toFixed(4)}/$${s.budget.max_usd} (${s.budget.calls_with_estimated_cost} estimated)` : "; no model calls (--no-llm)"),
   );
   console.log(
@@ -477,7 +558,8 @@ async function main() {
   if (s.judge_errors || s.writer_errors) {
     console.log(`MODEL CALL ERRORS: judge ${s.judge_errors}, writer ${s.writer_errors}. Affected drafts were flagged or fell back to Writer A; check the model slugs and the report's judge_details before trusting this run.`);
   }
-  if (s.stopped_by_budget) console.log(`STOPPED BY BUDGET: ${s.stopped_by_budget}; ${s.not_processed_due_to_budget} school(s) not processed`);
+  // The budget message ends "before writer:<school_id>:..."; the console line drops that label (the report keeps it).
+  if (s.stopped_by_budget) console.log(`STOPPED BY BUDGET: ${s.stopped_by_budget.replace(/ before .*$/, "")}; ${s.not_processed_due_to_budget} school(s) not processed`);
   for (const n of report.notes) console.log(`note: ${n}`);
   console.log(`report: ${out}`);
   if (report.failures.length > 0 || s.stopped_by_budget || s.judge_errors || s.writer_errors) process.exitCode = 1;
@@ -486,7 +568,8 @@ async function main() {
 // Run only as the entry script (tests import runInsights without starting a run).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   main().catch((error) => {
-    console.error(error);
+    // Counts-only logs: an error's URL query can carry school ids (the full text is not needed to rerun).
+    console.error(redactError(error));
     process.exit(1);
   });
 }
