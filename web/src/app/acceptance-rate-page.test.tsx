@@ -182,7 +182,7 @@ describe("pilot gating", () => {
     expect(ACCEPTANCE_PILOT_SCHOOLS).not.toContain("penn-state");
     expect(ACCEPTANCE_PILOT_SCHOOLS).not.toContain("colorado");
     expect(ACCEPTANCE_PILOT_SCHOOLS).not.toContain("stony-brook-university");
-    expect(ACCEPTANCE_PILOT_SCHOOLS.length).toBeLessThanOrEqual(50);
+    expect(ACCEPTANCE_PILOT_SCHOOLS.length).toBeLessThanOrEqual(51);
   });
 
   it("adds the Wave 5 schools as pilot pages with submitted URLs", () => {
@@ -202,10 +202,20 @@ describe("pilot gating", () => {
       expect(ACCEPTANCE_RATE_SUBMITTED_PATHS).toContain(acceptanceRatePath(id));
     }
     // Two usable C1 years: still below the three-year bar.
-    expect(ACCEPTANCE_PILOT_SCHOOLS).not.toContain("william-and-mary");
     expect(ACCEPTANCE_PILOT_SCHOOLS).not.toContain("shippensburg-university-of-pennsylvania");
     expect(new Set(ACCEPTANCE_PILOT_SCHOOLS).size).toBe(ACCEPTANCE_PILOT_SCHOOLS.length);
     expect(new Set(ACCEPTANCE_RATE_SUBMITTED_PATHS).size).toBe(ACCEPTANCE_RATE_SUBMITTED_PATHS.length);
+  });
+
+  it("adds William & Mary in Wave 6 and keeps pilots and submitted URLs in sync", () => {
+    expect(isAcceptancePilotSchool("william-and-mary")).toBe(true);
+    expect(ACCEPTANCE_RATE_SUBMITTED_PATHS).toContain(
+      "/schools/william-and-mary/acceptance-rate",
+    );
+    expect(ACCEPTANCE_PILOT_SCHOOLS.length).toBe(51);
+    expect([...ACCEPTANCE_RATE_SUBMITTED_PATHS].sort()).toEqual(
+      ACCEPTANCE_PILOT_SCHOOLS.map(acceptanceRatePath).sort(),
+    );
   });
 
   it("treats the legal-name slug as the same pilot school", () => {

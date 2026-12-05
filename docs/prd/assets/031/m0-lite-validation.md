@@ -353,3 +353,19 @@ Shipped (usable years, latest acceptance rate):
 - `lee-university` — 6 (2020-21 to 2025-26), 71.4%
 
 Dropped: William & Mary and Shippensburg (2 usable years each).
+
+## Wave 6 (SEO audit / XLSX unblocking, #622) — 2026-12-05
+
+William & Mary (`william-and-mary`, IPEDS 231624) was dropped from wave 5 at
+two usable years. Its six pre-2024 CDS files are visual-only XLSX
+workbooks. After the LibreOffice PDF → Tier 4 fallback (#639) they were
+re-extracted, and every C1 count was checked cell-for-cell against the
+archived `CDS-C` tabs. `school_trend_years` refreshed with 0 C1 diffs
+against `buildAcceptanceHistory`. One sitemap seat used (50 → 51).
+
+Shipped:
+
+- `william-and-mary` — 8 (2018-19 to 2025-26), 37.0%
+  (2025-26: 16,895 applied / 6,245 admitted / 1,639 enrolled)
+
+Still off: Shippensburg (2 usable years).

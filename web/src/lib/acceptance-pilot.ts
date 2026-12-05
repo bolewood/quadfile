@@ -64,7 +64,7 @@ export const ACCEPTANCE_PILOT_SCHOOLS: readonly string[] = [
   "howard-university",
   // Wave 5 (SEO audit, 2026-12-05): high-demand searches, each with three or
   // more usable C1 years through c1-hub-gate. William & Mary and
-  // Shippensburg stay off at two usable years.
+  // Shippensburg stayed off at two usable years (W&M added in Wave 6).
   "texas-christian-university",
   "udel",
   "bentley-university",
@@ -74,6 +74,10 @@ export const ACCEPTANCE_PILOT_SCHOOLS: readonly string[] = [
   "west-chester-university-of-pennsylvania",
   "university-of-illinois-chicago",
   "lee-university",
+  // Wave 6 (#622, 2026-12-05): William & Mary, unblocked by the XLSX
+  // LibreOffice -> Tier 4 fallback (#639): eight usable C1 years.
+  // Shippensburg stays off at two usable years.
+  "william-and-mary",
 ];
 
 /** URLs ever listed in a sitemap. They must keep returning 200 or an explicit 410. */
