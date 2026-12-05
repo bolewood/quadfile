@@ -215,6 +215,73 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(code, 1)
 
 
+class CdsSchoolsFileTests(unittest.TestCase):
+    """The file that feeds the trend and insight refresh in ops-page-refresh.yml."""
+
+    TABLES = {
+        "cds_documents": [{"school_id": "yale"}],
+        "school_browser_rows": [{"school_id": "mit"}],
+        "cds_field_change_events": [{"school_id": "brown"}],
+        "cds_artifacts": [{"document_id": "d1"}],
+        "cds_documents:by_id": [{"school_id": "duke"}],
+        "scholarship_programs": [{"program_id": "p-load"}],
+        "scholarship_programs:by_id": [{"school_id": "unc", "participating_schools": [{"school_id": "ncsu"}]}],
+    }
+
+    def setUp(self):
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "nested" / "changed-cds-schools.txt"
+
+    def test_cds_schools_leave_out_scholarship_only_changes(self):
+        found = rp.find_changed_schools(FakeDb(self.TABLES), NOW)
+        self.assertEqual(found["cds_schools"], {"brown", "duke", "mit", "yale"})
+        self.assertEqual(found["schools"], {"brown", "duke", "mit", "ncsu", "unc", "yale"})
+        self.assertIs(found["scholarships"], True)
+
+    def test_writes_sorted_ids_sends_nothing_and_prints_counts_only(self):
+        opener = Recorder()
+        env = {k: v for k, v in ENV.items() if k not in ("REVALIDATE_SECRET", "COLLEGEDATA_REVALIDATE_URL")}
+        code, lines = run(
+            ["--changed-since-hours", "26", "--write-cds-schools-file", str(self.path), "--no-revalidate"],
+            db=FakeDb(self.TABLES),
+            opener=opener,
+            env=env,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(opener.bodies, [])
+        self.assertEqual(self.path.read_text(), "brown\nduke\nmit\nyale\n")
+        printed = "\n".join(lines)
+        for school in ("brown", "duke", "mit", "yale", "unc", "ncsu"):
+            self.assertNotIn(school, printed)
+        self.assertIn("wrote 4 school(s)", printed)
+
+    def test_nothing_changed_writes_an_empty_file(self):
+        code, lines = run(
+            ["--changed-since-hours", "26", "--write-cds-schools-file", str(self.path), "--no-revalidate"],
+            db=FakeDb({}),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(self.path.read_text(), "")
+        self.assertIn("wrote 0 school(s)", "\n".join(lines))
+
+    def test_scholarship_only_day_writes_an_empty_file(self):
+        tables = {k: v for k, v in self.TABLES.items() if k.startswith("scholarship")}
+        code, _ = run(
+            ["--changed-since-hours", "26", "--write-cds-schools-file", str(self.path), "--no-revalidate"],
+            db=FakeDb(tables),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(self.path.read_text(), "")
+
+    def test_file_needs_the_sweep_mode(self):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                rp.parse_args(["--school-id", "yale", "--write-cds-schools-file", str(self.path)])
+
+
 class OtherModesTests(unittest.TestCase):
     def test_named_schools(self):
         opener = Recorder()

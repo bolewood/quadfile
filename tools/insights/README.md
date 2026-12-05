@@ -181,6 +181,26 @@ need every school), then `institution_directory`, `scorecard_summary`
 spaced `--delay-ms` apart (default 500; the production database is small).
 `--no-peers` with `--schools` reads only those schools.
 
+### Daily refresh (#622)
+
+`.github/workflows/ops-page-refresh.yml` runs this worker every day for the
+schools whose CDS data changed in the last 26 hours, after the trend rebuild:
+`--schools-file <runner temp file> --mode steady-state --min-cds-years 3
+--apply`, capped by the `INSIGHT_DAILY_MAX_USD` (default 1.50) and
+`INSIGHT_DAILY_MAX_CALLS` (default 120) repository variables.
+
+- `--schools-file PATH`: one slug per line (or comma-separated). Slugs map to
+  canonical school ids; retired aliases drop out. An empty file is zero
+  targets: no reads, no model calls, no writes.
+- `--min-cds-years N`: skip targets with fewer than N passing CDS years from
+  fall 2022 on (PRD 041's narratable window). Skipped schools still count as
+  peers.
+- The console prints counts only (the workflow's logs are public); the JSON
+  report names schools and stays on the runner.
+- Until the `OPENROUTER_API_KEY` secret is set, the step logs
+  `insights refresh skipped: OPENROUTER_API_KEY secret is not configured`
+  and passes.
+
 ### Blind comparison (#634)
 
 Runs the three writer setups on the spike's 20 cohort fact sheets, school by

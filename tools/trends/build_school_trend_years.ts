@@ -12,6 +12,11 @@
 // replace_school_trend_years RPC with the service-role key, one school per
 // transaction.
 //
+// --schools-file PATH reads the list from a file (one slug per line, or
+// comma-separated); an empty file builds nothing. --quiet keeps school ids out
+// of the console for public workflow logs (ops-page-refresh.yml); the report
+// still lists them.
+//
 //   node --import ./tools/trends/register-ts.mjs tools/trends/build_school_trend_years.ts \
 //     --schools harvard,unc,earlham-college
 //
@@ -22,7 +27,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { makeRest, runBuild } from "./trend-builder.ts";
+import { makeRest, parseSchoolList, readSchoolsFile, redactError, runBuild } from "./trend-builder.ts";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
@@ -32,13 +37,16 @@ type Options = {
   delayMs: number;
   limit: number | null;
   out: string | null;
+  quiet: boolean;
 };
 
-function parseOptions(argv: string[]): Options {
+export function parseOptions(argv: string[]): Options {
   const { values } = parseArgs({
     args: argv,
     options: {
       schools: { type: "string" },
+      "schools-file": { type: "string" },
+      quiet: { type: "boolean", default: false },
       apply: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       "delay-ms": { type: "string", default: "1500" },
@@ -49,36 +57,51 @@ function parseOptions(argv: string[]): Options {
   });
   if (values.help) {
     console.log(
-      "Usage: build_school_trend_years.ts [--schools a,b,c] [--limit N] [--delay-ms 1500] [--out path] [--dry-run | --apply]",
+      "Usage: build_school_trend_years.ts [--schools a,b,c | --schools-file path] [--quiet] [--limit N] [--delay-ms 1500] [--out path] [--dry-run | --apply]",
     );
     process.exit(0);
   }
   if (values.apply && values["dry-run"]) throw new Error("--apply and --dry-run are exclusive");
+  if (values.schools != null && values["schools-file"] != null) throw new Error("--schools and --schools-file are exclusive");
   const delayMs = Number(values["delay-ms"]);
   if (!Number.isFinite(delayMs) || delayMs < 0) throw new Error("--delay-ms must be a non-negative number");
   const limit = values.limit == null ? null : Number(values.limit);
   if (limit != null && (!Number.isInteger(limit) || limit <= 0)) throw new Error("--limit must be a positive integer");
   return {
-    schools: values.schools ? values.schools.split(",").map((s) => s.trim()).filter(Boolean) : null,
+    // An empty --schools-file is [] (zero schools), never null (the full catalog).
+    schools:
+      values["schools-file"] != null
+        ? readSchoolsFile(values["schools-file"])
+        : values.schools
+          ? parseSchoolList(values.schools)
+          : null,
     apply: Boolean(values.apply),
     delayMs,
     limit,
     out: values.out ?? null,
+    quiet: Boolean(values.quiet),
   };
 }
 
 async function main() {
   const options = parseOptions(process.argv.slice(2));
+  if (options.schools && options.schools.length === 0) {
+    // Nothing changed: no reads, no writes, no report.
+    console.log(`${options.apply ? "APPLY" : "DRY RUN"}: 0 school(s); nothing to build`);
+    return;
+  }
   const baseUrl = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/$/, "");
   if (!baseUrl) throw new Error("Set SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL).");
+  // A dry run reads with the anon key when one is set, else the service key
+  // (the scheduled workflow holds only the service key).
   const key = options.apply
     ? process.env.SUPABASE_SERVICE_ROLE_KEY
-    : process.env.SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    : process.env.SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key) {
     throw new Error(
       options.apply
         ? "--apply needs SUPABASE_SERVICE_ROLE_KEY."
-        : "A dry run reads with the anon key: set SUPABASE_ANON_KEY (or NEXT_PUBLIC_SUPABASE_ANON_KEY).",
+        : "A dry run reads with the anon key: set SUPABASE_ANON_KEY (or NEXT_PUBLIC_SUPABASE_ANON_KEY), or SUPABASE_SERVICE_ROLE_KEY.",
     );
   }
 
@@ -99,7 +122,11 @@ async function main() {
   if (report.failures.length > 0) process.exitCode = 1;
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+// Run only as the entry script (tests import parseOptions without starting a run).
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main().catch((error) => {
+    // Counts-only logs: an error's URL query can carry school ids.
+    console.error(process.argv.includes("--quiet") ? redactError(error) : error);
+    process.exit(1);
+  });
+}

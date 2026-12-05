@@ -23,6 +23,7 @@ import {
   resolveCanonicalSchoolId,
   type SchoolAliasRow,
 } from "../../web/src/lib/school-alias.ts";
+import { readFileSync } from "node:fs";
 import retiredSchoolAliases from "../../web/src/data/school-redirects.json";
 import type { SchoolTrendYearRow } from "../../web/src/lib/trend-years.ts";
 
@@ -30,6 +31,34 @@ import type { SchoolTrendYearRow } from "../../web/src/lib/trend-years.ts";
 export const PAGE = 1000;
 /** Oldest IPEDS year read; matches ACCEPTANCE_HISTORY_MIN_YEAR_START for CDS. */
 export const IPEDS_MIN_DATA_YEAR = 2018;
+
+// ── School lists and public logs ────────────────────────────────────────────
+
+/** Slugs from text separated by newlines or commas; blank entries dropped. Empty text gives []. */
+export function parseSchoolList(text: string): string[] {
+  return text.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * The --schools-file list (ops-page-refresh.yml writes one id per line). An
+ * empty file means zero schools, never the full catalog.
+ */
+export function readSchoolsFile(path: string): string[] {
+  return parseSchoolList(readFileSync(path, "utf8"));
+}
+
+/**
+ * An error line for a public log: query strings removed (they carry school
+ * ids, e.g. school_id=in.(...)) and the text cut short. The full error stays
+ * in the local JSON report.
+ */
+export function redactError(error: unknown): string {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  // makeRest's "HTTP <status> <url>: <body>": the body can quote a key value, so drop it.
+  const http = /HTTP (\d{3}) (\S+?):? /.exec(text + " ");
+  if (http) return `HTTP ${http[1]} ${http[2].split("?")[0]}`;
+  return text.split("\n")[0].replace(/\?[^\s:]*/g, "?…").slice(0, 200);
+}
 
 // ── PostgREST ───────────────────────────────────────────────────────────────
 
@@ -376,6 +405,12 @@ export type RunOptions = {
   apply: boolean;
   delayMs: number;
   limit: number | null;
+  /**
+   * Public-log mode (ops-page-refresh.yml): no line names a school. The
+   * per-school progress lines and slug warnings become counts; the report
+   * still lists every school.
+   */
+  quiet?: boolean;
   log?: (line: string) => void;
   warn?: (line: string) => void;
   sleepImpl?: (ms: number) => Promise<void>;
@@ -384,27 +419,53 @@ export type RunOptions = {
 export async function runBuild(rest: Rest, options: RunOptions) {
   const log = options.log ?? console.log;
   const warn = options.warn ?? console.warn;
+  const quiet = Boolean(options.quiet);
+
+  // An empty list is zero schools: never the full catalog, never a prune.
+  if (options.schools && options.schools.length === 0) {
+    log(`${options.apply ? "APPLY" : "DRY RUN"}: 0 school(s)`);
+    return {
+      generated_at: new Date().toISOString(),
+      mode: options.apply ? "apply" : "dry-run",
+      full_catalog: false,
+      pruned: null,
+      summary: summarize([]),
+      failures: [] as { school_id: string; error: string }[],
+      schools: [] as SchoolResult[],
+    };
+  }
+
   const crosswalk = await loadCrosswalk(rest);
 
   let schoolIds: string[];
   if (options.schools) {
     schoolIds = [];
+    const slugNotes = { retired: 0, notInCrosswalk: 0, aliases: 0 };
     for (const slug of options.schools) {
       const canonical = canonicalId(crosswalk, slug);
       if (!canonical) {
-        warn(`skip ${slug}: retired alias`);
+        slugNotes.retired++;
+        if (!quiet) warn(`skip ${slug}: retired alias`);
         continue;
       }
       if (!crosswalk.byAlias.has(canonical)) {
         // Not an error (a school can have documents before it has a crosswalk
         // row), but a mistyped slug would otherwise build zero rows silently.
-        warn(`warning: ${slug} is not in institution_slug_crosswalk; check the slug`);
+        slugNotes.notInCrosswalk++;
+        if (!quiet) warn(`warning: ${slug} is not in institution_slug_crosswalk; check the slug`);
       } else if (canonical !== slug) {
-        warn(`${slug} is an alias of ${canonical}; building ${canonical}`);
+        slugNotes.aliases++;
+        if (!quiet) warn(`${slug} is an alias of ${canonical}; building ${canonical}`);
       }
       schoolIds.push(canonical);
     }
     schoolIds = Array.from(new Set(schoolIds));
+    if (quiet && (slugNotes.retired || slugNotes.notInCrosswalk || slugNotes.aliases)) {
+      warn(
+        `slugs: ${slugNotes.retired} retired alias(es) skipped, ${slugNotes.aliases} alias(es) built as their school, ` +
+          `${slugNotes.notInCrosswalk} not in institution_slug_crosswalk`,
+      );
+    }
   } else {
     schoolIds = await catalogSchoolIds(rest, crosswalk);
   }
@@ -422,13 +483,16 @@ export async function runBuild(rest: Rest, options: RunOptions) {
       }
       results.push(result);
       const passed = result.build.rows.filter((r) => r.gate_status === "passed").length;
-      log(
-        `[${i + 1}/${schoolIds.length}] ${schoolId}: ${result.build.rows.length} rows (${passed} passed), ` +
-          `${result.documents_public} public docs, ${result.extracts_read} extracts`,
-      );
+      if (!quiet) {
+        log(
+          `[${i + 1}/${schoolIds.length}] ${schoolId}: ${result.build.rows.length} rows (${passed} passed), ` +
+            `${result.documents_public} public docs, ${result.extracts_read} extracts`,
+        );
+      }
     } catch (error) {
       failures.push({ school_id: schoolId, error: String(error) });
-      warn(`[${i + 1}/${schoolIds.length}] ${schoolId}: FAILED ${String(error)}`);
+      if (quiet) warn(`[${i + 1}/${schoolIds.length}] FAILED ${redactError(error)}`);
+      else warn(`[${i + 1}/${schoolIds.length}] ${schoolId}: FAILED ${String(error)}`);
     }
   }
 

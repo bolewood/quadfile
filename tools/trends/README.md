@@ -59,6 +59,15 @@ node --import ./tools/trends/register-ts.mjs tools/trends/build_school_trend_yea
   --apply --schools harvard
 ```
 
+Daily refresh (#622): `.github/workflows/ops-page-refresh.yml` rebuilds the
+schools whose CDS data changed in the last 26 hours with
+`--schools-file <runner temp file> --quiet --apply`. `--schools-file` takes
+one slug per line (or comma-separated); an empty file builds nothing and
+never falls through to the full catalog. `--quiet` keeps school ids out of
+the console (per-school lines and slug warnings become counts) because the
+workflow's logs are public; the JSON report still names every school. A dry
+run reads with the anon key when one is set, else the service-role key.
+
 Never run a full-catalog pass against production without spacing it out:
 each school costs one artifact read per CDS year.
 

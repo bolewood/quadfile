@@ -47,6 +47,16 @@ Environment: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (sweep only),
 QUADFILE_REVALIDATE_URL (or the older COLLEGEDATA_REVALIDATE_URL),
 REVALIDATE_SECRET.
 
+Feeding the trend and insight refresh (ops-page-refresh.yml):
+
+  --write-cds-schools-file PATH   with --changed-since-hours, write the schools
+                                  whose CDS data changed (every source but
+                                  scholarships) to PATH, one id per line; an
+                                  empty file when none did. The ids go to the
+                                  file only, never to the log.
+  --no-revalidate                 find and report, but send no refresh request
+                                  (needs no revalidate URL or secret).
+
 Exit code: 0 on success or --dry-run; 1 when a required setting is missing, a
 read fails, or a refresh request fails. School ids are never printed: this
 repository's workflow logs are public.
@@ -133,7 +143,9 @@ def _school_ids(rows: Iterable[Mapping[str, Any]]) -> set:
 def find_changed_schools(fetch: Fetch, since: datetime) -> dict:
     """Schools whose page data changed after `since`.
 
-    Returns {"schools": set, "scholarships": bool, "sources": {name: count}}.
+    Returns {"schools": set, "cds_schools": set, "scholarships": bool,
+    "sources": {name: count}}. cds_schools leaves out scholarship-only
+    changes: those do not move a school's trend rows or insight paragraph.
     """
     stamp = since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     after = f"gt.{stamp}"
@@ -183,6 +195,7 @@ def find_changed_schools(fetch: Fetch, since: datetime) -> dict:
             fetch("cds_documents", {"select": "school_id", "id": f"in.({','.join(chunk)})", "order": "id"})
         )
     schools |= add("artifacts", artifact_schools)
+    cds_schools = set(schools)
 
     # Scholarships: a load, or a monitor check that changes what the page says.
     program_ids = {
@@ -223,7 +236,7 @@ def find_changed_schools(fetch: Fetch, since: datetime) -> dict:
                     scholarship_schools.add(other_id)
     schools |= add("scholarships", scholarship_schools)
 
-    return {"schools": schools, "scholarships": bool(program_ids), "sources": sources}
+    return {"schools": schools, "cds_schools": cds_schools, "scholarships": bool(program_ids), "sources": sources}
 
 
 def _require_revalidate_env(env: Mapping[str, str]) -> None:
@@ -258,11 +271,20 @@ def run(
             scholarships = scholarships or found["scholarships"]
             by_source = ", ".join(f"{k}={v}" for k, v in found["sources"].items())
             out(f"revalidate_pages: {len(ids)} school(s) changed in {args.changed_since_hours:g} h ({by_source})")
+            if args.write_cds_schools_file:
+                cds_ids = sorted(found["cds_schools"])
+                path = Path(args.write_cds_schools_file)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("".join(f"{i}\n" for i in cds_ids), encoding="utf-8")
+                out(f"revalidate_pages: wrote {len(cds_ids)} school(s) with changed CDS data to the schools file")
         else:
             ids = sorted({s.strip() for s in args.school_id if s.strip()})
 
         if not ids:
             out("revalidate_pages: nothing to refresh")
+            return 0
+        if args.no_revalidate:
+            out(f"revalidate_pages: --no-revalidate, {len(ids)} school(s) not refreshed")
             return 0
         if args.dry_run:
             out(f"revalidate_pages: dry run, would refresh {len(ids)} school(s), scholarships={scholarships}")
@@ -294,7 +316,15 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
     mode.add_argument("--all", action="store_true", help="expire every school page")
     parser.add_argument("--scholarships", action="store_true", help="also expire the scholarship directory read")
     parser.add_argument("--dry-run", action="store_true", help="report what would be refreshed; send nothing")
+    parser.add_argument(
+        "--write-cds-schools-file",
+        metavar="PATH",
+        help="with --changed-since-hours: write schools whose CDS data changed to PATH, one id per line",
+    )
+    parser.add_argument("--no-revalidate", action="store_true", help="find and report only; send no refresh request")
     args = parser.parse_args(argv)
+    if args.write_cds_schools_file and args.changed_since_hours is None:
+        parser.error("--write-cds-schools-file needs --changed-since-hours")
     if args.changed_since_hours is not None and not 0 < args.changed_since_hours <= 24 * 14:
         parser.error("--changed-since-hours must be between 0 and 336")
     return args
