@@ -11,7 +11,8 @@ name: Page refresh sweep
 # tables (#622): school_trend_years (tools/trends) and the school_insights
 # paragraph (tools/insights). Only schools whose CDS data changed are rebuilt;
 # scholarship-only changes are left out. The page refresh runs even when the
-# trend or insight step fails or hits its budget.
+# trend or insight step fails or hits its budget, and the insight step runs
+# even when the trend step failed (unchanged rows hash-skip at no cost).
 #
 # This repository is public: every step prints counts only, never school ids.
 # The changed-school list passes between steps in a runner temp file, and the
@@ -50,7 +51,7 @@ permissions:
 jobs:
   sweep:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
       SWEEP_HOURS: ${{ inputs.hours || '26' }}
     steps:
@@ -82,7 +83,9 @@ jobs:
       - name: Refresh school_trend_years
         id: trends
         if: steps.discover.outputs.has_cds_changes == 'true'
-        timeout-minutes: 10
+        # Measured 47-135 s a school (artifact reads spaced 1.5 s apart on a
+        # small database); a typical day has about 16 changed schools.
+        timeout-minutes: 40
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -92,11 +95,13 @@ jobs:
           node --import ./tools/trends/register-ts.mjs tools/trends/build_school_trend_years.ts \
             --schools-file "${RUNNER_TEMP}/changed-cds-schools.txt" --quiet "${TRENDS_MODE}"
 
-      # Runs only after a clean trends step: a paragraph is written from
-      # school_trend_years, so it waits for a day the rows rebuilt cleanly.
+      # Runs even when the trends step failed or timed out (the run still
+      # shows red): schools whose rows rebuilt get fresh paragraphs, and a
+      # school whose rows did not rebuild keeps its input hash, so it is
+      # skipped with no model call.
       - name: Refresh school_insights
         id: insights
-        if: steps.discover.outputs.has_cds_changes == 'true' && inputs.skip_insights != true
+        if: ${{ !cancelled() && steps.discover.outputs.has_cds_changes == 'true' && inputs.skip_insights != true }}
         timeout-minutes: 10
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
