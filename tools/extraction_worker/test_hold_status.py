@@ -70,7 +70,9 @@ class Tier1HoldPath(unittest.TestCase):
         result = {"producer": "tier1_xlsx", "producer_version": "0.2.1", "stats": {"schema_fields_populated": 8},
                   "values": {f"C.{100 + i}": {"value": "1"} for i in range(8)}}
         held = "tier1_field_regression (8 < 733 fields, under half of the extraction being served; that extraction is kept)"
+        # No LibreOffice: this is the Tier 1 hold path, not the PDF fallback (#622).
         with mock.patch.object(worker, "tier1_extract", return_value=result), \
+                mock.patch("docx_to_pdf.convert_xlsx_to_pdf", return_value=None), \
                 mock.patch.object(worker, "artifact_already_extracted", return_value=False), \
                 mock.patch.object(worker, "field_collapse_action", return_value=held):
             outcome = worker._run_tier1(client, "doc", "umw", b"PK", "xlsx", self.RESOLUTION, {},

@@ -2072,5 +2072,108 @@ class BrowserProjectionTests(unittest.TestCase):
         self.assertFalse(has_browser_row)
 
 
+class UnusableTier1Tests(unittest.TestCase):
+    """A Tier 1 read of a visual-only workbook, or of a workbook at another
+    year's cells, ranks below the Tier 4 read of its PDF rendering (#622)."""
+
+    DOC = "00000000-0000-0000-0000-000000000001"
+
+    @staticmethod
+    def tier1(fields, schema_version, created_at="2026-04-20T00:00:00Z", producer_version="0.2.3", **notes):
+        stats = {"schema_fields_populated": fields}
+        for key in ("cell_map_fields_total", "extraction_layout"):
+            if key in notes:
+                stats[key] = notes.pop(key)
+        return dict(
+            artifact(producer="tier1_xlsx", values={"C.101": {"value": "1"}}, schema_version=schema_version,
+                     created_at=created_at, producer_version=producer_version,
+                     notes_extra={"stats": stats, **notes}),
+            id=f"tier1-{fields}-{schema_version}",
+        )
+
+    @staticmethod
+    def tier4(fields, schema_version, fallback_used=False):
+        notes = {"stats": {"schema_fields_populated": fields}, "schema_fallback_used": fallback_used}
+        if fallback_used:
+            notes["schema_fallback_reason"] = "no_schema_for_2022-23"
+        return artifact(producer="tier4_docling", values={"C.101": {"value": "2"}}, schema_version=schema_version,
+                        created_at="2026-12-05T00:00:00Z", notes_extra=notes)
+
+    def served(self, artifacts, expected):
+        selected = select_extraction_result(self.DOC, artifacts, expected_schema_version=expected)
+        assert selected is not None
+        return selected.base_producer
+
+    def test_a_visual_only_read_loses_to_tier4(self):
+        # William & Mary 2023-24: 7 fields with no template map, 421 from the rendering.
+        visual_only = self.tier1(7, "2023-24", schema_fallback_used=False, cell_map_fields_total=0,
+                                 extraction_layout="template_cell_map")
+        self.assertEqual(self.served([visual_only, self.tier4(421, "2023-24")], "2023-24"), "tier4_docling")
+        # Alone, it is still served: the ranking never hides the only read.
+        self.assertEqual(self.served([visual_only], "2023-24"), "tier1_xlsx")
+
+    def test_a_read_at_another_years_cells_loses_to_tier4(self):
+        # William & Mary 2022-23: the April 2026 read used the 2025-26 map and recorded no fallback.
+        april = self.tier1(302, "2025-26", producer_version="0.1.0", cell_map_fields_total=1105)
+        self.assertEqual(self.served([april, self.tier4(537, "2025-26", fallback_used=True)], "2022-23"),
+                         "tier4_docling")
+        # A later read that records the fallback.
+        recorded = self.tier1(302, "2025-26", schema_fallback_used=True,
+                              schema_fallback_reason="no_schema_for_2022-23", cell_map_fields_total=1105,
+                              extraction_layout="template_cell_map")
+        self.assertEqual(self.served([recorded, self.tier4(537, "2025-26", fallback_used=True)], "2022-23"),
+                         "tier4_docling")
+
+    def test_a_read_of_the_workbooks_own_form_still_beats_tier4(self):
+        tier4 = self.tier4(400, "2024-25")
+        for year in ("2024-25", "2025-26", "2026-27"):
+            with self.subTest(year=year):
+                own = self.tier1(677, year, schema_fallback_used=False, cell_map_fields_total=1083,
+                                 extraction_layout="template_cell_map")
+                self.assertEqual(self.served([own, dict(tier4, schema_version=year)], year), "tier1_xlsx")
+        # The April 2026 read of a 2024-25 workbook under its own schema is genuine.
+        april_own = self.tier1(677, "2024-25", producer_version="0.1.0", cell_map_fields_total=1083)
+        self.assertEqual(self.served([april_own, tier4], "2024-25"), "tier1_xlsx")
+        # A 2026-27 workbook on the 2025-26 form, found by its own lookup layer.
+        on_form = self.tier1(600, "2025-26", schema_fallback_used=True, schema_fallback_reason="form_is_2025-26",
+                             cell_map_fields_total=1105, extraction_layout="template_cell_map")
+        self.assertEqual(self.served([on_form, self.tier4(400, "2025-26", fallback_used=True)], "2026-27"),
+                         "tier1_xlsx")
+        # A read by the workbook's own Question Number / Answer columns, any year.
+        embedded = self.tier1(500, "2025-26", schema_fallback_used=True,
+                              schema_fallback_reason="no_schema_for_2021-22", cell_map_fields_total=1105,
+                              extraction_layout="embedded_answer_columns")
+        self.assertEqual(self.served([embedded, self.tier4(400, "2025-26", fallback_used=True)], "2021-22"),
+                         "tier1_xlsx")
+
+    def test_the_rule(self):
+        from tools.browser_backend.project_browser_data import tier1_xlsx_unusable as unusable
+        self.assertTrue(unusable({"stats": {"schema_fields_populated": 24, "cell_map_fields_total": 0}}))
+        self.assertTrue(unusable({"stats": {"schema_fields_populated": "7"}}))
+        self.assertFalse(unusable({"stats": {"schema_fields_populated": 25, "cell_map_fields_total": 0}}))
+        self.assertFalse(unusable({"stats": {"schema_fields_populated": 7, "cell_map_fields_total": 1083}}))
+        # Stats without a count say nothing.
+        self.assertFalse(unusable({"stats": {}}))
+        self.assertFalse(unusable({}))
+        self.assertFalse(unusable(None))
+        self.assertFalse(unusable({"stats": {"schema_fields_populated": False}}))
+        # Another year's cells, by the recorded fallback or by the years.
+        self.assertTrue(unusable({"schema_fallback_used": True, "stats": {"schema_fields_populated": 300}}))
+        self.assertFalse(unusable({"schema_fallback_used": True, "schema_fallback_reason": "form_is_2025-26",
+                                   "stats": {"schema_fields_populated": 300}}))
+        many = {"stats": {"schema_fields_populated": 300, "cell_map_fields_total": 1105}}
+        self.assertTrue(unusable(many, schema_version="2025-26", expected_schema_version="2023-24"))
+        self.assertTrue(unusable(many, schema_version="2024-25", expected_schema_version="2017-18"))
+        self.assertFalse(unusable(many, schema_version="2025-26", expected_schema_version="2026-27"))
+        self.assertFalse(unusable(many, schema_version="2023-24", expected_schema_version="2023-24"))
+        self.assertFalse(unusable(many, schema_version="2025-26", expected_schema_version=None))
+        # Only a Tier 1 artifact is judged.
+        from tools.browser_backend.project_browser_data import artifact_is_unusable_tier1_xlsx
+        self.assertFalse(artifact_is_unusable_tier1_xlsx(
+            {"producer": "tier4_docling", "notes": {"stats": {"schema_fields_populated": 7}}}))
+        self.assertTrue(artifact_is_unusable_tier1_xlsx(
+            {"producer": "tier1_xlsx", "notes": {"stats": {"schema_fields_populated": 7}}}))
+
+
 if __name__ == "__main__":
     unittest.main()
