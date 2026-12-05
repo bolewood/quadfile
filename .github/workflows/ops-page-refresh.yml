@@ -101,7 +101,7 @@ jobs:
       # skipped with no model call.
       - name: Refresh school_insights
         id: insights
-        if: ${{ !cancelled() && steps.discover.outputs.has_cds_changes == 'true' && inputs.skip_insights != true }}
+        if: ${{ !cancelled() && steps.discover.outcome == 'success' && steps.discover.outputs.has_cds_changes == 'true' && inputs.skip_insights != true }}
         timeout-minutes: 10
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -129,7 +129,8 @@ jobs:
 
       - name: Refresh cached school pages
         id: revalidate
-        if: always() && steps.discover.outcome == 'success'
+        # !cancelled(), not always(): a cancelled or timed-out run sends no refresh during teardown.
+        if: ${{ !cancelled() && steps.discover.outcome == 'success' }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

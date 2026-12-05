@@ -372,6 +372,7 @@ describe("daily refresh inputs (ops-page-refresh.yml)", () => {
     });
     expect(parseBuildOptions(["--schools-file", file("")]).schools).toEqual([]);
     expect(parseBuildOptions([]).schools).toBeNull();
+    expect(parseBuildOptions(["--schools", ""]).schools).toEqual([]);
     expect(() => parseBuildOptions(["--schools", "a", "--schools-file", file("b")])).toThrow(/exclusive/);
   });
 
@@ -379,5 +380,6 @@ describe("daily refresh inputs (ops-page-refresh.yml)", () => {
     const http = new Error('HTTP 500 https://db.test/rest/v1/cds_manifest?school_id=in.(%22yale%22): {"message":"Key (school_id)=(yale)"}');
     expect(redactError(http)).toBe("HTTP 500 https://db.test/rest/v1/cds_manifest");
     expect(redactError(new Error("rows from x?school_id=eq.yale cut"))).toBe("Error: rows from x?… cut");
+    expect(redactError(new Error("read x?updated_at=gt.2026-12-05T11:35:00Z&school_id=eq.yale failed"))).toBe("Error: read x?… failed");
   });
 });

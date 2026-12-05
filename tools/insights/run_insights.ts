@@ -149,7 +149,7 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
     schools:
       values["schools-file"] != null
         ? readSchoolsFile(values["schools-file"])
-        : values.schools
+        : values.schools != null
           ? parseSchoolList(values.schools)
           : null,
     canonicalizeSchools: values["schools-file"] != null,
@@ -322,7 +322,7 @@ export type RunDeps = {
 
 /** Passing CDS years from fall 2022 on: what --min-cds-years counts. */
 export function cdsYearsFrom2022(rows: readonly SchoolTrendYearRow[]): number {
-  return new Set(rows.filter((r) => r.source === "cds" && Number(r.year_start) >= MIN_CDS_YEAR_START).map((r) => Number(r.year_start))).size;
+  return new Set(rows.filter((r) => r.gate_status === "passed" && r.source === "cds" && Number(r.year_start) >= MIN_CDS_YEAR_START).map((r) => Number(r.year_start))).size;
 }
 
 const emptyQuality = () => ({

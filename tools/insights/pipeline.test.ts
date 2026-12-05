@@ -865,6 +865,7 @@ describe("runInsights: daily refresh inputs", () => {
     expect(parseOptions(["--schools-file", file("")], {}).schools).toEqual([]);
     expect(parseOptions(["--schools", "a,b"], {})).toMatchObject({ schools: ["a", "b"], canonicalizeSchools: false });
     expect(parseOptions([], {}).schools).toBeNull();
+    expect(parseOptions(["--schools", ""], {}).schools).toEqual([]);
     expect(() => parseOptions(["--schools", "a", "--schools-file", file("b")], {})).toThrow(/exclusive/);
   });
 
@@ -898,6 +899,18 @@ describe("runInsights: daily refresh inputs", () => {
     const { rest } = tableRest(tables);
     const report = await runInsights(baseOptions({ delayMs: 0, noLlm: true, schools: ["example"], canonicalizeSchools: true }), { rest, client: null, budget: null });
     expect(report.results.map((r) => r.school_id)).toEqual(["example-college"]);
+
+    // An alias with "&" maps to its school (the id is encoded in the crosswalk-backed read).
+    const wm = tableRest({ ...tables, institution_slug_crosswalk: [...tables.institution_slug_crosswalk, { school_id: "william-and-mary", alias: "w&m", is_primary: false, ipeds_id: "231624" }] });
+    const wmReport = await runInsights(baseOptions({ delayMs: 0, noLlm: true, schools: ["w&m"], canonicalizeSchools: true }), { rest: wm.rest, client: null, budget: null });
+    expect(wmReport.options.schools).toEqual(["william-and-mary"]);
+
+    // A retired alias (web/src/data/school-redirects.json) drops out: zero targets, no trend-row read.
+    const retired = tableRest(tables);
+    const retiredReport = await runInsights(baseOptions({ delayMs: 0, noLlm: true, schools: ["california-institute-of-technology"], canonicalizeSchools: true }), { rest: retired.rest, client: null, budget: null });
+    expect(retiredReport.summary.targets).toBe(0);
+    expect(retiredReport.notes).toContain("1 retired alias slug(s) dropped");
+    expect(retired.gets.some((g) => g.startsWith("school_trend_years"))).toBe(false);
   });
 
   it("--min-cds-years 3 skips schools under three CDS years from 2022 on, and peers still count them", async () => {

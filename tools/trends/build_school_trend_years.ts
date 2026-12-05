@@ -72,7 +72,7 @@ export function parseOptions(argv: string[]): Options {
     schools:
       values["schools-file"] != null
         ? readSchoolsFile(values["schools-file"])
-        : values.schools
+        : values.schools != null
           ? parseSchoolList(values.schools)
           : null,
     apply: Boolean(values.apply),

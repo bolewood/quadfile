@@ -57,7 +57,7 @@ export function redactError(error: unknown): string {
   // makeRest's "HTTP <status> <url>: <body>": the body can quote a key value, so drop it.
   const http = /HTTP (\d{3}) (\S+?):? /.exec(text + " ");
   if (http) return `HTTP ${http[1]} ${http[2].split("?")[0]}`;
-  return text.split("\n")[0].replace(/\?[^\s:]*/g, "?…").slice(0, 200);
+  return text.split("\n")[0].replace(/\?\S*/g, "?…").slice(0, 200);
 }
 
 // ── PostgREST ───────────────────────────────────────────────────────────────
