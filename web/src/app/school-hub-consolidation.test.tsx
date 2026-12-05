@@ -447,13 +447,70 @@ describe("school hub consolidation", () => {
 
   it("drops outcome tiles the fallback band already shows", async () => {
     const html = await renderHub();
-    const band = html.slice(html.indexOf('data-testid="metric-band"'));
-    expect(band).toContain('data-band-key="earnings"');
+    const bandStart = html.indexOf('data-testid="metric-band"');
+    const band = html.slice(bandStart, html.indexOf("</section>", bandStart));
+    // #622: the six-year graduation rate now leads the band, so a full band
+    // drops earnings (ninth by priority) and keeps net price.
+    expect(band).toContain('data-band-key="grad_rate_6yr"');
     expect(band).toContain('data-band-key="net_price"');
+    expect(band).not.toContain('data-band-key="earnings"');
     const outcomes = outcomesBand(html);
-    expect(outcomes).toContain("Graduation rate");
-    expect(outcomes).not.toContain("Median earnings");
+    expect(outcomes).not.toContain("Graduation rate");
+    expect(outcomes).toContain("Median earnings");
     expect(outcomes).not.toContain("Average net price");
+    // The completion strip keeps its 6-yr figure beside the 4-yr one.
+    expect(completionStrip(html)).toContain("6-yr grad");
+    expect(completionStrip(html)).toContain("4-yr grad");
+  });
+
+  it("puts IPEDS enrollment and graduation rate in the band and the lead, as percentages not hundreds (#622)", async () => {
+    const pct = (key: string, v: number) => ({ ...federalFact(key, v), unit: "percent", source_table: "DRVGR2024" });
+    const count = (key: string, v: number) => ({ ...federalFact(key, v), unit: null, source_table: "DRVEF2024" });
+    mocks.federalFacts = [
+      ...FACTS,
+      count("undergraduate_enrollment", 16_264),
+      count("total_enrollment", 19_401),
+      pct("bachelor_6yr_grad_rate", 69),
+    ];
+    const html = await renderHub();
+    const bandStart = html.indexOf('data-testid="metric-band"');
+    const band = html.slice(bandStart, html.indexOf("</section>", bandStart));
+    expect(band).toMatch(/data-band-key="enrollment".*?16,264.*?19,401 total/);
+    expect(band).toMatch(/Fall 2024 IPEDS/);
+    expect(band).toMatch(/data-band-key="grad_rate_6yr".*?2024-25 IPEDS.*?>69%</);
+    expect(html).not.toContain("6900%");
+    expect(html).toContain(
+      "Example College enrolled 16,264 undergraduates in fall 2024 (19,401 total), and 69% graduate within six years (IPEDS).",
+    );
+    // The lead sentence sits before the documents ledger.
+    expect(html.indexOf("enrolled 16,264")).toBeLessThan(html.indexOf("school-documents-ledger"));
+  });
+
+  it("links the Admissions over time chart to the acceptance-rate page only when it is served (#622)", async () => {
+    mocks.trendRows = fullSchool();
+    const html = await renderHub();
+    expect(html).toContain('data-testid="trend-admissions"');
+    expect(html).not.toContain("trend-admissions-deep-link");
+    const data = await import("@/lib/acceptance-history-data");
+    vi.mocked(data.fetchAcceptancePageServed).mockResolvedValueOnce(true);
+    const served = await renderHub();
+    const link = served.match(/<a[^>]*data-testid="trend-admissions-deep-link"[^>]*>/);
+    expect(link?.[0]).toContain('href="/schools/example-college/acceptance-rate"');
+  });
+
+  it("links the admit-rate cell to the acceptance-rate page only when it is served (#622)", async () => {
+    const html = await renderHub();
+    expect(html).not.toContain('data-testid="band-deep-link-admit_rate"');
+    const data = await import("@/lib/acceptance-history-data");
+    vi.mocked(data.fetchAcceptancePageServed).mockResolvedValueOnce(true);
+    const served = await renderHub();
+    const cellStart = served.indexOf('data-testid="band-cell-admit_rate"');
+    const link = served.slice(cellStart).match(/<a[^>]*data-testid="band-deep-link-admit_rate"[^>]*>(.*?)<\/a>/);
+    expect(link?.[0]).toContain('href="/schools/example-college/acceptance-rate"');
+    expect(link?.[1]).toBe('Full history<span class="sr-only"> of the acceptance rate</span> →');
+    // Only the admit-rate cell carries it; the source label still reads the CDS year.
+    expect(served.match(/band-deep-link-/g)).toHaveLength(1);
+    expect(served).toMatch(/data-testid="band-cell-admit_rate".*?2025-26 CDS/);
   });
 
   it("keeps median earnings in outcomes when a full band drops it (PRD 041 D2)", async () => {

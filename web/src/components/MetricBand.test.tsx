@@ -512,3 +512,28 @@ describe("fallback band", () => {
     expect(render(cells)).toBe("");
   });
 });
+
+describe("admit-rate deep link (#622)", () => {
+  const cells = buildFallbackBandCells({
+    schoolId: "example",
+    latestFacts: { canonical_year: "2025-26", applied: 1000, admitted: 240, enrolledFirstYear: 60 } as SchoolYearFacts,
+    control: "private",
+  });
+
+  it("adds a Full history link to the admit-rate cell only", () => {
+    const html = renderToStaticMarkup(
+      <MetricBand cells={cells} ariaLabel="Example" acceptanceRateHref="/schools/example/acceptance-rate" />,
+    );
+    expect(html.match(/band-deep-link-/g)).toHaveLength(1);
+    const admit = html.slice(html.indexOf('data-testid="band-cell-admit_rate"'), html.indexOf('data-testid="band-cell-enrolled_share"'));
+    expect(admit).toMatch(
+      /<a[^>]*href="\/schools\/example\/acceptance-rate"[^>]*>Full history<span class="sr-only"> of the acceptance rate<\/span> →<\/a>/,
+    );
+    // The source label still names the CDS year and still links to the year page.
+    expect(admit).toMatch(/href="\/schools\/example\/2025-26#sec-C">2025-26 CDS</);
+  });
+
+  it("renders no link without an href", () => {
+    expect(renderToStaticMarkup(<MetricBand cells={cells} ariaLabel="Example" />)).not.toContain("band-deep-link-");
+  });
+});

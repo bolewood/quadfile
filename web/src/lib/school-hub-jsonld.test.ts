@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hubDateModified, hubJsonLd } from "./school-hub-jsonld";
+import { DATA_LICENSE_URL } from "./data-license";
+import { SITE_NAME, SITE_ORIGIN } from "./site";
 import { hubMetadataDescription } from "./school-seo";
 
 const NOW = new Date("2026-12-04T12:00:00Z");
@@ -36,6 +38,7 @@ describe("hubJsonLd", () => {
     alternateNames: [],
     documentCount: 2,
     years: ["2024-25", "2025-26"],
+    extractedYears: ["2024-25", "2025-26"],
     city: "Goshen",
     state: "IN",
   };
@@ -62,6 +65,51 @@ describe("hubJsonLd", () => {
       expect.stringMatching(/\/schools\/example-college\/2024-25$/),
       expect.stringMatching(/\/schools\/example-college\/2025-26$/),
     ]);
+  });
+
+  it("licenses every per-year Dataset as Quadfile's CC BY 4.0 structured extract (ADR 0009, #622)", () => {
+    const catalog = byType(hubJsonLd({ ...base, dateModified: null }), "DataCatalog") as {
+      dataset: Record<string, unknown>[];
+    } & Record<string, unknown>;
+    expect(catalog.dataset).toHaveLength(2);
+    for (const dataset of catalog.dataset) {
+      const year = dataset.temporalCoverage as string;
+      expect(dataset.license).toBe(DATA_LICENSE_URL);
+      expect(dataset.license).toBe("https://creativecommons.org/licenses/by/4.0/");
+      expect(dataset.name).toBe(`Example College Common Data Set ${year} structured extract`);
+      expect(dataset.description).toBe(
+        `Structured Common Data Set ${year} extract for Example College derived by ${SITE_NAME} from the school's published report.`,
+      );
+      expect(dataset.creator).toEqual({ "@type": "Organization", name: SITE_NAME, url: SITE_ORIGIN });
+      expect(dataset.provider).toEqual({ "@type": "Organization", name: SITE_NAME, url: SITE_ORIGIN });
+      expect(dataset.isAccessibleForFree).toBe(true);
+    }
+    // The catalog also points at the schools' own documents and federal data,
+    // which our license does not cover: no license on the catalog itself.
+    expect(catalog).not.toHaveProperty("license");
+    expect(JSON.stringify(byType(hubJsonLd({ ...base, dateModified: null }), "CollegeOrUniversity"))).not.toContain("license");
+  });
+
+  it("gives no licensed structured-extract Dataset to a year held only as the school's file (ADR 0009)", () => {
+    // 2023-24 is a PDF we hold but have not extracted; 2025-26 appears twice (two extracted files).
+    const nodes = hubJsonLd({
+      ...base,
+      documentCount: 4,
+      years: ["2023-24", "2024-25", "2025-26", "2025-26"],
+      extractedYears: ["2025-26", "2024-25", "2025-26"],
+      dateModified: null,
+    });
+    const catalog = byType(nodes, "DataCatalog") as { dataset: Record<string, unknown>[] };
+    expect(catalog.dataset.map((d) => d.temporalCoverage)).toEqual(["2024-25", "2025-26"]);
+    expect(JSON.stringify(catalog)).not.toContain("2023-24");
+    // The school node still counts every report and spans every year.
+    expect(byType(nodes, "CollegeOrUniversity").description).toMatch(/^4 Common Data Set reports for Example College, 2023/);
+  });
+
+  it("omits the dataset property when no year is extracted", () => {
+    const catalog = byType(hubJsonLd({ ...base, extractedYears: [], dateModified: null }), "DataCatalog");
+    expect(catalog).not.toHaveProperty("dataset");
+    expect(JSON.stringify(catalog)).not.toContain("license");
   });
 
   it("leaves the hub metadata description's Common Data Set lead alone", () => {

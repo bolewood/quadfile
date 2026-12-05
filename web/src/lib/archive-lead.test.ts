@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   archiveLead,
   directoryOnlyLead,
+  enrollmentGradSentence,
   leadContainsBannedCopy,
   leadPlainText,
   yearArchiveLead,
@@ -200,5 +201,73 @@ describe("archiveLead", () => {
     });
     expect(leadPlainText(lead)).toContain("discovered the file");
     expect(leadPlainText(lead)).toContain("did not send Last-Modified");
+  });
+});
+
+describe("enrollment and graduation-rate sentence (#622)", () => {
+  const both = {
+    undergradEnrollment: 16_264,
+    totalEnrollment: 19_401,
+    enrollmentFall: 2024,
+    enrollmentSource: "IPEDS",
+    gradRate6yr: 0.69,
+    gradRateSource: "IPEDS",
+  };
+
+  it("states both figures in one sentence with one shared source", () => {
+    expect(enrollmentGradSentence("Towson University", both)).toBe(
+      "Towson University enrolled 16,264 undergraduates in fall 2024 (19,401 total), and 69% graduate within six years (IPEDS).",
+    );
+  });
+
+  it("names each source when they differ", () => {
+    expect(enrollmentGradSentence("Towson University", { ...both, gradRateSource: "College Scorecard" })).toBe(
+      "Towson University enrolled 16,264 undergraduates in fall 2024 (19,401 total; IPEDS), and 69% graduate within six years (College Scorecard).",
+    );
+  });
+
+  it("drops the total when missing or not larger than the undergraduate count", () => {
+    expect(enrollmentGradSentence("X College", { ...both, totalEnrollment: null })).toBe(
+      "X College enrolled 16,264 undergraduates in fall 2024, and 69% graduate within six years (IPEDS).",
+    );
+    expect(enrollmentGradSentence("X College", { ...both, totalEnrollment: 16_264 })).toBe(
+      "X College enrolled 16,264 undergraduates in fall 2024, and 69% graduate within six years (IPEDS).",
+    );
+  });
+
+  it("handles only enrollment or only the graduation rate", () => {
+    expect(enrollmentGradSentence("X College", { ...both, gradRate6yr: null })).toBe(
+      "X College enrolled 16,264 undergraduates in fall 2024 (19,401 total; IPEDS).",
+    );
+    expect(enrollmentGradSentence("X College", { gradRate6yr: 0.6946, gradRateSource: "College Scorecard" })).toBe(
+      "At X College, 69% graduate within six years (College Scorecard).",
+    );
+    expect(
+      enrollmentGradSentence("X College", { undergradEnrollment: 1_500, enrollmentSource: "College Scorecard" }),
+    ).toBe("X College enrolled 1,500 undergraduates (College Scorecard).");
+  });
+
+  it("returns null when neither figure exists or a rate is out of range", () => {
+    expect(enrollmentGradSentence("X College", null)).toBeNull();
+    expect(enrollmentGradSentence("X College", {})).toBeNull();
+    expect(enrollmentGradSentence("X College", { gradRate6yr: 69 })).toBeNull();
+  });
+
+  it("sits right below the archive sentence, before the summary, with no banned words", () => {
+    const lead = archiveLead({
+      schoolId: "towson-university",
+      schoolName: "Towson University",
+      documents: vtDocs,
+      summary: ["The acceptance rate was 80%."],
+      enrollmentGrad: both,
+    })!;
+    const text = (parts: { text: string }[]) => parts.map((p) => p.text).join("");
+    expect(lead.paragraphs).toHaveLength(3);
+    expect(text(lead.paragraphs[0])).toMatch(/^The Towson University Common Data Set archive/);
+    expect(text(lead.paragraphs[1])).toMatch(/^Towson University enrolled 16,264 undergraduates/);
+    expect(text(lead.paragraphs[2])).toBe("The acceptance rate was 80%.");
+    expect(leadContainsBannedCopy(leadPlainText(lead))).toBe(false);
+    const without = archiveLead({ schoolId: "t", schoolName: "T", documents: vtDocs })!;
+    expect(without.paragraphs).toHaveLength(1);
   });
 });

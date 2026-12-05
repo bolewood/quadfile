@@ -30,7 +30,57 @@ export type ArchiveLeadFacts = {
   earlyDecisionHref?: string | null;
   /** When the GPA page is served, the summary's "GPA" links to it. */
   gpaHref?: string | null;
+  /** Undergraduate enrollment and six-year graduation rate, for one plain sentence (#622). */
+  enrollmentGrad?: EnrollmentGradLeadFacts | null;
 };
+
+export type EnrollmentGradLeadFacts = {
+  undergradEnrollment?: number | null;
+  /** Shown only when larger than the undergraduate count. */
+  totalEnrollment?: number | null;
+  /** Fall term of the count, e.g. 2024; null when the source gives no term. */
+  enrollmentFall?: number | null;
+  /** Short source name: "IPEDS" or "College Scorecard". */
+  enrollmentSource?: string | null;
+  /** Fraction on [0, 1]. */
+  gradRate6yr?: number | null;
+  gradRateSource?: string | null;
+};
+
+/**
+ * "Towson University enrolled 16,264 undergraduates in fall 2024 (19,401
+ * total), and 69% graduate within six years (IPEDS)." Either half may be
+ * missing; null when both are. Each figure names its own source.
+ */
+export function enrollmentGradSentence(schoolName: string, facts: EnrollmentGradLeadFacts | null | undefined): string | null {
+  if (!facts) return null;
+  const n = facts.undergradEnrollment;
+  const hasN = n != null && Number.isFinite(n) && n > 0;
+  const r = facts.gradRate6yr;
+  const hasR = r != null && Number.isFinite(r) && r > 0 && r <= 1;
+  if (!hasN && !hasR) return null;
+  const rate = hasR ? `${Math.round(r * 100)}% graduate within six years` : "";
+  const sameSource = hasN && hasR && facts.enrollmentSource && facts.enrollmentSource === facts.gradRateSource;
+  let enroll = "";
+  if (hasN) {
+    const total = facts.totalEnrollment;
+    const aside: string[] = [];
+    if (total != null && Number.isFinite(total) && Math.round(total) > Math.round(n)) {
+      aside.push(`${Math.round(total).toLocaleString("en-US")} total`);
+    }
+    if (!sameSource && facts.enrollmentSource) aside.push(facts.enrollmentSource);
+    enroll =
+      `${schoolName} enrolled ${Math.round(n).toLocaleString("en-US")} undergraduate${Math.round(n) === 1 ? "" : "s"}` +
+      (facts.enrollmentFall ? ` in fall ${facts.enrollmentFall}` : "") +
+      (aside.length > 0 ? ` (${aside.join("; ")})` : "");
+  }
+  if (hasN && hasR) {
+    const source = facts.gradRateSource ? ` (${facts.gradRateSource})` : "";
+    return `${enroll}, and ${rate}${source}.`;
+  }
+  if (hasN) return `${enroll}.`;
+  return `At ${schoolName}, ${rate}${facts.gradRateSource ? ` (${facts.gradRateSource})` : ""}.`;
+}
 
 export type YearArchiveLeadFacts = {
   schoolId: string;
@@ -210,6 +260,9 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
     });
   }
   paragraphs.push(first);
+
+  const enrollmentGrad = enrollmentGradSentence(facts.schoolName, facts.enrollmentGrad);
+  if (enrollmentGrad) paragraphs.push([{ type: "text", text: enrollmentGrad }]);
 
   if (facts.summary && facts.summary.length > 0) {
     const joined = facts.summary.join(" ");

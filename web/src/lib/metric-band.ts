@@ -23,6 +23,8 @@ import {
 export type BandCellKey =
   | "admit_rate"
   | "enrolled_share"
+  | "enrollment"
+  | "grad_rate_6yr"
   | "sat"
   | "act"
   | "retention"
@@ -71,17 +73,21 @@ export const MAX_BAND_CELLS = 8;
 
 /**
  * Which cells win when a school has more than eight (PRD 041 decision D2).
- * Earnings is ninth, so it shows only when one of the first eight is missing.
+ * Undergraduate enrollment and the six-year graduation rate follow the two
+ * admissions cells (SEO audit, #622); need-based grant, retention and
+ * earnings then show only when a cell ahead of them is missing.
  */
 export const BAND_PRIORITY: readonly BandCellKey[] = [
   "admit_rate",
   "enrolled_share",
+  "enrollment",
+  "grad_rate_6yr",
   "sat",
   "act",
-  "retention",
   "sticker",
   "net_price",
   "need_grant",
+  "retention",
   "earnings",
 ];
 
@@ -94,6 +100,8 @@ export const BAND_PRIORITY: readonly BandCellKey[] = [
 export const BAND_DISPLAY_ORDER: readonly BandCellKey[] = [
   "admit_rate",
   "enrolled_share",
+  "enrollment",
+  "grad_rate_6yr",
   "sat",
   "act",
   "sticker",
@@ -374,6 +382,156 @@ function cell(key: BandCellKey, fields: Partial<MetricBandCell> & Pick<MetricBan
   };
 }
 
+// ── Enrollment and six-year graduation rate (#622) ─────────────────────────
+
+/** The newest federal fact with a usable number, by data year. */
+function newestFact(
+  federalFacts: readonly SchoolFactUnifiedRow[] | null | undefined,
+  key: string,
+  ok: (v: number) => boolean,
+): SchoolFactUnifiedRow | null {
+  return (
+    (federalFacts ?? [])
+      .filter((f) => f.field_key === key && f.value_numeric != null && Number.isFinite(f.value_numeric) && ok(f.value_numeric))
+      .sort((a, b) => a.data_year - b.data_year)
+      .at(-1) ?? null
+  );
+}
+
+/** True when the IPEDS sector label says four-year (or more). */
+function isFourYear(federalFacts: readonly SchoolFactUnifiedRow[] | null | undefined): boolean {
+  const sector =
+    (federalFacts ?? [])
+      .filter((f) => f.field_key === "sector" && f.value_label != null)
+      .sort((a, b) => a.data_year - b.data_year)
+      .at(-1)
+      ?.value_label?.toLowerCase() ?? "";
+  return /4-year|four-year/.test(sector);
+}
+
+export type EnrollmentGradFacts = {
+  /** Undergraduate headcount. */
+  undergradEnrollment: number | null;
+  /** Total headcount, IPEDS only; null when not larger than the undergraduate count. */
+  totalEnrollment: number | null;
+  /** Fall term of the IPEDS count, e.g. 2024; null for Scorecard. */
+  enrollmentFall: number | null;
+  enrollmentSource: "ipeds" | "scorecard" | null;
+  enrollmentSourceLabel: string | null;
+  /** Six-year graduation rate as a fraction on [0, 1]. */
+  gradRate6yr: number | null;
+  gradRateSource: "ipeds" | "scorecard" | null;
+  gradRateSourceLabel: string | null;
+  /** Which IPEDS measure supplied the rate: bachelor's-seeking cohort or 150% of normal time at a four-year school. */
+  gradRateMeasure: "bachelor_6yr" | "total_150pct" | "scorecard" | null;
+};
+
+/**
+ * Undergraduate enrollment and the six-year graduation rate, from the IPEDS
+ * facts the hub already loads, falling back to College Scorecard. IPEDS
+ * stores rates as 0–100 percentages (DRVGR `unit="percent"`, like retention);
+ * Scorecard stores fractions. Both come back as a fraction here. The IPEDS
+ * 150%-of-normal-time rate is six years only at a four-year school, so it is
+ * used only when the sector says four-year.
+ */
+export function enrollmentGradFacts({
+  federalFacts,
+  scorecard,
+}: {
+  federalFacts?: readonly SchoolFactUnifiedRow[] | null;
+  scorecard?: ScorecardSummary | null;
+}): EnrollmentGradFacts {
+  const out: EnrollmentGradFacts = {
+    undergradEnrollment: null,
+    totalEnrollment: null,
+    enrollmentFall: null,
+    enrollmentSource: null,
+    enrollmentSourceLabel: null,
+    gradRate6yr: null,
+    gradRateSource: null,
+    gradRateSourceLabel: null,
+    gradRateMeasure: null,
+  };
+  const ug = newestFact(federalFacts, "undergraduate_enrollment", (v) => v > 0);
+  if (ug?.value_numeric != null) {
+    out.undergradEnrollment = Math.round(ug.value_numeric);
+    out.enrollmentFall = ug.data_year;
+    out.enrollmentSource = "ipeds";
+    out.enrollmentSourceLabel = `Fall ${ug.data_year} IPEDS`;
+    const total = (federalFacts ?? []).find(
+      (f) => f.field_key === "total_enrollment" && f.data_year === ug.data_year && f.value_numeric != null,
+    )?.value_numeric;
+    if (total != null && Number.isFinite(total) && Math.round(total) > out.undergradEnrollment) {
+      out.totalEnrollment = Math.round(total);
+    }
+  } else if (scorecard?.enrollment != null && Number.isFinite(scorecard.enrollment) && scorecard.enrollment > 0) {
+    out.undergradEnrollment = Math.round(scorecard.enrollment);
+    out.enrollmentSource = "scorecard";
+    out.enrollmentSourceLabel = `Scorecard ${scorecard.scorecard_data_year}`;
+  }
+
+  const pctOk = (v: number) => v > 0 && v <= 100;
+  const bachelor = newestFact(federalFacts, "bachelor_6yr_grad_rate", pctOk);
+  const total150 = isFourYear(federalFacts) ? newestFact(federalFacts, "graduation_rate_total_150pct", pctOk) : null;
+  const ipedsRate = bachelor ?? total150;
+  if (ipedsRate?.value_numeric != null) {
+    out.gradRate6yr = ipedsRate.value_numeric / 100;
+    out.gradRateSource = "ipeds";
+    out.gradRateSourceLabel = `${ipedsRate.collection_year} IPEDS`;
+    out.gradRateMeasure = bachelor ? "bachelor_6yr" : "total_150pct";
+  } else if (scorecard?.graduation_rate_6yr != null && scorecard.graduation_rate_6yr > 0 && scorecard.graduation_rate_6yr <= 1) {
+    out.gradRate6yr = scorecard.graduation_rate_6yr;
+    out.gradRateSource = "scorecard";
+    out.gradRateSourceLabel = `Scorecard ${scorecard.scorecard_data_year}`;
+    out.gradRateMeasure = "scorecard";
+  }
+  return out;
+}
+
+const GRAD_RATE_CAPTIONS: Record<NonNullable<EnrollmentGradFacts["gradRateMeasure"]>, string> = {
+  bachelor_6yr: "Full-time first-time bachelor's students",
+  total_150pct: "Full-time first-time students, within 150% of normal time",
+  scorecard: "Full-time first-time students",
+};
+
+/** The enrollment and graduation-rate cells; none for an administrative unit, whose figures are not one campus's. */
+export function enrollmentGradCells({
+  federalFacts,
+  scorecard,
+  administrativeUnit = false,
+}: {
+  federalFacts?: readonly SchoolFactUnifiedRow[] | null;
+  scorecard?: ScorecardSummary | null;
+  administrativeUnit?: boolean;
+}): MetricBandCell[] {
+  if (administrativeUnit) return [];
+  const facts = enrollmentGradFacts({ federalFacts, scorecard });
+  const cells: MetricBandCell[] = [];
+  if (facts.undergradEnrollment != null && facts.enrollmentSourceLabel) {
+    cells.push(
+      cell("enrollment", {
+        label: "Undergraduate enrollment",
+        value: facts.undergradEnrollment.toLocaleString("en-US"),
+        sourceLabel: facts.enrollmentSourceLabel,
+        sourceHref: facts.enrollmentSource === "ipeds" ? "#federal-baseline-heading" : "#outcomes",
+        caption: facts.totalEnrollment != null ? `${facts.totalEnrollment.toLocaleString("en-US")} total` : null,
+      }),
+    );
+  }
+  if (facts.gradRate6yr != null && facts.gradRateSourceLabel && facts.gradRateMeasure) {
+    cells.push(
+      cell("grad_rate_6yr", {
+        label: "Graduate within six years",
+        value: wholePct(facts.gradRate6yr),
+        sourceLabel: facts.gradRateSourceLabel,
+        sourceHref: facts.gradRateSource === "ipeds" ? "#federal-baseline-heading" : "#outcomes",
+        caption: GRAD_RATE_CAPTIONS[facts.gradRateMeasure],
+      }),
+    );
+  }
+  return cells;
+}
+
 // ── From school_trend_years ─────────────────────────────────────────────────
 
 export function buildTrendBandCells({
@@ -381,12 +539,17 @@ export function buildTrendBandCells({
   rows,
   control,
   administrativeUnit = false,
+  federalFacts,
+  scorecard,
 }: {
   schoolId: string;
   rows: readonly SchoolTrendYearRow[];
   control: SchoolControl;
   /** Belt and braces: the builder already suppresses CDS rows for administrative units. */
   administrativeUnit?: boolean;
+  /** For the enrollment and graduation-rate cells, which school_trend_years does not carry. */
+  federalFacts?: readonly SchoolFactUnifiedRow[] | null;
+  scorecard?: ScorecardSummary | null;
 }): MetricBandCell[] {
   const usable = administrativeUnit ? rows.filter((row) => row.source !== "cds") : rows;
   const series = (metric: TrendMetricKey) => trendSeries(usable, metric);
@@ -525,6 +688,10 @@ export function buildTrendBandCells({
     );
   }
 
+  // Only when the trend rows gave the band something: an empty result is the
+  // page's signal to use the fallback builder, which adds these cells itself.
+  if (cells.length === 0) return [];
+  cells.push(...enrollmentGradCells({ federalFacts, scorecard, administrativeUnit }));
   return arrangeBandCells(cells);
 }
 
@@ -547,6 +714,7 @@ export function buildFallbackBandCells({
   scorecard,
   federalFacts,
   control,
+  administrativeUnit = false,
 }: {
   schoolId: string;
   latestFacts: SchoolYearFacts | null;
@@ -554,6 +722,8 @@ export function buildFallbackBandCells({
   scorecard?: ScorecardSummary | null;
   federalFacts?: readonly SchoolFactUnifiedRow[];
   control: SchoolControl;
+  /** Leaves out the campus-level enrollment and graduation-rate cells. */
+  administrativeUnit?: boolean;
 }): MetricBandCell[] {
   const cells: MetricBandCell[] = [];
   const cdsYear = latestFacts?.canonical_year ?? positioningSchool?.cdsYear ?? null;
@@ -589,6 +759,8 @@ export function buildFallbackBandCells({
       }),
     );
   }
+
+  cells.push(...enrollmentGradCells({ federalFacts, scorecard, administrativeUnit }));
 
   const tests = [
     {

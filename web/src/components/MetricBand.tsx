@@ -32,7 +32,10 @@ function Spark({ sparkline, testId }: { sparkline: BandSparkline; testId: string
   );
 }
 
-function BandCell({ cell }: { cell: MetricBandCell }) {
+/** A "Full history" link under one cell; `context` is read only by screen readers ("of the acceptance rate"). */
+type BandDeepLink = { href: string; context: string };
+
+function BandCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDeepLink | null }) {
   return (
     <div className="cd-ribbon__cell" data-testid={`band-cell-${cell.key}`} data-band-key={cell.key}>
       <div className="cd-ribbon__cell-head">
@@ -74,6 +77,16 @@ function BandCell({ cell }: { cell: MetricBandCell }) {
           {cell.note ? <span className="cd-band__note">{cell.note}</span> : null}
         </div>
       ) : null}
+      {deepLink ? (
+        <Link
+          href={deepLink.href}
+          className="mono cd-ribbon__band-link"
+          style={{ marginTop: 6 }}
+          data-testid={`band-deep-link-${cell.key}`}
+        >
+          Full history<span className="sr-only"> {deepLink.context}</span> →
+        </Link>
+      ) : null}
     </div>
   );
 }
@@ -83,12 +96,15 @@ export function MetricBand({
   ariaLabel,
   reportHref,
   reportYear,
+  acceptanceRateHref,
 }: {
   cells: MetricBandCell[];
   ariaLabel: string;
   /** Latest year page, for the band's head link. */
   reportHref?: string | null;
   reportYear?: string | null;
+  /** The school's multi-year acceptance-rate page, linked from the admit-rate cell when it is served. */
+  acceptanceRateHref?: string | null;
 }) {
   if (cells.length === 0) return null;
   const columns = Math.min(4, cells.length);
@@ -107,7 +123,15 @@ export function MetricBand({
         style={{ ["--band-cols" as string]: String(columns), ["--band-cols-narrow" as string]: String(Math.min(2, cells.length)) }}
       >
         {cells.map((cell) => (
-          <BandCell key={cell.key} cell={cell} />
+          <BandCell
+            key={cell.key}
+            cell={cell}
+            deepLink={
+              cell.key === "admit_rate" && acceptanceRateHref
+                ? { href: acceptanceRateHref, context: "of the acceptance rate" }
+                : null
+            }
+          />
         ))}
       </div>
     </section>

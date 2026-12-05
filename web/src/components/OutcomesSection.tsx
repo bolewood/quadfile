@@ -28,7 +28,9 @@ type Stat = { label: string; value: string };
 // the completion / retention strip. Every grid filters out null fields so
 // the section shrinks gracefully for schools with partial Scorecard data.
 // `omitBandKeys` names the metric-band cells shown above on a CDS hub, so the
-// tiles they already carry (earnings, net price, retention) are not repeated.
+// tiles they already carry (earnings, net price, graduation rate, retention)
+// are not repeated. The completion strip keeps its 6-yr figure either way, so
+// the 4-, 6- and 8-year cohorts still read side by side.
 // Directory-only pages pass nothing and keep every tile.
 export function OutcomesSection({
   scorecard,

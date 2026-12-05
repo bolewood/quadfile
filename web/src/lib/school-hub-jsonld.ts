@@ -1,9 +1,17 @@
 // JSON-LD for the school hub (/schools/[school_id]). Pulled out of page.tsx so
 // it can be tested. PRD 041: `dateModified` goes on the DataCatalog node only;
 // schema.org has no dateModified on CollegeOrUniversity, and the hub adds no
-// separate Dataset block (mixed CDS, IPEDS and Scorecard data cannot carry one
-// license, ADR 0009).
+// separate top-level Dataset block.
+//
+// License (ADR 0009, #622): each per-year Dataset inside the catalog is
+// Quadfile's structured extract of that year's Common Data Set, which we
+// license CC BY 4.0, so it carries `license`. Only years with an extracted
+// document get one (as on the year page): a year we hold only as the school's
+// file has no extract of ours to license. The DataCatalog itself does not:
+// the hub also shows the schools' own documents and federal IPEDS and
+// Scorecard figures, which our license does not cover.
 
+import { DATA_LICENSE_URL } from "./data-license";
 import { SITE_NAME, SITE_ORIGIN } from "./site";
 import { yearRange } from "./format";
 
@@ -45,6 +53,7 @@ export function hubJsonLd({
   alternateNames,
   documentCount,
   years,
+  extractedYears,
   city,
   state,
   dateModified,
@@ -55,12 +64,14 @@ export function hubJsonLd({
   documentCount: number;
   /** Canonical CDS years, sorted ascending; may repeat. */
   years: string[];
+  /** Canonical years with an extracted document; only these get a licensed Dataset node. */
+  extractedYears: string[];
   city?: string | null;
   state?: string | null;
   dateModified: string | null;
 }): Record<string, unknown>[] {
   const schoolUrl = `${SITE_ORIGIN}/schools/${schoolId}`;
-  const uniqueYears = Array.from(new Set(years));
+  const datasetYears = Array.from(new Set(extractedYears)).sort();
   return [
     {
       "@context": "https://schema.org",
@@ -97,16 +108,21 @@ export function hubJsonLd({
       provider: { "@type": "Organization", name: SITE_NAME, url: SITE_ORIGIN },
       isAccessibleForFree: true,
       ...(dateModified ? { dateModified } : {}),
-      dataset: uniqueYears.map((year) => ({
-        "@type": "Dataset",
-        name: `${name} Common Data Set ${year}`,
-        description: `Common Data Set ${year} for ${name}: admissions, cost, and aid as the school published them.`,
-        url: `${SITE_ORIGIN}/schools/${schoolId}/${year}`,
-        creator: { "@type": "Organization", name },
-        provider: { "@type": "Organization", name: SITE_NAME, url: SITE_ORIGIN },
-        temporalCoverage: year,
-        isAccessibleForFree: true,
-      })),
+      ...(datasetYears.length > 0
+        ? {
+            dataset: datasetYears.map((year) => ({
+              "@type": "Dataset",
+              name: `${name} Common Data Set ${year} structured extract`,
+              description: `Structured Common Data Set ${year} extract for ${name} derived by ${SITE_NAME} from the school's published report.`,
+              url: `${SITE_ORIGIN}/schools/${schoolId}/${year}`,
+              creator: { "@type": "Organization", name: SITE_NAME, url: SITE_ORIGIN },
+              provider: { "@type": "Organization", name: SITE_NAME, url: SITE_ORIGIN },
+              license: DATA_LICENSE_URL,
+              temporalCoverage: year,
+              isAccessibleForFree: true,
+            })),
+          }
+        : {}),
     },
   ];
 }

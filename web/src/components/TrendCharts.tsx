@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CPI_U_BASE_YEAR, CPI_U_PARTIAL_YEARS, toBaseYearDollars } from "@/lib/cpi-u";
 import type { SchoolControl } from "@/lib/metric-band";
 import {
@@ -115,10 +116,13 @@ export function TrendCharts({
   schoolName,
   rows,
   control,
+  acceptanceRateHref = null,
 }: {
   schoolName: string;
   rows: readonly SchoolTrendYearRow[];
   control: SchoolControl;
+  /** The school's multi-year acceptance-rate page, when it is served (#622). */
+  acceptanceRateHref?: string | null;
 }) {
   const admissions = admissionsChartData(rows);
   const cost = costAidChartData(rows, control);
@@ -136,6 +140,11 @@ export function TrendCharts({
         <div className="trend-charts__card cd-card" data-testid="trend-admissions">
           <div className="trend-charts__card-head">
             <h3 className="serif trend-charts__card-title">Admissions over time</h3>
+            {acceptanceRateHref ? (
+              <Link href={acceptanceRateHref} className="mono cd-ribbon__band-link" data-testid="trend-admissions-deep-link">
+                Full multi-year acceptance rate →
+              </Link>
+            ) : null}
           </div>
           <p className="trend-charts__lede">
             First-year applicants, admitted students and enrolled students by fall entering class, as the school
