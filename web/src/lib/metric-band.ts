@@ -400,7 +400,12 @@ function newestFact(
 
 /** True when the IPEDS sector label says four-year (or more). */
 function isFourYear(federalFacts: readonly SchoolFactUnifiedRow[] | null | undefined): boolean {
-  const sector = (federalFacts ?? []).find((f) => f.field_key === "sector")?.value_label?.toLowerCase() ?? "";
+  const sector =
+    (federalFacts ?? [])
+      .filter((f) => f.field_key === "sector" && f.value_label != null)
+      .sort((a, b) => a.data_year - b.data_year)
+      .at(-1)
+      ?.value_label?.toLowerCase() ?? "";
   return /4-year|four-year/.test(sector);
 }
 
@@ -456,8 +461,10 @@ export function enrollmentGradFacts({
     const total = (federalFacts ?? []).find(
       (f) => f.field_key === "total_enrollment" && f.data_year === ug.data_year && f.value_numeric != null,
     )?.value_numeric;
-    if (total != null && Math.round(total) > out.undergradEnrollment) out.totalEnrollment = Math.round(total);
-  } else if (scorecard?.enrollment != null && scorecard.enrollment > 0) {
+    if (total != null && Number.isFinite(total) && Math.round(total) > out.undergradEnrollment) {
+      out.totalEnrollment = Math.round(total);
+    }
+  } else if (scorecard?.enrollment != null && Number.isFinite(scorecard.enrollment) && scorecard.enrollment > 0) {
     out.undergradEnrollment = Math.round(scorecard.enrollment);
     out.enrollmentSource = "scorecard";
     out.enrollmentSourceLabel = `Scorecard ${scorecard.scorecard_data_year}`;

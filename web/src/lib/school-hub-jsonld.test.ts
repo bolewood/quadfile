@@ -38,6 +38,7 @@ describe("hubJsonLd", () => {
     alternateNames: [],
     documentCount: 2,
     years: ["2024-25", "2025-26"],
+    extractedYears: ["2024-25", "2025-26"],
     city: "Goshen",
     state: "IN",
   };
@@ -87,6 +88,28 @@ describe("hubJsonLd", () => {
     // which our license does not cover: no license on the catalog itself.
     expect(catalog).not.toHaveProperty("license");
     expect(JSON.stringify(byType(hubJsonLd({ ...base, dateModified: null }), "CollegeOrUniversity"))).not.toContain("license");
+  });
+
+  it("gives no licensed structured-extract Dataset to a year held only as the school's file (ADR 0009)", () => {
+    // 2023-24 is a PDF we hold but have not extracted; 2025-26 appears twice (two extracted files).
+    const nodes = hubJsonLd({
+      ...base,
+      documentCount: 4,
+      years: ["2023-24", "2024-25", "2025-26", "2025-26"],
+      extractedYears: ["2025-26", "2024-25", "2025-26"],
+      dateModified: null,
+    });
+    const catalog = byType(nodes, "DataCatalog") as { dataset: Record<string, unknown>[] };
+    expect(catalog.dataset.map((d) => d.temporalCoverage)).toEqual(["2024-25", "2025-26"]);
+    expect(JSON.stringify(catalog)).not.toContain("2023-24");
+    // The school node still counts every report and spans every year.
+    expect(byType(nodes, "CollegeOrUniversity").description).toMatch(/^4 Common Data Set reports for Example College, 2023/);
+  });
+
+  it("omits the dataset property when no year is extracted", () => {
+    const catalog = byType(hubJsonLd({ ...base, extractedYears: [], dateModified: null }), "DataCatalog");
+    expect(catalog).not.toHaveProperty("dataset");
+    expect(JSON.stringify(catalog)).not.toContain("license");
   });
 
   it("leaves the hub metadata description's Common Data Set lead alone", () => {

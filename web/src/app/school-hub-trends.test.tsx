@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   federalFacts: [] as unknown[],
   insight: null as unknown,
   acceptanceServed: false,
+  extractionStatus: "extracted" as string,
 }));
 
 const latestFacts: SchoolYearFacts = {
@@ -49,7 +50,7 @@ vi.mock("@/lib/queries", () => ({
       school_name: "Example College",
       ipeds_id: mocks.ipedsId,
       canonical_year: "2025-26",
-      extraction_status: "extracted",
+      extraction_status: mocks.extractionStatus,
       extracted_at: "2026-11-15T10:00:00Z",
       discovered_at: "2026-10-01T00:00:00Z",
       source_modification_date: null,
@@ -163,6 +164,7 @@ describe("school hub with PRD 041 band and charts", () => {
     mocks.scorecard = null;
     mocks.federalFacts = [];
     mocks.insight = null;
+    mocks.extractionStatus = "extracted";
     mocks.acceptanceServed = false;
   });
 
@@ -298,6 +300,43 @@ describe("school hub with PRD 041 band and charts", () => {
     expect(band).toContain("Average net price");
     expect(band).toContain("$21,500");
     expect(html).not.toContain('data-testid="trend-charts"');
+  });
+
+  it("shows no enrollment or graduation-rate cell or lead sentence for an administrative unit (#622)", async () => {
+    const enrollmentGradFacts = [
+      federalFact("undergraduate_enrollment", { numeric: 16_264 }),
+      federalFact("total_enrollment", { numeric: 19_401 }),
+      federalFact("bachelor_6yr_grad_rate", { numeric: 69, unit: "percent" }),
+    ];
+    mocks.federalFacts = enrollmentGradFacts;
+    mocks.scorecard = { ...SCORECARD, enrollment: 15_900, graduation_rate_6yr: 0.6946 };
+    // Control: a campus shows both.
+    const campus = await renderHub();
+    expect(bandHtml(campus)).toContain('data-band-key="enrollment"');
+    expect(bandHtml(campus)).toContain('data-band-key="grad_rate_6yr"');
+    expect(campus).toContain("enrolled 16,264 undergraduates");
+
+    mocks.ipedsId = "100733";
+    const html = await renderHub();
+    const band = bandHtml(html);
+    expect(band).not.toContain('data-band-key="enrollment"');
+    expect(band).not.toContain('data-band-key="grad_rate_6yr"');
+    expect(html).not.toContain("undergraduates");
+    expect(html).not.toContain("graduate within six years");
+  });
+
+  it("puts no CC BY structured-extract Dataset in the hub JSON-LD for an unextracted file (ADR 0009)", async () => {
+    mocks.extractionStatus = "extracted";
+    const extracted = jsonLd(await renderHub()).find((n) => n["@type"] === "DataCatalog")!;
+    expect((extracted.dataset as { license: string }[]).map((d) => d.license)).toEqual([
+      "https://creativecommons.org/licenses/by/4.0/",
+    ]);
+    mocks.extractionStatus = "pending";
+    const nodes = jsonLd(await renderHub());
+    const catalog = nodes.find((n) => n["@type"] === "DataCatalog")!;
+    expect(catalog).not.toHaveProperty("dataset");
+    expect(JSON.stringify(nodes)).not.toContain("structured extract");
+    expect(JSON.stringify(nodes)).not.toContain("creativecommons");
   });
 
   it("shows a public college's in-state and out-of-state prices with equal weight, before and after the table", async () => {

@@ -32,7 +32,10 @@ function Spark({ sparkline, testId }: { sparkline: BandSparkline; testId: string
   );
 }
 
-function BandCell({ cell, deepLinkHref }: { cell: MetricBandCell; deepLinkHref?: string | null }) {
+/** A "Full history" link under one cell; `context` is read only by screen readers ("of the acceptance rate"). */
+type BandDeepLink = { href: string; context: string };
+
+function BandCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDeepLink | null }) {
   return (
     <div className="cd-ribbon__cell" data-testid={`band-cell-${cell.key}`} data-band-key={cell.key}>
       <div className="cd-ribbon__cell-head">
@@ -74,12 +77,14 @@ function BandCell({ cell, deepLinkHref }: { cell: MetricBandCell; deepLinkHref?:
           {cell.note ? <span className="cd-band__note">{cell.note}</span> : null}
         </div>
       ) : null}
-      {deepLinkHref ? (
-        <Link href={deepLinkHref} className="mono cd-ribbon__band-link"
+      {deepLink ? (
+        <Link
+          href={deepLink.href}
+          className="mono cd-ribbon__band-link"
           style={{ marginTop: 6 }}
           data-testid={`band-deep-link-${cell.key}`}
         >
-          Full history<span className="sr-only"> of the acceptance rate</span> →
+          Full history<span className="sr-only"> {deepLink.context}</span> →
         </Link>
       ) : null}
     </div>
@@ -118,7 +123,15 @@ export function MetricBand({
         style={{ ["--band-cols" as string]: String(columns), ["--band-cols-narrow" as string]: String(Math.min(2, cells.length)) }}
       >
         {cells.map((cell) => (
-          <BandCell key={cell.key} cell={cell} deepLinkHref={cell.key === "admit_rate" ? acceptanceRateHref : null} />
+          <BandCell
+            key={cell.key}
+            cell={cell}
+            deepLink={
+              cell.key === "admit_rate" && acceptanceRateHref
+                ? { href: acceptanceRateHref, context: "of the acceptance rate" }
+                : null
+            }
+          />
         ))}
       </div>
     </section>

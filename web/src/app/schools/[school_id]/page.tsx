@@ -324,6 +324,11 @@ export default async function SchoolDetailPage({ params }: {
     alternateNames,
     documentCount: docs.length,
     years,
+    // ADR 0009: only extracted years are our licensed structured extract.
+    extractedYears: docs
+      .filter((doc) => doc.extraction_status === "extracted")
+      .map((doc) => doc.canonical_year)
+      .filter(isCanonicalCdsYear),
     city: coverage?.city,
     state: coverage?.state,
     dateModified: hubDateModified(docs),

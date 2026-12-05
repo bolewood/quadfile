@@ -144,6 +144,22 @@ describe("enrollment and six-year graduation rate (#622)", () => {
     expect(facts.gradRate6yr).toBeNull();
   });
 
+  it("reads the newest labelled sector row, and ignores non-finite totals and Scorecard enrollment", () => {
+    const rows = [
+      fact("graduation_rate_total_150pct", 60),
+      fact("sector", null, { value_label: "Public, 2-year", data_year: 2022 }),
+      fact("sector", null, { value_label: "Public, 4-year or above", data_year: 2023 }),
+      fact("sector", null, { value_label: null, data_year: 2024 }),
+    ];
+    expect(enrollmentGradFacts({ federalFacts: rows }).gradRateMeasure).toBe("total_150pct");
+    expect(
+      enrollmentGradFacts({ federalFacts: [fact("undergraduate_enrollment", 1_000), fact("total_enrollment", Number.NaN)] })
+        .totalEnrollment,
+    ).toBeNull();
+    const nanScorecard = { ...SC, enrollment: Number.POSITIVE_INFINITY } as ScorecardSummary;
+    expect(enrollmentGradFacts({ scorecard: nanScorecard }).undergradEnrollment).toBeNull();
+  });
+
   it("leaves both cells out for an administrative unit", () => {
     expect(enrollmentGradCells({ federalFacts: TOWSON, scorecard: SC, administrativeUnit: true })).toEqual([]);
     const fallback = buildFallbackBandCells({
