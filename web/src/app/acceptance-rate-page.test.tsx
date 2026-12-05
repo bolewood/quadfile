@@ -185,6 +185,29 @@ describe("pilot gating", () => {
     expect(ACCEPTANCE_PILOT_SCHOOLS.length).toBeLessThanOrEqual(50);
   });
 
+  it("adds the Wave 5 schools as pilot pages with submitted URLs", () => {
+    const wave5 = [
+      "texas-christian-university",
+      "udel",
+      "bentley-university",
+      "university-of-california-merced",
+      "harvey-mudd",
+      "towson-university",
+      "west-chester-university-of-pennsylvania",
+      "university-of-illinois-chicago",
+      "lee-university",
+    ];
+    for (const id of wave5) {
+      expect(isAcceptancePilotSchool(id)).toBe(true);
+      expect(ACCEPTANCE_RATE_SUBMITTED_PATHS).toContain(acceptanceRatePath(id));
+    }
+    // Two usable C1 years: still below the three-year bar.
+    expect(ACCEPTANCE_PILOT_SCHOOLS).not.toContain("william-and-mary");
+    expect(ACCEPTANCE_PILOT_SCHOOLS).not.toContain("shippensburg-university-of-pennsylvania");
+    expect(new Set(ACCEPTANCE_PILOT_SCHOOLS).size).toBe(ACCEPTANCE_PILOT_SCHOOLS.length);
+    expect(new Set(ACCEPTANCE_RATE_SUBMITTED_PATHS).size).toBe(ACCEPTANCE_RATE_SUBMITTED_PATHS.length);
+  });
+
   it("treats the legal-name slug as the same pilot school", () => {
     expect(isAcceptancePilotSchool("virginia-tech")).toBe(true);
     expect(

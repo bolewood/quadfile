@@ -333,5 +333,23 @@ Latest-year applicant and admit counts match the printed C1 totals
 34,779 / 5,632; Alabama 61,994 / 44,124; Howard 37,270 / 15,724).
 Hub latest years agree with the stat page.
 
+## Wave 5 (SEO audit, #622) — 2026-12-05
 
+High-demand searches from the SEO audit (Move 1). Same bar: ≥ 3 usable C1
+years through `buildAcceptanceHistory` and `c1-hub-gate`, checked against
+production by the audit. Sitemap seats remaining after wave 4: 9
+(41 → cap 50).
 
+Shipped (usable years, latest acceptance rate):
+
+- `texas-christian-university` — 8 (2018-19 to 2025-26), 48.1%
+- `udel` — 4 (2022-23 to 2025-26), 72.6%
+- `bentley-university` — 3 (2022-23 to 2024-25), 45.1%
+- `university-of-california-merced` — 4 (2018-19 to 2024-25), 91.5%
+- `harvey-mudd` — 6 (2020-21 to 2026-27), 13.2%
+- `towson-university` — 5 (2021-22 to 2025-26), 80.6%
+- `west-chester-university-of-pennsylvania` — 7 (2019-20 to 2025-26), 75.8%
+- `university-of-illinois-chicago` — 8 (2018-19 to 2025-26), 75.8%
+- `lee-university` — 6 (2020-21 to 2025-26), 71.4%
+
+Dropped: William & Mary and Shippensburg (2 usable years each).

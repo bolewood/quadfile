@@ -82,7 +82,10 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const inList = (ids: string[]) => `in.(${ids.map((id) => `"${id.replace(/"/g, '\\"')}"`).join(",")})`;
+// Encoded as one query value: an alias such as "w&m" would otherwise split the
+// query string at "&" and PostgREST answers 400 (failed to parse filter).
+const inList = (ids: readonly string[]) =>
+  encodeURIComponent(`in.(${ids.map((id) => `"${id.replace(/"/g, '\\"')}"`).join(",")})`);
 
 /** Every row of a query, page by page. The path's order must end in a unique column. */
 export async function paged<T>(rest: Rest, path: string): Promise<T[]> {

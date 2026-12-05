@@ -170,6 +170,34 @@ describe("pagination and truncation", () => {
     await expect(buildSchool(fake.rest, await loadCrosswalk(fake.rest), "x-college")).rejects.toThrow(/row cap/);
   });
 
+  it("encodes an alias with '&' so it does not split the query string (w&m)", async () => {
+    const tables = school("william-and-mary", {
+      institution_slug_crosswalk: [
+        { school_id: "william-and-mary", alias: "william-and-mary", is_primary: true, ipeds_id: "100001" },
+        { school_id: "william-and-mary", alias: "w&m", is_primary: false, ipeds_id: "100001" },
+      ],
+      cds_manifest: [manifestRow("w&m", "2025-26", { document_id: "doc-wm-2025-26" }), manifestRow("william-and-mary", "2024-25")],
+    });
+    tables.cds_artifacts = (tables.cds_manifest as Row[]).map((d) => artifact(String(d.document_id), C1));
+    const fake = fakePostgrest(tables);
+    const result = await buildSchool(fake.rest, await loadCrosswalk(fake.rest), "william-and-mary");
+
+    const manifestReads = fake.urls.filter((u) => u.pathname.endsWith("/cds_manifest"));
+    expect(manifestReads).toHaveLength(1);
+    const [read] = manifestReads;
+    expect(read.search).toContain("%26");
+    expect(read.search).not.toMatch(/w&m/);
+    expect(read.searchParams.get("school_id")).toBe('in.("william-and-mary","w&m")');
+    // Unencoded, "m\")" would become its own query key.
+    expect([...read.searchParams.keys()].sort()).toEqual(["order", "school_id", "select"]);
+    for (const u of fake.urls.filter((x) => x.pathname.endsWith("/school_browser_rows"))) {
+      expect(u.searchParams.get("school_id")).toBe('in.("william-and-mary","w&m")');
+    }
+    // The filing under the alias is read, not dropped.
+    expect(fake.urls.some((u) => u.searchParams.get("document_id") === "eq.doc-wm-2025-26")).toBe(true);
+    expect(result.school_id).toBe("william-and-mary");
+  });
+
   it("does not select the unused cds_artifacts.schema_version column", async () => {
     const fake = fakePostgrest(school("x-college"));
     await buildSchool(fake.rest, await loadCrosswalk(fake.rest), "x-college");
