@@ -220,7 +220,7 @@ jobs:
             --component api_usage_retention \
             --title "Pipeline alert: Supabase gateway log retention under 7 days" \
             --run-url "${PIPELINE_RUN_URL}" \
-            --body "The API usage ingest found no gateway logs from seven days ago. Supabase retention appears to have dropped (plan change or platform change).
+            --body "The API usage ingest found no gateway logs from just under seven days ago (165–167 hours). Supabase retention appears to have dropped (plan change or platform change).
 
           The hourly job still runs, but after an outage longer than the new retention, the gap cannot be backfilled. Check the project plan and the logs endpoint.
 

@@ -51,6 +51,13 @@ HOURLY_DAY_LOOKBACK = 7
 # A day too large to page in one pass is split into this many user-agent
 # buckets, trying each size in turn.
 DAILY_PARTS = (1, 4, 16)
+# The retention probe counts edge_logs in the hour ending this long before
+# floor_hour(now). Supabase Pro keeps logs for exactly 168 hours before now,
+# so a 7-day lag probed 168-170h back and always found nothing (#636). With
+# 6d21h the probe hour starts 166-167h before now at any minute and ends
+# 165-166h before now: inside 7 days, but still empty if retention falls to
+# 6 days or less.
+RETENTION_PROBE_LAG = timedelta(days=6, hours=21)
 
 
 class IngestError(RuntimeError):
@@ -392,7 +399,7 @@ def plan_days(mode: str, now: datetime, days: int, counted: set[str] | None) -> 
 
 
 def retention_ok(logs: LogsClient, now: datetime) -> bool:
-    probe_end = floor_hour(now) - timedelta(days=7)
+    probe_end = floor_hour(now) - RETENTION_PROBE_LAG
     rows = logs.query(queries.raw_count_sql("edge_logs"), probe_end - timedelta(hours=1), probe_end)
     return int(rows[0]["n"]) > 0
 
