@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
+
+import yaml
 
 from tools.ops import notify_discord as nd
 
@@ -68,6 +71,71 @@ def deployment_event(
             "environment_url": "https://collegedata.fyi",
         },
     }
+
+
+def gh_user(login: str = "darshilbabel", type_: str = "User") -> dict:
+    return {"login": login, "type": type_}
+
+
+def community_event(
+    event_name: str,
+    *,
+    association: str | None = "NONE",
+    user: dict | None = None,
+    body: str = "Hello there, the 2024-25 file for Example College is missing.",
+    on_pr: bool = False,
+    review_state: str = "commented",
+    action: str | None = None,
+) -> dict:
+    """A trimmed GitHub webhook payload; the actor sits on the event's own subject."""
+    actor = user if user is not None else gh_user()
+    subject: dict = {"user": actor, "body": body}
+    if association is not None:
+        subject["author_association"] = association
+    owner = {"login": "bolewood", "type": "User"}
+    issue = {
+        "number": 610,
+        "title": "Missing CDS for Example College",
+        "html_url": f"https://github.com/{REPO}/issues/610",
+        "user": owner,
+        "author_association": "OWNER",
+    }
+    pull = {
+        "number": 642,
+        "title": "Fix acceptance rate copy",
+        "html_url": f"https://github.com/{REPO}/pull/642",
+        "user": owner,
+        "author_association": "OWNER",
+    }
+    if event_name == "issues":
+        issue = {**issue, **subject}
+        if association is None:
+            issue.pop("author_association")
+        return {"action": action or "opened", "issue": issue, "sender": actor}
+    if event_name == "issue_comment":
+        if on_pr:
+            issue = {**issue, "number": 642, "title": pull["title"], "pull_request": {"url": "x"}}
+        subject["html_url"] = f"https://github.com/{REPO}/issues/{issue['number']}#issuecomment-1"
+        return {"action": action or "created", "issue": issue, "comment": subject, "sender": actor}
+    if event_name == "pull_request_target":
+        pull = {**pull, "number": 643, "html_url": f"https://github.com/{REPO}/pull/643", **subject}
+        if association is None:
+            pull.pop("author_association")
+        return {"action": action or "opened", "pull_request": pull, "sender": actor}
+    if event_name == "pull_request_review":
+        subject["state"] = review_state
+        subject["html_url"] = f"https://github.com/{REPO}/pull/642#pullrequestreview-7"
+        return {"action": action or "submitted", "pull_request": pull, "review": subject, "sender": actor}
+    if event_name == "pull_request_review_comment":
+        subject["html_url"] = f"https://github.com/{REPO}/pull/642#discussion_r9"
+        return {"action": action or "created", "pull_request": pull, "comment": subject, "sender": actor}
+    raise ValueError(event_name)
+
+
+def workflow_doc() -> tuple[str, dict]:
+    root = Path(__file__).resolve().parents[2]
+    text = (root / ".github" / "workflows" / nd.SELF_WORKFLOW_FILE).read_text(encoding="utf-8")
+    return text, yaml.safe_load(text)
 
 
 class NotifyDiscordTests(unittest.TestCase):
@@ -722,6 +790,305 @@ class NotifyDiscordTests(unittest.TestCase):
             runner=lambda *_args, **_kwargs: gh_result(json.dumps(rows)),
         )
         self.assertEqual(conclusion, "success")
+
+
+class CommunityAlertTests(unittest.TestCase):
+    def one(self, event_name: str, event: dict) -> dict:
+        messages = nd.community_event_messages(event_name, event, repo=REPO)
+        self.assertEqual(len(messages), 1, messages)
+        channel, body = messages[0]
+        self.assertEqual(channel, "alerts")
+        self.assertEqual(body["color"], nd.COLOR_COMMUNITY)
+        return body
+
+    def fields(self, body: dict) -> dict[str, str]:
+        return {f["name"]: f["value"] for f in body["fields"]}
+
+    def test_external_issue_posts_blue_alert(self) -> None:
+        body = self.one("issues", community_event("issues", association="FIRST_TIMER"))
+        self.assertEqual(body["title"], "External issue #610")
+        self.assertEqual(body["url"], f"https://github.com/{REPO}/issues/610")
+        fields = self.fields(body)
+        self.assertEqual(fields["Author"], "@darshilbabel (first-time)")
+        self.assertEqual(fields["Thread"], "Missing CDS for Example College")
+        self.assertNotIn("State", fields)
+        self.assertIn("2024-25 file", body["description"])
+
+    def test_issue_comment_distinguishes_issue_from_pr(self) -> None:
+        body = self.one("issue_comment", community_event("issue_comment"))
+        self.assertEqual(body["title"], "External comment on issue #610")
+        self.assertTrue(body["url"].endswith("#issuecomment-1"))
+        body = self.one("issue_comment", community_event("issue_comment", on_pr=True))
+        self.assertEqual(body["title"], "External comment on PR #642")
+        self.assertEqual(self.fields(body)["Thread"], "Fix acceptance rate copy")
+
+    def test_external_comment_on_owner_issue_still_posts(self) -> None:
+        # The issue is the owner's; the association that counts is the comment's.
+        event = community_event("issue_comment", association="CONTRIBUTOR")
+        self.assertEqual(event["issue"]["author_association"], "OWNER")
+        body = self.one("issue_comment", event)
+        self.assertEqual(self.fields(body)["Author"], "@darshilbabel (contributor)")
+
+    def test_external_pull_request_posts(self) -> None:
+        event = community_event("pull_request_target", association="FIRST_TIME_CONTRIBUTOR")
+        body = self.one("pull_request_target", event)
+        self.assertEqual(body["title"], "External pull request #643")
+        self.assertEqual(body["url"], f"https://github.com/{REPO}/pull/643")
+        self.assertEqual(self.fields(body)["Author"], "@darshilbabel (first-time)")
+
+    def test_review_comment_posts(self) -> None:
+        body = self.one("pull_request_review_comment", community_event("pull_request_review_comment"))
+        self.assertEqual(body["title"], "External review comment on PR #642")
+        self.assertTrue(body["url"].endswith("#discussion_r9"))
+
+    def test_empty_commented_review_is_suppressed(self) -> None:
+        for blank in ("", "  \n\t "):
+            event = community_event("pull_request_review", body=blank, review_state="commented")
+            self.assertEqual(nd.community_event_messages("pull_request_review", event, repo=REPO), [])
+        # Uppercase state from other payload shapes is treated the same.
+        event = community_event("pull_request_review", body="", review_state="COMMENTED")
+        self.assertEqual(nd.community_event_messages("pull_request_review", event, repo=REPO), [])
+
+    def test_reviews_with_body_or_verdict_post(self) -> None:
+        body = self.one(
+            "pull_request_review",
+            community_event("pull_request_review", body="Looks close.", review_state="commented"),
+        )
+        self.assertEqual(body["title"], "External review on PR #642")
+        self.assertNotIn("State", self.fields(body))
+        self.assertTrue(body["url"].endswith("#pullrequestreview-7"))
+        for state in ("approved", "changes_requested", "APPROVED"):
+            body = self.one(
+                "pull_request_review",
+                community_event("pull_request_review", body="", review_state=state),
+            )
+            self.assertEqual(self.fields(body)["State"], state.lower())
+            self.assertNotIn("description", body)
+
+    def test_maintainers_bots_and_owner_are_suppressed(self) -> None:
+        cases = {
+            "owner association": dict(association="OWNER"),
+            "member association": dict(association="member"),
+            "collaborator association": dict(association="COLLABORATOR"),
+            "bot type": dict(user=gh_user("helper-app", "Bot")),
+            "bot type lowercase": dict(user=gh_user("helper-app", "bot")),
+            "bot login suffix": dict(user=gh_user("dependabot[BOT]", "User")),
+            "repo owner login": dict(user=gh_user("Bolewood")),
+        }
+        for event_name in sorted(nd.COMMUNITY_EVENTS):
+            for label, kwargs in cases.items():
+                with self.subTest(event=event_name, case=label):
+                    event = community_event(event_name, review_state="approved", **kwargs)
+                    self.assertEqual(
+                        nd.community_event_messages(event_name, event, repo=REPO), []
+                    )
+
+    def test_missing_association_fails_open_for_humans(self) -> None:
+        for event_name in sorted(nd.COMMUNITY_EVENTS):
+            with self.subTest(event=event_name):
+                event = community_event(event_name, association=None, review_state="approved")
+                self.one(event_name, event)
+
+    def test_sender_is_the_fallback_actor(self) -> None:
+        event = community_event("issues")
+        del event["issue"]["user"]
+        self.one("issues", event)
+        event["sender"] = gh_user("bolewood")
+        self.assertEqual(nd.community_event_messages("issues", event, repo=REPO), [])
+
+    def test_other_actions_are_ignored(self) -> None:
+        for event_name, action in (
+            ("issues", "edited"),
+            ("issue_comment", "deleted"),
+            ("pull_request_target", "synchronize"),
+            ("pull_request_review", "dismissed"),
+            ("pull_request_review_comment", "edited"),
+        ):
+            event = community_event(event_name, action=action, review_state="approved")
+            self.assertEqual(nd.community_event_messages(event_name, event, repo=REPO), [])
+        self.assertEqual(nd.community_event_messages("pull_request", {"action": "opened"}, repo=REPO), [])
+
+    def test_excerpt_collapses_whitespace_and_truncates(self) -> None:
+        self.assertEqual(nd.clean_excerpt("  a\n\n\n b\t\tc  \r\n"), "a b c")
+        self.assertEqual(nd.clean_excerpt(None), "")
+        self.assertEqual(nd.clean_excerpt("   \n "), "")
+        long_text = ("word " * 200).strip()
+        cut = nd.clean_excerpt(long_text)
+        self.assertLessEqual(len(cut), nd.EXCERPT_CHARS)
+        self.assertTrue(cut.endswith("word…"), cut[-12:])
+        unbroken = "x" * 1000
+        cut = nd.clean_excerpt(unbroken)
+        self.assertEqual(len(cut), nd.EXCERPT_CHARS)
+        self.assertTrue(cut.endswith("…"))
+        exact = "y" * nd.EXCERPT_CHARS
+        self.assertEqual(nd.clean_excerpt(exact), exact)
+
+    def test_long_body_and_title_are_cleaned_in_the_embed(self) -> None:
+        event = community_event("issues", body="Line one.\n\n\n\nLine   two. " + "z " * 400)
+        event["issue"]["title"] = "T " * 300
+        body = self.one("issues", event)
+        self.assertTrue(body["description"].startswith("Line one. Line two. z z"))
+        self.assertLessEqual(len(body["description"]), nd.EXCERPT_CHARS)
+        self.assertTrue(body["description"].endswith("…"))
+        self.assertLessEqual(len(self.fields(body)["Thread"]), nd.THREAD_TITLE_CHARS)
+
+    def test_webhook_payload_disables_mentions(self) -> None:
+        sent: list[tuple[str, dict]] = []
+        event = community_event("issue_comment", body="@everyone @here <@&123> look")
+        messages = nd.community_event_messages("issue_comment", event, repo=REPO)
+        with patch.object(nd, "post_webhook", side_effect=lambda u, p: sent.append((u, p))):
+            nd.deliver(messages, alerts_url=WEBHOOK, deploys_url="", dry_run=False)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][1]["allowed_mentions"], {"parse": []})
+        self.assertIn("@everyone", sent[0][1]["embeds"][0]["description"])
+
+        posted: list[dict] = []
+        self.assertTrue(
+            nd.post_custom_embed(
+                title="t",
+                fields=[("a", "b")],
+                webhook_url=WEBHOOK,
+                poster=lambda _u, p: posted.append(p),
+            )
+        )
+        self.assertEqual(posted[0]["allowed_mentions"], {"parse": []})
+
+    def test_main_dry_run_prints_embed_and_writes_no_state(self) -> None:
+        stdout = io.StringIO()
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch.object(nd.sys, "stdout", stdout),
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            event_path = Path(tmp) / "event.json"
+            state_path = Path(tmp) / "state.json"
+            event_path.write_text(json.dumps(community_event("issue_comment")), encoding="utf-8")
+            code = nd.main(
+                [
+                    "--event-name", "issue_comment",
+                    "--event-path", str(event_path),
+                    "--repo", REPO,
+                    "--state-path", str(state_path),
+                    "--dry-run",
+                ],
+                runner=lambda *_a, **_k: self.fail("community events must not call gh"),
+            )
+            self.assertFalse(state_path.exists())
+        self.assertEqual(code, 0)
+        line = json.loads(stdout.getvalue().strip())
+        self.assertEqual(line["channel"], "alerts")
+        self.assertEqual(line["embed"]["title"], "External comment on issue #610")
+
+    def test_main_routes_every_community_event(self) -> None:
+        for event_name in sorted(nd.COMMUNITY_EVENTS):
+            stdout = io.StringIO()
+            with (
+                patch.dict("os.environ", {}, clear=True),
+                patch.object(nd.sys, "stdout", stdout),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                event_path = Path(tmp) / "event.json"
+                event_path.write_text(
+                    json.dumps(community_event(event_name, review_state="approved")),
+                    encoding="utf-8",
+                )
+                nd.main(["--event-name", event_name, "--event-path", str(event_path), "--repo", REPO, "--dry-run"])
+            with self.subTest(event=event_name):
+                self.assertNotIn("unsupported event", stdout.getvalue())
+                self.assertIn('"channel": "alerts"', stdout.getvalue())
+
+
+class CommunityWorkflowSafetyTests(unittest.TestCase):
+    def test_community_triggers(self) -> None:
+        _text, doc = workflow_doc()
+        on = doc.get(True) or doc.get("on")
+        expected = {
+            "issues": ["opened"],
+            "issue_comment": ["created"],
+            "pull_request_target": ["opened"],
+            "pull_request_review": ["submitted"],
+            "pull_request_review_comment": ["created"],
+        }
+        for event_name, types in expected.items():
+            self.assertEqual(on[event_name], {"types": types}, event_name)
+        self.assertEqual(set(expected), set(nd.COMMUNITY_EVENTS))
+        for kept in ("workflow_run", "deployment_status", "schedule", "workflow_dispatch"):
+            self.assertIn(kept, on)
+        self.assertNotIn("pull_request", on)
+
+    def test_checkout_stays_on_the_default_branch(self) -> None:
+        _text, doc = workflow_doc()
+        steps = doc["jobs"]["notify"]["steps"]
+        checkouts = [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")]
+        self.assertEqual(len(checkouts), 1)
+        ref = (checkouts[0].get("with") or {}).get("ref")
+        # Unpinned is not enough: pull_request_review(_comment) default to the PR merge ref.
+        self.assertEqual(ref, "${{ github.event.repository.default_branch }}")
+        self.assertNotIn("head", str(checkouts[0]))
+        self.assertNotIn("pull_request", str(checkouts[0]))
+
+    def test_run_blocks_interpolate_only_trusted_values(self) -> None:
+        _text, doc = workflow_doc()
+        allowed = {"github.event_name", "github.event_path", "github.repository"}
+        seen: set[str] = set()
+        for step in doc["jobs"]["notify"]["steps"]:
+            for expr in re.findall(r"\$\{\{(.*?)\}\}", str(step.get("run") or "")):
+                seen.add(expr.strip())
+        self.assertTrue(seen)
+        self.assertLessEqual(seen, allowed, seen - allowed)
+
+    def test_permissions_stay_read_only(self) -> None:
+        _text, doc = workflow_doc()
+        self.assertEqual(
+            doc["permissions"], {"actions": "read", "contents": "read", "deployments": "read"}
+        )
+        self.assertNotIn("permissions", doc["jobs"]["notify"])
+
+    def test_job_guard_covers_every_event(self) -> None:
+        _text, doc = workflow_doc()
+        guard = doc["jobs"]["notify"]["if"]
+        for clause in (
+            "github.event_name != 'deployment_status'",
+            "github.event.deployment.production_environment == true",
+            "github.event.deployment_status.environment == 'Production'",
+            "github.event.deployment.environment == 'Production'",
+        ):
+            self.assertIn(clause, guard)
+        for event_name in nd.COMMUNITY_EVENTS:
+            self.assertIn(f'"{event_name}"', guard)
+        for assoc in nd.MAINTAINER_ASSOCIATIONS:
+            self.assertIn(f'"{assoc}"', guard)
+        self.assertIn("!contains(fromJSON(", guard)
+        self.assertIn("'[bot]')", guard)
+        self.assertIn("!= 'Bot'", guard)
+        self.assertIn("!= github.repository_owner", guard)
+        # Non-community events pass the community half through the leading negation.
+        for kept in ("workflow_run", "schedule", "workflow_dispatch", "deployment_status"):
+            self.assertNotIn(f'"{kept}"', guard)
+
+    def test_concurrency_keys_distinct_community_events(self) -> None:
+        _text, doc = workflow_doc()
+        group = doc["concurrency"]["group"]
+        keys = [
+            "github.event.workflow_run.id",
+            "github.event.deployment.id",
+            "github.event.comment.id",
+            "github.event.review.id",
+            "github.event.issue.id",
+            "github.event.pull_request.id",
+            "github.run_id",
+        ]
+        positions = [group.index(key) for key in keys]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_state_cache_is_only_for_scheduled_polls(self) -> None:
+        _text, doc = workflow_doc()
+        for step in doc["jobs"]["notify"]["steps"]:
+            if str(step.get("uses", "")).startswith("actions/cache@"):
+                self.assertEqual(
+                    step["if"],
+                    "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+                )
 
 
 if __name__ == "__main__":

@@ -31,6 +31,23 @@ PIPELINE_BOARD_URL = SITE_ORIGIN + "/pipeline-observation"
 PIPELINE_JSON_URL = SITE_ORIGIN + "/pipeline-observation.json"
 COLOR_FAILURE = 0xD7263D
 COLOR_SUCCESS = 0x1F7A4D
+# Blue: outside contributors on GitHub. Not a failure, not a recovery.
+COLOR_COMMUNITY = 0x2563EB
+
+# GitHub community events that can post an "external activity" embed to #alerts.
+COMMUNITY_EVENTS = frozenset(
+    {
+        "issues",
+        "issue_comment",
+        "pull_request_target",
+        "pull_request_review",
+        "pull_request_review_comment",
+    }
+)
+MAINTAINER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+FIRST_TIME_ASSOCIATIONS = frozenset({"FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR"})
+EXCERPT_CHARS = 280
+THREAD_TITLE_CHARS = 200
 
 WATCHED_WORKFLOWS = {
     "CI": "ci.yml",
@@ -242,6 +259,7 @@ def embed(
     color: int,
     url: str | None = None,
     fields: list[tuple[str, str]],
+    description: str | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "title": title[:256],
@@ -249,6 +267,8 @@ def embed(
         "author": {"name": PROJECT_NAME},
         "footer": {"text": PROJECT_NAME},
     }
+    if description:
+        payload["description"] = description[:4096]
     if url:
         payload["url"] = url
         payload["author"]["url"] = url
@@ -258,6 +278,15 @@ def embed(
         if name
     ]
     return payload
+
+
+def webhook_payload(body: dict[str, Any]) -> dict[str, Any]:
+    """One embed, with every @mention disabled.
+
+    Embeds can carry untrusted GitHub text; an empty `parse` list means
+    `@everyone`, `@here`, `<@user>` and `<@&role>` never ping anyone.
+    """
+    return {"embeds": [body], "allowed_mentions": {"parse": []}}
 
 
 def post_webhook(url: str, payload: dict[str, Any], timeout_sec: float = 20) -> None:
@@ -920,6 +949,111 @@ def api_usage_staleness_messages(
     ]
 
 
+def clean_excerpt(text: str | None, limit: int = EXCERPT_CHARS) -> str:
+    """Collapse whitespace to single spaces and cut to `limit` chars with an ellipsis."""
+    flat = " ".join(str(text or "").split())
+    if len(flat) <= limit:
+        return flat
+    cut = flat[: limit - 1].rstrip()
+    space = cut.rfind(" ")
+    if space >= limit * 0.6:
+        cut = cut[:space].rstrip()
+    return cut + "…"
+
+
+def is_bot_user(user: dict[str, Any]) -> bool:
+    login = str(user.get("login") or "")
+    return str(user.get("type") or "").lower() == "bot" or login.lower().endswith("[bot]")
+
+
+def is_external_actor(user: dict[str, Any], association: str | None, *, repo: str) -> bool:
+    """True for a human outside the maintainers. Missing association fails open."""
+    if str(association or "").upper() in MAINTAINER_ASSOCIATIONS:
+        return False
+    if is_bot_user(user):
+        return False
+    login = str(user.get("login") or "").lower()
+    owner = repo.split("/", 1)[0].lower()
+    if not login or login == owner:
+        return False
+    return True
+
+
+def author_label(login: str, association: str | None) -> str:
+    assoc = str(association or "").upper()
+    if assoc in FIRST_TIME_ASSOCIATIONS:
+        return f"@{login} (first-time)"
+    if assoc == "CONTRIBUTOR":
+        return f"@{login} (contributor)"
+    return f"@{login}"
+
+
+def community_event_messages(
+    event_name: str, event: dict[str, Any], *, repo: str
+) -> list[tuple[str, dict[str, Any]]]:
+    """External (non-maintainer, non-bot) GitHub activity, as one blue #alerts embed.
+
+    Association and author come from the event's own subject (the comment,
+    review, PR or issue), never from the thread it sits in.
+    """
+    action = str(event.get("action") or "")
+    issue = event.get("issue") or {}
+    pull = event.get("pull_request") or {}
+    comment = event.get("comment") or {}
+    review = event.get("review") or {}
+    state_label: str | None = None
+
+    if event_name == "issues" and action == "opened":
+        subject, thread = issue, issue
+        title = f"External issue #{issue.get('number')}"
+    elif event_name == "issue_comment" and action == "created":
+        subject, thread = comment, issue
+        where = "PR" if bool(issue.get("pull_request")) else "issue"
+        title = f"External comment on {where} #{issue.get('number')}"
+    elif event_name == "pull_request_target" and action == "opened":
+        subject, thread = pull, pull
+        title = f"External pull request #{pull.get('number')}"
+    elif event_name == "pull_request_review" and action == "submitted":
+        subject, thread = review, pull
+        state = str(review.get("state") or "").lower()
+        if state == "commented" and not str(review.get("body") or "").strip():
+            # Inline comments arrive as their own pull_request_review_comment events.
+            return []
+        if state and state != "commented":
+            state_label = state
+        title = f"External review on PR #{pull.get('number')}"
+    elif event_name == "pull_request_review_comment" and action == "created":
+        subject, thread = comment, pull
+        title = f"External review comment on PR #{pull.get('number')}"
+    else:
+        return []
+
+    user = subject.get("user") or event.get("sender") or {}
+    association = subject.get("author_association")
+    if not is_external_actor(user, association, repo=repo):
+        return []
+
+    fields = [
+        ("Author", author_label(str(user.get("login") or ""), association)),
+        ("Thread", clean_excerpt(thread.get("title"), THREAD_TITLE_CHARS)),
+    ]
+    if state_label:
+        fields.append(("State", state_label))
+    url = subject.get("html_url") or thread.get("html_url") or None
+    return [
+        (
+            "alerts",
+            embed(
+                title=title,
+                color=COLOR_COMMUNITY,
+                url=url,
+                fields=fields,
+                description=clean_excerpt(subject.get("body")) or None,
+            ),
+        )
+    ]
+
+
 def deliver(
     messages: list[tuple[str, dict[str, Any]]],
     *,
@@ -939,7 +1073,7 @@ def deliver(
             print(f"discord notify skipped: {label} webhook unset")
             continue
         try:
-            post_webhook(webhook, {"embeds": [body]})
+            post_webhook(webhook, webhook_payload(body))
         except DiscordPostError as exc:
             print(f"::warning::discord post failed ({label}): {exc}", file=sys.stderr)
             continue
@@ -986,7 +1120,7 @@ def post_custom_embed(
         print("::warning::DISCORD_ALERTS_WEBHOOK_URL not set; skipped Discord post")
         return False
     try:
-        poster(webhook, {"embeds": [body]})
+        poster(webhook, webhook_payload(body))
     except DiscordPostError as exc:
         print(f"::error::discord post failed (#alerts): {exc}", file=sys.stderr)
         if raise_on_failure:
@@ -1032,6 +1166,9 @@ def main(
             messages = workflow_run_messages(event, repo=args.repo, token=token, runner=runner)
         elif args.event_name == "deployment_status":
             messages = deployment_status_messages(event)
+        elif args.event_name in COMMUNITY_EVENTS:
+            # Stateless: no state file is read or written for community events.
+            messages = community_event_messages(args.event_name, event, repo=args.repo)
         elif args.event_name in {"schedule", "workflow_dispatch"}:
             state = load_state(args.state_path)
             snapshot = load_pipeline_snapshot(
