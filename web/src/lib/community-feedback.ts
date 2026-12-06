@@ -159,9 +159,13 @@ export function feedbackSubject(payload: FeedbackPayload): string {
   }
   return `[Feedback] ${SITE_NAME}`;
 }
-export function toFormspreeData(payload: FeedbackPayload): FormData {
+export function toFormspreeData(
+  payload: FeedbackPayload,
+  gotcha = "",
+): FormData {
   const formData = new FormData();
   formData.set("_subject", feedbackSubject(payload));
+  if (gotcha) formData.set("_gotcha", gotcha);
   formData.set("kind", payload.kind);
   formData.set("from", payload.from);
   formData.set("message", payload.message);

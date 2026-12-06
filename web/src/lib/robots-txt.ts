@@ -4,7 +4,7 @@ import { SITE_URL } from "./sitemap-static";
 export const ROBOTS_RULES = {
   userAgent: "*",
   allow: "/",
-  disallow: "/ink-lab",
+  disallow: ["/ink-lab", "/feedback"],
   sitemap: `${SITE_URL}/sitemap.xml`,
 } as const;
 
@@ -14,7 +14,7 @@ export const ROBOTS_TXT = `# Automated clients: structured college data is avail
 
 User-Agent: ${ROBOTS_RULES.userAgent}
 Allow: ${ROBOTS_RULES.allow}
-Disallow: ${ROBOTS_RULES.disallow}
+${ROBOTS_RULES.disallow.map((path) => `Disallow: ${path}`).join("\n")}
 
 Sitemap: ${ROBOTS_RULES.sitemap}
 `;

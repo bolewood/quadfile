@@ -60,6 +60,7 @@ export function FeedbackForm({
   const started = useRef(false);
   const inFlight = useRef(false);
   const summary = useRef<HTMLDivElement>(null);
+  const gotchaRef = useRef<HTMLInputElement>(null);
   useEffect(() => setReady(true), []);
   useEffect(() => {
     if (notice) summary.current?.focus();
@@ -149,7 +150,7 @@ export function FeedbackForm({
       const response = await fetch(formspreeEndpoint, {
         method: "POST",
         headers: { Accept: "application/json" },
-        body: toFormspreeData(checked.value),
+        body: toFormspreeData(checked.value, gotchaRef.current?.value ?? ""),
         signal: controller.signal,
       });
       if (response.ok) {
@@ -213,6 +214,16 @@ export function FeedbackForm({
       noValidate
       className="my-8"
     >
+      <input
+        ref={gotchaRef}
+        type="text"
+        name="_gotcha"
+        defaultValue=""
+        tabIndex={-1}
+        autoComplete="off"
+        aria-hidden="true"
+        className="hidden"
+      />
       <div
         ref={summary}
         tabIndex={-1}

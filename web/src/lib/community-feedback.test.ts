@@ -93,11 +93,21 @@ describe("private feedback contract", () => {
       message: "Helpful archive",
     });
     expect(plain.get("_subject")).toBe("[Feedback] Quadfile");
+    expect(plain.get("_gotcha")).toBeNull();
     expect(plain.get("kind")).toBe("feedback");
     expect(plain.get("from")).toBe("footer");
     expect(plain.get("message")).toBe("Helpful archive");
     expect(plain.get("email")).toBeNull();
     expect(plain.get("feature_interest")).toBeNull();
+
+    const honeypot = toFormspreeData(
+      {
+        ...emptyFeedback("feedback", "direct"),
+        message: "Buy cheap links",
+      },
+      "bot-filled",
+    );
+    expect(honeypot.get("_gotcha")).toBe("bot-filled");
 
     const story = toFormspreeData({
       ...emptyFeedback("story", "usage"),
