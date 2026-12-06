@@ -143,6 +143,7 @@ test("browser posts FormData directly to Formspree and shows thank-you confirmat
   expect(acceptHeader).toBe("application/json");
   expect(submittedBody).toContain("[Feedback] Quadfile");
   expect(submittedBody).toContain(message);
+  expect(submittedBody).not.toContain("_gotcha");
   expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({});
 });
 

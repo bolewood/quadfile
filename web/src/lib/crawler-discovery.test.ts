@@ -15,12 +15,14 @@ describe("robots.txt", () => {
     expect(ROBOTS_RULES).toEqual({
       userAgent: "*",
       allow: "/",
-      disallow: "/ink-lab",
+      disallow: ["/ink-lab", "/feedback"],
       sitemap: `${SITE_URL}/sitemap.xml`,
     });
     expect(ROBOTS_TXT).toContain(`User-Agent: ${ROBOTS_RULES.userAgent}`);
     expect(ROBOTS_TXT).toContain(`Allow: ${ROBOTS_RULES.allow}`);
-    expect(ROBOTS_TXT).toContain(`Disallow: ${ROBOTS_RULES.disallow}`);
+    for (const path of ROBOTS_RULES.disallow) {
+      expect(ROBOTS_TXT).toContain(`Disallow: ${path}`);
+    }
     expect(ROBOTS_TXT).toContain(`Sitemap: ${ROBOTS_RULES.sitemap}`);
   });
 
