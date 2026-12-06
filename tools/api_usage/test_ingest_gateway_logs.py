@@ -282,6 +282,25 @@ class RunTest(unittest.TestCase):
             report = ingest.run(args(), now=datetime(2026, 10, 2, 3, 20, tzinfo=timezone.utc), logs=logs, db=db)
         self.assertTrue(report["retention_ok"])
 
+    def test_retention_probe_stays_inside_seven_days(self):
+        # Supabase Pro drops logs 168h after now; the probe hour must start
+        # inside that window at any minute and still reach back past 6 days.
+        for now in (datetime(2026, 12, 6, 11, 0, tzinfo=timezone.utc),
+                    datetime(2026, 12, 6, 11, 30, 58, tzinfo=timezone.utc),
+                    datetime(2026, 12, 6, 11, 59, 59, tzinfo=timezone.utc)):
+            calls = []
+
+            class Recording(FakeLogs):
+                def query(self, sql, start, end):
+                    calls.append((start, end))
+                    return [{"n": 1}]
+
+            self.assertTrue(ingest.retention_ok(Recording(), now))
+            (start, end), = calls
+            self.assertEqual(end - start, timedelta(hours=1))
+            self.assertLess(now - start, timedelta(hours=168))
+            self.assertGreater(now - end, timedelta(days=6))
+
 
     def test_watermark_ignores_backfill_runs(self):
         db = FakeDb(last_end=datetime(2026, 10, 1, 20, tzinfo=timezone.utc))
