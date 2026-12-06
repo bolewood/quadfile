@@ -17,7 +17,7 @@ Implementation: [`tools/ops/notify_discord.py`](../tools/ops/notify_discord.py),
 
 ## `#alerts`
 
-Failures and recoveries only. Repeat posts of the same ongoing failure are suppressed (first failure, then recovery).
+Operational failures and recoveries, plus outside contributor activity (see below). Repeat posts of the same ongoing failure are suppressed (first failure, then recovery).
 
 - Failed runs of `ci.yml`, `deploy-edge-functions.yml`, `ipeds-release-probe.yml`, and `ops-*.yml` when the run is on `main` or was started by `schedule`
 - Recoveries of those same runs (the next successful run after a failure)
@@ -37,9 +37,9 @@ The hourly poller records current station lamps on first *fresh* snapshot withou
 Activity on `bolewood/quadfile` by someone outside the maintainers posts one blue embed to `#alerts`, so it is not seen only in GitHub email:
 
 - A new issue, a new pull request (`pull_request_target`), a comment on an issue or PR, a submitted PR review, or an inline review comment
-- Titles read like "External issue #610", "External comment on PR #642", "External review on PR #642". The embed links to the comment, review, issue or PR, names the author (with "(first-time)" for a first-time contributor), the thread title, a review's verdict when it is approved or changes requested, and up to 280 characters of the text with whitespace collapsed
+- Titles read like "External issue #610", "External comment on PR #642", "External review on PR #642". The embed links to the comment, review, issue or PR, names the author (tagged "(first-time)" for a first-time contributor, or "(contributor)" for someone with merged work), the thread title, a review's verdict when it is approved or changes requested, and up to 280 characters of the text with whitespace collapsed
 - Skipped: authors whose association is `OWNER`, `MEMBER` or `COLLABORATOR`, bots (user type `Bot` or a login ending `[bot]`), and the repository owner's own login. An author with no association is treated as outside. A PR review in the `commented` state with no body is skipped, because its inline comments post on their own
-- The workflow's job `if:` skips obvious maintainer and bot events before a runner starts; the script applies the same filter again
+- The workflow's job `if:` skips obvious maintainer and bot events before a runner starts; the script applies the same filter again. Both read the association and author from the event's own issue, PR, comment or review (the author falls back to the event's sender), never from the thread a comment or review is on
 - No Discord mention can fire from these posts: every webhook post sends `allowed_mentions: {"parse": []}`, so `@everyone`, `@here` and role mentions in GitHub text stay plain text
 - Safety: `pull_request_target` runs the default-branch workflow, and checkout is pinned to the default branch for every event (review events otherwise check out the PR merge ref). No PR code runs and no event text reaches the shell
 - Known gap: GitHub withholds secrets from `pull_request_review` and `pull_request_review_comment` runs triggered from fork PRs, so reviews on fork PRs log "webhook unset" and do not post. Issues, comments and new PRs from forks do post

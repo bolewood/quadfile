@@ -138,6 +138,136 @@ def workflow_doc() -> tuple[str, dict]:
     return text, yaml.safe_load(text)
 
 
+# A small evaluator for the GitHub Actions expressions used in the job `if:`:
+# literals, property paths, ! && || == != and parentheses, plus contains,
+# endsWith and fromJSON. Semantics follow the Actions docs: && and || return
+# an operand, missing properties are null, and string comparison ignores case.
+_GHA_TOKEN = re.compile(
+    r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<op>&&|\|\||==|!=|!|\(|\)|,)"
+    r"|(?P<ident>[A-Za-z_][A-Za-z0-9_\-]*(?:\.[A-Za-z_][A-Za-z0-9_\-]*)*))"
+)
+
+
+def _gha_tokens(text: str) -> list[tuple[str, str]]:
+    tokens: list[tuple[str, str]] = []
+    pos = 0
+    text = text.strip()
+    while pos < len(text):
+        match = _GHA_TOKEN.match(text, pos)
+        if not match or match.end() == pos:
+            raise ValueError(f"cannot parse expression at: {text[pos:pos + 30]!r}")
+        pos = match.end()
+        kind = match.lastgroup or ""
+        tokens.append((kind, match.group(kind)))
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+    return tokens
+
+
+def gha_truthy(value: object) -> bool:
+    return value not in (None, False, 0, "")
+
+
+def _gha_equal(left: object, right: object) -> bool:
+    if isinstance(left, str) and isinstance(right, str):
+        return left.lower() == right.lower()
+    return left == right and type(left) is type(right)
+
+
+def eval_gha_expression(text: str, context: dict) -> object:
+    tokens = _gha_tokens(text)
+    pos = 0
+
+    def peek() -> tuple[str, str] | None:
+        return tokens[pos] if pos < len(tokens) else None
+
+    def take(value: str | None = None) -> tuple[str, str]:
+        nonlocal pos
+        token = tokens[pos]
+        if value is not None and token[1] != value:
+            raise ValueError(f"expected {value!r}, got {token[1]!r}")
+        pos += 1
+        return token
+
+    def parse_or() -> object:
+        value = parse_and()
+        while peek() == ("op", "||"):
+            take()
+            right = parse_and()
+            value = value if gha_truthy(value) else right
+        return value
+
+    def parse_and() -> object:
+        value = parse_compare()
+        while peek() == ("op", "&&"):
+            take()
+            right = parse_compare()
+            value = right if gha_truthy(value) else value
+        return value
+
+    def parse_compare() -> object:
+        value = parse_unary()
+        while peek() in (("op", "=="), ("op", "!=")):
+            op = take()[1]
+            right = parse_unary()
+            equal = _gha_equal(value, right)
+            value = equal if op == "==" else not equal
+        return value
+
+    def parse_unary() -> object:
+        if peek() == ("op", "!"):
+            take()
+            return not gha_truthy(parse_unary())
+        return parse_primary()
+
+    def parse_primary() -> object:
+        kind, value = take()
+        if kind == "str":
+            return value[1:-1].replace("''", "'")
+        if (kind, value) == ("op", "("):
+            inner = parse_or()
+            take(")")
+            return inner
+        if kind != "ident":
+            raise ValueError(f"unexpected token {value!r}")
+        if value in ("true", "false"):
+            return value == "true"
+        if value == "null":
+            return None
+        if peek() == ("op", "("):
+            take()
+            args = []
+            if peek() != ("op", ")"):
+                args.append(parse_or())
+                while peek() == ("op", ","):
+                    take()
+                    args.append(parse_or())
+            take(")")
+            return _gha_call(value, args)
+        current: object = context
+        for part in value.split("."):
+            current = current.get(part) if isinstance(current, dict) else None
+        return current
+
+    result = parse_or()
+    if pos != len(tokens):
+        raise ValueError(f"trailing tokens: {tokens[pos:]}")
+    return result
+
+
+def _gha_call(name: str, args: list) -> object:
+    if name == "fromJSON":
+        return json.loads(args[0])
+    if name == "contains":
+        haystack, needle = args
+        if isinstance(haystack, list):
+            return any(_gha_equal(item, needle) for item in haystack)
+        return str(needle or "").lower() in str(haystack or "").lower()
+    if name == "endsWith":
+        return str(args[0] or "").lower().endswith(str(args[1] or "").lower())
+    raise ValueError(f"unsupported function {name}")
+
+
 class NotifyDiscordTests(unittest.TestCase):
     def test_watched_workflows_match_checked_in_names(self) -> None:
         root = Path(__file__).resolve().parents[2]
@@ -1026,6 +1156,7 @@ class CommunityWorkflowSafetyTests(unittest.TestCase):
         self.assertEqual(ref, "${{ github.event.repository.default_branch }}")
         self.assertNotIn("head", str(checkouts[0]))
         self.assertNotIn("pull_request", str(checkouts[0]))
+        self.assertIs((checkouts[0].get("with") or {}).get("persist-credentials"), False)
 
     def test_run_blocks_interpolate_only_trusted_values(self) -> None:
         _text, doc = workflow_doc()
@@ -1044,7 +1175,18 @@ class CommunityWorkflowSafetyTests(unittest.TestCase):
         )
         self.assertNotIn("permissions", doc["jobs"]["notify"])
 
-    def test_job_guard_covers_every_event(self) -> None:
+    def guard(self, event_name: str, event: dict) -> bool:
+        _text, doc = workflow_doc()
+        context = {
+            "github": {
+                "event_name": event_name,
+                "event": event,
+                "repository_owner": REPO.split("/")[0],
+            }
+        }
+        return gha_truthy(eval_gha_expression(doc["jobs"]["notify"]["if"], context))
+
+    def test_job_guard_keeps_the_deployment_clause(self) -> None:
         _text, doc = workflow_doc()
         guard = doc["jobs"]["notify"]["if"]
         for clause in (
@@ -1054,17 +1196,84 @@ class CommunityWorkflowSafetyTests(unittest.TestCase):
             "github.event.deployment.environment == 'Production'",
         ):
             self.assertIn(clause, guard)
+
+    def test_job_guard_passes_every_non_community_event(self) -> None:
+        self.assertTrue(self.guard("workflow_run", workflow_event()))
+        self.assertTrue(self.guard("schedule", {"schedule": "13 * * * *"}))
+        self.assertTrue(self.guard("workflow_dispatch", {"inputs": {}}))
+        self.assertTrue(self.guard("deployment_status", deployment_event()))
+        self.assertTrue(
+            self.guard("deployment_status", deployment_event(environment="production", production=False))
+        )
+        self.assertFalse(
+            self.guard("deployment_status", deployment_event(environment="Preview", production=False))
+        )
+
+    def test_job_guard_matches_python_for_community_events(self) -> None:
+        """The runner-side guard never drops an event that Python would post."""
+        cases = {
+            "external": {},
+            "first timer": dict(association="FIRST_TIMER"),
+            "no association": dict(association=None),
+            "empty association": dict(association=""),
+            "owner": dict(association="OWNER"),
+            "member": dict(association="member"),
+            "collaborator": dict(association="COLLABORATOR"),
+            "bot type": dict(user=gh_user("helper-app", "Bot")),
+            "bot login": dict(user=gh_user("dependabot[bot]", "User")),
+            "repo owner login": dict(user=gh_user("Bolewood")),
+        }
+        for event_name in sorted(nd.COMMUNITY_EVENTS):
+            for label, kwargs in cases.items():
+                with self.subTest(event=event_name, case=label):
+                    event = community_event(event_name, review_state="approved", **kwargs)
+                    posts = bool(nd.community_event_messages(event_name, event, repo=REPO))
+                    self.assertEqual(self.guard(event_name, event), posts)
+                    self.assertEqual(posts, label in {"external", "first timer", "no association", "empty association"})
+
+    def test_job_guard_ignores_the_thread_for_comments_and_reviews(self) -> None:
+        """An outside comment or review on an owner's or bot's thread still runs."""
+        threads = {
+            "owner thread": ({"login": "bolewood", "type": "User"}, "OWNER"),
+            "bot thread": ({"login": "github-actions[bot]", "type": "Bot"}, "NONE"),
+        }
+        for event_name in ("issue_comment", "pull_request_review", "pull_request_review_comment"):
+            parent_key = "issue" if event_name == "issue_comment" else "pull_request"
+            subject_key = "review" if event_name == "pull_request_review" else "comment"
+            for label, (thread_user, thread_assoc) in threads.items():
+                for missing in ("author_association", "user", "both"):
+                    with self.subTest(event=event_name, thread=label, missing=missing):
+                        event = community_event(event_name, review_state="approved")
+                        event[parent_key]["user"] = thread_user
+                        event[parent_key]["author_association"] = thread_assoc
+                        if missing in {"author_association", "both"}:
+                            event[subject_key].pop("author_association")
+                        if missing in {"user", "both"}:
+                            event[subject_key].pop("user")
+                        self.assertTrue(self.guard(event_name, event))
+                        self.assertEqual(
+                            len(nd.community_event_messages(event_name, event, repo=REPO)), 1
+                        )
+            # A maintainer, bot or owner subject on that thread is still skipped.
+            for kwargs in (
+                dict(association="OWNER"),
+                dict(association="MEMBER"),
+                dict(association="COLLABORATOR"),
+                dict(user=gh_user("helper-app", "Bot")),
+                dict(user=gh_user("renovate[bot]")),
+                dict(user=gh_user("bolewood")),
+            ):
+                with self.subTest(event=event_name, skipped=kwargs):
+                    event = community_event(event_name, review_state="approved", **kwargs)
+                    self.assertFalse(self.guard(event_name, event))
+
+    def test_job_guard_lists_every_community_event(self) -> None:
+        _text, doc = workflow_doc()
+        guard = doc["jobs"]["notify"]["if"]
         for event_name in nd.COMMUNITY_EVENTS:
             self.assertIn(f'"{event_name}"', guard)
         for assoc in nd.MAINTAINER_ASSOCIATIONS:
             self.assertIn(f'"{assoc}"', guard)
-        self.assertIn("!contains(fromJSON(", guard)
-        self.assertIn("'[bot]')", guard)
-        self.assertIn("!= 'Bot'", guard)
-        self.assertIn("!= github.repository_owner", guard)
-        # Non-community events pass the community half through the leading negation.
-        for kept in ("workflow_run", "schedule", "workflow_dispatch", "deployment_status"):
-            self.assertNotIn(f'"{kept}"', guard)
 
     def test_concurrency_keys_distinct_community_events(self) -> None:
         _text, doc = workflow_doc()
