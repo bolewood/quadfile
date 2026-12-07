@@ -8,6 +8,9 @@ import {
   pdfPageCount,
   PermanentError,
   archiveOnePerYear,
+  hasYearChoices,
+  heldYearStops,
+  orderByHeldSource,
   pickSameFileDocument,
   sectionPartsMatchSourceNotes,
 } from "./archive.ts";
@@ -207,6 +210,105 @@ Deno.test("archiveOnePerYear: files with no known year are all tried, and other 
   const unknown = [yearDoc("https://e.edu/a.pdf", "unknown"), yearDoc("https://e.edu/b.pdf", "unknown")];
   assertEquals(await archiveOnePerYear(unknown, (d) => Promise.resolve(d.url), () => {}), ["https://e.edu/a.pdf", "https://e.edu/b.pdf"]);
   await assertRejects(() => archiveOnePerYear(unknown, () => Promise.reject(new Error("timeout")), () => {}), Error, "timeout");
+});
+
+// ── orderByHeldSource: an extracted year keeps the file it holds (#369) ─────
+
+const XLSX_2024 = "https://nyu.example.edu/cds/CDS_2024-2025.xlsx";
+const PDF_2024 = "https://nyu.example.edu/cds/CDS_2024-2025-1.pdf";
+
+// The NYU page shape: the workbook first, the PDF as its alternate.
+function bothFormats(year = "2024-25", xlsx = XLSX_2024, pdf = PDF_2024) {
+  return { ...yearDoc(xlsx, year), same_year_alternates: [yearDoc(pdf, year)] };
+}
+
+const heldPdf = { cds_year: "2024-25", source_url: PDF_2024, source_format: "pdf_flat" };
+
+Deno.test("orderByHeldSource: an extracted PDF year fetches its PDF, the workbook behind it", () => {
+  const r = orderByHeldSource([bothFormats(), yearDoc("https://nyu.example.edu/cds/2023.pdf", "2023-24")], [heldPdf], new Set());
+  assertEquals(r.docs.map((d) => d.url), [PDF_2024, XLSX_2024, "https://nyu.example.edu/cds/2023.pdf"]);
+  assertEquals([...r.heldYears], ["2024-25"]);
+  assertEquals(r.moved, [{ cds_year: "2024-25", url: PDF_2024 }]);
+});
+
+Deno.test("orderByHeldSource: matches on format when the held URL is not on the page", () => {
+  const renamed = { ...heldPdf, source_url: "https://nyu.example.edu/old/CDS_2024-2025.pdf" };
+  const r = orderByHeldSource([bothFormats()], [renamed], new Set());
+  assertEquals(r.docs[0].url, PDF_2024);
+  // source_format decides before the URL's suffix does.
+  const asXlsx = { cds_year: "2024-25", source_url: "https://nyu.example.edu/old/x", source_format: "xlsx" };
+  assertEquals(orderByHeldSource([bothFormats()], [asXlsx], new Set()).docs[0].url, XLSX_2024);
+});
+
+Deno.test("orderByHeldSource: a workbook year stays on its workbook", () => {
+  const held = { cds_year: "2024-25", source_url: XLSX_2024, source_format: "xlsx" };
+  const r = orderByHeldSource([bothFormats()], [held], new Set());
+  assertEquals(r.docs.map((d) => d.url), [XLSX_2024]);
+  assertEquals([...r.heldYears], ["2024-25"]);
+  assertEquals(r.moved, []);
+});
+
+Deno.test("orderByHeldSource: page order for a new year, a pinned year, or a held format the page dropped", () => {
+  const docs = [bothFormats()];
+  assertEquals(orderByHeldSource(docs, [], new Set()).docs, docs);
+  assertEquals(orderByHeldSource(docs, [heldPdf], new Set(["2024-25"])).docs, docs);
+  const heldDocx = { cds_year: "2024-25", source_url: "https://nyu.example.edu/cds/CDS_2024-2025.docx", source_format: "docx" };
+  const r = orderByHeldSource(docs, [heldDocx], new Set());
+  assertEquals(r.docs, docs);
+  assertEquals(r.heldYears.size, 0);
+});
+
+Deno.test("orderByHeldSource: a same-format revision under a new name, listed first, is taken", () => {
+  const revised = "https://nyu.example.edu/cds/CDS_2024-2025-revised.pdf";
+  const docs = [{ ...yearDoc(revised, "2024-25"), same_year_alternates: [yearDoc(XLSX_2024, "2024-25"), yearDoc(PDF_2024, "2024-25")] }];
+  const r = orderByHeldSource(docs, [heldPdf], new Set());
+  assertEquals(r.docs[0].url, revised);
+  assertEquals(r.moved, []);
+});
+
+Deno.test("orderByHeldSource: the held URL decides only when no listed file has a known format", () => {
+  const a = "https://drive.example.com/uc?id=aaa";
+  const b = "https://drive.example.com/uc?id=bbb";
+  const held = { cds_year: "2024-25", source_url: b, source_format: null };
+  const docs = [{ ...yearDoc(a, "2024-25"), same_year_alternates: [yearDoc(b, "2024-25")] }];
+  const r = orderByHeldSource(docs, [held], new Set());
+  assertEquals(r.docs.map((d) => d.url), [b, a]);
+  assertEquals([...r.heldYears], ["2024-25"]);
+});
+
+Deno.test("hasYearChoices: only an unpinned year with two files is worth the read", () => {
+  assertFalse(hasYearChoices([yearDoc(PDF_2024, "2024-25")], new Set()));
+  assertEquals(hasYearChoices([bothFormats()], new Set()), true);
+  assertFalse(hasYearChoices([bothFormats()], new Set(["2024-25"])));
+  // A hint beside the page's file is a choice too.
+  assertEquals(hasYearChoices([yearDoc(XLSX_2024, "2024-25"), yearDoc(PDF_2024, "2024-25")], new Set()), true);
+});
+
+Deno.test("archiveOnePerYear: a held file that is gone falls back to the page's file", async () => {
+  const { docs, heldYears } = orderByHeldSource([bothFormats()], [heldPdf], new Set());
+  const outcomes = await archiveOnePerYear(
+    docs,
+    (d) => d.url === PDF_2024 ? Promise.reject(new PermanentError("404", "dead_url")) : Promise.resolve(d.url),
+    () => {},
+    heldYearStops(heldYears),
+  );
+  assertEquals(outcomes, [XLSX_2024]);
+});
+
+Deno.test("archiveOnePerYear: a firewall page on the held file leaves the year alone", async () => {
+  const { docs, heldYears } = orderByHeldSource([bothFormats()], [heldPdf], new Set());
+  const fetched: string[] = [];
+  const outcomes = await archiveOnePerYear(
+    docs,
+    (d) => {
+      fetched.push(d.url);
+      return d.url === PDF_2024 ? Promise.reject(new PermanentError("405", "bot_challenge")) : Promise.resolve(d.url);
+    },
+    () => {},
+    heldYearStops(heldYears),
+  );
+  assertEquals(fetched, [PDF_2024]);
+  assertEquals(outcomes, []);
 });
 
 const VIEWER_PAGE = `<!doctype html>

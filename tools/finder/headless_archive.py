@@ -351,7 +351,8 @@ def select_candidates(
     run summary can show it: `years_below_min` (older than --min-year),
     `years_unparseable` (a year string that is not YYYY-YY; these also fail the
     min-year test, so they are dropped, but never silently), and `years_capped`
-    (eligible but cut by --max-new-per-school).
+    (eligible but cut by --max-new-per-school), and `years_duplicate` (a
+    second file for a new year).
     """
     skipped = 0
     eligible: list[ArchiveCandidate] = []
@@ -370,6 +371,20 @@ def select_candidates(
             continue
         if skip_known and cand.year and cand.year in known_years:
             skipped += 1
+            continue
+        if (
+            cand.year
+            and cand.year not in known_years
+            and any(c.year == cand.year for c in eligible)
+        ):
+            # A new year gets one file, the first listed (YAML order, then
+            # the crawl), as the resolver does: uploading a workbook and a PDF
+            # of one year left the document on whichever came last (#369).
+            # A known year (--include-existing) keeps every file; the upload
+            # refuses to change a held year's format, so its
+            # same-format file still refreshes.
+            if counts is not None:
+                counts["years_duplicate"] = counts.get("years_duplicate", 0) + 1
             continue
         eligible.append(cand)
     eligible.sort(key=lambda c: year_sort_key(c.year), reverse=True)

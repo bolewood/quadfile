@@ -838,3 +838,81 @@ class ExitCodeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneFilePerYearTests(unittest.TestCase):
+    """#369: a page listing a workbook and a PDF of one year."""
+
+    XLSX = ArchiveCandidate("https://e.edu/CDS_2025-2026.xlsx", "2025-26", "yaml")
+    PDF = ArchiveCandidate("https://e.edu/CDS_2025-2026.pdf", "2025-26", "yaml")
+
+    def test_new_year_gets_the_first_listed_file_only(self) -> None:
+        counts: dict[str, int] = {}
+        selected, _ = select_candidates(
+            [self.XLSX, self.PDF], set(), skip_known=True, max_new=5,
+            min_year=None, counts=counts,
+        )
+        self.assertEqual([c.url for c in selected], [self.XLSX.url])
+        self.assertEqual(counts["years_duplicate"], 1)
+
+    def test_known_year_under_include_existing_keeps_both(self) -> None:
+        selected, _ = select_candidates(
+            [self.XLSX, self.PDF], {"2025-26"}, skip_known=False, max_new=5,
+            min_year=None,
+        )
+        self.assertEqual(len(selected), 2)
+
+
+class _GuardQuery:
+    def __init__(self, data):
+        self.data = data
+
+    def select(self, *_a, **_k):
+        return self
+
+    def eq(self, *_a):
+        return self
+
+    def is_(self, *_a):
+        return self
+
+    def limit(self, *_a):
+        return self
+
+    def execute(self):
+        return SimpleNamespace(data=self.data)
+
+
+class _GuardSb:
+    def __init__(self, doc):
+        self.doc = doc
+        self.storage = MagicMock()
+
+    def table(self, name):
+        if name == "cds_artifacts":
+            return _GuardQuery([])  # bytes not archived before
+        return _GuardQuery([self.doc] if self.doc else [])
+
+
+class HeldFormatUploadTests(unittest.TestCase):
+    def test_extracted_pdf_year_refuses_a_workbook(self) -> None:
+        from tools.finder.headless_download import upload_and_record
+
+        sb = _GuardSb({"source_format": "pdf_flat", "extraction_status": "extracted"})
+        result = upload_and_record(sb, "nyu", "2024-25", b"PK\x03\x04", "xlsx", "", "https://e.edu/x.xlsx")
+        self.assertEqual(result["action"], "unchanged_verified")
+        self.assertIn("#369", result["reason"])
+        sb.storage.from_.assert_not_called()
+
+    def test_held_format_for_any_status_and_only_file_formats(self) -> None:
+        from tools.finder.headless_download import _held_format_for_year
+
+        # A refresh leaves the document pending; the year is still held.
+        pending = _GuardSb({"source_format": "pdf_flat", "extraction_status": "extraction_pending"})
+        self.assertEqual(_held_format_for_year(pending, "nyu", "2024-25"), "pdf")
+        self.assertIsNone(_held_format_for_year(_GuardSb(None), "nyu", "2024-25"))
+        html = _GuardSb({"source_format": "html", "extraction_status": "extracted"})
+        self.assertIsNone(_held_format_for_year(html, "nyu", "2024-25"))
+        xlsx = _GuardSb({"source_format": "xlsx", "extraction_status": "extracted"})
+        self.assertEqual(_held_format_for_year(xlsx, "nyu", "2024-25"), "xlsx")
+        self.assertIsNone(_held_format_for_year(xlsx, "nyu", "unknown"))

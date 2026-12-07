@@ -11,6 +11,7 @@ import {
   isSafeUrl,
   resolveCdsForSchool,
   ResolvedCandidate,
+  ResolvedDocument,
   ResolveProbeData,
   ResolveResult,
   ResolvedSectionPackage,
@@ -24,6 +25,7 @@ import {
   ARCHIVER_VERSION,
   bumpVerified,
   fetchDocumentForSchoolYear,
+  fetchHeldSources,
   fetchLiveDocumentsWithSha,
   fetchLatestSourceArtifact,
   fetchMostRecentDocumentForSchool,
@@ -306,16 +308,156 @@ async function recordHostingObservation(
   }
 }
 
+// ── #369: keep a year on the format it holds ──────────────────────────────
+//
+// Some pages list two full files for one year: a workbook and a PDF of the
+// same report, or one file per campus. The resolver picks the first in page
+// order, and archiving a different file swaps the document's source in place.
+// NYU lists the workbook first, so the first run that reached its page moved
+// four extracted years from PDF to workbook and lost values (2026-12-05).
+//
+// For a year that already has a live document, whatever its extraction
+// status, put first the first file in page order with the format it holds.
+// Only when no listed file has a known format (Drive or SharePoint links) is
+// the held URL matched instead. The page's own pick stays behind it as the
+// fallback, tried only when the held file is gone (404/410); a firewall page
+// or any other failure leaves the year alone. Years with a pin, years with no
+// document and years whose page no longer lists the held format keep the
+// resolver's order. So only a change of format is stopped: a revision in the
+// same format still comes through, under the same name or a new one, and a
+// revision published only in the other format is missed. To move a year to
+// the other format on purpose, pin it (pinned_archive_urls).
+
+export interface HeldSource {
+  cds_year: string;
+  source_url: string | null;
+  source_format: string | null;
+}
+
+type FormatFamily = "pdf" | "xlsx" | "docx";
+
+export function urlFormatFamily(url: string | null | undefined): FormatFamily | null {
+  if (!url) return null;
+  let path: string;
+  try {
+    path = new URL(url).pathname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (path.endsWith(".pdf")) return "pdf";
+  if (path.endsWith(".xlsx") || path.endsWith(".xls") || path.endsWith(".xlsm")) return "xlsx";
+  if (path.endsWith(".docx") || path.endsWith(".doc")) return "docx";
+  return null;
+}
+
+function heldFormatFamily(held: HeldSource): FormatFamily | null {
+  const fmt = held.source_format ?? "";
+  if (fmt.startsWith("pdf")) return "pdf";
+  if (fmt === "xlsx") return "xlsx";
+  if (fmt === "docx") return "docx";
+  if (fmt) return null; // html and the rest: no file format to match
+  return urlFormatFamily(held.source_url);
+}
+
+const urlKey = (url: string) => url.split("#")[0];
+
+// The single-document files listed for one year, with the resolver's
+// alternates, in order and without repeats.
+function yearPool(group: ResolvedCandidate[]): ResolvedDocument[] {
+  const seen = new Set<string>();
+  const pool: ResolvedDocument[] = [];
+  for (const doc of group) {
+    if (doc.candidate_kind === "section_package") continue;
+    for (const d of [doc, ...(doc.same_year_alternates ?? [])]) {
+      const key = urlKey(d.url);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pool.push(d);
+    }
+  }
+  return pool;
+}
+
+// True when some unpinned year lists more than one file, so the held-source
+// read is worth one query.
+export function hasYearChoices(docs: ResolvedCandidate[], pinnedYears: Set<string>): boolean {
+  const byYear = groupByYear(docs);
+  for (const [year, group] of byYear) {
+    if (year === UNKNOWN_YEAR_SENTINEL || pinnedYears.has(year)) continue;
+    if (yearPool(group).length > 1) return true;
+  }
+  return false;
+}
+
+function groupByYear(docs: ResolvedCandidate[]): Map<string, ResolvedCandidate[]> {
+  const byYear = new Map<string, ResolvedCandidate[]>();
+  for (const doc of docs) byYear.set(doc.cds_year, [...(byYear.get(doc.cds_year) ?? []), doc]);
+  return byYear;
+}
+
+// A held year moves to another file only when its own file is gone.
+export function heldYearStops(
+  heldYears: Set<string>,
+): (doc: ResolvedCandidate, e: PermanentError) => boolean {
+  return (doc, e) => heldYears.has(doc.cds_year) && e.category !== "dead_url";
+}
+
+export function orderByHeldSource(
+  docs: ResolvedCandidate[],
+  held: HeldSource[],
+  pinnedYears: Set<string>,
+): { docs: ResolvedCandidate[]; heldYears: Set<string>; moved: { cds_year: string; url: string }[] } {
+  const heldByYear = new Map(held.map((h) => [h.cds_year, h]));
+  const byYear = groupByYear(docs);
+  const out: ResolvedCandidate[] = [];
+  const heldYears = new Set<string>();
+  const moved: { cds_year: string; url: string }[] = [];
+  const done = new Set<string>();
+  for (const doc of docs) {
+    const year = doc.cds_year;
+    if (done.has(year)) continue;
+    done.add(year);
+    const group = byYear.get(year)!;
+    const h = heldByYear.get(year);
+    if (year === UNKNOWN_YEAR_SENTINEL || pinnedYears.has(year) || !h) {
+      out.push(...group);
+      continue;
+    }
+    const pool = yearPool(group);
+    const family = heldFormatFamily(h);
+    const anyKnownFormat = pool.some((d) => urlFormatFamily(d.url) !== null);
+    const match = family
+      ? pool.find((d) => urlFormatFamily(d.url) === family)
+      : !anyKnownFormat && h.source_url
+      ? pool.find((d) => urlKey(d.url) === urlKey(h.source_url!))
+      : undefined;
+    if (!match) {
+      out.push(...group);
+      continue;
+    }
+    heldYears.add(year);
+    if (urlKey(match.url) !== urlKey(group[0].url)) moved.push({ cds_year: year, url: match.url });
+    const { same_year_alternates: _alternates, ...first } = match;
+    out.push(first, ...group.filter((d) => urlKey(d.url) !== urlKey(match.url)));
+  }
+  return { docs: out, heldYears, moved };
+}
+
 // Archive candidates in order, one file per year. A second candidate for a
 // year that already archived is a fallback (a direct-file hint beside the
 // page's file for the same year, see mergeHintWithPageDocs) and is not
 // fetched; it is tried only when the one before it failed permanently.
 // Candidates with no known year are all tried. A PermanentError is reported
 // and skipped; anything else propagates.
+//
+// stopYear, when it returns true for a failure, ends that year without
+// trying its fallbacks (a year that keeps its held file, see
+// orderByHeldSource).
 export async function archiveOnePerYear<T>(
   docs: ResolvedCandidate[],
   archive: (doc: ResolvedCandidate) => Promise<T>,
   onPermanentError: (doc: ResolvedCandidate, error: PermanentError) => void,
+  stopYear: (doc: ResolvedCandidate, error: PermanentError) => boolean = () => false,
 ): Promise<T[]> {
   const outcomes: T[] = [];
   const archivedYears = new Set<string>();
@@ -327,6 +469,9 @@ export async function archiveOnePerYear<T>(
     } catch (e) {
       if (e instanceof PermanentError) {
         onPermanentError(doc, e);
+        if (doc.cds_year !== UNKNOWN_YEAR_SENTINEL && stopYear(doc, e)) {
+          archivedYears.add(doc.cds_year);
+        }
         continue;
       }
       throw e;
@@ -405,6 +550,29 @@ export async function archiveOneSchool(
     }));
   }
 
+  // 1c. Keep each year on the format it holds (#369). One read per school,
+  //     and only when some year lists more than one file.
+  const pinnedYears = new Set(
+    docs.filter((d) => pinnedUrls.has(d.url)).map((d) => d.cds_year),
+  );
+  let ordered = docs;
+  let heldYears = new Set<string>();
+  if (hasYearChoices(docs, pinnedYears)) {
+    const held = await fetchHeldSources(supabase, school.school_id);
+    const result = orderByHeldSource(docs, held, pinnedYears);
+    ordered = result.docs;
+    heldYears = result.heldYears;
+    if (result.moved.length > 0) {
+      console.log(JSON.stringify({
+        ts: new Date().toISOString(),
+        fn: "archive.ts",
+        event: "held_source_kept",
+        school_id: school.school_id,
+        years: result.moved,
+      }));
+    }
+  }
+
   // 2. Archive each candidate in order. PermanentError on one candidate
   //    (typically a 404 on a stale URL) is caught and skipped so the
   //    other candidates still land — e.g., Cornell's direct-PDF hint
@@ -418,7 +586,7 @@ export async function archiveOneSchool(
   //    One file per year: see archiveOnePerYear.
   const skipped: { url: string; reason: string; category: ProbeOutcome }[] = [];
   const candidates = await archiveOnePerYear(
-    docs,
+    ordered,
     (resolved) => archiveOneCandidate(supabase, school, resolved),
     (resolved, e) => {
       skipped.push({
@@ -439,6 +607,19 @@ export async function archiveOneSchool(
           error: e.message,
         }));
       }
+    },
+    (resolved, e) => {
+      if (!heldYearStops(heldYears)(resolved, e)) return false;
+      console.log(JSON.stringify({
+        ts: new Date().toISOString(),
+        fn: "archive.ts",
+        event: "held_source_unreachable",
+        school_id: school.school_id,
+        cds_year: resolved.cds_year,
+        category: e.category,
+        error: e.message,
+      }));
+      return true;
     },
   );
 

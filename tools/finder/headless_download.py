@@ -259,6 +259,34 @@ def sha256_hex(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+def _format_family(fmt_or_ext: Optional[str]) -> Optional[str]:
+    fmt = (fmt_or_ext or "").lower()
+    if fmt.startswith("pdf"):
+        return "pdf"
+    if fmt in {"xlsx", "xls", "xlsm"}:
+        return "xlsx"
+    if fmt in {"docx", "doc"}:
+        return "docx"
+    return None
+
+
+def _held_format_for_year(sb, school_id: str, year: str) -> Optional[str]:
+    """Format family of the file a live (school, year) document holds, or
+    None when there is no document or its format is not a file format (html).
+    Any extraction status: a refresh leaves a document pending, and that must
+    not open the year to a format swap."""
+    if not year or year == "unknown":
+        return None
+    r = sb.table("cds_documents").select("source_format")\
+        .eq("school_id", school_id).eq("cds_year", year)\
+        .is_("sub_institutional", "null").is_("removed_at", "null")\
+        .limit(1).execute()
+    row = (r.data or [None])[0]
+    if not row:
+        return None
+    return _format_family(row.get("source_format"))
+
+
 def upload_and_record(sb, school_id: str, year: str, body: bytes,
                        ext: str, content_type: str, source_url: str,
                        school_name: Optional[str] = None) -> dict:
@@ -274,6 +302,16 @@ def upload_and_record(sb, school_id: str, year: str, body: bytes,
         return {"action": "unchanged_verified", "sha256": sha,
                 "document_id": r.data[0]["document_id"],
                 "reason": "sha256 already in cds_artifacts"}
+
+    # A year keeps the format it holds (#369): a page
+    # that lists a workbook and a PDF of one report must not swap the year's
+    # file to the other format. Same-format revisions still go through. To
+    # move a year on purpose, point the document at the other file by hand.
+    held = _held_format_for_year(sb, school_id, year)
+    if held and held != _format_family(ext):
+        return {"action": "unchanged_verified", "sha256": sha,
+                "reason": f"{year} keeps its {held} file; "
+                          f"not replacing it with {ext} (#369)"}
 
     storage_path = f"{school_id}/{year}/{sha}.{ext}"
     bucket = "sources"
