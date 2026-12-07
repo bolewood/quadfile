@@ -350,13 +350,19 @@ export function urlFormatFamily(url: string | null | undefined): FormatFamily | 
   return null;
 }
 
+// The held file's URL first: a refresh replaces source_url but not
+// source_format, so the label can name the previous file's format (Northern
+// Michigan 2023-24 holds a PDF labelled xlsx; Mary Washington 2023-24 and
+// 2024-25 hold workbooks labelled pdf_fillable; 2026-12-07). The label decides
+// only when the URL has no file extension (Drive, SharePoint).
 function heldFormatFamily(held: HeldSource): FormatFamily | null {
+  const fromUrl = urlFormatFamily(held.source_url);
+  if (fromUrl) return fromUrl;
   const fmt = held.source_format ?? "";
   if (fmt.startsWith("pdf")) return "pdf";
   if (fmt === "xlsx") return "xlsx";
   if (fmt === "docx") return "docx";
-  if (fmt) return null; // html and the rest: no file format to match
-  return urlFormatFamily(held.source_url);
+  return null; // html and the rest: no file format to match
 }
 
 const urlKey = (url: string) => url.split("#")[0];
