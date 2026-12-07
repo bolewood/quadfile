@@ -235,9 +235,15 @@ Deno.test("orderByHeldSource: matches on format when the held URL is not on the 
   const renamed = { ...heldPdf, source_url: "https://nyu.example.edu/old/CDS_2024-2025.pdf" };
   const r = orderByHeldSource([bothFormats()], [renamed], new Set());
   assertEquals(r.docs[0].url, PDF_2024);
-  // source_format decides before the URL's suffix does.
+  // The label decides only when the held URL has no file extension.
   const asXlsx = { cds_year: "2024-25", source_url: "https://nyu.example.edu/old/x", source_format: "xlsx" };
   assertEquals(orderByHeldSource([bothFormats()], [asXlsx], new Set()).docs[0].url, XLSX_2024);
+});
+
+Deno.test("orderByHeldSource: a stale format label loses to the held file's URL", () => {
+  // A refresh replaced the file but not source_format (Northern Michigan 2023-24).
+  const stale = { ...heldPdf, source_format: "xlsx" };
+  assertEquals(orderByHeldSource([bothFormats()], [stale], new Set()).docs[0].url, PDF_2024);
 });
 
 Deno.test("orderByHeldSource: a workbook year stays on its workbook", () => {

@@ -44,6 +44,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 try:
     from tools.finder.academic_year import normalize_academic_year
@@ -277,14 +278,18 @@ def _held_format_for_year(sb, school_id: str, year: str) -> Optional[str]:
     not open the year to a format swap."""
     if not year or year == "unknown":
         return None
-    r = sb.table("cds_documents").select("source_format")\
+    r = sb.table("cds_documents").select("source_url,source_format")\
         .eq("school_id", school_id).eq("cds_year", year)\
         .is_("sub_institutional", "null").is_("removed_at", "null")\
         .limit(1).execute()
     row = (r.data or [None])[0]
     if not row:
         return None
-    return _format_family(row.get("source_format"))
+    # The file's URL first: a refresh replaces source_url but not
+    # source_format, so the label can name the previous file's format.
+    path = urlparse(row.get("source_url") or "").path.lower()
+    ext = path.rsplit(".", 1)[-1] if "." in path.rsplit("/", 1)[-1] else ""
+    return _format_family(ext) or _format_family(row.get("source_format"))
 
 
 def upload_and_record(sb, school_id: str, year: str, body: bytes,

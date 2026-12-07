@@ -916,3 +916,6 @@ class HeldFormatUploadTests(unittest.TestCase):
         xlsx = _GuardSb({"source_format": "xlsx", "extraction_status": "extracted"})
         self.assertEqual(_held_format_for_year(xlsx, "nyu", "2024-25"), "xlsx")
         self.assertIsNone(_held_format_for_year(xlsx, "nyu", "unknown"))
+        # A stale label loses to the held file's URL.
+        stale = _GuardSb({"source_url": "https://e.edu/NMU%20CDS%20-%202023-2024.pdf", "source_format": "xlsx"})
+        self.assertEqual(_held_format_for_year(stale, "nmu", "2023-24"), "pdf")
