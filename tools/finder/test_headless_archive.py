@@ -904,11 +904,13 @@ class HeldFormatUploadTests(unittest.TestCase):
         self.assertIn("#369", result["reason"])
         sb.storage.from_.assert_not_called()
 
-    def test_held_format_only_for_extracted_file_formats(self) -> None:
+    def test_held_format_for_any_status_and_only_file_formats(self) -> None:
         from tools.finder.headless_download import _held_format_for_year
 
+        # A refresh leaves the document pending; the year is still held.
         pending = _GuardSb({"source_format": "pdf_flat", "extraction_status": "extraction_pending"})
-        self.assertIsNone(_held_format_for_year(pending, "nyu", "2024-25"))
+        self.assertEqual(_held_format_for_year(pending, "nyu", "2024-25"), "pdf")
+        self.assertIsNone(_held_format_for_year(_GuardSb(None), "nyu", "2024-25"))
         html = _GuardSb({"source_format": "html", "extraction_status": "extracted"})
         self.assertIsNone(_held_format_for_year(html, "nyu", "2024-25"))
         xlsx = _GuardSb({"source_format": "xlsx", "extraction_status": "extracted"})

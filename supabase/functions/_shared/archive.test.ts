@@ -9,6 +9,7 @@ import {
   PermanentError,
   archiveOnePerYear,
   hasYearChoices,
+  heldYearStops,
   orderByHeldSource,
   pickSameFileDocument,
   sectionPartsMatchSourceNotes,
@@ -257,6 +258,24 @@ Deno.test("orderByHeldSource: page order for a new year, a pinned year, or a hel
   assertEquals(r.heldYears.size, 0);
 });
 
+Deno.test("orderByHeldSource: a same-format revision under a new name, listed first, is taken", () => {
+  const revised = "https://nyu.example.edu/cds/CDS_2024-2025-revised.pdf";
+  const docs = [{ ...yearDoc(revised, "2024-25"), same_year_alternates: [yearDoc(XLSX_2024, "2024-25"), yearDoc(PDF_2024, "2024-25")] }];
+  const r = orderByHeldSource(docs, [heldPdf], new Set());
+  assertEquals(r.docs[0].url, revised);
+  assertEquals(r.moved, []);
+});
+
+Deno.test("orderByHeldSource: the held URL decides only when no listed file has a known format", () => {
+  const a = "https://drive.example.com/uc?id=aaa";
+  const b = "https://drive.example.com/uc?id=bbb";
+  const held = { cds_year: "2024-25", source_url: b, source_format: null };
+  const docs = [{ ...yearDoc(a, "2024-25"), same_year_alternates: [yearDoc(b, "2024-25")] }];
+  const r = orderByHeldSource(docs, [held], new Set());
+  assertEquals(r.docs.map((d) => d.url), [b, a]);
+  assertEquals([...r.heldYears], ["2024-25"]);
+});
+
 Deno.test("hasYearChoices: only an unpinned year with two files is worth the read", () => {
   assertFalse(hasYearChoices([yearDoc(PDF_2024, "2024-25")], new Set()));
   assertEquals(hasYearChoices([bothFormats()], new Set()), true);
@@ -271,7 +290,7 @@ Deno.test("archiveOnePerYear: a held file that is gone falls back to the page's 
     docs,
     (d) => d.url === PDF_2024 ? Promise.reject(new PermanentError("404", "dead_url")) : Promise.resolve(d.url),
     () => {},
-    (d, e) => heldYears.has(d.cds_year) && e.category !== "dead_url",
+    heldYearStops(heldYears),
   );
   assertEquals(outcomes, [XLSX_2024]);
 });
@@ -286,7 +305,7 @@ Deno.test("archiveOnePerYear: a firewall page on the held file leaves the year a
       return d.url === PDF_2024 ? Promise.reject(new PermanentError("405", "bot_challenge")) : Promise.resolve(d.url);
     },
     () => {},
-    (d, e) => heldYears.has(d.cds_year) && e.category !== "dead_url",
+    heldYearStops(heldYears),
   );
   assertEquals(fetched, [PDF_2024]);
   assertEquals(outcomes, []);

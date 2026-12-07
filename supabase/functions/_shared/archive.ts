@@ -25,7 +25,7 @@ import {
   ARCHIVER_VERSION,
   bumpVerified,
   fetchDocumentForSchoolYear,
-  fetchExtractedSources,
+  fetchHeldSources,
   fetchLiveDocumentsWithSha,
   fetchLatestSourceArtifact,
   fetchMostRecentDocumentForSchool,
@@ -308,7 +308,7 @@ async function recordHostingObservation(
   }
 }
 
-// ── #369: keep an extracted year on the file it holds ──────────────────────
+// ── #369: keep a year on the format it holds ──────────────────────────────
 //
 // Some pages list two full files for one year: a workbook and a PDF of the
 // same report, or one file per campus. The resolver picks the first in page
@@ -316,15 +316,17 @@ async function recordHostingObservation(
 // NYU lists the workbook first, so the first run that reached its page moved
 // four extracted years from PDF to workbook and lost values (2026-12-05).
 //
-// For a year whose document is extracted, put the file it holds first: the
-// same URL, else the first file of the same format. The page's own pick stays
-// behind it as the fallback, tried only when the held file is gone (404/410).
-// A firewall page or any other failure on the held file leaves the year alone.
-// Years with a pin, years with no extracted document and years whose page no
-// longer lists the held URL or format keep the resolver's order. A
-// same-format revision still comes through, since the held URL or format is
-// what gets fetched; a revision published only in the other format is missed.
-// To move a year to the other format on purpose, pin it (pinned_archive_urls).
+// For a year that already has a live document, whatever its extraction
+// status, put first the first file in page order with the format it holds.
+// Only when no listed file has a known format (Drive or SharePoint links) is
+// the held URL matched instead. The page's own pick stays behind it as the
+// fallback, tried only when the held file is gone (404/410); a firewall page
+// or any other failure leaves the year alone. Years with a pin, years with no
+// document and years whose page no longer lists the held format keep the
+// resolver's order. So only a change of format is stopped: a revision in the
+// same format still comes through, under the same name or a new one, and a
+// revision published only in the other format is missed. To move a year to
+// the other format on purpose, pin it (pinned_archive_urls).
 
 export interface HeldSource {
   cds_year: string;
@@ -393,6 +395,13 @@ function groupByYear(docs: ResolvedCandidate[]): Map<string, ResolvedCandidate[]
   return byYear;
 }
 
+// A held year moves to another file only when its own file is gone.
+export function heldYearStops(
+  heldYears: Set<string>,
+): (doc: ResolvedCandidate, e: PermanentError) => boolean {
+  return (doc, e) => heldYears.has(doc.cds_year) && e.category !== "dead_url";
+}
+
 export function orderByHeldSource(
   docs: ResolvedCandidate[],
   held: HeldSource[],
@@ -416,8 +425,12 @@ export function orderByHeldSource(
     }
     const pool = yearPool(group);
     const family = heldFormatFamily(h);
-    const match = (h.source_url ? pool.find((d) => urlKey(d.url) === urlKey(h.source_url!)) : undefined) ??
-      (family ? pool.find((d) => urlFormatFamily(d.url) === family) : undefined);
+    const anyKnownFormat = pool.some((d) => urlFormatFamily(d.url) !== null);
+    const match = family
+      ? pool.find((d) => urlFormatFamily(d.url) === family)
+      : !anyKnownFormat && h.source_url
+      ? pool.find((d) => urlKey(d.url) === urlKey(h.source_url!))
+      : undefined;
     if (!match) {
       out.push(...group);
       continue;
@@ -537,15 +550,15 @@ export async function archiveOneSchool(
     }));
   }
 
-  // 1c. Keep each extracted year on the file it holds (#369). One read per
-  //     school, and only when some year lists more than one file.
+  // 1c. Keep each year on the format it holds (#369). One read per school,
+  //     and only when some year lists more than one file.
   const pinnedYears = new Set(
     docs.filter((d) => pinnedUrls.has(d.url)).map((d) => d.cds_year),
   );
   let ordered = docs;
   let heldYears = new Set<string>();
   if (hasYearChoices(docs, pinnedYears)) {
-    const held = await fetchExtractedSources(supabase, school.school_id);
+    const held = await fetchHeldSources(supabase, school.school_id);
     const result = orderByHeldSource(docs, held, pinnedYears);
     ordered = result.docs;
     heldYears = result.heldYears;
@@ -596,8 +609,7 @@ export async function archiveOneSchool(
       }
     },
     (resolved, e) => {
-      // A held year moves to another file only when its own file is gone.
-      if (!heldYears.has(resolved.cds_year) || e.category === "dead_url") return false;
+      if (!heldYearStops(heldYears)(resolved, e)) return false;
       console.log(JSON.stringify({
         ts: new Date().toISOString(),
         fn: "archive.ts",

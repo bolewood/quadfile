@@ -381,7 +381,7 @@ def select_candidates(
             # the crawl), as the resolver does: uploading a workbook and a PDF
             # of one year left the document on whichever came last (#369).
             # A known year (--include-existing) keeps every file; the upload
-            # refuses to change an extracted year's format, so its
+            # refuses to change a held year's format, so its
             # same-format file still refreshes.
             if counts is not None:
                 counts["years_duplicate"] = counts.get("years_duplicate", 0) + 1

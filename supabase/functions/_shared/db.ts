@@ -136,10 +136,12 @@ export async function fetchLiveDocumentsWithSha(
   return (data ?? []) as CdsDocumentRow[];
 }
 
-// The file each extracted year of a school holds now, one read per school.
-// The archiver keeps those years on these files when the page lists another
-// file for the same year (orderByHeldSource, #369).
-export async function fetchExtractedSources(
+// The file each live year of a school holds now, one read per school. The
+// archiver keeps those years on that file's format when the page lists
+// another file for the same year (orderByHeldSource, #369). Any status, not
+// only extracted: a refresh or a held re-extraction leaves a document
+// pending, and that must not open the year to a format swap.
+export async function fetchHeldSources(
   client: SupabaseClient,
   schoolId: string,
 ): Promise<{ cds_year: string; source_url: string | null; source_format: string | null }[]> {
@@ -147,10 +149,9 @@ export async function fetchExtractedSources(
     .from("cds_documents")
     .select("cds_year,source_url,source_format")
     .eq("school_id", schoolId)
-    .eq("extraction_status", "extracted")
     .is("sub_institutional", null)
     .is("removed_at", null);
-  if (error) throw new Error(`fetchExtractedSources: ${error.message}`);
+  if (error) throw new Error(`fetchHeldSources: ${error.message}`);
   return (data ?? []) as { cds_year: string; source_url: string | null; source_format: string | null }[];
 }
 
