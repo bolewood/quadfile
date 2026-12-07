@@ -48,7 +48,11 @@
 #                                             # other years but not that
 #                                             # one. For schools
 #                                             # that post one CDS per campus
-#                                             # under one page. `year` is
+#                                             # under one page, and to move an
+#                                             # extracted year to another
+#                                             # format: without a pin a year
+#                                             # keeps the file it holds (#369,
+#                                             # docs/archive-pipeline.md). `year` is
 #                                             # required. direct_archive_urls
 #                                             # is a record only; nothing
 #                                             # reads it at archive time.

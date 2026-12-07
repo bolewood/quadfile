@@ -137,6 +137,36 @@ the original ~840-school full batch drained in roughly seven hours of wall clock
 └──────────────────────────────────────────────────────────────┘
 ```
 
+### Two files for one year (#369)
+
+Some pages list two full files for one year: a workbook and a PDF of the
+same report, or one file per campus. The resolver picks the first in page
+order and carries the others as `same_year_alternates`. For a year whose
+document is already extracted, the archiver fetches the file the document
+holds first (same URL, else same format; `orderByHeldSource` in
+`_shared/archive.ts`), with the page's pick behind it as the fallback. The
+fallback is fetched only when the held file is gone (404/410); a firewall
+page or any other failure leaves the year alone. New years keep page order.
+The headless archiver follows the same rule: one file per new year, and its
+upload refuses to change an extracted year's format.
+
+**Moving a year to the other format on purpose:**
+
+1. Pin the file for that year (`pinned_archive_urls` in
+   `tools/finder/school_overrides.yaml`). Pins replace the resolver's pick
+   and its alternates, so the held-file rule does not apply to that year.
+   The pin is read from `main` on the next archive run that reaches the
+   school's page.
+2. For a school whose page blocks the archive function (NYU, behind
+   Akamai), the pin may not apply for days. Point the document at the other
+   file by hand instead: set `source_url`, `source_sha256` and
+   `source_format` to an archived artifact of that file and set
+   `extraction_status` to `extraction_pending`.
+3. If the new read has under half the fields of the one being served, the
+   worker holds it. After checking the lost values, re-extract that document
+   on the worker host with `--requeue-document-ids <id> --force-reextract
+   --accept-field-loss`.
+
 ### Sectionized CDS packages
 
 Some schools publish one CDS year as separate section PDFs rather than a

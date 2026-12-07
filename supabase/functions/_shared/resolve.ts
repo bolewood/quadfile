@@ -407,6 +407,11 @@ export interface ResolvedDocument {
   is_test_artifact: boolean;
   discovered_via: "direct" | "landing" | "subpage";
   parent_subpage_url?: string;
+  // The year's other full files on the page, in page order (a workbook and a
+  // PDF of one report, or one file per campus). Never fetched on their own:
+  // the archiver uses them only to keep a year on the file it already holds
+  // (orderByHeldSource in archive.ts, #369).
+  same_year_alternates?: ResolvedDocument[];
 }
 
 export interface ResolvedSectionPart {
@@ -1106,7 +1111,13 @@ export function pickCandidates(
         .sort((a, b) => a.section.localeCompare(b.section));
 
       if (fullClean.length > 0) {
-        chosen.push(anchorToResolvedDocument(fullClean[0], discoveredVia));
+        const first = anchorToResolvedDocument(fullClean[0], discoveredVia);
+        if (fullClean.length > 1) {
+          first.same_year_alternates = fullClean.slice(1).map((d) =>
+            anchorToResolvedDocument(d, discoveredVia)
+          );
+        }
+        chosen.push(first);
       } else if (fullTest.length > 0) {
         chosen.push(anchorToResolvedDocument(fullTest[0], discoveredVia));
       } else if (sectionParts.length >= 2) {

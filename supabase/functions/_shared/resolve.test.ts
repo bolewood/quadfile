@@ -1563,3 +1563,34 @@ Deno.test("resolveCdsForSchool: lists a CDS Drive folder linked from a page, ski
     globalThis.fetch = realFetch;
   }
 });
+
+// ── #369: the year's other full files ride along as alternates ──────────────
+
+const BOTH_FORMATS_PAGE = `
+  <html><body>
+    <a href="https://example.edu/cds/CDS_2024-2025.xlsx">Common Data Set 2024-2025 (Excel)</a>
+    <a href="https://example.edu/cds/CDS_2024-2025.pdf">Common Data Set 2024-2025 (PDF)</a>
+    <a href="https://example.edu/cds/CDS_2023-2024.pdf">Common Data Set 2023-2024 (PDF)</a>
+  </body></html>
+`;
+
+Deno.test("pickCandidates: one candidate per year, the year's other full files as alternates", () => {
+  const anchors = extractCdsAnchors(BOTH_FORMATS_PAGE, BASE).filter((a) => a.kind === "document");
+  const picked = pickCandidates(anchors, "landing")!;
+  const y2024 = picked.filter((d) => d.cds_year === "2024-25") as ResolvedDocument[];
+  assertEquals(y2024.length, 1);
+  assertEquals(y2024[0].url, "https://example.edu/cds/CDS_2024-2025.xlsx");
+  assertEquals(y2024[0].same_year_alternates?.map((d) => d.url), ["https://example.edu/cds/CDS_2024-2025.pdf"]);
+  const y2023 = picked.find((d) => d.cds_year === "2023-24") as ResolvedDocument;
+  assertEquals(y2023.same_year_alternates, undefined);
+});
+
+Deno.test("applyPinnedUrls: a pin replaces the year's pick and its alternates", () => {
+  const anchors = extractCdsAnchors(BOTH_FORMATS_PAGE, BASE).filter((a) => a.kind === "document");
+  const picked = pickCandidates(anchors, "landing")!;
+  const pin = "https://example.edu/cds/CDS_2024-2025.xlsx";
+  const pinned = applyPinnedUrls(picked, [{ url: pin, year: "2024-25" }]) as ResolvedDocument[];
+  const y2024 = pinned.filter((d) => d.cds_year === "2024-25");
+  assertEquals(y2024.map((d) => d.url), [pin]);
+  assertEquals(y2024[0].same_year_alternates, undefined);
+});

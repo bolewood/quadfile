@@ -136,6 +136,24 @@ export async function fetchLiveDocumentsWithSha(
   return (data ?? []) as CdsDocumentRow[];
 }
 
+// The file each extracted year of a school holds now, one read per school.
+// The archiver keeps those years on these files when the page lists another
+// file for the same year (orderByHeldSource, #369).
+export async function fetchExtractedSources(
+  client: SupabaseClient,
+  schoolId: string,
+): Promise<{ cds_year: string; source_url: string | null; source_format: string | null }[]> {
+  const { data, error } = await client
+    .from("cds_documents")
+    .select("cds_year,source_url,source_format")
+    .eq("school_id", schoolId)
+    .eq("extraction_status", "extracted")
+    .is("sub_institutional", null)
+    .is("removed_at", null);
+  if (error) throw new Error(`fetchExtractedSources: ${error.message}`);
+  return (data ?? []) as { cds_year: string; source_url: string | null; source_format: string | null }[];
+}
+
 export async function fetchLatestSourceArtifact(
   client: SupabaseClient,
   documentId: string,
