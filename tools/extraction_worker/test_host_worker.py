@@ -167,6 +167,17 @@ class DockerfileTest(unittest.TestCase):
             self.assertIn(font, dockerfile)
         self.assertIn("HF_HUB_OFFLINE=1", dockerfile)
 
+    def test_libreoffice_can_open_word_and_excel_files(self):
+        # docx_to_pdf.py renders .docx and .xlsx. Writer alone cannot load a
+        # workbook ("source file could not be loaded"), so every xlsx fallback
+        # failed on the worker host until Calc was added (NYU 2023-24).
+        workflow = (REPO / ".github/workflows/ops-extraction-worker.yml").read_text()
+        for name, text in (("Dockerfile", (HOST / "Dockerfile").read_text()), ("workflow", workflow)):
+            joined = text.replace("\\\n", " ")  # shell line continuations
+            installs = " ".join(re.findall(r"apt-get install[^\n]*", joined))
+            for package in ("libreoffice-writer-nogui", "libreoffice-calc-nogui"):
+                self.assertIn(package, installs, f"{name} does not install {package}")
+
 
 class WorkerArgsTest(unittest.TestCase):
     def test_scheduled_defaults(self):

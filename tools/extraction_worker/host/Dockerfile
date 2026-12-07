@@ -25,14 +25,17 @@ RUN set -eux; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         poppler-utils tesseract-ocr fonts-dejavu-core fontconfig libglib2.0-0 ttf-mscorefonts-installer \
-        libreoffice-writer-nogui; \
+        libreoffice-writer-nogui libreoffice-calc-nogui; \
     rm -rf /var/lib/apt/lists/*; \
     fc-cache -f; \
     soffice --version
 
 # libreoffice-writer-nogui renders Word (.docx) CDS files to PDF for Tier 4
-# (docx_to_pdf.py, #521). Without recommends it brings no Liberation fonts;
-# the check below would fail the build if it ever did.
+# (docx_to_pdf.py, #521), and libreoffice-calc-nogui renders Excel (.xlsx)
+# workbooks that have no Tier 1 template map (#639). Writer alone cannot open
+# a workbook: "source file could not be loaded" (NYU 2023-24, December 2026).
+# Without recommends neither brings Liberation fonts; the check below would
+# fail the build if one ever did.
 
 # Fail the build on the wrong font set, and print what is installed.
 RUN set -eu; \

@@ -118,7 +118,7 @@ jobs:
       - name: Install extraction worker dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr fonts-dejavu-core libreoffice-writer-nogui
+          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr fonts-dejavu-core libreoffice-writer-nogui libreoffice-calc-nogui
           python -m pip install -r tools/extraction_worker/requirements.lock
 
       - name: Remove Liberation fonts
