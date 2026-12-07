@@ -613,3 +613,490 @@ versions:
       per semester of scholarship funding
     value_status: reported
     reported_value: null
+- version_id: cincinnatus-undated-r2
+  supersedes: cincinnatus-undated
+  entry_year: null
+  entry_year_label: Pages name no entering class; the deadline is November 1 of the senior year
+  entry_terms:
+  - unspecified
+  source_cohort_text: null
+  verification_status: verified
+  last_reviewed_at: '2026-12-07'
+  reviewed_by: agent:claude-opus-5-5/scholarship-monitor-triage-2026-12-07
+  owner_spot_checked: false
+  program_status_for_entry: active
+  offers:
+  - offer_id: o-presidential
+    parent_offer_id: null
+    variant_name: Cincinnatus Presidential Scholarship
+    residency: any
+    selection_mode: competitive
+    consideration_route: admission_application
+    aid_basis: merit_only
+    need_role: unknown
+    funds_limited: null
+    advertised_totals:
+    - amount:
+        qualifier: exact
+        value: 120000
+        min: null
+        max: null
+        period: null
+      scope_text: School-quoted award value per Presidential Scholarship; the page gives no period for
+        the $120,000
+    - amount:
+        qualifier: approximate
+        value: 30000
+        min: null
+        max: null
+        period: academic_year
+      scope_text: School-quoted estimate of the yearly value of a Presidential Scholarship (est. $30,000
+        per year)
+    eligibility:
+      national_merit_statuses: null
+      status_required_for_award: null
+      first_choice_required: null
+      gpa: null
+      test_rules: null
+      tests_policy_for_scholarship: optional
+      citizenship_eligible: null
+      citizenship_text: null
+      majors_allowed: null
+      major_change_restrictions: null
+      honors_requirement: null
+      first_generation_rule: unknown
+      eligibility_notes: Incoming first-year students in all academic disciplines. The chart notes that
+        scholarships are limited to students who do not have a bachelor's degree. The page names no citizenship,
+        residency or GPA minimum for consideration.
+    benefits:
+    - benefit_id: b-tuition
+      category: tuition
+      instrument: scholarship
+      coverage: full
+      amount:
+        qualifier: not_published
+        value: null
+        min: null
+        max: null
+        period: null
+      duration_terms: Up to 8 full-time in-class semesters
+      exclusions: null
+      scope_text: 'School wording: ''est. $30,000 per year covers full tuition, fees, room, board, and
+        a book allowance''; the estimate is of the dollar value, with no per-charge amount. The page does
+        not say whether full tuition includes the out-of-state surcharge'
+      advertised_coverage_label: null
+      conditions_text: null
+    - benefit_id: b-fees
+      category: mandatory_fees
+      instrument: scholarship
+      coverage: full
+      amount:
+        qualifier: not_published
+        value: null
+        min: null
+        max: null
+        period: null
+      duration_terms: Up to 8 full-time in-class semesters
+      exclusions: null
+      scope_text: 'School wording: ''est. $30,000 per year covers full tuition, fees, room, board, and
+        a book allowance''; the estimate is of the dollar value, with no per-charge amount'
+      advertised_coverage_label: null
+      conditions_text: null
+    - benefit_id: b-housing
+      category: housing
+      instrument: scholarship
+      coverage: full
+      amount:
+        qualifier: not_published
+        value: null
+        min: null
+        max: null
+        period: null
+      duration_terms: Up to 8 full-time in-class semesters
+      exclusions: null
+      scope_text: 'School wording: ''est. $30,000 per year covers full tuition, fees, room, board, and
+        a book allowance''; the estimate is of the dollar value, with no per-charge amount. The limits
+        page caps room awards at the billed on-campus rate or the budgeted off-campus amount'
+      advertised_coverage_label: null
+      conditions_text: null
+    - benefit_id: b-meals
+      category: meals
+      instrument: scholarship
+      coverage: full
+      amount:
+        qualifier: not_published
+        value: null
+        min: null
+        max: null
+        period: null
+      duration_terms: Up to 8 full-time in-class semesters
+      exclusions: null
+      scope_text: 'School wording: ''est. $30,000 per year covers full tuition, fees, room, board, and
+        a book allowance''; the estimate is of the dollar value, with no per-charge amount. The limits
+        page caps board awards at the cost of the basic full residential meal plan'
+      advertised_coverage_label: null
+      conditions_text: null
+    - benefit_id: b-books
+      category: books
+      instrument: scholarship
+      coverage: unknown
+      amount:
+        qualifier: not_published
+        value: null
+        min: null
+        max: null
+        period: null
+      duration_terms: Up to 8 full-time in-class semesters
+      exclusions: null
+      scope_text: 'School wording: ''est. $30,000 per year covers full tuition, fees, room, board, and
+        a book allowance''; the page calls the figure an estimate and gives no per-charge amount'
+      advertised_coverage_label: null
+      conditions_text: null
+  - offer_id: o-century
+    parent_offer_id: o-presidential
+    variant_name: Cincinnatus Century Scholarship
+    residency: any
+    selection_mode: competitive
+    consideration_route: admission_application
+    aid_basis: merit_only
+    need_role: unknown
+    funds_limited: null
+    advertised_totals: []
+    eligibility:
+      national_merit_statuses: null
+      status_required_for_award: null
+      first_choice_required: null
+      gpa: null
+      test_rules: null
+      tests_policy_for_scholarship: optional
+      citizenship_eligible: null
+      citizenship_text: null
+      majors_allowed: null
+      major_change_restrictions: null
+      honors_requirement: null
+      first_generation_rule: unknown
+      eligibility_notes: Incoming first-year students in all academic disciplines. The chart notes that
+        scholarships are limited to students who do not have a bachelor's degree. The page names no citizenship,
+        residency or GPA minimum for consideration.
+    benefits:
+    - benefit_id: b-award
+      category: other
+      instrument: scholarship
+      coverage: unknown
+      amount:
+        qualifier: not_published
+        value: null
+        min: null
+        max: null
+        period: null
+      duration_terms: Up to 8 full-time in-class semesters
+      exclusions: null
+      scope_text: Numerous awards annually; no amount is published for this level. The limits page says
+        Cincinnatus Century and University awards are unrestricted (usable for any charge on the bill).
+      advertised_coverage_label: null
+      conditions_text: null
+  - offer_id: o-university
+    parent_offer_id: o-presidential
+    variant_name: Cincinnatus University Scholarship
+    residency: any
+    selection_mode: competitive
+    consideration_route: admission_application
+    aid_basis: merit_only
+    need_role: unknown
+    funds_limited: null
+    advertised_totals: []
+    eligibility:
+      national_merit_statuses: null
+      status_required_for_award: null
+      first_choice_required: null
+      gpa: null
+      test_rules: null
+      tests_policy_for_scholarship: optional
+      citizenship_eligible: null
+      citizenship_text: null
+      majors_allowed: null
+      major_change_restrictions: null
+      honors_requirement: null
+      first_generation_rule: unknown
+      eligibility_notes: Incoming first-year students in all academic disciplines. The chart notes that
+        scholarships are limited to students who do not have a bachelor's degree. The page names no citizenship,
+        residency or GPA minimum for consideration.
+    benefits:
+    - benefit_id: b-award
+      category: other
+      instrument: scholarship
+      coverage: unknown
+      amount:
+        qualifier: not_published
+        value: null
+        min: null
+        max: null
+        period: null
+      duration_terms: Up to 8 full-time in-class semesters
+      exclusions: null
+      scope_text: Level named only on the scholarship-limits page; no amount or count is published for
+        this level. The page says Cincinnatus Century and University awards are unrestricted.
+      advertised_coverage_label: null
+      conditions_text: null
+  application:
+    separate_application: not_required
+    milestones:
+    - kind: admission_deadline
+      requirement: required
+      date: null
+      recurring:
+        month: 11
+        day: 1
+      precision: day
+      source_date_text: November 1 of their senior year (complete first-year application)
+    admission_plan_requirement: Complete first-year application at UC by the November 1 early action deadline
+    prerequisites:
+    - kind: admission_application
+      minimum_lead_days: null
+      maximum_lead_days: null
+      notes: Common Application, $50 application fee (or fee waiver) and official high school transcript.
+        ACT/SAT scores are optional.
+    interview_mode: unknown
+    finalist_event_required: null
+    notes: 'The school''s pages differ on the letter of recommendation: the Cincinnatus page lists it
+      as optional, the scholarship chart says a recommendation must be received by November 1, and the
+      incoming-freshmen page asks for at least one letter for maximum consideration. Not modeled as a
+      prerequisite. An earlier version of this record listed an annual $3,000 Cincinnatus Out-of-State
+      Scholarship. No current page read states it, so it is no longer recorded; that does not mean it
+      has ended.'
+  renewal_rules:
+  - applies_to: []
+    gpa_min: 3.0
+    gpa_scale: null
+    credit_load_min_per_term: null
+    credit_load_min_per_year: null
+    evaluation_timing: Reviewed following the spring term each year
+    summer_courses_can_fix_shortfall: null
+    max_semesters: 8
+    notes: 3.0 cumulative GPA and completion of the annual 30-hour community service requirement (15 hours
+      per semester of scholarship funding); full-time in-class semesters. The chart's 'renewable for length
+      of undergraduate program' means 8 full-time in-class semesters.
+  stacking_rules: null
+  award_counts:
+  - metric: offers
+    qualifier: exact
+    value: 10
+    cohort_year: null
+    source_ref: s-cincinnatus
+    claim: target
+    denominator: null
+  sources:
+  - source_id: s-cincinnatus
+    url: https://www.uc.edu/about/financial-aid/aid/scholarships/freshmen/cincinnatus.html
+    authority: official_program
+    retrieved_at: '2026-12-07'
+    content_sha256: 7be87212aaefb8f44a888185eb2afdbc1bbfab40cb86e41d5ed0056b1a5d7a8c
+    archive_url: null
+  - source_id: s-renewal
+    url: https://www.uc.edu/about/financial-aid/manage-aid/cincinnatus-community-service.html
+    authority: official_program
+    retrieved_at: '2026-12-07'
+    content_sha256: ca2361b7ed29efce97ee2c58e84ace581df823b1bc32826757ea786deebd17c5
+    archive_url: null
+  - source_id: s-freshmen
+    url: https://www.uc.edu/about/financial-aid/aid/scholarships/freshmen.html
+    authority: official_aid_policy
+    retrieved_at: '2026-12-07'
+    content_sha256: 510c5cc803779aca8363fd35d8b055db3de16d7c4849659d002c7767efc41aa3
+    archive_url: null
+  - source_id: s-chart
+    url: https://www.uc.edu/about/financial-aid/aid/scholarships.html
+    authority: official_aid_policy
+    retrieved_at: '2026-12-07'
+    content_sha256: edfca5662f2557e68be6a9c76e1abeea9b7a3bddf8ae43e291a4b9c1ecde5d26
+    archive_url: null
+  - source_id: s-limits
+    url: https://www.uc.edu/about/financial-aid/aid/scholarships/limits.html
+    authority: official_aid_policy
+    retrieved_at: '2026-12-07'
+    content_sha256: 9e8c4e95d97f8a1cf8f1254edb1b2fde03a61b59168289d9f5ba4ccd70b3a159
+    archive_url: null
+  field_evidence:
+  - field_path: entry_year
+    source_ref: s-cincinnatus
+    locator: 'Cincinnatus page: no entering class or year is named; the deadline is November 1 of the
+      senior year'
+    short_excerpt: null
+    value_status: not_published
+    reported_value: null
+  - field_path: offers/0/selection_mode
+    source_ref: s-chart
+    locator: Scholarship chart, Cincinnatus Scholarship Program row, Description
+    short_excerpt: Brightest and most promising freshmen based on each academic program will be offered
+      scholarship awards at multiple levels
+    value_status: reported
+    reported_value: null
+  - field_path: offers/0/eligibility/tests_policy_for_scholarship
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, note on what a complete first-year application includes
+    short_excerpt: Official ACT or SAT test scores (optional)
+    value_status: reported
+    reported_value: null
+  - field_path: offers/1/selection_mode
+    source_ref: s-chart
+    locator: Scholarship chart, Cincinnatus Scholarship Program row, Description
+    short_excerpt: Brightest and most promising freshmen based on each academic program will be offered
+      scholarship awards at multiple levels
+    value_status: reported
+    reported_value: null
+  - field_path: offers/1/eligibility/tests_policy_for_scholarship
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, note on what a complete first-year application includes
+    short_excerpt: Official ACT or SAT test scores (optional)
+    value_status: reported
+    reported_value: null
+  - field_path: offers/2/selection_mode
+    source_ref: s-chart
+    locator: Scholarship chart, Cincinnatus Scholarship Program row, Description
+    short_excerpt: Brightest and most promising freshmen based on each academic program will be offered
+      scholarship awards at multiple levels
+    value_status: reported
+    reported_value: null
+  - field_path: offers/2/eligibility/tests_policy_for_scholarship
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, note on what a complete first-year application includes
+    short_excerpt: Official ACT or SAT test scores (optional)
+    value_status: reported
+    reported_value: null
+  - field_path: offers/0/benefits/0
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Presidential section
+    short_excerpt: est. $30,000 per year covers full tuition, fees, room, board, and a book allowance
+    value_status: reported
+    reported_value: null
+  - field_path: offers/0/benefits/0/amount
+    source_ref: s-cincinnatus
+    locator: 'Cincinnatus page, Presidential section: no per-charge amount is given'
+    short_excerpt: null
+    value_status: not_published
+    reported_value: null
+  - field_path: offers/0/benefits/1
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Presidential section
+    short_excerpt: est. $30,000 per year covers full tuition, fees, room, board, and a book allowance
+    value_status: reported
+    reported_value: null
+  - field_path: offers/0/benefits/1/amount
+    source_ref: s-cincinnatus
+    locator: 'Cincinnatus page, Presidential section: no per-charge amount is given'
+    short_excerpt: null
+    value_status: not_published
+    reported_value: null
+  - field_path: offers/0/benefits/2
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Presidential section
+    short_excerpt: est. $30,000 per year covers full tuition, fees, room, board, and a book allowance
+    value_status: reported
+    reported_value: null
+  - field_path: offers/0/benefits/2/amount
+    source_ref: s-cincinnatus
+    locator: 'Cincinnatus page, Presidential section: no per-charge amount is given'
+    short_excerpt: null
+    value_status: not_published
+    reported_value: null
+  - field_path: offers/0/benefits/3
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Presidential section
+    short_excerpt: est. $30,000 per year covers full tuition, fees, room, board, and a book allowance
+    value_status: reported
+    reported_value: null
+  - field_path: offers/0/benefits/3/amount
+    source_ref: s-cincinnatus
+    locator: 'Cincinnatus page, Presidential section: no per-charge amount is given'
+    short_excerpt: null
+    value_status: not_published
+    reported_value: null
+  - field_path: offers/0/benefits/4
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Presidential section
+    short_excerpt: est. $30,000 per year covers full tuition, fees, room, board, and a book allowance
+    value_status: reported
+    reported_value: null
+  - field_path: offers/0/benefits/4/amount
+    source_ref: s-cincinnatus
+    locator: 'Cincinnatus page, Presidential section: no per-charge amount is given'
+    short_excerpt: null
+    value_status: not_published
+    reported_value: null
+  - field_path: offers/0/advertised_totals/0/amount
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Presidential section
+    short_excerpt: 10 Presidential Scholarships of $120,000 are awarded annually to academically competitive
+      students
+    value_status: reported
+    reported_value: null
+  - field_path: offers/0/advertised_totals/1/amount
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Presidential section, parenthetical
+    short_excerpt: est. $30,000 per year covers full tuition, fees, room, board, and a book allowance
+    value_status: reported
+    reported_value: null
+  - field_path: offers/1/benefits/0
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Century section
+    short_excerpt: Numerous Century Scholarships are awarded annually to academically competitive students.
+    value_status: reported
+    reported_value: null
+  - field_path: offers/1/benefits/0/amount
+    source_ref: s-cincinnatus
+    locator: 'Cincinnatus page, Century section: no amount is given'
+    short_excerpt: null
+    value_status: not_published
+    reported_value: null
+  - field_path: offers/2/benefits/0
+    source_ref: s-limits
+    locator: Scholarship Limits, Scholarship Use, examples of unrestricted awards
+    short_excerpt: Cincinnatus Century and University awards are unrestricted.
+    value_status: reported
+    reported_value: null
+  - field_path: offers/2/benefits/0/amount
+    source_ref: s-limits
+    locator: 'Scholarship Limits: no amount is given for the University level'
+    short_excerpt: null
+    value_status: not_published
+    reported_value: null
+  - field_path: application/separate_application
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Award Determinations
+    short_excerpt: Qualifying students will be determined based on their overall admission application
+    value_status: reported
+    reported_value: null
+  - field_path: application/milestones/0
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, introduction
+    short_excerpt: must submit a completed application* and required accompanying materials by November
+      1 of their senior year
+    value_status: reported
+    reported_value: null
+  - field_path: application/admission_plan_requirement
+    source_ref: s-freshmen
+    locator: Incoming Freshmen Scholarships, second paragraph
+    short_excerpt: by the early action deadline of November 1
+    value_status: reported
+    reported_value: null
+  - field_path: renewal_rules/0
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Additional Information
+    short_excerpt: All Cincinnatus scholarships are renewed for up to 8 full-time in-class semesters providing
+      the student maintains a 3.0 GPA
+    value_status: reported
+    reported_value: null
+  - field_path: award_counts/0
+    source_ref: s-cincinnatus
+    locator: Cincinnatus page, Presidential section
+    short_excerpt: 10 Presidential Scholarships of $120,000 are awarded annually to academically competitive
+      students
+    value_status: reported
+    reported_value: null
+  - field_path: renewal_rules/0/notes
+    source_ref: s-renewal
+    locator: Cincinnatus Community Service Requirements page, renewal requirements list
+    short_excerpt: 3.0 cumulative GPA, 15 hours of service completed for each semester of scholarship
+      funding in an academic year (up to 30 hours annually)
+    value_status: reported
+    reported_value: null
