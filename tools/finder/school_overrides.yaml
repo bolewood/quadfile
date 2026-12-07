@@ -1191,3 +1191,20 @@ overrides:
         force_urls. The resolver cannot list Drive folders (#607), so
         add new years here by hand and force-archive them until #607
         lands. The 2024-25 PDF draws its text as shapes and needs OCR.
+
+  - school_id: nyu
+    browse_url: https://www.nyu.edu/employees/resources-and-services/administrative-services/institutional-research/self-service-reporting-resources/factbook.html
+    pinned_archive_urls:
+      - { url: "https://www.nyu.edu/content/dam/nyu/institutionalResearch/documents/cds-2024-2025/CDS_2024-2025-1.pdf", year: "2024-25" }
+      - { url: "https://www.nyu.edu/content/dam/nyu/institutionalResearch/documents/cds-on-website/CDS_2023_2024_Public_Final.pdf", year: "2023-24" }
+    hosting_override:
+      notes: >-
+        The factbook lists a workbook and a PDF of the same report for each
+        year, workbook first, and the resolver takes the first full file per
+        year. On 2026-12-05 that swapped every year to its workbook. The
+        2023-24 workbook is the CDS template, which has no Tier 1 map for
+        that year (#426), and the 2024-25 one is NYU's own layout (135
+        values against 517 from the PDF), so the field-loss guard held both
+        on every run. These two years stay on their PDFs. The other years
+        read well from their workbooks. The 2023-24 PDF matched the April
+        archive on 2026-12-07; the 2024-25 PDF is a newer file than April's.
