@@ -71,6 +71,10 @@ jobs:
         run: python -m pytest tools/discovery -q
       - name: Run scholarship record tests
         run: python -m pytest tools/scholarships -q
+      - name: Validate early-round records (PRD 042)
+        run: python tools/early_rounds/validate.py
+      - name: Run early-round validator and watcher tests (PRD 042)
+        run: python -m pytest tools/early_rounds -q
       - name: Run PRD 041 insight review CLI tests
         run: python -m pytest tools/insights/test_review.py -q
       - name: Validate scholarship records
