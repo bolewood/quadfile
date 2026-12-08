@@ -14,6 +14,7 @@ const STATIC_PAGES: StaticEntry[] = [
   { path: "/schools", changeFrequency: "daily", priority: 0.9 },
   { path: "/browse", changeFrequency: "daily", priority: 0.7 },
   { path: "/match", changeFrequency: "daily", priority: 0.8 },
+  { path: "/early-index", changeFrequency: "daily", priority: 0.9 },
   { path: "/coverage", changeFrequency: "daily", priority: 0.7 },
   { path: "/scholarships", changeFrequency: "weekly", priority: 0.6 },
   { path: "/pipeline-observation", changeFrequency: "daily", priority: 0.7 },

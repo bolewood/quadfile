@@ -80,10 +80,7 @@ export function EarlyDecisionTable({
                   Non-ED rate
                 </th>
                 <th scope="col" className="acc-num">
-                  <span className="acc-th-long">ED share of admits</span>
-                  <span className="acc-th-short" aria-hidden="true">
-                    ED share
-                  </span>
+                  ED share
                 </th>
                 <th scope="col" className="acc-num">
                   Early Index
