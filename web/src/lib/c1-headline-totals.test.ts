@@ -301,5 +301,50 @@ describe("readC1Totals", () => {
         "2024-25",
       ).applied,
     ).toBe(7133);
+
+    // Carleton 2024-25 C.118=2133 (>15% divergent from 1456 without residency parts) falls back to 1456.
+    expect(
+      c1HeadlineTotals(
+        {
+          "C.101": field("3820"), "C.102": field("3305"), "C.103": field("8"), "C.104": field("0"),
+          "C.105": field("677"), "C.106": field("776"), "C.107": field("3"), "C.108": field("0"),
+          "C.117": field("14258"), "C.118": field("2133"),
+        },
+        "2024-25",
+      ),
+    ).toEqual({ applied: 7133, admitted: 1456, enrolled: null });
+
+    // Hiram 2024-25: inverted uncorroborated C.117=2417 / C.118=2536 fall back to sex sums 1733 / 1602.
+    expect(
+      c1HeadlineTotals(
+        {
+          "C.101": field("1013"), "C.102": field("684"), "C.103": field("27"), "C.104": field("9"),
+          "C.105": field("934"), "C.106": field("638"), "C.107": field("21"), "C.108": field("9"),
+          "C.117": field("2417"), "C.118": field("2536"), "C.119": field("211"),
+          "C.120": field("1013"), "C.123": field("1013"), "C.126": field("1013"), "C.129": field("1013"),
+        },
+        "2024-25",
+      ),
+    ).toEqual({ applied: 1733, admitted: 1602, enrolled: 211 });
+
+    // VCU 2024-25: >15% higher residency total corroborated by residency breakdowns is preserved.
+    expect(
+      c1HeadlineTotals(
+        {
+          "C.101": field("7729"), "C.102": field("13449"), "C.103": field("16"), "C.104": field("7"),
+          "C.117": field("24804"),
+          "C.120": field("17109"), "C.123": field("5836"), "C.126": field("797"), "C.129": field("1062"),
+        },
+        "2024-25",
+      ).applied,
+    ).toBe(24804);
+
+    // Saint Mary's 2024-25: paired stage confirms men=0, catching 2x C.117=5146 -> 2573.
+    expect(
+      c1HeadlineTotals(
+        { "C.101": field("0"), "C.102": field("2573"), "C.105": field("0"), "C.106": field("1966"), "C.117": field("5146"), "C.118": field("1966") },
+        "2024-25",
+      ),
+    ).toEqual({ applied: 2573, admitted: 1966, enrolled: null });
   });
 });

@@ -567,6 +567,47 @@ class Tier1ExtractTests(unittest.TestCase):
         self.assertEqual(_restore_incoherent_c1_totals(oberlin_like, qnum_to_field), 0)
         self.assertEqual(oberlin_like["C.116"]["value"], "11732")
 
+        # Uncorroborated >15% divergent residency totals (Carleton/Hiram shape) fall back to complete sex sums.
+        divergent_uncorrob = {
+            "C.101": {"value": "1013", "source": "tier1_xlsx"},
+            "C.102": {"value": "684", "source": "tier1_xlsx"},
+            "C.103": {"value": "36", "source": "tier1_xlsx"},
+            "C.104": {"value": "934", "source": "tier1_xlsx"},
+            "C.105": {"value": "638", "source": "tier1_xlsx"},
+            "C.106": {"value": "30", "source": "tier1_xlsx"},
+            "C.116": {"value": "2417", "source": "tier1_xlsx"},
+            "C.117": {"value": "2536", "source": "tier1_xlsx"},
+            "C.119": {"value": "1013", "source": "tier1_xlsx"},
+            "C.122": {"value": "1013", "source": "tier1_xlsx"},
+        }
+        self.assertEqual(_restore_incoherent_c1_totals(divergent_uncorrob, qnum_to_field), 2)
+        self.assertEqual((divergent_uncorrob["C.116"]["value"], divergent_uncorrob["C.117"]["value"]), ("1733", "1602"))
+
+        # >15% higher residency total corroborated by residency breakdowns is preserved (VCU shape).
+        divergent_corrob = {
+            "C.101": {"value": "7729", "source": "tier1_xlsx"},
+            "C.102": {"value": "13449", "source": "tier1_xlsx"},
+            "C.103": {"value": "23", "source": "tier1_xlsx"},
+            "C.116": {"value": "24804", "source": "tier1_xlsx"},
+            "C.119": {"value": "17109", "source": "tier1_xlsx"},
+            "C.122": {"value": "5836", "source": "tier1_xlsx"},
+            "C.125": {"value": "1859", "source": "tier1_xlsx"},
+        }
+        self.assertEqual(_restore_incoherent_c1_totals(divergent_corrob, qnum_to_field), 0)
+        self.assertEqual(divergent_corrob["C.116"]["value"], "24804")
+
+        # Paired-stage-confirmed single-sex college catches 2x total (Saint Mary's shape).
+        single_sex_double = {
+            "C.101": {"value": "0", "source": "tier1_xlsx"},
+            "C.102": {"value": "2573", "source": "tier1_xlsx"},
+            "C.104": {"value": "0", "source": "tier1_xlsx"},
+            "C.105": {"value": "1966", "source": "tier1_xlsx"},
+            "C.116": {"value": "5146", "source": "tier1_xlsx"},
+            "C.117": {"value": "1966", "source": "tier1_xlsx"},
+        }
+        self.assertEqual(_restore_incoherent_c1_totals(single_sex_double, qnum_to_field), 1)
+        self.assertEqual(single_sex_double["C.116"]["value"], "2573")
+
 
 if __name__ == "__main__":
     unittest.main()
