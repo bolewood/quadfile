@@ -34,11 +34,12 @@ const MAX_SUBPAGES_PER_SCHOOL = 25;
 // `(?![a-z])` still rejects `cdsomething`, `CDSummit`, and similar
 // false positives where cds is a prefix of a different word.
 const CDS_KEYWORDS_RE = /common\s*data\s*set|\bcds(?![a-z])/i;
-const DOCUMENT_EXT_RE = /\.(pdf|xlsx|docx)(\?|#|$)/i;
+const DOCUMENT_EXT_RE = /\.(pdf|xlsx|xls|xlsm|docx)(\?|#|$)/i;
 // SharePoint sharing links encode the Office type in the path (/:b:/ PDF,
-// /:x:/ Excel, /:w:/ Word) instead of a filename extension. Ohio's 2025
-// CDS is a :x: link titled "2025 Common Data Set" with no .xlsx suffix.
+// /:x:/ Excel, /:w:/ Word, /:f:/ shared folder) instead of a filename extension.
+// Ohio's 2025 CDS is a :x: link; Wesleyan links its archive as a :f: folder.
 const SHAREPOINT_FILE_PATH_RE = /^\/:[xbw]:\//i;
+const SHAREPOINT_FOLDER_PATH_RE = /^\/:f:\/[gs]\//i;
 
 // Section-file detection deliberately scoped to filenames only.
 // The earlier broader regex produced false positives when legit full-CDS
@@ -52,8 +53,12 @@ const SHAREPOINT_FILE_PATH_RE = /^\/:[xbw]:\//i;
 // character, so `\bcds` never matched Regent's `Regent_CDS_A_2012-2013.pdf`.
 // The end year may be two or four digits (`2013-14` or `2013-2014`), and
 // the letter may carry a revision digit (William & Mary `cds_2025-26_a1.pdf`).
+// Also match leading section-title filenames like Amherst's
+// `C. First-Time First-Year Admission 2025-26_0.pdf`.
 // Missing any of these archived Section A alone as if it were the full CDS.
-const EXPLICIT_SECTION_MARKER_RE = /(?:^|[-_ .])section[-_ ]?([a-j])(?:[-_ .]|$)/i;
+const EXPLICIT_SECTION_MARKER_RE = /(?<![a-z])section[-_ ]?([a-j])(?:[-_ .0-9]|$)/i;
+const LEADING_SECTION_TITLE_RE =
+  /^([a-j])\.\s+(?:general|enrollment|first[- ]?time|transfer|academic|student|annual|financial|instructional|degrees)/i;
 const CDS_YEAR_SECTION_FILENAME_RE =
   /(?<![a-z])cds[-_ ]?\d{4}(?:[-_ ]?(?:\d{4}|\d{2}))?[-_ ]?([a-j])(?:[-_ .]|\d|$)/i;
 const CDS_SECTION_FILENAME_RE = /(?<![a-z])cds[-_ ]?([a-j])(?:[-_ .]|\d|$)/i;
@@ -67,6 +72,9 @@ const REFERENCE_ARTIFACT_RE =
 function sectionLetterFromFilename(filename: string): string | null {
   const explicit = filename.match(EXPLICIT_SECTION_MARKER_RE);
   if (explicit) return explicit[1].toUpperCase();
+
+  const leading = filename.match(LEADING_SECTION_TITLE_RE);
+  if (leading) return leading[1].toUpperCase();
 
   const yearSection = filename.match(CDS_YEAR_SECTION_FILENAME_RE);
   if (yearSection) return yearSection[1].toUpperCase();
@@ -87,6 +95,7 @@ function sectionLetterFromFilename(filename: string): string | null {
 function hasOnlyTrailingYearLetter(filename: string): boolean {
   return CDS_YEAR_SECTION_FILENAME_RE.test(filename) &&
     !EXPLICIT_SECTION_MARKER_RE.test(filename) &&
+    !LEADING_SECTION_TITLE_RE.test(filename) &&
     !CDS_SECTION_FILENAME_RE.test(filename) &&
     !SINGLE_SECTION_FILENAME_RE.test(filename);
 }
@@ -396,6 +405,7 @@ export interface CdsAnchor {
   kind: AnchorKind;
   is_section_file: boolean;
   is_test_artifact: boolean;
+  parent_subpage_url?: string;
 }
 
 export interface ResolvedDocument {
@@ -716,6 +726,239 @@ export async function driveFolderDocuments(
     }
   }
   return out.slice(0, DRIVE_FOLDER_MAX_FILES);
+}
+
+// Public SharePoint /:f:/ shared folders (e.g. Wesleyan IR): visiting the
+// /:f:/ link with cookies collects a FedAuth cookie across the 302 into
+// AllItems.aspx, whose embedded JSON lists FileLeafRef / FileRef entries.
+// Each discovered file keeps parent_subpage_url = folderUrl so download
+// walks the sharing link first to obtain the anonymous FedAuth cookie.
+export function isSharePointFolderUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.toLowerCase().endsWith(".sharepoint.com") &&
+      SHAREPOINT_FOLDER_PATH_RE.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+async function fetchTextWithCookies(
+  url: string,
+  timeoutMs: number,
+): Promise<FetchResult> {
+  if (!isSafeUrl(url)) {
+    return {
+      ok: false,
+      status: 0,
+      contentType: "",
+      text: "",
+      finalUrl: url,
+      headers: {},
+      error: "blocked unsafe URL",
+    };
+  }
+  const jar = new Map<string, string>();
+  let current = url;
+  try {
+    for (let hop = 0; hop <= 8; hop++) {
+      const headers: Record<string, string> = { "User-Agent": USER_AGENT };
+      if (jar.size > 0) {
+        headers["Cookie"] = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+      }
+      const r = await fetch(current, {
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: "manual",
+      });
+      for (const line of r.headers.getSetCookie()) {
+        const pair = line.split(";")[0];
+        const eq = pair.indexOf("=");
+        if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+      }
+      const loc = r.headers.get("location");
+      if (r.status >= 300 && r.status < 400 && loc) {
+        await r.body?.cancel();
+        const next = new URL(loc, current).toString();
+        if (!isSafeUrl(next)) {
+          return {
+            ok: false,
+            status: r.status,
+            contentType: "",
+            text: "",
+            finalUrl: next,
+            headers: {},
+            error: "redirect target blocked as unsafe URL",
+          };
+        }
+        current = next;
+        continue;
+      }
+      const contentType = r.headers.get("content-type") ?? "";
+      const text =
+        r.ok && contentType.toLowerCase().includes("text/html") ? await r.text() : "";
+      return {
+        ok: r.ok,
+        status: r.status,
+        contentType,
+        text,
+        finalUrl: current,
+        headers: captureHostingHeaders(r.headers),
+      };
+    }
+    return {
+      ok: false,
+      status: 0,
+      contentType: "",
+      text: "",
+      finalUrl: current,
+      headers: {},
+      error: "too many redirects",
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      status: 0,
+      contentType: "",
+      text: "",
+      finalUrl: current,
+      headers: {},
+      error: (e as Error).message,
+    };
+  }
+}
+
+export function parseSharePointFolderListing(
+  html: string,
+  finalUrl: string,
+  folderUrl: string,
+): CdsAnchor[] {
+  let origin: string;
+  let folderHost: string;
+  try {
+    const parsed = new URL(finalUrl || folderUrl);
+    origin = `${parsed.protocol}//${parsed.host}`;
+    folderHost = parsed.hostname.toLowerCase();
+  } catch {
+    return [];
+  }
+  if (!folderHost.endsWith(".sharepoint.com")) return [];
+
+  const refs: string[] = [];
+  const refRe = /"FileRef"\s*:\s*"([^"]+)"/g;
+  let m: RegExpExecArray | null;
+  while ((m = refRe.exec(html)) !== null) {
+    const decoded = m[1].replace(/\\u002f/gi, "/").replace(/\\\//g, "/");
+    refs.push(decoded);
+  }
+  const seen = new Set<string>();
+  const out: CdsAnchor[] = [];
+  for (const fileRef of refs) {
+    const filename = fileRef.split("/").filter(Boolean).pop() ?? "";
+    if (!filename || !DOCUMENT_EXT_RE.test(filename)) continue;
+    if (!CDS_KEYWORDS_RE.test(filename) && !CDS_KEYWORDS_RE.test(fileRef)) continue;
+    const siteMatch = fileRef.match(/^(\/(?:sites|teams)\/[^/]+)/i);
+    const sitePrefix = siteMatch ? siteMatch[1] : "";
+    const dlUrl =
+      `${origin}${sitePrefix}/_layouts/15/download.aspx?SourceUrl=${encodeURIComponent(fileRef)}`;
+    if (seen.has(dlUrl)) continue;
+    seen.add(dlUrl);
+    const year = driveEntryYear(filename);
+    out.push({
+      url: dlUrl,
+      filename,
+      link_text: filename,
+      year,
+      year_source: year ? "filename" : "unknown",
+      kind: "document",
+      is_section_file: isSectionFile(filename),
+      is_test_artifact: TEST_ARTIFACT_RE.test(filename),
+      parent_subpage_url: folderUrl,
+    });
+  }
+  return out;
+}
+
+export async function sharePointFolderDocuments(
+  anchors: CdsAnchor[],
+  fetchPage: typeof fetchTextWithCookies = fetchTextWithCookies,
+): Promise<CdsAnchor[]> {
+  const seen = new Set<string>();
+  const out: CdsAnchor[] = [];
+  for (const a of anchors) {
+    if (!isSharePointFolderUrl(a.url) || seen.has(a.url)) continue;
+    seen.add(a.url);
+    const page = await fetchPage(a.url, SUBPAGE_TIMEOUT_MS);
+    if (!page.ok || !page.text) continue;
+    out.push(...parseSharePointFolderListing(page.text, page.finalUrl, a.url));
+  }
+  return out.slice(0, DRIVE_FOLDER_MAX_FILES);
+}
+
+// Inline HTML CDS detection: pages (or subpages) that publish Section C tables
+// directly in HTML rather than linking a PDF/XLSX (Northeastern, UVA 2025-26).
+const INLINE_HTML_REJECT_RE =
+  /just a moment|cf-mitigated|verify you are human|checking your browser|incapsula incident|access denied|404 not found|page not found|please sign in|login\.microsoftonline/i;
+
+export function extractInlineHtmlCdsYear(html: string, url: string): string | null {
+  const fromUrl = normalizeYear(url);
+  if (fromUrl) return fromUrl;
+  const stripped = html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ");
+  const headSlice = stripped.slice(0, 8000);
+  const direct = normalizeYear(headSlice);
+  if (direct) return direct;
+  const fallMatch = stripped.match(/for\s+(?:the\s+)?fall\s+(20\d{2})\b|\bin\s+fall\s+(20\d{2})\b/i);
+  if (fallMatch) {
+    const start = Number(fallMatch[1] ?? fallMatch[2]);
+    return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+  }
+  return null;
+}
+
+export function isInlineHtmlCdsPage(html: string): boolean {
+  if (!html) return false;
+  const lower = html.toLowerCase();
+  if (INLINE_HTML_REJECT_RE.test(lower.slice(0, 64 * 1024))) return false;
+  if (!lower.includes("<table") || (!lower.includes("<td") && !lower.includes("<th"))) {
+    return false;
+  }
+  const hasC1 = lower.includes("first-time, first-year") || lower.includes("first-time first-year");
+  const hasAdmissionsOrEarly =
+    lower.includes("early decision") ||
+    lower.includes("early action") ||
+    lower.includes("waiting list") ||
+    lower.includes("common data set");
+  if (!hasC1 || !hasAdmissionsOrEarly) return false;
+  // Require numeric count data in table cells so empty section outlines aren't archived.
+  return /<td[^>]*>\s*[\d,]{2,6}\s*<\/td>/i.test(html);
+}
+
+function inlineHtmlCandidate(
+  html: string,
+  pageUrl: string,
+  discoveredVia: "landing" | "subpage",
+  fallbackYear: string | null = null,
+): ResolvedDocument | null {
+  if (!isInlineHtmlCdsPage(html)) return null;
+  const year = extractInlineHtmlCdsYear(html, pageUrl) ?? fallbackYear ?? UNKNOWN_YEAR_SENTINEL;
+  let filename = "index.html";
+  try {
+    const last = decodeURIComponent(new URL(pageUrl).pathname.split("/").filter(Boolean).pop() ?? "");
+    if (last) filename = last;
+  } catch { /* keep fallback */ }
+  return {
+    candidate_kind: "single_document",
+    url: pageUrl,
+    cds_year: year,
+    filename,
+    is_section_file: false,
+    is_test_artifact: false,
+    discovered_via: discoveredVia,
+  };
 }
 
 // A page can name the URL its relative links resolve against with
@@ -1216,6 +1459,7 @@ function anchorToResolvedDocument(
     is_section_file: d.is_section_file,
     is_test_artifact: d.is_test_artifact,
     discovered_via: discoveredVia,
+    ...(d.parent_subpage_url ? { parent_subpage_url: d.parent_subpage_url } : {}),
   };
 }
 
@@ -1249,10 +1493,14 @@ function sectionPackageFromAnchors(
 // storage.ts — kept local here so the resolver can classify direct-file
 // landing responses without pulling storage.ts into resolve.ts's import
 // graph (the storage module depends on the supabase client).
-function extensionFromContentType(contentType: string): "pdf" | "xlsx" | "docx" | null {
+function extensionFromContentType(
+  contentType: string,
+): "pdf" | "xlsx" | "xls" | "xlsm" | "docx" | null {
   const ct = contentType.toLowerCase();
   if (ct.includes("application/pdf")) return "pdf";
   if (ct.includes("officedocument.spreadsheetml.sheet")) return "xlsx";
+  if (ct.includes("ms-excel.sheet.macroenabled")) return "xlsm";
+  if (ct.includes("application/vnd.ms-excel")) return "xls";
   if (ct.includes("officedocument.wordprocessingml.document")) return "docx";
   return null;
 }
@@ -1664,6 +1912,10 @@ async function resolvedOrNoCds(
   if (docs.length > 0) {
     return { kind: "resolved", docs, probe };
   }
+  const inlineDoc = inlineHtmlCandidate(hintHtml, hintUrl, "landing");
+  if (inlineDoc) {
+    return { kind: "resolved", docs: [inlineDoc], probe };
+  }
   return { kind: "no_cds_found", reason, probe };
 }
 
@@ -1849,26 +2101,40 @@ export async function resolveCdsForSchool(
   // Case C: HTML landing page. Extract every CDS-ish document anchor
   // and let pickCandidates decide how many to return.
   const pageAnchors = extractCdsAnchors(landing.text, landing.finalUrl);
-  // A hint that is itself a Drive folder is the operator's own CDS pointer.
-  const hintFolder: CdsAnchor[] = parseDriveFolderUrl(hint)
-    ? [{
-      url: hint,
-      filename: "",
-      link_text: "",
-      year: null,
-      year_source: "unknown",
-      kind: "subpage",
-      is_section_file: false,
-      is_test_artifact: false,
-    }]
-    : [];
-  const driveDocs = await driveFolderDocuments([...pageAnchors, ...hintFolder]);
-  const anchors = [...pageAnchors, ...driveDocs];
+  // A hint that is itself a Drive or SharePoint folder is the operator's own CDS pointer.
+  const hintFolder: CdsAnchor[] =
+    (parseDriveFolderUrl(hint) || isSharePointFolderUrl(hint))
+      ? [{
+        url: hint,
+        filename: "",
+        link_text: "",
+        year: null,
+        year_source: "unknown",
+        kind: "subpage",
+        is_section_file: false,
+        is_test_artifact: false,
+      }]
+      : [];
+  const folderInput = [...pageAnchors, ...hintFolder];
+  const [driveDocs, spDocs] = await Promise.all([
+    driveFolderDocuments(folderInput),
+    sharePointFolderDocuments(folderInput),
+  ]);
+  const anchors = [...pageAnchors, ...driveDocs, ...spDocs];
   const landingDocs = anchors.filter((a) => a.kind === "document");
+
+  const inlineLandingDoc = inlineHtmlCandidate(landing.text, landing.finalUrl, "landing");
 
   if (landingDocs.length > 0) {
     const candidates = pickCandidates(landingDocs, "landing");
     if (candidates === null) {
+      if (inlineLandingDoc) {
+        return {
+          kind: "resolved",
+          docs: [inlineLandingDoc],
+          probe: buildProbe(landingDocs.length),
+        };
+      }
       return {
         kind: "no_cds_found",
         reason: "landing has multiple CDS-ish docs but none carry a year signal (Stage B limitation)",
@@ -1876,6 +2142,13 @@ export async function resolveCdsForSchool(
       };
     }
     if (candidates.length > 0) {
+      if (
+        inlineLandingDoc &&
+        inlineLandingDoc.cds_year !== UNKNOWN_YEAR_SENTINEL &&
+        !candidates.some((c) => c.cds_year === inlineLandingDoc.cds_year && !c.is_section_file && !c.is_test_artifact)
+      ) {
+        candidates.push(inlineLandingDoc);
+      }
       return {
         kind: "resolved",
         docs: candidates,
@@ -1886,7 +2159,7 @@ export async function resolveCdsForSchool(
 
   // Case D: two-hop fallback. Landing has subpage anchors; follow one
   // hop each and collect document candidates from the child pages.
-  const capped = capSubpages(anchors.filter((a) => a.kind === "subpage"));
+  const capped = capSubpages(anchors.filter((a) => a.kind === "subpage" && !isSharePointFolderUrl(a.url)));
   const subpages = capped.kept;
   subpagesDropped = capped.dropped;
   if (subpagesDropped > 0) {
@@ -1909,6 +2182,7 @@ export async function resolveCdsForSchool(
   }
 
   const allSubDocs: CdsAnchor[] = [];
+  const subInlineDocs: ResolvedCandidate[] = [];
   const subResults = await Promise.all(
     subpages.map(async (sub) => {
       const resp = await fetchText(sub.url, SUBPAGE_TIMEOUT_MS);
@@ -1954,16 +2228,33 @@ export async function resolveCdsForSchool(
           is_test_artifact: TEST_ARTIFACT_RE.test(filename),
         }];
       }
-      return [
+      const subAnchors = extractCdsAnchors(resp.text, resp.finalUrl);
+      const [subDriveDocs, subSpDocs] = await Promise.all([
+        driveFolderDocuments(subAnchors),
+        sharePointFolderDocuments(subAnchors),
+      ]);
+      const docs = [
         ...extractSubpageDocuments(resp.text, resp.finalUrl, sub),
-        ...await driveFolderDocuments(extractCdsAnchors(resp.text, resp.finalUrl)),
+        ...subDriveDocs,
+        ...subSpDocs,
       ];
+      if (docs.length === 0) {
+        const subInline = inlineHtmlCandidate(resp.text, resp.finalUrl, "subpage", sub.year);
+        if (subInline) subInlineDocs.push(subInline);
+      }
+      return docs;
     }),
   );
 
   for (const docs of subResults) allSubDocs.push(...docs);
 
   if (allSubDocs.length === 0) {
+    if (inlineLandingDoc) {
+      return { kind: "resolved", docs: [inlineLandingDoc], probe: buildProbe(landingDocs.length) };
+    }
+    if (subInlineDocs.length > 0) {
+      return { kind: "resolved", docs: subInlineDocs, probe: buildProbe(landingDocs.length) };
+    }
     return await resolvedOrNoCds(
       landing.text,
       landing.finalUrl,
@@ -1974,6 +2265,12 @@ export async function resolveCdsForSchool(
 
   const subCandidates = pickCandidates(allSubDocs, "subpage");
   if (subCandidates === null) {
+    if (inlineLandingDoc) {
+      return { kind: "resolved", docs: [inlineLandingDoc], probe: buildProbe(landingDocs.length) };
+    }
+    if (subInlineDocs.length > 0) {
+      return { kind: "resolved", docs: subInlineDocs, probe: buildProbe(landingDocs.length) };
+    }
     return {
       kind: "no_cds_found",
       reason: "two-hop walk found multiple CDS-ish docs but none carry a year signal (Stage B limitation)",
@@ -1981,12 +2278,33 @@ export async function resolveCdsForSchool(
     };
   }
   if (subCandidates.length === 0) {
+    if (inlineLandingDoc) {
+      return { kind: "resolved", docs: [inlineLandingDoc], probe: buildProbe(landingDocs.length) };
+    }
+    if (subInlineDocs.length > 0) {
+      return { kind: "resolved", docs: subInlineDocs, probe: buildProbe(landingDocs.length) };
+    }
     return await resolvedOrNoCds(
       landing.text,
       landing.finalUrl,
       "two-hop walk found no qualifying document candidates",
       buildProbe(landingDocs.length),
     );
+  }
+  for (const subInline of subInlineDocs) {
+    if (
+      subInline.cds_year !== UNKNOWN_YEAR_SENTINEL &&
+      !subCandidates.some((c) => c.cds_year === subInline.cds_year && !c.is_section_file && !c.is_test_artifact)
+    ) {
+      subCandidates.push(subInline);
+    }
+  }
+  if (
+    inlineLandingDoc &&
+    inlineLandingDoc.cds_year !== UNKNOWN_YEAR_SENTINEL &&
+    !subCandidates.some((c) => c.cds_year === inlineLandingDoc.cds_year && !c.is_section_file && !c.is_test_artifact)
+  ) {
+    subCandidates.push(inlineLandingDoc);
   }
   return {
     kind: "resolved",

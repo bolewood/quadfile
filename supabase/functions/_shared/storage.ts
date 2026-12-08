@@ -17,19 +17,27 @@ export function buildSourcePath(
   return `${schoolId}/${cdsYear}/${sha256}.${ext}`;
 }
 
-export function extForContentTypeOnly(contentType: string | null): "pdf" | "xlsx" | "docx" | "html" | null {
+export function extForContentTypeOnly(
+  contentType: string | null,
+): "pdf" | "xlsx" | "xls" | "xlsm" | "docx" | "html" | null {
   const ct = (contentType ?? "").toLowerCase();
   if (ct.includes("application/pdf")) return "pdf";
   if (ct.includes("officedocument.spreadsheetml.sheet")) return "xlsx";
+  if (ct.includes("ms-excel.sheet.macroenabled")) return "xlsm";
+  if (ct.includes("application/vnd.ms-excel")) return "xls";
   if (ct.includes("officedocument.wordprocessingml.document")) return "docx";
   if (ct.includes("text/html")) return "html";
   return null;
 }
 
-export function extForUrl(fallbackUrl: string): "pdf" | "xlsx" | "docx" | "html" | null {
+export function extForUrl(
+  fallbackUrl: string,
+): "pdf" | "xlsx" | "xls" | "xlsm" | "docx" | "html" | null {
   const lower = fallbackUrl.toLowerCase();
   if (lower.endsWith(".pdf") || lower.includes(".pdf?")) return "pdf";
   if (lower.endsWith(".xlsx") || lower.includes(".xlsx?")) return "xlsx";
+  if (lower.endsWith(".xlsm") || lower.includes(".xlsm?")) return "xlsm";
+  if (lower.endsWith(".xls") || lower.includes(".xls?")) return "xls";
   if (lower.endsWith(".docx") || lower.includes(".docx?")) return "docx";
   if (lower.endsWith(".html") || lower.endsWith(".htm") ||
       lower.includes(".html?") || lower.includes(".htm?")) return "html";
@@ -72,7 +80,9 @@ function stripLeadingHtmlNoise(fragment: string): string {
 // openpyxl / python-docx anyway, so a wrong guess is recoverable).
 // HTML sniff runs after binary magic so a ZIP/PDF with a stray "<html"
 // byte sequence still classifies correctly.
-export function sniffBytesForExt(bytes: Uint8Array): "pdf" | "xlsx" | "docx" | "html" | null {
+export function sniffBytesForExt(
+  bytes: Uint8Array,
+): "pdf" | "xlsx" | "xls" | "docx" | "html" | null {
   if (bytes.length < 4) return null;
   // %PDF- → PDF
   if (
@@ -81,13 +91,25 @@ export function sniffBytesForExt(bytes: Uint8Array): "pdf" | "xlsx" | "docx" | "
     bytes[2] === 0x44 &&
     bytes[3] === 0x46
   ) return "pdf";
-  // PK\x03\x04 → ZIP archive (xlsx or docx). Default to xlsx for CDS.
+  // PK\x03\x04 → ZIP archive (xlsx, xlsm, or docx). Default to xlsx for CDS.
   if (
     bytes[0] === 0x50 &&
     bytes[1] === 0x4b &&
     bytes[2] === 0x03 &&
     bytes[3] === 0x04
   ) return "xlsx";
+  // D0 CF 11 E0 A1 B1 1A E1 → OLE2 compound binary (.xls / .doc / .ppt).
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1
+  ) return "xls";
   // HTML text sniff: decode the first 512 bytes as ASCII-ish UTF-8
   // fragment and check for an html-ish token at the start of the
   // document. Case-insensitive. Tolerates leading whitespace / BOM.
@@ -114,14 +136,36 @@ export function extForResponse(
   contentType: string | null,
   finalUrl: string,
   bytes: Uint8Array,
-): "pdf" | "xlsx" | "docx" | "html" | null {
+): "pdf" | "xlsx" | "xls" | "xlsm" | "docx" | "html" | null {
   const fromBytes = sniffBytesForExt(bytes);
   const fromCt = extForContentTypeOnly(contentType);
   const fromUrl = extForUrl(finalUrl);
 
-  // WAF / auth challenges commonly return an HTML page at a URL ending in
-  // .pdf. Bytes are authoritative; do not archive those pages as PDFs.
-  if (fromBytes === "html" && (fromCt !== "html" || fromUrl !== "html")) {
+  // WAF / auth challenges commonly return an HTML page at a binary URL
+  // (.pdf / .xlsx / .docx). Reject HTML masquerading behind a binary
+  // extension or non-HTML Content-Type, while allowing legitimate inline
+  // HTML CDS pages at extensionless or .html/.htm URLs with text/html.
+  if (
+    fromBytes === "html" &&
+    (fromCt !== "html" || (fromUrl !== null && fromUrl !== "html"))
+  ) {
+    return null;
+  }
+
+  // Legacy OLE2 signature is shared by .xls and .doc; only accept as xls
+  // when URL/Content-Type does not point to a Word doc and at least one
+  // signal (URL or Excel MIME) supports .xls.
+  if (fromBytes === "xls") {
+    const ct = (contentType ?? "").toLowerCase();
+    const lowerUrl = finalUrl.toLowerCase();
+    if (
+      lowerUrl.endsWith(".doc") ||
+      lowerUrl.includes(".doc?") ||
+      ct.includes("msword")
+    ) {
+      return null;
+    }
+    if (fromUrl === "xls" || fromCt === "xls") return "xls";
     return null;
   }
 
@@ -130,6 +174,10 @@ export function extForResponse(
   // incomplete sources as canonical CDS.
   if (fromBytes === "pdf" && isTruncatedWaybackPdf(finalUrl, bytes)) {
     return null;
+  }
+
+  if (fromBytes === "xlsx" && (fromUrl === "xlsm" || fromCt === "xlsm")) {
+    return "xlsm";
   }
 
   if (fromBytes) return fromBytes;
@@ -170,6 +218,10 @@ export function normalizedContentType(ext: string): string {
       return "application/pdf";
     case "xlsx":
       return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    case "xlsm":
+      return "application/vnd.ms-excel.sheet.macroEnabled.12";
+    case "xls":
+      return "application/vnd.ms-excel";
     case "docx":
       return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     case "html":

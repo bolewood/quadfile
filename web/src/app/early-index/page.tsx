@@ -2,8 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CiteThisTable, EarlyIndexExplorer } from "@/components/EarlyIndexExplorer";
 import { ISSUE_651_URL, loadEarlyIndex } from "@/lib/early-index-data";
-import { earlyIndexNoteId, earlyIndexRowNotes } from "@/lib/early-index-notes";
-import { EARLY_INDEX_CITATION, EARLY_INDEX_CSV_FILENAME, EARLY_INDEX_CSV_PATH } from "@/lib/early-index-csv";
+import {
+  EARLY_INDEX_2025_26_CSV_PATH,
+  EARLY_INDEX_CITATION,
+  EARLY_INDEX_CSV_FILENAME,
+  EARLY_INDEX_CSV_PATH,
+} from "@/lib/early-index-csv";
 import { DATA_LICENSE_NAME, DATA_LICENSE_URL } from "@/lib/data-license";
 import {
   EARLY_INDEX_PATH,
@@ -121,7 +125,6 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
 export default async function EarlyIndexPage() {
   const data = await loadEarlyIndex();
   const schools = allEarlyRoundSchools();
-  const notes = earlyIndexRowNotes(data.rows);
   const pageUrl = `${SITE_ORIGIN}${EARLY_INDEX_PATH}`;
   const jsonLd = {
     "@context": "https://schema.org",
@@ -134,6 +137,11 @@ export default async function EarlyIndexPage() {
     creator: { "@type": "Organization", name: "Quadfile", url: SITE_ORIGIN },
     distribution: [
       { "@type": "DataDownload", encodingFormat: "text/csv", contentUrl: `${SITE_ORIGIN}${EARLY_INDEX_CSV_PATH}` },
+      {
+        "@type": "DataDownload",
+        encodingFormat: "text/csv",
+        contentUrl: `${SITE_ORIGIN}${EARLY_INDEX_2025_26_CSV_PATH}`,
+      },
     ],
   };
 
@@ -184,23 +192,7 @@ export default async function EarlyIndexPage() {
             </p>
           </div>
         ) : (
-          <>
-            <EarlyIndexExplorer rows={data.rows} />
-            {notes.length ? (
-              <section className="ei-notes" aria-labelledby="row-notes">
-                <h3 id="row-notes" className="meta">
-                  Index row notes
-                </h3>
-                <ol>
-                  {notes.map((note) => (
-                    <li key={note.schoolId} id={earlyIndexNoteId(note.schoolId)} value={note.number}>
-                      <a href={`#school-${note.schoolId}`}>{note.name}</a>: {note.note}
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            ) : null}
-          </>
+          <EarlyIndexExplorer rows={data.rows} rows2025_26={data.rows2025_26} />
         )}
       </section>
 
@@ -208,21 +200,38 @@ export default async function EarlyIndexPage() {
         <h3 id="caveats">Read this before quoting a number</h3>
         <ol>
           <li>
-            <strong>Pool composition.</strong> Early pools include recruited athletes, legacies and QuestBridge
-            matches, so the ratio overstates the boost any single unhooked applicant gets.
+            <strong>Pool composition.</strong> Early pools include recruited athletes, legacies and QuestBridge matches,
+            so the ratio overstates the boost any single unhooked applicant gets.
           </li>
           <li>
-            <strong>Schools with both ED and EA.</strong> At Northeastern, Tulane, Villanova and UChicago, the non-ED
-            pool mixes Early Action and regular applicants, so the ratio compares early decision with everyone else,
-            not with regular decision alone.
+            <strong>Schools with both ED and EA.</strong> Where a school offers both Early Decision and Early Action
+            (such as Babson, Colorado College, Northeastern, Tulane and Villanova), Early Action applicants sit inside the
+            non-ED pool, which can pull the Early Index up or down depending on how selective EA is relative to Regular
+            Decision.
           </li>
           <li>
-            <strong>Mixed report years.</strong> Each row uses the school’s newest usable Common Data Set, and
-            that year differs by school. It is shown on every row.
+            <strong>Waitlist admits in C1.</strong> Section C1 counts students admitted off the waitlist alongside
+            Regular Decision admits, lifting the non-ED admit rate slightly and pulling the Early Index down.
           </li>
           <li>
-            <strong>Held out, not guessed.</strong> Rows with missing or suspect early decision counts are listed
-            below instead of ranked.
+            <strong>C21 cohort labels.</strong> The 2025–26 Common Data Set template printed "Fall 2024 entering class"
+            above C21 while C1 reported Fall 2025. We cross-check C21 against each school’s prior report to confirm the
+            cohort changed; when no prior C21 exists to verify against (marked Cohort unverified), the row stays ranked
+            with a note rather than dropped.
+          </li>
+          <li>
+            <strong>Alternate-start programs.</strong> Some colleges route early admits into spring or off-campus entry
+            cohorts (such as Middlebury’s February intake, Northeastern’s N.U.in and Tulane’s Spring Scholars) and do not
+            count those offers identically across C1 and C21.
+          </li>
+          <li>
+            <strong>Multiples below 1.0×.</strong> An Early Index under 1.0× means the early decision pool had a lower
+            overall admit rate than non-ED rounds (from applicant mix or deferrals), not a penalty for applying early.
+          </li>
+          <li>
+            <strong>Mixed report years and holdouts.</strong> "Latest available" uses each school’s newest usable
+            Common Data Set, while "2025–26 only" limits the table to that cycle. Rows with missing or contradictory early
+            decision counts are held out below instead of guessed.
           </li>
         </ol>
       </section>

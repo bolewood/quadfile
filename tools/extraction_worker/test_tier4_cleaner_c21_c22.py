@@ -437,6 +437,38 @@ Trimester calendar system: An academic year consisting of 3 terms of about 15 we
         self.assertNotIn("C.2111", values)
         self.assertEqual(values["C.2101"]["value"], "Yes")
 
+    def test_barnard_2024_question_code_c21_and_lafayette_c22_inline_no(self):
+        # Barnard 2024-25 PDF prints C2101/C2106/C2107 grid rows without a C21 heading.
+        barnard_text = """
+C2101 Does your institution offer an early decision plan for first-time, first-year applicants for fall enrollment? Y
+C2106 Number of early decision applications received by your institution 1694
+C2107 Number of applicants admitted under early decision plan 434
+C2201 Do you have a nonbinding early action plan? N
+"""
+        b_vals = clean("", supplemental_text=barnard_text, schema=SchemaIndex(Path("schemas/cds_schema_2024_25.json")))
+        # Also via c21_counts_from_text_layer directly (Poppler/layout text fallback).
+        from tier4_cleaner import c21_counts_from_text_layer
+        b_c21 = c21_counts_from_text_layer(barnard_text, SchemaIndex(Path("schemas/cds_schema_2024_25.json")))
+        self.assertEqual((b_c21["C.2106"]["value"], b_c21["C.2107"]["value"]), ("1694", "434"))
+        self.assertEqual(b_vals.get("C.2101", {}).get("value"), "Yes")
+
+        # Lafayette 2026-27 puts "No" inline at the end of the wrapped C22 line;
+        # layout supplemental text must override a misleading Yes or No prompt read.
+        bad_md = """
+## C22 Early action
+Yes or No
+Yes
+"""
+        lafayette_layout = """
+C22 Early action
+Yes or No
+Do you have a nonbinding early action plan whereby students are notified of an admission
+decision well in advance of the regular notification date but do not have to commit to attending                                   No
+your college?
+"""
+        l_vals = clean(bad_md, supplemental_text=lafayette_layout, canonical_year="2025-26")
+        self.assertEqual(l_vals["C.2201"]["value"], "No")
+
 
 if __name__ == "__main__":
     unittest.main()

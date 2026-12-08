@@ -411,16 +411,23 @@ describe("early-round routes", () => {
   it("shows the Early Index strip for a ranked school", async () => {
     mocks.earlyIndexRowFor.mockResolvedValue({
       kind: "ranked",
-      total: 39,
+      total: 44,
       row: {
         rank: 2,
         schoolId: "dartmouth",
+        planType: "ED I only",
+        qbInC21: "undisclosed",
+        c21CohortStatus: "confirmed",
         earlyIndex: 5.73,
+        ppGap: 17.85,
+        oddsRatio: 7.04,
         edRate: 768 / 3552,
         nonEdRate: 931 / 24678,
         edShare: 768 / 1699,
+        edShareOfClass: { share: (768 * 0.95) / 1200, basis: "estimated", count: Math.round(768 * 0.95) },
         applied: 28230,
         admitted: 1699,
+        enrolledFirstYear: 1200,
         edApplicants: 3552,
         edAdmitted: 768,
         cdsYear: "2025-26",
@@ -428,9 +435,45 @@ describe("early-round routes", () => {
     });
     const markup = await html(EarlyDecisionPage(params("dartmouth")));
     expect(markup).toContain("5.7×");
+    expect(markup).toContain("+17.9 pp gap");
+    expect(markup).toContain("7.04× odds");
+    expect(markup).toContain("ED share of class");
+    expect(markup).toContain("~60.8%");
     expect(markup).toContain("21.6%");
     expect(markup).toContain("24,678");
+    expect(markup).toContain("(ED I only)");
+    expect(markup).not.toContain("Cohort unverified");
     expect(markup).toContain("/early-index#school-dartmouth");
+  });
+
+  it("shows Cohort unverified on the Early Index strip when C21 cohort is unverified", async () => {
+    mocks.earlyIndexRowFor.mockResolvedValue({
+      kind: "ranked",
+      total: 44,
+      row: {
+        rank: 15,
+        schoolId: "tufts",
+        planType: "ED I+II",
+        qbInC21: "undisclosed",
+        c21CohortStatus: "unverified",
+        earlyIndex: 2.5,
+        ppGap: 13.5,
+        oddsRatio: 2.94,
+        edRate: 900 / 4000,
+        nonEdRate: 2700 / 30000,
+        edShare: 900 / 3600,
+        edShareOfClass: { share: (900 * 0.95) / 1650, basis: "estimated", count: 855 },
+        applied: 34000,
+        admitted: 3600,
+        enrolledFirstYear: 1650,
+        edApplicants: 4000,
+        edAdmitted: 900,
+        cdsYear: "2025-26",
+      },
+    });
+    const markup = await html(EarlyDecisionPage(params("tufts")));
+    expect(markup).toContain("Cohort unverified");
+    expect(markup).toContain("(ED I+II)");
   });
 });
 

@@ -1,4 +1,4 @@
-pypdf>=6.0
+pypdf==6.10.0
 # Fallback page-text reader when pypdf cannot parse a page's fonts
 # (pdf_text.py). Also pulled in by Docling; pinned to the locked version.
 pypdfium2==5.15.1

@@ -5,9 +5,15 @@
 // components receive the few fields they render as props.
 
 import store from "../data/early-rounds.json";
+import { saneEnrolledFirstYear } from "./admission-strategy";
 
 export type EarlyRouteKind = "early-decision" | "early-action";
 export type EarlyPlanCode = "ED" | "ED_I_II" | "ED_EA" | "EA" | "REA" | "SCEA";
+export type PlanType = "ED I only" | "ED I+II" | "ED+EA" | "ED I+II+EA";
+export type QbInC21 = "included" | "excluded" | "undisclosed";
+export type C21CohortStatus = "confirmed" | "label_typo_verified" | "unverified";
+export type C21EdEnrolled = { year: string; count: number; source_url: string };
+export type EdShareOfClass = { share: number; count: number; basis: "exact" | "estimated" };
 export type SourceType = "Newsroom" | "Admissions office" | "Student paper";
 
 export type Dec2025Status =
@@ -65,6 +71,8 @@ export type EarlyRoundSchool = {
   route_kind: EarlyRouteKind;
   early_plan_code: EarlyPlanCode;
   early_plan_label: string;
+  plan_type: PlanType | null;
+  qb_in_c21: QbInC21 | null;
   plan_change_2026_27: string | null;
   /** Fall entry of the first binding-ED class, when no CDS year can report the round yet. */
   ed_first_entry_fall: number | null;
@@ -73,6 +81,8 @@ export type EarlyRoundSchool = {
   watcher: { newsroom_url: string | null; student_paper_url: string | null };
   index_audit: {
     ea_in_non_ed_pool: boolean;
+    c21_cohort_status: C21CohortStatus | null;
+    c21_ed_enrolled: C21EdEnrolled | null;
     audit_note: string | null;
     holdout_reason: string | null;
     verified_date: string | null;
@@ -180,12 +190,21 @@ export type EarlyIndexInput = {
 
 export type EarlyIndexMetrics = {
   earlyIndex: number | null;
+  ppGap: number | null;
+  oddsRatio: number | null;
   edRate: number | null;
   nonEdRate: number | null;
   edShare: number | null;
 };
 
-const EMPTY_METRICS: EarlyIndexMetrics = { earlyIndex: null, edRate: null, nonEdRate: null, edShare: null };
+const EMPTY_METRICS: EarlyIndexMetrics = {
+  earlyIndex: null,
+  ppGap: null,
+  oddsRatio: null,
+  edRate: null,
+  nonEdRate: null,
+  edShare: null,
+};
 
 function positive(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -213,11 +232,62 @@ export function computeEarlyIndexMetrics({
   if (nonEdApplied <= 0 || nonEdAdmitted < 0 || nonEdAdmitted > nonEdApplied) return EMPTY_METRICS;
   const edRate = edAdmitted / edApplicants;
   const nonEdRate = nonEdAdmitted / nonEdApplied;
+  const ppGap = (edRate - nonEdRate) * 100;
+  const oddsRatio =
+    edRate < 1 && nonEdRate > 0 && nonEdRate < 1
+      ? (edRate / (1 - edRate)) / (nonEdRate / (1 - nonEdRate))
+      : null;
   return {
     edRate,
     nonEdRate,
     edShare: edAdmitted / admitted,
     earlyIndex: nonEdRate > 0 ? edRate / nonEdRate : null,
+    ppGap,
+    oddsRatio,
+  };
+}
+
+/**
+ * ED share of the enrolled first-year class: uses exact C21 ED-enrolled count
+ * when reported for `cdsYear` (e.g. Rice 629 / 1,263 = 49.8%), otherwise
+ * estimates as ED admits * 0.95 yield over sane first-year enrollment.
+ */
+export function computeEdShareOfClass({
+  cdsYear,
+  applied,
+  admitted,
+  enrolledFirstYear,
+  edAdmitted,
+  exactEdEnrolled,
+}: {
+  cdsYear: string | null | undefined;
+  applied: number | null | undefined;
+  admitted: number | null | undefined;
+  enrolledFirstYear: number | null | undefined;
+  edAdmitted: number | null | undefined;
+  exactEdEnrolled: C21EdEnrolled | null | undefined;
+}): EdShareOfClass | null {
+  const saneEnrolled = saneEnrolledFirstYear(enrolledFirstYear ?? null, admitted ?? null, applied ?? null);
+  if (saneEnrolled == null) return null;
+  if (
+    exactEdEnrolled &&
+    cdsYear &&
+    exactEdEnrolled.year === cdsYear &&
+    exactEdEnrolled.count > 0 &&
+    exactEdEnrolled.count <= saneEnrolled
+  ) {
+    return {
+      share: exactEdEnrolled.count / saneEnrolled,
+      count: exactEdEnrolled.count,
+      basis: "exact",
+    };
+  }
+  if (!positive(edAdmitted) || edAdmitted > saneEnrolled * 1.15) return null;
+  const estimatedCount = edAdmitted * 0.95;
+  return {
+    share: Math.min(1, estimatedCount / saneEnrolled),
+    count: Math.round(estimatedCount),
+    basis: "estimated",
   };
 }
 

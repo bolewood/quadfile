@@ -31,7 +31,7 @@ RATE_TOLERANCE = 1e-4
 
 # Statuses that publish a figure, so they must cite the school's own page.
 SOURCED_STATUSES = {
-    "dec_2025": ("Full figures", "Partial figures", "Rate only"),
+    "dec_2025": ("Full figures", "Partial figures", "Rate only", "Combined rounds only"),
     "dec_2026": ("Released", "Partial"),
 }
 
@@ -140,10 +140,24 @@ def validate(data: Any, aliases: set[str] | None = None) -> list[str]:
         if sid in aliases:
             errors.append(f"{sid}: is an alias slug; use the canonical school_id")
         code, route = school["early_plan_code"], school["route_kind"]
+        plan_type = school.get("plan_type")
         if code in EA_ONLY_CODES and route != "early-action":
             errors.append(f"{sid}: {code}-only schools must use route_kind early-action")
         if code in ED_CODES and route != "early-decision":
             errors.append(f"{sid}: binding ED schools must use route_kind early-decision")
+        if route == "early-action" and plan_type is not None:
+            errors.append(f"{sid}: early-action schools must have plan_type null")
+        if route == "early-decision":
+            if plan_type is None:
+                errors.append(f"{sid}: binding ED schools must set plan_type")
+            elif plan_type == "ED I only" and code != "ED":
+                errors.append(f"{sid}: plan_type 'ED I only' requires early_plan_code 'ED'")
+            elif plan_type == "ED I+II" and (code != "ED_I_II" or school["index_audit"]["ea_in_non_ed_pool"]):
+                errors.append(f"{sid}: plan_type 'ED I+II' conflicts with early_plan_code/ea_in_non_ed_pool")
+            elif code == "ED_EA" and plan_type not in ("ED+EA", "ED I+II+EA"):
+                errors.append(f"{sid}: early_plan_code 'ED_EA' requires plan_type 'ED+EA' or 'ED I+II+EA'")
+        if route == "early-action" and school.get("qb_in_c21") is not None:
+            errors.append(f"{sid}: early-action schools must have qb_in_c21 null")
         if school["index_audit"]["ea_in_non_ed_pool"] and code != "ED_EA":
             errors.append(f"{sid}: ea_in_non_ed_pool is set but the plan is not ED_EA")
         errors.extend(check_round(sid, "dec_2025", school["dec_2025"]))

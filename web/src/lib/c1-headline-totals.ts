@@ -152,20 +152,45 @@ export function fieldText(values: Record<string, FieldValue>, id: string): strin
 
 function sumPresent(
   values: Record<string, FieldValue>,
-  ids: string[],
-): { sum: number; max: number; count: number } | null {
+  spec: HeadlineSpec,
+): { sum: number; max: number; count: number; bothSexesPositive: boolean } | null {
+  const present: Record<string, number> = {};
+  for (const id of spec.gender) {
+    const n = fieldNumber(values, id);
+    if (n != null) present[id] = n;
+  }
+  const presentIds = Object.keys(present);
+  if (presentIds.length === 0) return null;
+
+  let bothSexesPositive = false;
+  let excludedExtra = new Set<string>();
+  if (spec.sexes) {
+    const menPresent = spec.sexes.men.some((id) => present[id] != null);
+    const womenPresent = spec.sexes.women.some((id) => present[id] != null);
+    const menSum = spec.sexes.men.reduce((acc, id) => acc + (present[id] ?? 0), 0);
+    const womenSum = spec.sexes.women.reduce((acc, id) => acc + (present[id] ?? 0), 0);
+    bothSexesPositive = menPresent && womenPresent && menSum > 0 && womenSum > 0;
+    const binarySum = menSum + womenSum;
+    if (bothSexesPositive && binarySum >= 20) {
+      const known = new Set([...spec.sexes.men, ...spec.sexes.women]);
+      excludedExtra = new Set(
+        presentIds.filter((id) => !known.has(id) && Math.abs(present[id] - binarySum) <= 1),
+      );
+    }
+  }
+
   let sum = 0;
   let max = -Infinity;
   let count = 0;
-  for (const id of ids) {
-    const n = fieldNumber(values, id);
-    if (n == null) continue;
+  for (const id of presentIds) {
+    if (excludedExtra.has(id)) continue;
+    const n = present[id];
     sum += n;
     if (n > max) max = n;
     count += 1;
   }
   if (count === 0) return null;
-  return { sum, max, count };
+  return { sum, max, count, bothSexesPositive };
 }
 
 /**
@@ -202,7 +227,7 @@ function preferCoherentTotal(
   values: Record<string, FieldValue>,
   spec: HeadlineSpec,
 ): number | null {
-  const gender = sumPresent(values, spec.gender);
+  const gender = sumPresent(values, spec);
   const total = fieldNumber(values, spec.total);
   // What stands in for a missing or impossible total: the printed Total row
   // by sex when there is one, otherwise the sum of the rows by sex.
@@ -213,6 +238,17 @@ function preferCoherentTotal(
   }
 
   if (gender && total != null && total < gender.max) {
+    return fallback;
+  }
+
+  if (
+    gender &&
+    total != null &&
+    gender.bothSexesPositive &&
+    gender.sum > 0 &&
+    total >= 1.85 * gender.sum &&
+    total <= 2.15 * gender.sum
+  ) {
     return fallback;
   }
 
@@ -246,6 +282,17 @@ function preferCoherentTotal(
     if (total != null && inState != null && total === inState && gender.sum > total + 1) {
       return fallback;
     }
+    // Truncated synthesized total (e.g. Columbia 2025-26 omitting unknown sex):
+    // at least 2 residency breakdowns corroborate the complete gender sum.
+    const resParts = [inState, outOfState, nonresidents, unknown].filter(
+      (v): v is number => v != null,
+    );
+    if (total != null && resParts.length >= 2) {
+      const resPartsSum = resParts.reduce((acc, v) => acc + v, 0);
+      if (Math.abs(resPartsSum - gender.sum) <= 1 && total < resPartsSum) {
+        return fallback;
+      }
+    }
   }
 
   if (total != null && total > 0) return total;
@@ -253,6 +300,7 @@ function preferCoherentTotal(
     return null;
   }
   if (fallback != null) return fallback;
+  if (total === 0) return null;
   return total;
 }
 
@@ -507,7 +555,7 @@ function usesPublishedTotal(values: Record<string, FieldValue>, spec: HeadlineSp
   const published = fieldNumber(values, spec.total);
   if (published != null && published > 0 && chosen === published) return true;
   // The printed Total row by sex is also the school's own total.
-  const bySex = printedBySexTotal(values, spec, sumPresent(values, spec.gender));
+  const bySex = printedBySexTotal(values, spec, sumPresent(values, spec));
   return bySex != null && chosen === bySex;
 }
 

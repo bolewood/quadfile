@@ -525,6 +525,48 @@ class Tier1ExtractTests(unittest.TestCase):
         self.assertNotIn("C.913", result["values"])
         self.assertEqual(result["stats"]["academic_profile_fields_recovered"], 5)
 
+    def test_restore_incoherent_c1_totals_handles_double_count_and_truncated_synthesis(self):
+        from extract import _restore_incoherent_c1_totals
+
+        schema = _schema_2025_c1()
+        qnum_to_field = {f["question_number"]: f for f in schema["fields"]}
+
+        # Double-counted total (~2x clean gender sum, with duplicate third slot excluded).
+        hope_like = {
+            "C.101": {"value": "2150", "source": "tier1_xlsx"},
+            "C.102": {"value": "3000", "source": "tier1_xlsx"},
+            "C.103": {"value": "5150", "source": "tier1_xlsx"},
+            "C.116": {"value": "10300", "source": "tier1_xlsx"},
+        }
+        self.assertEqual(_restore_incoherent_c1_totals(hope_like, qnum_to_field), 1)
+        self.assertEqual(hope_like["C.116"]["value"], "5150")
+
+        # Truncated C.116 (59588) vs residency parts == gender sum (59611).
+        columbia_like = {
+            "C.101": {"value": "27118", "source": "tier1_xlsx"},
+            "C.102": {"value": "32470", "source": "tier1_xlsx"},
+            "C.103": {"value": "23", "source": "tier1_xlsx"},
+            "C.116": {"value": "59588", "source": "tier1_xlsx"},
+            "C.119": {"value": "8882", "source": "tier1_xlsx"},
+            "C.122": {"value": "35349", "source": "tier1_xlsx"},
+            "C.125": {"value": "15380", "source": "tier1_xlsx"},
+        }
+        self.assertEqual(_restore_incoherent_c1_totals(columbia_like, qnum_to_field), 1)
+        self.assertEqual(columbia_like["C.116"]["value"], "59611")
+
+        # Genuine residency total matching residency sum (11732 != 11738) is preserved.
+        oberlin_like = {
+            "C.101": {"value": "5400", "source": "tier1_xlsx"},
+            "C.102": {"value": "6317", "source": "tier1_xlsx"},
+            "C.103": {"value": "21", "source": "tier1_xlsx"},
+            "C.116": {"value": "11732", "source": "tier1_xlsx"},
+            "C.119": {"value": "793", "source": "tier1_xlsx"},
+            "C.122": {"value": "6924", "source": "tier1_xlsx"},
+            "C.125": {"value": "4015", "source": "tier1_xlsx"},
+        }
+        self.assertEqual(_restore_incoherent_c1_totals(oberlin_like, qnum_to_field), 0)
+        self.assertEqual(oberlin_like["C.116"]["value"], "11732")
+
 
 if __name__ == "__main__":
     unittest.main()

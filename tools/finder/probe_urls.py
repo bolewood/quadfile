@@ -1149,7 +1149,8 @@ def brave_cds_candidates(
         elif domain and not host_belongs_to_domain(link, domain):
             continue
         seen.add(link)
-        if link.lower().endswith(".pdf"):
+        lower_path = link.lower().split("?", 1)[0].split("#", 1)[0]
+        if lower_path.endswith((".pdf", ".xlsx", ".xls", ".xlsm")):
             documents.append(link)
             continue
         if "common data set" in desc.lower() or "common data set" in title.lower():

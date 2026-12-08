@@ -63,3 +63,39 @@ Deno.test("isTruncatedWaybackPdf: school-hosted prefix without EOF is not flagge
     false,
   );
 });
+
+Deno.test("extForResponse: accepts extensionless inline HTML pages with text/html", () => {
+  const bytes = new TextEncoder().encode(
+    "<!DOCTYPE html><html><h1>Common Data Set 2025-26</h1><table><tr><td>1910</td></tr></table></html>",
+  );
+  assertEquals(
+    extForResponse("text/html; charset=UTF-8", "https://uds.example.edu/common-data-set/", bytes),
+    "html",
+  );
+  // Still rejects HTML behind binary Content-Type or binary extension.
+  assertEquals(
+    extForResponse("application/pdf", "https://uds.example.edu/common-data-set/", bytes),
+    null,
+  );
+  assertEquals(
+    extForResponse("text/html; charset=UTF-8", "https://uds.example.edu/cds.xlsx", bytes),
+    null,
+  );
+});
+
+Deno.test("extForResponse: recognizes .xlsm and OLE2 .xls workbooks without accepting .doc", () => {
+  const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+  assertEquals(
+    extForResponse("application/vnd.ms-excel.sheet.macroEnabled.12", "https://e.edu/cds.xlsm", zipBytes),
+    "xlsm",
+  );
+  const ole2 = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  assertEquals(
+    extForResponse("application/vnd.ms-excel", "https://e.edu/cds.xls", ole2),
+    "xls",
+  );
+  assertEquals(
+    extForResponse("application/msword", "https://e.edu/cds.doc", ole2),
+    null,
+  );
+});

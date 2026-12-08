@@ -14,6 +14,8 @@
       "route_kind": "early-action",
       "early_plan_code": "EA",
       "early_plan_label": "Early Action",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -53,6 +55,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -69,6 +73,8 @@
       "route_kind": "early-action",
       "early_plan_code": "SCEA",
       "early_plan_label": "Single-Choice Early Action",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -108,6 +114,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -124,6 +132,8 @@
       "route_kind": "early-action",
       "early_plan_code": "REA",
       "early_plan_label": "Restrictive Early Action",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -163,6 +173,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -179,6 +191,8 @@
       "route_kind": "early-action",
       "early_plan_code": "SCEA",
       "early_plan_label": "Single-Choice Early Action",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -218,6 +232,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -234,6 +250,8 @@
       "route_kind": "early-action",
       "early_plan_code": "REA",
       "early_plan_label": "Restrictive Early Action",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -273,6 +291,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -289,6 +309,8 @@
       "route_kind": "early-action",
       "early_plan_code": "REA",
       "early_plan_label": "Restrictive Early Action",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -328,6 +350,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -344,6 +368,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -383,6 +409,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": "2026-12-08",
@@ -399,6 +427,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -438,6 +468,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -454,6 +486,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -493,6 +527,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -509,6 +545,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -548,6 +586,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -564,6 +604,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_EA",
       "early_plan_label": "Early Decision I + Early Action",
+      "plan_type": "ED I+II+EA",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -603,7 +645,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": true,
-        "audit_note": "UChicago also runs Early Action, which sits in the non-ED pool.",
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
+        "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
         "verified_cds_year": null
@@ -619,6 +663,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -658,6 +704,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -674,6 +722,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -713,6 +763,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": "2026-12-08",
@@ -729,6 +781,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -768,6 +822,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": "2026-12-08",
@@ -784,6 +840,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -823,6 +881,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "label_typo_verified",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -839,6 +899,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -878,6 +940,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": "2026-12-08",
@@ -894,6 +958,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -933,6 +999,12 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": {
+          "year": "2025-26",
+          "count": 629,
+          "source_url": "https://ideas.rice.edu/wp-content/uploads/2026/10/CDS_2025-26_WEBSITE_Updated_10-7-2026.pdf"
+        },
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -949,6 +1021,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -988,6 +1062,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1004,6 +1080,8 @@
       "route_kind": "early-action",
       "early_plan_code": "REA",
       "early_plan_label": "Restrictive Early Action",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1043,6 +1121,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1059,6 +1139,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_EA",
       "early_plan_label": "Early Decision I and II, plus Early Action (new)",
+      "plan_type": "ED I+II+EA",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": "WashU added a nonbinding Early Action round alongside Early Decision I and II this cycle.",
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1098,6 +1180,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1114,6 +1198,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1153,6 +1239,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1169,6 +1257,8 @@
       "route_kind": "early-action",
       "early_plan_code": "EA",
       "early_plan_label": "Early Action",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1208,6 +1298,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1224,6 +1316,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED+EA",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1263,6 +1357,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": "2026-12-08",
@@ -1279,6 +1375,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED+EA",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": 2026,
       "dec_2025": {
@@ -1318,6 +1416,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": "Michigan's binding Early Decision began with applicants for fall 2026, so no Common Data Set year reports it yet.",
         "holdout_reason": null,
         "verified_date": null,
@@ -1334,6 +1434,8 @@
       "route_kind": "early-action",
       "early_plan_code": "EA",
       "early_plan_label": "Early Action (NC residents)",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1373,6 +1475,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1389,6 +1493,8 @@
       "route_kind": "early-action",
       "early_plan_code": "EA",
       "early_plan_label": "Early Action 1 (GA residents)",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1428,6 +1534,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1444,6 +1552,8 @@
       "route_kind": "early-action",
       "early_plan_code": "EA",
       "early_plan_label": "Early Action",
+      "plan_type": null,
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1483,6 +1593,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1499,6 +1611,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_EA",
       "early_plan_label": "Early Decision (new) and Early Action",
+      "plan_type": "ED+EA",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": "USC added binding Early Decision alongside its Early Action round this cycle. Last year's figure below is Early Action only.",
       "ed_first_entry_fall": 2027,
       "dec_2025": {
@@ -1538,6 +1652,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1554,6 +1670,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1593,7 +1711,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
-        "audit_note": "ED I and ED II are combined in C21.",
+        "c21_cohort_status": "unverified",
+        "c21_ed_enrolled": null,
+        "audit_note": "The 2025–26 C21 block prints \"Fall 202\" and the 2024–25 C21 block is blank, so the cohort cannot be verified across years.",
         "holdout_reason": null,
         "verified_date": "2026-12-08",
         "verified_cds_year": "2025-26"
@@ -1609,6 +1729,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1648,6 +1770,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1664,6 +1788,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1703,6 +1829,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1719,6 +1847,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1758,6 +1888,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1774,6 +1906,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I (rolling)",
+      "plan_type": "ED I+II+EA",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1813,6 +1947,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1829,6 +1965,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_EA",
       "early_plan_label": "Early Decision I and II, plus Early Action",
+      "plan_type": "ED I+II+EA",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1868,7 +2006,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": true,
-        "audit_note": "Northeastern's latest published Common Data Set is 2024–25 (checked 2026-12-08). Its ED count combines ED I and ED II. Northeastern also runs non-restrictive Early Action, so EA applicants sit in the non-ED denominator. The CDS does not say whether N.U.in or spring-start admits are counted in C1.",
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
+        "audit_note": "Row uses Northeastern’s archived 2024–25 Common Data Set; Northeastern’s 2025–26 CDS web page reports Fall 2025 figures (pending manual archive). The CDS does not say whether N.U.in or spring-start admits are counted in C1.",
         "holdout_reason": null,
         "verified_date": "2026-12-08",
         "verified_cds_year": "2024-25"
@@ -1884,6 +2024,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_EA",
       "early_plan_label": "Early Decision I + Early Action",
+      "plan_type": "ED I+II+EA",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -1923,7 +2065,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": true,
-        "audit_note": "ED I and ED II are combined in C21. Tulane also runs a large non-restrictive Early Action round, so EA applicants sit in the non-ED denominator.",
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
+        "audit_note": null,
         "holdout_reason": null,
         "verified_date": "2026-12-08",
         "verified_cds_year": "2025-26"
@@ -1939,6 +2083,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED+EA",
+      "qb_in_c21": null,
       "plan_change_2026_27": "Florida added binding Early Decision for the first time this cycle (October 15, 2026 deadline), so there is no prior-year early decision figure to compare against.",
       "ed_first_entry_fall": 2027,
       "dec_2025": {
@@ -1978,6 +2124,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -1994,6 +2142,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED+EA",
+      "qb_in_c21": null,
       "plan_change_2026_27": "Florida State added binding Early Decision for the first time this cycle, so there is no prior-year early decision figure to compare against.",
       "ed_first_entry_fall": 2027,
       "dec_2025": {
@@ -2033,6 +2183,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2049,6 +2201,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2088,6 +2242,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2104,6 +2260,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2143,6 +2301,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2159,6 +2319,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2198,6 +2360,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "label_typo_verified",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2214,6 +2378,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2253,6 +2419,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2269,6 +2437,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2308,10 +2478,12 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null,
-        "verified_cds_year": null
+        "verified_date": "2026-12-08",
+        "verified_cds_year": "2025-26"
       }
     },
     {
@@ -2324,6 +2496,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2363,6 +2537,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": "September admits only: both overall (C1) and Early Decision (C21) admit counts exclude February admits, while applicant totals include everyone.",
         "holdout_reason": null,
         "verified_date": "2026-12-08",
@@ -2379,6 +2555,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2418,6 +2596,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2434,6 +2614,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2473,6 +2655,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": null,
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2489,6 +2673,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2528,10 +2714,12 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": "2026-12-08",
-        "verified_cds_year": "2024-25"
+        "verified_cds_year": "2025-26"
       }
     },
     {
@@ -2544,6 +2732,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2583,6 +2773,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "label_typo_verified",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2599,6 +2791,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2638,10 +2832,12 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null,
-        "verified_cds_year": null
+        "verified_date": "2026-12-08",
+        "verified_cds_year": "2025-26"
       }
     },
     {
@@ -2654,6 +2850,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2693,6 +2891,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2709,6 +2909,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2748,6 +2950,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2764,6 +2968,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2803,7 +3009,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
-        "audit_note": "ED I and ED II are combined in C21; 358 admits matches Davidson's published 2025–26 Common Data Set.",
+        "c21_cohort_status": "label_typo_verified",
+        "c21_ed_enrolled": null,
+        "audit_note": null,
         "holdout_reason": null,
         "verified_date": "2026-12-08",
         "verified_cds_year": "2025-26"
@@ -2819,6 +3027,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2858,6 +3068,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2874,6 +3086,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Fall Early Decision",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2913,6 +3127,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "label_typo_verified",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -2929,6 +3145,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED",
       "early_plan_label": "Early Decision",
+      "plan_type": "ED I only",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -2968,6 +3186,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "label_typo_verified",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": "2026-12-08",
@@ -2984,6 +3204,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3023,6 +3245,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -3039,6 +3263,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3078,6 +3304,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "label_typo_verified",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -3094,6 +3322,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3133,6 +3363,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -3149,6 +3381,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II+EA",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3188,10 +3422,12 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "label_typo_verified",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null,
-        "verified_cds_year": null
+        "verified_date": "2026-12-08",
+        "verified_cds_year": "2025-26"
       }
     },
     {
@@ -3204,6 +3440,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3243,6 +3481,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -3259,6 +3499,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3298,7 +3540,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
-        "audit_note": "ED I and ED II are combined in C21; Lafayette's 2026–27 C21 note states ED II converts from regular applications (1/15 deadline).",
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
+        "audit_note": "Lafayette’s 2026–27 C21 note states ED II converts from regular applications (1/15 deadline).",
         "holdout_reason": null,
         "verified_date": "2026-12-08",
         "verified_cds_year": "2026-27"
@@ -3314,6 +3558,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3353,6 +3599,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "label_typo_verified",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -3369,6 +3617,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3408,6 +3658,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -3424,6 +3676,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I",
+      "plan_type": "ED I+II",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3463,6 +3717,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": "2026-12-08",
@@ -3479,6 +3735,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_EA",
       "early_plan_label": "Early Decision I and II, plus Early Action",
+      "plan_type": "ED I+II+EA",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3518,7 +3776,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": true,
-        "audit_note": "Villanova also runs Early Action, which sits in the non-ED pool.",
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
+        "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
         "verified_cds_year": null
@@ -3534,6 +3794,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I and II",
+      "plan_type": "ED I+II+EA",
+      "qb_in_c21": "undisclosed",
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3573,6 +3835,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "label_typo_verified",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,
@@ -3589,6 +3853,8 @@
       "route_kind": "early-decision",
       "early_plan_code": "ED_I_II",
       "early_plan_label": "Early Decision I and II",
+      "plan_type": "ED I+II",
+      "qb_in_c21": null,
       "plan_change_2026_27": null,
       "ed_first_entry_fall": null,
       "dec_2025": {
@@ -3628,6 +3894,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
+        "c21_cohort_status": "confirmed",
+        "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
         "verified_date": null,

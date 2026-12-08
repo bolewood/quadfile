@@ -353,6 +353,23 @@ describe("AdmissionStrategyCard condensed", () => {
     expect(html).not.toContain("No Early Decision lane reported");
   });
 
+  it("says Early Decision not reported rather than No Early Decision when edOffered is null", () => {
+    const condensedHtml = renderToStaticMarkup(
+      <AdmissionStrategyCard school={strategySchool({ edOffered: null, eaOffered: false })} sourceHref={null} />,
+    );
+    expect(condensedHtml).toContain("Early Decision not reported; wait list used, but counts not reported in this CDS year.");
+    expect(condensedHtml).not.toContain("No Early Decision");
+
+    const fullHtml = renderToStaticMarkup(
+      <AdmissionStrategyCard
+        school={strategySchool({ edOffered: null, eaOffered: false, waitListOffered: 500, waitListAccepted: 300, waitListAdmitted: 20 })}
+        sourceHref={null}
+      />,
+    );
+    expect(fullHtml).toContain("Early Decision was not reported in this CDS year");
+    expect(fullHtml).not.toContain("does not report an Early Decision lane");
+  });
+
   it("keeps the full card when ED counts were suppressed as inconsistent", () => {
     const html = renderToStaticMarkup(
       <AdmissionStrategyCard

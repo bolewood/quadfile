@@ -1,9 +1,9 @@
 import { authWallOutcome, type ProbeOutcome } from "./probe_outcome.ts";
 import { sniffBytesForExt } from "./storage.ts";
 
-function htmlPreview(bytes: Uint8Array): string {
+function htmlPreview(bytes: Uint8Array, maxBytes = 64 * 1024): string {
   return new TextDecoder("utf-8", { fatal: false })
-    .decode(bytes.slice(0, 64 * 1024))
+    .decode(bytes.slice(0, maxBytes))
     .toLowerCase();
 }
 
@@ -83,8 +83,11 @@ export function rejectableHtmlSourceOutcome(
     "first-time, first-year",
     "degree-seeking undergraduate",
   ]);
-  const hasTableMarkup = text.includes("<table") && (
-    text.includes("<td") || text.includes("<th")
+  const fullTablePreview = bytes.byteLength > 64 * 1024
+    ? htmlPreview(bytes, 512 * 1024)
+    : text;
+  const hasTableMarkup = fullTablePreview.includes("<table") && (
+    fullTablePreview.includes("<td") || fullTablePreview.includes("<th")
   );
 
   if (

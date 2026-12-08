@@ -204,7 +204,25 @@ function IndexStrip({ row, total, schoolId }: { row: EarlyIndexRow; total: numbe
       <div className="er-strip__cell">
         <span className="er-strip__label">Early Index</span>
         <span className="er-strip__value er-figure">{formatEarlyIndex(row.earlyIndex)}</span>
-        <span className="er-strip__sub">ED rate ÷ non-ED rate</span>
+        <span className="er-strip__sub">
+          {row.ppGap != null ? `${row.ppGap >= 0 ? "+" : ""}${row.ppGap.toFixed(1)} pp gap` : "ED rate ÷ non-ED rate"}
+          {row.oddsRatio != null ? ` · ${row.oddsRatio.toFixed(2)}× odds` : ""}
+        </span>
+      </div>
+      <div className="er-strip__cell">
+        <span className="er-strip__label">ED share of class</span>
+        <span className="er-strip__value er-figure">
+          {row.edShareOfClass
+            ? `${row.edShareOfClass.basis === "estimated" ? "~" : ""}${pct(row.edShareOfClass.share)}`
+            : "n/a"}
+        </span>
+        <span className="er-strip__sub er-figure">
+          {row.edShareOfClass
+            ? row.edShareOfClass.basis === "exact"
+              ? `${count(row.edShareOfClass.count)} of ${count(row.enrolledFirstYear ?? 0)} enrolled in C21`
+              : `~${count(row.edShareOfClass.count)} est. at 95% yield`
+            : "Enrollment not reported"}
+        </span>
       </div>
       <div className="er-strip__cell">
         <span className="er-strip__label">ED admit rate</span>
@@ -228,7 +246,10 @@ function IndexStrip({ row, total, schoolId }: { row: EarlyIndexRow; total: numbe
       <p className="er-strip__foot">
         Ranked <span className="er-figure">#{row.rank}</span> of <span className="er-figure">{total}</span> on the{" "}
         <Link href={`${EARLY_INDEX_PATH}#school-${schoolId}`}>Quadfile Early Index</Link>, from the{" "}
-        {reportYear(row.cdsYear)} Common Data Set.
+        {reportYear(row.cdsYear)} Common Data Set{row.planType ? ` (${row.planType})` : ""}.{" "}
+        {row.c21CohortStatus === "unverified" ? (
+          <span className="ei-tag ei-tag--unverified">Cohort unverified</span>
+        ) : null}
       </p>
       {row.auditNote ? (
         <p className="er-strip__note">

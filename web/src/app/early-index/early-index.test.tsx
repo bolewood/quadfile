@@ -12,8 +12,9 @@ vi.mock("@/lib/early-index-data", async (importOriginal) => {
 import { buildEarlyIndex, type BrowserIndexRow } from "@/lib/early-index-data";
 import { allBindingEdSchools, dec2026ShortFigure, dec2026StatusLabel, getEarlyRoundSchool } from "@/lib/early-rounds";
 import { DATA_LICENSE_LINK_HEADER } from "@/lib/data-license";
-import { EARLY_INDEX_CSV_HEADER } from "@/lib/early-index-csv";
+import { EARLY_INDEX_2025_26_CSV_FILENAME, EARLY_INDEX_CSV_HEADER } from "@/lib/early-index-csv";
 import { GET } from "./early-index.csv/route";
+import { GET as GET_2025_26 } from "./early-index-2025-26.csv/route";
 import EarlyIndexPage, { metadata } from "./page";
 
 function row(schoolId: string, counts: Partial<BrowserIndexRow> = {}): BrowserIndexRow {
@@ -24,6 +25,7 @@ function row(schoolId: string, counts: Partial<BrowserIndexRow> = {}): BrowserIn
     year_start: 2025,
     applied: 28230,
     admitted: 1699,
+    enrolled_first_year: 1200,
     ed_applicants: 3552,
     ed_admitted: 768,
     data_quality_flag: null,
@@ -36,9 +38,21 @@ const data = buildEarlyIndex(
   allBindingEdSchools(),
   [
     row("dartmouth"),
-    row("northeastern", { applied: 96000, admitted: 5400, ed_applicants: 2000, ed_admitted: 700 }),
+    row("northeastern", {
+      document_id: "northeastern-2024-25",
+      canonical_year: "2024-25",
+      year_start: 2024,
+      applied: 96000,
+      admitted: 5400,
+      enrolled_first_year: 2600,
+      ed_applicants: 2000,
+      ed_admitted: 700,
+    }),
     row("duke", { ed_applicants: null, ed_admitted: null }),
-    row("bowdoin", { applied: 10000, admitted: 900, ed_applicants: 1000, ed_admitted: 300 }),
+    row("bowdoin", { applied: 10000, admitted: 900, enrolled_first_year: 500, ed_applicants: 1000, ed_admitted: 300 }),
+    row("rice", { applied: 32477, admitted: 2566, enrolled_first_year: 1263, ed_applicants: 3300, ed_admitted: 640 }),
+    row("tufts", { applied: 34000, admitted: 3600, enrolled_first_year: 1650, ed_applicants: 4000, ed_admitted: 900 }),
+    row("brown", { applied: 42000, admitted: 2400, enrolled_first_year: 1700, ed_applicants: 5000, ed_admitted: 850 }),
   ],
   [{ document_id: "dartmouth-2025-26", source_storage_path: "dartmouth/2025-26/cds.pdf", source_format: "pdf_flat", source_url: null }],
 );
@@ -58,21 +72,50 @@ describe("/early-index/early-index.csv", () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const lines = (await res.text()).replace(/^﻿/, "").split("\r\n");
     expect(lines[0]).toBe(
-      "school_id,school_name,early_index,ed_rate,non_ed_rate,ed_share_of_admits,cds_year,cds_source_url,dec_2025_status,dec_2026_status,announcement_source_url,footnote",
+      "school_id,school_name,plan_type,early_index,pp_gap,odds_ratio,ed_rate,non_ed_rate,ed_share_of_admits,ed_share_of_class,ed_share_of_class_basis,qb_in_c21,c21_cohort_status,cds_year,cds_source_url,dec_2025_status,dec_2026_status,announcement_source_url,footnote",
     );
     expect(lines[0].split(",")).toEqual([...EARLY_INDEX_CSV_HEADER]);
     expect(lines.filter(Boolean)).toHaveLength(1 + data.rows.length);
     expect(lines[1].startsWith("northeastern,Northeastern University,")).toBe(true);
     const dartmouth = lines.find((line) => line.startsWith("dartmouth,"))!;
-    expect(dartmouth).toMatch(/,5\.73,0\.2162,0\.0377,0\.4520,2025-26,[^,]*\/sources\/dartmouth\/2025-26\/cds\.pdf,Withheld,/);
+    // No Class of 2030 link beside a "Withheld" Dec 2025 status and "Not yet announced" Class of 2031 status.
+    expect(dartmouth).toMatch(
+      /,ED I only,5\.73,17\.85,7\.04,0\.2162,0\.0377,0\.4520,0\.6080,estimated,undisclosed,confirmed,2025-26,[^,]*\/sources\/dartmouth\/2025-26\/cds\.pdf,Withheld,Not yet announced,,/,
+    );
+    const rice = lines.find((line) => line.startsWith("rice,"))!;
+    expect(rice).toContain(",ED I+II,");
+    expect(rice).toContain(",0.4980,exact,undisclosed,confirmed,2025-26,");
+    const tufts = lines.find((line) => line.startsWith("tufts,"))!;
+    expect(tufts).toContain(",unverified,2025-26,");
+    const brown = lines.find((line) => line.startsWith("brown,"))!;
+    expect(brown).toContain(",https://www.brown.edu/news/2025-12-17/early-decision,");
     expect(lines.some((line) => line.startsWith("duke,"))).toBe(false);
-    // No Class of 2030 link beside a "Not yet announced" Class of 2031 status.
-    expect(dartmouth).toMatch(/,Withheld,Not yet announced,,/);
   });
 
   it("answers 503 with no-store when the data read failed", async () => {
-    mocks.loadEarlyIndex.mockResolvedValue({ ...data, rows: [], loadError: true });
+    mocks.loadEarlyIndex.mockResolvedValue({ ...data, rows: [], rows2025_26: [], holdouts: [], loadError: true });
     const res = await GET();
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
+describe("/early-index/early-index-2025-26.csv", () => {
+  it("filters to 2025-26 ranked rows and serves the matching filename", async () => {
+    const res = await GET_2025_26();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Disposition")).toBe(`attachment; filename="${EARLY_INDEX_2025_26_CSV_FILENAME}"`);
+    const lines = (await res.text()).replace(/^\uFEFF/, "").split("\r\n").filter(Boolean);
+    expect(lines[0].split(",")).toEqual([...EARLY_INDEX_CSV_HEADER]);
+    expect(lines).toHaveLength(1 + data.rows2025_26.length);
+    expect(lines.some((line) => line.startsWith("northeastern,"))).toBe(false);
+    expect(lines.some((line) => line.startsWith("dartmouth,"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("rice,"))).toBe(true);
+  });
+
+  it("answers 503 with no-store when the data read failed", async () => {
+    mocks.loadEarlyIndex.mockResolvedValue({ ...data, rows: [], rows2025_26: [], holdouts: [], loadError: true });
+    const res = await GET_2025_26();
     expect(res.status).toBe(503);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
@@ -93,7 +136,22 @@ describe("/early-index page", () => {
     expect(markup.indexOf("Northeastern")).toBeLessThan(markup.indexOf("Dartmouth</a>"));
     expect(markup).toContain('id="school-dartmouth"');
     expect(markup).toContain("5.7×");
-    for (const caveat of ["Pool composition.", "Schools with both ED and EA.", "Mixed report years.", "Held out, not guessed."]) {
+    expect(markup).toContain("Latest available");
+    expect(markup).toContain("2025–26 only");
+    expect(markup).toContain("ED share of class");
+    expect(markup).toContain("49.8%");
+    expect(markup).toContain("629 of 1,263 exact");
+    expect(markup).toContain("Cohort unverified");
+    expect(markup).toContain("<details");
+    for (const caveat of [
+      "Pool composition.",
+      "Schools with both ED and EA.",
+      "Waitlist admits in C1.",
+      "C21 cohort labels.",
+      "Alternate-start programs.",
+      "Multiples below 1.0×.",
+      "Mixed report years and holdouts.",
+    ]) {
       expect(markup).toContain(caveat);
     }
     expect(markup).toContain('id="early-action"');
@@ -147,7 +205,7 @@ describe("/early-index page", () => {
   });
 
   it("says so instead of showing an empty table when the read failed", async () => {
-    mocks.loadEarlyIndex.mockResolvedValue({ ...data, rows: [], holdouts: [], loadError: true });
+    mocks.loadEarlyIndex.mockResolvedValue({ ...data, rows: [], rows2025_26: [], holdouts: [], loadError: true });
     const markup = renderToStaticMarkup(await EarlyIndexPage());
     expect(markup).toContain("The ranked table and CSV download couldn’t load just now.");
     expect(markup).toContain("every school page and the December watch still work");

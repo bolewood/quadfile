@@ -1212,3 +1212,39 @@ overrides:
         on every run. These two years stay on their PDFs. The other years
         read well from their workbooks. The 2023-24 PDF matched the April
         archive on 2026-12-07; the 2024-25 PDF is a newer file than April's.
+
+  - school_id: university-of-richmond
+    browse_url: https://ifx.richmond.edu/research/common-data.html
+    direct_archive_urls:
+      - { url: https://ifx.richmond.edu/pdfs/CDS2025-2026SectionC.pdf, year: "2025-26" }
+    hosting_override:
+      file_storage: same_origin
+      cms: static
+      notes: >-
+        Publishes 2025-26 CDS as split PDFs (CDS2025-2026SectionA.pdf through
+        SectionJ.pdf). Earlier ingest archived only Section A (low_coverage).
+        Section C carries C1 (16,560 / 3,683 / 857) and C21 (1,154 / 421); full
+        package or Section C direct replaces Section A.
+
+  - school_id: smith-college
+    browse_url: https://www.smith.edu/your-campus/offices-services/institutional-research/data-about-smith
+    direct_archive_urls:
+      - { url: https://drive.google.com/file/d/1qDhlH43IbOCQzP6xtUHMzTmgEss1I-68/view, year: "2025-26" }
+    hosting_override:
+      file_storage: google_drive
+      cms: drupal
+      notes: >-
+        Links a public Google Drive folder containing both PDF and Google Sheet
+        for 2025-26. The 2025-26 PDF page headers print stale "Common Data Set
+        2024-2025" while the filename, C1, and C21 explicitly report Fall 2025
+        (8,102 / 1,816 / 698; ED 1,107 / 371), so keep explicit year "2025-26".
+
+  - school_id: wesleyan-university
+    browse_url: https://www.wesleyan.edu/ir/common-data-sets.html
+    hosting_override:
+      file_storage: sharepoint
+      cms: static
+      notes: >-
+        IR CDS page links a public SharePoint /:f:/ shared folder hosting
+        CDS_2025-2026.xlsx through historical .xlsx/.xls files. Requires
+        anonymous FedAuth session cookie from the folder sharing link.

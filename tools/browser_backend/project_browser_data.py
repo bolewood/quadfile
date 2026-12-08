@@ -180,37 +180,37 @@ DIRECT_METRIC_DEFINITIONS = {
     "applied": MetricDefinition(
         "applied",
         DerivedFormula({
-            "2024-25": ("C.101", "C.102", "C.103", "C.104"),
+            "2024-25": ("C.117",),
             "2025-26": ("C.116",),
             "2026-27": ("C.116",),
         }),
         "number",
         True,
-        "PRD 014 derived admissions metric; 2024-25 is gender-split, 2025-26 and later use a total field.",
+        "PRD 014 derived admissions metric; uses printed C1 total (C.117 in 2024-25, C.116 in 2025-26+) with deduplicated by-sex fallback.",
         "applied",
     ),
     "admitted": MetricDefinition(
         "admitted",
         DerivedFormula({
-            "2024-25": ("C.105", "C.106", "C.107", "C.108"),
+            "2024-25": ("C.118",),
             "2025-26": ("C.117",),
             "2026-27": ("C.117",),
         }),
         "number",
         True,
-        "PRD 014 derived admissions metric; 2024-25 is gender-split, 2025-26 and later use a total field.",
+        "PRD 014 derived admissions metric; uses printed C1 total (C.118 in 2024-25, C.117 in 2025-26+) with deduplicated by-sex fallback.",
         "admitted",
     ),
     "first_year_enrolled": MetricDefinition(
         "first_year_enrolled",
         DerivedFormula({
-            "2024-25": ("C.109", "C.110", "C.111", "C.112", "C.113", "C.114", "C.115", "C.116"),
+            "2024-25": ("C.119",),
             "2025-26": ("C.118",),
             "2026-27": ("C.118",),
         }),
         "number",
         True,
-        "PRD 014 derived admissions metric; 2024-25 is gender and unit-load split, 2025-26 and later use a total field.",
+        "PRD 014 derived admissions metric; uses printed C1 total (C.119 in 2024-25, C.118 in 2025-26+) with deduplicated by-sex fallback.",
         "enrolled_first_year",
     ),
     "sat_submit_rate": MetricDefinition(
@@ -297,32 +297,33 @@ DERIVED_METRIC_DEFINITIONS = {
     if isinstance(definition.source_spec, DerivedFormula)
 }
 
-DERIVED_TOTAL_FALLBACK_FIELDS = {
-    ("2024-25", "applied"): "C.117",
-    ("2024-25", "admitted"): "C.118",
-    ("2024-25", "first_year_enrolled"): "C.119",
-}
-
 # Template years whose C1 numbering is the 2025-26 one. 2026-27 keeps every
 # 2025-26 question number and adds rows (schemas/README.md), so the two C1
 # tables below are written once and keyed for each of these years.
 _C1_NUMBERED_LIKE_2025_26 = ("2025-26", "2026-27")
 
 DERIVED_COMPONENT_FALLBACK_FIELDS = {
-    (year, metric): groups
-    for year in _C1_NUMBERED_LIKE_2025_26
-    for metric, groups in {
-        "applied": (
-            ("C.101", "C.102", "C.103"),
-        ),
-        "admitted": (
-            ("C.104", "C.105", "C.106"),
-        ),
-        "first_year_enrolled": (
-            ("C.107", "C.108", "C.109"),
-            ("C.110", "C.111", "C.112", "C.113", "C.114", "C.115"),
-        ),
-    }.items()
+    ("2024-25", "applied"): (("C.101", "C.102", "C.103", "C.104"),),
+    ("2024-25", "admitted"): (("C.105", "C.106", "C.107", "C.108"),),
+    ("2024-25", "first_year_enrolled"): (
+        ("C.109", "C.110", "C.111", "C.112", "C.113", "C.114", "C.115", "C.116"),
+    ),
+    **{
+        (year, metric): groups
+        for year in _C1_NUMBERED_LIKE_2025_26
+        for metric, groups in {
+            "applied": (
+                ("C.101", "C.102", "C.103"),
+            ),
+            "admitted": (
+                ("C.104", "C.105", "C.106"),
+            ),
+            "first_year_enrolled": (
+                ("C.107", "C.108", "C.109"),
+                ("C.110", "C.111", "C.112", "C.113", "C.114", "C.115"),
+            ),
+        }.items()
+    },
 }
 
 # The rows for men and for women behind each admissions metric. A sum that is
@@ -1212,8 +1213,27 @@ def selected_text(
     return parsed.value_text
 
 
+_NA_PLACEHOLDERS = frozenset({
+    "",
+    "-",
+    "--",
+    "—",
+    "–",
+    "n/a",
+    "na",
+    "none",
+    "not applicable",
+    "no",
+    "0",
+    "false",
+})
+
+
 def has_reported_value(selected: SelectedExtractionResult, field_id: str) -> bool:
-    return bool(display_value(selected.values.get(field_id)))
+    raw = display_value(selected.values.get(field_id))
+    if raw is None:
+        return False
+    return str(raw).strip().lower() not in _NA_PLACEHOLDERS
 
 
 def early_decision_counts_inconsistent(
@@ -1469,63 +1489,59 @@ def evaluate_metric(
         )
         if not reported_values:
             # No total was read: only a sum that includes men and women stands in for it.
-            fallback_sum = evaluate_component_fallback_metric(
+            return evaluate_component_fallback_metric(
                 metric, selected, schema_defs, require_both_sexes=True,
             )
-            if fallback_sum is not None:
-                return fallback_sum
-            # 2024-25's formula is the rows by sex, with the printed total
-            # beside it. When no row was read the printed total stands on its
-            # own (UCLA 2024-25: 6,610 enrolled, no rows by sex). A 0 there is
-            # the form's auto-sum over blank rows, not a count.
-            fallback_field_id = DERIVED_TOTAL_FALLBACK_FIELDS.get(
-                (selected.schema_version, metric.canonical_metric)
-            )
-            if fallback_field_id:
-                printed_total = parse_metric_component(
-                    fallback_field_id, selected, schema_defs, metric,
-                )
-                if printed_total is not None and printed_total > 0:
-                    return printed_total
-            return None
-        fallback_value = None
-        if len(reported_values) != len(values):
-            fallback_field_id = DERIVED_TOTAL_FALLBACK_FIELDS.get(
-                (selected.schema_version, metric.canonical_metric)
-            )
-            if fallback_field_id:
-                fallback_value = parse_metric_component(
-                    fallback_field_id, selected, schema_defs, metric,
-                )
-                if fallback_value is not None:
-                    # A published total cannot be smaller than one of its own
-                    # reported components (same rule as the web's
-                    # preferCoherentTotal). Seen when one producer supplies
-                    # gender rows and another a misread total.
-                    if fallback_value < max(reported_values):
-                        return sum(reported_values, Decimal("0"))
-                    return fallback_value
-        if len(field_ids) > 1 and not _sum_includes_both_sexes(
-            selected.schema_version,
-            metric.canonical_metric,
-            {field_id for field_id, value in zip(field_ids, values) if value is not None},
-        ):
-            # The formula is a sum of rows, no total was read, and the rows
-            # that were read are one sex only.
-            return None
         total = sum(reported_values, Decimal("0"))
-        if component_fallback_value is not None:
-            if total == 0 and component_fallback_value > 0:
+        if total == 0:
+            if component_fallback_value is not None and component_fallback_value > 0:
                 return component_fallback_value
+            return None
+        if component_fallback_value is not None:
             if _c1_total_impossible_vs_gender(total, selected, schema_defs, metric):
                 return component_fallback_value
-            shifted_total = _c1_residency_shift_total(selected, schema_defs, metric)
-            if shifted_total is not None:
-                return shifted_total
+            if _c1_total_double_counted(total, selected, schema_defs, metric):
+                return component_fallback_value
+            if _c1_residency_total_incoherent(total, selected, schema_defs, metric):
+                return component_fallback_value
         return total
     if any(value is None for value in values):
         return None
     return sum(values, Decimal("0"))
+
+
+def _clean_gender_values_for_group(
+    metric: MetricDefinition,
+    selected: SelectedExtractionResult,
+    schema_defs: dict[str, FieldDefinition],
+    field_ids: tuple[str, ...],
+) -> dict[str, Decimal]:
+    """Parse C1 rows by sex for one group, dropping a third/unknown slot when it
+    duplicates ``men + women`` (e.g. UMich 2024-25 Total in Another Gender)."""
+    parsed = {
+        field_id: value
+        for field_id in field_ids
+        if (value := parse_metric_component(field_id, selected, schema_defs, metric)) is not None
+    }
+    sex_rows = C1_SEX_COMPONENT_FIELDS.get((selected.schema_version, metric.canonical_metric))
+    if not sex_rows:
+        return parsed
+    men_ids, women_ids = sex_rows
+    men_present = [parsed[fid] for fid in men_ids if fid in parsed]
+    women_present = [parsed[fid] for fid in women_ids if fid in parsed]
+    if not men_present or not women_present:
+        return parsed
+    men_sum = sum(men_present, Decimal("0"))
+    women_sum = sum(women_present, Decimal("0"))
+    binary_sum = men_sum + women_sum
+    if men_sum <= 0 or women_sum <= 0 or binary_sum < 20:
+        return parsed
+    known_sex_ids = set(men_ids) | set(women_ids)
+    return {
+        field_id: value
+        for field_id, value in parsed.items()
+        if field_id in known_sex_ids or abs(value - binary_sum) > 1
+    }
 
 
 def evaluate_component_fallback_metric(
@@ -1543,24 +1559,21 @@ def evaluate_component_fallback_metric(
     if by_sex_total is not None:
         return by_sex_total
     for field_ids in fallback_groups:
-        values = [
-            parse_metric_component(field_id, selected, schema_defs, metric)
-            for field_id in field_ids
-        ]
-        reported_values = [value for value in values if value is not None]
-        if not reported_values:
+        cleaned = _clean_gender_values_for_group(metric, selected, schema_defs, field_ids)
+        if not cleaned:
             continue
-        if sum(reported_values, Decimal("0")) == 0:
+        reported_sum = sum(cleaned.values(), Decimal("0"))
+        if reported_sum == 0:
             # Only blank-as-0 cells (Montana 2025-26: the unknown-sex enrolled
             # row read 0 and hid the full-time and part-time rows below it).
             continue
         if require_both_sexes and not _sum_includes_both_sexes(
             selected.schema_version,
             metric.canonical_metric,
-            {field_id for field_id, value in zip(field_ids, values) if value is not None},
+            set(cleaned.keys()),
         ):
             continue
-        return sum(reported_values, Decimal("0"))
+        return reported_sum
     return None
 
 
@@ -1579,9 +1592,22 @@ def _c1_by_sex_total(
     total = parse_metric_component(field_id, selected, schema_defs, metric)
     if total is None or total <= 0:
         return None
-    if any(total < component for component in _c1_gender_component_values(metric, selected, schema_defs)):
+    if _c1_total_impossible_vs_gender(total, selected, schema_defs, metric):
         return None
     return total
+
+
+def _c1_gender_component_map(
+    metric: MetricDefinition,
+    selected: SelectedExtractionResult,
+    schema_defs: dict[str, FieldDefinition],
+) -> dict[str, Decimal]:
+    fallback_groups = DERIVED_COMPONENT_FALLBACK_FIELDS.get(
+        (selected.schema_version, metric.canonical_metric)
+    )
+    if not fallback_groups:
+        return {}
+    return _clean_gender_values_for_group(metric, selected, schema_defs, fallback_groups[0])
 
 
 def _c1_gender_component_values(
@@ -1589,16 +1615,7 @@ def _c1_gender_component_values(
     selected: SelectedExtractionResult,
     schema_defs: dict[str, FieldDefinition],
 ) -> list[Decimal]:
-    fallback_groups = DERIVED_COMPONENT_FALLBACK_FIELDS.get(
-        (selected.schema_version, metric.canonical_metric)
-    )
-    if not fallback_groups:
-        return []
-    values = [
-        parse_metric_component(field_id, selected, schema_defs, metric)
-        for field_id in fallback_groups[0]
-    ]
-    return [value for value in values if value is not None]
+    return list(_c1_gender_component_map(metric, selected, schema_defs).values())
 
 
 def _c1_stage_rows(schema_version: str, canonical_metric: str) -> tuple[str, ...]:
@@ -1607,11 +1624,6 @@ def _c1_stage_rows(schema_version: str, canonical_metric: str) -> tuple[str, ...
     groups = DERIVED_COMPONENT_FALLBACK_FIELDS.get((schema_version, canonical_metric))
     if groups:
         return groups[0]
-    definition = DIRECT_METRIC_DEFINITIONS.get(canonical_metric)
-    if definition is not None and isinstance(definition.source_spec, DerivedFormula):
-        # 2024-25 has no total field in its formula: the rows are the formula.
-        if (schema_version, canonical_metric) in DERIVED_TOTAL_FALLBACK_FIELDS:
-            return tuple(definition.source_spec.per_year_formulas.get(schema_version, ()))
     return ()
 
 
@@ -1629,14 +1641,10 @@ def _c1_total_corroborated(
     rows = _c1_stage_rows(selected.schema_version, canonical_metric)
     if definition is None or not rows:
         return False
-    values = {
-        field_id: parse_metric_component(field_id, selected, schema_defs, definition)
-        for field_id in rows
-    }
-    reported = {field_id for field_id, value in values.items() if value is not None}
-    if not _sum_includes_both_sexes(selected.schema_version, canonical_metric, reported):
+    cleaned = _clean_gender_values_for_group(definition, selected, schema_defs, rows)
+    if not _sum_includes_both_sexes(selected.schema_version, canonical_metric, set(cleaned.keys())):
         return False
-    return sum((values[f] for f in reported), Decimal("0")) == Decimal(total)
+    return sum(cleaned.values(), Decimal("0")) == Decimal(total)
 
 
 def _c1_total_impossible_vs_gender(
@@ -1650,42 +1658,78 @@ def _c1_total_impossible_vs_gender(
     return any(total < component for component in components)
 
 
-def _c1_residency_shift_total(
+def _c1_total_double_counted(
+    total: Decimal,
     selected: SelectedExtractionResult,
     schema_defs: dict[str, FieldDefinition],
     metric: MetricDefinition,
-) -> Optional[Decimal]:
-    """Detect the 2025-26 Total-last residency zip that lands the college total in Nonresidents or Unknown."""
+) -> bool:
+    """True when both binary sexes are positive and ``total`` is ~2x the clean
+    gender sum (1.85x-2.15x, catching Total-plus-gender 2x double-counts
+    without masking gross funnel corruption like admitted >> applied)."""
+    cleaned = _c1_gender_component_map(metric, selected, schema_defs)
+    if not cleaned:
+        return False
+    if not _sum_includes_both_sexes(selected.schema_version, metric.canonical_metric, set(cleaned.keys())):
+        return False
+    sex_rows = C1_SEX_COMPONENT_FIELDS.get((selected.schema_version, metric.canonical_metric))
+    if sex_rows:
+        men_ids, women_ids = sex_rows
+        men_sum = sum((cleaned[f] for f in men_ids if f in cleaned), Decimal("0"))
+        women_sum = sum((cleaned[f] for f in women_ids if f in cleaned), Decimal("0"))
+        if men_sum <= 0 or women_sum <= 0:
+            return False
+    gender_sum = sum(cleaned.values(), Decimal("0"))
+    return (
+        gender_sum > 0
+        and Decimal("1.85") * gender_sum <= total <= Decimal("2.15") * gender_sum
+    )
+
+
+def _c1_residency_total_incoherent(
+    total: Decimal,
+    selected: SelectedExtractionResult,
+    schema_defs: dict[str, FieldDefinition],
+    metric: MetricDefinition,
+) -> bool:
+    """Detect shifted 2025-26+ residency rows or truncated synthesized totals
+    that omit a minority gender cell when residency breakdowns corroborate the
+    complete gender sum."""
     field_ids = C1_RESIDENCY_SHIFT_FIELDS.get((selected.schema_version, metric.canonical_metric))
     if not field_ids:
-        return None
+        return False
     parsed = [
         parse_metric_component(field_id, selected, schema_defs, metric)
         for field_id in field_ids
     ]
-    total, in_state, out_of_state, nonresidents, unknown = parsed
+    _tot_cell, in_state, out_of_state, nonresidents, unknown = parsed
     gender_values = _c1_gender_component_values(metric, selected, schema_defs)
-    gender_sum = sum(gender_values, Decimal("0")) if gender_values else None
+    if not gender_values:
+        return False
+    gender_sum = sum(gender_values, Decimal("0"))
     if (
-        total is not None
-        and in_state is not None
+        in_state is not None
         and out_of_state is not None
         and nonresidents is not None
         and abs((total + in_state + out_of_state) - nonresidents) <= 1
-        and gender_sum is not None
         and abs(nonresidents - gender_sum) <= 1
         and abs(total - nonresidents) > 1
     ):
-        return gender_sum
+        return True
     if (
         unknown is not None
-        and gender_sum is not None
         and abs(unknown - gender_sum) <= 1
-        and total is not None
         and total < unknown
     ):
-        return gender_sum
-    return None
+        return True
+    if in_state is not None and total == in_state and gender_sum > total + 1:
+        return True
+    res_parts = [v for v in (in_state, out_of_state, nonresidents, unknown) if v is not None]
+    if len(res_parts) >= 2:
+        res_parts_sum = sum(res_parts, Decimal("0"))
+        if abs(res_parts_sum - gender_sum) <= 1 and total < res_parts_sum:
+            return True
+    return False
 
 
 def build_projection_rows(

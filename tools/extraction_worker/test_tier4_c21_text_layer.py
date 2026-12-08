@@ -249,6 +249,18 @@ class PopplerFallbackTest(unittest.TestCase):
         with mock.patch.object(tier4_extractor.shutil, "which", return_value=None):
             self.assertEqual(tier4_extractor._extract_poppler_layout_text(Path("unused.pdf")), "")
 
+    def test_falls_back_to_pypdf_layout_text_when_poppler_misses_c21(self):
+        values = {}
+        with mock.patch.object(tier4_extractor, "_extract_poppler_layout_text", return_value=""):
+            filled = tier4_extractor._fill_c21_counts_from_poppler(
+                values,
+                Path("unused.pdf"),
+                SCHEMA_2025,
+                pdf_layout_text=DENISON_POPPLER,
+            )
+        self.assertEqual(filled, ["C.2110", "C.2111", "C.2101"])
+        self.assertEqual((values["C.2110"]["value"], values["C.2111"]["value"]), ("1589", "394"))
+
     @unittest.skipUnless(tier4_extractor.shutil.which("pdftotext"), "poppler not installed")
     def test_real_pdftotext_runs(self):
         # An empty file is not a PDF: the reader returns "" rather than raise.

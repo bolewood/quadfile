@@ -91,8 +91,35 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 PDF_MAGIC = b"%PDF"
-XLSX_MAGIC = b"PK\x03\x04"   # ZIP container; xlsx/docx both use this
+XLSX_MAGIC = b"PK\x03\x04"   # ZIP container; xlsx/xlsm/docx both use this
+XLS_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 DOCX_MAGIC = XLSX_MAGIC
+
+_HTML_CHALLENGE_RE = (
+    "just a moment",
+    "cf-mitigated",
+    "__cf_chl_",
+    "verify you are human",
+    "checking your browser",
+    "access denied",
+    "404 not found",
+    "page not found",
+    "please sign in",
+    "login.microsoftonline",
+)
+
+
+def is_valid_inline_html_cds(body: bytes) -> bool:
+    """True when HTML bytes look like a genuine CDS table page, not a WAF/error page."""
+    head = body[:65536].decode("utf-8", errors="ignore").lower()
+    if any(marker in head for marker in _HTML_CHALLENGE_RE):
+        return False
+    full = body[:524288].decode("utf-8", errors="ignore").lower()
+    if "<table" not in full or ("<td" not in full and "<th" not in full):
+        return False
+    has_cds = "common data set" in full or "first-time, first-year" in full or "first-time first-year" in full
+    has_early = "early decision" in full or "early action" in full or "waiting list" in full
+    return has_cds and has_early
 
 
 def detect_ext(body: bytes, content_type: str, url: str) -> Optional[str]:
@@ -101,10 +128,22 @@ def detect_ext(body: bytes, content_type: str, url: str) -> Optional[str]:
     ct = (content_type or "").lower()
     url_ext = ext_from_url(url)
 
-    # Cloudflare/WAF challenges often come back as HTML at a .pdf URL. Never
-    # let the URL suffix turn those bytes into a source PDF.
+    # Cloudflare/WAF challenges often come back as HTML at a binary URL. Never
+    # let a binary URL suffix turn HTML bytes into a source PDF/workbook.
     if byte_ext == "html":
+        if url_ext is not None and url_ext != "html":
+            return None
+        if "text/html" in ct and is_valid_inline_html_cds(body):
+            return "html"
         return None
+    if byte_ext == "xls":
+        if url_ext == "doc" or "msword" in ct:
+            return None
+        if url_ext == "xls" or "vnd.ms-excel" in ct:
+            return "xls"
+        return None
+    if byte_ext == "xlsx" and (url_ext == "xlsm" or "macroenabled" in ct):
+        return "xlsm"
     if byte_ext:
         return byte_ext
 
@@ -112,6 +151,10 @@ def detect_ext(body: bytes, content_type: str, url: str) -> Optional[str]:
         return "pdf"
     if "officedocument.spreadsheetml.sheet" in ct:
         return "xlsx"
+    if "macroenabled" in ct:
+        return "xlsm"
+    if "vnd.ms-excel" in ct:
+        return "xls"
     if "officedocument.wordprocessingml.document" in ct:
         return "docx"
     return url_ext
@@ -123,6 +166,10 @@ def ext_from_url(url: str) -> Optional[str]:
         return "pdf"
     if u.endswith(".xlsx"):
         return "xlsx"
+    if u.endswith(".xlsm"):
+        return "xlsm"
+    if u.endswith(".xls"):
+        return "xls"
     if u.endswith(".docx"):
         return "docx"
     if u.endswith(".html") or u.endswith(".htm"):
@@ -133,6 +180,8 @@ def ext_from_url(url: str) -> Optional[str]:
 def sniff_ext_from_bytes(body: bytes) -> Optional[str]:
     if body.startswith(PDF_MAGIC):
         return "pdf"
+    if body.startswith(XLS_OLE2_MAGIC):
+        return "xls"
     if body.startswith(XLSX_MAGIC):
         try:
             names = zipfile.ZipFile(BytesIO(body)).namelist()
@@ -196,10 +245,11 @@ def download_via_page(
             )
             body = resp.body()
             ct = resp.headers.get("content-type", "") or ""
-            # Reject HTML (Drive virus-warning page, WAF challenge page).
-            if (body and len(body) > 1024
-                    and "text/html" not in ct.lower()
-                    and not body.lstrip().startswith(b"<")):
+            # Accept binary documents or validated inline HTML CDS pages; reject WAF/Drive HTML.
+            if body and len(body) > 1024 and (
+                ("text/html" not in ct.lower() and not body.lstrip().startswith(b"<"))
+                or ("text/html" in ct.lower() and is_valid_inline_html_cds(body))
+            ):
                 return (body, ct, resp.status, resp.url)
         except Exception:
             pass
@@ -320,9 +370,14 @@ def upload_and_record(sb, school_id: str, year: str, body: bytes,
 
     storage_path = f"{school_id}/{year}/{sha}.{ext}"
     bucket = "sources"
-    mime = {"pdf": "application/pdf",
-            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext]
+    mime = {
+        "pdf": "application/pdf",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "xls": "application/vnd.ms-excel",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "html": "text/plain",
+    }[ext]
 
     # Resolve identity first: a refusal (unknown or shared slug) must not leave
     # an orphaned object in Storage.
@@ -350,7 +405,8 @@ def upload_and_record(sb, school_id: str, year: str, body: bytes,
         "source_url": source_url,
         "source_sha256": sha,
         "source_format": "pdf_flat" if ext == "pdf" else
-                         ("xlsx" if ext == "xlsx" else "docx"),
+                         ("html" if ext == "html" else
+                          ("xlsx" if ext in ("xlsx", "xls", "xlsm") else "docx")),
         "extraction_status": "extraction_pending",
         "participation_status": "published",
         "last_verified_at": datetime.now(timezone.utc).strftime(

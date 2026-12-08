@@ -4154,13 +4154,16 @@ def resolve_c1_applications(
                     return f["question_number"]
         return _lookup(gender, "All", action, unit_load=unit_load)
 
+    layout_gender_sums: dict[tuple[str, str], int] = {}
+    layout_gender_rows_seen: set[tuple[str, str, str]] = set()
+
     def _apply_layout_lines(text: str) -> None:
-        gender_sums: dict[tuple[str, str], int] = {}
         # (gender, unit load) rows that actually contributed to a sum. A
         # total synthesized from only some of the gender rows is a partial
         # sum, not a total (Lenoir-Rhyne 2024-25: the "men" row was not
         # recognized, so the women row alone became the "total who applied").
-        gender_rows_seen: set[tuple[str, str, str]] = set()
+        gender_sums = layout_gender_sums
+        gender_rows_seen = layout_gender_rows_seen
         # True between a residency column header (Total / In-State /
         # Out-of-State / International / Unknown) and the next gender header.
         # The rows under it are not gender columns (SJSU, UTEP 2024-25).
@@ -4271,7 +4274,8 @@ def resolve_c1_applications(
                 r"total\s+"
                 r"(?:(?:full|part)[-\s]?time,\s*)?"
                 r"first[-\s]time,\s*first[-\s]year" + _C1_FRESHMAN_PAREN + r"\s+"
-                r"(?:men|women|of another gender|of unknown gender|another gender|unknown gender)"
+                r"(?:students\s+)?"
+                r"(?:men|women|of another gender|students of another gender|another gender|of unknown gender|unknown gender|of unknown sex|unknown sex|other\s*/\s*unknown)"
                 # the heading runs straight on from the label, and no value follows
                 r"\s+who\s+(applied|were admitted|enrolled)(?=[A-Za-z])\D*$",
                 line,
@@ -4282,7 +4286,8 @@ def resolve_c1_applications(
                 continue
             if shifted_stages and (stage_on_line := re.search(
                 r"first[-\s]year" + _C1_FRESHMAN_PAREN + r"\s+"
-                r"(?:men|women|of another gender|of unknown gender|another gender|unknown gender)"
+                r"(?:students\s+)?"
+                r"(?:men|women|of another gender|students of another gender|another gender|of unknown gender|unknown gender|of unknown sex|unknown sex|other\s*/\s*unknown)"
                 r"\s+who\s+(applied|were admitted|enrolled)\b",
                 line,
                 re.IGNORECASE,
@@ -4293,7 +4298,8 @@ def resolve_c1_applications(
                 r"total\s+"
                 r"(?:(full|part)[-\s]?time,\s*)?"
                 r"first[-\s]time,\s*first[-\s]year" + _C1_FRESHMAN_PAREN + r"\s+"
-                r"(men|women|of another gender|of unknown gender|another gender|unknown gender)"
+                r"(?:students\s+)?"
+                r"(men|women|of another gender|another gender|of unknown gender|unknown gender|of unknown sex|unknown sex|other\s*/\s*unknown)"
                 r"\s+who\s+(applied|were admitted|enrolled)\s+([0-9][0-9,]*)\b",
                 line,
                 re.IGNORECASE,
@@ -4304,7 +4310,8 @@ def resolve_c1_applications(
                     r"total\s+"
                     r"(?:(full|part)[-\s]?time,\s*)?"
                     r"first[-\s]time,\s*first[-\s]year" + _C1_FRESHMAN_PAREN + r"\s+"
-                    r"(men|women|of another gender|of unknown gender|another gender|unknown gender)"
+                    r"(?:students\s+)?"
+                    r"(men|women|of another gender|another gender|of unknown gender|unknown gender|of unknown sex|unknown sex|other\s*/\s*unknown)"
                     # Sidebar text (no digits) may share the line (Skidmore 2024-25).
                     r"\s+who\s+(applied|were admitted|enrolled)(?:\s+\D*)?$",
                     line,
@@ -4330,7 +4337,7 @@ def resolve_c1_applications(
                 gender = (
                     "Males" if gender_norm in {"men", "males"}
                     else "Females" if gender_norm in {"women", "females"}
-                    else "Another Gender" if "another gender" in gender_norm
+                    else "Another Gender" if ("another gender" in gender_norm or "other / unknown" in gender_norm or "other/unknown" in gender_norm)
                     else "Unknown"
                 )
                 action = "admitted" if "admitted" in action_raw.lower() else (
@@ -4352,7 +4359,7 @@ def resolve_c1_applications(
                     gender = "Males"
                 elif gender_norm in {"women", "females"}:
                     gender = "Females"
-                elif "another gender" in gender_norm:
+                elif "another gender" in gender_norm or "other / unknown" in gender_norm or "other/unknown" in gender_norm:
                     gender = "Another Gender"
                 else:
                     gender = "Unknown"
@@ -4470,28 +4477,6 @@ def resolve_c1_applications(
                 qn = _lookup("All", residency, action)
                 if qn and num is not None:
                     out.setdefault(qn, {"value": num, "source": "tier4_cleaner"})
-
-        for action in ("applied", "admitted", "enrolled"):
-            qn = _lookup("All", "All", action)
-            if not qn or qn in out:
-                continue
-            total = gender_sums.get((action, "All"))
-            if total is not None and not (
-                {(action, "Males", "All"), (action, "Females", "All")}
-                <= gender_rows_seen
-            ):
-                total = None
-            if total is None and action == "enrolled":
-                total = gender_sums.get((action, "FTPT"))
-                if total is not None and not (
-                    {("enrolled", g, load) for g in ("Males", "Females") for load in ("FT", "PT")}
-                    <= gender_rows_seen
-                    or {("enrolled", "All", "FT"), ("enrolled", "All", "PT")}
-                    <= gender_rows_seen
-                ):
-                    total = None
-            if total is not None:
-                out[qn] = {"value": str(total), "source": "tier4_cleaner"}
 
     def _apply_ku_application_data_blocks(text: str) -> None:
         """Parse section PDFs that render C1 as label/value line stacks.
@@ -4971,6 +4956,32 @@ def resolve_c1_applications(
                 if qn and qn not in out:
                     out[qn] = {"value": num, "source": "tier4_cleaner"}
 
+    def _synthesize_missing_layout_c1_totals() -> None:
+        """Synthesize missing C.116-C.119 from complete layout gender lines
+        after all table readers run, so printed residency totals always win."""
+        for action in ("applied", "admitted", "enrolled"):
+            qn = _lookup("All", "All", action)
+            if not qn or qn in out:
+                continue
+            total = layout_gender_sums.get((action, "All"))
+            if total is not None and not (
+                {(action, "Males", "All"), (action, "Females", "All")}
+                <= layout_gender_rows_seen
+            ):
+                total = None
+            if total is None and action == "enrolled":
+                total = layout_gender_sums.get((action, "FTPT"))
+                if total is not None and not (
+                    {("enrolled", g, load) for g in ("Males", "Females") for load in ("FT", "PT")}
+                    <= layout_gender_rows_seen
+                    or {("enrolled", "All", "FT"), ("enrolled", "All", "PT")}
+                    <= layout_gender_rows_seen
+                ):
+                    total = None
+            if total is not None:
+                out[qn] = {"value": str(total), "source": "tier4_cleaner"}
+
+    _synthesize_missing_layout_c1_totals()
     return out
 
 
@@ -5715,20 +5726,32 @@ _C22_START_RE = r"(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?C22\.?\s+Early action"
 # A school may qualify a count in its label: Middlebury prints "Number of
 # applicants admitted under early decision plan (excludes Feb admits)" (#651).
 # The note may not hold a digit, so a count is never read out of it.
+# Some spreadsheet PDFs (Barnard 2024-25) also emit question numbers like C2106/C2107.
 _C21_APPLICATIONS_LABEL = (
-    r"Number of early decision applications received by your institution(?:\s*\([^)\d]*\))?"
+    r"(?:C\.?\s*21(?:06|10)\s+)?Number of early decision applications received by your institution(?:\s*\([^)\d]*\))?"
 )
-_C21_ADMITTED_LABEL = r"Number of applicants admitted under early decision plan(?:\s*\([^)\d]*\))?"
+_C21_ADMITTED_LABEL = (
+    r"(?:C\.?\s*21(?:07|11)\s+)?Number of applicants admitted under early decision plan(?:\s*\([^)\d]*\))?"
+)
 
 
 def _c21_section(text: str) -> str:
     """The C21 block of markdown or a text layer, "" when there is none."""
     c21 = _section_between(text, _C21_START_RE, _C22_START_RE)
+    if not c21:
+        # Spreadsheet/grid CDS exports (e.g. Barnard 2024-25) sometimes omit the
+        # "C21. Early Decision" heading and number questions directly as C2101..C2108.
+        c21 = _section_between(
+            text,
+            r"(?:^|\n)\s*(?:C\.?\s*2101\b|Does your institution offer an early decision plan\b)",
+            r"(?:^|\n)\s*(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b)",
+        )
     # Some layouts print C22 without its number (a bare "Early action" table),
     # so the section above runs to the end of the document. Stop it at the
     # first sign of C22 or Section D.
     c21_overrun = re.search(
         r"(?:^|\n)\s*(?:\|\s*)?Early action\b"
+        r"|(?:^|\n)\s*(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b)"
         r"|(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?D1(?:\s*-\s*D2)?\b[:.\s]"
         r"|(?:^|\n)\s*(?:##\s*)?D\.\s+TRANSFER ADMISSION",
         c21,
@@ -5756,6 +5779,23 @@ def _extract_c21_inline_answer(c21: str) -> str | None:
     if not match:
         return None
     before = c21[: match.start(1)].rstrip()
+    if re.search(r"\bor$", before, re.IGNORECASE):
+        return None
+    return match.group(1).capitalize()
+
+
+def _extract_c22_inline_answer(c22: str) -> str | None:
+    """The EA answer printed at the end of the C22 prompt's wrapped line
+    (e.g. Lafayette 2026-27: '... commit to attending    No'). Requires at
+    least two spaces before the answer so 'Yes or No' is never matched."""
+    match = re.search(
+        r"(?:nonbinding\s+early\s+action\s+plan|not\s+have\s+to\s+commit\s+to\s+attending)[^\n]*?[ \t]{2,}(Yes|No)[ \t]*$",
+        c22,
+        re.IGNORECASE | re.MULTILINE,
+    )
+    if not match:
+        return None
+    before = c22[: match.start(1)].rstrip()
     if re.search(r"\bor$", before, re.IGNORECASE):
         return None
     return match.group(1).capitalize()
@@ -6743,6 +6783,8 @@ def resolve_c13_application_fee(
         r"(?:^|\n)\s*(?:##\s*)?(?:D1-D2|D\.\s*TRANSFER ADMISSION|D1\b)",
     )
     c22_prompt_answers = _extract_yes_or_no_prompt_answers(c22) if c22 else []
+    if not c2201 and c22:
+        c2201 = _extract_c22_inline_answer(c22)
     if not c2201 and c22_prompt_answers:
         c2201 = c22_prompt_answers[0]
     if not c2201 and c22:

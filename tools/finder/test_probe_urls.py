@@ -1266,6 +1266,18 @@ class UserAgentTests(unittest.TestCase):
             "quadfile-finder/0.1 (https://github.com/bolewood/quadfile)",
         )
 
+    def test_brave_candidates_include_excel_workbooks(self) -> None:
+        from tools.finder.probe_urls import brave_cds_candidates
+
+        results = [
+            {"url": "https://www.wesleyan.edu/ir/common-data-sets.html", "title": "Common Data Sets", "description": "Common Data Set"},
+            {"url": "https://www.wesleyan.edu/ir/CDS_2025-2026.xlsx", "title": "2025-26 Excel", "description": "CDS"},
+            {"url": "https://www.wesleyan.edu/ir/CDS_2009-10.xls", "title": "2009-10 Excel", "description": "CDS"},
+        ]
+        out = brave_cds_candidates(results, "wesleyan.edu", school_name="Wesleyan University")
+        self.assertIn("https://www.wesleyan.edu/ir/CDS_2025-2026.xlsx", out)
+        self.assertIn("https://www.wesleyan.edu/ir/CDS_2009-10.xls", out)
+
 
 if __name__ == "__main__":
     unittest.main()

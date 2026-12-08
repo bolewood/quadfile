@@ -408,8 +408,14 @@ function FactorsBlock({ factors }: { factors: Factor[] }) {
 // does not, so it stays here.
 function CondensedNote({ school, waitListCountsMissing }: { school: AdmissionStrategySchool; waitListCountsMissing: boolean }) {
   // Say what is missing, not whether the round exists: a school can offer ED
-  // and still leave its ED counts blank.
-  const ed = school.edOffered === true ? "Early Decision counts not reported" : "No Early Decision lane reported";
+  // and still leave its ED counts blank. When ed_offered itself is null,
+  // say not reported rather than implying no ED lane exists.
+  const ed =
+    school.edOffered === true
+      ? "Early Decision counts not reported"
+      : school.edOffered === false
+        ? "No Early Decision lane reported"
+        : "Early Decision not reported";
   const waitList = waitListCountsMissing ? "wait list used, but counts not reported" : "no wait-list counts reported";
   const parts = [`${ed}; ${waitList} in this CDS year.`];
   if (school.yieldRate != null) parts.push(`Overall yield: ${pct(school.yieldRate)}.`);
@@ -500,7 +506,11 @@ export function AdmissionStrategyCard({
       : [];
   const flowDescription = derived.hasEdFlow
     ? "Applicants, admits, and class seats use separate stage scales so Early Decision and all other rounds stay readable."
-    : "This school does not report an Early Decision lane, so the flow collapses to the school-reported applicant, admit, and enrolled totals.";
+    : school.edOffered === false
+      ? "This school does not report an Early Decision lane, so the flow collapses to the school-reported applicant, admit, and enrolled totals."
+      : school.edOffered === true
+        ? "Early Decision counts were not reported in this CDS year, so the flow collapses to the school-reported applicant, admit, and enrolled totals."
+        : "Early Decision was not reported in this CDS year, so the flow collapses to the school-reported applicant, admit, and enrolled totals.";
   const flowDataRows = flowLanes.map((lane) => ({
     label: lane.label,
     applicants: maybeCount(lane.applicants),

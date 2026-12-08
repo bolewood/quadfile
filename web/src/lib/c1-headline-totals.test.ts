@@ -234,4 +234,72 @@ describe("readC1Totals", () => {
     expect(reading.template).toBe("2025-26");
     expect(reading.totals).toEqual({ applied: 2500, admitted: 300, enrolled: 100 });
   });
+
+  it("handles Tufts, Columbia, Oberlin, UMich, RPI, Hope, and Carleton edge cases consistently", () => {
+    // Tufts 2025-26: keeps residency total (33415) over sex sum (33395).
+    expect(
+      c1HeadlineTotals(
+        { "C.101": field("14444"), "C.102": field("18947"), "C.103": field("4"), "C.116": field("33415") },
+        "2025-26",
+      ).applied,
+    ).toBe(33415);
+
+    // Columbia 2025-26: truncated C.116 (59588) replaced when residency sum == clean gender sum (59611).
+    expect(
+      c1HeadlineTotals(
+        {
+          "C.101": field("27118"),
+          "C.102": field("32470"),
+          "C.103": field("23"),
+          "C.116": field("59588"),
+          "C.119": field("8882"),
+          "C.122": field("35349"),
+          "C.125": field("15380"),
+        },
+        "2025-26",
+      ).applied,
+    ).toBe(59611);
+
+    // Oberlin 2025-26: genuine residency total matching residency sum stays intact.
+    expect(
+      c1HeadlineTotals(
+        {
+          "C.101": field("5400"),
+          "C.102": field("6317"),
+          "C.103": field("21"),
+          "C.116": field("11732"),
+          "C.119": field("793"),
+          "C.122": field("6924"),
+          "C.125": field("4015"),
+        },
+        "2025-26",
+      ).applied,
+    ).toBe(11732);
+
+    // UMich 2024-25 duplicate C.103, RPI 2024-25 C.117=17193, Hope 2024-25 & Carleton 2024-25 2x total.
+    expect(
+      c1HeadlineTotals(
+        { "C.101": field("48101"), "C.102": field("50209"), "C.103": field("98310"), "C.117": field("98310") },
+        "2024-25",
+      ).applied,
+    ).toBe(98310);
+    expect(
+      c1HeadlineTotals(
+        { "C.101": field("11175"), "C.102": field("6000"), "C.104": field("17193"), "C.117": field("17193") },
+        "2024-25",
+      ).applied,
+    ).toBe(17193);
+    expect(
+      c1HeadlineTotals(
+        { "C.101": field("2150"), "C.102": field("3000"), "C.104": field("5150"), "C.117": field("10300") },
+        "2024-25",
+      ).applied,
+    ).toBe(5150);
+    expect(
+      c1HeadlineTotals(
+        { "C.101": field("3820"), "C.102": field("3305"), "C.103": field("8"), "C.104": field("0"), "C.117": field("14258") },
+        "2024-25",
+      ).applied,
+    ).toBe(7133);
+  });
 });

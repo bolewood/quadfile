@@ -45,7 +45,7 @@ ignore_noisy_warnings()
 
 
 PRODUCER_NAME = "tier4_docling"
-PRODUCER_VERSION = "0.3.50"
+PRODUCER_VERSION = "0.3.51"
 DOCLING_CONFIG_NAME = "production-fast-no-orphan-clusters"
 DOCLING_NATIVE_TABLES_VERSION = "docling_table_cells_compact_v1"
 SCANNED_ADMISSIONS_OCR_MAX_PAGE = 35
@@ -259,7 +259,9 @@ def _clean_with_supplements(
             # has blank cells, the later OCR repair block would be hidden.
             supplemental_text = f"{visual_ocr_text}\n\n{pdf_layout_text}"
             values = clean(markdown, schema=schema, supplemental_text=supplemental_text)
-    c21_text_layer_fields = _fill_c21_counts_from_poppler(values, pdf_path, schema)
+    c21_text_layer_fields = _fill_c21_counts_from_poppler(
+        values, pdf_path, schema, pdf_layout_text=supplemental_text
+    )
     return {
         "values": values,
         "pdf_layout_text": pdf_layout_text,
@@ -297,8 +299,14 @@ def _c21_pair_is_impossible(values: dict, applications_qn: str, admitted_qn: str
     return applications < 0 or admitted < 0 or admitted > applications
 
 
-def _fill_c21_counts_from_poppler(values: dict, pdf_path: Path, schema) -> list[str]:
-    """Fill missing C21 ED counts from poppler's layout text (#651).
+def _fill_c21_counts_from_poppler(
+    values: dict,
+    pdf_path: Path,
+    schema,
+    pdf_layout_text: str = "",
+) -> list[str]:
+    """Fill missing C21 ED counts from poppler's layout text (#651), falling
+    back to pypdf layout text when poppler is unavailable or misses C21.
 
     Runs when the cleaner left at least one count empty, or read a pair that
     cannot be right (more admits than applications). It fills only empty
@@ -315,6 +323,8 @@ def _fill_c21_counts_from_poppler(values: dict, pdf_path: Path, schema) -> list[
     if applications_qn in values and admitted_qn in values and not impossible:
         return []
     found = c21_counts_from_text_layer(_extract_poppler_layout_text(pdf_path), idx)
+    if not found and pdf_layout_text:
+        found = c21_counts_from_text_layer(pdf_layout_text, idx)
     if not found:
         return []
     if impossible:
