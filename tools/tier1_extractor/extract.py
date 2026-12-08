@@ -37,6 +37,7 @@ Env: none required (pure local file processing).
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import re
 import sys
@@ -48,8 +49,31 @@ from openpyxl.utils import get_column_letter
 
 
 PRODUCER_NAME = "tier1_xlsx"
-PRODUCER_VERSION = "0.2.3"
+PRODUCER_VERSION = "0.2.4"
 MIN_TEMPLATE_FIELDS_BEFORE_FALLBACK = 25
+# Row drift (#651): how far from a field's template row a shifted workbook
+# may have moved it, and the column holding each row's printed label.
+ROW_DRIFT_WINDOW = 25
+LABEL_COLUMN = 2  # column B
+
+
+class TemplateCellMap(dict):
+    """{question_number: (sheet, cell)} plus the template's column-B labels.
+
+    ``row_labels[sheet][row]`` is the normalized label the template prints on
+    each row of a section tab. Extraction uses it to notice a workbook whose
+    rows were inserted or deleted (Cornell 2025-26 CDS-C sits one row below
+    the template from C13 on; NYU 2025-26 three rows above it) and read each
+    field from the row that carries its label. A plain dict, or a map built
+    from a template without labels, reads the mapped cells as before.
+    """
+
+    def __init__(self, *args, row_labels: dict[str, dict[int, str]] | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.row_labels: dict[str, dict[int, str]] = row_labels or {}
+
+    def copy(self) -> "TemplateCellMap":
+        return TemplateCellMap(self, row_labels=self.row_labels)
 
 # Default template path relative to the repo root.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -66,7 +90,7 @@ def normalize_question_number(raw: str) -> str:
     return f"{section}.{rest}"
 
 
-def build_cell_map(template_path: Path) -> dict[str, tuple[str, str]]:
+def build_cell_map(template_path: Path) -> TemplateCellMap:
     """Parse the CDS template to build {question_number: (sheet_name, cell_ref)}.
 
     The template has hidden columns on each CDS-* section tab:
@@ -79,11 +103,13 @@ def build_cell_map(template_path: Path) -> dict[str, tuple[str, str]]:
     """
     wb = openpyxl.load_workbook(str(template_path), data_only=False, read_only=True)
     cell_map: dict[str, tuple[str, str]] = {}
+    row_labels: dict[str, dict[int, str]] = {}
 
     for sheet_name in wb.sheetnames:
         if not sheet_name.startswith("CDS-"):
             continue
         ws = wb[sheet_name]
+        row_labels[sheet_name] = read_row_labels(ws)
         for row in ws.iter_rows(min_row=2, min_col=27, max_col=29):
             qnum_cell = row[0]  # Column AA
             # Column AB is skipped (index 1)
@@ -103,10 +129,90 @@ def build_cell_map(template_path: Path) -> dict[str, tuple[str, str]]:
                 cell_map[str(qnum)] = (sheet_name, cell_ref)
 
     if not cell_map:
+        # The reduced layout reads answers beside each row's own question
+        # number, so it has no row drift to correct.
         cell_map = build_reduced_layout_cell_map(wb)
+        row_labels = {}
 
     wb.close()
-    return cell_map
+    return TemplateCellMap(cell_map, row_labels=row_labels)
+
+
+def normalize_row_label(value) -> str:
+    """Comparable form of a printed row label ("" for none)."""
+    if value is None:
+        return ""
+    text = str(value)
+    text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    text = re.sub(r"\s+", " ", text).strip().lower()
+    return text.rstrip(" :")
+
+
+def read_row_labels(ws) -> dict[int, str]:
+    """{row: normalized column-B label} for every labelled row of a sheet."""
+    labels: dict[int, str] = {}
+    for row_idx, row in enumerate(
+        ws.iter_rows(min_col=LABEL_COLUMN, max_col=LABEL_COLUMN, values_only=True), start=1
+    ):
+        label = normalize_row_label(row[0] if row else None)
+        if label:
+            labels[row_idx] = label
+    return labels
+
+
+def sheet_row_offsets(
+    template_labels: dict[int, str],
+    filled_labels: dict[int, str],
+) -> dict[int, int]:
+    """{template row: rows the workbook moved it} for rows that moved.
+
+    Anchors are labels printed exactly once on the template sheet and once
+    on the workbook sheet, within ROW_DRIFT_WINDOW rows of each other. A
+    template row moves only when the anchors nearest above and below it
+    agree on one non-zero offset and, where the template prints a label on
+    that row, the workbook prints the same label at the moved row. Repeated
+    labels ("Yes or No", "Month", "Total") never anchor, and an aligned
+    workbook yields no entries, so its reads are unchanged.
+    """
+    def unique(labels: dict[int, str]) -> dict[str, int]:
+        seen: dict[str, list[int]] = {}
+        for row, label in labels.items():
+            seen.setdefault(label, []).append(row)
+        return {label: rows[0] for label, rows in seen.items() if len(rows) == 1}
+
+    template_unique = unique(template_labels)
+    filled_unique = unique(filled_labels)
+    anchors = sorted(
+        (template_row, filled_unique[label] - template_row)
+        for label, template_row in template_unique.items()
+        if label in filled_unique and abs(filled_unique[label] - template_row) <= ROW_DRIFT_WINDOW
+    )
+    if not anchors or all(offset == 0 for _, offset in anchors):
+        return {}
+
+    offsets: dict[int, int] = {}
+    anchor_rows = [row for row, _ in anchors]
+    last = anchor_rows[-1]
+
+    for row in range(1, max(max(template_labels, default=0), last) + ROW_DRIFT_WINDOW + 1):
+        pos = bisect.bisect_left(anchor_rows, row)
+        if pos < len(anchors) and anchor_rows[pos] == row:
+            offset = anchors[pos][1]
+        else:
+            above = anchors[pos - 1] if pos > 0 else None
+            below = anchors[pos] if pos < len(anchors) else None
+            if above is None or below is None or above[1] != below[1]:
+                continue
+            offset = above[1]
+        if offset == 0:
+            continue
+        expected = template_labels.get(row)
+        if expected and filled_labels.get(row) == expected:
+            continue  # the workbook prints this row where the template does
+        if expected and filled_labels.get(row + offset) != expected:
+            continue
+        offsets[row] = offset
+    return offsets
 
 
 def build_reduced_layout_cell_map(wb) -> dict[str, tuple[str, str]]:
@@ -147,8 +253,10 @@ def extract(xlsx_path: Path, schema: dict, cell_map: dict[str, tuple[str, str]])
         wb,
         cell_map,
         qnum_to_field,
+        row_labels=getattr(cell_map, "row_labels", None),
     )
     extraction_layout = "template_cell_map"
+    drifted_fields = getattr(values, "drifted_fields", 0)
 
     # Some schools publish populated workbooks where the hidden lookup layer
     # itself is filled as a tabular export: Question Number / Question /
@@ -203,6 +311,7 @@ def extract(xlsx_path: Path, schema: dict, cell_map: dict[str, tuple[str, str]])
             "empty_cells": empty_count,
             "missing_sheets": sorted(missing_sheets),
             "extraction_layout": extraction_layout,
+            "row_drift_fields_moved": drifted_fields if extraction_layout == "template_cell_map" else 0,
             "academic_profile_fields_recovered": academic_profile_recovered,
             "application_fields_recovered": application_fields_recovered,
             "b1_all_totals_derived": b1_all_totals_derived,
@@ -211,16 +320,24 @@ def extract(xlsx_path: Path, schema: dict, cell_map: dict[str, tuple[str, str]])
     }
 
 
+class _Values(dict):
+    """Extracted values plus how many were read from a drifted row."""
+
+    drifted_fields = 0
+
+
 def extract_values_from_cell_map(
     wb,
     cell_map: dict[str, tuple[str, str]],
     qnum_to_field: dict[str, dict],
+    row_labels: dict[str, dict[int, str]] | None = None,
 ) -> tuple[dict, set[str], int]:
     available_sheets = set(wb.sheetnames)
     sheet_aliases = build_sheet_aliases(available_sheets)
-    values = {}
+    values = _Values()
     missing_sheets = set()
     empty_count = 0
+    offsets_by_sheet: dict[str, dict[int, int]] = {}
 
     for qnum, (sheet_name, cell_ref) in cell_map.items():
         resolved_sheet_name = sheet_name if sheet_name in available_sheets else sheet_aliases.get(sheet_name)
@@ -229,6 +346,17 @@ def extract_values_from_cell_map(
             continue
 
         ws = wb[resolved_sheet_name]
+        template_labels = (row_labels or {}).get(sheet_name)
+        if template_labels:
+            if resolved_sheet_name not in offsets_by_sheet:
+                offsets_by_sheet[resolved_sheet_name] = sheet_row_offsets(
+                    template_labels, read_row_labels(ws)
+                )
+            cell_match = re.fullmatch(r"([A-Z]+)(\d+)", cell_ref)
+            offset = offsets_by_sheet[resolved_sheet_name].get(int(cell_match.group(2))) if cell_match else None
+            if offset:
+                cell_ref = f"{cell_match.group(1)}{int(cell_match.group(2)) + offset}"
+                values.drifted_fields += 1
         try:
             val = ws[cell_ref].value
         except Exception:

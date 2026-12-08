@@ -528,3 +528,155 @@ class Tier1ExtractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── Row drift (#651) ───────────────────────────────────────────────────────
+# Cornell 2025-26 CDS-C sits one row below the template from C18 on, and NYU
+# 2025-26 three rows above it. Read through the template's cell map alone,
+# Cornell's ED applications (10,057) became its ED admits and NYU's C21
+# answer became a date.
+
+from extract import (  # noqa: E402
+    TemplateCellMap,
+    build_cell_map,
+    normalize_row_label,
+    sheet_row_offsets,
+)
+
+_C21_LABELS = [
+    "C21-C22: Early Decision and Early Action Plans",
+    "Early Decision",
+    "Does your institution offer an early decision plan",
+    "If “yes,” please complete the following:",
+    "First or only early decision plan closing date",
+    "First or only early decision plan notification date",
+    "Other early decision plan closing date",
+    "Other early decision plan notification date",
+    "For the Fall 2025 entering class:",
+    "Number of early decision applications received by your institution",
+    "Number of applicants admitted under early decision plan",
+    "Please provide significant details about your early decision plan:",
+    "Early action",
+    "Do you have a nonbinding early action plan",
+]
+_C21_FIRST_ROW = 310
+
+
+def _c21_template_labels() -> dict[int, str]:
+    labels = {_C21_FIRST_ROW + i: normalize_row_label(text) for i, text in enumerate(_C21_LABELS)}
+    # Labels the template repeats: never anchors.
+    labels[_C21_FIRST_ROW - 2] = "yes or no"
+    labels[_C21_FIRST_ROW + len(_C21_LABELS)] = "yes or no"
+    return labels
+
+
+def _c21_schema() -> dict:
+    return {
+        "schema_version": "2025-26",
+        "fields": [
+            {"question_number": q, "word_tag": None, "question": q, "section": "C", "subsection": "C21", "value_type": "Number"}
+            for q in ("C.2101", "C.2110", "C.2111", "C.2201")
+        ],
+    }
+
+
+def _c21_cell_map() -> TemplateCellMap:
+    row = {text: _C21_FIRST_ROW + i for i, text in enumerate(_C21_LABELS)}
+    return TemplateCellMap(
+        {
+            "C.2101": ("CDS-C", f"E{row['Does your institution offer an early decision plan']}"),
+            "C.2110": ("CDS-C", f"E{row['Number of early decision applications received by your institution']}"),
+            "C.2111": ("CDS-C", f"E{row['Number of applicants admitted under early decision plan']}"),
+            "C.2201": ("CDS-C", f"E{row['Do you have a nonbinding early action plan']}"),
+        },
+        row_labels={"CDS-C": _c21_template_labels()},
+    )
+
+
+def _c21_workbook(shift: int, values: dict[str, object]) -> openpyxl.Workbook:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "CDS-C"
+    for i, text in enumerate(_C21_LABELS):
+        r = _C21_FIRST_ROW + i + shift
+        ws.cell(row=r, column=2, value=text)
+        if text in values:
+            ws.cell(row=r, column=5, value=values[text])
+    ws.cell(row=_C21_FIRST_ROW - 2 + shift, column=2, value="Yes or No")
+    ws.cell(row=_C21_FIRST_ROW + len(_C21_LABELS) + shift, column=2, value="Yes or No")
+    return wb
+
+
+_CORNELL_VALUES = {
+    "Does your institution offer an early decision plan": "Yes",
+    "Number of early decision applications received by your institution": 10057,
+    "Number of applicants admitted under early decision plan": 1889,
+    "Do you have a nonbinding early action plan": "No",
+}
+
+
+class RowDriftTest(unittest.TestCase):
+    def _extract(self, wb, cell_map) -> dict:
+        with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
+            wb.save(tmp.name)
+            return extract(Path(tmp.name), _c21_schema(), cell_map)
+
+    def _values(self, result: dict) -> dict:
+        return {q: rec["value"] for q, rec in result["values"].items()}
+
+    def test_reads_each_field_from_its_label_row_when_rows_shift(self):
+        for shift in (1, -3):  # Cornell, NYU
+            with self.subTest(shift=shift):
+                result = self._extract(_c21_workbook(shift, _CORNELL_VALUES), _c21_cell_map())
+                self.assertEqual(
+                    self._values(result),
+                    {"C.2101": "Yes", "C.2110": "10057", "C.2111": "1889", "C.2201": "No"},
+                )
+                self.assertEqual(result["stats"]["row_drift_fields_moved"], 4)
+
+    def test_aligned_workbook_reads_the_mapped_cells(self):
+        result = self._extract(_c21_workbook(0, _CORNELL_VALUES), _c21_cell_map())
+        self.assertEqual(self._values(result)["C.2111"], "1889")
+        self.assertEqual(result["stats"]["row_drift_fields_moved"], 0)
+
+    def test_plain_dict_map_keeps_the_old_reads(self):
+        # Without template labels there is nothing to anchor on: the shifted
+        # workbook is read at the template cells, as before this change.
+        result = self._extract(_c21_workbook(1, _CORNELL_VALUES), dict(_c21_cell_map()))
+        self.assertEqual(self._values(result).get("C.2111"), "10057")
+
+    def test_copy_keeps_row_labels(self):
+        self.assertEqual(_c21_cell_map().copy().row_labels, _c21_cell_map().row_labels)
+
+    def test_repeated_labels_never_anchor(self):
+        template = {10: "yes or no", 20: "month", 21: "day", 30: "yes or no", 40: "month", 41: "day"}
+        filled = {11: "yes or no", 21: "month", 22: "day", 31: "yes or no", 41: "month", 42: "day"}
+        self.assertEqual(sheet_row_offsets(template, filled), {})
+
+    def test_anchors_that_disagree_move_nothing_between_them(self):
+        template = {10: "alpha", 12: "beta", 20: "gamma"}
+        filled = {11: "alpha", 12: "beta", 23: "gamma"}
+        offsets = sheet_row_offsets(template, filled)
+        self.assertEqual(offsets.get(10), 1)
+        self.assertNotIn(15, offsets)  # between beta (0) and gamma (+3)
+        self.assertEqual(offsets.get(20), 3)
+
+    def test_relabelled_row_is_not_moved_onto_another_label(self):
+        # A school that reworded one label keeps its template cell; the
+        # rows around it are aligned.
+        template = {10: "alpha", 11: "beta", 12: "gamma"}
+        filled = {10: "alpha", 11: "beta (excludes feb)", 12: "gamma"}
+        self.assertEqual(sheet_row_offsets(template, filled), {})
+
+
+class TemplateRowLabelsTest(unittest.TestCase):
+    def test_shipped_2025_26_template_labels_c21_rows(self):
+        template = Path(__file__).resolve().parents[2] / "schemas" / "templates" / "cds_2025-26_template.xlsx"
+        cell_map = build_cell_map(template)
+        self.assertIsInstance(cell_map, TemplateCellMap)
+        sheet, cell = cell_map["C.2111"]
+        row = int(cell[1:])
+        self.assertEqual(
+            cell_map.row_labels[sheet][row],
+            "number of applicants admitted under early decision plan",
+        )

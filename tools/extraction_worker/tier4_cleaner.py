@@ -5710,6 +5710,103 @@ def _extract_c21_layout_month_day_values(text: str) -> list[tuple[str, str]]:
     return values
 
 
+_C21_START_RE = r"(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?C21\.?\s+Early Decision"
+_C22_START_RE = r"(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?C22\.?\s+Early action"
+# A school may qualify a count in its label: Middlebury prints "Number of
+# applicants admitted under early decision plan (excludes Feb admits)" (#651).
+# The note may not hold a digit, so a count is never read out of it.
+_C21_APPLICATIONS_LABEL = (
+    r"Number of early decision applications received by your institution(?:\s*\([^)\d]*\))?"
+)
+_C21_ADMITTED_LABEL = r"Number of applicants admitted under early decision plan(?:\s*\([^)\d]*\))?"
+
+
+def _c21_section(text: str) -> str:
+    """The C21 block of markdown or a text layer, "" when there is none."""
+    c21 = _section_between(text, _C21_START_RE, _C22_START_RE)
+    # Some layouts print C22 without its number (a bare "Early action" table),
+    # so the section above runs to the end of the document. Stop it at the
+    # first sign of C22 or Section D.
+    c21_overrun = re.search(
+        r"(?:^|\n)\s*(?:\|\s*)?Early action\b"
+        r"|(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?D1(?:\s*-\s*D2)?\b[:.\s]"
+        r"|(?:^|\n)\s*(?:##\s*)?D\.\s+TRANSFER ADMISSION",
+        c21,
+        re.IGNORECASE,
+    )
+    if c21_overrun and c21_overrun.start() > 0:
+        c21 = c21[: c21_overrun.start()]
+    return c21
+
+
+def _extract_c21_inline_answer(c21: str) -> str | None:
+    """The ED answer printed at the end of the prompt's own line.
+
+    Excel-printed forms cut the long C21 prompt and put the answer in the
+    next column of the same line: "Does your institution offer an early
+    decision plan (an admission plan that        Yes" (UChicago 2025-26,
+    #651). The answer must sit two or more spaces from the prompt text, so a
+    "Yes or No" column header is never read as an answer.
+    """
+    match = re.search(
+        r"offer an early decision plan[^\n]*?[ \t]{2,}(Yes|No)[ \t]*$",
+        c21,
+        re.IGNORECASE | re.MULTILINE,
+    )
+    if not match:
+        return None
+    before = c21[: match.start(1)].rstrip()
+    if re.search(r"\bor$", before, re.IGNORECASE):
+        return None
+    return match.group(1).capitalize()
+
+
+def c21_count_qns(schema: "SchemaIndex") -> tuple[str, str]:
+    """(applications, admitted) question numbers for the schema's C21."""
+    if schema.schema_version in {"2023-24", "2024-25"}:
+        return "C.2106", "C.2107"
+    return "C.2110", "C.2111"
+
+
+def c21_counts_from_text_layer(text: str, schema: "SchemaIndex") -> dict[str, dict]:
+    """C21 ED counts read only from labelled lines of a PDF text layer.
+
+    Used when Docling's markdown and the pypdf layout text both left the
+    counts empty although the PDF prints them: Docling put UVA's and
+    Denison's 2025-26 values after the C22 header, read UPenn 2024-25's C21
+    as an image, and pypdf fused UPenn's numbers into the labels and dropped
+    Denison's and UVA's (#651). Poppler's layout text keeps each label and its
+    number on one line. Only the two labels are read, never the value-only
+    fallback, which takes date cells such as "1  1" for a pair of counts.
+    A pair that cannot both be true is refused.
+    """
+    if not text:
+        return {}
+    text = text.translate(_TEXT_LAYER_CHARACTERS)
+    text = _strip_whole_number_decimals(text)
+    text = _remove_fill_in_blanks(text, keep_width=True)
+    text = _join_hyphen_breaks(text)
+    c21 = _c21_section(text)
+    if not c21:
+        return {}
+    applications = _extract_number_after_label(c21, _C21_APPLICATIONS_LABEL)
+    admitted = _extract_number_after_label(c21, _C21_ADMITTED_LABEL)
+    if not applications or not admitted:
+        return {}
+    try:
+        applications_n, admitted_n = int(applications), int(admitted)
+    except ValueError:
+        return {}
+    if applications_n <= 0 or admitted_n < 0 or admitted_n > applications_n:
+        return {}
+    applications_qn, admitted_qn = c21_count_qns(schema)
+    return {
+        "C.2101": {"value": "Yes", "source": "tier4_cleaner"},
+        applications_qn: {"value": applications, "source": "tier4_cleaner"},
+        admitted_qn: {"value": admitted, "source": "tier4_cleaner"},
+    }
+
+
 # The C21 prompts and their value-only answers fit well inside this window;
 # past it the text belongs to another question.
 _C21_LAYOUT_FALLBACK_CHARS = 4000
@@ -6522,30 +6619,14 @@ def resolve_c13_application_fee(
     if c1901:
         out["C.1901"] = {"value": c1901, "source": "tier4_cleaner"}
 
-    c21_start_re = r"(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?C21\.?\s+Early Decision"
-    c22_start_re = r"(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?C22\.?\s+Early action"
+    c21_start_re = _C21_START_RE
+    c22_start_re = _C22_START_RE
 
     c2101 = _extract_yes_no_block_by_layout(markdown, c21_start_re, c22_start_re)
     if c2101:
         out["C.2101"] = {"value": c2101, "source": "tier4_cleaner"}
 
-    c21 = _section_between(
-        markdown,
-        c21_start_re,
-        c22_start_re,
-    )
-    # Some layouts print C22 without its number (a bare "Early action" table),
-    # so the section above runs to the end of the document. Stop it at the
-    # first sign of C22 or Section D.
-    c21_overrun = re.search(
-        r"(?:^|\n)\s*(?:\|\s*)?Early action\b"
-        r"|(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?D1(?:\s*-\s*D2)?\b[:.\s]"
-        r"|(?:^|\n)\s*(?:##\s*)?D\.\s+TRANSFER ADMISSION",
-        c21,
-        re.IGNORECASE,
-    )
-    if c21_overrun and c21_overrun.start() > 0:
-        c21 = c21[: c21_overrun.start()]
+    c21 = _c21_section(markdown)
     if c21:
         if "C.2101" not in out:
             c2101 = _extract_yes_no_from_lines(_nonempty_lines(c21))
@@ -6560,16 +6641,12 @@ def resolve_c13_application_fee(
                     re.IGNORECASE,
                 )
                 c2101 = row_answer.group(1).capitalize() if row_answer else None
+            if not c2101:
+                c2101 = _extract_c21_inline_answer(c21)
             if c2101:
                 out["C.2101"] = {"value": c2101, "source": "tier4_cleaner"}
-        applications = _extract_number_after_label(
-            c21,
-            r"Number of early decision applications received by your institution",
-        )
-        admitted = _extract_number_after_label(
-            c21,
-            r"Number of applicants admitted under early decision plan",
-        )
+        applications = _extract_number_after_label(c21, _C21_APPLICATIONS_LABEL)
+        admitted = _extract_number_after_label(c21, _C21_ADMITTED_LABEL)
         # The value-only fallback guesses from bare numbers, so it reads only
         # the top of the section (a real count row sits within a few lines of
         # the prompts). It is not gated on C.2101: that answer is itself often

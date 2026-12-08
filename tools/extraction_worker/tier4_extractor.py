@@ -45,7 +45,7 @@ ignore_noisy_warnings()
 
 
 PRODUCER_NAME = "tier4_docling"
-PRODUCER_VERSION = "0.3.49"
+PRODUCER_VERSION = "0.3.50"
 DOCLING_CONFIG_NAME = "production-fast-no-orphan-clusters"
 DOCLING_NATIVE_TABLES_VERSION = "docling_table_cells_compact_v1"
 SCANNED_ADMISSIONS_OCR_MAX_PAGE = 35
@@ -259,13 +259,77 @@ def _clean_with_supplements(
             # has blank cells, the later OCR repair block would be hidden.
             supplemental_text = f"{visual_ocr_text}\n\n{pdf_layout_text}"
             values = clean(markdown, schema=schema, supplemental_text=supplemental_text)
+    c21_text_layer_fields = _fill_c21_counts_from_poppler(values, pdf_path, schema)
     return {
         "values": values,
         "pdf_layout_text": pdf_layout_text,
         "visual_ocr_text": visual_ocr_text,
         "visual_ocr_pages": visual_ocr_pages,
         "visual_ocr_missing_tools": visual_ocr_missing_tools,
+        "c21_text_layer_fields": c21_text_layer_fields,
     }
+
+
+def _extract_poppler_layout_text(pdf_path: Path) -> str:
+    """Poppler's ``pdftotext -layout`` text, "" when it is unavailable."""
+    if not shutil.which("pdftotext"):
+        return ""
+    try:
+        return subprocess.run(
+            ["pdftotext", "-layout", "-enc", "UTF-8", str(pdf_path), "-"],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        ).stdout.decode("utf-8", errors="replace")
+    except Exception:
+        return ""
+
+
+def _c21_pair_is_impossible(values: dict, applications_qn: str, admitted_qn: str) -> bool:
+    """True when both counts were read and cannot both be right: more ED
+    admits than ED applications, a negative count, or no applications with
+    admits (Bennington 2024-25 read 2 applications and 5 admits)."""
+    try:
+        applications = float(str(values[applications_qn].get("value")).replace(",", ""))
+        admitted = float(str(values[admitted_qn].get("value")).replace(",", ""))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+    return applications < 0 or admitted < 0 or admitted > applications
+
+
+def _fill_c21_counts_from_poppler(values: dict, pdf_path: Path, schema) -> list[str]:
+    """Fill missing C21 ED counts from poppler's layout text (#651).
+
+    Runs when the cleaner left at least one count empty, or read a pair that
+    cannot be right (more admits than applications). It fills only empty
+    fields, except that an impossible pair is replaced whole: a valid count
+    the cleaner read is never replaced, and a pair is used only when it
+    agrees with any valid count already read. Returns the fields it filled,
+    recorded on the artifact.
+    """
+    from tier4_cleaner import _get_schema, c21_count_qns, c21_counts_from_text_layer
+
+    idx = schema if schema is not None else _get_schema(None)
+    applications_qn, admitted_qn = c21_count_qns(idx)
+    impossible = _c21_pair_is_impossible(values, applications_qn, admitted_qn)
+    if applications_qn in values and admitted_qn in values and not impossible:
+        return []
+    found = c21_counts_from_text_layer(_extract_poppler_layout_text(pdf_path), idx)
+    if not found:
+        return []
+    if impossible:
+        for qn in (applications_qn, admitted_qn):
+            values.pop(qn, None)
+    for qn in (applications_qn, admitted_qn):
+        if qn in values and str(values[qn].get("value")) != str(found[qn]["value"]):
+            return []
+    filled = [qn for qn in (applications_qn, admitted_qn) if qn not in values]
+    for qn in filled:
+        values[qn] = found[qn]
+    if filled and str((values.get("C.2101") or {}).get("value", "")).lower() != "yes":
+        values["C.2101"] = found["C.2101"]
+        filled.append("C.2101")
+    return filled
 
 
 def extract(
@@ -347,6 +411,7 @@ def extract(
             "native_table_count": native_tables["table_count"],
             "native_table_cell_count": native_tables["cell_count"],
             "pdf_layout_text_length": len(pdf_layout_text),
+            "c21_text_layer_fields": cleaned["c21_text_layer_fields"],
             "visual_ocr_text_length": len(visual_ocr_text),
             "visual_ocr_pages": visual_ocr_pages,
             "visual_ocr_missing_tools": visual_ocr_missing_tools,
@@ -410,6 +475,7 @@ def reclean(
             "native_table_count": int(native_tables.get("table_count") or 0),
             "native_table_cell_count": int(native_tables.get("cell_count") or 0),
             "pdf_layout_text_length": len(cleaned["pdf_layout_text"]),
+            "c21_text_layer_fields": cleaned["c21_text_layer_fields"],
             "visual_ocr_text_length": len(cleaned["visual_ocr_text"]),
             "visual_ocr_pages": cleaned["visual_ocr_pages"],
             "visual_ocr_missing_tools": cleaned["visual_ocr_missing_tools"],

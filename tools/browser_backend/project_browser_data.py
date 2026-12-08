@@ -1216,6 +1216,33 @@ def has_reported_value(selected: SelectedExtractionResult, field_id: str) -> boo
     return bool(display_value(selected.values.get(field_id)))
 
 
+def early_decision_counts_inconsistent(
+    ed_applicants: Optional[int],
+    ed_admitted: Optional[int],
+    applied: Optional[int],
+    admitted: Optional[int],
+) -> bool:
+    """True when the C21 counts cannot be right, alone or against C1.
+
+    Each bound needs only the values it compares, so a count is checked even
+    when its partner is missing. Before #651 every check waited for both ED
+    counts, and Cornell 2025-26 served 10,057 ED admits (its ED applications,
+    read from a shifted row) against 6,077 total admits. A C1 total of 0 is a
+    missing aggregate, not a class of none, so it bounds nothing.
+    """
+    if ed_applicants is not None and ed_applicants < 0:
+        return True
+    if ed_admitted is not None and ed_admitted < 0:
+        return True
+    if ed_applicants is not None and ed_admitted is not None and ed_admitted > ed_applicants:
+        return True
+    if ed_applicants is not None and applied is not None and applied > 0 and ed_applicants > applied:
+        return True
+    if ed_admitted is not None and admitted is not None and admitted > 0 and ed_admitted > admitted:
+        return True
+    return False
+
+
 def admission_strategy_values(
     selected: SelectedExtractionResult,
     schema_defs: dict[str, FieldDefinition],
@@ -1223,7 +1250,11 @@ def admission_strategy_values(
     admitted: Optional[int],
     yield_rate: Optional[Decimal],
 ) -> dict[str, Any]:
-    if selected.schema_version == "2024-25":
+    # The 2025-26 form split each C21 date into month and day, which moved the
+    # two counts from C.2106/C.2107 to C.2110/C.2111. Every earlier form keeps
+    # the old numbering (the Tier 4 cleaner writes 2023-24 counts there too).
+    schema_start = _year_start(selected.schema_version)
+    if schema_start is not None and schema_start < 2025:
         ed_applicants_field = "C.2106"
         ed_admitted_field = "C.2107"
         ed_second_deadline_fields = ("C.2104", "C.2105")
@@ -1255,38 +1286,39 @@ def admission_strategy_values(
     app_fee_amount = selected_int(selected, schema_defs, "C.1302")
     app_fee_waiver_offered = selected_bool(selected, schema_defs, "C.1305")
 
-    ed_math_inconsistent = False
-    if ed_applicants is not None and ed_admitted is not None:
-        ed_math_inconsistent = (
-            ed_applicants < 0
-            or ed_admitted < 0
-            or ed_admitted > ed_applicants
-            or (admitted is not None and admitted > 0 and ed_admitted > admitted)
-        )
+    ed_math_inconsistent = early_decision_counts_inconsistent(
+        ed_applicants, ed_admitted, applied, admitted
+    )
 
-    wait_list_math_inconsistent = False
+    wait_list_math_inconsistent = any(
+        value is not None and value < 0
+        for value in (wait_list_offered, wait_list_accepted, wait_list_admitted)
+    )
     if wait_list_offered is not None and wait_list_accepted is not None:
         wait_list_math_inconsistent = (
-            wait_list_offered < 0
-            or wait_list_accepted < 0
-            or wait_list_accepted > wait_list_offered
+            wait_list_math_inconsistent or wait_list_accepted > wait_list_offered
         )
     if wait_list_accepted is not None and wait_list_admitted is not None:
         wait_list_math_inconsistent = (
-            wait_list_math_inconsistent
-            or wait_list_admitted < 0
-            or wait_list_admitted > wait_list_accepted
+            wait_list_math_inconsistent or wait_list_admitted > wait_list_accepted
         )
 
-    ed_offered_effective = (
-        ed_offered is True
-        or (
-            ed_applicants is not None
-            and ed_applicants > 0
-            and ed_admitted is not None
-            and not ed_math_inconsistent
-        )
+    has_valid_ed_counts = (
+        ed_applicants is not None
+        and ed_applicants > 0
+        and ed_admitted is not None
+        and not ed_math_inconsistent
     )
+    # True when the school said Yes or printed usable counts; False only when
+    # it answered No. A C21 answer the extractor never read is unknown (None),
+    # not "no early decision": #651 found UChicago, NYU, Pomona, Bryn Mawr and
+    # Denison 2025-26 published as having no ED because C.2101 was missed.
+    if ed_offered is True or has_valid_ed_counts:
+        ed_offered_effective: Optional[bool] = True
+    elif ed_offered is False:
+        ed_offered_effective = False
+    else:
+        ed_offered_effective = None
     wait_list_policy_effective = (
         wait_list_policy is True
         or (
@@ -1297,13 +1329,7 @@ def admission_strategy_values(
         )
     )
 
-    has_valid_ed_rate = (
-        ed_offered_effective
-        and ed_applicants is not None
-        and ed_applicants > 0
-        and ed_admitted is not None
-        and not ed_math_inconsistent
-    )
+    has_valid_ed_rate = bool(ed_offered_effective) and has_valid_ed_counts
     has_valid_wait_list = (
         wait_list_policy_effective
         and wait_list_offered is not None
@@ -1331,9 +1357,11 @@ def admission_strategy_values(
 
     return {
         "ed_offered": ed_offered_effective,
-        # Counts that cannot both be true are not published (the quality
-        # flag below still says why). Seen when a date such as 3/15 is read
-        # into the two count cells.
+        # Counts that cannot be true are not published (the quality flag
+        # still says why). Seen when a date such as 3/15 is read into the two
+        # count cells, and when a workbook's rows shifted so the applications
+        # count was read as admits (Cornell 2025-26: 10,057 "admitted" under
+        # ED against 6,077 admitted in all).
         "ed_applicants": None if ed_math_inconsistent else ed_applicants,
         "ed_admitted": None if ed_math_inconsistent else ed_admitted,
         "ed_has_second_deadline": ed_has_second_deadline,
