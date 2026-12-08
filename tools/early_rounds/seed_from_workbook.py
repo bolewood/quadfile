@@ -143,6 +143,11 @@ PLAN_CHANGES = {
     "washington-university-in-st-louis": "WashU added a nonbinding Early Action round alongside Early Decision I and II this cycle.",
 }
 
+# Fall entry of the first class under a binding ED round too new for any CDS
+# year to report (Michigan's first ED class entered fall 2026; the rest began
+# ED in the 2026-27 cycle, for fall 2027).
+ED_FIRST_ENTRY_FALL = {"umich": 2026, "uf": 2027, "florida-state-university": 2027, "usc": 2027}
+
 # Public footnotes. Workbook notes that carry internal asides are rewritten.
 FOOTNOTE_OVERRIDES = {
     "williams-college": "Plus 14 QuestBridge admits on Dec 1 (not in the 258). 599 denied, 157 deferred.",
@@ -289,6 +294,7 @@ def main(argv: list[str] | None = None) -> int:
             "early_plan_code": code,
             "early_plan_label": label,
             "plan_change_2026_27": PLAN_CHANGES.get(sid),
+            "ed_first_entry_fall": ED_FIRST_ENTRY_FALL.get(sid),
             "dec_2025": {
                 "status": status,
                 "released_display": released_display,
@@ -315,6 +321,7 @@ def main(argv: list[str] | None = None) -> int:
                 "audit_note": AUDIT_NOTES.get(sid),
                 "holdout_reason": None,
                 "verified_date": None,
+                "verified_cds_year": None,
             },
         })
 
@@ -331,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
             "early_plan_code": plan_code(sid, "Early Decision I"),
             "early_plan_label": PLAN_LABEL_OVERRIDES[sid],
             "plan_change_2026_27": None,
+            "ed_first_entry_fall": None,
             "dec_2025": {
                 "status": "Not tracked", "released_display": None, "released_date": None,
                 "plan_round": None, "applications": None, "admitted": None, "calculated_rate": None,
@@ -347,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
             "index_audit": {
                 "ea_in_non_ed_pool": sid in EA_IN_NON_ED_POOL,
                 "audit_note": AUDIT_NOTES.get(sid), "holdout_reason": None, "verified_date": None,
+                "verified_cds_year": None,
             },
         })
 

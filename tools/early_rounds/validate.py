@@ -29,6 +29,12 @@ EA_ONLY_CODES = {"EA", "REA", "SCEA"}
 ED_CODES = {"ED", "ED_I_II", "ED_EA"}
 RATE_TOLERANCE = 1e-4
 
+# Statuses that publish a figure, so they must cite the school's own page.
+SOURCED_STATUSES = {
+    "dec_2025": ("Full figures", "Partial figures", "Rate only"),
+    "dec_2026": ("Released", "Partial"),
+}
+
 # Consultants and aggregators: never a source for a published figure.
 BANNED_DOMAINS = (
     "collegetransitions.com", "admissionsight.com", "ivywise.com", "ivycoach.com",
@@ -99,22 +105,31 @@ def check_round(sid: str, label: str, block: dict) -> list[str]:
             errors.append(f"{sid}.{label}: a calculated rate must be labeled Calculated by Quadfile")
         if calc is None and block.get("published_rate") is not None and rate_label != "School-reported":
             errors.append(f"{sid}.{label}: a school's own rate must be labeled School-reported")
-    for key in ("released_date",):
-        value = block.get(key)
-        if value:
-            try:
-                dt.date.fromisoformat(value)
-            except ValueError:
-                errors.append(f"{sid}.{label}.{key}: {value!r} is not a real date")
+    for key in ("released_date", "last_checked"):
+        errors.extend(date_errors(f"{sid}.{label}.{key}", block.get(key)))
     if block.get("source_url") and not block.get("source_type"):
         errors.append(f"{sid}.{label}: a source link needs a source_type badge")
+    if block.get("status") in SOURCED_STATUSES.get(label, ()) and not (block.get("source_url") or "").startswith("https://"):
+        errors.append(f"{sid}.{label}: a {block['status']!r} figure needs its primary https source link")
     return errors
+
+
+def date_errors(path: str, value: Any) -> list[str]:
+    """A YYYY-MM-DD string passes the schema pattern even when the day doesn't exist (2026-02-30)."""
+    if not value:
+        return []
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError:
+        return [f"{path}: {value!r} is not a real date"]
+    return []
 
 
 def validate(data: Any, aliases: set[str] | None = None) -> list[str]:
     errors = schema_errors(data)
     if errors:
         return errors
+    errors.extend(date_errors("last_verified", data.get("last_verified")))
     aliases = alias_slugs() if aliases is None else aliases
     seen: set[str] = set()
     for school in data["schools"]:
@@ -133,8 +148,14 @@ def validate(data: Any, aliases: set[str] | None = None) -> list[str]:
             errors.append(f"{sid}: ea_in_non_ed_pool is set but the plan is not ED_EA")
         errors.extend(check_round(sid, "dec_2025", school["dec_2025"]))
         errors.extend(check_round(sid, "dec_2026", school["dec_2026"]))
-        if school["dec_2026"]["status"] == "Released" and not school["dec_2026"]["source_url"]:
-            errors.append(f"{sid}.dec_2026: a released figure needs its primary source link")
+        if school["ed_first_entry_fall"] is not None and route != "early-decision":
+            errors.append(f"{sid}: ed_first_entry_fall is only for binding early decision schools")
+        audit = school["index_audit"]
+        errors.extend(date_errors(f"{sid}.index_audit.verified_date", audit["verified_date"]))
+        if (audit["verified_date"] is None) != (audit["verified_cds_year"] is None):
+            errors.append(
+                f"{sid}.index_audit: verified_date and verified_cds_year must both be set or both be null"
+            )
     for path, value in walk_strings(data):
         if value.startswith(("http://", "https://")) or "://" in value:
             domain = banned_domain(value)

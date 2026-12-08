@@ -73,13 +73,48 @@ describe("buildEarlyIndex", () => {
     expect(data.rows[0].cdsYear).toBe("2025-26");
   });
 
-  it("ranks a 2026-27 row once the school's year is verified", () => {
+  it("ranks a 2026-27 row once that year's file is verified", () => {
     const data = buildEarlyIndex(
-      [school("dartmouth", { index_audit: { verified_date: "2026-12-08" } as EarlyRoundSchool["index_audit"] })],
+      [
+        school("dartmouth", {
+          index_audit: { verified_date: "2026-12-08", verified_cds_year: "2026-27" } as EarlyRoundSchool["index_audit"],
+        }),
+      ],
       [row("dartmouth", "2026-27"), row("dartmouth", "2025-26", { ed_admitted: 10 })],
       [],
     );
     expect(data.rows[0].cdsYear).toBe("2026-27");
+  });
+
+  it("holds out an unverified 2026-27 row at a school audited against its 2025-26 file", () => {
+    // The real store: Dartmouth's 2026-12-08 audit read its 2025-26 report, not a future one.
+    const dartmouth = school("dartmouth");
+    expect(dartmouth.index_audit.verified_date).toBe("2026-12-08");
+    expect(dartmouth.index_audit.verified_cds_year).toBe("2025-26");
+    const data = buildEarlyIndex(
+      [dartmouth],
+      [row("dartmouth", "2026-27", { ed_admitted: 20 }), row("dartmouth", "2025-26")],
+      [],
+    );
+    expect(data.rows[0].cdsYear).toBe("2025-26");
+    const onlyFuture = buildEarlyIndex([dartmouth], [row("dartmouth", "2026-27")], []);
+    expect(onlyFuture.rows).toEqual([]);
+    expect(onlyFuture.holdouts.map((h) => h.reason)).toEqual(["Year unverified"]);
+  });
+
+  it("states each new plan's own first class, Michigan's from its audit note", () => {
+    const data = buildEarlyIndex(
+      [school("umich"), school("uf"), school("usc")],
+      [row("umich", "2025-26", { ed_applicants: null, ed_admitted: null })],
+      [],
+    );
+    const detail = Object.fromEntries(data.holdouts.map((h) => [h.schoolId, h.detail]));
+    expect(detail.umich).toBe(
+      "Michigan's binding Early Decision began with applicants for fall 2026, so no Common Data Set year reports it yet.",
+    );
+    expect(detail.uf).toContain("fall 2027");
+    expect(detail.usc).toContain("fall 2027");
+    for (const text of Object.values(detail)) expect(text).not.toMatch(/this cycle/);
   });
 
   it("applies the 2026-12-08 source-file audit: verified 2026-27 files rank, Middlebury is held out", () => {

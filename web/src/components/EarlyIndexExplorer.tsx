@@ -122,6 +122,9 @@ export function EarlyIndexExplorer({ rows }: { rows: EarlyIndexRow[] }) {
         Showing <span className="ei-num">{visible.length}</span> of <span className="ei-num">{rows.length}</span>{" "}
         ranked schools. {announcement}
       </p>
+      <p className="acc-table-hint" aria-hidden="true">
+        Swipe for ED rate, non-ED rate, ED share and Dec 2026 status →
+      </p>
       <div className="ei-scroll" role="region" aria-label="Quadfile Early Index table" tabIndex={0}>
         <table className="ei-table">
           <caption className="sr-only">
@@ -206,7 +209,10 @@ export function EarlyIndexExplorer({ rows }: { rows: EarlyIndexRow[] }) {
                   {row.dec2026.status === "Released" && row.dec2026.rate != null ? (
                     <>
                       Class of 2031 announced{" "}
-                      <span className="ei-sub">{pct(row.dec2026.rate)} admitted early</span>
+                      <span className="ei-sub">
+                        {row.dec2026.approximate ? "~" : ""}
+                        {`${pct(row.dec2026.rate)} admitted early${row.dec2026.pool ? `, ${row.dec2026.pool} only` : ""}`}
+                      </span>
                     </>
                   ) : (
                     <span className="ei-sub">{row.dec2026.label}</span>

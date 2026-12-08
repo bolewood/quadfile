@@ -64,6 +64,9 @@ test.describe("early-round pages at phone width", () => {
       const response = await page.goto(path);
       expect(response?.status()).toBe(200);
       await expect(page.getByRole("heading", { level: 2, name: /Class of 2031/ })).toBeVisible();
+      // Measure after stylesheets and fonts settle; an early read once saw an unstyled table.
+      await page.waitForLoadState("load");
+      await page.evaluate(() => document.fonts.ready);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
@@ -89,14 +92,35 @@ test.describe("plan-aware routes", () => {
   });
 });
 
+const INK_B_ED_PATH = "/schools/emory/early-decision";
+
 test.describe("early-round pages pass axe", () => {
-  // Dartmouth's header takes its dark brand color; Harvard is an early-action page.
-  for (const path of ["/schools/dartmouth/early-decision", "/schools/harvard/early-action", "/schools/colby/early-decision"]) {
+  // Every header is inked in the school's brand color. Dartmouth, Harvard and Colby
+  // resolve to data-accent="paper"; Georgia Tech and the ink-b ED school below use
+  // data-accent="ink-b", where the stamp once fell to 2.26:1.
+  for (const path of [
+    "/schools/dartmouth/early-decision",
+    "/schools/harvard/early-action",
+    "/schools/colby/early-decision",
+    "/schools/georgia-tech/early-action",
+    INK_B_ED_PATH,
+  ]) {
     test(path, async ({ page }) => {
       const response = await page.goto(path);
       expect(response?.status()).toBe(200);
       const results = await new AxeBuilder({ page }).analyze();
       expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
     });
+  }
+});
+
+test("the axe list covers dark headers of both accents", async ({ page }) => {
+  for (const [path, accent] of [
+    ["/schools/dartmouth/early-decision", "paper"],
+    ["/schools/georgia-tech/early-action", "ink-b"],
+    [INK_B_ED_PATH, "ink-b"],
+  ]) {
+    await page.goto(path);
+    await expect(page.locator(".cd-school-header"), path).toHaveAttribute("data-accent", accent);
   }
 });

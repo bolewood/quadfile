@@ -12,9 +12,12 @@ import {
   type AcceptanceHistory,
 } from "./acceptance-history";
 import {
+  dec2026HasFigures,
   earlyRoundPlanLabel,
   earlyRoundPlanNoun,
+  roundIsApproximate,
   roundRate,
+  roundScope,
   type EarlyRoundSchool,
 } from "./early-rounds";
 import {
@@ -160,8 +163,39 @@ function firstFitting(options: string[], max: number): string {
 }
 
 /** "Dec 11, 2026 (scheduled)" → "Dec 11, 2026". */
-function scheduleText(value: string): string {
+export function scheduleText(value: string): string {
   return value.replace(/\s*\(scheduled\)\s*$/i, "").trim();
+}
+
+/**
+ * A schedule value as it reads after "expected": "on Dec 11, 2026",
+ * "by Dec 23, 2026", "in mid-December 2026".
+ */
+export function scheduleClause(value: string): string {
+  const text = scheduleText(value);
+  if (/^by\s/i.test(text)) return `by ${text.slice(3)}`;
+  if (/^(mid|early|late)[-\s]/i.test(text)) return `in ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+  if (/^[A-Z][a-z]+\.?\s+\d{1,2}\b/.test(text)) return `on ${text}`;
+  if (/^[A-Z][a-z]+\s+\d{4}$/.test(text)) return `in ${text}`;
+  return text;
+}
+
+/** "counting Georgia residents only (Early Action 1)", or "" for an all-applicant round. */
+function scopeClause(round: { plan_round: string | null }): string {
+  const scope = roundScope(round);
+  return scope ? `, counting ${scope.pool} only (${scope.round})` : "";
+}
+
+function titleCase(text: string): string {
+  return text.replace(/(^|[\s-])([a-z])/g, (_, lead: string, letter: string) => `${lead}${letter.toUpperCase()}`);
+}
+
+/** This December's figures, when the school has posted counts and a rate. */
+function releasedCounts(record: EarlyRoundSchool): { rate: number; admitted: number; applications: number } | null {
+  const round = record.dec_2026;
+  const rate = roundRate(round);
+  if (!dec2026HasFigures(round) || rate == null || !round.admitted || !round.applications) return null;
+  return { rate, admitted: round.admitted, applications: round.applications };
 }
 
 export function earlyRoundTitle(
@@ -172,15 +206,19 @@ export function earlyRoundTitle(
   const plan = earlyRoundPlanLabel(record);
   const options: string[] = [];
   const names = titleNames(schoolName, record);
+  // A full Class of 2031 release leads: it is newer than any Common Data Set year.
+  // Partial (one pool so far) never goes in a title.
+  const released = record.dec_2026.status === "Released" ? roundRate(record.dec_2026) : null;
+  if (released != null) {
+    const scope = roundScope(record.dec_2026);
+    const tail = scope ? `for ${titleCase(scope.pool)}` : "for Class of 2031";
+    for (const name of names) options.push(`${name} ${plan} Rate: ${pct(released)} ${tail}`);
+  }
   if (!isEaOnly(record) && history && asEdSeries(history).years.length > 0) {
     for (const name of names) {
       const title = earlyDecisionTitle(name, history);
       if (!title.endsWith(" by Year")) options.push(title);
     }
-  }
-  const released = record.dec_2026.status === "Released" ? roundRate(record.dec_2026) : null;
-  if (released != null) {
-    for (const name of names) options.push(`${name} ${plan} Rate: ${pct(released)} for Class of 2031`);
   }
   for (const name of names) options.push(`${name} ${plan} Acceptance Rate`);
   const shortPlan = record.early_plan_code === "REA" || record.early_plan_code === "SCEA" ? record.early_plan_code : plan;
@@ -197,17 +235,23 @@ export function earlyRoundDescription(
   const plan = earlyRoundPlanLabel(record);
   const tail = "Class of 2031 status, last December’s figures, and sources.";
   const options: string[] = [];
+  const figures = releasedCounts(record);
+  if (figures) {
+    const scope = roundScope(record.dec_2026);
+    const soFar = record.dec_2026.status === "Partial" ? " so far" : "";
+    const approximate = roundIsApproximate(record.dec_2026);
+    const counts = approximate
+      ? `about ${count(figures.admitted)} of ${count(figures.applications)} ${plan} applicants (roughly ${pct(figures.rate)})`
+      : `${count(figures.admitted)} of ${count(figures.applications)} ${plan} applicants (${pct(figures.rate)})`;
+    const core = `${schoolName} admitted ${counts} for the Class of 2031${scope ? `, ${scope.pool} only` : ""}${soFar}.`;
+    options.push(`${core} Last year’s figures and sources.`, core);
+  }
   if (!isEaOnly(record) && history) {
     const ends = span(history);
     if (ends) {
       const core = `${schoolName} admitted ${pct(ends.last.rate)} of early-decision applicants for fall ${fallYear(ends.last.yearStart)}.`;
       options.push(`${core} ${tail}`, core);
     }
-  }
-  const released = record.dec_2026.status === "Released" ? roundRate(record.dec_2026) : null;
-  if (released != null && record.dec_2026.admitted && record.dec_2026.applications) {
-    const core = `${schoolName} admitted ${count(record.dec_2026.admitted)} of ${count(record.dec_2026.applications)} ${plan} applicants (${pct(released)}) for the Class of 2031.`;
-    options.push(`${core} Last year’s figures and sources.`, core);
   }
   options.push(
     `${schoolName} ${plan} acceptance rate: ${tail}`,
@@ -236,11 +280,14 @@ export function earlyRoundCrumb(record: EarlyRoundSchool): string {
 export function dec2025Sentence(record: EarlyRoundSchool): string | null {
   const round = record.dec_2025;
   const rate = roundRate(round);
-  const about = round.rate_label?.includes("approximate") ? "about " : "";
+  const approximate = roundIsApproximate(round);
   switch (round.status) {
     case "Full figures":
       if (round.admitted && round.applications && rate != null) {
-        return `Last December it admitted ${about}${count(round.admitted)} of ${about}${count(round.applications)} early applicants (${about}${pct(rate)}).`;
+        const counts = approximate
+          ? `about ${count(round.admitted)} of ${count(round.applications)} early applicants (roughly ${pct(rate)})`
+          : `${count(round.admitted)} of ${count(round.applications)} early applicants (${pct(rate)})`;
+        return `Last December, for the Class of 2030, it admitted ${counts}${scopeClause(round)}.`;
       }
       return "Last December it published its early figures.";
     case "Partial figures":
@@ -252,7 +299,7 @@ export function dec2025Sentence(record: EarlyRoundSchool): string | null {
       }
       return "Last December it published only part of its early figures.";
     case "Rate only":
-      return rate != null ? `Last year it gave only a rounded early admit rate, about ${pct(rate)}.` : null;
+      return rate != null ? `Last year it gave only a rounded early admit rate, about ${pct(rate)}${scopeClause(round)}.` : null;
     case "Combined rounds only":
       return "It publishes nothing in December; combined early-round totals came out later in the winter.";
     case "Withheld":
@@ -266,22 +313,38 @@ export function dec2025Sentence(record: EarlyRoundSchool): string | null {
   }
 }
 
-/** One sentence on this December (Class of 2031). */
+/** One sentence on this December (Class of 2031). The daily-check note lives in the Class of 2031 card, not here. */
 export function dec2026Sentence(schoolName: string, record: EarlyRoundSchool): string {
   const round = record.dec_2026;
-  const rate = roundRate(round);
-  if (round.status === "Released" && round.admitted && round.applications && rate != null) {
-    return `For the Class of 2031, ${schoolName} admitted ${count(round.admitted)} of ${count(round.applications)} early applicants (${pct(rate)}).`;
+  const figures = releasedCounts(record);
+  const approximate = roundIsApproximate(round);
+  if (figures) {
+    const counts = approximate
+      ? `about ${count(figures.admitted)} of ${count(figures.applications)} early applicants (roughly ${pct(figures.rate)})`
+      : `${count(figures.admitted)} of ${count(figures.applications)} early applicants (${pct(figures.rate)})`;
+    return round.status === "Partial"
+      ? `So far for the Class of 2031, ${schoolName} has admitted ${counts}${scopeClause(round)}.`
+      : `For the Class of 2031, ${schoolName} admitted ${counts}${scopeClause(round)}.`;
   }
   if (round.status === "Released") return `${schoolName} has released its Class of 2031 early results.`;
   if (round.status === "Partial") return `${schoolName} has released part of its Class of 2031 early results so far.`;
   if (round.status === "Not announced") return `${schoolName} has not announced Class of 2031 early results.`;
   if (round.scheduled_or_released) {
-    return `Class of 2031 early results are expected ${scheduleText(round.scheduled_or_released).replace(/^By /, "by ")}.`;
+    return `Class of 2031 early results are expected ${scheduleClause(round.scheduled_or_released)}.`;
   }
-  return record.in_december_tracker
-    ? `${schoolName} hasn’t announced Class of 2031 early results yet, and we check for them every day through December 23.`
-    : `${schoolName} hasn’t announced Class of 2031 early results yet.`;
+  return `${schoolName} hasn’t announced Class of 2031 early results yet.`;
+}
+
+/** The newest usable early decision year starts before fall 2025: two or more years old this December. */
+function cdsIsStale(history: AcceptanceHistory): boolean {
+  const years = asEdSeries(history).years;
+  if (years.length === 0) return false;
+  return Math.max(...years.map((year) => year.yearStart)) < 2025;
+}
+
+function dec2025HasFigures(record: EarlyRoundSchool): boolean {
+  const status = record.dec_2025.status;
+  return (status === "Full figures" || status === "Rate only") && roundRate(record.dec_2025) != null;
 }
 
 export function earlyRoundLead(
@@ -291,16 +354,23 @@ export function earlyRoundLead(
   reportYears?: ReadonlySet<string>,
 ): string[] {
   const dec26 = dec2026Sentence(schoolName, record);
-  const dec25 = dec2025Sentence(record);
+  // A plan change (new ED round, added EA) makes last December's figure a different round; the New plan box says so.
+  const dec25 = record.plan_change_2026_27 ? "" : dec2025Sentence(record) ?? "";
+  const live = releasedCounts(record) != null;
+  // A pending school's "not yet" sentence only repeats the Class of 2031 card below.
+  const dec26Note = record.dec_2026.status === "Pending" && !record.dec_2026.scheduled_or_released ? "" : dec26;
   if (!isEaOnly(record)) {
     const cds = history ? edLeadSentences(schoolName, history, reportYears).slice(0, 1) : [];
-    return fitLead([...cds, dec26, cds.length === 0 ? dec25 ?? "" : ""]);
+    // An old CDS year alone would be the newest figure above the fold; add last December's.
+    const withDec25 = cds.length === 0 || (history != null && cdsIsStale(history) && dec2025HasFigures(record));
+    const lead = live
+      ? fitLead([dec26, ...cds, withDec25 ? dec25 : ""])
+      : fitLead([...cds, withDec25 ? dec25 : "", dec26Note]);
+    return lead.length ? lead : [dec26];
   }
   const plan = earlyRoundPlanLabel(record);
   const intro = `${schoolName}’s early round is ${plan}, which is not binding.`;
-  return record.dec_2026.status === "Released"
-    ? fitLead([dec26, intro, dec25 ?? ""])
-    : fitLead([intro, dec25 ?? "", dec26]);
+  return live ? fitLead([dec26, intro, dec25]) : fitLead([intro, dec25, dec26Note]);
 }
 
 /** Why an EA, REA or SCEA page has no early ratio: the CDS doesn’t collect those counts. */
@@ -311,4 +381,9 @@ export function earlyActionCdsNote(schoolName: string, record: EarlyRoundSchool)
 /** Shown when a binding-ED school has no usable early-decision counts in its reports. */
 export function edMissingNote(schoolName: string): string {
   return `${possessive(schoolName)} Common Data Set reports don’t give early decision counts we can confirm for recent years, so there is no multi-year chart here yet. When a count looks wrong or is missing, we check it against the school’s original file before showing it.`;
+}
+
+/** Shown instead of edMissingNote when the binding round is newer than every Common Data Set year. */
+export function edNewPlanNote(schoolName: string, firstFall: number): string {
+  return `${schoolName} began binding Early Decision with applicants for fall ${firstFall}. Its Common Data Set reports so far cover earlier classes, so they count overall first-year admissions but no early decision applicants yet.`;
 }

@@ -9,7 +9,9 @@ import {
   EARLY_INDEX_PATH,
   allEarlyRoundSchools,
   dec2026StatusLabel,
+  roundIsApproximate,
   roundRate,
+  roundScope,
   type EarlyRoundSchool,
 } from "@/lib/early-rounds";
 import { SITE_ORIGIN } from "@/lib/site";
@@ -42,6 +44,13 @@ function displayDate(iso: string | null): string | null {
     : date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+/** "29.6%", or "~45.2%" when the school's counts are rounded. */
+function watchRate(school: EarlyRoundSchool): string {
+  const rate = roundRate(school.dec_2026);
+  if (rate == null) return dec2026StatusLabel(school.dec_2026);
+  return `${roundIsApproximate(school.dec_2026) ? "~" : ""}${pct(rate)}`;
+}
+
 function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
   const tracked = schools.filter((school) => school.in_december_tracker);
   const released = tracked.filter((school) => school.dec_2026.status === "Released" || school.dec_2026.status === "Partial");
@@ -50,13 +59,13 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
   );
   const waiting = tracked.length - released.length - expected.length;
   return (
-    <section aria-labelledby="dec-2026-watch" className="ei-section">
+    <section aria-labelledby="dec-2026-watch" className="ei-section ei-section--watch">
       <h2 id="dec-2026-watch" className="serif">
         December 2026 watch: Class of 2031
       </h2>
       <p>
-        We check {tracked.length} colleges for early results every day through December 23 and post
-        early results only after reading the school’s own announcement.
+        We check {tracked.length} colleges every day through December 23 and post results only after reading each
+        school’s own announcement. The table and lists below cover all {schools.length} colleges with early rounds.
       </p>
       <div className="ei-watch">
         <div className="cd-card">
@@ -64,14 +73,17 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
           {released.length ? (
             <ul>
               {released.map((school) => {
-                const rate = roundRate(school.dec_2026);
+                const scope = roundScope(school.dec_2026);
+                const partial = school.dec_2026.status === "Partial";
+                const poolNote = scope ? ` (${scope.pool} only${partial ? ", so far" : ""})` : partial ? " (so far)" : "";
+                const when = partial
+                  ? school.dec_2026.scheduled_or_released
+                  : displayDate(school.dec_2026.released_date);
                 return (
                   <li key={school.school_id}>
                     <Link href={`/schools/${school.school_id}/${school.route_kind}`}>{school.display_name}</Link>{" "}
-                    <span className="ei-num">{rate != null ? pct(rate) : dec2026StatusLabel(school.dec_2026)}</span>{" "}
-                    {displayDate(school.dec_2026.released_date) ? (
-                      <span className="ei-sub">{displayDate(school.dec_2026.released_date)}</span>
-                    ) : null}
+                    <span className="ei-num">{watchRate(school)}</span>{poolNote}
+                    {when ? <span className="ei-sub">{when}</span> : null}
                   </li>
                 );
               })}
@@ -86,8 +98,8 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
             <ul>
               {expected.map((school) => (
                 <li key={school.school_id}>
-                  <Link href={`/schools/${school.school_id}/${school.route_kind}`}>{school.display_name}</Link>
-                  <span className="ei-sub">
+                  <Link href={`/schools/${school.school_id}/${school.route_kind}`}>{school.display_name}</Link>{" "}
+                  <span className="ei-sub ei-sub--inline">
                     {school.dec_2026.scheduled_or_released?.replace(/\s*\(scheduled\)$/i, "")}
                   </span>
                 </li>
@@ -142,27 +154,23 @@ export default async function EarlyIndexPage() {
           Index divides its early decision admit rate by its admit rate for everyone else, using the counts the school
           reports in its own Common Data Set.
         </p>
-        <p className="meta">
-          Last verified: <time dateTime={data.lastVerified}>{data.lastVerified}</time>
-        </p>
         <div className="ei-actions">
-          <a className="cd-btn" href={EARLY_INDEX_CSV_PATH} download={EARLY_INDEX_CSV_FILENAME}>
+          <a href="#ranked">Jump to the ranked table ↓</a>
+          <a href={EARLY_INDEX_CSV_PATH} download={EARLY_INDEX_CSV_FILENAME}>
             Download CSV
           </a>
           <span className="ei-count">
-            Free to reuse under{" "}
             <a href={DATA_LICENSE_URL} target="_blank" rel="noopener noreferrer">
               {DATA_LICENSE_NAME}
             </a>{" "}
-            with credit to Quadfile.
+            · Last verified <time dateTime={data.lastVerified}>{data.lastVerified}</time>
           </span>
         </div>
-        <CiteThisTable citation={EARLY_INDEX_CITATION} />
       </header>
 
       <WatchStrip schools={schools} />
 
-      <section aria-labelledby="ranked" className="ei-section">
+      <section aria-labelledby="ranked" className="ei-section ei-section--ranked">
         <h2 id="ranked" className="serif">
           Ranked by Early Index
         </h2>
@@ -174,8 +182,8 @@ export default async function EarlyIndexPage() {
         {data.loadError ? (
           <div className="cd-card er-card">
             <p>
-              The ranked table couldn’t load just now. It will be back within the hour; the CSV and every school
-              page still work.
+              The ranked table and CSV download couldn’t load just now. They will be back within the hour; every
+              school page and the December watch still work.
             </p>
           </div>
         ) : (
@@ -222,6 +230,20 @@ export default async function EarlyIndexPage() {
         </ol>
       </section>
 
+      <section aria-label="Download and cite" className="ei-cite-wrap">
+        <p className="ei-count">
+          <a href={EARLY_INDEX_CSV_PATH} download={EARLY_INDEX_CSV_FILENAME}>
+            Download the table as CSV
+          </a>
+          . Free to reuse under{" "}
+          <a href={DATA_LICENSE_URL} target="_blank" rel="noopener noreferrer">
+            {DATA_LICENSE_NAME}
+          </a>{" "}
+          with credit to Quadfile.
+        </p>
+        <CiteThisTable citation={EARLY_INDEX_CITATION} />
+      </section>
+
       <section aria-labelledby="early-action-heading" id="early-action" className="ei-section">
         <h2 id="early-action-heading" className="serif">
           Early Action and Restrictive Early Action schools
@@ -244,7 +266,15 @@ export default async function EarlyIndexPage() {
                 <span className="ei-list__label">Class of 2030</span>
                 <span>
                   {school.dec2025.rate != null ? (
-                    <span className="ei-num">{pct(school.dec2025.rate)}</span>
+                    <>
+                      <span className="ei-num">
+                        {roundIsApproximate(school.dec2025) ? "~" : ""}
+                        {pct(school.dec2025.rate)}
+                      </span>
+                      {roundScope(school.dec2025) ? (
+                        <span className="ei-sub">{roundScope(school.dec2025)?.pool} only</span>
+                      ) : null}
+                    </>
                   ) : (
                     school.dec2025.statusLabel
                   )}
@@ -254,7 +284,18 @@ export default async function EarlyIndexPage() {
                 <span className="ei-list__label">Class of 2031</span>
                 <span>
                   {school.dec2026.rate != null ? (
-                    <span className="ei-num">{pct(school.dec2026.rate)}</span>
+                    <>
+                      <span className="ei-num">
+                        {school.dec2026.approximate ? "~" : ""}
+                        {pct(school.dec2026.rate)}
+                      </span>
+                      {school.dec2026.pool || school.dec2026.status === "Partial" ? (
+                        <span className="ei-sub">
+                          {school.dec2026.pool ? `${school.dec2026.pool} only` : ""}
+                          {school.dec2026.status === "Partial" ? `${school.dec2026.pool ? ", " : ""}so far` : ""}
+                        </span>
+                      ) : null}
+                    </>
                   ) : (
                     school.dec2026.label
                   )}

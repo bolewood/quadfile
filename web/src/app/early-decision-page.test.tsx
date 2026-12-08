@@ -186,6 +186,42 @@ describe("early-round routes", () => {
     expect(metadata.robots).toEqual({ index: true, follow: true });
   });
 
+  it("explains a brand-new ED plan instead of blaming missing counts (Florida, Michigan)", async () => {
+    for (const [id, fall] of [["uf", 2027], ["florida-state-university", 2027], ["usc", 2027], ["umich", 2026]] as const) {
+      const markup = await html(EarlyDecisionPage(params(id)));
+      expect(markup, id).toContain(`began binding Early Decision with applicants for fall ${fall}`);
+      expect(markup, id).not.toContain("issues/651");
+      expect(markup, id).not.toContain("missing and suspect");
+      expect(markup, id).not.toContain("best guide to past years");
+    }
+    // Florida's plan change is said once in the New plan box, with its source, not in three boxes.
+    const uf = await html(EarlyDecisionPage(params("uf")));
+    expect(uf).not.toContain("Last year: Class of 2030");
+    expect(uf).toContain("https://admissions.ufl.edu/apply/freshman/early-decision");
+    expect(uf.match(/first year with a binding early round/g) ?? []).toHaveLength(0);
+  });
+
+  it("explains a held-out school in one line where the Index strip would be", async () => {
+    mocks.earlyIndexRowFor.mockResolvedValue({
+      kind: "holdout",
+      holdout: {
+        schoolId: "duke",
+        name: "Duke",
+        reason: "Missing early decision counts",
+        detail: "The report doesn't give usable early decision applicant and admit counts.",
+        pagePath: "/schools/duke/early-decision",
+      },
+    });
+    const markup = await html(EarlyDecisionPage(params("duke")));
+    expect(markup).toContain("Not on the Early Index yet");
+    expect(markup).toContain("/early-index#held-out");
+  });
+
+  it("tells Northeastern readers its round notified after December last year", async () => {
+    const markup = await html(EarlyDecisionPage(params("northeastern")));
+    expect(markup).toContain("notified by Jan 1, 2026");
+  });
+
   it("promises daily checks only for schools the watcher follows", async () => {
     for (const id of ["villanova-university", "colorado-college", "trinity-college"]) {
       const markup = await html(EarlyDecisionPage(params(id)));
@@ -202,6 +238,7 @@ describe("early-round routes", () => {
 
   it("shows the Early Index strip for a ranked school", async () => {
     mocks.earlyIndexRowFor.mockResolvedValue({
+      kind: "ranked",
       total: 39,
       row: {
         rank: 2,

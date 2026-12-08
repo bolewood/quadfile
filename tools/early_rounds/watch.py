@@ -88,7 +88,13 @@ class SourceReport:
     candidates: list = field(default_factory=list)
 
 
+WEB_SCHEMES = ("https", "http")
+
+
 def http_fetch(url: str, timeout: float = 20.0) -> FetchResult:
+    # urlopen also opens file:// and data: URLs; a page we read must never point it there.
+    if urlparse(url).scheme not in WEB_SCHEMES:
+        return FetchResult(url=url, status=0, body="", error="refused: not an http(s) URL")
     request = urllib.request.Request(
         url,
         headers={
@@ -191,7 +197,11 @@ def parse_html(body: str, base_url: str) -> tuple[list[str], list[Item]]:
         parser.feed(body)
     except Exception:  # malformed HTML: keep what parsed
         pass
-    feeds = [urljoin(base_url, href) for href in parser.feeds]
+    # Only web feeds: a <link rel="alternate" href="file:///..."> is ignored.
+    feeds = [
+        url for url in (urljoin(base_url, href) for href in parser.feeds)
+        if urlparse(url).scheme in WEB_SCHEMES
+    ]
     items = [Item(title=text, link=urljoin(base_url, href)) for href, text in parser.anchors]
     return feeds, items
 

@@ -117,7 +117,48 @@ def test_rejects_wrong_calculated_rate(data):
 
 def test_rejects_released_without_source(data):
     school(data, "georgia-tech")["dec_2026"]["source_url"] = None
-    assert any("primary source" in e for e in errors_for(data))
+    assert any("georgia-tech.dec_2026" in e and "primary https source" in e for e in errors_for(data))
+
+
+def test_rejects_partial_without_source(data):
+    school(data, "uga")["dec_2026"]["source_url"] = None
+    assert any("uga.dec_2026" in e and "primary https source" in e for e in errors_for(data))
+
+
+@pytest.mark.parametrize("status", ["Full figures", "Partial figures", "Rate only"])
+def test_rejects_published_dec_2025_without_source(data, status):
+    block = school(data, "duke")["dec_2025"]
+    block["status"] = status
+    block["source_url"] = None
+    block["source_type"] = None
+    assert any("duke.dec_2025" in e and "primary https source" in e for e in errors_for(data))
+
+
+@pytest.mark.parametrize("path", [
+    ("dec_2026", "last_checked"), ("dec_2026", "released_date"), ("index_audit", "verified_date"),
+])
+def test_rejects_impossible_dates(data, path):
+    block, key = path
+    school(data, "dartmouth")[block][key] = "2026-02-30"
+    assert any(f"dartmouth.{block}.{key}" in e and "not a real date" in e for e in errors_for(data))
+
+
+def test_rejects_impossible_last_verified(data):
+    data["last_verified"] = "2026-02-30"
+    assert any(e.startswith("last_verified") for e in errors_for(data))
+
+
+@pytest.mark.parametrize("field", ["verified_date", "verified_cds_year"])
+def test_audit_date_and_year_go_together(data, field):
+    school(data, "dartmouth")["index_audit"][field] = None
+    assert any("dartmouth.index_audit" in e and "both" in e for e in errors_for(data))
+
+
+def test_uga_in_state_figures_cite_the_admissions_blog():
+    uga = school(STORE, "uga")["dec_2026"]
+    assert uga["source_url"] == "https://admissions.uga.edu/blog/2027-ea-in-state-decisions/"
+    assert (uga["applications"], uga["admitted"]) == (14600, 6600)
+    assert "in-state" in uga["plan_round"]
 
 
 def test_rejects_schema_violation(data):
@@ -165,6 +206,16 @@ def test_pdf_audit_verdicts_2026_12_08():
     }
     for sid in audited:
         assert school(STORE, sid)["index_audit"]["verified_date"] == "2026-12-08", sid
+    years = {sid: school(STORE, sid)["index_audit"]["verified_cds_year"] for sid in audited}
+    assert years == {
+        "northeastern": "2024-25",
+        "dartmouth": "2025-26", "barnard": "2025-26", "tulane-university": "2025-26", "tufts": "2025-26",
+        "davidson-college": "2025-26", "middlebury-college": "2025-26",
+        "carnegie-mellon": "2026-27", "lafayette-college": "2026-27", "harvey-mudd": "2026-27",
+    }
+    for s in STORE["schools"]:
+        if s["school_id"] not in audited:
+            assert s["index_audit"]["verified_cds_year"] is None, s["school_id"]
     for sid in ("carnegie-mellon", "lafayette-college", "harvey-mudd", "northeastern"):
         assert school(STORE, sid)["index_audit"]["holdout_reason"] is None, sid
     assert school(STORE, "middlebury-college")["index_audit"]["holdout_reason"]
@@ -262,6 +313,31 @@ def test_check_source_discovers_feed_from_html():
     titles = [c["title"] for c in report.candidates]
     assert "College admits 25.2 percent of early decision applicants to Class of 2031" in titles
     assert "Restrictive early action results" in titles
+
+
+def test_parse_html_ignores_non_web_feed_links():
+    page = """<html><head>
+    <link rel="alternate" type="application/rss+xml" href="file:///etc/passwd">
+    <link rel="alternate" type="application/rss+xml" href="javascript:alert(1)">
+    <link rel="alternate" type="application/rss+xml" href="data:text/xml,<rss/>">
+    </head><body></body></html>"""
+    feeds, _ = watch.parse_html(page, "https://paper.example.com/")
+    assert feeds == []
+
+
+def test_check_source_never_fetches_a_file_feed():
+    page = """<html><head><link rel="alternate" type="application/rss+xml" href="file:///etc/passwd"></head>
+    <body><a href="https://paper.example.com/ed">Early decision results</a></body></html>"""
+    web = FakeWeb({"https://paper.example.com/": (200, page)})
+    report = watch.check_source("student_paper", "https://paper.example.com/", web, RUN_DATE, fetch_articles=0)
+    assert web.calls == ["https://paper.example.com/"]
+    assert report.feed_url is None
+
+
+def test_http_fetch_refuses_non_web_schemes():
+    for url in ("file:///etc/passwd", "data:text/plain,hi", "ftp://example.com/x"):
+        result = watch.http_fetch(url)
+        assert result.error and "refused" in result.error, url
 
 
 def test_check_source_falls_back_to_html_links():

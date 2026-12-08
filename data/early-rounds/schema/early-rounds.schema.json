@@ -26,7 +26,7 @@
       "required": [
         "school_id", "display_name", "official_name", "institution_type", "usn_rank",
         "in_december_tracker", "route_kind", "early_plan_code", "early_plan_label",
-        "plan_change_2026_27", "dec_2025", "dec_2026", "watcher", "index_audit"
+        "plan_change_2026_27", "ed_first_entry_fall", "dec_2025", "dec_2026", "watcher", "index_audit"
       ],
       "properties": {
         "school_id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
@@ -39,6 +39,12 @@
         "early_plan_code": { "enum": ["ED", "ED_I_II", "ED_EA", "EA", "REA", "SCEA"] },
         "early_plan_label": { "type": "string", "minLength": 2 },
         "plan_change_2026_27": { "$ref": "#/$defs/text" },
+        "ed_first_entry_fall": {
+          "description": "Fall entry term of the first class admitted under a binding ED round that no Common Data Set year can report yet (e.g. 2027 for an ED round first run in the 2026-27 cycle). Null when the round predates the CDS years in the archive.",
+          "type": ["integer", "null"],
+          "minimum": 2000,
+          "maximum": 2100
+        },
         "dec_2025": {
           "type": "object",
           "additionalProperties": false,
@@ -110,12 +116,13 @@
         "index_audit": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["ea_in_non_ed_pool", "audit_note", "holdout_reason", "verified_date"],
+          "required": ["ea_in_non_ed_pool", "audit_note", "holdout_reason", "verified_date", "verified_cds_year"],
           "properties": {
             "ea_in_non_ed_pool": { "type": "boolean" },
             "audit_note": { "$ref": "#/$defs/text" },
             "holdout_reason": { "$ref": "#/$defs/text" },
-            "verified_date": { "$ref": "#/$defs/nullableDate" }
+            "verified_date": { "$ref": "#/$defs/nullableDate" },
+            "verified_cds_year": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}$" }
           }
         }
       }

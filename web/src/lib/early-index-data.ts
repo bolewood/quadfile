@@ -17,7 +17,9 @@ import {
   dec2026StatusLabel,
   earlyRoundPath,
   earlyRoundPlanBadge,
+  roundIsApproximate,
   roundRate,
+  roundScope,
   type EarlyRoundSchool,
 } from "./early-rounds";
 import { SCHOOL_DATA_TAG } from "./school-cache-tags";
@@ -29,28 +31,19 @@ export const ISSUE_651_URL = `${REPO_URL}/issues/651`;
 
 /**
  * Newest CDS year the Index trusts without a hand check. A row from a later
- * year ranks only when index_audit.verified_date records that someone read
- * the archived source file and confirmed its year: that date is the gate.
- * #651 raised the worry that 2026-27 labels were mislabeled 2025-26 files.
- * The 2026-12-08 audit found the 2026-27 files for Carnegie Mellon,
- * Lafayette and Harvey Mudd are genuine Fall 2026 filings (every page header,
- * C1 and C21 name Fall 2026), so those three carry a verified_date and rank.
+ * year ranks only when index_audit records that someone read that year's
+ * archived source file and confirmed its year: verified_date says when, and
+ * verified_cds_year says which year it vouches for. #651 raised the worry
+ * that 2026-27 labels were mislabeled 2025-26 files. The 2026-12-08 audit
+ * found the 2026-27 files for Carnegie Mellon, Lafayette and Harvey Mudd are
+ * genuine Fall 2026 filings (every page header, C1 and C21 name Fall 2026),
+ * so those three carry verified_cds_year "2026-27" and rank.
  *
- * The gate is per school, not per file: any verified_date also admits every
- * later year for that school. Schools audited against an older file
- * (Northeastern, Dartmouth, Barnard, Tulane, Tufts, Davidson) would rank a
- * new 2026-27 row without a fresh check. A school with no verified_date has
- * its 2026-27 row held out until someone checks it.
+ * The gate is per year: a school audited against its 2025-26 file (Dartmouth,
+ * Barnard, Tulane, Tufts, Davidson) still holds out a new 2026-27 row until
+ * someone checks that file too.
  */
 export const EARLY_INDEX_MAX_YEAR_START = 2025;
-
-/**
- * Schools whose binding Early Decision round is too new for any Common Data
- * Set year to report it (C21 covers the class that entered last fall).
- * Michigan began ED for fall 2026 entry; Florida, Florida State and USC
- * began it this cycle. WashU's 2026-27 change added Early Action, not ED.
- */
-const NEW_BINDING_ED = new Set(["umich", "uf", "florida-state-university", "usc"]);
 
 const HIDDEN_FLAGS = new Set(["wrong_file", "blank_template", "low_coverage"]);
 
@@ -77,6 +70,9 @@ export type ManifestIndexRow = {
 export type Dec2026Summary = {
   status: EarlyRoundSchool["dec_2026"]["status"];
   label: string;
+  /** The narrower pool the figures cover ("Georgia residents"), or null for every applicant. */
+  pool: string | null;
+  approximate: boolean;
   when: string | null;
   rate: number | null;
   admitted: number | null;
@@ -148,6 +144,11 @@ export type EarlyIndexData = {
   loadError: boolean;
 };
 
+/** Holdout detail for a binding-ED round too new for any Common Data Set year. */
+export function newBindingEdDetail(firstFall: number): string {
+  return `Its binding Early Decision round began with applicants for fall ${firstFall}, so no Common Data Set year reports it yet.`;
+}
+
 function fileLabel(path: string | null, format: string | null): string {
   const ext = (path ?? "").split(".").pop()?.toLowerCase() ?? "";
   if (ext === "xlsx" || ext === "xls" || format?.includes("xlsx")) return "XLSX";
@@ -166,6 +167,8 @@ export function dec2026Summary(school: EarlyRoundSchool): Dec2026Summary {
   return {
     status: round.status,
     label: dec2026StatusLabel(round),
+    pool: roundScope(round)?.pool ?? null,
+    approximate: roundIsApproximate(round),
     when: round.scheduled_or_released,
     rate: roundRate(round),
     admitted: round.admitted,
@@ -193,7 +196,9 @@ export function checkIndexRow(row: BrowserIndexRow, school: EarlyRoundSchool): R
       skippable: true,
     };
   }
-  if (start > EARLY_INDEX_MAX_YEAR_START && !school.index_audit.verified_date) {
+  const audit = school.index_audit;
+  const yearVerified = Boolean(audit.verified_date) && audit.verified_cds_year === row.canonical_year;
+  if (start > EARLY_INDEX_MAX_YEAR_START && !yearVerified) {
     return {
       ok: false,
       reason: "Year unverified",
@@ -266,7 +271,7 @@ export function buildEarlyIndex(
     const rows = [...(bySchool.get(school.school_id) ?? [])].sort((a, b) =>
       compareCdsYearDesc(a.canonical_year, b.canonical_year),
     );
-    if (rows.length === 0) {
+    if (rows.length === 0 && school.ed_first_entry_fall == null) {
       holdouts.push({
         ...base,
         reason: "No Common Data Set on file",
@@ -288,11 +293,11 @@ export function buildEarlyIndex(
     if (!chosen) {
       const failure = firstFailure as Extract<RowCheck, { ok: false }>;
       // No Common Data Set year can report a round this new, whatever else is wrong with the row.
-      if (NEW_BINDING_ED.has(school.school_id)) {
+      if (school.ed_first_entry_fall != null) {
         holdouts.push({
           ...base,
           reason: "New early decision plan",
-          detail: "Its binding early decision round is new this cycle, so no Common Data Set year reports it yet.",
+          detail: school.index_audit.audit_note ?? newBindingEdDetail(school.ed_first_entry_fall),
         });
       } else {
         holdouts.push({ ...base, reason: failure.reason, detail: school.index_audit.audit_note ?? failure.detail });
@@ -403,11 +408,17 @@ export async function loadEarlyIndex(): Promise<EarlyIndexData> {
   }
 }
 
-/** One school's ranked row, or null. */
-export async function earlyIndexRowFor(schoolId: string): Promise<{ row: EarlyIndexRow; total: number } | null> {
+export type EarlyIndexEntry =
+  | { kind: "ranked"; row: EarlyIndexRow; total: number }
+  | { kind: "holdout"; holdout: EarlyIndexHoldout };
+
+/** One school's ranked row, or why it is held out, or null (not an Index school, or the read failed). */
+export async function earlyIndexRowFor(schoolId: string): Promise<EarlyIndexEntry | null> {
   const data = await loadEarlyIndex();
   const row = data.rows.find((item) => item.schoolId === schoolId);
-  return row ? { row, total: data.rows.length } : null;
+  if (row) return { kind: "ranked", row, total: data.rows.length };
+  const holdout = data.holdouts.find((item) => item.schoolId === schoolId);
+  return holdout ? { kind: "holdout", holdout } : null;
 }
 
 export { EARLY_INDEX_PATH };

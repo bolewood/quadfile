@@ -66,6 +66,8 @@ export type EarlyRoundSchool = {
   early_plan_code: EarlyPlanCode;
   early_plan_label: string;
   plan_change_2026_27: string | null;
+  /** Fall entry of the first binding-ED class, when no CDS year can report the round yet. */
+  ed_first_entry_fall: number | null;
   dec_2025: Dec2025Round;
   dec_2026: Dec2026Round;
   watcher: { newsroom_url: string | null; student_paper_url: string | null };
@@ -74,6 +76,8 @@ export type EarlyRoundSchool = {
     audit_note: string | null;
     holdout_reason: string | null;
     verified_date: string | null;
+    /** The CDS year (YYYY-YY) the verified_date audit read; it vouches for that year only. */
+    verified_cds_year: string | null;
   };
 };
 
@@ -256,6 +260,26 @@ export function dec2025StatusLabel(round: Dec2025Round): string {
     default:
       return "Did not publish";
   }
+}
+
+/**
+ * The applicant pool a round's figures cover, when it is narrower than every
+ * applicant: the residency or in-state qualifier in plan_round's parentheses.
+ * "Early Action 1 (Georgia residents)" → { pool: "Georgia residents", round: "Early Action 1" }.
+ */
+export function roundScope(round: { plan_round: string | null }): { pool: string; round: string } | null {
+  const match = /^(.*?)\s*\(([^)]*\b(?:residents?|in-state)\b[^)]*)\)\s*$/i.exec(round.plan_round ?? "");
+  return match ? { pool: match[2].trim(), round: match[1].trim() } : null;
+}
+
+/** True when the school's own counts are rounded or "more than", so the rate is approximate. */
+export function roundIsApproximate(round: { footnote: string | null; rate_label?: string | null }): boolean {
+  return /approximate/i.test(round.rate_label ?? "") || /approximate/i.test(round.footnote ?? "");
+}
+
+/** A round's rate figures are public: Released, or Partial with counts or a rate. */
+export function dec2026HasFigures(round: Dec2026Round): boolean {
+  return (round.status === "Released" || round.status === "Partial") && roundRate(round) != null;
 }
 
 /** The best single rate for a round: the counts-based rate, else the school's own. */

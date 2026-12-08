@@ -87,7 +87,7 @@ describe("/early-index page", () => {
 
   it("renders the ranked table, caveats, EA section and holdouts", async () => {
     const markup = renderToStaticMarkup(await EarlyIndexPage());
-    expect(markup).toContain("Last verified: <time");
+    expect(markup).toContain("Last verified <time");
     expect(markup).toContain('href="/early-index/early-index.csv"');
     expect(markup).toContain("Quadfile Early Index, CC BY 4.0, https://www.quadfile.org/early-index");
     expect(markup.indexOf("Northeastern")).toBeLessThan(markup.indexOf("Dartmouth</a>"));
@@ -107,12 +107,23 @@ describe("/early-index page", () => {
     // VOICE.md: at most one em dash.
     expect((markup.match(/—/g) ?? []).length).toBeLessThanOrEqual(1);
     expect(markup).not.toMatch(/bg-white|shadow/);
+    // The citation sits below the ranked table; the hero keeps a compact action row.
+    expect(markup.indexOf("Cite this table")).toBeGreaterThan(markup.indexOf("<table"));
+    expect(markup).toContain('href="#ranked"');
+    // The watch explains its count against the page's full list, and scopes residency-only rates.
+    expect(markup).toMatch(/We check \d+ colleges every day through December 23/);
+    expect(markup).toMatch(/cover all \d+ colleges with early rounds/);
+    expect(markup).toContain("29.6%</span> (Georgia residents only)");
+    expect(markup).toContain("~45.2%</span> (in-state applicants only, so far)");
   });
 
   it("says so instead of showing an empty table when the read failed", async () => {
     mocks.loadEarlyIndex.mockResolvedValue({ ...data, rows: [], holdouts: [], loadError: true });
     const markup = renderToStaticMarkup(await EarlyIndexPage());
-    expect(markup).toContain("couldn’t load just now");
+    expect(markup).toContain("The ranked table and CSV download couldn’t load just now.");
+    expect(markup).toContain("every school page and the December watch still work");
+    // The CSV route returns 503 on the same failure, so the page must not promise it.
+    expect(markup).not.toMatch(/the CSV and every school page still work/);
     expect(markup).not.toContain("<table");
   });
 });

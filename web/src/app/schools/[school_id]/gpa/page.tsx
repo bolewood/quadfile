@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { fetchCanonicalSchoolId, fetchSchoolBrandColors } from "@/lib/queries";
 import { fetchAcceptanceHistory } from "@/lib/acceptance-history-data";
-import { EARLY_INDEX_PATH, earlyRoundLinkText, earlyRoundPath } from "@/lib/early-rounds";
+import { earlyRoundLinkText, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPageDecision, gpaPath, gpaRobots, isGpaSchool } from "@/lib/gpa-pilot";
 import { headerAccentReadable } from "@/lib/acceptance-pilot";
 import { acceptanceRatePath } from "@/lib/acceptance-pilot";

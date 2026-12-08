@@ -34,6 +34,8 @@ import {
   earlyRoundLead,
   earlyRoundTitle,
   edMissingNote,
+  edNewPlanNote,
+  scheduleText,
   possessive,
   reportYear,
 } from "@/lib/early-decision-copy";
@@ -43,20 +45,28 @@ import {
   EARLY_INDEX_PATH,
   EARLY_ROUNDS_LAST_VERIFIED,
   dec2025StatusLabel,
+  dec2026HasFigures,
   dec2026StatusLabel,
   earlyRoundPath,
   earlyRoundPlanBadge,
   earlyRoundPlanLabel,
   formatEarlyIndex,
   getEarlyRoundSchool,
+  roundIsApproximate,
   roundRate,
+  roundScope,
   type Dec2025Round,
   type Dec2026Round,
   type EarlyRouteKind,
   type EarlyRoundSchool,
   type SourceType,
 } from "@/lib/early-rounds";
-import { ISSUE_651_URL, earlyIndexRowFor, type EarlyIndexRow } from "@/lib/early-index-data";
+import {
+  ISSUE_651_URL,
+  earlyIndexRowFor,
+  type EarlyIndexHoldout,
+  type EarlyIndexRow,
+} from "@/lib/early-index-data";
 import { SchoolGlyph } from "@/components/SchoolGlyph";
 import { AcceptanceRateChart } from "@/components/AcceptanceRateChart";
 import { AcceptanceRateTable, acceptanceTableRows } from "@/components/AcceptanceRateTable";
@@ -205,11 +215,30 @@ function IndexStrip({ row, total, schoolId }: { row: EarlyIndexRow; total: numbe
   );
 }
 
+/** Last year's round notified after December (Northeastern's ED I by Jan 1), so this year's may too. */
+function notifiesAfterDecember(record: EarlyRoundSchool): string | null {
+  const display = record.dec_2025.released_display;
+  return display && /^by jan/i.test(display) ? display.replace(/^By/, "by") : null;
+}
+
+function HoldoutNote({ holdout }: { holdout: EarlyIndexHoldout }) {
+  return (
+    <p className="er-holdout">
+      <span className="er-strip__label">Not on the Early Index yet</span> {holdout.detail}{" "}
+      <Link href={`${EARLY_INDEX_PATH}#held-out`}>See every held-out school</Link>.
+    </p>
+  );
+}
+
 function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolName: string }) {
   const round: Dec2026Round = record.dec_2026;
   const rate = roundRate(round);
   const released = round.status === "Released";
+  const figures = dec2026HasFigures(round) && rate != null;
+  const approximate = roundIsApproximate(round);
+  const scope = roundScope(round);
   const when = formatIsoDate(round.released_date);
+  const late = notifiesAfterDecember(record);
   return (
     <section aria-labelledby="class-of-2031" className="cd-card er-card er-card--live">
       <p className="er-card__kicker">
@@ -219,12 +248,17 @@ function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolN
       <h2 id="class-of-2031" className="er-card__title">
         Class of 2031 early results
       </h2>
-      {released && rate != null ? (
+      {figures ? (
         <div className="er-headline">
-          <span className="er-headline__rate er-figure">{pct(rate)}</span>
+          <span className="er-headline__rate er-figure">
+            {approximate ? "~" : ""}
+            {pct(rate)}
+          </span>
           {round.admitted && round.applications ? (
             <span className="er-headline__counts er-figure">
-              {count(round.admitted)} admitted of {count(round.applications)} applicants
+              {approximate ? "about " : ""}
+              {count(round.admitted)} admitted of {approximate ? "about " : ""}
+              {count(round.applications)} applicants{scope ? `, ${scope.pool} only` : ""}
             </span>
           ) : null}
         </div>
@@ -232,19 +266,27 @@ function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolN
       {!released ? (
         <p>
           {round.status === "Partial"
-            ? `${schoolName} has released part of this year’s early results.`
+            ? `${schoolName} has posted part of this year’s early results${figures ? "; the rest are still to come" : ""}.`
             : round.scheduled_or_released
-              ? `${schoolName} hasn’t posted this year’s early results yet. Expected: ${round.scheduled_or_released.replace(/\s*\(scheduled\)$/i, "")}.`
+              ? "Not posted yet. We post the figures here once we read the school’s own announcement."
               : record.in_december_tracker
-                ? `${schoolName} hasn’t announced this year’s early results yet. We check for them every day through December 23 and post figures here once we confirm them.`
-                : `${schoolName} hasn’t announced this year’s early results yet.`}
+                ? late
+                  ? `Not posted yet. We check the school’s news pages every day through December 23; last year its early round notified ${late}, so figures may come after that.`
+                  : "Not posted yet. We check the school’s news pages every day through December 23 and post figures here once we confirm them."
+                : "Not posted yet."}
         </p>
       ) : null}
       <dl className="er-facts">
         {released || round.status === "Partial" ? (
           <>
             <dt>Released</dt>
-            <dd>{when ?? round.scheduled_or_released ?? "—"}</dd>
+            <dd>{round.status === "Partial" ? round.scheduled_or_released ?? when ?? "—" : when ?? round.scheduled_or_released ?? "—"}</dd>
+          </>
+        ) : null}
+        {!released && round.status !== "Partial" && round.scheduled_or_released ? (
+          <>
+            <dt>Expected</dt>
+            <dd>{scheduleText(round.scheduled_or_released)}</dd>
           </>
         ) : null}
         {round.plan_round ? (
@@ -276,9 +318,10 @@ function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolN
   );
 }
 
-function Dec2025Card({ record }: { record: EarlyRoundSchool }) {
+function Dec2025Card({ record, historyNote }: { record: EarlyRoundSchool; historyNote: string }) {
   const round: Dec2025Round = record.dec_2025;
-  if (round.status === "Not tracked") return null;
+  // A new plan has no last December; the New plan box above says so and cites the source.
+  if (round.status === "Not tracked" || round.status === "New plan") return null;
   const rate = roundRate(round);
   const published = round.status === "Full figures" || round.status === "Partial figures" || round.status === "Rate only";
   const sentence = dec2025Sentence(record);
@@ -293,8 +336,7 @@ function Dec2025Card({ record }: { record: EarlyRoundSchool }) {
       </h2>
       {!published && sentence ? (
         <p>
-          {sentence}{" "}
-          <a href="#cds-history">The Common Data Set history below</a> is the best guide to past years.
+          {sentence} <a href="#cds-history">{historyNote}</a>
         </p>
       ) : null}
       <dl className="er-facts">
@@ -343,10 +385,12 @@ function Dec2025Card({ record }: { record: EarlyRoundSchool }) {
 function EarlyDecisionHistory({
   schoolId,
   schoolName,
+  record,
   data,
 }: {
   schoolId: string;
   schoolName: string;
+  record: EarlyRoundSchool;
   data: SchoolAcceptanceHistory | null;
 }) {
   const history = data?.history ?? null;
@@ -354,6 +398,30 @@ function EarlyDecisionHistory({
   const edYears = history ? buildEdHistory(history).years.length : 0;
   if (!history || edYears === 0) {
     const acceptanceServed = history ? acceptancePageDecision(schoolId, history).kind !== "not-found" : false;
+    if (record.ed_first_entry_fall != null) {
+      return (
+        <section aria-labelledby="cds-history" className="acc-section">
+          <h2 id="cds-history" className="serif acc-section__title">
+            Early decision in the Common Data Set
+          </h2>
+          <div className="cd-card er-card">
+            <p>{edNewPlanNote(schoolName, record.ed_first_entry_fall)}</p>
+            <p>
+              {acceptanceServed ? (
+                <>
+                  See {possessive(schoolName)}{" "}
+                  <Link href={acceptanceRatePath(schoolId)}>overall acceptance rate by year</Link>.
+                </>
+              ) : (
+                <>
+                  The <Link href={`/schools/${schoolId}`}>{schoolName} archive</Link> has every report we hold.
+                </>
+              )}
+            </p>
+          </div>
+        </section>
+      );
+    }
     return (
       <section aria-labelledby="cds-history" className="acc-section">
         <h2 id="cds-history" className="serif acc-section__title">
@@ -492,6 +560,7 @@ export async function EarlyRoundRoute({ kind, params }: { kind: EarlyRouteKind; 
   const crumb = earlyRoundCrumb(record);
   const title = earlyRoundTitle(schoolName, record, eaOnly ? null : history);
   const acceptanceServed = history ? acceptancePageDecision(schoolId, history).kind !== "not-found" : false;
+  const hasEdHistory = history ? buildEdHistory(history).years.length > 0 : false;
   const gpaServed = data ? gpaPageDecision(schoolId, data.gpa).kind !== "not-found" : false;
 
   const jsonLd = [
@@ -561,7 +630,11 @@ export async function EarlyRoundRoute({ kind, params }: { kind: EarlyRouteKind; 
         </div>
       </header>
 
-      {indexEntry ? <IndexStrip row={indexEntry.row} total={indexEntry.total} schoolId={schoolId} /> : null}
+      {indexEntry?.kind === "ranked" ? (
+        <IndexStrip row={indexEntry.row} total={indexEntry.total} schoolId={schoolId} />
+      ) : indexEntry?.kind === "holdout" && record.ed_first_entry_fall == null ? (
+        <HoldoutNote holdout={indexEntry.holdout} />
+      ) : null}
 
       {record.plan_change_2026_27 ? (
         <aside aria-labelledby="plan-change" className="cd-card er-card">
@@ -572,16 +645,35 @@ export async function EarlyRoundRoute({ kind, params }: { kind: EarlyRouteKind; 
             New for the 2026–27 cycle
           </h2>
           <p>{record.plan_change_2026_27}</p>
+          {record.dec_2025.status === "New plan" && record.dec_2025.source_url ? (
+            <p className="er-source-line">
+              Source:{" "}
+              <SourceLink
+                name={record.dec_2025.source_name}
+                url={record.dec_2025.source_url}
+                type={record.dec_2025.source_type}
+              />
+            </p>
+          ) : null}
         </aside>
       ) : null}
 
       <Dec2026Card record={record} schoolName={schoolName} />
-      <Dec2025Card record={record} />
+      <Dec2025Card
+        record={record}
+        historyNote={
+          eaOnly
+            ? "Overall first-year admissions history appears below."
+            : hasEdHistory
+              ? "The Common Data Set history below is the best guide to past years."
+              : "What the Common Data Set shows is below."
+        }
+      />
 
       {eaOnly ? (
         <EarlyActionHistory schoolId={schoolId} schoolName={schoolName} record={record} data={data} />
       ) : (
-        <EarlyDecisionHistory schoolId={schoolId} schoolName={schoolName} data={data} />
+        <EarlyDecisionHistory schoolId={schoolId} schoolName={schoolName} record={record} data={data} />
       )}
 
       <div className="er-index-link">

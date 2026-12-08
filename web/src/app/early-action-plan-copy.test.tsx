@@ -128,8 +128,15 @@ describe("EA, REA and SCEA-only pages never say early decision", () => {
       const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(markup)?.[1] ?? "";
       expect(h1).toMatch(/early action|Early Action/);
       expect(markup).toContain("section C22");
+      // The CDS history below is overall admissions, never "the best guide" to early-round years.
+      expect(markup).not.toContain("best guide to past years");
     });
   }
+
+  it("points the EA last-December card to overall admissions history", async () => {
+    const markup = await render(EarlyActionPage(params("harvard")));
+    expect(markup).toContain("Overall first-year admissions history appears below.");
+  });
 
   it("names REA and SCEA in full where the plan is restrictive", async () => {
     expect(String((await generateMetadata(params("harvard"))).title)).toContain("Restrictive Early Action (REA)");

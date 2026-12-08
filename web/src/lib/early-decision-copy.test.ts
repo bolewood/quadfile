@@ -85,3 +85,119 @@ describe("early-decision copy", () => {
     expect(earlyDecisionDescription("Bowdoin College", history).length).toBeLessThanOrEqual(155);
   });
 });
+
+// ---------------------------------------------------------------------------
+// PRD 042 round 2: plan-aware lead, title and description precedence.
+
+import {
+  dec2025Sentence,
+  dec2026Sentence,
+  earlyRoundDescription,
+  earlyRoundLead,
+  earlyRoundTitle,
+  edNewPlanNote,
+  scheduleClause,
+} from "./early-decision-copy";
+import { allEarlyRoundSchools, getEarlyRoundSchool, type EarlyRoundSchool } from "./early-rounds";
+
+function record(id: string, patch: Partial<EarlyRoundSchool> = {}): EarlyRoundSchool {
+  const base = getEarlyRoundSchool(id);
+  if (!base) throw new Error(`no record for ${id}`);
+  return { ...base, ...patch };
+}
+
+describe("PRD 042 early-round copy", () => {
+  const released = (base: EarlyRoundSchool): EarlyRoundSchool => ({
+    ...base,
+    dec_2026: {
+      ...base.dec_2026,
+      status: "Released",
+      scheduled_or_released: "Released Dec 11, 2026",
+      released_date: "2026-12-11",
+      plan_round: "Early Decision",
+      applications: 3000,
+      admitted: 600,
+      calculated_rate: 0.2,
+      source_name: "News",
+      source_type: "Newsroom",
+      source_url: "https://news.example.edu/class-of-2031",
+    },
+  });
+
+  it("leads with a released Class of 2031 figure ahead of multi-year CDS history", () => {
+    const school = released(record("dartmouth"));
+    expect(history.years.length).toBeGreaterThan(1);
+    expect(earlyRoundTitle("Dartmouth", school, history)).toBe("Dartmouth Early Decision Rate: 20.0% for Class of 2031");
+    expect(earlyRoundDescription("Dartmouth", school, history)).toMatch(
+      /^Dartmouth admitted 600 of 3,000 Early Decision applicants \(20\.0%\) for the Class of 2031\./,
+    );
+    const lead = earlyRoundLead("Dartmouth", school, history);
+    expect(lead[0]).toBe("For the Class of 2031, Dartmouth admitted 600 of 3,000 early applicants (20.0%).");
+    expect(lead.join(" ")).toContain("fall 2025");
+  });
+
+  it("keeps the CDS figure first while the school is still pending", () => {
+    const school = record("dartmouth");
+    expect(earlyRoundTitle("Dartmouth", school, history)).toMatch(/for Fall 2025$/);
+    const lead = earlyRoundLead("Dartmouth", school, history);
+    expect(lead[0]).toMatch(/fall 2025/);
+    // The daily-check note is the Class of 2031 card's, not repeated in the lede.
+    expect(lead.join(" ")).not.toMatch(/every day/);
+  });
+
+  it("adds last December's figure when the newest CDS year is two years old (Duke)", () => {
+    const old = buildAcceptanceHistory([year("2024-25", 13000, 950, 2005, 270, NOTE), year("2023-24", 12000, 1000, 1009, 267, NOTE)]);
+    const lead = earlyRoundLead("Duke University", record("duke"), old).join(" ");
+    expect(lead).toMatch(/fall 2024/);
+    expect(lead).toContain("Last December, for the Class of 2030, it admitted 731 of 6,159 early applicants (11.9%).");
+  });
+
+  it("labels Georgia Tech's Georgia-residents-only pool everywhere its rate appears", () => {
+    const gt = record("georgia-tech");
+    expect(dec2026Sentence("Georgia Tech", gt)).toBe(
+      "For the Class of 2031, Georgia Tech admitted 2,900 of 9,810 early applicants (29.6%), counting Georgia residents only (Early Action 1).",
+    );
+    expect(earlyRoundTitle("Georgia Tech", gt, null)).toBe("Georgia Tech Early Action Rate: 29.6% for Georgia Residents");
+    expect(earlyRoundDescription("Georgia Tech", gt, null)).toContain("Georgia residents only");
+    expect(dec2025Sentence(gt)).toBe(
+      "Last December, for the Class of 2030, it admitted about 2,640 of 8,700 early applicants (roughly 30.3%), counting GA residents only (Early Action 1).",
+    );
+  });
+
+  it("states UGA's in-state partial release as approximate and scoped, and keeps it out of the title", () => {
+    const uga = record("uga");
+    expect(dec2026Sentence("UGA", uga)).toBe(
+      "So far for the Class of 2031, UGA has admitted about 6,600 of 14,600 early applicants (roughly 45.2%), counting in-state applicants only (Early Action).",
+    );
+    expect(earlyRoundTitle("UGA", uga, null)).not.toMatch(/45/);
+    expect(earlyRoundLead("UGA", uga, null)[0]).toMatch(/^So far for the Class of 2031/);
+  });
+
+  it("puts the right preposition before every schedule value in the store", () => {
+    expect(scheduleClause("By Dec 23, 2026 (scheduled)")).toBe("by Dec 23, 2026");
+    expect(scheduleClause("Dec 11, 2026 (scheduled)")).toBe("on Dec 11, 2026");
+    expect(scheduleClause("Mid-December 2026 (scheduled)")).toBe("in mid-December 2026");
+    expect(scheduleClause("December 2026")).toBe("in December 2026");
+    for (const school of allEarlyRoundSchools()) {
+      const sentence = dec2026Sentence(school.display_name, school);
+      expect(sentence, school.school_id).not.toMatch(/expected (Dec|Mid|By)/);
+      expect(sentence, school.school_id).not.toMatch(/\babout [\d,]+ of about\b/);
+    }
+  });
+
+  it("never stacks three abouts in last December's sentence", () => {
+    for (const school of allEarlyRoundSchools()) {
+      const sentence = dec2025Sentence(school) ?? "";
+      expect((sentence.match(/\babout\b/g) ?? []).length, school.school_id).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("explains a new binding round without blaming missing counts", () => {
+    expect(edNewPlanNote("University of Florida", 2027)).toBe(
+      "University of Florida began binding Early Decision with applicants for fall 2027. Its Common Data Set reports so far cover earlier classes, so they count overall first-year admissions but no early decision applicants yet.",
+    );
+    // The New plan box carries the plan change, so the lede doesn't repeat it.
+    const lead = earlyRoundLead("University of Florida", record("uf"), null).join(" ");
+    expect(lead).toBe("Class of 2031 early results are expected by Dec 11, 2026.");
+  });
+});

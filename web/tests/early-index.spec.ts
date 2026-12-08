@@ -19,6 +19,69 @@ test.describe("/early-index", () => {
     });
   }
 
+  // The page can fit while the table clips inside its own scroller; check the scroller itself.
+  for (const width of [1440, 1024]) {
+    test(`ranked table shows every column at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/early-index");
+      await expect(page.locator(".ei-table tbody tr").first()).toBeVisible();
+      const sizes = await page.evaluate(() => {
+        const scroll = document.querySelector(".ei-scroll") as HTMLElement;
+        const right = scroll.getBoundingClientRect().right;
+        const cells = Array.from(document.querySelectorAll(".ei-table th, .ei-table td"));
+        return {
+          scrollOverflow: scroll.scrollWidth - scroll.clientWidth,
+          cellsPastEdge: cells.filter((cell) => cell.getBoundingClientRect().right > right + 0.5).length,
+          hintShown: getComputedStyle(document.querySelector(".acc-table-hint") as HTMLElement).display !== "none",
+        };
+      });
+      expect(sizes.scrollOverflow).toBeLessThanOrEqual(0);
+      expect(sizes.cellsPastEdge).toBe(0);
+      expect(sizes.hintShown).toBe(false);
+    });
+  }
+
+  test("shows a swipe hint above the table at phone width", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/early-index");
+    await expect(page.locator(".acc-table-hint")).toBeVisible();
+    await expect(page.locator(".acc-table-hint")).toContainText("Swipe");
+    // Live December results sit in the first screen.
+    const watchTop = await page.locator("#dec-2026-watch").evaluate((el) => el.getBoundingClientRect().top);
+    expect(watchTop).toBeLessThan(844);
+  });
+
+  test("starts the ranked table near the top of a desktop screen", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/early-index");
+    const top = await page.locator("#ranked").evaluate((el) => el.getBoundingClientRect().top);
+    expect(top).toBeLessThan(900 + 200);
+  });
+
+  test("numbers the row notes and the caveats", async ({ page }) => {
+    await page.goto("/early-index");
+    for (const selector of [".ei-notes ol", ".ei-caveats ol"]) {
+      const style = await page.locator(selector).evaluate((el) => getComputedStyle(el).listStyleType);
+      expect(style, selector).toBe("decimal");
+    }
+  });
+
+  test("keeps the CSV download and citation below the table", async ({ page }) => {
+    await page.goto("/early-index");
+    const cite = page.locator(".ei-cite");
+    await expect(cite).toContainText("Cite this table");
+    await expect(cite.getByRole("button", { name: "Copy citation" })).toBeVisible();
+    const order = await page.evaluate(() => {
+      const table = document.querySelector(".ei-table") as HTMLElement;
+      const citeBox = document.querySelector(".ei-cite") as HTMLElement;
+      return table.compareDocumentPosition(citeBox) & Node.DOCUMENT_POSITION_FOLLOWING;
+    });
+    expect(order).toBeTruthy();
+    const links = page.locator('a[href="/early-index/early-index.csv"]');
+    expect(await links.count()).toBeGreaterThanOrEqual(2);
+    await expect(links.first()).toHaveAttribute("download", "quadfile-early-index.csv");
+  });
+
   test("sorts and filters", async ({ page }) => {
     await page.goto("/early-index");
     const firstRank = () => page.locator(".ei-table tbody tr").first().locator(".ei-rank").innerText();
