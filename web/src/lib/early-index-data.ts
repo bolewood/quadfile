@@ -277,7 +277,8 @@ export function buildEarlyIndex(
     }
     if (!chosen) {
       const failure = firstFailure as Extract<RowCheck, { ok: false }>;
-      if (failure.reason === "Missing early decision counts" && NEW_BINDING_ED.has(school.school_id)) {
+      // No Common Data Set year can report a round this new, whatever else is wrong with the row.
+      if (NEW_BINDING_ED.has(school.school_id)) {
         holdouts.push({
           ...base,
           reason: "New early decision plan",

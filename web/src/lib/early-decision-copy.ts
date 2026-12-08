@@ -279,7 +279,9 @@ export function dec2026Sentence(schoolName: string, record: EarlyRoundSchool): s
   if (round.scheduled_or_released) {
     return `Class of 2031 early results are expected ${scheduleText(round.scheduled_or_released).replace(/^By /, "by ")}.`;
   }
-  return `${schoolName} hasn’t announced Class of 2031 early results yet, and we check for them every day through December 23.`;
+  return record.in_december_tracker
+    ? `${schoolName} hasn’t announced Class of 2031 early results yet, and we check for them every day through December 23.`
+    : `${schoolName} hasn’t announced Class of 2031 early results yet.`;
 }
 
 export function earlyRoundLead(

@@ -3490,7 +3490,9 @@
   .acc-th-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .acc-th-short { display: inline; }
   .acc-table .acc-table__gap-label { visibility: hidden; }
-  .acc-table thead th { white-space: normal; line-height: 1.35; }
+  /* position: relative anchors the clipped .acc-th-long inside its cell, so
+     it can't escape the scroll box and widen the page (PRD 042). */
+  .acc-table thead th { position: relative; white-space: normal; line-height: 1.35; }
   .acc-table__gap-note { display: block; }
   .acc-table .acc-table__merged { visibility: hidden; }
   .acc-related { flex-direction: column; gap: 12px; }

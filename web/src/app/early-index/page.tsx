@@ -54,7 +54,7 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
         December 2026 watch: Class of 2031
       </h2>
       <p>
-        We check {tracked.length} colleges’ newsrooms and student papers every day through December 23 and post
+        We check {tracked.length} colleges for early results every day through December 23 and post
         early results only after reading the school’s own announcement.
       </p>
       <div className="ei-watch">

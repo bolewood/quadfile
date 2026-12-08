@@ -229,7 +229,9 @@ function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolN
             ? `${schoolName} has released part of this year’s early results.`
             : round.scheduled_or_released
               ? `${schoolName} hasn’t posted this year’s early results yet. Expected: ${round.scheduled_or_released.replace(/\s*\(scheduled\)$/i, "")}.`
-              : `${schoolName} hasn’t announced this year’s early results yet. We check its newsroom and student paper every day through December 23 and post figures here once we confirm them.`}
+              : record.in_december_tracker
+                ? `${schoolName} hasn’t announced this year’s early results yet. We check for them every day through December 23 and post figures here once we confirm them.`
+                : `${schoolName} hasn’t announced this year’s early results yet.`}
         </p>
       ) : null}
       <dl className="er-facts">
@@ -393,10 +395,10 @@ function EarlyDecisionHistory({
       />
       <EarlyDecisionTable schoolId={schoolId} schoolName={schoolName} rows={tableRows} />
       {ownNote ? (
-        <aside className="acc-ed-note">
+        <div className="acc-ed-note">
           <p className="acc-ed-note__from">{earlyDecisionNoteAttribution(ownNote.year)}</p>
           <p>{ownNote.note}</p>
-        </aside>
+        </div>
       ) : null}
       <p className="acc-note">
         {earlyDecisionSourceNote(schoolName)} Non-ED admit rate is (all admitted − ED admitted) ÷ (all applicants − ED

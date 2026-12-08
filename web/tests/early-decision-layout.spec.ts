@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { earlyDecisionPath } from "../src/lib/early-decision-pilot";
 
@@ -86,4 +87,16 @@ test.describe("plan-aware routes", () => {
     await page.goto("/schools/dartmouth/early-action");
     await expect(page).toHaveURL(/\/schools\/dartmouth\/early-decision$/);
   });
+});
+
+test.describe("early-round pages pass axe", () => {
+  // Dartmouth's header takes its dark brand color; Harvard is an early-action page.
+  for (const path of ["/schools/dartmouth/early-decision", "/schools/harvard/early-action", "/schools/colby/early-decision"]) {
+    test(path, async ({ page }) => {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(200);
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+    });
+  }
 });

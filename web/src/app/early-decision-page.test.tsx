@@ -180,9 +180,18 @@ describe("early-round routes", () => {
   it("serves the December boxes when the school has no CDS data at all", async () => {
     const markup = await html(EarlyDecisionPage(params("colby")));
     expect(markup).toContain("Colby College");
+    expect(markup).toContain("every day through December 23");
     expect(markup).toContain("issues/651");
     const metadata = await generateMetadata(params("colby"));
     expect(metadata.robots).toEqual({ index: true, follow: true });
+  });
+
+  it("promises daily checks only for schools the watcher follows", async () => {
+    for (const id of ["villanova-university", "colorado-college", "trinity-college"]) {
+      const markup = await html(EarlyDecisionPage(params(id)));
+      expect(markup).toContain("Class of 2031");
+      expect(markup).not.toContain("every day");
+    }
   });
 
   it("still serves when the CDS read throws", async () => {

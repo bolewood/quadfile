@@ -93,9 +93,10 @@ describe("buildEarlyIndex", () => {
 
   it("names the hold-out reason for unreadable files, missing reports and new plans", () => {
     const data = buildEarlyIndex(
-      [school("smith-college"), school("colby"), school("umich")],
+      [school("smith-college"), school("colby"), school("umich"), school("florida-state-university")],
       [
         row("smith-college", "2025-26", { data_quality_flag: "low_coverage" }),
+        row("florida-state-university", "2025-26", { data_quality_flag: "low_coverage" }),
         row("umich", "2025-26", { ed_applicants: null, ed_admitted: null }),
       ],
       [],
@@ -104,6 +105,7 @@ describe("buildEarlyIndex", () => {
       "smith-college": "Report couldn't be read",
       colby: "No Common Data Set on file",
       umich: "New early decision plan",
+      "florida-state-university": "New early decision plan",
     });
   });
 

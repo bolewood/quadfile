@@ -66,6 +66,8 @@ describe("/early-index/early-index.csv", () => {
     const dartmouth = lines.find((line) => line.startsWith("dartmouth,"))!;
     expect(dartmouth).toMatch(/,5\.73,0\.2162,0\.0377,0\.4520,2025-26,[^,]*\/sources\/dartmouth\/2025-26\/cds\.pdf,Withheld,/);
     expect(lines.some((line) => line.startsWith("duke,"))).toBe(false);
+    // No Class of 2030 link beside a "Not yet announced" Class of 2031 status.
+    expect(dartmouth).toMatch(/,Withheld,Not yet announced,,/);
   });
 
   it("answers 503 with no-store when the data read failed", async () => {

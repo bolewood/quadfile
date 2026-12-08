@@ -48,7 +48,8 @@ export function buildEarlyIndexCsv(data: EarlyIndexData): string {
       row.sourceUrl,
       row.dec2025Label,
       row.dec2026.label,
-      record?.dec_2026.source_url ?? record?.dec_2025.source_url ?? null,
+      // This December's announcement only; last year's link would pair a 2025 source with a 2026 status.
+      record?.dec_2026.source_url ?? null,
       footnote || null,
     ];
     lines.push(cells.map((cell) => csvEscape(cell)).join(","));
