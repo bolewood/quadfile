@@ -243,7 +243,7 @@ const CSV_COLUMNS = [
   "source",
 ] as const;
 
-function csvEscape(value: string | null): string {
+export function csvEscape(value: string | null): string {
   let s = value ?? "";
   // Neutralize spreadsheet formula injection (CWE-1236): cells starting
   // with =, @, tab, or a +/- expression execute as formulas when the CSV

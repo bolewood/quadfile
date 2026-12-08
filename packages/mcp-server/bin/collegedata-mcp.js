@@ -61,7 +61,8 @@ const tools = [
   {
     name: "compare_schools",
     annotations: readOnlyAnnotations("Compare schools"),
-    description: "Compare schools across source-labeled fact categories. Missing values are explicit nulls.",
+    description:
+      "Compare schools across source-labeled fact categories. Missing values are explicit nulls. Every school and row carries found: true or false, and unknown_school_ids lists every requested id that matched no school; an unknown id never fails the batch.",
     inputSchema: {
       type: "object",
       properties: {
@@ -69,7 +70,7 @@ const tools = [
           type: "array",
           items: { type: "string" },
           description:
-            "Array of canonical school_id values from search_schools results. Duplicates are removed and only the first 25 are compared. An id with no public data still gets a row, with every value null.",
+            "Array of canonical school_id values from search_schools results. Duplicates are removed and only the first 25 are compared. An unknown id still gets a row, with found: false, school_name: null and every value null, and is listed in unknown_school_ids; the other schools are compared as usual.",
         },
         categories: {
           type: "string",

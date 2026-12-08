@@ -16,14 +16,17 @@ export function AcceptanceRateChart({
   schoolName,
   rows,
   series = "acceptance",
+  minYears = CHART_MIN_YEARS,
 }: {
   schoolName: string;
   rows: AcceptanceTableRow[];
   series?: "acceptance" | "early-decision";
+  /** PRD 042 early-round pages chart from 3 usable years; elsewhere 4. */
+  minYears?: number;
 }) {
   const slots = [...rows].reverse();
   const overall = slots.flatMap((slot) => (slot.kind === "year" ? [slot.row.rate] : []));
-  if (overall.length < CHART_MIN_YEARS) return null;
+  if (overall.length < minYears) return null;
   const showEd = series === "acceptance" && slots.some((slot) => slot.kind === "year" && slot.row.ed != null);
   const edRates = slots.flatMap((slot) => (slot.kind === "year" && slot.row.ed ? [slot.row.ed.rate] : []));
   const max = Math.max(...overall, ...edRates);

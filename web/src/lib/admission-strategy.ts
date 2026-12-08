@@ -64,6 +64,8 @@ export type AdmissionStrategyDerived = {
   waitListCountsMissing: boolean;
   hasHighEdShare: boolean;
   hasRenderableContent: boolean;
+  /** The C21 counts cannot be right, alone or against C1 (see edCountsInconsistent). */
+  edCountsInconsistent: boolean;
 };
 
 const HIDDEN_DOCUMENT_FLAGS = new Set(["wrong_file", "blank_template", "low_coverage"]);
@@ -88,20 +90,38 @@ export function interestIsRelevant(value: string | null): boolean {
   return value === "Considered" || important(value);
 }
 
+/**
+ * True when the C21 counts cannot be right, alone or against C1. Mirrors
+ * early_decision_counts_inconsistent() in
+ * tools/browser_backend/project_browser_data.py: each bound needs only the
+ * values it compares, so a count is checked even when its partner is missing
+ * (#651: Cornell 2025-26 served 10,057 ED admits against 6,077 total admits).
+ * A C1 total of 0 is a missing aggregate, so it bounds nothing.
+ */
+export function edCountsInconsistent(
+  school: Pick<AdmissionStrategySchool, "edApplicants" | "edAdmitted" | "applied" | "admitted">,
+): boolean {
+  const { edApplicants, edAdmitted, applied, admitted } = school;
+  if (edApplicants != null && edApplicants < 0) return true;
+  if (edAdmitted != null && edAdmitted < 0) return true;
+  if (edApplicants != null && edAdmitted != null && edAdmitted > edApplicants) return true;
+  if (edApplicants != null && applied != null && applied > 0 && edApplicants > applied) return true;
+  if (edAdmitted != null && admitted != null && admitted > 0 && edAdmitted > admitted) return true;
+  return false;
+}
+
 export function computeAdmissionStrategy(
   school: AdmissionStrategySchool,
 ): AdmissionStrategyDerived {
+  const edInconsistent = edCountsInconsistent(school);
+  // Both counts present and positive, and no bound broken. The edOffered
+  // check the old form carried was implied by the same conditions.
   const edCountsValid =
     school.quality !== "ed_math_inconsistent" &&
-    (school.edOffered === true ||
-      (school.edApplicants != null &&
-        school.edApplicants > 0 &&
-        school.edAdmitted != null &&
-        school.edAdmitted <= school.edApplicants)) &&
+    !edInconsistent &&
     school.edApplicants != null &&
     school.edApplicants > 0 &&
-    school.edAdmitted != null &&
-    school.edAdmitted <= school.edApplicants;
+    school.edAdmitted != null;
 
   const edAdmitRate = edCountsValid
     ? safeRate(school.edAdmitted, school.edApplicants)
@@ -237,6 +257,7 @@ export function computeAdmissionStrategy(
     hasHighEdShare:
       edShareOfAdmitted != null && edShareOfAdmitted >= HIGH_ED_SHARE_THRESHOLD,
     hasRenderableContent,
+    edCountsInconsistent: edInconsistent,
   };
 }
 

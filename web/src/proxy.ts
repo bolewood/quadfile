@@ -51,7 +51,7 @@ export function proxy(request: NextRequest, event: NextFetchEvent) {
       ? new NextResponse(null, { status: 410 })
       : NextResponse.next();
   }
-  if (pathname.endsWith("/early-decision")) {
+  if (pathname.endsWith("/early-decision") || pathname.endsWith("/early-action")) {
     return isEarlyDecisionGone(pathname)
       ? new NextResponse(null, { status: 410 })
       : NextResponse.next();

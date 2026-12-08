@@ -3811,11 +3811,11 @@ def extract_one(
         schema_is_workbook_form = not resolution.fallback_used or str(
             resolution.fallback_reason or ""
         ).startswith("form_is_")
-        cell_map = (
-            dict((cell_maps or {}).get(resolution.schema_version) or {})
-            if schema_is_workbook_form
-            else {}
-        )
+        # .copy() keeps a TemplateCellMap's row labels, which Tier 1 uses to
+        # read a workbook whose rows shifted against the template (#651);
+        # dict(...) would drop them.
+        template_map = (cell_maps or {}).get(resolution.schema_version) or {}
+        cell_map = template_map.copy() if schema_is_workbook_form else {}
         if not cell_map:
             print(
                 f"    tier1_no_template_map: school={school_id} "

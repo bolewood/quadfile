@@ -43,8 +43,15 @@ export function isOwnEdNote(text: string | null | undefined): text is string {
     return false;
   }
   if (C21_FORM_CHROME.test(trimmed)) return false;
+  // A long rule in the middle of a sentence is a PDF layout line that ate words
+  // ("enroll at Dartmouth if -------- which admitted."). Removing it would leave a
+  // broken sentence, so the note isn't shown; an older year's clean note can be.
+  if (LAYOUT_RULE.test(trimmed)) return false;
   return true;
 }
+
+/** Eight or more rule characters in a row: a drawn line or table divider, never prose. */
+const LAYOUT_RULE = /[-–—_=]{8,}/;
 
 function cleanNoteBody(raw: string): string | null {
   const stopped = DETAILS_STOP.exec(raw);
@@ -52,6 +59,8 @@ function cleanNoteBody(raw: string): string | null {
   const body = cut
     .replace(/^\s*\|\s*/gm, "")
     .replace(/\|/g, " ")
+    // Markdown rules and table dividers ("------", "|---|---|") are layout, not prose.
+    .replace(/(?:^|\s)[-–—_=:]{3,}(?=\s|$)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   return body || null;
@@ -82,7 +91,8 @@ export function readC21Note(extract: {
   if (!resolved.template) return null;
   for (const id of noteIds(extract.yearStart)) {
     const text = fieldText(extract.values, id);
-    if (text && !/^\d{1,2}$/.test(text)) return text;
+    // Short stray dividers ("---") are stripped; a long drawn line stays so isOwnEdNote can drop the note.
+    if (text && !/^\d{1,2}$/.test(text)) return text.replace(/(?:^|\s)[-–—_=]{3,7}(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
   }
   return c21MarkdownNote(extract.markdown);
 }

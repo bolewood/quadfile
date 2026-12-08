@@ -23,6 +23,7 @@ import {
   resolveCanonicalSchoolId,
   type SchoolAliasRow,
 } from "../../web/src/lib/school-alias.ts";
+import { compareCdsYearDesc } from "../../web/src/lib/format.ts";
 import { readFileSync } from "node:fs";
 import retiredSchoolAliases from "../../web/src/data/school-redirects.json";
 import type { SchoolTrendYearRow } from "../../web/src/lib/trend-years.ts";
@@ -223,7 +224,17 @@ export function publicSchoolDocuments(
   manifest: TrendManifestDocument[],
   canonicalIpedsId: string | null,
 ): TrendManifestDocument[] {
-  return excludeHiddenQualityDocuments(mergeAliasDocuments(schoolId, manifest.filter(isPublicParticipation), canonicalIpedsId));
+  // PostgREST's order=canonical_year.desc is text order, which puts "unknown"
+  // above "2025-26" (#651). Never trust the read order: real years newest
+  // first, then sentinels, with document_id as a stable tie-break.
+  return excludeHiddenQualityDocuments(
+    mergeAliasDocuments(schoolId, manifest.filter(isPublicParticipation), canonicalIpedsId),
+  ).sort(byCdsYearDesc);
+}
+
+/** Real CDS years newest first, "unknown" and malformed years last, then document_id. */
+export function byCdsYearDesc<T extends { canonical_year: string | null; document_id: string | null }>(a: T, b: T): number {
+  return compareCdsYearDesc(a.canonical_year, b.canonical_year) || (a.document_id ?? "").localeCompare(b.document_id ?? "");
 }
 
 /**
@@ -239,7 +250,9 @@ export function servedBrowserCounts(
 ): Map<string, BrowserCounts> {
   const served = new Set(documents.map((doc) => doc.document_id).filter(Boolean));
   const out = new Map<string, BrowserCounts>();
-  for (const row of mergeAliasDocuments(schoolId, browserRows, canonicalIpedsId)) {
+  // year_start.desc puts null-year ("unknown") rows first in Postgres; order
+  // by canonical year here so the map's insertion order matches the hub's.
+  for (const row of [...mergeAliasDocuments(schoolId, browserRows, canonicalIpedsId)].sort(byCdsYearDesc)) {
     if (!row.document_id || !served.has(row.document_id)) continue;
     out.set(row.document_id, {
       applied: num(row.applied),
@@ -275,6 +288,7 @@ export async function buildSchool(
     rest,
     `cds_manifest?school_id=${inList(slugs)}&select=${MANIFEST_COLUMNS}&order=canonical_year.desc,document_id`,
   );
+  // Text order lists "unknown" first; publicSchoolDocuments re-sorts with compareCdsYearDesc.
   const documents = publicSchoolDocuments(schoolId, manifest, crosswalkIpeds);
   const ipedsId = documents.find((doc) => doc.ipeds_id)?.ipeds_id ?? null;
   const has = documents.length > 0;

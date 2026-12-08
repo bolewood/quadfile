@@ -54,7 +54,7 @@ import { archiveLead, directoryOnlyLead } from "@/lib/archive-lead";
 import { fetchAcceptancePageServed, fetchEarlyDecisionPageServed, fetchGpaPageServed, gatedYearFacts } from "@/lib/acceptance-history-data";
 import { ipedsAdmissions } from "@/lib/c1-hub-gate";
 import { acceptanceRatePath } from "@/lib/acceptance-pilot";
-import { earlyDecisionPath } from "@/lib/early-decision-pilot";
+import { EARLY_INDEX_PATH, earlyRoundNavLabel, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPath } from "@/lib/gpa-pilot";
 import { ArchiveLead } from "@/components/ArchiveLead";
 import { SchemaFallbackNote } from "@/components/SchemaFallbackNote";
@@ -384,7 +384,8 @@ export default async function SchoolDetailPage({ params }: {
     ipedsId,
     documents: docs,
     acceptanceRateHref,
-    earlyDecisionHref: earlyDecisionPageServed ? earlyDecisionPath(school_id) : null,
+    earlyDecisionHref: earlyDecisionPageServed ? earlyRoundPath(school_id) : null,
+    earlyRoundLabel: earlyRoundNavLabel(school_id).toLowerCase(),
     gpaHref: gpaPageServed ? gpaPath(school_id) : null,
     enrollmentGrad: enrollmentGrad
       ? {
@@ -485,6 +486,14 @@ export default async function SchoolDetailPage({ params }: {
               }
               showHeading={false}
             />
+          ) : null}
+          {earlyDecisionPageServed ? (
+            <nav aria-label="Early rounds" className="mono" style={{ fontSize: 13, marginTop: 12 }}>
+              <span className="meta">Early rounds:</span>{" "}
+              <Link href={earlyRoundPath(school_id)}>{earlyRoundNavLabel(school_id)}, Class of 2031</Link>
+              {" · "}
+              <Link href={EARLY_INDEX_PATH}>Quadfile Early Index</Link>
+            </nav>
           ) : null}
           {schemaFallbackCopy ? <SchemaFallbackNote note={schemaFallbackCopy} /> : null}
           {combinedCampusCopy ? <SchemaFallbackNote note={combinedCampusCopy} /> : null}

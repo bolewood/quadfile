@@ -1,0 +1,160 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+const CSV_HEADER =
+  "school_id,school_name,early_index,ed_rate,non_ed_rate,ed_share_of_admits,cds_year,cds_source_url,dec_2025_status,dec_2026_status,announcement_source_url,footnote";
+
+test.describe("/early-index", () => {
+  for (const width of [1440, 1024, 390]) {
+    test(`fits the page at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const response = await page.goto("/early-index");
+      expect(response?.status()).toBe(200);
+      await expect(page.getByRole("heading", { level: 1, name: "Quadfile Early Index" })).toBeVisible();
+      await expect(page.locator(".ei-table tbody tr").first()).toBeVisible();
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+  }
+
+  // The page can fit while the table clips inside its own scroller; check the scroller itself.
+  for (const width of [1440, 1024]) {
+    test(`ranked table shows every column at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/early-index");
+      await expect(page.locator(".ei-table tbody tr").first()).toBeVisible();
+      const sizes = await page.evaluate(() => {
+        const scroll = document.querySelector(".ei-scroll") as HTMLElement;
+        const right = scroll.getBoundingClientRect().right;
+        const cells = Array.from(document.querySelectorAll(".ei-table th, .ei-table td"));
+        return {
+          scrollOverflow: scroll.scrollWidth - scroll.clientWidth,
+          cellsPastEdge: cells.filter((cell) => cell.getBoundingClientRect().right > right + 0.5).length,
+          hintShown: getComputedStyle(document.querySelector(".acc-table-hint") as HTMLElement).display !== "none",
+        };
+      });
+      expect(sizes.scrollOverflow).toBeLessThanOrEqual(0);
+      expect(sizes.cellsPastEdge).toBe(0);
+      expect(sizes.hintShown).toBe(false);
+    });
+  }
+
+  test("shows a swipe hint above the table at phone width", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/early-index");
+    await expect(page.locator(".acc-table-hint")).toBeVisible();
+    await expect(page.locator(".acc-table-hint")).toContainText("Swipe");
+    // Live December results sit in the first screen.
+    const watchTop = await page.locator("#dec-2026-watch").evaluate((el) => el.getBoundingClientRect().top);
+    expect(watchTop).toBeLessThan(844);
+  });
+
+  test("shows the ranked table's heading and controls in the first desktop screen", async ({ page }) => {
+    // Round 2 measured the heading at 821px and the table body at 1,027px on 1440x900,
+    // because .ei-sub (display: block) overrode .ei-sub--inline. Expected dates now sit inline.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/early-index");
+    await page.evaluate(() => document.fonts.ready);
+    const displays = await page
+      .locator("#dec-2026-watch ~ .ei-watch .ei-sub--inline")
+      .evaluateAll((els) => els.map((el) => getComputedStyle(el).display));
+    expect(displays.length).toBeGreaterThan(0);
+    expect(new Set(displays)).toEqual(new Set(["inline"]));
+    const box = await page.evaluate(() => {
+      const top = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+      return {
+        heading: top("#ranked")?.top ?? Infinity,
+        toolbar: top(".ei-toolbar")?.top ?? Infinity,
+        toolbarBottom: top(".ei-toolbar")?.bottom ?? Infinity,
+        thead: top(".ei-table thead")?.top ?? Infinity,
+      };
+    });
+    console.log(
+      `early-index 1440x900: heading=${box.heading} toolbarTop=${box.toolbar} toolbarBottom=${box.toolbarBottom} theadTop=${box.thead}`,
+    );
+    expect(box.heading).toBeLessThan(900);
+    // Top, not bottom: a new Announced entry can add a line to the watch strip.
+    expect(box.toolbar).toBeLessThan(900);
+  });
+
+  test("numbers the row notes and the caveats", async ({ page }) => {
+    await page.goto("/early-index");
+    for (const selector of [".ei-notes ol", ".ei-caveats ol"]) {
+      const style = await page.locator(selector).evaluate((el) => getComputedStyle(el).listStyleType);
+      expect(style, selector).toBe("decimal");
+    }
+  });
+
+  test("keeps the CSV download and citation below the table", async ({ page }) => {
+    await page.goto("/early-index");
+    const cite = page.locator(".ei-cite");
+    await expect(cite).toContainText("Cite this table");
+    await expect(cite.getByRole("button", { name: "Copy citation" })).toBeVisible();
+    const order = await page.evaluate(() => {
+      const table = document.querySelector(".ei-table") as HTMLElement;
+      const citeBox = document.querySelector(".ei-cite") as HTMLElement;
+      return table.compareDocumentPosition(citeBox) & Node.DOCUMENT_POSITION_FOLLOWING;
+    });
+    expect(order).toBeTruthy();
+    const links = page.locator('a[href="/early-index/early-index.csv"]');
+    expect(await links.count()).toBeGreaterThanOrEqual(2);
+    await expect(links.first()).toHaveAttribute("download", "quadfile-early-index.csv");
+  });
+
+  test("sorts and filters", async ({ page }) => {
+    await page.goto("/early-index");
+    const firstRank = () => page.locator(".ei-table tbody tr").first().locator(".ei-rank").innerText();
+    await expect(page.locator('th[aria-sort="descending"]')).toContainText("Early Index");
+    expect(await firstRank()).toBe("1");
+
+    await page.getByRole("button", { name: /^Early Index/ }).click();
+    await expect(page.locator('th[aria-sort="ascending"]')).toContainText("Early Index");
+    await expect(page.locator("th[aria-sort]")).toHaveCount(1);
+    expect(Number(await firstRank())).toBeGreaterThan(1);
+    await expect(page.getByRole("status").filter({ hasText: "lowest first" })).toBeVisible();
+
+    await page.getByRole("button", { name: /^School/ }).click();
+    await expect(page.locator('th[aria-sort="ascending"]')).toContainText("School");
+
+    const total = await page.locator(".ei-table tbody tr").count();
+    await page.getByRole("button", { name: /^Liberal arts colleges/ }).click();
+    await expect(page.getByRole("button", { name: /^Liberal arts colleges/ })).toHaveAttribute("aria-pressed", "true");
+    const lac = await page.locator(".ei-table tbody tr").count();
+    expect(lac).toBeGreaterThan(0);
+    expect(lac).toBeLessThan(total);
+
+    await page.getByRole("button", { name: /^All/ }).click();
+    await page.getByLabel("Search schools").fill("dartmouth");
+    await expect(page.locator(".ei-table tbody tr")).toHaveCount(1);
+    await expect(page.locator(".ei-table tbody tr")).toContainText("Dartmouth");
+  });
+
+  test("lists early-action schools and holdouts with their own links", async ({ page }) => {
+    await page.goto("/early-index");
+    const ea = page.locator("#early-action");
+    await expect(ea.locator('a[href="/schools/harvard/early-action"]')).toBeVisible();
+    await expect(ea.locator('a[href="/schools/mit/early-action"]')).toBeVisible();
+    await expect(page.locator('a[href*="/issues/651"]').first()).toBeVisible();
+  });
+
+  test("serves the CSV with its header, BOM and license link", async ({ request }) => {
+    const res = await request.get("/early-index/early-index.csv");
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toBe("text/csv; charset=utf-8");
+    expect(res.headers()["content-disposition"]).toContain('filename="quadfile-early-index.csv"');
+    expect(res.headers()["link"]).toContain("license");
+    const body = await res.body();
+    expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const lines = body.toString("utf8").replace(/^﻿/, "").split("\r\n");
+    expect(lines[0]).toBe(CSV_HEADER);
+    expect(lines.filter(Boolean).length).toBeGreaterThan(20);
+  });
+
+  test("has no axe violations", async ({ page }) => {
+    await page.goto("/early-index");
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+  });
+});

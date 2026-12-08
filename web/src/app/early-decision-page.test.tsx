@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getSortedRoutes } from "next/dist/shared/lib/router/utils/sorted-routes";
 import { NextRequest } from "next/server";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const mocks = vi.hoisted(() => ({
   fetchCanonicalSchoolId: vi.fn(),
@@ -10,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   fetchSchoolYearFacts: vi.fn(),
   fetchExtract: vi.fn(),
   fetchSchoolBrandColors: vi.fn(),
+  earlyIndexRowFor: vi.fn(),
   permanentRedirect: vi.fn(),
   notFound: vi.fn(),
 }));
@@ -22,13 +24,20 @@ vi.mock("@/lib/queries", () => ({
   fetchSchoolBrandColors: mocks.fetchSchoolBrandColors,
 }));
 
+vi.mock("@/lib/early-index-data", () => ({
+  ISSUE_651_URL: "https://github.com/bolewood/quadfile/issues/651",
+  earlyIndexRowFor: mocks.earlyIndexRowFor,
+}));
+
 vi.mock("next/navigation", () => ({
   permanentRedirect: mocks.permanentRedirect,
   notFound: mocks.notFound,
 }));
 
 import EarlyDecisionPage, { generateMetadata } from "./schools/[school_id]/early-decision/page";
+import EarlyActionPage, { generateMetadata as generateEarlyActionMetadata } from "./schools/[school_id]/early-action/page";
 import {
+  EARLY_ACTION_SCHOOLS,
   EARLY_DECISION_INDEXABLE,
   EARLY_DECISION_SCHOOLS,
   EARLY_DECISION_GONE_PATHS,
@@ -39,7 +48,6 @@ import {
   isEarlyDecisionSchool,
 } from "@/lib/early-decision-pilot";
 import { earlyDecisionSitemap, fetchEarlyDecisionPageServed } from "@/lib/acceptance-history-data";
-import { buildAcceptanceHistory } from "@/lib/acceptance-history";
 import { proxy } from "@/proxy";
 
 const redirectSentinel = new Error("NEXT_REDIRECT");
@@ -100,6 +108,7 @@ beforeEach(() => {
   mocks.fetchSchoolDocuments.mockResolvedValue([]);
   mocks.fetchSchoolYearFacts.mockResolvedValue([]);
   mocks.fetchSchoolBrandColors.mockResolvedValue(null);
+  mocks.earlyIndexRowFor.mockResolvedValue(null);
   mocks.fetchExtract.mockImplementation(async (documentId: string) => extractFor(documentId));
   mocks.permanentRedirect.mockImplementation(() => {
     throw redirectSentinel;
@@ -109,30 +118,51 @@ beforeEach(() => {
   });
 });
 
-describe("early-decision route", () => {
-  it("is a static segment that wins over the [year] route", () => {
+async function html(element: Promise<React.ReactElement>) {
+  // The route returns a server component element; render it the way Next would.
+  const page = await element;
+  const resolved = await (page.type as (props: unknown) => Promise<React.ReactElement>)(page.props);
+  return renderToStaticMarkup(resolved);
+}
+
+describe("early-round routes", () => {
+  it("are static segments that win over the [year] route", () => {
     const dir = resolve(__dirname, "schools/[school_id]");
     expect(existsSync(resolve(dir, "early-decision/page.tsx"))).toBe(true);
+    expect(existsSync(resolve(dir, "early-action/page.tsx"))).toBe(true);
     const sorted = getSortedRoutes([
       "/schools/[school_id]/[year]",
       "/schools/[school_id]/early-decision",
+      "/schools/[school_id]/early-action",
     ]);
-    expect(sorted[0]).toBe("/schools/[school_id]/early-decision");
+    expect(sorted.indexOf("/schools/[school_id]/[year]")).toBe(2);
   });
 
-  it("404s schools that are not on the allowlist without reading their data", async () => {
-    await expect(EarlyDecisionPage(params("dartmouth"))).rejects.toBe(notFoundSentinel);
+  it("404s schools that are not in data/early-rounds without reading their data", async () => {
+    await expect(html(EarlyDecisionPage(params("oberlin-college")))).rejects.toBe(notFoundSentinel);
     expect(mocks.fetchSchoolDocuments).not.toHaveBeenCalled();
-    const metadata = await generateMetadata(params("harvard"));
+    const metadata = await generateMetadata(params("oberlin-college"));
     expect(metadata.robots).toEqual({ index: false, follow: true });
   });
 
-  it("keeps serving a submitted URL that no longer has three usable ED years", async () => {
-    mocks.fetchSchoolDocuments.mockResolvedValue(manifest("bowdoin", "Bowdoin College", ["2025-26", "2024-25"]));
-    await expect(EarlyDecisionPage(params("bowdoin"))).resolves.toBeTruthy();
+  it("sends an EA-only school on /early-decision to /early-action, and back the other way", async () => {
+    await expect(html(EarlyDecisionPage(params("harvard")))).rejects.toBe(redirectSentinel);
+    expect(mocks.permanentRedirect).toHaveBeenLastCalledWith("/schools/harvard/early-action");
+    await expect(html(EarlyActionPage(params("duke")))).rejects.toBe(redirectSentinel);
+    expect(mocks.permanentRedirect).toHaveBeenLastCalledWith("/schools/duke/early-decision");
+    const wrongRoute = await generateMetadata(params("harvard"));
+    expect(wrongRoute.robots).toEqual({ index: false, follow: true });
   });
 
-  it("serves an eligible allowlisted school as indexable with a self canonical", async () => {
+  it("redirects an alias slug to the canonical school's plan route", async () => {
+    mocks.fetchCanonicalSchoolId.mockImplementation(async (id: string) =>
+      id === "california-institute-of-technology" ? "caltech" : id,
+    );
+    await expect(html(EarlyDecisionPage(params("california-institute-of-technology")))).rejects.toBe(redirectSentinel);
+    expect(mocks.permanentRedirect).toHaveBeenLastCalledWith("/schools/caltech/early-action");
+  });
+
+  it("serves a school with C21 history as indexable with a self canonical", async () => {
     mocks.fetchSchoolDocuments.mockResolvedValue(
       manifest("bowdoin", "Bowdoin College", ["2025-26", "2024-25", "2023-24"]),
     );
@@ -140,67 +170,204 @@ describe("early-decision route", () => {
     expect(metadata.title).toBe("Bowdoin College Early Decision Rate: 20.0% for Fall 2025");
     expect(metadata.robots).toEqual({ index: true, follow: true });
     expect(metadata.alternates).toEqual({ canonical: "/schools/bowdoin/early-decision" });
-    await expect(EarlyDecisionPage(params("bowdoin"))).resolves.toBeTruthy();
+    const markup = await html(EarlyDecisionPage(params("bowdoin")));
+    expect(markup).toContain("Class of 2031");
+    expect(markup).toContain("Last verified: 2026-12-08");
+    expect(markup).toContain("Non-ED rate");
+    expect(markup).toContain('"dateModified":"2026-12-08"');
+  });
+
+  it("serves the December boxes when the school has no CDS data at all", async () => {
+    const markup = await html(EarlyDecisionPage(params("colby")));
+    expect(markup).toContain("Colby College");
+    expect(markup).toContain("every day through December 23");
+    expect(markup).toContain("issues/651");
+    const metadata = await generateMetadata(params("colby"));
+    expect(metadata.robots).toEqual({ index: true, follow: true });
+  });
+
+  it("explains a brand-new ED plan instead of blaming missing counts (Florida, Michigan)", async () => {
+    for (const [id, fall] of [["uf", 2027], ["florida-state-university", 2027], ["usc", 2027], ["umich", 2026]] as const) {
+      const markup = await html(EarlyDecisionPage(params(id)));
+      expect(markup, id).toContain(`began binding Early Decision with applicants for fall ${fall}`);
+      expect(markup, id).not.toContain("issues/651");
+      expect(markup, id).not.toContain("missing and suspect");
+      expect(markup, id).not.toContain("best guide to past years");
+    }
+    // Florida's plan change is said once in the New plan box, with its source, not in three boxes.
+    const uf = await html(EarlyDecisionPage(params("uf")));
+    expect(uf).not.toContain("Last year: Class of 2030");
+    expect(uf).toContain("https://admissions.ufl.edu/apply/freshman/early-decision");
+    expect(uf.match(/first year with a binding early round/g) ?? []).toHaveLength(0);
+  });
+
+  it("explains a held-out school in one line where the Index strip would be", async () => {
+    mocks.earlyIndexRowFor.mockResolvedValue({
+      kind: "holdout",
+      holdout: {
+        schoolId: "duke",
+        name: "Duke",
+        reason: "Missing early decision counts",
+        detail: "Its 2025–26 Common Data Set doesn’t give usable early decision applicant and admit counts.",
+        pagePath: "/schools/duke/early-decision",
+      },
+    });
+    const markup = await html(EarlyDecisionPage(params("duke")));
+    expect(markup).toContain("Not on the Early Index yet");
+    expect(markup).toContain("/early-index#held-out");
+  });
+
+  it("serves admits-only and rate-only Class of 2031 releases ahead of CDS history", async () => {
+    const { getEarlyRoundSchool } = await import("@/lib/early-rounds");
+    const release = {
+      status: "Released" as const,
+      scheduled_or_released: "Released Dec 11, 2026",
+      released_date: "2026-12-11",
+      footnote: null,
+      source_name: "News",
+      source_type: "Newsroom" as const,
+      source_url: "https://news.example.edu/class-of-2031",
+    };
+    const cases = [
+      {
+        id: "johns-hopkins",
+        name: "Johns Hopkins University",
+        figures: { applications: null, admitted: 551, calculated_rate: null, published_rate: null },
+        lede: "admitted 551 early applicants but hasn’t said how many applied.",
+        headline: ["551</span>", "admitted; no applicant total released"],
+        description: /admitted 551 Early Decision applicants for the Class of 2031/,
+        title: /for Fall 2025$/,
+      },
+      {
+        id: "dartmouth",
+        name: "Dartmouth College",
+        figures: { applications: null, admitted: null, calculated_rate: null, published_rate: 0.16 },
+        lede: "reported an early admit rate of 16.0%.",
+        headline: ["16.0%</span>", "rate published by the school; no counts released"],
+        description: /Early Decision admit rate for the Class of 2031 is 16\.0%/,
+        title: /16\.0% for Class of 2031$/,
+      },
+    ];
+    for (const c of cases) {
+      const store = getEarlyRoundSchool(c.id)!;
+      const saved = store.dec_2026;
+      store.dec_2026 = { ...saved, ...release, ...c.figures };
+      try {
+        mocks.fetchSchoolDocuments.mockResolvedValue(manifest(c.id, c.name, ["2025-26", "2024-25", "2023-24"]));
+        const metadata = await generateMetadata(params(c.id));
+        expect(String(metadata.title), c.id).toMatch(c.title);
+        expect(String(metadata.description), c.id).toMatch(c.description);
+        const markup = await html(EarlyDecisionPage(params(c.id)));
+        const card = markup.slice(markup.indexOf('id="class-of-2031"'));
+        for (const text of c.headline) expect(card, c.id).toContain(text);
+        // The Class of 2031 sentence leads the hero, ahead of the fall 2025 CDS figure.
+        const lede = markup.indexOf(c.lede);
+        expect(lede, c.id).toBeGreaterThan(-1);
+        expect(lede, c.id).toBeLessThan(markup.indexOf("for fall 2025"));
+      } finally {
+        store.dec_2026 = saved;
+      }
+    }
+  });
+
+  it("tells Northeastern readers its round notified after December last year", async () => {
+    const markup = await html(EarlyDecisionPage(params("northeastern")));
+    expect(markup).toContain("notified by Jan 1, 2026");
+  });
+
+  it("promises daily checks only for schools the watcher follows", async () => {
+    for (const id of ["villanova-university", "colorado-college", "trinity-college"]) {
+      const markup = await html(EarlyDecisionPage(params(id)));
+      expect(markup).toContain("Class of 2031");
+      expect(markup).not.toContain("every day");
+    }
+  });
+
+  it("still serves when the CDS read throws", async () => {
+    mocks.fetchSchoolDocuments.mockRejectedValue(new Error("statement timeout"));
+    const markup = await html(EarlyDecisionPage(params("duke")));
+    expect(markup).toContain("Duke Today");
+  });
+
+  it("shows the Early Index strip for a ranked school", async () => {
+    mocks.earlyIndexRowFor.mockResolvedValue({
+      kind: "ranked",
+      total: 39,
+      row: {
+        rank: 2,
+        schoolId: "dartmouth",
+        earlyIndex: 5.73,
+        edRate: 768 / 3552,
+        nonEdRate: 931 / 24678,
+        edShare: 768 / 1699,
+        applied: 28230,
+        admitted: 1699,
+        edApplicants: 3552,
+        edAdmitted: 768,
+        cdsYear: "2025-26",
+      },
+    });
+    const markup = await html(EarlyDecisionPage(params("dartmouth")));
+    expect(markup).toContain("5.7×");
+    expect(markup).toContain("21.6%");
+    expect(markup).toContain("24,678");
+    expect(markup).toContain("/early-index#school-dartmouth");
   });
 });
 
-describe("early-decision gating", () => {
-  it("indexes the pages and lists distinctive names first", () => {
+describe("early-round gating (PRD 042)", () => {
+  it("serves and indexes every school in data/early-rounds", () => {
     expect(EARLY_DECISION_INDEXABLE).toBe(true);
-    expect(EARLY_DECISION_SCHOOLS).toEqual(["bowdoin", "rice", "lafayette-college"]);
-    expect(isEarlyDecisionSchool("bowdoin")).toBe(true);
-    expect(isEarlyDecisionSchool("dartmouth")).toBe(false);
-    expect(isEarlyDecisionSchool("harvard")).toBe(false);
-    expect(isEarlyDecisionSchool("cornell")).toBe(false);
+    expect(EARLY_DECISION_SCHOOLS).toHaveLength(55);
+    expect(EARLY_ACTION_SCHOOLS).toHaveLength(11);
+    expect(isEarlyDecisionSchool("dartmouth")).toBe(true);
+    expect(isEarlyDecisionSchool("harvard")).toBe(true);
+    expect(isEarlyDecisionSchool("oberlin-college")).toBe(false);
+    expect(earlyDecisionPath("harvard")).toBe("/schools/harvard/early-action");
+    expect(earlyDecisionPath("duke")).toBe("/schools/duke/early-decision");
+    expect(earlyDecisionPageDecision("colby").kind).toBe("serve");
   });
 
-  it("lists served pages in the sitemap", () => {
-    expect(earlyDecisionSitemapEntries(["bowdoin", "dartmouth"])).toEqual([
-      {
-        url: "https://www.quadfile.org/schools/bowdoin/early-decision",
-        changeFrequency: "monthly",
-        priority: 0.6,
-      },
+  it("lists every early-round page in the sitemap without a database read", async () => {
+    const entries = await earlyDecisionSitemap();
+    expect(entries).toHaveLength(66);
+    expect(mocks.fetchSchoolDocuments).not.toHaveBeenCalled();
+    expect(mocks.fetchExtract).not.toHaveBeenCalled();
+    const urls = entries.map((entry) => entry.url);
+    expect(urls).toContain("https://www.quadfile.org/schools/bowdoin/early-decision");
+    expect(urls).toContain("https://www.quadfile.org/schools/harvard/early-action");
+    expect(urls).not.toContain("https://www.quadfile.org/schools/harvard/early-decision");
+    expect(earlyDecisionSitemapEntries(["bowdoin", "oberlin-college"])).toEqual([
+      { url: "https://www.quadfile.org/schools/bowdoin/early-decision", changeFrequency: "daily", priority: 0.7 },
     ]);
   });
 
-  it("lists submitted pages in the live sitemap", async () => {
-    mocks.fetchSchoolDocuments.mockImplementation(async (id: string) =>
-      manifest(id, id, ["2025-26", "2024-25", "2023-24"]),
-    );
-    const entries = await earlyDecisionSitemap();
-    expect(entries).toHaveLength(EARLY_DECISION_SCHOOLS.length);
-    expect(entries.map((entry) => entry.url)).toContain(
-      "https://www.quadfile.org/schools/bowdoin/early-decision",
-    );
-  });
-
-  it("tells the hub the page is served only for eligible or submitted schools", async () => {
-    await expect(fetchEarlyDecisionPageServed("dartmouth")).resolves.toBe(false);
+  it("tells the hub the page is served without reading data", async () => {
+    await expect(fetchEarlyDecisionPageServed("oberlin-college")).resolves.toBe(false);
+    await expect(fetchEarlyDecisionPageServed("colby")).resolves.toBe(true);
+    await expect(fetchEarlyDecisionPageServed("yale")).resolves.toBe(true);
     expect(mocks.fetchSchoolDocuments).not.toHaveBeenCalled();
-    mocks.fetchSchoolDocuments.mockResolvedValue(
-      manifest("bowdoin", "Bowdoin College", ["2025-26", "2024-25", "2023-24"]),
-    );
-    await expect(fetchEarlyDecisionPageServed("bowdoin")).resolves.toBe(true);
   });
 });
 
 describe("submitted early-decision URLs never silently 404", () => {
-  const empty = buildAcceptanceHistory([]);
-
-  it("every submitted URL is an allowlisted page or an explicit 410", () => {
+  it("every submitted URL is a served page or an explicit 410", () => {
     for (const path of EARLY_DECISION_SUBMITTED_PATHS) {
       const id = path.split("/")[2];
       const gone = EARLY_DECISION_GONE_PATHS.includes(path);
       expect(path).toBe(earlyDecisionPath(id));
       expect(gone || EARLY_DECISION_SCHOOLS.includes(id)).toBe(true);
-      if (!gone) expect(earlyDecisionPageDecision(id, empty).kind).not.toBe("not-found");
+      if (!gone) expect(earlyDecisionPageDecision(id).kind).not.toBe("not-found");
     }
   });
 
-  it("the proxy answers 410 only for retired URLs", () => {
+  it("the proxy answers 410 only for retired URLs, on both routes", () => {
     const event = { waitUntil: vi.fn() } as never;
-    const res = proxy(new NextRequest("https://www.quadfile.org/schools/bowdoin/early-decision"), event);
-    expect(res.status).not.toBe(410);
+    for (const url of [
+      "https://www.quadfile.org/schools/bowdoin/early-decision",
+      "https://www.quadfile.org/schools/harvard/early-action",
+    ]) {
+      expect(proxy(new NextRequest(url), event).status).not.toBe(410);
+    }
   });
 });

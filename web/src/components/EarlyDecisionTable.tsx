@@ -4,9 +4,14 @@ import { fallLabel, gapLabel, pct, reportLabel } from "@/lib/acceptance-rate-cop
 import { storageUrl } from "@/lib/format";
 import { type AcceptanceTableRow } from "./AcceptanceRateTable";
 import { externalLinkRel } from "@/lib/client-info";
+import { computeEarlyIndexMetrics, formatEarlyIndex } from "@/lib/early-rounds";
 
 function count(n: number | null): string {
   return n == null ? "—" : n.toLocaleString("en-US");
+}
+
+function rate(n: number | null): string {
+  return n == null ? "—" : pct(n);
 }
 
 function fileLabel(row: AcceptanceYear): string {
@@ -17,6 +22,12 @@ function fileLabel(row: AcceptanceYear): string {
   return "PDF";
 }
 
+/**
+ * PRD 042 Layer 1: one row per CDS year with C21 early-decision counts beside
+ * the C1 totals they are compared with. Rows carry the school's overall C1
+ * counts in applied/admitted and the C21 counts in `ed` (buildEdHistory), so
+ * the non-ED rate, ED share of admits and Early Index come from the same file.
+ */
 export function EarlyDecisionTable({
   schoolId,
   schoolName,
@@ -29,7 +40,7 @@ export function EarlyDecisionTable({
   return (
     <>
       <p className="acc-table-hint" aria-hidden="true">
-        More columns: admitted, source →
+        More columns: non-ED rate, ED share, Early Index, source →
       </p>
       <div className="acc-table-frame">
         <div
@@ -38,32 +49,41 @@ export function EarlyDecisionTable({
           aria-label={`${schoolName} early decision table, scrolls sideways`}
           tabIndex={0}
         >
-          <table className="acc-table acc-table--ed">
+          <table className="acc-table acc-table--ed acc-table--edx">
             <caption className="sr-only">
-              {schoolName} early decision acceptance rate, applicants, and admits by entering class,
-              newest first.
+              {schoolName} early decision admit rate, applicants and admits, with the admit rate for everyone
+              else, the early decision share of all admits, and the Early Index, by entering class, newest first.
             </caption>
             <colgroup>
               <col className="acc-col acc-col--year" />
               <col className="acc-col acc-col--rate" />
               <col className="acc-col acc-col--applied" />
               <col className="acc-col acc-col--admitted" />
+              <col className="acc-col acc-col--nonEd" />
+              <col className="acc-col acc-col--share" />
+              <col className="acc-col acc-col--index" />
               <col className="acc-col acc-col--source" />
             </colgroup>
             <thead>
               <tr>
                 <th scope="col">Year</th>
                 <th scope="col" className="acc-num">
-                  <span className="acc-th-long">Acceptance rate</span>
-                  <span className="acc-th-short" aria-hidden="true">
-                    Rate
-                  </span>
+                  ED rate
                 </th>
                 <th scope="col" className="acc-num">
-                  Applied
+                  ED applied
                 </th>
                 <th scope="col" className="acc-num">
-                  Admitted
+                  ED admitted
+                </th>
+                <th scope="col" className="acc-num">
+                  Non-ED rate
+                </th>
+                <th scope="col" className="acc-num">
+                  ED share
+                </th>
+                <th scope="col" className="acc-num">
+                  Early Index
                 </th>
                 <th scope="col" className="acc-table__file">
                   Source
@@ -87,13 +107,20 @@ export function EarlyDecisionTable({
                         </span>
                       </th>
                       <td className="acc-num acc-table__merged">—</td>
-                      <td colSpan={3} className="acc-table__gap-label">
+                      <td colSpan={6} className="acc-table__gap-label">
                         {gapLabel(item.hasReport)}
                       </td>
                     </tr>
                   );
                 }
                 const { row } = item;
+                const ed = row.ed;
+                const metrics = computeEarlyIndexMetrics({
+                  applied: row.applied,
+                  admitted: row.admitted,
+                  edApplicants: ed?.applied,
+                  edAdmitted: ed?.admitted,
+                });
                 const href = storageUrl(row.sourceStoragePath);
                 const label = fileLabel(row);
                 return (
@@ -104,9 +131,12 @@ export function EarlyDecisionTable({
                         {reportLabel(row.year)}
                       </ListLink>
                     </th>
-                    <td className="acc-num acc-table__rate">{pct(row.rate)}</td>
-                    <td className="acc-num">{count(row.applied)}</td>
-                    <td className="acc-num">{count(row.admitted)}</td>
+                    <td className="acc-num acc-table__rate">{ed ? pct(ed.rate) : "—"}</td>
+                    <td className="acc-num">{count(ed?.applied ?? null)}</td>
+                    <td className="acc-num">{count(ed?.admitted ?? null)}</td>
+                    <td className="acc-num">{rate(metrics.nonEdRate)}</td>
+                    <td className="acc-num">{rate(metrics.edShare)}</td>
+                    <td className="acc-num acc-table__index">{formatEarlyIndex(metrics.earlyIndex)}</td>
                     <td className="acc-table__file">
                       {href ? (
                         <a

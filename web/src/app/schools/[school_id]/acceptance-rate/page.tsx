@@ -10,7 +10,7 @@ import {
   headerAccentReadable,
   isAcceptancePilotSchool,
 } from "@/lib/acceptance-pilot";
-import { earlyDecisionPageDecision, earlyDecisionPath } from "@/lib/early-decision-pilot";
+import { EARLY_INDEX_PATH, earlyRoundLinkText, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPageDecision, gpaPath } from "@/lib/gpa-pilot";
 import {
   KICKER,
@@ -156,9 +156,10 @@ export default async function AcceptanceRatePage({ params }: { params: Promise<P
 
       <nav aria-label={`More on ${schoolName}`} className="acc-related">
         <Link href={hubPath}>{related.hub}</Link>
-        {earlyDecisionPageDecision(school_id, history).kind !== "not-found" ? (
-          <Link href={earlyDecisionPath(school_id)}>{possessive(schoolName)} early decision rate</Link>
+        {earlyRoundLinkText(school_id) ? (
+          <Link href={earlyRoundPath(school_id)}>{possessive(schoolName)} {earlyRoundLinkText(school_id)}</Link>
         ) : null}
+        {earlyRoundLinkText(school_id) ? <Link href={EARLY_INDEX_PATH}>Quadfile Early Index</Link> : null}
         {gpaPageDecision(school_id, gpa).kind !== "not-found" ? (
           <Link href={gpaPath(school_id)}>{possessive(schoolName)} enrolled first-year GPA</Link>
         ) : null}

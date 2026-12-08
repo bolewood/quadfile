@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOwnEdNote, readC21Note } from "./c21-ed-note";
+import { c21MarkdownNote, isOwnEdNote, readC21Note } from "./c21-ed-note";
 import type { FieldValue } from "./types";
 
 function vals(entries: Record<string, string>): Record<string, FieldValue> {
@@ -108,3 +108,33 @@ No
     );
   });
 });
+
+describe("layout rules in C21 notes", () => {
+  it("drops a note whose sentence was cut by a drawn line (Dartmouth 2023-24)", () => {
+    const garbled = `Early Decision applicants are required to sign the Early Decision Agreement, is binding and commits the applicant to enroll at Dartmouth if ${"-".repeat(143)} which admitted.`;
+    expect(isOwnEdNote(garbled)).toBe(false);
+    expect(isOwnEdNote(garbled.replace(/-{8,}/, "admitted"))).toBe(true);
+  });
+
+  it("strips markdown dividers from a note recovered from markdown", () => {
+    const note = c21MarkdownNote(`Please provide significant details about your early decision plan:
+| Applicants sign a binding agreement and withdraw other applications. |
+|---|
+## C22. Early action
+`);
+    expect(note).toBe("Applicants sign a binding agreement and withdraw other applications.");
+    expect(note).not.toMatch(/---/);
+  });
+});
+
+describe("short dividers in field notes", () => {
+  it("strips a stray --- from a field note but keeps long rules for the drop check", () => {
+    const base = { schemaVersion: "2024-25", producer: "tier4_docling", yearStart: 2024 };
+    const short = readC21Note({ ...base, values: { "C.2108": { value: "Applicants sign a binding agreement --- and withdraw other applications." } } });
+    expect(short).toBe("Applicants sign a binding agreement and withdraw other applications.");
+    const long = readC21Note({ ...base, values: { "C.2108": { value: `Applicants commit to enroll if ${"-".repeat(20)} which admitted.` } } });
+    expect(long).toContain("-".repeat(20));
+    expect(isOwnEdNote(long)).toBe(false);
+  });
+});
+

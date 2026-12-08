@@ -7,6 +7,7 @@ from tools.browser_backend.project_browser_data import (
     DIRECT_METRIC_DEFINITIONS,
     FieldDefinition,
     build_projection_rows,
+    early_decision_counts_inconsistent,
     metric_field_ids_for_year,
     metric_alias_rows,
     parse_field_value,
@@ -1438,6 +1439,113 @@ class BrowserProjectionTests(unittest.TestCase):
         self.assertEqual(browser["admission_strategy_card_quality"], "ed_math_inconsistent")
         self.assertIsNone(browser["ed_applicants"])
         self.assertIsNone(browser["ed_admitted"])
+
+    def test_ed_admitted_above_total_admits_is_rejected_without_applicants(self):
+        # #651: Cornell 2025-26's shifted workbook row put its 10,057 ED
+        # applications in the admitted field and left applications empty.
+        # The bound against C1 admitted must not wait for the other count.
+        _fields, browser = build_projection_rows(
+            doc(canonical_year="2025-26"),
+            [
+                artifact(
+                    schema_version="2025-26",
+                    values={
+                        "C.116": {"value": "72523"},
+                        "C.117": {"value": "6077"},
+                        "C.2111": {"value": "10057"},
+                    },
+                )
+            ],
+            defs(),
+        )
+
+        self.assertIsNone(browser["ed_admitted"])
+        self.assertIsNone(browser["ed_applicants"])
+        self.assertEqual(browser["admission_strategy_card_quality"], "ed_math_inconsistent")
+        self.assertIsNone(browser["ed_offered"])
+
+    def test_ed_applicants_above_total_applicants_is_rejected_alone(self):
+        _fields, browser = build_projection_rows(
+            doc(canonical_year="2025-26"),
+            [
+                artifact(
+                    schema_version="2025-26",
+                    values={
+                        "C.116": {"value": "1000"},
+                        "C.117": {"value": "100"},
+                        "C.2101": {"value": "Yes"},
+                        "C.2110": {"value": "1500"},
+                    },
+                )
+            ],
+            defs(),
+        )
+
+        self.assertIsNone(browser["ed_applicants"])
+        self.assertEqual(browser["admission_strategy_card_quality"], "ed_math_inconsistent")
+        # The school's own Yes still stands.
+        self.assertIs(browser["ed_offered"], True)
+
+    def test_early_decision_counts_inconsistent_bounds_each_count_alone(self):
+        self.assertTrue(early_decision_counts_inconsistent(None, 10057, 72523, 6077))
+        self.assertTrue(early_decision_counts_inconsistent(1500, None, 1000, 100))
+        self.assertTrue(early_decision_counts_inconsistent(-1, None, None, None))
+        self.assertTrue(early_decision_counts_inconsistent(None, -1, None, None))
+        self.assertTrue(early_decision_counts_inconsistent(40, 41, None, None))
+        self.assertFalse(early_decision_counts_inconsistent(200, 40, 1000, 100))
+        self.assertFalse(early_decision_counts_inconsistent(None, 40, 1000, 100))
+        # A C1 total of 0 is a missing aggregate and bounds nothing.
+        self.assertFalse(early_decision_counts_inconsistent(200, 40, 0, 0))
+
+    def test_unread_ed_answer_is_unknown_not_no(self):
+        # #651: UChicago, NYU, Pomona, Bryn Mawr and Denison 2025-26 all
+        # offer ED, but a C21 answer the extractor missed was published as
+        # ed_offered = false.
+        _fields, browser = build_projection_rows(
+            doc(canonical_year="2025-26"),
+            [
+                artifact(
+                    schema_version="2025-26",
+                    values={"C.116": {"value": "1000"}, "C.117": {"value": "100"}},
+                )
+            ],
+            defs(),
+        )
+        self.assertIsNone(browser["ed_offered"])
+
+    def test_explicit_no_ed_answer_stays_false(self):
+        _fields, browser = build_projection_rows(
+            doc(canonical_year="2025-26"),
+            [
+                artifact(
+                    schema_version="2025-26",
+                    values={
+                        "C.116": {"value": "1000"},
+                        "C.117": {"value": "100"},
+                        "C.2101": {"value": "No"},
+                    },
+                )
+            ],
+            defs(),
+        )
+        self.assertIs(browser["ed_offered"], False)
+
+    def test_wait_list_negative_count_is_rejected_alone(self):
+        _fields, browser = build_projection_rows(
+            doc(canonical_year="2025-26"),
+            [
+                artifact(
+                    schema_version="2025-26",
+                    values={
+                        "C.116": {"value": "1000"},
+                        "C.117": {"value": "100"},
+                        "C.202": {"value": "-5"},
+                    },
+                )
+            ],
+            defs(),
+        )
+        self.assertEqual(browser["admission_strategy_card_quality"], "wait_list_math_inconsistent")
 
     def test_admission_strategy_infers_ed_offered_from_valid_counts(self):
         _fields, browser = build_projection_rows(

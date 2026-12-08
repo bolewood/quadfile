@@ -248,6 +248,26 @@ describe("document filtering in fetchSchoolDocuments' order", () => {
     );
     expect([...counts.keys()]).toEqual(["canon-2024-25"]);
   });
+
+  it("lists real years newest first and unknown years last, whatever order the read returns (#651)", () => {
+    // PostgREST's canonical_year.desc is text order: "unknown" sorts above "2025-26".
+    const docs = publicSchoolDocuments(
+      "canon",
+      [doc("canon", "unknown"), doc("canon", "2023-24"), doc("canon", "2025-26"), doc("canon", "2024-25")],
+      "100001",
+    );
+    expect(docs.map((d) => d.canonical_year)).toEqual(["2025-26", "2024-25", "2023-24", "unknown"]);
+  });
+
+  it("keys served counts newest real year first when null-year rows come back first", () => {
+    const served = [doc("canon", "unknown"), doc("canon", "2025-26"), doc("canon", "2024-25")];
+    const row = (year: string) => ({
+      document_id: `canon-${year}`, school_id: "canon", ipeds_id: "100001", canonical_year: year, sub_institutional: null,
+      applied: 10, admitted: 5, enrolled_first_year: 2, ed_applicants: null, ed_admitted: null,
+    });
+    const counts = servedBrowserCounts("canon", [row("unknown"), row("2024-25"), row("2025-26")], served, "100001");
+    expect([...counts.keys()]).toEqual(["canon-2025-26", "canon-2024-25", "canon-unknown"]);
+  });
 });
 
 describe("runBuild", () => {

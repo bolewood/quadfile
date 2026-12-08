@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.quadfile.org/schemas/early-rounds.schema.json",
+  "title": "Quadfile early-round announcements (PRD 042)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["last_verified", "cycle", "schools"],
+  "properties": {
+    "last_verified": { "$ref": "#/$defs/date" },
+    "cycle": { "type": "string", "pattern": "^\\d{4}-\\d{2}$" },
+    "cycle_note": { "type": "string" },
+    "license": { "const": "CC-BY-4.0" },
+    "schools": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/school" } }
+  },
+  "$defs": {
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "nullableDate": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "url": { "type": ["string", "null"], "pattern": "^https://[^\\s]+$" },
+    "count": { "type": ["integer", "null"], "minimum": 1 },
+    "rate": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 1 },
+    "text": { "type": ["string", "null"], "minLength": 1 },
+    "sourceType": { "enum": ["Newsroom", "Admissions office", "Student paper", null] },
+    "school": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "school_id", "display_name", "official_name", "institution_type", "usn_rank",
+        "in_december_tracker", "route_kind", "early_plan_code", "early_plan_label",
+        "plan_change_2026_27", "ed_first_entry_fall", "dec_2025", "dec_2026", "watcher", "index_audit"
+      ],
+      "properties": {
+        "school_id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        "display_name": { "type": "string", "minLength": 2 },
+        "official_name": { "type": "string", "minLength": 2 },
+        "institution_type": { "enum": ["National university", "Liberal arts college"] },
+        "usn_rank": { "type": ["integer", "null"], "minimum": 1 },
+        "in_december_tracker": { "type": "boolean" },
+        "route_kind": { "enum": ["early-decision", "early-action"] },
+        "early_plan_code": { "enum": ["ED", "ED_I_II", "ED_EA", "EA", "REA", "SCEA"] },
+        "early_plan_label": { "type": "string", "minLength": 2 },
+        "plan_change_2026_27": { "$ref": "#/$defs/text" },
+        "ed_first_entry_fall": {
+          "description": "Fall entry term of the first class admitted under a binding ED round that no Common Data Set year can report yet (e.g. 2027 for an ED round first run in the 2026-27 cycle). Null when the round predates the CDS years in the archive.",
+          "type": ["integer", "null"],
+          "minimum": 2000,
+          "maximum": 2100
+        },
+        "dec_2025": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status", "released_display", "released_date", "plan_round", "applications", "admitted",
+            "calculated_rate", "published_rate", "rate_label", "footnote", "yoy_change",
+            "source_name", "source_type", "source_url"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "Full figures", "Partial figures", "Rate only", "Combined rounds only",
+                "Not published", "Withheld", "New plan", "Not tracked"
+              ]
+            },
+            "released_display": { "$ref": "#/$defs/text" },
+            "released_date": { "$ref": "#/$defs/nullableDate" },
+            "plan_round": { "$ref": "#/$defs/text" },
+            "applications": { "$ref": "#/$defs/count" },
+            "admitted": { "$ref": "#/$defs/count" },
+            "calculated_rate": { "$ref": "#/$defs/rate" },
+            "published_rate": { "$ref": "#/$defs/rate" },
+            "rate_label": {
+              "enum": [
+                "Calculated by Quadfile", "Calculated by Quadfile (approximate count)",
+                "School-reported", null
+              ]
+            },
+            "footnote": { "$ref": "#/$defs/text" },
+            "yoy_change": { "$ref": "#/$defs/text" },
+            "source_name": { "$ref": "#/$defs/text" },
+            "source_type": { "$ref": "#/$defs/sourceType" },
+            "source_url": { "$ref": "#/$defs/url" }
+          }
+        },
+        "dec_2026": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status", "scheduled_or_released", "released_date", "plan_round", "applications",
+            "admitted", "calculated_rate", "published_rate", "footnote", "source_name",
+            "source_type", "source_url", "last_checked"
+          ],
+          "properties": {
+            "status": { "enum": ["Released", "Partial", "Pending", "Not announced"] },
+            "scheduled_or_released": { "$ref": "#/$defs/text" },
+            "released_date": { "$ref": "#/$defs/nullableDate" },
+            "plan_round": { "$ref": "#/$defs/text" },
+            "applications": { "$ref": "#/$defs/count" },
+            "admitted": { "$ref": "#/$defs/count" },
+            "calculated_rate": { "$ref": "#/$defs/rate" },
+            "published_rate": { "$ref": "#/$defs/rate" },
+            "footnote": { "$ref": "#/$defs/text" },
+            "source_name": { "$ref": "#/$defs/text" },
+            "source_type": { "$ref": "#/$defs/sourceType" },
+            "source_url": { "$ref": "#/$defs/url" },
+            "last_checked": { "$ref": "#/$defs/date" }
+          }
+        },
+        "watcher": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["newsroom_url", "student_paper_url"],
+          "properties": {
+            "newsroom_url": { "$ref": "#/$defs/url" },
+            "student_paper_url": { "$ref": "#/$defs/url" }
+          }
+        },
+        "index_audit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ea_in_non_ed_pool", "audit_note", "holdout_reason", "verified_date", "verified_cds_year"],
+          "properties": {
+            "ea_in_non_ed_pool": { "type": "boolean" },
+            "audit_note": { "$ref": "#/$defs/text" },
+            "holdout_reason": { "$ref": "#/$defs/text" },
+            "verified_date": { "$ref": "#/$defs/nullableDate" },
+            "verified_cds_year": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}$" }
+          }
+        }
+      }
+    }
+  }
+}

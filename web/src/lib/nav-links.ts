@@ -8,6 +8,7 @@ type NavLink = { href: string; label: string; alsoActiveOn?: string[] };
 export function secondaryNavLinks(launched: boolean): NavLink[] {
   return [
     { href: "/browse", label: "Compare" },
+    { href: "/early-index", label: "Early Index" },
     launched
       ? { href: "/coverage", label: "Archive status", alsoActiveOn: ["/data-quality"] }
       : { href: "/coverage", label: "Coverage" },

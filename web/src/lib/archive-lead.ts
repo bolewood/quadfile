@@ -26,8 +26,10 @@ export type ArchiveLeadFacts = {
   summary?: string[];
   /** When the acceptance-rate page is served, the summary's first "acceptance rate" links to it. */
   acceptanceRateHref?: string | null;
-  /** When the early-decision page is served, the summary's "Early decision" links to it. */
+  /** When the early-round page is served, the summary's "Early decision" links to it. */
   earlyDecisionHref?: string | null;
+  /** PRD 042: lower-case plan name for the trend link, e.g. "restrictive early action". */
+  earlyRoundLabel?: string | null;
   /** When the GPA page is served, the summary's "GPA" links to it. */
   gpaHref?: string | null;
   /** Undergraduate enrollment and six-year graduation rate, for one plain sentence (#622). */
@@ -282,7 +284,7 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
       trendLinks.push({ href: facts.acceptanceRateHref, text: "acceptance rate" });
     }
     if (facts.earlyDecisionHref) {
-      trendLinks.push({ href: facts.earlyDecisionHref, text: "early decision" });
+      trendLinks.push({ href: facts.earlyDecisionHref, text: facts.earlyRoundLabel ?? "early decision" });
     }
     if (facts.gpaHref) {
       trendLinks.push({ href: facts.gpaHref, text: "entering GPA" });

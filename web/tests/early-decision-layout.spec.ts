@@ -1,11 +1,26 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { EARLY_DECISION_SCHOOLS, earlyDecisionPath } from "../src/lib/early-decision-pilot";
+import { earlyDecisionPath } from "../src/lib/early-decision-pilot";
+
+// PRD 042 serves every school in data/early-rounds, including schools with
+// no usable C21 history (they show a note, not a table). The layout check
+// covers schools whose CDS history renders the eight-column table.
+const SCHOOLS_WITH_TABLE = [
+  "dartmouth",
+  "barnard",
+  "tufts",
+  "northeastern",
+  "bowdoin",
+  "emory",
+  "vanderbilt",
+  "university-of-richmond",
+];
 
 test.describe("early-decision table fits its column", () => {
   test.skip(({ isMobile }) => isMobile, "desktop widths only");
 
   for (const width of [1440, 1024]) {
-    for (const schoolId of EARLY_DECISION_SCHOOLS) {
+    for (const schoolId of SCHOOLS_WITH_TABLE) {
       test(`${schoolId} at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 });
         const response = await page.goto(earlyDecisionPath(schoolId));
@@ -34,5 +49,78 @@ test.describe("early-decision table fits its column", () => {
         expect(sizes.cellsSpilling).toEqual([]);
       });
     }
+  }
+});
+
+test.describe("early-round pages at phone width", () => {
+  for (const path of [
+    "/schools/dartmouth/early-decision",
+    "/schools/colby/early-decision",
+    "/schools/harvard/early-action",
+    "/schools/georgia-tech/early-action",
+  ]) {
+    test(`${path} at 390px has no page overflow`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(200);
+      await expect(page.getByRole("heading", { level: 2, name: /Class of 2031/ })).toBeVisible();
+      // Measure after stylesheets and fonts settle; an early read once saw an unstyled table.
+      await page.waitForLoadState("load");
+      await page.evaluate(() => document.fonts.ready);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+  }
+});
+
+test.describe("plan-aware routes", () => {
+  test("an early-action school never says early decision", async ({ page }) => {
+    const response = await page.goto("/schools/harvard/early-action");
+    expect(response?.status()).toBe(200);
+    await expect(page).toHaveTitle(/Restrictive Early Action/);
+    const text = await page.locator("main, body").first().innerText();
+    expect(text).not.toMatch(/early[\s-]+decision/i);
+  });
+
+  test("the wrong plan route redirects permanently", async ({ page }) => {
+    await page.goto("/schools/harvard/early-decision");
+    await expect(page).toHaveURL(/\/schools\/harvard\/early-action$/);
+    await page.goto("/schools/dartmouth/early-action");
+    await expect(page).toHaveURL(/\/schools\/dartmouth\/early-decision$/);
+  });
+});
+
+const INK_B_ED_PATH = "/schools/emory/early-decision";
+
+test.describe("early-round pages pass axe", () => {
+  // Every header is inked in the school's brand color. Dartmouth, Harvard and Colby
+  // resolve to data-accent="paper"; Georgia Tech and the ink-b ED school below use
+  // data-accent="ink-b", where the stamp once fell to 2.26:1.
+  for (const path of [
+    "/schools/dartmouth/early-decision",
+    "/schools/harvard/early-action",
+    "/schools/colby/early-decision",
+    "/schools/georgia-tech/early-action",
+    INK_B_ED_PATH,
+  ]) {
+    test(path, async ({ page }) => {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(200);
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+    });
+  }
+});
+
+test("the axe list covers dark headers of both accents", async ({ page }) => {
+  for (const [path, accent] of [
+    ["/schools/dartmouth/early-decision", "paper"],
+    ["/schools/georgia-tech/early-action", "ink-b"],
+    [INK_B_ED_PATH, "ink-b"],
+  ]) {
+    await page.goto(path);
+    await expect(page.locator(".cd-school-header"), path).toHaveAttribute("data-accent", accent);
   }
 });

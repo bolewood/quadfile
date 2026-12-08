@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeAdmissionStrategy,
+  edCountsInconsistent,
   type AdmissionStrategySchool,
 } from "./admission-strategy";
 
@@ -87,6 +88,43 @@ describe("computeAdmissionStrategy", () => {
     expect(result.edAdmitRate).toBeNull();
     expect(result.hasEdFlow).toBe(false);
     expect(result.hasSingleApplicantFlow).toBe(true);
+  });
+
+  it("rejects ED admits above total admits even when ED applicants are missing (#651 Cornell shape)", () => {
+    const result = computeAdmissionStrategy({
+      ...base,
+      applied: 65_000,
+      admitted: 6_077,
+      edApplicants: null,
+      edAdmitted: 10_057,
+      quality: "ok",
+    });
+
+    expect(result.edCountsInconsistent).toBe(true);
+    expect(result.edAdmitRate).toBeNull();
+    expect(result.edShareOfAdmitted).toBeNull();
+    expect(result.hasEdFlow).toBe(false);
+  });
+
+  it("rejects ED applicants above total applicants even when ED admits are missing", () => {
+    const result = computeAdmissionStrategy({ ...base, edApplicants: 1_200, edAdmitted: null, quality: "ok" });
+
+    expect(result.edCountsInconsistent).toBe(true);
+    expect(result.edAdmitRate).toBeNull();
+  });
+
+  it.each([
+    ["negative ED applicants alone", { edApplicants: -1, edAdmitted: null }, true],
+    ["negative ED admits alone", { edApplicants: null, edAdmitted: -5 }, true],
+    ["ED admits above ED applicants", { edApplicants: 40, edAdmitted: 41 }, true],
+    ["ED applicants above C1 applied", { edApplicants: 1_001, edAdmitted: 10 }, true],
+    ["ED admits above C1 admitted", { edApplicants: 500, edAdmitted: 101 }, true],
+    ["one ED count present and in bounds", { edApplicants: 200, edAdmitted: null }, false],
+    ["both ED counts missing", { edApplicants: null, edAdmitted: null }, false],
+    ["a C1 total of 0 bounds nothing", { applied: 0, admitted: 0, edApplicants: 200, edAdmitted: 40 }, false],
+    ["valid counts", { edApplicants: 200, edAdmitted: 40 }, false],
+  ] as const)("edCountsInconsistent: %s", (_label, overrides, expected) => {
+    expect(edCountsInconsistent({ ...base, ...overrides })).toBe(expected);
   });
 
   it("treats valid ED counts as an offered ED round", () => {

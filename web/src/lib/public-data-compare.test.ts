@@ -11,16 +11,18 @@ const queryMocks = vi.hoisted(() => ({
   fetchFsaNonpaymentBySchoolId: vi.fn(),
 }));
 
+const tableRows = vi.hoisted(() => ({ byTable: new Map<string, Record<string, unknown> | null>() }));
+
 vi.mock("./queries", () => queryMocks);
 vi.mock("./supabase-friendly-api", () => ({
   friendlyApiSupabase: {
-    from: () => {
+    from: (table: string) => {
       const query: Record<string, unknown> = {};
       const self = () => query;
       for (const method of ["select", "eq", "gte", "is", "order", "limit", "in"]) {
         query[method] = self;
       }
-      query.maybeSingle = async () => ({ data: null, error: null });
+      query.maybeSingle = async () => ({ data: tableRows.byTable.get(table) ?? null, error: null });
       return query;
     },
     rpc: vi.fn(),
@@ -31,7 +33,7 @@ vi.mock("./supabase", () => ({
 }));
 
 import { dataLicenseFields } from "./data-license";
-import { compareSchools, getSchoolFacts } from "./public-data";
+import { compareSchools, getSchoolFacts, publicFieldDefinitions } from "./public-data";
 
 const scorecards = {
   "100001": { ipeds_id: "100001", avg_net_price: 11111, scorecard_data_year: 2023 },
@@ -83,5 +85,131 @@ describe("compareSchools scorecard batching", () => {
       // Never a bare top-level license: these payloads also carry federal facts.
       expect(payload).not.toHaveProperty("license");
     }
+  });
+});
+
+describe("compareSchools with unknown school ids (#651)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tableRows.byTable.clear();
+    queryMocks.fetchSchoolDocuments.mockResolvedValue([]);
+    queryMocks.fetchSchoolFederalFacts.mockResolvedValue([]);
+    queryMocks.fetchFsaNonpaymentBySchoolId.mockResolvedValue(null);
+    queryMocks.fetchInstitutionCoverage.mockImplementation(async (schoolId: string) =>
+      schoolId === "alpha" ? { school_id: "alpha", school_name: "Alpha College", ipeds_id: "100001" } : null,
+    );
+    queryMocks.fetchScorecardByIpedsId.mockResolvedValue(null);
+    queryMocks.fetchScorecardByIpedsIds.mockImplementation(async () => new Map([["100001", scorecards["100001"]]]));
+  });
+
+  it("marks unknown ids found: false and still compares the known ones", async () => {
+    const compared = await compareSchools(["alpha", "amherst-college", "tulane"], { fields: ["avg_net_price"] });
+    expect(compared.schools).toEqual([
+      { school_id: "alpha", school_name: "Alpha College", found: true },
+      { school_id: "amherst-college", school_name: null, found: false },
+      { school_id: "tulane", school_name: null, found: false },
+    ]);
+    expect(compared.unknown_school_ids).toEqual(["amherst-college", "tulane"]);
+    expect(compared.rows.map((row) => row.found)).toEqual([true, false, false]);
+    expect(compared.rows[0].values.avg_net_price.value).toBe(11111);
+    const unknown = compared.rows[1];
+    expect(unknown.school_name).toBeNull();
+    expect(unknown.values.avg_net_price).toMatchObject({
+      value: null,
+      display_value: "Not available",
+      source: null,
+      quality: {
+        flag: "not_available",
+        note: "Unknown school_id. Use search_schools to find a canonical school_id.",
+      },
+    });
+  });
+
+  it("reports a lookup that throws as unknown instead of failing the batch", async () => {
+    queryMocks.fetchInstitutionCoverage.mockImplementation(async (schoolId: string) => {
+      if (schoolId === "broken") throw new Error("statement timeout");
+      return { school_id: "alpha", school_name: "Alpha College", ipeds_id: "100001" };
+    });
+    const compared = await compareSchools(["alpha", "broken"], { fields: ["avg_net_price"] });
+    expect(compared.unknown_school_ids).toEqual(["broken"]);
+    expect(compared.rows[0]).toMatchObject({ school_id: "alpha", found: true });
+  });
+
+  it("returns an empty unknown list when every id resolves", async () => {
+    const compared = await compareSchools(["alpha"], { fields: ["avg_net_price"] });
+    expect(compared.unknown_school_ids).toEqual([]);
+    expect(compared.schools[0].found).toBe(true);
+  });
+});
+
+describe("field dictionary (#651)", () => {
+  it("cites the wait-list item C.202 for wait_list_offered, not the early-decision item", () => {
+    const field = publicFieldDefinitions().find((definition) => definition.key === "wait_list_offered");
+    expect(field?.source_fields).toEqual(["C.202"]);
+  });
+});
+
+describe("fact sources never prefer an unknown-year document (#651)", () => {
+  function doc(id: string, year: string, flag: string | null) {
+    return {
+      document_id: id,
+      school_id: "vanderbilt",
+      school_name: "Vanderbilt University",
+      canonical_year: year,
+      sub_institutional: null,
+      extraction_status: "extracted",
+      data_quality_flag: flag,
+      source_url: `https://example.test/${id}.pdf`,
+      source_storage_path: `vanderbilt/${id}.pdf`,
+      ipeds_id: "221999",
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tableRows.byTable.clear();
+    queryMocks.fetchSchoolFederalFacts.mockResolvedValue([]);
+    queryMocks.fetchFsaNonpaymentBySchoolId.mockResolvedValue(null);
+    queryMocks.fetchInstitutionCoverage.mockResolvedValue({
+      school_id: "vanderbilt",
+      school_name: "Vanderbilt University",
+      ipeds_id: "221999",
+    });
+    queryMocks.fetchScorecardByIpedsId.mockResolvedValue(null);
+    // Text ORDER BY canonical_year DESC: "unknown" arrives first.
+    queryMocks.fetchSchoolDocuments.mockResolvedValue([
+      doc("doc-unknown", "unknown", "low_coverage"),
+      doc("doc-2025", "2025-26", null),
+      doc("doc-2024", "2024-25", null),
+    ]);
+  });
+
+  it("cites the projected row's 2025-26 document with a reported flag", async () => {
+    tableRows.byTable.set("school_browser_rows", {
+      document_id: "doc-2025",
+      school_id: "vanderbilt",
+      canonical_year: "2025-26",
+      applied: 48000,
+      admitted: 2600,
+      enrolled_first_year: 1600,
+    });
+    const facts = await getSchoolFacts("vanderbilt", { fields: ["applied"] });
+    const applied = facts?.facts.find((fact) => fact.key === "applied");
+    expect(applied?.source?.canonical_year).toBe("2025-26");
+    expect(applied?.quality.flag).toBe("reported");
+  });
+
+  it("falls back to the newest dated filing when the projected row is missing", async () => {
+    tableRows.byTable.set("school_merit_profile", {
+      school_id: "vanderbilt",
+      canonical_year: "2024-25",
+      non_need_aid_share_first_year_ft: 0.05,
+    });
+    const facts = await getSchoolFacts("vanderbilt", { fields: ["applied", "non_need_aid_share_first_year_ft"] });
+    const applied = facts?.facts.find((fact) => fact.key === "applied");
+    expect(applied?.quality.flag).toBe("not_available");
+    const merit = facts?.facts.find((fact) => fact.key === "non_need_aid_share_first_year_ft");
+    expect(merit?.value).toBe(0.05);
+    expect(merit?.source?.canonical_year).toBe("2024-25");
   });
 });

@@ -144,6 +144,24 @@ export function isCanonicalCdsYear(year: string | null | undefined): year is str
   return typeof year === "string" && /^\d{4}-\d{2}$/.test(year);
 }
 
+/**
+ * Sort comparator: canonical CDS years newest first, then every sentinel
+ * ("unknown", malformed, null) after all real years. Plain text order puts
+ * "unknown" above "2025-26" (#651), so never sort canonical_year with
+ * localeCompare alone.
+ */
+export function compareCdsYearDesc(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): number {
+  const aOk = isCanonicalCdsYear(a);
+  const bOk = isCanonicalCdsYear(b);
+  if (aOk && bOk) return b.localeCompare(a);
+  if (aOk) return -1;
+  if (bOk) return 1;
+  return (b ?? "").localeCompare(a ?? "");
+}
+
 export function yearRange(
   earliest: string | null,
   latest: string | null

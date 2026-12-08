@@ -32,7 +32,7 @@ import {
 } from "@/lib/acceptance-history-data";
 import { gateC1Counts, ipedsAdmissions, type IpedsAdmissions } from "@/lib/c1-hub-gate";
 import { acceptanceRatePath, isAcceptancePilotSchool } from "@/lib/acceptance-pilot";
-import { earlyDecisionPath } from "@/lib/early-decision-pilot";
+import { earlyRoundNavLabel, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPath } from "@/lib/gpa-pilot";
 import { readC1Totals, type C1HeadlineTotals } from "@/lib/c1-headline-totals";
 import { academicYearStart } from "@/lib/acceptance-history";
@@ -157,7 +157,8 @@ export default async function SchoolYearPage({ params }: {
   ]);
   const trendLinks = yearTrendLinks({
     acceptanceRate: acceptancePageServed ? acceptanceRatePath(school_id) : null,
-    earlyDecision: earlyDecisionPageServed ? earlyDecisionPath(school_id) : null,
+    earlyDecision: earlyDecisionPageServed ? earlyRoundPath(school_id) : null,
+    earlyDecisionLabel: earlyRoundNavLabel(school_id),
     gpa: gpaPageServed ? gpaPath(school_id) : null,
   });
 
