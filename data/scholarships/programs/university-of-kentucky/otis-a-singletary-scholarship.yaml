@@ -462,7 +462,7 @@ versions:
         min: null
         max: null
         period: null
-      duration_terms: null
+      duration_terms: Equivalent to four years of undergraduate tuition and fees
       exclusions: null
       scope_text: Full in-state tuition
       advertised_coverage_label: null
@@ -477,7 +477,7 @@ versions:
         min: null
         max: null
         period: null
-      duration_terms: null
+      duration_terms: Equivalent to four years of undergraduate tuition and fees
       exclusions: null
       scope_text: Mandatory fees, plus course and program fees
       advertised_coverage_label: null
@@ -547,7 +547,7 @@ versions:
         min: null
         max: null
         period: null
-      duration_terms: null
+      duration_terms: Equivalent to four years of undergraduate tuition and fees
       exclusions: null
       scope_text: Full out-of-state tuition
       advertised_coverage_label: null
@@ -562,7 +562,7 @@ versions:
         min: null
         max: null
         period: null
-      duration_terms: null
+      duration_terms: Equivalent to four years of undergraduate tuition and fees
       exclusions: null
       scope_text: Mandatory fees, plus course and program fees
       advertised_coverage_label: null
@@ -789,19 +789,27 @@ versions:
     short_excerpt: null
     value_status: not_published
     reported_value: null
-  - field_path: other_info/0
+  - field_path: offers/0/benefits/0/duration_terms
     source_ref: s-hon
     locator: Singletary Scholars page, 'What you will receive', second list item
     short_excerpt: A scholarship equivalent to four years of undergraduate tuition and fees
     value_status: reported
     reported_value: null
-  - field_path: other_info/0
+  - field_path: offers/0/benefits/1/duration_terms
     source_ref: s-hon
-    locator: Singletary Scholars page, 'What you will receive', third list item
-    short_excerpt: Two years of housing, room and board
+    locator: Singletary Scholars page, 'What you will receive', second list item
+    short_excerpt: A scholarship equivalent to four years of undergraduate tuition and fees
     value_status: reported
     reported_value: null
-  other_info:
-  - text: The Singletary Scholars page says a scholar receives a scholarship equivalent to four years
-      of undergraduate tuition and fees and two years of housing, room and board.
+  - field_path: offers/1/benefits/0/duration_terms
     source_ref: s-hon
+    locator: Singletary Scholars page, 'What you will receive', second list item
+    short_excerpt: A scholarship equivalent to four years of undergraduate tuition and fees
+    value_status: reported
+    reported_value: null
+  - field_path: offers/1/benefits/1/duration_terms
+    source_ref: s-hon
+    locator: Singletary Scholars page, 'What you will receive', second list item
+    short_excerpt: A scholarship equivalent to four years of undergraduate tuition and fees
+    value_status: reported
+    reported_value: null
