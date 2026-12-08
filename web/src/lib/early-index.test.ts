@@ -4,7 +4,13 @@ vi.mock("./supabase", () => ({ supabase: {}, STORAGE_BASE_URL: "https://storage.
 
 import { buildEarlyIndex, type BrowserIndexRow } from "./early-index-data";
 import { earlyIndexNoteId, earlyIndexRowNotes } from "./early-index-notes";
-import { computeEarlyIndexMetrics, formatEarlyIndex, getEarlyRoundSchool, type EarlyRoundSchool } from "./early-rounds";
+import {
+  computeEarlyIndexMetrics,
+  computeEdShareOfClass,
+  formatEarlyIndex,
+  getEarlyRoundSchool,
+  type EarlyRoundSchool,
+} from "./early-rounds";
 
 function school(id: string, patch: Partial<EarlyRoundSchool> = {}): EarlyRoundSchool {
   const base = getEarlyRoundSchool(id);
@@ -35,11 +41,13 @@ describe("computeEarlyIndexMetrics", () => {
     expect(m.nonEdRate).toBeCloseTo(931 / 24678, 10);
     expect(m.edShare).toBeCloseTo(768 / 1699, 10);
     expect(m.earlyIndex).toBeCloseTo(768 / 3552 / (931 / 24678), 10);
+    expect(m.ppGap).toBeCloseTo((768 / 3552 - 931 / 24678) * 100, 10);
+    expect(m.oddsRatio).toBeCloseTo((768 / (3552 - 768)) / (931 / (24678 - 931)), 10);
     expect(formatEarlyIndex(m.earlyIndex)).toBe("5.7×");
   });
 
   it("returns nulls, never a guess, for missing or inconsistent counts", () => {
-    const empty = { earlyIndex: null, edRate: null, nonEdRate: null, edShare: null };
+    const empty = { earlyIndex: null, ppGap: null, oddsRatio: null, edRate: null, nonEdRate: null, edShare: null };
     expect(computeEarlyIndexMetrics({ applied: 1000, admitted: 100, edApplicants: null, edAdmitted: 50 })).toEqual(empty);
     expect(computeEarlyIndexMetrics({ applied: 1000, admitted: 100, edApplicants: 0, edAdmitted: 0 })).toEqual(empty);
     expect(computeEarlyIndexMetrics({ applied: 1000, admitted: 100, edApplicants: 50, edAdmitted: 60 })).toEqual(empty);
@@ -47,6 +55,43 @@ describe("computeEarlyIndexMetrics", () => {
     expect(computeEarlyIndexMetrics({ applied: 100, admitted: 90, edApplicants: 100, edAdmitted: 50 })).toEqual(empty);
     // Every admit came through ED: the non-ED rate is 0, so no ratio.
     expect(computeEarlyIndexMetrics({ applied: 1000, admitted: 50, edApplicants: 100, edAdmitted: 50 }).earlyIndex).toBeNull();
+  });
+
+  it("uses exact C21 ED-enrolled count when verified and otherwise estimates at 0.95 yield", () => {
+    const rice = getEarlyRoundSchool("rice")!;
+    expect(
+      computeEdShareOfClass({
+        cdsYear: "2025-26",
+        applied: 36791,
+        admitted: 2948,
+        enrolledFirstYear: 1263,
+        edAdmitted: 647,
+        exactEdEnrolled: rice.index_audit.c21_ed_enrolled,
+      }),
+    ).toEqual({ share: 629 / 1263, count: 629, basis: "exact" });
+
+    expect(
+      computeEdShareOfClass({
+        cdsYear: "2025-26",
+        applied: 10426,
+        admitted: 1048,
+        enrolledFirstYear: 702,
+        edAdmitted: 476,
+        exactEdEnrolled: null,
+      }),
+    ).toEqual({ share: (476 * 0.95) / 702, count: Math.round(476 * 0.95), basis: "estimated" });
+
+    // Implausible enrolledFirstYear > admitted (Barnard 7,020 typo) is rejected.
+    expect(
+      computeEdShareOfClass({
+        cdsYear: "2025-26",
+        applied: 10426,
+        admitted: 1048,
+        enrolledFirstYear: 7020,
+        edAdmitted: 476,
+        exactEdEnrolled: null,
+      }),
+    ).toBeNull();
   });
 });
 
@@ -237,5 +282,32 @@ describe("buildEarlyIndex", () => {
     const data = buildEarlyIndex([school("harvard")], [row("harvard", "2025-26")], []);
     expect(data.rows).toEqual([]);
     expect(data.holdouts).toEqual([]);
+  });
+
+  it("builds a clean 2025-26-only subset alongside Latest available", () => {
+    const data = buildEarlyIndex(
+      [school("carnegie-mellon"), school("northeastern"), school("rice")],
+      [
+        row("carnegie-mellon", "2026-27", { applied: 33083, admitted: 4071, ed_applicants: 2422, ed_admitted: 559 }),
+        row("carnegie-mellon", "2025-26", { applied: 33707, admitted: 3826, ed_applicants: 2299, ed_admitted: 461 }),
+        row("northeastern", "2024-25", { applied: 98425, admitted: 5133, ed_applicants: 3466, ed_admitted: 1492 }),
+        row("rice", "2025-26", { applied: 36791, admitted: 2948, enrolled_first_year: 1263, ed_applicants: 5748, ed_admitted: 647 }),
+      ],
+      [],
+    );
+    expect(data.rows.map((r) => [r.schoolId, r.cdsYear])).toEqual([
+      ["northeastern", "2024-25"],
+      ["carnegie-mellon", "2026-27"],
+      ["rice", "2025-26"],
+    ]);
+    expect(data.rows2025_26.map((r) => [r.rank, r.schoolId, r.cdsYear])).toEqual([
+      [1, "carnegie-mellon", "2025-26"],
+      [2, "rice", "2025-26"],
+    ]);
+    expect(data.rows2025_26.find((r) => r.schoolId === "rice")?.edShareOfClass).toEqual({
+      share: 629 / 1263,
+      count: 629,
+      basis: "exact",
+    });
   });
 });

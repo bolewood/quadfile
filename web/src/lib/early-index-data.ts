@@ -13,6 +13,7 @@ import {
   allBindingEdSchools,
   allEarlyActionOnlySchools,
   computeEarlyIndexMetrics,
+  computeEdShareOfClass,
   dec2025StatusLabel,
   dec2026Figures,
   dec2026ShortFigure,
@@ -22,8 +23,13 @@ import {
   roundIsApproximate,
   roundRate,
   roundScope,
+  type C21CohortStatus,
   type EarlyRoundSchool,
+  type EdShareOfClass,
+  type PlanType,
+  type QbInC21,
 } from "./early-rounds";
+import { saneEnrolledFirstYear } from "./admission-strategy";
 import { SCHOOL_DATA_TAG } from "./school-cache-tags";
 import { REPO_URL } from "./repo";
 
@@ -56,6 +62,7 @@ export type BrowserIndexRow = {
   year_start: number | null;
   applied: number | null;
   admitted: number | null;
+  enrolled_first_year?: number | null;
   ed_applicants: number | null;
   ed_admitted: number | null;
   data_quality_flag: string | null;
@@ -91,15 +98,22 @@ export type EarlyIndexRow = {
   officialName: string;
   institutionType: EarlyRoundSchool["institution_type"];
   planBadge: string;
+  planType: PlanType | null;
+  qbInC21: QbInC21 | null;
+  c21CohortStatus: C21CohortStatus | null;
   newPlan: boolean;
   eaInNonEdPool: boolean;
   auditNote: string | null;
   earlyIndex: number;
+  ppGap: number | null;
+  oddsRatio: number | null;
   edRate: number;
   nonEdRate: number;
   edShare: number;
+  edShareOfClass: EdShareOfClass | null;
   applied: number;
   admitted: number;
+  enrolledFirstYear: number | null;
   edApplicants: number;
   edAdmitted: number;
   cdsYear: string;
@@ -142,6 +156,7 @@ export type EarlyActionEntry = {
 export type EarlyIndexData = {
   lastVerified: string;
   rows: EarlyIndexRow[];
+  rows2025_26: EarlyIndexRow[];
   holdouts: EarlyIndexHoldout[];
   earlyActionSchools: EarlyActionEntry[];
   /** True when the CDS read failed; the page then says so instead of showing an empty table. */
@@ -246,6 +261,66 @@ export function checkIndexRow(row: BrowserIndexRow, school: EarlyRoundSchool): R
   return { ok: true };
 }
 
+function buildRankedRow(
+  school: EarlyRoundSchool,
+  chosen: BrowserIndexRow,
+  manifestById: Map<string, ManifestIndexRow>,
+): Omit<EarlyIndexRow, "rank"> {
+  const metrics = computeEarlyIndexMetrics({
+    applied: chosen.applied,
+    admitted: chosen.admitted,
+    edApplicants: chosen.ed_applicants,
+    edAdmitted: chosen.ed_admitted,
+  });
+  const doc = chosen.document_id ? manifestById.get(chosen.document_id) : undefined;
+  const year = chosen.canonical_year as string;
+  const enrolledFirstYear = saneEnrolledFirstYear(
+    chosen.enrolled_first_year ?? null,
+    chosen.admitted,
+    chosen.applied,
+  );
+  const edShareOfClass = computeEdShareOfClass({
+    cdsYear: year,
+    applied: chosen.applied,
+    admitted: chosen.admitted,
+    enrolledFirstYear,
+    edAdmitted: chosen.ed_admitted,
+    exactEdEnrolled: school.index_audit.c21_ed_enrolled,
+  });
+  return {
+    schoolId: school.school_id,
+    name: school.display_name,
+    pagePath: earlyRoundPath(school.school_id),
+    officialName: school.official_name,
+    institutionType: school.institution_type,
+    planBadge: earlyRoundPlanBadge(school),
+    planType: school.plan_type,
+    qbInC21: school.qb_in_c21,
+    c21CohortStatus: school.index_audit.c21_cohort_status,
+    newPlan: school.plan_change_2026_27 != null,
+    eaInNonEdPool: school.index_audit.ea_in_non_ed_pool,
+    auditNote: school.index_audit.audit_note,
+    earlyIndex: metrics.earlyIndex as number,
+    ppGap: metrics.ppGap,
+    oddsRatio: metrics.oddsRatio,
+    edRate: metrics.edRate as number,
+    nonEdRate: metrics.nonEdRate as number,
+    edShare: metrics.edShare as number,
+    edShareOfClass,
+    applied: chosen.applied as number,
+    admitted: chosen.admitted as number,
+    enrolledFirstYear,
+    edApplicants: chosen.ed_applicants as number,
+    edAdmitted: chosen.ed_admitted as number,
+    cdsYear: year,
+    yearPagePath: `/schools/${school.school_id}/${year}`,
+    sourceUrl: storageUrl(doc?.source_storage_path ?? null) ?? doc?.source_url ?? chosen.archive_url ?? null,
+    sourceLabel: fileLabel(doc?.source_storage_path ?? null, doc?.source_format ?? null),
+    dec2025Label: dec2025StatusLabel(school.dec_2025),
+    dec2026: dec2026Summary(school),
+  };
+}
+
 /**
  * Pure: rank binding-ED schools from projected rows and manifest rows.
  * Exported for tests; the page calls loadEarlyIndex().
@@ -265,6 +340,7 @@ export function buildEarlyIndex(
   }
   const manifestById = new Map(manifestRows.map((doc) => [doc.document_id, doc]));
   const ranked: Omit<EarlyIndexRow, "rank">[] = [];
+  const ranked2025: Omit<EarlyIndexRow, "rank">[] = [];
   const holdouts: EarlyIndexHoldout[] = [];
 
   for (const school of schools) {
@@ -275,10 +351,10 @@ export function buildEarlyIndex(
       continue;
     }
     // Real years newest first; "unknown" and malformed years last (#651).
-    const rows = [...(bySchool.get(school.school_id) ?? [])].sort((a, b) =>
+    const schoolRows = [...(bySchool.get(school.school_id) ?? [])].sort((a, b) =>
       compareCdsYearDesc(a.canonical_year, b.canonical_year),
     );
-    if (rows.length === 0 && school.ed_first_entry_fall == null) {
+    if (schoolRows.length === 0 && school.ed_first_entry_fall == null) {
       holdouts.push({
         ...base,
         reason: "No Common Data Set on file",
@@ -288,7 +364,7 @@ export function buildEarlyIndex(
     }
     let chosen: BrowserIndexRow | null = null;
     let firstFailure: RowCheck | null = null;
-    for (const row of rows) {
+    for (const row of schoolRows) {
       const check = checkIndexRow(row, school);
       if (check.ok) {
         chosen = row;
@@ -312,46 +388,23 @@ export function buildEarlyIndex(
       }
       continue;
     }
-    const metrics = computeEarlyIndexMetrics({
-      applied: chosen.applied,
-      admitted: chosen.admitted,
-      edApplicants: chosen.ed_applicants,
-      edAdmitted: chosen.ed_admitted,
-    });
-    const doc = chosen.document_id ? manifestById.get(chosen.document_id) : undefined;
-    const year = chosen.canonical_year as string;
-    ranked.push({
-      ...base,
-      officialName: school.official_name,
-      institutionType: school.institution_type,
-      planBadge: earlyRoundPlanBadge(school),
-      newPlan: school.plan_change_2026_27 != null,
-      eaInNonEdPool: school.index_audit.ea_in_non_ed_pool,
-      auditNote: school.index_audit.audit_note,
-      earlyIndex: metrics.earlyIndex as number,
-      edRate: metrics.edRate as number,
-      nonEdRate: metrics.nonEdRate as number,
-      edShare: metrics.edShare as number,
-      applied: chosen.applied as number,
-      admitted: chosen.admitted as number,
-      edApplicants: chosen.ed_applicants as number,
-      edAdmitted: chosen.ed_admitted as number,
-      cdsYear: year,
-      yearPagePath: `/schools/${school.school_id}/${year}`,
-      sourceUrl: storageUrl(doc?.source_storage_path ?? null) ?? doc?.source_url ?? chosen.archive_url ?? null,
-      sourceLabel: fileLabel(doc?.source_storage_path ?? null, doc?.source_format ?? null),
-      dec2025Label: dec2025StatusLabel(school.dec_2025),
-      dec2026: dec2026Summary(school),
-    });
+    ranked.push(buildRankedRow(school, chosen, manifestById));
+    const row2025 = schoolRows.find((r) => r.canonical_year === "2025-26");
+    if (row2025 && checkIndexRow(row2025, school).ok) {
+      ranked2025.push(buildRankedRow(school, row2025, manifestById));
+    }
   }
 
   ranked.sort((a, b) => b.earlyIndex - a.earlyIndex || a.name.localeCompare(b.name));
   const rows = ranked.map((row, index) => ({ ...row, rank: index + 1 }));
+  ranked2025.sort((a, b) => b.earlyIndex - a.earlyIndex || a.name.localeCompare(b.name));
+  const rows2025_26 = ranked2025.map((row, index) => ({ ...row, rank: index + 1 }));
   holdouts.sort((a, b) => a.name.localeCompare(b.name));
 
   return {
     lastVerified,
     rows,
+    rows2025_26,
     holdouts,
     earlyActionSchools: earlyActionSchools.map((school) => ({
       schoolId: school.school_id,
@@ -370,7 +423,7 @@ export function buildEarlyIndex(
 type UntypedSupabase = { from: (table: string) => any };
 
 const BROWSER_SELECT =
-  "school_id, document_id, canonical_year, year_start, applied, admitted, ed_applicants, ed_admitted, data_quality_flag, archive_url";
+  "school_id, document_id, canonical_year, year_start, applied, admitted, enrolled_first_year, ed_applicants, ed_admitted, data_quality_flag, archive_url";
 
 async function readIndexRows(schoolIds: string[]): Promise<{
   browserRows: BrowserIndexRow[];
@@ -400,7 +453,7 @@ async function readIndexRows(schoolIds: string[]): Promise<{
 
 const cachedIndexRows = unstable_cache(
   async (schoolIds: string[]) => readIndexRows(schoolIds),
-  ["early-index-rows-v1"],
+  ["early-index-rows-v2"],
   { revalidate: EARLY_INDEX_REVALIDATE_SECONDS, tags: [EARLY_INDEX_TAG, SCHOOL_DATA_TAG] },
 );
 

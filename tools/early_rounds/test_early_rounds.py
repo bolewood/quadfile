@@ -204,12 +204,15 @@ def test_pdf_audit_verdicts_2026_12_08():
         "northeastern", "dartmouth", "barnard", "tulane-university", "tufts", "davidson-college",
         "carnegie-mellon", "lafayette-college", "harvey-mudd", "middlebury-college",
         "upenn", "smith-college", "cornell", "uva",
+        "pomona-college", "university-of-richmond", "wesleyan-university",
     }
     for sid in audited:
         assert school(STORE, sid)["index_audit"]["verified_date"] == "2026-12-08", sid
     years = {sid: school(STORE, sid)["index_audit"]["verified_cds_year"] for sid in audited}
     assert years == {
-        "northeastern": "2024-25", "smith-college": "2024-25", "uva": "2024-25",
+        "northeastern": "2024-25", "uva": "2024-25",
+        "smith-college": "2025-26", "pomona-college": "2025-26",
+        "university-of-richmond": "2025-26", "wesleyan-university": "2025-26",
         "upenn": "2025-26", "cornell": "2025-26",
         "dartmouth": "2025-26", "barnard": "2025-26", "tulane-university": "2025-26", "tufts": "2025-26",
         "davidson-college": "2025-26", "middlebury-college": "2025-26",
@@ -407,3 +410,42 @@ def test_refuses_to_write_into_the_store():
         watch.safe_output_dir(REPO / "data" / "early-rounds")
     with pytest.raises(SystemExit):
         watch.safe_output_dir(REPO / "data" / "early-rounds" / "tmp")
+
+
+def test_c21_cohort_signal_extraction_and_classification():
+    from tools.early_rounds.check_c21_cohort import classify_c21_cohort, extract_c21_signals
+
+    # Rice 2025-26: reports C21 ED enrolled count (629).
+    rice_text = (
+        "C21   Early Decision\n"
+        "For the Fall 2025 entering class:\n"
+        "Number of early decision applications received by your institution   5,748\n"
+        "Number of applicants admitted under early decision plan   647\n"
+        "Number of early decision applicants enrolled   629\n"
+        "C22   Early action\n"
+    )
+    assert extract_c21_signals(rice_text) == (2025, 629, None)
+    assert classify_c21_cohort("2025-26", 2025, (5748, 647), (3087, 519)) == ("confirmed", False)
+
+    # Barnard / Richmond 2025-26: template typo prints Fall 2024, counts differ from 2024-25.
+    assert classify_c21_cohort("2025-26", 2024, (1437, 476), (1694, 434)) == ("label_typo_verified", False)
+
+    # Tufts 2025-26: truncated "For the Fall 202 entering class:" and blank 2024-25 C21 -> unverified.
+    tufts_text = (
+        "C21. Early decision:\n"
+        "For   the   Fall   202   entering   class:\n"
+        "Number of early decision applications received by your institution: 3344\n"
+        "Number of applicants admitted under early decision plan: 1071\n"
+        "C22. Early action\n"
+    )
+    printed_yr, ed_enr, _ = extract_c21_signals(tufts_text)
+    assert (printed_yr, ed_enr) == (-1, None)
+    assert classify_c21_cohort("2025-26", printed_yr, (3344, 1071), (None, None)) == ("unverified", False)
+    assert classify_c21_cohort("2025-26", 2024, (1000, 300), (1000, 300)) == ("unverified", True)
+
+
+def test_combined_rounds_only_requires_primary_source(data):
+    school(data, "bowdoin")["dec_2025"]["source_url"] = None
+    assert any("Combined rounds only" in e for e in errors_for(data))
+    school(data, "harvard")["plan_type"] = "ED I only"
+    assert any("plan_type null" in e for e in errors_for(data))

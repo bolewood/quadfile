@@ -86,6 +86,21 @@ function important(value: string | null): boolean {
   return value === "Important" || value === "Very Important";
 }
 
+/**
+ * True only when `enrolled` fits within reported admits and applicants (#651).
+ * Rejects gross CDS typos like 7,020 enrolled beside 1,048 admitted.
+ */
+export function saneEnrolledFirstYear(
+  enrolled: number | null | undefined,
+  admitted: number | null | undefined,
+  applied: number | null | undefined,
+): number | null {
+  if (enrolled == null || !Number.isFinite(enrolled) || enrolled <= 0) return null;
+  if (admitted != null && Number.isFinite(admitted) && admitted > 0 && enrolled > admitted) return null;
+  if (applied != null && Number.isFinite(applied) && applied > 0 && enrolled > applied) return null;
+  return enrolled;
+}
+
 export function interestIsRelevant(value: string | null): boolean {
   return value === "Considered" || important(value);
 }
@@ -150,17 +165,18 @@ export function computeAdmissionStrategy(
     edCountsValid && school.admitted != null
       ? safeNonNegative(school.admitted - school.edAdmitted!)
       : null;
+  const saneEnrolled = saneEnrolledFirstYear(school.enrolledFirstYear, school.admitted, school.applied);
   const estimatedEdEnrolled =
-    edCountsValid && school.enrolledFirstYear != null
-      ? Math.min(school.edAdmitted!, school.enrolledFirstYear)
+    edCountsValid && saneEnrolled != null
+      ? Math.min(school.edAdmitted!, saneEnrolled)
       : null;
   const estimatedNonEarlyEnrolled =
-    estimatedEdEnrolled != null && school.enrolledFirstYear != null
-      ? Math.max(school.enrolledFirstYear - estimatedEdEnrolled, 0)
+    estimatedEdEnrolled != null && saneEnrolled != null
+      ? Math.max(saneEnrolled - estimatedEdEnrolled, 0)
       : null;
   const edShareOfClass =
-    estimatedEdEnrolled != null && school.enrolledFirstYear != null
-      ? safeRate(estimatedEdEnrolled, school.enrolledFirstYear)
+    estimatedEdEnrolled != null && saneEnrolled != null
+      ? safeRate(estimatedEdEnrolled, saneEnrolled)
       : null;
   const nonEarlyYield =
     estimatedNonEarlyEnrolled != null && nonEarlyAdmitted != null
@@ -229,14 +245,14 @@ export function computeAdmissionStrategy(
       edCountsValid &&
       school.applied != null &&
       school.admitted != null &&
-      school.enrolledFirstYear != null &&
+      saneEnrolled != null &&
       nonEarlyApplicants != null &&
       nonEarlyAdmitted != null,
     hasSingleApplicantFlow:
       !edCountsValid &&
       school.applied != null &&
       school.admitted != null &&
-      school.enrolledFirstYear != null,
+      saneEnrolled != null,
     edAdmitRate,
     nonEarlyResidualAdmitRate,
     edShareOfAdmitted,

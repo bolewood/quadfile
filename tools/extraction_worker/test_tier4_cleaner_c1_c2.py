@@ -943,6 +943,37 @@ B22 For the cohort of all full-time bachelor's (or equivalent) degree-seeking un
         residency = "| Category | In-state" + self.TRANSFER_TABLES.split("| Category | In-state")[1]
         self.assertEqual(self._c1(clean(residency, schema=SchemaIndex(SCHEMA_2025_26))), {})
 
+    def test_columbia_unknown_sex_layout_and_printed_residency_total_precedence(self):
+        # Columbia 2025-26: layout text uses "unknown sex who applied / admitted";
+        # without recognizing that wording, synthesis dropped C.103 (23) and C.106 (1).
+        columbia_text = """
+C1. First-time, first-year students
+Total first-time, first-year men who applied 27,118
+Total first-time, first-year women who applied 32,470
+Total first-time, first-year unknown sex who applied 23
+Total first-time, first-year men who were admitted 1,419
+Total first-time, first-year women who were admitted 1,526
+Total first-time, first-year unknown sex who were admitted 1
+"""
+        columbia_vals = self._c1(clean("", supplemental_text=columbia_text, schema=SchemaIndex(SCHEMA_2025_26)))
+        self.assertEqual((columbia_vals.get("C.103"), columbia_vals.get("C.116")), ("23", "59611"))
+        self.assertEqual((columbia_vals.get("C.106"), columbia_vals.get("C.117")), ("1", "2946"))
+
+        # Tufts-like layout lines + Markdown residency table: residency Total (33415)
+        # runs after layout lines and must not be shadowed by synthesized sex sum (33395).
+        tufts_like = """
+## C1. Applications
+Total first-time, first-year men who applied 14,444
+Total first-time, first-year women who applied 18,947
+Total first-time, first-year another gender who applied 4
+
+| Category | In-State | Out-of-State | International | Total |
+| --- | --- | --- | --- | --- |
+| Total first-time, first-year (degree seeking) who applied | 4,733 | 19,414 | 9,268 | 33,415 |
+"""
+        tufts_vals = self._c1(clean(tufts_like, schema=SchemaIndex(SCHEMA_2025_26)))
+        self.assertEqual(tufts_vals.get("C.116"), "33415")
+
 
 if __name__ == "__main__":
     unittest.main()

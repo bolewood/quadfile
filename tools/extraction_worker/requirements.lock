@@ -301,7 +301,7 @@ pyjwt==2.15.1
     # via supabase-auth
 pylatexenc==2.11
     # via docling-slim
-pypdf==7.0.0
+pypdf==6.10.0
     # via -r requirements.txt
 pypdfium2==5.15.1
     # via

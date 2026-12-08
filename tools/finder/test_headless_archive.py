@@ -919,3 +919,15 @@ class HeldFormatUploadTests(unittest.TestCase):
         # A stale label loses to the held file's URL.
         stale = _GuardSb({"source_url": "https://e.edu/NMU%20CDS%20-%202023-2024.pdf", "source_format": "xlsx"})
         self.assertEqual(_held_format_for_year(stale, "nmu", "2023-24"), "pdf")
+
+    def test_detect_ext_supports_inline_html_cds_and_rejects_waf_html(self) -> None:
+        from tools.finder.headless_download import detect_ext
+
+        cds_html = b"<!DOCTYPE html><html><h1>Common Data Set 2025-26</h1><table><tr><td>First-time, first-year</td><td>Early Decision</td><td>1910</td></tr></table></html>"
+        waf_html = b"<!DOCTYPE html><html><title>Just a moment...</title><table><tr><td>First-time, first-year</td></tr></table></html>"
+        self.assertEqual(detect_ext(cds_html, "text/html; charset=utf-8", "https://uds.example.edu/common-data-set/"), "html")
+        self.assertIsNone(detect_ext(cds_html, "text/html", "https://uds.example.edu/cds.pdf"))
+        self.assertIsNone(detect_ext(waf_html, "text/html", "https://uds.example.edu/common-data-set/"))
+        ole2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64
+        self.assertEqual(detect_ext(ole2, "application/vnd.ms-excel", "https://e.edu/cds.xls"), "xls")
+        self.assertIsNone(detect_ext(ole2, "application/msword", "https://e.edu/cds.doc"))

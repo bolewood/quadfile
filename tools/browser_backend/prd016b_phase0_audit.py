@@ -93,11 +93,32 @@ def canonical_values(schema_version: str, values: dict[str, Any]) -> dict[str, A
     return out
 
 
+_NA_PLACEHOLDERS = frozenset({
+    "",
+    "-",
+    "--",
+    "—",
+    "–",
+    "n/a",
+    "na",
+    "none",
+    "not applicable",
+    "no",
+    "0",
+    "false",
+})
+
+
+def _is_reported_second_deadline(value: Any) -> bool:
+    if value is None:
+        return False
+    return str(value).strip().lower() not in _NA_PLACEHOLDERS
+
+
 def has_second_deadline(schema_version: str, values: dict[str, Any]) -> bool:
     raw = {field_id: record_value(record) for field_id, record in values.items()}
-    if schema_version == "2024-25":
-        return bool(raw.get("C.2104") or raw.get("C.2105"))
-    return bool(raw.get("C.2106") or raw.get("C.2107") or raw.get("C.2108") or raw.get("C.2109"))
+    fields = ("C.2104", "C.2105") if schema_version == "2024-25" else ("C.2106", "C.2107", "C.2108", "C.2109")
+    return any(_is_reported_second_deadline(raw.get(field_id)) for field_id in fields)
 
 
 def selected_values_with_tier4_rerun(

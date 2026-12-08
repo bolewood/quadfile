@@ -746,15 +746,16 @@ def _format_recovered_number(value) -> str:
 
 
 def _restore_incoherent_c1_totals(values: dict, qnum_to_field: dict[str, dict]) -> int:
-    """Replace a published C1 total that is smaller than a gender component."""
+    """Replace a missing, double-counted, truncated, or too-small C1 total."""
     count = 0
     for action in ("applied", "admitted", "enrolled"):
         total_qnum = None
-        gender_qnums: list[str] = []
+        men_qnums: list[str] = []
+        women_qnums: list[str] = []
+        extra_qnums: list[str] = []
+        residency_qnums: list[str] = []
         for qnum, field in qnum_to_field.items():
             if not str(qnum).startswith("C.1"):
-                continue
-            if str(field.get("residency") or "All") != "All":
                 continue
             question = _norm_label(field.get("question"))
             if action == "admitted":
@@ -768,24 +769,66 @@ def _restore_incoherent_c1_totals(values: dict, qnum_to_field: dict[str, dict]) 
                     continue
                 if "full time" in question or "part time" in question:
                     continue
+            residency = str(field.get("residency") or "All")
+            if residency in {"In-State", "Out-of-State", "Nonresidents", "Unknown"}:
+                residency_qnums.append(qnum)
+                continue
+            if residency != "All":
+                continue
             gender = _norm_label(field.get("gender"))
             if gender == "all":
                 total_qnum = qnum
-            elif gender in {"men", "male", "males", "women", "female", "females", "another gender", "unknown", "students of unknown sex", "unknown gender"}:
-                gender_qnums.append(qnum)
-        if not total_qnum or not gender_qnums:
+            elif gender in {"men", "male", "males"}:
+                men_qnums.append(qnum)
+            elif gender in {"women", "female", "females"}:
+                women_qnums.append(qnum)
+            elif gender in {"another gender", "unknown", "students of unknown sex", "unknown gender"}:
+                extra_qnums.append(qnum)
+        if not total_qnum:
             continue
-        gender_values = [
-            parsed
-            for parsed in (_parse_number_like(values.get(qnum, {}).get("value")) for qnum in gender_qnums)
-            if parsed is not None
+        men_vals = [
+            v for v in (_parse_number_like(values.get(q, {}).get("value")) for q in men_qnums) if v is not None
         ]
+        women_vals = [
+            v for v in (_parse_number_like(values.get(q, {}).get("value")) for q in women_qnums) if v is not None
+        ]
+        extra_pairs = [
+            (q, v)
+            for q in extra_qnums
+            if (v := _parse_number_like(values.get(q, {}).get("value"))) is not None
+        ]
+        both_sexes_positive = bool(men_vals and women_vals and sum(men_vals) > 0 and sum(women_vals) > 0)
+        binary_sum = sum(men_vals) + sum(women_vals)
+        if both_sexes_positive and binary_sum >= 20:
+            extra_vals = [v for _, v in extra_pairs if abs(v - binary_sum) > 1]
+        else:
+            extra_vals = [v for _, v in extra_pairs]
+        gender_values = men_vals + women_vals + extra_vals
         if not gender_values:
             continue
-        total_value = _parse_number_like(values.get(total_qnum, {}).get("value"))
         gender_sum = sum(gender_values)
-        if total_value is not None and total_value + 0.5 >= max(gender_values):
-            continue
+        total_value = _parse_number_like(values.get(total_qnum, {}).get("value"))
+        if total_value is None:
+            if not (men_vals and women_vals):
+                continue
+        else:
+            res_vals = [
+                v for v in (_parse_number_like(values.get(q, {}).get("value")) for q in residency_qnums) if v is not None
+            ]
+            is_zero_with_positive = total_value == 0 and gender_sum > 0
+            is_below_max = total_value + 0.5 < max(gender_values)
+            is_double_counted = (
+                both_sexes_positive
+                and gender_sum > 0
+                and 1.85 * gender_sum <= total_value <= 2.15 * gender_sum
+            )
+            is_truncated_synthesis = (
+                len(res_vals) >= 2
+                and abs(sum(res_vals) - gender_sum) <= 1
+                and total_value < sum(res_vals)
+            )
+            if not (is_zero_with_positive or is_below_max or is_double_counted or is_truncated_synthesis):
+                continue
         restored = _format_recovered_number(gender_sum)
         if values.get(total_qnum, {}).get("value") == restored:
             continue

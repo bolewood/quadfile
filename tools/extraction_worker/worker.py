@@ -2600,6 +2600,12 @@ def detect_year_from_bytes(data: bytes) -> Optional[str]:
     etc.) — the caller treats None as "undetected"."""
     if len(data) >= 4 and data[:4] == b"%PDF":
         return detect_year_from_pdf_bytes(data)
+    if len(data) >= 8 and data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        # Legacy OLE2 binary workbook (.xls) vs old .doc: look for Excel
+        # Workbook / Book directory entry names encoded in UTF-16LE or ASCII.
+        if b"W\x00o\x00r\x00k\x00b\x00o\x00o\x00k" in data or b"Workbook" in data or b"B\x00o\x00o\x00k" in data:
+            return "xlsx"
+        return "other"
     if len(data) >= 4 and data[:4] == b"PK\x03\x04":
         # Only DOCX has a meaningful CDS title; XLSX year detection is
         # not implemented and the original path was PDF-only anyway.
@@ -2667,6 +2673,12 @@ def sniff_format_from_bytes(data: bytes) -> str:
             return "pdf_scanned" if readable else "other"
         except Exception:
             return "other"
+    if len(data) >= 8 and data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        # Legacy OLE2 binary workbook (.xls) vs old .doc: look for Excel
+        # Workbook / Book directory entry names encoded in UTF-16LE or ASCII.
+        if b"W\x00o\x00r\x00k\x00b\x00o\x00o\x00k" in data or b"Workbook" in data or b"B\x00o\x00o\x00k" in data:
+            return "xlsx"
+        return "other"
     if len(data) >= 4 and data[:4] == b"PK\x03\x04":
         # Inspect inner ZIP entries to distinguish DOCX from XLSX. PRD 007
         # M1: prior logic returned "xlsx" for any ZIP and relied on the
@@ -3808,6 +3820,28 @@ def extract_one(
     # is used only when the schema is the workbook's own form: its year's, or
     # the earlier form resolve_schema_for_form found in the workbook itself.
     if source_format == "xlsx":
+        if len(pdf_bytes) >= 8 and pdf_bytes[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+            # Legacy BIFF .xls workbook: openpyxl reads only OOXML (.xlsx/.xlsm),
+            # so render to PDF through LibreOffice and extract via Tier 4.
+            from docx_to_pdf import DocxConversionError, convert_office_to_pdf
+            try:
+                rendered = convert_office_to_pdf(pdf_bytes, from_format="xls")
+            except DocxConversionError as e:
+                if not dry_run:
+                    mark_extraction_status(client, document_id, "failed", source_format)
+                return extraction_no_project(f"xls_conversion_error: {e}")
+            if rendered is None:
+                if not dry_run:
+                    mark_extraction_status(client, document_id, "failed", source_format)
+                return extraction_no_project("xls_no_converter")
+            from tier4_cleaner import SchemaIndex
+            return _run_tier4(
+                client, document_id, school_id, rendered.pdf_bytes,
+                source_format, resolution, SchemaIndex(resolution.schema_path),
+                source_artifact, dry_run, force_reextract,
+                source_selection=selection_note,
+                source_conversion=rendered.note(),
+            )
         schema_is_workbook_form = not resolution.fallback_used or str(
             resolution.fallback_reason or ""
         ).startswith("form_is_")

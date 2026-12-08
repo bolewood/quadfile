@@ -85,8 +85,13 @@ class PdfPageTexts:
             if layout:
                 try:
                     return page.extract_text(extraction_mode="layout") or ""
-                except Exception:
-                    pass
+                except Exception as exc:
+                    print(
+                        f"    pdf_text: pypdf layout extraction failed on page {index}: "
+                        f"{type(exc).__name__}: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
             return page.extract_text() or ""
         except Exception:
             return self._pdfium_text(index)

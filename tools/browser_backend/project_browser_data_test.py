@@ -2106,6 +2106,83 @@ class BrowserProjectionTests(unittest.TestCase):
         self.assertEqual(params["p_field_rows"], field_rows)
         self.assertEqual(params["p_browser_row"], browser_row)
 
+    def test_unified_c1_rule_prefers_residency_total_and_handles_edge_cases(self):
+        # Tufts 2025-26: residency totals (33415/3613/1765) stand over slightly smaller sex sum (33395/3612).
+        _f, tufts = self._project(
+            "2025-26",
+            {"C.101": "14444", "C.102": "18947", "C.103": "4",
+             "C.104": "1568", "C.105": "2044", "C.106": "0",
+             "C.107": "777", "C.108": "987", "C.109": "0",
+             "C.116": "33415", "C.117": "3613", "C.118": "1765"},
+        )
+        self.assertEqual((tufts["applied"], tufts["admitted"], tufts["enrolled_first_year"]), (33415, 3613, 1765))
+
+        # 2024-25 uses the same residency-total-first rule (keeps printed total when positive and coherent).
+        _f, parity_2024 = self._project(
+            "2024-25",
+            {"C.101": "14444", "C.102": "18947",
+             "C.105": "1568", "C.106": "2044",
+             "C.109": "777", "C.111": "987",
+             "C.117": "33415", "C.118": "3613", "C.119": "1765"},
+        )
+        self.assertEqual((parity_2024["applied"], parity_2024["admitted"], parity_2024["enrolled_first_year"]), (33415, 3613, 1765))
+
+        # Columbia 2025-26: truncated synthesized C.116/C.117 (59588/2945) recovered when residency sum == clean gender sum.
+        _f, columbia = self._project(
+            "2025-26",
+            {"C.101": "27118", "C.102": "32470", "C.103": "23",
+             "C.104": "1419", "C.105": "1526", "C.106": "1",
+             "C.107": "863", "C.108": "934", "C.109": "0",
+             "C.116": "59588", "C.117": "2945", "C.118": "1797",
+             "C.119": "8882", "C.122": "35349", "C.125": "15380",
+             "C.120": "447", "C.123": "2092", "C.126": "407"},
+        )
+        self.assertEqual((columbia["applied"], columbia["admitted"], columbia["enrolled_first_year"]), (59611, 2946, 1797))
+
+        # Oberlin 2025-26: genuine residency total (11732) where residency parts sum to total (not gender sum) stays intact.
+        _f, oberlin = self._project(
+            "2025-26",
+            {"C.101": "5400", "C.102": "6317", "C.103": "21",
+             "C.116": "11732", "C.119": "793", "C.122": "6924", "C.125": "4015"},
+        )
+        self.assertEqual(oberlin["applied"], 11732)
+
+        # UMich 2024-25 (duplicate C.103 == men + women) & RPI 2024-25 (C.104 duplicate but C.117=17193 == max) & Hope 2024-25 (2x C.117=10300).
+        _f, umich = self._project(
+            "2024-25",
+            {"C.101": "48101", "C.102": "50209", "C.103": "98310", "C.117": "98310"},
+        )
+        self.assertEqual(umich["applied"], 98310)
+        _f, rpi = self._project(
+            "2024-25",
+            {"C.101": "11175", "C.102": "6000", "C.104": "17193", "C.117": "17193"},
+        )
+        self.assertEqual(rpi["applied"], 17193)
+        _f, hope = self._project(
+            "2024-25",
+            {"C.101": "2150", "C.102": "3000", "C.104": "5150", "C.117": "10300"},
+        )
+        self.assertEqual(hope["applied"], 5150)
+
+    def test_ed_has_second_deadline_ignores_na_placeholders(self):
+        for placeholder in ("-", "--", "—", "–", "N/A", "na", "None", "not applicable", "No", "0", "false", "  "):
+            _f, row_2025 = self._project(
+                "2025-26",
+                {"C.2101": "Yes", "C.2106": placeholder, "C.2107": placeholder, "C.2110": "10057", "C.2111": "1889"},
+            )
+            self.assertFalse(row_2025["ed_has_second_deadline"], f"2025 placeholder {placeholder!r}")
+            _f, row_2024 = self._project(
+                "2024-25",
+                {"C.2101": "Yes", "C.2104": placeholder, "C.2105": placeholder, "C.2106": "9000", "C.2107": "1500"},
+            )
+            self.assertFalse(row_2024["ed_has_second_deadline"], f"2024 placeholder {placeholder!r}")
+
+        _f, real_2025 = self._project(
+            "2025-26",
+            {"C.2101": "Yes", "C.2106": "1", "C.2107": "2", "C.2110": "5000", "C.2111": "800"},
+        )
+        self.assertTrue(real_2025["ed_has_second_deadline"])
+
     def test_federal_flags_are_rewritten_after_every_reprojection(self):
         # The RPC deletes and re-inserts the row, which resets the columns to
         # their table defaults; the projection must write them back (#351).

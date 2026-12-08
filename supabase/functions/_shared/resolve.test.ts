@@ -24,6 +24,11 @@ import {
   parseDriveFolderListing,
   parseDriveFolderUrl,
   DRIVE_FOLDER_MAX_FOLDERS,
+  isSharePointFolderUrl,
+  parseSharePointFolderListing,
+  isInlineHtmlCdsPage,
+  extractInlineHtmlCdsYear,
+  type ResolvedSectionPackage,
   type FetchResult,
 } from "./resolve.ts";
 
@@ -1593,4 +1598,93 @@ Deno.test("applyPinnedUrls: a pin replaces the year's pick and its alternates", 
   const y2024 = pinned.filter((d) => d.cds_year === "2024-25");
   assertEquals(y2024.map((d) => d.url), [pin]);
   assertEquals(y2024[0].same_year_alternates, undefined);
+});
+
+Deno.test("section files: leading letter title (Amherst Section C) and Section A-J (Richmond)", () => {
+  const amherstHtml = `
+    <html><body>
+      <a href="https://example.edu/files/C.%20First-Time%20First-Year%20Admission%202025-26_0.pdf">Common Data Set 2025-26 Section C</a>
+    </body></html>
+  `;
+  const anchors = extractCdsAnchors(amherstHtml, BASE).filter((a) => a.kind === "document");
+  assertEquals(anchors.length, 1);
+  assertEquals(anchors[0].is_section_file, true);
+  assertEquals(anchors[0].year, "2025-26");
+  const picked = pickCandidates(anchors, "landing")!;
+  assertEquals(picked.length, 1);
+  assertEquals(picked[0].candidate_kind, "single_document");
+  assertEquals(picked[0].is_section_file, true);
+
+  const richmondHtml = `
+    <html><body>
+      <a href="../pdfs/CDS2025-2026SectionA.pdf">A. General Information</a>
+      <a href="../pdfs/CDS2025-2026SectionC.pdf">C. First-Time Admission</a>
+    </body></html>
+  `;
+  const rAnchors = extractCdsAnchors(richmondHtml, "https://ifx.richmond.edu/research/common-data.html")
+    .filter((a) => a.kind === "document");
+  const rPicked = pickCandidates(rAnchors, "landing")!;
+  assertEquals(rPicked.length, 1);
+  assertEquals(rPicked[0].candidate_kind, "section_package");
+  assertEquals((rPicked[0] as ResolvedSectionPackage).parts.map((p) => p.section), ["A", "C"]);
+});
+
+Deno.test("SharePoint /:f:/ folder listing extracts workbooks with parent folder URL", () => {
+  const folderUrl = "https://wesleyan0.sharepoint.com/:f:/s/IRDataandReports/EtCqjFa5sg";
+  assertEquals(isSharePointFolderUrl(folderUrl), true);
+  assertEquals(isSharePointFolderUrl("https://wesleyan0.sharepoint.com/:x:/s/foo"), false);
+  const spHtml = `
+    <script>
+      var g_listData = {"Row":[
+        {"FileLeafRef":"CDS_2025-2026.xlsx","FileRef":"\\u002fsites\\u002fIRDataandReports\\u002fShared Documents\\u002fCDS_2025-2026.xlsx"},
+        {"FileLeafRef":"CDS_2009_2010.xls","FileRef":"\\u002fsites\\u002fIRDataandReports\\u002fShared Documents\\u002fCDS_2009_2010.xls"},
+        {"FileLeafRef":"Newsletter.pdf","FileRef":"\\u002fsites\\u002fIRDataandReports\\u002fShared Documents\\u002fNewsletter.pdf"}
+      ]};
+    </script>
+  `;
+  const docs = parseSharePointFolderListing(
+    spHtml,
+    "https://wesleyan0.sharepoint.com/sites/IRDataandReports/Shared%20Documents/Forms/AllItems.aspx",
+    folderUrl,
+  );
+  assertEquals(docs.map((d) => [d.year, d.filename]), [
+    ["2025-26", "CDS_2025-2026.xlsx"],
+    ["2009-10", "CDS_2009_2010.xls"],
+  ]);
+  assertEquals(docs[0].parent_subpage_url, folderUrl);
+  assertEquals(
+    docs[0].url,
+    "https://wesleyan0.sharepoint.com/sites/IRDataandReports/_layouts/15/download.aspx?SourceUrl=%2Fsites%2FIRDataandReports%2FShared%20Documents%2FCDS_2025-2026.xlsx",
+  );
+});
+
+Deno.test("inline HTML CDS detection resolves web-page CDS and rejects navigation pages", async () => {
+  const inlineHtml = `
+    <html><body>
+      <h1>Common Data Set 2025-2026</h1>
+      <h2>C1 First-Time, First-Year Admission</h2>
+      <table><tr><th>Category</th><th>Count</th></tr><tr><td>Applicants</td><td>105,256</td></tr></table>
+      <h2>C21 Early Decision</h2>
+      <table><tr><td>Early decision applications</td><td>5,404</td></tr></table>
+    </body></html>
+  `;
+  assertEquals(isInlineHtmlCdsPage(inlineHtml), true);
+  assertEquals(extractInlineHtmlCdsYear(inlineHtml, "https://uds.example.edu/cds/"), "2025-26");
+
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    const res = new Response(inlineHtml, { status: 200, headers: { "content-type": "text/html" } });
+    Object.defineProperty(res, "url", { value: url });
+    return Promise.resolve(res);
+  }) as typeof fetch;
+  try {
+    const r = await resolveCdsForSchool("https://uds.example.edu/university-facts/common-data-set/");
+    assertEquals(r.kind, "resolved");
+    if (r.kind !== "resolved") return;
+    assertEquals(r.docs[0].cds_year, "2025-26");
+    assertEquals(r.docs[0].url, "https://uds.example.edu/university-facts/common-data-set/");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

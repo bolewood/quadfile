@@ -167,7 +167,7 @@ STARTING_URLS: dict[str, str] = {
 
 # CDS-keyword regex mirrors the resolver's detection.
 CDS_KEYWORDS_RE = re.compile(r"common\s*data\s*set|\bcds(?![a-z])", re.I)
-DOCUMENT_EXT_RE = re.compile(r"\.(pdf|xlsx|docx)(\?|#|$)", re.I)
+DOCUMENT_EXT_RE = re.compile(r"\.(pdf|xlsx|xls|xlsm|docx)(\?|#|$)", re.I)
 
 COMMONDATASET_ORG_RE = re.compile(r"^https?://(?:[^/]+\.)?commondataset\.org", re.I)
 

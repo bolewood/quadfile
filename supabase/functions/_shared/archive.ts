@@ -1207,7 +1207,10 @@ async function archiveOneCandidate(
 
   // Download with a hard memory + wall clock cap.
   const { bytes, sha256, contentType, finalUrl, httpLastModified } =
-    await downloadThroughPdfViewer(resolved.url, downloadWithCaps);
+    await downloadThroughPdfViewer(
+      resolved.url,
+      (u) => downloadWithCaps(u, resolved.parent_subpage_url),
+    );
 
   const authCategory = authWallOutcome(finalUrl);
   if (authCategory) {
@@ -1573,11 +1576,11 @@ const SHAREPOINT_MAX_HOPS = 10;
 // by hand, carrying cookies set by the same host. The first off-host hop
 // (login.microsoftonline.com, an auth wall) ends the walk and is fetched
 // without cookies exactly as before, so authWallOutcome still sees it.
-async function fetchWithSharePointCookies(
+async function walkCookieHops(
   startUrl: string,
+  jar: Map<string, string>,
   signal: AbortSignal,
 ): Promise<{ resp: Response; finalUrl: string }> {
-  const jar = new Map<string, string>();
   let current = startUrl;
   for (let hop = 0; hop <= SHAREPOINT_MAX_HOPS; hop++) {
     const host = new URL(current).host;
@@ -1619,7 +1622,27 @@ async function fetchWithSharePointCookies(
   );
 }
 
-export async function downloadWithCaps(url: string): Promise<DownloadResult> {
+async function fetchWithSharePointCookies(
+  startUrl: string,
+  signal: AbortSignal,
+  warmUrl?: string,
+): Promise<{ resp: Response; finalUrl: string }> {
+  const jar = new Map<string, string>();
+  if (
+    warmUrl &&
+    isSafeUrl(warmUrl) &&
+    new URL(warmUrl).hostname.toLowerCase() === new URL(startUrl).hostname.toLowerCase()
+  ) {
+    const warmed = await walkCookieHops(warmUrl, jar, signal);
+    await warmed.resp.body?.cancel();
+  }
+  return await walkCookieHops(startUrl, jar, signal);
+}
+
+export async function downloadWithCaps(
+  url: string,
+  warmUrl?: string,
+): Promise<DownloadResult> {
   if (!isSafeUrl(url)) {
     // Resolver should already have rejected this, but double-check at the
     // actual download boundary so there is no single-point-of-failure in
@@ -1632,7 +1655,7 @@ export async function downloadWithCaps(url: string): Promise<DownloadResult> {
   try {
     const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
     if (new URL(url).hostname.toLowerCase().endsWith(".sharepoint.com")) {
-      ({ resp, finalUrl } = await fetchWithSharePointCookies(url, signal));
+      ({ resp, finalUrl } = await fetchWithSharePointCookies(url, signal, warmUrl));
     } else {
       resp = await fetch(url, {
         headers: { "User-Agent": USER_AGENT },

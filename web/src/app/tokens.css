@@ -4283,7 +4283,7 @@ a.cd-ribbon__source:hover {
 .er-source-line { margin: 8px 0 0; font-size: 14px; color: var(--ink-2); }
 .er-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
   gap: 0;
   margin: 28px 0 0;
   border-top: 1px solid var(--rule-strong);
@@ -4663,10 +4663,36 @@ th[aria-sort] .ei-sort { color: var(--ink); }
 .er-strip__note .er-strip__label { display: inline; margin-right: 4px; }
 .ei-holdouts { margin: 12px 0 0; padding: 0; list-style: none; }
 .ei-holdouts li { padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+.ei-scope { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.ei-scope-csv { font-size: 13px; color: var(--forest-ink); }
+.ei-plan { font-family: var(--mono); font-size: 12px; white-space: nowrap; color: var(--ink-2); }
+.ei-tag--unverified { color: var(--ochre-ink); border-color: var(--ochre); }
+.ei-details { margin-top: 4px; font-size: 12.5px; color: var(--ink-2); }
+.ei-details__toggle {
+  cursor: pointer;
+  color: var(--forest-ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.ei-details__toggle:hover { text-decoration: underline; }
+.ei-details__list {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  background: var(--paper-2);
+  border-left: 2px solid var(--rule-strong);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.ei-details__list > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.ei-details__list dt { color: var(--ink-3); font-size: 11.5px; }
+.ei-details__list dd { margin: 0; color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.ei-details__list dd.ei-num { white-space: normal; text-align: left; }
 
 @media (max-width: 640px) {
   .er-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .er-strip__cell:nth-child(3) { padding-left: 0; border-left: 0; }
+  .er-strip__cell:nth-child(odd) { padding-left: 0; border-left: 0; }
   .er-strip__cell:nth-child(n + 3) { border-top: 1px solid var(--rule); }
   .er-strip__value { font-size: 24px; }
   .er-card { padding: 16px; }

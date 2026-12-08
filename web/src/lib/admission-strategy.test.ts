@@ -272,4 +272,20 @@ describe("computeAdmissionStrategy", () => {
 
     expect(result.hasRenderableContent).toBe(false);
   });
+
+  it("drops impossible enrolledFirstYear counts exceeding admitted (e.g. Barnard 7,020 typo)", () => {
+    const result = computeAdmissionStrategy({
+      ...base,
+      applied: 10_426,
+      admitted: 1_048,
+      enrolledFirstYear: 7_020,
+      edApplicants: 1_437,
+      edAdmitted: 476,
+    });
+    expect(result.edAdmitRate).toBeCloseTo(476 / 1437, 6);
+    expect(result.edShareOfClass).toBeNull();
+    expect(result.estimatedEdEnrolled).toBeNull();
+    expect(result.hasEdFlow).toBe(false);
+    expect(result.hasSingleApplicantFlow).toBe(false);
+  });
 });

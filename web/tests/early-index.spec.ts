@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 const CSV_HEADER =
-  "school_id,school_name,early_index,ed_rate,non_ed_rate,ed_share_of_admits,cds_year,cds_source_url,dec_2025_status,dec_2026_status,announcement_source_url,footnote";
+  "school_id,school_name,plan_type,early_index,pp_gap,odds_ratio,ed_rate,non_ed_rate,ed_share_of_admits,ed_share_of_class,ed_share_of_class_basis,qb_in_c21,c21_cohort_status,cds_year,cds_source_url,dec_2025_status,dec_2026_status,announcement_source_url,footnote";
 
 test.describe("/early-index", () => {
   for (const width of [1440, 1024, 390]) {
@@ -103,7 +103,7 @@ test.describe("/early-index", () => {
     await expect(links.first()).toHaveAttribute("download", "quadfile-early-index.csv");
   });
 
-  test("sorts and filters", async ({ page }) => {
+  test("sorts and filters", async ({ page, isMobile }) => {
     await page.goto("/early-index");
     const firstRank = () => page.locator(".ei-table tbody tr").first().locator(".ei-rank").innerText();
     await expect(page.locator('th[aria-sort="descending"]')).toContainText("Early Index");
@@ -129,6 +129,31 @@ test.describe("/early-index", () => {
     await page.getByLabel("Search schools").fill("dartmouth");
     await expect(page.locator(".ei-table tbody tr")).toHaveCount(1);
     await expect(page.locator(".ei-table tbody tr")).toContainText("Dartmouth");
+
+    await page.getByLabel("Search schools").fill("");
+    await page.getByRole("button", { name: /^2025–26 only/ }).click();
+    await expect(page.getByRole("button", { name: /^2025–26 only/ })).toHaveAttribute("aria-pressed", "true");
+    const only2025Count = await page.locator(".ei-table tbody tr").count();
+    expect(only2025Count).toBeGreaterThan(0);
+    expect(only2025Count).toBeLessThanOrEqual(total);
+    await expect(page.locator(".ei-scope-csv")).toHaveAttribute("href", "/early-index/early-index-2025-26.csv");
+
+    await page.getByRole("button", { name: /^Latest available/ }).click();
+    await expect(page.locator(".ei-table tbody tr")).toHaveCount(total);
+
+    const firstDetails = page.locator(".ei-table tbody tr .ei-details").first();
+    await firstDetails.locator("summary").click();
+    await expect(firstDetails).toHaveAttribute("open", "");
+    await expect(firstDetails).toContainText("Rate gap");
+    await expect(firstDetails).toContainText("Odds ratio");
+    await expect(firstDetails).toContainText("C21 cohort");
+    if (!isMobile) {
+      const openOverflow = await page.evaluate(() => {
+        const scroll = document.querySelector(".ei-scroll") as HTMLElement;
+        return scroll.scrollWidth - scroll.clientWidth;
+      });
+      expect(openOverflow).toBeLessThanOrEqual(0);
+    }
   });
 
   test("lists early-action schools and holdouts with their own links", async ({ page }) => {
@@ -147,9 +172,28 @@ test.describe("/early-index", () => {
     expect(res.headers()["link"]).toContain("license");
     const body = await res.body();
     expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
-    const lines = body.toString("utf8").replace(/^﻿/, "").split("\r\n");
+    const lines = body.toString("utf8").replace(/^\uFEFF/, "").split("\r\n");
     expect(lines[0]).toBe(CSV_HEADER);
     expect(lines.filter(Boolean).length).toBeGreaterThan(20);
+  });
+
+  test("serves the 2025-26 CSV with the same header and 2025-26 rows only", async ({ request }) => {
+    const res = await request.get("/early-index/early-index-2025-26.csv");
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toBe("text/csv; charset=utf-8");
+    expect(res.headers()["content-disposition"]).toContain('filename="quadfile-early-index-2025-26.csv"');
+    const body = await res.body();
+    expect([...body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const lines = body.toString("utf8").replace(/^\uFEFF/, "").split("\r\n").filter(Boolean);
+    expect(lines[0]).toBe(CSV_HEADER);
+    expect(lines.length).toBeGreaterThan(15);
+    const cols = lines[0].split(",");
+    const yearIdx = cols.indexOf("cds_year");
+    expect(yearIdx).toBeGreaterThan(-1);
+    for (const rowLine of lines.slice(1)) {
+      const cells = rowLine.split(",");
+      expect(cells[yearIdx]).toBe("2025-26");
+    }
   });
 
   test("has no axe violations", async ({ page }) => {

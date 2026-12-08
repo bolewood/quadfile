@@ -50,6 +50,7 @@ import {
   bumpVerified,
   resolveInsertIpedsId,
 } from "../_shared/db.ts";
+import { rejectableHtmlSourceOutcome } from "../_shared/html_source_guard.ts";
 import {
   buildSourcePath,
   MAX_SOURCE_BYTES,
@@ -144,10 +145,28 @@ Deno.serve(async (req: Request) => {
   // could paste 'example.com/garbage.pdf' and we'd accept anything).
   // The bytes are the only source of truth. Reject if the first 4
   // bytes don't match PDF or ZIP (XLSX/DOCX).
-  const ext = sniffBytesForExt(bytes);
+  let ext: "pdf" | "xlsx" | "xls" | "xlsm" | "docx" | "html" | null = sniffBytesForExt(bytes);
+  if (ext === "xls") {
+    const fname = (file.name ?? "").toLowerCase();
+    const ftype = (file.type ?? "").toLowerCase();
+    if (!fname.endsWith(".xls") && !ftype.includes("ms-excel")) {
+      ext = null;
+    }
+  } else if (ext === "xlsx" && (file.name ?? "").toLowerCase().endsWith(".xlsm")) {
+    ext = "xlsm";
+  }
+  if (ext === "html") {
+    const rejectOutcome = rejectableHtmlSourceOutcome(bytes, sourceUrl);
+    if (rejectOutcome) {
+      return json({
+        error: `uploaded HTML rejected (${rejectOutcome}); only populated CDS HTML tables are accepted`,
+        code: rejectOutcome,
+      }, 400);
+    }
+  }
   if (!ext) {
     return json({
-      error: "uploaded bytes do not match PDF/XLSX/DOCX magic. Content-type and filename are ignored; bytes must match.",
+      error: "uploaded bytes do not match PDF/XLSX/XLS/XLSM/DOCX/HTML CDS magic. Content-type and filename are ignored; bytes must match.",
       content_type: file.type,
       size_bytes: bytes.length,
       first_bytes_hex: Array.from(bytes.slice(0, 8))
