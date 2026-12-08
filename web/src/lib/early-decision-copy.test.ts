@@ -98,7 +98,7 @@ import {
   edNewPlanNote,
   scheduleClause,
 } from "./early-decision-copy";
-import { allEarlyRoundSchools, getEarlyRoundSchool, type EarlyRoundSchool } from "./early-rounds";
+import { allEarlyRoundSchools, dec2026ShortFigure, getEarlyRoundSchool, type EarlyRoundSchool } from "./early-rounds";
 
 function record(id: string, patch: Partial<EarlyRoundSchool> = {}): EarlyRoundSchool {
   const base = getEarlyRoundSchool(id);
@@ -189,6 +189,17 @@ describe("PRD 042 early-round copy", () => {
       "So far for the Class of 2031, Johns Hopkins has admitted 551 early applicants but hasn’t said how many applied.",
     );
     expect(earlyRoundLead("Johns Hopkins", partial, history)[0]).toMatch(/^So far for the Class of 2031/);
+  });
+
+  it("leads with an applications-only Class of 2031 release (Penn's shape last December)", () => {
+    const school = releasedWith(record("upenn"), { applications: 7800, admitted: null, calculated_rate: null, published_rate: null });
+    const sentence = "For the Class of 2031, Penn received 7,800 early applications but hasn’t said how many it admitted.";
+    expect(dec2026Sentence("Penn", school)).toBe(sentence);
+    expect(earlyRoundLead("Penn", school, history)[0]).toBe(sentence);
+    expect(earlyRoundDescription("Penn", school, history)).toMatch(
+      /^Penn received 7,800 Early Decision applications for the Class of 2031\./,
+    );
+    expect(dec2026ShortFigure(school.dec_2026)).toBe("7,800 applied");
   });
 
   it("keeps the CDS figure first while the school is still pending", () => {

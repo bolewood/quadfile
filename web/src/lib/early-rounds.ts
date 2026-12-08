@@ -277,16 +277,11 @@ export function roundIsApproximate(round: { footnote: string | null; rate_label?
   return /approximate/i.test(round.rate_label ?? "") || /approximate/i.test(round.footnote ?? "");
 }
 
-/** A round's rate figures are public: Released, or Partial with counts or a rate. */
-export function dec2026HasFigures(round: Dec2026Round): boolean {
-  return (round.status === "Released" || round.status === "Partial") && roundRate(round) != null;
-}
-
 /**
  * What a Released or Partial Class of 2031 round has made public: a rate, an
  * admit count, an applicant count, or any mix. Some schools post only admits
- * (Johns Hopkins, Penn) or only a rounded rate (Michigan, USC). Null when
- * nothing is public yet.
+ * (Johns Hopkins), only applications (Penn) or only a rounded rate (Michigan,
+ * USC). Null when nothing is public yet.
  */
 export type Dec2026Figures = { rate: number | null; admitted: number | null; applications: number | null };
 

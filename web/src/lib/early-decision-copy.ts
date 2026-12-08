@@ -220,7 +220,7 @@ function dec2026Phrase(record: EarlyRoundSchool, applicants: string): string | n
     return `admitted ${about}${count(admitted)} ${applicants}${rateNote} but hasn’t said how many applied`;
   }
   if (rate != null) return `reported an early admit rate of ${about}${pct(rate)}`;
-  return `received ${about}${count(applications as number)} ${applicants} but hasn’t said how many it admitted`;
+  return `received ${about}${count(applications as number)} early applications but hasn’t said how many it admitted`;
 }
 
 export function earlyRoundTitle(
