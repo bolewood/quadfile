@@ -1166,6 +1166,8 @@ export const fetchSchoolDocuments = cache(async function fetchSchoolDocuments(
       .order("canonical_year", { ascending: false });
 
     throwIfPostgrestError(error, "Failed to fetch school documents");
+    // Text ORDER BY puts "unknown" above "2025-26" (#651), so the merge
+    // re-sorts with compareCdsYearDesc: real years newest first, sentinels last.
     return excludeHiddenQualityDocuments(
       mergeAliasDocuments(schoolId, data ?? [], ipedsId),
     );

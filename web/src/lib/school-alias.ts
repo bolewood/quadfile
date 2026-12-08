@@ -1,3 +1,6 @@
+import { compareCdsYearDesc } from "./format";
+
+
 export type SchoolAliasRow = {
   school_id: string | null;
   alias: string | null;
@@ -113,7 +116,7 @@ export function mergeAliasDocuments<T extends AliasMergeableDocument>(
     }
   }
   return merged.sort((a, b) => {
-    const year = (b.canonical_year ?? "").localeCompare(a.canonical_year ?? "");
+    const year = compareCdsYearDesc(a.canonical_year, b.canonical_year);
     if (year !== 0) return year;
     return (a.sub_institutional ?? "").localeCompare(b.sub_institutional ?? "");
   });

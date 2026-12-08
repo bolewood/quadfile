@@ -1,6 +1,7 @@
 import { STORAGE_BASE_URL } from "./supabase";
 import { friendlyApiSupabase as supabase } from "./supabase-friendly-api";
 import { dataLicenseFields } from "./data-license";
+import { compareCdsYearDesc, isCanonicalCdsYear } from "./format";
 import {
   fetchInstitutionCoverage,
   fetchInstitutionCoverageByIpedsId,
@@ -290,7 +291,7 @@ export const FRIENDLY_FACT_FIELDS: FactDefinitionInput[] = [
     unit: "students",
     value_type: "number",
     definition: "Number of applicants offered a place on the wait list.",
-    source_fields: ["C.2101"],
+    source_fields: ["C.202"],
     path: "browser.wait_list_offered",
   },
   {
@@ -550,8 +551,43 @@ function storageUrl(storagePath: string | null | undefined): string | null {
   return `${STORAGE_BASE_URL}/${storagePath}`;
 }
 
+/**
+ * Newest whole-institution document with a real academic year. An "unknown"
+ * or malformed year never wins over a dated filing (#651), whatever order the
+ * list arrived in.
+ */
 function latestPrimaryDoc(docs: ManifestRow[]): ManifestRow | null {
-  return docs.find((doc) => doc.sub_institutional == null) ?? docs[0] ?? null;
+  const primary = docs.filter((doc) => doc.sub_institutional == null);
+  const dated = primary
+    .filter((doc) => isCanonicalCdsYear(doc.canonical_year))
+    .sort((a, b) => compareCdsYearDesc(a.canonical_year, b.canonical_year));
+  return dated[0] ?? primary[0] ?? docs[0] ?? null;
+}
+
+/**
+ * The manifest row a fact was read from. browser.* facts come from the
+ * projected row, so they cite its document (then its year); merit.* facts cite
+ * the merit profile's year. Anything else cites the newest dated filing.
+ */
+function docForDefinition(
+  definition: FactDefinitionInput,
+  context: PublicSchoolContext,
+): ManifestRow | null {
+  const scope = definition.path?.split(".")[0];
+  const primary = context.docs.filter((doc) => doc.sub_institutional == null);
+  if (scope === "browser" && context.browserRow) {
+    const documentId = context.browserRow.document_id;
+    const year = context.browserRow.canonical_year;
+    const byId = documentId ? context.docs.find((doc) => doc.document_id === documentId) : undefined;
+    const byYear = isCanonicalCdsYear(year) ? primary.find((doc) => doc.canonical_year === year) : undefined;
+    return byId ?? byYear ?? latestPrimaryDoc(context.docs);
+  }
+  if (scope === "merit" && context.meritRow) {
+    const year = context.meritRow.canonical_year;
+    const byYear = isCanonicalCdsYear(year) ? primary.find((doc) => doc.canonical_year === year) : undefined;
+    return byYear ?? latestPrimaryDoc(context.docs);
+  }
+  return latestPrimaryDoc(context.docs);
 }
 
 function sourceForDefinition(
@@ -583,7 +619,7 @@ function sourceForDefinition(
         : null,
     };
   }
-  const doc = latestPrimaryDoc(context.docs);
+  const doc = docForDefinition(definition, context);
   if (definition.source_layer === "cds" || definition.source_layer === "derived") {
     return {
       layer: definition.source_layer,
@@ -624,7 +660,7 @@ function qualityForDefinition(
     return { flag: "derived", note: definition.derivation_note ?? null };
   }
   if (definition.source_layer === "cds") {
-    const doc = latestPrimaryDoc(context.docs);
+    const doc = docForDefinition(definition, context);
     return {
       flag: doc?.data_quality_flag && doc.data_quality_flag !== "ok" ? "low_confidence_extract" : "reported",
       note: definition.caveat ?? null,
@@ -1082,11 +1118,28 @@ export async function compareSchools(
       ? fieldsForCategories(options.categories)
       : fieldsForCategories(["admissions", "cost", "aid", "outcomes"]);
   const uniqueSchoolIds = Array.from(new Set(schoolIds.map((id) => id.trim()).filter(Boolean))).slice(0, 25);
-  const ipedsIds = await Promise.all(uniqueSchoolIds.map((id) => resolveIpedsId(id)));
-  const scorecards = await fetchScorecardByIpedsIds(ipedsIds);
+  // One bad or unknown id never fails the batch (#651): each lookup settles on
+  // its own, and a failed one is reported like an unknown id.
+  const ipedsIds = await Promise.all(
+    uniqueSchoolIds.map((id) =>
+      resolveIpedsId(id).catch((error) => {
+        console.warn(`compareSchools resolveIpedsId(${id}): ${String(error)}`);
+        return null;
+      }),
+    ),
+  );
+  const scorecards = await fetchScorecardByIpedsIds(ipedsIds).catch((error) => {
+    console.warn(`compareSchools fetchScorecardByIpedsIds: ${String(error)}`);
+    return new Map<string, NonNullable<PublicSchoolContext["scorecard"]>>();
+  });
   const payloads = await Promise.all(
     uniqueSchoolIds.map((id) =>
-      getSchoolFacts(id, { fields: fieldKeys, includeSummaries: false }, scorecards).then((payload) => [id, payload] as const),
+      getSchoolFacts(id, { fields: fieldKeys, includeSummaries: false }, scorecards)
+        .catch((error) => {
+          console.warn(`compareSchools getSchoolFacts(${id}): ${String(error)}`);
+          return null;
+        })
+        .then((payload) => [id, payload] as const),
     ),
   );
   const columns = fieldKeys.map((key) => {
@@ -1099,14 +1152,16 @@ export async function compareSchools(
     };
   });
   const rows = payloads.map(([schoolId, payload]) => {
+    const found = payload != null;
     const factMap = new Map((payload?.facts ?? []).map((fact) => [fact.key, fact]));
     return {
       school_id: schoolId,
-      school_name: payload?.school_name ?? schoolId,
+      school_name: payload?.school_name ?? null,
+      found,
       values: Object.fromEntries(
         fieldKeys.map((key) => {
           const definition = FIELD_BY_KEY.get(key)!;
-          const existing = factMap.get(key);
+          const existing = found ? factMap.get(key) : undefined;
           return [
             key,
             existing ?? {
@@ -1117,10 +1172,15 @@ export async function compareSchools(
               unit: definition.unit,
               category: definition.category,
               source: null,
-              quality: {
-                flag: "not_available",
-                note: "No public value is available for this requested field.",
-              },
+              quality: found
+                ? {
+                    flag: "not_available",
+                    note: "No public value is available for this requested field.",
+                  }
+                : {
+                    flag: "not_available",
+                    note: "Unknown school_id. Use search_schools to find a canonical school_id.",
+                  },
             },
           ];
         }),
@@ -1131,7 +1191,8 @@ export async function compareSchools(
   return {
     generated_at: new Date().toISOString(),
     ...dataLicenseFields(),
-    schools: rows.map((row) => ({ school_id: row.school_id, school_name: row.school_name })),
+    schools: rows.map((row) => ({ school_id: row.school_id, school_name: row.school_name, found: row.found })),
+    unknown_school_ids: rows.filter((row) => !row.found).map((row) => row.school_id),
     columns,
     rows,
   };
