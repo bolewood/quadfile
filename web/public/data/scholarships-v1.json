@@ -1,11 +1,11 @@
 {
   "meta": {
-    "dataset_id": "collegedata-scholarships-v1-1979e59897fa",
+    "dataset_id": "collegedata-scholarships-v1-ad404057ba3f",
     "version": 1,
     "license": "CC-BY-SA-4.0",
     "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
     "attribution": "Scholarship program data from Quadfile (https://www.quadfile.org/scholarships), CC BY-SA 4.0. Terms as published by each school; see the source link on each record.",
-    "generated_at": "2026-11-18",
+    "generated_at": "2026-12-07",
     "source_repository": "https://github.com/bolewood/quadfile",
     "record_count": 95
   },
@@ -4194,18 +4194,18 @@
       "program_status": "active",
       "applicable_campuses": [],
       "related_programs": [],
-      "version_id": "fsu-national-merit-package-undated-r3",
+      "version_id": "fsu-national-merit-package-undated-r4",
       "entry_year": null,
       "entry_year_label": "National Merit sections name no entering class; Vires amounts carry an 'Admitted first-year students starting Fall 2024' footnote",
       "entry_terms": [
         "unspecified"
       ],
       "source_cohort_text": "Admissions Scholarships page, National Merit sections",
-      "verification_status": "conflicting",
+      "verification_status": "verified",
       "cycle_basis": "none",
       "cycle_through_date": null,
-      "last_reviewed_at": "2026-11-18",
-      "reviewed_by": "agent:claude-sonnet-5-5/prd036-closeout-corrections",
+      "last_reviewed_at": "2026-12-07",
+      "reviewed_by": "agent:claude-opus-5-5/scholarship-monitor-triage-2026-12-07",
       "owner_spot_checked": false,
       "program_status_for_entry": "active",
       "coverages": [
@@ -4231,7 +4231,7 @@
       "separate_application": "no_form_other_steps_required",
       "deadline_months": [],
       "key_deadline": null,
-      "source_retrieved_at": "2026-11-18",
+      "source_retrieved_at": "2026-12-07",
       "offers": [
         {
           "offer_id": "o-florida-resident",
@@ -4308,7 +4308,7 @@
             "major_change_restrictions": null,
             "honors_requirement": null,
             "first_generation_rule": "unknown",
-            "eligibility_notes": "Same eligibility wording as the Florida-resident section. The school quotes a package total of about $91,808 on the admissions page and $91,080 on the current-students renewal page; the two disagree, so no total is recorded. Finalists who apply to UROP in the first year are guaranteed admission to UROP."
+            "eligibility_notes": "Same eligibility wording as the Florida-resident section. The admissions page and the current-students renewal page both quote a package total of approximately $91,080 distributed across four years. Finalists who apply to UROP in the first year are guaranteed admission to UROP."
           },
           "benefits": [
             {
@@ -4361,6 +4361,18 @@
               "scope_text": "NMSC stipend",
               "advertised_coverage_label": null,
               "conditions_text": "Only if the student's National Merit award is college sponsored"
+            }
+          ],
+          "advertised_totals": [
+            {
+              "amount": {
+                "qualifier": "approximate",
+                "value": 91080,
+                "min": null,
+                "max": null,
+                "period": "total_program"
+              },
+              "scope_text": "School-quoted total value of the Out-of-State National Merit package: a 100 percent out-of-state tuition waiver, a $16,000 Vires scholarship and a $2,000 NMSC stipend (if college sponsored)"
             }
           ],
           "normalized_coverage": "partial_or_fixed"
@@ -4439,14 +4451,14 @@
           "source_id": "s-adm",
           "url": "https://admissions.fsu.edu/first-year/scholarships",
           "authority": "official_admissions",
-          "retrieved_at": "2026-11-18",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-ren",
           "url": "https://admissions.fsu.edu/first-year/scholarships/current-students",
           "authority": "official_aid_policy",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         }
       ],
@@ -4500,16 +4512,16 @@
           "value_status": "reported"
         },
         {
-          "field_path": "offers/1/advertised_totals",
+          "field_path": "offers/1/advertised_totals/0/amount",
           "source_ref": "s-adm",
           "locator": "Admissions Scholarships page, Out-of-State Resident",
-          "value_status": "conflicting"
+          "value_status": "reported"
         },
         {
-          "field_path": "offers/1/advertised_totals",
+          "field_path": "offers/1/advertised_totals/0/amount",
           "source_ref": "s-ren",
           "locator": "Current-students page, renewal table, Out-of-State National Merit Finalists Award Scholarship row",
-          "value_status": "conflicting"
+          "value_status": "reported"
         },
         {
           "field_path": "application/separate_application",
@@ -4601,18 +4613,18 @@
           "relation": "component_of"
         }
       ],
-      "version_id": "fsu-stamps-scholars-undated-r2",
+      "version_id": "fsu-stamps-scholars-undated-r3",
       "entry_year": null,
       "entry_year_label": "Pages name a Dec. 1, 2026 application deadline and 2027 interview dates but no entering class",
       "entry_terms": [
         "unspecified"
       ],
       "source_cohort_text": "Application Process page dates: Dec. 1, 2026; Feb. 18, 2027; April 2-3, 2027",
-      "verification_status": "conflicting",
+      "verification_status": "verified",
       "cycle_basis": "milestone_dates",
       "cycle_through_date": "2027-04-02",
-      "last_reviewed_at": "2026-11-15",
-      "reviewed_by": "agent:claude-sonnet-5-5, after the Gemini 4 Carbon audit of 2026-11-15",
+      "last_reviewed_at": "2026-12-07",
+      "reviewed_by": "agent:claude-opus-5-5/scholarship-monitor-triage-2026-12-07",
       "owner_spot_checked": false,
       "program_status_for_entry": "active",
       "coverages": [
@@ -4635,7 +4647,7 @@
         12
       ],
       "key_deadline": "2026-12-01",
-      "source_retrieved_at": "2026-11-15",
+      "source_retrieved_at": "2026-12-07",
       "offers": [
         {
           "offer_id": "o-main",
@@ -4660,7 +4672,7 @@
             "major_change_restrictions": null,
             "honors_requirement": true,
             "first_generation_rule": "unknown",
-            "eligibility_notes": "Selected from among students admitted to the Presidential Scholars Program (and so the Honors Program); first-year students. Stamps Scholars also take part in the Presidential Scholars Program. The current-students renewal page is written for enrolled students; its coverage wording and waiver value differ from the applicant pages."
+            "eligibility_notes": "Selected from among students admitted to the Presidential Scholars Program (and so the Honors Program); first-year students. Stamps Scholars also take part in the Presidential Scholars Program. The current-students renewal page is written for enrolled students; its coverage wording differs from the applicant pages."
           },
           "benefits": [
             {
@@ -4671,7 +4683,7 @@
               "amount": null,
               "duration_terms": "Up to four years",
               "exclusions": null,
-              "scope_text": "'Funding valued up to the full estimated cost of attendance for up to four years' (Stamps and admissions pages); an upper bound. The current-students renewal page words it 'covers the full cost of attendance for four years', which is not used here",
+              "scope_text": "'Funding valued up to the full estimated cost of attendance for up to four years' (Stamps page; the admissions page says 'for four years'); an upper bound. The current-students renewal page words it 'covers the full cost of attendance for four years', which is not used here",
               "advertised_coverage_label": "valued up to the full estimated cost of attendance",
               "conditions_text": null
             },
@@ -4698,10 +4710,16 @@
               "category": "nonresident_differential",
               "instrument": "tuition_waiver",
               "coverage": "full",
-              "amount": null,
-              "duration_terms": null,
+              "amount": {
+                "qualifier": "exact",
+                "value": 73080,
+                "min": null,
+                "max": null,
+                "period": "total_program"
+              },
+              "duration_terms": "Distributed across four years",
               "exclusions": null,
-              "scope_text": "Out-of-state tuition waiver for non-Florida residents; a waiver, not a scholarship. No applicant page prices the Stamps waiver: the renewal page's Stamps row says $73,080 over four years, and the admissions page's Presidential section says $73,808",
+              "scope_text": "Out-of-state tuition waiver for non-Florida residents; a waiver, not a scholarship. No applicant page prices the Stamps waiver itself: the renewal page's Stamps row and the admissions page's Presidential section both give $73,080 over four years",
               "advertised_coverage_label": null,
               "conditions_text": "Non-Florida residents"
             }
@@ -4797,28 +4815,28 @@
           "source_id": "s-adm",
           "url": "https://admissions.fsu.edu/first-year/scholarships",
           "authority": "official_admissions",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-app",
           "url": "https://presidentialscholars.fsu.edu/application-process",
           "authority": "official_program",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-ren",
           "url": "https://admissions.fsu.edu/first-year/scholarships/current-students",
           "authority": "official_aid_policy",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-stamps",
           "url": "https://presidentialscholars.fsu.edu/stamps-scholars-program",
           "authority": "official_program",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         }
       ],
@@ -4848,6 +4866,12 @@
           "value_status": "reported"
         },
         {
+          "field_path": "offers/0/benefits/0/coverage",
+          "source_ref": "s-adm",
+          "locator": "Admissions Scholarships page, Stamps Scholars Program and Scholarship, second paragraph",
+          "value_status": "reported"
+        },
+        {
           "field_path": "offers/0/benefits/1/amount",
           "source_ref": "s-stamps",
           "locator": "Stamps Scholars page, Benefits, second bullet",
@@ -4863,13 +4887,13 @@
           "field_path": "offers/0/benefits/2/amount",
           "source_ref": "s-adm",
           "locator": "Admissions Scholarships page, Presidential Scholars section (Stamps Scholars also join the Presidential Scholars Program; the Stamps section itself gives no waiver value)",
-          "value_status": "conflicting"
+          "value_status": "reported"
         },
         {
           "field_path": "offers/0/benefits/2/amount",
           "source_ref": "s-ren",
           "locator": "Current-students page, renewal table, Stamps row",
-          "value_status": "conflicting"
+          "value_status": "reported"
         },
         {
           "field_path": "application/separate_application",
@@ -4967,18 +4991,18 @@
           "relation": "includes"
         }
       ],
-      "version_id": "presidential-scholars-undated-r2",
+      "version_id": "presidential-scholars-undated-r3",
       "entry_year": null,
       "entry_year_label": "Pages name a Dec. 1, 2026 application deadline and 2027 interview dates but no entering class",
       "entry_terms": [
         "unspecified"
       ],
       "source_cohort_text": "Application Process page dates: Dec. 1, 2026; Feb. 18, 2027; April 2-3, 2027",
-      "verification_status": "conflicting",
+      "verification_status": "verified",
       "cycle_basis": "milestone_dates",
       "cycle_through_date": "2027-04-02",
-      "last_reviewed_at": "2026-11-15",
-      "reviewed_by": "agent:claude-sonnet-5-5, after the Gemini 4 Carbon audit of 2026-11-15",
+      "last_reviewed_at": "2026-12-07",
+      "reviewed_by": "agent:claude-opus-5-5/scholarship-monitor-triage-2026-12-07",
       "owner_spot_checked": false,
       "program_status_for_entry": "active",
       "coverages": [
@@ -5001,7 +5025,7 @@
         12
       ],
       "key_deadline": "2026-12-01",
-      "source_retrieved_at": "2026-11-15",
+      "source_retrieved_at": "2026-12-07",
       "offers": [
         {
           "offer_id": "o-main",
@@ -5026,7 +5050,7 @@
             "major_change_restrictions": null,
             "honors_requirement": true,
             "first_generation_rule": "unknown",
-            "eligibility_notes": "Open to high school seniors admitted into the FSU Honors Program. 'Scholarship funds are limited, so students are encouraged to apply early.' Program obligations on the benefits page include a four-year curriculum, monthly Sunday meetings and first-year residence in Landis Hall; a participation agreement is signed on acceptance. First-year applicants; all finalists are admitted to the Honors Program. The $42,000 package carries a 'Presidential Scholars selected starting Fall 2024' footnote on the admissions page, which dates the amount, not the entering class. The current-students renewal page is written for enrolled students and gives the waiver as $73,080."
+            "eligibility_notes": "Open to high school seniors admitted into the FSU Honors Program. 'Scholarship funds are limited, so students are encouraged to apply early.' Program obligations on the benefits page include a four-year curriculum, monthly Sunday meetings and first-year residence in Landis Hall; a participation agreement is signed on acceptance. First-year applicants; all finalists are admitted to the Honors Program. The $42,000 package carries a 'Presidential Scholars selected starting Fall 2024' footnote on the admissions page, which dates the amount, not the entering class. The current-students renewal page is written for enrolled students."
           },
           "benefits": [
             {
@@ -5088,10 +5112,16 @@
               "category": "nonresident_differential",
               "instrument": "tuition_waiver",
               "coverage": "full",
-              "amount": null,
-              "duration_terms": null,
+              "amount": {
+                "qualifier": "exact",
+                "value": 73080,
+                "min": null,
+                "max": null,
+                "period": "total_program"
+              },
+              "duration_terms": "Distributed across four years",
               "exclusions": null,
-              "scope_text": "Waiver of the out-of-state portion of tuition for out-of-state applicants; this is a waiver, not a scholarship. The value is in conflict between FSU pages ($73,808 vs $73,080 over four years)",
+              "scope_text": "Waiver of the out-of-state portion of tuition for out-of-state applicants; this is a waiver, not a scholarship. The school quotes its value as $73,080 over four years",
               "advertised_coverage_label": null,
               "conditions_text": "Out-of-state applicants"
             }
@@ -5188,28 +5218,28 @@
           "source_id": "s-adm",
           "url": "https://admissions.fsu.edu/first-year/scholarships",
           "authority": "official_admissions",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-app",
           "url": "https://presidentialscholars.fsu.edu/application-process",
           "authority": "official_program",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-ben",
           "url": "https://presidentialscholars.fsu.edu/scholarship-benefits",
           "authority": "official_program",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-ren",
           "url": "https://admissions.fsu.edu/first-year/scholarships/current-students",
           "authority": "official_aid_policy",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         }
       ],
@@ -5260,13 +5290,13 @@
           "field_path": "offers/0/benefits/3/amount",
           "source_ref": "s-adm",
           "locator": "Admissions Scholarships page, Presidential Scholars Program and Scholarship",
-          "value_status": "conflicting"
+          "value_status": "reported"
         },
         {
           "field_path": "offers/0/benefits/3/amount",
           "source_ref": "s-ren",
           "locator": "Current-students page, renewal table, Presidential Scholars row",
-          "value_status": "conflicting"
+          "value_status": "reported"
         },
         {
           "field_path": "application/separate_application",
@@ -15938,18 +15968,18 @@
       "program_status": "active",
       "applicable_campuses": [],
       "related_programs": [],
-      "version_id": "mcdermott-undated",
+      "version_id": "mcdermott-undated-r2",
       "entry_year": null,
-      "entry_year_label": "Entering class not named on the page; Q&A sessions are listed for Nov. 16-30",
+      "entry_year_label": "Apply page banner: 'The application for the 2027 class of McDermott Scholars is now closed.' It does not say 2027 is the entering year",
       "entry_terms": [
         "fall"
       ],
-      "source_cohort_text": "No year on the page",
+      "source_cohort_text": "Apply page banner: 'The application for the 2027 class of McDermott Scholars is now closed.'",
       "verification_status": "verified",
       "cycle_basis": "none",
       "cycle_through_date": null,
-      "last_reviewed_at": "2026-11-15",
-      "reviewed_by": "agent:claude-sonnet-5-5/prd036-m5-b2",
+      "last_reviewed_at": "2026-12-07",
+      "reviewed_by": "agent:claude-opus-5-5/scholarship-monitor-triage-2026-12-07",
       "owner_spot_checked": false,
       "program_status_for_entry": "active",
       "coverages": [
@@ -15971,7 +16001,7 @@
         12
       ],
       "key_deadline": null,
-      "source_retrieved_at": "2026-11-15",
+      "source_retrieved_at": "2026-12-07",
       "offers": [
         {
           "offer_id": "o-main",
@@ -16185,7 +16215,7 @@
         ],
         "interview_mode": "unknown",
         "finalist_event_required": null,
-        "notes": "Stages on the page: applicant, semifinalist, finalist, offeree, scholar. Recorded interview in January, live panel interview in February, fully funded campus visit in March; no year is given, so these are not recorded as dated milestones. The provost URL in the lead list now redirects to mcdermott.utdallas.edu; the redirected site is what was read. Virtual Q&A sessions run Nov. 16-30."
+        "notes": "Stages on the page: applicant, semifinalist, finalist, offeree, scholar. Recorded interview in January, live panel interview in February, fully funded campus visit in March; no year is given, so these are not recorded as dated milestones. The provost URL in the lead list now redirects to mcdermott.utdallas.edu; the redirected site is what was read."
       },
       "renewal_rules": [
         {
@@ -16207,21 +16237,21 @@
           "source_id": "s-apply",
           "url": "https://mcdermott.utdallas.edu/apply/",
           "authority": "official_program",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-exp",
           "url": "https://mcdermott.utdallas.edu/experience/",
           "authority": "official_program",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-home",
-          "url": "https://provost.utdallas.edu/mcdermott-programs/eugene-mcdermott-scholars/",
+          "url": "https://mcdermott.utdallas.edu/",
           "authority": "official_program",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         }
       ],
@@ -16349,7 +16379,7 @@
         {
           "field_path": "entry_year",
           "source_ref": "s-apply",
-          "locator": "Apply page: no entering class or year named",
+          "locator": "Apply page banner: 'The application for the 2027 class of McDermott Scholars is now closed.'; it does not say 2027 is the entering year",
           "value_status": "not_published"
         },
         {
@@ -21426,7 +21456,7 @@
       "program_status": "active",
       "applicable_campuses": [],
       "related_programs": [],
-      "version_id": "cincinnatus-undated",
+      "version_id": "cincinnatus-undated-r2",
       "entry_year": null,
       "entry_year_label": "Pages name no entering class; the deadline is November 1 of the senior year",
       "entry_terms": [
@@ -21436,8 +21466,8 @@
       "verification_status": "verified",
       "cycle_basis": "none",
       "cycle_through_date": null,
-      "last_reviewed_at": "2026-11-18",
-      "reviewed_by": "agent:claude-sonnet-5-5/prd036-m5-cinci-mn",
+      "last_reviewed_at": "2026-12-07",
+      "reviewed_by": "agent:claude-opus-5-5/scholarship-monitor-triage-2026-12-07",
       "owner_spot_checked": false,
       "program_status_for_entry": "active",
       "coverages": [
@@ -21459,7 +21489,7 @@
         11
       ],
       "key_deadline": null,
-      "source_retrieved_at": "2026-11-18",
+      "source_retrieved_at": "2026-12-07",
       "offers": [
         {
           "offer_id": "o-presidential",
@@ -21609,13 +21639,13 @@
                 "value": 3000,
                 "min": null,
                 "max": null,
-                "period": "academic_year"
+                "period": null
               },
               "duration_terms": "Up to 8 full-time in-class semesters",
               "exclusions": null,
-              "scope_text": "Added to Cincinnatus awards; the school's scholarship-limits page says it applies only to the out-of-state portion of tuition charges. Not counted toward tuition coverage.",
+              "scope_text": "Cincinnatus Out-of-State Award. The scholarship-limits page says awards designated as out-of-state are only applicable if the student is charged full non-Ohio resident fees not otherwise scholarshipped. Not counted toward tuition coverage.",
               "advertised_coverage_label": null,
-              "conditions_text": "Added only for students not eligible for Indiana or Kentucky Metro Rate or Reciprocity, or the National Outreach Scholarship award"
+              "conditions_text": "Not available to Cincinnatus Scholars eligible for the UC National Outreach Award"
             }
           ],
           "normalized_coverage": "tuition_housing_meals"
@@ -21675,13 +21705,13 @@
                 "value": 3000,
                 "min": null,
                 "max": null,
-                "period": "academic_year"
+                "period": null
               },
               "duration_terms": "Up to 8 full-time in-class semesters",
               "exclusions": null,
-              "scope_text": "Added to Cincinnatus awards; the school's scholarship-limits page says it applies only to the out-of-state portion of tuition charges. Not counted toward tuition coverage.",
+              "scope_text": "Cincinnatus Out-of-State Award. The scholarship-limits page says awards designated as out-of-state are only applicable if the student is charged full non-Ohio resident fees not otherwise scholarshipped. Not counted toward tuition coverage.",
               "advertised_coverage_label": null,
-              "conditions_text": "Added only for students not eligible for Indiana or Kentucky Metro Rate or Reciprocity, or the National Outreach Scholarship award"
+              "conditions_text": "Not available to Cincinnatus Scholars eligible for the UC National Outreach Award"
             }
           ],
           "normalized_coverage": "tuition_housing_meals"
@@ -21741,13 +21771,13 @@
                 "value": 3000,
                 "min": null,
                 "max": null,
-                "period": "academic_year"
+                "period": null
               },
               "duration_terms": "Up to 8 full-time in-class semesters",
               "exclusions": null,
-              "scope_text": "Added to Cincinnatus awards; the school's scholarship-limits page says it applies only to the out-of-state portion of tuition charges. Not counted toward tuition coverage.",
+              "scope_text": "Cincinnatus Out-of-State Award. The scholarship-limits page says awards designated as out-of-state are only applicable if the student is charged full non-Ohio resident fees not otherwise scholarshipped. Not counted toward tuition coverage.",
               "advertised_coverage_label": null,
-              "conditions_text": "Added only for students not eligible for Indiana or Kentucky Metro Rate or Reciprocity, or the National Outreach Scholarship award"
+              "conditions_text": "Not available to Cincinnatus Scholars eligible for the UC National Outreach Award"
             }
           ],
           "normalized_coverage": "tuition_housing_meals"
@@ -21791,7 +21821,7 @@
           "evaluation_timing": "Reviewed following the spring term each year",
           "summer_courses_can_fix_shortfall": null,
           "max_semesters": 8,
-          "notes": "3.000 cumulative GPA and completion of the annual 30-hour community service requirement (15 hours per semester of scholarship funding); full-time in-class semesters, assuming continuous enrollment in a UC degree program. The chart's 'renewable for length of undergraduate program' means 8 full-time in-class semesters."
+          "notes": "3.0 cumulative GPA and completion of the annual 30-hour community service requirement (15 hours per semester of scholarship funding); full-time in-class semesters, assuming continuous enrollment in a UC degree program. The chart's 'renewable for length of undergraduate program' means 8 full-time in-class semesters."
         }
       ],
       "stacking_rules": null,
@@ -21811,35 +21841,42 @@
           "source_id": "s-chart",
           "url": "https://www.uc.edu/about/financial-aid/aid/scholarships.html",
           "authority": "official_aid_policy",
-          "retrieved_at": "2026-11-18",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-cincinnatus",
-          "url": "https://www.uc.edu/about/financial-aid/aid/scholarships/cincinnatus.html",
+          "url": "https://www.uc.edu/about/financial-aid/aid/scholarships/freshmen/cincinnatus.html",
           "authority": "official_program",
-          "retrieved_at": "2026-11-18",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-freshmen",
-          "url": "https://www.uc.edu/about/financial-aid/aid/scholarships/scholars/freshmen.html",
+          "url": "https://www.uc.edu/about/financial-aid/aid/scholarships/freshmen.html",
           "authority": "official_aid_policy",
-          "retrieved_at": "2026-11-18",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-limits",
           "url": "https://www.uc.edu/about/financial-aid/aid/scholarships/limits.html",
           "authority": "official_aid_policy",
-          "retrieved_at": "2026-11-18",
+          "retrieved_at": "2026-12-07",
+          "archive_url": null
+        },
+        {
+          "source_id": "s-outreach",
+          "url": "https://www.uc.edu/about/financial-aid/aid/scholarships/freshmen/national-outreach.html",
+          "authority": "official_program",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-renewal",
-          "url": "https://www.uc.edu/about/financial-aid/aid/scholarships/cincinnatus/renewal-faqs.html",
+          "url": "https://www.uc.edu/about/financial-aid/manage-aid/cincinnatus-community-service.html",
           "authority": "official_program",
-          "retrieved_at": "2026-11-18",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         }
       ],
@@ -21984,56 +22021,56 @@
         },
         {
           "field_path": "offers/0/benefits/5",
-          "source_ref": "s-cincinnatus",
-          "locator": "Cincinnatus page, Additional Information",
+          "source_ref": "s-outreach",
+          "locator": "National Outreach Award page, Cincinnatus Scholars paragraph",
           "value_status": "reported"
         },
         {
           "field_path": "offers/0/benefits/5/amount",
-          "source_ref": "s-cincinnatus",
-          "locator": "Cincinnatus page, Additional Information",
+          "source_ref": "s-outreach",
+          "locator": "National Outreach Award page, Cincinnatus Scholars paragraph",
           "value_status": "reported"
         },
         {
           "field_path": "offers/0/benefits/5/conditions_text",
-          "source_ref": "s-cincinnatus",
-          "locator": "Cincinnatus page, Additional Information",
+          "source_ref": "s-outreach",
+          "locator": "National Outreach Award page, Cincinnatus Scholars paragraph",
           "value_status": "reported"
         },
         {
           "field_path": "offers/1/benefits/1",
-          "source_ref": "s-cincinnatus",
-          "locator": "Cincinnatus page, Additional Information",
+          "source_ref": "s-outreach",
+          "locator": "National Outreach Award page, Cincinnatus Scholars paragraph",
           "value_status": "reported"
         },
         {
           "field_path": "offers/1/benefits/1/amount",
-          "source_ref": "s-cincinnatus",
-          "locator": "Cincinnatus page, Additional Information",
+          "source_ref": "s-outreach",
+          "locator": "National Outreach Award page, Cincinnatus Scholars paragraph",
           "value_status": "reported"
         },
         {
           "field_path": "offers/1/benefits/1/conditions_text",
-          "source_ref": "s-cincinnatus",
-          "locator": "Cincinnatus page, Additional Information",
+          "source_ref": "s-outreach",
+          "locator": "National Outreach Award page, Cincinnatus Scholars paragraph",
           "value_status": "reported"
         },
         {
           "field_path": "offers/2/benefits/1",
-          "source_ref": "s-cincinnatus",
-          "locator": "Cincinnatus page, Additional Information",
+          "source_ref": "s-outreach",
+          "locator": "National Outreach Award page, Cincinnatus Scholars paragraph",
           "value_status": "reported"
         },
         {
           "field_path": "offers/2/benefits/1/amount",
-          "source_ref": "s-cincinnatus",
-          "locator": "Cincinnatus page, Additional Information",
+          "source_ref": "s-outreach",
+          "locator": "National Outreach Award page, Cincinnatus Scholars paragraph",
           "value_status": "reported"
         },
         {
           "field_path": "offers/2/benefits/1/conditions_text",
-          "source_ref": "s-cincinnatus",
-          "locator": "Cincinnatus page, Additional Information",
+          "source_ref": "s-outreach",
+          "locator": "National Outreach Award page, Cincinnatus Scholars paragraph",
           "value_status": "reported"
         },
         {
@@ -22069,7 +22106,13 @@
         {
           "field_path": "renewal_rules/0/notes",
           "source_ref": "s-renewal",
-          "locator": "Renewal FAQ, first answer",
+          "locator": "Cincinnatus Community Service Requirements page, renewal requirements list",
+          "value_status": "reported"
+        },
+        {
+          "field_path": "renewal_rules/0/notes",
+          "source_ref": "s-limits",
+          "locator": "Scholarship Limits, Length of Undergraduate Program",
           "value_status": "reported"
         }
       ],
@@ -23595,7 +23638,7 @@
       "program_status": "active",
       "applicable_campuses": [],
       "related_programs": [],
-      "version_id": "otis-a-singletary-fall-2027",
+      "version_id": "otis-a-singletary-fall-2027-r2",
       "entry_year": 2027,
       "entry_year_label": null,
       "entry_terms": [
@@ -23605,8 +23648,8 @@
       "verification_status": "verified",
       "cycle_basis": "entry_year",
       "cycle_through_date": "2027-05-01",
-      "last_reviewed_at": "2026-11-15",
-      "reviewed_by": "agent:claude-sonnet-5-5/prd036-m5-b3",
+      "last_reviewed_at": "2026-12-07",
+      "reviewed_by": "agent:claude-opus-5-5/scholarship-monitor-triage-2026-12-07",
       "owner_spot_checked": false,
       "program_status_for_entry": "active",
       "coverages": [
@@ -23629,7 +23672,7 @@
         12
       ],
       "key_deadline": "2026-12-01",
-      "source_retrieved_at": "2026-11-15",
+      "source_retrieved_at": "2026-12-07",
       "offers": [
         {
           "offer_id": "o-resident",
@@ -23686,7 +23729,7 @@
                 "max": null,
                 "period": null
               },
-              "duration_terms": null,
+              "duration_terms": "Equivalent to four years of undergraduate tuition and fees",
               "exclusions": null,
               "scope_text": "Full in-state tuition",
               "advertised_coverage_label": null,
@@ -23704,7 +23747,7 @@
                 "max": null,
                 "period": null
               },
-              "duration_terms": null,
+              "duration_terms": "Equivalent to four years of undergraduate tuition and fees",
               "exclusions": null,
               "scope_text": "Mandatory fees, plus course and program fees",
               "advertised_coverage_label": null,
@@ -23787,7 +23830,7 @@
                 "max": null,
                 "period": null
               },
-              "duration_terms": null,
+              "duration_terms": "Equivalent to four years of undergraduate tuition and fees",
               "exclusions": null,
               "scope_text": "Full out-of-state tuition",
               "advertised_coverage_label": null,
@@ -23805,7 +23848,7 @@
                 "max": null,
                 "period": null
               },
-              "duration_terms": null,
+              "duration_terms": "Equivalent to four years of undergraduate tuition and fees",
               "exclusions": null,
               "scope_text": "Mandatory fees, plus course and program fees",
               "advertised_coverage_label": null,
@@ -23896,30 +23939,20 @@
           "note": "A selective or competitive scholarship offer replaces an academic scholarship offer"
         }
       ],
-      "award_counts": [
-        {
-          "metric": "new_recipients",
-          "qualifier": "up_to",
-          "value": 25,
-          "cohort_year": null,
-          "source_ref": "s-hon",
-          "claim": "target",
-          "denominator": null
-        }
-      ],
+      "award_counts": [],
       "sources": [
         {
           "source_id": "s-hon",
           "url": "https://honors.uky.edu/opportunities/singletary-scholars",
           "authority": "official_program",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         },
         {
           "source_id": "s-ifs",
           "url": "https://studentsuccess.uky.edu/financial-aid-and-scholarships/academic-scholarships/incoming-freshmen-scholarships",
           "authority": "official_aid_policy",
-          "retrieved_at": "2026-11-15",
+          "retrieved_at": "2026-12-07",
           "archive_url": null
         }
       ],
@@ -24033,15 +24066,45 @@
           "value_status": "reported"
         },
         {
-          "field_path": "award_counts/0",
-          "source_ref": "s-hon",
-          "locator": "Singletary Scholars page, 'What is a Singletary Scholar?'",
-          "value_status": "reported"
-        },
-        {
           "field_path": "entry_year",
           "source_ref": "s-ifs",
           "locator": "Incoming Freshmen Scholarships, heading and first line",
+          "value_status": "reported"
+        },
+        {
+          "field_path": "award_counts",
+          "source_ref": "s-hon",
+          "locator": "Singletary Scholars page: no award count is stated",
+          "value_status": "not_published"
+        },
+        {
+          "field_path": "award_counts",
+          "source_ref": "s-ifs",
+          "locator": "Incoming Freshmen Scholarships page: no award count is stated; it says 'A limited number of awards will be offered.'",
+          "value_status": "not_published"
+        },
+        {
+          "field_path": "offers/0/benefits/0/duration_terms",
+          "source_ref": "s-hon",
+          "locator": "Singletary Scholars page, 'What you will receive', second list item",
+          "value_status": "reported"
+        },
+        {
+          "field_path": "offers/0/benefits/1/duration_terms",
+          "source_ref": "s-hon",
+          "locator": "Singletary Scholars page, 'What you will receive', second list item",
+          "value_status": "reported"
+        },
+        {
+          "field_path": "offers/1/benefits/0/duration_terms",
+          "source_ref": "s-hon",
+          "locator": "Singletary Scholars page, 'What you will receive', second list item",
+          "value_status": "reported"
+        },
+        {
+          "field_path": "offers/1/benefits/1/duration_terms",
+          "source_ref": "s-hon",
+          "locator": "Singletary Scholars page, 'What you will receive', second list item",
           "value_status": "reported"
         }
       ],
