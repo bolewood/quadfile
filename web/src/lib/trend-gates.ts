@@ -20,6 +20,7 @@ import {
   type HistoryExtract,
 } from "./acceptance-history";
 import { isAcceptancePilotSchool } from "./acceptance-pilot";
+import { compareCdsYearDesc } from "./format";
 import { c1TemplateForArtifact } from "./c1-headline-totals";
 import { campusFiling } from "./campus-filings";
 import { isPublicParticipation, isPubliclyListedDocument } from "./public-documents";
@@ -630,5 +631,5 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
     }
   }
 
-  return { rows, years: years.sort((a, b) => b.year.localeCompare(a.year)) };
+  return { rows, years: years.sort((a, b) => compareCdsYearDesc(a.year, b.year)) };
 }

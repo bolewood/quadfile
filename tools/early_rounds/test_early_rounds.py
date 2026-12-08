@@ -135,6 +135,43 @@ def test_main_exits_nonzero_on_error(tmp_path, monkeypatch):
     assert validate.main([]) == 1
 
 
+def test_main_fails_when_web_copy_drifts(tmp_path, monkeypatch, capsys):
+    store = tmp_path / "schools.json"
+    store.write_text(validate.DATA.read_text(encoding="utf-8"), encoding="utf-8")
+    drifted = copy.deepcopy(STORE)
+    school(drifted, "dartmouth")["index_audit"]["verified_date"] = None
+    web_copy = tmp_path / "early-rounds.json"
+    web_copy.write_text(json.dumps(drifted, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    monkeypatch.setattr(validate, "DATA", store)
+    monkeypatch.setattr(validate, "WEB_COPY", web_copy)
+    assert validate.main([]) == 1
+    assert "differs from" in capsys.readouterr().err
+    assert validate.main(["--sync"]) == 0
+    assert web_copy.read_text(encoding="utf-8") == store.read_text(encoding="utf-8")
+
+
+def test_main_fails_when_web_copy_is_missing(tmp_path, monkeypatch):
+    store = tmp_path / "schools.json"
+    store.write_text(validate.DATA.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(validate, "DATA", store)
+    monkeypatch.setattr(validate, "WEB_COPY", tmp_path / "missing.json")
+    assert validate.main([]) == 1
+
+
+def test_pdf_audit_verdicts_2026_12_08():
+    audited = {
+        "northeastern", "dartmouth", "barnard", "tulane-university", "tufts", "davidson-college",
+        "carnegie-mellon", "lafayette-college", "harvey-mudd", "middlebury-college",
+    }
+    for sid in audited:
+        assert school(STORE, sid)["index_audit"]["verified_date"] == "2026-12-08", sid
+    for sid in ("carnegie-mellon", "lafayette-college", "harvey-mudd", "northeastern"):
+        assert school(STORE, sid)["index_audit"]["holdout_reason"] is None, sid
+    assert school(STORE, "middlebury-college")["index_audit"]["holdout_reason"]
+    for sid in ("northeastern", "tulane-university"):
+        assert school(STORE, sid)["index_audit"]["ea_in_non_ed_pool"] is True, sid
+
+
 # --- watcher ---------------------------------------------------------------
 
 RSS = """<?xml version="1.0"?><rss version="2.0"><channel><title>News</title>

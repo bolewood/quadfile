@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./supabase", () => ({ supabase: {}, STORAGE_BASE_URL: "https://storage.test/sources" }));
 
 import { buildEarlyIndex, type BrowserIndexRow } from "./early-index-data";
+import { earlyIndexNoteId, earlyIndexRowNotes } from "./early-index-notes";
 import { computeEarlyIndexMetrics, formatEarlyIndex, getEarlyRoundSchool, type EarlyRoundSchool } from "./early-rounds";
 
 function school(id: string, patch: Partial<EarlyRoundSchool> = {}): EarlyRoundSchool {
@@ -65,7 +66,7 @@ describe("buildEarlyIndex", () => {
 
   it("puts a real year ahead of an unknown one (#651) and falls back past an unverified label", () => {
     const data = buildEarlyIndex(
-      [school("dartmouth")],
+      [school("dartmouth", { index_audit: { verified_date: null } as EarlyRoundSchool["index_audit"] })],
       [row("dartmouth", "unknown", { ed_admitted: 10 }), row("dartmouth", "2026-27", { ed_admitted: 20 }), row("dartmouth", "2025-26")],
       [],
     );
@@ -79,6 +80,45 @@ describe("buildEarlyIndex", () => {
       [],
     );
     expect(data.rows[0].cdsYear).toBe("2026-27");
+  });
+
+  it("applies the 2026-12-08 source-file audit: verified 2026-27 files rank, Middlebury is held out", () => {
+    const data = buildEarlyIndex(
+      [school("carnegie-mellon"), school("lafayette-college"), school("harvey-mudd"), school("middlebury-college")],
+      [
+        row("carnegie-mellon", "2026-27", { applied: 33083, admitted: 4071, ed_applicants: 2422, ed_admitted: 559 }),
+        row("lafayette-college", "2026-27", { applied: 10909, admitted: 3542, ed_applicants: 1140, ed_admitted: 323 }),
+        row("harvey-mudd", "2026-27", { applied: 4971, admitted: 654, ed_applicants: 616, ed_admitted: 110 }),
+        row("middlebury-college", "2025-26"),
+      ],
+      [],
+    );
+    expect(Object.fromEntries(data.rows.map((r) => [r.schoolId, [r.cdsYear, r.earlyIndex.toFixed(2)]]))).toEqual({
+      "carnegie-mellon": ["2026-27", "2.01"],
+      "lafayette-college": ["2026-27", "0.86"],
+      "harvey-mudd": ["2026-27", "1.43"], // (110/616) ÷ (544/4,355) = 1.4296; the audit summary rounded to 1.44,
+    });
+    expect(data.holdouts.map((h) => [h.schoolId, h.reason])).toEqual([["middlebury-college", "Held for a source check"]]);
+  });
+
+  it("carries audit notes onto ranked rows and numbers them in rank order", () => {
+    const data = buildEarlyIndex(
+      [school("northeastern"), school("dartmouth"), school("tufts")],
+      [
+        row("northeastern", "2024-25", { applied: 98425, admitted: 5133, ed_applicants: 3466, ed_admitted: 1492 }),
+        row("dartmouth", "2025-26"),
+        row("tufts", "2025-26", { applied: 33415, admitted: 3613, ed_applicants: 3344, ed_admitted: 1071 }),
+      ],
+      [],
+    );
+    const notes = earlyIndexRowNotes(data.rows);
+    expect(notes.map((n) => [n.number, n.schoolId])).toEqual([
+      [1, "northeastern"],
+      [2, "tufts"],
+    ]);
+    expect(notes[0].note).toMatch(/2024–25/);
+    expect(data.rows.find((r) => r.schoolId === "dartmouth")?.auditNote).toBeNull();
+    expect(earlyIndexNoteId("tufts")).toBe("note-tufts");
   });
 
   it("holds a school out instead of ranking an older year when the newest counts are missing", () => {

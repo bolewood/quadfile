@@ -195,6 +195,12 @@ function IndexStrip({ row, total, schoolId }: { row: EarlyIndexRow; total: numbe
         <Link href={`${EARLY_INDEX_PATH}#school-${schoolId}`}>Quadfile Early Index</Link>, from the{" "}
         {reportYear(row.cdsYear)} Common Data Set.
       </p>
+      {row.auditNote ? (
+        <p className="er-strip__note">
+          <span className="er-strip__label">Note</span>{" "}
+          {row.auditNote}
+        </p>
+      ) : null}
     </section>
   );
 }

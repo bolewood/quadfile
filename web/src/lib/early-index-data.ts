@@ -28,9 +28,14 @@ export const EARLY_INDEX_TAG = "early-index";
 export const ISSUE_651_URL = `${REPO_URL}/issues/651`;
 
 /**
- * Newest CDS year the Index trusts without a hand check. #651: rows labeled
- * 2026-27 were 2025-26 files with the wrong label, so a later year is held
- * out until index_audit.verified_date records a check of the source file.
+ * Newest CDS year the Index trusts without a hand check. A row from a later
+ * year ranks only when index_audit.verified_date records that someone read
+ * the archived source file and confirmed its year: that date is the gate.
+ * #651 raised the worry that 2026-27 labels were mislabeled 2025-26 files.
+ * The 2026-12-08 audit found the 2026-27 files for Carnegie Mellon,
+ * Lafayette and Harvey Mudd are genuine Fall 2026 filings (every page header,
+ * C1 and C21 name Fall 2026), so those three carry a verified_date and rank.
+ * Any other school's 2026-27 row stays held out until it is checked the same way.
  */
 export const EARLY_INDEX_MAX_YEAR_START = 2025;
 

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CiteThisTable, EarlyIndexExplorer } from "@/components/EarlyIndexExplorer";
 import { ISSUE_651_URL, loadEarlyIndex } from "@/lib/early-index-data";
+import { earlyIndexNoteId, earlyIndexRowNotes } from "@/lib/early-index-notes";
 import { EARLY_INDEX_CITATION, EARLY_INDEX_CSV_FILENAME, EARLY_INDEX_CSV_PATH } from "@/lib/early-index-csv";
 import { DATA_LICENSE_NAME, DATA_LICENSE_URL } from "@/lib/data-license";
 import {
@@ -111,6 +112,7 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
 export default async function EarlyIndexPage() {
   const data = await loadEarlyIndex();
   const schools = allEarlyRoundSchools();
+  const notes = earlyIndexRowNotes(data.rows);
   const pageUrl = `${SITE_ORIGIN}${EARLY_INDEX_PATH}`;
   const jsonLd = {
     "@context": "https://schema.org",
@@ -177,7 +179,23 @@ export default async function EarlyIndexPage() {
             </p>
           </div>
         ) : (
-          <EarlyIndexExplorer rows={data.rows} />
+          <>
+            <EarlyIndexExplorer rows={data.rows} />
+            {notes.length ? (
+              <section className="ei-notes" aria-labelledby="row-notes">
+                <h3 id="row-notes" className="meta">
+                  Index row notes
+                </h3>
+                <ol>
+                  {notes.map((note) => (
+                    <li key={note.schoolId} id={earlyIndexNoteId(note.schoolId)} value={note.number}>
+                      <a href={`#school-${note.schoolId}`}>{note.name}</a>: {note.note}
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ) : null}
+          </>
         )}
       </section>
 

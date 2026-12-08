@@ -438,7 +438,7 @@ export function AdmissionStrategyCard({
     { label: "Demonstrated interest", value: school.demonstratedInterestFactor },
   ];
 
-  const showEdSuppressed = school.quality === "ed_math_inconsistent";
+  const showEdSuppressed = school.quality === "ed_math_inconsistent" || derived.edCountsInconsistent;
   const showWaitList =
     (school.waitListPolicy === true ||
       derived.waitListHasAnyCount ||

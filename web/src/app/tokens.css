@@ -4564,6 +4564,24 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   text-transform: uppercase;
   color: var(--ink-3);
 }
+.ei-note-ref { text-decoration: none; }
+.ei-note-ref:hover { color: var(--forest-ink); border-color: var(--forest); }
+.ei-notes { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.ei-notes h3 { margin: 0 0 8px; }
+.ei-notes ol { margin: 0; padding-left: 1.6em; max-width: 46rem; }
+.ei-notes li { margin: 0 0 6px; font-size: 14px; line-height: 1.55; color: var(--ink-2); }
+.ei-notes li::marker { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.ei-notes li:target { background: var(--paper-2); }
+.er-strip__note {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--rule);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.er-strip__note .er-strip__label { display: inline; margin-right: 4px; }
 .ei-holdouts { margin: 12px 0 0; padding: 0; list-style: none; }
 .ei-holdouts li { padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
 

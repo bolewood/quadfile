@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { EarlyIndexRow } from "@/lib/early-index-data";
+import { earlyIndexNoteId, earlyIndexRowNotes } from "@/lib/early-index-notes";
 
 type SortKey = "earlyIndex" | "name" | "edRate" | "nonEdRate" | "edShare" | "cdsYear";
 type SortDir = "asc" | "desc";
@@ -57,6 +58,11 @@ export function EarlyIndexExplorer({ rows }: { rows: EarlyIndexRow[] }) {
   const [sortKey, setSortKey] = useState<SortKey>("earlyIndex");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [announcement, setAnnouncement] = useState("");
+
+  const noteNumbers = useMemo(
+    () => new Map(earlyIndexRowNotes(rows).map((note) => [note.schoolId, note.number])),
+    [rows],
+  );
 
   const counts = useMemo(
     () => Object.fromEntries(FILTERS.map((item) => [item.id, rows.filter(item.test).length])) as Record<FilterId, number>,
@@ -157,7 +163,16 @@ export function EarlyIndexExplorer({ rows }: { rows: EarlyIndexRow[] }) {
                   <span className="ei-rank ei-num">{row.rank}</span>{" "}
                   <Link className="ei-school" href={row.pagePath}>
                     {row.name}
-                  </Link>
+                  </Link>{" "}
+                  {noteNumbers.has(row.schoolId) ? (
+                    <a
+                      className="ei-tag ei-note-ref"
+                      href={`#${earlyIndexNoteId(row.schoolId)}`}
+                      aria-label={`Note ${noteNumbers.get(row.schoolId)} on ${row.name}`}
+                    >
+                      Note {noteNumbers.get(row.schoolId)}
+                    </a>
+                  ) : null}{" "}
                   <span className="ei-sub">
                     {row.planBadge}
                     {row.eaInNonEdPool ? " · EA in non-ED pool" : ""}

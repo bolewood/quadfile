@@ -690,7 +690,7 @@
         "ea_in_non_ed_pool": false,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null
+        "verified_date": "2026-12-08"
       }
     },
     {
@@ -743,7 +743,7 @@
         "ea_in_non_ed_pool": false,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null
+        "verified_date": "2026-12-08"
       }
     },
     {
@@ -1536,9 +1536,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
-        "audit_note": null,
+        "audit_note": "ED I and ED II are combined in C21.",
         "holdout_reason": null,
-        "verified_date": null
+        "verified_date": "2026-12-08"
       }
     },
     {
@@ -1801,9 +1801,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": true,
-        "audit_note": "Northeastern also runs Early Action, so its non-ED pool blends EA and regular applicants.",
+        "audit_note": "Northeastern's latest published Common Data Set is 2024–25 (checked 2026-12-08). Its ED count combines ED I and ED II. Northeastern also runs non-restrictive Early Action, so EA applicants sit in the non-ED denominator. The CDS does not say whether N.U.in or spring-start admits are counted in C1.",
         "holdout_reason": null,
-        "verified_date": null
+        "verified_date": "2026-12-08"
       }
     },
     {
@@ -1854,9 +1854,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": true,
-        "audit_note": "Tulane also runs a large Early Action round, which sits in the non-ED pool.",
+        "audit_note": "ED I and ED II are combined in C21. Tulane also runs a large non-restrictive Early Action round, so EA applicants sit in the non-ED denominator.",
         "holdout_reason": null,
-        "verified_date": null
+        "verified_date": "2026-12-08"
       }
     },
     {
@@ -2279,8 +2279,8 @@
       "index_audit": {
         "ea_in_non_ed_pool": false,
         "audit_note": null,
-        "holdout_reason": null,
-        "verified_date": null
+        "holdout_reason": "Middlebury's C21 early decision admit count excludes February admits while C1 total admits include them, so the figures are not like-for-like.",
+        "verified_date": "2026-12-08"
       }
     },
     {
@@ -2702,9 +2702,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
-        "audit_note": null,
+        "audit_note": "ED I and ED II are combined in C21; 358 admits matches Davidson's published 2025–26 Common Data Set.",
         "holdout_reason": null,
-        "verified_date": null
+        "verified_date": "2026-12-08"
       }
     },
     {
@@ -2863,7 +2863,7 @@
         "ea_in_non_ed_pool": false,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null
+        "verified_date": "2026-12-08"
       }
     },
     {
@@ -3179,9 +3179,9 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
-        "audit_note": null,
+        "audit_note": "ED I and ED II are combined in C21; Lafayette's 2026–27 C21 note states ED II converts from regular applications (1/15 deadline).",
         "holdout_reason": null,
-        "verified_date": null
+        "verified_date": "2026-12-08"
       }
     },
     {
@@ -3340,7 +3340,7 @@
         "ea_in_non_ed_pool": false,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null
+        "verified_date": "2026-12-08"
       }
     },
     {
