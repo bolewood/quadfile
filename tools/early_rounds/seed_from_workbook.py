@@ -118,6 +118,14 @@ EA_ONLY_CODES = {
 ED_EA = {"uchicago", "tulane-university", "northeastern", "villanova-university", "usc",
          "washington-university-in-st-louis"}
 EA_IN_NON_ED_POOL = {"northeastern", "tulane-university", "villanova-university", "uchicago"}
+# Public notes shown beside a school's Index row or holdout entry.
+AUDIT_NOTES = {
+    "northeastern": "Northeastern also runs Early Action, so its non-ED pool blends EA and regular applicants.",
+    "tulane-university": "Tulane also runs a large Early Action round, which sits in the non-ED pool.",
+    "villanova-university": "Villanova also runs Early Action, which sits in the non-ED pool.",
+    "uchicago": "UChicago also runs Early Action, which sits in the non-ED pool.",
+    "umich": "Michigan's binding Early Decision began with applicants for fall 2026, so no Common Data Set year reports it yet.",
+}
 
 PLAN_LABEL_OVERRIDES = {
     "usc": "Early Decision (new) and Early Action",
@@ -304,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
             "watcher": {"newsroom_url": newsroom, "student_paper_url": paper},
             "index_audit": {
                 "ea_in_non_ed_pool": sid in EA_IN_NON_ED_POOL,
-                "audit_note": None,
+                "audit_note": AUDIT_NOTES.get(sid),
                 "holdout_reason": None,
                 "verified_date": None,
             },
@@ -338,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
             "watcher": {"newsroom_url": newsroom, "student_paper_url": paper},
             "index_audit": {
                 "ea_in_non_ed_pool": sid in EA_IN_NON_ED_POOL,
-                "audit_note": None, "holdout_reason": None, "verified_date": None,
+                "audit_note": AUDIT_NOTES.get(sid), "holdout_reason": None, "verified_date": None,
             },
         })
 

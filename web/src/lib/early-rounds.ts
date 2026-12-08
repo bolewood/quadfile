@@ -1,0 +1,278 @@
+// PRD 042: the curated early-round store. data/early-rounds/schools.json is
+// the source of truth (validated by tools/early_rounds/validate.py), and
+// web/src/data/early-rounds.json is its byte-identical copy, because Next
+// builds from web/ and cannot import files above it. Server-only: client
+// components receive the few fields they render as props.
+
+import store from "../data/early-rounds.json";
+
+export type EarlyRouteKind = "early-decision" | "early-action";
+export type EarlyPlanCode = "ED" | "ED_I_II" | "ED_EA" | "EA" | "REA" | "SCEA";
+export type SourceType = "Newsroom" | "Admissions office" | "Student paper";
+
+export type Dec2025Status =
+  | "Full figures"
+  | "Partial figures"
+  | "Rate only"
+  | "Combined rounds only"
+  | "Not published"
+  | "Withheld"
+  | "New plan"
+  | "Not tracked";
+
+export type Dec2026Status = "Released" | "Partial" | "Pending" | "Not announced";
+
+export type Dec2025Round = {
+  status: Dec2025Status;
+  released_display: string | null;
+  released_date: string | null;
+  plan_round: string | null;
+  applications: number | null;
+  admitted: number | null;
+  calculated_rate: number | null;
+  published_rate: number | null;
+  rate_label: string | null;
+  footnote: string | null;
+  yoy_change: string | null;
+  source_name: string | null;
+  source_type: SourceType | null;
+  source_url: string | null;
+};
+
+export type Dec2026Round = {
+  status: Dec2026Status;
+  scheduled_or_released: string | null;
+  released_date: string | null;
+  plan_round: string | null;
+  applications: number | null;
+  admitted: number | null;
+  calculated_rate: number | null;
+  published_rate: number | null;
+  footnote: string | null;
+  source_name: string | null;
+  source_type: SourceType | null;
+  source_url: string | null;
+  last_checked: string;
+};
+
+export type EarlyRoundSchool = {
+  school_id: string;
+  display_name: string;
+  official_name: string;
+  institution_type: "National university" | "Liberal arts college";
+  usn_rank: number | null;
+  in_december_tracker: boolean;
+  route_kind: EarlyRouteKind;
+  early_plan_code: EarlyPlanCode;
+  early_plan_label: string;
+  plan_change_2026_27: string | null;
+  dec_2025: Dec2025Round;
+  dec_2026: Dec2026Round;
+  watcher: { newsroom_url: string | null; student_paper_url: string | null };
+  index_audit: {
+    ea_in_non_ed_pool: boolean;
+    audit_note: string | null;
+    holdout_reason: string | null;
+    verified_date: string | null;
+  };
+};
+
+type EarlyRoundStore = {
+  last_verified: string;
+  cycle: string;
+  cycle_note?: string;
+  schools: EarlyRoundSchool[];
+};
+
+const DATA = store as unknown as EarlyRoundStore;
+const BY_ID = new Map(DATA.schools.map((school) => [school.school_id, school]));
+
+/** The store's own "Last verified" date, YYYY-MM-DD. */
+export const EARLY_ROUNDS_LAST_VERIFIED: string = DATA.last_verified;
+export const EARLY_ROUNDS_CYCLE: string = DATA.cycle;
+
+const EA_ONLY = new Set<EarlyPlanCode>(["EA", "REA", "SCEA"]);
+
+export function allEarlyRoundSchools(): readonly EarlyRoundSchool[] {
+  return DATA.schools;
+}
+
+export function getEarlyRoundSchool(schoolId: string): EarlyRoundSchool | null {
+  return BY_ID.get(schoolId) ?? null;
+}
+
+export function isEarlyRoundSchool(schoolId: string): boolean {
+  return BY_ID.has(schoolId);
+}
+
+export function allBindingEdSchools(): EarlyRoundSchool[] {
+  return DATA.schools.filter((school) => school.route_kind === "early-decision");
+}
+
+export function allEarlyActionOnlySchools(): EarlyRoundSchool[] {
+  return DATA.schools.filter((school) => school.route_kind === "early-action");
+}
+
+export function isEarlyActionOnly(schoolId: string): boolean {
+  const school = BY_ID.get(schoolId);
+  return school ? EA_ONLY.has(school.early_plan_code) : false;
+}
+
+export function earlyRouteKind(schoolId: string): EarlyRouteKind {
+  return isEarlyActionOnly(schoolId) ? "early-action" : "early-decision";
+}
+
+/** /schools/{id}/early-action for EA, REA and SCEA-only schools; /early-decision otherwise. */
+export function earlyRoundPath(schoolId: string): string {
+  return `/schools/${schoolId}/${earlyRouteKind(schoolId)}`;
+}
+
+/** Title-case plan name for titles and H1s: never "Early Decision" on an EA-only school. */
+export function earlyRoundPlanLabel(school: Pick<EarlyRoundSchool, "early_plan_code">): string {
+  switch (school.early_plan_code) {
+    case "REA":
+      return "Restrictive Early Action (REA)";
+    case "SCEA":
+      return "Single-Choice Early Action (SCEA)";
+    case "EA":
+      return "Early Action";
+    default:
+      return "Early Decision";
+  }
+}
+
+/** Sentence-case plan name for kickers, breadcrumbs and link text. */
+export function earlyRoundPlanNoun(school: Pick<EarlyRoundSchool, "early_plan_code">): string {
+  switch (school.early_plan_code) {
+    case "REA":
+      return "Restrictive early action";
+    case "SCEA":
+      return "Single-choice early action";
+    case "EA":
+      return "Early action";
+    default:
+      return "Early decision";
+  }
+}
+
+/** Compact plan badge text. */
+export function earlyRoundPlanBadge(school: Pick<EarlyRoundSchool, "early_plan_code">): string {
+  switch (school.early_plan_code) {
+    case "ED_I_II":
+      return "ED I/II";
+    case "ED_EA":
+      return "ED + EA";
+    default:
+      return school.early_plan_code;
+  }
+}
+
+export type EarlyIndexInput = {
+  applied: number | null | undefined;
+  admitted: number | null | undefined;
+  edApplicants: number | null | undefined;
+  edAdmitted: number | null | undefined;
+};
+
+export type EarlyIndexMetrics = {
+  earlyIndex: number | null;
+  edRate: number | null;
+  nonEdRate: number | null;
+  edShare: number | null;
+};
+
+const EMPTY_METRICS: EarlyIndexMetrics = { earlyIndex: null, edRate: null, nonEdRate: null, edShare: null };
+
+function positive(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * PRD 042 Early Index: ED rate ÷ non-ED rate, where non-ED is
+ * (admitted − ED admitted) ÷ (applied − ED applicants). Every metric is null
+ * unless the four counts are positive and consistent; nothing is guessed.
+ */
+export function computeEarlyIndexMetrics({
+  applied,
+  admitted,
+  edApplicants,
+  edAdmitted,
+}: EarlyIndexInput): EarlyIndexMetrics {
+  if (!positive(applied) || !positive(admitted) || !positive(edApplicants) || !positive(edAdmitted)) {
+    return EMPTY_METRICS;
+  }
+  if (admitted > applied || edAdmitted > edApplicants || edAdmitted > admitted || edApplicants > applied) {
+    return EMPTY_METRICS;
+  }
+  const nonEdApplied = applied - edApplicants;
+  const nonEdAdmitted = admitted - edAdmitted;
+  if (nonEdApplied <= 0 || nonEdAdmitted < 0 || nonEdAdmitted > nonEdApplied) return EMPTY_METRICS;
+  const edRate = edAdmitted / edApplicants;
+  const nonEdRate = nonEdAdmitted / nonEdApplied;
+  return {
+    edRate,
+    nonEdRate,
+    edShare: edAdmitted / admitted,
+    earlyIndex: nonEdRate > 0 ? edRate / nonEdRate : null,
+  };
+}
+
+/** "5.7×": one decimal, multiplication sign. */
+export function formatEarlyIndex(value: number | null): string {
+  return value == null ? "—" : `${value.toFixed(1)}×`;
+}
+
+/** The December 2026 (Class of 2031) status in plain words. */
+export function dec2026StatusLabel(round: Dec2026Round): string {
+  switch (round.status) {
+    case "Released":
+      return "Released";
+    case "Partial":
+      return "Partly released";
+    case "Not announced":
+      return "Not announced";
+    default:
+      return round.scheduled_or_released ? "Expected" : "Not yet announced";
+  }
+}
+
+/** The December 2025 (Class of 2030) status in plain words. */
+export function dec2025StatusLabel(round: Dec2025Round): string {
+  switch (round.status) {
+    case "Full figures":
+      return "Published figures";
+    case "Partial figures":
+      return "Partial figures";
+    case "Rate only":
+      return "Rate only";
+    case "Combined rounds only":
+      return "Combined rounds only";
+    case "Withheld":
+      return "Withheld";
+    case "New plan":
+      return "New plan this year";
+    case "Not tracked":
+      return "Not tracked";
+    default:
+      return "Did not publish";
+  }
+}
+
+/** The best single rate for a round: the counts-based rate, else the school's own. */
+export function roundRate(round: { calculated_rate: number | null; published_rate: number | null }): number | null {
+  return round.calculated_rate ?? round.published_rate;
+}
+
+/** Link text for a school's early-round page, e.g. "early decision rate", "restrictive early action rate". Null when the school has none. */
+export function earlyRoundLinkText(schoolId: string): string | null {
+  const school = BY_ID.get(schoolId);
+  return school ? `${earlyRoundPlanNoun(school).toLowerCase()} rate` : null;
+}
+
+export const EARLY_INDEX_PATH = "/early-index";
+
+/** Sentence-case nav label for a school's early-round page ("Early decision", "Restrictive early action"). */
+export function earlyRoundNavLabel(schoolId: string): string {
+  const school = BY_ID.get(schoolId);
+  return school ? earlyRoundPlanNoun(school) : "Early decision";
+}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { fetchCanonicalSchoolId, fetchSchoolBrandColors } from "@/lib/queries";
 import { fetchAcceptanceHistory } from "@/lib/acceptance-history-data";
-import { earlyDecisionPageDecision, earlyDecisionPath } from "@/lib/early-decision-pilot";
+import { EARLY_INDEX_PATH, earlyRoundLinkText, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPageDecision, gpaPath, gpaRobots, isGpaSchool } from "@/lib/gpa-pilot";
 import { headerAccentReadable } from "@/lib/acceptance-pilot";
 import { acceptanceRatePath } from "@/lib/acceptance-pilot";
@@ -151,8 +151,8 @@ export default async function GpaPage({ params }: { params: Promise<Params> }) {
       <nav aria-label={`More on ${schoolName}`} className="acc-related">
         <Link href={hubPath}>{related.hub}</Link>
         <Link href={acceptanceRatePath(school_id)}>{possessive(schoolName)} acceptance rate</Link>
-        {earlyDecisionPageDecision(school_id, history).kind !== "not-found" ? (
-          <Link href={earlyDecisionPath(school_id)}>{possessive(schoolName)} early decision rate</Link>
+        {earlyRoundLinkText(school_id) ? (
+          <Link href={earlyRoundPath(school_id)}>{possessive(schoolName)} {earlyRoundLinkText(school_id)}</Link>
         ) : null}
         {latest && related.latest ? (
           <Link href={`/schools/${school_id}/${latest.year}`}>{related.latest}</Link>

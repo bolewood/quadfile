@@ -27,10 +27,8 @@ import {
 } from "./acceptance-pilot";
 import {
   EARLY_DECISION_INDEXABLE,
-  EARLY_DECISION_SCHOOLS,
   earlyDecisionPageDecision,
   earlyDecisionSitemapEntries,
-  isEarlyDecisionSchool,
 } from "./early-decision-pilot";
 import {
   GPA_INDEXABLE,
@@ -202,31 +200,22 @@ export async function acceptanceRateSitemap(
   );
 }
 
-/** True when /schools/{id}/early-decision renders. Never throws; the hub calls it. */
+/**
+ * True when the school's early-round page renders (/early-decision or
+ * /early-action, PRD 042). Read from data/early-rounds/ in git: no database
+ * read, so the hub and year pages can call it freely. Never throws.
+ */
 export const fetchEarlyDecisionPageServed = cache(async function fetchEarlyDecisionPageServed(
   schoolId: string,
 ): Promise<boolean> {
-  if (!isEarlyDecisionSchool(schoolId)) return false;
-  try {
-    const { history } = await fetchAcceptanceHistory(schoolId);
-    return earlyDecisionPageDecision(schoolId, history).kind !== "not-found";
-  } catch (error) {
-    console.warn(`fetchEarlyDecisionPageServed: ${String(error)}`);
-    return false;
-  }
+  return earlyDecisionPageDecision(schoolId).kind !== "not-found";
 });
 
+/** Every early-round page, from data/early-rounds/ with zero per-school database reads. */
 export async function earlyDecisionSitemap(
   indexable: boolean = EARLY_DECISION_INDEXABLE,
 ): Promise<MetadataRoute.Sitemap> {
-  if (!indexable) return [];
-  const served = await mapWithConcurrency(EARLY_DECISION_SCHOOLS, SITEMAP_SCHOOL_CONCURRENCY, async (id) =>
-    (await fetchEarlyDecisionPageServed(id)) ? id : null,
-  );
-  return earlyDecisionSitemapEntries(
-    served.filter((id): id is string => id != null),
-    indexable,
-  );
+  return earlyDecisionSitemapEntries(undefined, indexable);
 }
 
 /** True when /schools/{id}/gpa renders. Never throws; the hub calls it. */

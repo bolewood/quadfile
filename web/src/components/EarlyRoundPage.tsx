@@ -1,0 +1,602 @@
+// PRD 042: one page component for /schools/{id}/early-decision (binding ED)
+// and /schools/{id}/early-action (EA, REA and SCEA-only). Four layers, in the
+// order a senior checking this week needs them: this December (Class of
+// 2031), last December (Class of 2030), the school's multi-year Common Data
+// Set history, and the link to the Quadfile Early Index.
+//
+// The December boxes come from data/early-rounds/ in git, so they render
+// even when the database read fails or the school publishes no CDS.
+
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, permanentRedirect } from "next/navigation";
+import { fetchCanonicalSchoolId, fetchSchoolBrandColors } from "@/lib/queries";
+import { fetchAcceptanceHistory, type SchoolAcceptanceHistory } from "@/lib/acceptance-history-data";
+import {
+  asEdSeries,
+  buildEdHistory,
+  latestOwnEdNote,
+  type AcceptanceHistory,
+} from "@/lib/acceptance-history";
+import { earlyDecisionRobots } from "@/lib/early-decision-pilot";
+import { gpaPageDecision, gpaPath } from "@/lib/gpa-pilot";
+import { acceptancePageDecision, acceptanceRatePath, headerAccentReadable } from "@/lib/acceptance-pilot";
+import {
+  dec2025Sentence,
+  earlyActionCdsNote,
+  earlyDecisionHeading,
+  earlyDecisionNoteAttribution,
+  earlyDecisionSourceNote,
+  earlyRoundCrumb,
+  earlyRoundDescription,
+  earlyRoundHeadingPhrase,
+  earlyRoundKicker,
+  earlyRoundLead,
+  earlyRoundTitle,
+  edMissingNote,
+  possessive,
+  reportYear,
+} from "@/lib/early-decision-copy";
+import { pct, relatedLinks, sectionHeading, sourceNote } from "@/lib/acceptance-rate-copy";
+import { deriveInks } from "@/lib/derive-inks";
+import {
+  EARLY_INDEX_PATH,
+  EARLY_ROUNDS_LAST_VERIFIED,
+  dec2025StatusLabel,
+  dec2026StatusLabel,
+  earlyRoundPath,
+  earlyRoundPlanBadge,
+  earlyRoundPlanLabel,
+  formatEarlyIndex,
+  getEarlyRoundSchool,
+  roundRate,
+  type Dec2025Round,
+  type Dec2026Round,
+  type EarlyRouteKind,
+  type EarlyRoundSchool,
+  type SourceType,
+} from "@/lib/early-rounds";
+import { ISSUE_651_URL, earlyIndexRowFor, type EarlyIndexRow } from "@/lib/early-index-data";
+import { SchoolGlyph } from "@/components/SchoolGlyph";
+import { AcceptanceRateChart } from "@/components/AcceptanceRateChart";
+import { AcceptanceRateTable, acceptanceTableRows } from "@/components/AcceptanceRateTable";
+import { EarlyDecisionTable } from "@/components/EarlyDecisionTable";
+import { SITE_ORIGIN } from "@/lib/site";
+import { externalLinkRel } from "@/lib/client-info";
+
+type Params = { school_id: string };
+
+/** PRD 042: chart when at least 3 CDS years from the last 5 are usable. */
+const EARLY_CHART_MIN_YEARS = 3;
+const EARLY_CHART_WINDOW_YEARS = 5;
+
+function count(n: number | null | undefined): string {
+  return n == null ? "—" : n.toLocaleString("en-US");
+}
+
+/** "2026-12-04" → "Dec 4, 2026". */
+export function formatIsoDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(`${iso}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** History with C21 counts removed, for EA-only pages: those schools run no binding round. */
+function withoutEd(history: AcceptanceHistory): AcceptanceHistory {
+  return { ...history, years: history.years.map((row) => ({ ...row, ed: null, edNote: null })) };
+}
+
+function lastFive<T extends { kind: string }>(rows: T[], start: (row: T) => number): T[] {
+  if (rows.length === 0) return rows;
+  const newest = Math.max(...rows.map(start));
+  return rows.filter((row) => start(row) > newest - EARLY_CHART_WINDOW_YEARS);
+}
+
+type LoadedPage = {
+  schoolId: string;
+  record: EarlyRoundSchool;
+  schoolName: string;
+  data: SchoolAcceptanceHistory | null;
+};
+
+async function loadPage(schoolId: string): Promise<LoadedPage | null> {
+  const record = getEarlyRoundSchool(schoolId);
+  if (!record) return null;
+  let data: SchoolAcceptanceHistory | null = null;
+  try {
+    data = await fetchAcceptanceHistory(schoolId);
+  } catch (error) {
+    // The December boxes are in git; serve them even when the CDS read fails.
+    console.warn(`EarlyRoundPage(${schoolId}): ${String(error)}`);
+  }
+  return { schoolId, record, schoolName: data?.schoolName ?? record.official_name, data };
+}
+
+async function resolveRequest(kind: EarlyRouteKind, requested: string): Promise<string> {
+  const canonical = (await fetchCanonicalSchoolId(requested)) ?? requested;
+  const record = getEarlyRoundSchool(canonical);
+  if (!record) notFound();
+  if (canonical !== requested || record.route_kind !== kind) {
+    // Alias slugs and the wrong plan route both land on the one canonical URL.
+    permanentRedirect(earlyRoundPath(canonical));
+  }
+  return canonical;
+}
+
+export async function earlyRoundMetadata(kind: EarlyRouteKind, params: Promise<Params>): Promise<Metadata> {
+  const { school_id } = await params;
+  const schoolId = (await fetchCanonicalSchoolId(school_id)) ?? school_id;
+  const record = getEarlyRoundSchool(schoolId);
+  if (!record || record.route_kind !== kind) {
+    return { title: "Page not found", robots: { index: false, follow: true } };
+  }
+  const page = await loadPage(schoolId);
+  if (!page) return { title: "Page not found", robots: { index: false, follow: true } };
+  const history = kind === "early-action" ? null : page.data?.history ?? null;
+  const path = earlyRoundPath(schoolId);
+  const title = earlyRoundTitle(page.schoolName, record, history);
+  const description = earlyRoundDescription(page.schoolName, record, history);
+  return {
+    title,
+    description,
+    alternates: { canonical: path },
+    robots: earlyDecisionRobots(),
+    openGraph: { url: path, title, description },
+  };
+}
+
+function SourceBadge({ type }: { type: SourceType | null }) {
+  if (!type) return null;
+  return <span className="cd-chip">{type}</span>;
+}
+
+function SourceLink({ name, url, type }: { name: string | null; url: string | null; type: SourceType | null }) {
+  if (!url) return <span>No primary source published</span>;
+  return (
+    <span className="er-source">
+      <a href={url} target="_blank" rel={externalLinkRel(url)}>
+        {name ?? "Primary source"}
+      </a>
+      <SourceBadge type={type} />
+    </span>
+  );
+}
+
+function IndexStrip({ row, total, schoolId }: { row: EarlyIndexRow; total: number; schoolId: string }) {
+  return (
+    <section aria-label="Quadfile Early Index summary" className="er-strip">
+      <div className="er-strip__cell">
+        <span className="er-strip__label">Early Index</span>
+        <span className="er-strip__value er-figure">{formatEarlyIndex(row.earlyIndex)}</span>
+        <span className="er-strip__sub">ED rate ÷ non-ED rate</span>
+      </div>
+      <div className="er-strip__cell">
+        <span className="er-strip__label">ED admit rate</span>
+        <span className="er-strip__value er-figure">{pct(row.edRate)}</span>
+        <span className="er-strip__sub er-figure">
+          {count(row.edAdmitted)} of {count(row.edApplicants)}
+        </span>
+      </div>
+      <div className="er-strip__cell">
+        <span className="er-strip__label">Non-ED admit rate</span>
+        <span className="er-strip__value er-figure">{pct(row.nonEdRate)}</span>
+        <span className="er-strip__sub er-figure">
+          {count(row.admitted - row.edAdmitted)} of {count(row.applied - row.edApplicants)}
+        </span>
+      </div>
+      <div className="er-strip__cell">
+        <span className="er-strip__label">ED share of admits</span>
+        <span className="er-strip__value er-figure">{pct(row.edShare)}</span>
+        <span className="er-strip__sub">of everyone admitted</span>
+      </div>
+      <p className="er-strip__foot">
+        Ranked <span className="er-figure">#{row.rank}</span> of <span className="er-figure">{total}</span> on the{" "}
+        <Link href={`${EARLY_INDEX_PATH}#school-${schoolId}`}>Quadfile Early Index</Link>, from the{" "}
+        {reportYear(row.cdsYear)} Common Data Set.
+      </p>
+    </section>
+  );
+}
+
+function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolName: string }) {
+  const round: Dec2026Round = record.dec_2026;
+  const rate = roundRate(round);
+  const released = round.status === "Released";
+  const when = formatIsoDate(round.released_date);
+  return (
+    <section aria-labelledby="class-of-2031" className="cd-card er-card er-card--live">
+      <p className="er-card__kicker">
+        <span>December 2026</span>
+        <span className={released ? "cd-chip cd-chip--forest" : "cd-chip"}>{dec2026StatusLabel(round)}</span>
+      </p>
+      <h2 id="class-of-2031" className="er-card__title">
+        Class of 2031 early results
+      </h2>
+      {released && rate != null ? (
+        <div className="er-headline">
+          <span className="er-headline__rate er-figure">{pct(rate)}</span>
+          {round.admitted && round.applications ? (
+            <span className="er-headline__counts er-figure">
+              {count(round.admitted)} admitted of {count(round.applications)} applicants
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {!released ? (
+        <p>
+          {round.status === "Partial"
+            ? `${schoolName} has released part of this year’s early results.`
+            : round.scheduled_or_released
+              ? `${schoolName} hasn’t posted this year’s early results yet. Expected: ${round.scheduled_or_released.replace(/\s*\(scheduled\)$/i, "")}.`
+              : `${schoolName} hasn’t announced this year’s early results yet. We check its newsroom and student paper every day through December 23 and post figures here once we confirm them.`}
+        </p>
+      ) : null}
+      <dl className="er-facts">
+        {released || round.status === "Partial" ? (
+          <>
+            <dt>Released</dt>
+            <dd>{when ?? round.scheduled_or_released ?? "—"}</dd>
+          </>
+        ) : null}
+        {round.plan_round ? (
+          <>
+            <dt>Round</dt>
+            <dd>{round.plan_round}</dd>
+          </>
+        ) : null}
+        {round.footnote ? (
+          <>
+            <dt>What’s counted</dt>
+            <dd>{round.footnote}</dd>
+          </>
+        ) : null}
+        {round.source_url || released ? (
+          <>
+            <dt>Source</dt>
+            <dd>
+              <SourceLink name={round.source_name} url={round.source_url} type={round.source_type} />
+            </dd>
+          </>
+        ) : null}
+        <dt>Last checked</dt>
+        <dd className="er-figure">
+          <time dateTime={round.last_checked}>{round.last_checked}</time>
+        </dd>
+      </dl>
+    </section>
+  );
+}
+
+function Dec2025Card({ record }: { record: EarlyRoundSchool }) {
+  const round: Dec2025Round = record.dec_2025;
+  if (round.status === "Not tracked") return null;
+  const rate = roundRate(round);
+  const published = round.status === "Full figures" || round.status === "Partial figures" || round.status === "Rate only";
+  const sentence = dec2025Sentence(record);
+  return (
+    <section aria-labelledby="class-of-2030" className="cd-card er-card">
+      <p className="er-card__kicker">
+        <span>December 2025</span>
+        <span className="cd-chip">{dec2025StatusLabel(round)}</span>
+      </p>
+      <h2 id="class-of-2030" className="er-card__title">
+        Last year: Class of 2030
+      </h2>
+      {!published && sentence ? (
+        <p>
+          {sentence}{" "}
+          <a href="#cds-history">The Common Data Set history below</a> is the best guide to past years.
+        </p>
+      ) : null}
+      <dl className="er-facts">
+        <dt>Release date</dt>
+        <dd>{round.released_display ?? "—"}</dd>
+        <dt>Plan</dt>
+        <dd>{round.plan_round ?? record.early_plan_label}</dd>
+        {published || round.applications || round.admitted ? (
+          <>
+            <dt>Applications</dt>
+            <dd className="er-figure">{count(round.applications)}</dd>
+            <dt>Admitted</dt>
+            <dd className="er-figure">{count(round.admitted)}</dd>
+          </>
+        ) : null}
+        {rate != null ? (
+          <>
+            <dt>Early admit rate</dt>
+            <dd>
+              <span className="er-figure">{pct(rate)}</span>{" "}
+              {round.rate_label ? <span className="er-label">{round.rate_label}</span> : null}
+            </dd>
+          </>
+        ) : null}
+        {round.footnote ? (
+          <>
+            <dt>{published ? "What’s counted" : "Notes"}</dt>
+            <dd>{round.footnote}</dd>
+          </>
+        ) : null}
+        {round.yoy_change ? (
+          <>
+            <dt>Change from prior year</dt>
+            <dd>{round.yoy_change}</dd>
+          </>
+        ) : null}
+        <dt>Source</dt>
+        <dd>
+          <SourceLink name={round.source_name} url={round.source_url} type={round.source_type} />
+        </dd>
+      </dl>
+    </section>
+  );
+}
+
+function EarlyDecisionHistory({
+  schoolId,
+  schoolName,
+  data,
+}: {
+  schoolId: string;
+  schoolName: string;
+  data: SchoolAcceptanceHistory | null;
+}) {
+  const history = data?.history ?? null;
+  const documents = data?.documents ?? [];
+  const edYears = history ? buildEdHistory(history).years.length : 0;
+  if (!history || edYears === 0) {
+    const acceptanceServed = history ? acceptancePageDecision(schoolId, history).kind !== "not-found" : false;
+    return (
+      <section aria-labelledby="cds-history" className="acc-section">
+        <h2 id="cds-history" className="serif acc-section__title">
+          Early decision in the Common Data Set
+        </h2>
+        <div className="cd-card er-card">
+          <p>{edMissingNote(schoolName)}</p>
+          <p>
+            {acceptanceServed ? (
+              <>
+                The school’s <Link href={acceptanceRatePath(schoolId)}>overall acceptance rate by year</Link> is
+                still available.
+              </>
+            ) : (
+              <>
+                The school’s <Link href={`/schools/${schoolId}`}>Common Data Set archive</Link> has every report we
+                hold.
+              </>
+            )}{" "}
+            We track missing and suspect early decision counts in a{" "}
+            <a href={ISSUE_651_URL} target="_blank" rel={externalLinkRel(ISSUE_651_URL)}>
+              public issue on GitHub
+            </a>
+            .
+          </p>
+        </div>
+      </section>
+    );
+  }
+  const chartRows = lastFive(acceptanceTableRows(asEdSeries(history), documents), (row) =>
+    row.kind === "year" ? row.row.yearStart : row.yearStart,
+  );
+  const tableRows = acceptanceTableRows(buildEdHistory(history), documents);
+  const ownNote = latestOwnEdNote(history);
+  return (
+    <section aria-labelledby="cds-history" className="acc-section">
+      <h2 id="cds-history" className="serif acc-section__title">
+        {earlyDecisionHeading(schoolName, history)}
+      </h2>
+      <AcceptanceRateChart
+        schoolName={schoolName}
+        rows={chartRows}
+        series="early-decision"
+        minYears={EARLY_CHART_MIN_YEARS}
+      />
+      <EarlyDecisionTable schoolId={schoolId} schoolName={schoolName} rows={tableRows} />
+      {ownNote ? (
+        <aside className="acc-ed-note">
+          <p className="acc-ed-note__from">{earlyDecisionNoteAttribution(ownNote.year)}</p>
+          <p>{ownNote.note}</p>
+        </aside>
+      ) : null}
+      <p className="acc-note">
+        {earlyDecisionSourceNote(schoolName)} Non-ED admit rate is (all admitted − ED admitted) ÷ (all applicants − ED
+        applicants), from section C1 of the same report. The Early Index is the ED rate divided by the non-ED rate.
+      </p>
+    </section>
+  );
+}
+
+function EarlyActionHistory({
+  schoolId,
+  schoolName,
+  record,
+  data,
+}: {
+  schoolId: string;
+  schoolName: string;
+  record: EarlyRoundSchool;
+  data: SchoolAcceptanceHistory | null;
+}) {
+  const history = data?.history ? withoutEd(data.history) : null;
+  const documents = data?.documents ?? [];
+  const usable = history && history.years.length > 0;
+  return (
+    <section aria-labelledby="cds-history" className="acc-section">
+      <h2 id="cds-history" className="serif acc-section__title">
+        {usable ? sectionHeading(schoolName, history) : `${possessive(schoolName)} first-year admissions`}
+      </h2>
+      <div className="cd-card er-card">
+        <p>{earlyActionCdsNote(schoolName, record)}</p>
+        {!usable ? (
+          <p>
+            We don’t have usable first-year admission counts for recent years yet. The{" "}
+            <Link href={`/schools/${schoolId}`}>{schoolName} archive</Link> has every report we hold.
+          </p>
+        ) : null}
+      </div>
+      {usable ? (
+        <>
+          <div style={{ marginTop: 24 }}>
+            <AcceptanceRateChart
+              schoolName={schoolName}
+              rows={lastFive(acceptanceTableRows(history, documents), (row) =>
+                row.kind === "year" ? row.row.yearStart : row.yearStart,
+              )}
+              minYears={EARLY_CHART_MIN_YEARS}
+            />
+          </div>
+          <AcceptanceRateTable
+            schoolId={schoolId}
+            schoolName={schoolName}
+            rows={acceptanceTableRows(history, documents)}
+            history={history}
+          />
+          <p className="acc-note">{sourceNote(schoolName)}</p>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+export async function EarlyRoundRoute({ kind, params }: { kind: EarlyRouteKind; params: Promise<Params> }) {
+  const { school_id } = await params;
+  const schoolId = await resolveRequest(kind, school_id);
+  const [page, brandColors, indexEntry] = await Promise.all([
+    loadPage(schoolId),
+    fetchSchoolBrandColors(schoolId).catch(() => null),
+    kind === "early-decision" ? earlyIndexRowFor(schoolId) : Promise.resolve(null),
+  ]);
+  if (!page) notFound();
+
+  const { record, schoolName, data } = page;
+  const eaOnly = kind === "early-action";
+  const history = data?.history ?? null;
+  const reportYears = new Set(
+    (data?.documents ?? []).filter((doc) => doc.sub_institutional == null).map((doc) => doc.canonical_year ?? ""),
+  );
+  const lead = earlyRoundLead(schoolName, record, eaOnly ? null : history, reportYears).join(" ");
+  const hubPath = `/schools/${schoolId}`;
+  const pagePath = earlyRoundPath(schoolId);
+  const pageUrl = `${SITE_ORIGIN}${pagePath}`;
+  const latestYear = history?.years[0]?.year ?? null;
+  const related = relatedLinks(schoolName, latestYear);
+  const accentReadable = headerAccentReadable(deriveInks(brandColors));
+  const crumb = earlyRoundCrumb(record);
+  const title = earlyRoundTitle(schoolName, record, eaOnly ? null : history);
+  const acceptanceServed = history ? acceptancePageDecision(schoolId, history).kind !== "not-found" : false;
+  const gpaServed = data ? gpaPageDecision(schoolId, data.gpa).kind !== "not-found" : false;
+
+  const jsonLd = [
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Schools", item: `${SITE_ORIGIN}/schools` },
+        { "@type": "ListItem", position: 2, name: schoolName, item: `${SITE_ORIGIN}${hubPath}` },
+        { "@type": "ListItem", position: 3, name: crumb, item: pageUrl },
+      ],
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      name: title,
+      url: pageUrl,
+      dateModified: EARLY_ROUNDS_LAST_VERIFIED,
+      about: { "@type": "CollegeOrUniversity", name: schoolName },
+      isPartOf: { "@type": "WebSite", name: "Quadfile", url: SITE_ORIGIN },
+    },
+  ];
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+      />
+      <header className="cd-school-header" data-accent={accentReadable ? "ink-b" : "paper"}>
+        <div>
+          <nav
+            aria-label="Breadcrumb"
+            className="mono"
+            style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 12 }}
+          >
+            <Link href="/schools">Schools</Link>
+            {" / "}
+            <span className="school-crumb-with-glyph">
+              <SchoolGlyph size="lg" brandColors={brandColors} />
+              <Link href={hubPath}>{schoolName}</Link>
+            </span>
+            {" / "}
+            <span aria-current="page">{crumb}</span>
+          </nav>
+          <div className="er-meta-row">
+            <span className="meta">{earlyRoundKicker(record)}</span>
+            <span className="cd-chip cd-chip--solid" title={earlyRoundPlanLabel(record)}>
+              {earlyRoundPlanBadge(record)}
+            </span>
+            <span className="er-stamp">Last verified: {EARLY_ROUNDS_LAST_VERIFIED}</span>
+          </div>
+          <h1
+            className="serif acc-title"
+            style={{
+              fontWeight: 400,
+              fontSize: "clamp(36px, 5.5vw, 54px)",
+              margin: 0,
+              letterSpacing: "-0.02em",
+              lineHeight: 1.02,
+            }}
+          >
+            <span className="acc-title__name">{schoolName}</span>{" "}
+            <span style={{ fontStyle: "italic" }}>{earlyRoundHeadingPhrase(record)}</span>
+          </h1>
+          <div className="cd-archive-lead acc-lead">{lead ? <p>{lead}</p> : null}</div>
+        </div>
+      </header>
+
+      {indexEntry ? <IndexStrip row={indexEntry.row} total={indexEntry.total} schoolId={schoolId} /> : null}
+
+      {record.plan_change_2026_27 ? (
+        <aside aria-labelledby="plan-change" className="cd-card er-card">
+          <p className="er-card__kicker">
+            <span className="cd-chip cd-chip--forest">New plan</span>
+          </p>
+          <h2 id="plan-change" className="er-card__title">
+            New for the 2026–27 cycle
+          </h2>
+          <p>{record.plan_change_2026_27}</p>
+        </aside>
+      ) : null}
+
+      <Dec2026Card record={record} schoolName={schoolName} />
+      <Dec2025Card record={record} />
+
+      {eaOnly ? (
+        <EarlyActionHistory schoolId={schoolId} schoolName={schoolName} record={record} data={data} />
+      ) : (
+        <EarlyDecisionHistory schoolId={schoolId} schoolName={schoolName} data={data} />
+      )}
+
+      <div className="er-index-link">
+        <p>
+          {eaOnly
+            ? `The Quadfile Early Index ranks colleges with binding early rounds and lists ${schoolName} with the other early action schools.`
+            : "The Quadfile Early Index ranks every college here by how much applying early changes the odds."}
+        </p>
+        <Link href={eaOnly ? `${EARLY_INDEX_PATH}#early-action` : EARLY_INDEX_PATH}>
+          See all ranked schools on the Quadfile Early Index →
+        </Link>
+      </div>
+
+      <nav aria-label={`More on ${schoolName}`} className="acc-related">
+        <Link href={hubPath}>{related.hub}</Link>
+        {acceptanceServed ? (
+          <Link href={acceptanceRatePath(schoolId)}>{possessive(schoolName)} acceptance rate</Link>
+        ) : null}
+        {gpaServed ? <Link href={gpaPath(schoolId)}>{possessive(schoolName)} enrolled first-year GPA</Link> : null}
+        {latestYear && related.latest ? (
+          <Link href={`/schools/${schoolId}/${latestYear}`}>{related.latest}</Link>
+        ) : null}
+      </nav>
+    </div>
+  );
+}

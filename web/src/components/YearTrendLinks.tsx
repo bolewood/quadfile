@@ -9,11 +9,13 @@ export type YearTrendLink = { href: string; label: string };
 export function yearTrendLinks(hrefs: {
   acceptanceRate: string | null;
   earlyDecision: string | null;
+  /** PRD 042: the school's own plan, e.g. "Restrictive early action". */
+  earlyDecisionLabel?: string;
   gpa: string | null;
 }): YearTrendLink[] {
   const links: Array<YearTrendLink | null> = [
     hrefs.acceptanceRate ? { href: hrefs.acceptanceRate, label: "Acceptance rate" } : null,
-    hrefs.earlyDecision ? { href: hrefs.earlyDecision, label: "Early decision" } : null,
+    hrefs.earlyDecision ? { href: hrefs.earlyDecision, label: hrefs.earlyDecisionLabel ?? "Early decision" } : null,
     hrefs.gpa ? { href: hrefs.gpa, label: "Entering GPA" } : null,
   ];
   return links.filter((link): link is YearTrendLink => link != null);

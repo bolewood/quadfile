@@ -8,6 +8,7 @@ const files = {
   year: "../app/schools/[school_id]/[year]/page.tsx",
   acceptance: "../app/schools/[school_id]/acceptance-rate/page.tsx",
   earlyDecision: "../app/schools/[school_id]/early-decision/page.tsx",
+  earlyAction: "../app/schools/[school_id]/early-action/page.tsx",
   gpa: "../app/schools/[school_id]/gpa/page.tsx",
   hubOg: "../app/schools/[school_id]/opengraph-image.tsx",
   yearOg: "../app/schools/[school_id]/[year]/opengraph-image.tsx",
@@ -30,7 +31,6 @@ describe("school page ISR contract", () => {
       files.hub,
       files.year,
       files.acceptance,
-      files.earlyDecision,
       files.gpa,
       files.hubOg,
       files.yearOg,
@@ -38,6 +38,14 @@ describe("school page ISR contract", () => {
       const source = read(rel);
       expect(source).toContain('export const dynamic = "force-static"');
       expect(source).toContain("export const revalidate = 604800");
+    }
+  });
+
+  it("re-renders early-round pages hourly through decision season (PRD 042)", () => {
+    for (const rel of [files.earlyDecision, files.earlyAction]) {
+      const source = read(rel);
+      expect(source).toContain('export const dynamic = "force-static"');
+      expect(source).toContain("export const revalidate = 3600");
     }
   });
 

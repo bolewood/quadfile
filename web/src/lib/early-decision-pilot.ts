@@ -1,42 +1,47 @@
-// PRD 031 M3: which schools get /schools/{id}/early-decision.
-// Distinctive names first. Harvard/Princeton/Yale/Stanford are REA/SCEA
-// and are not on this list. Dartmouth, Vanderbilt, and Cornell do not yet
-// have three usable C21 years plus a school-written details note.
+// PRD 031 M3, relaxed by PRD 042: which schools get an early-round page.
+// Every school in data/early-rounds/ is served and indexed: binding-ED
+// schools at /schools/{id}/early-decision, EA/REA/SCEA-only schools at
+// /schools/{id}/early-action. The page renders the curated December boxes
+// even when the school's Common Data Set has no usable C21 counts, so there
+// is no history requirement any more. Retired URLs still answer 410 through
+// EARLY_DECISION_GONE_PATHS and proxy.ts.
 
 import type { MetadataRoute } from "next";
-import { edEligibility, type AcceptanceHistory } from "./acceptance-history";
 import urls from "../data/early-decision-urls.json";
 import { SITE_URL } from "./sitemap-static";
 import { publicAcceptanceSchoolId } from "./acceptance-pilot";
+import {
+  allBindingEdSchools,
+  allEarlyActionOnlySchools,
+  earlyRoundPath,
+  isEarlyRoundSchool,
+} from "./early-rounds";
 
 export const EARLY_DECISION_INDEXABLE: boolean = true;
 
-/**
- * Searchable public school ids. Expansion is a reviewed code change
- * (PRD 031 M3); each school has ≥3 usable C21 years, latest 2023-24+,
- * and a school-written C21 details note in the extract.
- */
-export const EARLY_DECISION_SCHOOLS: readonly string[] = [
-  "bowdoin",
-  "rice",
-  "lafayette-college",
-];
+/** Binding-ED school ids, in store order. */
+export const EARLY_DECISION_SCHOOLS: readonly string[] = allBindingEdSchools().map((school) => school.school_id);
+/** EA, REA and SCEA-only school ids, served at /early-action. */
+export const EARLY_ACTION_SCHOOLS: readonly string[] = allEarlyActionOnlySchools().map((school) => school.school_id);
 
 export const EARLY_DECISION_SUBMITTED_PATHS: readonly string[] = urls.submitted;
 export const EARLY_DECISION_GONE_PATHS: readonly string[] = urls.gone;
 
+/** Kept for callers that predate PRD 042; it returns the plan-aware path. */
 export function earlyDecisionPath(schoolId: string): string {
-  return `/schools/${schoolId}/early-decision`;
+  return earlyRoundPath(schoolId);
 }
 
 export function publicEarlyDecisionSchoolId(schoolId: string): string {
   return publicAcceptanceSchoolId(schoolId);
 }
 
+/** True for every school with an early-round page (either route). */
 export function isEarlyDecisionSchool(schoolId: string): boolean {
-  return EARLY_DECISION_SCHOOLS.includes(publicEarlyDecisionSchoolId(schoolId));
+  return isEarlyRoundSchool(publicEarlyDecisionSchoolId(schoolId));
 }
 
+/** 410 check for both /early-decision and /early-action URLs. */
 export function isEarlyDecisionGone(pathname: string): boolean {
   return EARLY_DECISION_GONE_PATHS.includes(pathname.replace(/\/$/, ""));
 }
@@ -46,38 +51,33 @@ export type EarlyDecisionPageDecision =
   | { kind: "serve-degraded"; reason: string }
   | { kind: "not-found"; reason: string };
 
-export function earlyDecisionPageDecision(
-  schoolId: string,
-  history: AcceptanceHistory,
-): EarlyDecisionPageDecision {
+/** PRD 042: served for every school in the store; no CDS history is required. */
+export function earlyDecisionPageDecision(schoolId: string): EarlyDecisionPageDecision {
   if (!isEarlyDecisionSchool(schoolId)) {
-    return { kind: "not-found", reason: "not on the early-decision allowlist" };
+    return { kind: "not-found", reason: "not in data/early-rounds" };
   }
-  const eligibility = edEligibility(history);
-  if (eligibility.eligible) return { kind: "serve" };
-  if (EARLY_DECISION_SUBMITTED_PATHS.includes(earlyDecisionPath(schoolId))) {
-    return { kind: "serve-degraded", reason: eligibility.reason };
-  }
-  return { kind: "not-found", reason: eligibility.reason };
+  return { kind: "serve" };
 }
 
 export function earlyDecisionRobots(indexable: boolean = EARLY_DECISION_INDEXABLE) {
   return { index: indexable, follow: true };
 }
 
+/** Sitemap entries straight from the store: no database reads. */
 export function earlyDecisionSitemapEntries(
-  servedSchoolIds: string[],
+  schoolIds: readonly string[] = [...EARLY_DECISION_SCHOOLS, ...EARLY_ACTION_SCHOOLS],
   indexable: boolean = EARLY_DECISION_INDEXABLE,
 ): MetadataRoute.Sitemap {
   if (!indexable) return [];
-  return servedSchoolIds
+  return schoolIds
     .filter((id) => isEarlyDecisionSchool(id))
-    .map((id) => earlyDecisionPath(publicEarlyDecisionSchoolId(id)))
+    .map((id) => earlyRoundPath(publicEarlyDecisionSchoolId(id)))
     .filter((path, index, paths) => paths.indexOf(path) === index)
     .filter((path) => !isEarlyDecisionGone(path))
     .map((path) => ({
       url: `${SITE_URL}${path}`,
-      changeFrequency: "monthly" as const,
-      priority: 0.6,
+      // December decision season: the Class of 2031 boxes change daily.
+      changeFrequency: "daily" as const,
+      priority: 0.7,
     }));
 }

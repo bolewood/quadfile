@@ -582,7 +582,7 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": true,
-        "audit_note": null,
+        "audit_note": "UChicago also runs Early Action, which sits in the non-ED pool.",
         "holdout_reason": null,
         "verified_date": null
       }
@@ -1271,7 +1271,7 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
-        "audit_note": null,
+        "audit_note": "Michigan's binding Early Decision began with applicants for fall 2026, so no Common Data Set year reports it yet.",
         "holdout_reason": null,
         "verified_date": null
       }
@@ -1801,7 +1801,7 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": true,
-        "audit_note": null,
+        "audit_note": "Northeastern also runs Early Action, so its non-ED pool blends EA and regular applicants.",
         "holdout_reason": null,
         "verified_date": null
       }
@@ -1854,7 +1854,7 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": true,
-        "audit_note": null,
+        "audit_note": "Tulane also runs a large Early Action round, which sits in the non-ED pool.",
         "holdout_reason": null,
         "verified_date": null
       }
@@ -3391,7 +3391,7 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": true,
-        "audit_note": null,
+        "audit_note": "Villanova also runs Early Action, which sits in the non-ED pool.",
         "holdout_reason": null,
         "verified_date": null
       }
