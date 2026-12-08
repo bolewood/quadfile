@@ -91,7 +91,8 @@ export function readC21Note(extract: {
   if (!resolved.template) return null;
   for (const id of noteIds(extract.yearStart)) {
     const text = fieldText(extract.values, id);
-    if (text && !/^\d{1,2}$/.test(text)) return text;
+    // Short stray dividers ("---") are stripped; a long drawn line stays so isOwnEdNote can drop the note.
+    if (text && !/^\d{1,2}$/.test(text)) return text.replace(/(?:^|\s)[-–—_=]{3,7}(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
   }
   return c21MarkdownNote(extract.markdown);
 }

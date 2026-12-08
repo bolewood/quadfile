@@ -126,3 +126,15 @@ describe("layout rules in C21 notes", () => {
     expect(note).not.toMatch(/---/);
   });
 });
+
+describe("short dividers in field notes", () => {
+  it("strips a stray --- from a field note but keeps long rules for the drop check", () => {
+    const base = { schemaVersion: "2024-25", producer: "tier4_docling", yearStart: 2024 };
+    const short = readC21Note({ ...base, values: { "C.2108": { value: "Applicants sign a binding agreement --- and withdraw other applications." } } });
+    expect(short).toBe("Applicants sign a binding agreement and withdraw other applications.");
+    const long = readC21Note({ ...base, values: { "C.2108": { value: `Applicants commit to enroll if ${"-".repeat(20)} which admitted.` } } });
+    expect(long).toContain("-".repeat(20));
+    expect(isOwnEdNote(long)).toBe(false);
+  });
+});
+

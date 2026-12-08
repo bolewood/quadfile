@@ -51,11 +51,13 @@ test.describe("/early-index", () => {
     expect(watchTop).toBeLessThan(844);
   });
 
-  test("starts the ranked table near the top of a desktop screen", async ({ page }) => {
+  test("shows the ranked table's heading in the first desktop screen", async ({ page }) => {
+    // Measured 2026-12-08: heading at 821px, table body at 1,027px on 1440x900.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/early-index");
+    await page.evaluate(() => document.fonts.ready);
     const top = await page.locator("#ranked").evaluate((el) => el.getBoundingClientRect().top);
-    expect(top).toBeLessThan(900 + 200);
+    expect(top).toBeLessThan(900);
   });
 
   test("numbers the row notes and the caveats", async ({ page }) => {
