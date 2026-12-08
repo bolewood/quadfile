@@ -35,7 +35,12 @@ export const ISSUE_651_URL = `${REPO_URL}/issues/651`;
  * The 2026-12-08 audit found the 2026-27 files for Carnegie Mellon,
  * Lafayette and Harvey Mudd are genuine Fall 2026 filings (every page header,
  * C1 and C21 name Fall 2026), so those three carry a verified_date and rank.
- * Any other school's 2026-27 row stays held out until it is checked the same way.
+ *
+ * The gate is per school, not per file: any verified_date also admits every
+ * later year for that school. Schools audited against an older file
+ * (Northeastern, Dartmouth, Barnard, Tulane, Tufts, Davidson) would rank a
+ * new 2026-27 row without a fresh check. A school with no verified_date has
+ * its 2026-27 row held out until someone checks it.
  */
 export const EARLY_INDEX_MAX_YEAR_START = 2025;
 
