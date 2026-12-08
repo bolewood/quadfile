@@ -385,8 +385,8 @@
         "ea_in_non_ed_pool": false,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null,
-        "verified_cds_year": null
+        "verified_date": "2026-12-08",
+        "verified_cds_year": "2025-26"
       }
     },
     {
@@ -880,8 +880,8 @@
         "ea_in_non_ed_pool": false,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null,
-        "verified_cds_year": null
+        "verified_date": "2026-12-08",
+        "verified_cds_year": "2025-26"
       }
     },
     {
@@ -1265,8 +1265,8 @@
         "ea_in_non_ed_pool": false,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null,
-        "verified_cds_year": null
+        "verified_date": "2026-12-08",
+        "verified_cds_year": "2024-25"
       }
     },
     {
@@ -2363,8 +2363,8 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
-        "audit_note": null,
-        "holdout_reason": "Middlebury's C21 early decision admit count excludes February admits while C1 total admits include them, so the figures are not like-for-like.",
+        "audit_note": "September admits only: both overall (C1) and Early Decision (C21) admit counts exclude February admits, while applicant totals include everyone.",
+        "holdout_reason": null,
         "verified_date": "2026-12-08",
         "verified_cds_year": "2025-26"
       }
@@ -2530,8 +2530,8 @@
         "ea_in_non_ed_pool": false,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null,
-        "verified_cds_year": null
+        "verified_date": "2026-12-08",
+        "verified_cds_year": "2024-25"
       }
     },
     {
