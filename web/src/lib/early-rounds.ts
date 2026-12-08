@@ -282,6 +282,32 @@ export function dec2026HasFigures(round: Dec2026Round): boolean {
   return (round.status === "Released" || round.status === "Partial") && roundRate(round) != null;
 }
 
+/**
+ * What a Released or Partial Class of 2031 round has made public: a rate, an
+ * admit count, an applicant count, or any mix. Some schools post only admits
+ * (Johns Hopkins, Penn) or only a rounded rate (Michigan, USC). Null when
+ * nothing is public yet.
+ */
+export type Dec2026Figures = { rate: number | null; admitted: number | null; applications: number | null };
+
+export function dec2026Figures(round: Dec2026Round): Dec2026Figures | null {
+  if (round.status !== "Released" && round.status !== "Partial") return null;
+  const rate = roundRate(round);
+  const admitted = round.admitted || null;
+  const applications = round.applications || null;
+  return rate == null && admitted == null && applications == null ? null : { rate, admitted, applications };
+}
+
+/** The one short figure for a list: "29.6%", "~45.2%", "551 admitted", else the status label. */
+export function dec2026ShortFigure(round: Dec2026Round): string {
+  const figures = dec2026Figures(round);
+  const approx = roundIsApproximate(round) ? "~" : "";
+  if (figures?.rate != null) return `${approx}${(figures.rate * 100).toFixed(1)}%`;
+  if (figures?.admitted != null) return `${approx}${figures.admitted.toLocaleString("en-US")} admitted`;
+  if (figures?.applications != null) return `${approx}${figures.applications.toLocaleString("en-US")} applied`;
+  return dec2026StatusLabel(round);
+}
+
 /** The best single rate for a round: the counts-based rate, else the school's own. */
 export function roundRate(round: { calculated_rate: number | null; published_rate: number | null }): number | null {
   return round.calculated_rate ?? round.published_rate;

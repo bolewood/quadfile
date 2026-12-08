@@ -51,13 +51,28 @@ test.describe("/early-index", () => {
     expect(watchTop).toBeLessThan(844);
   });
 
-  test("shows the ranked table's heading in the first desktop screen", async ({ page }) => {
-    // Measured 2026-12-08: heading at 821px, table body at 1,027px on 1440x900.
+  test("shows the ranked table's heading and controls in the first desktop screen", async ({ page }) => {
+    // Round 2 measured the heading at 821px and the table body at 1,027px on 1440x900,
+    // because .ei-sub (display: block) overrode .ei-sub--inline. Expected dates now sit inline.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/early-index");
     await page.evaluate(() => document.fonts.ready);
-    const top = await page.locator("#ranked").evaluate((el) => el.getBoundingClientRect().top);
-    expect(top).toBeLessThan(900);
+    const displays = await page
+      .locator("#dec-2026-watch ~ .ei-watch .ei-sub--inline")
+      .evaluateAll((els) => els.map((el) => getComputedStyle(el).display));
+    expect(displays.length).toBeGreaterThan(0);
+    expect(new Set(displays)).toEqual(new Set(["inline"]));
+    const box = await page.evaluate(() => {
+      const top = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+      return {
+        heading: top("#ranked")?.top ?? Infinity,
+        toolbar: top(".ei-toolbar")?.bottom ?? Infinity,
+        thead: top(".ei-table thead")?.top ?? Infinity,
+      };
+    });
+    console.log(`early-index 1440x900: heading=${box.heading} toolbarBottom=${box.toolbar} theadTop=${box.thead}`);
+    expect(box.heading).toBeLessThan(900);
+    expect(box.toolbar).toBeLessThanOrEqual(900);
   });
 
   test("numbers the row notes and the caveats", async ({ page }) => {

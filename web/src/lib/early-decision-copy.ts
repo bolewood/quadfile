@@ -12,7 +12,7 @@ import {
   type AcceptanceHistory,
 } from "./acceptance-history";
 import {
-  dec2026HasFigures,
+  dec2026Figures,
   earlyRoundPlanLabel,
   earlyRoundPlanNoun,
   roundIsApproximate,
@@ -192,10 +192,35 @@ function titleCase(text: string): string {
 
 /** This December's figures, when the school has posted counts and a rate. */
 function releasedCounts(record: EarlyRoundSchool): { rate: number; admitted: number; applications: number } | null {
+  const figures = dec2026Figures(record.dec_2026);
+  if (!figures || figures.rate == null || figures.admitted == null || figures.applications == null) return null;
+  return { rate: figures.rate, admitted: figures.admitted, applications: figures.applications };
+}
+
+/**
+ * The Class of 2031 figure as a verb phrase, for whatever the school posted:
+ * "admitted 600 of 3,000 early applicants (20.0%)", "admitted 551 early
+ * applicants but hasn’t said how many applied", "reported an early admit
+ * rate of 16.0%". `applicants` names who applied ("early applicants", "Early
+ * Decision applicants"). Null before any figure is out.
+ */
+function dec2026Phrase(record: EarlyRoundSchool, applicants: string): string | null {
   const round = record.dec_2026;
-  const rate = roundRate(round);
-  if (!dec2026HasFigures(round) || rate == null || !round.admitted || !round.applications) return null;
-  return { rate, admitted: round.admitted, applications: round.applications };
+  const figures = dec2026Figures(round);
+  if (!figures) return null;
+  const about = roundIsApproximate(round) ? "about " : "";
+  const { rate, admitted, applications } = figures;
+  if (admitted != null && applications != null && rate != null) {
+    return about
+      ? `admitted about ${count(admitted)} of ${count(applications)} ${applicants} (roughly ${pct(rate)})`
+      : `admitted ${count(admitted)} of ${count(applications)} ${applicants} (${pct(rate)})`;
+  }
+  if (admitted != null) {
+    const rateNote = rate != null ? ` (${about ? "roughly " : ""}${pct(rate)})` : "";
+    return `admitted ${about}${count(admitted)} ${applicants}${rateNote} but hasn’t said how many applied`;
+  }
+  if (rate != null) return `reported an early admit rate of ${about}${pct(rate)}`;
+  return `received ${about}${count(applications as number)} ${applicants} but hasn’t said how many it admitted`;
 }
 
 export function earlyRoundTitle(
@@ -220,6 +245,11 @@ export function earlyRoundTitle(
       if (!title.endsWith(" by Year")) options.push(title);
     }
   }
+  // An admits-only release has no rate to title, but beats a generic title when there is no CDS rate.
+  const admits = record.dec_2026.status === "Released" && released == null ? dec2026Figures(record.dec_2026)?.admitted : null;
+  if (admits != null) {
+    for (const name of names) options.push(`${name} ${plan}: ${count(admits)} Admitted for Class of 2031`);
+  }
   for (const name of names) options.push(`${name} ${plan} Acceptance Rate`);
   const shortPlan = record.early_plan_code === "REA" || record.early_plan_code === "SCEA" ? record.early_plan_code : plan;
   for (const name of names) options.push(`${name} ${shortPlan} Acceptance Rate`);
@@ -235,15 +265,26 @@ export function earlyRoundDescription(
   const plan = earlyRoundPlanLabel(record);
   const tail = "Class of 2031 status, last December’s figures, and sources.";
   const options: string[] = [];
-  const figures = releasedCounts(record);
+  const figures = dec2026Figures(record.dec_2026);
   if (figures) {
     const scope = roundScope(record.dec_2026);
     const soFar = record.dec_2026.status === "Partial" ? " so far" : "";
-    const approximate = roundIsApproximate(record.dec_2026);
-    const counts = approximate
-      ? `about ${count(figures.admitted)} of ${count(figures.applications)} ${plan} applicants (roughly ${pct(figures.rate)})`
-      : `${count(figures.admitted)} of ${count(figures.applications)} ${plan} applicants (${pct(figures.rate)})`;
-    const core = `${schoolName} admitted ${counts} for the Class of 2031${scope ? `, ${scope.pool} only` : ""}${soFar}.`;
+    const about = roundIsApproximate(record.dec_2026) ? "about " : "";
+    const pool = scope ? `, ${scope.pool} only` : "";
+    const counts = releasedCounts(record);
+    let core: string;
+    if (counts) {
+      const phrase = about
+        ? `about ${count(counts.admitted)} of ${count(counts.applications)} ${plan} applicants (roughly ${pct(counts.rate)})`
+        : `${count(counts.admitted)} of ${count(counts.applications)} ${plan} applicants (${pct(counts.rate)})`;
+      core = `${schoolName} admitted ${phrase} for the Class of 2031${pool}${soFar}.`;
+    } else if (figures.admitted != null) {
+      core = `${schoolName} admitted ${about}${count(figures.admitted)} ${plan} applicants for the Class of 2031${pool}${soFar}, without an applicant total.`;
+    } else if (figures.rate != null) {
+      core = `${possessive(schoolName)} ${plan} admit rate for the Class of 2031 is ${about}${pct(figures.rate)}${pool}${soFar}.`;
+    } else {
+      core = `${schoolName} received ${about}${count(figures.applications as number)} ${plan} applications for the Class of 2031${pool}${soFar}.`;
+    }
     options.push(`${core} Last year’s figures and sources.`, core);
   }
   if (!isEaOnly(record) && history) {
@@ -316,15 +357,13 @@ export function dec2025Sentence(record: EarlyRoundSchool): string | null {
 /** One sentence on this December (Class of 2031). The daily-check note lives in the Class of 2031 card, not here. */
 export function dec2026Sentence(schoolName: string, record: EarlyRoundSchool): string {
   const round = record.dec_2026;
-  const figures = releasedCounts(record);
-  const approximate = roundIsApproximate(round);
-  if (figures) {
-    const counts = approximate
-      ? `about ${count(figures.admitted)} of ${count(figures.applications)} early applicants (roughly ${pct(figures.rate)})`
-      : `${count(figures.admitted)} of ${count(figures.applications)} early applicants (${pct(figures.rate)})`;
+  const phrase = dec2026Phrase(record, "early applicants");
+  if (phrase) {
+    // "hasn’t said ..." already ends the clause, so the pool goes before it.
+    const scoped = phrase.replace(/( but hasn’t said .*)?$/, (tail) => `${scopeClause(round)}${tail}`);
     return round.status === "Partial"
-      ? `So far for the Class of 2031, ${schoolName} has admitted ${counts}${scopeClause(round)}.`
-      : `For the Class of 2031, ${schoolName} admitted ${counts}${scopeClause(round)}.`;
+      ? `So far for the Class of 2031, ${schoolName} has ${scoped}.`
+      : `For the Class of 2031, ${schoolName} ${scoped}.`;
   }
   if (round.status === "Released") return `${schoolName} has released its Class of 2031 early results.`;
   if (round.status === "Partial") return `${schoolName} has released part of its Class of 2031 early results so far.`;
@@ -356,7 +395,8 @@ export function earlyRoundLead(
   const dec26 = dec2026Sentence(schoolName, record);
   // A plan change (new ED round, added EA) makes last December's figure a different round; the New plan box says so.
   const dec25 = record.plan_change_2026_27 ? "" : dec2025Sentence(record) ?? "";
-  const live = releasedCounts(record) != null;
+  // Any Class of 2031 figure (full counts, admits only, or a rate only) is newer than every CDS year.
+  const live = dec2026Figures(record.dec_2026) != null;
   // A pending school's "not yet" sentence only repeats the Class of 2031 card below.
   const dec26Note = record.dec_2026.status === "Pending" && !record.dec_2026.scheduled_or_released ? "" : dec26;
   if (!isEaOnly(record)) {

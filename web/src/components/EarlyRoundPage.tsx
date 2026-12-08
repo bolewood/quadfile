@@ -45,7 +45,7 @@ import {
   EARLY_INDEX_PATH,
   EARLY_ROUNDS_LAST_VERIFIED,
   dec2025StatusLabel,
-  dec2026HasFigures,
+  dec2026Figures,
   dec2026StatusLabel,
   earlyRoundPath,
   earlyRoundPlanBadge,
@@ -234,7 +234,10 @@ function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolN
   const round: Dec2026Round = record.dec_2026;
   const rate = roundRate(round);
   const released = round.status === "Released";
-  const figures = dec2026HasFigures(round) && rate != null;
+  // Anything public: full counts, admits only (Johns Hopkins), or a rate only (Michigan).
+  const figures = dec2026Figures(round) != null;
+  const admitted = round.admitted || null;
+  const applications = round.applications || null;
   const approximate = roundIsApproximate(round);
   const scope = roundScope(round);
   const when = formatIsoDate(round.released_date);
@@ -252,15 +255,22 @@ function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolN
         <div className="er-headline">
           <span className="er-headline__rate er-figure">
             {approximate ? "~" : ""}
-            {pct(rate)}
+            {rate != null ? pct(rate) : count(admitted ?? applications)}
           </span>
-          {round.admitted && round.applications ? (
-            <span className="er-headline__counts er-figure">
-              {approximate ? "about " : ""}
-              {count(round.admitted)} admitted of {approximate ? "about " : ""}
-              {count(round.applications)} applicants{scope ? `, ${scope.pool} only` : ""}
-            </span>
-          ) : null}
+          <span className="er-headline__counts er-figure">
+            {admitted && applications
+              ? `${approximate ? "about " : ""}${count(admitted)} admitted of ${approximate ? "about " : ""}${count(applications)} applicants`
+              : rate == null
+                ? admitted
+                  ? "admitted; no applicant total released"
+                  : "applied; no admit count released"
+                : admitted
+                  ? `${approximate ? "about " : ""}${count(admitted)} admitted; no applicant total released`
+                  : applications
+                    ? `${approximate ? "about " : ""}${count(applications)} applicants; no admit count released`
+                    : "rate published by the school; no counts released"}
+            {scope ? `, ${scope.pool} only` : ""}
+          </span>
         </div>
       ) : null}
       {!released ? (

@@ -4405,7 +4405,6 @@ a.cd-ribbon__source:hover {
 .ei-section--watch { margin-top: 24px; padding-top: 14px; }
 .ei-section--watch > p { margin: 0; }
 .ei-section--ranked { margin-top: 32px; }
-.ei-sub--inline { display: inline; margin: 0 0 0 4px; }
 .ei-cite-wrap { margin-top: 24px; }
 .ei-section h2 {
   font-family: var(--serif);
@@ -4544,6 +4543,8 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   font-size: 12px;
   color: var(--ink-3);
 }
+/* After .ei-sub so the modifier wins at equal specificity. */
+.ei-sub--inline { display: inline; margin: 0 0 0 4px; }
 .ei-index { font-size: 17px; font-weight: 600; color: var(--ink); }
 .ei-tag {
   display: inline-block;

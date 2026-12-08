@@ -136,6 +136,61 @@ describe("PRD 042 early-round copy", () => {
     expect(lead.join(" ")).toContain("fall 2025");
   });
 
+  const releasedWith = (
+    base: EarlyRoundSchool,
+    figures: Pick<EarlyRoundSchool["dec_2026"], "applications" | "admitted" | "calculated_rate" | "published_rate">,
+    status: "Released" | "Partial" = "Released",
+  ): EarlyRoundSchool => ({
+    ...base,
+    dec_2026: {
+      ...base.dec_2026,
+      status,
+      scheduled_or_released: "Released Dec 11, 2026",
+      released_date: "2026-12-11",
+      plan_round: "Early Decision",
+      footnote: null,
+      source_name: "News",
+      source_type: "Newsroom",
+      source_url: "https://news.example.edu/class-of-2031",
+      ...figures,
+    },
+  });
+
+  it("leads with a rate-only Class of 2031 release ahead of CDS history (Michigan, USC)", () => {
+    const school = releasedWith(record("dartmouth"), { applications: null, admitted: null, calculated_rate: null, published_rate: 0.16 });
+    expect(earlyRoundTitle("Dartmouth", school, history)).toBe("Dartmouth Early Decision Rate: 16.0% for Class of 2031");
+    expect(earlyRoundDescription("Dartmouth", school, history)).toMatch(
+      /^Dartmouth’s Early Decision admit rate for the Class of 2031 is 16\.0%\./,
+    );
+    expect(dec2026Sentence("Dartmouth", school)).toBe("For the Class of 2031, Dartmouth reported an early admit rate of 16.0%.");
+    const lead = earlyRoundLead("Dartmouth", school, history);
+    expect(lead[0]).toBe("For the Class of 2031, Dartmouth reported an early admit rate of 16.0%.");
+    expect(lead.join(" ")).toContain("fall 2025");
+    // A rounded rate reads as approximate.
+    const rounded = { ...school, dec_2026: { ...school.dec_2026, footnote: "Approximate rate from the school." } };
+    expect(dec2026Sentence("Dartmouth", rounded)).toBe("For the Class of 2031, Dartmouth reported an early admit rate of about 16.0%.");
+  });
+
+  it("leads with an admits-only Class of 2031 release ahead of CDS history (Johns Hopkins)", () => {
+    const school = releasedWith(record("johns-hopkins"), { applications: null, admitted: 551, calculated_rate: null, published_rate: null });
+    const sentence = "For the Class of 2031, Johns Hopkins admitted 551 early applicants but hasn’t said how many applied.";
+    expect(dec2026Sentence("Johns Hopkins", school)).toBe(sentence);
+    expect(earlyRoundDescription("Johns Hopkins", school, history)).toMatch(
+      /^Johns Hopkins admitted 551 Early Decision applicants for the Class of 2031, without an applicant total\./,
+    );
+    const lead = earlyRoundLead("Johns Hopkins", school, history);
+    expect(lead[0]).toBe(sentence);
+    expect(lead.join(" ")).toContain("fall 2025");
+    // With CDS history the title keeps the CDS rate; without it, the admit count beats a generic title.
+    expect(earlyRoundTitle("Johns Hopkins", school, history)).toMatch(/for Fall 2025$/);
+    expect(earlyRoundTitle("Johns Hopkins", school, null)).toBe("Johns Hopkins Early Decision: 551 Admitted for Class of 2031");
+    const partial = releasedWith(record("johns-hopkins"), { applications: null, admitted: 551, calculated_rate: null, published_rate: null }, "Partial");
+    expect(dec2026Sentence("Johns Hopkins", partial)).toBe(
+      "So far for the Class of 2031, Johns Hopkins has admitted 551 early applicants but hasn’t said how many applied.",
+    );
+    expect(earlyRoundLead("Johns Hopkins", partial, history)[0]).toMatch(/^So far for the Class of 2031/);
+  });
+
   it("keeps the CDS figure first while the school is still pending", () => {
     const school = record("dartmouth");
     expect(earlyRoundTitle("Dartmouth", school, history)).toMatch(/for Fall 2025$/);

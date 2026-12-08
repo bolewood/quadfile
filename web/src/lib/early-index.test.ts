@@ -166,6 +166,39 @@ describe("buildEarlyIndex", () => {
     expect(data.holdouts.map((h) => [h.schoolId, h.reason])).toEqual([["duke", "Missing early decision counts"]]);
   });
 
+  it("names the Common Data Set year a holdout is about, and keeps ranking caveats out of holdout reasons", () => {
+    const data = buildEarlyIndex(
+      [school("duke"), school("uchicago")],
+      [
+        row("duke", "2025-26", { ed_applicants: null, ed_admitted: null }),
+        row("uchicago", "2025-26", { ed_applicants: null, ed_admitted: null }),
+      ],
+      [],
+    );
+    const detail = Object.fromEntries(data.holdouts.map((h) => [h.schoolId, h.detail]));
+    // Duke's page shows fall 2024 figures beside this line, so the line names 2025–26.
+    expect(detail.duke).toBe("Its 2025–26 Common Data Set doesn’t give usable early decision applicant and admit counts.");
+    // UChicago's audit note is a ranking caveat about its EA pool, not why it is held out.
+    expect(detail.uchicago).toBe(
+      "Its 2025–26 Common Data Set doesn’t give usable early decision applicant and admit counts.",
+    );
+    expect(detail.uchicago).not.toMatch(/Early Action/);
+  });
+
+  it("names the year when counts don't add up or the file can't be read", () => {
+    const data = buildEarlyIndex(
+      [school("duke"), school("smith-college")],
+      [
+        row("duke", "2025-26", { ed_applicants: 50, ed_admitted: 60 }),
+        row("smith-college", "2024-25", { data_quality_flag: "low_coverage" }),
+      ],
+      [],
+    );
+    const detail = Object.fromEntries(data.holdouts.map((h) => [h.schoolId, h.detail]));
+    expect(detail.duke).toMatch(/^Its 2025–26 Common Data Set lists early decision counts larger/);
+    expect(detail["smith-college"]).toBe("Its 2024–25 Common Data Set could not be read reliably.");
+  });
+
   it("names the hold-out reason for unreadable files, missing reports and new plans", () => {
     const data = buildEarlyIndex(
       [school("smith-college"), school("colby"), school("umich"), school("florida-state-university")],

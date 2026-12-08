@@ -14,6 +14,8 @@ import {
   allEarlyActionOnlySchools,
   computeEarlyIndexMetrics,
   dec2025StatusLabel,
+  dec2026Figures,
+  dec2026ShortFigure,
   dec2026StatusLabel,
   earlyRoundPath,
   earlyRoundPlanBadge,
@@ -70,6 +72,8 @@ export type ManifestIndexRow = {
 export type Dec2026Summary = {
   status: EarlyRoundSchool["dec_2026"]["status"];
   label: string;
+  /** The short public figure ("29.6%", "551 admitted"), or null before any figure is out. */
+  figure: string | null;
   /** The narrower pool the figures cover ("Georgia residents"), or null for every applicant. */
   pool: string | null;
   approximate: boolean;
@@ -167,6 +171,7 @@ export function dec2026Summary(school: EarlyRoundSchool): Dec2026Summary {
   return {
     status: round.status,
     label: dec2026StatusLabel(round),
+    figure: dec2026Figures(round) ? dec2026ShortFigure(round) : null,
     pool: roundScope(round)?.pool ?? null,
     approximate: roundIsApproximate(round),
     when: round.scheduled_or_released,
@@ -206,11 +211,13 @@ export function checkIndexRow(row: BrowserIndexRow, school: EarlyRoundSchool): R
       skippable: true,
     };
   }
+  // Name the year: a school page shows older CDS figures right beside this line.
+  const year = (row.canonical_year as string).replace("-", "–");
   if (HIDDEN_FLAGS.has(row.data_quality_flag ?? "")) {
     return {
       ok: false,
       reason: "Report couldn't be read",
-      detail: "The newest report could not be read reliably.",
+      detail: `Its ${year} Common Data Set could not be read reliably.`,
       skippable: true,
     };
   }
@@ -218,7 +225,7 @@ export function checkIndexRow(row: BrowserIndexRow, school: EarlyRoundSchool): R
     return {
       ok: false,
       reason: "Missing early decision counts",
-      detail: "The report doesn't give usable early decision applicant and admit counts.",
+      detail: `Its ${year} Common Data Set doesn’t give usable early decision applicant and admit counts.`,
       skippable: false,
     };
   }
@@ -232,7 +239,7 @@ export function checkIndexRow(row: BrowserIndexRow, school: EarlyRoundSchool): R
     return {
       ok: false,
       reason: "Counts don't add up",
-      detail: "Early decision counts are larger than the totals they belong to, so the row is held for a check.",
+      detail: `Its ${year} Common Data Set lists early decision counts larger than the totals they belong to, so the row is held for a check.`,
       skippable: false,
     };
   }
@@ -300,7 +307,8 @@ export function buildEarlyIndex(
           detail: school.index_audit.audit_note ?? newBindingEdDetail(school.ed_first_entry_fall),
         });
       } else {
-        holdouts.push({ ...base, reason: failure.reason, detail: school.index_audit.audit_note ?? failure.detail });
+        // audit_note is a ranking caveat (UChicago's EA pool), not why the school is held out.
+        holdouts.push({ ...base, reason: failure.reason, detail: failure.detail });
       }
       continue;
     }

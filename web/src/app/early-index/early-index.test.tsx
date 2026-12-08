@@ -10,7 +10,7 @@ vi.mock("@/lib/early-index-data", async (importOriginal) => {
 });
 
 import { buildEarlyIndex, type BrowserIndexRow } from "@/lib/early-index-data";
-import { allBindingEdSchools } from "@/lib/early-rounds";
+import { allBindingEdSchools, dec2026ShortFigure, dec2026StatusLabel, getEarlyRoundSchool } from "@/lib/early-rounds";
 import { DATA_LICENSE_LINK_HEADER } from "@/lib/data-license";
 import { EARLY_INDEX_CSV_HEADER } from "@/lib/early-index-csv";
 import { GET } from "./early-index.csv/route";
@@ -115,6 +115,35 @@ describe("/early-index page", () => {
     expect(markup).toMatch(/cover all \d+ colleges with early rounds/);
     expect(markup).toContain("29.6%</span> (Georgia residents only)");
     expect(markup).toContain("~45.2%</span> (in-state applicants only, so far)");
+  });
+
+  it("shows an admits-only Class of 2031 release as its admit count, not a bare status (Johns Hopkins)", async () => {
+    const jhu = getEarlyRoundSchool("johns-hopkins")!;
+    const saved = jhu.dec_2026;
+    jhu.dec_2026 = {
+      ...saved,
+      status: "Released",
+      scheduled_or_released: "Released Dec 11, 2026",
+      released_date: "2026-12-11",
+      admitted: 551,
+      applications: null,
+      calculated_rate: null,
+      published_rate: null,
+      source_url: "https://hub.jhu.edu/class-of-2031",
+    };
+    try {
+      expect(dec2026ShortFigure(jhu.dec_2026)).toBe("551 admitted");
+      // The status chip and CSV status stay a status.
+      expect(dec2026StatusLabel(jhu.dec_2026)).toBe("Released");
+      const markup = renderToStaticMarkup(await EarlyIndexPage());
+      const announced = markup.slice(markup.indexOf("<h3>Announced</h3>"), markup.indexOf("<h3>Expected</h3>"));
+      expect(announced).toContain("Johns Hopkins");
+      expect(announced).toContain("551 admitted");
+    } finally {
+      jhu.dec_2026 = saved;
+    }
+    // A rate-only release shows its rate.
+    expect(dec2026ShortFigure({ ...saved, status: "Released", published_rate: 0.16 })).toBe("16.0%");
   });
 
   it("says so instead of showing an empty table when the read failed", async () => {

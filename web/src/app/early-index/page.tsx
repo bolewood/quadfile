@@ -8,9 +8,8 @@ import { DATA_LICENSE_NAME, DATA_LICENSE_URL } from "@/lib/data-license";
 import {
   EARLY_INDEX_PATH,
   allEarlyRoundSchools,
-  dec2026StatusLabel,
+  dec2026ShortFigure,
   roundIsApproximate,
-  roundRate,
   roundScope,
   type EarlyRoundSchool,
 } from "@/lib/early-rounds";
@@ -44,11 +43,9 @@ function displayDate(iso: string | null): string | null {
     : date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-/** "29.6%", or "~45.2%" when the school's counts are rounded. */
+/** "29.6%", "~45.2%" when the school's counts are rounded, or "551 admitted" when it posted only admits. */
 function watchRate(school: EarlyRoundSchool): string {
-  const rate = roundRate(school.dec_2026);
-  if (rate == null) return dec2026StatusLabel(school.dec_2026);
-  return `${roundIsApproximate(school.dec_2026) ? "~" : ""}${pct(rate)}`;
+  return dec2026ShortFigure(school.dec_2026);
 }
 
 function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
@@ -297,7 +294,7 @@ export default async function EarlyIndexPage() {
                       ) : null}
                     </>
                   ) : (
-                    school.dec2026.label
+                    school.dec2026.figure ?? school.dec2026.label
                   )}
                 </span>
               </div>

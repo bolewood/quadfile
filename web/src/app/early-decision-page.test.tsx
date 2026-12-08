@@ -208,13 +208,66 @@ describe("early-round routes", () => {
         schoolId: "duke",
         name: "Duke",
         reason: "Missing early decision counts",
-        detail: "The report doesn't give usable early decision applicant and admit counts.",
+        detail: "Its 2025–26 Common Data Set doesn’t give usable early decision applicant and admit counts.",
         pagePath: "/schools/duke/early-decision",
       },
     });
     const markup = await html(EarlyDecisionPage(params("duke")));
     expect(markup).toContain("Not on the Early Index yet");
     expect(markup).toContain("/early-index#held-out");
+  });
+
+  it("serves admits-only and rate-only Class of 2031 releases ahead of CDS history", async () => {
+    const { getEarlyRoundSchool } = await import("@/lib/early-rounds");
+    const release = {
+      status: "Released" as const,
+      scheduled_or_released: "Released Dec 11, 2026",
+      released_date: "2026-12-11",
+      footnote: null,
+      source_name: "News",
+      source_type: "Newsroom" as const,
+      source_url: "https://news.example.edu/class-of-2031",
+    };
+    const cases = [
+      {
+        id: "johns-hopkins",
+        name: "Johns Hopkins University",
+        figures: { applications: null, admitted: 551, calculated_rate: null, published_rate: null },
+        lede: "admitted 551 early applicants but hasn’t said how many applied.",
+        headline: ["551</span>", "admitted; no applicant total released"],
+        description: /admitted 551 Early Decision applicants for the Class of 2031/,
+        title: /for Fall 2025$/,
+      },
+      {
+        id: "dartmouth",
+        name: "Dartmouth College",
+        figures: { applications: null, admitted: null, calculated_rate: null, published_rate: 0.16 },
+        lede: "reported an early admit rate of 16.0%.",
+        headline: ["16.0%</span>", "rate published by the school; no counts released"],
+        description: /Early Decision admit rate for the Class of 2031 is 16\.0%/,
+        title: /16\.0% for Class of 2031$/,
+      },
+    ];
+    for (const c of cases) {
+      const store = getEarlyRoundSchool(c.id)!;
+      const saved = store.dec_2026;
+      store.dec_2026 = { ...saved, ...release, ...c.figures };
+      try {
+        mocks.fetchSchoolDocuments.mockResolvedValue(manifest(c.id, c.name, ["2025-26", "2024-25", "2023-24"]));
+        const metadata = await generateMetadata(params(c.id));
+        expect(String(metadata.title), c.id).toMatch(c.title);
+        expect(String(metadata.description), c.id).toMatch(c.description);
+        const markup = await html(EarlyDecisionPage(params(c.id)));
+        const card = markup.slice(markup.indexOf('id="class-of-2031"'));
+        for (const text of c.headline) expect(card, c.id).toContain(text);
+        // The Class of 2031 sentence leads the hero, ahead of the fall 2025 CDS figure.
+        const lede = markup.indexOf(c.lede);
+        expect(lede, c.id).toBeGreaterThan(-1);
+        expect(lede, c.id).toBeLessThan(markup.indexOf("for fall 2025"));
+      } finally {
+        store.dec_2026 = saved;
+      }
+    }
   });
 
   it("tells Northeastern readers its round notified after December last year", async () => {

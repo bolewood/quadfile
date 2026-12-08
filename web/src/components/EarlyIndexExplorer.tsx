@@ -214,6 +214,13 @@ export function EarlyIndexExplorer({ rows }: { rows: EarlyIndexRow[] }) {
                         {`${pct(row.dec2026.rate)} admitted early${row.dec2026.pool ? `, ${row.dec2026.pool} only` : ""}`}
                       </span>
                     </>
+                  ) : row.dec2026.status === "Released" && row.dec2026.figure ? (
+                    <>
+                      Class of 2031 announced{" "}
+                      <span className="ei-sub">
+                        {`${row.dec2026.figure}${row.dec2026.pool ? `, ${row.dec2026.pool} only` : ""}`}
+                      </span>
+                    </>
                   ) : (
                     <span className="ei-sub">{row.dec2026.label}</span>
                   )}
