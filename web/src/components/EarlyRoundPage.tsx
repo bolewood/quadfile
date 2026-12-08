@@ -64,6 +64,7 @@ import {
 import {
   ISSUE_651_URL,
   earlyIndexRowFor,
+  type EarlyIndexEntry,
   type EarlyIndexHoldout,
   type EarlyIndexRow,
 } from "@/lib/early-index-data";
@@ -134,6 +135,25 @@ async function resolveRequest(kind: EarlyRouteKind, requested: string): Promise<
   return canonical;
 }
 
+/**
+ * True when the Early Index holds this school out: by its audit record in git,
+ * or by the Index's own checks. Its old or unconfirmed CDS rate then stays out
+ * of the title, description and structured data; the page body shows it with
+ * that context. A failed Index read (null) is not a holdout.
+ */
+function heldOutOfIndex(record: EarlyRoundSchool, entry: EarlyIndexEntry | null): boolean {
+  return Boolean(record.index_audit.holdout_reason) || entry?.kind === "holdout";
+}
+
+async function indexEntryOrNull(schoolId: string): Promise<EarlyIndexEntry | null> {
+  try {
+    return await earlyIndexRowFor(schoolId);
+  } catch (error) {
+    console.warn(`earlyRoundMetadata(${schoolId}): ${String(error)}`);
+    return null;
+  }
+}
+
 export async function earlyRoundMetadata(kind: EarlyRouteKind, params: Promise<Params>): Promise<Metadata> {
   const { school_id } = await params;
   const schoolId = (await fetchCanonicalSchoolId(school_id)) ?? school_id;
@@ -141,9 +161,14 @@ export async function earlyRoundMetadata(kind: EarlyRouteKind, params: Promise<P
   if (!record || record.route_kind !== kind) {
     return { title: "Page not found", robots: { index: false, follow: true } };
   }
-  const page = await loadPage(schoolId);
+  const [page, indexEntry] = await Promise.all([
+    loadPage(schoolId),
+    kind === "early-decision" ? indexEntryOrNull(schoolId) : Promise.resolve(null),
+  ]);
   if (!page) return { title: "Page not found", robots: { index: false, follow: true } };
-  const history = kind === "early-action" ? null : page.data?.history ?? null;
+  // A Class of 2031 release still leads a held-out school's title.
+  const heldOut = heldOutOfIndex(record, indexEntry);
+  const history = kind === "early-action" || heldOut ? null : page.data?.history ?? null;
   const path = earlyRoundPath(schoolId);
   const title = earlyRoundTitle(page.schoolName, record, history);
   const description = earlyRoundDescription(page.schoolName, record, history);
@@ -568,7 +593,8 @@ export async function EarlyRoundRoute({ kind, params }: { kind: EarlyRouteKind; 
   const related = relatedLinks(schoolName, latestYear);
   const accentReadable = headerAccentReadable(deriveInks(brandColors));
   const crumb = earlyRoundCrumb(record);
-  const title = earlyRoundTitle(schoolName, record, eaOnly ? null : history);
+  const heldOut = heldOutOfIndex(record, indexEntry);
+  const title = earlyRoundTitle(schoolName, record, eaOnly || heldOut ? null : history);
   const acceptanceServed = history ? acceptancePageDecision(schoolId, history).kind !== "not-found" : false;
   const hasEdHistory = history ? buildEdHistory(history).years.length > 0 : false;
   const gpaServed = data ? gpaPageDecision(schoolId, data.gpa).kind !== "not-found" : false;

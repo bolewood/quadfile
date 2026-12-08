@@ -21,6 +21,15 @@ describe("saneEdCounts", () => {
     expect(saneEdCounts(400, 200, 150)).toBeNull();
     expect(saneEdCounts(400, 200, 250)).toEqual({ applied: 400, admitted: 200, rate: 0.5 });
   });
+
+  it("drops closing and notification date parts read as counts (1/1, 11/1, 12/15)", () => {
+    expect(saneEdCounts(1, 1)).toBeNull();
+    expect(saneEdCounts(11, 1)).toBeNull();
+    expect(saneEdCounts(12, 15)).toBeNull();
+    expect(saneEdCounts(9, 9)).toBeNull();
+    // A small but real round still reads.
+    expect(saneEdCounts(14, 6)).toEqual({ applied: 14, admitted: 6, rate: 6 / 14 });
+  });
 });
 
 describe("readC21Counts", () => {
@@ -57,6 +66,29 @@ describe("readC21Counts", () => {
       yearStart: 2023,
     });
     expect(counts).toEqual({ applied: 980, admitted: 410, rate: 410 / 980 });
+  });
+
+  it("reads an older report indexed with the 2025-26 schema at C.2110 / C.2111 (NYU 2019-20)", () => {
+    // NYU 2019-20, tier4_docling 0.3.49 with schema_version 2025-26: C.2106 / C.2107
+    // are the Nov 1 / Jan 1 closing-date parts, the counts sit at C.2110 / C.2111.
+    const counts = readC21Counts({
+      values: vals({ "C.2106": 1, "C.2107": 1, "C.2108": 2, "C.2109": 15, "C.2110": 13842, "C.2111": 3846 }),
+      schemaVersion: "2025-26",
+      producer: "tier4_docling",
+      yearStart: 2019,
+    });
+    expect(counts).toEqual({ applied: 13842, admitted: 3846, rate: 3846 / 13842 });
+  });
+
+  it("never reads C.2106 / C.2107 as counts on a 2025-26-indexed extract, whatever the report year", () => {
+    expect(
+      readC21Counts({
+        values: vals({ "C.2106": 980, "C.2107": 410 }),
+        schemaVersion: "2025-26",
+        producer: "tier4_docling",
+        yearStart: 2021,
+      }),
+    ).toBeNull();
   });
 
   it("does not treat 2025-26 date parts as early-decision counts", () => {

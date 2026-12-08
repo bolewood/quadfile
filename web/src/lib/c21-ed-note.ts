@@ -5,9 +5,24 @@
 import { c1TemplateForArtifact, fieldText } from "./c1-headline-totals";
 import type { FieldValue } from "./types";
 
-function noteIds(yearStart: number | null | undefined): string[] {
+/**
+ * True when the extract's own ids follow the 2025-26 numbering. The cleaner
+ * records the schema it indexed with, and an older report read with the
+ * 2025-26 map (NYU 2019-20) carries 2025-26 ids whatever its year.
+ */
+export function usesC21Ids2025(
+  yearStart: number | null | undefined,
+  schemaVersion: string | null | undefined,
+): boolean {
+  const match = /^(\d{4})-\d{2}$/.exec(schemaVersion ?? "");
+  const schemaStart = match ? Number(match[1]) : null;
+  if (schemaStart != null) return schemaStart >= 2025;
+  return yearStart != null && yearStart >= 2025;
+}
+
+function noteIds(yearStart: number | null | undefined, schemaVersion: string | null | undefined): string[] {
   // 2025-26 moved the note to C.2112; C.2108 is a notification-date month.
-  if (yearStart != null && yearStart >= 2025) return ["C.2112"];
+  if (usesC21Ids2025(yearStart, schemaVersion)) return ["C.2112"];
   return ["C.2108", "C.2112"];
 }
 
@@ -89,7 +104,7 @@ export function readC21Note(extract: {
     yearStart: extract.yearStart,
   });
   if (!resolved.template) return null;
-  for (const id of noteIds(extract.yearStart)) {
+  for (const id of noteIds(extract.yearStart, extract.schemaVersion)) {
     const text = fieldText(extract.values, id);
     // Short stray dividers ("---") are stripped; a long drawn line stays so isOwnEdNote can drop the note.
     if (text && !/^\d{1,2}$/.test(text)) return text.replace(/(?:^|\s)[-–—_=]{3,7}(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();

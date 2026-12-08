@@ -202,6 +202,37 @@ describe("PRD 042 early-round copy", () => {
     expect(dec2026ShortFigure(school.dec_2026)).toBe("7,800 applied");
   });
 
+  it("titles a held-out binding-ED school plainly: the page passes no CDS history (Duke, NYU, Holy Cross)", () => {
+    // EarlyRoundPage's metadata passes null history for a school held out of the Early Index.
+    for (const [id, name] of [["duke", "Duke"], ["nyu", "NYU"], ["college-of-the-holy-cross", "Holy Cross"]] as const) {
+      const school = record(id);
+      expect(school.dec_2026.status, id).not.toBe("Released");
+      const title = earlyRoundTitle(name, school, null);
+      const description = earlyRoundDescription(name, school, null);
+      expect(title, id).toBe(`${name} Early Decision Acceptance Rate`);
+      expect(description, id).toBe(`${name} Early Decision acceptance rate: Class of 2031 status, last December’s figures, and sources.`);
+      for (const text of [title, description]) expect(text, id).not.toMatch(/%|Fall 20\d\d|fall 20\d\d/);
+    }
+  });
+
+  it("titles a held-out school's released Class of 2031 figure even without CDS history", () => {
+    const school = released(record("duke"));
+    expect(earlyRoundTitle("Duke", school, null)).toBe("Duke Early Decision Rate: 20.0% for Class of 2031");
+    expect(earlyRoundDescription("Duke", school, null)).toMatch(
+      /^Duke admitted 600 of 3,000 Early Decision applicants \(20\.0%\) for the Class of 2031\./,
+    );
+  });
+
+  it("titles a ranked binding-ED school with its CDS rate (Dartmouth, Cornell, Penn, Middlebury)", () => {
+    for (const [id, name] of [["dartmouth", "Dartmouth"], ["cornell", "Cornell"], ["upenn", "Penn"], ["middlebury-college", "Middlebury"]] as const) {
+      const school = record(id);
+      expect(earlyRoundTitle(name, school, history), id).toBe(`${name} Early Decision Rate: 14.9% for Fall 2025`);
+      expect(earlyRoundDescription(name, school, history), id).toMatch(
+        new RegExp(`^${name} admitted 14\\.9% of early-decision applicants for fall 2025\\.`),
+      );
+    }
+  });
+
   it("keeps the CDS figure first while the school is still pending", () => {
     const school = record("dartmouth");
     expect(earlyRoundTitle("Dartmouth", school, history)).toMatch(/for Fall 2025$/);

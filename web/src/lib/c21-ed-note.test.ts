@@ -71,6 +71,21 @@ describe("readC21Note", () => {
     ).toBe("Two rounds: ED I in November and ED II in January.");
   });
 
+  it("reads an older report indexed with the 2025-26 schema at C.2112 only", () => {
+    // NYU 2019-20 was read with the 2025-26 map: C.2108 is a notification month.
+    expect(
+      readC21Note({
+        values: vals({
+          "C.2108": "Notification arrives by mid-December for the first round of applicants.",
+          "C.2112": "Two rounds: ED I in November and ED II in January.",
+        }),
+        schemaVersion: "2025-26",
+        producer: "tier4_docling",
+        yearStart: 2019,
+      }),
+    ).toBe("Two rounds: ED I in November and ED II in January.");
+  });
+
   it("recovers a note from markdown when the field is empty", () => {
     expect(
       readC21Note({

@@ -203,12 +203,14 @@ def test_pdf_audit_verdicts_2026_12_08():
     audited = {
         "northeastern", "dartmouth", "barnard", "tulane-university", "tufts", "davidson-college",
         "carnegie-mellon", "lafayette-college", "harvey-mudd", "middlebury-college",
+        "upenn", "smith-college", "cornell", "uva",
     }
     for sid in audited:
         assert school(STORE, sid)["index_audit"]["verified_date"] == "2026-12-08", sid
     years = {sid: school(STORE, sid)["index_audit"]["verified_cds_year"] for sid in audited}
     assert years == {
-        "northeastern": "2024-25",
+        "northeastern": "2024-25", "smith-college": "2024-25", "uva": "2024-25",
+        "upenn": "2025-26", "cornell": "2025-26",
         "dartmouth": "2025-26", "barnard": "2025-26", "tulane-university": "2025-26", "tufts": "2025-26",
         "davidson-college": "2025-26", "middlebury-college": "2025-26",
         "carnegie-mellon": "2026-27", "lafayette-college": "2026-27", "harvey-mudd": "2026-27",
@@ -216,9 +218,10 @@ def test_pdf_audit_verdicts_2026_12_08():
     for s in STORE["schools"]:
         if s["school_id"] not in audited:
             assert s["index_audit"]["verified_cds_year"] is None, s["school_id"]
-    for sid in ("carnegie-mellon", "lafayette-college", "harvey-mudd", "northeastern"):
+    for sid in audited:
         assert school(STORE, sid)["index_audit"]["holdout_reason"] is None, sid
-    assert school(STORE, "middlebury-college")["index_audit"]["holdout_reason"]
+    # Middlebury ranks: C1 and C21 admits are both September-only, so the ratio is like-for-like.
+    assert school(STORE, "middlebury-college")["index_audit"]["audit_note"].startswith("September admits only:")
     for sid in ("northeastern", "tulane-university"):
         assert school(STORE, sid)["index_audit"]["ea_in_non_ed_pool"] is True, sid
 

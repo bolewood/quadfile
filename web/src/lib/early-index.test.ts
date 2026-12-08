@@ -117,14 +117,15 @@ describe("buildEarlyIndex", () => {
     for (const text of Object.values(detail)) expect(text).not.toMatch(/this cycle/);
   });
 
-  it("applies the 2026-12-08 source-file audit: verified 2026-27 files rank, Middlebury is held out", () => {
+  it("applies the 2026-12-08 source-file audit: verified 2026-27 files rank, Middlebury ranks with its September-only note", () => {
     const data = buildEarlyIndex(
       [school("carnegie-mellon"), school("lafayette-college"), school("harvey-mudd"), school("middlebury-college")],
       [
         row("carnegie-mellon", "2026-27", { applied: 33083, admitted: 4071, ed_applicants: 2422, ed_admitted: 559 }),
         row("lafayette-college", "2026-27", { applied: 10909, admitted: 3542, ed_applicants: 1140, ed_admitted: 323 }),
         row("harvey-mudd", "2026-27", { applied: 4971, admitted: 654, ed_applicants: 616, ed_admitted: 110 }),
-        row("middlebury-college", "2025-26"),
+        // Middlebury 2025-26 PDF: C1 and C21 admits both exclude February admits.
+        row("middlebury-college", "2025-26", { applied: 11831, admitted: 1511, ed_applicants: 1179, ed_admitted: 460 }),
       ],
       [],
     );
@@ -132,8 +133,23 @@ describe("buildEarlyIndex", () => {
       "carnegie-mellon": ["2026-27", "2.01"],
       "lafayette-college": ["2026-27", "0.86"],
       "harvey-mudd": ["2026-27", "1.43"], // (110/616) ÷ (544/4,355) = 1.4296; the audit summary rounded to 1.44,
+      "middlebury-college": ["2025-26", "3.95"], // (460/1,179) ÷ (1,051/10,652)
     });
-    expect(data.holdouts.map((h) => [h.schoolId, h.reason])).toEqual([["middlebury-college", "Held for a source check"]]);
+    expect(data.holdouts).toEqual([]);
+    const middlebury = data.rows.find((r) => r.schoolId === "middlebury-college");
+    expect(middlebury?.auditNote).toMatch(/^September admits only: both overall \(C1\) and Early Decision \(C21\) admit counts exclude February admits/);
+  });
+
+  it("holds out a school whose audit record names a reason, before reading its rows", () => {
+    const held = {
+      ...school("middlebury-college"),
+      index_audit: { ...school("middlebury-college").index_audit, holdout_reason: "Admit counts are being checked against the original file." },
+    };
+    const data = buildEarlyIndex([held], [row("middlebury-college", "2025-26")], []);
+    expect(data.rows).toEqual([]);
+    expect(data.holdouts.map((h) => [h.schoolId, h.reason, h.detail])).toEqual([
+      ["middlebury-college", "Held for a source check", "Admit counts are being checked against the original file."],
+    ]);
   });
 
   it("carries audit notes onto ranked rows and numbers them in rank order", () => {

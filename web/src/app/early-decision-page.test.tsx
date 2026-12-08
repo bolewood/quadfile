@@ -217,6 +217,125 @@ describe("early-round routes", () => {
     expect(markup).toContain("/early-index#held-out");
   });
 
+  describe("titles for held-out schools", () => {
+    const dukeHoldout = {
+      kind: "holdout",
+      holdout: {
+        schoolId: "duke",
+        name: "Duke",
+        reason: "Missing early decision counts",
+        detail: "Its 2025–26 Common Data Set doesn’t give usable early decision applicant and admit counts.",
+        pagePath: "/schools/duke/early-decision",
+      },
+    };
+    const ranked = (schoolId: string) => ({
+      kind: "ranked",
+      total: 39,
+      row: {
+        rank: 2,
+        schoolId,
+        earlyIndex: 5.73,
+        edRate: 768 / 3552,
+        nonEdRate: 931 / 24678,
+        edShare: 768 / 1699,
+        applied: 28230,
+        admitted: 1699,
+        edApplicants: 3552,
+        edAdmitted: 768,
+        cdsYear: "2025-26",
+        auditNote: null,
+      },
+    });
+
+    it("leaves the old CDS rate out of a held-out school's title and description, but not its page", async () => {
+      mocks.earlyIndexRowFor.mockResolvedValue(dukeHoldout);
+      mocks.fetchSchoolDocuments.mockResolvedValue(manifest("duke", "Duke University", ["2024-25", "2023-24"]));
+      const metadata = await generateMetadata(params("duke"));
+      expect(metadata.title).toBe("Duke University Early Decision Acceptance Rate");
+      expect(metadata.description).toBe(
+        "Duke University Early Decision acceptance rate: Class of 2031 status, last December’s figures, and sources.",
+      );
+      expect(metadata.openGraph).toMatchObject({ title: metadata.title, description: metadata.description });
+      // The page body keeps the multi-year history beside the holdout line.
+      const markup = await html(EarlyDecisionPage(params("duke")));
+      expect(markup).toContain("for fall 2024");
+      expect(markup).toContain("Not on the Early Index yet");
+      expect(markup).toContain('"@type":"WebPage","name":"Duke University Early Decision Acceptance Rate"');
+    });
+
+    it("titles a held-out school's released Class of 2031 figure", async () => {
+      const { getEarlyRoundSchool } = await import("@/lib/early-rounds");
+      const store = getEarlyRoundSchool("duke")!;
+      const saved = store.dec_2026;
+      store.dec_2026 = {
+        ...saved,
+        status: "Released",
+        scheduled_or_released: "Released Dec 11, 2026",
+        released_date: "2026-12-11",
+        plan_round: "Early Decision",
+        applications: 3000,
+        admitted: 600,
+        calculated_rate: 0.2,
+        published_rate: null,
+        footnote: null,
+        source_name: "News",
+        source_type: "Newsroom",
+        source_url: "https://news.example.edu/class-of-2031",
+      };
+      try {
+        mocks.earlyIndexRowFor.mockResolvedValue(dukeHoldout);
+        mocks.fetchSchoolDocuments.mockResolvedValue(manifest("duke", "Duke University", ["2024-25", "2023-24"]));
+        const metadata = await generateMetadata(params("duke"));
+        expect(metadata.title).toBe("Duke University Early Decision Rate: 20.0% for Class of 2031");
+        expect(String(metadata.description)).toMatch(
+          /^Duke University admitted 600 of 3,000 Early Decision applicants \(20\.0%\) for the Class of 2031\./,
+        );
+      } finally {
+        store.dec_2026 = saved;
+      }
+    });
+
+    it("holds the title plain from the audit record alone, with no Index read", async () => {
+      const { getEarlyRoundSchool } = await import("@/lib/early-rounds");
+      const store = getEarlyRoundSchool("middlebury-college")!;
+      const saved = store.index_audit;
+      store.index_audit = { ...saved, holdout_reason: "Admit counts are being checked against the original file." };
+      try {
+        mocks.earlyIndexRowFor.mockResolvedValue(null);
+        mocks.fetchSchoolDocuments.mockResolvedValue(
+          manifest("middlebury-college", "Middlebury College", ["2025-26", "2024-25", "2023-24"]),
+        );
+        const metadata = await generateMetadata(params("middlebury-college"));
+        expect(metadata.title).toBe("Middlebury College Early Decision Acceptance Rate");
+      } finally {
+        store.index_audit = saved;
+      }
+    });
+
+    it("keeps the CDS rate in a ranked school's title and description (Dartmouth, Cornell, Penn, Middlebury)", async () => {
+      for (const [id, name] of [
+        ["dartmouth", "Dartmouth College"],
+        ["cornell", "Cornell University"],
+        ["upenn", "University of Pennsylvania"],
+        ["middlebury-college", "Middlebury College"],
+      ] as const) {
+        mocks.earlyIndexRowFor.mockResolvedValue(ranked(id));
+        mocks.fetchSchoolDocuments.mockResolvedValue(manifest(id, name, ["2025-26", "2024-25", "2023-24"]));
+        const metadata = await generateMetadata(params(id));
+        // A long official name falls back to the short one to fit; the rate stays.
+        expect(String(metadata.title), id).toMatch(/ Early Decision Rate: 20\.0% for Fall 2025$/);
+        expect(String(metadata.description), id).toMatch(/ admitted 20\.0% of early-decision applicants for fall 2025\./);
+      }
+    });
+
+    it("keeps the CDS rate when the Index read throws", async () => {
+      mocks.earlyIndexRowFor.mockRejectedValue(new Error("statement timeout"));
+      mocks.fetchSchoolDocuments.mockResolvedValue(manifest("dartmouth", "Dartmouth College", ["2025-26", "2024-25"]));
+      const metadata = await generateMetadata(params("dartmouth"));
+      expect(metadata.title).toBe("Dartmouth College Early Decision Rate: 20.0% for Fall 2025");
+    });
+  });
+
   it("serves admits-only and rate-only Class of 2031 releases ahead of CDS history", async () => {
     const { getEarlyRoundSchool } = await import("@/lib/early-rounds");
     const release = {
