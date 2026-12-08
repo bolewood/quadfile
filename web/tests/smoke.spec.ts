@@ -137,7 +137,7 @@ test.describe("Data quality gate (matches the build)", () => {
     await expect(header.getByRole("link", { name: "Coverage by school" })).toBeVisible();
     await expect(header.getByRole("link", { name: "Data quality" })).toHaveCount(launched ? 1 : 0);
     await expect(page.getByRole("button", { name: /\(CSV\)/ })).toHaveCount(launched ? 2 : 0);
-    // The More menu is a closed <details>, so its links are in the markup but not in the accessibility tree.
+    // The More menu is a closed native popover, so its links are in the markup but hidden from the accessibility tree.
     const labels = (await page.locator('nav a[href="/coverage"], footer a[href="/coverage"]').allTextContents())
       .map((t) => t.trim())
       .filter((t) => !t.startsWith("Coverage by"));

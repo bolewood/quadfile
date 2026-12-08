@@ -11,6 +11,7 @@
     "test:smoke": "playwright test"
   },
   "dependencies": {
+    "@oddbird/popover-polyfill": "^0.7.3",
     "@sentry/nextjs": "^11.6.0",
     "@supabase/supabase-js": "^2.103.3",
     "@tanstack/react-virtual": "^3.13.24",
