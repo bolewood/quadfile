@@ -19,6 +19,9 @@ from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import urlparse
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.common.site import API_ORIGIN  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 DATA = REPO / "data" / "early-rounds" / "schools.json"
 SCHEMA = REPO / "data" / "early-rounds" / "schema" / "early-rounds.schema.json"
@@ -26,7 +29,8 @@ WEB_COPY = REPO / "web" / "src" / "data" / "early-rounds.json"
 # PRD 042 trend chart: the hand-checked 2019-20 baseline, synced the same way.
 BASELINE = REPO / "data" / "early-rounds" / "baseline-2019-20.json"
 BASELINE_WEB_COPY = REPO / "web" / "src" / "data" / "early-index-baseline-2019-20.json"
-ARCHIVE_PREFIX = "https://api.quadfile.org/storage/v1/object/public/sources/"
+# Quadfile's stored copy of a source file, as shown to readers.
+ARCHIVE_PREFIX = f"{API_ORIGIN}/storage/v1/object/public/sources/"
 PLAN_TYPES = {"ED I only", "ED I+II", "ED+EA", "ED I+II+EA"}
 ALIASES = REPO / "web" / "src" / "data" / "searchable-slug-aliases.json"
 

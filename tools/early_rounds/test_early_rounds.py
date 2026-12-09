@@ -463,7 +463,7 @@ def test_baseline_2019_20_rejects_counts_that_do_not_fit() -> None:
     good = {
         "school_id": "rice", "status": "reported", "status_note": None, "document_id": "d",
         "source_url": "https://example.edu/cds.pdf",
-        "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/s/2019-20/x.pdf",
+        "archive_url": v.ARCHIVE_PREFIX + "s/2019-20/x.pdf",
         "plan_type": "ED I only", "plan_evidence": "x",
         "c1": {"applied": 27087, "admitted": 2361, "enrolled": 964, "page": 6},
         "c21": {"ed_applicants": 2628, "ed_admitted": 408, "page": 12},
