@@ -1,33 +1,30 @@
 import { TrackedLink } from "@/components/TrackedLink";
 
-const OFRECORD_URL =
-  "https://ofrecordhq.com/?utm_source=quadfile&utm_medium=school_page&utm_campaign=ir_callout";
+const OFRECORD_URL = "https://ofrecordhq.com/?ref=quadfile";
+
+export type OfRecordCalloutSurface = "school_year" | "coverage" | "about_cds" | "about";
 
 export function OfRecordIrCallout({
+  surface,
   schoolId,
-  schoolName,
-  hasCds,
 }: {
-  schoolId: string;
-  schoolName: string;
-  hasCds: boolean;
+  surface: OfRecordCalloutSurface;
+  schoolId?: string;
 }) {
-  const lead = hasCds
-    ? "Check your Common Data Set workbook for formula or accessibility issues, or publish a WCAG 2.2 AA web edition and tagged PDF/UA-1 with"
-    : "Preparing a Common Data Set Excel workbook? Check it for formula or accessibility issues and publish a WCAG 2.2 AA web edition with";
   return (
-    <p className="my-6 border-t border-[var(--rule)] pt-4 text-sm text-[var(--ink-2)]">
-      {`With ${schoolName}’s institutional research office? ${lead}`}{" "}
+    <p className="my-6 border-t border-[var(--rule)] pt-4 text-sm text-[var(--ink-3)]">
+      For institutional research offices: Bolewood Group, LLC also builds{" "}
       <TrackedLink
         external
         href={OFRECORD_URL}
-        rel="noopener noreferrer"
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        className="underline"
         analyticsEvent="ofrecord_ir_callout_clicked"
-        analyticsProperties={{ school_id: schoolId, has_cds: hasCds }}
+        analyticsProperties={schoolId ? { surface, school_id: schoolId } : { surface }}
       >
         OfRecord
-      </TrackedLink>
-      {" (a free workbook checker and paid institutional publishing service from Bolewood Group, LLC, kept separate from Quadfile’s public archive)."}
+      </TrackedLink>{", a separate tool for checking Common Data Set workbooks and publishing accessible web and PDF editions (free workbook check; paid publishing). It is kept separate from Quadfile’s public archive."}
     </p>
   );
 }

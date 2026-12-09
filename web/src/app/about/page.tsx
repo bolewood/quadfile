@@ -1,3 +1,4 @@
+import { OfRecordIrCallout } from "@/components/OfRecordIrCallout";
 import { REPO_URL } from "@/lib/repo";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -157,6 +158,7 @@ export default function AboutPage() {
             </a>
           </li>
         </ul>
+        <OfRecordIrCallout surface="about" />
       </div>
     </div>
   );

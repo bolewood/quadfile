@@ -1,3 +1,4 @@
+import { OfRecordIrCallout } from "@/components/OfRecordIrCallout";
 import { REPO_URL } from "@/lib/repo";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -115,6 +116,7 @@ export default function CommonDataSetPage() {
         run on different calendars and definitions, and we keep each source
         clearly labeled.
       </p>
+      <OfRecordIrCallout surface="about_cds" />
     </SourceStoryLayout>
   );
 }

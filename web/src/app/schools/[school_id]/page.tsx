@@ -36,7 +36,6 @@ import { WhatChangedCard } from "@/components/WhatChangedCard";
 import { SchoolDocumentsLedger } from "@/components/SchoolDocumentsLedger";
 import { ScorecardVintageNote } from "@/components/ScorecardVintageNote";
 import { Sparkline } from "@/components/Sparkline";
-import { OfRecordIrCallout } from "@/components/OfRecordIrCallout";
 import { MetricBand } from "@/components/MetricBand";
 import { TrendCharts } from "@/components/TrendCharts";
 import {
@@ -664,7 +663,6 @@ export default async function SchoolDetailPage({ params }: {
           Found a problem? Send feedback
         </CommunityLink>
       </p>
-      <OfRecordIrCallout schoolId={school_id} schoolName={name} hasCds />
       {scorecard && (
         <div style={{ marginTop: 24 }}>
           <ScorecardVintageNote scorecard={scorecard} />
@@ -901,7 +899,6 @@ async function DirectoryOnlySchoolPage({
           Found a problem? Send feedback
         </CommunityLink>
       </p>
-      <OfRecordIrCallout schoolId={school_id} schoolName={coverage.school_name} hasCds={false} />
     </div>
   );
 }

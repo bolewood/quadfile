@@ -1,3 +1,4 @@
+import { OfRecordIrCallout } from "@/components/OfRecordIrCallout";
 import { DATA_ATTRIBUTION, DATA_LICENSE_URL } from "@/lib/data-license";
 import { CommunityLink } from "@/components/CommunityInvitation";
 import type { Metadata } from "next";
@@ -329,6 +330,7 @@ export default async function SchoolYearPage({ params }: {
           Found a problem? Send feedback
         </CommunityLink>
       </p>
+      <OfRecordIrCallout surface="school_year" schoolId={school_id} />
     </div>
   );
 }

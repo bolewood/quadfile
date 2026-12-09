@@ -1,3 +1,4 @@
+import { OfRecordIrCallout } from "@/components/OfRecordIrCallout";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -127,6 +128,7 @@ export default async function CoveragePage() {
           </p>
         </div>
       </section>
+      <OfRecordIrCallout surface="coverage" />
     </div>
   );
 }
