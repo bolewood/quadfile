@@ -101,9 +101,13 @@ jobs:
       - name: Check runtime code does not name the custom API host
         run: python tools/ops/check_runtime_api_host.py && python -m unittest tools.ops.test_check_runtime_api_host
       # The Tier 2 suite renders PDF pages and takes far longer than every
-      # other step combined. On pull requests and branch pushes it runs only
-      # when something it depends on changed. Pushes to main and manual
-      # dispatches always run it.
+      # other step combined. It runs only when a file the suite reads changed:
+      # its own folder, the two shared modules its tests import
+      # (b1_derive_totals, overlay_serving), schemas/, the CI requirements or
+      # this workflow. Changes elsewhere in tools/extraction_worker or
+      # tools/browser_backend do not touch it. Pull requests compare against
+      # their base; pushes (main included) against the previous head. Manual
+      # dispatches always run it, and any unreadable comparison fails open.
       - name: Decide whether the Tier 2 suite is needed
         id: tier2
         env:
@@ -111,17 +115,18 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          BASE_REF: ${{ github.event.pull_request.base.sha || 'main' }}
+          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before || 'main' }}
         run: |
           set -euo pipefail
           run=true
           reason="always on ${EVENT_NAME}"
-          if [ "${EVENT_NAME}" = "pull_request" ] || { [ "${EVENT_NAME}" = "push" ] && [ "${REF_NAME}" != "main" ]; }; then
+          if { [ "${EVENT_NAME}" = "pull_request" ] || [ "${EVENT_NAME}" = "push" ]; } \
+            && ! printf '%s' "${BASE_REF}" | grep -Eq '^0+$'; then
             # Fail open: if the comparison cannot be read, or it is large
             # enough to be truncated (300 files), run the suite.
             if files="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_REF}...${HEAD_SHA}" --jq '.files[].filename')" \
               && [ "$(printf '%s\n' "${files}" | grep -c .)" -lt 300 ]; then
-              if printf '%s\n' "${files}" | grep -Eq '^(tools/tier2_extractor/|tools/browser_backend/|tools/extraction_worker/|tools/schema_builder/|schemas/|tools/ci-requirements\.txt$|\.github/workflows/ci\.yml$)'; then
+              if printf '%s\n' "${files}" | grep -Eq '^(tools/tier2_extractor/|tools/extraction_worker/b1_derive_totals\.py$|tools/browser_backend/overlay_serving\.py$|schemas/|tools/ci-requirements\.txt$|\.github/workflows/ci\.yml$)'; then
                 reason="a dependency of the suite changed"
               else
                 run=false
