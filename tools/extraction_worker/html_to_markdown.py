@@ -18,6 +18,7 @@ a mis-archive.
 from __future__ import annotations
 
 from io import StringIO
+import re
 
 from bs4 import BeautifulSoup
 
@@ -32,7 +33,7 @@ _DROP_TAGS = ("script", "style", "noscript", "svg", "iframe", "head",
 
 def _cell_text(cell) -> str:
     """Collapse a table cell into a single whitespace-normalized string."""
-    return cell.get_text(" ", strip=True)
+    return re.sub(r"\s+", " ", cell.get_text(" ", strip=True)).strip()
 
 
 def _serialize_table(table) -> str:
@@ -120,6 +121,18 @@ def html_to_markdown(html_bytes: bytes) -> str:
         for el in soup.find_all(tag_name):
             el.decompose()
 
+    # Preserve HTML checkbox/radio state so C21/C22 Yes/No forms keep [x]/[ ] marks.
+    for el in soup.find_all("input"):
+        input_type = (el.get("type") or "").strip().lower()
+        if input_type not in ("checkbox", "radio"):
+            continue
+        if el.has_attr("checked"):
+            val = el.get("checked")
+            checked = str(val).strip().lower() not in ("false", "0")
+        else:
+            checked = False
+        el.replace_with(" [x] " if checked else " [ ] ")
+
     # Find the content root. WordPress pages commonly wrap content in
     # <main> or <article>; fall back to <body>.
     root = soup.find("main") or soup.find("article") or soup.body or soup
@@ -128,7 +141,7 @@ def html_to_markdown(html_bytes: bytes) -> str:
     seen: set[int] = set()
 
     def _emit_heading(el) -> None:
-        text = el.get_text(" ", strip=True)
+        text = re.sub(r"\s+", " ", el.get_text(" ", strip=True)).strip()
         if text:
             out.write(f"### {text}\n\n")
 
@@ -136,19 +149,20 @@ def html_to_markdown(html_bytes: bytes) -> str:
         # Question-anchored paragraphs: when the first meaningful child
         # is a <strong>, emit as '**Anchor**' followed by body text. The
         # cleaner's subsection/inline patterns anchor on these.
-        text = el.get_text(" ", strip=True)
+        text = re.sub(r"\s+", " ", el.get_text(" ", strip=True)).strip()
         if not text:
             return
         first_strong = el.find("strong")
         if first_strong is not None and el.find(True).name == "strong":
-            anchor = first_strong.get_text(" ", strip=True)
-            rest = text[len(anchor):].lstrip(" :\u00a0")
-            out.write(f"**{anchor}**")
-            if rest:
-                out.write(f" {rest}")
-            out.write("\n\n")
-        else:
-            out.write(text + "\n\n")
+            anchor = re.sub(r"\s+", " ", first_strong.get_text(" ", strip=True)).strip()
+            if anchor and text.startswith(anchor):
+                rest = text[len(anchor):].lstrip(" :\u00a0")
+                out.write(f"**{anchor}**")
+                if rest:
+                    out.write(f" {rest}")
+                out.write("\n\n")
+                return
+        out.write(text + "\n\n")
 
     def _emit_table(el) -> None:
         md = _serialize_table(el)
@@ -164,9 +178,11 @@ def html_to_markdown(html_bytes: bytes) -> str:
             cid = id(child)
             if cid in seen:
                 continue
-            # For tables, mark all descendants as seen so their inner
-            # <p> tags don't get emitted separately.
+            # Descend through outer wrapper/layout tables so inner data tables serialize intact.
             if child.name == "table":
+                if child.find("table") is not None:
+                    seen.add(cid)
+                    continue
                 for d in child.find_all(True):
                     seen.add(id(d))
                 seen.add(cid)
@@ -181,11 +197,15 @@ def html_to_markdown(html_bytes: bytes) -> str:
             elif child.name == "p":
                 _emit_paragraph(child)
             elif child.name in ("ul", "ol"):
+                # Accordion/container lists wrapping tables or headings (e.g. Kennesaw,
+                # UNF Section B) must be walked rather than flattened into prose.
+                if child.find(["table", "h1", "h2", "h3", "h4", "h5", "h6"]) is not None:
+                    continue
                 # Lists inside tables are handled by the table walk.
                 items = child.find_all("li", recursive=False)
                 for li in items:
                     seen.add(id(li))
-                    t = li.get_text(" ", strip=True)
+                    t = re.sub(r"\s+", " ", li.get_text(" ", strip=True)).strip()
                     if t:
                         out.write(f"- {t}\n")
                 out.write("\n")

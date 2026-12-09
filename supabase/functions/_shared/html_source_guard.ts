@@ -11,10 +11,26 @@ function hasAny(value: string, needles: string[]): boolean {
   return needles.some((needle) => value.includes(needle));
 }
 
+function stripNonContentMarkup(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<nav\b[\s\S]*?<\/nav>/gi, " ")
+    .replace(/<header\b[\s\S]*?<\/header>/gi, " ")
+    .replace(/<footer\b[\s\S]*?<\/footer>/gi, " ")
+    .replace(/<aside\b[\s\S]*?<\/aside>/gi, " ");
+}
+
+export interface HtmlSourceGuardOptions {
+  requireTables?: boolean;
+}
+
 export function rejectableHtmlSourceOutcome(
   bytes: Uint8Array,
   finalUrl: string,
+  options: HtmlSourceGuardOptions = {},
 ): ProbeOutcome | null {
+  const requireTables = options.requireTables ?? true;
   const finalUrlOutcome = authWallOutcome(finalUrl);
   if (finalUrlOutcome) return finalUrlOutcome;
 
@@ -27,6 +43,24 @@ export function rejectableHtmlSourceOutcome(
 
   const text = htmlPreview(bytes);
   const haystack = `${host}\n${text}`;
+  const fullTablePreview = bytes.byteLength > 64 * 1024
+    ? htmlPreview(bytes, 512 * 1024)
+    : text;
+
+  const cdsLike = hasAny(fullTablePreview, [
+    "common data set",
+    "common dataset",
+    "cds",
+    "b1 men women another gender",
+    "first-time, first-year",
+    "first-time, first year",
+    "degree-seeking undergraduate",
+  ]);
+  const hasTableMarkup = fullTablePreview.includes("<table") && (
+    fullTablePreview.includes("<td") || fullTablePreview.includes("<th")
+  );
+  const hasCdsTableData = cdsLike && hasTableMarkup &&
+    /<td[^>]*>\s*(?:<[^>]+>\s*)*[\d,]{2,9}\s*(?:<\/[^>]+>\s*)*<\/td>/i.test(fullTablePreview);
 
   if (
     hasAny(haystack, [
@@ -56,58 +90,53 @@ export function rejectableHtmlSourceOutcome(
     return "auth_walled_okta";
   }
 
-  if (
+  const visibleHead = stripNonContentMarkup(text);
+  const visibleBotChallenge =
     hasAny(haystack, [
-      "cloudflare",
       "just a moment",
       "cf-mitigated",
       "cf-chl-",
       "__cf_chl_",
-      "captcha",
+      "challenges.cloudflare.com",
+      "attention required! | cloudflare",
+      "checking your browser",
+      "verify you are human",
       "incapsula incident",
       "imperva",
       "perfdrive",
       "validate.perfdrive.com",
       "access denied",
       "request unsuccessful",
-    ])
-  ) {
+    ]) ||
+    (!hasCdsTableData && visibleHead.includes("captcha"));
+
+  if (visibleBotChallenge) {
     return "bot_challenge";
   }
 
-  const cdsLike = hasAny(text, [
-    "common data set",
-    "common dataset",
-    "cds",
-    "b1 men women another gender",
-    "first-time, first-year",
-    "degree-seeking undergraduate",
-  ]);
-  const fullTablePreview = bytes.byteLength > 64 * 1024
-    ? htmlPreview(bytes, 512 * 1024)
-    : text;
-  const hasTableMarkup = fullTablePreview.includes("<table") && (
-    fullTablePreview.includes("<td") || fullTablePreview.includes("<th")
-  );
+  const errorPhrases = [
+    "404 not found",
+    "404 error",
+    "page not found",
+    "file not found",
+    "the page you requested could not be found",
+    "server error",
+    "temporarily unavailable",
+  ];
+  const ssoPhrases = [
+    "please sign in",
+    "single sign-on",
+    "single sign on",
+  ];
 
   if (
-    hasAny(text, [
-      "404 not found",
-      "404 error",
-      "page not found",
-      "file not found",
-      "the page you requested could not be found",
-      "server error",
-      "temporarily unavailable",
-      "please sign in",
-      "single sign-on",
-      "single sign on",
-    ])
+    hasAny(visibleHead, errorPhrases) ||
+    (!hasCdsTableData && (requireTables || !cdsLike) && hasAny(visibleHead, ssoPhrases))
   ) {
     return "wrong_content_type";
   }
 
-  if (cdsLike && !hasTableMarkup) {
+  if (requireTables && cdsLike && !hasTableMarkup) {
     return "wrong_content_type";
   }
 

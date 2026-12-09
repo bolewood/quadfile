@@ -33,7 +33,7 @@ const MAX_SUBPAGES_PER_SCHOOL = 25;
 // schools' landing pages during the Stage B resolver rewrite.
 // `(?![a-z])` still rejects `cdsomething`, `CDSummit`, and similar
 // false positives where cds is a prefix of a different word.
-const CDS_KEYWORDS_RE = /common\s*data\s*set|\bcds(?![a-z])/i;
+const CDS_KEYWORDS_RE = /common[\s_-]*data[\s_-]*set|\bcds(?![a-z])/i;
 const DOCUMENT_EXT_RE = /\.(pdf|xlsx|xls|xlsm|docx)(\?|#|$)/i;
 // SharePoint sharing links encode the Office type in the path (/:b:/ PDF,
 // /:x:/ Excel, /:w:/ Word, /:f:/ shared folder) instead of a filename extension.
@@ -175,6 +175,7 @@ const BLOCKED_HOSTNAMES = new Set<string>([
 // show the same false-positive pattern.
 const EXCLUDED_DOCUMENT_HOSTS: string[] = [
   "commondataset.org",
+  "nces.ed.gov",
 ];
 
 function isExcludedDocumentHost(hostname: string): boolean {
@@ -943,15 +944,154 @@ export function isInlineHtmlCdsPage(html: string): boolean {
   if (!lower.includes("<table") || (!lower.includes("<td") && !lower.includes("<th"))) {
     return false;
   }
-  const hasC1 = lower.includes("first-time, first-year") || lower.includes("first-time first-year");
+  const hasC1 = /first[- ]?time,?\s+first[- ]?year/i.test(lower);
   const hasAdmissionsOrEarly =
     lower.includes("early decision") ||
     lower.includes("early action") ||
     lower.includes("waiting list") ||
     lower.includes("common data set");
   if (!hasC1 || !hasAdmissionsOrEarly) return false;
-  // Require numeric count data in table cells so empty section outlines aren't archived.
-  return /<td[^>]*>\s*[\d,]{2,6}\s*<\/td>/i.test(html);
+  // Require numeric count data in table cells (allowing inline formatting tags
+  // like <td><strong>33,513</strong></td>) so empty outlines aren't archived.
+  return /<td[^>]*>\s*(?:<[^>]+>\s*)*[\d,]{2,9}\s*(?:<\/[^>]+>\s*)*<\/td>/i.test(html);
+}
+
+const MAX_HYBRID_HTML_SUBPAGES = 5;
+const MAX_HTML_SECTION_TREE_YEARS = 3;
+
+export function bareFallYear(url: string, linkText = ""): string | null {
+  try {
+    const pathname = decodeURIComponent(new URL(url).pathname);
+    const matches = [...pathname.matchAll(/\/((?:19|20)\d{2})(?=\/|\.[a-z0-9]{1,5}$|$)/gi)];
+    if (matches.length > 0) {
+      const start = Number(matches[matches.length - 1][1]);
+      if (start >= 1995 && start <= 2030) {
+        return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+      }
+    }
+  } catch { /* fall through to link text */ }
+  const textMatch = linkText.trim().match(/^((?:19|20)\d{2})$/);
+  if (textMatch) {
+    const start = Number(textMatch[1]);
+    if (start >= 1995 && start <= 2030) {
+      return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+    }
+  }
+  return null;
+}
+
+export function htmlSectionLetter(url: string, linkText = ""): string | null {
+  let pathname = url;
+  try {
+    pathname = decodeURIComponent(new URL(url).pathname);
+  } catch { /* keep raw url */ }
+  const pathMarker = pathname.match(EXPLICIT_SECTION_MARKER_RE);
+  if (pathMarker) return pathMarker[1].toUpperCase();
+
+  const text = `${linkText} ${pathname}`.toLowerCase();
+  if (/general[-_\s]+info(?:rmation)?\b/.test(text)) return "A";
+  if (
+    /enrollment\b.*\bpersistence\b|\bpersistence\b.*\benrollment\b/.test(text) ||
+    /(?:^|\/)enrollment\/?$/i.test(pathname) ||
+    /^(?:b[\.\s:-]+)?enrollment$/i.test(linkText.trim())
+  ) {
+    return "B";
+  }
+  if (/(?:first[- ]?time|freshm[ae]n).{0,35}admission|\badmission.{0,20}(?:first[- ]?time|freshm[ae]n)/.test(text)) {
+    return "C";
+  }
+  if (/transfer\b.{0,25}admission/.test(text)) return "D";
+  if (/academic[-_\s]+offerings/.test(text)) return "E";
+  if (/student[-_\s]+life/.test(text)) return "F";
+  if (/annual[-_\s]+expenses/.test(text)) return "G";
+  if (/financial[-_\s]+aid/.test(text)) return "H";
+  if (/instructional[-_\s]+faculty|class[-_\s]+size/.test(text)) return "I";
+  if (/degrees[-_\s]+conferred|disciplinary/.test(text)) return "J";
+  return null;
+}
+
+function urlDirectoryPrefix(rawUrl: string): { origin: string; dir: string } | null {
+  try {
+    const u = new URL(rawUrl);
+    const idx = u.pathname.lastIndexOf("/");
+    return { origin: u.origin, dir: idx >= 0 ? u.pathname.slice(0, idx + 1) : "/" };
+  } catch {
+    return null;
+  }
+}
+
+export function buildHtmlSectionPackage(
+  entries: Array<{ url: string; link_text: string; filename?: string; section: string; is_test_artifact?: boolean }>,
+  cdsYear: string,
+  discoveredVia: "landing" | "subpage",
+): ResolvedSectionPackage | null {
+  const bySection = new Map<string, { url: string; filename: string; section: string; is_test_artifact: boolean }>();
+  for (const e of entries) {
+    if (bySection.has(e.section)) continue;
+    let filename = e.filename ?? "";
+    if (!filename) {
+      try {
+        filename = decodeURIComponent(new URL(e.url).pathname.split("/").filter(Boolean).pop() ?? "");
+      } catch { /* ignore */ }
+    }
+    bySection.set(e.section, {
+      url: e.url,
+      filename: filename || `section-${e.section.toLowerCase()}.html`,
+      section: e.section,
+      is_test_artifact: Boolean(e.is_test_artifact),
+    });
+  }
+  if (bySection.size < 2 || !bySection.has("C")) return null;
+  const sorted = Array.from(bySection.values()).sort((a, b) => a.section.localeCompare(b.section));
+  const parts: ResolvedSectionPart[] = sorted.map((item) => ({
+    url: item.url,
+    cds_year: cdsYear,
+    filename: item.filename,
+    section: item.section,
+    is_test_artifact: item.is_test_artifact,
+    discovered_via: discoveredVia,
+  }));
+  const sections = parts.map((p) => p.section).join("");
+  return {
+    candidate_kind: "section_package",
+    url: parts[0].url,
+    cds_year: cdsYear,
+    filename: `cds-${cdsYear}-sections-${sections}.html`,
+    is_section_file: true,
+    is_test_artifact: false,
+    discovered_via: discoveredVia,
+    parts,
+  };
+}
+
+function coversFullYear(candidate: ResolvedCandidate): boolean {
+  return (
+    candidate.cds_year !== UNKNOWN_YEAR_SENTINEL &&
+    (candidate.candidate_kind === "section_package" ||
+      (!candidate.is_section_file && !candidate.is_test_artifact))
+  );
+}
+
+export function mergeInlineDocs(
+  primary: ResolvedCandidate | null,
+  extras: ResolvedCandidate[],
+): ResolvedCandidate[] {
+  const out: ResolvedCandidate[] = [];
+  const coveredYears = new Set<string>();
+  const add = (doc: ResolvedCandidate) => {
+    if (doc.cds_year !== UNKNOWN_YEAR_SENTINEL) {
+      if (coveredYears.has(doc.cds_year)) return;
+      coveredYears.add(doc.cds_year);
+    }
+    out.push(doc);
+  };
+  // Put full HTML section packages ahead of any single-section HTML page for the same year.
+  for (const extra of extras) {
+    if (extra.candidate_kind === "section_package") add(extra);
+  }
+  if (primary) add(primary);
+  for (const extra of extras) add(extra);
+  return out;
 }
 
 function inlineHtmlCandidate(
@@ -2162,9 +2302,49 @@ export async function resolveCdsForSchool(
       if (
         inlineLandingDoc &&
         inlineLandingDoc.cds_year !== UNKNOWN_YEAR_SENTINEL &&
-        !candidates.some((c) => c.cds_year === inlineLandingDoc.cds_year && !c.is_section_file && !c.is_test_artifact)
+        !candidates.some((c) => c.cds_year === inlineLandingDoc.cds_year && coversFullYear(c))
       ) {
         candidates.push(inlineLandingDoc);
+      }
+      // Bounded hybrid check (e.g. Kennesaw State): when landing already has
+      // older PDFs, still inspect up to 5 HTML subpages that point to a newer
+      // or uncovered recent cycle (year >= 2024-25 or labeled "current").
+      const coveredFullYears = new Set(
+        candidates
+          .filter((c) => coversFullYear(c))
+          .map((c) => c.cds_year),
+      );
+      const hybridSubpages = anchors
+        .filter((a) => {
+          if (a.kind !== "subpage" || isSharePointFolderUrl(a.url)) return false;
+          const subYear = a.year ?? bareFallYear(a.url, a.link_text);
+          if (subYear && coveredFullYears.has(subYear)) return false;
+          return Boolean(
+            (subYear && subYear >= "2024-25") ||
+              /\bcurrent\b/i.test(a.link_text),
+          );
+        })
+        .slice(0, MAX_HYBRID_HTML_SUBPAGES);
+      if (hybridSubpages.length > 0) {
+        const hybridDocs = await Promise.all(
+          hybridSubpages.map(async (sub) => {
+            const resp = await fetchText(sub.url, SUBPAGE_TIMEOUT_MS);
+            if (!resp.ok || !resp.contentType.toLowerCase().includes("text/html")) return null;
+            return inlineHtmlCandidate(
+              resp.text,
+              resp.finalUrl,
+              "subpage",
+              sub.year ?? bareFallYear(sub.url, sub.link_text),
+            );
+          }),
+        );
+        for (const hDoc of hybridDocs) {
+          if (!hDoc || hDoc.cds_year === UNKNOWN_YEAR_SENTINEL) continue;
+          if (!coveredFullYears.has(hDoc.cds_year)) {
+            coveredFullYears.add(hDoc.cds_year);
+            candidates.push(hDoc);
+          }
+        }
       }
       return {
         kind: "resolved",
@@ -2176,7 +2356,56 @@ export async function resolveCdsForSchool(
 
   // Case D: two-hop fallback. Landing has subpage anchors; follow one
   // hop each and collect document candidates from the child pages.
-  const capped = capSubpages(anchors.filter((a) => a.kind === "subpage" && !isSharePointFolderUrl(a.url)));
+  const allSubpageAnchors = anchors.filter((a) => a.kind === "subpage" && !isSharePointFolderUrl(a.url));
+
+  // Detect landing-page HTML section trees grouped by (year, directory) — e.g. Auburn's
+  // /2025/section-a.php..section-j.php — so we build up to MAX_HTML_SECTION_TREE_YEARS
+  // packages directly without burning subpage fetch slots on every section anchor.
+  const landingTreeGroups = new Map<string, {
+    year: string;
+    entries: Array<{ url: string; link_text: string; filename?: string; section: string; is_test_artifact?: boolean }>;
+  }>();
+  for (const a of allSubpageAnchors) {
+    const sec = htmlSectionLetter(a.url, a.link_text);
+    const effYear = a.year ?? bareFallYear(a.url, a.link_text);
+    const dir = urlDirectoryPrefix(a.url);
+    if (!sec || !effYear || !dir) continue;
+    const key = `${effYear}\0${dir.origin}${dir.dir}`;
+    const existing = landingTreeGroups.get(key) ?? { year: effYear, entries: [] };
+    existing.entries.push({
+      url: a.url,
+      link_text: a.link_text,
+      filename: a.filename,
+      section: sec,
+      is_test_artifact: a.is_test_artifact,
+    });
+    landingTreeGroups.set(key, existing);
+  }
+  const landingTreeSectionUrls = new Set<string>();
+  const landingTreePackages: ResolvedSectionPackage[] = [];
+  const sortedTreeGroups = [...landingTreeGroups.values()].sort((a, b) =>
+    b.year.localeCompare(a.year)
+  );
+  const builtTreeYears = new Set<string>();
+  for (const group of sortedTreeGroups) {
+    const pkg = buildHtmlSectionPackage(group.entries, group.year, "landing");
+    if (!pkg) continue;
+    for (const entry of group.entries) landingTreeSectionUrls.add(entry.url);
+    if (!builtTreeYears.has(group.year) && builtTreeYears.size < MAX_HTML_SECTION_TREE_YEARS) {
+      builtTreeYears.add(group.year);
+      landingTreePackages.push(pkg);
+    }
+  }
+
+  const remainingSubpageAnchors = landingTreeSectionUrls.size > 0
+    ? allSubpageAnchors.filter((a) => !landingTreeSectionUrls.has(a.url))
+    : allSubpageAnchors;
+  const prioritizedSubpages = [...remainingSubpageAnchors].sort((a, b) => {
+    const ya = a.year ?? bareFallYear(a.url, a.link_text) ?? "";
+    const yb = b.year ?? bareFallYear(b.url, b.link_text) ?? "";
+    return yb.localeCompare(ya);
+  });
+  const capped = capSubpages(prioritizedSubpages);
   const subpages = capped.kept;
   subpagesDropped = capped.dropped;
   if (subpagesDropped > 0) {
@@ -2190,6 +2419,14 @@ export async function resolveCdsForSchool(
   }
 
   if (subpages.length === 0) {
+    const mergedLandingOnly = mergeInlineDocs(inlineLandingDoc, landingTreePackages);
+    if (mergedLandingOnly.length > 0) {
+      return {
+        kind: "resolved",
+        docs: mergedLandingOnly,
+        probe: buildProbe(landingDocs.length),
+      };
+    }
     return await resolvedOrNoCds(
       landing.text,
       landing.finalUrl,
@@ -2198,8 +2435,27 @@ export async function resolveCdsForSchool(
     );
   }
 
+  const landingOrigin = (() => {
+    try { return new URL(landing.finalUrl).origin; } catch { return ""; }
+  })();
+  const bareTreeAllowedYears = new Set(
+    subpages
+      .map((s) => s.year ?? bareFallYear(s.url, s.link_text))
+      .filter((y): y is string => Boolean(y))
+      .sort((a, b) => b.localeCompare(a))
+      .slice(0, MAX_HTML_SECTION_TREE_YEARS),
+  );
+
   const allSubDocs: CdsAnchor[] = [];
-  const subInlineDocs: ResolvedCandidate[] = [];
+  const subInlineDocs: ResolvedCandidate[] = [...landingTreePackages];
+  const landingSectionFetched: Array<{
+    url: string;
+    link_text: string;
+    filename: string;
+    section: string;
+    year: string | null;
+    html: string;
+  }> = [];
   const subResults = await Promise.all(
     subpages.map(async (sub) => {
       const resp = await fetchText(sub.url, SUBPAGE_TIMEOUT_MS);
@@ -2256,8 +2512,48 @@ export async function resolveCdsForSchool(
         ...subSpDocs,
       ];
       if (docs.length === 0) {
-        const subInline = inlineHtmlCandidate(resp.text, resp.finalUrl, "subpage", sub.year);
-        if (subInline) subInlineDocs.push(subInline);
+        const subEffectiveYear = sub.year ?? bareFallYear(sub.url, sub.link_text);
+        const directSection = htmlSectionLetter(resp.finalUrl, sub.link_text);
+        // Check child links for a 2-hop HTML section tree sharing sub's directory
+        // (e.g. Auburn /2025/section-a.php -> section-b..j, Willamette by-year/2022/).
+        const dirPrefix = urlDirectoryPrefix(resp.finalUrl);
+        const siblingSections: Array<{ url: string; link_text: string; filename?: string; section: string; is_test_artifact?: boolean }> = [];
+        if (directSection) {
+          siblingSections.push({
+            url: resp.finalUrl,
+            link_text: sub.link_text,
+            section: directSection,
+          });
+        }
+        if (dirPrefix && (!subEffectiveYear || bareTreeAllowedYears.has(subEffectiveYear))) {
+          for (const a of subAnchors) {
+            if (a.kind !== "subpage") continue;
+            try {
+              const u = new URL(a.url);
+              if (u.origin !== dirPrefix.origin || !u.pathname.startsWith(dirPrefix.dir)) continue;
+            } catch { continue; }
+            const sec = htmlSectionLetter(a.url, a.link_text);
+            if (sec) siblingSections.push({ url: a.url, link_text: a.link_text, filename: a.filename, section: sec, is_test_artifact: a.is_test_artifact });
+          }
+        }
+        const treePkg = subEffectiveYear
+          ? buildHtmlSectionPackage(siblingSections, subEffectiveYear, "subpage")
+          : null;
+        if (treePkg) {
+          subInlineDocs.push(treePkg);
+        } else if (directSection && sub.url.startsWith(landingOrigin)) {
+          landingSectionFetched.push({
+            url: resp.finalUrl,
+            link_text: sub.link_text,
+            filename: sub.filename,
+            section: directSection,
+            year: sub.year,
+            html: resp.text,
+          });
+        } else {
+          const subInline = inlineHtmlCandidate(resp.text, resp.finalUrl, "subpage", subEffectiveYear);
+          if (subInline) subInlineDocs.push(subInline);
+        }
       }
       return docs;
     }),
@@ -2265,12 +2561,36 @@ export async function resolveCdsForSchool(
 
   for (const docs of subResults) allSubDocs.push(...docs);
 
-  if (allSubDocs.length === 0) {
-    if (inlineLandingDoc) {
-      return { kind: "resolved", docs: [inlineLandingDoc], probe: buildProbe(landingDocs.length) };
+  // 1-hop landing HTML section tree (e.g. UCNJ linking A..J directly from landing).
+  if (landingSectionFetched.length >= 2) {
+    const byTreeYear = new Map<string, typeof landingSectionFetched>();
+    const unyearSections: typeof landingSectionFetched = [];
+    for (const item of landingSectionFetched) {
+      if (item.year) {
+        byTreeYear.set(item.year, [...(byTreeYear.get(item.year) ?? []), item]);
+      } else {
+        unyearSections.push(item);
+      }
     }
-    if (subInlineDocs.length > 0) {
-      return { kind: "resolved", docs: subInlineDocs, probe: buildProbe(landingDocs.length) };
+    if (unyearSections.length >= 2) {
+      const cItem = unyearSections.find((item) => item.section === "C");
+      const inferredYear = cItem
+        ? (extractInlineHtmlCdsYear(cItem.html, cItem.url) ?? UNKNOWN_YEAR_SENTINEL)
+        : UNKNOWN_YEAR_SENTINEL;
+      if (inferredYear !== UNKNOWN_YEAR_SENTINEL) {
+        byTreeYear.set(inferredYear, [...(byTreeYear.get(inferredYear) ?? []), ...unyearSections]);
+      }
+    }
+    for (const [pkgYear, items] of byTreeYear) {
+      const pkg = buildHtmlSectionPackage(items, pkgYear, "subpage");
+      if (pkg) subInlineDocs.push(pkg);
+    }
+  }
+
+  if (allSubDocs.length === 0) {
+    const mergedInline = mergeInlineDocs(inlineLandingDoc, subInlineDocs);
+    if (mergedInline.length > 0) {
+      return { kind: "resolved", docs: mergedInline, probe: buildProbe(landingDocs.length) };
     }
     return await resolvedOrNoCds(
       landing.text,
@@ -2282,11 +2602,9 @@ export async function resolveCdsForSchool(
 
   const subCandidates = pickCandidates(allSubDocs, "subpage");
   if (subCandidates === null) {
-    if (inlineLandingDoc) {
-      return { kind: "resolved", docs: [inlineLandingDoc], probe: buildProbe(landingDocs.length) };
-    }
-    if (subInlineDocs.length > 0) {
-      return { kind: "resolved", docs: subInlineDocs, probe: buildProbe(landingDocs.length) };
+    const mergedInline = mergeInlineDocs(inlineLandingDoc, subInlineDocs);
+    if (mergedInline.length > 0) {
+      return { kind: "resolved", docs: mergedInline, probe: buildProbe(landingDocs.length) };
     }
     return {
       kind: "no_cds_found",
@@ -2295,11 +2613,9 @@ export async function resolveCdsForSchool(
     };
   }
   if (subCandidates.length === 0) {
-    if (inlineLandingDoc) {
-      return { kind: "resolved", docs: [inlineLandingDoc], probe: buildProbe(landingDocs.length) };
-    }
-    if (subInlineDocs.length > 0) {
-      return { kind: "resolved", docs: subInlineDocs, probe: buildProbe(landingDocs.length) };
+    const mergedInline = mergeInlineDocs(inlineLandingDoc, subInlineDocs);
+    if (mergedInline.length > 0) {
+      return { kind: "resolved", docs: mergedInline, probe: buildProbe(landingDocs.length) };
     }
     return await resolvedOrNoCds(
       landing.text,
@@ -2311,7 +2627,7 @@ export async function resolveCdsForSchool(
   for (const subInline of subInlineDocs) {
     if (
       subInline.cds_year !== UNKNOWN_YEAR_SENTINEL &&
-      !subCandidates.some((c) => c.cds_year === subInline.cds_year && !c.is_section_file && !c.is_test_artifact)
+      !subCandidates.some((c) => c.cds_year === subInline.cds_year && coversFullYear(c))
     ) {
       subCandidates.push(subInline);
     }
@@ -2319,7 +2635,7 @@ export async function resolveCdsForSchool(
   if (
     inlineLandingDoc &&
     inlineLandingDoc.cds_year !== UNKNOWN_YEAR_SENTINEL &&
-    !subCandidates.some((c) => c.cds_year === inlineLandingDoc.cds_year && !c.is_section_file && !c.is_test_artifact)
+    !subCandidates.some((c) => c.cds_year === inlineLandingDoc.cds_year && coversFullYear(c))
   ) {
     subCandidates.push(inlineLandingDoc);
   }
