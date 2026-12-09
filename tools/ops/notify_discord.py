@@ -538,7 +538,12 @@ def workflow_run_messages(
                 ),
             )
         )
-    if outcome == "success" and workflow in DEPLOY_SUCCESS_WORKFLOWS and branch == "main":
+    if (
+        outcome == "success"
+        and workflow in DEPLOY_SUCCESS_WORKFLOWS
+        and branch == "main"
+        and triggering_event != "schedule"
+    ):
         title = (
             "Edge functions deployed"
             if workflow == "Deploy Edge Functions"

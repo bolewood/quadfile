@@ -46,14 +46,20 @@ test.describe("/early-index", () => {
     await page.goto("/early-index");
     await expect(page.locator(".acc-table-hint")).toBeVisible();
     await expect(page.locator(".acc-table-hint")).toContainText("Swipe");
-    // Live December results sit in the first screen.
-    const watchTop = await page.locator("#dec-2026-watch").evaluate((el) => el.getBoundingClientRect().top);
-    expect(watchTop).toBeLessThan(844);
+    // The first section below the hero sits in the first screen.
+    const firstSectionTop = await page.evaluate(() => {
+      const target = document.querySelector("#ei-trend-heading") ?? document.querySelector("#dec-2026-watch");
+      return target?.getBoundingClientRect().top ?? Infinity;
+    });
+    expect(firstSectionTop).toBeLessThan(844);
   });
 
-  test("shows the ranked table's heading and controls in the first desktop screen", async ({ page }) => {
+  test("keeps the first section above the fold and the December watch strip compact at desktop width", async ({
+    page,
+  }) => {
     // Round 2 measured the heading at 821px and the table body at 1,027px on 1440x900,
     // because .ei-sub (display: block) overrode .ei-sub--inline. Expected dates now sit inline.
+    // Once the 2019-20 trend chart populates, it becomes the first section above the fold.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/early-index");
     await page.evaluate(() => document.fonts.ready);
@@ -65,6 +71,9 @@ test.describe("/early-index", () => {
     const box = await page.evaluate(() => {
       const top = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
       return {
+        trendHeading: top("#ei-trend-heading")?.top ?? null,
+        trendChart: top('[data-testid="early-index-trend-chart"]')?.top ?? null,
+        watch: top("#dec-2026-watch")?.top ?? Infinity,
         heading: top("#ranked")?.top ?? Infinity,
         toolbar: top(".ei-toolbar")?.top ?? Infinity,
         toolbarBottom: top(".ei-toolbar")?.bottom ?? Infinity,
@@ -72,11 +81,18 @@ test.describe("/early-index", () => {
       };
     });
     console.log(
-      `early-index 1440x900: heading=${box.heading} toolbarTop=${box.toolbar} toolbarBottom=${box.toolbarBottom} theadTop=${box.thead}`,
+      `early-index 1440x900: trendHeading=${box.trendHeading} trendChart=${box.trendChart} watch=${box.watch} heading=${box.heading} toolbarTop=${box.toolbar} toolbarBottom=${box.toolbarBottom} theadTop=${box.thead}`,
     );
-    expect(box.heading).toBeLessThan(900);
-    // Top, not bottom: a new Announced entry can add a line to the watch strip.
-    expect(box.toolbar).toBeLessThan(900);
+    if (box.trendHeading !== null) {
+      expect(box.trendHeading).toBeLessThan(900);
+      expect(box.trendChart).not.toBeNull();
+      expect(box.trendChart as number).toBeLessThan(900);
+      expect(box.toolbar - box.watch).toBeLessThan(650);
+    } else {
+      expect(box.heading).toBeLessThan(900);
+      // Top, not bottom: a new Announced entry can add a line to the watch strip.
+      expect(box.toolbar).toBeLessThan(900);
+    }
   });
 
   test("numbers the row notes and the caveats", async ({ page }) => {
