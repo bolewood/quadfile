@@ -1845,7 +1845,9 @@ export async function downloadWithCaps(
 
   if (!resp.ok) {
     const outcome = outcomeForDownloadHttpStatus(resp.status);
-    const msg = outcome === "bot_challenge"
+    const msg = (resp.status === 403 || resp.status === 405)
+      ? `download HTTP ${resp.status} blocked for automated requests (works in a browser) at ${url}`
+      : outcome === "bot_challenge"
       ? `download HTTP ${resp.status} bot challenge at ${url}`
       : `download HTTP ${resp.status} at ${url}`;
     if (downloadHttpStatusIsPermanent(outcome)) {

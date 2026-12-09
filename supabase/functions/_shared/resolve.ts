@@ -54,20 +54,43 @@ const SHAREPOINT_FOLDER_PATH_RE = /^\/:f:\/[gs]\//i;
 // The end year may be two or four digits (`2013-14` or `2013-2014`), and
 // the letter may carry a revision digit (William & Mary `cds_2025-26_a1.pdf`).
 // Also match leading section-title filenames like Amherst's
-// `C. First-Time First-Year Admission 2025-26_0.pdf`.
+// `C. First-Time First-Year Admission 2025-26_0.pdf` and `A General Information_8.pdf`.
 // Missing any of these archived Section A alone as if it were the full CDS.
 const EXPLICIT_SECTION_MARKER_RE = /(?<![a-z])section[-_ ]?([a-j])(?:[-_ .0-9]|$)/i;
 const LEADING_SECTION_TITLE_RE =
-  /^([a-j])\.\s+(?:general|enrollment|first[- ]?time|transfer|academic|student|annual|financial|instructional|degrees)/i;
+  /^([a-j])\.?\s+(?:general|enrollment|first[- ]?time|transfer|academic|student|annual|financial|instructional|degrees|disciplinary)/i;
 const CDS_YEAR_SECTION_FILENAME_RE =
   /(?<![a-z])cds[-_ ]?\d{4}(?:[-_ ]?(?:\d{4}|\d{2}))?[-_ ]?([a-j])(?:[-_ .]|\d|$)/i;
 const CDS_SECTION_FILENAME_RE = /(?<![a-z])cds[-_ ]?([a-j])(?:[-_ .]|\d|$)/i;
 const SINGLE_SECTION_FILENAME_RE = /^([a-j])\d*\.pdf$/i;
 
+// Decode percent-encoded filenames up to twice (Drupal commonly double-encodes
+// spaces as `%2520`), leaving malformed `%` sequences untouched. Raw `url` is
+// kept unchanged for HTTP fetches; decoded text is used only for classification.
+function decodeUrlComponentRepeatedly(raw: string): string {
+  let out = raw;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const next = decodeURIComponent(out);
+      if (next === out) break;
+      out = next;
+    } catch {
+      break;
+    }
+  }
+  return out;
+}
+
 // Reference/supporting artifacts from school CDS pages. These often carry
 // "CDS" and a year in the URL but are not institutional responses.
 const REFERENCE_ARTIFACT_RE =
-  /(?:^|[-_ .])(?:appendix|definition|definitions|instructions|template|blank|glossary|summary[-_ ]?of[-_ ]?changes)(?:[-_ .]|$)/i;
+  /(?:^|[-_ .+])(?:appendix|definition|definitions|instructions|template|blank|glossary|(?:summary[-_ +]?of[-_ +]?)?changes)(?:[-_ .+]|$)/i;
+
+// Whole-label anchored link text for standalone reference documents whose
+// filename is abbreviated (e.g. `Def.pdf` labeled "Common Data Set Definitions").
+// Anchored so a full CDS link like "CDS 2025-26 (includes definitions)" is kept.
+const REFERENCE_ARTIFACT_LINK_TEXT_RE =
+  /^(?:(?:[k-l]\.?\s+)?(?:(?:common\s+data\s+sets?|cds)\s+)?(?:(?:19|20)\d{2}(?:[-–](?:\d{2}|\d{4}))?\s+)?(?:definitions?|glossary|summary\s+of\s+changes|changes|instructions|blank\s+template|template|appendix))$/i;
 
 function sectionLetterFromFilename(filename: string): string | null {
   const explicit = filename.match(EXPLICIT_SECTION_MARKER_RE);
@@ -105,8 +128,10 @@ function isSectionFile(filename: string): boolean {
     /(?:^|[-_ .])section[-_ ]?(?:appendix|definitions?)(?:[-_ .]|$)/i.test(filename);
 }
 
-function isReferenceArtifact(filename: string): boolean {
-  return REFERENCE_ARTIFACT_RE.test(filename);
+function isReferenceArtifact(filename: string, linkText = ""): boolean {
+  const decoded = decodeUrlComponentRepeatedly(filename);
+  return REFERENCE_ARTIFACT_RE.test(decoded) ||
+    REFERENCE_ARTIFACT_LINK_TEXT_RE.test(linkText.trim());
 }
 
 // Staging artifacts schools leave behind on their CMS. CSULB's
@@ -957,6 +982,7 @@ export function isInlineHtmlCdsPage(html: string): boolean {
 }
 
 const MAX_HYBRID_HTML_SUBPAGES = 5;
+const MAX_SECTION_PACKAGE_YEARS = 3;
 const MAX_HTML_SECTION_TREE_YEARS = 3;
 const MAX_INLINE_HTML_YEARS = 8;
 const BARE_YEAR_HTML_FILE_RE = /\/(?:19|20)\d{2}\.html?$/i;
@@ -1215,14 +1241,18 @@ export function extractCdsAnchors(html: string, baseUrl: string): CdsAnchor[] {
     if (PAGE_EXPORT_PATH_RE.test(parsed.pathname)) continue;
 
     const pathSegments = parsed.pathname.split("/").filter(Boolean);
-    const filename = decodeURIComponent(
+    const filename = decodeUrlComponentRepeatedly(
       pathSegments[pathSegments.length - 1] ?? "",
     );
-    const fullPath = decodeURIComponent(parsed.pathname);
+    const fullPath = decodeUrlComponentRepeatedly(parsed.pathname);
+
+    const isLeadingSectionDoc =
+      DOCUMENT_EXT_RE.test(filename) && LEADING_SECTION_TITLE_RE.test(filename);
 
     // Deliberately excludes hostname to avoid false-matching every
     // commondataset.org link (e.g. the CDS Initiative's brochure).
     if (
+      !isLeadingSectionDoc &&
       !CDS_KEYWORDS_RE.test(filename) &&
       !CDS_KEYWORDS_RE.test(linkText) &&
       !CDS_KEYWORDS_RE.test(fullPath)
@@ -1388,14 +1418,18 @@ export function findDownloadLinks(html: string, baseUrl: string): CdsAnchor[] {
 export function extractSubpageDocuments(
   html: string,
   finalUrl: string,
-  parent: Pick<CdsAnchor, "year" | "year_source">,
+  parent: Pick<CdsAnchor, "year" | "year_source"> & Partial<Pick<CdsAnchor, "link_text">>,
 ): CdsAnchor[] {
   const anchors = extractCdsAnchors(html, finalUrl);
+  const inferredParentYear = parent.year ?? bareFallYear(finalUrl, parent.link_text ?? "");
+  const inferredParentYearSource: YearSource = parent.year
+    ? parent.year_source
+    : (inferredParentYear ? "url_path" : parent.year_source);
   const withParentYear = (a: CdsAnchor): CdsAnchor => ({
     ...a,
     kind: "document",
-    year: a.year ?? parent.year,
-    year_source: a.year ? a.year_source : parent.year_source,
+    year: a.year ?? inferredParentYear,
+    year_source: a.year ? a.year_source : inferredParentYearSource,
   });
 
   const out = anchors.filter((a) => a.kind === "document").map(withParentYear);
@@ -1422,7 +1456,11 @@ export function extractSubpageDocuments(
   // downloadWithCaps validate the content-type before archiving.
   if (out.length === 0) {
     for (const a of findDownloadLinks(html, finalUrl)) {
-      out.push({ ...a, year: parent.year, year_source: parent.year_source });
+      out.push({
+        ...a,
+        year: inferredParentYear,
+        year_source: inferredParentYearSource,
+      });
     }
   }
   return out;
@@ -1451,8 +1489,8 @@ export function findBestSourceAnchor(
     if (a.is_section_file !== b.is_section_file) {
       return a.is_section_file ? 1 : -1;
     }
-    const aReference = isReferenceArtifact(a.filename);
-    const bReference = isReferenceArtifact(b.filename);
+    const aReference = isReferenceArtifact(a.filename, a.link_text);
+    const bReference = isReferenceArtifact(b.filename, b.link_text);
     if (aReference !== bReference) return aReference ? 1 : -1;
     if (a.is_test_artifact !== b.is_test_artifact) {
       return a.is_test_artifact ? 1 : -1;
@@ -1506,7 +1544,7 @@ export function pickCandidates(
     if (!byUrl.has(key)) byUrl.set(key, d);
   }
   const unique = Array.from(byUrl.values())
-    .filter((d) => !isReferenceArtifact(d.filename));
+    .filter((d) => !isReferenceArtifact(d.filename, d.link_text));
 
   const withYear = unique.filter((a) => a.year !== null);
   const withoutYear = unique.filter((a) => a.year === null);
@@ -1565,7 +1603,18 @@ export function pickCandidates(
 
   if (chosen.length === 0) return [];
 
-  return chosen;
+  const sectionPackages = chosen
+    .filter((c): c is ResolvedSectionPackage => c.candidate_kind === "section_package")
+    .sort((a, b) => b.cds_year.localeCompare(a.cds_year));
+  if (sectionPackages.length <= MAX_SECTION_PACKAGE_YEARS) {
+    return chosen;
+  }
+  const keptPackageYears = new Set(
+    sectionPackages.slice(0, MAX_SECTION_PACKAGE_YEARS).map((p) => p.cds_year),
+  );
+  return chosen.filter((c) =>
+    c.candidate_kind !== "section_package" || keptPackageYears.has(c.cds_year)
+  );
 }
 
 // applyPinnedUrls — operator pins from school_overrides.yaml.
@@ -2230,9 +2279,12 @@ export async function resolveCdsForSchool(
         probe,
       };
     }
+    const statusReason = (landing.status === 403 || landing.status === 405)
+      ? `landing HTTP ${landing.status} — blocked for automated requests (works in a browser)`
+      : `landing HTTP ${landing.status}`;
     return {
       kind: "transient",
-      reason: landing.error ?? `landing HTTP ${landing.status}`,
+      reason: landing.error ?? statusReason,
       probe,
     };
   }

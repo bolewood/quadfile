@@ -17,6 +17,11 @@ Use this when a school's file is behind an auth wall (Microsoft SSO / intranet),
 # Simplest — archive a PDF you downloaded to ~/Downloads/
 python tools/upload/upload.py ~/Downloads/williams_cds_2023-2024.pdf williams 2023-24
 
+# Merge multiple section PDFs in order before archiving (do NOT run one upload per section;
+# uploading another file for the same (school, year) overwrites the previous file as `refreshed`)
+python tools/upload/upload.py B.pdf C.pdf H.pdf amherst 2025-26 \
+    --source-url https://www.amherst.edu/about/facts/common_data_sets/2025
+
 # Record where you got it (for provenance + human audit later)
 python tools/upload/upload.py ./ucla_cds_2024-25.pdf ucla 2024-25 \
     --source-url https://apb.ucla.edu/file/9f8e7d6c-abcd
@@ -26,7 +31,7 @@ python tools/upload/upload.py ./grab.pdf some-school 2022-23 \
     --source-provenance mirror_college_transitions
 ```
 
-Reads `.env` for `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. No new deps beyond what the other `tools/` scripts already use (`requests`, `python-dotenv`).
+Reads `.env` for `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Single-file uploads need only `requests` and `python-dotenv`; merging multiple section PDFs uses `pypdf` (included in `tools/extraction_worker/.venv/bin/python`).
 
 ```bash
 # Batch: dry-run plan, then upload

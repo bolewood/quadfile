@@ -5,12 +5,14 @@ import {
   buildPdfBundle,
   type DownloadResult,
   downloadThroughPdfViewer,
+  downloadWithCaps,
   extractHtmlFragment,
   isHtmlStoragePath,
   isShrinkingRefresh,
   nonHtmlPreservedOutcome,
   pdfPageCount,
   PermanentError,
+  TransientError,
   archiveOnePerYear,
   hasYearChoices,
   heldYearStops,
@@ -522,4 +524,34 @@ Deno.test("nonHtmlPreservedOutcome protects existing PDF/XLSX sources while allo
     ),
     null,
   );
+});
+
+Deno.test("downloadWithCaps: HTTP 403 and 405 report blocked for automated requests (works in a browser)", async () => {
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (() => {
+      const res = new Response("Forbidden", { status: 403 });
+      Object.defineProperty(res, "url", { value: "https://example.edu/cds.pdf" });
+      return Promise.resolve(res);
+    }) as typeof fetch;
+    await assertRejects(
+      () => downloadWithCaps("https://example.edu/cds.pdf"),
+      TransientError,
+      "download HTTP 403 blocked for automated requests (works in a browser) at https://example.edu/cds.pdf",
+    );
+
+    globalThis.fetch = (() => {
+      const res = new Response("Method Not Allowed", { status: 405 });
+      Object.defineProperty(res, "url", { value: "https://example.edu/cds.pdf" });
+      return Promise.resolve(res);
+    }) as typeof fetch;
+    const err405 = await assertRejects(
+      () => downloadWithCaps("https://example.edu/cds.pdf"),
+      PermanentError,
+      "download HTTP 405 blocked for automated requests (works in a browser) at https://example.edu/cds.pdf",
+    );
+    assertEquals(err405.category, "bot_challenge");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

@@ -594,15 +594,16 @@ overrides:
         enrollment.northwestern.edu/data; no current source found.
 
   - school_id: amherst
-    browse_url: https://www.amherst.edu/offices/institutional-research/common-data-sets
+    browse_url: https://www.amherst.edu/about/facts/common_data_sets
     hosting_override:
-      file_storage: google_drive
+      file_storage: same_origin
       cms: custom
       waf: unknown
       notes: >-
-        Amherst's CDS page returned 405 to local fetches during the
-        2026-05-06 live check, and search did not surface an official
-        2025-26 CDS. Existing 2024-25 source is archived from Google Drive.
+        Amherst publishes section-by-section PDFs (A through J) under bare-year
+        subpages (/about/facts/common_data_sets/2025, /2024, ...), returning
+        HTTP 200 to QuadfileArchiver/1.0. Historical 2024-25 and earlier rows
+        were previously archived from Google Drive.
 
   - school_id: caltech
     browse_url: https://finance.caltech.edu/Resources/cds
