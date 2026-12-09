@@ -284,3 +284,24 @@ Deno.test("DEFAULT_COOLDOWN_DAYS: unchanged_verified gets its 30d window", () =>
   // changes maybe annually should be re-checked monthly, not weekly.
   assertEquals(DEFAULT_COOLDOWN_DAYS["unchanged_verified"], 30);
 });
+
+Deno.test("categoriseLegacyError: 'blocked for automated requests' 403/405 wording does not trigger blocked_url", () => {
+  assertEquals(
+    categoriseLegacyError(
+      "PermanentError: download HTTP 405 blocked for automated requests (works in a browser) at https://x.edu/cds.pdf",
+    ),
+    "bot_challenge",
+  );
+  assertEquals(
+    categoriseLegacyError(
+      "TransientError: resolve transient: landing HTTP 403 — blocked for automated requests (works in a browser)",
+    ),
+    "transient",
+  );
+  assertEquals(
+    categoriseLegacyError(
+      "download HTTP 403 blocked for automated requests (works in a browser) at https://x.edu/cds.pdf",
+    ),
+    "permanent_other",
+  );
+});

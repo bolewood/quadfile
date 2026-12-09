@@ -41,10 +41,30 @@ class ClassifyTests(unittest.TestCase):
         )
 
     def test_http_403_and_bot_challenge_are_blocked(self):
-        self.assertEqual(
-            cause(outcome="transient", error="exhausted 3 attempts (last: TransientError: resolve transient: landing HTTP 403)"),
-            ff.BLOCKED,
+        c403, ev403 = ff.classify(
+            in_waf=False,
+            seed_url=LISTING,
+            attempt=attempt(outcome="transient", error="exhausted 3 attempts (last: TransientError: resolve transient: landing HTTP 403)"),
         )
+        self.assertEqual(c403, ff.BLOCKED)
+        self.assertIn("blocked for automated requests (works in a browser)", ev403)
+
+        c405, ev405 = ff.classify(
+            in_waf=False,
+            seed_url=LISTING,
+            attempt=attempt(outcome="bot_challenge", error="download HTTP 405 blocked for automated requests (works in a browser) at https://a.edu/x.pdf"),
+        )
+        self.assertEqual(c405, ff.BLOCKED)
+        self.assertIn("blocked for automated requests (works in a browser)", ev405)
+
+        c_waf, ev_waf = ff.classify(
+            in_waf=False,
+            seed_url=LISTING,
+            attempt=attempt(outcome="bot_challenge", error="cloudflare bot challenge (HTTP 403)"),
+        )
+        self.assertEqual(c_waf, ff.BLOCKED)
+        self.assertEqual(ev_waf, "archive outcome bot_challenge")
+
         self.assertEqual(cause(outcome="bot_challenge", error="challenge"), ff.BLOCKED)
         self.assertEqual(cause(outcome="transient", error="download HTTP 429 at https://a.edu/x.pdf"), ff.BLOCKED)
 

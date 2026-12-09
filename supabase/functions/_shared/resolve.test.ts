@@ -2002,3 +2002,166 @@ Deno.test("caps multi-year bare-year HTML CDS subpages and mergeInlineDocs to 8 
     globalThis.fetch = realFetch;
   }
 });
+
+Deno.test("Amherst pattern: extracts A-J leading-section PDFs without 'cds' keyword and inherits subpage year", () => {
+  const html2025 = `
+    <html><body>
+      <a href="/system/files/A.%20General%20Information%202025-26_0.pdf">A. General Information</a>
+      <a href="/system/files/B.%20Enrollment%20and%20Persistence%202025-26_0.pdf">B. Enrollment and Persistence</a>
+      <a href="/system/files/C.%20First-Time%20First-Year%20Admission%202025-26_0.pdf">C. First-Time, First-Year Admission</a>
+      <a href="/system/files/D.%20Transfer%20Admission%202025-26_0.pdf">D. Transfer Admission</a>
+      <a href="/system/files/E.%20Academic%20Offerings%20and%20Policies%202025-26_0.pdf">E. Academic Offerings and Policies</a>
+      <a href="/system/files/F.%20Student%20Life%202025-26_0.pdf">F. Student Life</a>
+      <a href="/system/files/G.%20Annual%20Expenses_6.pdf">G. Annual Expenses</a>
+      <a href="/system/files/H.%20Financial%20Aid%202025-26_0.pdf">H. Financial Aid</a>
+      <a href="/system/files/I.%20Instructional%20Faculty%20and%20Class%20Size%202025-26_0.pdf">I. Instructional Faculty and Class Size</a>
+      <a href="/system/files/J.%20Degrees%20Conferred%202025-26_0.pdf">J. Degrees Conferred</a>
+      <a href="/system/files/K.%20Common%20Data%20Set%20Definitions%202025-26_0.pdf">K. Common Data Set Definitions</a>
+    </body></html>
+  `;
+  const docs2025 = extractSubpageDocuments(
+    html2025,
+    "https://www.amherst.edu/about/facts/common_data_sets/2025",
+    { year: null, year_source: "unknown", link_text: "2025" },
+  );
+  const picked2025 = pickCandidates(docs2025, "subpage");
+  assertExists(picked2025);
+  assertEquals(picked2025.length, 1);
+  assertEquals(picked2025[0].candidate_kind, "section_package");
+  assertEquals(picked2025[0].cds_year, "2025-26");
+  assertEquals(picked2025[0].filename, "cds-2025-26-sections-ABCDEFGHIJ.pdf");
+
+  const html2024 = `
+    <html><body>
+      <a href="/system/files/A%20General%20Information_8.pdf">A. General Information</a>
+      <a href="/system/files/B%20Enrollment%20and%20Persistence_8.pdf">B. Enrollment and Persistence</a>
+      <a href="/system/files/C%20First-Time%2C%20First-Year%20Admission_8.pdf">C. First-Time, First-Year Admission</a>
+      <a href="/system/files/D%20Transfer%20Admission_8.pdf">D. Transfer Admission</a>
+      <a href="/system/files/E%20Academic%20Offerings%20and%20Policies_8.pdf">E. Academic Offerings</a>
+      <a href="/system/files/F%20Student%20Life_8.pdf">F. Student Life</a>
+      <a href="/system/files/G%20Annual%20Expenses_5.pdf">G. Annual Expenses</a>
+      <a href="/system/files/H%20Financial%20Aid_8.pdf">H. Financial Aid</a>
+      <a href="/system/files/I%20Instructional%20Faculty%20and%20Class%20Size_8.pdf">I. Faculty</a>
+      <a href="/system/files/J%20Disciplinary%20Areas%20of%20Degrees%20Conferred_1.pdf">J. Degrees Conferred</a>
+      <a href="/system/files/K%20Common%20Data%20Set%20Definitions_2.pdf">K. Definitions</a>
+      <a href="/system/files/L%20Summary%20of%20Changes_2.pdf">L. Summary of Changes</a>
+      <a href="/system/files/CDS_2022-2023_Changes_0.pdf">Changes</a>
+    </body></html>
+  `;
+  const docs2024 = extractSubpageDocuments(
+    html2024,
+    "https://www.amherst.edu/about/facts/common_data_sets/2024",
+    { year: null, year_source: "unknown", link_text: "2024" },
+  );
+  const picked2024 = pickCandidates(docs2024, "subpage");
+  assertExists(picked2024);
+  assertEquals(picked2024.length, 1);
+  assertEquals(picked2024[0].candidate_kind, "section_package");
+  assertEquals(picked2024[0].cds_year, "2024-25");
+  assertEquals(picked2024[0].filename, "cds-2024-25-sections-ABCDEFGHIJ.pdf");
+});
+
+Deno.test("pickCandidates caps section_package years at 3 newest while preserving full single_document years", () => {
+  const anchors: ReturnType<typeof extractCdsAnchors> = [];
+  for (const [start, end] of [[2025, "26"], [2024, "25"], [2023, "24"], [2022, "23"], [2021, "22"]] as const) {
+    const span = `${start}-${end}`;
+    for (const sec of ["A", "C"]) {
+      anchors.push({
+        url: `https://example.edu/cds/CDS_${span}_Section_${sec}.pdf`,
+        filename: `CDS_${span}_Section_${sec}.pdf`,
+        link_text: `CDS ${span} Section ${sec}`,
+        year: span,
+        year_source: "filename",
+        kind: "document",
+        is_section_file: true,
+        is_test_artifact: false,
+      });
+    }
+  }
+  for (const span of ["2020-21", "2019-20"]) {
+    anchors.push({
+      url: `https://example.edu/cds/CDS_${span}.pdf`,
+      filename: `CDS_${span}.pdf`,
+      link_text: `CDS ${span}`,
+      year: span,
+      year_source: "filename",
+      kind: "document",
+      is_section_file: false,
+      is_test_artifact: false,
+    });
+  }
+  const picked = pickCandidates(anchors, "subpage");
+  assertExists(picked);
+  assertEquals(picked.map((c) => `${c.cds_year}:${c.candidate_kind}`).sort(), [
+    "2019-20:single_document",
+    "2020-21:single_document",
+    "2023-24:section_package",
+    "2024-25:section_package",
+    "2025-26:section_package",
+  ]);
+});
+
+Deno.test("resolveCdsForSchool labels landing HTTP 403/405 as blocked for automated requests", async () => {
+  const realFetch = globalThis.fetch;
+  try {
+    for (const status of [403, 405] as const) {
+      globalThis.fetch = ((input: string | URL | Request) => {
+        const res = new Response("Forbidden", { status, headers: { "content-type": "text/html" } });
+        Object.defineProperty(res, "url", { value: String(input) });
+        return Promise.resolve(res);
+      }) as typeof fetch;
+      const r = await resolveCdsForSchool("https://example.edu/ir/common-data-set");
+      assertEquals(r.kind, "transient");
+      if (r.kind === "transient") {
+        assertEquals(
+          r.reason,
+          `landing HTTP ${status} — blocked for automated requests (works in a browser)`,
+        );
+      }
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+Deno.test("double-encoded filenames and abbreviated reference labels filter Definitions/Changes cleanly", () => {
+  const html = `
+    <html><body>
+      <a href="https://www.amherst.edu/system/files/A.%2520General%2520Information_0.pdf">General Information</a>
+      <a href="https://www.amherst.edu/system/files/C.%2520First-Time%252C%2520First-Year%2520Admission_4.pdf">First-Time, First-Year Admission</a>
+      <a href="https://www.amherst.edu/system/files/K.%2520CDS%2520Definitions_1.pdf">Common Data Sets Definitions</a>
+      <a href="https://www.amherst.edu/system/files/Summary%2520of%2520Changes.pdf">Summary of Changes</a>
+      <a href="https://www.amherst.edu/system/files/Def.pdf">Common Data Set Definitions</a>
+      <a href="https://www.amherst.edu/media/view/26538/original/Common+Data+Set+Definitions.pdf">Definitions</a>
+    </body></html>
+  `;
+  const docs = extractSubpageDocuments(
+    html,
+    "https://www.amherst.edu/about/facts/common_data_sets/2022",
+    { year: null, year_source: "unknown", link_text: "2022" },
+  );
+  const picked = pickCandidates(docs, "subpage");
+  assertExists(picked);
+  assertEquals(picked.length, 1);
+  assertEquals(picked[0].candidate_kind, "section_package");
+  assertEquals(picked[0].filename, "cds-2022-23-sections-AC.pdf");
+  if (picked[0].candidate_kind === "section_package") {
+    assertEquals(
+      picked[0].parts.map((p) => p.url),
+      [
+        "https://www.amherst.edu/system/files/A.%2520General%2520Information_0.pdf",
+        "https://www.amherst.edu/system/files/C.%2520First-Time%252C%2520First-Year%2520Admission_4.pdf",
+      ],
+    );
+  }
+
+  const realWithDefsHtml = `
+    <html><body>
+      <a href="https://example.edu/cds/CDS_2025-26.pdf">Common Data Set 2025-26 (includes definitions)</a>
+    </body></html>
+  `;
+  const realAnchors = extractCdsAnchors(realWithDefsHtml, "https://example.edu/cds/");
+  const realPicked = pickCandidates(realAnchors, "landing");
+  assertExists(realPicked);
+  assertEquals(realPicked.map((d) => d.cds_year), ["2025-26"]);
+});

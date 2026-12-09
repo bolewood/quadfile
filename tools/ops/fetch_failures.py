@@ -92,7 +92,7 @@ CAUSE_ORDER = FAILURE_CAUSES + (NO_FAILURE,)
 # station summary and the registry test.
 SUMMARY_KEYS = ("fetch_failures",) + tuple(f"fetch_failures_{c}" for c in FAILURE_CAUSES)
 CAUSE_HEADINGS = {
-    BLOCKED: "Blocked (WAF, bot challenge, 403/405/429): needs the headless job or a manual file",
+    BLOCKED: "Blocked for automated requests (403/405 usually work in a browser; WAF/challenge needs headless or manual upload)",
     VIEWER: "Behind a viewer or login (SharePoint, Box, Dropbox, Google, SSO)",
     SECTION_FILES: "Posted as separate section files",
     DEAD_LINK: "Dead link (404/410/DNS)",
@@ -108,6 +108,11 @@ DEAD_OUTCOMES = {"dead_url"}
 
 BLOCKED_ERROR_RE = re.compile(
     r"\bHTTP (?:403|405|429|451)\b|bot[ _-]?challenge|cloudflare|captcha|\bwaf\b|access denied",
+    re.I,
+)
+AUTOMATED_BLOCK_HTTP_RE = re.compile(r"\bHTTP (?:403|405)\b", re.I)
+EXPLICIT_WAF_CHALLENGE_RE = re.compile(
+    r"cloudflare|captcha|imperva|just a moment|cf-mitigated|incapsula",
     re.I,
 )
 DEAD_ERROR_RE = re.compile(
@@ -155,9 +160,11 @@ def classify(
 
     if in_waf:
         return BLOCKED, "listed in waf_blocked_urls.yaml"
-    if outcome in BLOCKED_OUTCOMES:
-        return BLOCKED, f"archive outcome {outcome}"
-    if error and BLOCKED_ERROR_RE.search(error):
+    if outcome in BLOCKED_OUTCOMES or (error and BLOCKED_ERROR_RE.search(error)):
+        if error and AUTOMATED_BLOCK_HTTP_RE.search(error) and not EXPLICIT_WAF_CHALLENGE_RE.search(error):
+            return BLOCKED, "blocked for automated requests (works in a browser)"
+        if outcome in BLOCKED_OUTCOMES:
+            return BLOCKED, f"archive outcome {outcome}"
         return BLOCKED, "archive error looks like a block (403/405/429/challenge)"
 
     if outcome in VIEWER_OUTCOMES:

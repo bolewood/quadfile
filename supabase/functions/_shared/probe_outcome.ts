@@ -213,7 +213,10 @@ export function categoriseLegacyError(
   if (m.includes("unsupported") || m.includes("magic") || m.includes("content type")) {
     return "wrong_content_type";
   }
-  if (m.includes("blocked") || m.includes("unsafe url")) {
+  if (
+    (m.includes("blocked") && !m.includes("blocked for automated requests")) ||
+    m.includes("unsafe url")
+  ) {
     return "blocked_url";
   }
   if (m.includes("exceeds") && m.includes("bytes")) {
