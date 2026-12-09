@@ -1338,9 +1338,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 11, 2026, 5:00 p.m. ET (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1349,7 +1349,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.virginia.edu/",
@@ -1397,9 +1397,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 24, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1408,7 +1408,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.umich.edu/",
@@ -1869,9 +1869,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1880,7 +1880,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.nyu.edu/about/news-publications/news.html",
@@ -1987,9 +1987,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Jan 1, 2027 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1998,7 +1998,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.northeastern.edu/",
@@ -2046,9 +2046,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -2057,7 +2057,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.tulane.edu/",
@@ -2223,9 +2223,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 14, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -2234,7 +2234,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": null,
@@ -2577,9 +2577,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -2588,7 +2588,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.colby.edu/",
@@ -3403,9 +3403,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 12, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -3414,7 +3414,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.richmond.edu/",
