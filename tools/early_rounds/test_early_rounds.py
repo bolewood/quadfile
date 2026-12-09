@@ -210,7 +210,7 @@ def test_pdf_audit_verdicts_2026_12_08():
         assert school(STORE, sid)["index_audit"]["verified_date"] == "2026-12-08", sid
     years = {sid: school(STORE, sid)["index_audit"]["verified_cds_year"] for sid in audited}
     assert years == {
-        "northeastern": "2024-25", "uva": "2024-25",
+        "northeastern": "2025-26", "uva": "2024-25",
         "smith-college": "2025-26", "pomona-college": "2025-26",
         "university-of-richmond": "2025-26", "wesleyan-university": "2025-26",
         "upenn": "2025-26", "cornell": "2025-26",

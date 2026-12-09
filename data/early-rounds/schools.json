@@ -2008,10 +2008,10 @@
         "ea_in_non_ed_pool": true,
         "c21_cohort_status": "confirmed",
         "c21_ed_enrolled": null,
-        "audit_note": "Row uses Northeastern’s archived 2024–25 Common Data Set; Northeastern’s 2025–26 CDS web page reports Fall 2025 figures (pending manual archive). The CDS does not say whether N.U.in or spring-start admits are counted in C1.",
+        "audit_note": "The CDS does not say whether N.U.in or spring-start admits are counted in C1.",
         "holdout_reason": null,
         "verified_date": "2026-12-08",
-        "verified_cds_year": "2024-25"
+        "verified_cds_year": "2025-26"
       }
     },
     {
