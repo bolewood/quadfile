@@ -338,8 +338,15 @@ const MIGRATION = readFileSync(
   "utf8",
 );
 
+// Later migrations that redefine a CHECK (20261209120000 added the ED metrics).
+const LATER_MIGRATIONS = ["20261209120000_school_trend_years_ed_metrics.sql"].map((name) =>
+  readFileSync(join(__dirname, "..", "..", "..", "supabase", "migrations", name), "utf8"),
+);
+
+/** The constraint as the newest migration that defines it leaves it. */
 function checkList(constraint: string): string[] {
-  const match = new RegExp(`constraint ${constraint} check \\((?:\\w+) in \\(([^)]*)\\)`).exec(MIGRATION);
+  const pattern = new RegExp(`constraint ${constraint} check \\((?:\\w+) in \\(([^)]*)\\)`);
+  const match = [...LATER_MIGRATIONS].reverse().map((sql) => pattern.exec(sql)).find(Boolean) ?? pattern.exec(MIGRATION);
   if (!match) throw new Error(`constraint ${constraint} not found`);
   return Array.from(match[1].matchAll(/'([^']+)'/g), (m) => m[1]);
 }

@@ -686,6 +686,19 @@ def _doc(i, school="nyu", cds="2023-24", detected=None, status="published",
 
 
 class KnownYearsTests(unittest.TestCase):
+    def test_html_standin_for_a_pdf_url_does_not_count_as_held(self) -> None:
+        challenge = _doc(1, school="williams-college", cds="2019-20")
+        challenge.update(source_format="html",
+                         source_url="https://www.williams.edu/institutional-research/files/2022/06/2019-2020_williams_common_data_set.pdf")
+        real_page = _doc(2, school="williams-college", cds="2018-19")
+        real_page.update(source_format="html", source_url="https://ira.example.edu/cds-2018-19")
+        real_pdf = _doc(3, school="williams-college", cds="2024-25")
+        real_pdf.update(source_format="pdf_flat", source_url="https://www.williams.edu/x/CDS_2024_2025.pdf")
+        report: dict[str, int] = {}
+        known = fetch_known_years(_FakeSb([challenge, real_page, real_pdf]), ["williams-college"], report=report)
+        self.assertEqual(known["williams-college"], {"2018-19", "2024-25"})
+        self.assertEqual(report["years_reopened_html_standin"], 1)
+
     def test_query_contract_and_paging_past_one_thousand_rows(self) -> None:
         rows = [_doc(i) for i in range(1500)]
         rows.append(_doc(9000, cds="unknown", detected="2025-26"))

@@ -474,3 +474,44 @@ describe("buildSchoolTrendRows", () => {
     expect(years.map((y) => y.year)).toEqual(["2025-26", "2024-25"]);
   });
 });
+
+describe("C21 early decision rows (PRD 042 trend chart)", () => {
+  const edRows = (rows: ReturnType<typeof buildSchoolTrendRows>["rows"], year: string) =>
+    Object.fromEntries(
+      rows
+        .filter((r) => r.source === "cds" && r.academic_year === year && r.metric_key.startsWith("ed_"))
+        .map((r) => [r.metric_key, { value: r.value_numeric, reason: r.gate_reason, status: r.gate_status }]),
+    );
+
+  it("writes ED applicants and admits beside passing C1 counts (2019-20 read with 2025-26 ids)", () => {
+    // W&L 2019-20 as the current cleaner reads it: C1 6178 / 1147 / 462, C21 587 / 253 at C.2110 / C.2111.
+    const { rows } = buildSchoolTrendRows(
+      schoolInput("washington-and-lee", {
+        documents: [doc("washington-and-lee", "2019-20")],
+        extracts: new Map([
+          ["washington-and-lee-2019-20", extract2526([6178, 1147, 462], { "C.2101": "Yes", "C.2110": 587, "C.2111": 253 })],
+        ]),
+      }),
+    );
+    expect(edRows(rows, "2019-20")).toEqual({
+      ed_applicants: { value: 587, reason: "c21_with_c1", status: "passed" },
+      ed_admitted: { value: 253, reason: "c21_with_c1", status: "passed" },
+    });
+  });
+
+  it("writes no ED rows when C1 does not pass, or when C21 holds date parts", () => {
+    const { rows } = buildSchoolTrendRows(
+      schoolInput("example-college", {
+        documents: [doc("example-college", "2019-20"), doc("example-college", "2020-21")],
+        extracts: new Map([
+          // No C1 table: the gate suppresses C1, so C21 has nothing to sit beside.
+          ["example-college-2019-20", extract2526(null, { "C.2110": 900, "C.2111": 300 })],
+          // A 1/1 date leaked into the count cells.
+          ["example-college-2020-21", extract2526([9000, 2000, 600], { "C.2110": 1, "C.2111": 1 })],
+        ]),
+      }),
+    );
+    expect(edRows(rows, "2019-20")).toEqual({});
+    expect(edRows(rows, "2020-21")).toEqual({});
+  });
+});

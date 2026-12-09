@@ -492,9 +492,10 @@ function addTo(
 /**
  * 2025-26 numbering, as the Tier 4 cleaner writes it for every template:
  * - fill C.103 / C.106 / C.109 (third category) from the markdown when empty;
- * - on templates with only full-time / part-time enrolled rows, C.107 / C.108
- *   hold the full-time count and C.111 / C.113 the part-time count, so add
- *   part-time in.
+ * - on templates with only full-time / part-time enrolled rows, older
+ *   extractions put the full-time count in C.107 / C.108 and the part-time
+ *   count in C.111 / C.113, so add part-time in where the total still equals
+ *   the full-time row (newer ones already store the sum).
  */
 function withMarkdownC1Rows(
   values: Record<string, FieldValue>,
@@ -515,13 +516,20 @@ function withMarkdownC1Rows(
     }
   }
   if (!rows.hasDirectSexEnrolled) {
-    const parts: [string, string, number | null][] = [
-      ["C.107", "C.111", rows.partTimeMen],
-      ["C.108", "C.113", rows.partTimeWomen],
+    const parts: [string, string, string, number | null][] = [
+      ["C.107", "C.110", "C.111", rows.partTimeMen],
+      ["C.108", "C.112", "C.113", rows.partTimeWomen],
     ];
-    for (const [total, partTimeId, partTimeRow] of parts) {
+    for (const [total, fullTimeId, partTimeId, partTimeRow] of parts) {
       const pt = fieldNumber(values, partTimeId) ?? partTimeRow;
-      if (pt != null && pt > 0 && fieldNumber(values, total) != null) {
+      const stored = fieldNumber(values, total);
+      const fullTime = fieldNumber(values, fullTimeId);
+      // Since cleaner #248 the total is written as full-time + part-time
+      // already; adding part-time again counted it twice (Barnard 2019-20:
+      // 624 + 8 = 632 read as 640). Add it only to a total that is still
+      // the full-time count, or when there is no full-time row to tell.
+      const alreadySummed = fullTime != null && stored != null && stored !== fullTime;
+      if (pt != null && pt > 0 && stored != null && !alreadySummed) {
         filled[total] = addTo(values, total, pt);
       }
     }

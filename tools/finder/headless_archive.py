@@ -500,6 +500,23 @@ KNOWN_YEARS_ID_CHUNK = 100
 KNOWN_YEARS_PAGE = 1000
 
 
+DOCUMENT_URL_SUFFIXES = (".pdf", ".xlsx", ".xls", ".xlsm", ".docx", ".doc")
+
+
+def is_html_standin(row: dict) -> bool:
+    """True when a document row stores a web page for a URL that names a file.
+
+    Williams' 1998-99 to 2023-24 rows were archived before the bot-challenge
+    guard and hold Cloudflare's "Just a moment..." page as their source
+    (source_format html, URL ending .pdf). Counting those years as held kept
+    this worker from ever fetching the real files.
+    """
+    if str(row.get("source_format") or "").lower() != "html":
+        return False
+    path = urlparse(str(row.get("source_url") or "")).path.lower()
+    return path.endswith(DOCUMENT_URL_SUFFIXES)
+
+
 def fetch_known_years(
     sb,
     school_ids: list[str],
@@ -523,6 +540,7 @@ def fetch_known_years(
     if not school_ids:
         return known
     unparseable = 0
+    standins = 0
     for i in range(0, len(school_ids), KNOWN_YEARS_ID_CHUNK):
         chunk = school_ids[i:i + KNOWN_YEARS_ID_CHUNK]
         offset = 0
@@ -531,7 +549,8 @@ def fetch_known_years(
             result = (
                 sb.table("cds_documents")
                 .select(
-                    "id,school_id,cds_year,detected_year,participation_status",
+                    "id,school_id,cds_year,detected_year,participation_status,"
+                    "source_url,source_format",
                     count="exact",
                 )
                 .in_("school_id", chunk)
@@ -560,7 +579,12 @@ def fetch_known_years(
                     if year and YEAR_RE.fullmatch(str(year).strip()):
                         canonical = str(year).strip()
                         break
-                if canonical:
+                if canonical and is_html_standin(row):
+                    # The stored file is a web page (usually a bot challenge)
+                    # saved in place of the document its URL names, so the
+                    # year is not really held: leave it open to a re-fetch.
+                    standins += 1
+                elif canonical:
                     known[sid].add(canonical)
                 else:
                     unparseable += 1
@@ -575,6 +599,7 @@ def fetch_known_years(
                 )
     if report is not None:
         report["years_unparseable_known"] = unparseable
+        report["years_reopened_html_standin"] = standins
     if unparseable:
         print(
             f"note: {unparseable} known-year value(s) are not YYYY-YY "

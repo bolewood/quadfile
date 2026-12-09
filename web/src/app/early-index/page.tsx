@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CiteThisTable, EarlyIndexExplorer } from "@/components/EarlyIndexExplorer";
-import { ISSUE_651_URL, loadEarlyIndex } from "@/lib/early-index-data";
+import { EarlyIndexLinkProvider } from "@/components/EarlyIndexLink";
+import { EarlyIndexTrendSection } from "@/components/EarlyIndexTrendSection";
+import { ISSUE_651_URL, loadEarlyIndex, loadEarlyIndexTrend } from "@/lib/early-index-data";
+import { TREND_CSV_PATH } from "@/lib/early-index-trend";
 import {
   EARLY_INDEX_2025_26_CSV_PATH,
   EARLY_INDEX_CITATION,
@@ -124,6 +127,7 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
 
 export default async function EarlyIndexPage() {
   const data = await loadEarlyIndex();
+  const trend = await loadEarlyIndexTrend(data);
   const schools = allEarlyRoundSchools();
   const pageUrl = `${SITE_ORIGIN}${EARLY_INDEX_PATH}`;
   const jsonLd = {
@@ -142,199 +146,206 @@ export default async function EarlyIndexPage() {
         encodingFormat: "text/csv",
         contentUrl: `${SITE_ORIGIN}${EARLY_INDEX_2025_26_CSV_PATH}`,
       },
+      ...(trend?.summary
+        ? [{ "@type": "DataDownload", encodingFormat: "text/csv", contentUrl: `${SITE_ORIGIN}${TREND_CSV_PATH}` }]
+        : []),
     ],
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
-      />
-      <header className="ei-hero">
-        <p className="meta">Early rounds · Class of 2031</p>
-        <h1 className="serif">Quadfile Early Index</h1>
-        <p>
-          How much does applying Early Decision change the odds? For each college with a binding early round, the Early
-          Index divides its early decision admit rate by its admit rate for everyone else, using the counts the school
-          reports in its own Common Data Set.
-        </p>
-        <div className="ei-actions">
-          <a href="#ranked">Jump to the ranked table ↓</a>
-          <a href={EARLY_INDEX_CSV_PATH} download={EARLY_INDEX_CSV_FILENAME}>
-            Download CSV
-          </a>
-          <span className="ei-count">
+    <EarlyIndexLinkProvider>
+      <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+        />
+        <header className="ei-hero">
+          <p className="meta">Early rounds · Class of 2031</p>
+          <h1 className="serif">Quadfile Early Index</h1>
+          <p>
+            How much does applying Early Decision change the odds? For each college with a binding early round, the Early
+            Index divides its early decision admit rate by its admit rate for everyone else, using the counts the school
+            reports in its own Common Data Set.
+          </p>
+          <div className="ei-actions">
+            <a href="#ranked">Jump to the ranked table ↓</a>
+            <a href={EARLY_INDEX_CSV_PATH} download={EARLY_INDEX_CSV_FILENAME}>
+              Download CSV
+            </a>
+            <span className="ei-count">
+              <a href={DATA_LICENSE_URL} target="_blank" rel="noopener noreferrer">
+                {DATA_LICENSE_NAME}
+              </a>{" "}
+              · Last verified <time dateTime={data.lastVerified}>{data.lastVerified}</time>
+            </span>
+          </div>
+        </header>
+
+        <EarlyIndexTrendSection trend={trend} />
+
+        <WatchStrip schools={schools} />
+
+        <section aria-labelledby="ranked" className="ei-section ei-section--ranked">
+          <h2 id="ranked" className="serif">
+            Ranked by Early Index
+          </h2>
+          <p>
+            Early Index = ED admit rate ÷ non-ED admit rate. The non-ED rate is (all admitted − ED admitted) ÷ (all
+            applicants − ED applicants), from sections C1 and C21 of the same report. A 3.0× school admits early decision
+            applicants at three times the rate of everyone else.
+          </p>
+          {data.loadError ? (
+            <div className="cd-card er-card">
+              <p>
+                The ranked table and CSV download couldn’t load just now. They will be back within the hour; every
+                school page and the December watch still work.
+              </p>
+            </div>
+          ) : (
+            <EarlyIndexExplorer rows={data.rows} rows2025_26={data.rows2025_26} />
+          )}
+        </section>
+
+        <section aria-labelledby="caveats" className="cd-card ei-caveats" style={{ marginTop: 32 }}>
+          <h3 id="caveats">Read this before quoting a number</h3>
+          <ol>
+            <li>
+              <strong>Pool composition.</strong> Early pools include recruited athletes, legacies and QuestBridge matches,
+              so the ratio overstates the boost any single unhooked applicant gets.
+            </li>
+            <li>
+              <strong>Schools with both ED and EA.</strong> Where a school offers both Early Decision and Early Action
+              (such as Babson, Colorado College, Northeastern, Tulane and Villanova), Early Action applicants sit inside the
+              non-ED pool, which can pull the Early Index up or down depending on how selective EA is relative to Regular
+              Decision.
+            </li>
+            <li>
+              <strong>Waitlist admits in C1.</strong> Section C1 counts students admitted off the waitlist alongside
+              Regular Decision admits, lifting the non-ED admit rate slightly and pulling the Early Index down.
+            </li>
+            <li>
+              <strong>C21 cohort labels.</strong> The 2025–26 Common Data Set template printed "Fall 2024 entering class"
+              above C21 while C1 reported Fall 2025. We cross-check C21 against each school’s prior report to confirm the
+              cohort changed; when no prior C21 exists to verify against (marked Cohort unverified), the row stays ranked
+              with a note rather than dropped.
+            </li>
+            <li>
+              <strong>Alternate-start programs.</strong> Some colleges route early admits into spring or off-campus entry
+              cohorts (such as Middlebury’s February intake, Northeastern’s N.U.in and Tulane’s Spring Scholars) and do not
+              count those offers identically across C1 and C21.
+            </li>
+            <li>
+              <strong>Multiples below 1.0×.</strong> An Early Index under 1.0× means the early decision pool had a lower
+              overall admit rate than non-ED rounds (from applicant mix or deferrals), not a penalty for applying early.
+            </li>
+            <li>
+              <strong>Mixed report years and holdouts.</strong> "Latest available" uses each school’s newest usable
+              Common Data Set, while "2025–26 only" limits the table to that cycle. Rows with missing or contradictory early
+              decision counts are held out below instead of guessed.
+            </li>
+          </ol>
+        </section>
+
+        <section aria-label="Download and cite" className="ei-cite-wrap">
+          <p className="ei-count">
+            <a href={EARLY_INDEX_CSV_PATH} download={EARLY_INDEX_CSV_FILENAME}>
+              Download the table as CSV
+            </a>
+            . Free to reuse under{" "}
             <a href={DATA_LICENSE_URL} target="_blank" rel="noopener noreferrer">
               {DATA_LICENSE_NAME}
             </a>{" "}
-            · Last verified <time dateTime={data.lastVerified}>{data.lastVerified}</time>
-          </span>
-        </div>
-      </header>
+            with credit to Quadfile.
+          </p>
+          <CiteThisTable citation={EARLY_INDEX_CITATION} />
+        </section>
 
-      <WatchStrip schools={schools} />
-
-      <section aria-labelledby="ranked" className="ei-section ei-section--ranked">
-        <h2 id="ranked" className="serif">
-          Ranked by Early Index
-        </h2>
-        <p>
-          Early Index = ED admit rate ÷ non-ED admit rate. The non-ED rate is (all admitted − ED admitted) ÷ (all
-          applicants − ED applicants), from sections C1 and C21 of the same report. A 3.0× school admits early decision
-          applicants at three times the rate of everyone else.
-        </p>
-        {data.loadError ? (
-          <div className="cd-card er-card">
-            <p>
-              The ranked table and CSV download couldn’t load just now. They will be back within the hour; every
-              school page and the December watch still work.
-            </p>
-          </div>
-        ) : (
-          <EarlyIndexExplorer rows={data.rows} rows2025_26={data.rows2025_26} />
-        )}
-      </section>
-
-      <section aria-labelledby="caveats" className="cd-card ei-caveats" style={{ marginTop: 32 }}>
-        <h3 id="caveats">Read this before quoting a number</h3>
-        <ol>
-          <li>
-            <strong>Pool composition.</strong> Early pools include recruited athletes, legacies and QuestBridge matches,
-            so the ratio overstates the boost any single unhooked applicant gets.
-          </li>
-          <li>
-            <strong>Schools with both ED and EA.</strong> Where a school offers both Early Decision and Early Action
-            (such as Babson, Colorado College, Northeastern, Tulane and Villanova), Early Action applicants sit inside the
-            non-ED pool, which can pull the Early Index up or down depending on how selective EA is relative to Regular
-            Decision.
-          </li>
-          <li>
-            <strong>Waitlist admits in C1.</strong> Section C1 counts students admitted off the waitlist alongside
-            Regular Decision admits, lifting the non-ED admit rate slightly and pulling the Early Index down.
-          </li>
-          <li>
-            <strong>C21 cohort labels.</strong> The 2025–26 Common Data Set template printed "Fall 2024 entering class"
-            above C21 while C1 reported Fall 2025. We cross-check C21 against each school’s prior report to confirm the
-            cohort changed; when no prior C21 exists to verify against (marked Cohort unverified), the row stays ranked
-            with a note rather than dropped.
-          </li>
-          <li>
-            <strong>Alternate-start programs.</strong> Some colleges route early admits into spring or off-campus entry
-            cohorts (such as Middlebury’s February intake, Northeastern’s N.U.in and Tulane’s Spring Scholars) and do not
-            count those offers identically across C1 and C21.
-          </li>
-          <li>
-            <strong>Multiples below 1.0×.</strong> An Early Index under 1.0× means the early decision pool had a lower
-            overall admit rate than non-ED rounds (from applicant mix or deferrals), not a penalty for applying early.
-          </li>
-          <li>
-            <strong>Mixed report years and holdouts.</strong> "Latest available" uses each school’s newest usable
-            Common Data Set, while "2025–26 only" limits the table to that cycle. Rows with missing or contradictory early
-            decision counts are held out below instead of guessed.
-          </li>
-        </ol>
-      </section>
-
-      <section aria-label="Download and cite" className="ei-cite-wrap">
-        <p className="ei-count">
-          <a href={EARLY_INDEX_CSV_PATH} download={EARLY_INDEX_CSV_FILENAME}>
-            Download the table as CSV
-          </a>
-          . Free to reuse under{" "}
-          <a href={DATA_LICENSE_URL} target="_blank" rel="noopener noreferrer">
-            {DATA_LICENSE_NAME}
-          </a>{" "}
-          with credit to Quadfile.
-        </p>
-        <CiteThisTable citation={EARLY_INDEX_CITATION} />
-      </section>
-
-      <section aria-labelledby="early-action-heading" id="early-action" className="ei-section">
-        <h2 id="early-action-heading" className="serif">
-          Early Action and Restrictive Early Action schools
-        </h2>
-        <p>
-          These colleges run nonbinding early rounds, so they are not ranked here: the Common Data Set does not
-          collect Early Action applicant or admit counts. Their figures come from each school’s own
-          announcements.
-        </p>
-        <ul className="ei-list">
-          {data.earlyActionSchools.map((school) => (
-            <li key={school.schoolId}>
-              <div>
-                <h3>
-                  <Link href={school.pagePath}>{school.name}</Link>
-                </h3>
-                <span className="ei-list__label">{school.planLabel}</span>
-              </div>
-              <div>
-                <span className="ei-list__label">Class of 2030</span>
-                <span>
-                  {school.dec2025.rate != null ? (
-                    <>
-                      <span className="ei-num">
-                        {roundIsApproximate(school.dec2025) ? "~" : ""}
-                        {pct(school.dec2025.rate)}
-                      </span>
-                      {roundScope(school.dec2025) ? (
-                        <span className="ei-sub">{roundScope(school.dec2025)?.pool} only</span>
-                      ) : null}
-                    </>
-                  ) : (
-                    school.dec2025.statusLabel
-                  )}
-                </span>
-              </div>
-              <div>
-                <span className="ei-list__label">Class of 2031</span>
-                <span>
-                  {school.dec2026.rate != null ? (
-                    <>
-                      <span className="ei-num">
-                        {school.dec2026.approximate ? "~" : ""}
-                        {pct(school.dec2026.rate)}
-                      </span>
-                      {school.dec2026.pool || school.dec2026.status === "Partial" ? (
-                        <span className="ei-sub">
-                          {school.dec2026.pool ? `${school.dec2026.pool} only` : ""}
-                          {school.dec2026.status === "Partial" ? `${school.dec2026.pool ? ", " : ""}so far` : ""}
-                        </span>
-                      ) : null}
-                    </>
-                  ) : (
-                    school.dec2026.figure ?? school.dec2026.label
-                  )}
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {data.holdouts.length ? (
-        <section aria-labelledby="held-out" className="ei-section">
-          <h2 id="held-out" className="serif">
-            Held out for now
+        <section aria-labelledby="early-action-heading" id="early-action" className="ei-section">
+          <h2 id="early-action-heading" className="serif">
+            Early Action and Restrictive Early Action schools
           </h2>
           <p>
-            These colleges run binding Early Decision, but their newest Common Data Set doesn’t give counts we can
-            rank. We track each one in a{" "}
-            <a href={ISSUE_651_URL} target="_blank" rel="noopener noreferrer">
-              public issue on GitHub
-            </a>
-            , and every school page still shows this December’s results.
+            These colleges run nonbinding early rounds, so they are not ranked here: the Common Data Set does not
+            collect Early Action applicant or admit counts. Their figures come from each school’s own
+            announcements.
           </p>
-          <ul className="ei-holdouts">
-            {data.holdouts.map((holdout) => (
-              <li key={holdout.schoolId}>
-                <Link href={holdout.pagePath}>{holdout.name}</Link>: {holdout.reason}.{" "}
-                <span className="ei-sub">{holdout.detail}</span>
+          <ul className="ei-list">
+            {data.earlyActionSchools.map((school) => (
+              <li key={school.schoolId}>
+                <div>
+                  <h3>
+                    <Link href={school.pagePath}>{school.name}</Link>
+                  </h3>
+                  <span className="ei-list__label">{school.planLabel}</span>
+                </div>
+                <div>
+                  <span className="ei-list__label">Class of 2030</span>
+                  <span>
+                    {school.dec2025.rate != null ? (
+                      <>
+                        <span className="ei-num">
+                          {roundIsApproximate(school.dec2025) ? "~" : ""}
+                          {pct(school.dec2025.rate)}
+                        </span>
+                        {roundScope(school.dec2025) ? (
+                          <span className="ei-sub">{roundScope(school.dec2025)?.pool} only</span>
+                        ) : null}
+                      </>
+                    ) : (
+                      school.dec2025.statusLabel
+                    )}
+                  </span>
+                </div>
+                <div>
+                  <span className="ei-list__label">Class of 2031</span>
+                  <span>
+                    {school.dec2026.rate != null ? (
+                      <>
+                        <span className="ei-num">
+                          {school.dec2026.approximate ? "~" : ""}
+                          {pct(school.dec2026.rate)}
+                        </span>
+                        {school.dec2026.pool || school.dec2026.status === "Partial" ? (
+                          <span className="ei-sub">
+                            {school.dec2026.pool ? `${school.dec2026.pool} only` : ""}
+                            {school.dec2026.status === "Partial" ? `${school.dec2026.pool ? ", " : ""}so far` : ""}
+                          </span>
+                        ) : null}
+                      </>
+                    ) : (
+                      school.dec2026.figure ?? school.dec2026.label
+                    )}
+                  </span>
+                </div>
               </li>
             ))}
           </ul>
         </section>
-      ) : null}
-    </div>
+
+        {data.holdouts.length ? (
+          <section aria-labelledby="held-out" className="ei-section">
+            <h2 id="held-out" className="serif">
+              Held out for now
+            </h2>
+            <p>
+              These colleges run binding Early Decision, but their newest Common Data Set doesn’t give counts we can
+              rank. We track each one in a{" "}
+              <a href={ISSUE_651_URL} target="_blank" rel="noopener noreferrer">
+                public issue on GitHub
+              </a>
+              , and every school page still shows this December’s results.
+            </p>
+            <ul className="ei-holdouts">
+              {data.holdouts.map((holdout) => (
+                <li key={holdout.schoolId}>
+                  <Link href={holdout.pagePath}>{holdout.name}</Link>: {holdout.reason}.{" "}
+                  <span className="ei-sub">{holdout.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </div>
+    </EarlyIndexLinkProvider>
   );
 }

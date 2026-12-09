@@ -4463,6 +4463,55 @@ a.cd-ribbon__source:hover {
 .ei-section--watch > p { margin: 0; }
 .ei-section--ranked { margin-top: 32px; }
 .ei-cite-wrap { margin-top: 24px; }
+/* PRD 042 trend chart: 2019-20 against 2025-26 at the top of /early-index. */
+.ei-section--trend { margin-top: 32px; }
+.ei-section--trend .meta { margin: 0 0 6px; }
+.ei-trend__sub { color: var(--ink-2); }
+.ei-trend__summary { margin-top: 14px; }
+.eit-card { padding: 16px 16px 8px; margin-top: 12px; }
+@media (max-width: 640px) { .eit-card { padding: 10px 6px 6px; } .eit-key { padding: 0 4px; } }
+.eit-chart { position: relative; width: 100%; }
+.eit-chart svg { display: block; max-width: 100%; height: auto; overflow: visible; }
+.eit-chart text { font-variant-numeric: tabular-nums; }
+.eit-dot { cursor: pointer; outline: none; }
+.eit-dot:focus-visible circle:last-child { stroke: var(--ink); stroke-width: 2.5px; }
+.eit-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+.eit-key li { display: inline-flex; align-items: center; gap: 6px; }
+.eit-tip { min-width: 200px; font-size: 13px; }
+.eit-tip__name { font-size: 16px; margin-bottom: 4px; }
+.eit-tip dl { margin: 0; display: grid; gap: 2px; }
+.eit-tip dl div { display: flex; gap: 8px; }
+.eit-tip dt { font-family: var(--mono); font-size: 11px; color: var(--ink-3); min-width: 4.5em; }
+.eit-tip dd { margin: 0; }
+.eit-tip__hint { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
+.eit-tip__go {
+  margin-top: 8px;
+  font: inherit;
+  font-size: 12px;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 4px 8px;
+  border-radius: 2px;
+}
+.ei-trend__method { margin-top: 12px; max-width: 46rem; font-size: 14px; line-height: 1.55; color: var(--ink-2); }
+.ei-trend__method summary { cursor: pointer; color: var(--ink); }
+.ei-trend__method ul { padding-left: 1.1rem; }
+.ei-trend__method li { margin: 6px 0; }
+.ei-table tbody tr.ei-row--picked th,
+.ei-table tbody tr.ei-row--picked td { background: var(--paper-2); }
+.ei-table tbody tr.ei-row--picked th { border-left: 3px solid var(--forest); }
 .ei-section h2 {
   font-family: var(--serif);
   font-weight: 400;

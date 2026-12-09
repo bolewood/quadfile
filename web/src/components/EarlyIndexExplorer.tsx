@@ -5,7 +5,8 @@
 // is rendered on the server too so the page reads with JavaScript off.
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useEarlyIndexLink } from "./EarlyIndexLink";
 import {
   EARLY_INDEX_2025_26_CSV_FILENAME,
   EARLY_INDEX_2025_26_CSV_PATH,
@@ -119,7 +120,13 @@ export function EarlyIndexExplorer({
   rows2025_26?: EarlyIndexRow[];
 }) {
   const [scope, setScope] = useState<EarlyIndexCsvScope>("latest");
-  const [query, setQuery] = useState("");
+  // The trend chart shares the search box and picks rows through this link.
+  const link = useEarlyIndexLink();
+  const [localQuery, setLocalQuery] = useState("");
+  const query = link ? link.query : localQuery;
+  const setQuery = link ? link.setQuery : setLocalQuery;
+  const selectedId = link?.selectedId ?? null;
+  const selectionTick = link?.selectionTick ?? 0;
   const [filter, setFilter] = useState<FilterId>("all");
   const [sortKey, setSortKey] = useState<SortKey>("earlyIndex");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
@@ -153,6 +160,27 @@ export function EarlyIndexExplorer({
     const sign = sortDir === "asc" ? 1 : -1;
     return [...matched].sort((a, b) => sign * compareRows(a, b, sortKey, sortDir) || a.rank - b.rank);
   }, [activeRows, query, filter, sortKey, sortDir]);
+
+  // A dot picked in the chart: make sure its row is showing, then scroll to it.
+  useEffect(() => {
+    if (!selectedId || selectionTick === 0) return;
+    const inScope = activeRows.some((row) => row.schoolId === selectedId);
+    if (!inScope) setScope("latest");
+    if (!visible.some((row) => row.schoolId === selectedId)) {
+      setQuery("");
+      setFilter("all");
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const row = document.getElementById(`school-${selectedId}`);
+      if (!row) return;
+      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      row.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+      row.querySelector<HTMLAnchorElement>("a.ei-school")?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+    // Runs once per pick; the row lists are read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectionTick]);
 
   function onSort(key: SortKey) {
     const column = COLUMNS.find((item) => item.key === key)!;
@@ -270,7 +298,11 @@ export function EarlyIndexExplorer({
           </thead>
           <tbody>
             {visible.map((row) => (
-              <tr key={row.schoolId} id={`school-${row.schoolId}`}>
+              <tr
+                key={row.schoolId}
+                id={`school-${row.schoolId}`}
+                className={row.schoolId === selectedId ? "ei-row--picked" : undefined}
+              >
                 <th scope="row">
                   <span className="ei-rank ei-num">{row.rank}</span>{" "}
                   <Link className="ei-school" href={row.pagePath}>

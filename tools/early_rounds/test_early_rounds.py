@@ -454,3 +454,29 @@ def test_combined_rounds_only_requires_primary_source(data):
     assert any("Combined rounds only" in e for e in errors_for(data))
     school(data, "harvard")["plan_type"] = "ED I only"
     assert any("plan_type null" in e for e in errors_for(data))
+
+
+def test_baseline_2019_20_rejects_counts_that_do_not_fit() -> None:
+    from tools.early_rounds import validate as v
+
+    schools = json.loads(v.DATA.read_text(encoding="utf-8"))
+    good = {
+        "school_id": "rice", "status": "reported", "status_note": None, "document_id": "d",
+        "source_url": "https://example.edu/cds.pdf",
+        "archive_url": v.ARCHIVE_PREFIX + "s/2019-20/x.pdf",
+        "plan_type": "ED I only", "plan_evidence": "x",
+        "c1": {"applied": 27087, "admitted": 2361, "enrolled": 964, "page": 6},
+        "c21": {"ed_applicants": 2628, "ed_admitted": 408, "page": 12},
+    }
+    assert v.validate_baseline({"schools": [good]}, schools) == []
+    bad_c21 = {**good, "c21": {"ed_applicants": 300, "ed_admitted": 2500, "page": 12}}
+    assert v.validate_baseline({"schools": [bad_c21]}, schools)
+    bad_plan = {**good, "plan_type": "EA only"}
+    assert v.validate_baseline({"schools": [bad_plan]}, schools)
+    not_ed = {**good, "school_id": "harvard"}
+    assert v.validate_baseline({"schools": [not_ed]}, schools)
+    # A download link can expire; the archived copy is what a reader can open.
+    no_archive = {**good, "archive_url": "https://drive.usercontent.google.com/download?id=x"}
+    assert v.validate_baseline({"schools": [no_archive]}, schools)
+    # The committed file itself validates.
+    assert v.validate_baseline(json.loads(v.BASELINE.read_text(encoding="utf-8")), schools) == []

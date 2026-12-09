@@ -1,0 +1,940 @@
+{
+  "cds_year": "2019-20",
+  "verified_date": "2026-12-09",
+  "about": "Each Early Index college's 2019-20 Common Data Set (the Fall 2019 class), read by hand from the archived source file (archive_url is Quadfile's stored copy; source_url is where it was fetched from): the early plan from C21 (a second ED date means ED II) and C22 (an early action date means EA), and the C1 and C21 counts with the page they are printed on. C1 sums the form's men and women rows (full- plus part-time enrolled). Every C1 applied and admitted total was also checked against IPEDS fall 2019 admissions; all match except where a record's status_note says otherwise. The trend chart reads its counts from school_trend_years; these readings are what those counts are checked against.",
+  "plan_2025_26_overrides": {
+    "washington-university-in-st-louis": {
+      "plan_type": "ED I+II",
+      "note": "WashU added nonbinding Early Action for 2026-27 (schools.json plan_change_2026_27); its 2025-26 report covers ED I and II only."
+    }
+  },
+  "schools": [
+    {
+      "school_id": "amherst",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "ea7792d9-da74-4d2c-8afe-b9d0dca66e01",
+      "source_url": "https://drive.usercontent.google.com/download?id=1UXKQODd8eyA53HTlazmQRCacPGil97PK&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/amherst/2019-20/4144a073cd54f692644c82b6f6db25e7f9db4e1c1a28c86ad267bb845aff4285.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 no early action",
+      "c1": {
+        "applied": 10569,
+        "admitted": 1195,
+        "enrolled": 470,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 518,
+        "ed_admitted": 186,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "barnard",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "8ff070f3-5606-4501-a977-67a5d8b1f6d3",
+      "source_url": "https://barnard.edu/sites/default/files/inline-files/CDS_2019-2020_completed.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/barnard-college/2019-20/924783a7c453065afd3afce71e56534423cc73d749d816ebf4fd97b10b00a003.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 no early action",
+      "c1": {
+        "applied": 9320,
+        "admitted": 1097,
+        "enrolled": 632,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 1221,
+        "ed_admitted": 292,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "bates",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "3adb652b-13b8-4e74-a1e2-abc5fb4b74b5",
+      "source_url": "https://www.bates.edu/research/files/2020/04/CDS-2019-2020-II.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/bates-college/2019-20/3abad3697d3a7ed3780b266bcd73dc63efdc6e39fb16ee73374cc82325eaef86.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date January 1; C22 no early action",
+      "c1": {
+        "applied": 8222,
+        "admitted": 998,
+        "enrolled": 499,
+        "page": 8
+      },
+      "c21": {
+        "ed_applicants": 827,
+        "ed_admitted": 351,
+        "page": 13
+      }
+    },
+    {
+      "school_id": "boston-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "b1bf41a9-d5b2-4b32-9c7b-2b274e267062",
+      "source_url": "https://drive.usercontent.google.com/download?id=1BrcXgBWg60Ufvc135q5D3WSShpsINbcx&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/boston-college/2019-20/921f425d57981b2b2abac0c98fb50c534d59cb8ad9852a9b4744b170e8120c3f.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/1; C22 no early action",
+      "c1": {
+        "applied": 35552,
+        "admitted": 9679,
+        "enrolled": 2297,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": null,
+        "ed_admitted": null,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "boston-university",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "7b27f8cd-05ee-44ca-9f72-8630a1ce453d",
+      "source_url": "https://drive.usercontent.google.com/download?id=1-1Dyfk1O8_RynYzIpoaFg3F7BSAQARqD&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/boston-university/2019-20/17caecd2459208ae1bbf8bdadec31f74dceae494d4f81c586415a3bd29df49b6.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date January 4; C22 no early action",
+      "c1": {
+        "applied": 62224,
+        "admitted": 11786,
+        "enrolled": 3156,
+        "page": null
+      },
+      "c21": {
+        "ed_applicants": 4877,
+        "ed_admitted": 1462,
+        "page": 19
+      }
+    },
+    {
+      "school_id": "bowdoin",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "adc2f321-5730-4c56-a599-fa5c496ed29d",
+      "source_url": "https://www.bowdoin.edu/ir/pdf/common-data-set-2019-20.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/bowdoin-college/2019-20/18ebecc5950a3eba5eab34cc090c34cd65bb99382f1a46e2140a2689e178ff38.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date January 1; C22 no early action",
+      "c1": {
+        "applied": 9332,
+        "admitted": 845,
+        "enrolled": 499,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 1112,
+        "ed_admitted": 251,
+        "page": 14
+      }
+    },
+    {
+      "school_id": "brown",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "a9c184c5-b27f-40cb-9f55-dd3ad6f8eddf",
+      "source_url": "https://drive.usercontent.google.com/download?id=1LccfA94V9I_09ZUz1JesK10xpWrx3Ouo&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/brown/2019-20/39d35eee241617ac1f0f2609a4cf64f2ca2b84014b4d57e562557611a1835bcd.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 no early action",
+      "c1": {
+        "applied": 38674,
+        "admitted": 2733,
+        "enrolled": 1662,
+        "page": 5
+      },
+      "c21": {
+        "ed_applicants": 4230,
+        "ed_admitted": 769,
+        "page": 11
+      }
+    },
+    {
+      "school_id": "bucknell",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "093d2f40-6599-4e0a-897d-0c4f424f2c96",
+      "source_url": "https://www.bucknell.edu/sites/default/files/institutional_research/cds_2019-20_updatedapril2020.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/bucknell/2019-20/cc47cea37c31a9fa7fdf5b3c2a6585126be7b5f9b0e7fb741b2a347497e69a57.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/15; C22 no early action",
+      "c1": {
+        "applied": 9845,
+        "admitted": 3370,
+        "enrolled": 964,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 681,
+        "ed_admitted": 433,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "carleton-college",
+      "status": "reported",
+      "status_note": "C1 applied (7,382) differs from IPEDS fall 2019 (7,324); the CDS figure is used as printed.",
+      "document_id": "cb06cee4-b1bb-4b19-999f-ca7a785cd210",
+      "source_url": "https://drive.usercontent.google.com/download?id=1ht4Sm4m8NwRi0GoU4if11qVtG7KsLIIi&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/carleton-college/2019-20/06f9ec4a8af7300012b9bfffad3ae34824e8429ad5d2e3c410e3d8dcdbe9f8e8.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date January 15; C22 no early action",
+      "c1": {
+        "applied": 7382,
+        "admitted": 1400,
+        "enrolled": 525,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 968,
+        "ed_admitted": 249,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "carnegie-mellon",
+      "status": "reported",
+      "status_note": "Text layer is unreadable (broken font map); values read from the page images.",
+      "document_id": "2188eb9e-25f2-439b-acb7-fb7757e45b1b",
+      "source_url": "https://www.cmu.edu/ira/CDS/pdf/cds_2019-20/cds-2019-20.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/carnegie-mellon/2019-20/d1935b855d306fa89226f0d1c71af66cb97d413a5d178ffec80c0223878a2120.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 early action No",
+      "c1": {
+        "applied": 27634,
+        "admitted": 4267,
+        "enrolled": 1585,
+        "page": 5
+      },
+      "c21": {
+        "ed_applicants": 1860,
+        "ed_admitted": 350,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "claremont-mckenna",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "78a6af74-b151-4004-b554-cac378896a80",
+      "source_url": "https://www.cmc.edu/sites/default/files/ir/enrollment/CDS%202019%20web%20version_0.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/claremont-mckenna/2019-20/421c26a695043372a50934a38121c93b4b609a4278ec5fdad99d87eb76047508.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/5; C22 no early action",
+      "c1": {
+        "applied": 6066,
+        "admitted": 625,
+        "enrolled": 328,
+        "page": 6
+      },
+      "c21": {
+        "ed_applicants": 691,
+        "ed_admitted": 195,
+        "page": 11
+      }
+    },
+    {
+      "school_id": "colgate-university",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "21363e27-5ff2-4a98-b54e-6eb8878e0897",
+      "source_url": "https://www.colgate.edu/sites/default/files/2020-06/CDS_2019-2020%20April%2028.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/colgate-university/2019-20/fee4de378e5a1eb7bda9d9873716fa0af7af745d67ee4a8e3717a37b96e8c441.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date Jan. 15; C22 no early action",
+      "c1": {
+        "applied": 9951,
+        "admitted": 2247,
+        "enrolled": 786,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 941,
+        "ed_admitted": 442,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "colorado-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "2c1ab19b-3acd-4c6d-80f1-55610986f770",
+      "source_url": "https://www.coloradocollege.edu/offices/ipe/CDS_2019-2020%202.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/colorado-college/2019-20/91848b6ff4c1758ca5946c7e4cff888d770db7c96aa160d95458fab8f14d9b3f.pdf",
+      "plan_type": "ED I+II+EA",
+      "plan_evidence": "C21 other ED closing date 1/15; C22 early action closing date 11/1",
+      "c1": {
+        "applied": 9456,
+        "admitted": 1277,
+        "enrolled": 535,
+        "page": 6
+      },
+      "c21": {
+        "ed_applicants": 1163,
+        "ed_admitted": 316,
+        "page": 11
+      }
+    },
+    {
+      "school_id": "columbia",
+      "status": "not_on_file",
+      "status_note": "First published a Common Data Set with 2021-22; no 2019-20 report exists (the school's site and the Wayback index were checked).",
+      "document_id": null,
+      "source_url": null,
+      "archive_url": null,
+      "plan_type": null,
+      "plan_evidence": null,
+      "c1": null,
+      "c21": null
+    },
+    {
+      "school_id": "cornell",
+      "status": "reported",
+      "status_note": "Workbook; values read from sheet \"CDS-C\".",
+      "document_id": "f7a86d53-7623-4ea1-8393-36578f90fad4",
+      "source_url": "https://irp.cornell.edu/wp-content/uploads/2020/05/CDS_2019-2020_FINAL.xlsx",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/cornell/2019-20/88f552540628bad6351ae6f8cddbacf9f658f6524f856fdb00d05afc1e932dd1.xlsx",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 early action No",
+      "c1": {
+        "applied": 49114,
+        "admitted": 5330,
+        "enrolled": 3189,
+        "page": null
+      },
+      "c21": {
+        "ed_applicants": 6158,
+        "ed_admitted": 1397,
+        "page": null
+      }
+    },
+    {
+      "school_id": "dartmouth",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "381294f7-a01f-471f-a61d-16f513e3e539",
+      "source_url": "https://www.dartmouth.edu/oir/pdfs/cds_2019-2020.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/dartmouth/2019-20/edf6dee5ef13dc4a6e8b09f0ffd113f4ce4a4b8c6ba08f551973beac18621a7c.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 no early action",
+      "c1": {
+        "applied": 23650,
+        "admitted": 1875,
+        "enrolled": 1193,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 2474,
+        "ed_admitted": 574,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "davidson-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "280c3eed-1d6e-41ac-b4c1-b060ce84c3c7",
+      "source_url": "https://drive.usercontent.google.com/download?id=1Z6zW8CjfGS6qtL2piAOY0YDMtxe-wOOI&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/davidson-college/2019-20/bb608c3475ee950c480f7e97113229bf188599e0103379ea445855d2628e7f37.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date January 2; C22 no early action",
+      "c1": {
+        "applied": 5982,
+        "admitted": 1080,
+        "enrolled": 527,
+        "page": 6
+      },
+      "c21": {
+        "ed_applicants": 713,
+        "ed_admitted": 347,
+        "page": 11
+      }
+    },
+    {
+      "school_id": "emory",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "266b4ac5-060b-4bb4-b2bb-1bd49c2aa6a4",
+      "source_url": "https://drive.usercontent.google.com/download?id=1z1dghsBcjSjW8i5ZPIgiS79S3kRJqyA_&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/emory/2019-20/397b80e4d63b55fb1c539ce5e37dba90c45a00dad718c4ca7cee4f5f7f5f27d2.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1-Jan; C22 no early action",
+      "c1": {
+        "applied": 30017,
+        "admitted": 4682,
+        "enrolled": 1374,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 3125,
+        "ed_admitted": 704,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "grinnell-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "e36cdd39-3a11-4af1-8cc9-2dcd4d9ce0ff",
+      "source_url": "https://drive.usercontent.google.com/download?id=1QQesqg6axK4TH8I7TOS6PuO1rWvbZHiO&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/grinnell-college/2019-20/9e96b7e6abc4ef34e979f198ff9d7eba90cdf119c058dad0ac61f61324dd6fa2.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/1; C22 no early action",
+      "c1": {
+        "applied": 8004,
+        "admitted": 1847,
+        "enrolled": 460,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 348,
+        "ed_admitted": 197,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "hamilton",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "6d216435-4c71-4480-8ce3-e979ceeea7aa",
+      "source_url": "https://my.hamilton.edu/documents/CDS_2019-2020%20v3.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/hamilton/2019-20/642ed3ec6ab23dbf26d5af7cb758ae3cfd9f79ad9712cc499b54291d0d2b4635.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/1; C22 no early action",
+      "c1": {
+        "applied": 8339,
+        "admitted": 1367,
+        "enrolled": 473,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 582,
+        "ed_admitted": 241,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "harvey-mudd",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "9b0f2d84-9c0d-4934-892d-0c5ab57b7e67",
+      "source_url": "https://www.hmc.edu/institutional-research/wp-content/uploads/sites/42/2020/05/CDS-2019-20_Compiled.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/harvey-mudd/2019-20/186348bfbfe38f0225bef60d20e07d875d0d5a74aa3a33a9d53d818aff4eea83.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/5; C22 no early action",
+      "c1": {
+        "applied": 4045,
+        "admitted": 553,
+        "enrolled": 224,
+        "page": 5
+      },
+      "c21": {
+        "ed_applicants": 437,
+        "ed_admitted": 85,
+        "page": 10
+      }
+    },
+    {
+      "school_id": "haverford-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "5825261b-8660-464d-b921-c2c9950ab61f",
+      "source_url": "https://drive.usercontent.google.com/download?id=11xR--zFnAT9JZEIaI6zCXhA1IKnZhQP6&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/haverford-college/2019-20/95ce36395c74abe32b64acd38f2cb295e3af2c63d1df7751c704d2f1086d9996.pdf",
+      "plan_type": null,
+      "plan_evidence": "C21 and C22 dates left blank on the form (page 12).",
+      "c1": {
+        "applied": 4963,
+        "admitted": 810,
+        "enrolled": 363,
+        "page": 8
+      },
+      "c21": {
+        "ed_applicants": 473,
+        "ed_admitted": 204,
+        "page": 13
+      }
+    },
+    {
+      "school_id": "johns-hopkins",
+      "status": "not_on_file",
+      "status_note": "First published a Common Data Set with 2021-22; no 2019-20 report exists (the school's site and the Wayback index were checked).",
+      "document_id": null,
+      "source_url": null,
+      "archive_url": null,
+      "plan_type": null,
+      "plan_evidence": null,
+      "c1": null,
+      "c21": null
+    },
+    {
+      "school_id": "lafayette-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "29f457e0-8afc-4a72-acbf-46134a016fee",
+      "source_url": "https://oir.lafayette.edu/wp-content/uploads/sites/196/2020/08/CDS2019-2020.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/lafayette-college/2019-20/f3fe22c43952947e1a464646793988f7305513010ad933e16a5bb80d2738ab87.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 2/1; C22 no early action",
+      "c1": {
+        "applied": 8521,
+        "admitted": 2682,
+        "enrolled": 698,
+        "page": 8
+      },
+      "c21": {
+        "ed_applicants": 716,
+        "ed_admitted": 364,
+        "page": 14
+      }
+    },
+    {
+      "school_id": "middlebury-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "955f1c86-b9b2-45fe-9d08-bb16312c4985",
+      "source_url": "https://drive.usercontent.google.com/download?id=1FDpVh8DtLQyY5vyQmVWTSqLn79rIlX3U&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/middlebury-college/2019-20/860a30fda062895f053ddc6a8e21404b07d9a7290ad36095830cdfce0977d766.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date January 1; C22 no early action",
+      "c1": {
+        "applied": 9754,
+        "admitted": 1498,
+        "enrolled": 605,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 831,
+        "ed_admitted": 372,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "northeastern",
+      "status": "reported",
+      "status_note": "Workbook; values read from sheet \"C. First-Time, First-Year\".",
+      "document_id": "5d614c43-fbd5-46ec-9a3f-d974a8e5fecf",
+      "source_url": "https://doc-0c-60-sheets.googleusercontent.com/export/54bogvaave6cua4cdnls17ksc4/e34e05i4a0j3ncfpse7gnfcmuc/1776619795000/105250506097979753968/*/1EUBBGwJeI48EaP48dtE1iaLFViYg70N8?format=xlsx",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/northeastern/2019-20/8909b7bdef3f731802906586be6e0b1069f6848f9a1d42fd4a42d9ef466afd0e.xlsx",
+      "plan_type": "ED I+II+EA",
+      "plan_evidence": "C21 ED I closes Nov 1, other ED Jan 1; C22 early action closes Nov 1",
+      "c1": {
+        "applied": 62263,
+        "admitted": 11240,
+        "enrolled": 2996,
+        "page": null
+      },
+      "c21": {
+        "ed_applicants": 1478,
+        "ed_admitted": 550,
+        "page": null
+      }
+    },
+    {
+      "school_id": "northwestern",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "653a5eb9-b57b-4c8c-9287-b0984edd4c8b",
+      "source_url": "https://drive.usercontent.google.com/download?id=1sTX9N4n93m2AEfX50AFuBu2xzYo7QkLZ&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/northwestern/2019-20/4422e00ceee85cd6abc89873ad72f1712d7d25e7f46240587e7f0b5c6b730086.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 no early action",
+      "c1": {
+        "applied": 40585,
+        "admitted": 3673,
+        "enrolled": 2006,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 4399,
+        "ed_admitted": 1096,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "pomona-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "e628919c-28f1-40a3-9fd7-025cfc391945",
+      "source_url": "https://drive.usercontent.google.com/download?id=1RFpU7fiVL4gIPEHiQn726tvSPuPTY5YH&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/pomona-college/2019-20/bce606b86f0bbdb820d0d61a47f57f50f264eb6ad0246969098622782d2ac357.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/1; C22 no early action",
+      "c1": {
+        "applied": 10401,
+        "admitted": 770,
+        "enrolled": 416,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 1384,
+        "ed_admitted": 213,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "rice",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "9f8aebc0-1cb9-4ee5-bdfa-57d5c95df495",
+      "source_url": "https://ideas.rice.edu/wp-content/uploads/2025/10/CDS_2019-20_WEBSITE.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/rice/2019-20/ac25782c97cc1bc6fd8a2ca6b814004eeb1e10d1c1e5d283b609b4b54ebfb193.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 no early action",
+      "c1": {
+        "applied": 27087,
+        "admitted": 2361,
+        "enrolled": 964,
+        "page": 6
+      },
+      "c21": {
+        "ed_applicants": 2628,
+        "ed_admitted": 408,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "smith-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "1f5354be-6022-445f-bdde-d4eb217db47f",
+      "source_url": "https://drive.usercontent.google.com/download?id=1vLbcPvHjjcx4Y06dSM5KmLQ4Kmj53KMk&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/smith-college/2019-20/7a07b43663a50a3513c3ae2ae21faa6493f68b1d77a114a341ed4509ad0b1317.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/1; C22 no early action",
+      "c1": {
+        "applied": 5597,
+        "admitted": 1817,
+        "enrolled": 633,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 501,
+        "ed_admitted": 307,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "swarthmore",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "ba5c040e-c799-4220-b104-5bca4e1adcf6",
+      "source_url": "https://archive.swarthmore.edu/files/assets/documents/institutional-research/Swarthmore%20College%20CDS%202019-2020.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/swarthmore/2019-20/5bee9d836f08c5eebf09d40b25b4e5b0c888b4977a73177633b72f8dae3819ce.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date January 1; C22 no early action",
+      "c1": {
+        "applied": 11442,
+        "admitted": 1022,
+        "enrolled": 417,
+        "page": 8
+      },
+      "c21": {
+        "ed_applicants": 992,
+        "ed_admitted": 235,
+        "page": 15
+      }
+    },
+    {
+      "school_id": "trinity-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "e5a35737-70aa-4f32-ba68-ed50b61ec468",
+      "source_url": "https://www.trincoll.edu/asic/wp-content/uploads/sites/125/2020/11/CDS_2019-2020_Trinity_College.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/trinity-college/2019-20/c3457090e714874c180af6c197bf82c22e23ec75d0da086619b5d4679ef86690.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/15; C22 no early action",
+      "c1": {
+        "applied": 6080,
+        "admitted": 2036,
+        "enrolled": 580,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 489,
+        "ed_admitted": 277,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "tufts",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "008d6a42-056b-4643-9658-34d8a5a92f1f",
+      "source_url": "https://provost.tufts.edu/institutionalresearch/wp-content/uploads/sites/5/CDS_2019-2020_Final-Revised-7.28.20.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/tufts/2019-20/85bb6f0249d2391dc86f45b6a2bf7a5c2a61ea34cdfa18853e0f737fbd626664.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date January 1st; C22 no early action",
+      "c1": {
+        "applied": 22766,
+        "admitted": 3404,
+        "enrolled": 1612,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": null,
+        "ed_admitted": null,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "tulane-university",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "fa032517-6904-48c5-9941-4a9808a8f570",
+      "source_url": "https://public.boxcloud.com/d/1/b1!cpxFbnly3KbUyyLxF8RoVBvyFKWARbpcb1r9dmgXVnhEILi8S7ft8JHqdWKZa62oSHEiWoDirhpnswq6bDbWNa7sgYt9HfZp7AoQuCpofR3JfZb2JFRy8u_5s2i1Gq6_jwy4jKTuS2UZFaCqFuLkKAT08fqnazxJ2fEJIC3gm6NB-5T-vOc9oOrTmVwiobC6mibxHW4kCmjwso2rD6X9s7aeK4ju9NM9W7Ep9YCREbclzm9mI1UbVK9MNO5FLIC0sLLa4TgaFqwvGbBdoVawbqWjmrzc3_7YPcsUxPNZGZvl8eMV0JFolK4hDdKLch2cSAVaaCk69u6MN8RRc8f1bTGINSIkn9d89uE2v_k56Kc13kYjADqdcWZ9w7ejgSdiOx2QR80iKQ2rnOFQJpk7EkXnk7BQTtmxEnOq2QvYNk51S7vqJf761KUdEKYsbi3Y4khOEFO35ZbcBOox97R6P1lj-B0jH59jKt00s9coVKtow-eGJ3sUTHH9DdmPAXE-oEqT8sINZAjSCxPQubgAlCvWIG3N1XwcuD1kymNpiQ94XKuKjgCWDfTe2s20f8saLene214YBe4MDyuSanV8KSBiw1cyStVoS2AA6hkBRxDtwktqaHEVY0dDr8eMHlA-lJIxTLtACupf1PMY1Kbnm7fdFTVuURJBUYobIW-m1t6luWiBhq6ejmq7OvtdhuO9Hx0142jnpvciRpHjdh3HNAmckyiAI8ZG1Szz_X4ehgu820VxvuCgcbSphEMEeMPRPiRVDpAk1ieHFBIdTDM3z0-n31CgswMZeLkIhL-xCBBYQ1JfEQ5NF5JkyAigXqLiN_CUbXHNwScNOzA5W7zHitcd7xyH9K-LtYksYbz_HCFpyTqhHbw52TClVeSwc77CydzVhIAuynM9CV_dPOlzIFiuDQu6oy82BfA9J_-2c5aND3972N00UL8Zml4RrB_aPfcS7Z9ZDOETi3_kHazDZTiTa6ONp5faNtrPoXJ6I5TqQ2pX_XBgNVa2Q0tEdXJIUDxvl07-pIycrbsbiWKCY34grLyUcf-fXyA5CnqiRBwnNhXwzBG1QYtNM1MrQpQihOWK9MygzI-nNo-fcA5nPe0v8iByCddUZ7Gc2EWYPv6_l3uCAzvISibnAmml9W3MEou-gSAIxAC2s7IinnThXbFgyXZK5aZCLWdyYCMzPOtSC5pLZWnfE3mj_i23HuGiBP9Qyye37_HatUbTQgEZ5jvZdZfZ5WHUNb3Gbgg5Ns8yLyY3g25zI6GI1BBLMm7kB63rkEXoUWEZMdek2hxP2qc3icLS7gtwvWJF_Kt2P_ERSv4Ue2jd1FhkBT5Bck6pasiGPyruVcxuLk4-tqzwU3HMhxB3BM8pOMLLXwHS-OTwiHFW0OOq41vYm6HKYNN745c2dW5aUQmNfcyVPelVW_0ZYZGb2BsqwJNnd74iLw--pS6faE4G9nQ6n4WLMPw5W0f_HfD5WU2GrWLLUZ0iO-BChq3oTC2R77UWEMEBbuev46sSmeXMYQdTl6FM1DupMOXOVyyLbyOH4Ua-r6qyUAVkIhmwXr6lj30sjU9n0ZnR3C-1Dmmh-PeN/download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/tulane-university/2019-20/cd685305707a35c85cf3ef3f5f6c65ca77b49c0f9af1a75ae57cc382b50500c0.pdf",
+      "plan_type": "ED I+II+EA",
+      "plan_evidence": "C21 other ED closing date 1/6; C22 early action closing date 11/15",
+      "c1": {
+        "applied": 42185,
+        "admitted": 5431,
+        "enrolled": 1821,
+        "page": 6
+      },
+      "c21": {
+        "ed_applicants": 2163,
+        "ed_admitted": 720,
+        "page": 10
+      }
+    },
+    {
+      "school_id": "university-of-richmond",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "bb82cf88-8a9d-473e-b9e3-ec1069cbd117",
+      "source_url": "https://ifx.richmond.edu/pdfs/CDS2019-20.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/university-of-richmond/2019-20/7bff0cec5f1b52652828980156048b4d094446429e068a8562f825daec0a8069.pdf",
+      "plan_type": "ED I+II+EA",
+      "plan_evidence": "C21 other ED closing date 1/15; C22 early action closing date 11/1",
+      "c1": {
+        "applied": 12356,
+        "admitted": 3500,
+        "enrolled": 832,
+        "page": 6
+      },
+      "c21": {
+        "ed_applicants": 725,
+        "ed_admitted": 350,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "upenn",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "a47982d5-b9f2-41a7-852d-a34d768e5bd6",
+      "source_url": "https://public.boxcloud.com/d/1/b1!Yg_jN6rdsRvIiYTNMt1-PZZQAlLv3mH_E8Igo7A4ZFNiKtqwY1SgD6VFf21Lmbvg7DLKY6iX5p5BlviGAVhaTZIHnoEUAyQp-l1Hpu7wj5cWMMA9GTJllnbWiu7TwcRlVIqdsrng5Kqz6c5ijlF9saffqZfTnhAx0GJChcQKp38GjsQpCtUWAhB4iesZh6lKY8-C_4wdIW2ZZ1afXPKWVH5Uy1NlMk4-06V4gmrJNGxZsKUpfUpjsCCabH_Af3CDpi_bm-SiWe1LyTA3LNcRPImyo_ScCu6lESoCnlgWKq4WamnrfkotrGSYGWOVxTodVqlxDqnJOhsa8c_KluTukl81M3XqmkpDuom-JATGcuz5SXr-WIQuWLaDtmrharXIoIP1jU8CHFoj67nvRJ2NoO3586hWKq27CJazbmmJ1D6ayAuZSSk48kSCqb6fNOdGQKsXOv0C6oj70aMrF4XDm4AP0eZeectreghFQEJSc3plUN3VfVl_a-fD7hD5jOI8QF-9auYw6CMy35gvr61z6byA4H2MATnL0M0vqMRLBuoMhPNrxssiQvlxR6LFDgRnoXUUXdedRF8eJh3MTWtwfagEJZA6Dq_YdB6f0zdbDBv0Hpe5OZzg2e5HHm9Md0KqDI6PgFuLImutOUQF83tPqY61eyjok0LdJP4UaxDzNHS-zH1FTSWCFT4SQ5AZgyArunjJwguXtuzW2tYjGXq6F-GRz59s1U3OFEdhBrqxI27bu_N9tB1Ki1nzV9ee9hdF9o4u6gbxYvopL2wPvJlJHpHjcBniDVkJNz6sqMrFW88nQU0brBVUsN8ZxB18lgD0TFRofBUeQzfOe_Kkru7sXstJMdv_UyrzET2A8mlDzyEBaRFx_NY12ftNikwIc7Jyf2fO8-viMm0fQqLkMzDsRqJgwY8b75qB2UXWB9u81CwERx72oPX6qW5sCLbWuSjV8YjPJtvW6COwoyG3y00Ru_U-hsOFSZdRCWga-KWC2kCHGiGtfvg8kuZdJ0_PuLk-eXxDNW1mDuj3rLJh15FSDHqsWSZYmVJ236Ng0ZkZFwrFdDvS63PtxwwIMvG3d3rSYHqP1Te2sj1yNqpGF60NW22F9mZ8s1TZBTMapzlEbDl1ChTevk6tD54yQVjChTgmOHVWXZ02OrwCu0KCcjjisnfzlCgLHJ_EvfyzergnpBfG98LNPgQDBgSS0Jgo9fqfvCyDNiQOcVK0xRuQoTTJgCinRniq9rYipFIhGul7pEk5QtZ-EhHxCowOCnNav2Q0gAM2xh3OEJN-_vCik_rGQBoCgcvLs25TYdRc8nFM5mGhlOPeiZGQCeZkR8Vl1paBITu1WSHwczF4dgZJLPAPvHjnfhXBPIu5hdToF5wlXmrROxbXgcV-_htzBCtJ6vU9rwXnndKtKhuVneQvbSGHPTfveZ2p-mcnpHGzrjDnQri9c9B5Gjm7yXQJO6Bg8lK9NCasdY_64_N2r3xBr6XSHRNEmgsdM9hmWHU09Qq4mrKOMYei9Cv8DRfIJgnEBpe3Jh0g652zm2YChZIIFV_cYnP7SQOA9voketSS/download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/upenn/2019-20/d3e95d39e959fa08807a7d6e4eec39cbfd71de633792aa74dbc79b8c33261f20.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 no early action",
+      "c1": {
+        "applied": 44961,
+        "admitted": 3446,
+        "enrolled": 2400,
+        "page": 8
+      },
+      "c21": {
+        "ed_applicants": 7109,
+        "ed_admitted": 1280,
+        "page": 13
+      }
+    },
+    {
+      "school_id": "uva",
+      "status": "reported",
+      "status_note": "No early decision round for the Fall 2019 class: C21 says \"Yes, beginning Fall 2020\" and gives no counts; early action only. Published as a web page, archived from Wayback 2026-12-09.",
+      "document_id": "2d071f52-96d0-43d2-af37-f32e4e483f7a",
+      "source_url": "https://web.archive.org/web/20230406001130id_/https://ira.virginia.edu/cds-2019-20",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/uva/2019-20/0dd2f52386276d699f0fdf0b4753b3e808550e1455f94cccf077a49382611729.html",
+      "plan_type": null,
+      "plan_evidence": "C21 ED \"Yes, beginning Fall 2020\"; C22 early action Yes (closes 11/1)",
+      "c1": {
+        "applied": 40839,
+        "admitted": 9778,
+        "enrolled": 3920,
+        "page": null
+      },
+      "c21": {
+        "ed_applicants": null,
+        "ed_admitted": null,
+        "page": null
+      }
+    },
+    {
+      "school_id": "vanderbilt",
+      "status": "reported",
+      "status_note": "Workbook; values read from sheet \"CDS-C\".",
+      "document_id": "c7749519-e11e-4689-a8b5-fd4177e76487",
+      "source_url": "https://cdn.vanderbilt.edu/vu-wpfsx/wp-content/uploads/sites/70/2025/11/CDS_2019-2020.xlsx",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/vanderbilt/2019-20/245d4ab339c04cd0781bd7f289c32564954772c794687c308904f57b8eb5b613.xlsx",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 ED I closes November 1st, other ED January 1st; C22 early action No",
+      "c1": {
+        "applied": 37310,
+        "admitted": 3402,
+        "enrolled": 1604,
+        "page": null
+      },
+      "c21": {
+        "ed_applicants": 4321,
+        "ed_admitted": 859,
+        "page": null
+      }
+    },
+    {
+      "school_id": "vassar-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "7c9ff366-922a-4f06-8755-fd1bdc41754c",
+      "source_url": "https://drive.usercontent.google.com/download?id=1xbCGWKTyiHS1g_Zwplqam-aXQqhHhM84&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/vassar-college/2019-20/b77216743053bee653429aabef442b596de2bb703e6b7cc11ecb214b314e6400.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/1; C22 no early action",
+      "c1": {
+        "applied": 8961,
+        "admitted": 2127,
+        "enrolled": 691,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 767,
+        "ed_admitted": 310,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "villanova-university",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "27a5f6cb-e216-41ed-91c3-7b95a8b26698",
+      "source_url": "https://drive.usercontent.google.com/download?id=14xSKDC4kDcQmDfeeBYQB8lJRbO5iGLAB&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/villanova-university/2019-20/dd1826edaa6484c9e27d26f29a1db67e44192b3665dafceef03d77e0c4be28e9.pdf",
+      "plan_type": "ED+EA",
+      "plan_evidence": "C21 other ED dates blank; C22 early action closing date 11/1",
+      "c1": {
+        "applied": 22909,
+        "admitted": 6470,
+        "enrolled": 1695,
+        "page": 5
+      },
+      "c21": {
+        "ed_applicants": 999,
+        "ed_admitted": 564,
+        "page": 12
+      }
+    },
+    {
+      "school_id": "washington-and-lee",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "37324298-9da9-4a21-acf2-d98f92fb9260",
+      "source_url": "https://www.wlu.edu/Business%20Units%20and%20Administrative%20Offices/Accreditation%20and%20Institutional%20Research/Common%20Data%20Set/2019-common-data-set.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/washington-and-lee/2019-20/5361c6d74eeee8b5f8abce0ad181a39404d1d01ad3adef79cfff89dc3263514e.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/1; C22 no early action",
+      "c1": {
+        "applied": 6178,
+        "admitted": 1147,
+        "enrolled": 462,
+        "page": 8
+      },
+      "c21": {
+        "ed_applicants": 587,
+        "ed_admitted": 253,
+        "page": 13
+      }
+    },
+    {
+      "school_id": "washington-university-in-st-louis",
+      "status": "reported",
+      "status_note": "Archived 2026-12-09 from a Wayback capture; the live file now 404s.",
+      "document_id": "3f8f4faf-b614-4e38-93e4-003c4b6efcc8",
+      "source_url": "https://web.archive.org/web/20240722205026id_/https://wustl.edu/app/uploads/2021/06/wustl-cds-2019-2020.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/washington-university-in-st-louis/2019-20/856e0a523ccbdddc98f0a5be66fc4aed5d83ba3abb5ba1d5fb47bb158e191e3c.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 ED I closes November 1, other ED January 2; C22 early action No",
+      "c1": {
+        "applied": 25426,
+        "admitted": 3522,
+        "enrolled": 1732,
+        "page": 6
+      },
+      "c21": {
+        "ed_applicants": 3066,
+        "ed_admitted": 1042,
+        "page": 11
+      }
+    },
+    {
+      "school_id": "wellesley-college",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "53df67a0-d007-4536-b096-3fa86594f818",
+      "source_url": "https://drive.usercontent.google.com/download?id=1OtAYbWwnN20e_Qmhf0nyeEJuXeMhaymH&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/wellesley-college/2019-20/afed2375dd87fd3dcf40407bd6d6a9bd2916eb91c5f66e322ecd140a26862b30.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date 1/1; C22 no early action",
+      "c1": {
+        "applied": 6395,
+        "admitted": 1379,
+        "enrolled": 612,
+        "page": 7
+      },
+      "c21": {
+        "ed_applicants": 671,
+        "ed_admitted": 222,
+        "page": 11
+      }
+    },
+    {
+      "school_id": "wesleyan-university",
+      "status": "reported",
+      "status_note": null,
+      "document_id": "db8fa13e-07a6-4aff-96e0-6fcec197399f",
+      "source_url": "https://drive.usercontent.google.com/download?id=1F3xi94ljIMLbVdYeG4qLbJNjGBz-Vbon&export=download",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/wesleyan-university/2019-20/d7615822d0a2baa2511ced53a1eef7c40894200ac17646ece648c22a23e7c581.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 other ED closing date Jan 1st; C22 no early action",
+      "c1": {
+        "applied": 13264,
+        "admitted": 2186,
+        "enrolled": 771,
+        "page": 8
+      },
+      "c21": {
+        "ed_applicants": 1102,
+        "ed_admitted": 409,
+        "page": 13
+      }
+    },
+    {
+      "school_id": "williams-college",
+      "status": "reported",
+      "status_note": "The archived copy was a bot-challenge page; replaced 2026-12-09 with the Wayback capture of the same URL.",
+      "document_id": "7b730dd8-858a-4379-82ff-b07b1bb6be16",
+      "source_url": "https://web.archive.org/web/20260304091942id_/https://www.williams.edu/institutional-research/files/2022/06/2019-2020_williams_common_data_set.pdf",
+      "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/williams-college/2019-20/a969c392cbaab2feb174f70d632304612a5b95be2557eaef73e5c08d4530bf52.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 early action No",
+      "c1": {
+        "applied": 9715,
+        "admitted": 1224,
+        "enrolled": 546,
+        "page": 8
+      },
+      "c21": {
+        "ed_applicants": 689,
+        "ed_admitted": 257,
+        "page": 13
+      }
+    }
+  ]
+}

@@ -32,6 +32,13 @@ import {
 import { saneEnrolledFirstYear } from "./admission-strategy";
 import { SCHOOL_DATA_TAG } from "./school-cache-tags";
 import { REPO_URL } from "./repo";
+import {
+  buildEarlyIndexTrend,
+  TREND_BASELINE_YEAR,
+  type BaselineCounts,
+  type EarlyIndexTrend,
+} from "./early-index-trend";
+import { baselinePlans, baselineSourceReadings, plans2025Overrides } from "./early-index-baseline";
 
 export const EARLY_INDEX_REVALIDATE_SECONDS = 3600;
 export const EARLY_INDEX_TAG = "early-index";
@@ -483,3 +490,88 @@ export async function earlyIndexRowFor(schoolId: string): Promise<EarlyIndexEntr
 }
 
 export { EARLY_INDEX_PATH };
+
+// ── 2019-20 baseline for the trend chart ────────────────────────────────────
+
+const TREND_METRICS = ["applicants", "admitted", "enrolled", "ed_applicants", "ed_admitted"] as const;
+
+type TrendYearRead = {
+  school_id: string;
+  metric_key: (typeof TREND_METRICS)[number];
+  value_numeric: number | null;
+  source_document_id: string | null;
+};
+
+/** Pure: school_trend_years rows for one CDS year → counts per school. Exported for tests. */
+export function baselineCountsFromTrendRows(rows: readonly TrendYearRead[]): Map<string, BaselineCounts> {
+  const out = new Map<string, BaselineCounts>();
+  for (const row of rows) {
+    const entry =
+      out.get(row.school_id) ??
+      ({
+        schoolId: row.school_id,
+        applied: null,
+        admitted: null,
+        enrolled: null,
+        edApplicants: null,
+        edAdmitted: null,
+        documentId: row.source_document_id,
+      } satisfies BaselineCounts);
+    const value = row.value_numeric == null ? null : Number(row.value_numeric);
+    if (row.metric_key === "applicants") entry.applied = value;
+    else if (row.metric_key === "admitted") entry.admitted = value;
+    else if (row.metric_key === "enrolled") entry.enrolled = value;
+    else if (row.metric_key === "ed_applicants") entry.edApplicants = value;
+    else if (row.metric_key === "ed_admitted") entry.edAdmitted = value;
+    out.set(row.school_id, entry);
+  }
+  return out;
+}
+
+async function readBaselineRows(schoolIds: string[]): Promise<TrendYearRead[]> {
+  const db = supabase as unknown as UntypedSupabase;
+  const result = await db
+    .from("school_trend_years")
+    .select("school_id, metric_key, value_numeric, source_document_id")
+    .eq("source", "cds")
+    .eq("academic_year", TREND_BASELINE_YEAR)
+    .eq("gate_status", "passed")
+    .in("metric_key", [...TREND_METRICS])
+    .in("school_id", schoolIds)
+    .limit(1000);
+  if (result.error) throw new Error(`early index trend rows: ${result.error.message}`);
+  return (result.data ?? []) as TrendYearRead[];
+}
+
+const cachedBaselineRows = unstable_cache(
+  async (schoolIds: string[]) => readBaselineRows(schoolIds),
+  ["early-index-trend-baseline-v1"],
+  { revalidate: EARLY_INDEX_REVALIDATE_SECONDS, tags: [EARLY_INDEX_TAG, SCHOOL_DATA_TAG] },
+);
+
+/** The trend chart's data, built from the same 2025-26 rows the table shows. Never throws: null hides the chart. */
+export async function loadEarlyIndexTrend(data: EarlyIndexData): Promise<EarlyIndexTrend | null> {
+  if (data.loadError || data.rows2025_26.length === 0) return null;
+  try {
+    const rows = await cachedBaselineRows(data.rows2025_26.map((row) => row.schoolId).sort());
+    const trend = buildEarlyIndexTrend({
+      rows2025_26: data.rows2025_26,
+      baseline: baselineCountsFromTrendRows(rows),
+      sourceReadings: baselineSourceReadings(),
+      plans2019: baselinePlans(),
+      plans2025: plans2025Overrides(),
+    });
+    // Ranked only on an older report: named, so the skip list covers every ranked college.
+    const in2025 = new Set(data.rows2025_26.map((row) => row.schoolId));
+    const olderOnly = data.rows
+      .filter((row) => !in2025.has(row.schoolId))
+      .map((row) => ({ schoolId: row.schoolId, name: row.name, reason: "No 2025–26 row in the table" as const }));
+    return {
+      ...trend,
+      skipped: [...trend.skipped, ...olderOnly].sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  } catch (error) {
+    console.warn(`loadEarlyIndexTrend: ${String(error)}`);
+    return null;
+  }
+}
