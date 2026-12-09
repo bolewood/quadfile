@@ -27,7 +27,7 @@ export function OfRecordIrCallout({
       >
         OfRecord
       </TrackedLink>
-      {" (a free check and publishing tool from Bolewood Group, LLC, kept separate from Quadfile’s public archive)."}
+      {" (a free workbook checker and paid institutional publishing service from Bolewood Group, LLC, kept separate from Quadfile’s public archive)."}
     </p>
   );
 }

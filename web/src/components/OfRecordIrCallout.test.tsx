@@ -32,6 +32,7 @@ describe("OfRecordIrCallout", () => {
       });
 
       it("discloses the editorial boundary", () => {
+        expect(html).toContain("a free workbook checker and paid institutional publishing service");
         expect(html).toContain("Bolewood Group");
         expect(html).toContain("kept separate from Quadfile’s public archive");
       });
