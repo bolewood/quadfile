@@ -394,7 +394,8 @@ export function buildEarlyIndexTrendCsv(trend: EarlyIndexTrend, names: ReadonlyM
         null,
         s.planType2019,
         s.planType2025,
-        s.planChanged ? "yes" : "no",
+        // Blank when either year's plan is unknown (Haverford 2019-20 left its dates blank): "no" would be a claim.
+        s.planType2019 == null || s.planType2025 == null ? null : s.planChanged ? "yes" : "no",
         ...yearCells(s.baseline),
         ...yearCells(s.current),
       ]

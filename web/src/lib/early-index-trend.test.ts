@@ -261,4 +261,18 @@ describe("check against the hand-read source file", () => {
     expect(reason("s-1")).toBe("2019–20 report on file but not yet read correctly");
     expect(reason("s-2")).toBe("2019–20 report gives no early decision counts");
   });
+
+  it("leaves plan_changed blank when a year's plan is unknown", () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `s-${i}`);
+    const rows = ids.map((id) => tableRow(id));
+    const baseline = new Map(ids.map((id) => [id, base(id)]));
+    const trend = buildEarlyIndexTrend({ rows2025_26: rows, baseline, plans2019: new Map() });
+    const csv = buildEarlyIndexTrendCsv(trend, new Map());
+    const lines = csv
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .split("\r\n");
+    const col = lines[0].split(",").indexOf("plan_changed");
+    expect(lines.slice(1).map((l) => l.split(",")[col])).toEqual(ids.map(() => ""));
+  });
 });
