@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-08",
+  "last_verified": "2026-12-09",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -803,9 +803,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -814,7 +814,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.cmu.edu/news/",
@@ -1102,9 +1102,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 15, 2026, 6:42 p.m. ET (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Restrictive Early Action",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1113,7 +1113,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.nd.edu/",
@@ -1810,9 +1810,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 14, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1821,7 +1821,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.bu.edu/today/",
@@ -2341,9 +2341,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 11, 2026, 7:00 p.m. ET (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -2352,7 +2352,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.bowdoin.edu/news/",
@@ -3344,9 +3344,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -3355,7 +3355,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://columns.wlu.edu/",
@@ -3698,9 +3698,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 11, 2026, 6:00 p.m. PT (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -3709,7 +3709,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.hmc.edu/about/news/",
