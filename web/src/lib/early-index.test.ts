@@ -201,7 +201,7 @@ describe("buildEarlyIndex", () => {
     const data = buildEarlyIndex(
       [school("northeastern"), school("dartmouth"), school("tufts")],
       [
-        row("northeastern", "2024-25", { applied: 98425, admitted: 5133, ed_applicants: 3466, ed_admitted: 1492 }),
+        row("northeastern", "2025-26", { applied: 105256, admitted: 5920, ed_applicants: 5404, ed_admitted: 1910 }),
         row("dartmouth", "2025-26"),
         row("tufts", "2025-26", { applied: 33415, admitted: 3613, ed_applicants: 3344, ed_admitted: 1071 }),
       ],
@@ -212,7 +212,7 @@ describe("buildEarlyIndex", () => {
       [1, "northeastern"],
       [2, "tufts"],
     ]);
-    expect(notes[0].note).toMatch(/2024–25/);
+    expect(notes[0].note).toMatch(/N\.U\.in or spring-start/);
     expect(data.rows.find((r) => r.schoolId === "dartmouth")?.auditNote).toBeNull();
     expect(earlyIndexNoteId("tufts")).toBe("note-tufts");
   });
