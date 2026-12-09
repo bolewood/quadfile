@@ -512,6 +512,136 @@ your college?
         self.assertEqual(values["C.2201"]["value"], "Yes")
         self.assertEqual(values["C.2206"]["value"], "No")
 
+    def test_html_checkbox_underline_and_pipe_grid_c21_c22_variants(self):
+        schema_25 = SchemaIndex(Path("schemas/cds_schema_2025_26.json"))
+        schema_23 = SchemaIndex(Path("schemas/cds_schema_2023_24.json"))
+
+        # MIT 2025-26: bold C21/C22 prompts with ___Yes _ X _No and _ X _Yes ___No
+        mit_md = """
+**C21-C22: Early Decision and Early Action Plans**
+
+**C21. Early decision:** Does your institution offer an early decision plan (an admission plan that permits students to apply and be notified of an admission decision well in advance of the regular notification date and that asks students to commit to attending if accepted) for first-time, first-year applicants for fall enrollment? ___Yes _ X _No
+
+**C22. Early action:** Do you have a nonbinding early action plan whereby students are notified of an admission decision well in advance of the regular notification date but do not have to commit to attending your college? _ X _Yes ___No
+
+Is your early action plan a "restrictive" plan under which you limit students from applying to other early plans? ___Yes _ X _No
+"""
+        mit_vals = clean(mit_md, schema=schema_25)
+        self.assertEqual(mit_vals["C.2101"]["value"], "No")
+        self.assertEqual(mit_vals["C.2201"]["value"], "Yes")
+        self.assertEqual(mit_vals["C.2206"]["value"], "No")
+
+        # George Fox 2025-26: HTML <input type="checkbox"> normalized to - [ ] / [x]
+        gfu_md = """
+**C21-22: Early Decision and Early Action Plans**
+
+**C21. Early decision:** Does your institution offer an early decision plan for first-time, first-year applicants for fall enrollment?
+
+- [ ] Yes [x] No
+
+**C22. Early action:** Do you have a nonbinding early action plan whereby students are notified of an admission decision well in advance of the regular notification date?
+
+- [x] Yes [ ] No
+
+Is your early action plan a "restrictive" plan under which you limit students from applying to other early plans?
+
+- [ ] Yes [x] No
+"""
+        gfu_vals = clean(gfu_md, schema=schema_25)
+        self.assertEqual(gfu_vals["C.2101"]["value"], "No")
+        self.assertEqual(gfu_vals["C.2201"]["value"], "Yes")
+        self.assertEqual(gfu_vals["C.2206"]["value"], "No")
+
+        # SLU 2021-22: Unicode ballot checkboxes + bold headings without periods
+        slu_md = """
+**C21 Early Decisions** Does your institution offer an early decision plan for first-time, first-year (freshman) applicants for fall enrollment? ☒ Yes ☐ No
+
+If yes, please complete the following: First or only early decision plan closing date: November 1st First or only early decision plan notification date: December 1st
+
+**C22 Early Action** Do you have a nonbinding early action plan? ☒ Yes ☐ No
+
+Is your early action plan a 'restrictive' plan under which you limit students from applying to other early plans? ☐ Yes ☒ No
+"""
+        slu_vals = clean(slu_md, schema=schema_23)
+        self.assertEqual(slu_vals["C.2101"]["value"], "Yes")
+        self.assertEqual(slu_vals["C.2201"]["value"], "Yes")
+        self.assertEqual(slu_vals["C.2204"]["value"], "No")
+
+        # Albany 2020-21: Pipe table with | Yes | No | header (both same-row & multi-row)
+        albany_md = """
+| C21 | Early Decision |  |  |  |  |
+| --- | --- | --- | --- | --- | --- |
+| C21 |  | Yes | No |  |  |
+| C21 | Does your institution offer an early decision plan for first-time, first-year applicants for fall enrollment? |  | X |  |  |
+| C22 | Early action |  |  |  |  |
+| C22 |  | Yes | No |  |  |
+| C22 | Do you have a nonbinding early action plan whereby students are notified of an admission decision well in advance of the regular notification date? | X |  |  |  |
+| C22 | Early action closing date | November 1. |  |  |  |
+| C22 | Early action notification date | January 15. |  |  |  |
+| C22 | Is your early action plan a restrictive plan under which you limit students from applying to other early plans? |  |  |  |  |
+| C22 | Yes | No |  |  |  |
+| C22 |  | X |  |  |  |
+"""
+        albany_vals = clean(albany_md, schema=schema_23)
+        self.assertEqual(albany_vals["C.2101"]["value"], "No")
+        self.assertEqual(albany_vals["C.2201"]["value"], "Yes")
+        self.assertEqual(albany_vals["C.2204"]["value"], "No")
+
+        # Auburn 2025-26: ### C21. Early decision + sentence-end ? No / : No
+        auburn_md = """
+### C21. Early decision
+
+Does your institution offer an early decision plan for first-time, first-year applicants for fall enrollment? No
+
+### C22. Early action
+
+Do you have a nonbinding early action plan whereby students do not have to commit to attending your college? Yes
+
+Is your early action plan a "restrictive" plan under which you limit students from applying to other early plans: No
+"""
+        auburn_vals = clean(auburn_md, schema=schema_25)
+        self.assertEqual(auburn_vals["C.2101"]["value"], "No")
+        self.assertEqual(auburn_vals["C.2201"]["value"], "Yes")
+        self.assertEqual(auburn_vals["C.2206"]["value"], "No")
+
+        # Commonwealth 2024-25 (### without period) & Wheaton 2025-26 (### C21-C22 concise table)
+        cw_md = """
+### C21 Early decision
+
+| Question | Response |
+| --- | --- |
+| Does your institution offer an early decision plan for first-time, first-year applicants for fall enrollment? | No |
+
+### C22 Early action
+
+| Question | Response |
+| --- | --- |
+| Do you have a nonbinding early action plan whereby students do not have to commit to attending your college? | Yes |
+| Is your early action plan a "restrictive" plan? | No |
+"""
+        cw_vals = clean(cw_md, schema=SchemaIndex(Path("schemas/cds_schema_2024_25.json")))
+        self.assertEqual(cw_vals["C.2101"]["value"], "No")
+        self.assertEqual(cw_vals["C.2201"]["value"], "Yes")
+        self.assertEqual(cw_vals["C.2204"]["value"], "No")
+
+        wheaton_md = """
+### C21-C22. Early Decision and Early Action Plans
+
+| Item | Value |
+| --- | --- |
+| Early decision offered | Yes |
+| Early decision applications received | 209 |
+| Applicants admitted under early decision | 78 |
+| Early action offered | Yes |
+| Restrictive early action plan | No |
+"""
+        wheaton_vals = clean(wheaton_md, schema=schema_25)
+        self.assertEqual(wheaton_vals["C.2101"]["value"], "Yes")
+        self.assertEqual(wheaton_vals["C.2110"]["value"], "209")
+        self.assertEqual(wheaton_vals["C.2111"]["value"], "78")
+        self.assertEqual(wheaton_vals["C.2201"]["value"], "Yes")
+        self.assertEqual(wheaton_vals["C.2206"]["value"], "No")
+
 
 if __name__ == "__main__":
     unittest.main()

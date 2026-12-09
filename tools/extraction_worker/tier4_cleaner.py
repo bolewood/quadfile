@@ -5721,17 +5721,17 @@ def _extract_c21_layout_month_day_values(text: str) -> list[tuple[str, str]]:
     return values
 
 
-_C21_START_RE = r"(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?C21\.?\s+Early Decision"
-_C22_START_RE = r"(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?C22\.?\s+Early action"
+_C21_START_RE = r"(?:^|\n)\s*(?:[-*]\s*)?(?:#{1,6}\s*|\*\*\s*|\|\s*)?C21(?:\s*[-–]\s*C?22)?(?:\s*\*\*)?(?:[.:]?\s+|\s*\|\s*)Early Decisions?"
+_C22_START_RE = r"(?:^|\n)\s*(?:[-*]\s*)?(?:#{1,6}\s*|\*\*\s*|\|\s*)?C22(?:\s*\*\*)?(?:[.:]?\s+|\s*\|\s*)Early actions?"
 # A school may qualify a count in its label: Middlebury prints "Number of
 # applicants admitted under early decision plan (excludes Feb admits)" (#651).
 # The note may not hold a digit, so a count is never read out of it.
 # Some spreadsheet PDFs (Barnard 2024-25) also emit question numbers like C2106/C2107.
 _C21_APPLICATIONS_LABEL = (
-    r"(?:C\.?\s*21(?:06|10)\s+)?Number of early decision applications received by your institution(?:\s*\([^)\d]*\))?"
+    r"(?:C\.?\s*21(?:06|10)\s+)?(?:Number of\s+)?early decision applications received(?:\s+by your institution)?(?:\s*\([^)\d]*\))?"
 )
 _C21_ADMITTED_LABEL = (
-    r"(?:C\.?\s*21(?:07|11)\s+)?Number of applicants admitted under early decision plan(?:\s*\([^)\d]*\))?"
+    r"(?:C\.?\s*21(?:07|11)\s+)?(?:Number of\s+)?applicants admitted under early decision(?:\s+plan)?(?:\s*\([^)\d]*\))?"
 )
 
 
@@ -5740,21 +5740,21 @@ def _c21_section(text: str) -> str:
     c21 = _section_between(text, _C21_START_RE, _C22_START_RE)
     if not c21:
         # Spreadsheet/grid CDS exports (e.g. Barnard 2024-25) and HTML CMS pages
-        # (e.g. Northeastern 2025-26) sometimes emit bare headings ("### Early Decision")
-        # or C2101/prompt table rows without "C21. Early Decision".
+        # (e.g. Northeastern 2025-26, Wheaton 2025-26) sometimes emit bare headings
+        # or question-code/concise pipe rows without "C21. Early Decision".
         c21 = _section_between(
             text,
-            r"(?:^|\n)\s*(?:(?:#{2,4}\s*Early Decision\b)|(?:\|\s*)?(?:C\.?\s*2101\b|Does your institution offer an early decision plan\b))",
-            r"(?:^|\n)\s*(?:(?:#{2,4}\s*(?:Early Action|Transfer Admission)\b)|(?:\|\s*)?(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b))",
+            r"(?:^|\n)\s*(?:(?:#{1,6}\s*|\*\*\s*)?Early Decision\b|(?=(?:\|\s*)?(?:C\.?\s*2101\b|Does your institution offer an early decision plan\b|Early decision offered\b)))",
+            r"(?:^|\n)\s*(?:(?:#{1,6}\s*|\*\*\s*)?(?:Early Action|Transfer Admission)\b|(?:\|\s*)?(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b|Early action offered\b))",
         )
     # Some layouts print C22 without its number (a bare "Early action" table),
-    # so the section above runs to the end of the document. Stop it at the
-    # first sign of C22 or Section D.
+    # or wrap C21 and C22 under one "C21-C22" heading. Stop C21 cleanly at
+    # the first sign of C22 or Section D.
     c21_overrun = re.search(
-        r"(?:^|\n)\s*(?:(?:#{2,4}\s*(?:Early Action|Transfer Admission)\b)|(?:\|\s*)?Early action\b)"
-        r"|(?:^|\n)\s*(?:\|\s*)?(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b)"
-        r"|(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?D1(?:\s*-\s*D2)?\b[:.\s]"
-        r"|(?:^|\n)\s*(?:##\s*)?D\.\s+TRANSFER ADMISSION",
+        r"(?:^|\n)\s*(?:(?:#{1,6}\s*|\*\*\s*|\|\s*)(?:Early Action|Transfer Admission)\b|(?:\|\s*)?Early action(?:\s+offered)?\b)"
+        r"|(?:^|\n)\s*(?:\|\s*)?(?:C\.?\s*22(?:01)?(?:\s*\||\b[:.\s])|Do you have a nonbinding early action plan\b)"
+        r"|(?:^|\n)\s*(?:[-*]\s*)?(?:#{1,6}\s*|\*\*\s*|\|\s*)?D1(?:\s*-\s*D2)?\b[:.\s|]"
+        r"|(?:^|\n)\s*(?:#{1,6}\s*|\*\*\s*|\|\s*)?D\.\s*TRANSFER ADMISSION",
         c21,
         re.IGNORECASE,
     )
@@ -5763,17 +5763,88 @@ def _c21_section(text: str) -> str:
     return c21
 
 
+_MARKED_PREFIX_RE = re.compile(
+    r"(?:_+\s*[xX]\s*_+|\[[xX☒☑✓✔]\]|[☒☑✓✔])\s*(Yes|No)\b",
+    re.IGNORECASE,
+)
+_MARKED_SUFFIX_RE = re.compile(
+    r"(?<!\]\s)(?<!☐\s)\b(Yes|No)\s*(?:\[[xX☒☑✓✔]\]|[☒☑✓✔])",
+    re.IGNORECASE,
+)
+_PIPE_CELL_MARK_RE = re.compile(
+    r"^(?:x|✓|✔|☒|☑|\[[xX✓✔☒☑]\]|yes|no)$",
+    re.IGNORECASE,
+)
+
+
+def _extract_marked_yes_no(block: str) -> str | None:
+    """Return an unambiguous Yes/No when a question slice has one marked box."""
+    prefix_found = {m.group(1).lower() for m in _MARKED_PREFIX_RE.finditer(block)}
+    if prefix_found:
+        return next(iter(prefix_found)).capitalize() if len(prefix_found) == 1 else None
+    suffix_found = {m.group(1).lower() for m in _MARKED_SUFFIX_RE.finditer(block)}
+    if len(suffix_found) != 1:
+        return None
+    return next(iter(suffix_found)).capitalize()
+
+
+def _extract_pipe_table_yes_no(block: str, prompt_re: str) -> str | None:
+    """Extract Yes/No from tables with dedicated Yes | No columns (e.g. Albany HTML)."""
+    yes_col: int | None = None
+    no_col: int | None = None
+    prompt_seen = False
+    for line in block.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            if stripped:
+                yes_col = None
+                no_col = None
+                prompt_seen = False
+            continue
+        cells = [c.strip() for c in stripped.strip("|").split("|")]
+        if len(cells) < 2 or all(re.fullmatch(r"[-:\s]*", c) for c in cells):
+            continue
+        yes_idxs = [i for i, c in enumerate(cells) if c.lower() == "yes"]
+        no_idxs = [i for i, c in enumerate(cells) if c.lower() == "no"]
+        if len(yes_idxs) == 1 and len(no_idxs) == 1:
+            yes_col = yes_idxs[0]
+            no_col = no_idxs[0]
+            continue
+        row_matches_prompt = bool(re.search(prompt_re, " ".join(cells), re.IGNORECASE))
+        if row_matches_prompt:
+            prompt_seen = True
+        elif prompt_seen:
+            other_nonempty = [
+                c for idx, c in enumerate(cells)
+                if idx not in (yes_col, no_col) and c
+            ]
+            if any(len(c) > 8 for c in other_nonempty):
+                prompt_seen = False
+        if not (row_matches_prompt or prompt_seen):
+            continue
+        if yes_col is None or no_col is None or max(yes_col, no_col) >= len(cells):
+            continue
+        yes_marked = bool(_PIPE_CELL_MARK_RE.match(cells[yes_col]))
+        no_marked = bool(_PIPE_CELL_MARK_RE.match(cells[no_col]))
+        if yes_marked and not no_marked:
+            return "Yes"
+        if no_marked and not yes_marked:
+            return "No"
+    return None
+
+
 def _extract_c21_inline_answer(c21: str) -> str | None:
     """The ED answer printed at the end of the prompt's own line.
 
     Excel-printed forms cut the long C21 prompt and put the answer in the
     next column of the same line: "Does your institution offer an early
     decision plan (an admission plan that        Yes" (UChicago 2025-26,
-    #651). The answer must sit two or more spaces from the prompt text, so a
+    #651), and HTML forms sometimes print "...for fall enrollment? No"
+    (Auburn). Requires either >=2 spaces or '?' before the answer so a
     "Yes or No" column header is never read as an answer.
     """
     match = re.search(
-        r"offer an early decision plan[^\n]*?[ \t]{2,}(Yes|No)[ \t]*$",
+        r"offer an early decision plan[^\n]*?(?:[ \t]{2,}|\?\s+)(Yes|No)[ \t]*$",
         c21,
         re.IGNORECASE | re.MULTILINE,
     )
@@ -5787,10 +5858,11 @@ def _extract_c21_inline_answer(c21: str) -> str | None:
 
 def _extract_c22_inline_answer(c22: str) -> str | None:
     """The EA answer printed at the end of the C22 prompt's wrapped line
-    (e.g. Lafayette 2026-27: '... commit to attending    No'). Requires at
-    least two spaces before the answer so 'Yes or No' is never matched."""
+    (e.g. Lafayette 2026-27: '... commit to attending    No', Auburn:
+    '...attending your college? Yes'). Requires >=2 spaces or '?' before
+    the answer so 'Yes or No' is never matched."""
     match = re.search(
-        r"(?:nonbinding\s+early\s+action\s+plan|not\s+have\s+to\s+commit\s+to\s+attending)[^\n]*?[ \t]{2,}(Yes|No)[ \t]*$",
+        r"(?:nonbinding\s+early\s+action\s+plan|not\s+have\s+to\s+commit\s+to\s+attending)[^\n]*?(?:[ \t]{2,}|\?\s+)(Yes|No)[ \t]*$",
         c22,
         re.IGNORECASE | re.MULTILINE,
     )
@@ -6675,13 +6747,20 @@ def resolve_c13_application_fee(
                 c21_prompt_answers = _extract_yes_or_no_prompt_answers(c21)
                 c2101 = c21_prompt_answers[0] if c21_prompt_answers else None
             if not c2101:
+                c2101 = _extract_pipe_table_yes_no(
+                    c21,
+                    r"offer an early decision plan|early decision offered",
+                )
+            if not c2101:
                 # Table layout: the prompt and its answer share one row.
                 row_answer = re.search(
-                    r"offer an early decision plan[^\n]*?\|\s*(Yes|No)\s*\|",
+                    r"(?:offer an early decision plan|early decision offered)[^\n]*?\|\s*(Yes|No)\s*\|",
                     c21,
                     re.IGNORECASE,
                 )
                 c2101 = row_answer.group(1).capitalize() if row_answer else None
+            if not c2101:
+                c2101 = _extract_marked_yes_no(c21)
             if not c2101:
                 c2101 = _extract_c21_inline_answer(c21)
             if c2101:
@@ -6781,20 +6860,30 @@ def resolve_c13_application_fee(
     c22 = _section_between(
         markdown,
         c22_start_re,
-        r"(?:^|\n)\s*(?:##\s*)?(?:D1-D2|D\.\s*TRANSFER ADMISSION|D1\b)",
+        r"(?:^|\n)\s*(?:[-*]\s*)?(?:#{1,6}\s*|\*\*\s*|\|\s*)?(?:D1(?:\s*-\s*D2)?\b[:.\s|]|D\.\s*TRANSFER ADMISSION\b)",
     )
     if not c22:
         c22 = _section_between(
             markdown,
-            r"(?:^|\n)\s*(?:(?:#{2,4}\s*Early Action\b)|(?:\|\s*)?(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b))",
-            r"(?:^|\n)\s*(?:(?:#{2,4}\s*(?:D1-D2|D\.\s*TRANSFER ADMISSION|Transfer Admission|D1\b))|D1-D2|D\.\s*TRANSFER ADMISSION|D1\b)",
+            r"(?:^|\n)\s*(?:(?:#{1,6}\s*|\*\*\s*)?Early Action\b(?!\s+Plans\b)|(?=(?:\|\s*)?(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b|Early action offered\b)))",
+            r"(?:^|\n)\s*(?:[-*]\s*)?(?:#{1,6}\s*|\*\*\s*|\|\s*)?(?:D1(?:\s*-\s*D2)?\b[:.\s|]|D\.\s*TRANSFER ADMISSION\b|Transfer Admission\b)",
         )
     c22_prompt_answers = _extract_yes_or_no_prompt_answers(c22) if c22 else []
+    c22_split = re.search(r"Is your early action plan|\bC\.?\s*2206\b", c22, re.IGNORECASE) if c22 else None
+    c2201_block = (c22[: c22_split.start()] if c22_split else c22) or ""
+    c2206_block = (c22[c22_split.start() :] if c22_split else "")
     if not c2201 and c22:
-        c2201 = _extract_c22_inline_answer(c22)
+        c2201 = _extract_pipe_table_yes_no(
+            c22,
+            r"nonbinding\s+early\s+action\s+plan|not\s+have\s+to\s+commit\s+to\s+attending|early\s+action\s+offered",
+        )
+    if not c2201 and c2201_block:
+        c2201 = _extract_marked_yes_no(c2201_block)
+    if not c2201 and c2201_block:
+        c2201 = _extract_c22_inline_answer(c2201_block)
     if not c2201 and c22:
         row_answer = re.search(
-            r"(?:nonbinding early action plan|not have to commit to attending)[^\n]*?\|\s*(Yes|No)\s*\|",
+            r"(?:nonbinding early action plan|not have to commit to attending|early action offered)[^\n]*?\|\s*(Yes|No)\s*\|",
             c22,
             re.IGNORECASE,
         )
@@ -6821,13 +6910,28 @@ def resolve_c13_application_fee(
         r"(?:D\.\s*TRANSFER ADMISSION|CDS-C|$)",
     )
     if not c2206 and c22:
+        c2206 = _extract_pipe_table_yes_no(
+            c22,
+            r"restrictive|other\s+early\s+plans",
+        )
+    if not c2206 and c2206_block:
+        c2206 = _extract_marked_yes_no(c2206_block)
+    if not c2206 and c22:
         restrictive_answer = re.search(
-            r"Is your early action plan[^\n]*?\|\s*(Yes|No)\s*\|",
+            r"(?:Is your early action plan|restrictive early action(?:\s+plan)?)[^\n]*?\|\s*(Yes|No)\s*\|",
             c22,
             re.IGNORECASE,
         )
         if restrictive_answer:
             c2206 = restrictive_answer.group(1).capitalize()
+    if not c2206 and c2206_block:
+        inline_restrictive = re.search(
+            r"(?:restrictive|other\s+early\s+plans)[^\n]*?(?:[ \t]{2,}|[?:]\s+)(Yes|No)[ \t]*$",
+            c2206_block,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        if inline_restrictive:
+            c2206 = inline_restrictive.group(1).capitalize()
     if not c2206 and len(c22_prompt_answers) > 1:
         c2206 = c22_prompt_answers[1]
     if c2206:

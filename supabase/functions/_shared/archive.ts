@@ -903,6 +903,122 @@ function logRefreshHeld(
   }));
 }
 
+const HTML_EARLY_STRIP_TAGS = [
+  "script",
+  "style",
+  "noscript",
+  "svg",
+  "iframe",
+  "head",
+] as const;
+
+const HTML_CHROME_STRIP_TAGS = [
+  "nav",
+  "footer",
+  "aside",
+] as const;
+
+function stripTagBlocks(html: string, tags: readonly string[]): string {
+  let out = html;
+  for (const tag of tags) {
+    out = out.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, "gi"), "");
+  }
+  return out;
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+export function extractHtmlFragment(bytes: Uint8Array): string {
+  const raw = new TextDecoder("utf-8").decode(bytes)
+    .replace(/<!doctype[^>]*>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "");
+  // Strip script/style/svg/head before matching <main>/<body> so strings inside
+  // inline scripts cannot terminate a container match early.
+  const withoutEarly = stripTagBlocks(raw, HTML_EARLY_STRIP_TAGS);
+  const mainMatches = [...withoutEarly.matchAll(/<main\b[^>]*>([\s\S]*?)<\/main>/gi)];
+  let picked = "";
+  if (mainMatches.length === 1 && /<(?:table|h[1-6]|p|li)\b/i.test(mainMatches[0][1])) {
+    picked = mainMatches[0][1];
+  } else {
+    const bodyMatch = withoutEarly.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+    picked = bodyMatch ? bodyMatch[1] : withoutEarly;
+  }
+  return stripTagBlocks(picked, HTML_CHROME_STRIP_TAGS)
+    .replace(/<\/?(?:html|head|body|main|article)\b[^>]*>/gi, "")
+    .trim();
+}
+
+export function buildHtmlBundle(
+  parts: Pick<DownloadedSectionPart, "section" | "final_url" | "bytes">[],
+): Uint8Array {
+  const sectionsHtml = parts.map((part) => {
+    const fragment = extractHtmlFragment(part.bytes);
+    return `<section data-cds-section="${escapeHtmlAttr(part.section)}" data-source-url="${escapeHtmlAttr(part.final_url)}">\n${fragment}\n</section>`;
+  }).join("\n\n");
+  const doc = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Common Data Set</title></head>
+<body>
+<main>
+${sectionsHtml}
+</main>
+</body>
+</html>
+`;
+  return new TextEncoder().encode(doc);
+}
+
+export function isHtmlStoragePath(path: string | null | undefined): boolean {
+  return Boolean(path && /\.(?:html?|xhtml)$/i.test(path));
+}
+
+function logNonHtmlPreserved(
+  schoolId: string,
+  documentId: string,
+  cdsYear: string | null,
+  sourceUrl: string,
+  currentStoragePath: string,
+): void {
+  console.log(JSON.stringify({
+    ts: new Date().toISOString(),
+    fn: "archive.ts",
+    event: "html_refresh_skipped_existing_binary",
+    school_id: schoolId,
+    document_id: documentId,
+    cds_year: cdsYear,
+    candidate_url: sourceUrl,
+    current_storage_path: currentStoragePath,
+  }));
+}
+
+export async function nonHtmlPreservedOutcome(
+  supabase: SupabaseClient,
+  schoolId: string,
+  documentId: string,
+  latestArtifact: { sha256?: string | null; storage_path?: string | null } | null,
+  cdsYear: string | null,
+  sourceUrl: string,
+): Promise<CandidateOutcome | null> {
+  const path = latestArtifact?.storage_path;
+  if (!path || isHtmlStoragePath(path)) return null;
+  if (!(await objectExists(supabase, path))) return null;
+  logNonHtmlPreserved(schoolId, documentId, cdsYear, sourceUrl, path);
+  return {
+    action: "unchanged_verified",
+    document_id: documentId,
+    cds_year: cdsYear,
+    source_sha256: latestArtifact?.sha256 ?? null,
+    resolved_url: sourceUrl,
+    storage_path: path,
+  };
+}
+
 export async function buildPdfBundle(
   parts: Pick<DownloadedSectionPart, "section" | "final_url" | "bytes">[],
 ): Promise<Uint8Array> {
@@ -1016,9 +1132,30 @@ async function archiveSectionPackage(
   pkg: ResolvedSectionPackage,
   options: { source_provenance?: string } = {},
 ): Promise<CandidateOutcome> {
+  const expectedExt: "pdf" | "html" = /\.html$/i.test(pkg.filename) ? "html" : "pdf";
+  const existing = await fetchDocumentForSchoolYear(
+    supabase,
+    school.school_id,
+    pkg.cds_year,
+  );
+  const latestArtifact = existing
+    ? await fetchLatestSourceArtifact(supabase, existing.id)
+    : null;
+  if (existing && expectedExt === "html" && latestArtifact) {
+    const preserved = await nonHtmlPreservedOutcome(
+      supabase,
+      school.school_id,
+      existing.id,
+      latestArtifact,
+      pkg.cds_year,
+      pkg.url,
+    );
+    if (preserved) return preserved;
+  }
+
   const parts: DownloadedSectionPart[] = [];
   for (const part of pkg.parts) {
-    const downloaded = await downloadWithCaps(part.url);
+    const downloaded = await downloadWithCaps(part.url, part.parent_subpage_url);
     const authCategory = authWallOutcome(downloaded.finalUrl);
     if (authCategory) {
       throw new PermanentError(
@@ -1027,25 +1164,38 @@ async function archiveSectionPackage(
       );
     }
     const ext = extForResponse(downloaded.contentType, downloaded.finalUrl, downloaded.bytes);
-    if (isTruncatedWaybackPdf(downloaded.finalUrl, downloaded.bytes)) {
+    if (expectedExt === "pdf" && isTruncatedWaybackPdf(downloaded.finalUrl, downloaded.bytes)) {
       throw new PermanentError(
         `truncated Wayback PDF (missing %%EOF) at ${downloaded.finalUrl}`,
         "wrong_content_type",
       );
     }
-    if (ext !== "pdf") {
+    if (ext !== expectedExt) {
       throw new PermanentError(
-        `section ${part.section} is ${ext ?? "unknown"}, expected pdf at ${downloaded.finalUrl}`,
+        `section ${part.section} is ${ext ?? "unknown"}, expected ${expectedExt} at ${downloaded.finalUrl}`,
         "wrong_content_type",
       );
+    }
+    if (ext === "html") {
+      const rejectOutcome = rejectableHtmlSourceOutcome(
+        downloaded.bytes,
+        downloaded.finalUrl,
+        { requireTables: false },
+      );
+      if (rejectOutcome) {
+        throw new PermanentError(
+          `rejecting non-CDS HTML section ${part.section} at ${downloaded.finalUrl}: ${rejectOutcome}`,
+          rejectOutcome,
+        );
+      }
     }
     const storagePath = buildSourcePath(
       school.school_id,
       pkg.cds_year,
       downloaded.sha256,
-      "pdf",
+      ext,
     );
-    await ensureObjectUploaded(supabase, storagePath, downloaded.bytes, "pdf");
+    await ensureObjectUploaded(supabase, storagePath, downloaded.bytes, ext);
     parts.push({
       section: part.section,
       filename: part.filename,
@@ -1059,25 +1209,31 @@ async function archiveSectionPackage(
     });
   }
 
-  const bundleBytes = await buildPdfBundle(parts);
+  const bundleBytes = expectedExt === "html"
+    ? buildHtmlBundle(parts)
+    : await buildPdfBundle(parts);
+  const sourceUrl = parts[0]?.final_url ?? pkg.url;
+  if (expectedExt === "html") {
+    const bundleRejectOutcome = rejectableHtmlSourceOutcome(bundleBytes, sourceUrl);
+    if (bundleRejectOutcome) {
+      throw new PermanentError(
+        `rejecting non-CDS HTML bundle for ${pkg.filename} (${sourceUrl}): ${bundleRejectOutcome}`,
+        bundleRejectOutcome,
+      );
+    }
+  }
   const bundleSha256 = await sha256Hex(bundleBytes);
   const bundleStoragePath = buildSourcePath(
     school.school_id,
     pkg.cds_year,
     bundleSha256,
-    "pdf",
+    expectedExt,
   );
 
-  const sourceUrl = parts[0]?.final_url ?? pkg.url;
   const sourceNotes = packageSourceNotes(pkg, parts, bundleSha256);
-  const existing = await fetchDocumentForSchoolYear(
-    supabase,
-    school.school_id,
-    pkg.cds_year,
-  );
 
   if (!existing) {
-    await ensureObjectUploaded(supabase, bundleStoragePath, bundleBytes, "pdf");
+    await ensureObjectUploaded(supabase, bundleStoragePath, bundleBytes, expectedExt);
     const docId = await insertFreshDocument(supabase, {
       school_id: school.school_id,
       school_name: school.school_name,
@@ -1101,7 +1257,6 @@ async function archiveSectionPackage(
     };
   }
 
-  const latestArtifact = await fetchLatestSourceArtifact(supabase, existing.id);
   if (latestArtifact && latestArtifact.sha256 === bundleSha256) {
     const present = await objectExists(supabase, latestArtifact.storage_path);
     if (present) {
@@ -1115,7 +1270,7 @@ async function archiveSectionPackage(
         storage_path: latestArtifact.storage_path,
       };
     }
-    await ensureObjectUploaded(supabase, latestArtifact.storage_path, bundleBytes, "pdf");
+    await ensureObjectUploaded(supabase, latestArtifact.storage_path, bundleBytes, expectedExt);
     await recordRepair(
       supabase,
       existing.id,
@@ -1149,7 +1304,7 @@ async function archiveSectionPackage(
     };
   }
 
-  if (latestArtifact) {
+  if (expectedExt === "pdf" && latestArtifact) {
     const hold = await shrinkingRefreshHold(supabase, latestArtifact.storage_path, bundleBytes);
     if (hold) {
       logRefreshHeld(school.school_id, existing.id, pkg.cds_year, sourceUrl, hold);
@@ -1164,7 +1319,7 @@ async function archiveSectionPackage(
     }
   }
 
-  await ensureObjectUploaded(supabase, bundleStoragePath, bundleBytes, "pdf");
+  await ensureObjectUploaded(supabase, bundleStoragePath, bundleBytes, expectedExt);
   await refreshDocumentWithNewSha(supabase, {
     document_id: existing.id,
     source_url: sourceUrl,
@@ -1353,6 +1508,18 @@ async function archiveOneCandidate(
       resolved_url: sourceUrl,
       storage_path: latestArtifact.storage_path,
     };
+  }
+
+  if (ext === "html" && latestArtifact) {
+    const preserved = await nonHtmlPreservedOutcome(
+      supabase,
+      school.school_id,
+      existing.id,
+      latestArtifact,
+      resolved.cds_year,
+      sourceUrl,
+    );
+    if (preserved) return preserved;
   }
 
   // Branch C: existing row, new SHA. Upload the new bytes to their own

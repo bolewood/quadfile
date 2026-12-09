@@ -121,3 +121,97 @@ Deno.test("pdfViewerRawUrl: null unless the page is a viewer at a .pdf URL namin
     null,
   );
 });
+
+Deno.test("rejectableHtmlSourceOutcome: allows CDN Cloudflare/reCAPTCHA and header SSO nav on real CDS pages", () => {
+  const realCdsHtml = encode(`<!doctype html>
+<html>
+<head>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+  <script src="https://www.google.com/recaptcha/api.js"></script>
+</head>
+<body>
+  <header>
+    <nav><a href="/home">Home</a></nav>
+    <a href="/sso">Single Sign On</a>
+  </header>
+  <main>
+    <h1>Common Data Set 2025-2026</h1>
+    <h2>Section C: First-Time, First-Year Admission</h2>
+    <table>
+      <tr><th>Category</th><th>Count</th></tr>
+      <tr><td>Total first-time, first-year students who applied</td><td>12,345</td></tr>
+    </table>
+  </main>
+</body>
+</html>`);
+  assertEquals(rejectableHtmlSourceOutcome(realCdsHtml, "https://www.example.edu/ir/cds"), null);
+});
+
+Deno.test("rejectableHtmlSourceOutcome: supports prose-only section pages with requireTables: false while preserving challenge/error/auth checks", () => {
+  const sectionAHtml = encode(`<!doctype html>
+<html>
+<body>
+  <header><nav><a href="/portal">Portal</a></nav><a href="/sso">Single Sign On</a></header>
+  <main>
+    <h1>Common Data Set — General Information</h1>
+    <p>Address: 1033 Springfield Ave, Cranford, NJ 07016</p>
+  </main>
+</body>
+</html>`);
+  assertEquals(
+    rejectableHtmlSourceOutcome(sectionAHtml, "https://www.ucc.edu/general-information/"),
+    "wrong_content_type",
+  );
+  assertEquals(
+    rejectableHtmlSourceOutcome(sectionAHtml, "https://www.ucc.edu/general-information/", { requireTables: false }),
+    null,
+  );
+  assertEquals(
+    rejectableHtmlSourceOutcome(
+      encode("<html><h1>404 Not Found</h1><p>Common Data Set</p></html>"),
+      "https://www.ucc.edu/general-information/",
+      { requireTables: false },
+    ),
+    "wrong_content_type",
+  );
+  assertEquals(
+    rejectableHtmlSourceOutcome(
+      encode("<html><title>Just a moment...</title><script>__cf_chl_tk='1'</script></html>"),
+      "https://www.ucc.edu/general-information/",
+      { requireTables: false },
+    ),
+    "bot_challenge",
+  );
+  assertEquals(
+    rejectableHtmlSourceOutcome(
+      encode("<!-- Copyright (C) Microsoft Corporation. --><title>Sign in to your account</title>"),
+      "https://login.microsoftonline.com/common/oauth2",
+      { requireTables: false },
+    ),
+    "auth_walled_microsoft",
+  );
+});
+
+Deno.test("rejectableHtmlSourceOutcome: still rejects genuine challenges, captchas, and SSO gates without CDS data", () => {
+  assertEquals(
+    rejectableHtmlSourceOutcome(
+      encode("<html><title>Attention Required! | Cloudflare</title><script src='https://challenges.cloudflare.com/turnstile/v0/api.js'></script></html>"),
+      "https://example.edu/cds",
+    ),
+    "bot_challenge",
+  );
+  assertEquals(
+    rejectableHtmlSourceOutcome(
+      encode("<html><main><h1>Verify</h1><p>Please complete the captcha to continue.</p></main></html>"),
+      "https://example.edu/cds",
+    ),
+    "bot_challenge",
+  );
+  assertEquals(
+    rejectableHtmlSourceOutcome(
+      encode("<html><main><h1>Single Sign On</h1><p>Please sign in with your university ID.</p></main></html>"),
+      "https://example.edu/cds",
+    ),
+    "wrong_content_type",
+  );
+});

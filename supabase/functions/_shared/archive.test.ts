@@ -1,10 +1,14 @@
 import { assertEquals, assertFalse, assertRejects } from "jsr:@std/assert";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import {
+  buildHtmlBundle,
   buildPdfBundle,
   type DownloadResult,
   downloadThroughPdfViewer,
+  extractHtmlFragment,
+  isHtmlStoragePath,
   isShrinkingRefresh,
+  nonHtmlPreservedOutcome,
   pdfPageCount,
   PermanentError,
   archiveOnePerYear,
@@ -421,4 +425,101 @@ Deno.test("pickSameFileDocument: the same file under another real year is not fi
 Deno.test("pickSameFileDocument: no match, or a match in the resolved year, inserts as before", () => {
   assertEquals(pickSameFileDocument([], "2024-25"), null);
   assertEquals(pickSameFileDocument([{ id: "a", cds_year: "2024-25" }], "2024-25"), null);
+});
+
+Deno.test("extractHtmlFragment & buildHtmlBundle strip chrome, unwrap nested <main>, and stay deterministic", async () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const partA = enc(`<!doctype html>
+<html>
+  <head><script>var bad = "</main>";</script><style>.x{}</style></head>
+  <body>
+    <header><nav><a href="/home">NavLink</a></nav></header>
+    <main><article><h1>Section A</h1><p>College Info</p></article></main>
+    <footer>Copyright</footer>
+  </body>
+</html>`);
+  const partC = enc(`<!doctype html>
+<html>
+  <body>
+    <main><h2>Section C</h2><table><tr><td>Applied</td><td>4,500</td></tr></table></main>
+    <aside>Sidebar note</aside>
+  </body>
+</html>`);
+
+  const fragA = extractHtmlFragment(partA);
+  assertFalse(fragA.includes("NavLink"));
+  assertFalse(fragA.includes("Copyright"));
+  assertFalse(fragA.includes("<script"));
+  assertFalse(fragA.includes("<main"));
+  assertEquals(fragA.includes("<h1>Section A</h1>"), true);
+
+  const parts = [
+    { section: "A", final_url: "https://example.edu/a.html", bytes: partA },
+    { section: "C", final_url: "https://example.edu/c.html", bytes: partC },
+  ];
+  const bundle1 = buildHtmlBundle(parts);
+  const bundle2 = buildHtmlBundle(parts);
+  assertEquals(await sha256Hex(bundle1), await sha256Hex(bundle2));
+
+  const htmlOut = new TextDecoder().decode(bundle1);
+  assertEquals((htmlOut.match(/<main>/g) ?? []).length, 1);
+  assertEquals((htmlOut.match(/<\/main>/g) ?? []).length, 1);
+  assertEquals(htmlOut.includes('data-cds-section="A"'), true);
+  assertEquals(htmlOut.includes('data-cds-section="C"'), true);
+  assertEquals(htmlOut.includes("4,500"), true);
+  assertFalse(htmlOut.includes("Sidebar note"));
+});
+
+Deno.test("nonHtmlPreservedOutcome protects existing PDF/XLSX sources while allowing HTML or missing blobs to refresh", async () => {
+  assertEquals(isHtmlStoragePath("school/2025-26/abc.html"), true);
+  assertFalse(isHtmlStoragePath("school/2025-26/abc.pdf"));
+
+  const mockSupabase = (existingName: string | null) =>
+    ({
+      storage: {
+        from: () => ({
+          list: () => Promise.resolve({ data: existingName ? [{ name: existingName }] : [], error: null }),
+        }),
+      },
+    }) as unknown as Parameters<typeof nonHtmlPreservedOutcome>[0];
+
+  const preservedPdf = await nonHtmlPreservedOutcome(
+    mockSupabase("doc.pdf"),
+    "school-a",
+    "doc-1",
+    { sha256: "pdf-sha", storage_path: "school-a/2025-26/doc.pdf" },
+    "2025-26",
+    "https://example.edu/cds.html",
+  );
+  assertEquals(preservedPdf, {
+    action: "unchanged_verified",
+    document_id: "doc-1",
+    cds_year: "2025-26",
+    source_sha256: "pdf-sha",
+    resolved_url: "https://example.edu/cds.html",
+    storage_path: "school-a/2025-26/doc.pdf",
+  });
+
+  assertEquals(
+    await nonHtmlPreservedOutcome(
+      mockSupabase(null),
+      "school-a",
+      "doc-1",
+      { sha256: "pdf-sha", storage_path: "school-a/2025-26/doc.pdf" },
+      "2025-26",
+      "https://example.edu/cds.html",
+    ),
+    null,
+  );
+  assertEquals(
+    await nonHtmlPreservedOutcome(
+      mockSupabase("old.html"),
+      "school-a",
+      "doc-1",
+      { sha256: "html-sha", storage_path: "school-a/2025-26/old.html" },
+      "2025-26",
+      "https://example.edu/cds.html",
+    ),
+    null,
+  );
 });

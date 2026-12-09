@@ -28,6 +28,10 @@ import {
   parseSharePointFolderListing,
   isInlineHtmlCdsPage,
   extractInlineHtmlCdsYear,
+  bareFallYear,
+  htmlSectionLetter,
+  buildHtmlSectionPackage,
+  mergeInlineDocs,
   type ResolvedSectionPackage,
   type FetchResult,
 } from "./resolve.ts";
@@ -1725,6 +1729,212 @@ Deno.test("inline HTML CDS prefers C1/C21 Fall cohort year over stale header and
         ["2025-26", "https://uds.example.edu/university-facts/common-data-set/"],
       ],
     );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+Deno.test("inline HTML CDS accepts hyphenated common-data-set slugs, bold numbers, and excludes nces.ed.gov (Commonwealth/Kennesaw)", async () => {
+  assertEquals(
+    isInlineHtmlCdsPage(`
+      <html><body>
+        <h1>Common Data Set 2025-2026</h1>
+        <p>First-Time, First-Year Admission — Early Decision</p>
+        <table><tr><td>Total applied</td><td><strong>33,513</strong></td></tr></table>
+      </body></html>
+    `),
+    true,
+  );
+
+  const landingHtml = `
+    <html><body>
+      <h1>Institutional Research</h1>
+      <a href="/offices/ir/common-data-set-2025-2026">Common Data Set 2025-2026</a>
+      <a href="/offices/ir/common-data-set-2024-2025">Common Data Set 2024-2025</a>
+      <a href="https://nces.ed.gov/ipeds/pdf/Reporting_Study_Abroad_Students.pdf">IPEDS Reporting Reference (2025-26)</a>
+    </body></html>
+  `;
+  const makeSubHtml = (yearSpan: string, applied: string) => `
+    <html><body>
+      <h2>Common Data Set ${yearSpan}</h2>
+      <p>First-time, first-year admission and early decision plans</p>
+      <table><tr><td>Applied</td><td><strong>${applied}</strong></td></tr></table>
+    </body></html>
+  `;
+
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    let body = "<html><body>Not found</body></html>";
+    let status = 404;
+    if (url.endsWith("/common-data-set")) {
+      body = landingHtml;
+      status = 200;
+    } else if (url.endsWith("/common-data-set-2025-2026")) {
+      body = makeSubHtml("2025-2026", "14,200");
+      status = 200;
+    } else if (url.endsWith("/common-data-set-2024-2025")) {
+      body = makeSubHtml("2024-2025", "13,800");
+      status = 200;
+    }
+    const res = new Response(body, { status, headers: { "content-type": "text/html" } });
+    Object.defineProperty(res, "url", { value: url });
+    return Promise.resolve(res);
+  }) as typeof fetch;
+  try {
+    const r = await resolveCdsForSchool("https://www.commonwealthu.edu/offices/ir/common-data-set");
+    assertEquals(r.kind, "resolved");
+    if (r.kind !== "resolved") return;
+    assertEquals(
+      r.docs.map((d) => [d.cds_year, d.url]).sort(),
+      [
+        ["2024-25", "https://www.commonwealthu.edu/offices/ir/common-data-set-2024-2025"],
+        ["2025-26", "https://www.commonwealthu.edu/offices/ir/common-data-set-2025-2026"],
+      ],
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+Deno.test("hybrid PDF landing checks uncovered current HTML subpages (Kennesaw pattern)", async () => {
+  const landingHtml = `
+    <html><body>
+      <a href="/ir/docs/cds-2024-2025.pdf">2024-2025 Common Data Set (PDF)</a>
+      <a href="/ir/cds-2025-2026.php">Current 2025-2026 Common Data Set</a>
+    </body></html>
+  `;
+  const html2025 = `
+    <html><body>
+      <h2>Common Data Set 2025-2026</h2>
+      <p>First-Time, First-Year (Freshman) Admission — Waiting List</p>
+      <table><tr><td>Total applied</td><td><strong>33,513</strong></td></tr></table>
+    </body></html>
+  `;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    const body = url.includes("cds-2025-2026.php") ? html2025 : landingHtml;
+    const res = new Response(body, { status: 200, headers: { "content-type": "text/html" } });
+    Object.defineProperty(res, "url", { value: url });
+    return Promise.resolve(res);
+  }) as typeof fetch;
+  try {
+    const r = await resolveCdsForSchool("https://www.kennesaw.edu/ir/common-data-set.php");
+    assertEquals(r.kind, "resolved");
+    if (r.kind !== "resolved") return;
+    assertEquals(
+      r.docs.map((d) => [d.cds_year, d.url]),
+      [
+        ["2024-25", "https://www.kennesaw.edu/ir/docs/cds-2024-2025.pdf"],
+        ["2025-26", "https://www.kennesaw.edu/ir/cds-2025-2026.php"],
+      ],
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+Deno.test("bareFallYear supports pre-2010 years and mergeInlineDocs deduplicates across years (UNF/Winthrop pattern)", () => {
+  assertEquals(bareFallYear("https://www.unf.edu/ir/common-data-set/2003.html"), "2003-04");
+  assertEquals(bareFallYear("https://www.unf.edu/ir/common-data-set/2025.html"), "2025-26");
+
+  const doc = (year: string, url: string) => ({
+    candidate_kind: "single_document" as const,
+    url,
+    cds_year: year,
+    filename: url.split("/").pop()!,
+    is_section_file: false,
+    is_test_artifact: false,
+    discovered_via: "subpage" as const,
+  });
+  const pkg = buildHtmlSectionPackage([
+    { url: "https://example.edu/a.html", link_text: "General Info", section: "A" },
+    { url: "https://example.edu/c.html", link_text: "First-Time Admission", section: "C" },
+  ], "2025-26", "subpage")!;
+  const merged = mergeInlineDocs(
+    doc("2026-27", "https://example.edu/current.aspx"),
+    [doc("2025-26", "https://example.edu/c-only.html"), pkg],
+  );
+  assertEquals(
+    merged.map((m) => [m.cds_year, m.candidate_kind ?? "single_document"]),
+    [
+      ["2025-26", "section_package"],
+      ["2026-27", "single_document"],
+    ],
+  );
+});
+
+Deno.test("landing-page HTML section tree builds <= 3 deduplicated section packages without 25-subpage blowout (Auburn pattern)", async () => {
+  const sections = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+  const linksForYear = (yr: string) =>
+    sections.map((s) => `<a href="/cds/${yr}/section-${s}.php">${yr} Section ${s.toUpperCase()}</a>`).join("\n");
+  const landingHtml = `<html><body>
+    ${linksForYear("2025")}
+    ${linksForYear("2024")}
+    ${linksForYear("2023")}
+    ${linksForYear("2022")}
+    <a href="https://nces.ed.gov/ipeds/pdf/Reporting_Study_Abroad_Students.pdf">Study Abroad Reference</a>
+  </body></html>`;
+
+  const fetchedUrls: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    fetchedUrls.push(url);
+    const res = new Response(landingHtml, { status: 200, headers: { "content-type": "text/html" } });
+    Object.defineProperty(res, "url", { value: url });
+    return Promise.resolve(res);
+  }) as typeof fetch;
+  try {
+    const r = await resolveCdsForSchool("https://ir.auburn.edu/cds/");
+    assertEquals(r.kind, "resolved");
+    if (r.kind !== "resolved") return;
+    assertEquals(fetchedUrls, ["https://ir.auburn.edu/cds/"]);
+    assertEquals(
+      r.docs.map((d) => [d.cds_year, d.candidate_kind, d.candidate_kind === "section_package" ? d.filename : d.url]),
+      [
+        ["2025-26", "section_package", "cds-2025-26-sections-ABCDEFGHIJ.html"],
+        ["2024-25", "section_package", "cds-2024-25-sections-ABCDEFGHIJ.html"],
+        ["2023-24", "section_package", "cds-2023-24-sections-ABCDEFGHIJ.html"],
+      ],
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+Deno.test("1-hop unyear-stamped HTML section tree maps /enrollment/ to Section B and bundles ABC (UCNJ pattern)", async () => {
+  assertEquals(htmlSectionLetter("https://www.ucc.edu/ir/common-data-set/enrollment/", "Enrollment"), "B");
+  const landingHtml = `<html><body>
+    <a href="/ir/common-data-set/general-information/">Common Data Set - General Information</a>
+    <a href="/ir/common-data-set/enrollment/">Common Data Set - Enrollment</a>
+    <a href="/ir/common-data-set/first-time-first-year-admission/">Common Data Set - First-Time, First-Year Admission</a>
+  </body></html>`;
+  const pages: Record<string, string> = {
+    "/ir/common-data-set/general-information/": `<html><body><h1>Common Data Set: General Information</h1><p>College address</p></body></html>`,
+    "/ir/common-data-set/enrollment/": `<html><body><h1>Enrollment</h1><table><tr><td>Total undergraduates</td><td>6,200</td></tr></table></body></html>`,
+    "/ir/common-data-set/first-time-first-year-admission/": `<html><body><h1>First-Time, First-Year Admission</h1><p>First-time, first-year students who applied, were admitted, and enrolled in Fall 2025. Early Decision.</p><table><tr><td>Applied</td><td>4,100</td></tr></table></body></html>`,
+  };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    const path = new URL(url).pathname;
+    const html = path === "/ir/common-data-set/" ? landingHtml : (pages[path] ?? "<html></html>");
+    const res = new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+    Object.defineProperty(res, "url", { value: url });
+    return Promise.resolve(res);
+  }) as typeof fetch;
+  try {
+    const r = await resolveCdsForSchool("https://www.ucc.edu/ir/common-data-set/");
+    assertEquals(r.kind, "resolved");
+    if (r.kind !== "resolved") return;
+    assertEquals(r.docs.length, 1);
+    const pkg = r.docs[0] as ResolvedSectionPackage;
+    assertEquals(pkg.candidate_kind, "section_package");
+    assertEquals(pkg.cds_year, "2025-26");
+    assertEquals(pkg.filename, "cds-2025-26-sections-ABC.html");
+    assertEquals(pkg.parts.map((p) => p.section), ["A", "B", "C"]);
   } finally {
     globalThis.fetch = realFetch;
   }
