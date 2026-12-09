@@ -2059,6 +2059,34 @@ Deno.test("Amherst pattern: extracts A-J leading-section PDFs without 'cds' keyw
   assertEquals(picked2024[0].candidate_kind, "section_package");
   assertEquals(picked2024[0].cds_year, "2024-25");
   assertEquals(picked2024[0].filename, "cds-2024-25-sections-ABCDEFGHIJ.pdf");
+
+  const html2023 = `
+    <html><body>
+      <a href="/system/files/A.%20General%20Information_1.pdf">General Information</a>
+      <a href="/system/files/B.%20Enrollment%20and%20Persistence_1.pdf">Enrollment and Persistence</a>
+      <a href="/system/files/2023%20C%20FTFT%20Admission%20Revised%20FINAL.pdf">First-Time, First-Year Admission</a>
+      <a href="/system/files/D.%20Transfer%20Admission_2.pdf">Transfer Admission</a>
+      <a href="/system/files/E.%20Academic%20Offerings%20and%20Policies_2.pdf">Academic Offerings and Policies</a>
+      <a href="/system/files/F.%20Student%20Life_1.pdf">Student Life</a>
+      <a href="/system/files/G.%20Annual%20Expenses_2.pdf">Annual Expenses</a>
+      <a href="/system/files/H.%20Financial%20Aid_2.pdf">Financial Aid</a>
+      <a href="/system/files/2023%20I%20Instructional%20Faculty%20update3.pdf">Instructional Faculty and Class Size</a>
+      <a href="/system/files/J.%20Disciplinary%20Areas%20of%20Degrees%20Conferred_1.pdf">Degrees Conferred</a>
+      <a href="/system/files/K.%20CDS%20Definitions_2.pdf">Common Data Sets Definitions</a>
+      <a href="/system/files/L.%20CDS_2023-2024-Changes.pdf">Summary of Changes</a>
+    </body></html>
+  `;
+  const docs2023 = extractSubpageDocuments(
+    html2023,
+    "https://www.amherst.edu/about/facts/common_data_sets/2023-",
+    { year: null, year_source: "unknown", link_text: "2023" },
+  );
+  const picked2023 = pickCandidates(docs2023, "subpage");
+  assertExists(picked2023);
+  assertEquals(picked2023.length, 1);
+  assertEquals(picked2023[0].candidate_kind, "section_package");
+  assertEquals(picked2023[0].cds_year, "2023-24");
+  assertEquals(picked2023[0].filename, "cds-2023-24-sections-ABCDEFGHIJ.pdf");
 });
 
 Deno.test("pickCandidates caps section_package years at 3 newest while preserving full single_document years", () => {
