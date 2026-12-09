@@ -64,7 +64,8 @@ export type TrendSkipReason =
   | "No 2019–20 report on file"
   | "2019–20 admissions totals not usable"
   | "2019–20 first-year enrollment not reported"
-  | "2019–20 early decision counts not usable";
+  | "2019–20 early decision counts not usable"
+  | "2019–20 extraction differs from the source file";
 
 export type TrendSkip = {
   schoolId: string;
@@ -220,14 +221,28 @@ function planType2025(row: EarlyIndexRow, plan2026: PlanType | null, changedThis
  * Only schools with a usable 2025-26 table row and a usable 2019-20 report go
  * into either line or either median, so the arrow compares the same colleges.
  */
+/**
+ * True when the five 2019-20 counts read from the site's data equal the counts
+ * read by hand from the school's file. A college whose extraction differs (a
+ * margin note read as a count, a lost table) is skipped rather than drawn.
+ */
+export function matchesSourceReading(extracted: BaselineCounts, source: BaselineCounts | undefined): boolean {
+  if (!source || extracted.documentId !== source.documentId) return false;
+  const keys = ["applied", "admitted", "enrolled", "edApplicants", "edAdmitted"] as const;
+  return keys.every((key) => (extracted[key] ?? null) === (source[key] ?? null));
+}
+
 export function buildEarlyIndexTrend({
   rows2025_26,
   baseline,
+  sourceReadings,
   plans2019,
   plans2025 = new Map(),
 }: {
   rows2025_26: readonly EarlyIndexRow[];
   baseline: ReadonlyMap<string, BaselineCounts>;
+  /** Counts read by hand from each 2019-20 file; when given, a college is drawn only if its extraction matches. */
+  sourceReadings?: ReadonlyMap<string, BaselineCounts>;
   plans2019: ReadonlyMap<string, BaselinePlan>;
   /** A 2025-26 plan where it differs from the row's (this cycle's change backed out); absent = the row's plan. */
   plans2025?: ReadonlyMap<string, PlanType | null>;
@@ -244,7 +259,16 @@ export function buildEarlyIndexTrend({
       });
       continue;
     }
-    const base = baselinePoint(baseline.get(row.schoolId));
+    const extracted = baseline.get(row.schoolId);
+    const base = baselinePoint(extracted);
+    if (base.ok && extracted && sourceReadings && !matchesSourceReading(extracted, sourceReadings.get(row.schoolId))) {
+      skipped.push({
+        schoolId: row.schoolId,
+        name: row.name,
+        reason: "2019–20 extraction differs from the source file",
+      });
+      continue;
+    }
     if (!base.ok) {
       skipped.push({
         schoolId: row.schoolId,

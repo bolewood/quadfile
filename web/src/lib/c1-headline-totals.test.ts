@@ -348,3 +348,47 @@ describe("readC1Totals", () => {
     ).toEqual({ applied: 2573, admitted: 1966, enrolled: null });
   });
 });
+
+describe("part-time enrolled on full-time / part-time templates", () => {
+  // Barnard 2019-20: the form prints only full- and part-time rows. The cleaner
+  // stores the women's total as 624 + 8 = 632; it was read as 640.
+  const markdown = [
+    "| C1 Total full-time, first-time, first-year (freshman) men who enrolled | 0 |",
+    "| C1 Total part-time, first-time, first-year (freshman) men who enrolled | 0 |",
+    "| C1 Total full-time, first-time, first-year (freshman) women who enrolled | 624 |",
+    "| C1 Total part-time, first-time, first-year (freshman) women who enrolled | 8 |",
+  ].join("\n");
+  const base = {
+    "C.101": field("6"),
+    "C.102": field("9314"),
+    "C.104": field("0"),
+    "C.105": field("1097"),
+    "C.107": field("0"),
+    "C.110": field("0"),
+    "C.111": field("0"),
+    "C.112": field("624"),
+    "C.113": field("8"),
+  };
+
+  it("does not add part-time to a total that already includes it", () => {
+    const reading = readC1Totals({
+      values: { ...base, "C.108": field("632") },
+      schemaVersion: "2025-26",
+      producer: "tier4_docling",
+      yearStart: 2019,
+      markdown,
+    });
+    expect(reading.totals?.enrolled).toBe(632);
+  });
+
+  it("still adds it where the total is only the full-time count", () => {
+    const reading = readC1Totals({
+      values: { ...base, "C.108": field("624") },
+      schemaVersion: "2025-26",
+      producer: "tier4_docling",
+      yearStart: 2019,
+      markdown,
+    });
+    expect(reading.totals?.enrolled).toBe(632);
+  });
+});

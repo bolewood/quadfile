@@ -1,7 +1,7 @@
 {
   "cds_year": "2019-20",
   "verified_date": "2026-12-09",
-  "about": "Each Early Index college's 2019-20 Common Data Set (the Fall 2019 class), read by hand from the archived source file: the early plan from C21 (a second ED date means ED II) and C22 (an early action date means EA), and the C1 and C21 counts with the page they are printed on. C1 sums the form's men and women rows (full- plus part-time enrolled). Every C1 applied and admitted total was also checked against IPEDS fall 2019 admissions. The trend chart reads its counts from school_trend_years; these readings are what those counts are checked against.",
+  "about": "Each Early Index college's 2019-20 Common Data Set (the Fall 2019 class), read by hand from the archived source file: the early plan from C21 (a second ED date means ED II) and C22 (an early action date means EA), and the C1 and C21 counts with the page they are printed on. C1 sums the form's men and women rows (full- plus part-time enrolled). Every C1 applied and admitted total was also checked against IPEDS fall 2019 admissions; all match except where a record's status_note says otherwise. The trend chart reads its counts from school_trend_years; these readings are what those counts are checked against.",
   "plan_2025_26_overrides": {
     "washington-university-in-st-louis": {
       "plan_type": "ED I+II",
@@ -172,7 +172,7 @@
     {
       "school_id": "carleton-college",
       "status": "reported",
-      "status_note": null,
+      "status_note": "C1 applied (7,382) differs from IPEDS fall 2019 (7,324); the CDS figure is used as printed.",
       "document_id": "cb06cee4-b1bb-4b19-999f-ca7a785cd210",
       "source_url": "https://drive.usercontent.google.com/download?id=1ht4Sm4m8NwRi0GoU4if11qVtG7KsLIIi&export=download",
       "plan_type": "ED I+II",
@@ -191,14 +191,23 @@
     },
     {
       "school_id": "carnegie-mellon",
-      "status": "not_on_file",
-      "status_note": "Search in progress.",
-      "document_id": null,
-      "source_url": null,
-      "plan_type": null,
-      "plan_evidence": null,
-      "c1": null,
-      "c21": null
+      "status": "reported",
+      "status_note": "Text layer is unreadable (broken font map); values read from the page images.",
+      "document_id": "2188eb9e-25f2-439b-acb7-fb7757e45b1b",
+      "source_url": "https://www.cmu.edu/ira/CDS/pdf/cds_2019-20/cds-2019-20.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 early action No",
+      "c1": {
+        "applied": 27634,
+        "admitted": 4267,
+        "enrolled": 1585,
+        "page": 5
+      },
+      "c21": {
+        "ed_applicants": 1860,
+        "ed_admitted": 350,
+        "page": 12
+      }
     },
     {
       "school_id": "claremont-mckenna",
@@ -263,7 +272,7 @@
     {
       "school_id": "columbia",
       "status": "not_on_file",
-      "status_note": "Search in progress.",
+      "status_note": "First published a Common Data Set with 2021-22; no 2019-20 report exists (the school's site and the Wayback index were checked).",
       "document_id": null,
       "source_url": null,
       "plan_type": null,
@@ -273,14 +282,23 @@
     },
     {
       "school_id": "cornell",
-      "status": "not_on_file",
-      "status_note": "Search in progress.",
-      "document_id": null,
-      "source_url": null,
-      "plan_type": null,
-      "plan_evidence": null,
-      "c1": null,
-      "c21": null
+      "status": "reported",
+      "status_note": "Workbook; values read from sheet \"CDS-C\".",
+      "document_id": "f7a86d53-7623-4ea1-8393-36578f90fad4",
+      "source_url": "https://irp.cornell.edu/wp-content/uploads/2020/05/CDS_2019-2020_FINAL.xlsx",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 early action No",
+      "c1": {
+        "applied": 49114,
+        "admitted": 5330,
+        "enrolled": 3189,
+        "page": null
+      },
+      "c21": {
+        "ed_applicants": 6158,
+        "ed_admitted": 1397,
+        "page": null
+      }
     },
     {
       "school_id": "dartmouth",
@@ -425,7 +443,7 @@
     {
       "school_id": "johns-hopkins",
       "status": "not_on_file",
-      "status_note": "Search in progress.",
+      "status_note": "First published a Common Data Set with 2021-22; no 2019-20 report exists (the school's site and the Wayback index were checked).",
       "document_id": null,
       "source_url": null,
       "plan_type": null,
@@ -475,14 +493,23 @@
     },
     {
       "school_id": "northeastern",
-      "status": "not_on_file",
-      "status_note": "Search in progress.",
-      "document_id": null,
-      "source_url": null,
-      "plan_type": null,
-      "plan_evidence": null,
-      "c1": null,
-      "c21": null
+      "status": "reported",
+      "status_note": "Workbook; values read from sheet \"C. First-Time, First-Year\".",
+      "document_id": "5d614c43-fbd5-46ec-9a3f-d974a8e5fecf",
+      "source_url": "https://doc-0c-60-sheets.googleusercontent.com/export/54bogvaave6cua4cdnls17ksc4/e34e05i4a0j3ncfpse7gnfcmuc/1776619795000/105250506097979753968/*/1EUBBGwJeI48EaP48dtE1iaLFViYg70N8?format=xlsx",
+      "plan_type": "ED I+II+EA",
+      "plan_evidence": "C21 ED I closes Nov 1, other ED Jan 1; C22 early action closes Nov 1",
+      "c1": {
+        "applied": 62263,
+        "admitted": 11240,
+        "enrolled": 2996,
+        "page": null
+      },
+      "c21": {
+        "ed_applicants": 1478,
+        "ed_admitted": 550,
+        "page": null
+      }
     },
     {
       "school_id": "northwestern",
@@ -686,25 +713,43 @@
     },
     {
       "school_id": "uva",
-      "status": "not_on_file",
-      "status_note": "Search in progress.",
-      "document_id": null,
-      "source_url": null,
+      "status": "reported",
+      "status_note": "No early decision round for the Fall 2019 class: C21 says \"Yes, beginning Fall 2020\" and gives no counts; early action only. Published as a web page, archived from Wayback 2026-12-09.",
+      "document_id": "2d071f52-96d0-43d2-af37-f32e4e483f7a",
+      "source_url": "https://web.archive.org/web/20230406001130id_/https://ira.virginia.edu/cds-2019-20",
       "plan_type": null,
-      "plan_evidence": null,
-      "c1": null,
-      "c21": null
+      "plan_evidence": "C21 ED \"Yes, beginning Fall 2020\"; C22 early action Yes (closes 11/1)",
+      "c1": {
+        "applied": 40839,
+        "admitted": 9778,
+        "enrolled": 3920,
+        "page": null
+      },
+      "c21": {
+        "ed_applicants": null,
+        "ed_admitted": null,
+        "page": null
+      }
     },
     {
       "school_id": "vanderbilt",
-      "status": "not_on_file",
-      "status_note": "Search in progress.",
-      "document_id": null,
-      "source_url": null,
-      "plan_type": null,
-      "plan_evidence": null,
-      "c1": null,
-      "c21": null
+      "status": "reported",
+      "status_note": "Workbook; values read from sheet \"CDS-C\".",
+      "document_id": "c7749519-e11e-4689-a8b5-fd4177e76487",
+      "source_url": "https://cdn.vanderbilt.edu/vu-wpfsx/wp-content/uploads/sites/70/2025/11/CDS_2019-2020.xlsx",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 ED I closes November 1st, other ED January 1st; C22 early action No",
+      "c1": {
+        "applied": 37310,
+        "admitted": 3402,
+        "enrolled": 1604,
+        "page": null
+      },
+      "c21": {
+        "ed_applicants": 4321,
+        "ed_admitted": 859,
+        "page": null
+      }
     },
     {
       "school_id": "vassar-college",
@@ -768,14 +813,23 @@
     },
     {
       "school_id": "washington-university-in-st-louis",
-      "status": "not_on_file",
-      "status_note": "Search in progress.",
-      "document_id": null,
-      "source_url": null,
-      "plan_type": null,
-      "plan_evidence": null,
-      "c1": null,
-      "c21": null
+      "status": "reported",
+      "status_note": "Archived 2026-12-09 from a Wayback capture; the live file now 404s.",
+      "document_id": "3f8f4faf-b614-4e38-93e4-003c4b6efcc8",
+      "source_url": "https://web.archive.org/web/20240722205026id_/https://wustl.edu/app/uploads/2021/06/wustl-cds-2019-2020.pdf",
+      "plan_type": "ED I+II",
+      "plan_evidence": "C21 ED I closes November 1, other ED January 2; C22 early action No",
+      "c1": {
+        "applied": 25426,
+        "admitted": 3522,
+        "enrolled": 1732,
+        "page": 6
+      },
+      "c21": {
+        "ed_applicants": 3066,
+        "ed_admitted": 1042,
+        "page": 11
+      }
     },
     {
       "school_id": "wellesley-college",
@@ -819,14 +873,23 @@
     },
     {
       "school_id": "williams-college",
-      "status": "not_on_file",
-      "status_note": "Search in progress.",
-      "document_id": null,
-      "source_url": null,
-      "plan_type": null,
-      "plan_evidence": null,
-      "c1": null,
-      "c21": null
+      "status": "reported",
+      "status_note": "The archived copy was a bot-challenge page; replaced 2026-12-09 with the Wayback capture of the same URL.",
+      "document_id": "7b730dd8-858a-4379-82ff-b07b1bb6be16",
+      "source_url": "https://web.archive.org/web/20260304091942id_/https://www.williams.edu/institutional-research/files/2022/06/2019-2020_williams_common_data_set.pdf",
+      "plan_type": "ED I only",
+      "plan_evidence": "C21 other ED dates blank; C22 early action No",
+      "c1": {
+        "applied": 9715,
+        "admitted": 1224,
+        "enrolled": 546,
+        "page": 8
+      },
+      "c21": {
+        "ed_applicants": 689,
+        "ed_admitted": 257,
+        "page": 13
+      }
     }
   ]
 }

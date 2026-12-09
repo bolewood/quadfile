@@ -7,6 +7,7 @@ import {
   baselinePoint,
   buildEarlyIndexTrend,
   buildEarlyIndexTrendCsv,
+  matchesSourceReading,
   trendFacts,
   trendHeadline,
   trendSummaryText,
@@ -211,5 +212,28 @@ describe("headline, summary and CSV", () => {
     expect(median(col("ed_share_of_class_2025_26")).toFixed(3)).toBe(f.medianShare[1].toFixed(3));
     expect(median(col("ed_share_of_class_2019_20")).toFixed(3)).toBe(f.medianShare[0].toFixed(3));
     expect(median(col("early_index_2025_26")).toFixed(1)).toBe(f.medianMultiple[1].toFixed(1));
+  });
+});
+
+describe("check against the hand-read source file", () => {
+  it("draws a college only when its extracted counts equal the reading from the same file", () => {
+    expect(matchesSourceReading(base("a"), base("a"))).toBe(true);
+    // Grinnell 2019-20: a margin note ("Yield: 24.9%") read as 24 part-time women.
+    expect(matchesSourceReading(base("a", { enrolled: 484 }), base("a", { enrolled: 460 }))).toBe(false);
+    expect(matchesSourceReading(base("a"), base("a", { documentId: "other-file" }))).toBe(false);
+    expect(matchesSourceReading(base("a"), undefined)).toBe(false);
+  });
+
+  it("skips a college whose extraction differs, with a reason", () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `s-${i}`);
+    const rows = ids.map((id) => tableRow(id));
+    const baseline = new Map(ids.map((id) => [id, base(id)]));
+    const readings = new Map(ids.map((id) => [id, base(id)]));
+    readings.set("s-3", base("s-3", { enrolled: 590 }));
+    const trend = buildEarlyIndexTrend({ rows2025_26: rows, baseline, sourceReadings: readings, plans2019: new Map() });
+    expect(trend.panel.map((s) => s.schoolId)).not.toContain("s-3");
+    expect(trend.skipped).toContainEqual(
+      expect.objectContaining({ schoolId: "s-3", reason: "2019–20 extraction differs from the source file" }),
+    );
   });
 });

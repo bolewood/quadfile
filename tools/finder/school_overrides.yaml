@@ -217,6 +217,34 @@ overrides:
     direct_archive_urls:
       - { url: https://www.williams.edu/institutional-research/files/2026/04/Williams-CDS-2025-2026-V2.pdf, year: "2025-26" }
       - { url: https://www.williams.edu/institutional-research/files/2025/06/CDS_2024_2025_Williams_V5.pdf, year: "2024-25" }
+      # 1998-99 to 2023-24 were archived as Cloudflare challenge pages (before
+      # the bot-challenge guard) and Williams challenges the headless browser
+      # too, so these are Wayback `id_` captures of the same URLs (2026-12-09).
+      # 1998-99, 1999-00 and 2012-13 (about 1 MB each) failed through
+      # archive-process and still hold the challenge page.
+      - { url: https://web.archive.org/web/20250122192545id_/https://www.williams.edu/institutional-research/files/2024/04/CDS_2023_2024_Williams_April2024.pdf, year: "2023-24" }
+      - { url: https://web.archive.org/web/20241126195146id_/https://www.williams.edu/institutional-research/files/2023/06/CDS_2022_2023_Williams_June2023.pdf, year: "2022-23" }
+      - { url: https://web.archive.org/web/20250108181935id_/https://www.williams.edu/institutional-research/files/2022/06/2021-2022_williams_common_data_set.pdf, year: "2021-22" }
+      - { url: https://web.archive.org/web/20240916223800id_/https://www.williams.edu/institutional-research/files/2022/06/2020-2021_williams_common_data_set.pdf, year: "2020-21" }
+      - { url: https://web.archive.org/web/20260304091942id_/https://www.williams.edu/institutional-research/files/2022/06/2019-2020_williams_common_data_set.pdf, year: "2019-20" }
+      - { url: https://web.archive.org/web/20240916224538id_/https://www.williams.edu/institutional-research/files/2019/08/2018-2019_williams_common_data_set.pdf, year: "2018-19" }
+      - { url: https://web.archive.org/web/20240916221355id_/https://www.williams.edu/institutional-research/files/2019/08/2017-2018_williams_common_data_set.pdf, year: "2017-18" }
+      - { url: https://web.archive.org/web/20241217220205id_/https://www.williams.edu/institutional-research/files/2019/08/2016-2017_williams_common_data_set.pdf, year: "2016-17" }
+      - { url: https://web.archive.org/web/20240916231049id_/https://www.williams.edu/institutional-research/files/2019/08/2015-2016_williams_common_data_set.pdf, year: "2015-16" }
+      - { url: https://web.archive.org/web/20240916222334id_/https://www.williams.edu/institutional-research/files/2019/08/2014-2015_williams_common_data_set.pdf, year: "2014-15" }
+      - { url: https://web.archive.org/web/20240916214100id_/https://www.williams.edu/institutional-research/files/2019/08/2013-2014_williams_common_data_set.pdf, year: "2013-14" }
+      - { url: https://web.archive.org/web/20240916223135id_/https://www.williams.edu/institutional-research/files/2019/08/2011-2012_williams_common_data_set.pdf, year: "2011-12" }
+      - { url: https://web.archive.org/web/20240916220151id_/https://www.williams.edu/institutional-research/files/2019/08/2010-2011_williams_common_data_set.pdf, year: "2010-11" }
+      - { url: https://web.archive.org/web/20240916231419id_/https://www.williams.edu/institutional-research/files/2019/08/2009-2010_williams_common_data_set.pdf, year: "2009-10" }
+      - { url: https://web.archive.org/web/20240916213539id_/https://www.williams.edu/institutional-research/files/2019/08/2008-2009_williams_common_data_set.pdf, year: "2008-09" }
+      - { url: https://web.archive.org/web/20240916232427id_/https://www.williams.edu/institutional-research/files/2019/08/2007-2008_williams_common_data_set.pdf, year: "2007-08" }
+      - { url: https://web.archive.org/web/20240916222956id_/https://www.williams.edu/institutional-research/files/2019/08/2006-2007_williams_common_data_set.pdf, year: "2006-07" }
+      - { url: https://web.archive.org/web/20240916215616id_/https://www.williams.edu/institutional-research/files/2019/08/2005-2006_williams_common_data_set.pdf, year: "2005-06" }
+      - { url: https://web.archive.org/web/20240916233201id_/https://www.williams.edu/institutional-research/files/2019/08/2004-2005_williams_common_data_set.pdf, year: "2004-05" }
+      - { url: https://web.archive.org/web/20240916224028id_/https://www.williams.edu/institutional-research/files/2019/08/2003-2004_williams_common_data_set.pdf, year: "2003-04" }
+      - { url: https://web.archive.org/web/20240916220027id_/https://www.williams.edu/institutional-research/files/2019/08/2002_2003_williams_common_data_set.pdf, year: "2002-03" }
+      - { url: https://web.archive.org/web/20240916234130id_/https://www.williams.edu/institutional-research/files/2019/08/2001-2002_williams_common_data_set.pdf, year: "2001-02" }
+      - { url: https://web.archive.org/web/20240705080251id_/https://www.williams.edu/institutional-research/files/2019/08/2000-2001_williams_common_data_set.pdf, year: "2000-01" }
     hosting_override:
       file_storage: same_origin
       cms: wordpress
@@ -626,6 +654,9 @@ overrides:
 
   - school_id: washington-university-in-st-louis
     browse_url: https://washu.edu/about/compliance-policies/registrar/student-consumer-information/
+    direct_archive_urls:
+      # Live path redirects to washu.edu and 404s; the 2021 re-upload survives in Wayback.
+      - { url: https://web.archive.org/web/20240722205026id_/https://wustl.edu/app/uploads/2021/06/wustl-cds-2019-2020.pdf, year: "2019-20" }
     hosting_override:
       file_storage: same_origin
       cms: wordpress
@@ -681,6 +712,9 @@ overrides:
     browse_url: https://ira.virginia.edu/data-analytics/common-data-set-initiatve
     direct_archive_urls:
       - { url: https://ira.virginia.edu/sites/g/files/jsddwu1106/files/2025-03/CDS_2024-2025_508.pdf, year: "2024-25" }
+      # 2019-20 was published only as a web page (now 404). Its C1 intro still says
+      # "Fall 2018" (stale template text); the counts are Fall 2019 and match IPEDS.
+      - { url: https://web.archive.org/web/20230406001130id_/https://ira.virginia.edu/cds-2019-20, year: "2019-20" }
     hosting_override:
       file_storage: same_origin
       cms: drupal

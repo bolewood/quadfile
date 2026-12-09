@@ -9953,6 +9953,7 @@ def clean(
             resolve_f_student_life,
         ) and supplemental_text:
             supplemental_new = resolver(tables, supplemental_text, idx)
+            c1_run_together = False
             if resolver is resolve_h_financial_aid and (h1_reading := _h1_text_layer_reading(supplemental_text, idx))[0]:
                 # The text layer printed the whole table and its amounts add
                 # up: it replaces the H1 block, from every source (the direct
@@ -10025,6 +10026,13 @@ def clean(
                     resolve_e_academic_offerings,
                     resolve_h_financial_aid,
                 ):
+                    if (
+                        resolver is resolve_c1_applications
+                        and idx.schema_version in _NUMBERED_LIKE_2025_26
+                        and _c1_text_runs_cells_together(new.get(qn), rec)
+                    ):
+                        c1_run_together = True
+                        continue
                     new[qn] = rec
                     if resolver in (
                         resolve_c1_applications,
@@ -10034,6 +10042,8 @@ def clean(
                         supplemental_override_qns.add(qn)
                 else:
                     new.setdefault(qn, rec)
+            if resolver is resolve_c1_applications and c1_run_together:
+                _c1_totals_from_kept_rows(new, supplemental_override_qns)
         if resolver is resolve_a_general:
             new = _a_fields_with_same_question_in_schema(new, idx)
         if resolver in _RESOLVERS_NUMBERED_BY_2025_26:
@@ -10051,6 +10061,54 @@ def clean(
         _fill_c1_enrolled_by_sex_totals(values)
     _drop_table_fragments(values)
     return values
+
+
+def _c1_text_runs_cells_together(markdown_rec: dict | None, text_rec: dict) -> bool:
+    """True when a text-layer C1 count is two printed cells read as one number.
+
+    Rice 2019-20 prints a running total beside each C1 pair, and its text layer
+    has no space between them: men who applied "14214" and the total "27087"
+    read as 1421427087, which also made the applied total 1,421,439,960. The
+    markdown table has the two cells apart. A text-layer count that is the
+    markdown count with a run-on of three or more digits, no smaller than the
+    count itself (a total column), is that, not a correction, so the markdown
+    count stays.
+    """
+    if not markdown_rec:
+        return False
+    shown = re.sub(r"[,\s]", "", str(markdown_rec.get("value", "")))
+    read = re.sub(r"[,\s]", "", str(text_rec.get("value", "")))
+    if not (shown.isdigit() and read.isdigit() and read.startswith(shown)):
+        return False
+    rest = read[len(shown):]
+    return len(rest) >= 3 and int(rest) >= int(shown)
+
+
+# 2025-26 numbering, which the 2019-20 to 2024-25 forms are read with: the
+# by-sex rows each C1 total is the sum of.
+_C1_TOTAL_PARTS = {
+    "C.116": ("C.101", "C.102"),
+    "C.117": ("C.104", "C.105"),
+    "C.118": ("C.110", "C.111", "C.112", "C.113"),
+}
+
+
+def _c1_totals_from_kept_rows(new: dict[str, dict], override_qns: set[str]) -> None:
+    """Re-add the C1 totals after a run-together text-layer count was refused.
+
+    The text layer's totals are sums of its own by-sex lines, so they carry
+    the run-together number too (Rice 2019-20 applied 1,421,439,960). Each
+    total is rebuilt from the by-sex counts that were kept, or dropped when one
+    of them is missing.
+    """
+    for total_qn, parts in _C1_TOTAL_PARTS.items():
+        numbers = [_extract_number(str((new.get(qn) or {}).get("value", ""))) for qn in parts]
+        override_qns.discard(total_qn)
+        if any(n is None for n in numbers):
+            new.pop(total_qn, None)
+            continue
+        new[total_qn] = {"value": str(sum(int(float(n)) for n in numbers)), "source": "tier4_cleaner"}
+        override_qns.add(total_qn)
 
 
 def _drop_table_fragments(values: dict[str, dict]) -> None:

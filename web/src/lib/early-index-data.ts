@@ -38,7 +38,7 @@ import {
   type BaselineCounts,
   type EarlyIndexTrend,
 } from "./early-index-trend";
-import { baselinePlans, plans2025Overrides } from "./early-index-baseline";
+import { baselinePlans, baselineSourceReadings, plans2025Overrides } from "./early-index-baseline";
 
 export const EARLY_INDEX_REVALIDATE_SECONDS = 3600;
 export const EARLY_INDEX_TAG = "early-index";
@@ -557,6 +557,7 @@ export async function loadEarlyIndexTrend(data: EarlyIndexData): Promise<EarlyIn
     const trend = buildEarlyIndexTrend({
       rows2025_26: data.rows2025_26,
       baseline: baselineCountsFromTrendRows(rows),
+      sourceReadings: baselineSourceReadings(),
       plans2019: baselinePlans(),
       plans2025: plans2025Overrides(),
     });
