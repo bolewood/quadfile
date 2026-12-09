@@ -30,6 +30,8 @@ export const TREND_METRIC_KEYS = [
   "avg_need_grant",
   "avg_net_price",
   "earnings_10yr_median",
+  "ed_applicants",
+  "ed_admitted",
 ] as const;
 export type TrendMetricKey = (typeof TREND_METRIC_KEYS)[number];
 
@@ -68,6 +70,8 @@ export const TREND_METRIC_UNITS: Readonly<Record<TrendMetricKey, TrendUnit>> = {
   avg_need_grant: "usd",
   avg_net_price: "usd",
   earnings_10yr_median: "usd",
+  ed_applicants: "count",
+  ed_admitted: "count",
 };
 
 /** First year the band and charts show by default (PRD 041: fall 2022 onward; never anchor on fall 2021). */

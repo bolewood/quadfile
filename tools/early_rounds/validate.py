@@ -23,6 +23,10 @@ REPO = Path(__file__).resolve().parents[2]
 DATA = REPO / "data" / "early-rounds" / "schools.json"
 SCHEMA = REPO / "data" / "early-rounds" / "schema" / "early-rounds.schema.json"
 WEB_COPY = REPO / "web" / "src" / "data" / "early-rounds.json"
+# PRD 042 trend chart: the hand-checked 2019-20 baseline, synced the same way.
+BASELINE = REPO / "data" / "early-rounds" / "baseline-2019-20.json"
+BASELINE_WEB_COPY = REPO / "web" / "src" / "data" / "early-index-baseline-2019-20.json"
+PLAN_TYPES = {"ED I only", "ED I+II", "ED+EA", "ED I+II+EA"}
 ALIASES = REPO / "web" / "src" / "data" / "searchable-slug-aliases.json"
 
 EA_ONLY_CODES = {"EA", "REA", "SCEA"}
@@ -180,6 +184,48 @@ def validate(data: Any, aliases: set[str] | None = None) -> list[str]:
     return errors
 
 
+def validate_baseline(baseline: dict[str, Any], schools: dict[str, Any]) -> list[str]:
+    """The 2019-20 baseline: binding-ED schools only, known plan types, counts that fit together."""
+    errors: list[str] = []
+    ed_ids = {s["school_id"] for s in schools["schools"] if s["route_kind"] == "early-decision"}
+    seen: set[str] = set()
+    for plan_id, override in baseline.get("plan_2025_26_overrides", {}).items():
+        if plan_id not in ed_ids:
+            errors.append(f"baseline override {plan_id}: not a binding-ED school in schools.json")
+        if override.get("plan_type") not in PLAN_TYPES:
+            errors.append(f"baseline override {plan_id}: unknown plan type {override.get('plan_type')!r}")
+    for record in baseline.get("schools", []):
+        sid = record.get("school_id")
+        where = f"baseline {sid}"
+        if sid not in ed_ids:
+            errors.append(f"{where}: not a binding-ED school in schools.json")
+        if sid in seen:
+            errors.append(f"{where}: listed twice")
+        seen.add(sid)
+        if record.get("plan_type") is not None and record["plan_type"] not in PLAN_TYPES:
+            errors.append(f"{where}: unknown plan type {record['plan_type']!r}")
+        if record.get("status") == "reported":
+            if not record.get("document_id") or not str(record.get("source_url") or "").startswith("http"):
+                errors.append(f"{where}: a reported year needs its document id and source URL")
+            c1 = record.get("c1") or {}
+            applied, admitted, enrolled = c1.get("applied"), c1.get("admitted"), c1.get("enrolled")
+            if not (isinstance(applied, int) and isinstance(admitted, int) and 0 < admitted <= applied):
+                errors.append(f"{where}: C1 applied/admitted must be integers with 0 < admitted <= applied")
+            elif not (isinstance(enrolled, int) and 0 < enrolled <= admitted):
+                errors.append(f"{where}: C1 enrolled must be an integer with 0 < enrolled <= admitted")
+            c21 = record.get("c21") or {}
+            ed_a, ed_m = c21.get("ed_applicants"), c21.get("ed_admitted")
+            if (ed_a is None) != (ed_m is None):
+                errors.append(f"{where}: C21 applicants and admits are both given or both blank")
+            elif ed_a is not None and isinstance(admitted, int) and not (0 < ed_m <= ed_a and ed_m <= admitted):
+                errors.append(f"{where}: C21 counts must fit inside each other and inside C1")
+        elif record.get("status") != "not_on_file":
+            errors.append(f"{where}: status must be reported or not_on_file")
+        elif not record.get("status_note"):
+            errors.append(f"{where}: say why no 2019-20 report is on file")
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sync", action="store_true", help="write web/src/data/early-rounds.json")
@@ -199,6 +245,15 @@ def main(argv: list[str] | None = None) -> int:
             f"{WEB_COPY} differs from {DATA}; "
             "run python3 tools/early_rounds/validate.py --sync"
         )
+    baseline_raw = BASELINE.read_text(encoding="utf-8")
+    try:
+        errors += validate_baseline(json.loads(baseline_raw), data)
+    except json.JSONDecodeError as error:
+        errors.append(f"{BASELINE}: invalid JSON: {error}")
+    if args.sync and not errors:
+        BASELINE_WEB_COPY.write_text(baseline_raw, encoding="utf-8")
+    if not BASELINE_WEB_COPY.exists() or BASELINE_WEB_COPY.read_text(encoding="utf-8") != baseline_raw:
+        errors.append(f"{BASELINE_WEB_COPY} differs from {BASELINE}; run python3 tools/early_rounds/validate.py --sync")
     if errors:
         for error in errors:
             print(f"error: {error}", file=sys.stderr)

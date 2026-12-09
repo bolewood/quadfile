@@ -85,6 +85,13 @@ export const TREND_GATE_REASONS = {
   /** IPEDS marked the value suppressed, missing or unusable. */
   ipedsQualityFlag: "ipeds_quality_flag",
 
+  /**
+   * C21 early decision applicants and admits, read by acceptance-history.ts
+   * (readC21Counts + saneEdCounts) from the same document whose C1 counts
+   * passed the hub gate, and no larger than those C1 counts.
+   */
+  c21WithC1: "c21_with_c1",
+
   /** Scorecard level: passes, and is_level_only is set. */
   levelOnly: "level_only",
   scorecardBounds: "scorecard_bounds",
@@ -543,6 +550,22 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
       for (const metric of C1_METRICS) cds(metric, suppress(gate.reason));
     }
     const historyRow = historyByYear.get(year);
+    // C21, only beside the C1 counts it belongs to: the acceptance history
+    // read this document, agrees with the gate, and the early pool fits inside
+    // C1. A year with no usable C21 gets no row (not reported, not suppressed).
+    const ed = historyRow?.ed;
+    if (
+      ed &&
+      counts &&
+      historyRow.documentId === documentId &&
+      historyRow.applied === counts.applied &&
+      historyRow.admitted === counts.admitted &&
+      ed.applied <= (counts.applied as number) &&
+      ed.admitted <= (counts.admitted as number)
+    ) {
+      cds("ed_applicants", pass(ed.applied, R.c21WithC1));
+      cds("ed_admitted", pass(ed.admitted, R.c21WithC1));
+    }
     years.push({
       year,
       documentId,
