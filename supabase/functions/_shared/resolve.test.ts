@@ -1688,3 +1688,44 @@ Deno.test("inline HTML CDS detection resolves web-page CDS and rejects navigatio
     globalThis.fetch = realFetch;
   }
 });
+
+Deno.test("inline HTML CDS prefers C1/C21 Fall cohort year over stale header and resolves alongside older PDFs", async () => {
+  const multiYearHtml = `
+    <html><body>
+      <h2>Northeastern 2024-2025</h2>
+      <a href="/wp-content/uploads/2026/03/CDS-2024-25.pdf">Download PDF</a>
+      <div id="section-2025-2026">
+        <p>First-Time, First-Year (Freshman) Admission Applications: Provide the number of degree-seeking, first-time, first-year students who applied, were admitted, and enrolled (full- or part-time) in Fall 2025.</p>
+        <table><tr><th>Category</th><th>Count</th></tr><tr><td>Total first-time, first-year (degree-seeking) who applied</td><td>105,256</td></tr></table>
+        <h3>For the Fall 2025 entering class</h3>
+        <table><tr><td>Number of early decision applications received by your institution</td><td>5,404</td></tr></table>
+      </div>
+    </body></html>
+  `;
+  assertEquals(
+    extractInlineHtmlCdsYear(multiYearHtml, "https://uds.example.edu/university-facts/common-data-set/"),
+    "2025-26",
+  );
+
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    const res = new Response(multiYearHtml, { status: 200, headers: { "content-type": "text/html" } });
+    Object.defineProperty(res, "url", { value: url });
+    return Promise.resolve(res);
+  }) as typeof fetch;
+  try {
+    const r = await resolveCdsForSchool("https://uds.example.edu/university-facts/common-data-set/");
+    assertEquals(r.kind, "resolved");
+    if (r.kind !== "resolved") return;
+    assertEquals(
+      r.docs.map((d) => [d.cds_year, d.url]),
+      [
+        ["2024-25", "https://uds.example.edu/wp-content/uploads/2026/03/CDS-2024-25.pdf"],
+        ["2025-26", "https://uds.example.edu/university-facts/common-data-set/"],
+      ],
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

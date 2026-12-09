@@ -908,6 +908,23 @@ export function extractInlineHtmlCdsYear(html: string, url: string): string | nu
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ");
+  // Multi-year interactive CDS pages (e.g. Northeastern) often show an older
+  // year selector heading near the top of the raw HTML while publishing newer
+  // Section C tables below; prefer the C1/C21 Fall cohort year when present.
+  const c1FallMatch = stripped.match(
+    /first-time,?\s+first-year[^.?!]{0,220}?applied[^.?!]{0,120}?\bin\s+fall\s+(20\d{2})\b/i,
+  );
+  if (c1FallMatch) {
+    const start = Number(c1FallMatch[1]);
+    return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+  }
+  const c21FallMatch = stripped.match(
+    /for\s+(?:the\s+)?fall\s+(20\d{2})\s+entering\s+class\b(?=.{0,400}early\s+decision)/i,
+  );
+  if (c21FallMatch) {
+    const start = Number(c21FallMatch[1]);
+    return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+  }
   const headSlice = stripped.slice(0, 8000);
   const direct = normalizeYear(headSlice);
   if (direct) return direct;

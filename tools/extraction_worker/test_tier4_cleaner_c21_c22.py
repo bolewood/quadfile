@@ -469,6 +469,49 @@ your college?
         l_vals = clean(bad_md, supplemental_text=lafayette_layout, canonical_year="2025-26")
         self.assertEqual(l_vals["C.2201"]["value"], "No")
 
+    def test_html_pipe_tables_without_c21_c22_numbers(self):
+        # Northeastern 2025-26 HTML CMS renders "### Early Decision", "### For the Fall 2025 entering class",
+        # "### Early Action", and "### Transfer Admission" without C21/C22/D numbers.
+        markdown = """
+### Early Decision
+
+| Does your institution offer an early decision plan (an admission plan that permits students to apply and be notified of an admission decision well in advance of the regular notification date and that asks students to commit to attending if accepted) for first-time, first-year applicants for fall enrollment? | Yes |
+| --- | --- |
+| First or only early decision plan closing date | 11/1 |
+| First or only early decision plan notification date | 1/1 |
+| Other early decision plan closing date | 1/1 |
+| Other early decision plan notification date | 3/1 |
+
+### For the Fall 2025 entering class
+
+| Number of early decision applications received by your institution | 5,404 |
+| --- | --- |
+| Number of applicants admitted under early decision plan | 1,910 |
+
+### Early Action
+
+| Do you have a nonbinding early action plan whereby students are notified of an admission decision well in advance of the regular notification date but do not have to commit to attending your college? | Yes |
+| --- | --- |
+| Early action closing date | 11/1 |
+| Early action notification date | 2/15 |
+
+| Is your early action plan a “restrictive” plan under which you limit students from applying to other early plans? | No |
+| --- | --- |
+
+### Transfer Admission
+"""
+        values = clean(markdown, schema=SchemaIndex(Path("schemas/cds_schema_2025_26.json")))
+
+        self.assertEqual(values["C.2101"]["value"], "Yes")
+        self.assertEqual(values["C.2106"]["value"], "1")
+        self.assertEqual(values["C.2107"]["value"], "1")
+        self.assertEqual(values["C.2108"]["value"], "3")
+        self.assertEqual(values["C.2109"]["value"], "1")
+        self.assertEqual(values["C.2110"]["value"], "5404")
+        self.assertEqual(values["C.2111"]["value"], "1910")
+        self.assertEqual(values["C.2201"]["value"], "Yes")
+        self.assertEqual(values["C.2206"]["value"], "No")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5739,19 +5739,20 @@ def _c21_section(text: str) -> str:
     """The C21 block of markdown or a text layer, "" when there is none."""
     c21 = _section_between(text, _C21_START_RE, _C22_START_RE)
     if not c21:
-        # Spreadsheet/grid CDS exports (e.g. Barnard 2024-25) sometimes omit the
-        # "C21. Early Decision" heading and number questions directly as C2101..C2108.
+        # Spreadsheet/grid CDS exports (e.g. Barnard 2024-25) and HTML CMS pages
+        # (e.g. Northeastern 2025-26) sometimes emit bare headings ("### Early Decision")
+        # or C2101/prompt table rows without "C21. Early Decision".
         c21 = _section_between(
             text,
-            r"(?:^|\n)\s*(?:C\.?\s*2101\b|Does your institution offer an early decision plan\b)",
-            r"(?:^|\n)\s*(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b)",
+            r"(?:^|\n)\s*(?:(?:#{2,4}\s*Early Decision\b)|(?:\|\s*)?(?:C\.?\s*2101\b|Does your institution offer an early decision plan\b))",
+            r"(?:^|\n)\s*(?:(?:#{2,4}\s*(?:Early Action|Transfer Admission)\b)|(?:\|\s*)?(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b))",
         )
     # Some layouts print C22 without its number (a bare "Early action" table),
     # so the section above runs to the end of the document. Stop it at the
     # first sign of C22 or Section D.
     c21_overrun = re.search(
-        r"(?:^|\n)\s*(?:\|\s*)?Early action\b"
-        r"|(?:^|\n)\s*(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b)"
+        r"(?:^|\n)\s*(?:(?:#{2,4}\s*(?:Early Action|Transfer Admission)\b)|(?:\|\s*)?Early action\b)"
+        r"|(?:^|\n)\s*(?:\|\s*)?(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b)"
         r"|(?:^|\n)\s*(?:[-*]\s*)?(?:##\s*)?D1(?:\s*-\s*D2)?\b[:.\s]"
         r"|(?:^|\n)\s*(?:##\s*)?D\.\s+TRANSFER ADMISSION",
         c21,
@@ -6782,9 +6783,22 @@ def resolve_c13_application_fee(
         c22_start_re,
         r"(?:^|\n)\s*(?:##\s*)?(?:D1-D2|D\.\s*TRANSFER ADMISSION|D1\b)",
     )
+    if not c22:
+        c22 = _section_between(
+            markdown,
+            r"(?:^|\n)\s*(?:(?:#{2,4}\s*Early Action\b)|(?:\|\s*)?(?:C\.?\s*2201\b|Do you have a nonbinding early action plan\b))",
+            r"(?:^|\n)\s*(?:(?:#{2,4}\s*(?:D1-D2|D\.\s*TRANSFER ADMISSION|Transfer Admission|D1\b))|D1-D2|D\.\s*TRANSFER ADMISSION|D1\b)",
+        )
     c22_prompt_answers = _extract_yes_or_no_prompt_answers(c22) if c22 else []
     if not c2201 and c22:
         c2201 = _extract_c22_inline_answer(c22)
+    if not c2201 and c22:
+        row_answer = re.search(
+            r"(?:nonbinding early action plan|not have to commit to attending)[^\n]*?\|\s*(Yes|No)\s*\|",
+            c22,
+            re.IGNORECASE,
+        )
+        c2201 = row_answer.group(1).capitalize() if row_answer else None
     if not c2201 and c22_prompt_answers:
         c2201 = c22_prompt_answers[0]
     if not c2201 and c22:
@@ -6806,6 +6820,14 @@ def resolve_c13_application_fee(
         r"Is your early action plan",
         r"(?:D\.\s*TRANSFER ADMISSION|CDS-C|$)",
     )
+    if not c2206 and c22:
+        restrictive_answer = re.search(
+            r"Is your early action plan[^\n]*?\|\s*(Yes|No)\s*\|",
+            c22,
+            re.IGNORECASE,
+        )
+        if restrictive_answer:
+            c2206 = restrictive_answer.group(1).capitalize()
     if not c2206 and len(c22_prompt_answers) > 1:
         c2206 = c22_prompt_answers[1]
     if c2206:
