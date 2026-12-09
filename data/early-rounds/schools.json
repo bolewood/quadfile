@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-08",
+  "last_verified": "2026-12-09",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -36,9 +36,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 15, 2026, 6:28 p.m. ET (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Action",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -47,7 +47,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.mit.edu/",
@@ -213,9 +213,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 14, 2026, 5:00 p.m. ET (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Single-Choice Early Action",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -224,7 +224,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.yale.edu/",
@@ -684,19 +684,19 @@
         "source_url": "https://www.columbiaspectator.com/news/2025/12/16/columbia-college-seas-see-slight-decrease-in-early-decision-applications-for-class-of-2030/"
       },
       "dec_2026": {
-        "status": "Pending",
+        "status": "Not announced",
         "scheduled_or_released": null,
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "Starting with the Class of 2031, Columbia stopped releasing mid-cycle admissions data, including December early decision counts, and will publish class figures in the following fall.",
+        "source_name": "Columbia Spectator",
+        "source_type": "Student paper",
+        "source_url": "https://www.columbiaspectator.com/news/2026/09/04/columbia-to-delay-admissions-data-release-until-following-school-year-begins/",
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.columbia.edu/",
@@ -1161,7 +1161,7 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": "By Dec 23, 2026 (scheduled)",
+        "scheduled_or_released": "By Dec 11, 2026 (ED I) and Dec 23, 2026 (EA) (scheduled)",
         "released_date": null,
         "plan_round": "Early Decision I and Early Action",
         "applications": null,
@@ -1172,7 +1172,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://source.washu.edu/",
@@ -1220,9 +1220,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 9, 2026, 6:00 p.m. ET (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1231,7 +1231,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.emory.edu/",
