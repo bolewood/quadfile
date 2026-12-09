@@ -2301,12 +2301,12 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
-        "c21_cohort_status": "confirmed",
+        "c21_cohort_status": "label_typo_verified",
         "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,
-        "verified_date": null,
-        "verified_cds_year": null
+        "verified_date": "2026-12-09",
+        "verified_cds_year": "2025-26"
       }
     },
     {

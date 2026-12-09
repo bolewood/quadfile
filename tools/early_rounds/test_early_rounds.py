@@ -200,15 +200,19 @@ def test_main_fails_when_web_copy_is_missing(tmp_path, monkeypatch):
 
 
 def test_pdf_audit_verdicts_2026_12_08():
-    audited = {
+    audited_dec8 = {
         "northeastern", "dartmouth", "barnard", "tulane-university", "tufts", "davidson-college",
         "carnegie-mellon", "lafayette-college", "harvey-mudd", "middlebury-college",
         "upenn", "smith-college", "cornell", "uva",
         "pomona-college", "university-of-richmond", "wesleyan-university",
     }
-    for sid in audited:
+    audited_dec9 = {"amherst": "2025-26"}
+    for sid in audited_dec8:
         assert school(STORE, sid)["index_audit"]["verified_date"] == "2026-12-08", sid
-    years = {sid: school(STORE, sid)["index_audit"]["verified_cds_year"] for sid in audited}
+    for sid, year in audited_dec9.items():
+        assert school(STORE, sid)["index_audit"]["verified_date"] == "2026-12-09", sid
+        assert school(STORE, sid)["index_audit"]["verified_cds_year"] == year, sid
+    years = {sid: school(STORE, sid)["index_audit"]["verified_cds_year"] for sid in audited_dec8}
     assert years == {
         "northeastern": "2025-26", "uva": "2024-25",
         "smith-college": "2025-26", "pomona-college": "2025-26",
@@ -218,10 +222,11 @@ def test_pdf_audit_verdicts_2026_12_08():
         "davidson-college": "2025-26", "middlebury-college": "2025-26",
         "carnegie-mellon": "2026-27", "lafayette-college": "2026-27", "harvey-mudd": "2026-27",
     }
+    all_audited = audited_dec8 | set(audited_dec9)
     for s in STORE["schools"]:
-        if s["school_id"] not in audited:
+        if s["school_id"] not in all_audited:
             assert s["index_audit"]["verified_cds_year"] is None, s["school_id"]
-    for sid in audited:
+    for sid in all_audited:
         assert school(STORE, sid)["index_audit"]["holdout_reason"] is None, sid
     # Middlebury ranks: C1 and C21 admits are both September-only, so the ratio is like-for-like.
     assert school(STORE, "middlebury-college")["index_audit"]["audit_note"].startswith("September admits only:")

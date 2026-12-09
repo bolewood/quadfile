@@ -58,7 +58,7 @@ const SHAREPOINT_FOLDER_PATH_RE = /^\/:f:\/[gs]\//i;
 // Missing any of these archived Section A alone as if it were the full CDS.
 const EXPLICIT_SECTION_MARKER_RE = /(?<![a-z])section[-_ ]?([a-j])(?:[-_ .0-9]|$)/i;
 const LEADING_SECTION_TITLE_RE =
-  /^([a-j])\.?\s+(?:general|enrollment|first[- ]?time|transfer|academic|student|annual|financial|instructional|degrees|disciplinary)/i;
+  /^(?:(?:19|20)\d{2}(?:[-_ ](?:\d{2}|\d{4}))?[-_ ]+)?([a-j])\.?\s+(?:general|enrollment|first[- ]?time|ftft|transfer|academic|student|annual|financial|instructional|degrees|disciplinary)/i;
 const CDS_YEAR_SECTION_FILENAME_RE =
   /(?<![a-z])cds[-_ ]?\d{4}(?:[-_ ]?(?:\d{4}|\d{2}))?[-_ ]?([a-j])(?:[-_ .]|\d|$)/i;
 const CDS_SECTION_FILENAME_RE = /(?<![a-z])cds[-_ ]?([a-j])(?:[-_ .]|\d|$)/i;
