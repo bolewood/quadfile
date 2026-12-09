@@ -4540,6 +4540,22 @@ a.cd-ribbon__source:hover {
 .ei-watch ul { margin: 0; padding: 0; list-style: none; }
 .ei-watch li { padding: 6px 0; border-top: 1px solid var(--rule); font-size: 14px; line-height: 1.45; }
 .ei-watch li:first-child { border-top: 0; }
+.ei-watch-more {
+  margin-top: 4px;
+  border-top: 1px solid var(--rule);
+  padding-top: 6px;
+}
+.ei-watch-more > summary {
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--forest);
+}
+.ei-watch-more > summary:hover { color: var(--forest-ink); }
+.ei-watch-more > summary:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.ei-watch-more[open] > summary { margin-bottom: 4px; }
 .ei-toolbar {
   display: flex;
   flex-wrap: wrap;

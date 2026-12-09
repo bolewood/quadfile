@@ -204,6 +204,53 @@ describe("/early-index page", () => {
     expect(dec2026ShortFigure({ ...saved, status: "Released", published_rate: 0.16 })).toBe("16.0%");
   });
 
+  it("keeps WatchStrip compact with chronological preview and a disclosure", async () => {
+    const pinned: Array<[string, string]> = [
+      ["emory", "Dec 9, 2026, 6:00 p.m. ET (scheduled)"],
+      ["bowdoin", "Dec 11, 2026, 7:00 p.m. ET (scheduled)"],
+      ["colgate-university", "Dec 11, 2026 (scheduled)"],
+      ["harvey-mudd", "Dec 11, 2026, 6:00 p.m. PT (scheduled)"],
+      ["hamilton", "By Dec 19, 2026 (scheduled)"],
+      ["uchicago", "Mid-December 2026 (scheduled)"],
+    ];
+    const saved = pinned.map(([id]) => {
+      const school = getEarlyRoundSchool(id)!;
+      return { school, dec: school.dec_2026 };
+    });
+    for (const [id, scheduled] of pinned) {
+      const school = getEarlyRoundSchool(id)!;
+      school.dec_2026 = {
+        ...school.dec_2026,
+        status: "Pending",
+        scheduled_or_released: scheduled,
+        released_date: null,
+      };
+    }
+    try {
+      const markup = renderToStaticMarkup(await EarlyIndexPage());
+      const expectedSection = markup.slice(
+        markup.indexOf("<h3>Expected</h3>"),
+        markup.indexOf("<h3>Still waiting</h3>"),
+      );
+      const detailsStart = expectedSection.indexOf('<details class="ei-watch-more">');
+      expect(detailsStart).toBeGreaterThan(-1);
+      const previewHtml = expectedSection.slice(0, detailsStart);
+      const disclosureHtml = expectedSection.slice(detailsStart);
+      expect(previewHtml.match(/<li\b/g)).toHaveLength(4);
+      expect(previewHtml).toContain("Emory");
+      expect(disclosureHtml).toMatch(/Show \d+ more \(\d+ total\)/);
+      expect(disclosureHtml).toContain("Hamilton");
+      expect(disclosureHtml).toContain("UChicago");
+
+      const stillWaitingSection = markup.slice(markup.indexOf("<h3>Still waiting</h3>"));
+      expect(stillWaitingSection).toContain("1 college won’t release December figures.");
+    } finally {
+      for (const { school, dec } of saved) {
+        school.dec_2026 = dec;
+      }
+    }
+  });
+
   it("says so instead of showing an empty table when the read failed", async () => {
     mocks.loadEarlyIndex.mockResolvedValue({ ...data, rows: [], rows2025_26: [], holdouts: [], loadError: true });
     const markup = renderToStaticMarkup(await EarlyIndexPage());

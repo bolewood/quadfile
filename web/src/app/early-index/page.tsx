@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { CiteThisTable, EarlyIndexExplorer } from "@/components/EarlyIndexExplorer";
 import { EarlyIndexLinkProvider } from "@/components/EarlyIndexLink";
 import { EarlyIndexTrendSection } from "@/components/EarlyIndexTrendSection";
@@ -55,13 +56,92 @@ function watchRate(school: EarlyRoundSchool): string {
   return dec2026ShortFigure(school.dec_2026);
 }
 
+const WATCH_PREVIEW_LIMIT = 4;
+const MONTH_ORDER: Record<string, number> = {
+  nov: 11,
+  dec: 12,
+  jan: 13,
+  feb: 14,
+  mar: 15,
+  apr: 16,
+};
+
+function expectedSortKey(label: string | null): number {
+  if (!label) return 9999;
+  const match = label.match(/\b(nov|dec|jan|feb|mar|apr)[a-z]*\.?\s+(\d{1,2})\b/i);
+  if (!match) return 9999;
+  const month = MONTH_ORDER[match[1].toLowerCase().slice(0, 3)] ?? 99;
+  return month * 100 + Number(match[2]);
+}
+
+function compareExpected(a: EarlyRoundSchool, b: EarlyRoundSchool): number {
+  const diff =
+    expectedSortKey(a.dec_2026.scheduled_or_released) - expectedSortKey(b.dec_2026.scheduled_or_released);
+  return diff !== 0 ? diff : a.display_name.localeCompare(b.display_name);
+}
+
+function compareReleased(a: EarlyRoundSchool, b: EarlyRoundSchool): number {
+  const dateDiff = (b.dec_2026.released_date ?? "").localeCompare(a.dec_2026.released_date ?? "");
+  return dateDiff !== 0 ? dateDiff : a.display_name.localeCompare(b.display_name);
+}
+
+function renderWatchList(items: readonly EarlyRoundSchool[], renderItem: (school: EarlyRoundSchool) => ReactNode) {
+  const preview = items.slice(0, WATCH_PREVIEW_LIMIT);
+  const rest = items.slice(WATCH_PREVIEW_LIMIT);
+  return (
+    <>
+      <ul>{preview.map(renderItem)}</ul>
+      {rest.length > 0 ? (
+        <details className="ei-watch-more">
+          <summary>
+            Show {rest.length} more ({items.length} total)
+          </summary>
+          <ul>{rest.map(renderItem)}</ul>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
 function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
   const tracked = schools.filter((school) => school.in_december_tracker);
-  const released = tracked.filter((school) => school.dec_2026.status === "Released" || school.dec_2026.status === "Partial");
-  const expected = tracked.filter(
-    (school) => school.dec_2026.status === "Pending" && school.dec_2026.scheduled_or_released,
+  const released = tracked
+    .filter((school) => school.dec_2026.status === "Released" || school.dec_2026.status === "Partial")
+    .sort(compareReleased);
+  const expected = tracked
+    .filter((school) => school.dec_2026.status === "Pending" && school.dec_2026.scheduled_or_released)
+    .sort(compareExpected);
+  const waiting = tracked.filter(
+    (school) => school.dec_2026.status === "Pending" && !school.dec_2026.scheduled_or_released,
+  ).length;
+  const notReleasing = tracked.filter((school) => school.dec_2026.status === "Not announced").length;
+  const notReleasingNote =
+    notReleasing > 0
+      ? ` ${notReleasing} ${notReleasing === 1 ? "college" : "colleges"} won’t release December figures.`
+      : "";
+  const renderReleasedItem = (school: EarlyRoundSchool) => {
+    const scope = roundScope(school.dec_2026);
+    const partial = school.dec_2026.status === "Partial";
+    const poolNote = scope ? ` (${scope.pool} only${partial ? ", so far" : ""})` : partial ? " (so far)" : "";
+    const when = partial
+      ? school.dec_2026.scheduled_or_released
+      : displayDate(school.dec_2026.released_date);
+    return (
+      <li key={school.school_id}>
+        <Link href={`/schools/${school.school_id}/${school.route_kind}`}>{school.display_name}</Link>{" "}
+        <span className="ei-num">{watchRate(school)}</span>{poolNote}
+        {when ? <span className="ei-sub">{when}</span> : null}
+      </li>
+    );
+  };
+  const renderExpectedItem = (school: EarlyRoundSchool) => (
+    <li key={school.school_id}>
+      <Link href={`/schools/${school.school_id}/${school.route_kind}`}>{school.display_name}</Link>{" "}
+      <span className="ei-sub ei-sub--inline">
+        {school.dec_2026.scheduled_or_released?.replace(/\s*\(scheduled\)$/i, "")}
+      </span>
+    </li>
   );
-  const waiting = tracked.length - released.length - expected.length;
   return (
     <section aria-labelledby="dec-2026-watch" className="ei-section ei-section--watch">
       <h2 id="dec-2026-watch" className="serif">
@@ -75,23 +155,7 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
         <div className="cd-card">
           <h3>Announced</h3>
           {released.length ? (
-            <ul>
-              {released.map((school) => {
-                const scope = roundScope(school.dec_2026);
-                const partial = school.dec_2026.status === "Partial";
-                const poolNote = scope ? ` (${scope.pool} only${partial ? ", so far" : ""})` : partial ? " (so far)" : "";
-                const when = partial
-                  ? school.dec_2026.scheduled_or_released
-                  : displayDate(school.dec_2026.released_date);
-                return (
-                  <li key={school.school_id}>
-                    <Link href={`/schools/${school.school_id}/${school.route_kind}`}>{school.display_name}</Link>{" "}
-                    <span className="ei-num">{watchRate(school)}</span>{poolNote}
-                    {when ? <span className="ei-sub">{when}</span> : null}
-                  </li>
-                );
-              })}
-            </ul>
+            renderWatchList(released, renderReleasedItem)
           ) : (
             <p>No school has posted early results yet.</p>
           )}
@@ -99,16 +163,7 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
         <div className="cd-card">
           <h3>Expected</h3>
           {expected.length ? (
-            <ul>
-              {expected.map((school) => (
-                <li key={school.school_id}>
-                  <Link href={`/schools/${school.school_id}/${school.route_kind}`}>{school.display_name}</Link>{" "}
-                  <span className="ei-sub ei-sub--inline">
-                    {school.dec_2026.scheduled_or_released?.replace(/\s*\(scheduled\)$/i, "")}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            renderWatchList(expected, renderExpectedItem)
           ) : (
             <p>No release dates announced yet.</p>
           )}
@@ -117,7 +172,7 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
           <h3>Still waiting</h3>
           <p>
             <span className="ei-num ei-index">{waiting}</span> colleges haven’t said when they will post early
-            results. Each school’s page shows its latest status.
+            results.{notReleasingNote} Each school’s page shows its latest status.
           </p>
         </div>
       </div>
