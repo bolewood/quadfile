@@ -90,6 +90,11 @@ ALLOWLIST: dict[str, tuple[str, str]] = {
     "tools/ipeds/build_endowment_draw_rate_recipe.py": ("display: records sourceApiUrl in generated recipe data", _BUILDER),
     "tools/ipeds/build_pricing_power_recipe.py": ("display: records sourceApiUrl in generated recipe data", _BUILDER),
     "tools/scorecard/build_alignment_gap_recipe.py": ("display: records sourceApiUrl in generated recipe data", _BUILDER),
+    "tools/early_rounds/validate.py": (
+        "display: checks each 2019-20 reading's archive_url, the link to Quadfile's stored copy",
+        r"from tools\.common\.site import API_ORIGIN  # noqa: E402"
+        r'|ARCHIVE_PREFIX = f"\{API_ORIGIN\}/storage/v1/object/public/sources/"',
+    ),
     "tools/scorecard/build_waitlist_recipe.py": ("display: records the source URL in the generated header comment", _BUILDER),
     "web/src/lib/alignment-gap-recipe-data.ts": ("generated data; sourceApiUrl is shown to readers", _GENERATED),
     "web/src/lib/endowment-draw-rate-recipe-data.ts": ("generated data; sourceApiUrl is shown to readers", _GENERATED),
