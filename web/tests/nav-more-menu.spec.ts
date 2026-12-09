@@ -10,7 +10,7 @@ test.describe("Header More menu popover", () => {
     await page.goto("/schools/georgia-tech/early-action");
     await page.evaluate(() => document.fonts.ready);
 
-    const trigger = page.getByRole("button", { name: "More" });
+    const trigger = page.getByRole("button", { name: "More", exact: true });
     const menuId = await trigger.getAttribute("aria-controls");
     expect(menuId).toBeTruthy();
     const panel = page.locator(`[id="${menuId}"]`);

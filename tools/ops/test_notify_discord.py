@@ -386,6 +386,33 @@ class NotifyDiscordTests(unittest.TestCase):
         )
         self.assertEqual(messages, [])
 
+    def test_scheduled_ci_success_does_not_spam_deploys(self) -> None:
+        messages = nd.workflow_run_messages(
+            workflow_event(
+                name="CI",
+                conclusion="success",
+                event="schedule",
+            ),
+            repo=REPO,
+            token=None,
+            previous="success",
+            jobs="",
+        )
+        self.assertEqual(messages, [])
+        failing = nd.workflow_run_messages(
+            workflow_event(
+                name="CI",
+                conclusion="failure",
+                event="schedule",
+            ),
+            repo=REPO,
+            token=None,
+            previous="success",
+            jobs="Tier 2 field map tests (shard 4/4)",
+        )
+        self.assertEqual(failing[0][0], "alerts")
+        self.assertEqual(failing[0][1]["title"], "CI failed")
+
     def test_pull_request_ci_is_ignored(self) -> None:
         messages = nd.workflow_run_messages(
             workflow_event(branch="cursor/discord-ops-alerts-6f0a", event="pull_request"),
