@@ -369,16 +369,22 @@ C1_BY_SEX_TOTAL_FIELDS = {
     ("2026-27", "first_year_enrolled"): "C.1T03",
 }
 
-# 2025-26 residency block after a Total-last zip: All, In-State, Out-of-State,
-# Nonresidents, Unknown. Used to detect the Issue #159 in-state-as-total shift.
+# Residency block: All, In-State, Out-of-State, Nonresidents, Unknown.
+# Used to detect shifted rows, truncated synthesized totals, and uncorroborated
+# mis-extractions that diverge from complete sex totals.
 C1_RESIDENCY_SHIFT_FIELDS = {
-    (year, metric): field_ids
-    for year in _C1_NUMBERED_LIKE_2025_26
-    for metric, field_ids in {
-        "applied": ("C.116", "C.119", "C.122", "C.125", "C.128"),
-        "admitted": ("C.117", "C.120", "C.123", "C.126", "C.129"),
-        "first_year_enrolled": ("C.118", "C.121", "C.124", "C.127", "C.130"),
-    }.items()
+    ("2024-25", "applied"): ("C.117", "C.120", "C.123", "C.126", "C.129"),
+    ("2024-25", "admitted"): ("C.118", "C.121", "C.124", "C.127", "C.130"),
+    ("2024-25", "first_year_enrolled"): ("C.119", "C.122", "C.125", "C.128", "C.131"),
+    **{
+        (year, metric): field_ids
+        for year in _C1_NUMBERED_LIKE_2025_26
+        for metric, field_ids in {
+            "applied": ("C.116", "C.119", "C.122", "C.125", "C.128"),
+            "admitted": ("C.117", "C.120", "C.123", "C.126", "C.129"),
+            "first_year_enrolled": ("C.118", "C.121", "C.124", "C.127", "C.130"),
+        }.items()
+    },
 }
 
 
@@ -1658,32 +1664,80 @@ def _c1_total_impossible_vs_gender(
     return any(total < component for component in components)
 
 
+_PAIRED_C1_STAGES = {
+    "applied": ("admitted",),
+    "admitted": ("applied",),
+    "first_year_enrolled": ("applied", "admitted"),
+}
+
+
+def _zero_sex_confirmed_single_sex(
+    metric: MetricDefinition,
+    selected: SelectedExtractionResult,
+    schema_defs: dict[str, FieldDefinition],
+    zero_sex: str,
+) -> bool:
+    """True when at least one paired C1 stage also reports 0 for ``zero_sex``
+    and > 0 for the opposite binary sex (genuine men's/women's college)."""
+    for paired_name in _PAIRED_C1_STAGES.get(metric.canonical_metric, ()):
+        paired_metric = DERIVED_METRIC_DEFINITIONS.get(paired_name)
+        paired_sex_rows = C1_SEX_COMPONENT_FIELDS.get((selected.schema_version, paired_name))
+        if not paired_metric or not paired_sex_rows:
+            continue
+        paired_cleaned = _c1_gender_component_map(paired_metric, selected, schema_defs)
+        men_ids, women_ids = paired_sex_rows
+        men_present = [fid for fid in men_ids if fid in paired_cleaned]
+        women_present = [fid for fid in women_ids if fid in paired_cleaned]
+        if not men_present or not women_present:
+            continue
+        men_sum = sum((paired_cleaned[f] for f in men_present), Decimal("0"))
+        women_sum = sum((paired_cleaned[f] for f in women_present), Decimal("0"))
+        if zero_sex == "men" and men_sum == 0 and women_sum > 0:
+            return True
+        if zero_sex == "women" and women_sum == 0 and men_sum > 0:
+            return True
+    return False
+
+
 def _c1_total_double_counted(
     total: Decimal,
     selected: SelectedExtractionResult,
     schema_defs: dict[str, FieldDefinition],
     metric: MetricDefinition,
 ) -> bool:
-    """True when both binary sexes are positive and ``total`` is ~2x the clean
-    gender sum (1.85x-2.15x, catching Total-plus-gender 2x double-counts
-    without masking gross funnel corruption like admitted >> applied)."""
+    """True when binary sexes are known and ``total`` is ~2x the clean gender
+    sum (1.85x-2.15x for co-ed, or abs(total - 2*gender_sum) <= 1 for a paired-
+    stage-confirmed single-sex college)."""
     cleaned = _c1_gender_component_map(metric, selected, schema_defs)
     if not cleaned:
         return False
-    if not _sum_includes_both_sexes(selected.schema_version, metric.canonical_metric, set(cleaned.keys())):
+    gender_sum = sum(cleaned.values(), Decimal("0"))
+    if gender_sum <= 0:
         return False
     sex_rows = C1_SEX_COMPONENT_FIELDS.get((selected.schema_version, metric.canonical_metric))
     if sex_rows:
         men_ids, women_ids = sex_rows
-        men_sum = sum((cleaned[f] for f in men_ids if f in cleaned), Decimal("0"))
-        women_sum = sum((cleaned[f] for f in women_ids if f in cleaned), Decimal("0"))
+        men_present = [f for f in men_ids if f in cleaned]
+        women_present = [f for f in women_ids if f in cleaned]
+        if not men_present or not women_present:
+            return False
+        men_sum = sum((cleaned[f] for f in men_present), Decimal("0"))
+        women_sum = sum((cleaned[f] for f in women_present), Decimal("0"))
+        if men_sum == 0 and women_sum > 0:
+            return (
+                _zero_sex_confirmed_single_sex(metric, selected, schema_defs, "men")
+                and abs(total - Decimal("2") * gender_sum) <= 1
+            )
+        if women_sum == 0 and men_sum > 0:
+            return (
+                _zero_sex_confirmed_single_sex(metric, selected, schema_defs, "women")
+                and abs(total - Decimal("2") * gender_sum) <= 1
+            )
         if men_sum <= 0 or women_sum <= 0:
             return False
-    gender_sum = sum(cleaned.values(), Decimal("0"))
-    return (
-        gender_sum > 0
-        and Decimal("1.85") * gender_sum <= total <= Decimal("2.15") * gender_sum
-    )
+    elif not _sum_includes_both_sexes(selected.schema_version, metric.canonical_metric, set(cleaned.keys())):
+        return False
+    return Decimal("1.85") * gender_sum <= total <= Decimal("2.15") * gender_sum
 
 
 def _c1_residency_total_incoherent(
@@ -1692,9 +1746,8 @@ def _c1_residency_total_incoherent(
     schema_defs: dict[str, FieldDefinition],
     metric: MetricDefinition,
 ) -> bool:
-    """Detect shifted 2025-26+ residency rows or truncated synthesized totals
-    that omit a minority gender cell when residency breakdowns corroborate the
-    complete gender sum."""
+    """Detect shifted residency rows, truncated synthesized totals, and
+    uncorroborated residency totals diverging >15% from complete binary-sex sums."""
     field_ids = C1_RESIDENCY_SHIFT_FIELDS.get((selected.schema_version, metric.canonical_metric))
     if not field_ids:
         return False
@@ -1703,10 +1756,10 @@ def _c1_residency_total_incoherent(
         for field_id in field_ids
     ]
     _tot_cell, in_state, out_of_state, nonresidents, unknown = parsed
-    gender_values = _c1_gender_component_values(metric, selected, schema_defs)
-    if not gender_values:
+    cleaned = _c1_gender_component_map(metric, selected, schema_defs)
+    if not cleaned:
         return False
-    gender_sum = sum(gender_values, Decimal("0"))
+    gender_sum = sum(cleaned.values(), Decimal("0"))
     if (
         in_state is not None
         and out_of_state is not None
@@ -1728,6 +1781,26 @@ def _c1_residency_total_incoherent(
     if len(res_parts) >= 2:
         res_parts_sum = sum(res_parts, Decimal("0"))
         if abs(res_parts_sum - gender_sum) <= 1 and total < res_parts_sum:
+            return True
+    sex_rows = C1_SEX_COMPONENT_FIELDS.get((selected.schema_version, metric.canonical_metric))
+    both_positive = False
+    if sex_rows:
+        men_ids, women_ids = sex_rows
+        men_sum = sum((cleaned[f] for f in men_ids if f in cleaned), Decimal("0"))
+        women_sum = sum((cleaned[f] for f in women_ids if f in cleaned), Decimal("0"))
+        both_positive = (
+            any(f in cleaned for f in men_ids)
+            and any(f in cleaned for f in women_ids)
+            and men_sum > 0
+            and women_sum > 0
+        )
+    if both_positive and gender_sum >= 50 and abs(total - gender_sum) > Decimal("0.15") * gender_sum:
+        gsum_is_double_tot = Decimal("1.85") * total <= gender_sum <= Decimal("2.15") * total
+        corrob = (
+            len(res_parts) >= 2
+            and abs(sum(res_parts, Decimal("0")) - total) <= max(Decimal("2"), Decimal("0.02") * total)
+        )
+        if not corrob and not gsum_is_double_tot:
             return True
     return False
 

@@ -746,8 +746,8 @@ def _format_recovered_number(value) -> str:
 
 
 def _restore_incoherent_c1_totals(values: dict, qnum_to_field: dict[str, dict]) -> int:
-    """Replace a missing, double-counted, truncated, or too-small C1 total."""
-    count = 0
+    """Replace a missing, double-counted, truncated, or uncorroborated divergent C1 total."""
+    stages: dict[str, dict] = {}
     for action in ("applied", "admitted", "enrolled"):
         total_qnum = None
         men_qnums: list[str] = []
@@ -758,16 +758,12 @@ def _restore_incoherent_c1_totals(values: dict, qnum_to_field: dict[str, dict]) 
             if not str(qnum).startswith("C.1"):
                 continue
             question = _norm_label(field.get("question"))
-            if action == "admitted":
-                if "admitted" not in question:
-                    continue
-            elif action == "applied":
-                if "applied" not in question:
-                    continue
-            elif action == "enrolled":
-                if "enrolled" not in question:
-                    continue
-                if "full time" in question or "part time" in question:
+            if action == "admitted" and "admitted" not in question:
+                continue
+            if action == "applied" and "applied" not in question:
+                continue
+            if action == "enrolled":
+                if "enrolled" not in question or "full time" in question or "part time" in question:
                     continue
             residency = str(field.get("residency") or "All")
             if residency in {"In-State", "Out-of-State", "Nonresidents", "Unknown"}:
@@ -798,6 +794,12 @@ def _restore_incoherent_c1_totals(values: dict, qnum_to_field: dict[str, dict]) 
             if (v := _parse_number_like(values.get(q, {}).get("value"))) is not None
         ]
         both_sexes_positive = bool(men_vals and women_vals and sum(men_vals) > 0 and sum(women_vals) > 0)
+        single_sex_zero = None
+        if men_vals and women_vals:
+            if sum(men_vals) == 0 and sum(women_vals) > 0:
+                single_sex_zero = "men"
+            elif sum(women_vals) == 0 and sum(men_vals) > 0:
+                single_sex_zero = "women"
         binary_sum = sum(men_vals) + sum(women_vals)
         if both_sexes_positive and binary_sum >= 20:
             extra_vals = [v for _, v in extra_pairs if abs(v - binary_sum) > 1]
@@ -806,28 +808,72 @@ def _restore_incoherent_c1_totals(values: dict, qnum_to_field: dict[str, dict]) 
         gender_values = men_vals + women_vals + extra_vals
         if not gender_values:
             continue
-        gender_sum = sum(gender_values)
+        stages[action] = {
+            "total_qnum": total_qnum,
+            "men_vals": men_vals,
+            "women_vals": women_vals,
+            "gender_values": gender_values,
+            "gender_sum": sum(gender_values),
+            "both_sexes_positive": both_sexes_positive,
+            "single_sex_zero": single_sex_zero,
+            "residency_qnums": residency_qnums,
+        }
+
+    paired_map = {"applied": ("admitted",), "admitted": ("applied",), "enrolled": ("applied", "admitted")}
+    count = 0
+    for action, st in stages.items():
+        total_qnum = st["total_qnum"]
+        gender_values = st["gender_values"]
+        gender_sum = st["gender_sum"]
+        both_sexes_positive = st["both_sexes_positive"]
+        single_sex_zero = st["single_sex_zero"]
         total_value = _parse_number_like(values.get(total_qnum, {}).get("value"))
         if total_value is None:
-            if not (men_vals and women_vals):
+            if not (st["men_vals"] and st["women_vals"]):
                 continue
         else:
             res_vals = [
-                v for v in (_parse_number_like(values.get(q, {}).get("value")) for q in residency_qnums) if v is not None
+                v for v in (_parse_number_like(values.get(q, {}).get("value")) for q in st["residency_qnums"])
+                if v is not None
             ]
             is_zero_with_positive = total_value == 0 and gender_sum > 0
             is_below_max = total_value + 0.5 < max(gender_values)
-            is_double_counted = (
+            is_coed_double = (
                 both_sexes_positive
                 and gender_sum > 0
                 and 1.85 * gender_sum <= total_value <= 2.15 * gender_sum
+            )
+            is_single_sex_double = (
+                single_sex_zero is not None
+                and gender_sum > 0
+                and abs(total_value - 2 * gender_sum) <= 1
+                and any(stages.get(p, {}).get("single_sex_zero") == single_sex_zero for p in paired_map[action])
             )
             is_truncated_synthesis = (
                 len(res_vals) >= 2
                 and abs(sum(res_vals) - gender_sum) <= 1
                 and total_value < sum(res_vals)
             )
-            if not (is_zero_with_positive or is_below_max or is_double_counted or is_truncated_synthesis):
+            gsum_is_double_tot = total_value > 0 and 1.85 * total_value <= gender_sum <= 2.15 * total_value
+            corrob = (
+                len(res_vals) >= 2
+                and abs(sum(res_vals) - total_value) <= max(2.0, 0.02 * total_value)
+            )
+            is_uncorroborated_divergent = (
+                both_sexes_positive
+                and gender_sum >= 50
+                and abs(total_value - gender_sum) > 0.15 * gender_sum
+                and not corrob
+                and not gsum_is_double_tot
+            )
+            if not (
+                is_zero_with_positive
+                or is_below_max
+                or is_coed_double
+                or is_single_sex_double
+                or is_truncated_synthesis
+                or is_uncorroborated_divergent
+            ):
                 continue
         restored = _format_recovered_number(gender_sum)
         if values.get(total_qnum, {}).get("value") == restored:

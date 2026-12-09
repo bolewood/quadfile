@@ -40,6 +40,10 @@ def defs():
             "C.117": FieldDefinition("2024-25", "C.117", "Total applied", "Admission", "Applications", "Number"),
             "C.118": FieldDefinition("2024-25", "C.118", "Total admitted", "Admission", "Applications", "Number"),
             "C.119": FieldDefinition("2024-25", "C.119", "Total enrolled", "Admission", "Applications", "Number"),
+            **{
+                f"C.{n}": FieldDefinition("2024-25", f"C.{n}", f"Residency {n}", "Admission", "Applications", "Number")
+                for n in range(120, 132)
+            },
             "C.201": FieldDefinition("2024-25", "C.201", "Wait list policy", "Admission", "Wait List", "YN"),
             "C.202": FieldDefinition("2024-25", "C.202", "Wait list offered", "Admission", "Wait List", "Number"),
             "C.203": FieldDefinition("2024-25", "C.203", "Wait list accepted", "Admission", "Wait List", "Number"),
@@ -2163,6 +2167,43 @@ class BrowserProjectionTests(unittest.TestCase):
             {"C.101": "2150", "C.102": "3000", "C.104": "5150", "C.117": "10300"},
         )
         self.assertEqual(hope["applied"], 5150)
+
+        # Carleton 2024-25: C.117 double-counted (14258 -> 7133) AND C.118 uncorroborated (2133 vs 1456 -> 1456).
+        _f, carleton = self._project(
+            "2024-25",
+            {"C.101": "3820", "C.102": "3305", "C.103": "8", "C.104": "0",
+             "C.105": "677", "C.106": "776", "C.107": "3", "C.108": "0",
+             "C.117": "14258", "C.118": "2133"},
+        )
+        self.assertEqual((carleton["applied"], carleton["admitted"]), (7133, 1456))
+
+        # Hiram 2024-25: mis-extracted residency totals (C.117=2417, C.118=2536 with inverted funnel)
+        # fall back to clean sex sums (1733 / 1602) instead of wiping both to None.
+        _f, hiram = self._project(
+            "2024-25",
+            {"C.101": "1013", "C.102": "684", "C.103": "27", "C.104": "9",
+             "C.105": "934", "C.106": "638", "C.107": "21", "C.108": "9",
+             "C.117": "2417", "C.118": "2536", "C.119": "211",
+             "C.120": "1013", "C.123": "1013", "C.126": "1013", "C.129": "1013"},
+        )
+        self.assertEqual((hiram["applied"], hiram["admitted"], hiram["enrolled_first_year"]), (1733, 1602, 211))
+
+        # VCU 2024-25: >15% higher residency total corroborated by residency parts (17109+5836+797+1062=24804) is kept.
+        _f, vcu = self._project(
+            "2024-25",
+            {"C.101": "7729", "C.102": "13449", "C.103": "16", "C.104": "7",
+             "C.117": "24804",
+             "C.120": "17109", "C.123": "5836", "C.126": "797", "C.129": "1062"},
+        )
+        self.assertEqual(vcu["applied"], 24804)
+
+        # Saint Mary's 2024-25 (women's college): paired stage confirms men=0, so C.117=5146 (2x 2573) falls back to 2573.
+        _f, smc = self._project(
+            "2024-25",
+            {"C.101": "0", "C.102": "2573", "C.105": "0", "C.106": "1966",
+             "C.117": "5146", "C.118": "1966"},
+        )
+        self.assertEqual((smc["applied"], smc["admitted"]), (2573, 1966))
 
     def test_ed_has_second_deadline_ignores_na_placeholders(self):
         for placeholder in ("-", "--", "—", "–", "N/A", "na", "None", "not applicable", "No", "0", "false", "  "):
