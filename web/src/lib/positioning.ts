@@ -178,13 +178,13 @@ export function academicFitLabel(fit: AcademicFit): string {
 export function academicFitSubtitle(fit: AcademicFit): string | null {
   switch (fit) {
     case "strong_academic_fit":
-      return "Your score is at or above the 75th percentile of recent admits.";
+      return "Your score is at or above the 75th percentile of enrolled first-years.";
     case "above_range":
       return "Your score is well above the 75th percentile (more than 100 SAT or 2 ACT points past it).";
     case "in_range":
-      return "Your score lands in the middle 50% of recent admits (25th–75th percentile).";
+      return "Your score lands in the middle 50% of enrolled first-years (25th–75th percentile).";
     case "below_range":
-      return "Your score is below the 25th percentile of recent admits.";
+      return "Your score is below the 25th percentile of enrolled first-years.";
     case "unknown":
       return null;
   }
@@ -332,10 +332,10 @@ export function scorePosition(
 
   const testClauses: string[] = [];
   if (sat != null) {
-    testClauses.push(`Your SAT is ${percentileBand(satPercentile)} of admitted students who submitted scores`);
+    testClauses.push(`Your SAT is ${percentileBand(satPercentile)} of enrolled first-years who submitted scores`);
   }
   if (act != null) {
-    testClauses.push(`Your ACT is ${percentileBand(actPercentile)} of admitted students who submitted scores`);
+    testClauses.push(`Your ACT is ${percentileBand(actPercentile)} of enrolled first-years who submitted scores`);
   }
 
   const gpaClause =

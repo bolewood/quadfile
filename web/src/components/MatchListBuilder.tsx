@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { trackDownload, trackEvent } from "@/lib/analytics";
 import {
@@ -42,6 +43,8 @@ function fitSectionId(fit: AcademicFit): string {
 }
 
 type MatchProfile = StudentProfile & {
+  // Legacy fields kept optional for passive backward-compatible parsing of
+  // previously saved cdfyi.matchProfile.v1 localStorage entries.
   state?: string;
   intendedMajor?: string;
   savedAt?: string;
@@ -51,12 +54,6 @@ function numberOrUndefined(value: FormDataEntryValue | null): number | undefined
   if (typeof value !== "string" || value.trim() === "") return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-function stringOrUndefined(value: FormDataEntryValue | null): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed === "" ? undefined : trimmed;
 }
 
 function selectValue<T extends string>(value: FormDataEntryValue | null, fallback: T): T {
@@ -148,8 +145,6 @@ export function MatchListBuilder({
       sat: numberOrUndefined(form.get("sat")),
       act: numberOrUndefined(form.get("act")),
       gpaScale: selectValue<NonNullable<StudentProfile["gpaScale"]>>(form.get("gpaScale"), "unknown"),
-      state: stringOrUndefined(form.get("state")),
-      intendedMajor: stringOrUndefined(form.get("intendedMajor")),
       savedAt: new Date().toISOString(),
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -158,8 +153,6 @@ export function MatchListBuilder({
       has_gpa: next.gpa != null,
       has_sat: next.sat != null,
       has_act: next.act != null,
-      has_state: next.state != null,
-      has_major: next.intendedMajor != null,
     });
   }
 
@@ -200,15 +193,6 @@ export function MatchListBuilder({
           <label>
             <span>ACT</span>
             <input name="act" type="number" inputMode="numeric" min="1" max="36" step="1" defaultValue={profile?.act ?? ""} />
-          </label>
-          <label>
-            <span>Student home state</span>
-            <input name="state" type="text" maxLength={2} placeholder="OK" defaultValue={profile?.state ?? ""} />
-            <small>Used for residency context, not school location.</small>
-          </label>
-          <label>
-            <span>Intended major</span>
-            <input name="intendedMajor" type="text" defaultValue={profile?.intendedMajor ?? ""} />
           </label>
           <button className="cd-btn" type="submit">
             Rank schools
@@ -335,6 +319,10 @@ export function MatchListBuilder({
             {hasScoreInput ? `${ranked.length} schools` : "Enter SAT or ACT"}
           </div>
         </div>
+        <p className="match-scope-note">
+          Schools are grouped using campus-wide admit rates and test-score ranges for enrolled first-years from each school's Common Data Set. Individual programs or colleges within a university may be more selective.{" "}
+          <Link href="/methodology/positioning">How academic fit works</Link>
+        </p>
 
         {!hasScoreInput ? (
           <div className="match-empty cd-card cd-card--cut">

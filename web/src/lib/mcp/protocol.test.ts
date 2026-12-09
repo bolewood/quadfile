@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handleMcpMessage } from "./protocol";
-import { MCP_TOOL_NAMES } from "./tools";
+import { MCP_INSTRUCTIONS, MCP_TOOL_NAMES } from "./tools";
 import { clientIp, rateLimitToolCall, resetRateLimitForTests } from "./rate-limit";
 
 describe("hosted MCP protocol", () => {
@@ -16,6 +16,7 @@ describe("hosted MCP protocol", () => {
     expect(init.body.result).toMatchObject({
       protocolVersion: "2025-03-26",
       serverInfo: { name: "quadfile" },
+      instructions: MCP_INSTRUCTIONS,
     });
 
     const listed = await handleMcpMessage({

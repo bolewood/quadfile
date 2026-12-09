@@ -3,6 +3,7 @@ import {
   applyMatchFilters,
   carnegieBucket,
   controlFromScorecard,
+  csvValue,
   rankMatchSchools,
   rankedSchoolsCsv,
   regionFromState,
@@ -228,6 +229,43 @@ describe("match list helpers", () => {
     expect(csv).toContain("in_range");
     expect(csv).toContain("possible");
     expect(csv).toContain("strong_fit");
+  });
+
+  it("guards CSV string cells against spreadsheet formula injection without altering numbers", () => {
+    expect(csvValue("=CMD|'/C calc'!A0")).toBe("'=CMD|'/C calc'!A0");
+    expect(csvValue("+1+1")).toBe("'+1+1");
+    expect(csvValue("-2+3")).toBe("'-2+3");
+    expect(csvValue("@SUM(A1:A2)")).toBe("'@SUM(A1:A2)");
+    expect(csvValue("  =1+1")).toBe("'  =1+1");
+    expect(csvValue("\t=1+1")).toBe("'\t=1+1");
+    expect(csvValue('=HYPERLINK("https://evil.test","click")')).toBe(
+      '"\'=HYPERLINK(""https://evil.test"",""click"")"',
+    );
+
+    expect(csvValue(-5)).toBe("-5");
+    expect(csvValue(-12.5)).toBe("-12.5");
+    expect(csvValue(0)).toBe("0");
+    expect(csvValue(42)).toBe("42");
+
+    expect(csvValue("Base College")).toBe("Base College");
+    expect(csvValue('College, "Main"')).toBe('"College, ""Main"""');
+    expect(csvValue(null)).toBe("");
+    expect(csvValue(undefined)).toBe("");
+  });
+
+  it("neutralizes formula-prefixed school fields when exporting ranked CSV", () => {
+    const injectedRows = rankMatchSchools({ sat: 1350 }, [
+      { ...baseSchool, schoolId: "inj-eq", schoolName: "=1+1" },
+      { ...baseSchool, schoolId: "inj-plus", schoolName: "+SUM(A1:A2)" },
+      { ...baseSchool, schoolId: "inj-minus", schoolName: "-2+3" },
+      { ...baseSchool, schoolId: "inj-at", schoolName: "@HYPERLINK(\"x\")" },
+    ]);
+    const csv = rankedSchoolsCsv(injectedRows);
+    const lines = csv.split("\n").slice(1);
+    expect(lines.some((line) => line.startsWith("'=1+1,"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("'+SUM(A1:A2),"))).toBe(true);
+    expect(lines.some((line) => line.startsWith("'-2+3,"))).toBe(true);
+    expect(lines.some((line) => line.startsWith('"\'@HYPERLINK(""x"")"'))).toBe(true);
   });
 });
 

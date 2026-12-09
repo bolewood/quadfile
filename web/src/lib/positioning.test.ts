@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  academicFitSubtitle,
   classifyAcademicFit,
   classifyAdmissionsOutlook,
   classifyTier,
   interpolatePercentile,
   scorePosition,
+  type AcademicFit,
   type SchoolAcademicProfile,
 } from "./positioning";
 
@@ -151,5 +153,33 @@ describe("scorePosition", () => {
       { ...baseSchool, cdsYear: "2020-21" },
     );
     expect(result.caveats).toContain("stale_cds");
+  });
+
+  it("describes CDS C9 test-score bands as enrolled first-years, never admits", () => {
+    const fits: AcademicFit[] = [
+      "strong_academic_fit",
+      "above_range",
+      "in_range",
+      "below_range",
+      "unknown",
+    ];
+    for (const fit of fits) {
+      const subtitle = academicFitSubtitle(fit);
+      if (subtitle != null) {
+        expect(subtitle).not.toMatch(/admits|admitted/i);
+      }
+    }
+    expect(academicFitSubtitle("strong_academic_fit")).toContain("enrolled first-years");
+    expect(academicFitSubtitle("in_range")).toContain("enrolled first-years");
+    expect(academicFitSubtitle("below_range")).toContain("enrolled first-years");
+
+    const result = scorePosition({ sat: 1350, act: 30 }, baseSchool);
+    expect(result.positionalSentence).toMatch(
+      /Your SAT is .* of enrolled first-years who submitted scores/,
+    );
+    expect(result.positionalSentence).toMatch(
+      /Your ACT is .* of enrolled first-years who submitted scores/,
+    );
+    expect(result.positionalSentence).not.toMatch(/admitted students|recent admits/i);
   });
 });

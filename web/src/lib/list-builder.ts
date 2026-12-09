@@ -321,10 +321,11 @@ export function groupRankedSchools(rows: RankedMatchSchool[]): Record<AcademicFi
   );
 }
 
-function csvValue(value: string | number | null | undefined): string {
+export function csvValue(value: string | number | null | undefined): string {
   if (value == null) return "";
-  const text = String(value);
-  if (!/[",\n]/.test(text)) return text;
+  if (typeof value === "number") return String(value);
+  const text = /^[\t\r]|^[ \t]*[=+\-@]/.test(value) ? `'${value}` : value;
+  if (!/[",\r\n]/.test(text)) return text;
   return `"${text.replace(/"/g, '""')}"`;
 }
 

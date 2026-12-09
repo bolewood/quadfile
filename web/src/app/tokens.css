@@ -2322,6 +2322,12 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+.match-scope-note {
+  margin: 12px 0 0;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
 .match-empty {
   margin-top: 18px;
   padding: 22px 24px;
