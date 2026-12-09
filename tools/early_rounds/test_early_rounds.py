@@ -462,7 +462,9 @@ def test_baseline_2019_20_rejects_counts_that_do_not_fit() -> None:
     schools = json.loads(v.DATA.read_text(encoding="utf-8"))
     good = {
         "school_id": "rice", "status": "reported", "status_note": None, "document_id": "d",
-        "source_url": "https://example.edu/cds.pdf", "plan_type": "ED I only", "plan_evidence": "x",
+        "source_url": "https://example.edu/cds.pdf",
+        "archive_url": "https://api.quadfile.org/storage/v1/object/public/sources/s/2019-20/x.pdf",
+        "plan_type": "ED I only", "plan_evidence": "x",
         "c1": {"applied": 27087, "admitted": 2361, "enrolled": 964, "page": 6},
         "c21": {"ed_applicants": 2628, "ed_admitted": 408, "page": 12},
     }
@@ -473,5 +475,8 @@ def test_baseline_2019_20_rejects_counts_that_do_not_fit() -> None:
     assert v.validate_baseline({"schools": [bad_plan]}, schools)
     not_ed = {**good, "school_id": "harvard"}
     assert v.validate_baseline({"schools": [not_ed]}, schools)
+    # A download link can expire; the archived copy is what a reader can open.
+    no_archive = {**good, "archive_url": "https://drive.usercontent.google.com/download?id=x"}
+    assert v.validate_baseline({"schools": [no_archive]}, schools)
     # The committed file itself validates.
     assert v.validate_baseline(json.loads(v.BASELINE.read_text(encoding="utf-8")), schools) == []

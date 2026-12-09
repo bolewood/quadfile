@@ -26,6 +26,7 @@ WEB_COPY = REPO / "web" / "src" / "data" / "early-rounds.json"
 # PRD 042 trend chart: the hand-checked 2019-20 baseline, synced the same way.
 BASELINE = REPO / "data" / "early-rounds" / "baseline-2019-20.json"
 BASELINE_WEB_COPY = REPO / "web" / "src" / "data" / "early-index-baseline-2019-20.json"
+ARCHIVE_PREFIX = "https://api.quadfile.org/storage/v1/object/public/sources/"
 PLAN_TYPES = {"ED I only", "ED I+II", "ED+EA", "ED I+II+EA"}
 ALIASES = REPO / "web" / "src" / "data" / "searchable-slug-aliases.json"
 
@@ -207,6 +208,8 @@ def validate_baseline(baseline: dict[str, Any], schools: dict[str, Any]) -> list
         if record.get("status") == "reported":
             if not record.get("document_id") or not str(record.get("source_url") or "").startswith("http"):
                 errors.append(f"{where}: a reported year needs its document id and source URL")
+            if not str(record.get("archive_url") or "").startswith(ARCHIVE_PREFIX):
+                errors.append(f"{where}: a reported year needs Quadfile's archived copy (archive_url)")
             c1 = record.get("c1") or {}
             applied, admitted, enrolled = c1.get("applied"), c1.get("admitted"), c1.get("enrolled")
             if not (isinstance(applied, int) and isinstance(admitted, int) and 0 < admitted <= applied):
