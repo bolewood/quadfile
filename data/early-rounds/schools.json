@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-08",
+  "last_verified": "2026-12-09",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -1279,9 +1279,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Action",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1290,7 +1290,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.georgetown.edu/news/",
@@ -1751,9 +1751,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1762,7 +1762,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.bc.edu/bc-web/sites/bc-news.html",
@@ -2636,9 +2636,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -2647,7 +2647,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://magazine.holycross.edu/",
@@ -2813,9 +2813,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -2824,7 +2824,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.pomona.edu/news",
@@ -2931,9 +2931,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -2942,7 +2942,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.cmc.edu/news",
@@ -2990,9 +2990,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -3001,7 +3001,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.davidson.edu/news",
@@ -3049,9 +3049,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 19, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -3060,7 +3060,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.hamilton.edu/news",
@@ -3108,9 +3108,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 15, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Fall Early Decision",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -3119,7 +3119,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.carleton.edu/news/",
@@ -3285,9 +3285,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 11, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -3296,7 +3296,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.colgate.edu/news",
