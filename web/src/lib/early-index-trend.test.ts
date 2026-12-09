@@ -182,13 +182,21 @@ describe("buildEarlyIndexTrend", () => {
 });
 
 describe("headline, summary and CSV", () => {
-  const facts = { n: 33, shareUp: 28, multipleUp: 15, medianShare: [0.478, 0.546] as [number, number], medianMultiple: [2.49, 2.58] as [number, number] };
+  const facts = {
+    n: 33,
+    shareUp: 28,
+    multipleUp: 15,
+    medianShare: [0.478, 0.546] as [number, number],
+    medianMultiple: [2.49, 2.58] as [number, number],
+  };
 
   it("claims a rise only when most colleges and the median rose", () => {
     expect(trendHeadline(facts)).toMatch(/more of the first-year class at 28 of 33/);
     expect(trendHeadline({ ...facts, shareUp: 16 })).toBe("How early decision has shifted since 2019");
     expect(trendHeadline({ ...facts, medianShare: [0.55, 0.5] })).toBe("How early decision has shifted since 2019");
-    expect(trendHeadline({ ...facts, shareUp: 3, medianShare: [0.55, 0.5] })).toMatch(/less of the first-year class at 30 of 33/);
+    expect(trendHeadline({ ...facts, shareUp: 3, medianShare: [0.55, 0.5] })).toMatch(
+      /less of the first-year class at 30 of 33/,
+    );
   });
 
   it("states the median shift in numbers", () => {
@@ -205,7 +213,10 @@ describe("headline, summary and CSV", () => {
     const baseline = new Map(ids.map((id, i) => [id, base(id, { edAdmitted: 240 + i * 13 })]));
     const trend = buildEarlyIndexTrend({ rows2025_26: rows, baseline, plans2019: new Map() });
     const csv = buildEarlyIndexTrendCsv(trend, new Map());
-    const lines = csv.replace(/^\uFEFF/, "").trim().split("\r\n");
+    const lines = csv
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .split("\r\n");
     const header = lines[0].split(",");
     const col = (name: string) => lines.slice(1).map((l) => Number(l.split(",")[header.indexOf(name)]));
     const f = trendFacts(trend)!;
@@ -235,5 +246,19 @@ describe("check against the hand-read source file", () => {
     expect(trend.skipped).toContainEqual(
       expect.objectContaining({ schoolId: "s-3", reason: "2019–20 extraction differs from the source file" }),
     );
+  });
+
+  it("says whether a missing 2019-20 point is our extraction or the school's report", () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `s-${i}`);
+    const rows = ids.map((id) => tableRow(id));
+    const baseline = new Map(ids.map((id) => [id, base(id)]));
+    baseline.delete("s-1"); // nothing extracted, but the school reported counts
+    baseline.delete("s-2"); // nothing extracted, and the report has no early decision counts
+    const readings = new Map(ids.map((id) => [id, base(id)]));
+    readings.set("s-2", base("s-2", { edApplicants: null, edAdmitted: null }));
+    const trend = buildEarlyIndexTrend({ rows2025_26: rows, baseline, sourceReadings: readings, plans2019: new Map() });
+    const reason = (id: string) => trend.skipped.find((s) => s.schoolId === id)?.reason;
+    expect(reason("s-1")).toBe("2019–20 report on file but not yet read correctly");
+    expect(reason("s-2")).toBe("2019–20 report gives no early decision counts");
   });
 });

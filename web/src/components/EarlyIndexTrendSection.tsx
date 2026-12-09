@@ -19,6 +19,16 @@ export function EarlyIndexTrendSection({ trend }: { trend: EarlyIndexTrend | nul
   if (!trend || !facts) return null;
   const changed = trend.panel.filter((s) => s.planChanged);
   const exact2025 = trend.panel.filter((s) => s.current.classShare.basis === "exact");
+  const leftOut = trend.skipped
+    .map((s) => `${s.name} (${s.reason.charAt(0).toLowerCase() + s.reason.slice(1)})`)
+    .join("; ");
+  const exactNote = exact2025.length
+    ? `; in 2025–26 we use the exact count where the school reported it (${exact2025.map((s) => s.name).join(", ")})`
+    : "";
+  const changedNote = changed.length
+    ? `: ${changed.map((s) => `${s.name} (${s.planType2019} to ${s.planType2025})`).join(", ")}`
+    : "";
+  const planSentence = `A ring marks a college whose early plan changed between the two years${changedNote}. Plans are read from each year’s C21 and C22.`;
   return (
     <section aria-labelledby="ei-trend-heading" className="ei-section ei-section--trend">
       <p className="meta">
@@ -52,25 +62,14 @@ export function EarlyIndexTrendSection({ trend }: { trend: EarlyIndexTrend | nul
           <li>
             <strong>Same colleges in both years.</strong> Only the {facts.n} colleges with usable early decision and
             enrollment counts in both their 2019–20 and 2025–26 Common Data Sets are in either line or either median, so
-            the arrow compares like with like.
-            {trend.skipped.length ? (
-              <>
-                {" "}
-                Left out:{" "}
-                {trend.skipped.map((s, i) => (
-                  <span key={s.schoolId}>
-                    {i ? "; " : ""}
-                    {s.name} ({s.reason.charAt(0).toLowerCase() + s.reason.slice(1)})
-                  </span>
-                ))}
-                .
-              </>
-            ) : null}
+            the arrow compares like with like. Every 2019–20 count was also read by hand from the school’s own file, and
+            a college whose extracted counts differ from that reading is left out rather than drawn.{" "}
+            {leftOut ? `Left out: ${leftOut}.` : ""}
           </li>
           <li>
             <strong>The lines.</strong> Each year’s line is a Theil–Sen fit of class share on the logarithm of the
             multiple: its slope is the median of the slopes between every pair of colleges, so one college far out on
-            the right (Northeastern) can’t tilt it the way an ordinary least-squares line would.
+            the right can’t tilt it the way an ordinary least-squares line would.
           </li>
           <li>
             <strong>The medians and the outline.</strong> The diamonds mark the median multiple and the median class
@@ -80,11 +79,7 @@ export function EarlyIndexTrendSection({ trend }: { trend: EarlyIndexTrend | nul
           <li>
             <strong>Class share is an estimate.</strong> It assumes 95% of early decision admits enroll, divided by the
             school’s first-year enrollment from C1. The 2019–20 form did not ask how many early decision admits
-            enrolled, so every 2019–20 share is estimated
-            {exact2025.length
-              ? `; in 2025–26 we use the exact count where the school reported it (${exact2025.map((s) => s.name).join(", ")})`
-              : ""}
-            .
+            enrolled, so every 2019–20 share is estimated{exactNote}.
           </li>
           <li>
             <strong>Two rounds count as one.</strong> Early decision counts combine the first and second rounds where a
@@ -95,11 +90,7 @@ export function EarlyIndexTrendSection({ trend }: { trend: EarlyIndexTrend | nul
             multiple overstates the edge for a single unhooked applicant.
           </li>
           <li>
-            <strong>Plan changes.</strong> A ring marks a college whose early plan changed between the two years
-            {changed.length
-              ? `: ${changed.map((s) => `${s.name} (${s.planType2019} to ${s.planType2025})`).join(", ")}`
-              : ""}
-            . Plans are read from each year’s C21 and C22.
+            <strong>Plan changes.</strong> {planSentence}
           </li>
         </ul>
       </details>

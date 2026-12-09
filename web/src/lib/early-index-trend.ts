@@ -65,7 +65,9 @@ export type TrendSkipReason =
   | "2019–20 admissions totals not usable"
   | "2019–20 first-year enrollment not reported"
   | "2019–20 early decision counts not usable"
-  | "2019–20 extraction differs from the source file";
+  | "2019–20 extraction differs from the source file"
+  | "2019–20 report on file but not yet read correctly"
+  | "2019–20 report gives no early decision counts";
 
 export type TrendSkip = {
   schoolId: string;
@@ -270,10 +272,18 @@ export function buildEarlyIndexTrend({
       continue;
     }
     if (!base.ok) {
+      // A hand reading with early decision counts means the school did report
+      // them: the gap is in our extraction, not in the school's file.
+      const source = sourceReadings?.get(row.schoolId);
+      const readable = source != null && source.edApplicants != null && source.edAdmitted != null;
       skipped.push({
         schoolId: row.schoolId,
         name: row.name,
-        reason: base.reason,
+        reason: readable
+          ? "2019–20 report on file but not yet read correctly"
+          : source
+            ? "2019–20 report gives no early decision counts"
+            : base.reason,
       });
       continue;
     }

@@ -345,16 +345,16 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
         <line x1={M.l} x2={W - M.r} y1={scales.y(0.5)} y2={scales.y(0.5)} stroke="var(--ink-3)" strokeDasharray="2 3" />
         {narrow ? null : (
           <text
-          x={W - M.r - 4}
-          y={scales.y(0.5) - 5}
-          textAnchor="end"
-          fontFamily="var(--mono)"
-          fontSize="10"
-          fill="var(--ink-3)"
-          letterSpacing="0.04em"
-        >
-          HALF THE CLASS
-        </text>
+            x={W - M.r - 4}
+            y={scales.y(0.5) - 5}
+            textAnchor="end"
+            fontFamily="var(--mono)"
+            fontSize="10"
+            fill="var(--ink-3)"
+            letterSpacing="0.04em"
+          >
+            HALF THE CLASS
+          </text>
         )}
 
         {summary ? (
@@ -529,19 +529,19 @@ export function EarlyIndexTrendKey() {
       <li>
         <svg width="14" height="14" aria-hidden="true">
           <circle cx="7" cy="7" r="4.5" fill="var(--forest)" />
-        </svg>
+        </svg>{" "}
         College, 2025–26
       </li>
       <li>
         <svg width="26" height="14" aria-hidden="true">
           <line x1="1" x2="25" y1="7" y2="7" stroke="var(--forest)" strokeWidth="2" />
-        </svg>
+        </svg>{" "}
         2025–26 trend
       </li>
       <li>
         <svg width="26" height="14" aria-hidden="true">
           <line x1="1" x2="25" y1="7" y2="7" stroke="var(--ink-2)" strokeWidth="1.75" strokeDasharray="6 5" />
-        </svg>
+        </svg>{" "}
         2019–20 trend, same colleges
       </li>
       <li>
@@ -549,20 +549,20 @@ export function EarlyIndexTrendKey() {
           <path d="M8,2 L14,8 L8,14 L2,8 Z" fill="var(--paper)" stroke="var(--ink-2)" strokeWidth="1.5" />
           <line x1="16" x2="30" y1="8" y2="8" stroke="var(--ink)" strokeWidth="1.5" />
           <path d="M36,2 L42,8 L36,14 L30,8 Z" fill="var(--ink)" />
-        </svg>
+        </svg>{" "}
         Median college, 2019–20 to 2025–26
       </li>
       <li>
         <svg width="18" height="18" aria-hidden="true">
           <circle cx="9" cy="9" r="7.5" fill="none" stroke="var(--forest)" strokeWidth="1.25" />
           <circle cx="9" cy="9" r="4" fill="var(--forest)" />
-        </svg>
+        </svg>{" "}
         Early plan changed
       </li>
       <li>
         <svg width="26" height="14" aria-hidden="true">
           <rect x="1" y="2" width="24" height="10" fill="none" stroke="var(--chart-faint)" strokeWidth="1.25" />
-        </svg>
+        </svg>{" "}
         Middle half of colleges
       </li>
     </ul>
