@@ -47,6 +47,7 @@ import {
   earlyDecisionSitemapEntries,
   isEarlyDecisionSchool,
 } from "@/lib/early-decision-pilot";
+import { EARLY_ROUNDS_LAST_VERIFIED } from "@/lib/early-rounds";
 import { earlyDecisionSitemap, fetchEarlyDecisionPageServed } from "@/lib/acceptance-history-data";
 import { proxy } from "@/proxy";
 
@@ -172,9 +173,9 @@ describe("early-round routes", () => {
     expect(metadata.alternates).toEqual({ canonical: "/schools/bowdoin/early-decision" });
     const markup = await html(EarlyDecisionPage(params("bowdoin")));
     expect(markup).toContain("Class of 2031");
-    expect(markup).toContain("Last verified: 2026-12-08");
+    expect(markup).toContain(`Last verified: ${EARLY_ROUNDS_LAST_VERIFIED}`);
     expect(markup).toContain("Non-ED rate");
-    expect(markup).toContain('"dateModified":"2026-12-08"');
+    expect(markup).toContain(`"dateModified":"${EARLY_ROUNDS_LAST_VERIFIED}"`);
   });
 
   it("serves the December boxes when the school has no CDS data at all", async () => {
