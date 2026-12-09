@@ -1939,3 +1939,66 @@ Deno.test("1-hop unyear-stamped HTML section tree maps /enrollment/ to Section B
     globalThis.fetch = realFetch;
   }
 });
+
+Deno.test("caps multi-year bare-year HTML CDS subpages and mergeInlineDocs to 8 newest years (UNF pattern)", async () => {
+  const doc = (year: string, url: string) => ({
+    candidate_kind: "single_document" as const,
+    url,
+    cds_year: year,
+    filename: url.split("/").pop()!,
+    is_section_file: false,
+    is_test_artifact: false,
+    discovered_via: "subpage" as const,
+  });
+  const extras = Array.from({ length: 12 }, (_, idx) => {
+    const start = 2014 + idx;
+    const span = `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+    return doc(span, `https://www.unf.edu/ir/common-data-set/${start}.html`);
+  });
+  const merged = mergeInlineDocs(null, extras);
+  assertEquals(merged.map((d) => d.cds_year), [
+    "2025-26",
+    "2024-25",
+    "2023-24",
+    "2022-23",
+    "2021-22",
+    "2020-21",
+    "2019-20",
+    "2018-19",
+  ]);
+
+  const years = Array.from({ length: 15 }, (_, idx) => 2025 - idx);
+  const landingHtml = `<html><body>${years.map((y) => `<a href="/ir/common-data-set/${y}.html">Common Data Set ${y}</a>`).join("\n")}</body></html>`;
+  const fetched: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    fetched.push(url);
+    const yrM = url.match(/\/(20\d{2})\.html$/);
+    const yr = yrM ? Number(yrM[1]) : 0;
+    const body = yr
+      ? `<html><body><h1>Common Data Set</h1><p>First-time, first-year students who applied in Fall ${yr}. Early Decision.</p><table><tr><td>Applied</td><td>24,145</td></tr></table></body></html>`
+      : landingHtml;
+    const res = new Response(body, { status: 200, headers: { "content-type": "text/html" } });
+    Object.defineProperty(res, "url", { value: url });
+    return Promise.resolve(res);
+  }) as typeof fetch;
+  try {
+    const r = await resolveCdsForSchool("https://www.unf.edu/ir/common-data-set/");
+    assertEquals(r.kind, "resolved");
+    if (r.kind !== "resolved") return;
+    assertEquals(r.docs.map((d) => d.cds_year), [
+      "2025-26",
+      "2024-25",
+      "2023-24",
+      "2022-23",
+      "2021-22",
+      "2020-21",
+      "2019-20",
+      "2018-19",
+    ]);
+    assertEquals(fetched.some((u) => u.endsWith("/2017.html") || u.endsWith("/2011.html")), false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
