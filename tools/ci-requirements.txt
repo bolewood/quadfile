@@ -8,5 +8,6 @@ lxml>=5.0
 pyyaml>=6.0
 pytest>=8
 pytest-xdist>=3.6
+pytest-split>=0.10
 Pillow==11.3.0
 jsonschema>=4.18

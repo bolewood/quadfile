@@ -2,29 +2,160 @@ name: CI
 
 on:
   pull_request:
-    # Docs-only changes skip CI, except the copy deck: web/src/app/data-quality/copy-deck.test.tsx reads it.
+    # Docs-only changes skip CI, except files read by web, Python, or Tier 2 tests.
     paths:
       - "**"
       - "!docs/**"
       - "!**/*.md"
       - "!.context/**"
       - "docs/copy/**"
+      - "docs/recipes/**"
+      - "DATA_LICENSE.md"
+      - "docs/prd/036-*.md"
+      - "data/**/*.md"
+      - "schemas/**/*.md"
+      - "ops/**/*.md"
   push:
+    # Feature branch pushes are already covered by pull_request; keeping only
+    # main here avoids duplicate CI runs on every PR push.
     branches:
       - main
-      - "santhonys/**"
-    # Docs-only changes skip CI, except the copy deck: web/src/app/data-quality/copy-deck.test.tsx reads it.
+    # Docs-only changes skip CI, except files read by web, Python, or Tier 2 tests.
     paths:
       - "**"
       - "!docs/**"
       - "!**/*.md"
       - "!.context/**"
       - "docs/copy/**"
+      - "docs/recipes/**"
+      - "DATA_LICENSE.md"
+      - "docs/prd/036-*.md"
+      - "data/**/*.md"
+      - "schemas/**/*.md"
+      - "ops/**/*.md"
+  schedule:
+    # Weekly full-corpus check as periodic insurance.
+    - cron: "0 9 * * 0"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  # Cancel stale runs on the same PR when new commits arrive, while keying
+  # non-PR runs (main pushes, weekly schedule, manual dispatch) by run_id so
+  # back-to-back merges to main are never cancelled or dropped.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
+      tier2: ${{ steps.filter.outputs.tier2 }}
+      migrations: ${{ steps.filter.outputs.migrations }}
+      deno: ${{ steps.filter.outputs.deno }}
+      mcp: ${{ steps.filter.outputs.mcp }}
+      web: ${{ steps.filter.outputs.web }}
+      web_build: ${{ steps.filter.outputs.web_build }}
+    steps:
+      - name: Classify changed paths
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          python=true
+          tier2=true
+          migrations=true
+          deno=true
+          mcp=true
+          web=true
+          web_build=true
+          reason="always on ${EVENT_NAME}"
+
+          python_re='^(tools/|ops/|schemas/|data/|tests/|\.github/workflows/|\.python-version$|docs/prd/036-|supabase/migrations/|supabase/functions/_shared/retired_aliases\.ts$|web/src/data/|web/public/data/|web/public/discovery/evidence-v1\.json$|web/src/lib/discovery/__fixtures__/|web/src/lib/(site|queries|pipeline-lamps|public-documents)\.ts$)'
+          tier2_re='^(tools/tier2_extractor/|tools/extraction_worker/b1_derive_totals\.py$|tools/browser_backend/overlay_serving\.py$|tools/browser_backend/__init__\.py$|schemas/|tools/ci-requirements\.txt$|\.github/workflows/ci\.yml$)'
+          migrations_re='^(supabase/migrations/|\.github/workflows/ci\.yml$)'
+          deno_re='^(supabase/functions/|tools/data_quality/reprobe_resolver_cohort(\.test)?\.ts$|\.github/workflows/ci\.yml$)'
+          mcp_re='^(packages/|tools/snapshots/|server\.json$|\.github/workflows/ci\.yml$)'
+          web_re='^(web/|tools/insights/|tools/trends/|docs/copy/|docs/recipes/|DATA_LICENSE\.md$|packages/cli/bin/collegedata\.js$|tools/snapshots/build_public_snapshots\.mjs$|tools/extraction-validator/scoreboard\.py$|tools/browser_backend/fixtures/overlay_parity\.json$|schemas/|data/discovery/|data/scholarships/LICENSE$|tests/fixtures/freshness_floor_cases\.json$|supabase/migrations/|supabase/pending/|supabase/functions/archive-enqueue/|\.github/workflows/ci\.yml$)'
+          web_build_re='^(web/|\.github/workflows/ci\.yml$)'
+
+          base=""
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            base="${PR_BASE}"
+          elif [ "${EVENT_NAME}" = "push" ] && [ "${REF_NAME}" = "main" ]; then
+            base="${PUSH_BEFORE}"
+          fi
+
+          tmp_resp=""
+          tmp_files=""
+          cleanup() {
+            rm -f "${tmp_resp}" "${tmp_files}"
+          }
+          trap cleanup EXIT
+
+          if [ -n "${base}" ] && ! printf '%s' "${base}" | grep -Eq '^0+$'; then
+            tmp_resp="$(mktemp)"
+            tmp_files="$(mktemp)"
+            if gh api "repos/${GITHUB_REPOSITORY}/compare/${base}...${HEAD_SHA}" > "${tmp_resp}" \
+              && jq -e '.files | type == "array"' "${tmp_resp}" >/dev/null; then
+              status="$(jq -r '.status // empty' "${tmp_resp}")"
+              if [ "${EVENT_NAME}" = "push" ] && [ "${status}" != "ahead" ]; then
+                reason="push status '${status}' is not ahead; failing open"
+              else
+                jq -r '.files[] | .filename, (.previous_filename // empty)' "${tmp_resp}" > "${tmp_files}"
+                count="$(jq -r '.files | length' "${tmp_resp}")"
+                if [ "${count}" -lt 300 ]; then
+                  if [ -s "${tmp_files}" ] && grep -Eq '^\.github/workflows/ci\.yml$' "${tmp_files}"; then
+                    reason="workflow ci.yml changed"
+                  else
+                    match_re() {
+                      [ -s "${tmp_files}" ] && grep -Eq "$1" "${tmp_files}"
+                    }
+                    match_re "${python_re}" || python=false
+                    match_re "${tier2_re}" || tier2=false
+                    match_re "${migrations_re}" || migrations=false
+                    match_re "${deno_re}" || deno=false
+                    match_re "${mcp_re}" || mcp=false
+                    match_re "${web_re}" || web=false
+                    match_re "${web_build_re}" || web_build=false
+                    reason="filtered ${count} changed file(s)"
+                  fi
+                else
+                  reason="comparison truncated at ${count} files; failing open"
+                fi
+              fi
+            else
+              reason="could not read comparison ${base}...${HEAD_SHA}; failing open"
+            fi
+          elif [ "${EVENT_NAME}" != "workflow_dispatch" ] && [ "${EVENT_NAME}" != "schedule" ]; then
+            reason="no usable base commit; failing open"
+          fi
+
+          {
+            echo "python=${python}"
+            echo "tier2=${tier2}"
+            echo "migrations=${migrations}"
+            echo "deno=${deno}"
+            echo "mcp=${mcp}"
+            echo "web=${web}"
+            echo "web_build=${web_build}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Changes (${reason}): python=${python} tier2=${tier2} migrations=${migrations} deno=${deno} mcp=${mcp} web=${web} web_build=${web_build}"
+
   python:
     name: Python unit tests
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -100,57 +231,43 @@ jobs:
         run: python -m pytest tools/common -q
       - name: Check runtime code does not name the custom API host
         run: python tools/ops/check_runtime_api_host.py && python -m unittest tools.ops.test_check_runtime_api_host
-      # The Tier 2 suite renders PDF pages and takes far longer than every
-      # other step combined. It runs only when a file the suite reads changed:
-      # its own folder, the two shared modules its tests import
-      # (b1_derive_totals, overlay_serving), schemas/, the CI requirements or
-      # this workflow. Changes elsewhere in tools/extraction_worker or
-      # tools/browser_backend do not touch it. Pull requests compare against
-      # their base; pushes (main included) against the previous head. Manual
-      # dispatches always run it, and any unreadable comparison fails open.
-      - name: Decide whether the Tier 2 suite is needed
-        id: tier2
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before || 'main' }}
-        run: |
-          set -euo pipefail
-          run=true
-          reason="always on ${EVENT_NAME}"
-          if { [ "${EVENT_NAME}" = "pull_request" ] || [ "${EVENT_NAME}" = "push" ]; } \
-            && ! printf '%s' "${BASE_REF}" | grep -Eq '^0+$'; then
-            # Fail open: if the comparison cannot be read, or it is large
-            # enough to be truncated (300 files), run the suite.
-            if files="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_REF}...${HEAD_SHA}" --jq '.files[].filename')" \
-              && [ "$(printf '%s\n' "${files}" | grep -c .)" -lt 300 ]; then
-              if printf '%s\n' "${files}" | grep -Eq '^(tools/tier2_extractor/|tools/extraction_worker/b1_derive_totals\.py$|tools/browser_backend/overlay_serving\.py$|schemas/|tools/ci-requirements\.txt$|\.github/workflows/ci\.yml$)'; then
-                reason="a dependency of the suite changed"
-              else
-                run=false
-                reason="no Tier 2 dependency changed"
-              fi
-            else
-              reason="could not read the change list"
-            fi
-          fi
-          echo "run=${run}" >> "${GITHUB_OUTPUT}"
-          echo "Tier 2 suite: run=${run} (${reason})"
-      - name: Run Tier 2 field map tests
-        if: steps.tier2.outputs.run == 'true'
-        run: python -m pytest tools/tier2_extractor -q -n auto
       - name: Lint GHA run-script heredocs
         run: python tools/ops/lint_gha_heredocs.py
       - name: Run ops tests
-        run: python -m unittest tools.ops.test_automation_health tools.ops.test_record_heartbeat tools.ops.test_pipeline_writers tools.ops.test_collegedata_ops_bundle tools.ops.test_directory_enqueue_autopilot tools.ops.test_directory_enqueue_batches tools.ops.test_extraction_backlog_audit tools.ops.test_enqueue_changed_seeds tools.ops.test_upsert_pipeline_alert_issue tools.ops.test_notify_discord tools.ops.test_top100_coverage tools.ops.test_lint_gha_heredocs tools.ops.test_revalidate_pages tools.ops.test_discovery_renewal tools.ops.test_renewal_alarm tools.ops.test_fetch_failures tools.ops.test_same_year_duplicates tools.ops.test_hand_check_sample tools.ops.test_consecutive_failures tools.ops.test_heartbeat_key_registry
+        run: python -m unittest tools.ops.test_automation_health tools.ops.test_record_heartbeat tools.ops.test_pipeline_writers tools.ops.test_collegedata_ops_bundle tools.ops.test_directory_enqueue_autopilot tools.ops.test_directory_enqueue_batches tools.ops.test_extraction_backlog_audit tools.ops.test_enqueue_changed_seeds tools.ops.test_upsert_pipeline_alert_issue tools.ops.test_notify_discord tools.ops.test_top100_coverage tools.ops.test_lint_gha_heredocs tools.ops.test_tier2_ci_dependencies tools.ops.test_revalidate_pages tools.ops.test_discovery_renewal tools.ops.test_renewal_alarm tools.ops.test_fetch_failures tools.ops.test_same_year_duplicates tools.ops.test_hand_check_sample tools.ops.test_consecutive_failures tools.ops.test_heartbeat_key_registry
       - name: Run community usage exclusion tests
         run: python -m unittest tools.community.test_usage_exclusion
       - name: Run API usage ingest tests
         run: python -m unittest tools.api_usage.test_classify tools.api_usage.test_ingest_gateway_logs tools.api_usage.test_pipeline_identity tools.api_usage.test_publish
       - name: Run data-integrity audit support tests
         run: python -m unittest tools.data_quality.test_audit_support tools.data_quality.test_corpus_audit tools.data_quality.test_published_years tools.data_quality.test_audit_manifest
+
+  tier2:
+    name: Tier 2 field map tests (shard ${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.tier2 == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/ci-requirements.txt
+      - name: Install Python test dependencies
+        run: python -m pip install -r tools/ci-requirements.txt
+      - name: Run Tier 2 field map tests
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          NUMEXPR_NUM_THREADS: "1"
+          SHARD: ${{ matrix.shard }}
+        run: python -m pytest tools/tier2_extractor -q -n auto --splits 4 --group "${SHARD}" --splitting-algorithm least_duration
 
   migrations:
     # Structural sanity checks on supabase/migrations/. Verifies every
@@ -169,6 +286,8 @@ jobs:
     # in CLAUDE.md, not a code one. Manual `supabase db reset` against
     # a seeded local DB is the canonical full-replay smoke test.
     name: Migration filename hygiene
+    needs: changes
+    if: needs.changes.outputs.migrations == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -204,9 +323,14 @@ jobs:
 
   deno:
     name: Supabase function tests
+    needs: changes
+    if: needs.changes.outputs.deno == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Check runtime code does not name the custom API host
+        if: needs.changes.outputs.python != 'true'
+        run: python3 tools/ops/check_runtime_api_host.py
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
@@ -217,9 +341,14 @@ jobs:
 
   mcp:
     name: MCP stdio handshake
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Check runtime code does not name the custom API host
+        if: needs.changes.outputs.python != 'true'
+        run: python3 tools/ops/check_runtime_api_host.py
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -228,6 +357,8 @@ jobs:
 
   web:
     name: Next.js build
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     # Playwright 1.59 does not ship chromium for ubuntu-26.04 (current ubuntu-latest).
     runs-on: ubuntu-24.04
     env:
@@ -236,6 +367,9 @@ jobs:
       NEXT_PUBLIC_FEEDBACK_FORMSPREE_ENDPOINT: "https://formspree.io/f/testform"
     steps:
       - uses: actions/checkout@v5
+      - name: Check runtime code does not name the custom API host
+        if: needs.changes.outputs.python != 'true'
+        run: python3 tools/ops/check_runtime_api_host.py
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -255,57 +389,23 @@ jobs:
         run: npm test
       # The build and the Playwright smoke tests read the production API with
       # the public key: about 2,600 database reads per run, competing with
-      # real visitors on a small database. They run only when the web app or
-      # this workflow changed. Typecheck and unit tests above always run.
-      # Pushes to main compare against the previous main commit, so a web
-      # change is still built and smoke tested after it merges.
-      - name: Decide whether the build and smoke tests are needed
-        id: webbuild
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          run=true
-          reason="always on ${EVENT_NAME}"
-          base=""
-          if [ "${EVENT_NAME}" = "pull_request" ]; then
-            base="${PR_BASE}"
-          elif [ "${EVENT_NAME}" = "push" ] && [ "${REF_NAME}" = "main" ]; then
-            base="${PUSH_BEFORE}"
-          elif [ "${EVENT_NAME}" = "push" ]; then
-            base="main"
-          fi
-          # Fail open: no usable base (first push of a branch reports all
-          # zeros), an unreadable comparison, or one large enough to be
-          # truncated (300 files) runs the build.
-          if [ -n "${base}" ] && ! printf '%s' "${base}" | grep -Eq '^0+$'; then
-            if files="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${base}...${HEAD_SHA}" --jq '.files[].filename')" \
-              && [ "$(printf '%s\n' "${files}" | grep -c .)" -lt 300 ]; then
-              if printf '%s\n' "${files}" | grep -Eq '^(web/|\.github/workflows/ci\.yml$)'; then
-                reason="the web app or this workflow changed"
-              else
-                run=false
-                reason="nothing under web/ changed"
-              fi
-            else
-              reason="could not read the change list"
-            fi
-          elif [ "${EVENT_NAME}" != "workflow_dispatch" ]; then
-            reason="no base commit to compare against"
-          fi
-          echo "run=${run}" >> "${GITHUB_OUTPUT}"
-          echo "Web build and smoke tests: run=${run} (${reason})"
+      # real visitors on a small database. They run only when web/ or ci.yml
+      # changed (plus weekly schedule / manual dispatch / fail-open runs).
+      - name: Cache Next.js build
+        if: needs.changes.outputs.web_build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: web/.next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}-${{ hashFiles('web/src/**', 'web/next.config.ts', 'web/tsconfig.json', 'web/postcss.config.mjs') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}-
+            nextjs-${{ runner.os }}-
       - name: Build web app
-        if: steps.webbuild.outputs.run == 'true'
+        if: needs.changes.outputs.web_build == 'true'
         working-directory: web
         run: npm run build
       - name: Check public data API for smoke tests
-        if: steps.webbuild.outputs.run == 'true'
+        if: needs.changes.outputs.web_build == 'true'
         id: data-api
         run: |
           if curl --fail --silent --show-error --max-time 8 \
@@ -317,10 +417,28 @@ jobs:
             echo "available=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Skipping Playwright smoke tests because the public data API is unavailable."
           fi
-      - name: Install Playwright browser
+      - name: Resolve Playwright version
         if: steps.data-api.outputs.available == 'true'
+        id: playwright-version
+        working-directory: web
+        run: |
+          version="$(node -e 'const lock = require("./package-lock.json"); const v = lock.packages?.["node_modules/playwright-core"]?.version ?? lock.packages?.["node_modules/@playwright/test"]?.version; if (!v || !/^[0-9A-Za-z._-]+$/.test(v)) process.exit(1); console.log(v);')"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+      - name: Cache Playwright browsers
+        if: steps.data-api.outputs.available == 'true'
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
+      - name: Install Playwright browser
+        if: steps.data-api.outputs.available == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
         working-directory: web
         run: npx playwright install --with-deps chromium
+      - name: Install Playwright OS dependencies (cache hit)
+        if: steps.data-api.outputs.available == 'true' && steps.playwright-cache.outputs.cache-hit == 'true'
+        working-directory: web
+        run: npx playwright install-deps chromium
       - name: Run frontend smoke tests
         if: steps.data-api.outputs.available == 'true'
         working-directory: web
