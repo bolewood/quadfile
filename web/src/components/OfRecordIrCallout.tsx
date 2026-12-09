@@ -12,14 +12,16 @@ export function OfRecordIrCallout({
   schoolId?: string;
 }) {
   return (
-    <p className="my-6 border-t border-[var(--rule)] pt-4 text-sm text-[var(--ink-3)]">
+    <p
+      className="my-6 border-t border-[var(--rule)] pt-4 text-sm text-[var(--ink-3)]"
+      style={{ marginTop: "1.5rem", marginBottom: "1.5rem" }}
+    >
       For institutional research offices: Bolewood Group, LLC also builds{" "}
       <TrackedLink
         external
         href={OFRECORD_URL}
         target="_blank"
         rel="noopener noreferrer nofollow"
-        className="underline"
         analyticsEvent="ofrecord_ir_callout_clicked"
         analyticsProperties={schoolId ? { surface, school_id: schoolId } : { surface }}
       >
