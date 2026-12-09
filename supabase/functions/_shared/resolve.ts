@@ -958,6 +958,16 @@ export function isInlineHtmlCdsPage(html: string): boolean {
 
 const MAX_HYBRID_HTML_SUBPAGES = 5;
 const MAX_HTML_SECTION_TREE_YEARS = 3;
+const MAX_INLINE_HTML_YEARS = 8;
+const BARE_YEAR_HTML_FILE_RE = /\/(?:19|20)\d{2}\.html?$/i;
+
+function isBareYearHtmlSubpage(url: string): boolean {
+  try {
+    return BARE_YEAR_HTML_FILE_RE.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
 
 export function bareFallYear(url: string, linkText = ""): string | null {
   try {
@@ -1091,7 +1101,14 @@ export function mergeInlineDocs(
   }
   if (primary) add(primary);
   for (const extra of extras) add(extra);
-  return out;
+  if (out.length <= MAX_INLINE_HTML_YEARS) return out;
+  return [...out]
+    .sort((a, b) => {
+      if (a.cds_year === UNKNOWN_YEAR_SENTINEL && b.cds_year !== UNKNOWN_YEAR_SENTINEL) return 1;
+      if (b.cds_year === UNKNOWN_YEAR_SENTINEL && a.cds_year !== UNKNOWN_YEAR_SENTINEL) return -1;
+      return b.cds_year.localeCompare(a.cds_year);
+    })
+    .slice(0, MAX_INLINE_HTML_YEARS);
 }
 
 function inlineHtmlCandidate(
@@ -2405,7 +2422,13 @@ export async function resolveCdsForSchool(
     const yb = b.year ?? bareFallYear(b.url, b.link_text) ?? "";
     return yb.localeCompare(ya);
   });
-  const capped = capSubpages(prioritizedSubpages);
+  let bareYearHtmlCount = 0;
+  const boundedSubpages = prioritizedSubpages.filter((a) => {
+    if (!isBareYearHtmlSubpage(a.url)) return true;
+    bareYearHtmlCount += 1;
+    return bareYearHtmlCount <= MAX_INLINE_HTML_YEARS;
+  });
+  const capped = capSubpages(boundedSubpages);
   const subpages = capped.kept;
   subpagesDropped = capped.dropped;
   if (subpagesDropped > 0) {
