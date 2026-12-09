@@ -18,6 +18,7 @@ describe("Wave 4 methodology and API copy", () => {
     const card = src("components/PositioningCard.tsx");
     expect(card).toContain("OF ENROLLED FIRST-YEARS SUBMITTED");
     expect(card).not.toContain("OF ADMITS SUBMITTED");
+    expect(card).not.toMatch(/admitted[- ]class/i);
   });
 
   it("writes academic profile as enrolled first-years, not admits", () => {

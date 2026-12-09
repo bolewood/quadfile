@@ -12,6 +12,8 @@ import { SITE_ORIGIN } from "@/lib/site";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
+const MAX_BODY_BYTES = 16 * 1024;
+
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -98,10 +100,86 @@ async function recordMcpUsage(request: Request, method: string, toolName: string
   });
 }
 
+function payloadTooLarge(): Response {
+  return json(
+    {
+      jsonrpc: "2.0",
+      id: null,
+      error: {
+        code: -32600,
+        message: `Payload Too Large. Maximum request body size is ${MAX_BODY_BYTES} bytes.`,
+      },
+    },
+    { status: 413 },
+  );
+}
+
+type BodyReadResult =
+  | { ok: true; text: string }
+  | { ok: false; kind: "too_large" | "read_error" };
+
+async function readBodyWithByteLimit(
+  request: Request,
+  maxBytes: number,
+): Promise<BodyReadResult> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength !== null) {
+    const trimmed = contentLength.trim();
+    if (/^\d+$/.test(trimmed) && Number(trimmed) > maxBytes) {
+      return { ok: false, kind: "too_large" };
+    }
+  }
+
+  if (!request.body) {
+    return { ok: true, text: "" };
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, kind: "too_large" };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, kind: "read_error" };
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(combined) };
+}
+
 export async function POST(request: Request) {
+  const rawBody = await readBodyWithByteLimit(request, MAX_BODY_BYTES);
+  if (!rawBody.ok) {
+    if (rawBody.kind === "too_large") {
+      return payloadTooLarge();
+    }
+    return json(
+      { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },
+      { status: 400 },
+    );
+  }
+
   let message: JsonRpcMessage;
   try {
-    message = (await request.json()) as JsonRpcMessage;
+    message = JSON.parse(rawBody.text) as JsonRpcMessage;
   } catch {
     return json(
       { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },

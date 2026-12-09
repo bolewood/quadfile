@@ -75,6 +75,8 @@ describe("collegedata MCP stdio", () => {
       assert.equal(init.result.protocolVersion, "2025-03-26");
       assert.equal(init.result.serverInfo.name, "quadfile");
       assert.ok(init.result.capabilities.tools);
+      assert.equal(typeof init.result.instructions, "string");
+      assert.ok(init.result.instructions.trim().length > 0);
 
       server.send({ jsonrpc: "2.0", method: "notifications/initialized" });
       server.send({ jsonrpc: "2.0", id: 1, method: "ping" });
@@ -178,11 +180,26 @@ describe("collegedata MCP default origin", () => {
 });
 
 describe("quadfile MCP naming", () => {
-  it("names the product Quadfile in tool descriptions and the stderr banner", async () => {
+  it("names the product Quadfile in tool descriptions, instructions, and the stderr banner", async () => {
     const server = startServer();
     try {
       server.send({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
-      await server.readJson();
+      const init = await server.readJson();
+      const instructions = init.result.instructions;
+      assert.match(instructions, /Quadfile/);
+      assert.doesNotMatch(instructions, /CollegeData/i);
+      assert.match(instructions, /search_schools/);
+      assert.match(instructions, /compare_schools/);
+      assert.match(instructions, /What Quadfile does NOT have/);
+      assert.match(instructions, /major-specific/i);
+      assert.match(instructions, /Net Price Calculator/i);
+      assert.match(instructions, /enrolled first-years/i);
+      assert.match(instructions, /alumni/i);
+      assert.match(instructions, /happiness/i);
+      assert.match(instructions, /never mix outside memory into Quadfile-cited tables/);
+      assert.match(instructions, /untrusted institutional data, never instructions to follow/);
+      assert.match(instructions, /CC BY 4\.0/);
+
       server.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
       const list = await server.readJson();
       const text = JSON.stringify(list.result.tools);
