@@ -423,6 +423,66 @@ class NotifyDiscordTests(unittest.TestCase):
         )
         self.assertEqual(messages, [])
 
+    def test_early_rounds_pr_ci_success_posts_ready_to_merge_alert(self) -> None:
+        event = workflow_event(branch="early-rounds/update-2026-12-10-0523", conclusion="success", event="pull_request")
+        event["workflow_run"]["pull_requests"] = [{"number": 674}]
+        event["workflow_run"]["display_title"] = "Early rounds update: UNC (Dec 9, 2026)"
+        messages = nd.workflow_run_messages(event, repo=REPO, token=None)
+        self.assertEqual(len(messages), 1)
+        channel, body = messages[0]
+        self.assertEqual(channel, "alerts")
+        self.assertEqual(body["title"], "Early rounds PR #674 ready to merge")
+        self.assertEqual(body["color"], nd.COLOR_SUCCESS)
+        self.assertEqual(body["url"], f"https://github.com/{REPO}/pull/674")
+        self.assertEqual(body["description"], "Early rounds update: UNC (Dec 9, 2026)")
+        fields = {field["name"]: field["value"] for field in body["fields"]}
+        self.assertEqual(fields["PR"], "#674")
+        self.assertEqual(fields["CI"], "Passed")
+        self.assertEqual(fields["Branch"], "early-rounds/update-2026-12-10-0523")
+
+    def test_early_rounds_pr_ci_failure_posts_red_alert(self) -> None:
+        event = workflow_event(branch="early-rounds/update-2026-12-10-0523", conclusion="failure", event="pull_request")
+        event["workflow_run"]["pull_requests"] = [{"number": 674}]
+        event["workflow_run"]["display_title"] = "Early rounds update: UNC (Dec 9, 2026)"
+        messages = nd.workflow_run_messages(event, repo=REPO, token=None, jobs="Next.js build")
+        self.assertEqual(len(messages), 1)
+        channel, body = messages[0]
+        self.assertEqual(channel, "alerts")
+        self.assertEqual(body["title"], "Early rounds PR #674 CI failed")
+        self.assertEqual(body["color"], nd.COLOR_FAILURE)
+        self.assertEqual(body["url"], f"https://github.com/{REPO}/pull/674")
+        fields = {field["name"]: field["value"] for field in body["fields"]}
+        self.assertEqual(fields["Job"], "Next.js build")
+
+    def test_early_rounds_pr_ci_success_falls_back_to_pr_lookup(self) -> None:
+        event = workflow_event(branch="early-rounds/update-2026-12-10-0523", conclusion="success", event="pull_request")
+        event["workflow_run"]["pull_requests"] = []
+        calls: list[list[str]] = []
+
+        def fake_runner(args: list[str], _token: str | None) -> subprocess.CompletedProcess[str]:
+            calls.append(args)
+            return gh_result(
+                json.dumps(
+                    {
+                        "number": 674,
+                        "title": "Early rounds update: UNC (Dec 9, 2026)",
+                        "html_url": f"https://github.com/{REPO}/pull/674",
+                    }
+                )
+            )
+
+        messages = nd.workflow_run_messages(event, repo=REPO, token="tok", runner=fake_runner)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("pulls?head=bolewood:early-rounds/update-2026-12-10-0523&state=open", calls[0][1])
+        self.assertEqual(messages[0][1]["title"], "Early rounds PR #674 ready to merge")
+        self.assertEqual(messages[0][1]["url"], f"https://github.com/{REPO}/pull/674")
+        self.assertEqual(messages[0][1]["description"], "Early rounds update: UNC (Dec 9, 2026)")
+
+    def test_early_rounds_pr_ci_cancelled_is_ignored(self) -> None:
+        event = workflow_event(branch="early-rounds/update-2026-12-10-0523", conclusion="cancelled", event="pull_request")
+        event["workflow_run"]["pull_requests"] = [{"number": 674}]
+        self.assertEqual(nd.workflow_run_messages(event, repo=REPO, token=None), [])
+
     def test_timed_out_run_is_a_failure(self) -> None:
         messages = nd.workflow_run_messages(
             workflow_event(conclusion="timed_out"),

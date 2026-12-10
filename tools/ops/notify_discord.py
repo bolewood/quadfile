@@ -65,6 +65,7 @@ WATCHED_WORKFLOWS = {
     "Ops monthly hand check": "ops-hand-check.yml",
 }
 DEPLOY_SUCCESS_WORKFLOWS = frozenset({"CI", "Deploy Edge Functions"})
+EARLY_ROUNDS_BRANCH_PREFIX = "early-rounds/update-"
 SELF_WORKFLOW_FILE = "ops-discord-notify.yml"
 
 # Public board lamps that mean "broke". late/capped stay on the board only.
@@ -465,6 +466,104 @@ def transition(previous: str | None, current: str | None) -> str | None:
     return None
 
 
+def _early_rounds_pr_info(
+    *,
+    run: dict[str, Any],
+    repo: str,
+    branch: str,
+    token: str | None,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = run_gh,
+) -> tuple[int | None, str, str]:
+    fallback_title = str(run.get("display_title") or "")
+    for pr in run.get("pull_requests") or ():
+        number = pr.get("number") if isinstance(pr, dict) else None
+        if isinstance(number, int):
+            return number, fallback_title, f"https://github.com/{repo}/pull/{number}"
+    if branch and "/" in repo:
+        owner = repo.split("/", 1)[0]
+        listed = runner(
+            [
+                "api",
+                f"repos/{repo}/pulls?head={owner}:{branch}&state=open",
+                "--jq",
+                ".[0] | {number, title, html_url}",
+            ],
+            token,
+        )
+        if listed.returncode == 0:
+            try:
+                row = json.loads((listed.stdout or "").strip() or "null")
+            except json.JSONDecodeError:
+                row = None
+            if isinstance(row, dict) and isinstance(row.get("number"), int):
+                number = row["number"]
+                title = str(row.get("title") or fallback_title)
+                url = str(row.get("html_url") or f"https://github.com/{repo}/pull/{number}")
+                return number, title, url
+    return None, fallback_title, ""
+
+
+def _early_rounds_pr_messages(
+    *,
+    run: dict[str, Any],
+    outcome: str,
+    branch: str,
+    repo: str,
+    token: str | None,
+    jobs: str | None,
+    runner: Callable[..., subprocess.CompletedProcess[str]],
+) -> list[tuple[str, dict[str, Any]]]:
+    pr_number, pr_title, pr_url = _early_rounds_pr_info(
+        run=run, repo=repo, branch=branch, token=token, runner=runner
+    )
+    run_id = run.get("id")
+    sha = short_sha(str(run.get("head_sha") or ""))
+    run_url = str(run.get("html_url") or "")
+    pr_label = f"#{pr_number}" if pr_number is not None else "—"
+    description = clean_excerpt(pr_title, THREAD_TITLE_CHARS) or None
+    target_url = pr_url or run_url or None
+    if outcome == "success":
+        title = (
+            f"Early rounds PR #{pr_number} ready to merge"
+            if pr_number is not None
+            else "Early rounds PR ready to merge"
+        )
+        fields = [
+            ("PR", pr_label),
+            ("CI", "Passed"),
+            ("Branch", branch),
+            ("Commit", f"`{sha}`"),
+        ]
+        color = COLOR_SUCCESS
+    else:
+        if jobs is None and run_id is not None:
+            jobs = failed_job_names(repo=repo, run_id=int(run_id), token=token, runner=runner)
+        title = (
+            f"Early rounds PR #{pr_number} CI failed"
+            if pr_number is not None
+            else "Early rounds PR CI failed"
+        )
+        fields = [
+            ("PR", pr_label),
+            ("Job", jobs or "—"),
+            ("Branch", branch),
+            ("Commit", f"`{sha}`"),
+        ]
+        color = COLOR_FAILURE
+    return [
+        (
+            "alerts",
+            embed(
+                title=title,
+                color=color,
+                url=target_url,
+                fields=fields,
+                description=description,
+            ),
+        )
+    ]
+
+
 def workflow_run_messages(
     event: dict[str, Any],
     *,
@@ -484,6 +583,20 @@ def workflow_run_messages(
         return []
     branch = branch_name(str(run.get("head_branch") or ""))
     triggering_event = str(run.get("event") or "")
+    if (
+        workflow == "CI"
+        and triggering_event == "pull_request"
+        and branch.startswith(EARLY_ROUNDS_BRANCH_PREFIX)
+    ):
+        return _early_rounds_pr_messages(
+            run=run,
+            outcome=outcome,
+            branch=branch,
+            repo=repo,
+            token=token,
+            jobs=jobs,
+            runner=runner,
+        )
     if not should_watch_workflow_run(triggering_event, branch):
         return []
 
