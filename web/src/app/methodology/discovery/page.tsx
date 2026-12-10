@@ -204,7 +204,7 @@ export default function DiscoveryMethodologyPage() {
           <li>A shareable shortlist link carries school names only.</li>
           <li>
             Your shortlist (school names only) is saved in this browser’s local storage so it follows you to school
-            pages and Match. Quadfile never receives it; it expires after 180 days without a change, and Clear shortlist
+            pages and Match. Quadfile doesn’t store it (opening the briefing requests those schools’ reports, like any page visit); it expires after 180 days without a change, and Clear shortlist
             on this device removes it. Opening someone else’s shortlist link never replaces yours unless you choose to.
           </li>
           <li>

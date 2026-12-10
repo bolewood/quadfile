@@ -77,7 +77,8 @@ export default async function AcceptanceRatePage({ params }: { params: Promise<P
   const [page, brandColors, federalFacts] = await Promise.all([
     loadServedPage(school_id),
     isAcceptancePilotSchool(school_id) ? fetchSchoolBrandColors(school_id) : null,
-    isAcceptancePilotSchool(school_id) ? fetchSchoolFederalFacts(school_id) : null,
+    // Every served page checks the administrative-unit guard for the pin control.
+    fetchSchoolFederalFacts(school_id),
   ]);
   if (!page) notFound();
 

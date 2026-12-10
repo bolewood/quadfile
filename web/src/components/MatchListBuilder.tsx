@@ -28,11 +28,12 @@ import { ShareButton } from "./ShareButton";
 import { SchoolListItem } from "./SchoolListItem";
 import { SITE_NAME } from "@/lib/site";
 import { trackShortlistOpen, trackShortlistPin } from "@/lib/shortlist-analytics";
-import { shortlistHref, toggleShortlistKey } from "@/lib/shortlist-storage";
+import { MAX_PINS, shortlistHref, toggleShortlistKey } from "@/lib/shortlist-storage";
 import { useShortlist } from "@/lib/use-shortlist";
 
 const SHARE_NOTICE = "Anyone with this link can open this Match profile.";
 const STORAGE_KEY = "cdfyi.matchProfile.v1";
+const FULL_NOTE = `Your shortlist is full at ${MAX_PINS} schools. Remove one in Browse to add another.`;
 const ACADEMIC_FIT_SEQUENCE: AcademicFit[] = [
   "strong_academic_fit",
   "above_range",
@@ -93,16 +94,26 @@ export function MatchListBuilder({
   // labels stay in this page's own profile key and never go into it.
   const shortlist = useShortlist();
   const [pinNotice, setPinNotice] = useState("");
+  // Clicks on "+ Shortlist" while the list is full. The visible note shows
+  // from the first; each repeat changes the live text so it is heard again.
+  const [fullClicks, setFullClicks] = useState(0);
+  const shortlistFull = shortlist.length >= MAX_PINS;
 
   function togglePin(schoolId: string, schoolName: string) {
     const res = toggleShortlistKey(schoolId);
     trackShortlistPin("match", res.action, res.keys.length);
+    if (res.action === "full") {
+      const next = fullClicks + 1;
+      setFullClicks(next);
+      // A trailing no-break space on alternate clicks: same words, new text.
+      setPinNotice(`${FULL_NOTE}${next % 2 ? "" : " "}`);
+      return;
+    }
+    setFullClicks(0);
     setPinNotice(
       res.action === "pin"
         ? `Added ${schoolName}. ${res.keys.length} on your shortlist.`
-        : res.action === "unpin"
-          ? `Removed ${schoolName} from your shortlist.`
-          : "Your shortlist is full at 25 schools.",
+        : `Removed ${schoolName} from your shortlist.`,
     );
   }
 
@@ -224,7 +235,7 @@ export function MatchListBuilder({
           Looking by major, cost or campus life?{" "}
           <Link href="/browse">
             Explore all{browseCount ? <> <span className="nums">{browseCount.toLocaleString("en-US")}</span></> : null} four-year
-            colleges in Browse →
+            colleges in Browse <span aria-hidden="true">→</span>
           </Link>
         </p>
 
@@ -348,14 +359,22 @@ export function MatchListBuilder({
             {hasScoreInput ? `${ranked.length} schools` : "Enter SAT or ACT"}
           </div>
         </div>
-        {shortlist.length > 0 ? (
-          <p className="match-shortlist-link mono" data-testid="match-shortlist-link">
+        {/* Always rendered: empty in the server HTML, its line reserved by CSS
+            for a returning visitor (<html data-shortlist>), so the link
+            arriving after hydration moves nothing below it. */}
+        <p className="match-shortlist-link mono" data-testid="match-shortlist-link">
+          {shortlist.length > 0 ? (
             <Link href={shortlistHref(shortlist.length)} onClick={() => trackShortlistOpen("match", shortlist.length)}>
-              Your shortlist (<span className="nums">{shortlist.length}</span>) →{" "}
+              Your shortlist (<span className="nums">{shortlist.length}</span>) <span aria-hidden="true">→</span>{" "}
               {shortlist.length === 1
                 ? "Open Browse to add more schools"
                 : "Compare cost, outcomes and campus life side by side"}
             </Link>
+          ) : null}
+        </p>
+        {fullClicks > 0 && shortlistFull ? (
+          <p className="match-full-note" data-testid="match-full-note">
+            {FULL_NOTE}
           </p>
         ) : null}
         <p className="sr-only" role="status" aria-live="polite">
@@ -418,6 +437,7 @@ export function MatchListBuilder({
                         school={school}
                         brandColors={brandColors?.[school.schoolId]}
                         pinned={shortlist.includes(school.schoolId)}
+                        full={shortlistFull && !shortlist.includes(school.schoolId)}
                         onTogglePin={() => togglePin(school.schoolId, school.schoolName)}
                       />
                     ))}

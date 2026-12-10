@@ -69,16 +69,19 @@ export default function PrivacyPage() {
           <li>No sale of personal data to schools, lenders, advertisers, or data brokers.</li>
         </ul>
 
-        <h2 id="saved-in-your-browser" style={{ fontFamily: "var(--serif)", fontWeight: 500, fontSize: 26, letterSpacing: "-0.01em", color: "var(--ink)", marginTop: 40 }}>
-          Saved in your browser
-        </h2>
+        <h2 id="saved-in-your-browser" className="serif mt-10 text-2xl">Saved in your browser</h2>
         <p>
           A few tools remember your input in this browser’s local storage so it is there on your next visit: the scores
           you enter in Match, the scores you enter on a school page’s positioning card, and your shortlist, which holds
-          school names only (no priorities, groups, notes or scores). None of it is sent to Quadfile. To clear the
-          shortlist, use <em>Clear shortlist on this device</em> in Browse; it also expires after 180 days without a
-          change. To clear positioning scores, use the card’s <em>Clear</em> button. To clear Match scores, or all of it at
-          once, delete this site’s data in your browser settings.
+          school names only (no priorities, groups, notes or scores). If you used the earlier guided discovery pilot,
+          your answers from it (which could include a ZIP code) may also still be saved here; that pilot has closed and
+          the site no longer reads them. None of it is stored by Quadfile. Opening the
+          Shortlist Briefing requests those schools’ reports, which is an ordinary page request.
+        </p>
+        <p>
+          To clear the shortlist, use <em>Clear shortlist on this device</em> in Browse; it also expires after 180 days
+          without a change. To clear positioning scores, use the card’s <em>Clear</em> button. To clear Match scores, the
+          old discovery answers, or all of it at once, delete this site’s data in your browser settings.
         </p>
 
         <h2 id="feedback" className="serif mt-10 text-2xl">Private feedback</h2>

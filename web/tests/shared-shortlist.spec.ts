@@ -64,22 +64,30 @@ test.describe("shared shortlist journey", () => {
     await expect(pinButton(page)).toHaveText(/\+ Add to shortlist/);
     await expect(header.getByTestId("shortlist-pin-line")).toHaveText(/Compare with other schools/);
     await expect(navShortlist(page)).toBeHidden();
+    // The past-year line is in the server HTML, so the click below adds nothing.
+    await expect(header.getByTestId("shortlist-pin-year")).toHaveText("Briefings use latest figures, not 2024-25");
     await page.waitForLoadState("networkidle");
     expect(await cls(page)).toBeLessThan(0.01);
     const before = await header.boundingBox();
+    const h1Before = await page.locator("h1").first().boundingBox();
 
     await pinButton(page).click();
     await expect(pinButton(page)).toHaveAttribute("aria-pressed", "true");
     await expect(pinButton(page)).toHaveText(/✓ Shortlisted/);
     await expect(navShortlist(page)).toHaveText("Shortlist (1)");
     await expect(navShortlist(page)).toHaveAttribute("href", "/browse");
-    const note = header.getByTestId("shortlist-pin-note");
-    await expect(note).toContainText("Added to your shortlist. Search above to add another, or open Browse →");
-    await expect(note).toContainText("Briefings use the latest figures, not 2024-25.");
-    await expect(header.getByTestId("shortlist-pin-line")).toHaveText(/Your shortlist \(1\)/);
-    // The button and its reserved line keep their width; only the note (after a click) adds height.
+    // One link, its text changed in place: no second link, no new line.
+    const line = header.getByTestId("shortlist-pin-line");
+    await expect(line).toHaveText("Added · Your shortlist (1) →");
+    await expect(line).toHaveAttribute("href", "/browse");
+    await expect(header.locator(".cd-shortlist-pin a")).toHaveCount(1);
+    await expect(header.getByTestId("shortlist-pin-note")).toHaveText("Added Duke University to your shortlist (1).");
+    // The header and the title keep their exact size and place.
     const after = await header.boundingBox();
-    expect(Math.abs(after!.width - before!.width)).toBeLessThanOrEqual(1);
+    const h1After = await page.locator("h1").first().boundingBox();
+    expect(Math.abs(after!.width - before!.width)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(after!.height - before!.height)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(h1After!.y - h1Before!.y)).toBeLessThanOrEqual(0.5);
     expect((await saved(page))!.keys).toEqual(["duke"]);
 
     // 2. A second school's hub: pin #2, then the header link opens the briefing.
@@ -87,13 +95,19 @@ test.describe("shared shortlist journey", () => {
     await expect(navShortlist(page)).toHaveText("Shortlist (1)");
     await pinButton(page).click();
     await expect(navShortlist(page)).toHaveText("Shortlist (2)");
-    await expect(page.locator(".cd-school-header").getByTestId("shortlist-pin-note")).toContainText(
-      "Added to your shortlist (2). Open your side-by-side briefing →",
+    await expect(page.locator(".cd-school-header").getByTestId("shortlist-pin-line")).toHaveText(
+      "Added · Your shortlist (2) →",
     );
     await expect(navShortlist(page)).toHaveAttribute("href", "/browse?view=shortlist");
     await navShortlist(page).click();
     await expect(page).toHaveURL(/\/browse\?view=shortlist$/);
     await expect(page.getByRole("heading", { level: 1, name: /Your shortlist/ })).toBeVisible();
+    // Your own briefing is the Shortlist page in the header, not Browse.
+    await expect(navShortlist(page)).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("nav").getByRole("link", { name: "Browse", exact: true })).not.toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     // No Discover hero painted on the way in.
     await expect(page.locator(".dsc-hero")).toHaveCount(0);
     const rows = page.getByTestId("dsc-briefing-main").locator("tbody tr");
@@ -107,6 +121,9 @@ test.describe("shared shortlist journey", () => {
     await page.goto("/browse?schools=harvard,yale");
     const banner = page.getByTestId("dsc-shared-banner");
     await expect(banner).toContainText("You’re viewing a shared list. Your saved shortlist still has 2 schools.");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("A shared list, side by side");
+    await expect(page.locator(".dsc-briefing__caption").first()).toContainText("Figures in the list’s order.");
+    await expect(navShortlist(page)).not.toHaveAttribute("aria-current", "page");
     await expect(rows).toHaveCount(2);
     expect(await saved(page)).toEqual(savedBefore);
     await banner.getByRole("button", { name: "Add these to my shortlist" }).click();
@@ -115,6 +132,10 @@ test.describe("shared shortlist journey", () => {
     await expect(page).toHaveURL(/\/browse\?view=shortlist$/);
     await expect(rows).toHaveCount(4);
     await expect(navShortlist(page)).toHaveText("Shortlist (4)");
+    // The banner's button is gone: focus moves to the heading, and one line says what changed.
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your shortlist, side by side");
+    await expect(page.getByTestId("dsc-adopted-status")).toHaveText("Added to your shortlist (now 4 schools). Undo");
 
     // Reloading your own list's ?schools= link (same schools) shows no banner.
     await page.goto("/browse?schools=yale,harvard,emory,duke");
@@ -170,18 +191,135 @@ test.describe("shared shortlist journey", () => {
     await expect(page.getByTestId("dsc-shared-banner")).toHaveCount(0);
   });
 
-  test("Use as my shortlist replaces; Open my shortlist leaves the shared view", async ({ page }) => {
+  test("Replace my N with these replaces, and Undo restores; Open my shortlist leaves the shared view", async ({ page }) => {
     await seed(page, ["duke", "emory"]);
     await page.goto("/browse?schools=harvard,yale");
     const banner = page.getByTestId("dsc-shared-banner");
     await banner.getByRole("button", { name: /Open my shortlist \(2\)/ }).click();
     await expect(page).toHaveURL(/\/browse\?view=shortlist$/);
     await expect(page.getByTestId("dsc-briefing-main").locator("tbody tr")).toHaveCount(2);
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
     expect((await saved(page))!.keys).toEqual(["duke", "emory"]);
 
     await page.goto("/browse?schools=harvard,yale");
-    await page.getByTestId("dsc-shared-banner").getByRole("button", { name: "Use as my shortlist" }).click();
+    await page.getByTestId("dsc-shared-banner").getByRole("button", { name: "Replace my 2 with these" }).click();
     expect((await saved(page))!.keys).toEqual(["harvard", "yale"]);
+    const status = page.getByTestId("dsc-adopted-status");
+    await expect(status).toHaveText("Replaced your 2 saved schools with these 2. Undo");
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    await status.getByRole("button", { name: "Undo" }).click();
+    expect((await saved(page))!.keys).toEqual(["duke", "emory"]);
+    await expect(page.getByTestId("dsc-shared-banner")).toBeVisible();
+    await expect(page).toHaveURL(/\/browse\?schools=harvard,yale$/);
+  });
+
+  test("Open my shortlist with one saved school returns to Discover and focuses the quick-add box", async ({ page }) => {
+    await seed(page, ["duke"]);
+    await page.goto("/browse?schools=harvard,yale");
+    await page.getByTestId("dsc-shared-banner").getByRole("button", { name: /Open my shortlist \(1\)/ }).click();
+    await expect(page).toHaveURL(/\/browse$/);
+    await expect(page.getByPlaceholder("Name, city or state")).toBeFocused();
+  });
+
+  test("cold ?view=shortlist: the briefing with a saved list, Discover without one, never a flash", async ({ page }) => {
+    // Record whether the Discover hero was ever visible during load.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __heroSeen: boolean };
+      w.__heroSeen = false;
+      const check = () => {
+        const hero = document.querySelector(".dsc-hero");
+        if (hero && hero.getBoundingClientRect().height > 0 && getComputedStyle(hero).display !== "none") w.__heroSeen = true;
+      };
+      new MutationObserver(check).observe(document, { subtree: true, childList: true, attributes: true });
+      requestAnimationFrame(function loop() {
+        check();
+        if (document.readyState !== "complete") requestAnimationFrame(loop);
+      });
+    });
+    await seed(page, ["duke", "emory"]);
+    await page.goto("/browse?view=shortlist");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your shortlist, side by side");
+    await expect(page.getByTestId("dsc-briefing-main").locator("tbody tr")).toHaveCount(2);
+    expect(await page.evaluate(() => (window as unknown as { __heroSeen: boolean }).__heroSeen)).toBe(false);
+  });
+
+  test("cold ?view=shortlist with nothing saved (or an expired entry) falls back to Discover", async ({ page }) => {
+    await page.addInitScript((k) => {
+      if (!window.sessionStorage.getItem("seeded")) {
+        window.localStorage.setItem(k, JSON.stringify({ v: 1, keys: ["duke"], updatedAt: "2020-01-01T00:00:00Z" }));
+        window.sessionStorage.setItem("seeded", "1");
+      }
+    }, KEY);
+    await page.goto("/browse?view=shortlist");
+    await expect(page).toHaveURL(/\/browse$/);
+    await expect(page.locator(".dsc-hero")).toBeVisible();
+    await expect(page.locator(".dsc-deeplink-msg")).toBeHidden();
+    await expect(navShortlist(page)).toBeHidden();
+  });
+
+  test("Shortlist (N) from /browse fires its click handlers and adds no duplicate history", async ({ page }) => {
+    await seed(page, ["duke", "emory"]);
+    await page.addInitScript(() => {
+      const w = window as unknown as { __events: string[]; va?: unknown };
+      w.__events = [];
+      // Capture Vercel Analytics custom events.
+      w.va = (_kind: string, payload: { name: string }) => w.__events.push(payload?.name);
+    });
+    await page.goto("/browse");
+    await expect(page.locator(".dsc-tray")).toBeVisible();
+    const len0 = await page.evaluate(() => history.length);
+    await navShortlist(page).click();
+    await expect(page).toHaveURL(/\/browse\?view=shortlist$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your shortlist, side by side");
+    const len1 = await page.evaluate(() => history.length);
+    expect(len1).toBe(len0 + 1);
+    // Clicking it again on your own briefing changes nothing.
+    await navShortlist(page).click();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => history.length)).toBe(len1);
+    await expect(page).toHaveURL(/\/browse\?view=shortlist$/);
+    const events = await page.evaluate(() => (window as unknown as { __events: string[] }).__events);
+    expect(events.filter((e) => e === "shortlist_open")).toHaveLength(2);
+    expect(events.filter((e) => e === "nav_link_clicked")).toHaveLength(2);
+    // Back returns to Discover in one step.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/browse$/);
+    await expect(page.locator(".dsc-tray")).toBeVisible();
+  });
+
+  test("a full shortlist (25): the school page and /match say so, and stay accessible", async ({ page }) => {
+    const filler = Array.from({ length: 25 }, (_, i) => `filler-school-${i + 1}`);
+    await seed(page, filler);
+    await page.goto(HUB_PAGE);
+    const btn = pinButton(page);
+    await expect(btn).toHaveAttribute("aria-disabled", "true");
+    await expect(page.locator(".cd-school-header").getByTestId("shortlist-pin-line")).toHaveText("Shortlist full (25) →");
+    // aria-disabled (not disabled) keeps it focusable and clickable so it can
+    // explain itself; Playwright treats aria-disabled as not enabled.
+    await btn.click({ force: true });
+    await expect(page.locator(".cd-school-header").getByTestId("shortlist-pin-note")).toHaveText(
+      "Your shortlist is full at 25 schools. Remove one in Browse to add another.",
+    );
+    expect((await saved(page))!.keys).toHaveLength(25);
+    const axeHub = await new AxeBuilder({ page }).include(".cd-shortlist-pin").withTags(WCAG_TAGS).analyze();
+    expect(axeHub.violations).toEqual([]);
+
+    await page.goto("/match");
+    await page.locator('input[name="sat"]').fill("1400");
+    await page.getByRole("button", { name: "Rank schools" }).click();
+    const rowPin = page.locator('[data-testid="match-pin"][aria-pressed="false"]').first();
+    await expect(rowPin).toHaveAttribute("aria-disabled", "true");
+    await rowPin.click({ force: true });
+    await expect(page.getByTestId("match-full-note")).toHaveText(
+      "Your shortlist is full at 25 schools. Remove one in Browse to add another.",
+    );
+    expect((await saved(page))!.keys).toHaveLength(25);
+    const axeMatch = await new AxeBuilder({ page })
+      .include(".match-shortlist-link")
+      .include('[data-testid="match-pin"]')
+      .withTags(WCAG_TAGS)
+      .analyze();
+    expect(axeMatch.violations).toEqual([]);
   });
 
   test("/browse hydrates the tray from storage; reorder writes through; clear empties it", async ({ page }) => {
@@ -216,6 +354,25 @@ test.describe("shared shortlist journey", () => {
     await expect(page.locator(".cd-school-header").getByTestId("shortlist-pin-line")).toHaveText(/Your shortlist \(1\)/);
   });
 });
+
+// The acceptance-rate pin control is a row under the lead. Its link line
+// says "Compare with other schools →" in the server HTML and "Your shortlist
+// (2) →" after hydration; at every phone width both must take the same lines.
+for (const width of [320, 390, 414, 430]) {
+  test.describe(`acceptance-rate at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+    test("a returning visitor's pin row does not shift, and the header passes axe", async ({ page }) => {
+      await seed(page, ["duke", "emory"]);
+      await watchShifts(page);
+      await page.goto(ACCEPTANCE_PAGE);
+      await expect(page.getByTestId("shortlist-pin-line")).toHaveText("Your shortlist (2) →");
+      await page.waitForLoadState("networkidle");
+      expect(await cls(page)).toBeLessThan(0.001);
+      const axe = await new AxeBuilder({ page }).include("nav").include(".cd-shortlist-pin").withTags(WCAG_TAGS).analyze();
+      expect(axe.violations).toEqual([]);
+    });
+  });
+}
 
 test.describe("mobile 375px", () => {
   test.use({ viewport: { width: 375, height: 812 } });

@@ -44,7 +44,10 @@ describe("Wave 1 product copy", () => {
 
     const home = src("app/page.tsx");
     expect(home).toContain('href="/api"');
-    expect(home).toContain("Discover schools");
+    // The hero buttons use the nav's names: Browse (/browse) and the A–Z list (/schools).
+    expect(home).toContain("Browse schools");
+    expect(home).toContain("All schools A–Z");
+    expect(home).not.toContain("Discover schools");
     expect(home).toContain("Recently added");
     expect(home).toContain('className="serif"');
     expect(home).not.toContain("Latest drain");

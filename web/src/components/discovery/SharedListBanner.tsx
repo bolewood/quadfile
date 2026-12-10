@@ -1,6 +1,27 @@
 "use client";
 
 /**
+ * One line after a shared list is adopted: what changed, and Undo when the
+ * family replaced (or added to) a list they already had.
+ */
+export function AdoptedStatus({ text, onUndo }: { text: string; onUndo?: () => void }) {
+  return (
+    // Announced through the studio's always-present live region; this is the visible copy.
+    <p className="dsc-shared dsc-shared--done" data-testid="dsc-adopted-status">
+      {text}
+      {onUndo ? (
+        <>
+          {" "}
+          <button type="button" className="dsc-linkbtn" onClick={onUndo}>
+            Undo
+          </button>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+/**
  * Shown above the briefing toolbar when a `?schools=` link is not the saved
  * shortlist. The saved list is never overwritten by opening a link: the family
  * chooses to add, replace or save, or goes back to their own list.
@@ -37,7 +58,7 @@ export function SharedListBanner({
             </button>
             <span aria-hidden="true">·</span>
             <button type="button" className="dsc-linkbtn" onClick={onReplace}>
-              Use as my shortlist
+              Replace my <span className="nums">{savedCount}</span> with these
             </button>
             <span aria-hidden="true">·</span>
             <button type="button" className="dsc-linkbtn" onClick={onOpenSaved}>

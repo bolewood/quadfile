@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   EMPTY_KEYS,
   MAX_PINS,
+  SHORTLIST_HTML_ATTR,
+  SHORTLIST_PREPAINT_SCRIPT,
   SHORTLIST_STORAGE_KEY,
   SHORTLIST_VIEW_PATH,
   addToShortlist,
@@ -241,10 +243,55 @@ describe("external store", () => {
 });
 
 describe("/browse pre-paint script", () => {
-  it("reads the same storage key to hide Discover for ?view=shortlist", () => {
+  it("hides Discover for ?view=shortlist on the layout's verdict, not its own storage read", () => {
     const page = readFileSync(join(process.cwd(), "src/app/browse/page.tsx"), "utf8");
-    expect(page).toContain(`localStorage.getItem("${SHORTLIST_STORAGE_KEY}")`);
+    expect(page).toContain("hasAttribute(${JSON.stringify(SHORTLIST_HTML_ATTR)})");
+    expect(page).not.toContain("localStorage");
     expect(page).toContain("view=shortlist");
+  });
+});
+
+describe("layout pre-paint script", () => {
+  type Doc = { attrs: Record<string, string>; vars: Record<string, string> };
+  function run(raw: string | null, now = Date.parse("2026-12-10T00:00:00Z")): Doc {
+    const doc: Doc = { attrs: {}, vars: {} };
+    const documentElement = {
+      setAttribute: (k: string, v: string) => {
+        doc.attrs[k] = v;
+      },
+      style: {
+        setProperty: (k: string, v: string) => {
+          doc.vars[k] = v;
+        },
+      },
+    };
+    const fakeDate = { now: () => now, parse: Date.parse };
+    new Function("localStorage", "document", "Date", SHORTLIST_PREPAINT_SCRIPT)(
+      { getItem: (k: string) => (k === SHORTLIST_STORAGE_KEY ? raw : null) },
+      { documentElement },
+      fakeDate,
+    );
+    return doc;
+  }
+  const fresh = "2026-12-01T00:00:00Z";
+
+  it("marks <html> and sets the count text for a valid saved list", () => {
+    const doc = run(JSON.stringify({ v: 1, keys: ["duke", "emory"], updatedAt: fresh }));
+    expect(doc.attrs).toEqual({ [SHORTLIST_HTML_ATTR]: "" });
+    expect(doc.vars).toEqual({ "--shortlist-n": '"(2)"' });
+  });
+
+  it("does nothing for an expired, malformed, empty or missing entry", () => {
+    for (const raw of [
+      JSON.stringify({ v: 1, keys: ["duke"], updatedAt: "2026-01-01T00:00:00Z" }),
+      JSON.stringify({ v: 1, keys: "duke", updatedAt: fresh }),
+      JSON.stringify({ v: 2, keys: ["duke"], updatedAt: fresh }),
+      JSON.stringify({ v: 1, keys: [], updatedAt: fresh }),
+      "{not json",
+      null,
+    ]) {
+      expect(run(raw)).toEqual({ attrs: {}, vars: {} });
+    }
   });
 });
 

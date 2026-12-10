@@ -178,11 +178,12 @@
 }
 /* "Shortlist (N)": shown only while <html data-shortlist> is set, which a
    pre-paint script does for a returning visitor, so the header keeps one
-   shape from the first frame. The count box is sized for "(25)" so filling
-   it in after hydration moves nothing. */
+   shape from the first frame. The same script sets --shortlist-n ("(2)"):
+   the empty count span shows it until hydration writes the same text, so
+   the count is the right width from the first frame with no reserved box. */
 .cd-nav-shortlist { display: none; }
 html[data-shortlist] .cd-nav-shortlist { display: inline; }
-.cd-nav-shortlist__n { display: inline-block; min-inline-size: 1.9em; }
+.cd-nav-shortlist__n:empty::before { content: var(--shortlist-n, ""); }
 .cd-nav-more {
   display: block;
   position: relative;
@@ -541,13 +542,24 @@ html[data-shortlist] .cd-nav-shortlist { display: inline; }
   line-height: 1.5;
   white-space: nowrap;
 }
-.cd-shortlist-pin__note {
+/* A returning visitor (pre-paint <html data-shortlist>): the control keeps
+   its box but stays invisible until hydration knows whether this school is
+   saved, so the first state anyone sees is the right one and nothing moves. */
+html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
+.cd-shortlist-pin__added { color: var(--forest-ink); font-weight: 600; }
+/* Past CDS year pages: present from the server HTML, so a click never adds a line. */
+.cd-shortlist-pin__year {
   margin: 0;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--ink-2);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  color: var(--ink-3);
+  text-wrap: balance;
 }
-/* Acceptance-rate page: one compact row under the lead. */
+/* Acceptance-rate page: one compact row under the lead. The link line keeps
+   one width whatever it says ("Compare with other schools →" before
+   hydration, "Your shortlist (2) →" after), so the row wraps the same way in
+   both states. */
 .cd-shortlist-pin--row {
   inline-size: auto;
   flex-direction: row;
@@ -557,9 +569,14 @@ html[data-shortlist] .cd-nav-shortlist { display: inline; }
   margin-top: 16px;
   text-align: left;
 }
-.cd-shortlist-pin--row .cd-shortlist-pin__note { flex-basis: 100%; }
+.cd-shortlist-pin--row .cd-shortlist-pin__line { min-inline-size: 13.5rem; }
+.cd-shortlist-pin--row .cd-shortlist-pin__year { flex-basis: 100%; }
 @media (max-width: 640px) {
   .cd-shortlist-pin { align-items: flex-start; text-align: left; }
+}
+/* Phones: button above the link, at every width. */
+@media (max-width: 480px) {
+  .cd-shortlist-pin--row { flex-direction: column; align-items: flex-start; gap: 6px; }
 }
 
 /* PRD 028 — crawlable archive lead. Typesetting, not a marketing card. */
@@ -703,6 +720,9 @@ html[data-shortlist] .cd-nav-shortlist { display: inline; }
     padding-top: 14px;
     border-top: 1px solid var(--rule);
   }
+  /* Share and + Add to shortlist stack at one width, a clean left edge and
+     right edge (the header is too narrow on phones to set them side by side). */
+  .cd-school-header__aside .cd-btn { inline-size: 11.5rem; justify-content: center; }
   .cd-school-header__count { justify-content: flex-start; }
 }
 
@@ -2603,11 +2623,23 @@ html[data-shortlist] .cd-nav-shortlist { display: inline; }
 .match-pin:hover { border-color: var(--forest); color: var(--forest-ink); }
 .match-pin[aria-pressed="true"] { background: var(--forest); border-color: var(--forest); color: var(--paper); font-weight: 600; }
 .match-pin[aria-pressed="true"]:hover { background: var(--forest-ink); border-color: var(--forest-ink); color: var(--paper); }
+/* The list is full: dimmed but still readable (it explains itself on click). */
+.match-pin[aria-disabled="true"],
+.match-pin[aria-disabled="true"]:hover { border-color: var(--rule); color: var(--ink-3); cursor: not-allowed; }
+.match-full-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
 .match-shortlist-link {
   margin: 12px 0 0;
   font-size: 11.5px;
   letter-spacing: 0.04em;
+  line-height: 18px;
+  min-block-size: 18px;
 }
+/* No saved list (first frame) and none after hydration: no empty gap. */
+html:not([data-shortlist]) .match-shortlist-link:empty { display: none; }
 .match-shortlist-link a { color: var(--forest-ink); }
 .match-browse-note {
   margin: 12px 0 0;
@@ -3269,14 +3301,21 @@ html[data-shortlist] .cd-nav-shortlist { display: inline; }
   border-color: var(--paper);
   color: var(--ink-a);
 }
+/* Unpinned hover: a faint paper wash, clearly not the solid paper of Shortlisted. */
+.school-record .cd-school-header .cd-shortlist-pin__btn.cd-btn--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--paper) 18%, var(--ink-a));
+  color: var(--paper);
+  border-color: var(--paper);
+}
 .school-record .cd-school-header .cd-shortlist-pin__btn[aria-disabled="true"],
 .school-record .cd-school-header .cd-shortlist-pin__btn[aria-disabled="true"]:hover {
   background: transparent;
-  color: color-mix(in srgb, var(--paper) 60%, var(--ink-a));
+  color: color-mix(in srgb, var(--paper) 78%, var(--ink-a));
   border-color: color-mix(in srgb, var(--paper) 35%, var(--ink-a));
 }
-.school-record .cd-school-header .cd-shortlist-pin__note {
-  color: color-mix(in srgb, var(--paper) 88%, var(--ink-a));
+.school-record .cd-school-header .cd-shortlist-pin__added { color: var(--paper); }
+.school-record .cd-school-header .cd-shortlist-pin__year {
+  color: color-mix(in srgb, var(--paper) 80%, var(--ink-a));
 }
 .school-record .cd-school-header h2,
 .school-record .cd-school-header .cd-archive-lead__heading,

@@ -13,6 +13,7 @@ import {
 } from "@/lib/discovery-analytics";
 import {
   SHORTLIST_VIEW_PATH,
+  BROWSE_VIEW_ATTR,
   clearShortlist,
   getShortlistSnapshot,
   mergeShortlistKeys,
@@ -62,7 +63,7 @@ import { QuickAdd } from "./QuickAdd";
 import { RecipeBar, type RecipePill } from "./RecipeBar";
 import { ResultCard } from "./ResultCard";
 import { DEFAULT_SORT_DIR, ResultsTable, type SortDir } from "./ResultsTable";
-import { SharedListBanner } from "./SharedListBanner";
+import { AdoptedStatus, SharedListBanner } from "./SharedListBanner";
 import { ShortlistBriefing, type BriefingEntry } from "./ShortlistBriefing";
 import { ShortlistTray } from "./ShortlistTray";
 import { StarterPresets } from "./StarterPresets";
@@ -130,6 +131,14 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
   const stored = useShortlist();
   const [shared, setShared] = useState<string[] | null>(null);
   const pins: readonly string[] = shared ?? stored;
+  // After a shared list is adopted: one visible line saying what changed, with
+  // Undo (restore the saved list and return to the shared view) when it
+  // changed a list the family already had.
+  const [adopted, setAdopted] = useState<{ text: string; undo: { saved: string[]; shared: string[] } | null } | null>(null);
+  const briefingHeadingRef = useRef<HTMLHeadingElement>(null);
+  // Set when a banner action removes the focused button: focus the briefing
+  // heading once the new view has rendered (WCAG 2.4.3).
+  const [focusHeading, setFocusHeading] = useState(false);
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   // Personal notes: in-tab memory only (never stored, never in the URL, never
   // sent). Held here so going back to Discovery to pin one more school keeps them.
@@ -162,6 +171,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     const search = window.location.search;
     const linked = normalizeShortlistKeys(readSchoolsFromSearch(search));
     const saved = readShortlist();
+    setAdopted(null);
     if (linked.length) {
       setShared(sameShortlistSet(linked, saved) ? null : linked);
       setMode("briefing");
@@ -411,6 +421,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
   function backToDiscovery() {
     window.history.pushState(null, "", "/browse");
     setShared(null);
+    setAdopted(null);
     setMode("discover");
     setCoreWanted(true);
     window.scrollTo({ top: 0 });
@@ -430,17 +441,33 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       if (url.origin !== window.location.origin || url.pathname !== "/browse" || url.hash) return;
       const toView = url.search === "?view=shortlist";
       if (url.search && !toView) return;
-      // Plain /browse while Discover shows (and no shared view) is already right.
-      if (!toView && mode === "discover") return;
+      // Already showing what the link asks for: plain /browse on Discover, or
+      // Shortlist (N) on your own briefing. Prevent the router's no-op push so
+      // History gets no duplicate entry; the link's own click handlers
+      // (analytics) still run.
+      const already = toView ? mode === "briefing" && shared === null : mode === "discover";
+      if (!toView && already) return;
       e.preventDefault();
-      e.stopPropagation();
+      if (already) return;
+      // No stopPropagation: Next's <Link> skips navigation when the event is
+      // defaultPrevented, and the nav's onClick analytics must still fire.
       window.history.pushState(null, "", toView ? SHORTLIST_VIEW_PATH : "/browse");
       applyUrl();
       window.scrollTo({ top: 0 });
     };
     window.addEventListener("click", onClick, true);
     return () => window.removeEventListener("click", onClick, true);
-  }, [mode, applyUrl]);
+  }, [mode, shared, applyUrl]);
+
+  // Your own briefing is the nav's "Shortlist (N)" page: mark it on <html> so
+  // the header underlines Shortlist, not Browse. Cleared on Discover, on a
+  // shared view and when /browse unmounts.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (mode === "briefing" && shared === null) root.setAttribute(BROWSE_VIEW_ATTR, "shortlist");
+    else root.removeAttribute(BROWSE_VIEW_ATTR);
+    return () => root.removeAttribute(BROWSE_VIEW_ATTR);
+  }, [mode, shared]);
 
   // Your briefing emptied from another tab or page: return to Discover.
   useEffect(() => {
@@ -478,7 +505,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
   // those without a Quadfile page (which the comparison below can't show).
   function onBriefingRemove(key: string, label: string) {
     const next = pins.filter((k) => k !== key);
-    setPinNotice(`Removed ${label}. ${next.length} on your shortlist.`);
+    setPinNotice(`Removed ${label}. ${next.length} on ${shared !== null ? "this list" : "your shortlist"}.`);
     if (shared === null) trackDiscovery("shortlist_pin", shortlistPinPayload("browse", "unpin", next.length));
     // The last removal returns to Discovery: focus the quick-add box there,
     // as unpinning the last school from the bar does.
@@ -490,7 +517,8 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
   // briefing; "Open my shortlist" leaves the shared view.
   function adoptShared(action: "merge" | "replace" | "save") {
     if (shared === null) return;
-    const before = shared.length;
+    const prior = readShortlist();
+    const sharedCopy = [...shared];
     let saved: string[];
     let dropped = 0;
     if (action === "merge") {
@@ -503,13 +531,30 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     trackDiscovery("shortlist_shared_view", sharedViewPayload(action));
     setShared(null);
     window.history.replaceState(null, "", SHORTLIST_VIEW_PATH);
-    setPinNotice(
-      dropped
-        ? `Saved. Your shortlist has ${saved.length} schools; ${dropped} didn’t fit under the ${MAX_PINS}-school limit.`
-        : action === "merge"
-          ? `Added these schools. Your shortlist has ${saved.length}.`
-          : `Saved ${before} ${before === 1 ? "school" : "schools"} as your shortlist.`,
-    );
+    const s = (n: number) => `${n} ${n === 1 ? "school" : "schools"}`;
+    const overflow = dropped ? ` ${dropped} didn’t fit under the ${MAX_PINS}-school limit.` : "";
+    const text =
+      action === "merge"
+        ? `Added to your shortlist (now ${s(saved.length)}).${overflow}`
+        : prior.length
+          ? `Replaced your ${prior.length} saved ${prior.length === 1 ? "school" : "schools"} with these ${saved.length}.`
+          : `Saved ${s(saved.length)} as your shortlist.`;
+    setAdopted({ text, undo: prior.length ? { saved: prior, shared: sharedCopy } : null });
+    setPinNotice(text);
+    setFocusHeading(true);
+  }
+
+  // Undo an adoption: the saved list goes back as it was, and the shared list
+  // is on screen again with its banner.
+  function undoAdopt() {
+    const undo = adopted?.undo;
+    if (!undo) return;
+    writeShortlist(undo.saved);
+    setShared(undo.shared);
+    setAdopted(null);
+    window.history.replaceState(null, "", briefingPath(undo.shared));
+    setPinNotice(`Undone. Your saved shortlist is back to ${undo.saved.length} ${undo.saved.length === 1 ? "school" : "schools"}.`);
+    setFocusHeading(true);
   }
 
   function openSaved() {
@@ -518,7 +563,17 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     window.history.pushState(null, "", shortlistHref(savedCount));
     applyUrl();
     window.scrollTo({ top: 0 });
+    // One saved school opens Discover (a briefing needs two): focus the
+    // quick-add box there; otherwise the briefing heading.
+    if (savedCount < 2) setFocusQuickAdd(true);
+    else setFocusHeading(true);
   }
+
+  useEffect(() => {
+    if (!focusHeading || mode !== "briefing") return;
+    setFocusHeading(false);
+    briefingHeadingRef.current?.focus({ preventScroll: true });
+  }, [focusHeading, mode, shared, adopted]);
 
   // Reorder from the briefing table: pins, the URL (replaceState), the
   // comparison's #1 anchor, the CSV and the prompt all follow `pins`.
@@ -553,6 +608,8 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
           onRemove={onBriefingRemove}
           onMove={onBriefingMove}
           onChecklistChange={setChecklist}
+          isShared={shared !== null}
+          headingRef={briefingHeadingRef}
           banner={
             shared !== null ? (
               <SharedListBanner
@@ -562,6 +619,8 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
                 onSave={() => adoptShared("save")}
                 onOpenSaved={openSaved}
               />
+            ) : adopted ? (
+              <AdoptedStatus text={adopted.text} onUndo={adopted.undo ? undoAdopt : undefined} />
             ) : null
           }
           onClearDevice={shared === null ? clearDevice : undefined}
@@ -836,7 +895,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
 
       <p className="dsc-privacy">
         <strong>Your priorities, groups and notes stay in this tab.</strong> Your shortlist (just the school names) is saved in
-        this browser so it follows you across pages: Quadfile never receives it, and you can clear it anytime. We load one
+        this browser so it follows you across pages: Quadfile doesn’t store it, and you can clear it anytime. We load one
         public file of college data and do all the ordering in your browser, so we never learn which priorities or groups you
         pick. Opening a school page or a shared shortlist link is an
         ordinary page visit, and opening the Shortlist Briefing asks Quadfile for those schools’ Common Data Set reports. If you

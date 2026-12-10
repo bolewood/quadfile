@@ -46,12 +46,15 @@ export function SchoolListItem({
   school,
   brandColors,
   pinned = false,
+  full = false,
   onTogglePin,
 }: {
   school: RankedMatchSchool;
   brandColors?: string[] | null;
   /** On the browser-local shortlist (which stores the slug only, never scores or fit labels). */
   pinned?: boolean;
+  /** The shortlist is at its cap and this school isn't on it: the button is aria-disabled. */
+  full?: boolean;
   onTogglePin?: () => void;
 }) {
   const caveats = school.result.caveats
@@ -117,6 +120,7 @@ export function SchoolListItem({
             type="button"
             className="match-pin"
             aria-pressed={pinned}
+            aria-disabled={full || undefined}
             data-testid="match-pin"
             onClick={onTogglePin}
           >

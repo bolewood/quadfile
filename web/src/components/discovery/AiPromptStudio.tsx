@@ -64,8 +64,13 @@ export const AiPromptStudio = forwardRef<
     onChecklistChange: (next: ChecklistItem[]) => void;
     notes: string;
     onNotesChange: (notes: string) => void;
+    /** A shared link is on screen: "this list", not "your shortlist". */
+    isShared?: boolean;
   }
->(function AiPromptStudio({ id, open, schools, weights, checklist, onChecklistChange, notes, onNotesChange }, headingRef) {
+>(function AiPromptStudio(
+  { id, open, schools, weights, checklist, onChecklistChange, notes, onNotesChange, isShared = false },
+  headingRef,
+) {
   const [style, setStyle] = useState<PromptStyle>("deck");
   // The family's income range carries over only when it is actually ordering
   // the list (Lower net price on); otherwise charts use the all-aided average.
@@ -115,8 +120,9 @@ export const AiPromptStudio = forwardRef<
         AI Prompt Studio
       </h2>
       <p className="dsc-hint dsc-ai__lede">
-        Choose what you want back. We build a prompt with your shortlist’s verified figures, in your order, that you paste into
-        your own AI assistant. It is put together in this tab and nothing is sent to Quadfile.
+        Choose what you want back. We build a prompt with{" "}
+        {isShared ? "this list’s verified figures, in the list’s order," : "your shortlist’s verified figures, in your order,"} that
+        you paste into your own AI assistant. It is put together in this tab and nothing is sent to Quadfile.
       </p>
 
       <fieldset className="dsc-fieldset dsc-ai__step">

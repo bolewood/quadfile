@@ -1,6 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type FocusEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type FocusEvent,
+} from "react";
 import { REPO_URL } from "@/lib/repo";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -11,11 +20,28 @@ import { dataQualityLaunched } from "@/lib/data-quality";
 import { trackEvent } from "@/lib/analytics";
 import { PRIMARY_NAV_LINKS, isActive, secondaryNavLinks } from "@/lib/nav-links";
 import { trackShortlistOpen } from "@/lib/shortlist-analytics";
-import { SHORTLIST_HTML_ATTR, getShortlistSnapshot, shortlistHref } from "@/lib/shortlist-storage";
+import { BROWSE_VIEW_ATTR, SHORTLIST_HTML_ATTR, getShortlistSnapshot, shortlistHref } from "@/lib/shortlist-storage";
 import { useShortlist } from "@/lib/use-shortlist";
 
 /** Click counts per nav link; the href is the only property. */
 const navClicked = (href: string) => trackEvent("nav_link_clicked", { href });
+
+const navLinkStyle = (active: boolean): CSSProperties => ({
+  textDecoration: "none",
+  color: active ? "var(--ink)" : "var(--ink-3)",
+  paddingBottom: 2,
+  borderBottom: active ? "1px solid var(--ink)" : "1px solid transparent",
+});
+
+// <html data-browse-view="shortlist"> is set by /browse while your own
+// Shortlist Briefing is on screen. Server and hydration render: not set.
+function subscribeBrowseView(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: [BROWSE_VIEW_ATTR] });
+  return () => observer.disconnect();
+}
+const browseViewSnapshot = () => document.documentElement.getAttribute(BROWSE_VIEW_ATTR);
+const browseViewServerSnapshot = () => null;
 
 export function Nav() {
   const pathname = usePathname();
@@ -29,6 +55,8 @@ export function Nav() {
   useEffect(() => {
     document.documentElement.toggleAttribute(SHORTLIST_HTML_ATTR, getShortlistSnapshot().length > 0);
   }, [shortlistCount]);
+  const browseView = useSyncExternalStore(subscribeBrowseView, browseViewSnapshot, browseViewServerSnapshot);
+  const onOwnBriefing = pathname === "/browse" && browseView === "shortlist";
   const secondaryLinks = secondaryNavLinks(dataQualityLaunched());
   const secondaryActive = secondaryLinks.some((l) => isActive(pathname, l.href, l.alsoActiveOn));
 
@@ -149,20 +177,15 @@ export function Nav() {
           {/* No header button: the catalog keeps its global ⌘K / Ctrl+K shortcut. */}
           <CmdKCatalog />
           {PRIMARY_NAV_LINKS.map((l) => {
-            const active = isActive(pathname, l.href, l.alsoActiveOn);
+            // Your own Shortlist Briefing lives at /browse but is the
+            // Shortlist (N) page: Browse steps back there.
+            const active = isActive(pathname, l.href, l.alsoActiveOn) && !onOwnBriefing;
             return (
               <Link
                 key={l.href}
                 href={l.href}
                 aria-current={active ? "page" : undefined}
-                style={{
-                  textDecoration: "none",
-                  color: active ? "var(--ink)" : "var(--ink-3)",
-                  paddingBottom: 2,
-                  borderBottom: active
-                    ? "1px solid var(--ink)"
-                    : "1px solid transparent",
-                }}
+                style={navLinkStyle(active)}
                 className="nav-link"
                 onClick={() => navClicked(l.href)}
               >
@@ -177,13 +200,12 @@ export function Nav() {
             href={shortlistHref(shortlistCount)}
             className="nav-link cd-nav-shortlist"
             data-testid="nav-shortlist"
-            style={{
-              textDecoration: "none",
-              color: "var(--ink-3)",
-              paddingBottom: 2,
-              borderBottom: "1px solid transparent",
+            aria-current={onOwnBriefing ? "page" : undefined}
+            style={navLinkStyle(onOwnBriefing)}
+            onClick={() => {
+              trackShortlistOpen("nav", shortlistCount);
+              navClicked(shortlistHref(shortlistCount));
             }}
-            onClick={() => trackShortlistOpen("nav", shortlistCount)}
           >
             Shortlist{" "}
             <span className="nums cd-nav-shortlist__n">{shortlistCount > 0 ? `(${shortlistCount})` : ""}</span>

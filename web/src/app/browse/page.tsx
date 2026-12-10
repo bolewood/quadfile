@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { DiscoveryStudio } from "@/components/discovery/DiscoveryStudio";
 import type { ConceptInfo, DiscoveryManifest } from "@/lib/discovery-types";
 import { fetchBrandColorIndex } from "@/lib/queries";
+import { SHORTLIST_HTML_ATTR } from "@/lib/shortlist-storage";
 // Imported, not read with fs: public/ is not traced into the server function,
 // so a runtime file read could fail on the hourly ISR re-render.
 import manifestJson from "../../../public/data/discovery/v1/manifest.json";
@@ -26,10 +27,11 @@ const DATA_BASE = "/data/discovery/v1";
 // goes in <head>, where React tolerates injected nodes. A briefing link is a
 // non-empty `?schools=`, or `?view=shortlist` when this browser has a saved
 // shortlist (with none saved, that view falls back to Discovery, so the hero
-// stays). The storage check is a cheap pre-test; DiscoveryStudio validates.
-// The key is SHORTLIST_STORAGE_KEY (a test pins it); inlined because this
-// server page must not import the client hook's module.
-const DEEP_LINK_SCRIPT = `(function(){var q=location.search,h=/[?&]schools=[^&]/.test(q);if(!h&&/[?&]view=shortlist(&|$)/.test(q)){try{var d=JSON.parse(localStorage.getItem("quadfile.shortlist.v1")||"null");h=!!(d&&d.keys&&d.keys.length)}catch(e){}}if(h){var s=document.createElement("style");s.id="dsc-deeplink-style";s.textContent=".dsc-studio{display:none}.dsc-deeplink-msg{display:block}";document.head.appendChild(s)}})()`;
+// stays). "Has a saved shortlist" is the root layout's pre-paint verdict
+// (<html data-shortlist>, from SHORTLIST_PREPAINT_SCRIPT, which runs first in
+// <head>), so an expired or malformed entry is judged the same way in both
+// places. DiscoveryStudio validates after hydration.
+const DEEP_LINK_SCRIPT = `(function(){var q=location.search,h=/[?&]schools=[^&]/.test(q);if(!h&&/[?&]view=shortlist(&|$)/.test(q))h=document.documentElement.hasAttribute(${JSON.stringify(SHORTLIST_HTML_ATTR)});if(h){var s=document.createElement("style");s.id="dsc-deeplink-style";s.textContent=".dsc-studio{display:none}.dsc-deeplink-msg{display:block}";document.head.appendChild(s)}})()`;
 
 export default async function BrowsePage() {
   const manifest = manifestJson as unknown as DiscoveryManifest;

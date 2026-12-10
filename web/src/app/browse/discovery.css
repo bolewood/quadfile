@@ -725,6 +725,8 @@
 .dsc-back:hover { color: var(--forest-ink); }
 .dsc-briefing__head { margin: 18px 0 20px; max-width: 760px; }
 .dsc-briefing__title { margin: 8px 0 0; font-weight: 400; font-size: clamp(32px, 4.5vw, 50px); line-height: 1.05; letter-spacing: -0.02em; }
+/* Focus lands here after a shared-list banner action: a ring for keyboard focus only. */
+.dsc-briefing__title:focus:not(:focus-visible) { outline: none; }
 .dsc-briefing__deck { margin: 12px 0 0; font-family: var(--serif); font-style: italic; font-size: 17px; line-height: 1.5; color: var(--ink-2); }
 .dsc-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .dsc-actions__status { margin: 0; font-size: 13.5px; color: var(--forest-ink); min-block-size: 1.2em; }

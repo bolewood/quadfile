@@ -23,14 +23,23 @@ export const SHORTLIST_VIEW_PATH = "/browse?view=shortlist";
 /** Set on <html> before first paint when a saved shortlist exists, so the header reserves "Shortlist (N)". */
 export const SHORTLIST_HTML_ATTR = "data-shortlist";
 
+/** Set on <html> by /browse while your own Shortlist Briefing shows: the nav marks Shortlist (N) current. */
+export const BROWSE_VIEW_ATTR = "data-browse-view";
+
+/** CSS custom property holding the pre-paint count text, e.g. "(2)". */
+export const SHORTLIST_COUNT_VAR = "--shortlist-n";
+
 /**
  * Runs in <head> before first paint. The header always renders its Shortlist
  * link, hidden unless <html> carries data-shortlist, so a returning visitor's
  * header has its final shape from the first frame (on phones the link moves
- * the nav links to their own row). The hook re-syncs the attribute after
- * hydration, which also covers anything this cheap check gets wrong.
+ * the nav links to their own row). It also sets --shortlist-n ("(2)"), which
+ * the empty count span shows until hydration fills in the same text, so the
+ * count needs no reserved box. /browse reads the attribute too, to decide
+ * whether ?view=shortlist hides Discover before paint. The hook re-syncs the
+ * attribute after hydration, which also covers anything this check gets wrong.
  */
-export const SHORTLIST_PREPAINT_SCRIPT = `try{var d=JSON.parse(localStorage.getItem(${JSON.stringify(SHORTLIST_STORAGE_KEY)})||"null");if(d&&d.v===1&&d.keys&&d.keys.length&&Date.now()-Date.parse(d.updatedAt)<=${SHORTLIST_MAX_AGE_DAYS}*864e5)document.documentElement.setAttribute(${JSON.stringify(SHORTLIST_HTML_ATTR)},"")}catch(e){}`;
+export const SHORTLIST_PREPAINT_SCRIPT = `try{var d=JSON.parse(localStorage.getItem(${JSON.stringify(SHORTLIST_STORAGE_KEY)})||"null"),r=document.documentElement;if(d&&d.v===1&&Array.isArray(d.keys)&&d.keys.length&&Date.now()-Date.parse(d.updatedAt)<=${SHORTLIST_MAX_AGE_DAYS}*864e5){r.setAttribute(${JSON.stringify(SHORTLIST_HTML_ATTR)},"");r.style.setProperty(${JSON.stringify(SHORTLIST_COUNT_VAR)},'"('+Math.min(d.keys.length,${MAX_PINS})+')"')}}catch(e){}`;
 
 /** The server snapshot, and every empty read: one stable reference. */
 export const EMPTY_KEYS: readonly string[] = Object.freeze([]);

@@ -466,7 +466,7 @@ test("Back (popstate) from a deep-link briefing loads Discovery before any idle 
     w.cancelIdleCallback = () => {};
   });
   await page.goto("/browse?schools=unc,umich");
-  await expect(page.getByRole("heading", { level: 1, name: /Your shortlist/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /side by side/ })).toBeVisible();
   await page.evaluate(() => {
     history.replaceState(null, "", "/browse");
     history.pushState(null, "", "/browse?schools=unc,umich");

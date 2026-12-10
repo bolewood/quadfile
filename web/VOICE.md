@@ -137,7 +137,10 @@ door.
 - **Primary nav:** Browse (`/browse`) / Match (`/match`) / a conditional
   **Shortlist (N)** once a school is saved in this browser / More. Shortlist
   (1) opens Browse with the school in the tray; two or more open the
-  Shortlist Briefing.
+  Shortlist Briefing. On your own briefing, Shortlist (N) is the current
+  page, not Browse.
+- **Homepage hero:** "Browse schools" (`/browse`) and "All schools A–Z"
+  (`/schools`), so the buttons use the nav's names.
 - **More menu:** API, Early Index, Archive status, Recipes, About, GitHub.
   API stays one click from every page (for researchers, and for families
   pointing LLMs at a public endpoint). Do not put Pipeline in More.
@@ -149,7 +152,15 @@ door.
   Discovery** in headings and titles, **Shortlist Briefing** in comparison
   mode. Never "Browser" or "Compare" as its name.
 - **Shortlist buttons:** "+ Add to shortlist" / "✓ Shortlisted" (school
-  pages and Browse), "+ Shortlist" / "✓ Shortlisted" (Match rows).
+  pages and Browse), "+ Shortlist" / "✓ Shortlisted" (Match rows). Under
+  the school-page button, one link that only changes its words: "Compare
+  with other schools →", "Your shortlist (N) →", "Added · Your shortlist
+  (N) →" after a click, "Shortlist full (25) →".
+- **Shared lists:** a `?schools=` link that isn't your saved list is "A
+  shared list, side by side", in "the list's order". Its banner offers "Add
+  these to my shortlist", "Replace my N with these" (with Undo after) and
+  "Open my shortlist (N)". Never say Quadfile "never receives" the list:
+  it isn't stored, but opening a briefing requests those schools' reports.
 
 ---
 
