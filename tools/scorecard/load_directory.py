@@ -48,6 +48,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
+from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 
@@ -107,6 +108,83 @@ NUMERIC_COLS = {"latitude", "longitude"}
 
 BOOL_COLS = {"currently_operating", "main_campus"}
 
+# Consumer email providers occasionally pasted into IPEDS/Scorecard INSTURL.
+# Stripping userinfo from these would turn a contact email into "gmail.com"
+# rather than the school's website, so drop the URL instead.
+CONSUMER_EMAIL_DOMAINS = frozenset(
+    {
+        "aol.com",
+        "att.net",
+        "comcast.net",
+        "gmail.com",
+        "hotmail.com",
+        "icloud.com",
+        "live.com",
+        "me.com",
+        "msn.com",
+        "outlook.com",
+        "proton.me",
+        "protonmail.com",
+        "sbcglobal.net",
+        "verizon.net",
+        "yahoo.com",
+    }
+)
+_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+
+def sanitize_website_url(value: Any) -> Optional[str]:
+    """Sanitize a Scorecard INSTURL before storing in institution_directory.
+
+    - Rejects non-http(s) schemes (javascript:, mailto:, data:, etc.) and
+      control characters.
+    - Strips any URL userinfo (user[:pass]@) before the host so institutional
+      contact logins pasted into IPEDS are never published.
+    - Drops userinfo URLs whose host is a consumer webmail provider instead of
+      turning an email address into https://gmail.com/.
+    - Preserves already-clean URLs verbatim to avoid noisy directory diffs.
+    """
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw or raw in {"NULL", "PrivacySuppressed"}:
+        return None
+    if any(ord(ch) < 32 for ch in raw):
+        return None
+
+    has_scheme = bool(_SCHEME_RE.match(raw))
+    if has_scheme:
+        if not raw.lower().startswith(("http://", "https://")):
+            return None
+        parse_target = raw
+    else:
+        parse_target = f"https://{raw}"
+
+    try:
+        parts = urlsplit(parse_target)
+        port = parts.port
+    except ValueError:
+        return None
+
+    if parts.scheme.lower() not in ("http", "https"):
+        return None
+    hostname = parts.hostname
+    if not hostname or "." not in hostname:
+        return None
+
+    if "@" not in parts.netloc:
+        return raw
+
+    bare_host = hostname.lower().removeprefix("www.")
+    if bare_host in CONSUMER_EMAIL_DOMAINS:
+        return None
+
+    host_str = f"[{hostname}]" if ":" in hostname else hostname
+    netloc = f"{host_str}:{port}" if port is not None else host_str
+    if has_scheme:
+        return urlunsplit((parts.scheme.lower(), netloc, parts.path, parts.query, parts.fragment))
+    return urlunsplit(("", netloc, parts.path, parts.query, parts.fragment)).lstrip("/")
+
 
 # In-scope filter, per PRD 015 "MVP Scope Decision". Fail conditions
 # return the exclusion_reason that ends up persisted on the row.
@@ -151,6 +229,8 @@ def _coerce(value: Any, col: str) -> Any:
             return bool(int(float(value)))
         except (TypeError, ValueError):
             return None
+    if col == "website_url":
+        return sanitize_website_url(value)
     return value
 
 

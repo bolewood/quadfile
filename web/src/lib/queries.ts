@@ -11,6 +11,7 @@ import {
 import { unstable_cache } from "next/cache";
 import { supabase } from "./supabase";
 import { clientInfoHeaders } from "./client-info";
+import { sanitizeWebsiteUrl } from "./safe-website-url";
 import type {
   ManifestRow,
   ArtifactRow,
@@ -340,7 +341,10 @@ async function fetchCoverageRowsForStaticBuild(): Promise<InstitutionCoverage[]>
         const body = await response.text();
         throw new Error(`HTTP ${response.status}: ${body.slice(0, 200)}`);
       }
-      const page = (await response.json()) as InstitutionCoverage[];
+      const page = ((await response.json()) as InstitutionCoverage[]).map((row) => ({
+        ...row,
+        website_url: sanitizeWebsiteUrl(row.website_url),
+      }));
       out.push(...page);
       if (page.length < PAGE_SIZE) break;
     } catch (error) {
@@ -909,7 +913,8 @@ export const fetchInstitutionCoverage = cache(
         ({ data, error } = await queryCoverage());
       }
       throwIfPostgrestError(error, "Failed to fetch institution coverage");
-      return (data as InstitutionCoverage | null) ?? null;
+      const row = (data as InstitutionCoverage | null) ?? null;
+      return row ? { ...row, website_url: sanitizeWebsiteUrl(row.website_url) } : null;
     });
   },
 );
@@ -928,7 +933,10 @@ export const fetchInstitutionCoverageByIpedsId = cache(
       .eq("ipeds_id", ipedsId)
       .limit(5);
     throwIfPostgrestError(error, "Failed to fetch institution coverage by IPEDS id");
-    return (data as InstitutionCoverage[] | null) ?? [];
+    return ((data as InstitutionCoverage[] | null) ?? []).map((row) => ({
+      ...row,
+      website_url: sanitizeWebsiteUrl(row.website_url),
+    }));
   },
 );
 
@@ -1087,7 +1095,10 @@ export const fetchCoverageRows = cache(async function fetchCoverageRows(): Promi
     if (error) {
       throw new Error(`Failed to fetch coverage rows: ${error.message}`);
     }
-    const page = (data as InstitutionCoverage[]) ?? [];
+    const page = ((data as InstitutionCoverage[]) ?? []).map((row) => ({
+      ...row,
+      website_url: sanitizeWebsiteUrl(row.website_url),
+    }));
     out.push(...page);
     if (page.length < PAGE) break;
   }

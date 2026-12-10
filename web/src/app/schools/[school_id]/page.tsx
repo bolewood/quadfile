@@ -63,6 +63,7 @@ import { schemaFallbackNoteFromArtifact } from "@/lib/schema-fallback";
 import { ShareButton } from "@/components/ShareButton";
 import { ShortlistPinControl } from "@/components/ShortlistPinControl";
 import { combinedFilingNote, notIncludedLead } from "@/lib/campus-filings";
+import { toExternalWebsiteLink } from "@/lib/safe-website-url";
 import type { ArtifactNotes, ManifestRow, InstitutionCoverage } from "@/lib/types";
 import { SITE_NAME, SITE_ORIGIN } from "@/lib/site";
 
@@ -827,23 +828,25 @@ async function DirectoryOnlySchoolPage({
               )
             : lead}
         </p>
-        {coverage.website_url && (
-          <p
-            className="mono"
-            style={{ marginTop: 20, fontSize: 12, color: "var(--ink-3)" }}
-          >
-            School website:{" "}
-            <a
-              href={coverage.website_url.startsWith("http")
-                ? coverage.website_url
-                : `https://${coverage.website_url}`}
-              target="_blank"
-              rel="noopener noreferrer"
+        {(() => {
+          const website = toExternalWebsiteLink(coverage.website_url);
+          if (!website) return null;
+          return (
+            <p
+              className="mono"
+              style={{ marginTop: 20, fontSize: 12, color: "var(--ink-3)" }}
             >
-              {coverage.website_url.replace(/^https?:\/\//, "")}
-            </a>
-          </p>
-        )}
+              School website:{" "}
+              <a
+                href={website.href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {website.label}
+              </a>
+            </p>
+          );
+        })()}
         {coverage.can_submit_source && (
           <SubmissionForm
             compact
