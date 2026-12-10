@@ -1,6 +1,6 @@
 {
   "name": "@quadfile/mcp-server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Stdio MCP server for Quadfile's U.S. college Common Data Set facts, comparisons and source documents. Read-only, no API key.",
   "mcpName": "org.quadfile/quadfile",
   "keywords": [

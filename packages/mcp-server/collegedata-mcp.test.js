@@ -486,11 +486,13 @@ describe("collegedata MCP identity", () => {
   });
 
   it("sends the new and the old client headers with the same values", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
     const [{ headers }] = await requestsSeen((origin) => ({ QUADFILE_API_BASE: origin }));
     assert.equal(headers["x-quadfile-client"], "mcp");
     assert.equal(headers["x-collegedata-client"], "mcp");
-    assert.equal(headers["x-quadfile-client-version"], "0.2.0");
-    assert.equal(headers["x-collegedata-client-version"], "0.2.0");
+    assert.equal(headers["x-quadfile-client-version"], pkg.version);
+    assert.equal(headers["x-collegedata-client-version"], pkg.version);
     assert.equal(headers["x-quadfile-mcp-tool"], "search_schools");
     assert.equal(headers["x-collegedata-mcp-tool"], "search_schools");
   });
