@@ -21,9 +21,10 @@ The attribution layer covers the friendly Next.js API routes:
 - `/api/schools/:school_id/sources`
 - `/api/facts/:school_id`
 - `/api/compare`
+- `/api/shortlist/positioning-bands` (route kind `positioning_bands`; logs `school_count` only, never the school list)
 - `/api/fields`
 - `/api/snapshots`
-- `/api/mcp` (the hosted MCP endpoint; recorded as `client_family = 'mcp'`, `client_name = 'mcp-http'`, with the tool name in `client_tool`)
+- `/api/mcp` (the hosted MCP endpoint; recorded as `client_family = 'mcp'`, `client_name = 'mcp-http'`, with the tool name in `client_tool`, or `unknown_tool`/`other_method`; `compare_schools` and `get_positioning_bands` also log `school_count`, capped at 25)
 
 Raw PostgREST requests to `https://api.quadfile.org/rest/v1` and Supabase
 Storage requests bypass the Vercel app. PRD 032 covers them separately from

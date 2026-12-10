@@ -87,6 +87,80 @@ export async function fetchBrowserFactsRows(schoolIds: readonly string[]): Promi
   return { rows, failed: false };
 }
 
+/** CDS C12: average high-school GPA of enrolled first-years, and the share who submitted one. */
+export type C12Row = { avgHsGpa: number | null; hsGpaSubmitRate: number | null };
+
+export const C12_FIELD_IDS = ["C.1201", "C.1202"] as const;
+/**
+ * cds_fields is keyed (document_id, schema_version, field_id), so a document
+ * re-extracted under a newer schema holds one row per version. Four versions
+ * per field is far more than any document has; a read that still fills the
+ * limit is reported as failed rather than silently cut short.
+ */
+const C12_ROWS_PER_DOCUMENT = C12_FIELD_IDS.length * 4;
+
+function numberOrNull(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Same reading as queries.ts fetchAvgGpaBySchoolId: C.1202 may be stored as 0-1 or 0-100. */
+function rateOrNull(value: unknown): number | null {
+  const parsed = numberOrNull(value);
+  if (parsed == null) return null;
+  return parsed > 1 ? parsed / 100 : parsed;
+}
+
+/**
+ * C12 GPA for a set of CDS documents in one bounded query, keyed by
+ * document_id (the same filing the SAT/ACT bands come from). The newest
+ * schema version wins per field. Only get_positioning_bands calls it.
+ */
+export async function fetchC12AvgGpaRows(documentIds: readonly string[]): Promise<BatchResult<C12Row>> {
+  const rows = new Map<string, C12Row>();
+  const ids = Array.from(new Set(documentIds.filter(Boolean)));
+  if (ids.length === 0) return { rows, failed: false };
+  const limit = ids.length * C12_ROWS_PER_DOCUMENT;
+  try {
+    const { data, error } = await db()
+      .from("cds_fields")
+      .select("document_id, field_id, schema_version, value_num, value_text")
+      .in("document_id", ids)
+      .in("field_id", [...C12_FIELD_IDS])
+      .order("document_id", { ascending: true })
+      .order("schema_version", { ascending: false })
+      .limit(limit)
+      .abortSignal(AbortSignal.timeout(BATCH_TIMEOUT_MS));
+    if (error) {
+      console.warn(`fetchC12AvgGpaRows: ${error.message}`);
+      return { rows, failed: true };
+    }
+    const list = (data ?? []) as Array<Record<string, unknown>>;
+    if (list.length >= limit) {
+      console.warn(`fetchC12AvgGpaRows: read hit its ${limit}-row limit`);
+      return { rows, failed: true };
+    }
+    const seen = new Set<string>();
+    for (const row of list) {
+      const documentId = typeof row.document_id === "string" ? row.document_id : null;
+      if (!documentId) continue;
+      const key = `${documentId}:${String(row.field_id)}`;
+      if (seen.has(key)) continue; // newest schema_version arrives first
+      seen.add(key);
+      const current = rows.get(documentId) ?? { avgHsGpa: null, hsGpaSubmitRate: null };
+      const raw = row.value_num ?? row.value_text;
+      if (row.field_id === "C.1201") current.avgHsGpa = numberOrNull(raw);
+      if (row.field_id === "C.1202") current.hsGpaSubmitRate = rateOrNull(raw);
+      rows.set(documentId, current);
+    }
+    return { rows, failed: false };
+  } catch (error) {
+    console.warn(`fetchC12AvgGpaRows: ${String(error)}`);
+    return { rows, failed: true };
+  }
+}
+
 /** One merit profile row per school (school_merit_profile_cache is unique on school_id). */
 export async function fetchMeritFactsRows(schoolIds: readonly string[]): Promise<BatchResult<MeritRow>> {
   const rows = new Map<string, MeritRow>();

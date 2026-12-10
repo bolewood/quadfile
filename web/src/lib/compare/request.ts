@@ -188,13 +188,14 @@ export function parseMcpFields(value: unknown): string[] | undefined {
   const fail = () => {
     throw new CompareRequestError(
       "invalid_fields",
-      "fields must be a comma-separated string or an array of field-key strings.",
+      "fields must be a comma-separated string or an array of field-key strings, one key per element.",
     );
   };
   let items: string[];
   if (typeof value === "string") items = value.split(",");
   else if (Array.isArray(value)) {
-    if (!value.every((item) => typeof item === "string" && item.trim() !== "")) fail();
+    // One key per element: "a,b" inside an array is a malformed request, not two keys (stdio agrees).
+    if (!value.every((item) => typeof item === "string" && item.trim() !== "" && !item.includes(","))) fail();
     items = value as string[];
   } else return fail();
   const fields = items.map((item) => item.trim()).filter(Boolean);

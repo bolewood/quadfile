@@ -1,5 +1,32 @@
 {
  "_note": "Recorded from production PostgREST for PRD 046's neutral 15-school benchmark set. Public data only.",
+ "_c12_note": "c12_rows: cds_fields C.1201 (average high-school GPA) and C.1202 (share submitting) for every document in browser_rows, recorded 2026-12-10 for get_positioning_bands. Kept as stored, zeros and parse errors included.",
+ "c12_rows": [
+  {"document_id": "0fcb362d-e07a-4690-b30a-387167bb1c6a", "school_id": "uva", "field_id": "C.1202", "schema_version": "2024-25", "value_num": 0.8147, "value_text": "81.47", "value_status": "reported"},
+  {"document_id": "46fe7517-7733-4102-aceb-0faa8ae72f42", "school_id": "georgia-tech", "field_id": "C.1201", "schema_version": "2024-25", "value_num": 4.14, "value_text": "4.14", "value_status": "reported"},
+  {"document_id": "46fe7517-7733-4102-aceb-0faa8ae72f42", "school_id": "georgia-tech", "field_id": "C.1202", "schema_version": "2024-25", "value_num": 0.943, "value_text": "94.30", "value_status": "reported"},
+  {"document_id": "5d262e0c-6d68-46b4-94a2-67de77259e92", "school_id": "williams-college", "field_id": "C.1201", "schema_version": "2024-25", "value_num": 0.0, "value_text": "0.00", "value_status": "reported"},
+  {"document_id": "5d262e0c-6d68-46b4-94a2-67de77259e92", "school_id": "williams-college", "field_id": "C.1202", "schema_version": "2024-25", "value_num": 0.75, "value_text": "75.0", "value_status": "reported"},
+  {"document_id": "833ae9f2-f815-47a4-a6d9-0776e45d34a4", "school_id": "washington-university-in-st-louis", "field_id": "C.1201", "schema_version": "2024-25", "value_num": 4.19, "value_text": "4.19", "value_status": "reported"},
+  {"document_id": "833ae9f2-f815-47a4-a6d9-0776e45d34a4", "school_id": "washington-university-in-st-louis", "field_id": "C.1202", "schema_version": "2024-25", "value_num": 0.9, "value_text": "90", "value_status": "reported"},
+  {"document_id": "99de4308-8be2-4a7c-909f-b611dcd6973d", "school_id": "cornell", "field_id": "C.1201", "schema_version": "2025-26", "value_num": null, "value_text": "-", "value_status": "parse_error"},
+  {"document_id": "99de4308-8be2-4a7c-909f-b611dcd6973d", "school_id": "cornell", "field_id": "C.1202", "schema_version": "2025-26", "value_num": null, "value_text": "-", "value_status": "parse_error"},
+  {"document_id": "9d28b4a1-6012-465e-a461-fc4d440ef562", "school_id": "university-of-illinois-urbana-champaign", "field_id": "C.1201", "schema_version": "2024-25", "value_num": 0, "value_text": "0", "value_status": "reported"},
+  {"document_id": "9d28b4a1-6012-465e-a461-fc4d440ef562", "school_id": "university-of-illinois-urbana-champaign", "field_id": "C.1202", "schema_version": "2024-25", "value_num": 0, "value_text": "0", "value_status": "reported"},
+  {"document_id": "aec19237-dc58-427c-b914-0f6d0a7b4f48", "school_id": "spelman-college", "field_id": "C.1201", "schema_version": "2024-25", "value_num": 3.94, "value_text": "3.94", "value_status": "reported"},
+  {"document_id": "aec19237-dc58-427c-b914-0f6d0a7b4f48", "school_id": "spelman-college", "field_id": "C.1202", "schema_version": "2024-25", "value_num": 0.98, "value_text": "98", "value_status": "reported"},
+  {"document_id": "afafadc6-324d-464e-9542-f34a35b7764b", "school_id": "georgia-tech", "field_id": "C.1201", "schema_version": "2025-26", "value_num": 4.17, "value_text": "4.17", "value_status": "reported"},
+  {"document_id": "afafadc6-324d-464e-9542-f34a35b7764b", "school_id": "georgia-tech", "field_id": "C.1202", "schema_version": "2025-26", "value_num": 0.9531, "value_text": "95.31", "value_status": "reported"},
+  {"document_id": "bf33d9fa-fb19-4f95-a423-c0580664ce17", "school_id": "howard-university", "field_id": "C.1201", "schema_version": "2024-25", "value_num": 3.75, "value_text": "3.75", "value_status": "reported"},
+  {"document_id": "bf33d9fa-fb19-4f95-a423-c0580664ce17", "school_id": "howard-university", "field_id": "C.1202", "schema_version": "2024-25", "value_num": 1, "value_text": "100", "value_status": "reported"},
+  {"document_id": "cd69182e-4fe3-4944-a0c4-e3c15646fd73", "school_id": "spelman-college", "field_id": "C.1201", "schema_version": "2025-26", "value_num": 3.96, "value_text": "3.96", "value_status": "reported"},
+  {"document_id": "cd69182e-4fe3-4944-a0c4-e3c15646fd73", "school_id": "spelman-college", "field_id": "C.1202", "schema_version": "2025-26", "value_num": 0.99, "value_text": "99", "value_status": "reported"},
+  {"document_id": "e8c931f0-6e1e-4f18-ba7d-7441c0bdbd68", "school_id": "boston-university", "field_id": "C.1201", "schema_version": "2025-26", "value_num": 3.86, "value_text": "3.86", "value_status": "reported"},
+  {"document_id": "e8c931f0-6e1e-4f18-ba7d-7441c0bdbd68", "school_id": "boston-university", "field_id": "C.1202", "schema_version": "2025-26", "value_num": 0.14, "value_text": "14", "value_status": "reported"},
+  {"document_id": "e9a086e3-410b-419a-8c8d-66b965ac43cb", "school_id": "howard-university", "field_id": "C.1201", "schema_version": "2025-26", "value_num": 3.68, "value_text": "3.68", "value_status": "reported"},
+  {"document_id": "e9a086e3-410b-419a-8c8d-66b965ac43cb", "school_id": "howard-university", "field_id": "C.1202", "schema_version": "2025-26", "value_num": 1, "value_text": "100", "value_status": "reported"},
+  {"document_id": "ed6f2933-0896-4099-9b86-300179782f47", "school_id": "williams-college", "field_id": "C.1202", "schema_version": "2025-26", "value_num": 0.7425, "value_text": "74.25", "value_status": "reported"}
+ ],
  "browser_rows": [
   {
    "acceptance_rate": 0.421894,

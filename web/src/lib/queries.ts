@@ -2046,7 +2046,11 @@ export const fetchScorecardByIpedsIds = cache(async function fetchScorecardByIpe
   const { data, error } = await supabase
     .from("scorecard_summary")
     .select("*")
-    .in("ipeds_id", unique);
+    .in("ipeds_id", unique)
+    // One row per ipeds_id; bounded like the other batched compare reads.
+    .limit(unique.length)
+    .abortSignal(AbortSignal.timeout(8_000));
+  // Throws, never returns an empty Map: callers turn a failure into warnings + no-store.
   if (error) throw new Error(`fetchScorecardByIpedsIds: ${error.message}`);
   for (const row of data ?? []) {
     if (row.ipeds_id) out.set(row.ipeds_id, row);

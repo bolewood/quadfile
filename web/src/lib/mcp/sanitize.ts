@@ -82,7 +82,10 @@ export function sanitizeUrl(value: string | null | undefined): string | null {
   if (!stripped) return null;
   try {
     const url = new URL(stripped);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    // user:pass@host is either a leaked credential or a spoof ("trusted.edu@evil.example").
+    if (url.username || url.password) return null;
+    return url.href;
   } catch {
     return null;
   }
@@ -99,6 +102,7 @@ const MAX_CITABLE_URL_LENGTH = 1024;
 export function citableUrl(value: string | null | undefined): string | null {
   const url = sanitizeUrl(value);
   if (!url || url.length > MAX_CITABLE_URL_LENGTH) return null;
-  const host = new URL(url).hostname;
+  // "boxcloud.com." (a fully-qualified trailing dot) is the same host.
+  const host = new URL(url).hostname.replace(/\.$/, "");
   return host === "boxcloud.com" || host.endsWith(".boxcloud.com") ? null : url;
 }

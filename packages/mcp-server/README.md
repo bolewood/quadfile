@@ -41,16 +41,29 @@ and use `"command": "quadfile-mcp"` with no `args`. The package also installs
 `collegedata-mcp`, an alias kept from before the rename. It is deprecated and
 may be removed in a later release; use `quadfile-mcp`.
 
-`QUADFILE_API_BASE` is optional and defaults to `https://www.quadfile.org`.
+`QUADFILE_BASE_URL` is optional and defaults to `https://www.quadfile.org`.
 Point it at `http://localhost:3000` when developing the friendly API locally.
+`QUADFILE_API_BASE`, `COLLEGEDATA_BASE_URL` and `COLLEGEDATA_API_BASE` still
+work, in that order after `QUADFILE_BASE_URL`.
 
-Tools (same five as the hosted endpoint, [`web/src/lib/mcp/tools.ts`](https://github.com/bolewood/quadfile/blob/main/web/src/lib/mcp/tools.ts)):
+On `initialize` and `tools/list` the server asks the hosted `POST /api/mcp`
+for the current instructions and tool list (3-second timeout, once per
+process), so new compare views and field keys reach you without a package
+update. If the site cannot be reached, times out, or answers with anything
+unexpected, it uses the copy bundled in this package instead, silently. A
+hosted tool this package cannot run yet is left out of the list, and a new
+tool argument needs a package update before it is passed through.
+
+Tools (the same six as the hosted endpoint, defined in [`web/src/lib/mcp/manifest.ts`](https://github.com/bolewood/quadfile/blob/main/web/src/lib/mcp/manifest.ts)):
 
 - `search_schools` (`query`, optional `limit`)
 - `get_school_facts` (`school_id`, optional `categories`)
-- `compare_schools` (`school_ids`, optional `categories`, `fields`)
+- `compare_schools` (`school_ids`, optional `view`, `categories`, `fields`, `compact`)
 - `get_source_documents` (`school_id`)
 - `get_field_dictionary` (optional `category`)
+- `get_positioning_bands` (`school_ids` only): published SAT/ACT bands,
+  average GPA, admit rates, caveats and the `/match` rules. It never takes a
+  student's scores or GPA; apply the rules on your side.
 
 The `finance` category (endowment values and spending) is available through `get_school_facts` and `get_field_dictionary`, not `compare_schools`.
 

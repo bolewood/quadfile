@@ -1,4 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/mcp/protocol", () => ({
+  isNotification: (message: { id?: unknown; method?: unknown }) => message.id == null && typeof message.method === "string",
+  handleMcpMessage: async (message: { id?: unknown }) => ({
+    kind: "response",
+    status: 200,
+    body: { jsonrpc: "2.0", id: message.id ?? null, result: {} },
+  }),
+}));
+
 import {
   buildApiUsageEvent,
   clientFamily,
@@ -132,10 +142,125 @@ describe("api usage attribution", () => {
     expect(userAgentFamily("python-requests/2.32")).toBe("python");
   });
 
+  it("records positioning-bands as a coarse event: a count, never the shortlist", () => {
+    const request = new Request(
+      "https://www.quadfile.org/api/shortlist/positioning-bands?schools=mit,yale,howard-university&cd_client=mcp&cd_tool=get_positioning_bands",
+      { headers: { "x-vercel-ip-country": "US" } },
+    );
+    const event = buildApiUsageEvent(request);
+    expect(event).toMatchObject({
+      route_kind: "positioning_bands",
+      client_family: "mcp",
+      client_tool: "get_positioning_bands",
+      country: "US",
+      school_id: null,
+      school_count: 3,
+    });
+    const text = JSON.stringify(event);
+    for (const id of ["mit", "yale", "howard-university"]) expect(text).not.toContain(id);
+  });
+
+  it("never logs the compare school list or view text outside the allowlisted fields", () => {
+    const request = new Request(
+      "https://www.quadfile.org/api/compare?schools=mit,yale&view=admissions&fields=acceptance_rate&compact=true",
+    );
+    const event = buildApiUsageEvent(request);
+    expect(Object.keys(event).sort()).toEqual(
+      [
+        "client_family",
+        "client_name",
+        "client_tool",
+        "client_version",
+        "country",
+        "http_method",
+        "referer_host",
+        "request_source",
+        "route_kind",
+        "route_path",
+        "school_count",
+        "school_id",
+        "user_agent_family",
+      ].sort(),
+    );
+    expect(event.route_path).toBe("/api/compare");
+    expect(event.school_count).toBe(2);
+    expect(JSON.stringify(event)).not.toMatch(/mit|yale|acceptance_rate/);
+  });
+
   it("normalizes public API route kinds", () => {
+    expect(routeKindFromPath("/api/shortlist/positioning-bands")).toBe("positioning_bands");
     expect(routeKindFromPath("/api/schools/search")).toBe("schools_search");
     expect(routeKindFromPath("/api/mcp")).toBe("mcp");
     expect(routeKindFromPath("/api/schools/mit/sources")).toBe("school_sources");
     expect(routeKindFromPath("/api/facts/mit")).toBe("legacy_school_facts");
+  });
+});
+
+describe("MCP usage events stay coarse", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("logs the tool name and country only: no school ids, arguments or body", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.example.invalid");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-key");
+    const posted: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+        posted.push(String(init?.body ?? ""));
+        return new Response(null, { status: 201 });
+      }),
+    );
+    const { POST } = await import("@/app/api/mcp/route");
+    const body = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "get_positioning_bands", arguments: { school_ids: ["mit", "howard-university"] } },
+    });
+    const response = await POST(
+      new Request("https://www.quadfile.org/api/mcp", {
+        method: "POST",
+        body,
+        headers: { "content-type": "application/json", "x-vercel-ip-country": "US" },
+      }),
+    );
+    expect(response.status).toBe(200);
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    const event = JSON.parse(posted[0]);
+    expect(event).toMatchObject({
+      route_kind: "mcp",
+      client_family: "mcp",
+      client_tool: "get_positioning_bands",
+      country: "US",
+      school_id: null,
+      school_count: 2,
+    });
+    expect(posted[0]).not.toMatch(/howard|"mit"|school_ids|arguments/);
+  });
+
+  it("logs a fixed marker, not the caller's text, for an unknown tool", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.example.invalid");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-key");
+    const posted: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+        posted.push(String(init?.body ?? ""));
+        return new Response(null, { status: 201 });
+      }),
+    );
+    const { POST } = await import("@/app/api/mcp/route");
+    await POST(
+      new Request("https://www.quadfile.org/api/mcp", {
+        method: "POST",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "my sat is 1420" } }),
+      }),
+    );
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    expect(JSON.parse(posted[0]).client_tool).toBe("unknown_tool");
+    expect(posted[0]).not.toContain("1420");
   });
 });

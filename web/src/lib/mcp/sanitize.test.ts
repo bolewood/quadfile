@@ -99,4 +99,23 @@ describe("citableUrl", () => {
     expect(citableUrl("https://utexas.app.box.com/s/abc123")).toBe("https://utexas.app.box.com/s/abc123");
     expect(citableUrl("https://notboxcloud.com/x")).toBe("https://notboxcloud.com/x");
   });
+
+  it("treats a trailing DNS dot as the same host", () => {
+    expect(citableUrl("https://public.boxcloud.com./d/1/b1!abc/download")).toBeNull();
+    expect(citableUrl("https://boxcloud.com./x")).toBeNull();
+    expect(citableUrl("https://ir.example.edu./cds.pdf")).toBe("https://ir.example.edu./cds.pdf");
+  });
+
+  it("drops links with embedded credentials", () => {
+    expect(citableUrl("https://user:secret@ir.example.edu/cds.pdf")).toBeNull();
+  });
+});
+
+describe("sanitizeUrl credentials", () => {
+  it("rejects user:pass@ and user@ URLs, which leak secrets or spoof the host", () => {
+    expect(sanitizeUrl("https://user:secret@ir.example.edu/cds.pdf")).toBeNull();
+    expect(sanitizeUrl("https://trusted.edu@evil.example/cds.pdf")).toBeNull();
+    expect(sanitizeUrl("https://:pw@ir.example.edu/")).toBeNull();
+    expect(sanitizeUrl("https://ir.example.edu/path@x")).toBe("https://ir.example.edu/path@x");
+  });
 });

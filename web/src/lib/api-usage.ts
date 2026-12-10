@@ -128,8 +128,11 @@ function schoolIdFromPath(parts: string[]): string | null {
   return null;
 }
 
+/** Routes that take a ?schools= shortlist: only its length is logged, never the ids. */
+const SHORTLIST_ROUTE_KINDS = new Set(["compare", "positioning_bands"]);
+
 function schoolCount(url: URL, routeKind: string): number | null {
-  if (routeKind !== "compare") return null;
+  if (!SHORTLIST_ROUTE_KINDS.has(routeKind)) return null;
   return (
     url.searchParams
       .get("schools")
@@ -146,6 +149,7 @@ export function routeKindFromPath(pathname: string): string {
   if (parts[0] === "api" && parts[1] === "schools" && parts[3] === "sources") return "school_sources";
   if (parts[0] === "api" && parts[1] === "facts" && parts[2]) return "legacy_school_facts";
   if (pathname === "/api/compare") return "compare";
+  if (pathname === "/api/shortlist/positioning-bands") return "positioning_bands";
   if (pathname === "/api/fields") return "fields";
   if (pathname === "/api/snapshots") return "snapshots";
   if (pathname === "/api/mcp") return "mcp";

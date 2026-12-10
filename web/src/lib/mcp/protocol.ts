@@ -92,8 +92,9 @@ export async function handleMcpMessage(message: JsonRpcMessage): Promise<McpHand
   if (method === "tools/call") {
     const name = typeof params.name === "string" ? params.name : "";
     if (!(MCP_TOOL_NAMES as readonly string[]).includes(name)) {
+      // The name is caller input: never echo it.
       return result(id, {
-        content: [{ type: "text", text: `Unknown tool: ${name}` }],
+        content: [{ type: "text", text: "Unknown tool. Call tools/list for the available tools." }],
         isError: true,
       });
     }
@@ -101,19 +102,27 @@ export async function handleMcpMessage(message: JsonRpcMessage): Promise<McpHand
       const { callMcpTool } = await import("./call-tool");
       const payload = await callMcpTool(name, params.arguments ?? {});
       return result(id, {
-        // Compact compare payloads are sized for tokens: no indentation.
-        content: [{ type: "text", text: JSON.stringify(payload, null, (payload as { format?: unknown } | null)?.format === "compact" ? undefined : 2) }],
+        // Payloads with a format (compact compare, positioning bands) are sized for tokens: no indentation.
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(payload, null, typeof (payload as { format?: unknown } | null)?.format === "string" ? undefined : 2),
+          },
+        ],
       });
     } catch (caught) {
-      const messageText = caught instanceof Error ? caught.message : String(caught);
+      // McpToolError messages are written for the caller; anything else may
+      // carry internal detail (a database error), so it stays in the log.
+      const isToolError = caught instanceof Error && caught.name === "McpToolError";
+      if (!isToolError) console.warn(`mcp tools/call failed: ${caught instanceof Error ? caught.name : "error"}`);
       return result(id, {
-        content: [{ type: "text", text: messageText }],
+        content: [{ type: "text", text: isToolError ? (caught as Error).message : "The tool failed. Retry shortly." }],
         isError: true,
       });
     }
   }
 
-  return error(id, `Method not found: ${method ?? "unknown"}`, -32601);
+  return error(id, "Method not found", -32601);
 }
 
 export function isNotification(message: JsonRpcMessage): boolean {

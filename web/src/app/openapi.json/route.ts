@@ -1,12 +1,24 @@
 import { NextResponse } from "next/server";
 import { DATA_ATTRIBUTION, DATA_LICENSE, DATA_LICENSE_NAME } from "@/lib/data-license";
-import { COMPARE_VIEW_NAMES } from "@/lib/compare/request";
+import { COMPARE_CATEGORIES, COMPARE_VIEWS, FACT_CATEGORIES, MCP_TOOL_NAMES } from "@/lib/mcp/manifest";
 import { selectableFactKeys } from "@/lib/public-data";
+import { POSITIONING_WORDING } from "@/lib/shortlist/positioning-bands";
 import { SITE_NAME, SITE_ORIGIN } from "@/lib/site";
 
 export const revalidate = 3600;
 
-const FACT_CATEGORIES = "identity, admissions, enrollment, cost, aid, finance, outcomes, academics, community, sources";
+// Views, categories and tool names come from the MCP manifest (lib/mcp/manifest.ts).
+const COMPARE_VIEW_NAMES = COMPARE_VIEWS.map((view) => view.name);
+const VIEW_DESCRIPTION = COMPARE_VIEWS.map((view) => `${view.name}: ${view.description}`).join("; ");
+const SCORE_BAND_SCHEMA = {
+  type: "object",
+  properties: {
+    p25: { type: ["number", "null"] },
+    p50: { type: ["number", "null"] },
+    p75: { type: ["number", "null"] },
+    submit_rate: { type: ["number", "null"], description: "Share of enrolled first-years who submitted this test (0-1)." },
+  },
+};
 const CLIENT_HEADER = {
   name: "X-Quadfile-Client",
   in: "header",
@@ -32,8 +44,6 @@ const REDIRECT_RESPONSE = {
     "308 redirect to the same endpoint under the canonical school_id, when the requested slug is an alias. Follow redirects.",
   headers: { Location: { schema: { type: "string" } } },
 };
-
-const COMPARE_CATEGORIES = "identity, admissions, enrollment, cost, aid, outcomes, academics, community, sources";
 
 export async function GET() {
   const factKeys = selectableFactKeys();
@@ -163,7 +173,7 @@ export async function GET() {
                 in: "query",
                 required: false,
                 schema: { type: "string", enum: [...COMPARE_VIEW_NAMES] },
-                description: "A column preset. Cannot be combined with categories or fields (error: view_conflict).",
+                description: `A column preset (${VIEW_DESCRIPTION}). Cannot be combined with categories or fields (error: view_conflict).`,
               },
               {
                 name: "compact",
@@ -256,6 +266,109 @@ export async function GET() {
             },
           },
         },
+        "/api/shortlist/positioning-bands": {
+          get: {
+            summary: "Published academic bands and positioning rules for a shortlist",
+            description: `Zero-PII: takes school ids only and never a student's scores or GPA; any score-, test- or GPA-shaped parameter is refused (error: student_data_not_accepted). Apply the returned rules to a student's scores on your side. ${POSITIONING_WORDING.c9_scores} ${POSITIONING_WORDING.not_a_probability}`,
+            parameters: [
+              CLIENT_HEADER,
+              {
+                name: "schools",
+                in: "query",
+                required: true,
+                schema: { type: "string" },
+                description:
+                  "Comma-separated canonical school IDs. At most 25 are read; extras are ignored. Aliases resolve (requested_id is echoed); unknown ids get found: false and did_you_mean. No other parameter is accepted.",
+              },
+            ],
+            responses: {
+              "200": {
+                description:
+                  "Bands per school. Cache-Control is public for an hour unless warnings is present, then no-store.",
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      required: ["format", "wording", "rules", "schools"],
+                      properties: {
+                        format: { type: "string", enum: ["positioning_bands"] },
+                        wording: {
+                          type: "object",
+                          description: "Copy to quote verbatim.",
+                          additionalProperties: { type: "string" },
+                        },
+                        rules: {
+                          type: "object",
+                          description: "The deterministic /match thresholds (academic fit, admissions outlook, sub-15% suppression, low submit rate, stale CDS).",
+                          additionalProperties: true,
+                        },
+                        warnings: {
+                          type: "array",
+                          items: { type: "string" },
+                          description: "Present only when a batch read failed or timed out: missing values may not be real gaps.",
+                        },
+                        schools: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            required: ["school_id", "found"],
+                            properties: {
+                              school_id: { type: "string" },
+                              requested_id: { type: "string" },
+                              found: { type: "boolean" },
+                              error: { type: "string", enum: ["invalid_school_id"] },
+                              did_you_mean: { type: "array", items: { type: "object" } },
+                              school_name: { type: ["string", "null"] },
+                              cds_year: { type: ["string", "null"] },
+                              sat: SCORE_BAND_SCHEMA,
+                              act: SCORE_BAND_SCHEMA,
+                              avg_hs_gpa: { type: ["number", "null"], description: "CDS C12 average high-school GPA of enrolled first-years." },
+                              hs_gpa_submit_rate: { type: ["number", "null"] },
+                              acceptance_rate: { type: ["number", "null"] },
+                              test_policy_signal: { type: ["string", "null"] },
+                              early_plan_code: { type: ["string", "null"] },
+                              early_index: { type: ["number", "null"] },
+                              flags: {
+                                type: "object",
+                                description: "Values withheld for a reason: not_tracked, suppressed or low_confidence_extract. A bare null means no public value.",
+                                additionalProperties: { type: "string", enum: ["not_tracked", "suppressed", "low_confidence_extract"] },
+                              },
+                              caveats: { type: "array", items: { type: "string" } },
+                              source_ref: { type: ["string", "null"], description: "<school_id>:cds:<year>, a key into source_refs." },
+                            },
+                          },
+                        },
+                        unknown_school_ids: { type: "array", items: { type: "string" } },
+                        source_layers: {
+                          type: "object",
+                          description:
+                            "cds: the source name and the mirror-link template; {school_id} and {vintage} come from the source_ref key.",
+                          additionalProperties: { type: "object", additionalProperties: { type: "string" } },
+                        },
+                        source_refs: {
+                          type: "object",
+                          description:
+                            "Keyed <school_id>:cds:<year>: url is the school's own file; archive_url appears only when it differs from the layer template.",
+                          additionalProperties: {
+                            type: "object",
+                            properties: {
+                              url: { type: ["string", "null"] },
+                              archive_url: { type: ["string", "null"] },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              "400": {
+                description: "missing_schools, unknown_parameter or student_data_not_accepted (always no-store)",
+                ...ERROR_RESPONSE,
+              },
+            },
+          },
+        },
         "/api/facts/{school_id}": {
           get: {
             summary: "Flat quick-citation facts for one school (deprecated)",
@@ -300,7 +413,7 @@ export async function GET() {
           post: {
             summary: "MCP Streamable HTTP endpoint",
             description:
-              `JSON-RPC MCP server. Paste ${SITE_ORIGIN}/api/mcp as a Claude custom connector. No API key.`,
+              `JSON-RPC MCP server. Paste ${SITE_ORIGIN}/api/mcp as a Claude custom connector. No API key. Tools: ${MCP_TOOL_NAMES.join(", ")}.`,
             requestBody: {
               required: true,
               content: {

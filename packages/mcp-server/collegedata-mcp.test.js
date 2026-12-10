@@ -9,10 +9,17 @@ import { fileURLToPath } from "node:url";
 const root = dirname(fileURLToPath(import.meta.url));
 const script = join(root, "bin", "collegedata-mcp.js");
 
-function startServer(env = { COLLEGEDATA_API_BASE: "https://www.quadfile.org" }) {
+// By default the hosted manifest proxy points at a closed local port, so
+// tests see the bundled fallback and never depend on production.
+const OFFLINE = { QUADFILE_BASE_URL: "http://127.0.0.1:9", QUADFILE_MCP_MANIFEST_TIMEOUT_MS: "500" };
+
+function startServer(env = OFFLINE) {
   const base = { ...process.env };
+  delete base.QUADFILE_BASE_URL;
   delete base.QUADFILE_API_BASE;
+  delete base.COLLEGEDATA_BASE_URL;
   delete base.COLLEGEDATA_API_BASE;
+  delete base.QUADFILE_MCP_MANIFEST_TIMEOUT_MS;
   const proc = spawn("node", [script], {
     stdio: ["pipe", "pipe", "pipe"],
     env: { ...base, ...env },
@@ -94,10 +101,193 @@ describe("collegedata MCP stdio", () => {
         "compare_schools",
         "get_source_documents",
         "get_field_dictionary",
+        "get_positioning_bands",
       ]);
     } finally {
       await server.close();
     }
+  });
+});
+
+// PRD 046 §7: initialize and tools/list come from the hosted POST /api/mcp,
+// cached for the process; any failure falls back to the bundled copy silently.
+const HOSTED_INSTRUCTIONS = "Hosted instructions from /api/mcp.";
+const HOSTED_TOOL = {
+  name: "search_schools",
+  description: "Hosted search description.",
+  annotations: { title: "Search schools", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  inputSchema: { type: "object", properties: { query: { type: "string", description: "q" } }, required: ["query"] },
+};
+const FUTURE_TOOL = { ...HOSTED_TOOL, name: "evaluate_lens", description: "Not in this package yet." };
+
+/** Starts a stub hosted site, runs initialize then tools/list twice, and returns what each side saw. */
+async function handshakeAgainst(handler, extraEnv = {}) {
+  const posts = [];
+  const http = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+    req.on("end", () => {
+      posts.push({ url: req.url, method: req.method, body: body ? JSON.parse(body) : null });
+      handler(req, res, body ? JSON.parse(body) : null);
+    });
+  });
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const origin = `http://127.0.0.1:${http.address().port}`;
+  const server = startServer({ QUADFILE_BASE_URL: origin, QUADFILE_MCP_MANIFEST_TIMEOUT_MS: "400", ...extraEnv });
+  try {
+    server.send({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
+    const init = await server.readJson(3000);
+    server.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const list = await server.readJson(3000);
+    server.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    const again = await server.readJson(3000);
+    return { init: init.result, tools: list.result.tools, again: again.result.tools, posts, stderr: server.getStderr() };
+  } finally {
+    await server.close();
+    http.closeAllConnections?.();
+    http.close();
+  }
+}
+
+function hostedOk(_req, res, body) {
+  res.setHeader("content-type", "application/json");
+  const result =
+    body?.method === "initialize"
+      ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "quadfile", version: "9.9.9" }, instructions: HOSTED_INSTRUCTIONS }
+      : { tools: [HOSTED_TOOL, FUTURE_TOOL] };
+  res.end(JSON.stringify({ jsonrpc: "2.0", id: body?.id ?? null, result }));
+}
+
+describe("quadfile MCP hosted manifest proxy", () => {
+  it("serves initialize instructions and tools/list from POST /api/mcp, once per process", async () => {
+    const seen = await handshakeAgainst(hostedOk);
+    assert.equal(seen.init.instructions, HOSTED_INSTRUCTIONS);
+    assert.equal(seen.init.serverInfo.name, "quadfile");
+    // A hosted tool this package cannot execute is hidden.
+    assert.deepEqual(seen.tools, [HOSTED_TOOL]);
+    assert.deepEqual(seen.again, [HOSTED_TOOL]);
+    assert.deepEqual(
+      seen.posts.map((post) => [post.url, post.method, post.body.method]).sort(),
+      [
+        ["/api/mcp", "POST", "initialize"],
+        ["/api/mcp", "POST", "tools/list"],
+      ],
+    );
+  });
+
+  for (const [label, handler] of [
+    ["a non-200 answer", (_req, res) => {
+      res.statusCode = 503;
+      res.end("{}");
+    }],
+    ["invalid JSON", (_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end("not json");
+    }],
+    ["a JSON-RPC error", (_req, res, body) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: body?.id ?? null, error: { code: -32601, message: "Method not found" } }));
+    }],
+    ["tools without inputSchema", (_req, res, body) => {
+      res.setHeader("content-type", "application/json");
+      const result = body?.method === "initialize" ? { instructions: HOSTED_INSTRUCTIONS } : { tools: [{ name: "search_schools", description: "x" }] };
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: body?.id ?? null, result }));
+    }],
+    ["no instructions", (_req, res, body) => {
+      res.setHeader("content-type", "application/json");
+      const result = body?.method === "initialize" ? { instructions: "" } : { tools: [HOSTED_TOOL] };
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: body?.id ?? null, result }));
+    }],
+    ["a timeout", () => {
+      // Never answers; the 400 ms manifest timeout must fire.
+    }],
+  ]) {
+    it(`falls back to the bundled manifest on ${label}`, async () => {
+      const seen = await handshakeAgainst(handler);
+      assert.match(seen.init.instructions, /What Quadfile does NOT have/);
+      assert.notEqual(seen.init.instructions, HOSTED_INSTRUCTIONS);
+      assert.equal(seen.tools.length, 6);
+      assert.ok(seen.tools.some((tool) => tool.name === "get_positioning_bands"));
+      assert.deepEqual(seen.again, seen.tools);
+      assert.doesNotMatch(seen.stderr, /Error|fetch failed/i);
+    });
+  }
+
+  it("accepts a view the hosted manifest added, once tools/list has fetched it", async () => {
+    const hostedCompare = {
+      ...HOSTED_TOOL,
+      name: "compare_schools",
+      inputSchema: {
+        type: "object",
+        properties: { school_ids: { type: "array", items: { type: "string" }, description: "ids" }, view: { type: "string", enum: ["overview", "outcomes"], description: "v" } },
+        required: ["school_ids"],
+      },
+    };
+    const gets = [];
+    const http = createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        res.setHeader("content-type", "application/json");
+        if (req.method === "POST") {
+          const rpc = JSON.parse(body);
+          const result = rpc.method === "initialize" ? { instructions: HOSTED_INSTRUCTIONS } : { tools: [hostedCompare] };
+          res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+          return;
+        }
+        gets.push(req.url);
+        res.end(JSON.stringify({ format: "compact", rows: [] }));
+      });
+    });
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    const server = startServer({ QUADFILE_BASE_URL: `http://127.0.0.1:${http.address().port}`, QUADFILE_MCP_MANIFEST_TIMEOUT_MS: "400" });
+    try {
+      server.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const list = await server.readJson(3000);
+      assert.deepEqual(list.result.tools.map((tool) => tool.name), ["compare_schools"]);
+      server.send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "compare_schools", arguments: { school_ids: ["mit"], view: "outcomes" } } });
+      const reply = await server.readJson(3000);
+      assert.equal(reply.result.isError, undefined);
+      assert.equal(gets.length, 1);
+      assert.equal(new URL(gets[0], "http://local").searchParams.get("view"), "outcomes");
+    } finally {
+      await server.close();
+      http.closeAllConnections?.();
+      http.close();
+    }
+
+    // Without the hosted manifest the bundled list decides, and refuses it before any request.
+    const { seen, reply } = await callSeen((origin) => ({ QUADFILE_BASE_URL: origin }), {
+      name: "compare_schools",
+      arguments: { school_ids: ["mit"], view: "outcomes" },
+    });
+    assert.equal(seen.length, 0);
+    assert.equal(reply.result.isError, true);
+    assert.match(reply.result.content[0].text, /Unknown view/);
+  });
+
+  it("falls back when the hosted site is unreachable", async () => {
+    const server = startServer();
+    try {
+      server.send({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-03-26" } });
+      const init = await server.readJson(3000);
+      assert.match(init.result.instructions, /get_positioning_bands/);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("QUADFILE_BASE_URL wins over QUADFILE_API_BASE, and COLLEGEDATA_BASE_URL works alone", async () => {
+    const viaNew = await requestsSeen((origin) => ({ QUADFILE_BASE_URL: origin, QUADFILE_API_BASE: "http://127.0.0.1:1" }));
+    assert.equal(viaNew.length, 1);
+    const viaOld = await requestsSeen((origin) => ({ COLLEGEDATA_BASE_URL: origin }));
+    assert.equal(viaOld.length, 1);
   });
 });
 
@@ -193,6 +383,9 @@ describe("collegedata MCP compare_schools", () => {
   // Same rules as the hosted server: a tool result with isError, and no API read.
   for (const [label, args, message] of [
     ["an unknown view", { view: "rankings" }, /Unknown view/],
+    ["view: false", { view: false }, /Unknown view/],
+    ["view: 0", { view: 0 }, /Unknown view/],
+    ["an array field holding a comma", { fields: ["acceptance_rate,yield_rate"] }, /one key per element/],
     ["a string compact", { compact: "false" }, /compact must be a boolean/],
     ["a numeric compact", { compact: 0 }, /compact must be a boolean/],
     ["numeric fields", { fields: 7 }, /fields must be/],
@@ -209,6 +402,55 @@ describe("collegedata MCP compare_schools", () => {
       assert.match(reply.result.content[0].text, message);
     });
   }
+});
+
+// PRD 046 §6: get_positioning_bands forwards school ids only, with hosted's rules.
+describe("quadfile MCP get_positioning_bands", () => {
+  it("forwards school_ids to GET /api/shortlist/positioning-bands and returns the payload unindented", async () => {
+    const { seen, reply } = await callSeen((origin) => ({ QUADFILE_BASE_URL: origin }), {
+      name: "get_positioning_bands",
+      arguments: { school_ids: [" mit ", "yale"] },
+    });
+    assert.equal(seen.length, 1);
+    const url = new URL(seen[0].url, "http://local");
+    assert.equal(url.pathname, "/api/shortlist/positioning-bands");
+    assert.equal(url.searchParams.get("schools"), "mit,yale");
+    // Only the shortlist and the client markers travel: no score-shaped parameter.
+    assert.deepEqual([...url.searchParams.keys()].sort(), ["cd_client", "cd_client_version", "cd_tool", "schools"]);
+    assert.equal(seen[0].headers["x-quadfile-mcp-tool"], "get_positioning_bands");
+    assert.equal(reply.result.isError, undefined);
+  });
+
+  for (const [label, args, message] of [
+    ["a student SAT score", { school_ids: ["mit"], sat: 1420 }, /school_ids only/],
+    ["a student GPA", { school_ids: ["mit"], gpa: 3.9 }, /school_ids only/],
+    ["no school_ids", {}, /non-empty array/],
+    ["an empty array", { school_ids: [] }, /non-empty array/],
+    ["a comma-joined string", { school_ids: "mit,yale" }, /non-empty array/],
+    ["an element holding a comma", { school_ids: ["mit,yale"] }, /one id per element/],
+    ["a non-string element", { school_ids: ["mit", 7] }, /non-empty array/],
+  ]) {
+    it(`refuses ${label} before any request, with isError`, async () => {
+      const { seen, reply } = await callSeen((origin) => ({ QUADFILE_BASE_URL: origin }), {
+        name: "get_positioning_bands",
+        arguments: args,
+      });
+      assert.equal(seen.length, 0);
+      assert.equal(reply.result.isError, true);
+      assert.match(reply.result.content[0].text, message);
+      assert.doesNotMatch(reply.result.content[0].text, /1420|3\.9/);
+    });
+  }
+
+  it("never echoes an unknown tool name", async () => {
+    const { seen, reply } = await callSeen((origin) => ({ QUADFILE_BASE_URL: origin }), {
+      name: "my sat is 1420",
+      arguments: {},
+    });
+    assert.equal(seen.length, 0);
+    assert.equal(reply.result.isError, true);
+    assert.doesNotMatch(reply.result.content[0].text, /1420/);
+  });
 });
 
 // No spaces in the preload: NODE_OPTIONS splits on them. fetch is replaced by

@@ -12,7 +12,8 @@ export type PublicFactCategory =
   | "community"
   | "sources";
 
-const PUBLIC_FACT_CATEGORIES = new Set<PublicFactCategory>([
+/** In documentation order. The MCP manifest, OpenAPI and llms.txt list these. */
+export const PUBLIC_FACT_CATEGORY_NAMES: readonly PublicFactCategory[] = [
   "identity",
   "admissions",
   "enrollment",
@@ -23,19 +24,16 @@ const PUBLIC_FACT_CATEGORIES = new Set<PublicFactCategory>([
   "academics",
   "community",
   "sources",
-]);
+];
 
-const COMPARE_FACT_CATEGORIES = new Set<PublicFactCategory>([
-  "identity",
-  "admissions",
-  "enrollment",
-  "cost",
-  "aid",
-  "outcomes",
-  "academics",
-  "community",
-  "sources",
-]);
+/** Finance (endowment) is per-school only. */
+export const COMPARE_FACT_CATEGORY_NAMES: readonly PublicFactCategory[] = PUBLIC_FACT_CATEGORY_NAMES.filter(
+  (category) => category !== "finance",
+);
+
+const PUBLIC_FACT_CATEGORIES = new Set<PublicFactCategory>(PUBLIC_FACT_CATEGORY_NAMES);
+
+const COMPARE_FACT_CATEGORIES = new Set<PublicFactCategory>(COMPARE_FACT_CATEGORY_NAMES);
 
 export function parsePublicFactCategories(
   value: string | null,

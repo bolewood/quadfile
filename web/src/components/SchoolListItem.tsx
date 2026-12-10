@@ -21,6 +21,8 @@ function caveatLabel(caveat: Caveat): string {
   switch (caveat) {
     case "low_sat_submit_rate":
       return "low SAT submit rate";
+    case "low_act_submit_rate":
+      return "low ACT submit rate";
     case "student_not_submitting":
       return "no score entered";
     case "stale_cds":

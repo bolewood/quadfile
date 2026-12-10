@@ -34,6 +34,7 @@ export const nextConfig: NextConfig = {
     // by the CDN, not bundled, so list them for the routes that read them.
     "/api/compare": ["./public/data/discovery/v1/*.json"],
     "/api/mcp": ["./public/data/discovery/v1/*.json"],
+    "/api/shortlist/positioning-bands": ["./public/data/discovery/v1/*.json"],
     "/api/schools/[school_id]/facts": ["./public/data/discovery/v1/*.json"],
   },
   // Next traces the whole data-quality directory for any route that reads it, so /coverage would still carry the reports

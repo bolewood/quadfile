@@ -234,6 +234,17 @@ describe("targeted batching (25 schools)", () => {
     expect(healthy.headers.get("Cache-Control")).toMatch(/s-maxage=3600/);
   });
 
+  // fetchScorecardByIpedsIds throws on a PostgREST error (it never returns an
+  // empty Map), so a Scorecard failure alone must still trip warnings + no-store.
+  it("treats a Scorecard read failure alone as degraded over HTTP", async () => {
+    queryMocks.fetchScorecardByIpedsIds.mockRejectedValueOnce(new Error("fetchScorecardByIpedsIds: canceling statement"));
+    const response = await compareRoute(new Request("https://www.quadfile.org/api/compare?schools=mit,yale&view=cost_aid"));
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const body = await response.json();
+    expect(body.warnings).toEqual([BATCH_WARNINGS.scorecard]);
+    expect(JSON.stringify(body)).not.toContain("canceling");
+  });
+
   it("serves community_outcomes with zero uncached queries and no Scorecard read", async () => {
     await compareSchoolsCompact(TWENTY_FIVE, { view: "community_outcomes" });
     expect(uncachedCalls()).toEqual([]);
@@ -561,10 +572,9 @@ describe("compact provenance", () => {
       }
     }
     // source_refs never holds an empty entry that only restates its key.
+    // The key already carries the vintage and variant, so an entry exists only to add fields.
     for (const [ref, detail] of Object.entries(compact.source_refs)) {
-      const [, family, vintage, variant] = ref.split(":");
-      const layer = compact.source_layers[family as keyof typeof compact.source_layers];
-      expect(Object.keys(detail).length > 0 || vintage !== layer.vintage || variant !== undefined, ref).toBe(true);
+      expect([ref, Object.keys(detail).length > 0]).toEqual([ref, true]);
     }
     // Warning states sit on cells; only "derived" may be a column default.
     for (const column of compact.columns) expect([column.key, column.flag ?? "derived"]).toEqual([column.key, "derived"]);
@@ -654,6 +664,9 @@ describe("MCP and HTTP surfaces", () => {
   });
 
   it.each([
+    ["view: false", { view: false }, /Unknown view/],
+    ["view: 0", { view: 0 }, /Unknown view/],
+    ["an array field holding a comma", { fields: ["acceptance_rate,yield_rate"] }, /one key per element/],
     ["a string compact", { compact: "false" }, /compact must be a boolean/],
     ["a numeric compact", { compact: 0 }, /compact must be a boolean/],
     ["numeric fields", { fields: 7 }, /fields must be/],

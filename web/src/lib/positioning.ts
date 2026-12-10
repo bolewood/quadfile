@@ -54,7 +54,9 @@ export type Caveat =
   | "student_not_submitting"
   | "data_incomplete"
   | "no_admit_rate"
-  | "sub_15_admit_rate_suppression";
+  | "sub_15_admit_rate_suppression"
+  // Emitted only by the public positioning-bands API, never by scorePosition.
+  | "low_act_submit_rate";
 
 export type PositionResult = {
   satPercentile: number | null;
@@ -67,14 +69,35 @@ export type PositionResult = {
   positionalSentence: string;
 };
 
-const LOW_SUBMIT_RATE = 0.5;
-const STALE_CDS_YEAR_AGE = 3;
+/**
+ * Every threshold the positioning rules use, in one place. The public
+ * positioning-bands API publishes these values as its `rules`, so the
+ * numbers an agent applies are the numbers /match applies.
+ */
+/** Below this share of enrolled first-years submitting a test, its band is thin. */
+export const LOW_SUBMIT_RATE = 0.5;
+/** A CDS year that started more than this many years before today is stale. */
+export const STALE_CDS_YEAR_AGE = 3;
+/** Points past the 75th percentile that count as "above range". */
+export const ABOVE_RANGE_DELTA = { sat: 100, act: 2 } as const;
+/** Admit-rate cutoffs for the admissions outlook (and the tier). */
+export const OUTLOOK_ADMIT_RATE = { highReachBelow: 0.1, reachBelow: 0.25, possibleBelow: 0.5 } as const;
+/** Below this admit rate a mid-band (25th–75th) score yields no tier. */
+export const SUB_15_ADMIT_RATE = 0.15;
+/** Score bounds accepted as a real SAT or ACT composite. */
+export const SCORE_BOUNDS = { sat: [400, 1600], act: [1, 36] } as const;
+
+/** True when the CDS year (e.g. "2021-22") began more than STALE_CDS_YEAR_AGE years before `now`. */
+export function isStaleCdsYear(cdsYear: string | null | undefined, now: Date = new Date()): boolean {
+  const start = Number.parseInt((cdsYear ?? "").split("-")[0] ?? "", 10);
+  return Number.isFinite(start) && now.getFullYear() - start > STALE_CDS_YEAR_AGE;
+}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function hasMonotonicAnchors(
+export function hasMonotonicAnchors(
   p25: number | null,
   p50: number | null,
   p75: number | null,
@@ -134,12 +157,13 @@ export function classifyTier(
   const bestPct = Math.max(satPct ?? -1, actPct ?? -1);
   if (bestPct < 0 || acceptanceRate == null) return "unknown";
 
-  if (acceptanceRate < 0.1) return "long_shot";
-  if (bestPct < 25 && acceptanceRate < 0.25) return "long_shot";
+  const { highReachBelow, reachBelow, possibleBelow } = OUTLOOK_ADMIT_RATE;
+  if (acceptanceRate < highReachBelow) return "long_shot";
+  if (bestPct < 25 && acceptanceRate < reachBelow) return "long_shot";
   if (bestPct < 25) return "unlikely";
-  if (acceptanceRate >= 0.5) return "likely";
-  if (acceptanceRate >= 0.25) return "strong_fit";
-  if (acceptanceRate >= 0.1) return "possible";
+  if (acceptanceRate >= possibleBelow) return "likely";
+  if (acceptanceRate >= reachBelow) return "strong_fit";
+  if (acceptanceRate >= highReachBelow) return "possible";
   return "unknown";
 }
 
@@ -241,10 +265,10 @@ export function classifyAcademicFit(
   };
   const fits = [
     hasMonotonicAnchors(school.satCompositeP25, school.satCompositeP50, school.satCompositeP75)
-      ? classifyAcademicFitForScore(sat, school.satCompositeP25, school.satCompositeP75, 100)
+      ? classifyAcademicFitForScore(sat, school.satCompositeP25, school.satCompositeP75, ABOVE_RANGE_DELTA.sat)
       : null,
     hasMonotonicAnchors(school.actCompositeP25, school.actCompositeP50, school.actCompositeP75)
-      ? classifyAcademicFitForScore(act, school.actCompositeP25, school.actCompositeP75, 2)
+      ? classifyAcademicFitForScore(act, school.actCompositeP25, school.actCompositeP75, ABOVE_RANGE_DELTA.act)
       : null,
   ].filter((fit): fit is AcademicFit => fit != null);
 
@@ -254,9 +278,9 @@ export function classifyAcademicFit(
 
 export function classifyAdmissionsOutlook(acceptanceRate: number | null): AdmissionsOutlook {
   if (acceptanceRate == null) return "unknown";
-  if (acceptanceRate < 0.1) return "high_reach";
-  if (acceptanceRate < 0.25) return "reach";
-  if (acceptanceRate < 0.5) return "possible";
+  if (acceptanceRate < OUTLOOK_ADMIT_RATE.highReachBelow) return "high_reach";
+  if (acceptanceRate < OUTLOOK_ADMIT_RATE.reachBelow) return "reach";
+  if (acceptanceRate < OUTLOOK_ADMIT_RATE.possibleBelow) return "possible";
   return "likely";
 }
 
@@ -265,16 +289,10 @@ export function scorePosition(
   school: SchoolAcademicProfile,
 ): PositionResult {
   const caveats = new Set<Caveat>();
-  const cdsStartYear = Number.parseInt(school.cdsYear.split("-")[0] ?? "", 10);
-  if (
-    Number.isFinite(cdsStartYear) &&
-    new Date().getFullYear() - cdsStartYear > STALE_CDS_YEAR_AGE
-  ) {
-    caveats.add("stale_cds");
-  }
+  if (isStaleCdsYear(school.cdsYear)) caveats.add("stale_cds");
 
-  const sat = cleanScore(profile.sat, 400, 1600);
-  const act = cleanScore(profile.act, 1, 36);
+  const sat = cleanScore(profile.sat, ...SCORE_BOUNDS.sat);
+  const act = cleanScore(profile.act, ...SCORE_BOUNDS.act);
   const hasSatAnchors = hasMonotonicAnchors(
     school.satCompositeP25,
     school.satCompositeP50,
@@ -322,7 +340,7 @@ export function scorePosition(
   const bestPct = Math.max(satPercentile ?? -1, actPercentile ?? -1);
   if (
     school.acceptanceRate != null &&
-    school.acceptanceRate < 0.15 &&
+    school.acceptanceRate < SUB_15_ADMIT_RATE &&
     bestPct >= 25 &&
     bestPct <= 75
   ) {

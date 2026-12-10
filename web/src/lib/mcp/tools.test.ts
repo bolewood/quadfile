@@ -48,9 +48,16 @@ function toolListProblems(tools: readonly ToolDefinition[]): string[] {
 }
 
 async function stdioRpc<T>(method: string, params?: Record<string, unknown>): Promise<T> {
-  const env = { ...process.env };
+  // Point the stdio proxy at a closed local port so these checks compare the
+  // bundled fallback copy, never whatever production serves today.
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    QUADFILE_BASE_URL: "http://127.0.0.1:9",
+    QUADFILE_MCP_MANIFEST_TIMEOUT_MS: "500",
+  };
   delete env.QUADFILE_API_BASE;
   delete env.COLLEGEDATA_API_BASE;
+  delete env.COLLEGEDATA_BASE_URL;
   const proc = spawn(process.execPath, [STDIO_SERVER], { stdio: ["pipe", "pipe", "pipe"], env });
   proc.stdout.setEncoding("utf8");
   let stdout = "";

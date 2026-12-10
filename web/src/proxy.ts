@@ -74,6 +74,7 @@ export const config = {
     "/api/fields",
     "/api/facts/:path*",
     "/api/schools/:path*",
+    "/api/shortlist/:path*",
     "/api/snapshots",
     "/schools/:path*",
     // Rename prep: every path on the old API hosts. Next anchors the host

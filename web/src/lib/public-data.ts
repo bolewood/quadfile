@@ -1659,6 +1659,37 @@ async function prepareComparison(schoolIds: string[], options: CompareOptions) {
 }
 
 /**
+ * The compare pipeline without a wire format, for other shortlist payloads
+ * (positioning bands): the same validation, alias resolution, did_you_mean,
+ * batched reads, quality gates and warnings as compare_schools.
+ */
+export async function loadShortlistFacts(schoolIds: string[], fieldKeys: readonly string[]) {
+  const definitions = fieldKeys.map((key) => {
+    const definition = FIELD_BY_KEY.get(key);
+    if (!definition) throw new Error("loadShortlistFacts: unknown field key");
+    return definition;
+  });
+  const requests = await resolveRequestedSchools(schoolIds);
+  const { contexts, warnings } = await loadSchoolContexts(
+    requests.flatMap((request) => (request.schoolId ? [request.schoolId] : [])),
+    definitions,
+  );
+  const schools = requests.map((request) => {
+    const context = request.schoolId ? (contexts.get(request.schoolId) ?? null) : null;
+    return {
+      entry: schoolEntry(request, context),
+      /** The CDS document the browser-row facts came from, for follow-up reads keyed by document. */
+      documentId: typeof context?.browserRow?.document_id === "string" ? context.browserRow.document_id : null,
+      cdsYear: typeof context?.browserRow?.canonical_year === "string" ? context.browserRow.canonical_year : null,
+      facts: context
+        ? new Map(definitions.map((definition) => [definition.key, makeFact(definition, context)]))
+        : null,
+    };
+  });
+  return { schools, warnings };
+}
+
+/**
  * Compare up to 25 schools in the compact wire format (see compare/compact.ts).
  * The default for MCP compare_schools; opt-in on GET /api/compare.
  */
