@@ -55,6 +55,15 @@ describe("prompt packet", () => {
     expect([tierLabel(null), tierLabel(29), tierLabel(89), tierLabel(90)]).toEqual(["NO_COHORT", "TOO_FEW", "SMALL_30_89", "STANDARD_90+"]);
   });
 
+  it("labels partial cohort windows in their own column, leaving the rate verbatim", () => {
+    const partial = makeSchool(5, { grad: { ...makeSchool(0).grad, overall: { n: 400, rate: 55, years: 2 } } });
+    const rows = tableRows(buildPromptPacket([partial, schools[0]], { groups: [] }));
+    const col = rows[0].indexOf("overall_window");
+    expect(rows[1][col]).toBe("2 of 3 yrs");
+    expect(rows[2][col]).toBe("3 of 3 yrs");
+    expect(rows[1][rows[0].indexOf("overall_6yr_pct")]).toBe("55%");
+  });
+
   it("keeps the as-entered order", () => {
     expect(tableRows(packet).slice(1).map((r) => r[1])).toEqual(["Big State", "Small College", "Mid College"]);
   });

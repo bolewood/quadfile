@@ -30,6 +30,7 @@ interface Column {
 const groupColumns = (g: Subgroup): Column[] => [
   { key: `${g}_6yr_grad_pct`, source: "federal", value: (s) => s.grad[g]?.rate },
   { key: `${g}_n_3yr`, source: "federal", value: (s) => s.grad[g]?.n },
+  { key: `${g}_years_in_window`, source: "federal", value: (s) => s.grad[g]?.years },
   { key: `${g}_confidence_tier`, source: "federal", value: (s) => confidenceTier(s.grad[g]?.n) },
   { key: `${g}_gap_pts`, source: "federal", value: (s) => s.grad[g]?.gap },
   { key: `${g}_gap_status`, source: "federal", value: (s) => s.grad[g]?.gap_status },
@@ -48,6 +49,7 @@ export const DISCOVERY_CSV_COLUMNS: readonly Column[] = [
   { key: "cohort_window", source: "federal", value: () => "fall 2016-2018 entering classes" },
   { key: "overall_6yr_grad_pct", source: "federal", value: (s) => s.grad.overall?.rate },
   { key: "overall_n_3yr", source: "federal", value: (s) => s.grad.overall?.n },
+  { key: "overall_years_in_window", source: "federal", value: (s) => s.grad.overall?.years },
   { key: "overall_confidence_tier", source: "federal", value: (s) => confidenceTier(s.grad.overall?.n) },
   ...SUBGROUPS.flatMap(groupColumns),
   { key: "pell_undergrad_pct", source: "federal", value: (s) => s.enrollment.pell_pct },

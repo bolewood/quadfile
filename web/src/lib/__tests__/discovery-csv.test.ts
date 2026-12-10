@@ -53,6 +53,12 @@ describe("discovery CSV", () => {
     ]);
   });
 
+  it("states how many entering classes a pooled rate covers", () => {
+    const partial = makeSchool(1, { grad: { ...makeSchool(0).grad, overall: { n: 400, rate: 55, years: 2 } } });
+    const [row] = parse(buildDiscoveryCsv([partial]));
+    expect(row.overall_years_in_window).toBe("2");
+  });
+
   it("keeps rows in the order given", () => {
     const ids = parse(buildDiscoveryCsv([makeSchool(9), makeSchool(3), makeSchool(7)])).map((r) => r.ipeds_id);
     expect(ids).toEqual(["9", "3", "7"]);

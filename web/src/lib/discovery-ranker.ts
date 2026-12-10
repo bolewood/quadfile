@@ -268,6 +268,11 @@ export function formatAdmitRate(school: DiscoverySchool): string | null {
   return rate < 20 ? `${rate.toFixed(1)}%` : `${Math.round(rate)}%`;
 }
 
+/** Partial cohort window label: null for all 3 entering classes, else "2 of 3 yrs". */
+export function windowNote(years: number | null | undefined): string | null {
+  return years === null || years === undefined || years >= 3 ? null : `${years} of 3 yrs`;
+}
+
 export interface CardSummary {
   rank: number;
   unitid: number;

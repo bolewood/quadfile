@@ -128,8 +128,9 @@ const FILTERED = "[Filtered]";
 const SENSITIVE_QUERY_RE = new RegExp(`(^|[?&;])(${[...SENSITIVE_PARAMS].join("|")})=[^&#\\s"'<>]*`, "gi");
 
 // A fragment on something URL-shaped: an absolute URL, or a path that starts
-// the string or follows whitespace, a quote, "(" or "=". "Error #5" is left alone.
-const URL_FRAGMENT_RE = /((?:https?:\/\/|(?:^|(?<=[\s"'(=]))\/)[^\s#"'<>]*)#[^\s"'<>]+/g;
+// the string or follows whitespace, a quote, "(" or "=". "Error #5" is left
+// alone. No lookbehind: Safari before 16.4 cannot parse one.
+const URL_FRAGMENT_RE = /(https?:\/\/[^\s#"'<>]*|(?:^|[\s"'(=])\/[^\s#"'<>]*)#[^\s"'<>]+/g;
 
 /**
  * Replace the values of sensitive query params (`code` share codes, `q`

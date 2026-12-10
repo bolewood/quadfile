@@ -10,6 +10,7 @@ import {
   isSelective,
   rankSchools,
   searchCatalog,
+  windowNote,
 } from "../discovery-ranker";
 import type {
   DiscoveryDatasetFile,
@@ -220,6 +221,10 @@ describe("card summary and quick-add search", () => {
   it("formats admit rates with one decimal under 20%", () => {
     const at = (rate: number) => formatAdmitRate(makeSchool(1, { admit: { rate_pct: rate, source: "x", open_admission: false } }));
     expect([at(4.6), at(14.8), at(19.9), at(42.2)]).toEqual(["4.6%", "14.8%", "19.9%", "42%"]);
+  });
+
+  it("labels a partial cohort window", () => {
+    expect([windowNote(3), windowNote(2), windowNote(1), windowNote(null)]).toEqual([null, "2 of 3 yrs", "1 of 3 yrs", null]);
   });
 
   it("matches nicknames, names, cities and states without a network call", () => {

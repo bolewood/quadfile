@@ -9,7 +9,7 @@
 import { medicalShareLabel } from "./discovery-csv";
 import type { DiscoverySchool, GapStatus, Subgroup } from "./discovery-types";
 import { SUBGROUPS } from "./discovery-types";
-import { formatAdmitRate } from "./discovery-ranker";
+import { formatAdmitRate, windowNote } from "./discovery-ranker";
 
 export type ChecklistItem = "jewish_life" | "lgbtq_life" | "campus_vibe";
 
@@ -78,6 +78,7 @@ function groupCells(s: DiscoverySchool, g: Subgroup): string[] {
     tsv(o === null ? null : o.rate === null ? "TOO_FEW" : `${o.rate}%`),
     tsv(o?.n),
     tsv(tierLabel(o?.n)),
+    tsv(o ? windowNote(o.years) ?? "3 of 3 yrs" : null),
     tsv(o?.gap === null || o?.gap === undefined ? null : `${o.gap > 0 ? "+" : ""}${o.gap} pts`),
     tsv(o ? GAP_NOTE[o.gap_status] : "no entering bachelor's cohort reported"),
     tsv(ug),
@@ -115,7 +116,8 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
     "admit_source",
     "overall_6yr_pct",
     "overall_n",
-    ...groups.flatMap((g) => [`${g}_6yr_pct`, `${g}_n`, `${g}_tier`, `${g}_gap_vs_rest`, `${g}_gap_note`, `${g}_undergrads`, `${g}_undergrad_share`]),
+    "overall_window",
+    ...groups.flatMap((g) => [`${g}_6yr_pct`, `${g}_n`, `${g}_tier`, `${g}_window`, `${g}_gap_vs_rest`, `${g}_gap_note`, `${g}_undergrads`, `${g}_undergrad_share`]),
     ...(raceSelected ? ["two_or_more_races_undergrads"] : []),
     "net_price_avg",
     "net_price_0_48k",
@@ -137,6 +139,7 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
       tsv(s.admit.source),
       tsv(s.grad.overall === null ? null : s.grad.overall.rate === null ? "TOO_FEW" : `${s.grad.overall.rate}%`),
       tsv(s.grad.overall?.n),
+      tsv(s.grad.overall ? windowNote(s.grad.overall.years) ?? "3 of 3 yrs" : null),
       ...groups.flatMap((g) => groupCells(s, g)),
       ...(raceSelected ? [tsv(s.enrollment.two_or_more)] : []),
       tsv(usd(s.cost.net_price.avg)),
@@ -175,6 +178,7 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
     "",
     "## Definitions",
     "- **Graduation rate:** share of each fall 2016–2018 entering class of first-time, full-time bachelor's students who finished within 6 years at the same school (three classes pooled; years with imputed federal data are dropped).",
+    "- **Window:** `3 of 3 yrs` pools all three entering classes; `2 of 3 yrs` or `1 of 3 yrs` means the other years were missing or imputed in federal data, so the rate rests on fewer students.",
     "- **Tiers:** `STANDARD_90+` at least 90 students; `SMALL_30_89` 30 to 89; `TOO_FEW` under 30 (rate withheld); `NO_COHORT` no entering bachelor's class reported.",
     ...(groups.length
       ? [
