@@ -1,6 +1,6 @@
 {
-  "_source": "Read-only public reads of institution_cds_coverage (coverage_status <> out_of_scope) and institution_directory.predominant_degree. Refresh: python3 tools/acronyms/build_acronyms.py --refresh-snapshot",
-  "fetched_at_utc": "2026-12-10T18:49:12Z",
+  "_source": "Read-only public reads of institution_cds_coverage (coverage_status <> out_of_scope), institution_directory.predominant_degree and institution_slug_crosswalk (source <> redirect) for aliases, never the search aliases. Refresh: python3 tools/acronyms/build_acronyms.py --refresh-snapshot",
+  "fetched_at_utc": "2026-12-10T18:53:44Z",
   "columns": ["ipeds_id", "school_id", "school_name", "city", "state", "aliases", "website_url", "undergraduate_enrollment", "has_cds", "coverage_status", "predominant_degree"],
   "rows": [
     ["100654","alabama-a-and-m-university","Alabama A & M University","Normal","AL",["alabama-a-and-m-university","alabama-a-m-university"],"www.aamu.edu/",6124,false,"no_public_cds_found",3],

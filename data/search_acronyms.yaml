@@ -104,7 +104,17 @@ deny:
     - tech      # Arkansas Tech, Louisiana Tech and Tennessee Tech all list it
     - city      # CUNY City College; "city" is in dozens of names
     - suny      # Niagara County CC's host is niagaracc.suny.edu
+    - galen college of nursing  # 13 Galen campuses list it; the name already matches
   pairs:
+    # From the reach report's "first result changes" list: each would put
+    # another school first for a query that means a different one.
+    - {ipeds_id: "120403", school_id: otis-college-of-art-and-design, token: parsons}
+    - {ipeds_id: "120403", school_id: otis-college-of-art-and-design, token: otis parsons}
+    - {ipeds_id: "202435", school_id: davis-college-oh, token: davis university}
+    - {ipeds_id: "227182", school_id: lone-star-college-system, token: university park}
+    - {ipeds_id: "190691", school_id: cuny-york-college, token: york college}
+    - {ipeds_id: "163462", school_id: mount-st-marys-university, token: mount saint marys}
+    - {ipeds_id: "120537", school_id: hope-international-university, token: college of education}
     - {ipeds_id: "120537", school_id: hope-international-university, token: california}
     - {ipeds_id: "120537", school_id: hope-international-university, token: fullerton}
     - {ipeds_id: "120537", school_id: hope-international-university, token: orange county}

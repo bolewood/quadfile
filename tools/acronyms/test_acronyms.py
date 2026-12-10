@@ -224,6 +224,40 @@ def test_committed_dataset_is_valid_for_the_loader():
                 assert a["source"] == "curated", a
 
 
+def nickname_tokens():
+    import yaml
+
+    data = yaml.safe_load((ROOT / "data" / "search_nicknames.yaml").read_text())
+    return {b.compact(a) for n in data["nicknames"] for a in n["aliases"]}
+
+
+def test_every_curated_addition_is_in_the_dataset():
+    snapshot = {r["ipeds_id"]: r for r in b.read_snapshot(b.SNAPSHOT_PATH)["rows"]}
+    for entry in b.load_curated(b.CURATED_PATH)["add"]:
+        ipeds_id = str(entry["ipeds_id"])
+        have = {b.compact(a["token"]) for a in DATASET["schools"].get(ipeds_id, {}).get("aliases", [])}
+        already = {b.compact(a) for a in snapshot[ipeds_id]["aliases"]} | {b.compact(entry["school_id"])}
+        for alias in entry["aliases"]:
+            c = b.compact(str(alias))
+            assert c in have or c in already, f"{alias} missing for {entry['school_id']}"
+
+
+def test_snapshot_aliases_are_crosswalk_only():
+    """The snapshot must not carry search aliases back in.
+
+    If --refresh-snapshot ever read institution_cds_coverage.aliases after a
+    load, every token would look already present, the build would empty the
+    dataset and the fixture would still pass on the snapshot's copies. Curated
+    tokens may only appear there when they are also crosswalk nicknames.
+    """
+    snapshot = {r["ipeds_id"]: r for r in b.read_snapshot(b.SNAPSHOT_PATH)["rows"]}
+    nicknames = nickname_tokens()
+    for entry in b.load_curated(b.CURATED_PATH)["add"]:
+        crosswalk = {b.compact(a) for a in snapshot[str(entry["ipeds_id"])]["aliases"]}
+        leaked = [a for a in entry["aliases"] if b.compact(str(a)) in crosswalk - nicknames]
+        assert not leaked, f"snapshot aliases for {entry['school_id']} carry search aliases {leaked}"
+
+
 def test_committed_dataset_matches_generator_when_hd2024_is_present():
     """Drift check; skipped where the IPEDS file is not cached (CI)."""
     if not b.DEFAULT_HD_ZIP.exists():
@@ -252,6 +286,7 @@ def test_loader_diff():
 def test_offline_dry_run_writes_nothing(capsys, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("QUADFILE_DATABASE_URL", raising=False)
+    monkeypatch.delenv("PGHOST", raising=False)
     assert loader.main([]) == 0
     assert "dry run (offline)" in capsys.readouterr().out
     assert loader.main(["--apply"]) == 2

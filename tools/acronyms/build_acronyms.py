@@ -215,8 +215,9 @@ class Result:
 class Universe:
     """In-scope schools with what search already matches for each."""
 
-    def __init__(self, rows: Iterable[dict[str, Any]]):
+    def __init__(self, rows: Iterable[dict[str, Any]], hd: Optional[dict[str, dict[str, str]]] = None):
         self.rows = {r["ipeds_id"]: r for r in rows if r.get("coverage_status") != "out_of_scope"}
+        hd = hd or {}
         # Tokens that already rank a school first today: its slug and its crosswalk aliases.
         claims: dict[str, set[str]] = defaultdict(set)
         for i, r in self.rows.items():
@@ -234,10 +235,14 @@ class Universe:
         }
         roots: dict[str, list[str]] = defaultdict(list)
         for i, r in sorted(self.rows.items()):
-            root = edu_root(r.get("website_url"))
+            root = edu_root(self.url(i, hd))
             if root:
                 roots[root].append(i)
         self.roots = dict(roots)
+
+    def url(self, ipeds_id: str, hd: dict[str, dict[str, str]]) -> Optional[str]:
+        """website_url, or HD2024 WEBADDR when the directory has none. Counting and emitting use the same one."""
+        return self.rows[ipeds_id].get("website_url") or (hd.get(ipeds_id) or {}).get("WEBADDR")
 
 
 def auto_reason(u: Universe, curated: dict[str, Any], ipeds_id: str, raw: str, source: str) -> tuple[str, Optional[str], str]:
@@ -268,7 +273,7 @@ def auto_reason(u: Universe, curated: dict[str, Any], ipeds_id: str, raw: str, s
 
 
 def build(rows: Iterable[dict[str, Any]], hd: dict[str, dict[str, str]], curated: dict[str, Any]) -> Result:
-    u = Universe(rows)
+    u = Universe(rows, hd)
     decisions: list[Decision] = []
     emitted: dict[str, dict[str, str]] = defaultdict(dict)  # ipeds -> compact -> source
     tokens: dict[str, dict[str, str]] = defaultdict(dict)  # ipeds -> compact -> stored token
@@ -323,7 +328,7 @@ def build(rows: Iterable[dict[str, Any]], hd: dict[str, dict[str, str]], curated
                     emit(ipeds_id, frag, token, "ialias")
                 else:
                     decisions.append(Decision(ipeds_id, frag, token, "ialias", reason, detail))
-        url = u.rows[ipeds_id].get("website_url") or (h or {}).get("WEBADDR")
+        url = u.url(ipeds_id, hd)
         root = edu_root(url)
         if not root:
             continue
@@ -490,6 +495,19 @@ def reach_report(
     for t, v in sorted(shared_tokens.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:40]:
         lines.append(f"- `{t}` ({len(v)}): {', '.join(v[:5])}{' ...' if len(v) > 5 else ''}")
 
+    changed, new = [], 0
+    for t in sorted({a["token"] for s in result.schools.values() for a in s["aliases"]}):
+        was = search_rank.search(rows, t, limit=1)
+        now = search_rank.search(after, t, limit=1)
+        if not was:
+            new += 1 if now else 0
+        elif now and now[0]["school_id"] != was[0]["school_id"]:
+            changed.append((t, was[0]["school_id"], now[0]["school_id"]))
+    lines += ["", f"## Typed tokens whose first result changes ({len(changed)}; {new} more found nothing before)", "",
+              "Review these: each is a query where search used to put a different school first.", ""]
+    for t, was_id, now_id in changed:
+        lines.append(f"- `{t}`: {was_id} -> {now_id}")
+
     lines += ["", "## Ambiguous short tokens left uncurated", "",
               "No single right answer, so no curated winner. What search returns for each after this change:", ""]
     for q in ambiguous:
@@ -517,11 +535,12 @@ def _load_env() -> None:
                 os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
-def _fetch(base: str, key: str, table: str, select: str, extra: str = "") -> list[dict[str, Any]]:
+def _fetch(base: str, key: str, table: str, select: str, extra: str = "", order: str = "ipeds_id") -> list[dict[str, Any]]:
+    """Paged read; `order` must be unique per row or offset paging can skip rows."""
     out: list[dict[str, Any]] = []
     offset = 0
     while True:
-        url = f"{base}/rest/v1/{table}?select={select}{extra}&order=ipeds_id&offset={offset}&limit=1000"
+        url = f"{base}/rest/v1/{table}?select={select}{extra}&order={order}&offset={offset}&limit=1000"
         req = urllib.request.Request(url, headers={"apikey": key, "Authorization": f"Bearer {key}"})
         with urllib.request.urlopen(req, timeout=60) as resp:
             page = json.load(resp)
@@ -541,9 +560,12 @@ def refresh_snapshot(path: Path) -> None:
     key = os.environ.get("SUPABASE_ANON_KEY") or os.environ.get("NEXT_PUBLIC_SUPABASE_ANON_KEY")
     if not key:
         raise SystemExit("error: SUPABASE_ANON_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY is required")
+    # Not institution_cds_coverage.aliases: after a load that column also holds
+    # the search aliases, and the build would then drop every token as
+    # already present. Read the crosswalk as the refresh's crosswalk_aliases does.
     coverage = _fetch(
         base, key, "institution_cds_coverage",
-        "ipeds_id,school_id,school_name,city,state,aliases,website_url,undergraduate_enrollment,"
+        "ipeds_id,school_id,school_name,city,state,website_url,undergraduate_enrollment,"
         "latest_available_cds_year,coverage_status",
         "&coverage_status=neq.out_of_scope",
     )
@@ -552,6 +574,10 @@ def refresh_snapshot(path: Path) -> None:
         r["ipeds_id"]: r
         for r in _fetch(base, key, "institution_directory", "ipeds_id,predominant_degree", "&in_scope=eq.true")
     }
+    time.sleep(3)
+    crosswalk: dict[str, set[str]] = defaultdict(set)
+    for r in _fetch(base, key, "institution_slug_crosswalk", "ipeds_id,alias", "&source=neq.redirect", order="ipeds_id,alias"):
+        crosswalk[r["ipeds_id"]].add(r["alias"])
     rows = []
     for r in coverage:
         rows.append(
@@ -561,7 +587,7 @@ def refresh_snapshot(path: Path) -> None:
                 "school_name": r["school_name"],
                 "city": r["city"],
                 "state": r["state"],
-                "aliases": sorted(r.get("aliases") or []),
+                "aliases": sorted(crosswalk.get(r["ipeds_id"], set())),
                 "website_url": strip_userinfo(r.get("website_url")),
                 "undergraduate_enrollment": r.get("undergraduate_enrollment"),
                 "has_cds": r.get("latest_available_cds_year") is not None,
@@ -584,8 +610,9 @@ def write_snapshot(path: Path, fetched_at: str, rows: list[dict[str, Any]]) -> N
     rows = sorted(rows, key=lambda r: int(r["ipeds_id"]))
     lines = [
         "{",
-        '  "_source": "Read-only public reads of institution_cds_coverage (coverage_status <> out_of_scope) and '
-        'institution_directory.predominant_degree. Refresh: python3 tools/acronyms/build_acronyms.py --refresh-snapshot",',
+        '  "_source": "Read-only public reads of institution_cds_coverage (coverage_status <> out_of_scope), '
+        'institution_directory.predominant_degree and institution_slug_crosswalk (source <> redirect) for aliases, '
+        'never the search aliases. Refresh: python3 tools/acronyms/build_acronyms.py --refresh-snapshot",',
         f'  "fetched_at_utc": {json.dumps(fetched_at)},',
         f'  "columns": {json.dumps(list(SNAPSHOT_COLUMNS))},',
         '  "rows": [',

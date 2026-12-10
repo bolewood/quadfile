@@ -16,6 +16,9 @@ default and never writes.
 --apply needs migration 20261210120000_institution_search_alias.sql on the
 target database. Apply it from main only, after the pull request merges.
 The database URL may also come from QUADFILE_DATABASE_URL or DATABASE_URL.
+With neither, and PGHOST set, it connects with the libpq PG* variables
+(PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD), which keeps the password out
+of the command line.
 """
 
 from __future__ import annotations
@@ -78,7 +81,11 @@ def diff(current: list[dict[str, str]], wanted: list[dict[str, str]]) -> dict[st
 
 
 def database_url(arg: Optional[str]) -> Optional[str]:
-    return arg or os.environ.get("QUADFILE_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    """A URI, "" to connect with the libpq PG* variables (PGHOST set), or None for offline."""
+    url = arg or os.environ.get("QUADFILE_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if url:
+        return url
+    return "" if os.environ.get("PGHOST") else None
 
 
 def connect(url: str) -> Any:
@@ -147,9 +154,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
 
     url = database_url(args.db_url)
-    if not url:
+    if url is None:
         if args.apply:
-            print("error: --apply needs --db-url, QUADFILE_DATABASE_URL or DATABASE_URL", file=sys.stderr)
+            print("error: --apply needs --db-url, QUADFILE_DATABASE_URL, DATABASE_URL or the PG* variables", file=sys.stderr)
             return 2
         print("dry run (offline): no database URL, nothing compared or written")
         return 0
