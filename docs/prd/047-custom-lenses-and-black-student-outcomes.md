@@ -1,6 +1,6 @@
 # PRD 047: Custom Lenses and Black Student Outcomes
 
-**Status:** Draft rev 2 (2026-12-09) — revised and anonymized after Opus 5.5 review. Nothing built.
+**Status:** Superseded by [PRD 049](049-personalized-discovery-and-browse-unification.md) (2026-12-09) — standalone microsite scope folded into `/browse` Personalized College Discovery; Step 0 IPEDS findings carried forward. Kept for historical reference. Nothing built directly from this draft.
 **Created:** 2026-12-09
 **Author:** Anthony Showalter
 **Related:** [PRD 021](021-ipeds-coverage-layer.md) (IPEDS federal baseline), [PRD 024](024-share-button.md) (privacy-safe sharing), [PRD 031](031-school-stat-pages.md) (school stat pages), [PRD 040](040-data-quality-page.md) (CSV & CC BY 4.0 license header contract), [PRD 042](042-early-decision-pages-and-early-index.md) (Quadfile Early Index), [PRD 046](046-shortlist-dossier-and-agent-mcp-expansion.md) (Compare shortlist dossier & views), [PRD 048](048-major-aware-match-list-builder.md) (major-aware match), [ADR 0009](../decisions/0009-derived-dataset-cc-by.md) (derived dataset license), [design system](../../web/DESIGN_SYSTEM.md), [voice](../../web/VOICE.md)
