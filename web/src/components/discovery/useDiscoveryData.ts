@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { DiscoveryDatasetFile, DiscoverySchool } from "@/lib/discovery-types";
 
 // One fetch per hashed file per page load. The URLs carry the content hash,
@@ -25,12 +25,18 @@ function load(url: string): Promise<DiscoverySchool[]> {
 
 export type DataStatus = "idle" | "loading" | "ready" | "error";
 
-export function useDataset(url: string, enabled: boolean): { schools: DiscoverySchool[] | null; status: DataStatus } {
+export function useDataset(
+  url: string,
+  enabled: boolean,
+): { schools: DiscoverySchool[] | null; status: DataStatus; retry: () => void } {
   const [state, setState] = useState<{ url: string; schools: DiscoverySchool[] | null; status: DataStatus }>({
     url,
     schools: null,
     status: "idle",
   });
+  // Bumped by "Try again": a failed load has already left the cache, so the
+  // effect's next run fetches afresh.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
@@ -43,7 +49,8 @@ export function useDataset(url: string, enabled: boolean): { schools: DiscoveryS
     return () => {
       live = false;
     };
-  }, [url, enabled]);
+  }, [url, enabled, attempt]);
 
-  return { schools: state.schools, status: state.status };
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { schools: state.schools, status: state.status, retry };
 }

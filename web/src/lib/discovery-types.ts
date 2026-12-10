@@ -143,6 +143,9 @@ export interface DiscoveryDatasetFile {
   schools: DiscoverySchool[];
 }
 
+/** What the browser needs about a major: no CIP lists. */
+export type ConceptInfo = Pick<MajorConcept, "id" | "label" | "caveat">;
+
 export interface MajorConcept {
   id: string;
   label: string;

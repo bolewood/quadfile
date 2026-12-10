@@ -5,7 +5,8 @@ import type { Level } from "@/lib/discovery-types";
 
 // Native form primitives for the Discovery controls: fieldset/legend groups,
 // radio segmented controls and checkbox lists. Selected state is shown by an
-// inverted fill and a weight change, never by hue alone.
+// inverted fill and a weight change, never by hue alone. A hint is wired to its
+// fieldset with aria-describedby so screen readers hear it with the group.
 
 const LEVELS: { id: Level; label: string }[] = [
   { id: "off", label: "Off" },
@@ -31,9 +32,10 @@ export function RadioSegment<T extends string>({
   hint?: ReactNode;
 }) {
   const auto = useId();
+  const hintId = useId();
   const group = name ?? auto;
   return (
-    <fieldset className="dsc-fieldset" disabled={disabled}>
+    <fieldset className="dsc-fieldset" disabled={disabled} aria-describedby={hint ? hintId : undefined}>
       <legend className="dsc-legend">{legend}</legend>
       <div className="dsc-seg">
         {options.map((o) => (
@@ -49,7 +51,11 @@ export function RadioSegment<T extends string>({
           </label>
         ))}
       </div>
-      {hint ? <p className="dsc-hint">{hint}</p> : null}
+      {hint ? (
+        <p id={hintId} className="dsc-hint">
+          {hint}
+        </p>
+      ) : null}
     </fieldset>
   );
 }
@@ -77,8 +83,9 @@ export function CheckList<T extends string | number>({
   onChange: (next: T[]) => void;
   hint?: ReactNode;
 }) {
+  const hintId = useId();
   return (
-    <fieldset className="dsc-fieldset">
+    <fieldset className="dsc-fieldset" aria-describedby={hint ? hintId : undefined}>
       <legend className="dsc-legend">{legend}</legend>
       <div className="dsc-checks">
         {options.map((o) => {
@@ -95,7 +102,11 @@ export function CheckList<T extends string | number>({
           );
         })}
       </div>
-      {hint ? <p className="dsc-hint">{hint}</p> : null}
+      {hint ? (
+        <p id={hintId} className="dsc-hint">
+          {hint}
+        </p>
+      ) : null}
     </fieldset>
   );
 }
@@ -117,10 +128,29 @@ export function Toggle({
   );
 }
 
-export function Section({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
+/**
+ * A collapsible group of controls. `active` counts what is switched on inside
+ * it, shown on the summary so a closed section still says it is doing
+ * something; a section with anything on starts open (the panels remount when a
+ * starter goal is picked, so the goal's sections open themselves).
+ */
+export function Section({
+  title,
+  open,
+  active = 0,
+  children,
+}: {
+  title: string;
+  open?: boolean;
+  active?: number;
+  children: ReactNode;
+}) {
   return (
-    <details className="dsc-section" open={open}>
-      <summary className="dsc-section__summary">{title}</summary>
+    <details className="dsc-section" open={open || active > 0}>
+      <summary className="dsc-section__summary">
+        {title}
+        {active > 0 ? <span className="dsc-section__count"> · {active} active</span> : null}
+      </summary>
       <div className="dsc-section__body">{children}</div>
     </details>
   );

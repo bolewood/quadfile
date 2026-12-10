@@ -105,7 +105,7 @@ export default function DiscoveryMethodologyPage() {
         <ul className="list-disc pl-6">
           {SUBGROUPS.map((g: Subgroup) => (
             <li key={g}>
-              {GROUP_LABEL[g]}: <span className="nums">{manifest.shrinkage.group_median_rate[g]}%</span>
+              {GROUP_LABEL[g]}: <span className="nums">{manifest.shrinkage.group_median_rate[g].toFixed(2)}%</span>
             </li>
           ))}
         </ul>
@@ -206,7 +206,12 @@ export default function DiscoveryMethodologyPage() {
             Site analytics record only coarse counters: how many priorities are on, pin and unpin counts, copy and
             download clicks, and an admit-rate band (under 15%, 15–50%, 50%+ or open/unknown) when a school page
             is opened. Never a school, a group, a major or a starter goal. The side-by-side comparison in the
-            briefing also counts sort, page, source-file and export clicks, without naming a school.
+            briefing also counts sort changes and clicks on archived source files (with the report year and file
+            format), without naming a school.
+          </li>
+          <li>
+            Opening the Shortlist Briefing asks Quadfile for those schools’ Common Data Set reports, the same request a
+            school page makes, so that request names the schools on the list.
           </li>
           <li>
             Opening a school page or a shared link is an ordinary page visit. Pasting the copied prompt into an AI

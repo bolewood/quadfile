@@ -57,7 +57,8 @@ describe("/browse Discovery studio (server render)", () => {
   it("separates filters from priorities and defaults the universe toggle on", () => {
     expect(html).toContain("They never change the order.");
     expect(html).toMatch(/<input type="checkbox" checked=""\/><span>Exclude specialty, online-only &amp; tiny/);
-    expect(html).toContain("Small city or town (Census)");
+    expect(html).toContain("Small city or town");
+    expect(html).not.toMatch(/\(Census\)|\(NCES\)/);
     expect(html).toContain("Also ask your AI or check on campus (not in federal data)");
   });
 
@@ -96,7 +97,7 @@ describe("result card", () => {
   it("shows a position and the admit rate, never a score", () => {
     expect(html).toContain('<span class="sr-only">Number </span>1');
     expect(html).toContain("14.8%");
-    expect(html).toContain("CDS 2025-26");
+    expect(html).toContain("Common Data Set 2025-26");
     expect(html).not.toMatch(/score/i);
     // The weighted average (912*2 + 455) / 3 = 759.67 must not leak anywhere.
     expect(html).not.toMatch(/759|76\.0|75\.9/);
@@ -114,7 +115,7 @@ describe("result card", () => {
     const drawer = html.slice(drawerStart);
     expect(drawer).toContain("How your list is ordered");
     expect(drawer).toContain("91st percentile");
-    expect(drawer).toContain("Medical school faculty share: <span class=\"nums\">36.8%</span>");
+    expect(drawer).toContain("Includes medical school faculty (37% of the federal total)");
   });
 });
 
@@ -125,19 +126,21 @@ describe("table view", () => {
 
   it("is a semantic table with aria-sort on one column, in priority order", () => {
     const html = renderToStaticMarkup(
-      <ResultsTable rows={rows} weights={weights} filters={DEFAULT_FILTERS} concepts={CONCEPTS} ordered pins={[]} pinsFull={false} onTogglePin={() => {}} onOpenSchool={() => {}} />,
+      <ResultsTable rows={rows} weights={weights} filters={DEFAULT_FILTERS} concepts={CONCEPTS} ordered sort={{ key: "rank", dir: "asc" }} onSort={() => {}} bracket="avg" pins={[]} pinsFull={false} onTogglePin={() => {}} onOpenSchool={() => {}} />,
     );
     expect(html.match(/aria-sort=/g)).toHaveLength(1);
-    expect(html).toMatch(/<th scope="col" aria-sort="ascending"><button[^>]*>#/);
+    expect(html).toMatch(/<th scope="col" class="dsc-stick dsc-stick--rank" aria-sort="ascending"><button[^>]*>#/);
     expect(html).toContain("SAT 25–75 (CDS)");
-    expect(html).toContain("Overall 6-year graduation rate");
+    // Overall graduation is a fixed column, so the priority does not add a duplicate.
+    expect(html.match(/Overall 6-yr grad/g)).toHaveLength(1);
+    expect(html).not.toContain("Overall 6-year graduation rate");
     expect(html.indexOf("School 1")).toBeLessThan(html.indexOf("School 3"));
   });
 
   it("falls back to A–Z, not admit rate, when no priority is on", () => {
     const az = rankSchools(schools, DEFAULT_FILTERS, DEFAULT_WEIGHTS, "balanced");
     const html = renderToStaticMarkup(
-      <ResultsTable rows={az} weights={DEFAULT_WEIGHTS} filters={DEFAULT_FILTERS} concepts={CONCEPTS} ordered={false} pins={[]} pinsFull={false} onTogglePin={() => {}} onOpenSchool={() => {}} />,
+      <ResultsTable rows={az} weights={DEFAULT_WEIGHTS} filters={DEFAULT_FILTERS} concepts={CONCEPTS} ordered={false} sort={{ key: "name", dir: "asc" }} onSort={() => {}} bracket="avg" pins={[]} pinsFull={false} onTogglePin={() => {}} onOpenSchool={() => {}} />,
     );
     expect(html).toMatch(/aria-sort="ascending"><button[^>]*>School/);
   });
@@ -154,10 +157,14 @@ describe("shortlist briefing", () => {
     <ShortlistBriefing
       entries={[
         { key: "small-college", school: small },
-        { key: "u8", school: noPage },
+        { key: "unitid:8", school: noPage },
       ]}
       slugs={["small-college"]}
       status="ready"
+      onRetry={() => {}}
+      notes=""
+      onNotesChange={() => {}}
+      onRemove={() => {}}
       weights={DEFAULT_WEIGHTS}
       checklist={[]}
       onBack={() => {}}
@@ -184,7 +191,38 @@ describe("shortlist briefing", () => {
   });
 
   it("says which pins cannot travel in the share link", () => {
-    expect(html).toContain("One school without a Quadfile page isn’t in the shareable link.");
+    expect(html).toContain(
+      "1 school on your list doesn’t have a Quadfile page yet, so the shareable link includes the other 1; the CSV and the AI copy still include it.",
+    );
+    // …and it can still be removed here, since the comparison below can't show it.
+    expect(html).toContain('Remove<span class="sr-only"> No Page College from your shortlist</span>');
+  });
+
+  it("uses plain web attribution, not CSV column names, with a real license link", () => {
+    expect(html).not.toMatch(/admit_rate_pct|admit_rate_source|cds_\*/);
+    expect(html).toContain('<a href="https://creativecommons.org/licenses/by/4.0/"');
+    expect(html).toContain("U.S. Department of Education records (IPEDS and the College Scorecard)");
+  });
+
+  it("prints non-empty notes and says the briefing requests Common Data Set reports", () => {
+    expect(html).not.toContain("dsc-notes-print");
+    const withNotes = renderToStaticMarkup(
+      <ShortlistBriefing
+        entries={[{ key: "small-college", school: small }]}
+        slugs={["small-college"]}
+        status="ready"
+        onRetry={() => {}}
+        weights={DEFAULT_WEIGHTS}
+        checklist={[]}
+        notes={"  Visit in April  "}
+        onNotesChange={() => {}}
+        onRemove={() => {}}
+        onBack={() => {}}
+        onSchoolsChange={() => {}}
+      />,
+    );
+    expect(withNotes).toMatch(/class="dsc-notes-print"[^>]*>.*Visit in April<\/p>/);
+    expect(withNotes).toContain("Opening this briefing asks Quadfile for these schools’ Common Data Set reports");
   });
 
   it("hands slugs to the existing Compare dossier, which renders as the comparison and steps its heading down", () => {

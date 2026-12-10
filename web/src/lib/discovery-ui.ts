@@ -3,7 +3,7 @@
 // strip, the drawer, the briefing table and the analytics payloads can be unit
 // tested without a browser. Nothing in this file touches the network.
 
-import { confidenceTier, medicalShareLabel } from "./discovery-csv";
+import { confidenceTier } from "./discovery-csv";
 import { GROUP_LABEL } from "./discovery-prompt";
 import { DEFAULT_FILTERS, DEFAULT_WEIGHTS, effectiveAdmitRate, windowNote } from "./discovery-ranker";
 import type {
@@ -15,7 +15,7 @@ import type {
   GroupOutcome,
   Level,
   LocaleBucket,
-  MajorConcept,
+  ConceptInfo,
   MissionBadge,
   NetPriceBracket,
   OverallOutcome,
@@ -53,7 +53,7 @@ export const BRACKET_LABEL: Record<NetPriceBracket, string> = {
 export const LOCALE_LABEL: Record<LocaleBucket, string> = {
   city: "City",
   suburb: "Suburb",
-  town: "Small city or town (Census)",
+  town: "Small city or town",
   rural: "Rural",
 };
 
@@ -72,23 +72,36 @@ export const MISSION_OPTIONS: { id: MissionBadge; label: string }[] = [
 
 export const BADGE_LABEL: Record<MissionBadge, string> = {
   hbcu: "HBCU",
-  pbi: "PBI",
+  pbi: "Predominantly Black Institution",
   hsi: "HSI",
   tribal: "Tribal college",
-  religious: "Religious affiliation",
+  religious: "Religiously affiliated",
   womens: "Women’s college",
 };
+
+/**
+ * Badges a card shows. Religious affiliation is common and says little on its
+ * own, so it appears only when the family filtered by it.
+ */
+export function cardBadges(badges: readonly MissionBadge[], missions: readonly MissionBadge[]): MissionBadge[] {
+  return badges.filter((b) => b !== "religious" || missions.includes("religious"));
+}
+
+/** Data-supplied source labels ("CDS 2025-26") spelled out for families. */
+export function sourceLabel(src: string): string {
+  return src.replace(/^CDS\b/, "Common Data Set");
+}
 
 /** IPEDS OBEREG regions shown as plain names. 0 (service schools) and 9 (outlying areas) are left out. */
 export const REGION_OPTIONS: { id: number; label: string }[] = [
   { id: 1, label: "New England" },
-  { id: 2, label: "Mid East" },
+  { id: 2, label: "Mid-Atlantic" },
   { id: 3, label: "Great Lakes" },
   { id: 4, label: "Plains" },
   { id: 5, label: "Southeast" },
   { id: 6, label: "Southwest" },
   { id: 7, label: "Rocky Mountains" },
-  { id: 8, label: "Far West" },
+  { id: 8, label: "West Coast (Far West)" },
 ];
 
 export const SELECTIVITY_OPTIONS: { id: SelectivityMode; label: string }[] = [
@@ -108,6 +121,12 @@ export const ADMIT_BAND_PRESETS: { id: "any" | "25_75" | "50_plus"; label: strin
   { id: "25_75", label: "25–75%", band: { min: 25, max: 75 } },
   { id: "50_plus", label: "50%+", band: { min: 50, max: null } },
 ];
+
+/** True when both custom admit inputs parse and the minimum is above the maximum. */
+export function admitBandInverted(minText: string, maxText: string): boolean {
+  const b = admitBandFromInputs(minText, maxText);
+  return b !== null && b.min !== null && b.max !== null && b.min > b.max;
+}
 
 /**
  * Admit band from the two custom inputs. Clearing both sends `null`, never
@@ -195,12 +214,15 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
   },
   {
     id: "cs_engineering",
-    label: "High-earning CS & engineering",
-    blurb: "Computer science, strong earnings and graduation, average net price.",
+    label: "High-earning computer science & engineering",
+    blurb: "Computer science or engineering, strong earnings and graduation, average net price.",
     asksForGroups: false,
     settings: () => {
       const s = base();
-      s.filters = { ...s.filters, majors: ["computer_science"] };
+      s.filters = {
+        ...s.filters,
+        majors: ["computer_science", "electrical_computer_engineering", "mechanical_engineering", "civil_engineering"],
+      };
       s.weights = { ...s.weights, earnings: "high", netPrice: "nice", netPriceBracket: "avg", overallGrad: "high" };
       return s;
     },
@@ -220,7 +242,7 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
   {
     id: "grants_residential",
     label: "Generous grants & small-city residential campuses",
-    blurb: "Institutional grants, housing for most students, 25–75% admit.",
+    blurb: "Grants from the college, housing for most students, 25–75% admit.",
     asksForGroups: false,
     settings: () => {
       const s = base();
@@ -326,13 +348,26 @@ export function vintageText(o: OverallOutcome | null | undefined): string {
   return partial ? `${COHORT_LABEL} (${partial})` : COHORT_LABEL;
 }
 
+/**
+ * Why a cohort rate shows a dash, in words. `null` when there is a rate.
+ * Suppression (no cohort, or under 30 students) is never confused with a
+ * cohort of 30 or more whose rate the federal file leaves blank.
+ */
+export function outcomeGapReason(o: OverallOutcome | null | undefined): string | null {
+  if (!o) return "No cohort in the federal data, or fewer than 30 students";
+  if (o.n < 30) return "Fewer than 30 students in the window";
+  if (o.rate === null) return "Rate not available in the federal data";
+  return null;
+}
+
 /** Undergraduate share and headcount for a community group. */
 export function communityText(s: DiscoverySchool, g: Subgroup): string {
   const head = s.enrollment[g];
   const share = g === "pell" ? s.enrollment.pell_pct : head !== null && s.ug ? (100 * head) / s.ug : null;
   if (head === null && share === null) return "—";
   if (head === null) return `${pctText(share)} of undergraduates`;
-  return `${pctText(share) ?? "—"} of undergraduates (${head.toLocaleString("en-US")} students)`;
+  if (share === null) return `${head.toLocaleString("en-US")} students`;
+  return `${pctText(share)} of undergraduates (${head.toLocaleString("en-US")} students)`;
 }
 
 const RACE_GROUPS: readonly Subgroup[] = ["black", "hispanic", "asian"];
@@ -361,11 +396,60 @@ export interface CdsStamp {
   text: string;
 }
 
+/**
+ * The "Why it surfaced" lines, in display order, without any school's values:
+ * what the Table view uses for its extra columns. Derived from the settings
+ * alone, so a column never depends on which school happens to be first.
+ */
+export function reasonColumns(
+  weights: DiscoveryWeights,
+  filters: DiscoveryFilters,
+  concepts: readonly ConceptInfo[],
+): { key: string; label: string }[] {
+  const cols: { key: string; label: string }[] = [];
+  const groups = SUBGROUPS.filter((g) => weights.groups.includes(g));
+  if (weights.outcomes !== "off") for (const g of groups) cols.push({ key: `outcome_${g}`, label: `Graduation rate, ${GROUP_LABEL[g]} students` });
+  if (weights.community !== "off") for (const g of groups) cols.push({ key: `community_${g}`, label: `${GROUP_LABEL[g]} students on campus` });
+  if (weights.overallGrad !== "off") cols.push({ key: "overall_grad", label: "Overall 6-year graduation rate" });
+  // A chosen major is itself a reason a school is on the list, so its degree
+  // count shows whether or not Major depth is weighted.
+  for (const id of filters.majors) {
+    cols.push({ key: `major_${id}`, label: `${concepts.find((c) => c.id === id)?.label ?? id} bachelor’s degrees` });
+  }
+  if (weights.residential !== "off") cols.push({ key: "residential", label: "Residential campus" });
+  if (weights.smallClasses !== "off") cols.push({ key: "faculty_access", label: "Smaller classes & faculty access" });
+  if (weights.netPrice !== "off") {
+    const b = weights.netPriceBracket;
+    cols.push({ key: `net_price_${b}`, label: b === "avg" ? "Average net price" : `Net price, family income ${BRACKET_LABEL[b]}` });
+  }
+  if (weights.instGrant !== "off") cols.push({ key: "inst_grant", label: "Grants from the college" });
+  if (weights.lowDebt !== "off") cols.push({ key: "low_debt", label: "Median debt at graduation" });
+  if (weights.earnings !== "off") cols.push({ key: "earnings", label: "Median earnings 10 years after starting" });
+  return cols;
+}
+
+/** Keys the Table view already shows as fixed columns (overall graduation, net price for the chosen bracket). */
+export function isFixedTableColumn(key: string): boolean {
+  return key === "overall_grad" || key.startsWith("net_price_");
+}
+
+/** Extra Table columns: the reason columns minus any the table already has. */
+export function tableReasonColumns(
+  weights: DiscoveryWeights,
+  filters: DiscoveryFilters,
+  concepts: readonly ConceptInfo[],
+): { key: string; label: string }[] {
+  return reasonColumns(weights, filters, concepts).filter((c) => !isFixedTableColumn(c.key));
+}
+
+/** Short per-card note for a major with an entry caveat; the full caveat shows once above the results. */
+export const MAJOR_ENTRY_NOTE = "Confirm first-year direct entry";
+
 export function whySurfaced(
   s: DiscoverySchool,
   weights: DiscoveryWeights,
   filters: DiscoveryFilters,
-  concepts: readonly MajorConcept[],
+  concepts: readonly ConceptInfo[],
 ): ReasonLine[] {
   const lines: ReasonLine[] = [];
   const groups = SUBGROUPS.filter((g) => weights.groups.includes(g));
@@ -375,7 +459,8 @@ export function whySurfaced(
       const notes = [vintageText(o)];
       const gap = gapText(o);
       if (gap) notes.push(gap);
-      if (o && (o.rate === null || o.n < 30)) notes.push("Fewer than 30 students in the window");
+      const why = outcomeGapReason(o);
+      if (why) notes.push(why);
       lines.push({ key: `outcome_${g}`, label: `Graduation rate, ${GROUP_LABEL[g]} students`, value: cohortRateText(o), notes });
     }
   }
@@ -384,20 +469,12 @@ export function whySurfaced(
       lines.push({ key: `community_${g}`, label: `${GROUP_LABEL[g]} students on campus`, value: communityText(s, g), notes: [] });
     }
   }
-  if (groups.length && (weights.outcomes !== "off" || weights.community !== "off")) {
-    const note = twoOrMoreNote(s, groups);
-    if (note) lines.push({ key: "two_or_more", label: "Two or more races", value: count(s.enrollment.two_or_more) ?? "—", notes: [note] });
-  }
   if (weights.overallGrad !== "off") {
-    lines.push({
-      key: "overall_grad",
-      label: "Overall 6-year graduation rate",
-      value: cohortRateText(s.grad.overall),
-      notes: [vintageText(s.grad.overall)],
-    });
+    const notes = [vintageText(s.grad.overall)];
+    const why = outcomeGapReason(s.grad.overall);
+    if (why) notes.push(why);
+    lines.push({ key: "overall_grad", label: "Overall 6-year graduation rate", value: cohortRateText(s.grad.overall), notes });
   }
-  // A chosen major is itself a reason a school is on the list, so its degree
-  // count and caveat show whether or not Major depth is weighted.
   if (filters.majors.length) {
     for (const id of filters.majors) {
       const concept = concepts.find((c) => c.id === id);
@@ -406,15 +483,16 @@ export function whySurfaced(
         key: `major_${id}`,
         label: `${concept?.label ?? id} bachelor’s degrees`,
         value: entry ? `${entry[0].toLocaleString("en-US")} awarded in a year` : "—",
-        notes: [MAJOR_CAVEAT],
+        notes: concept?.caveat ? [MAJOR_ENTRY_NOTE] : [],
       });
     }
   }
   if (weights.residential !== "off") {
-    const notes = ["Housing capacity relative to undergrads, federal"];
-    if ((s.grad_share_pct ?? 0) > 35) notes.push(`Graduate students are ${Math.round(s.grad_share_pct!)}% of enrollment and may share this housing`);
+    const notes = ["Share of undergraduates the college has campus beds for, from federal data"];
+    if ((s.grad_share_pct ?? 0) > 35)
+      notes.push(`${Math.round(s.grad_share_pct!)}% of campus is graduate students, so beds may include graduate housing`);
     if (s.campus.housing_diverges && s.campus.cds_housing_pct !== null)
-      notes.push(`The school’s own CDS reports ${Math.round(s.campus.cds_housing_pct)}% of undergrads in college housing`);
+      notes.push(`The school’s own Common Data Set reports ${Math.round(s.campus.cds_housing_pct)}% of undergraduates in college housing`);
     lines.push({
       key: "residential",
       label: "Residential campus",
@@ -464,29 +542,46 @@ export function whySurfaced(
   return lines;
 }
 
-export const MAJOR_CAVEAT =
-  "Bachelor’s degrees awarded (NCES); confirm first-year direct entry (some fields such as nursing include accelerated second-degree tracks).";
+export const MAJOR_CAVEAT = "Counts bachelor’s degrees awarded in a year, from federal data.";
+
+/** A concept's caveat in plain words (no federal agency acronyms on /browse). */
+export function plainCaveat(caveat: string): string {
+  return caveat.replace(/\s*\(NCES\)/g, " in federal data").replace(/Bachelor's/g, "Bachelor’s");
+}
+
+/** The chosen majors that carry an entry caveat, for the one banner above the results. */
+export function majorCaveats(majors: readonly string[], concepts: readonly ConceptInfo[]): { label: string; text: string }[] {
+  return majors.flatMap((id) => {
+    const c = concepts.find((x) => x.id === id);
+    return c?.caveat ? [{ label: c.label, text: plainCaveat(c.caveat) }] : [];
+  });
+}
+
+function stampYear(year: string | null | undefined): string {
+  return year ? ` (Common Data Set ${year})` : " (Common Data Set)";
+}
 
 /** CDS detail stamps. A published $0 merit figure is said plainly, never hidden as missing. */
 export function cdsStamps(s: DiscoverySchool): CdsStamp[] {
   const stamps: CdsStamp[] = [];
   const merit = s.cds.merit;
   if (merit && merit.pct !== null) {
-    const yr = merit.year ? ` (CDS ${merit.year})` : " (CDS)";
+    const yr = stampYear(merit.year);
+    const share = merit.pct > 0 && merit.pct < 0.5 ? "<1%" : `${Math.round(merit.pct)}%`;
     stamps.push({
       key: "merit",
       text:
         merit.pct === 0
           ? `Reports no non-need merit aid${yr}`
-          : `${Math.round(merit.pct)}% got non-need merit aid${merit.avg ? `, avg ${usd(merit.avg)}` : ""}${yr}`,
+          : `${share} got non-need merit aid${merit.avg ? `, avg ${usd(merit.avg)}` : ""}${yr}`,
     });
   }
   const small = s.cds.campus?.small_classes_pct;
   if (small !== null && small !== undefined) {
-    stamps.push({ key: "small_classes", text: `${Math.round(small)}% of classes under 20 students (CDS)` });
+    stamps.push({ key: "small_classes", text: `${Math.round(small)}% of classes under 20 students${stampYear(s.cds.campus?.year)}` });
   }
   if (merit?.intl_aid_avg) {
-    stamps.push({ key: "intl_aid", text: `International aid averages ${usd(merit.intl_aid_avg)} (CDS)` });
+    stamps.push({ key: "intl_aid", text: `International aid averages ${usd(merit.intl_aid_avg)}${stampYear(merit.year)}` });
   }
   return stamps;
 }
@@ -495,7 +590,7 @@ export function cdsStamps(s: DiscoverySchool): CdsStamp[] {
 // "How your list is ordered" drawer
 // ---------------------------------------------------------------------------
 
-export function axisLabel(axis: AxisId, concepts: readonly MajorConcept[], majors: readonly string[]): string {
+export function axisLabel(axis: AxisId, concepts: readonly ConceptInfo[], majors: readonly string[]): string {
   if (axis === "overall_grad") return "Overall graduation rate";
   if (axis === "major_depth") {
     const names = majors.map((m) => concepts.find((c) => c.id === m)?.label ?? m);
@@ -525,10 +620,20 @@ export interface DrawerContent {
   rows: DrawerRow[];
   overallGrad: string;
   facultyShare: { label: string; value: string }[];
-  medical: string;
+  /** A sentence about medical-school faculty, or null when the school has no medical school. */
+  medical: string | null;
 }
 
-export function drawerContent(r: RankedSchool, concepts: readonly MajorConcept[], majors: readonly string[]): DrawerContent {
+/** How the faculty figures treat a medical school, in words; null when there is none. */
+export function medicalFacultyNote(f: DiscoverySchool["faculty"]): string | null {
+  if (!f || f.medical === "none") return null;
+  if (f.medical === "separate_campus") return "The medical school reports separately, so its faculty are not included";
+  return f.medical_share_pct === null
+    ? "Includes medical school faculty"
+    : `Includes medical school faculty (${Math.round(f.medical_share_pct)}% of the federal total)`;
+}
+
+export function drawerContent(r: RankedSchool, concepts: readonly ConceptInfo[], majors: readonly string[]): DrawerContent {
   const s = r.school;
   const f = s.faculty;
   const fac = (label: string, v: number | null | undefined) => ({ label, value: v === null || v === undefined ? "—" : `${Math.round(v)}%` });
@@ -547,7 +652,7 @@ export function drawerContent(r: RankedSchool, concepts: readonly MajorConcept[]
           fac("International faculty", f.intl_pct),
         ]
       : [],
-    medical: medicalShareLabel(s) || "—",
+    medical: medicalFacultyNote(f),
   };
 }
 
@@ -555,10 +660,68 @@ export function drawerContent(r: RankedSchool, concepts: readonly MajorConcept[]
 // Results summary, table sort, admit buckets, share link
 // ---------------------------------------------------------------------------
 
-export function resultsSummary(total: number, shown: number, mode: SelectivityMode, ordered: boolean): string {
+/**
+ * The line above the results. `sort` names a custom Table sort when one is
+ * active, so the line never claims priority or A–Z order the rows don't follow.
+ */
+export function resultsSummary(
+  total: number,
+  shown: number,
+  mode: SelectivityMode,
+  ordered: boolean,
+  sort?: { key: TableSortKey; dir: "asc" | "desc"; bracket?: NetPriceBracket } | null,
+): string {
   const noun = total === 1 ? "college matches" : "colleges match";
+  const n = Math.min(shown, total);
+  const head = `${total.toLocaleString("en-US")} ${noun} your filters`;
+  if (total === 0) return `${head}`;
+  const showing = total <= n && total > 1 ? `showing all ${n.toLocaleString("en-US")}` : `showing ${n.toLocaleString("en-US")}`;
+  if (sort && !isDefaultSort(sort.key, ordered)) return `${head}; ${showing} sorted by ${sortPhrase(sort.key, sort.dir, sort.bracket ?? "avg")}`;
   const order = ordered ? `${SELECTIVITY_PHRASE[mode]} order` : "A–Z order";
-  return `${total.toLocaleString("en-US")} ${noun} your filters; showing ${total === 0 ? 0 : `top ${Math.min(shown, total)}`} in ${order}`;
+  return `${head}; ${showing} in ${order}`;
+}
+
+const SORT_NOUN: Record<TableSortKey, string> = {
+  rank: "priority order",
+  name: "name",
+  admit: "admit rate",
+  ug: "undergraduate size",
+  overall: "overall graduation rate",
+  net_price: "net price",
+  sat: "SAT 75th percentile",
+  yield: "yield",
+  retention: "retention",
+};
+
+export function sortPhrase(key: TableSortKey, dir: "asc" | "desc", bracket: NetPriceBracket = "avg"): string {
+  if (key === "name") return dir === "asc" ? "name (A–Z)" : "name (Z–A)";
+  if (key === "rank") return dir === "asc" ? "priority order" : "priority order (reversed)";
+  const noun = key === "net_price" && bracket !== "avg" ? `net price for ${BRACKET_LABEL[bracket]} incomes` : SORT_NOUN[key];
+  return `${noun} (${dir === "asc" ? "lowest first" : "highest first"})`;
+}
+
+/** The Table view's own default: priority order when priorities are on, else A–Z. */
+export function isDefaultSort(key: TableSortKey, ordered: boolean): boolean {
+  return ordered ? key === "rank" : key === "name";
+}
+
+export function defaultTableSort(ordered: boolean): { key: TableSortKey; dir: "asc" | "desc" } {
+  return { key: ordered ? "rank" : "name", dir: "asc" };
+}
+
+/**
+ * The rows a view shows: the whole ranked list sorted first (when a custom
+ * Table sort is active), then cut to the first `shown`. Sorting after the cut
+ * would only reorder the top 20.
+ */
+export function visibleRows(
+  ranked: readonly RankedSchool[],
+  shown: number,
+  sort: { key: TableSortKey; dir: "asc" | "desc" } | null,
+  bracket: NetPriceBracket = "avg",
+): RankedSchool[] {
+  const all = sort ? sortTableRows(ranked, sort.key, sort.dir, bracket) : ranked;
+  return all.slice(0, shown);
 }
 
 /** Coarse bucket for outbound-click analytics. Never a school id. */
@@ -574,7 +737,7 @@ export function admitBucket(s: DiscoverySchool): AdmitBucket {
 
 /**
  * The only /browse URL the studio ever writes: school slugs and nothing else
- * about the session. Keys for schools without a page ("u" + id) are dropped.
+ * about the session. Keys for schools without a page ("unitid:" + id) are dropped.
  */
 export function briefingPath(keys: readonly string[]): string {
   const clean = keys.filter((s) => /^[a-z0-9-]+$/.test(s) && isSlugKey(s));
@@ -588,7 +751,7 @@ export function buildShareUrl(origin: string, slugs: readonly string[]): string 
 
 export type TableSortKey = "rank" | "name" | "admit" | "ug" | "overall" | "net_price" | "sat" | "yield" | "retention";
 
-export function tableSortValue(r: RankedSchool, key: TableSortKey): number | string | null {
+export function tableSortValue(r: RankedSchool, key: TableSortKey, bracket: NetPriceBracket = "avg"): number | string | null {
   const s = r.school;
   switch (key) {
     case "rank":
@@ -602,7 +765,7 @@ export function tableSortValue(r: RankedSchool, key: TableSortKey): number | str
     case "overall":
       return s.grad.overall?.rate ?? null;
     case "net_price":
-      return s.cost.net_price.avg;
+      return s.cost.net_price[bracket];
     case "sat":
       return s.cds.admissions?.sat75 ?? null;
     case "yield":
@@ -613,11 +776,16 @@ export function tableSortValue(r: RankedSchool, key: TableSortKey): number | str
 }
 
 /** Sort for the Table view. Empty values always go last, whichever way. */
-export function sortTableRows(rows: readonly RankedSchool[], key: TableSortKey, dir: "asc" | "desc"): RankedSchool[] {
+export function sortTableRows(
+  rows: readonly RankedSchool[],
+  key: TableSortKey,
+  dir: "asc" | "desc",
+  bracket: NetPriceBracket = "avg",
+): RankedSchool[] {
   const sign = dir === "asc" ? 1 : -1;
   return rows.toSorted((a, b) => {
-    const av = tableSortValue(a, key);
-    const bv = tableSortValue(b, key);
+    const av = tableSortValue(a, key, bracket);
+    const bv = tableSortValue(b, key, bracket);
     if (av === null && bv === null) return a.rank - b.rank;
     if (av === null) return 1;
     if (bv === null) return -1;
@@ -626,30 +794,43 @@ export function sortTableRows(rows: readonly RankedSchool[], key: TableSortKey, 
   });
 }
 
-/** Pin toggle with the 25-school cap. Returns the same array when nothing changes. */
 /**
- * Shortlist key: the school slug when it has a page, else "u" + IPEDS id. Only
- * slug keys ever reach a URL.
+ * Shortlist key: the school slug when it has a page, else "unitid:" + IPEDS id.
+ * The colon can never appear in a slug, so the two namespaces cannot collide,
+ * and only slug keys ever reach a URL.
  */
 export function shortlistKey(s: Pick<DiscoverySchool, "slug" | "unitid">): string {
-  return s.slug ?? `u${s.unitid}`;
+  return s.slug ?? `unitid:${s.unitid}`;
 }
 
 export function isSlugKey(key: string): boolean {
-  return !/^u\d+$/.test(key);
+  return !key.startsWith("unitid:");
 }
 
+/** The note beside "Copy shareable link" when some schools can't be in it; null when all can. */
+export function shareLinkNote(total: number, slugCount: number): string | null {
+  const missing = total - slugCount;
+  if (missing <= 0) return null;
+  const who = missing === 1 ? "1 school on your list doesn’t" : `${missing} schools on your list don’t`;
+  const rest = slugCount === 1 ? "the other 1" : `the other ${slugCount}`;
+  const link = slugCount === 0 ? "so there is no shareable link yet" : `so the shareable link includes ${rest}`;
+  // Schools without a page always come from the Discovery data, so the CSV and
+  // the prompt (both built from that data) do carry them.
+  return `${who} have a Quadfile page yet, ${link}; the CSV and the AI copy still include ${missing === 1 ? "it" : "them"}.`;
+}
+
+/** Pin toggle with the 25-school cap. */
 export function togglePin(pins: readonly string[], key: string): { pins: string[]; action: "pin" | "unpin" | "full" } {
   if (pins.includes(key)) return { pins: pins.filter((p) => p !== key), action: "unpin" };
   if (pins.length >= MAX_PINS) return { pins: [...pins], action: "full" };
   return { pins: [...pins, key], action: "pin" };
 }
 
-export function sortedConcepts(concepts: readonly MajorConcept[]): MajorConcept[] {
+export function sortedConcepts<C extends ConceptInfo>(concepts: readonly C[]): C[] {
   return concepts.toSorted((a, b) => a.label.localeCompare(b.label));
 }
 
-export function filterConcepts(concepts: readonly MajorConcept[], query: string): MajorConcept[] {
+export function filterConcepts<C extends ConceptInfo>(concepts: readonly C[], query: string): C[] {
   const q = query.trim().toLowerCase();
   if (!q) return sortedConcepts(concepts);
   return sortedConcepts(concepts).filter((c) => c.label.toLowerCase().includes(q) || c.id.replace(/_/g, " ").includes(q));

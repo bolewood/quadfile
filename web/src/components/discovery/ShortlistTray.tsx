@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { MAX_PINS } from "@/lib/discovery-ui";
 
 export interface PinnedItem {
@@ -7,6 +8,12 @@ export interface PinnedItem {
   name: string;
 }
 
+/**
+ * The sticky shortlist bar. The studio renders it only once a school is
+ * pinned, so an empty bar never sits over the first results. Removing a pill
+ * moves focus to the pill now in its place (or the one before); when the last
+ * one goes the bar unmounts and the studio moves focus to the quick-add box.
+ */
 export function ShortlistTray({
   items,
   onUnpin,
@@ -17,30 +24,45 @@ export function ShortlistTray({
   onOpen: () => void;
 }) {
   const n = items.length;
+  const listRef = useRef<HTMLUListElement>(null);
+  const pendingFocus = useRef<number | null>(null);
+
+  useEffect(() => {
+    const i = pendingFocus.current;
+    if (i === null) return;
+    pendingFocus.current = null;
+    const pills = listRef.current?.querySelectorAll<HTMLButtonElement>("button.dsc-pill") ?? [];
+    pills[Math.min(i, pills.length - 1)]?.focus();
+  }, [items]);
+
   return (
-    <aside className="dsc-tray" aria-labelledby="dsc-tray-heading">
+    <section className="dsc-tray" aria-labelledby="dsc-tray-heading">
       <div className="dsc-tray__head">
         <h2 id="dsc-tray-heading" className="dsc-tray__title">
           My Shortlist <span className="nums">({n})</span>
         </h2>
-        <button type="button" className="cd-btn" disabled={n === 0} onClick={onOpen}>
+        <button type="button" className="cd-btn" onClick={onOpen}>
           Open Shortlist Briefing →
         </button>
       </div>
-      {n === 0 ? (
-        <p className="dsc-hint">Pin schools from the list or the search to compare them side by side. Two to 25 works best.</p>
-      ) : (
-        <ul className="dsc-tray__list">
-          {items.map((it) => (
-            <li key={it.key}>
-              <button type="button" className="dsc-pill" aria-label={`Unpin ${it.name}`} onClick={() => onUnpin(it.key)}>
-                {it.name} <span aria-hidden="true">×</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="dsc-tray__list" ref={listRef} aria-label="Pinned schools">
+        {items.map((it, i) => (
+          <li key={it.key}>
+            <button
+              type="button"
+              className="dsc-pill"
+              aria-label={`Unpin ${it.name}`}
+              onClick={() => {
+                pendingFocus.current = i;
+                onUnpin(it.key);
+              }}
+            >
+              {it.name} <span aria-hidden="true">×</span>
+            </button>
+          </li>
+        ))}
+      </ul>
       {n >= MAX_PINS ? <p className="dsc-hint">The shortlist holds {MAX_PINS} schools. Unpin one to add another.</p> : null}
-    </aside>
+    </section>
   );
 }

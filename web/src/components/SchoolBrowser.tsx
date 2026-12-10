@@ -747,6 +747,7 @@ export function SchoolBrowser({
             onRemoveSchool={removeSelectedSchool}
             onClearSelection={clearSelectedSchools}
             titleAs={controlled ? "h2" : "h1"}
+            hideToolbar={controlled}
           />
 
           <div

@@ -2,8 +2,16 @@
 
 import Link from "next/link";
 import { cardSummary } from "@/lib/discovery-ranker";
-import { BADGE_LABEL, cdsStamps, drawerContent, whySurfaced } from "@/lib/discovery-ui";
-import type { DiscoveryFilters, DiscoveryWeights, MajorConcept, RankedSchool } from "@/lib/discovery-types";
+import {
+  BADGE_LABEL,
+  cardBadges,
+  cdsStamps,
+  drawerContent,
+  sourceLabel,
+  twoOrMoreNote,
+  whySurfaced,
+} from "@/lib/discovery-ui";
+import type { ConceptInfo, DiscoveryFilters, DiscoveryWeights, RankedSchool } from "@/lib/discovery-types";
 
 // One Discovery result. Shows a position, never a score: the only numbers
 // behind the order are the per-priority percentiles in the drawer.
@@ -22,7 +30,7 @@ export function ResultCard({
   ranked: RankedSchool;
   weights: DiscoveryWeights;
   filters: DiscoveryFilters;
-  concepts: readonly MajorConcept[];
+  concepts: readonly ConceptInfo[];
   /** False when no priority is on and the list is A–Z. */
   ordered: boolean;
   referenceCount: number;
@@ -37,6 +45,10 @@ export function ResultCard({
   const stamps = cdsStamps(s);
   const drawer = drawerContent(ranked, concepts, filters.majors);
   const headingId = `dsc-card-${card.unitid}`;
+  const badges = cardBadges(card.badges, filters.missions);
+  // Shown once, as a footnote under the group lines; it is context, not a reason.
+  const groupsShown = weights.groups.length > 0 && (weights.outcomes !== "off" || weights.community !== "off");
+  const multiracial = groupsShown ? twoOrMoreNote(s, weights.groups) : null;
 
   return (
     <article className="dsc-card cd-card" aria-labelledby={headingId}>
@@ -59,9 +71,9 @@ export function ResultCard({
             {card.city}, {card.state} · {card.control}
             {s.universe === "extended" ? " · Specialty, online or small campus" : ""}
           </p>
-          {card.badges.length ? (
+          {badges.length ? (
             <p className="dsc-card__badges">
-              {card.badges.map((b) => (
+              {badges.map((b) => (
                 <span key={b} className="cd-chip">
                   {BADGE_LABEL[b]}
                 </span>
@@ -72,7 +84,7 @@ export function ResultCard({
         <div className="dsc-card__admit">
           <span className="meta">Admit rate</span>
           <span className="dsc-card__admit-value nums">{card.admitRate ?? "—"}</span>
-          {card.admitSource ? <span className="dsc-card__src">{card.admitSource}</span> : null}
+          {card.admitSource ? <span className="dsc-card__src">{sourceLabel(card.admitSource)}</span> : null}
         </div>
         <button
           type="button"
@@ -109,6 +121,7 @@ export function ResultCard({
               </div>
             ))}
           </dl>
+          {multiracial ? <p className="dsc-why__foot">{multiracial}</p> : null}
         </div>
       ) : null}
 
@@ -160,9 +173,7 @@ export function ResultCard({
                     {f.label}: <span className="nums">{f.value}</span>
                   </li>
                 ))}
-                <li>
-                  Medical school faculty share: <span className="nums">{drawer.medical}</span>
-                </li>
+                {drawer.medical ? <li>{drawer.medical}</li> : null}
               </ul>
             </div>
           ) : null}

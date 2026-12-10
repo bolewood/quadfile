@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { DiscoveryStudio } from "@/components/discovery/DiscoveryStudio";
-import type { DiscoveryManifest } from "@/lib/discovery-types";
+import type { ConceptInfo, DiscoveryManifest } from "@/lib/discovery-types";
 import { fetchBrandColorIndex } from "@/lib/queries";
 // Imported, not read with fs: public/ is not traced into the server function,
 // so a runtime file read could fail on the hourly ISR re-render.
@@ -22,20 +22,17 @@ const DATA_BASE = "/data/discovery/v1";
 // /browse is prerendered, so a `?schools=` link would paint the Discovery hero
 // until hydration. This runs before first paint: it hides the studio and shows
 // a one-line placeholder until DiscoveryStudio picks the briefing and removes
-// the style. It goes in <head>, where React tolerates injected nodes.
-const DEEP_LINK_SCRIPT = `if(/[?&]schools=/.test(location.search)){var s=document.createElement("style");s.id="dsc-deeplink-style";s.textContent=".dsc-studio{display:none}.dsc-deeplink-msg{display:block}";document.head.appendChild(s)}`;
+// the style (it removes it on every mount, so the placeholder can't stick). It
+// goes in <head>, where React tolerates injected nodes. An empty `?schools=`
+// is not a shortlist, so it never hides the studio.
+const DEEP_LINK_SCRIPT = `if(/[?&]schools=[^&]/.test(location.search)){var s=document.createElement("style");s.id="dsc-deeplink-style";s.textContent=".dsc-studio{display:none}.dsc-deeplink-msg{display:block}";document.head.appendChild(s)}`;
 
 export default async function BrowsePage() {
   const manifest = manifestJson as unknown as DiscoveryManifest;
   const brandColors = await fetchBrandColorIndex();
-  // Only what the client needs: hashed file URLs, counts and concept labels.
-  const concepts = manifest.concepts.map(({ id, label, caveat }) => ({
-    id,
-    label,
-    cips: [],
-    prefixes: [],
-    ...(caveat ? { caveat } : {}),
-  }));
+  // Only what the client needs: hashed file URLs, counts and concept labels
+  // (never the CIP lists).
+  const concepts: ConceptInfo[] = manifest.concepts.map(({ id, label, caveat }) => (caveat ? { id, label, caveat } : { id, label }));
 
   return (
     <div className="mx-auto max-w-7xl browse-page-shell">

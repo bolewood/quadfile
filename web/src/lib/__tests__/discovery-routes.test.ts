@@ -95,4 +95,39 @@ describe("Discovery analytics payloads", () => {
     const browser = src("components/SchoolBrowser.tsx");
     expect(browser).not.toMatch(/school_id: row\.school_id|schoolId: row\.school_id/);
   });
+
+  // Every analytics call in the comparison /browse hosts, read from source:
+  // each payload is the balanced-paren argument list after the call name.
+  function analyticsCalls(code: string): string[] {
+    const calls: string[] = [];
+    for (const m of code.matchAll(/\b(trackEvent|trackSourceOpened|trackDownload|track)\(/g)) {
+      let depth = 1;
+      let i = m.index! + m[0].length;
+      while (i < code.length && depth > 0) {
+        if (code[i] === "(") depth++;
+        else if (code[i] === ")") depth--;
+        i++;
+      }
+      calls.push(code.slice(m.index!, i));
+    }
+    return calls;
+  }
+
+  it("sends no school identifier from any analytics call in SchoolBrowser or ComparisonDossier", () => {
+    const identifier = /\b(school_id|schoolId|slug|unitid|doc_id|docId|school_name|schoolName|ipeds_id|name)\s*:|row\.(school_id|school_name|doc_id)|hero\.school_id|\bslugs?\b(?!\.length)/;
+    let seen = 0;
+    for (const file of ["components/SchoolBrowser.tsx", "components/ComparisonDossier.tsx"]) {
+      for (const call of analyticsCalls(src(file))) {
+        seen++;
+        expect(call, `${file}: ${call}`).not.toMatch(identifier);
+      }
+    }
+    // The scan found the calls it is meant to guard (sort, page, source, export, deep link…).
+    expect(seen).toBeGreaterThanOrEqual(10);
+  });
+
+  it("the payload scan catches an identifier if one is put back", () => {
+    const bad = `trackSourceOpened({ surface: "x", schoolId: row.school_id, cdsYear: row.canonical_year })`;
+    expect(analyticsCalls(bad)[0]).toMatch(/schoolId\s*:/);
+  });
 });

@@ -46,6 +46,7 @@ export function ComparisonDossier({
   onRemoveSchool,
   onClearSelection,
   titleAs: Title = "h1",
+  hideToolbar = false,
 }: {
   selectedSchools: string[];
   rows: BrowserRow[];
@@ -60,8 +61,12 @@ export function ComparisonDossier({
   onClearSelection: () => void;
   /** PRD 049: the Shortlist Briefing owns the page h1, so the dossier steps down. */
   titleAs?: "h1" | "h2";
+  /** PRD 049: the Shortlist Briefing has its own copy-link and CSV actions, so the dossier hides its duplicates. */
+  hideToolbar?: boolean;
 }) {
   const hero = rows[0] ?? null;
+  // Metric cards sit one level below the dossier title.
+  const CardTitle = Title === "h1" ? "h2" : "h3";
   const heroInks = hero ? deriveInks(brandColors?.[hero.school_id]) : null;
   const heroHighlights = hero ? buildHeroHighlights(hero) : [];
   const headline = formatComparisonTitle(rows);
@@ -173,6 +178,7 @@ export function ComparisonDossier({
             </p>
           )}
 
+          {hideToolbar ? null : (
           <div
             style={{
               marginTop: 18,
@@ -205,6 +211,7 @@ export function ComparisonDossier({
               Browse all schools
             </button>
           </div>
+          )}
         </div>
       </section>
 
@@ -366,7 +373,7 @@ export function ComparisonDossier({
                     {card.subtitle}
                   </span>
                 </div>
-                <h2
+                <CardTitle
                   className="serif"
                   style={{
                     margin: "0 0 6px",
@@ -376,7 +383,7 @@ export function ComparisonDossier({
                   }}
                 >
                   {card.title}
-                </h2>
+                </CardTitle>
                 {card.takeaway && (
                   <p
                     style={{

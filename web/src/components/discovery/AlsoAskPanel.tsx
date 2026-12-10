@@ -56,11 +56,12 @@ export function AlsoAskPanel({
               {on ? (
                 <p className="dsc-hint">
                   {item.body}
-                  {item.links.map((l) => (
+                  {item.links.map((l, i) => (
                     <span key={l.href}>
-                      {" "}
+                      {i === 0 ? " " : <span aria-hidden="true"> · </span>}
                       <a href={l.href} target="_blank" rel={externalLinkRel(l.href)}>
                         {l.label}
+                        <span className="sr-only"> (opens in new tab)</span>
                       </a>
                     </span>
                   ))}

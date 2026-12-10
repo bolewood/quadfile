@@ -62,8 +62,14 @@
   gap: 32px;
   align-items: start;
 }
-.dsc-controls { display: flex; flex-direction: column; gap: 20px; min-inline-size: 0; }
+.dsc-controls { min-inline-size: 0; }
+.dsc-controls__body { display: flex; flex-direction: column; gap: 20px; }
+/* The fold-away button exists only on narrow screens (see the 900px query). */
+.dsc-controls__toggle { display: none; }
 .dsc-results { min-inline-size: 0; }
+/* With a shortlist, the sticky bar sits at the end of the column: room below
+   the last card or row so it scrolls fully clear. */
+.dsc-results--tray { padding-bottom: 28px; }
 
 /* Panels and controls */
 .dsc-panel { border-top: 1px solid var(--rule-strong); padding-top: 12px; }
@@ -89,7 +95,11 @@
   text-transform: uppercase;
   color: var(--ink-2);
 }
+.dsc-section__count { color: var(--forest-ink); font-weight: 600; }
 .dsc-section__body { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 14px; }
+.dsc-error { color: var(--brick); }
+.dsc-range__msg { grid-column: 1 / -1; margin: 4px 0 0; font-size: 13px; }
+.dsc-input[aria-invalid="true"] { border-color: var(--brick); }
 .dsc-fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .dsc-fieldset:disabled { opacity: 0.55; }
 .dsc-legend { display: block; padding: 0; margin-bottom: 6px; font-size: 14px; color: var(--ink); }
@@ -186,13 +196,16 @@
 .dsc-tray {
   position: sticky;
   bottom: 0;
-  z-index: 2;
+  z-index: 3;
   padding: 10px 14px;
   background: var(--paper-2);
   border: 1px solid var(--rule-strong);
+  border-top: 2px solid var(--ink);
   border-radius: 2px;
   margin-top: 18px;
+  box-shadow: 0 -6px 14px -8px rgba(28, 30, 27, 0.35);
 }
+.dsc-trayhint { margin: -12px 0 18px; }
 .dsc-tray__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .dsc-tray__title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 20px; }
 .dsc-tray__list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -230,6 +243,31 @@
 }
 .dsc-linkbtn:hover { color: var(--forest-ink); text-decoration-color: var(--forest); }
 .dsc-more { margin-top: 16px; }
+.dsc-caveat {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--ochre);
+  background: var(--paper-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.dsc-caveat p { margin: 0; }
+.dsc-caveat p + p { margin-top: 4px; }
+.dsc-empty {
+  margin: 16px 0 0;
+  padding: 16px 18px;
+  border: 1px dashed var(--rule-strong);
+  background: #faf6ec;
+  font-size: 14.5px;
+  color: var(--ink-2);
+}
+.dsc-empty p { margin: 0 0 12px; }
+.dsc-why__foot { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-3); }
+.dsc-remove { display: block; margin-top: 4px; font-size: 12.5px; color: var(--ink-2); }
+.dsc-sharenote { max-width: 640px; }
+/* Personal notes print as text when there are any; on screen the textarea shows them. */
+.dsc-notes-print { display: none; }
 
 .dsc-cards { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .dsc-card { padding: 16px 18px; }
@@ -308,12 +346,14 @@
   border: 1px solid var(--rule-strong);
   background: #faf6ec;
 }
-.dsc-table { border-collapse: collapse; inline-size: 100%; font-size: 13.5px; }
+.dsc-table { border-collapse: separate; border-spacing: 0; inline-size: 100%; font-size: 13.5px; }
 .dsc-table th,
 .dsc-table td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+/* The wrap scrolls sideways, so headers don't stick to the page top (a
+   sticky header can't escape a horizontal scroller). Instead rank and School
+   stick to the left edge, opaque so scrolled cells never show through, and
+   Pin sits right beside them. */
 .dsc-table thead th {
-  position: sticky;
-  top: 0;
   background: var(--paper-2);
   font-family: var(--mono);
   font-size: 10.5px;
@@ -324,10 +364,31 @@
   white-space: nowrap;
 }
 .dsc-table tbody th { font-weight: 400; min-inline-size: 190px; }
+.dsc-stick { position: sticky; z-index: 1; background: #faf6ec; }
+.dsc-table thead .dsc-stick { background: var(--paper-2); z-index: 2; }
+.dsc-stick--rank { left: 0; inline-size: 44px; min-inline-size: 44px; max-inline-size: 44px; box-sizing: border-box; }
+.dsc-stick--school { left: 0; box-shadow: 1px 0 0 var(--rule-strong); }
+.dsc-results-table--ranked .dsc-stick--school { left: 44px; }
+.dsc-tablebox { position: relative; margin-top: 14px; }
+.dsc-tablebox .dsc-table-wrap { margin-top: 0; }
+.dsc-scrollcue {
+  margin: 0 0 6px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.dsc-scrollcue[data-show="false"] { visibility: hidden; }
+/* A soft right-edge shadow while more columns are off screen. */
+.dsc-results-table[data-more-right="true"] { box-shadow: inset -14px 0 12px -12px rgba(28, 30, 27, 0.3); }
 .dsc-table__place { display: block; font-size: 0.9em; color: var(--ink-3); }
 .dsc-table__line { display: block; }
 .dsc-nowrap { white-space: nowrap; }
 .dsc-briefing__table td:last-child { min-width: 280px; }
+/* The housing note is a sentence; a wider cell keeps rows from growing tall. */
+.dsc-briefing__housing { min-width: 210px; }
 .dsc-sort {
   display: inline-flex;
   gap: 4px;
@@ -370,10 +431,38 @@
 .dsc-dontshow ol { margin: 10px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.6; color: var(--ink-2); }
 .dsc-briefing__cds { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--rule-strong); }
 
-/* Narrow screens: one column, controls first, tray stays reachable. */
+/* Narrow screens: one column. The controls fold behind a toggle that comes
+   before the results in the DOM and on screen, so focus order matches what a
+   reader sees and nobody scrolls past 20 cards to reach the filters. */
 @media (max-width: 900px) {
-  .dsc-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-  .dsc-results { order: -1; }
+  .dsc-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .dsc-controls__toggle {
+    display: flex;
+    inline-size: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-block-size: 44px;
+    padding: 10px 14px;
+    font: inherit;
+    font-size: 15px;
+    color: var(--ink);
+    background: #faf6ec;
+    border: 1px solid var(--rule-strong);
+    border-radius: 2px;
+    cursor: pointer;
+  }
+  .dsc-controls__toggle::after { content: "+"; font-family: var(--mono); font-size: 18px; color: var(--ink-2); }
+  .dsc-controls__toggle[aria-expanded="true"]::after { content: "−"; }
+  .dsc-controls__count { margin-left: auto; font-size: 12.5px; color: var(--ink-3); }
+  .dsc-controls__body { margin-top: 14px; }
+  .dsc-controls__body[data-open="false"] { display: none; }
+  /* Comfortable tap targets. */
+  .dsc-seg__opt span { display: inline-flex; align-items: center; min-block-size: 40px; padding: 0 13px; }
+  .dsc-pill,
+  .dsc-pin { min-block-size: 40px; padding-inline: 12px; }
+  .dsc-check { min-block-size: 32px; align-items: center; }
+  .dsc-check input { margin-top: 0; }
 }
 @media (max-width: 560px) {
   .dsc-card__top { grid-template-columns: 30px minmax(0, 1fr); }
@@ -391,23 +480,43 @@
      Compare dossier rows and their source links. Only controls are hidden. */
   .dsc-back,
   .dsc-actions,
+  .dsc-sharenote,
   .dsc-notes,
+  .dsc-remove,
   .dsc-studio .dsc-controls,
   .dsc-tray,
   .dsc-quickadd,
-  .dsc-briefing__cds button,
+  .dsc-scrollcue,
+  /* Hide the dossier's controls, but keep the sortable column headers:
+     they are buttons too, and the printed table needs its column names. */
+  .dsc-briefing__cds button:not(th *),
   .dsc-briefing__cds details,
   .dsc-briefing__cds [data-testid="browser-selected-schools-bar"] {
     display: none !important;
   }
+  /* The family's own notes print as plain text above the tables. */
+  .dsc-notes-print { display: block; margin: 0 0 14px; padding: 8px 10px; border: 1px solid #000; font-size: 10.5pt; }
+  .dsc-notes-print h2 { margin: 0 0 4px; }
+  .dsc-notes-print p { margin: 0; white-space: pre-wrap; }
   .dsc-table-wrap,
-  .dsc-briefing__cds .browser-table-wrap { overflow: visible !important; border: 0; }
-  .dsc-table { font-size: 9.5px; table-layout: auto; }
+  .dsc-briefing__cds .browser-table-wrap { overflow: visible !important; border: 0; box-shadow: none !important; }
+  /* 8pt body with wrapping headers fits the briefing's columns on a landscape page. */
+  .dsc-table { font-size: 8pt; table-layout: auto; }
   .dsc-table th,
-  .dsc-table td { padding: 4px 5px; white-space: normal; }
+  .dsc-table td { padding: 3px 4px; white-space: normal; }
   .dsc-table tbody th { min-inline-size: 0; }
-  .dsc-briefing__table td:last-child { min-width: 0; }
-  .dsc-table thead th { position: static; white-space: normal; }
+  .dsc-briefing__table td:last-child,
+  .dsc-briefing__housing { min-width: 0; }
+  .dsc-table thead th { white-space: normal; letter-spacing: 0.02em; }
+  /* Nothing in the printed table drops below 8pt (about 10.7px): headers,
+     stamps, hints and sub-lines included. Tight padding makes the room. */
+  .dsc-table th,
+  .dsc-table td,
+  .dsc-table th *,
+  .dsc-table td * { font-size: 8pt !important; }
+  .dsc-stick { position: static; box-shadow: none; }
+  .dsc-briefing__cds th button { border: 0; background: none; padding: 0; font: inherit; color: inherit; }
+  .dsc-nowrap { white-space: normal; }
   .dsc-table tr,
   .dsc-card,
   .dsc-dontshow,

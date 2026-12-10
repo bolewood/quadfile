@@ -9,22 +9,43 @@ import {
   blankSettings,
   buildShareUrl,
   canonicalSlugs,
+  admitBandInverted,
+  cardBadges,
   cdsStamps,
   cohortRateText,
+  communityText,
   drawerContent,
   gapText,
+  isSlugKey,
+  majorCaveats,
+  medicalFacultyNote,
+  outcomeGapReason,
   percentileText,
   presetById,
+  reasonColumns,
   resultsSummary,
+  shareLinkNote,
   shortlistKey,
   sortTableRows,
+  sourceLabel,
+  tableReasonColumns,
   togglePin,
+  visibleRows,
   whySurfaced,
 } from "../discovery-ui";
 import type { DiscoveryWeights, GroupOutcome, MajorConcept } from "../discovery-types";
 import { makeSchool } from "./discovery-test-school";
 
-const CONCEPTS: MajorConcept[] = [{ id: "nursing", label: "Nursing (BSN)", cips: [], prefixes: [] }];
+const CONCEPTS: MajorConcept[] = [
+  {
+    id: "nursing",
+    label: "Nursing (BSN)",
+    cips: [],
+    prefixes: [],
+    caveat: "Bachelor's degrees awarded (NCES); confirm first-year direct entry. Some nursing counts include accelerated second-degree tracks.",
+  },
+  { id: "computer_science", label: "Computer science", cips: [], prefixes: [] },
+];
 const RACE_GROUPS = ["black", "hispanic", "asian"];
 
 function group(overrides: Partial<GroupOutcome> = {}): GroupOutcome {
@@ -157,11 +178,12 @@ describe("why it surfaced", () => {
     expect(byKey.outcome_black.value).toContain("small group");
     expect(byKey.outcome_black.notes[0]).toBe("2016–18 entering classes");
     expect(byKey.community_black.value).toBe("5% of undergraduates (100 students)");
-    expect(byKey.two_or_more.notes[0]).toMatch(/two or more races/);
+    // The multiracial headcount is a footnote on the card, not a reason line.
+    expect(byKey.two_or_more).toBeUndefined();
     expect(byKey.overall_grad.notes[0]).toBe("2016–18 entering classes (2 of 3 yrs)");
-    expect(byKey.major_nursing.notes[0]).toMatch(/confirm first-year direct entry/);
-    expect(byKey.residential.notes.join(" ")).toMatch(/Graduate students are 41%/);
-    expect(byKey.residential.notes.join(" ")).toMatch(/own CDS reports 40%/);
+    expect(byKey.major_nursing.notes).toEqual(["Confirm first-year direct entry"]);
+    expect(byKey.residential.notes.join(" ")).toMatch(/41% of campus is graduate students, so beds may include graduate housing/);
+    expect(byKey.residential.notes.join(" ")).toMatch(/own Common Data Set reports 40%/);
     expect(byKey.net_price_avg.value).toBe("-$1,336 a year");
     expect(byKey.faculty_access.value).toBe("9 students per faculty member");
     expect(lines.map((l) => l.key)).toEqual(
@@ -179,8 +201,130 @@ describe("why it surfaced", () => {
 
   it("tells a published $0 merit figure apart from a missing one", () => {
     const zero = makeSchool(9, { cds: { admissions: null, campus: null, merit: { year: "2025-26", pct: 0, avg: null, basis: null, intl_aid_avg: null } } });
-    expect(cdsStamps(zero)[0].text).toBe("Reports no non-need merit aid (CDS 2025-26)");
+    expect(cdsStamps(zero)[0].text).toBe("Reports no non-need merit aid (Common Data Set 2025-26)");
     expect(cdsStamps(makeSchool(10))).toEqual([]);
+  });
+
+  it("says <1% for a tiny merit share and dates every stamp", () => {
+    const s = makeSchool(12, {
+      cds: {
+        admissions: null,
+        campus: { year: "2024-25", small_classes_pct: 61 } as never,
+        merit: { year: "2025-26", pct: 0.3, avg: 15000, basis: null, intl_aid_avg: 20000 },
+      },
+    });
+    expect(cdsStamps(s).map((x) => x.text)).toEqual([
+      "<1% got non-need merit aid, avg $15,000 (Common Data Set 2025-26)",
+      "61% of classes under 20 students (Common Data Set 2024-25)",
+      "International aid averages $20,000 (Common Data Set 2025-26)",
+    ]);
+  });
+
+  it("never calls a cohort of 30+ with a blank rate 'fewer than 30'", () => {
+    expect(outcomeGapReason(null)).toBe("No cohort in the federal data, or fewer than 30 students");
+    expect(outcomeGapReason({ n: 12, rate: null, years: 3 } as never)).toBe("Fewer than 30 students in the window");
+    expect(outcomeGapReason({ n: 140, rate: null, years: 3 } as never)).toBe("Rate not available in the federal data");
+    expect(outcomeGapReason({ n: 140, rate: 81, years: 3 } as never)).toBeNull();
+    const s = makeSchool(13, { grad: { overall: null, black: group({ n: 140, rate: null }), hispanic: null, pell: null, intl: null, asian: null } });
+    const line = whySurfaced(s, { ...DEFAULT_WEIGHTS, groups: ["black"], outcomes: "high" }, DEFAULT_FILTERS, CONCEPTS)[0];
+    expect(line.notes.join(" ")).not.toMatch(/Fewer than 30/);
+    expect(line.notes).toContain("Rate not available in the federal data");
+  });
+
+  it("writes a headcount alone when the share is unknown", () => {
+    const s = makeSchool(14, { ug: 0, enrollment: { ...makeSchool(14).enrollment, black: 100 } });
+    expect(communityText(s, "black")).toBe("100 students");
+  });
+});
+
+describe("table columns and full-list sort", () => {
+  it("derives priority columns from the settings, with every chosen major and no duplicate fixed columns", () => {
+    const w: DiscoveryWeights = { ...DEFAULT_WEIGHTS, overallGrad: "high", netPrice: "high", netPriceBracket: "0_48k", earnings: "nice" };
+    const f = { ...DEFAULT_FILTERS, majors: ["nursing", "computer_science"] };
+    const keys = tableReasonColumns(w, f, CONCEPTS).map((c) => c.key);
+    expect(keys).toEqual(["major_nursing", "major_computer_science", "earnings"]);
+    expect(reasonColumns(w, f, CONCEPTS).map((c) => c.key)).toEqual(
+      expect.arrayContaining(["overall_grad", "net_price_0_48k"]),
+    );
+    // The columns match the card lines key for key, for any school.
+    const lines = whySurfaced(makeSchool(1), w, f, CONCEPTS).map((l) => l.key);
+    expect(reasonColumns(w, f, CONCEPTS).map((c) => c.key)).toEqual(lines);
+  });
+
+  it("sorts the whole matching list before cutting it to the rows shown", () => {
+    // 45 schools named A00..A44 in A–Z order; the cheapest is the last one.
+    const schools = Array.from({ length: 45 }, (_, i) =>
+      makeSchool(i + 1, {
+        name: `A${String(i).padStart(2, "0")}`,
+        cost: { ...makeSchool(1).cost, net_price: { ...makeSchool(1).cost.net_price, avg: 50000 - i * 1000 } },
+      }),
+    );
+    const ranked = rankSchools(schools, DEFAULT_FILTERS, DEFAULT_WEIGHTS, "balanced");
+    expect(ranked[0].school.name).toBe("A00");
+    const top = visibleRows(ranked, 20, { key: "net_price", dir: "asc" });
+    expect(top).toHaveLength(20);
+    expect(top[0].school.name).toBe("A44");
+    expect(top[19].school.name).toBe("A25");
+    expect(visibleRows(ranked, 20, null)[0].school.name).toBe("A00");
+  });
+
+  it("names a custom sort in the summary instead of claiming priority or A–Z order", () => {
+    expect(resultsSummary(1608, 20, "balanced", false, { key: "net_price", dir: "asc" })).toBe(
+      "1,608 colleges match your filters; showing 20 sorted by net price (lowest first)",
+    );
+    expect(resultsSummary(896, 20, "balanced", true, { key: "overall", dir: "desc" })).toBe(
+      "896 colleges match your filters; showing 20 sorted by overall graduation rate (highest first)",
+    );
+    expect(resultsSummary(50, 20, "balanced", true, { key: "net_price", dir: "asc", bracket: "0_48k" })).toBe(
+      "50 colleges match your filters; showing 20 sorted by net price for $0–48k incomes (lowest first)",
+    );
+    // The default sort for the view is not "custom".
+    expect(resultsSummary(50, 20, "balanced", true, { key: "rank", dir: "asc" })).toBe(
+      "50 colleges match your filters; showing 20 in Balanced order",
+    );
+  });
+});
+
+describe("cards and briefing copy", () => {
+  it("shows religious affiliation only when the family filtered by it", () => {
+    expect(cardBadges(["hbcu", "religious"], [])).toEqual(["hbcu"]);
+    expect(cardBadges(["hbcu", "religious"], ["religious"])).toEqual(["hbcu", "religious"]);
+  });
+
+  it("spells out Common Data Set in source labels", () => {
+    expect(sourceLabel("CDS 2025-26")).toBe("Common Data Set 2025-26");
+    expect(sourceLabel("IPEDS Fall 2024")).toBe("IPEDS Fall 2024");
+  });
+
+  it("flags an inverted custom admit band instead of applying it", () => {
+    expect(admitBandInverted("60", "20")).toBe(true);
+    expect(admitBandInverted("20", "60")).toBe(false);
+    expect(admitBandInverted("60", "")).toBe(false);
+  });
+
+  it("says plainly when a shortlist link must leave schools out", () => {
+    expect(shareLinkNote(4, 4)).toBeNull();
+    expect(shareLinkNote(4, 3)).toBe(
+      "1 school on your list doesn’t have a Quadfile page yet, so the shareable link includes the other 3; the CSV and the AI copy still include it.",
+    );
+    expect(shareLinkNote(2, 0)).toMatch(/^2 schools on your list don’t have a Quadfile page yet, so there is no shareable link yet/);
+  });
+
+  it("describes medical-school faculty only when there is a medical school", () => {
+    expect(medicalFacultyNote(null)).toBeNull();
+    expect(medicalFacultyNote({ medical: "none", medical_share_pct: null } as never)).toBeNull();
+    expect(medicalFacultyNote({ medical: "bundled", medical_share_pct: 64.6 } as never)).toBe(
+      "Includes medical school faculty (65% of the federal total)",
+    );
+  });
+
+  it("shows a nursing-style caveat once, in plain words", () => {
+    expect(majorCaveats(["nursing", "computer_science"], CONCEPTS)).toEqual([
+      {
+        label: "Nursing (BSN)",
+        text: "Bachelor’s degrees awarded in federal data; confirm first-year direct entry. Some nursing counts include accelerated second-degree tracks.",
+      },
+    ]);
   });
 });
 
@@ -194,7 +338,7 @@ describe("ordering drawer", () => {
     const d = drawerContent(ranked, CONCEPTS, []);
     expect(d.rows).toEqual([{ label: "Overall graduation rate", level: "High", percentile: "83rd percentile" }]);
     expect(d.facultyShare.find((f) => f.label === "Hispanic / Latino faculty")?.value).toBe("—");
-    expect(d.medical).toBe("0% (separate medical campus)");
+    expect(d.medical).toBe("The medical school reports separately, so its faculty are not included");
     const card = whySurfaced(s, { ...DEFAULT_WEIGHTS, overallGrad: "high" }, DEFAULT_FILTERS, CONCEPTS);
     expect(JSON.stringify(card)).not.toMatch(/faculty/i);
   });
@@ -215,8 +359,10 @@ describe("ordering drawer", () => {
 
 describe("summary, buckets, share link, table sort and pins", () => {
   it("announces the count and the order in one sentence", () => {
-    expect(resultsSummary(194, 20, "balanced", true)).toBe("194 colleges match your filters; showing top 20 in Balanced order");
-    expect(resultsSummary(0, 20, "balanced", false)).toBe("0 colleges match your filters; showing 0 in A–Z order");
+    expect(resultsSummary(194, 20, "balanced", true)).toBe("194 colleges match your filters; showing 20 in Balanced order");
+    expect(resultsSummary(1, 20, "balanced", true)).toBe("1 college matches your filters; showing 1 in Balanced order");
+    expect(resultsSummary(12, 20, "balanced", false)).toBe("12 colleges match your filters; showing all 12 in A–Z order");
+    expect(resultsSummary(0, 20, "balanced", false)).toBe("0 colleges match your filters");
   });
 
   it("buckets admit rates coarsely and never returns an id", () => {
@@ -233,15 +379,18 @@ describe("summary, buckets, share link, table sort and pins", () => {
   });
 
   it("builds a share link that carries school slugs and nothing else", () => {
-    expect(buildShareUrl("https://www.quadfile.org", ["unc", "u12345", "umich", "Bad Slug", "x&groups=black"])).toBe(
+    expect(buildShareUrl("https://www.quadfile.org", ["unc", "unitid:12345", "umich", "Bad Slug", "x&groups=black"])).toBe(
       "https://www.quadfile.org/browse?schools=unc,umich",
     );
-    expect(buildShareUrl("https://www.quadfile.org", ["u1"])).toBe("https://www.quadfile.org/browse");
+    expect(buildShareUrl("https://www.quadfile.org", ["unitid:1"])).toBe("https://www.quadfile.org/browse");
   });
 
-  it("uses an 'u' key only for schools without a page", () => {
+  it("keys schools without a page as unitid:<id>, which no slug can collide with", () => {
     expect(shortlistKey(makeSchool(5))).toBe("school-5");
-    expect(shortlistKey(makeSchool(5, { slug: null }))).toBe("u5");
+    expect(shortlistKey(makeSchool(5, { slug: null }))).toBe("unitid:5");
+    expect(isSlugKey("unitid:5")).toBe(false);
+    // A slug that merely looks like the old "u" + id key is a real slug.
+    expect(isSlugKey("u5")).toBe(true);
   });
 
   it("sorts table rows with empty values last in both directions", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   ADMIT_BAND_PRESETS,
   LOCALE_LABEL,
@@ -9,13 +9,14 @@ import {
   SELECTIVITY_OPTIONS,
   SIZE_LABEL,
   admitBandFromInputs,
+  admitBandInverted,
   filterConcepts,
 } from "@/lib/discovery-ui";
 import type {
+  ConceptInfo,
   ControlFilter,
   DiscoveryFilters,
   LocaleBucket,
-  MajorConcept,
   SelectivityMode,
   SizeBucket,
 } from "@/lib/discovery-types";
@@ -34,38 +35,60 @@ function MajorPicker({
   selected,
   onChange,
 }: {
-  concepts: readonly MajorConcept[];
+  concepts: readonly ConceptInfo[];
   selected: readonly string[];
   onChange: (next: string[]) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [removed, setRemoved] = useState("");
   const inputId = useId();
   const listId = useId();
+  const pillsRef = useRef<HTMLUListElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  // Index of the pill just removed: after the re-render, focus moves to the pill
+  // now in that place (or the one before), else to the search box, never to <body>.
+  const pendingFocus = useRef<number | null>(null);
   const matches = filterConcepts(concepts, query);
   const label = (id: string) => concepts.find((c) => c.id === id)?.label ?? id;
+
+  useEffect(() => {
+    const i = pendingFocus.current;
+    if (i === null) return;
+    pendingFocus.current = null;
+    const pills = pillsRef.current?.querySelectorAll<HTMLButtonElement>("button.dsc-pill") ?? [];
+    const target = pills[Math.min(i, pills.length - 1)];
+    if (target) target.focus();
+    else searchRef.current?.focus();
+  }, [selected]);
+
+  function remove(id: string, index: number) {
+    pendingFocus.current = index;
+    setRemoved(`Removed ${label(id)}.`);
+    onChange(selected.filter((x) => x !== id));
+  }
+
   return (
     <fieldset className="dsc-fieldset">
       <legend className="dsc-legend">Intended major</legend>
       {selected.length ? (
-        <ul className="dsc-picked" aria-label="Chosen majors">
-          {selected.map((id) => (
+        <ul className="dsc-picked" aria-label="Chosen majors" ref={pillsRef}>
+          {selected.map((id, i) => (
             <li key={id}>
-              <button
-                type="button"
-                className="dsc-pill"
-                aria-label={`Remove ${label(id)}`}
-                onClick={() => onChange(selected.filter((x) => x !== id))}
-              >
+              <button type="button" className="dsc-pill" aria-label={`Remove ${label(id)}`} onClick={() => remove(id, i)}>
                 {label(id)} <span aria-hidden="true">×</span>
               </button>
             </li>
           ))}
         </ul>
       ) : null}
+      <p className="sr-only" role="status">
+        {removed}
+      </p>
       <label htmlFor={inputId} className="dsc-sublabel">
         Search majors
       </label>
       <input
+        ref={searchRef}
         id={inputId}
         type="search"
         className="dsc-input"
@@ -111,7 +134,7 @@ export function FilterPanel({
   onSelectivity: (m: SelectivityMode) => void;
   excludeSpecialty: boolean;
   onExcludeSpecialty: (v: boolean) => void;
-  concepts: readonly MajorConcept[];
+  concepts: readonly ConceptInfo[];
   extendedStatus: "idle" | "loading" | "ready" | "error";
 }) {
   const set = <K extends keyof DiscoveryFilters>(key: K, value: DiscoveryFilters[K]) => onChange({ ...filters, [key]: value });
@@ -120,6 +143,15 @@ export function FilterPanel({
   const [customOpen, setCustomOpen] = useState(choice === "custom");
   const minId = useId();
   const maxId = useId();
+  const bandErrorId = useId();
+  const inverted = customOpen && admitBandInverted(custom.min, custom.max);
+  // An inverted band is never applied: the list keeps its last good band and
+  // the inputs say what to fix, instead of silently matching nothing.
+  const applyCustom = (next: { min: string; max: string }) => {
+    setCustom(next);
+    if (!admitBandInverted(next.min, next.max)) set("admitBand", admitBandFromInputs(next.min, next.max));
+  };
+  const count = (...xs: (boolean | number)[]) => xs.reduce<number>((n, x) => n + (typeof x === "number" ? x : x ? 1 : 0), 0);
 
   return (
     <section className="dsc-panel" aria-labelledby="dsc-filters-heading">
@@ -128,11 +160,11 @@ export function FilterPanel({
       </h2>
       <p className="dsc-hint">Filters include or exclude schools. They never change the order.</p>
 
-      <Section title="Major" open>
+      <Section title="Major" open active={filters.majors.length}>
         <MajorPicker concepts={concepts} selected={filters.majors} onChange={(m) => set("majors", m)} />
       </Section>
 
-      <Section title="Selectivity" open>
+      <Section title="Selectivity" open active={count(selectivity !== "balanced", filters.admitBand !== null)}>
         <RadioSegment
           legend="Very selective schools"
           value={selectivity}
@@ -147,7 +179,7 @@ export function FilterPanel({
           onChange={(v) => {
             if (v === "custom") {
               setCustomOpen(true);
-              set("admitBand", admitBandFromInputs(custom.min, custom.max));
+              applyCustom(custom);
               return;
             }
             setCustomOpen(false);
@@ -164,11 +196,9 @@ export function FilterPanel({
               className="dsc-input dsc-input--num"
               inputMode="decimal"
               value={custom.min}
-              onChange={(e) => {
-                const next = { ...custom, min: e.target.value };
-                setCustom(next);
-                set("admitBand", admitBandFromInputs(next.min, next.max));
-              }}
+              aria-invalid={inverted || undefined}
+              aria-describedby={inverted ? bandErrorId : undefined}
+              onChange={(e) => applyCustom({ ...custom, min: e.target.value })}
             />
             <label htmlFor={maxId} className="dsc-sublabel">
               Highest admit %
@@ -178,17 +208,23 @@ export function FilterPanel({
               className="dsc-input dsc-input--num"
               inputMode="decimal"
               value={custom.max}
-              onChange={(e) => {
-                const next = { ...custom, max: e.target.value };
-                setCustom(next);
-                set("admitBand", admitBandFromInputs(next.min, next.max));
-              }}
+              aria-invalid={inverted || undefined}
+              aria-describedby={inverted ? bandErrorId : undefined}
+              onChange={(e) => applyCustom({ ...custom, max: e.target.value })}
             />
+            {inverted ? (
+              <p id={bandErrorId} className="dsc-error dsc-range__msg" role="alert">
+                The lowest admit % must be less than or equal to the highest.
+              </p>
+            ) : null}
           </div>
         ) : null}
       </Section>
 
-      <Section title="Setting & size">
+      <Section
+        title="Setting & size"
+        active={count(filters.locales.length, filters.sizes.length, filters.controls.length, filters.regions.length)}
+      >
         <CheckList<LocaleBucket>
           legend="Setting"
           options={(Object.keys(LOCALE_LABEL) as LocaleBucket[]).map((id) => ({ id, label: LOCALE_LABEL[id] }))}
@@ -213,17 +249,20 @@ export function FilterPanel({
         <CheckList<number> legend="Region" options={REGION_OPTIONS} selected={filters.regions} onChange={(v) => set("regions", v)} />
       </Section>
 
-      <Section title="Mission">
+      <Section title="Mission" active={filters.missions.length}>
         <CheckList
           legend="Institutional mission"
           options={MISSION_OPTIONS}
           selected={filters.missions}
           onChange={(v) => set("missions", v)}
-          hint="Religious affiliation is the institution’s, not its students' religion. HBCU status is from federal IPEDS; HSI and women’s college status are from the College Scorecard."
+          hint="Religious affiliation is the institution’s, not its students’ religion. HBCU status is from federal data; HSI and women’s college status are from the College Scorecard."
         />
       </Section>
 
-      <Section title="From the school’s own report">
+      <Section
+        title="From the school’s own report"
+        active={count(filters.requireCdsMerit, filters.requireCdsIntlAid, filters.requireSmallClasses)}
+      >
         <fieldset className="dsc-fieldset">
           <legend className="dsc-legend">Only schools whose Common Data Set shows</legend>
           <div className="dsc-checks">
