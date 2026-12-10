@@ -22,10 +22,18 @@ describe("communityAnalyticsUrl", () => {
       "https://www.collegedata.fyi/feedback",
     );
   });
+  it("drops the /browse shortlist and every hash (PRD 049)", () => {
+    expect(
+      communityAnalyticsUrl("https://www.quadfile.org/browse?schools=mit,reed&view=table#groups=black"),
+    ).toBe("https://www.quadfile.org/browse?view=table");
+    expect(communityAnalyticsUrl("https://www.quadfile.org/schools/reed#outcomes")).toBe(
+      "https://www.quadfile.org/schools/reed",
+    );
+  });
   it("returns unparseable input unchanged", () => {
     expect(communityAnalyticsUrl("not a url")).toBe("not a url");
   });
   it("shares its list with Sentry", () => {
-    expect([...SENSITIVE_PARAMS].sort()).toEqual(["code", "q"]);
+    expect([...SENSITIVE_PARAMS].sort()).toEqual(["code", "q", "schools"]);
   });
 });

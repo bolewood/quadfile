@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "source": "NCES IPEDS C2024_A (bachelor's, AWLEVEL=5), CIP-2020",
+  "counting": "Degrees awarded = first majors (MAJORNUM=1) + second majors (MAJORNUM=2) summed over the concept's CIP codes. A student who double-majors inside one concept counts twice; second majors are also stored separately.",
+  "notes": "Concepts follow PRD 048's starter list. Sport management is widened to every 31.05 code because large programs file outside 31.0504 (UNC: 295 first + 87 second majors under 31.0501, none under 31.0504).",
+  "concepts": [
+    {"id": "accounting", "label": "Accounting", "cips": ["52.0301"], "prefixes": []},
+    {"id": "architecture", "label": "Architecture", "cips": ["04.0201"], "prefixes": []},
+    {"id": "biology", "label": "Biology", "cips": ["26.0101"], "prefixes": []},
+    {"id": "business", "label": "Business administration", "cips": ["52.0101", "52.0201"], "prefixes": []},
+    {"id": "civil_engineering", "label": "Civil engineering", "cips": ["14.0801"], "prefixes": []},
+    {"id": "communications", "label": "Communication and media studies", "cips": [], "prefixes": ["09.01"]},
+    {"id": "computer_science", "label": "Computer science", "cips": ["11.0101", "11.0701"], "prefixes": []},
+    {"id": "data_science", "label": "Data science and analytics", "cips": [], "prefixes": ["30.70"]},
+    {"id": "economics", "label": "Economics", "cips": [], "prefixes": ["45.06"]},
+    {"id": "education", "label": "Education", "cips": [], "prefixes": ["13."]},
+    {"id": "electrical_computer_engineering", "label": "Electrical and computer engineering", "cips": ["14.0901", "14.1001"], "prefixes": []},
+    {"id": "environmental_science", "label": "Environmental science and studies", "cips": [], "prefixes": ["03.01"]},
+    {"id": "finance", "label": "Finance", "cips": ["52.0801"], "prefixes": []},
+    {"id": "mechanical_engineering", "label": "Mechanical engineering", "cips": ["14.1901"], "prefixes": []},
+    {"id": "neuroscience", "label": "Neuroscience", "cips": ["26.1501", "30.2401"], "prefixes": []},
+    {"id": "nursing", "label": "Nursing (BSN)", "cips": ["51.3801"], "prefixes": [], "caveat": "Bachelor's degrees awarded (NCES); confirm first-year direct entry. Some nursing counts include accelerated second-degree tracks."},
+    {"id": "performing_arts_film", "label": "Performing arts and film", "cips": [], "prefixes": ["50.05", "50.06", "50.09"]},
+    {"id": "political_science", "label": "Political science", "cips": ["45.1001"], "prefixes": []},
+    {"id": "psychology", "label": "Psychology", "cips": ["42.0101"], "prefixes": []},
+    {"id": "public_health", "label": "Public health", "cips": ["51.2201", "51.2207"], "prefixes": []},
+    {"id": "sport_management", "label": "Sport management, kinesiology and exercise science", "cips": [], "prefixes": ["31.05"]}
+  ]
+}

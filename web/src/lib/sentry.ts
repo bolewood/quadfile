@@ -127,9 +127,18 @@ export function isHeadlessReaderNoise(event: SentryEventLike): boolean {
 const FILTERED = "[Filtered]";
 const SENSITIVE_QUERY_RE = new RegExp(`(^|[?&;])(${[...SENSITIVE_PARAMS].join("|")})=[^&#\\s"'<>]*`, "gi");
 
-/** Replace the value of `code` (Match share codes) and `q` (search text) query params. */
+// A fragment on something URL-shaped: an absolute URL, or a path that starts
+// the string or follows whitespace, a quote, "(" or "=". "Error #5" is left alone.
+const URL_FRAGMENT_RE = /((?:https?:\/\/|(?:^|(?<=[\s"'(=]))\/)[^\s#"'<>]*)#[^\s"'<>]+/g;
+
+/**
+ * Replace the values of sensitive query params (`code` share codes, `q`
+ * search text, `schools` shortlists) and any URL fragment.
+ */
 export function scrubSensitiveUrl(value: string): string {
-  return value.replace(SENSITIVE_QUERY_RE, (_m, sep: string, key: string) => `${sep}${key}=${FILTERED}`);
+  return value
+    .replace(SENSITIVE_QUERY_RE, (_m, sep: string, key: string) => `${sep}${key}=${FILTERED}`)
+    .replace(URL_FRAGMENT_RE, (_m, base: string) => `${base}#${FILTERED}`);
 }
 
 /** URL-string scrub only. Never filters by key name, so error codes survive. */

@@ -1,0 +1,232 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_FILTERS,
+  DEFAULT_WEIGHTS,
+  TOP_N,
+  cardSummary,
+  formatAdmitRate,
+  isSelective,
+  rankSchools,
+  searchCatalog,
+} from "../discovery-ranker";
+import type {
+  DiscoveryDatasetFile,
+  DiscoveryFilters,
+  DiscoveryManifest,
+  DiscoveryWeights,
+  SelectivityMode,
+} from "../discovery-types";
+import { makeSchool } from "./discovery-test-school";
+
+const DATA_DIR = join(__dirname, "../../../public/data/discovery/v1");
+const manifest = JSON.parse(readFileSync(join(DATA_DIR, "manifest.json"), "utf8")) as DiscoveryManifest;
+const core = JSON.parse(readFileSync(join(DATA_DIR, manifest.files.core.file), "utf8")) as DiscoveryDatasetFile;
+
+interface ParityFixture {
+  core_file: string;
+  core_sha256: string;
+  top_n: number;
+  personas: { id: string; title: string; filters: DiscoveryFilters; weights: DiscoveryWeights }[];
+  expected: Record<string, Record<SelectivityMode, { match_count: number; top: { unitid: number; missing_key_data: boolean }[] }>>;
+}
+const fixture = JSON.parse(
+  readFileSync(join(__dirname, "../__fixtures__/discovery-parity.json"), "utf8"),
+) as ParityFixture;
+
+const MODES: SelectivityMode[] = ["balanced", "exclude_under_15", "unconstrained"];
+const byId = new Map(core.schools.map((s) => [s.unitid, s]));
+
+describe("Python / TypeScript parity on the committed dataset", () => {
+  it("uses the dataset file the fixture was generated from", () => {
+    expect(fixture.core_file).toBe(manifest.files.core.file);
+    expect(fixture.core_sha256).toBe(manifest.files.core.sha256);
+    expect(core.schools).toHaveLength(manifest.counts.core);
+    expect(fixture.top_n).toBe(TOP_N);
+    expect(fixture.personas).toHaveLength(6);
+  });
+
+  for (const persona of fixture.personas) {
+    for (const mode of MODES) {
+      it(`${persona.id} / ${mode}: identical top 20 and match count`, () => {
+        const ranked = rankSchools(core.schools, persona.filters, persona.weights, mode);
+        const expected = fixture.expected[persona.id][mode];
+        expect(ranked.length).toBe(expected.match_count);
+        expect(
+          ranked.slice(0, TOP_N).map((r) => ({ unitid: r.school.unitid, missing_key_data: r.missingKeyData })),
+        ).toEqual(expected.top);
+      });
+    }
+  }
+
+  it("balanced mode breaks the prestige wall for the adversarial persona", () => {
+    const p = fixture.personas.find((x) => x.id === "prestige_cs_earnings")!;
+    const count = (mode: SelectivityMode) =>
+      rankSchools(core.schools, p.filters, p.weights, mode).slice(0, TOP_N).filter((r) => isSelective(r.school)).length;
+    expect(count("unconstrained")).toBeGreaterThan(5);
+    expect(count("balanced")).toBe(5);
+    expect(count("exclude_under_15")).toBe(0);
+  });
+});
+
+describe("real-data anchors from PRD 049", () => {
+  it("Michigan outranks Elon on sport management depth (count, not share)", () => {
+    const michigan = byId.get(170976)!.majors.sport_management;
+    const elon = byId.get(198516)!.majors.sport_management;
+    expect(michigan[0]).toBeGreaterThan(elon[0]);
+    expect(michigan[2]).toBeGreaterThan(elon[2]);
+  });
+
+  it("UNC's 31.05 degrees (first + second majors) are included", () => {
+    expect(byId.get(199120)!.majors.sport_management.slice(0, 2)).toEqual([382, 87]);
+  });
+
+  it("Wellesley's 14.79% shows as 14.8% and counts toward the under-15% cap", () => {
+    const wellesley = byId.get(168218)!;
+    expect(wellesley.admit.rate_pct).toBe(14.8);
+    expect(formatAdmitRate(wellesley)).toBe("14.8%");
+    expect(isSelective(wellesley)).toBe(true);
+  });
+});
+
+const weights = (w: Partial<DiscoveryWeights>): DiscoveryWeights => ({ ...DEFAULT_WEIGHTS, ...w });
+const filters = (f: Partial<DiscoveryFilters>): DiscoveryFilters => ({ ...DEFAULT_FILTERS, ...f });
+
+describe("selectivity modes", () => {
+  // 30 schools in descending earnings percentile; the first 8 are under 15%.
+  const schools = Array.from({ length: 30 }, (_, i) =>
+    makeSchool(1000 + i, {
+      admit: { rate_pct: i < 8 ? 10 : 40, source: "test", open_admission: false },
+      pct: { earnings: 1000 - i },
+    }),
+  );
+  const w = weights({ earnings: "high" });
+
+  it("balanced keeps at most 5 under-15% schools in the top 20 and moves the rest below 20, in order", () => {
+    const ranked = rankSchools(schools, DEFAULT_FILTERS, w, "balanced");
+    const top = ranked.slice(0, TOP_N);
+    expect(top.filter((r) => isSelective(r.school))).toHaveLength(5);
+    expect(top.map((r) => r.school.unitid).slice(0, 6)).toEqual([1000, 1001, 1002, 1003, 1004, 1008]);
+    expect(ranked).toHaveLength(30);
+    expect(ranked.slice(TOP_N, TOP_N + 3).map((r) => r.school.unitid)).toEqual([1005, 1006, 1007]);
+  });
+
+  it("compares the 1-decimal value: 14.9 is capped, 15.0 is not, null and open admission are never capped", () => {
+    expect(isSelective(makeSchool(1, { admit: { rate_pct: 14.9, source: "x", open_admission: false } }))).toBe(true);
+    expect(isSelective(makeSchool(2, { admit: { rate_pct: 15.0, source: "x", open_admission: false } }))).toBe(false);
+    expect(isSelective(makeSchool(3, { admit: { rate_pct: null, source: null, open_admission: false } }))).toBe(false);
+    expect(isSelective(makeSchool(4, { admit: { rate_pct: null, source: null, open_admission: true } }))).toBe(false);
+  });
+
+  it("exclude_under_15 drops published rates under 15.0 and keeps schools without a rate", () => {
+    const set = [
+      makeSchool(1, { admit: { rate_pct: 14.9, source: "x", open_admission: false }, pct: { earnings: 900 } }),
+      makeSchool(2, { admit: { rate_pct: 15.0, source: "x", open_admission: false }, pct: { earnings: 800 } }),
+      makeSchool(3, { admit: { rate_pct: null, source: null, open_admission: false }, pct: { earnings: 700 } }),
+    ];
+    expect(rankSchools(set, DEFAULT_FILTERS, w, "exclude_under_15").map((r) => r.school.unitid)).toEqual([2, 3]);
+  });
+});
+
+describe("scoring and missing data", () => {
+  it("a missing Nice axis drops out of the denominator when half the weight is present", () => {
+    const a = makeSchool(1, { pct: { earnings: 600, low_debt: null } });
+    const b = makeSchool(2, { pct: { earnings: 500, low_debt: 900 } });
+    const ranked = rankSchools([a, b], DEFAULT_FILTERS, weights({ earnings: "high", lowDebt: "nice" }), "unconstrained");
+    // a: 600 (debt ignored) vs b: (2*500 + 900)/3 = 633.3
+    expect(ranked.map((r) => r.school.unitid)).toEqual([2, 1]);
+    expect(ranked.every((r) => !r.missingKeyData)).toBe(true);
+    expect(ranked[1].breakdown).toMatchObject({ activeWeight: 3, presentWeight: 2, numerator: 1200 });
+  });
+
+  it("a school missing any High axis sorts below every complete school", () => {
+    const strong = makeSchool(1, { pct: { outcome_pell: null, net_price_avg: 1000, low_debt: 1000 } });
+    const weak = makeSchool(2, { pct: { outcome_pell: 10, net_price_avg: 10, low_debt: 10 } });
+    const ranked = rankSchools(
+      [strong, weak],
+      DEFAULT_FILTERS,
+      weights({ groups: ["pell"], outcomes: "high", netPrice: "high", lowDebt: "nice" }),
+      "unconstrained",
+    );
+    expect(ranked.map((r) => [r.school.unitid, r.missingKeyData])).toEqual([
+      [2, false],
+      [1, true],
+    ]);
+  });
+
+  it("under half of the active weight present is flagged even with no High axis", () => {
+    const s = makeSchool(1, { pct: { earnings: 900, low_debt: null, residential: null } });
+    const [r] = rankSchools([s], DEFAULT_FILTERS, weights({ earnings: "nice", lowDebt: "nice", residential: "nice" }), "unconstrained");
+    expect(r.missingKeyData).toBe(true);
+  });
+
+  it("breaks score ties by overall graduation rate (missing last), then unitid", () => {
+    const tie = (id: number, rate: number | null) =>
+      makeSchool(id, { pct: { earnings: 500 }, grad: { ...makeSchool(0).grad, overall: rate === null ? null : { n: 500, rate, years: 3 } } });
+    const ranked = rankSchools([tie(5, null), tie(4, 80), tie(3, 90), tie(2, 80)], DEFAULT_FILTERS, weights({ earnings: "nice" }), "unconstrained");
+    expect(ranked.map((r) => r.school.unitid)).toEqual([3, 2, 4, 5]);
+  });
+
+  it("filters never change a school's percentiles or score", () => {
+    const schools = core.schools.slice(0, 300);
+    const w = weights({ earnings: "high", residential: "nice" });
+    const all = new Map(rankSchools(schools, DEFAULT_FILTERS, w, "unconstrained").map((r) => [r.school.unitid, r.breakdown]));
+    const some = rankSchools(schools, filters({ controls: ["public"], locales: ["city"] }), w, "unconstrained");
+    expect(some.length).toBeGreaterThan(0);
+    for (const r of some) expect(r.breakdown).toEqual(all.get(r.school.unitid));
+  });
+
+  it("orders by name when no priority is active", () => {
+    const s = [makeSchool(3, { name: "Beta" }), makeSchool(1, { name: "Alpha" }), makeSchool(2, { name: "Alpha" })];
+    expect(rankSchools(s, DEFAULT_FILTERS, DEFAULT_WEIGHTS, "unconstrained").map((r) => r.school.unitid)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("hard filters", () => {
+  it("published $0 CDS merit does not satisfy the merit filter, but is kept as data", () => {
+    const zero = makeSchool(1, { cds: { admissions: null, campus: null, merit: { year: "2025-26", pct: 0, avg: 0, basis: "first_year_ft", intl_aid_avg: null } } });
+    const some = makeSchool(2, { cds: { admissions: null, campus: null, merit: { year: "2025-26", pct: 12.5, avg: 9000, basis: "first_year_ft", intl_aid_avg: null } } });
+    const ranked = rankSchools([zero, some], filters({ requireCdsMerit: true }), DEFAULT_WEIGHTS, "unconstrained");
+    expect(ranked.map((r) => r.school.unitid)).toEqual([2]);
+    expect(zero.cds.merit!.pct).toBe(0);
+  });
+
+  it("Census locale buckets: 13 and 31–33 are small city or town, 11–12 city", () => {
+    const s = [13, 31, 33, 11, 12, 21, 41].map((locale, i) => makeSchool(i + 1, { locale }));
+    expect(rankSchools(s, filters({ locales: ["town"] }), DEFAULT_WEIGHTS, "unconstrained").map((r) => r.school.locale)).toEqual([13, 31, 33]);
+    expect(rankSchools(s, filters({ locales: ["city"] }), DEFAULT_WEIGHTS, "unconstrained").map((r) => r.school.locale)).toEqual([11, 12]);
+  });
+
+  it("admit band treats open admission as 100% and drops schools with no rate", () => {
+    const s = [
+      makeSchool(1, { admit: { rate_pct: 60, source: "x", open_admission: false } }),
+      makeSchool(2, { admit: { rate_pct: null, source: null, open_admission: true } }),
+      makeSchool(3, { admit: { rate_pct: null, source: null, open_admission: false } }),
+    ];
+    expect(rankSchools(s, filters({ admitBand: { min: 50, max: null } }), DEFAULT_WEIGHTS, "unconstrained").map((r) => r.school.unitid)).toEqual([1, 2]);
+    expect(rankSchools(s, filters({ admitBand: { min: 25, max: 75 } }), DEFAULT_WEIGHTS, "unconstrained").map((r) => r.school.unitid)).toEqual([1]);
+  });
+});
+
+describe("card summary and quick-add search", () => {
+  it("the card summary carries no score", () => {
+    const [r] = rankSchools([makeSchool(1, { pct: { earnings: 700 } })], DEFAULT_FILTERS, weights({ earnings: "high" }), "unconstrained");
+    const json = JSON.stringify(cardSummary(r));
+    expect(json).not.toMatch(/score|numerator|pct"|700/);
+    expect(cardSummary(r).rank).toBe(1);
+  });
+
+  it("formats admit rates with one decimal under 20%", () => {
+    const at = (rate: number) => formatAdmitRate(makeSchool(1, { admit: { rate_pct: rate, source: "x", open_admission: false } }));
+    expect([at(4.6), at(14.8), at(19.9), at(42.2)]).toEqual(["4.6%", "14.8%", "19.9%", "42%"]);
+  });
+
+  it("matches nicknames, names, cities and states without a network call", () => {
+    const names = (q: string) => searchCatalog(core.schools, q, 5).map((s) => s.unitid);
+    expect(names("washu")[0]).toBe(179867);
+    expect(names("university of michigan-ann arbor")[0]).toBe(170976);
+    expect(searchCatalog(core.schools, "chapel hill nc").map((s) => s.unitid)).toContain(199120);
+    expect(searchCatalog(core.schools, "   ")).toEqual([]);
+  });
+});

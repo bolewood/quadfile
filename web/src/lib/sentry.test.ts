@@ -222,6 +222,35 @@ describe("sentry URL scrubbing", () => {
   });
 });
 
+describe("sentry scrubbing for /browse discovery (PRD 049)", () => {
+  it("filters the schools shortlist and URL fragments", () => {
+    expect(scrubSensitiveUrl("https://x.test/browse?schools=mit,reed&view=table")).toBe(
+      "https://x.test/browse?schools=[Filtered]&view=table",
+    );
+    expect(scrubSensitiveUrl("https://x.test/browse#groups=black,pell")).toBe("https://x.test/browse#[Filtered]");
+    expect(scrubSensitiveUrl("/browse?schools=mit#major=nursing")).toBe("/browse?schools=[Filtered]#[Filtered]");
+    expect(scrubSensitiveUrl('navigated to "/browse#x" from /a#b')).toBe(
+      'navigated to "/browse#[Filtered]" from /a#[Filtered]',
+    );
+  });
+
+  it("leaves a '#' outside a URL alone and is idempotent", () => {
+    expect(scrubSensitiveUrl("Error #5 in step a/b#c")).toBe("Error #5 in step a/b#c");
+    const once = scrubSensitiveUrl("https://x.test/browse?schools=a#b");
+    expect(scrubSensitiveUrl(once)).toBe(once);
+  });
+
+  it("removes shortlist and hash from a whole event", () => {
+    const event = sentryBeforeSend({
+      request: { url: "https://x.test/browse?schools=harvard,yale#groups=black", query_string: "schools=harvard,yale" },
+      breadcrumbs: [{ category: "navigation", data: { to: "/browse#groups=black", params: { schools: "harvard" } } }],
+    } as never) as unknown as Record<string, any>;
+    const json = JSON.stringify(event);
+    expect(json).not.toMatch(/harvard|yale|groups=black/);
+    expect(event.request.query_string).toBe("schools=[Filtered]");
+  });
+});
+
 describe("sentry scrub keeps error codes", () => {
   it("does not filter object keys named code or q in extra, contexts, tags, or spans", () => {
     const event = sentryBeforeSend({
