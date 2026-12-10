@@ -1,0 +1,128 @@
+# Search-only acronyms and short names (issue #680).
+#
+# Read by tools/acronyms/build_acronyms.py, which merges these with tokens
+# from IPEDS HD2024 IALIAS and unique-owner .edu domains and writes
+# data/college-acronyms.json. The loader puts them in
+# public.institution_search_alias, which feeds search only.
+#
+# This is NOT data/search_nicknames.yaml. Nicknames there become crosswalk
+# aliases, which also serve 308 redirects (/schools/penn -> /schools/upenn)
+# and merge documents. Nothing here creates a URL or a redirect, so one token
+# may name several schools (osu, usc) and may equal another school's slug.
+#
+# add: tokens for one school, keyed by IPEDS UNITID. school_id must be the
+#   school's current canonical slug (the build checks it). This is also how a
+#   token of 3 characters or fewer is approved: the automatic rules never
+#   emit one on their own, so each short token is approved per school.
+#   Add a token here only when search would otherwise put the wrong school
+#   first. Leave genuinely ambiguous tokens (cu, su, uc, nu, tu, mu, csu,
+#   isu, wsu, ksu, bsu) uncurated; the reach report lists what they return.
+#
+# deny: automatic tokens to drop. `tokens` drops a token for every school;
+#   `pairs` drops it for one school.
+version: 1
+
+add:
+  # Shared acronyms. Every owner is a tier-0 match; CDS and undergraduate
+  # enrollment then order them, so Ohio State (slug osu) stays first.
+  - {ipeds_id: "209542", school_id: oregon-state-university, aliases: [osu]}
+  - {ipeds_id: "207388", school_id: oklahoma-state-university-main-campus, aliases: [osu, okstate]}
+  # USC is the University of Southern California's slug. South Carolina gets
+  # a longer token so it ranks right behind it on "usc", not above it.
+  - {ipeds_id: "218663", school_id: university-of-south-carolina-columbia, aliases: [usc columbia]}
+  - {ipeds_id: "228778", school_id: ut-austin, aliases: [ut]}
+
+  # Multi-campus roots: the .edu domain is shared, so the flagship is named here.
+  - {ipeds_id: "214777", school_id: penn-state, aliases: [psu]}
+  - {ipeds_id: "151351", school_id: indiana-bloomington, aliases: [iu]}
+  - {ipeds_id: "174066", school_id: university-of-minnesota-twin-cities, aliases: [umn]}
+  - {ipeds_id: "129020", school_id: university-of-connecticut, aliases: [uconn]}
+  - {ipeds_id: "215293", school_id: upitt, aliases: [pitt]}
+  - {ipeds_id: "104151", school_id: arizona-state-university-campus-immersion, aliases: [asu]}
+  - {ipeds_id: "134130", school_id: uf, aliases: [ufl]}
+  - {ipeds_id: "166629", school_id: university-of-massachusetts-amherst, aliases: [umass]}
+  - {ipeds_id: "204024", school_id: miami-university-oxford, aliases: [miamioh]}
+  - {ipeds_id: "228723", school_id: texas-am, aliases: [tamu]}
+  - {ipeds_id: "102614", school_id: university-of-alaska-fairbanks, aliases: [uaf]}
+
+  # Approved short tokens (3 characters or fewer).
+  - {ipeds_id: "152080", school_id: university-of-notre-dame, aliases: [nd]}
+  - {ipeds_id: "164924", school_id: boston-college, aliases: [bc]}
+  - {ipeds_id: "164988", school_id: boston-university, aliases: [bu]}
+  - {ipeds_id: "233921", school_id: virginia-tech, aliases: [vt]}
+  - {ipeds_id: "207500", school_id: university-of-oklahoma-norman-campus, aliases: [ou]}
+  - {ipeds_id: "155317", school_id: university-of-kansas, aliases: [ku]}
+  - {ipeds_id: "211440", school_id: carnegie-mellon, aliases: [cmu]}
+  - {ipeds_id: "171100", school_id: michigan-state-university, aliases: [msu]}
+  - {ipeds_id: "134097", school_id: florida-state-university, aliases: [fsu]}
+  - {ipeds_id: "159391", school_id: louisiana-state-university-and-agricultural-and-mechanical, aliases: [lsu]}
+  - {ipeds_id: "230038", school_id: brigham-young-university, aliases: [byu]}
+  - {ipeds_id: "228246", school_id: southern-methodist-university, aliases: [smu]}
+  - {ipeds_id: "228875", school_id: texas-christian-university, aliases: [tcu]}
+  - {ipeds_id: "195003", school_id: rochester-institute-of-technology, aliases: [rit]}
+  - {ipeds_id: "168421", school_id: worcester-polytechnic-institute, aliases: [wpi]}
+  - {ipeds_id: "132903", school_id: university-of-central-florida, aliases: [ucf]}
+  - {ipeds_id: "137351", school_id: university-of-south-florida, aliases: [usf]}
+  - {ipeds_id: "122612", school_id: university-of-san-francisco, aliases: [usf]}
+  - {ipeds_id: "133951", school_id: florida-international-university, aliases: [fiu]}
+  - {ipeds_id: "238032", school_id: west-virginia-university, aliases: [wvu]}
+  - {ipeds_id: "234030", school_id: virginia-commonwealth-university, aliases: [vcu]}
+  - {ipeds_id: "232186", school_id: george-mason-university, aliases: [gmu]}
+  - {ipeds_id: "231174", school_id: university-of-vermont, aliases: [uvm]}
+  - {ipeds_id: "217484", school_id: university-of-rhode-island, aliases: [uri]}
+  - {ipeds_id: "183044", school_id: university-of-new-hampshire-main-campus, aliases: [unh]}
+  - {ipeds_id: "200280", school_id: university-of-north-dakota, aliases: [und]}
+  - {ipeds_id: "110653", school_id: uc-irvine, aliases: [uci]}
+  - {ipeds_id: "110644", school_id: uc-davis, aliases: [ucd]}
+  - {ipeds_id: "110671", school_id: university-of-california-riverside, aliases: [ucr]}
+  - {ipeds_id: "110635", school_id: uc-berkeley, aliases: [ucb]}
+  - {ipeds_id: "105330", school_id: northern-arizona-university, aliases: [nau]}
+  - {ipeds_id: "187985", school_id: university-of-new-mexico-main-campus, aliases: [unm]}
+  - {ipeds_id: "182290", school_id: university-of-nevada-reno, aliases: [unr]}
+  - {ipeds_id: "100663", school_id: university-of-alabama-at-birmingham, aliases: [uab]}
+  - {ipeds_id: "221759", school_id: the-university-of-tennessee-knoxville, aliases: [utk]}
+  - {ipeds_id: "157085", school_id: university-of-kentucky, aliases: [uky]}
+  - {ipeds_id: "198464", school_id: east-carolina-university, aliases: [ecu]}
+  - {ipeds_id: "133669", school_id: florida-atlantic-university, aliases: [fau]}
+  - {ipeds_id: "139940", school_id: georgia-state-university, aliases: [gsu]}
+  - {ipeds_id: "219471", school_id: university-of-south-dakota, aliases: [usd]}
+  - {ipeds_id: "122436", school_id: university-of-san-diego, aliases: [usd]}
+
+  # Common nicknames and spellings the sources do not carry.
+  - {ipeds_id: "145637", school_id: university-of-illinois-urbana-champaign, aliases: [uiuc, illinois]}
+  - {ipeds_id: "221999", school_id: vanderbilt, aliases: [vandy]}
+  - {ipeds_id: "100751", school_id: the-university-of-alabama, aliases: [bama]}
+  - {ipeds_id: "178396", school_id: university-of-missouri-columbia, aliases: [mizzou]}
+  - {ipeds_id: "176017", school_id: university-of-mississippi, aliases: [ole miss]}
+  - {ipeds_id: "201645", school_id: case-western-reserve-university, aliases: [cwru]}
+  # Also in search_nicknames.yaml, but the live crosswalk has only washu; the
+  # old domain was wustl.edu.
+  - {ipeds_id: "179867", school_id: washington-university-in-st-louis, aliases: [wustl]}
+
+deny:
+  tokens:
+    - tech      # Arkansas Tech, Louisiana Tech and Tennessee Tech all list it
+    - city      # CUNY City College; "city" is in dozens of names
+    - suny      # Niagara County CC's host is niagaracc.suny.edu
+  pairs:
+    - {ipeds_id: "120537", school_id: hope-international-university, token: california}
+    - {ipeds_id: "120537", school_id: hope-international-university, token: fullerton}
+    - {ipeds_id: "120537", school_id: hope-international-university, token: orange county}
+    - {ipeds_id: "130590", school_id: trinity-college, token: connecticut}
+    - {ipeds_id: "130590", school_id: trinity-college, token: hartford}
+    - {ipeds_id: "131876", school_id: trinity-washington-university, token: washington}
+    - {ipeds_id: "190691", school_id: cuny-york-college, token: york}
+    - {ipeds_id: "190664", school_id: cuny-queens-college, token: queens}
+    - {ipeds_id: "120883", school_id: university-of-the-pacific, token: pacific}
+    - {ipeds_id: "157058", school_id: kentucky-state-university, token: k state}
+    - {ipeds_id: "160658", school_id: university-of-louisiana-at-lafayette, token: louisiana}
+    - {ipeds_id: "102553", school_id: university-of-alaska-anchorage, token: alaska}
+    - {ipeds_id: "227182", school_id: lone-star-college-system, token: montgomery}
+    - {ipeds_id: "166692", school_id: massachusetts-maritime-academy, token: maritime}
+    - {ipeds_id: "122658", school_id: san-joaquin-delta-college-ca-stockton-122658, token: delta}
+    - {ipeds_id: "139700", school_id: georgia-highlands-college, token: highlands}
+    - {ipeds_id: "172334", school_id: spring-arbor-university, token: arbor}
+    - {ipeds_id: "215743", school_id: saint-francis-university, token: francis}
+    - {ipeds_id: "182795", school_id: franklin-pierce-university, token: pierce}
+    - {ipeds_id: "243197", school_id: university-of-puerto-rico-mayaguez, token: colegio}
+    - {ipeds_id: "242556", school_id: instituto-tecnologico-de-puerto-rico-recinto-de-guayama, token: tecnologico}

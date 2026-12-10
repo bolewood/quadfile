@@ -109,8 +109,22 @@ def stub_builder(sfa: dict, efd: dict | None = None) -> b.Builder:
     builder.sfa = {uid: sfa}
     builder.scorecard, builder.s_is, builder.eap, builder.flags24 = {}, {}, {}, {}
     builder.cips, builder.bach_totals, builder.concepts, builder.nicknames = {}, {}, [], {}
+    builder.acronyms = {}
     builder.cache = {"directory": {}, "browser": {}, "merit": {}, "cds": {}}
     return builder
+
+
+def test_merge_aliases_keeps_nicknames_and_drops_repeated_acronyms():
+    assert b.merge_aliases(["wm", "w&m"], ["wm", "william mary", "W-M"]) == ["wm", "w&m", "william mary"]
+    assert b.merge_aliases([], ["nd", "notre dame"]) == ["nd", "notre dame"]
+
+
+def test_record_merges_acronyms_by_unitid():
+    builder = stub_builder({})
+    builder.cache["directory"] = {"1": {"school_id": "test-university", "in_scope": True}}
+    builder.nicknames = {"test-university": ["tu"]}
+    builder.acronyms = {1: ["tu", "testu"]}
+    assert builder.record(1, [])["aliases"] == ["tu", "testu"]
 
 
 # University of Michigan-Ann Arbor, SFA2324: 4,340 of 7,426 full-time
