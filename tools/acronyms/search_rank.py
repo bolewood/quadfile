@@ -77,7 +77,8 @@ def search(
             tier,
             0 if row.get("has_cds") else 1,
             (0 if row.get("predominant_degree") == 3 else 1) if bachelors_first else 0,
-            -(row.get("undergraduate_enrollment") or -1),
+            # desc nulls last: 0 still sorts ahead of a missing value.
+            -(row["undergraduate_enrollment"] if row.get("undergraduate_enrollment") is not None else -1),
             row["school_name"],
         )
         hits.append((key, row))

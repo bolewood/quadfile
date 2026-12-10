@@ -87,6 +87,16 @@ python3 tools/acronyms/load_acronyms.py --db-url "$DATABASE_URL" --apply --refre
 `--apply` needs migration `20261210120000_institution_search_alias.sql`,
 applied from `main` after the pull request merges.
 
+Connection, first match wins: `--db-url`, then the libpq `PG*` variables when
+`PGHOST` is set, then `QUADFILE_DATABASE_URL`, then `DATABASE_URL`. Export the
+pooler as `PGHOST` and friends; a `DATABASE_URL` sourced from `.env` then
+cannot win. The loader refuses an empty dataset (`--allow-empty` to override)
+and an `--apply` that would remove more than 20% of the table's rows
+(`--allow-shrink`).
+
+Before regenerating, refresh the snapshot with `--refresh-snapshot` so new
+schools and slug changes are seen.
+
 ## Fixture
 
 [`data/search-acronym-fixture.json`](../../data/search-acronym-fixture.json)

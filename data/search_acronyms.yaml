@@ -14,9 +14,8 @@
 #   school's current canonical slug (the build checks it). This is also how a
 #   token of 3 characters or fewer is approved: the automatic rules never
 #   emit one on their own, so each short token is approved per school.
-#   Add a token here only when search would otherwise put the wrong school
-#   first. Leave genuinely ambiguous tokens (cu, su, uc, nu, tu, mu, csu,
-#   isu, wsu, ksu, bsu) uncurated; the reach report lists what they return.
+#   Shared acronyms: list every major owner; search ranks them by CDS, then
+#   enrollment. Each school keeps one line; add tokens to its list.
 #
 # deny: automatic tokens to drop. `tokens` drops a token for every school;
 #   `pairs` drops it for one school.
@@ -41,7 +40,7 @@ add:
   - {ipeds_id: "104151", school_id: arizona-state-university-campus-immersion, aliases: [asu]}
   - {ipeds_id: "134130", school_id: uf, aliases: [ufl]}
   - {ipeds_id: "166629", school_id: university-of-massachusetts-amherst, aliases: [umass]}
-  - {ipeds_id: "204024", school_id: miami-university-oxford, aliases: [miamioh]}
+  - {ipeds_id: "204024", school_id: miami-university-oxford, aliases: [miamioh, mu]}
   - {ipeds_id: "228723", school_id: texas-am, aliases: [tamu]}
   - {ipeds_id: "102614", school_id: university-of-alaska-fairbanks, aliases: [uaf]}
 
@@ -54,7 +53,13 @@ add:
   - {ipeds_id: "155317", school_id: university-of-kansas, aliases: [ku]}
   - {ipeds_id: "211440", school_id: carnegie-mellon, aliases: [cmu]}
   - {ipeds_id: "171100", school_id: michigan-state-university, aliases: [msu]}
+  - {ipeds_id: "176080", school_id: mississippi-state-university, aliases: [msu]}
+  - {ipeds_id: "180461", school_id: montana-state-university, aliases: [msu]}
+  - {ipeds_id: "179566", school_id: missouri-state-university-springfield, aliases: [msu]}
+  - {ipeds_id: "163453", school_id: morgan-state-university, aliases: [msu]}
   - {ipeds_id: "134097", school_id: florida-state-university, aliases: [fsu]}
+  - {ipeds_id: "110556", school_id: california-state-university-fresno, aliases: [fsu]}
+  - {ipeds_id: "162584", school_id: frostburg-state-university, aliases: [fsu]}
   - {ipeds_id: "159391", school_id: louisiana-state-university-and-agricultural-and-mechanical, aliases: [lsu]}
   - {ipeds_id: "230038", school_id: brigham-young-university, aliases: [byu]}
   - {ipeds_id: "228246", school_id: southern-methodist-university, aliases: [smu]}
@@ -85,19 +90,69 @@ add:
   - {ipeds_id: "198464", school_id: east-carolina-university, aliases: [ecu]}
   - {ipeds_id: "133669", school_id: florida-atlantic-university, aliases: [fau]}
   - {ipeds_id: "139940", school_id: georgia-state-university, aliases: [gsu]}
+  - {ipeds_id: "139931", school_id: georgia-southern-university, aliases: [gsu]}
+  - {ipeds_id: "159009", school_id: grambling-state-university, aliases: [gsu]}
+  - {ipeds_id: "145336", school_id: governors-state-university, aliases: [gsu]}
   - {ipeds_id: "219471", school_id: university-of-south-dakota, aliases: [usd]}
   - {ipeds_id: "122436", school_id: university-of-san-diego, aliases: [usd]}
 
   # Common nicknames and spellings the sources do not carry.
   - {ipeds_id: "145637", school_id: university-of-illinois-urbana-champaign, aliases: [uiuc, illinois]}
-  - {ipeds_id: "221999", school_id: vanderbilt, aliases: [vandy]}
+  - {ipeds_id: "221999", school_id: vanderbilt, aliases: [vandy, vu]}
   - {ipeds_id: "100751", school_id: the-university-of-alabama, aliases: [bama]}
-  - {ipeds_id: "178396", school_id: university-of-missouri-columbia, aliases: [mizzou]}
+  - {ipeds_id: "178396", school_id: university-of-missouri-columbia, aliases: [mizzou, mu]}
   - {ipeds_id: "176017", school_id: university-of-mississippi, aliases: [ole miss]}
   - {ipeds_id: "201645", school_id: case-western-reserve-university, aliases: [cwru]}
   # Also in search_nicknames.yaml, but the live crosswalk has only washu; the
   # old domain was wustl.edu.
   - {ipeds_id: "179867", school_id: washington-university-in-st-louis, aliases: [wustl]}
+
+  # More shared acronyms. Every owner is a tier-0 match; CDS, then
+  # undergraduate enrollment, orders them.
+  - {ipeds_id: "153603", school_id: iowa-state-university, aliases: [isu]}
+  - {ipeds_id: "145813", school_id: illinois-state-university, aliases: [isu]}
+  - {ipeds_id: "151324", school_id: indiana-state-university, aliases: [isu]}
+  - {ipeds_id: "142276", school_id: idaho-state-university, aliases: [isu]}
+  - {ipeds_id: "236939", school_id: washington-state-university, aliases: [wsu]}
+  - {ipeds_id: "172644", school_id: wayne-state-university, aliases: [wsu]}
+  - {ipeds_id: "156125", school_id: wichita-state-university, aliases: [wsu]}
+  - {ipeds_id: "230782", school_id: weber-state-university, aliases: [wsu]}
+  - {ipeds_id: "206604", school_id: wright-state-university-main-campus, aliases: [wsu]}
+  - {ipeds_id: "175272", school_id: winona-state-university, aliases: [wsu]}
+  - {ipeds_id: "155399", school_id: kansas-state-university, aliases: [ksu]}
+  - {ipeds_id: "203517", school_id: kent-state-university-at-kent, aliases: [ksu]}
+  - {ipeds_id: "486840", school_id: kennesaw-state-university, aliases: [ksu]}
+  - {ipeds_id: "142115", school_id: boise-state-university, aliases: [bsu]}
+  - {ipeds_id: "150136", school_id: ball-state-university, aliases: [bsu]}
+  - {ipeds_id: "165024", school_id: bridgewater-state-university, aliases: [bsu]}
+  - {ipeds_id: "162007", school_id: bowie-state-university, aliases: [bsu]}
+  - {ipeds_id: "173124", school_id: bemidji-state-university, aliases: [bsu]}
+  - {ipeds_id: "167358", school_id: northeastern, aliases: [nu]}
+  - {ipeds_id: "147767", school_id: northwestern, aliases: [nu]}
+  - {ipeds_id: "216339", school_id: temple, aliases: [tu]}
+  - {ipeds_id: "164076", school_id: towson-university, aliases: [tu]}
+  - {ipeds_id: "160755", school_id: tulane-university, aliases: [tu]}
+  - {ipeds_id: "168148", school_id: tufts, aliases: [tu]}
+  - {ipeds_id: "239105", school_id: marquette-university, aliases: [mu]}
+  - {ipeds_id: "237525", school_id: marshall-university, aliases: [mu]}
+  - {ipeds_id: "126614", school_id: colorado, aliases: [cu]}
+  - {ipeds_id: "217882", school_id: clemson, aliases: [cu]}
+  - {ipeds_id: "190415", school_id: cornell, aliases: [cu]}
+  - {ipeds_id: "190150", school_id: columbia, aliases: [cu]}
+  - {ipeds_id: "181002", school_id: creighton-university, aliases: [cu]}
+  - {ipeds_id: "196413", school_id: syracuse-university, aliases: [su]}
+  - {ipeds_id: "163851", school_id: salisbury-university, aliases: [su]}
+  - {ipeds_id: "233541", school_id: shenandoah-university, aliases: [su]}
+  - {ipeds_id: "216010", school_id: shippensburg-university-of-pennsylvania, aliases: [su]}
+  - {ipeds_id: "216597", school_id: villanova-university, aliases: [vu]}
+  - {ipeds_id: "152600", school_id: valparaiso-university, aliases: [vu]}
+  - {ipeds_id: "225511", school_id: university-of-houston, aliases: [uh]}
+  - {ipeds_id: "141574", school_id: university-of-hawaii-at-manoa, aliases: [uh]}
+  - {ipeds_id: "176372", school_id: university-of-southern-mississippi, aliases: [usm]}
+  - {ipeds_id: "136172", school_id: university-of-north-florida, aliases: [unf]}
+  # Carnegie Mellon keeps cmu; Central Michigan gets a longer token so it
+  # ranks right behind it (the usc columbia pattern).
+  - {ipeds_id: "169248", school_id: central-michigan-university, aliases: [cmu michigan]}
 
 deny:
   tokens:
@@ -115,6 +170,8 @@ deny:
     - {ipeds_id: "190691", school_id: cuny-york-college, token: york college}
     - {ipeds_id: "163462", school_id: mount-st-marys-university, token: mount saint marys}
     - {ipeds_id: "120537", school_id: hope-international-university, token: college of education}
+    - {ipeds_id: "127918", school_id: regis-university, token: jesuit}
+    - {ipeds_id: "448239", school_id: careers-unlimited, token: ucdh}
     - {ipeds_id: "120537", school_id: hope-international-university, token: california}
     - {ipeds_id: "120537", school_id: hope-international-university, token: fullerton}
     - {ipeds_id: "120537", school_id: hope-international-university, token: orange county}

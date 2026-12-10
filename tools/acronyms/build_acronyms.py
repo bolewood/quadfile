@@ -104,7 +104,10 @@ QUEUED = ("shared_root", "short_unreviewed", "other_school_slug")
 # Text helpers
 # --------------------------------------------------------------------------
 
-_PUNCT = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", " ": " "})
+# Curly quotes, en and em dashes, no-break space (as code points so the source stays ASCII).
+_PUNCT = str.maketrans(
+    {chr(0x2018): "'", chr(0x2019): "'", chr(0x201C): '"', chr(0x201D): '"', chr(0x2013): "-", chr(0x2014): "-", chr(0xA0): " "}
+)
 
 
 def fold(text: str) -> str:
@@ -133,7 +136,7 @@ def strip_userinfo(url: Optional[str]) -> Optional[str]:
     """Drop a user@ part before the host. One directory URL carries a person's login there."""
     if not url:
         return url
-    return re.sub(r"^((?:[a-z]+://)?)[^/@]*@", r"\1", url.strip(), flags=re.I)
+    return re.sub(r"^((?:[a-z]+://)?)[^/?#@]*@", r"\1", url.strip(), flags=re.I)
 
 
 def edu_root(url: Optional[str]) -> Optional[str]:
@@ -141,7 +144,7 @@ def edu_root(url: Optional[str]) -> Optional[str]:
     url = strip_userinfo(url)
     if not url:
         return None
-    host = re.sub(r"^[a-z]+://", "", url.strip().lower()).split("/")[0].split("?")[0].split(":")[0].strip(".")
+    host = re.sub(r"^[a-z]+://", "", url.strip().lower()).split("/")[0].split("?")[0].split("#")[0].split(":")[0].strip(".")
     parts = [p for p in host.split(".") if p]
     if len(parts) >= 2 and parts[-1] == "edu":
         return parts[-2]
@@ -228,7 +231,9 @@ class Universe:
         self.own = {
             i: {
                 "slug": compact(r["school_id"]),
-                "name": compact(r["school_name"]),
+                # Word form, not compact: search matches the name by word prefix, so
+                # "saintmarys" does not already match "Saint Mary's College".
+                "name": clean_token(r["school_name"]),
                 "aliases": {compact(a) for a in r.get("aliases") or []},
             }
             for i, r in self.rows.items()
@@ -262,7 +267,7 @@ def auto_reason(u: Universe, curated: dict[str, Any], ipeds_id: str, raw: str, s
     own = u.own[ipeds_id]
     if c == own["slug"] or c in own["aliases"]:
         return token, "already_matches", ""
-    if own["slug"].startswith(c) or own["name"].startswith(c) or any(a.startswith(c) for a in own["aliases"]):
+    if own["slug"].startswith(c) or own["name"].startswith(token) or any(a.startswith(c) for a in own["aliases"]):
         return token, "redundant_prefix", ""
     others = sorted(u.claims.get(c, set()) - {ipeds_id})
     if others:
@@ -303,6 +308,11 @@ def build(rows: Iterable[dict[str, Any]], hd: dict[str, dict[str, str]], curated
         check_school(pair)
 
     # 1. Curated additions: reviewed, so they skip the automatic gates.
+    seen_ids: set[str] = set()
+    for entry in curated["add"]:
+        if str(entry["ipeds_id"]) in seen_ids:
+            raise ValueError(f"search_acronyms.yaml: ipeds_id {entry['ipeds_id']} has two add lines; merge them")
+        seen_ids.add(str(entry["ipeds_id"]))
     for entry in curated["add"]:
         ipeds_id = str(entry["ipeds_id"])
         row = check_school(entry)
@@ -508,8 +518,8 @@ def reach_report(
     for t, was_id, now_id in changed:
         lines.append(f"- `{t}`: {was_id} -> {now_id}")
 
-    lines += ["", "## Ambiguous short tokens left uncurated", "",
-              "No single right answer, so no curated winner. What search returns for each after this change:", ""]
+    lines += ["", "## Shared short tokens", "",
+              "Several schools own each; search ranks the owners by CDS, then enrollment. Top 3 after this change:", ""]
     for q in ambiguous:
         got = [r["school_id"] for r in search_rank.search(after, q, limit=3)]
         lines.append(f"- `{q}`: {', '.join(got) if got else '(nothing)'}")
@@ -628,7 +638,10 @@ def write_snapshot(path: Path, fetched_at: str, rows: list[dict[str, Any]]) -> N
 # Main
 # --------------------------------------------------------------------------
 
-AMBIGUOUS = ["cu", "su", "uc", "uw", "nu", "tu", "mu", "csu", "isu", "wsu", "ksu", "bsu", "um", "uh"]
+AMBIGUOUS = [
+    "cu", "su", "nu", "tu", "mu", "vu", "uh", "isu", "wsu", "ksu", "bsu", "gsu", "msu", "fsu",
+    "uc", "uw", "um", "csu",
+]
 
 
 def main(argv: Optional[list[str]] = None) -> int:

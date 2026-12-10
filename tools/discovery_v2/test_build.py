@@ -127,6 +127,38 @@ def test_record_merges_acronyms_by_unitid():
     assert builder.record(1, [])["aliases"] == ["tu", "testu"]
 
 
+def test_load_acronyms_refuses_a_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        b.load_acronyms(tmp_path / "nope.json")
+
+
+def test_refresh_aliases_rewrites_only_aliases(tmp_path):
+    import shutil
+
+    out = tmp_path / "v1"
+    shutil.copytree(b.OUT_DIR, out)
+    fixture = tmp_path / "parity.json"
+    before = json.loads((out / "manifest.json").read_text())
+    core_before = json.loads((out / before["files"]["core"]["file"]).read_text())["schools"]
+    target = next(s for s in core_before if s["slug"] == "university-of-notre-dame")
+    acronyms = tmp_path / "acronyms.json"
+    acronyms.write_text(json.dumps({"schools": {str(target["unitid"]): {
+        "school_id": target["slug"], "aliases": [{"token": "zzq", "source": "curated"}]}}}))
+
+    assert b.refresh_aliases(out, fixture, acronyms) == 0
+
+    after = json.loads((out / "manifest.json").read_text())
+    assert {k: v for k, v in after.items() if k != "files"} == {k: v for k, v in before.items() if k != "files"}
+    assert sorted(p.name for p in out.glob("schools-*.json")) == sorted(f["file"] for f in after["files"].values())
+    core_after = json.loads((out / after["files"]["core"]["file"]).read_text())["schools"]
+    for old, new in zip(core_before, core_after):
+        assert {k: v for k, v in old.items() if k != "aliases"} == {k: v for k, v in new.items() if k != "aliases"}
+    assert next(s for s in core_after if s["unitid"] == target["unitid"])["aliases"] == ["zzq"]
+    parity = json.loads(fixture.read_text())
+    assert parity["core_file"] == after["files"]["core"]["file"]
+    assert parity["core_sha256"] == after["files"]["core"]["sha256"]
+
+
 # University of Michigan-Ann Arbor, SFA2324: 4,340 of 7,426 full-time
 # first-time students (58%) got institutional grants averaging $21,722.
 UMICH_SFA = {"SCUGFFN": "7426", "SCFA2": "33730", "IGRNT_N": "4340", "IGRNT_P": "58", "IGRNT_T": "94274330", "IGRNT_A": "21722"}

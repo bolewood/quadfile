@@ -314,9 +314,13 @@ def load_nicknames(path: Path) -> dict[str, list[str]]:
 
 
 def load_acronyms(path: Path) -> dict[int, list[str]]:
-    """unitid -> search acronyms from data/college-acronyms.json (issue #680)."""
+    """unitid -> search acronyms from data/college-acronyms.json (issue #680).
+
+    A missing file is an error, not "no acronyms": a typo in --acronyms would
+    otherwise strip every acronym from the published dataset.
+    """
     if not path.exists():
-        return {}
+        raise FileNotFoundError(f"acronyms file not found: {path}")
     data = json.loads(path.read_text())
     return {int(uid): [a["token"] for a in s.get("aliases") or []] for uid, s in (data.get("schools") or {}).items()}
 

@@ -82,7 +82,8 @@ def test_the_fragments_long_tokens_and_generic_words_are_dropped():
 
 def test_smart_quotes_and_periods_are_normalized():
     assert b.clean_token("U.Va.") == "uva"
-    assert b.clean_token("St. Mary’s") == "st marys"
+    assert b.clean_token("St. Mary" + chr(0x2019) + "s") == "st marys"
+    assert b.clean_token("A" + chr(0x2013) + "B" + chr(0xA0) + "C") == "a b c"
     assert b.clean_token("W&M") == "w&m"
     assert b.compact("Ole Miss") == "olemiss"
 
@@ -299,6 +300,7 @@ def test_offline_dry_run_writes_nothing(capsys, monkeypatch):
 
 def test_fixture_has_the_key_traps():
     queries = {c["query"] for c in FIXTURE}
+    assert len(queries) == len(FIXTURE), "a query is listed twice"
     assert len(FIXTURE) >= 50
     assert {"nd", "bc", "ut", "osu", "usc", "psu", "umich", "vt", "tamu", "uiuc", "cmu"} <= queries
 
@@ -308,6 +310,137 @@ def test_search_institutions_ranking_meets_fixture(case):
     rows = b.coverage_rows_with_aliases(b.read_snapshot(b.SNAPSHOT_PATH)["rows"], DATASET["schools"])
     [check] = search_rank.check_fixture(rows, [case])
     assert check["ok"], f"{case['query']}: {check['reason']} (top 3: {check['got']})"
+
+
+def test_rank_sorts_zero_enrollment_ahead_of_missing():
+    rows = [
+        row("1", "alpha-a", "Alpha A", aliases=["zz"], ug=None),
+        row("2", "alpha-b", "Alpha B", aliases=["zz"], ug=0),
+    ]
+    assert [r["school_id"] for r in search_rank.search(rows, "zz")] == ["alpha-b", "alpha-a"]
+
+
+# --------------------------------------------------------------------------
+# Round 2 guards: URL parsing, name prefix, curated file shape
+# --------------------------------------------------------------------------
+
+
+def test_userinfo_and_fragments_do_not_reach_the_root():
+    assert b.strip_userinfo("https://college.edu/?next=a@b") == "https://college.edu/?next=a@b"
+    assert b.strip_userinfo("https://college.edu#x@y") == "https://college.edu#x@y"
+    assert b.edu_root("https://www.college.edu#top") == "college"
+    assert b.edu_root("college.edu?x=1") == "college"
+
+
+def test_spaceless_root_is_not_a_name_prefix():
+    """saintmarys.edu does not already match "Saint Mary's College" by word prefix."""
+    rows = [row("100060", "smc-indiana", "Saint Mary's College", url="https://www.saintmarys.edu/")]
+    r = b.build(rows, {}, curated())
+    assert tokens(r, "100060") == ["saintmarys"]
+
+
+def test_deny_pairs_must_name_the_current_slug():
+    rows = [row("100070", "alpha-college", "Alpha College")]
+    bad = curated()
+    bad["deny_pair_rows"] = [{"ipeds_id": "100070", "school_id": "wrong-slug", "token": "x"}]
+    with pytest.raises(ValueError, match="not wrong-slug"):
+        b.build(rows, {}, bad)
+    gone = curated()
+    gone["deny_pair_rows"] = [{"ipeds_id": "999999", "school_id": "x", "token": "x"}]
+    with pytest.raises(ValueError, match="not an in-scope school"):
+        b.build(rows, {}, gone)
+
+
+def test_curated_school_has_one_add_line():
+    rows = [row("100080", "alpha-college", "Alpha College")]
+    twice = curated(add=[
+        {"ipeds_id": "100080", "school_id": "alpha-college", "aliases": ["ac"]},
+        {"ipeds_id": "100080", "school_id": "alpha-college", "aliases": ["alc"]},
+    ])
+    with pytest.raises(ValueError, match="two add lines"):
+        b.build(rows, {}, twice)
+
+
+def test_committed_dataset_has_no_denied_tokens():
+    data = b.load_curated(b.CURATED_PATH)
+    for ipeds_id, school in DATASET["schools"].items():
+        for a in school["aliases"]:
+            c = b.compact(a["token"])
+            assert c not in data["deny_tokens"], (school["school_id"], a)
+            assert (ipeds_id, c) not in data["deny_pairs"], (school["school_id"], a)
+
+
+# --------------------------------------------------------------------------
+# Loader guards
+# --------------------------------------------------------------------------
+
+
+def test_database_url_precedence():
+    env = {"PGHOST": "pooler.example", "DATABASE_URL": "postgresql://direct/db", "QUADFILE_DATABASE_URL": "postgresql://q/db"}
+    assert loader.database_url("postgresql://cli/db", env) == "postgresql://cli/db"
+    # An exported PGHOST beats a URL sourced from .env.
+    assert loader.database_url(None, env) == ""
+    assert loader.database_url(None, {"QUADFILE_DATABASE_URL": "postgresql://q/db", "DATABASE_URL": "postgresql://d/db"}) == "postgresql://q/db"
+    assert loader.database_url(None, {"DATABASE_URL": "postgresql://d/db"}) == "postgresql://d/db"
+    assert loader.database_url(None, {}) is None
+
+
+def test_empty_dataset_is_refused_unless_allowed():
+    with pytest.raises(loader.InvalidDataset, match="no aliases"):
+        loader.rows_from_dataset({"schools": {}})
+    assert loader.rows_from_dataset({"schools": {}}, allow_empty=True) == []
+    with pytest.raises(loader.InvalidDataset, match="must be an object"):
+        loader.rows_from_dataset({"schools": []})
+    with pytest.raises(loader.InvalidDataset, match="must be an object"):
+        loader.rows_from_dataset({})
+
+
+def test_shrink_over_20_percent_is_refused_unless_allowed():
+    assert loader.shrink_problem(0, 0) is None
+    assert loader.shrink_problem(100, 20) is None
+    assert "would remove 21 of 100" in loader.shrink_problem(100, 21)
+    assert loader.shrink_problem(100, 100, allow_shrink=True) is None
+
+
+def test_empty_file_is_refused_by_the_cli(tmp_path, capsys, monkeypatch):
+    for var in ("DATABASE_URL", "QUADFILE_DATABASE_URL", "PGHOST"):
+        monkeypatch.delenv(var, raising=False)
+    empty = tmp_path / "empty.json"
+    empty.write_text(json.dumps({"schools": {}}))
+    assert loader.main(["--data", str(empty)]) == 1
+    assert "no aliases" in capsys.readouterr().err
+    assert loader.main(["--data", str(empty), "--allow-empty"]) == 0
+
+
+# --------------------------------------------------------------------------
+# Copy-forward and Discovery drift
+# --------------------------------------------------------------------------
+
+
+def test_newest_coverage_refresh_keeps_search_aliases_and_earlier_fixes():
+    """A later migration that redefines the refresh must copy this one forward."""
+    marker = "create or replace function public.refresh_institution_cds_coverage()"
+    defining = [p for p in sorted((ROOT / "supabase" / "migrations").glob("*.sql")) if marker in p.read_text().lower()]
+    newest = defining[-1].read_text()
+    for needle in ("institution_search_alias", "removed_at is null", "cds_freshness_floor", "institution_slug_crosswalk"):
+        assert needle in newest, f"{defining[-1].name} lost {needle}"
+
+
+def test_discovery_aliases_match_nicknames_plus_acronyms():
+    sys.path.insert(0, str(ROOT / "tools" / "discovery_v2"))
+    import build_discovery_dataset as dd
+
+    nicknames = dd.load_nicknames(dd.NICKNAMES_PATH)
+    acronyms = dd.load_acronyms(dd.ACRONYMS_PATH)
+    data_dir = ROOT / "web" / "public" / "data" / "discovery" / "v1"
+    manifest = json.loads((data_dir / "manifest.json").read_text())
+    checked = 0
+    for key in ("core", "extended"):
+        for school in json.loads((data_dir / manifest["files"][key]["file"]).read_text())["schools"]:
+            want = dd.merge_aliases(nicknames.get(school["slug"] or "", []), acronyms.get(school["unitid"], []))
+            assert school["aliases"] == want, (school["slug"], school["aliases"], want)
+            checked += 1
+    assert checked > 2000
 
 
 def test_rank_tiers_match_the_sql():

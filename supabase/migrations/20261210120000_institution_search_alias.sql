@@ -49,10 +49,9 @@ create policy institution_search_alias_public_read
   to anon, authenticated
   using (true);
 
-revoke insert, update, delete, truncate, references, trigger
-  on public.institution_search_alias
-  from anon, authenticated;
+revoke all on public.institution_search_alias from public, anon, authenticated;
 grant select on public.institution_search_alias to anon, authenticated;
+grant select, insert, update, delete on public.institution_search_alias to service_role;
 
 -- Replace every row in one transaction. PostgREST refuses a bare DELETE
 -- (safeupdate), so the loader calls this instead. Returns the rows written.
@@ -68,6 +67,9 @@ begin
   if p_rows is null or jsonb_typeof(p_rows) <> 'array' then
     raise exception 'replace_institution_search_aliases: p_rows must be a JSON array';
   end if;
+
+  -- Two loaders at once would interleave delete and insert; take turns.
+  perform pg_advisory_xact_lock(hashtext('public.replace_institution_search_aliases'));
 
   delete from public.institution_search_alias where true;
 

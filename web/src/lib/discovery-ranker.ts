@@ -339,11 +339,9 @@ function normalize(text: string): string {
  * aliases: "W&M" and "w-m" both become "wm", "Ole Miss" becomes "olemiss".
  */
 function compactForm(text: string): string {
-  return text
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "");
+  // Reuse normalize() (accents stripped, lower case); drop "&" first so it
+  // does not become "and", then remove the spaces.
+  return normalize(text.replace(/&/g, " ")).replace(/ /g, "");
 }
 
 /**
@@ -351,7 +349,11 @@ function compactForm(text: string): string {
  * nicknames and acronyms. Runs entirely in memory (no request, no
  * analytics). Ranked: exact name, slug or alias, then name, slug or alias
  * prefix, then every query token found. Ties go to the core universe before
- * extended (so "bc" is Boston College, not Broward), then undergraduates.
+ * extended (so "bc" is Boston College, not Broward), then bachelor's degrees
+ * awarded, as suggestSchools does, then undergraduates. Bachelor's degrees
+ * track the search_institutions RPC's Scorecard enrollment better than the
+ * IPEDS headcount, which counts non-degree students ("wsu" is Washington
+ * State, not Weber State).
  */
 export function searchCatalog(schools: readonly DiscoverySchool[], query: string, limit = 10): DiscoverySchool[] {
   const q = normalize(query);
@@ -377,6 +379,7 @@ export function searchCatalog(schools: readonly DiscoverySchool[], query: string
     (a, b) =>
       a.tier - b.tier ||
       Number(a.school.universe === "extended") - Number(b.school.universe === "extended") ||
+      (b.school.bachelors ?? 0) - (a.school.bachelors ?? 0) ||
       b.school.ug - a.school.ug ||
       a.school.unitid - b.school.unitid,
   );
