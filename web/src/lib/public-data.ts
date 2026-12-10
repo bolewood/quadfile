@@ -23,7 +23,7 @@ import { SITE_NAME, SITE_ORIGIN } from "./site";
 import { SUBGROUPS, type Subgroup } from "./discovery-types";
 import { discoverySchoolFor, suggestSchools, type SchoolSuggestion } from "./discovery-server";
 import { loadEarlyIndex } from "./early-index-data";
-import { sanitizeExternalText } from "./mcp/sanitize";
+import { citableUrl, sanitizeExternalText, sanitizeOptionalText, sanitizeUrl } from "./mcp/sanitize";
 import { fetchBrowserFactsRows, fetchMeritFactsRows } from "./compare/batch";
 import { buildCompactPayload } from "./compare/compact";
 import {
@@ -43,6 +43,7 @@ import {
 import type {
   FactDefinitionInput,
   PublicFact,
+  PublicFactSource,
   PublicFieldDefinition,
   PublicSchoolContext,
 } from "./compare/types";
@@ -73,6 +74,8 @@ type UntypedSupabase = {
   from: (table: string) => any;
   rpc: (fn: string, args?: Record<string, unknown>) => any;
 };
+
+const H2A_CAVEAT = "CDS H2A excludes some mixed-need merit awards and can understate full merit-aid availability.";
 
 const BASE_FACT_FIELDS: FactDefinitionInput[] = [
   {
@@ -325,7 +328,7 @@ const BASE_FACT_FIELDS: FactDefinitionInput[] = [
     definition: "Share of first-year full-time students receiving non-need institutional grant aid.",
     source_fields: ["H.2A"],
     path: "merit.non_need_aid_share_first_year_ft",
-    caveat: "CDS H2A excludes some mixed-need merit awards and can understate full merit-aid availability.",
+    caveat: H2A_CAVEAT,
   },
   {
     key: "avg_non_need_grant_first_year_ft",
@@ -633,6 +636,7 @@ const SURFACE_A_FACT_FIELDS: FactDefinitionInput[] = [
     definition: `Share of enrolled first-years admitted through Early Decision: exact when C21 reports ED enrollees, otherwise estimated. ${EARLY_SCOPE}`,
     source_fields: ["C.120", "C.2107", "C.2111"],
     path: "early.ed_share_of_class",
+    caveat: "An estimated share assumes 95% of ED admits enroll.",
   },
   {
     key: "latest_early_round_rate",
@@ -670,10 +674,14 @@ const SURFACE_A_FACT_FIELDS: FactDefinitionInput[] = [
   {
     ...meritField("non_need_aid_share_all_ft", "Non-need aid share, all full-time undergraduates", "percent", "percent", ["H.2A05", "H.214"],
       "Share of all full-time undergraduates receiving non-need institutional grant aid (CDS H2A)."),
-    caveat: "CDS H2A excludes some mixed-need merit awards and can understate full merit-aid availability.",
+    caveat: H2A_CAVEAT,
   },
-  meritField("avg_non_need_grant_all_ft", "Average non-need grant, all full-time undergraduates", "USD", "money", ["H.2A06"],
-    "Average institutional non-need grant for full-time undergraduate recipients (CDS H2A)."),
+  {
+    // Same H2A table, same limit: an average over recipients the table may undercount.
+    ...meritField("avg_non_need_grant_all_ft", "Average non-need grant, all full-time undergraduates", "USD", "money", ["H.2A06"],
+      "Average institutional non-need grant for full-time undergraduate recipients (CDS H2A)."),
+    caveat: H2A_CAVEAT,
+  },
   meritField("institutional_need_aid_nonresident", "Need-based aid for international students", null, "boolean", ["H.601"],
     "Whether the school offers institutional need-based aid to nonresident (international) students (CDS H6)."),
   meritField("institutional_non_need_aid_nonresident", "Non-need aid for international students", null, "boolean", ["H.602"],
@@ -736,7 +744,7 @@ const SURFACE_A_FACT_FIELDS: FactDefinitionInput[] = [
       "points",
       "number",
       `The group's pooled six-year rate minus everyone else in the same entering bachelor's cohort, in percentage points (${GRAD_WINDOW}).`,
-      "Context only, never a score. Shown when both groups number 90 or more; not shown at HBCUs and PBIs or where the group is 75% or more of the cohort.",
+      "Context only, never a score. Shown when both groups number 90 or more; not shown at HBCUs and PBIs (the comparison group is structurally small) or where the group is 75% or more of the cohort.",
     ),
   ),
   ...([...SUBGROUPS, "two_or_more"] as const).map((group) =>
@@ -764,7 +772,7 @@ const SURFACE_A_FACT_FIELDS: FactDefinitionInput[] = [
       "percent",
       "percent",
       `Share of instructional staff who are ${GROUP_LABELS[group]} (IPEDS S2024_IS).`,
-      "At universities with a medical school, the faculty count can include medical-school faculty; see the cell note.",
+      "Can include medical-school faculty; the cell note gives their share.",
     ),
   ),
   communityField(
@@ -1010,10 +1018,56 @@ function qualityForDefinition(
       (context.meritRow?.merit_profile_quality === "limited" || context.meritRow?.merit_profile_quality === "missing");
     return {
       flag: doc?.data_quality_flag && doc.data_quality_flag !== "ok" ? "low_confidence_extract" : "reported",
-      note: [definition.caveat, limitedMerit ? MERIT_PROFILE_NOTE : null].filter(Boolean).join(" ") || null,
+      note: [cellCaveat(definition), limitedMerit ? MERIT_PROFILE_NOTE : null].filter(Boolean).join(" ") || null,
     };
   }
-  return { flag: "reported", note: definition.caveat ?? null };
+  return { flag: "reported", note: cellCaveat(definition) };
+}
+
+/**
+ * The field caveat inside a cell's note: only for the pre-PRD 046 fields,
+ * whose v1 notes carried it (frozen v1 output). Newer fields keep their caveat
+ * once on the column (compare) or the fact's `caveat` (facts endpoint), and
+ * their notes hold only what is specific to that school.
+ */
+function cellCaveat(definition: FactDefinitionInput): string | null {
+  return LEGACY_FACT_KEYS.has(definition.key) ? (definition.caveat ?? null) : null;
+}
+
+/** The caveat a reader must see once per field when the cell note does not carry it. */
+export function fieldCaveat(definition: FactDefinitionInput): string | null {
+  return LEGACY_FACT_KEYS.has(definition.key) ? null : (definition.caveat ?? null);
+}
+
+const MAX_VALUE_TEXT_LENGTH = 600;
+
+/**
+ * Every string a fact carries out of the API, cleaned once here: values and
+ * displays (capped at 600: the longest built list, majors, runs about 520),
+ * notes (240), source names and labels, and links (http(s) only, never cut).
+ */
+function sanitizeFact(fact: PublicFact): PublicFact {
+  const text = (value: string) => sanitizeExternalText(value, MAX_VALUE_TEXT_LENGTH);
+  let source = fact.source;
+  if (source) {
+    const clean: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(source)) {
+      if (key === "url") clean[key] = citableUrl(value as string | null);
+      else if (key === "archive_url") clean[key] = sanitizeUrl(value as string | null);
+      else if (typeof value === "string" && key !== "layer") clean[key] = sanitizeOptionalText(value);
+      else if (Array.isArray(value)) clean[key] = value.map((item) => (typeof item === "string" ? sanitizeExternalText(item) : item));
+      else clean[key] = value;
+    }
+    source = clean as PublicFactSource;
+  }
+  return {
+    ...fact,
+    label: sanitizeExternalText(fact.label),
+    value: typeof fact.value === "string" ? text(fact.value) : fact.value,
+    display_value: text(fact.display_value),
+    source,
+    quality: { flag: fact.quality.flag, note: sanitizeOptionalText(fact.quality.note) },
+  };
 }
 
 function getByPath(context: PublicSchoolContext, definition: FactDefinitionInput): unknown {
@@ -1160,10 +1214,22 @@ function fieldNeeds(definitions: FactDefinitionInput[]): FieldNeeds {
  * A school whose lookups throw is left out (reported as unknown), never
  * failing the batch (#651).
  */
-async function loadSchoolContexts(
-  schoolIds: string[],
-  definitions: FactDefinitionInput[],
-): Promise<Map<string, PublicSchoolContext>> {
+/**
+ * Generic on purpose: the raw database error goes to the server log only.
+ * A failed read must not pass for "this school published nothing".
+ */
+export const BATCH_WARNINGS = {
+  browser:
+    "The Common Data Set read failed or timed out, so CDS-backed fields here may be missing rather than unpublished. Retry shortly.",
+  merit:
+    "The CDS financial-aid (Section H) read failed or timed out, so aid fields here may be missing rather than unpublished. Retry shortly.",
+  scorecard:
+    "The College Scorecard read failed or timed out, so Scorecard fields here may be missing rather than unpublished. Retry shortly.",
+} as const;
+
+type LoadedContexts = { contexts: Map<string, PublicSchoolContext>; warnings: string[] };
+
+async function loadSchoolContexts(schoolIds: string[], definitions: FactDefinitionInput[]): Promise<LoadedContexts> {
   const needs = fieldNeeds(definitions);
   const bases = await Promise.all(
     schoolIds.map((id) =>
@@ -1175,17 +1241,27 @@ async function loadSchoolContexts(
   );
   const loaded = schoolIds.flatMap((id, i) => (bases[i] ? [{ id, base: bases[i]!, ipedsId: baseIpedsId(bases[i]!) }] : []));
   const loadedIds = loaded.map((school) => school.id);
-  const [scorecards, browserRows, meritRows, earlyIndex] = await Promise.all([
+  const skipped = { rows: new Map<string, Record<string, any>>(), failed: false };
+  let scorecardFailed = false;
+  const [scorecards, browser, merit, earlyIndex] = await Promise.all([
     needs.scorecard
       ? fetchScorecardByIpedsIds(loaded.map((school) => school.ipedsId)).catch((error) => {
           console.warn(`loadSchoolContexts fetchScorecardByIpedsIds: ${String(error)}`);
+          scorecardFailed = true;
           return new Map<string, ScorecardSummary>();
         })
       : new Map<string, ScorecardSummary>(),
-    needs.browser ? fetchBrowserFactsRows(loadedIds) : new Map<string, Record<string, any>>(),
-    needs.merit ? fetchMeritFactsRows(loadedIds) : new Map<string, Record<string, any>>(),
+    needs.browser ? fetchBrowserFactsRows(loadedIds) : skipped,
+    needs.merit ? fetchMeritFactsRows(loadedIds) : skipped,
     needs.earlyIndex ? loadEarlyIndex() : null,
   ]);
+  const browserRows = browser.rows;
+  const meritRows = merit.rows;
+  const warnings = [
+    browser.failed ? BATCH_WARNINGS.browser : null,
+    merit.failed ? BATCH_WARNINGS.merit : null,
+    scorecardFailed ? BATCH_WARNINGS.scorecard : null,
+  ].filter((warning): warning is (typeof BATCH_WARNINGS)[keyof typeof BATCH_WARNINGS] => warning != null);
 
   const out = new Map<string, PublicSchoolContext>();
   for (const { id, base, ipedsId } of loaded) {
@@ -1209,10 +1285,14 @@ async function loadSchoolContexts(
       discovery: needs.discovery ? discoverySchoolFor({ ipedsId, schoolId: id }) : null,
     });
   }
-  return out;
+  return { contexts: out, warnings };
 }
 
 function makeFact(definition: FactDefinitionInput, context: PublicSchoolContext): PublicFact {
+  return sanitizeFact(buildFact(definition, context));
+}
+
+function buildFact(definition: FactDefinitionInput, context: PublicSchoolContext): PublicFact {
   const base = {
     key: definition.key,
     label: definition.label,
@@ -1251,12 +1331,12 @@ function fallbackNote(flag: PublicFact["quality"]["flag"], definition: FactDefin
       ? GENERIC_NOTES.cdsNotAvailable
       : GENERIC_NOTES.notAvailable;
   }
-  return definition.caveat ?? null;
+  return cellCaveat(definition);
 }
 
 function makeFederalFact(row: SchoolFactUnifiedRow): PublicFact {
   const value = row.value_numeric ?? row.value_label ?? row.value_text ?? null;
-  return {
+  return sanitizeFact({
     key: `ipeds.${row.field_key}`,
     label: row.field_label,
     value,
@@ -1265,7 +1345,7 @@ function makeFederalFact(row: SchoolFactUnifiedRow): PublicFact {
     category: federalCategory(row),
     source: federalFactSource(row),
     quality: federalFactQuality(row),
-  };
+  });
 }
 export async function searchSchools(query: string, limit = 10) {
   const trimmed = query.trim();
@@ -1296,9 +1376,9 @@ export async function searchSchools(query: string, limit = 10) {
     const facts = baselines.get(row.school_id);
     return {
       school_id: row.school_id,
-      school_name: row.school_name,
+      school_name: sanitizeExternalText(row.school_name),
       aliases: [],
-      city: row.city,
+      city: sanitizeOptionalText(row.city),
       state: row.state,
       ipeds_id: facts?.ipeds_id ?? null,
       coverage_status: row.coverage_status,
@@ -1313,9 +1393,9 @@ export async function searchSchools(query: string, limit = 10) {
       ? [
           {
             school_id: exactCoverage.school_id,
-            school_name: exactCoverage.school_name,
+            school_name: sanitizeExternalText(exactCoverage.school_name),
             aliases: [],
-            city: exactCoverage.city,
+            city: sanitizeOptionalText(exactCoverage.city),
             state: exactCoverage.state,
             ipeds_id: exactCoverage.ipeds_id,
             coverage_status: exactCoverage.coverage_status,
@@ -1337,9 +1417,9 @@ export async function findSchoolsByIpedsId(ipedsId: string) {
   const results = await Promise.all(
     rows.map(async (row) => ({
       school_id: row.school_id,
-      school_name: row.school_name,
+      school_name: sanitizeExternalText(row.school_name),
       aliases: [],
-      city: row.city,
+      city: sanitizeOptionalText(row.city),
       state: row.state,
       ipeds_id: row.ipeds_id,
       coverage_status: row.coverage_status,
@@ -1365,7 +1445,7 @@ export async function getSchoolFacts(
   const definitions = FRIENDLY_FACT_FIELDS.filter((definition) =>
     fields || categories ? keep(definition.key, definition.category) : LEGACY_FACT_KEYS.has(definition.key),
   );
-  const [contexts, trends, insight] = await Promise.all([
+  const [{ contexts, warnings }, trends, insight] = await Promise.all([
     loadSchoolContexts([schoolId], definitions),
     includeSummaries ? fetchTrendsBlock(schoolId) : Promise.resolve(null),
     includeSummaries ? fetchInsightBlock(schoolId) : Promise.resolve(null),
@@ -1373,8 +1453,13 @@ export async function getSchoolFacts(
   const context = contexts.get(schoolId);
   if (!context) return null;
 
-  const facts = [
-    ...definitions.map((definition) => makeFact(definition, context)),
+  const facts: Array<PublicFact & { caveat?: string }> = [
+    ...definitions.map((definition) => {
+      const fact = makeFact(definition, context);
+      const caveat = fieldCaveat(definition);
+      // Newer fields keep their caveat beside the note, not inside it.
+      return caveat ? { ...fact, caveat } : fact;
+    }),
     ...context.federalFacts.map(makeFederalFact).filter((fact) => keep(fact.key, fact.category)),
   ];
 
@@ -1383,6 +1468,7 @@ export async function getSchoolFacts(
     school_name: context.schoolName,
     generated_at: new Date().toISOString(),
     ...dataLicenseFields(),
+    ...(warnings.length ? { warnings } : {}),
     facts,
     // PRD 041: gated multi-year series (fall 2022 on) and the reviewed summary paragraph, or null.
     ...(includeSummaries ? { trends, insight } : {}),
@@ -1394,7 +1480,7 @@ export async function getSchoolFacts(
       ...context.docs.slice(0, 5).map((doc) => ({
         kind: "cds_document",
         canonical_year: doc.canonical_year,
-        source_url: doc.source_url,
+        source_url: sanitizeUrl(doc.source_url),
         archive_url: doc.canonical_year ? `${SITE_URL}/schools/${context.schoolId}/${doc.canonical_year}` : null,
       })),
     ],
@@ -1408,7 +1494,8 @@ export async function getSchoolSources(schoolId: string) {
     fetchSchoolFederalFacts(schoolId),
   ]);
   if (docs.length === 0 && !coverage && federalFacts.length === 0) return null;
-  const schoolName = coverage?.school_name ?? docs[0]?.school_name ?? federalFacts[0]?.school_name ?? schoolId;
+  const schoolName =
+    sanitizeExternalText(coverage?.school_name ?? docs[0]?.school_name ?? federalFacts[0]?.school_name ?? "") || schoolId;
   return {
     school_id: schoolId,
     school_name: schoolName,
@@ -1425,8 +1512,9 @@ export async function getSchoolSources(schoolId: string) {
     cds_documents: docs.map((doc) => ({
       document_id: doc.document_id,
       canonical_year: doc.canonical_year,
-      sub_institutional: doc.sub_institutional,
-      source_url: doc.source_url,
+      sub_institutional: sanitizeOptionalText(doc.sub_institutional),
+      // The ledger keeps the address that was fetched, even a signed one, but never hidden characters.
+      source_url: sanitizeUrl(doc.source_url),
       archived_source_url: storageUrl(doc.source_storage_path),
       archive_page_url: doc.canonical_year ? `${SITE_URL}/schools/${schoolId}/${doc.canonical_year}` : null,
       source_format: doc.source_format,
@@ -1447,9 +1535,9 @@ export async function getSchoolSources(schoolId: string) {
             data_year: fact.data_year,
             collection_year: fact.collection_year,
             release_type: fact.release_type,
-            source_table: fact.source_table,
-            source_variable: fact.source_variable,
-            source_title: fact.source_title,
+            source_table: sanitizeOptionalText(fact.source_table),
+            source_variable: sanitizeOptionalText(fact.source_variable),
+            source_title: sanitizeOptionalText(fact.source_title),
             url: "https://nces.ed.gov/ipeds/",
           },
         ]),
@@ -1508,12 +1596,21 @@ async function resolveRequestedSchools(rawIds: readonly string[]): Promise<Resol
   });
 }
 
-/** In-memory suggestions only: a request with 25 unknown ids costs no database reads. */
+/**
+ * In-memory suggestions only: a request with 25 unknown ids costs no database
+ * reads. A valid slug the database did not know cannot be its own suggestion;
+ * an invalid token ("Harvard University", "spelman-college!") is slugified
+ * first and may well name a real school exactly.
+ */
 function didYouMean(request: ResolvedRequest): SchoolSuggestion[] {
   const token = request.schoolId
     ? request.requestedId
-    : request.requestedId.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, MAX_ECHOED_ID_LENGTH);
-  return SCHOOL_ID_PATTERN.test(token) ? suggestSchools(token) : [];
+    : request.requestedId
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, MAX_ECHOED_ID_LENGTH);
+  return SCHOOL_ID_PATTERN.test(token) ? suggestSchools(token, { excludeExact: request.schoolId != null }) : [];
 }
 
 function schoolEntry(request: ResolvedRequest, context: PublicSchoolContext | null): CompareSchoolEntry {
@@ -1537,7 +1634,7 @@ async function prepareComparison(schoolIds: string[], options: CompareOptions) {
   const fieldKeys = selectFieldKeys(options, FIELD_BY_KEY_SET, fieldsForCategories);
   const definitions = fieldKeys.map((key) => FIELD_BY_KEY.get(key)!);
   const requests = await resolveRequestedSchools(schoolIds);
-  const contexts = await loadSchoolContexts(
+  const { contexts, warnings } = await loadSchoolContexts(
     requests.flatMap((request) => (request.schoolId ? [request.schoolId] : [])),
     definitions,
   );
@@ -1553,6 +1650,8 @@ async function prepareComparison(schoolIds: string[], options: CompareOptions) {
       generated_at: new Date().toISOString(),
       ...dataLicenseFields(),
       ...(options.view ? { view: options.view } : {}),
+      // Present only when a batch read failed: the payload is degraded, not authoritative.
+      ...(warnings.length ? { warnings } : {}),
       schools,
       unknown_school_ids: schools.filter((school) => !school.found).map((school) => school.school_id),
     },
@@ -1593,12 +1692,17 @@ export async function compareSchoolsCompact(schoolIds: string[], options: Compar
  */
 export async function compareSchools(schoolIds: string[], options: CompareOptions = {}) {
   const { definitions, resolved, envelope } = await prepareComparison(schoolIds, options);
-  const columns = definitions.map((definition) => ({
-    key: definition.key,
-    label: definition.label,
-    category: definition.category,
-    unit: definition.unit,
-  }));
+  const columns = definitions.map((definition) => {
+    // v1 columns never had a caveat (their cell notes carry it); newer fields state theirs here once.
+    const caveat = fieldCaveat(definition);
+    return {
+      key: definition.key,
+      label: definition.label,
+      category: definition.category,
+      unit: definition.unit,
+      ...(caveat ? { caveat } : {}),
+    };
+  });
   const rows = resolved.map(({ request, context, entry }) => ({
     school_id: entry.school_id,
     school_name: entry.school_name,

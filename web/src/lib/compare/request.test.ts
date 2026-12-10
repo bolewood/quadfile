@@ -8,8 +8,35 @@ import {
   normalizeRequestedSchools,
   parseCompactParam,
   parseCompareView,
+  parseMcpCompact,
+  parseMcpFields,
   selectFieldKeys,
 } from "./request";
+
+describe("MCP compare arguments (hosted; the stdio server mirrors these rules)", () => {
+  it("takes compact only as a JSON boolean, default true", () => {
+    expect(parseMcpCompact(undefined)).toBe(true);
+    expect(parseMcpCompact(false)).toBe(false);
+    for (const bad of ["false", "true", 0, 1, {}]) expect(() => parseMcpCompact(bad)).toThrow(/compact must be a boolean/);
+  });
+
+  it("takes fields as a comma-separated string or an array of strings", () => {
+    expect(parseMcpFields(" a, b ,,")).toEqual(["a", "b"]);
+    expect(parseMcpFields(["a", " b "])).toEqual(["a", "b"]);
+    expect(parseMcpFields(undefined)).toBeUndefined();
+    expect(parseMcpFields("")).toBeUndefined();
+    for (const bad of [7, true, { a: 1 }, ["a", 3], ["a", ""]]) {
+      expect(() => parseMcpFields(bad)).toThrow(CompareRequestError);
+    }
+  });
+
+  it("fails explicit fields that match no comparable key", () => {
+    expect(() => selectFieldKeys({ fields: ["usn_rank", "nope"] }, known, byCategory)).toThrow(
+      expect.objectContaining({ code: "invalid_fields" }),
+    );
+    expect(selectFieldKeys({ fields: ["nope", "a"] }, known, byCategory)).toEqual(["a"]);
+  });
+});
 
 const known = new Set(["a", "b", "c", ...DEFAULT_COMPARE_FIELD_KEYS, ...Object.values(COMPARE_VIEWS).flat()]);
 const byCategory = () => ["a", "b"];

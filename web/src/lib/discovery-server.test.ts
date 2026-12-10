@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  aliasForms,
   cohortTier,
   discoverySchoolFor,
   enrollmentShare,
@@ -91,7 +92,9 @@ describe("enrollment, mission, faculty and housing", () => {
   });
 
   it("labels a separate medical campus and never invents a zero for a missing faculty file", () => {
-    expect(facultyShare(school("auburn-university"), "black")?.medicalNote).toBe("0% (separate medical campus)");
+    expect(facultyShare(school("auburn-university"), "black")?.medicalNote).toBe(
+      "Medical-school faculty: 0% (separate medical campus).",
+    );
     expect(facultyShare(school("howard-university"), "black")?.medicalNote).toBe(
       "Includes medical-school faculty (19.2% of the total).",
     );
@@ -134,5 +137,17 @@ describe("suggestSchools (did_you_mean)", () => {
     expect(suggestSchools("bu")[0]).toEqual({ school_id: "boston-university", name: "Boston University", state: "MA" });
     expect(suggestSchools("university").length).toBeLessThanOrEqual(2);
     expect(suggestSchools("zzzz")).toEqual([]);
+  });
+
+  it("puts an exact slug first, and leaves it out only when asked", () => {
+    expect(ids("harvard")[0]).toBe("harvard");
+    expect(ids("spelman-college")[0]).toBe("spelman-college");
+    expect(suggestSchools("spelman-college", { excludeExact: true }).map((s) => s.school_id)).not.toContain("spelman-college");
+  });
+
+  it("indexes a multi-word alias in lower, hyphenated and compact forms", () => {
+    expect(aliasForms("Wash U")).toEqual(["wash u", "wash-u", "washu"]);
+    expect(aliasForms("W&M")).toEqual(["w&m", "w-m", "wm"]);
+    expect(aliasForms("penn")).toEqual(["penn"]);
   });
 });

@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import nicknameStore from "../data/search-nicknames.json";
+import { sanitizeExternalText } from "./mcp/sanitize";
 import type {
   DiscoveryDatasetFile,
   DiscoveryManifest,
@@ -157,7 +158,7 @@ export function facultyShare(school: DiscoverySchool, group: FacultyGroup): Facu
 }
 
 export function medicalSchoolNote(faculty: FacultyProfile): string | null {
-  if (faculty.medical === "separate_campus") return "0% (separate medical campus)";
+  if (faculty.medical === "separate_campus") return "Medical-school faculty: 0% (separate medical campus).";
   if (faculty.medical === "bundled") {
     return faculty.medical_share_pct == null
       ? "Includes medical-school faculty."
@@ -255,9 +256,16 @@ function buildSearchEntries(schools: DiscoverySchool[]): SearchEntry[] {
         words,
         coreWords: words.filter((word) => !GENERIC_WORDS.has(word)),
         initials: new Set([significant, words].map((list) => list.map((word) => word[0]).join(""))),
-        nicknames: new Set([...school.aliases, ...(curated.get(school.slug) ?? [])].map((alias) => alias.toLowerCase())),
+        nicknames: new Set([...school.aliases, ...(curated.get(school.slug) ?? [])].flatMap(aliasForms)),
       };
     });
+}
+
+/** "Wash U" matches as "wash u", "wash-u" (slug form) and "washu" (compact form). */
+export function aliasForms(alias: string): string[] {
+  const lower = alias.trim().toLowerCase();
+  const words = lower.split(/[^a-z0-9]+/).filter(Boolean);
+  return [...new Set([lower, words.join("-"), words.join("")])].filter(Boolean);
 }
 
 function startsWith(words: string[], prefix: string[]): boolean {
@@ -266,6 +274,7 @@ function startsWith(words: string[], prefix: string[]): boolean {
 
 /** Higher is a closer match; 0 is no match. */
 function matchScore(entry: SearchEntry, token: string, tokenWords: string[], compact: string): number {
+  if (entry.school.slug === token) return 110;
   if (entry.nicknames.has(token) || entry.nicknames.has(compact)) return 100;
   if (compact.length >= 2 && entry.initials.has(compact)) return 90;
   if (entry.coreWords.length > 0 && entry.coreWords.join(" ") === tokenWords.join(" ")) return 85;
@@ -279,15 +288,21 @@ export const DID_YOU_MEAN_LIMIT = 2;
 /**
  * Up to two likely schools for a slug that matched nothing. Ordered by match
  * strength, then the core 4-year universe, then bachelor's degrees awarded.
+ * `excludeExact` leaves out a school whose slug is the token itself: right for
+ * a valid slug the database already said is unknown, wrong for a token that
+ * only became a slug by normalization ("Spelman-College!").
  */
-export function suggestSchools(token: string, limit = DID_YOU_MEAN_LIMIT): SchoolSuggestion[] {
+export function suggestSchools(
+  token: string,
+  { limit = DID_YOU_MEAN_LIMIT, excludeExact = false }: { limit?: number; excludeExact?: boolean } = {},
+): SchoolSuggestion[] {
   const normalized = token.trim().toLowerCase();
-  const tokenWords = normalized.split("-").filter(Boolean);
+  const tokenWords = normalized.split(/[^a-z0-9]+/).filter(Boolean);
   if (tokenWords.length === 0) return [];
   const compact = tokenWords.join("");
   const scored: Array<{ entry: SearchEntry; score: number }> = [];
   for (const entry of loadIndex().search) {
-    if (entry.school.slug === normalized) continue;
+    if (excludeExact && entry.school.slug === normalized) continue;
     const score = matchScore(entry, normalized, tokenWords, compact);
     if (score > 0) scored.push({ entry, score });
   }
@@ -300,7 +315,7 @@ export function suggestSchools(token: string, limit = DID_YOU_MEAN_LIMIT): Schoo
   );
   return scored.slice(0, limit).map(({ entry }) => ({
     school_id: entry.school.slug,
-    name: entry.school.name,
+    name: sanitizeExternalText(entry.school.name),
     state: entry.school.state ?? null,
   }));
 }

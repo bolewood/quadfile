@@ -140,53 +140,117 @@ export async function GET() {
                 name: "schools",
                 in: "query",
                 required: true,
-                schema: { type: "string", description: "Comma-separated canonical school IDs. At most 25 are read; extras are ignored." },
+                schema: { type: "string" },
+                description: "Comma-separated canonical school IDs. At most 25 are read; extras are ignored.",
               },
               {
                 name: "categories",
                 in: "query",
                 required: false,
-                schema: {
-                  type: "string",
-                  description: `Comma-separated categories. Valid for compare: ${COMPARE_CATEGORIES}. The finance category is facts-only (per-school endpoint), not comparable.`,
-                },
+                schema: { type: "string" },
+                description: `Comma-separated categories. Valid for compare: ${COMPARE_CATEGORIES}. The finance category is facts-only (per-school endpoint), not comparable.`,
               },
               {
                 name: "fields",
                 in: "query",
                 required: false,
-                schema: { type: "string", description: "Comma-separated field keys (up to 50); unknown keys are dropped. Overrides categories." },
+                schema: { type: "string" },
+                description:
+                  "Comma-separated field keys (up to 50). Unknown keys are dropped, but none known at all is an error (invalid_fields). Overrides categories.",
               },
               {
                 name: "view",
                 in: "query",
                 required: false,
-                schema: {
-                  type: "string",
-                  enum: [...COMPARE_VIEW_NAMES],
-                  description: "A column preset. Cannot be combined with categories or fields (error: view_conflict).",
-                },
+                schema: { type: "string", enum: [...COMPARE_VIEW_NAMES] },
+                description: "A column preset. Cannot be combined with categories or fields (error: view_conflict).",
               },
               {
                 name: "compact",
                 in: "query",
                 required: false,
-                schema: {
-                  type: "string",
-                  enum: ["true", "false", "1", "0"],
-                  description:
-                    "true for the compact format: lean cells with top-level columns defaults, source_layers and source_refs keyed <school_id>:<family>:<vintage>. Default false: the v1 shape with a source object on every value.",
-                },
+                schema: { type: "string", enum: ["true", "false", "1", "0"] },
+                description:
+                  "true for the compact format (format: \"compact\"): lean cells with column defaults, source_layers and source_refs keyed <school_id>:<family>:<vintage>. Default false: the v1 shape with a source object on every value.",
               },
             ],
             responses: {
               "200": {
                 description:
-                  "Comparison matrix. Each school carries found; unknown ids list did_you_mean suggestions and are never resolved silently; an alias resolves to its canonical id and echoes requested_id.",
+                  "Comparison matrix. Each school carries found; unknown ids list did_you_mean suggestions and are never resolved silently; an alias resolves to its canonical id and echoes requested_id. When a batch read fails the payload carries warnings and is served with Cache-Control: no-store.",
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      required: ["generated_at", "schools", "unknown_school_ids", "columns", "rows"],
+                      properties: {
+                        generated_at: { type: "string", format: "date-time" },
+                        format: {
+                          type: "string",
+                          enum: ["compact"],
+                          description: "Present only in compact mode (compact=true). Absent in the v1 shape.",
+                        },
+                        view: { type: "string", enum: [...COMPARE_VIEW_NAMES], description: "The preset used, when one was requested." },
+                        warnings: {
+                          type: "array",
+                          items: { type: "string" },
+                          description: "Present only when a batch read failed or timed out: missing values may not be real gaps.",
+                        },
+                        schools: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            properties: {
+                              school_id: { type: "string" },
+                              school_name: { type: ["string", "null"] },
+                              found: { type: "boolean" },
+                              requested_id: { type: "string" },
+                              error: { type: "string", enum: ["invalid_school_id"] },
+                              did_you_mean: {
+                                type: "array",
+                                items: {
+                                  type: "object",
+                                  properties: { school_id: { type: "string" }, name: { type: "string" }, state: { type: ["string", "null"] } },
+                                },
+                              },
+                            },
+                          },
+                        },
+                        unknown_school_ids: { type: "array", items: { type: "string" } },
+                        columns: {
+                          type: "array",
+                          description:
+                            "v1: {key, label, category, unit, caveat?}. Compact: {key, label, type, unit?, source?, vintage?, flag?, note?, labels?, caveat?}, where a missing caveat is source_layers[source].caveat and null means none.",
+                          items: { type: "object" },
+                        },
+                        rows: {
+                          type: "array",
+                          description:
+                            "v1: values keyed by field, each a full fact with source and quality. Compact: {school_id, refs?, values}, each value a bare v or {v, d?, ref?, flag?, note?}; the compare_schools MCP tool description gives every decoding rule.",
+                          items: { type: "object" },
+                        },
+                        mixed_vintages: { type: "boolean", description: "Compact only: true when one column holds more than one data year." },
+                        vintage_note: { type: ["string", "null"], description: "Compact only: which data years the comparison spans." },
+                        source_layers: {
+                          type: "object",
+                          description:
+                            "Compact only, keyed by source family (cds, scorecard, ipeds, ipeds_gr, fsa, early, directory): name, usual vintage, fields every source of the family shares, link templates with {school_id} and {vintage}, and a caveat its columns share.",
+                          additionalProperties: { type: "object", additionalProperties: { type: "string" } },
+                        },
+                        source_refs: {
+                          type: "object",
+                          description:
+                            "Compact only: fields of one source beyond its layer, keyed <school_id>:<family>:<vintage> with :2, :3 for a variant. A key with nothing of its own has no entry.",
+                          additionalProperties: { type: "object", additionalProperties: { type: "string" } },
+                        },
+                      },
+                    },
+                  },
+                },
               },
               "400": {
                 description:
-                  "missing_schools, invalid_categories, unsupported_categories (finance is not comparable), invalid_view, view_conflict or invalid_compact",
+                  "missing_schools, invalid_categories, unsupported_categories (finance is not comparable), invalid_view, view_conflict, invalid_compact or invalid_fields",
                 ...ERROR_RESPONSE,
               },
             },

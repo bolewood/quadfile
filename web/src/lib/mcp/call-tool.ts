@@ -12,7 +12,7 @@ import {
   parseCompareFactCategories,
   parsePublicFactCategories,
 } from "@/lib/public-fact-category";
-import { parseCompareView } from "@/lib/compare/request";
+import { parseCompareView, parseMcpCompact, parseMcpFields } from "@/lib/compare/request";
 import { MCP_TOOL_NAMES, type McpToolName } from "./tools";
 import { SITE_NAME } from "../site";
 
@@ -44,15 +44,6 @@ function schoolIds(value: unknown): string[] {
     return value.split(",").map((item) => item.trim()).filter(Boolean);
   }
   return [];
-}
-
-/** compact defaults to true; only an explicit false (or "false") turns it off. */
-function compactArg(value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value === "boolean") return value;
-  if (value === "false") return false;
-  if (value === "true") return true;
-  throw new McpToolError("compact must be true or false.");
 }
 
 export async function callMcpTool(name: string, rawArgs: unknown): Promise<unknown> {
@@ -99,14 +90,10 @@ export async function callMcpTool(name: string, rawArgs: unknown): Promise<unkno
         "Finance facts are available from get_school_facts, not compare_schools.",
       );
     }
-    const fields =
-      typeof args.fields === "string"
-        ? args.fields.split(",").map((field) => field.trim()).filter(Boolean)
-        : undefined;
     try {
-      const options = { categories, fields, view: parseCompareView(args.view) };
+      const options = { categories, fields: parseMcpFields(args.fields), view: parseCompareView(args.view) };
       // Compact is the MCP default: agents pay for every token.
-      return compactArg(args.compact)
+      return parseMcpCompact(args.compact)
         ? await compareSchoolsCompact(ids, options)
         : await compareSchools(ids, options);
     } catch (error) {

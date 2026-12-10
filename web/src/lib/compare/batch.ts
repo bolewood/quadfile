@@ -11,9 +11,16 @@ type UntypedSupabase = { from: (table: string) => any };
 export type BrowserRow = Record<string, any>;
 export type MeritRow = Record<string, any>;
 
+/** `failed` is true when the read errored or timed out: missing rows then mean "unknown", not "no data". */
+export type BatchResult<T> = { rows: Map<string, T>; failed: boolean };
+
 export const BATCH_TIMEOUT_MS = 8_000;
-/** school_browser_rows keeps a handful of 2024+ primary rows per school; this bounds a bad day. */
-const BROWSER_ROWS_PER_SCHOOL = 4;
+/**
+ * Rows read per school. school_browser_rows holds one 2024+ primary row per
+ * school and CDS year (two today), so 12 lasts past the 2034-35 cycle; a
+ * batch that still fills its limit is topped up below, never cut short.
+ */
+export const BROWSER_ROWS_PER_SCHOOL = 12;
 
 const BROWSER_SELECT =
   "document_id, school_id, school_name, canonical_year, year_start, source_format, data_quality_flag, archive_url, applied, admitted, enrolled_first_year, acceptance_rate, yield_rate, undergrad_enrollment_scorecard, scorecard_data_year, retention_rate, avg_net_price, pell_rate, sat_submit_rate, act_submit_rate, sat_composite_p25, sat_composite_p50, sat_composite_p75, act_composite_p25, act_composite_p50, act_composite_p75, ed_offered, ed_applicants, ed_admitted, ed_has_second_deadline, ea_offered, ea_restrictive, wait_list_policy, wait_list_offered, wait_list_accepted, wait_list_admitted, app_fee_amount, app_fee_waiver_offered, admission_strategy_card_quality";
@@ -25,10 +32,8 @@ function db(): UntypedSupabase {
   return supabase as unknown as UntypedSupabase;
 }
 
-/** Newest 2024+ whole-institution projected row per school. A failed read is an empty map, never a thrown batch. */
-export async function fetchBrowserFactsRows(schoolIds: readonly string[]): Promise<Map<string, BrowserRow>> {
-  const out = new Map<string, BrowserRow>();
-  if (schoolIds.length === 0) return out;
+async function readBrowserRows(schoolIds: readonly string[]): Promise<{ data: BrowserRow[]; limit: number } | null> {
+  const limit = schoolIds.length * BROWSER_ROWS_PER_SCHOOL;
   try {
     const { data, error } = await db()
       .from("school_browser_rows")
@@ -37,26 +42,55 @@ export async function fetchBrowserFactsRows(schoolIds: readonly string[]): Promi
       .gte("year_start", 2024)
       .is("sub_institutional", null)
       .order("year_start", { ascending: false })
-      .limit(schoolIds.length * BROWSER_ROWS_PER_SCHOOL)
+      // Deterministic among rows of one year: the same row wins on every request.
+      .order("document_id", { ascending: false })
+      .limit(limit)
       .abortSignal(AbortSignal.timeout(BATCH_TIMEOUT_MS));
     if (error) {
       console.warn(`fetchBrowserFactsRows: ${error.message}`);
-      return out;
+      return null;
     }
-    // Rows arrive newest first, so the first row seen per school wins.
-    for (const row of (data ?? []) as BrowserRow[]) {
-      if (row.school_id && !out.has(row.school_id)) out.set(row.school_id, row);
-    }
+    return { data: (data ?? []) as BrowserRow[], limit };
   } catch (error) {
     console.warn(`fetchBrowserFactsRows: ${String(error)}`);
+    return null;
   }
-  return out;
 }
 
-/** One merit profile row per school (the view is unique on school_id). */
-export async function fetchMeritFactsRows(schoolIds: readonly string[]): Promise<Map<string, MeritRow>> {
-  const out = new Map<string, MeritRow>();
-  if (schoolIds.length === 0) return out;
+function keepNewest(out: Map<string, BrowserRow>, rows: BrowserRow[]) {
+  // Rows arrive newest first, so the first row seen per school wins.
+  for (const row of rows) {
+    if (row.school_id && !out.has(row.school_id)) out.set(row.school_id, row);
+  }
+}
+
+/**
+ * Newest 2024+ whole-institution projected row per school. A failed read
+ * reports failed: true and never throws. When the batch fills its limit, some
+ * school's rows may have been cut off: the schools still missing get one
+ * bounded follow-up query of their own.
+ */
+export async function fetchBrowserFactsRows(schoolIds: readonly string[]): Promise<BatchResult<BrowserRow>> {
+  const rows = new Map<string, BrowserRow>();
+  if (schoolIds.length === 0) return { rows, failed: false };
+  const first = await readBrowserRows(schoolIds);
+  if (!first) return { rows, failed: true };
+  keepNewest(rows, first.data);
+  if (first.data.length < first.limit) return { rows, failed: false };
+
+  const missing = schoolIds.filter((id) => !rows.has(id));
+  if (missing.length === 0) return { rows, failed: false };
+  console.warn(`fetchBrowserFactsRows: batch hit its ${first.limit}-row limit; reading ${missing.length} school(s) again`);
+  const second = await readBrowserRows(missing);
+  if (!second) return { rows, failed: true };
+  keepNewest(rows, second.data);
+  return { rows, failed: false };
+}
+
+/** One merit profile row per school (school_merit_profile_cache is unique on school_id). */
+export async function fetchMeritFactsRows(schoolIds: readonly string[]): Promise<BatchResult<MeritRow>> {
+  const rows = new Map<string, MeritRow>();
+  if (schoolIds.length === 0) return { rows, failed: false };
   try {
     const { data, error } = await db()
       .from("school_merit_profile")
@@ -66,13 +100,14 @@ export async function fetchMeritFactsRows(schoolIds: readonly string[]): Promise
       .abortSignal(AbortSignal.timeout(BATCH_TIMEOUT_MS));
     if (error) {
       console.warn(`fetchMeritFactsRows: ${error.message}`);
-      return out;
+      return { rows, failed: true };
     }
     for (const row of (data ?? []) as MeritRow[]) {
-      if (row.school_id && !out.has(row.school_id)) out.set(row.school_id, row);
+      if (row.school_id && !rows.has(row.school_id)) rows.set(row.school_id, row);
     }
+    return { rows, failed: false };
   } catch (error) {
     console.warn(`fetchMeritFactsRows: ${String(error)}`);
+    return { rows, failed: true };
   }
-  return out;
 }

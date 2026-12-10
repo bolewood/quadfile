@@ -9,7 +9,7 @@ export const MAX_FIELDS = 50;
 
 export class CompareRequestError extends Error {
   constructor(
-    readonly code: "invalid_view" | "view_conflict" | "invalid_compact",
+    readonly code: "invalid_view" | "view_conflict" | "invalid_compact" | "invalid_fields",
     message: string,
   ) {
     super(message);
@@ -65,10 +65,13 @@ export const COMPARE_VIEWS: Record<CompareView, readonly string[]> = {
   admissions: [
     "acceptance_rate",
     "yield_rate",
+    // Score bands always travel with the share of enrollees who submitted them.
     "sat_composite_p25",
     "sat_composite_p75",
+    "sat_submit_rate",
     "act_composite_p25",
     "act_composite_p75",
+    "act_submit_rate",
     "test_policy_signal",
     "wait_list_admit_rate",
     "ed_offered",
@@ -76,6 +79,7 @@ export const COMPARE_VIEWS: Record<CompareView, readonly string[]> = {
     "early_plan_code",
     "early_index",
     "ed_admit_rate",
+    "ed_share_of_class",
     "latest_early_round_rate",
   ],
   cost_aid: [
@@ -91,6 +95,8 @@ export const COMPARE_VIEWS: Record<CompareView, readonly string[]> = {
     "non_need_aid_share_first_year_ft",
     "avg_non_need_grant_first_year_ft",
     "median_debt_pell",
+    // Pell completion beside Pell debt: did aid buy a degree?
+    "grad_rate_pell",
     "earnings_10yr_median",
   ],
   community_outcomes: [
@@ -163,6 +169,38 @@ export function parseCompactParam(value: string | null): boolean {
   throw new CompareRequestError("invalid_compact", "compact must be true or false.");
 }
 
+/**
+ * MCP form (hosted and stdio alike): a JSON boolean, default true. Strings and
+ * numbers are refused rather than guessed at.
+ */
+export function parseMcpCompact(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value === "boolean") return value;
+  throw new CompareRequestError("invalid_compact", "compact must be a boolean: true or false.");
+}
+
+/**
+ * MCP fields: a comma-separated string or an array of field-key strings.
+ * Anything else (numbers, objects, empty array items) is refused.
+ */
+export function parseMcpFields(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  const fail = () => {
+    throw new CompareRequestError(
+      "invalid_fields",
+      "fields must be a comma-separated string or an array of field-key strings.",
+    );
+  };
+  let items: string[];
+  if (typeof value === "string") items = value.split(",");
+  else if (Array.isArray(value)) {
+    if (!value.every((item) => typeof item === "string" && item.trim() !== "")) fail();
+    items = value as string[];
+  } else return fail();
+  const fields = items.map((item) => item.trim()).filter(Boolean);
+  return fields.length ? fields : undefined;
+}
+
 export type CompareSelection = {
   view?: CompareView;
   categories?: PublicFactCategory[];
@@ -192,7 +230,15 @@ export function selectFieldKeys(
     return [...COMPARE_VIEWS[selection.view]];
   }
   if (hasFields) {
-    return Array.from(new Set(selection.fields!.filter((key) => known.has(key)))).slice(0, MAX_FIELDS);
+    const keys = Array.from(new Set(selection.fields!.filter((key) => known.has(key)))).slice(0, MAX_FIELDS);
+    // Some unknown keys are dropped quietly; none known at all is a caller error, not an empty table.
+    if (keys.length === 0) {
+      throw new CompareRequestError(
+        "invalid_fields",
+        "None of the requested fields can be compared. Use get_field_dictionary (GET /api/fields) for compare field keys; finance (endowment) fields are per-school only.",
+      );
+    }
+    return keys;
   }
   if (hasCategories) return fieldsForCategories(selection.categories!);
   return [...DEFAULT_COMPARE_FIELD_KEYS];

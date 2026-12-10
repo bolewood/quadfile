@@ -160,12 +160,22 @@ export function federalFactQuality(row: SchoolFactUnifiedRow): { flag: PublicFac
   return { flag: federalFlag(row), note: sanitizeOptionalText(row.definition_note ?? row.imputation_label ?? null) };
 }
 
+/**
+ * Student financial aid tables cover an aid year (SFA2324 is 2023-24); the
+ * fall enrollment, cost, staff and directory tables are fall 2024.
+ */
+function discoveryTableYear(table: string): Pick<PublicFactSource, "data_year" | "academic_year"> {
+  const aidYear = /^SFA(\d{2})(\d{2})$/.exec(table);
+  if (aidYear) return { data_year: 2000 + Number(aidYear[1]), academic_year: `20${aidYear[1]}-${aidYear[2]}` };
+  return { data_year: 2024 };
+}
+
 function discoveryIpedsSource(table: string, variable: string, extra: Partial<PublicFactSource> = {}): PublicFactSource {
   return {
     layer: "ipeds",
     name: `NCES/IPEDS (${SITE_NAME} Discovery dataset)`,
     url: IPEDS_URL,
-    data_year: 2024,
+    ...discoveryTableYear(table),
     release_type: "provisional",
     source_table: table,
     source_variable: variable,
@@ -230,7 +240,8 @@ function resolveEarly(definition: FactDefinitionInput, context: PublicSchoolCont
     }
     const figures = dec2026Figures(round);
     if (figures?.rate == null) {
-      return empty("not_available", sanitizeOptionalText(`Class of 2031: ${dec2026ShortFigure(round)}`));
+      // The field label already names the class; the note says only where the round stands.
+      return empty("not_available", sanitizeOptionalText(dec2026ShortFigure(round)));
     }
     const notes = [
       roundScope(round) ? `Covers ${roundScope(round)!.pool} only.` : null,
@@ -286,7 +297,8 @@ function resolveEarly(definition: FactDefinitionInput, context: PublicSchoolCont
   return {
     value: share.share,
     flag: "derived",
-    note: share.basis === "estimated" ? "Estimated: ED admits times 95% yield over enrolled first-years." : null,
+    // The method is the field caveat; the cell says only which basis it used.
+    note: share.basis === "estimated" ? "Estimated." : null,
     source,
   };
 }
@@ -307,7 +319,8 @@ function graduationSource(group: Subgroup): PublicFactSource {
 }
 
 const GAP_SUPPRESSION_NOTES: Record<string, string> = {
-  hbcu_pbi_mission: "Not shown at HBCUs and PBIs (the comparison group is structurally small).",
+  // The field caveat says why (the comparison group is structurally small there).
+  hbcu_pbi_mission: "Not shown at HBCUs and PBIs.",
   extreme_majority: "Not shown where this group is 75% or more of the cohort.",
 };
 const GAP_SIZE_NOTE = "Shown only when both groups have 90+ students.";
@@ -329,7 +342,8 @@ function resolveGraduation(school: DiscoverySchool, group: Subgroup): ResolvedFa
   ].filter(Boolean);
   return {
     value: outcome.rate,
-    display: `${oneDecimalPct(outcome.rate)} of ${formatCount(outcome.n)} students`,
+    // "of N" names the entering cohort the rate is over (not graduates).
+    display: `${oneDecimalPct(outcome.rate)} of ${formatCount(outcome.n)}`,
     flag: "reported",
     note: notes.join(" ") || null,
     source,
@@ -360,6 +374,7 @@ function resolveEnrollmentShare(school: DiscoverySchool, group: EnrollmentGroup)
   const share = group === "pell" && school.enrollment.pell_pct != null ? school.enrollment.pell_pct / 100 : enrollment.share;
   return {
     value: share,
+    display: `${formatPercent(share)} (${formatCount(enrollment.count)})`,
     flag: "reported",
     note: null,
     source:
@@ -382,9 +397,8 @@ function resolveCommunity(definition: FactDefinitionInput, context: PublicSchool
   const school = context.discovery;
   if (!school) return empty("not_tracked");
   const key = definition.path!.split(".")[1];
-  const group = key.split("_").pop() as Subgroup;
-  if (key.startsWith("grad_rate_6yr_")) return resolveGraduation(school, group);
-  if (key.startsWith("grad_gap_")) return resolveGap(school, group);
+  if (key.startsWith("grad_rate_6yr_")) return resolveGraduation(school, key.slice("grad_rate_6yr_".length) as Subgroup);
+  if (key.startsWith("grad_gap_")) return resolveGap(school, key.slice("grad_gap_".length) as Subgroup);
   if (key.startsWith("ug_share_")) {
     return resolveEnrollmentShare(school, key.slice("ug_share_".length) as EnrollmentGroup);
   }
@@ -447,6 +461,27 @@ function campusSetting(locale: number): [string, string] | null {
   return null;
 }
 
+/**
+ * Concept caveats for the majors a school lists, labelled by concept and
+ * de-duplicated. Sentences that only restate the field caveat (direct entry)
+ * are dropped, never the field caveat itself: that one is always shown once.
+ */
+function conceptCaveatNote(majors: Array<{ concept: { label: string; caveat?: string | null } }>, fieldCaveat: string | null): string | null {
+  const restatesField = (sentence: string) =>
+    /direct entry/i.test(sentence) && fieldCaveat != null && /direct entry/i.test(fieldCaveat);
+  const notes = new Set<string>();
+  for (const { concept } of majors) {
+    if (!concept.caveat) continue;
+    const specific = concept.caveat
+      .split(/(?<=\.)\s+/)
+      .filter((sentence) => !restatesField(sentence))
+      .join(" ")
+      .trim();
+    if (specific) notes.add(`${concept.label}: ${specific}`);
+  }
+  return sanitizeOptionalText([...notes].join(" ") || null);
+}
+
 function resolveDiscovery(definition: FactDefinitionInput, context: PublicSchoolContext): ResolvedFact {
   const school = context.discovery;
   if (!school) return empty("not_tracked");
@@ -469,12 +504,13 @@ function resolveDiscovery(definition: FactDefinitionInput, context: PublicSchool
   if (key === "bachelors_by_major") {
     const majors = majorDegrees(school).filter((major) => major.degrees > 0);
     if (majors.length === 0) return empty("not_available");
-    const caveats = majors.map((major) => major.concept.caveat).filter(Boolean);
     const text = majors.map((major) => `${major.concept.label} ${formatCount(major.degrees)}`).join("; ");
     return {
       value: text,
       flag: "reported",
-      note: caveats.length ? caveats.join(" ") : null,
+      // The field's direct-entry caveat stays on the column (or the fact's
+      // caveat); the note adds only what is specific to a listed concept.
+      note: conceptCaveatNote(majors, definition.caveat ?? null),
       source: discoveryIpedsSource("C2024_A", "CTOTALT by 6-digit CIP", { derivation: "First and second majors, July 2023–June 2024 awards." }),
     };
   }

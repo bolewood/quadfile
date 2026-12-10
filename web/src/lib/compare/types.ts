@@ -33,6 +33,8 @@ export type PublicFactSource = {
   url?: string | null;
   archive_url?: string | null;
   data_year?: number | null;
+  /** For data that covers an aid or academic year, e.g. "2023-24" (IPEDS SFA2324). */
+  academic_year?: string | null;
   canonical_year?: string | null;
   release_type?: string | null;
   source_table?: string | null;

@@ -104,7 +104,13 @@ describe("collegedata MCP stdio", () => {
 // Rename prep: QUADFILE_API_BASE wins, COLLEGEDATA_API_BASE still works, and
 // every request carries both the new and the old client headers.
 async function requestsSeen(env, call = { name: "search_schools", arguments: { query: "mit" } }) {
+  return (await callSeen(env, call)).seen;
+}
+
+/** The requests the server made for one tool call, and its JSON-RPC reply. */
+async function callSeen(env, call) {
   const seen = [];
+  let reply;
   const http = createServer((req, res) => {
     seen.push({ url: req.url, headers: req.headers });
     res.setHeader("content-type", "application/json");
@@ -121,12 +127,12 @@ async function requestsSeen(env, call = { name: "search_schools", arguments: { q
       method: "tools/call",
       params: call,
     });
-    await server.readJson(5000);
+    reply = await server.readJson(5000);
   } finally {
     await server.close();
     http.close();
   }
-  return seen;
+  return { seen, reply };
 }
 
 describe("collegedata MCP identity", () => {
@@ -176,6 +182,33 @@ describe("collegedata MCP compare_schools", () => {
     assert.equal(params.get("compact"), null);
     assert.equal(params.get("view"), null);
   });
+
+  it("accepts fields as a comma-separated string or an array of strings", async () => {
+    const fromString = await compareQuery({ school_ids: ["mit"], fields: " acceptance_rate, yield_rate " });
+    assert.equal(fromString.get("fields"), "acceptance_rate,yield_rate");
+    const fromArray = await compareQuery({ school_ids: ["mit"], fields: ["acceptance_rate", "yield_rate"] });
+    assert.equal(fromArray.get("fields"), "acceptance_rate,yield_rate");
+  });
+
+  // Same rules as the hosted server: a tool result with isError, and no API read.
+  for (const [label, args, message] of [
+    ["an unknown view", { view: "rankings" }, /Unknown view/],
+    ["a string compact", { compact: "false" }, /compact must be a boolean/],
+    ["a numeric compact", { compact: 0 }, /compact must be a boolean/],
+    ["numeric fields", { fields: 7 }, /fields must be/],
+    ["an array with a non-string field", { fields: ["acceptance_rate", 3] }, /fields must be/],
+    ["an object as fields", { fields: { key: "acceptance_rate" } }, /fields must be/],
+  ]) {
+    it(`refuses ${label} before any request`, async () => {
+      const { seen, reply } = await callSeen((origin) => ({ QUADFILE_API_BASE: origin }), {
+        name: "compare_schools",
+        arguments: { school_ids: ["mit"], ...args },
+      });
+      assert.equal(seen.length, 0);
+      assert.equal(reply.result.isError, true);
+      assert.match(reply.result.content[0].text, message);
+    });
+  }
 });
 
 // No spaces in the preload: NODE_OPTIONS splits on them. fetch is replaced by
