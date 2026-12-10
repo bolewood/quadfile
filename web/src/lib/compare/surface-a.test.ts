@@ -1,6 +1,7 @@
 // PRD 046 Surface A, end to end over a recorded real fixture: PRD 046's
-// neutral 15-school benchmark set (public data recorded from production by
-// tools in scratch/, see __fixtures__/compare-15-schools.json). Supabase and
+// neutral 15-school benchmark set (public rows read once from production with
+// sequential PostgREST reads, stored in __fixtures__/compare-15-schools.json;
+// the one-off recorder was not checked in). Supabase and
 // the per-school cached queries are faked; the Discovery dataset and the
 // early-round store are the real checked-in files.
 
@@ -324,6 +325,42 @@ describe("statistical fidelity and distinct empty states", () => {
     for (const key of COMPARE_VIEWS.community_outcomes) {
       expect(expand(compared, "federal-only-college-1", key)).toMatchObject({ v: null, flag: "not_tracked" });
     }
+  });
+
+  it("gates incoherent ED and wait-list counts as low_confidence_extract in both formats", async () => {
+    const newest = (id: string) =>
+      (fixture.browser_rows as Row[]).filter((row) => row.school_id === id).sort((a, b) => b.year_start - a.year_start)[0];
+    const brown = newest("brown");
+    const yale = newest("yale");
+    db.rows = {
+      ...db.rows,
+      school_browser_rows: [
+        ...(fixture.browser_rows as Row[]).filter((row) => row !== brown && row !== yale),
+        // More ED admits than ED applicants.
+        { ...brown, ed_applicants: 100, ed_admitted: 500 },
+        // More admitted off the wait list than accepted a place on it.
+        { ...yale, wait_list_offered: 1000, wait_list_accepted: 10, wait_list_admitted: 900 },
+      ],
+    };
+    const fields = ["ed_applicants", "ed_admitted", "wait_list_offered", "wait_list_admitted", "acceptance_rate"];
+    const [verbose, compact] = await Promise.all([
+      compareSchools(["brown", "yale", "mit"], { fields }),
+      compareSchoolsCompact(["brown", "yale", "mit"], { fields }),
+    ]);
+    const verboseFlag = (id: string, key: string) =>
+      verbose.rows.find((row) => row.school_id === id)!.values[key].quality.flag;
+    for (const [id, key] of [
+      ["brown", "ed_applicants"],
+      ["brown", "ed_admitted"],
+      ["yale", "wait_list_offered"],
+      ["yale", "wait_list_admitted"],
+    ]) {
+      expect([id, key, verboseFlag(id, key)]).toEqual([id, key, "low_confidence_extract"]);
+      expect([id, key, expand(compact, id, key).flag]).toEqual([id, key, "low_confidence_extract"]);
+    }
+    // Coherent counts and unrelated fields stay reported.
+    expect(verboseFlag("mit", "wait_list_offered")).toBe("reported");
+    expect(expand(compact, "brown", "acceptance_rate").flag).not.toBe("low_confidence_extract");
   });
 
   it("never exposes usn_rank or any ranking key", async () => {
