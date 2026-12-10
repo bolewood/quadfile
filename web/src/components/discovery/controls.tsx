@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { Level } from "@/lib/discovery-types";
 
 // Native form primitives for the Discovery controls: fieldset/legend groups,
@@ -145,8 +145,13 @@ export function Section({
   active?: number;
   children: ReactNode;
 }) {
+  // Open state is decided once, at mount: a preset or reset remounts the
+  // panels (panelKey), so a section with active controls starts open. After
+  // that the reader owns it; switching the last control off must not snap
+  // the section shut around keyboard focus.
+  const [startOpen] = useState(() => Boolean(open || active > 0));
   return (
-    <details className="dsc-section" open={open || active > 0}>
+    <details className="dsc-section" open={startOpen}>
       <summary className="dsc-section__summary">
         {title}
         {active > 0 ? <span className="dsc-section__count"> · {active} active</span> : null}

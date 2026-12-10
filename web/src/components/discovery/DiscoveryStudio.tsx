@@ -196,7 +196,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
   const bracket = weights.netPriceBracket;
   const sort = tableSort.ordered === ordered ? { key: tableSort.key, dir: tableSort.dir } : defaultTableSort(ordered);
   // A custom Table sort reorders the whole matching list before the cut.
-  const customSort = view === "table" && !(isDefaultSort(sort.key, ordered) && sort.dir === "asc") ? sort : null;
+  const customSort = view === "table" && !isDefaultSort(sort, ordered) ? sort : null;
   const visible = visibleRows(ranked, shown, customSort, bracket);
   const selectiveInTop = ranked.slice(0, TOP_N).filter((r) => isSelective(r.school)).length;
   const capActive = !customSort && selectivity === "balanced" && ordered && selectiveInTop >= BALANCED_MAX_SELECTIVE;
@@ -225,7 +225,12 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
 
   function applyPreset(id: PresetId) {
     const p = presetById(id);
-    setSettings(p.settings());
+    const next = p.settings();
+    setSettings(next);
+    // A fresh start drops any earlier Table sort, so an old Net price sort
+    // never resurfaces when the ordering flips back.
+    const nextOrdered = activeAxes(next.weights, next.filters).length > 0;
+    setTableSort({ ...defaultTableSort(nextOrdered), ordered: nextOrdered });
     setPreset(id);
     setPanelKey((k) => k + 1);
     setShown(SHOW_MORE_STEPS[0]);
@@ -233,6 +238,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
 
   function startBlank() {
     setSettings(blankSettings());
+    setTableSort({ ...defaultTableSort(false), ordered: false });
     setPreset(null);
     setChecklist([]);
     setPanelKey((k) => k + 1);
@@ -341,6 +347,9 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     const next = pins.filter((k) => k !== key);
     setPinNotice(`Removed ${name}. ${next.length} on your shortlist.`);
     trackDiscovery("discovery_pin_action", pinActionPayload("unpin", next.length));
+    // The last removal returns to Discovery: focus the quick-add box there,
+    // as unpinning the last school from the bar does.
+    if (!next.length) setFocusQuickAdd(true);
     setBriefingPins(next);
   }
 
@@ -411,7 +420,9 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
             aria-controls="dsc-controls-body"
             onClick={() => setControlsOpen((v) => !v)}
           >
-            <span>Priorities & filters</span>
+            <span>
+              Priorities & filters<span className="sr-only">:</span>
+            </span>
             <span className="dsc-controls__count nums">
               {priorityCount} {priorityCount === 1 ? "priority" : "priorities"} · {filterCount}{" "}
               {filterCount === 1 ? "filter" : "filters"}

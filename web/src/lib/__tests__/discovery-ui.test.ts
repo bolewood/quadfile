@@ -19,6 +19,7 @@ import {
   isSlugKey,
   majorCaveats,
   medicalFacultyNote,
+  isDefaultSort,
   outcomeGapReason,
   percentileText,
   presetById,
@@ -225,6 +226,8 @@ describe("why it surfaced", () => {
     expect(outcomeGapReason({ n: 12, rate: null, years: 3 } as never)).toBe("Fewer than 30 students in the window");
     expect(outcomeGapReason({ n: 140, rate: null, years: 3 } as never)).toBe("Rate not available in the federal data");
     expect(outcomeGapReason({ n: 140, rate: 81, years: 3 } as never)).toBeNull();
+    // Any published rate means no gap, whatever the cohort size.
+    expect(outcomeGapReason({ n: 12, rate: 81, years: 3 } as never)).toBeNull();
     const s = makeSchool(13, { grad: { overall: null, black: group({ n: 140, rate: null }), hispanic: null, pell: null, intl: null, asian: null } });
     const line = whySurfaced(s, { ...DEFAULT_WEIGHTS, groups: ["black"], outcomes: "high" }, DEFAULT_FILTERS, CONCEPTS)[0];
     expect(line.notes.join(" ")).not.toMatch(/Fewer than 30/);
@@ -281,6 +284,43 @@ describe("table columns and full-list sort", () => {
     // The default sort for the view is not "custom".
     expect(resultsSummary(50, 20, "balanced", true, { key: "rank", dir: "asc" })).toBe(
       "50 colleges match your filters; showing 20 in Balanced order",
+    );
+    expect(resultsSummary(50, 20, "balanced", false, { key: "name", dir: "asc" })).toBe(
+      "50 colleges match your filters; showing 20 in A–Z order",
+    );
+  });
+
+  it("treats a reversed default (Z–A, or priority order reversed) as a custom sort", () => {
+    expect(isDefaultSort({ key: "name", dir: "asc" }, false)).toBe(true);
+    expect(isDefaultSort({ key: "name", dir: "desc" }, false)).toBe(false);
+    expect(isDefaultSort({ key: "rank", dir: "asc" }, true)).toBe(true);
+    expect(isDefaultSort({ key: "rank", dir: "desc" }, true)).toBe(false);
+    expect(resultsSummary(1608, 20, "balanced", false, { key: "name", dir: "desc" })).toBe(
+      "1,608 colleges match your filters; showing 20 sorted by name (Z–A)",
+    );
+    expect(resultsSummary(896, 20, "balanced", true, { key: "rank", dir: "desc" })).toBe(
+      "896 colleges match your filters; showing 20 sorted by priority order (reversed)",
+    );
+  });
+
+  it("reverses the whole list for Z–A and reversed priority order, before the cut", () => {
+    const schools = Array.from({ length: 45 }, (_, i) =>
+      makeSchool(i + 1, {
+        name: `A${String(i).padStart(2, "0")}`,
+        cost: { ...makeSchool(1).cost, net_price: { ...makeSchool(1).cost.net_price, avg: 10000 + i * 1000 } },
+      }),
+    );
+    // Lower net price on: priority order puts the cheapest (A00) first.
+    const ranked = rankSchools(schools, DEFAULT_FILTERS, { ...DEFAULT_WEIGHTS, netPrice: "high" }, "balanced");
+    expect(ranked[0].school.name).toBe("A00");
+    const zToA = visibleRows(ranked, 20, { key: "name", dir: "desc" });
+    expect(zToA[0].school.name).toBe("A44");
+    expect(zToA[19].school.name).toBe("A25");
+    const reversed = visibleRows(ranked, 20, { key: "rank", dir: "desc" });
+    expect(reversed[0].school.name).toBe(ranked[ranked.length - 1].school.name);
+    expect(reversed[0].school.name).not.toBe("A00");
+    expect(reversed.map((r) => r.school.name)).toEqual(
+      ranked.slice(-20).reverse().map((r) => r.school.name),
     );
   });
 });

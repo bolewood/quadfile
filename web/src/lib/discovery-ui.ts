@@ -355,9 +355,9 @@ export function vintageText(o: OverallOutcome | null | undefined): string {
  */
 export function outcomeGapReason(o: OverallOutcome | null | undefined): string | null {
   if (!o) return "No cohort in the federal data, or fewer than 30 students";
+  if (o.rate !== null) return null;
   if (o.n < 30) return "Fewer than 30 students in the window";
-  if (o.rate === null) return "Rate not available in the federal data";
-  return null;
+  return "Rate not available in the federal data";
 }
 
 /** Undergraduate share and headcount for a community group. */
@@ -676,7 +676,7 @@ export function resultsSummary(
   const head = `${total.toLocaleString("en-US")} ${noun} your filters`;
   if (total === 0) return `${head}`;
   const showing = total <= n && total > 1 ? `showing all ${n.toLocaleString("en-US")}` : `showing ${n.toLocaleString("en-US")}`;
-  if (sort && !isDefaultSort(sort.key, ordered)) return `${head}; ${showing} sorted by ${sortPhrase(sort.key, sort.dir, sort.bracket ?? "avg")}`;
+  if (sort && !isDefaultSort(sort, ordered)) return `${head}; ${showing} sorted by ${sortPhrase(sort.key, sort.dir, sort.bracket ?? "avg")}`;
   const order = ordered ? `${SELECTIVITY_PHRASE[mode]} order` : "A–Z order";
   return `${head}; ${showing} in ${order}`;
 }
@@ -700,9 +700,12 @@ export function sortPhrase(key: TableSortKey, dir: "asc" | "desc", bracket: NetP
   return `${noun} (${dir === "asc" ? "lowest first" : "highest first"})`;
 }
 
-/** The Table view's own default: priority order when priorities are on, else A–Z. */
-export function isDefaultSort(key: TableSortKey, ordered: boolean): boolean {
-  return ordered ? key === "rank" : key === "name";
+/**
+ * The Table view's own default: priority order when priorities are on, else
+ * A–Z, both ascending. A reversed rank or Z–A name sort is a custom sort.
+ */
+export function isDefaultSort(sort: { key: TableSortKey; dir: "asc" | "desc" }, ordered: boolean): boolean {
+  return sort.dir === "asc" && (ordered ? sort.key === "rank" : sort.key === "name");
 }
 
 export function defaultTableSort(ordered: boolean): { key: TableSortKey; dir: "asc" | "desc" } {

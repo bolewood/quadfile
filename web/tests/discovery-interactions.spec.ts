@@ -42,6 +42,57 @@ test("two majors give two degree columns and no duplicate fixed columns", async 
   await expect(page.getByRole("button", { name: "Remove Computer science" })).toBeFocused();
 });
 
+test("a section the reader opened stays open when its last control is switched off", async ({ page }) => {
+  await page.goto("/browse");
+  await expect(page.locator(".dsc-card").first()).toBeVisible();
+  await openControls(page);
+  const section = page.locator("details.dsc-section", { has: page.locator("summary", { hasText: "Setting & size" }) });
+  await expect(section).not.toHaveAttribute("open");
+  await section.locator("summary").click();
+  const city = section.getByLabel("City", { exact: true });
+  await city.check();
+  await expect(section.locator(".dsc-section__count")).toHaveText(/1 active/);
+  await city.uncheck();
+  await expect(section).toHaveAttribute("open");
+  await expect(city).toBeFocused();
+  // A preset remounts the panels, so the sections it switches on start open.
+  await page.getByRole("button", { name: /An affordable nursing degree/ }).click();
+  for (const title of ["Graduation", "Cost"]) {
+    await expect(
+      page.locator("details.dsc-section", { has: page.locator("summary", { hasText: new RegExp(`^${title}`) }) }),
+    ).toHaveAttribute("open");
+  }
+});
+
+test("a reversed default sort is named in the summary", async ({ page }) => {
+  await page.goto("/browse");
+  await expect(summary(page)).toContainText("in A–Z order");
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await page.locator(".dsc-table thead").getByRole("button", { name: /^School/ }).click();
+  await expect(summary(page)).toContainText("sorted by name (Z–A)");
+});
+
+test("the controls toggle reads its counts as a separate phrase", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "the toggle shows on narrow screens only");
+  await page.goto("/browse");
+  await expect(page.locator(".dsc-card").first()).toBeVisible();
+  // A colon separates the label from the counts ("filters0" ran together
+  // before), and the decorative +/− marker stays out of the name.
+  await expect(page.locator(".dsc-controls__toggle")).toHaveAccessibleName(/^Priorities & filters ?: 0 priorities · 0 filters$/);
+});
+
+test("removing a briefing row keeps keyboard focus on the table", async ({ page }) => {
+  await page.goto("/browse?schools=unc,umich");
+  const removes = page.locator(".dsc-briefing__table .dsc-remove");
+  await expect(removes).toHaveCount(2);
+  await removes.first().click();
+  await expect(removes).toHaveCount(1);
+  await expect(removes.first()).toBeFocused();
+  // The last removal returns to Discovery with focus in the quick-add box.
+  await removes.first().click();
+  await expect(page.getByRole("searchbox", { name: "Add a school you already have in mind" })).toBeFocused();
+});
+
 test("an empty result explains itself and Reset filters recovers", async ({ page }) => {
   await page.goto("/browse");
   await expect(page.locator(".dsc-card").first()).toBeVisible();

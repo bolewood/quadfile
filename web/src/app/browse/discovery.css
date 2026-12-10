@@ -366,9 +366,10 @@
 .dsc-table tbody th { font-weight: 400; min-inline-size: 190px; }
 .dsc-stick { position: sticky; z-index: 1; background: #faf6ec; }
 .dsc-table thead .dsc-stick { background: var(--paper-2); z-index: 2; }
-.dsc-stick--rank { left: 0; inline-size: 44px; min-inline-size: 44px; max-inline-size: 44px; box-sizing: border-box; }
+/* 52px fits a four-digit rank (1,608 when the order is reversed). */
+.dsc-stick--rank { left: 0; inline-size: 52px; min-inline-size: 52px; max-inline-size: 52px; box-sizing: border-box; }
 .dsc-stick--school { left: 0; box-shadow: 1px 0 0 var(--rule-strong); }
-.dsc-results-table--ranked .dsc-stick--school { left: 44px; }
+.dsc-results-table--ranked .dsc-stick--school { left: 52px; }
 .dsc-tablebox { position: relative; margin-top: 14px; }
 .dsc-tablebox .dsc-table-wrap { margin-top: 0; }
 .dsc-scrollcue {
@@ -452,8 +453,10 @@
     border-radius: 2px;
     cursor: pointer;
   }
-  .dsc-controls__toggle::after { content: "+"; font-family: var(--mono); font-size: 18px; color: var(--ink-2); }
-  .dsc-controls__toggle[aria-expanded="true"]::after { content: "−"; }
+  /* The +/− marker is decorative: empty alt text keeps it out of the
+     button's name, since aria-expanded already says open or closed. */
+  .dsc-controls__toggle::after { content: "+" / ""; font-family: var(--mono); font-size: 18px; color: var(--ink-2); }
+  .dsc-controls__toggle[aria-expanded="true"]::after { content: "−" / ""; }
   .dsc-controls__count { margin-left: auto; font-size: 12.5px; color: var(--ink-3); }
   .dsc-controls__body { margin-top: 14px; }
   .dsc-controls__body[data-open="false"] { display: none; }
@@ -470,6 +473,8 @@
   .dsc-card__top .dsc-pin { grid-column: 2; justify-self: start; }
   .dsc-why__row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .dsc-hero__deck { font-size: 16.5px; }
+  /* Narrow phones: a slimmer pinned School column leaves room to scroll. */
+  .dsc-table tbody th { min-inline-size: 135px; }
 }
 
 /* Named page: landscape applies only to the briefing, even after client-side

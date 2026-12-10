@@ -98,7 +98,12 @@ function BriefingTable({
                   <span className="dsc-table__place">
                     {s.city}, {s.state} · {s.control === 1 ? "Public" : "Private nonprofit"}
                   </span>
-                  <button type="button" className="dsc-linkbtn dsc-remove" onClick={() => onRemove(key, s.name)}>
+                  <button
+                    type="button"
+                    className="dsc-linkbtn dsc-remove"
+                    data-remove-key={key}
+                    onClick={() => onRemove(key, s.name)}
+                  >
                     Remove<span className="sr-only"> {s.name} from your shortlist</span>
                   </button>
                 </th>
@@ -215,6 +220,12 @@ export function ShortlistBriefing({
   const n = entries.length;
   const shareNote = shareLinkNote(n, slugs.length);
   const trimmedNotes = notes.trim();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  // After a row's Remove, focus goes to the next row's Remove (or the
+  // previous one, or Back to Discovery when the table empties), never <body>.
+  const pendingFocus = useRef<string | "back" | null>(null);
+  const rowKeys = inData.map((e) => e.key).join("|");
 
   useEffect(
     () => () => {
@@ -222,6 +233,24 @@ export function ShortlistBriefing({
     },
     [],
   );
+
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (target === null) return;
+    pendingFocus.current = null;
+    const btn =
+      target === "back"
+        ? null
+        : rootRef.current?.querySelector<HTMLButtonElement>(`button[data-remove-key="${CSS.escape(target)}"]`);
+    (btn ?? backRef.current)?.focus();
+  }, [rowKeys]);
+
+  function removeRow(key: string, name: string) {
+    const keys = inData.map((e) => e.key);
+    const i = keys.indexOf(key);
+    pendingFocus.current = keys[i + 1] ?? keys[i - 1] ?? "back";
+    onRemove(key, name);
+  }
 
   // One message at a time: a new action cancels the last one's timer. Success
   // clears itself; an error stays until the next action.
@@ -274,8 +303,8 @@ export function ShortlistBriefing({
   }
 
   return (
-    <div className="dsc-briefing">
-      <button type="button" className="dsc-back" onClick={onBack}>
+    <div className="dsc-briefing" ref={rootRef}>
+      <button type="button" className="dsc-back" onClick={onBack} ref={backRef}>
         ← Back to Discovery
       </button>
       <header className="dsc-briefing__head">
@@ -358,7 +387,7 @@ export function ShortlistBriefing({
           </p>
         ) : null}
         {inData.length ? (
-          <BriefingTable entries={inData} groups={groups} bracket={weights.netPriceBracket} onRemove={onRemove} />
+          <BriefingTable entries={inData} groups={groups} bracket={weights.netPriceBracket} onRemove={removeRow} />
         ) : null}
         {notInData ? (
           <p className="dsc-hint">
