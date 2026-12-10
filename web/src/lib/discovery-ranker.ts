@@ -6,13 +6,19 @@
 // - Score = sum(weight × percentile tenths) / sum(weight) over the active axes
 //   the school has data for (off 0, nice 1, high 2). Integers only; scores are
 //   compared by cross-multiplication, so Python and JS agree exactly.
-// - A school missing any axis set to High, or holding data for under half of
-//   the active weight, is flagged missingKeyData and sorted after every
-//   complete school.
+// - Community groups share one slot: with k groups selected, each group's
+//   outcome and presence axes keep their level weight and every other axis is
+//   multiplied by k (the same as 1/k per group), so two groups never outweigh
+//   cost, major or campus 2:1.
+// - A school missing any axis set to High (with several groups, any selected
+//   group's High axis), or holding data for under half of the active weight,
+//   is flagged missingKeyData and sorted after every complete school.
 // - Ties: overall graduation rate (desc, missing last), then unitid (asc).
 //   With no active priority the order is by name, then unitid.
 // - Selectivity: "balanced" keeps at most 5 schools under 15.0% admit in the
-//   top 20 (the rest move below position 20, in order); "exclude_under_15"
+//   top 20 among complete schools (the rest move below position 20, in order,
+//   still ahead of every missingKeyData school); with no active priority the
+//   list stays A-Z and no cap applies. "exclude_under_15"
 //   drops schools with a published rate under 15.0% (no rate: kept);
 //   "unconstrained" does neither.
 
@@ -37,7 +43,6 @@ export const SELECTIVE_CUTOFF_PCT = 15.0;
 export const SMALL_CLASSES_MIN_PCT = 50;
 
 const LEVEL_WEIGHT: Record<Level, number> = { off: 0, nice: 1, high: 2 };
-const HIGH = LEVEL_WEIGHT.high;
 
 const LOCALE_BUCKETS: Record<LocaleBucket, readonly number[]> = {
   city: [11, 12],
@@ -129,23 +134,28 @@ export function passesFilters(school: DiscoverySchool, f: DiscoveryFilters): boo
   return true;
 }
 
-/** Axes switched on, in canonical order, with their integer weights. */
-export function activeAxes(weights: DiscoveryWeights, filters: DiscoveryFilters): [AxisId, number][] {
-  const axes: [AxisId, number][] = [];
-  for (const g of SUBGROUPS) {
-    if (!weights.groups.includes(g)) continue;
-    axes.push([`outcome_${g}`, LEVEL_WEIGHT[weights.outcomes]]);
-    axes.push([`community_${g}`, LEVEL_WEIGHT[weights.community]]);
+export type ActiveAxis = [axis: AxisId, level: Level, weight: number];
+
+/** Axes switched on, in canonical order, with their levels and integer weights. */
+export function activeAxes(weights: DiscoveryWeights, filters: DiscoveryFilters): ActiveAxis[] {
+  const chosen = SUBGROUPS.filter((g) => weights.groups.includes(g));
+  const k = Math.max(1, chosen.length);
+  const axes: [AxisId, Level, number][] = [];
+  for (const g of chosen) {
+    axes.push([`outcome_${g}`, weights.outcomes, 1]);
+    axes.push([`community_${g}`, weights.community, 1]);
   }
-  axes.push(["overall_grad", LEVEL_WEIGHT[weights.overallGrad]]);
-  if (filters.majors.length) axes.push(["major_depth", LEVEL_WEIGHT[weights.majorDepth]]);
-  axes.push(["residential", LEVEL_WEIGHT[weights.residential]]);
-  axes.push(["faculty_access", LEVEL_WEIGHT[weights.smallClasses]]);
-  axes.push([`net_price_${weights.netPriceBracket}`, LEVEL_WEIGHT[weights.netPrice]]);
-  axes.push(["inst_grant", LEVEL_WEIGHT[weights.instGrant]]);
-  axes.push(["low_debt", LEVEL_WEIGHT[weights.lowDebt]]);
-  axes.push(["earnings", LEVEL_WEIGHT[weights.earnings]]);
-  return axes.filter(([, w]) => w > 0);
+  axes.push(["overall_grad", weights.overallGrad, k]);
+  if (filters.majors.length) axes.push(["major_depth", weights.majorDepth, k]);
+  axes.push(["residential", weights.residential, k]);
+  axes.push(["faculty_access", weights.smallClasses, k]);
+  axes.push([`net_price_${weights.netPriceBracket}`, weights.netPrice, k]);
+  axes.push(["inst_grant", weights.instGrant, k]);
+  axes.push(["low_debt", weights.lowDebt, k]);
+  axes.push(["earnings", weights.earnings, k]);
+  return axes
+    .filter(([, level]) => LEVEL_WEIGHT[level] > 0)
+    .map(([axis, level, m]) => [axis, level, LEVEL_WEIGHT[level] * m]);
 }
 
 function axisPercentile(school: DiscoverySchool, axis: AxisId, filters: DiscoveryFilters): number | null {
@@ -167,20 +177,20 @@ interface Scored {
   missingKeyData: boolean;
 }
 
-function scoreSchool(school: DiscoverySchool, axes: [AxisId, number][], filters: DiscoveryFilters): Scored {
+function scoreSchool(school: DiscoverySchool, axes: ActiveAxis[], filters: DiscoveryFilters): Scored {
   const parts: AxisContribution[] = [];
   let numerator = 0;
   let presentWeight = 0;
   let activeWeight = 0;
   let missingHigh = false;
-  for (const [axis, weight] of axes) {
+  for (const [axis, level, weight] of axes) {
     const pct = axisPercentile(school, axis, filters);
-    parts.push({ axis, weight, pct });
+    parts.push({ axis, level, weight, pct });
     activeWeight += weight;
     if (pct !== null) {
       numerator += weight * pct;
       presentWeight += weight;
-    } else if (weight === HIGH) {
+    } else if (level === "high") {
       missingHigh = true;
     }
   }
@@ -216,11 +226,18 @@ function compareByName(a: Scored, b: Scored): number {
   return a.school.unitid - b.school.unitid;
 }
 
-export function applyBalancedCap<T extends { school: DiscoverySchool }>(ordered: T[]): T[] {
+/**
+ * Cap selective schools in the top 20 among complete rows only. Rows flagged
+ * missingKeyData never move ahead of a complete row, even one pushed below
+ * position 20 by the cap.
+ */
+export function applyBalancedCap<T extends { school: DiscoverySchool; missingKeyData: boolean }>(ordered: T[]): T[] {
+  const complete = ordered.filter((r) => !r.missingKeyData);
+  const incomplete = ordered.filter((r) => r.missingKeyData);
   const top: T[] = [];
   const rest: T[] = [];
   let selective = 0;
-  for (const row of ordered) {
+  for (const row of complete) {
     if (top.length < TOP_N) {
       if (isSelective(row.school)) {
         if (selective >= BALANCED_MAX_SELECTIVE) {
@@ -234,7 +251,7 @@ export function applyBalancedCap<T extends { school: DiscoverySchool }>(ordered:
       rest.push(row);
     }
   }
-  return [...top, ...rest];
+  return [...top, ...rest, ...incomplete];
 }
 
 export function rankSchools(
@@ -248,7 +265,7 @@ export function rankSchools(
     .filter((s) => passesFilters(s, filters) && !(mode === "exclude_under_15" && isSelective(s)))
     .map((s) => scoreSchool(s, axes, filters));
   rows.sort(axes.length ? compareScored : compareByName);
-  if (mode === "balanced") rows = applyBalancedCap(rows);
+  if (mode === "balanced" && axes.length) rows = applyBalancedCap(rows);
   return rows.map((r, i) => ({
     school: r.school,
     rank: i + 1,

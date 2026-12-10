@@ -8,16 +8,22 @@ that they agree on outputs.
 Rules (kept identical in both languages):
 - Hard filters only include or exclude. They never recompute a percentile.
 - Score = sum(weight * percentile_tenths) / sum(weight) over the active axes
-  a school has data for. Weights: off 0, nice 1, high 2. Integers only, and
+  a school has data for. Levels: off 0, nice 1, high 2. Integers only, and
   scores are compared by cross-multiplication, so there is no float drift.
+- Community groups share one slot: with k groups selected, each group's
+  outcome and presence axes keep their level weight and every other axis is
+  multiplied by k. That is the same as giving each group 1/k of the weight,
+  so choosing two groups never outweighs cost, major or campus 2:1.
 - A school is flagged missing_key_data, and sorted after every complete
-  school, when it lacks any axis set to "high" or has data for less than half
-  of the active weight. Missing "nice" axes otherwise drop out of its
-  denominator.
+  school, when it lacks any axis set to "high" (with several groups, any
+  selected group's High axis) or has data for less than half of the active
+  weight. Missing "nice" axes otherwise drop out of its denominator.
 - Ties: overall graduation rate (desc, missing last), then unitid (asc).
 - With no active priority the order is by name, then unitid.
 - Selectivity: "balanced" keeps at most 5 schools with an admit rate under
-  15.0% in the top 20 (the rest move below position 20, in order);
+  15.0% in the top 20 among complete schools (the rest move below position
+  20, in order, still ahead of every missing_key_data school). With no
+  active priority the list stays A-Z and no cap applies;
   "exclude_under_15" drops schools with a published admit rate under 15.0%
   (a school with no admit rate is kept); "unconstrained" does neither.
 """
@@ -29,7 +35,6 @@ from typing import Any, Mapping, Optional, Sequence
 
 GROUPS = ("black", "hispanic", "pell", "intl", "asian")
 LEVEL_WEIGHT = {"off": 0, "nice": 1, "high": 2}
-HIGH = LEVEL_WEIGHT["high"]
 NET_PRICE_BRACKETS = ("avg", "0_48k", "48_75k", "75_110k", "110k_plus")
 TOP_N = 20
 BALANCED_MAX_SELECTIVE = 5
@@ -112,27 +117,30 @@ def passes_filters(school: Mapping[str, Any], f: Mapping[str, Any]) -> bool:
     return True
 
 
-def active_axes(weights: Mapping[str, Any], filters: Mapping[str, Any]) -> list[tuple[str, int]]:
-    """(axis id, weight) for every axis switched on, in canonical order."""
-    axes: list[tuple[str, int]] = []
-    chosen = set(weights.get("groups") or [])
-    for g in GROUPS:
-        if g in chosen:
-            axes.append((f"outcome_{g}", LEVEL_WEIGHT[weights.get("outcomes", "off")]))
-            axes.append((f"community_{g}", LEVEL_WEIGHT[weights.get("community", "off")]))
-    axes.append(("overall_grad", LEVEL_WEIGHT[weights.get("overallGrad", "off")]))
-    if filters.get("majors"):
-        axes.append(("major_depth", LEVEL_WEIGHT[weights.get("majorDepth", "off")]))
-    axes.append(("residential", LEVEL_WEIGHT[weights.get("residential", "off")]))
-    axes.append(("faculty_access", LEVEL_WEIGHT[weights.get("smallClasses", "off")]))
+def active_axes(weights: Mapping[str, Any], filters: Mapping[str, Any]) -> list[tuple[str, str, int]]:
+    """(axis id, level, integer weight) for every axis switched on, in canonical order."""
+    chosen = [g for g in GROUPS if g in set(weights.get("groups") or [])]
+    k = max(1, len(chosen))
+    axes: list[tuple[str, str, int]] = []
+    for g in chosen:
+        axes.append((f"outcome_{g}", weights.get("outcomes", "off"), 1))
+        axes.append((f"community_{g}", weights.get("community", "off"), 1))
     bracket = weights.get("netPriceBracket", "avg")
     if bracket not in NET_PRICE_BRACKETS:
         raise ValueError(f"unknown net price bracket {bracket!r}")
-    axes.append((f"net_price_{bracket}", LEVEL_WEIGHT[weights.get("netPrice", "off")]))
-    axes.append(("inst_grant", LEVEL_WEIGHT[weights.get("instGrant", "off")]))
-    axes.append(("low_debt", LEVEL_WEIGHT[weights.get("lowDebt", "off")]))
-    axes.append(("earnings", LEVEL_WEIGHT[weights.get("earnings", "off")]))
-    return [(a, w) for a, w in axes if w > 0]
+    others = [("overall_grad", weights.get("overallGrad", "off"))]
+    if filters.get("majors"):
+        others.append(("major_depth", weights.get("majorDepth", "off")))
+    others += [
+        ("residential", weights.get("residential", "off")),
+        ("faculty_access", weights.get("smallClasses", "off")),
+        (f"net_price_{bracket}", weights.get("netPrice", "off")),
+        ("inst_grant", weights.get("instGrant", "off")),
+        ("low_debt", weights.get("lowDebt", "off")),
+        ("earnings", weights.get("earnings", "off")),
+    ]
+    axes += [(a, level, k) for a, level in others]
+    return [(a, level, LEVEL_WEIGHT[level] * m) for a, level, m in axes if LEVEL_WEIGHT[level] > 0]
 
 
 def axis_percentile(school: Mapping[str, Any], axis: str, filters: Mapping[str, Any]) -> Optional[int]:
@@ -147,18 +155,18 @@ def axis_percentile(school: Mapping[str, Any], axis: str, filters: Mapping[str, 
     return (school.get("pct") or {}).get(axis)
 
 
-def score_school(school: Mapping[str, Any], axes: Sequence[tuple[str, int]], filters: Mapping[str, Any]) -> dict:
+def score_school(school: Mapping[str, Any], axes: Sequence[tuple[str, str, int]], filters: Mapping[str, Any]) -> dict:
     parts = []
     num = den = active = 0
     missing_high = False
-    for axis, w in axes:
+    for axis, level, w in axes:
         p = axis_percentile(school, axis, filters)
-        parts.append({"axis": axis, "weight": w, "pct": p})
+        parts.append({"axis": axis, "level": level, "weight": w, "pct": p})
         active += w
         if p is not None:
             num += w * p
             den += w
-        elif w == HIGH:
+        elif level == "high":
             missing_high = True
     return {
         "axes": parts,
@@ -202,10 +210,17 @@ def _compare_by_name(a: dict, b: dict) -> int:
 
 
 def apply_balanced_cap(ordered: list[dict]) -> list[dict]:
+    """Cap selective schools in the top 20 among complete rows only.
+
+    Rows flagged missing_key_data never move ahead of a complete row, even
+    one pushed below position 20 by the cap.
+    """
+    complete = [r for r in ordered if not r["breakdown"]["missing_key_data"]]
+    incomplete = [r for r in ordered if r["breakdown"]["missing_key_data"]]
     top: list[dict] = []
     rest: list[dict] = []
     selective = 0
-    for r in ordered:
+    for r in complete:
         if len(top) < TOP_N:
             if is_selective(r["school"]):
                 if selective >= BALANCED_MAX_SELECTIVE:
@@ -215,7 +230,7 @@ def apply_balanced_cap(ordered: list[dict]) -> list[dict]:
             top.append(r)
         else:
             rest.append(r)
-    return top + rest
+    return top + rest + incomplete
 
 
 def rank_schools(
@@ -233,7 +248,7 @@ def rank_schools(
         if passes_filters(s, filters) and not (mode == "exclude_under_15" and is_selective(s))
     ]
     rows.sort(key=cmp_to_key(_compare if axes else _compare_by_name))
-    if mode == "balanced":
+    if mode == "balanced" and axes:
         rows = apply_balanced_cap(rows)
     return [
         {

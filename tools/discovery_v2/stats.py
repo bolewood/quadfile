@@ -274,10 +274,17 @@ class BuildGuardError(RuntimeError):
     pass
 
 
-# Third-party proprietary ranking keys must never enter the schema.
-# Matches "us_news" / "usnews" and "usn" as tokens (usn, usn_rank, us_news_rank,
-# rank_usn, usnews25, usnRank) without catching "business" or "campus_news".
-_RANKING_KEY = re.compile(r"(?:^|[^A-Za-z])(?:(?i:us_?news)|[Uu][Ss][Nn](?:[^a-z]|$))")
+# Third-party proprietary ranking keys must never enter the schema. Keys are
+# split into words on "_", "-", digits and camelCase humps, then checked for a
+# "usn" word or a "us" + "news" pair: usn_rank, rank_usn, usnews25, rankUsn,
+# myUsNews and US_NEWS fail; business, campus_news and focus_news pass.
+_KEY_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+
+
+def _is_ranking_key(key: str) -> bool:
+    words = [w.lower() for w in _KEY_WORD.findall(key)]
+    joined = {a + b for a, b in zip(words, words[1:])}
+    return bool({"usn", "usnews"} & (set(words) | joined))
 
 RACE_CODES_SPD15_PRE = frozenset({"AIAN", "ASIA", "BKAA", "HISP", "NHPI", "WHIT", "2MOR", "UNKN", "NRAL", "TOTL"})
 _GR_RACE_COLUMN = re.compile(r"^GR([A-Z0-9]{4})T$")
@@ -294,7 +301,7 @@ def walk_keys(obj: Any, path: str = "$") -> Iterable[tuple[str, str]]:
 
 
 def assert_no_ranking_fields(payload: Any) -> None:
-    bad = [f"{p}.{k}" for p, k in walk_keys(payload) if _RANKING_KEY.search(k)]
+    bad = [f"{p}.{k}" for p, k in walk_keys(payload) if _is_ranking_key(k)]
     if bad:
         raise BuildGuardError(f"proprietary ranking field(s) in output: {bad[:5]}")
 
@@ -322,6 +329,12 @@ def assert_small_cohorts_suppressed(schools: Iterable[Mapping[str, Any]]) -> Non
     leaks: list[str] = []
     for s in schools:
         grad = s.get("grad") or {}
+        pct = s.get("pct") or {}
+        # No cohort at all: no outcome percentile either.
+        for key, value in pct.items():
+            group = "overall" if key == "overall_grad" else key[len("outcome_"):] if key.startswith("outcome_") else None
+            if group is not None and value is not None and not isinstance(grad.get(group), dict):
+                leaks.append(f"{s.get('unitid')}.pct.{key}")
         for group, g in grad.items():
             if not isinstance(g, dict):
                 continue
@@ -339,13 +352,48 @@ def assert_small_cohorts_suppressed(schools: Iterable[Mapping[str, Any]]) -> Non
 
 
 def assert_gaps_gated(schools: Iterable[Mapping[str, Any]]) -> None:
-    """Every published gap has both sides >= MIN_GAP_N and status 'reportable'."""
+    """Every published gap passes the gate, re-derived from the shipped raw fields.
+
+    The status label is not trusted on its own: both sides need MIN_GAP_N,
+    a Black gap never ships at an HBCU or PBI, and a race or international
+    gap never ships when the group is EXTREME_MAJORITY_PCT+ of the cohort.
+    """
     bad: list[str] = []
     for s in schools:
+        mission = bool({"hbcu", "pbi"} & set(s.get("badges") or []))
         for group, g in (s.get("grad") or {}).items():
             if not isinstance(g, dict) or g.get("gap") is None:
                 continue
-            if g.get("gap_status") != GAP_REPORTABLE or g["n"] < MIN_GAP_N or (g.get("rest_n") or 0) < MIN_GAP_N:
+            n, rest_n = g.get("n") or 0, g.get("rest_n") or 0
+            share = 100.0 * n / (n + rest_n) if n + rest_n else 0.0
+            if (
+                g.get("gap_status") != GAP_REPORTABLE
+                or n < MIN_GAP_N
+                or rest_n < MIN_GAP_N
+                or (group == "black" and mission)
+                or (group != "pell" and share >= EXTREME_MAJORITY_PCT)
+            ):
                 bad.append(f"{s.get('unitid')}.{group}")
     if bad:
         raise BuildGuardError(f"{len(bad)} gap(s) published outside the gate: {bad[:5]}")
+
+
+def assert_inst_grant_consistent(schools: Iterable[Mapping[str, Any]]) -> None:
+    """Grant aid per first-year must equal (recipient share x average award).
+
+    IGRNT_P is a whole percent and IGRNT_A whole dollars, so the identity
+    holds to within half a percentage point of the average award plus a
+    dollar. A per-student figure divided by the wrong cohort (for example all
+    undergraduates, SCFA2, instead of the full-time first-time cohort) misses
+    by a multiple and fails here.
+    """
+    bad: list[str] = []
+    for s in schools:
+        cost = s.get("cost") or {}
+        pct, avg, per = cost.get("inst_grant_pct"), cost.get("inst_grant_avg"), cost.get("inst_grant_per_student")
+        if per is None or not pct or not avg:
+            continue
+        if abs(per - pct / 100.0 * avg) > 0.005 * avg + 1:
+            bad.append(f"{s.get('unitid')}: {per} vs {pct}% x {avg}")
+    if bad:
+        raise BuildGuardError(f"{len(bad)} institutional grant figure(s) fail pct x avg: {bad[:5]}")

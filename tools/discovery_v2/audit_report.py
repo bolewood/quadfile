@@ -24,7 +24,9 @@ SPOT_CHECKS = {
 
 
 def money(v: Optional[float]) -> str:
-    return "—" if v is None else f"${v:,.0f}"
+    if v is None:
+        return "—"
+    return f"-${-v:,.0f}" if v < 0 else f"${v:,.0f}"
 
 
 def pct(v: Optional[float]) -> str:
@@ -94,7 +96,7 @@ def coverage_rows(core: list[dict], extended: list[dict]) -> list[tuple[str, int
         ],
         ("Institutional grant % (SFA2324 IGRNT_P)", lambda s: s["cost"]["inst_grant_pct"]),
         ("Institutional grant avg (SFA2324 IGRNT_A)", lambda s: s["cost"]["inst_grant_avg"]),
-        ("Institutional grant per first-year (IGRNT_T / SCFA2)", lambda s: s["cost"]["inst_grant_per_student"]),
+        ("Institutional grant per first-year (IGRNT_T / SCUGFFN, FTFT cohort)", lambda s: s["cost"]["inst_grant_per_student"]),
         ("Median debt (Scorecard GRAD_DEBT_MDN)", lambda s: s["cost"]["median_debt"]),
         ("10-yr median earnings (Scorecard)", lambda s: s["cost"]["earnings_10yr"]),
         ("Admit rate (any source)", lambda s: s["admit"]["rate_pct"]),
@@ -203,14 +205,18 @@ def render(
     w("")
 
     w("## Persona top 20s\n")
-    w("Columns show the exact values behind each active priority. `missing` marks schools with under half "
-      "of the active weight present (sorted after complete matches). `<15%` counts schools with an admit "
-      "rate under 15.0% in the top 20.\n")
+    w("Columns show the exact values behind each active priority. `missing` marks schools flagged missing "
+      "key data (decision D1): no value for some axis set to High, or values for under half of the active "
+      "weight. They sort after every complete match, and the balanced cap never lifts them above a complete "
+      "school. `<15%` counts schools with an admit rate under 15.0% in the top 20.\n")
+    w("The `hbcu` flag is IPEDS HD2024; `hsi`, `pbi` and `womens` are College Scorecard institutional flags, "
+      "which can differ from the Department of Education's current campus-level eligibility lists (for "
+      "example, schools that cross the 25% Hispanic threshold between list years).\n")
     for p in personas:
         axes = ranker.active_axes(p["weights"], p["filters"])
         w(f"### {p['title']}\n")
         f_active = {k: v for k, v in p["filters"].items() if v not in (None, False, [])}
-        w(f"Filters: `{f_active}` · Active axes: " + ", ".join(f"{a} ×{wt}" for a, wt in axes) + "\n")
+        w(f"Filters: `{f_active}` · Active axes: " + ", ".join(f"{a} {lvl} ×{wt}" for a, lvl, wt in axes) + "\n")
         w("| Mode | Matches | <15% in top 20 | Missing-data in top 20 |\n|---|---:|---:|---:|")
         for mode, rows in runs[p["id"]].items():
             top = rows[: ranker.TOP_N]
@@ -220,7 +226,7 @@ def render(
         w("")
         for mode, rows in runs[p["id"]].items():
             w(f"**{mode}**\n")
-            w("| # | School | St | Admit | " + " | ".join(a for a, _ in axes) + " | Flags |")
+            w("| # | School | St | Admit | " + " | ".join(a for a, _, _ in axes) + " | Flags |")
             w("|---:|---|---|---:|" + "---|" * len(axes) + "---|")
             for r in rows[: ranker.TOP_N]:
                 s = by_id[r["unitid"]]
@@ -228,7 +234,7 @@ def render(
                 if r["missing_key_data"]:
                     flags.append("missing")
                 w(f"| {r['rank']} | {s['name']} | {s['state']} | {pct(s['admit']['rate_pct'])} | "
-                  + " | ".join(axis_value(s, a, p["filters"]) for a, _ in axes)
+                  + " | ".join(axis_value(s, a, p["filters"]) for a, _, _ in axes)
                   + f" | {' '.join(flags)} |")
             w("")
     return "\n".join(out) + "\n"

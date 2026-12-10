@@ -1,18 +1,18 @@
 {
   "schema_version": 1,
-  "built_at": "2026-12-10T03:58:52Z",
+  "built_at": "2026-12-10T04:13:20Z",
   "files": {
     "core": {
-      "file": "schools-core.aa1ea87c3056.json",
-      "sha256": "aa1ea87c3056558abd0c7e62bd5dd38be9fb0e3fb55c43ce023cbd8b7cd2850c",
-      "bytes": 3642181,
-      "gzip_bytes": 579764
+      "file": "schools-core.b0753aebf7ad.json",
+      "sha256": "b0753aebf7ad7d83fb7c3745fd121402d7d5e091da7665ea67702648e8cad839",
+      "bytes": 3643362,
+      "gzip_bytes": 580096
     },
     "extended": {
-      "file": "schools-extended.02df03690e08.json",
-      "sha256": "02df03690e08e9663415d61d176d01170c6bf5d670645bd5db49b8548385365c",
-      "bytes": 928875,
-      "gzip_bytes": 103807
+      "file": "schools-extended.096ad6e6b65f.json",
+      "sha256": "096ad6e6b65f965d04c88252cbfdf3b52a284cb2ed5497b6a2848749500a09d6",
+      "bytes": 929199,
+      "gzip_bytes": 104008
     }
   },
   "counts": {
@@ -245,7 +245,7 @@
       },
       {
         "table": "C2024_A",
-        "release": "top-level",
+        "release": "2023-24 Completions (NCES C2024_A, July 2023-June 2024 awards)",
         "file": "C2024_A.zip",
         "sha256": "03234cc27fe4e7eb835a66d4f37aaec11bdac8dfa278f971584e1b20d03e1159"
       },
@@ -377,7 +377,7 @@
       },
       {
         "table": "scorecard-institution",
-        "release": "top-level",
+        "release": "College Scorecard Most-Recent-Cohorts-Institution",
         "file": "scorecard-institution.zip",
         "sha256": "f56a181b000ca4914e924c16b6b81dcc656e25aeb2ac68ab7d271ac0f29ffd58"
       }

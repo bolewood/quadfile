@@ -103,6 +103,13 @@ DIRECTIONS = {
 # --------------------------------------------------------------------------
 
 
+# Files kept at the top of --ipeds-dir, with no release.json beside them.
+TOP_LEVEL_RELEASES = {
+    "C2024_A": "2023-24 Completions (NCES C2024_A, July 2023-June 2024 awards)",
+    "scorecard-institution": "College Scorecard Most-Recent-Cohorts-Institution",
+}
+
+
 class Sources:
     """Locates cached tables and records what was read, for the manifest."""
 
@@ -135,7 +142,7 @@ class Sources:
     def _record(self, subdir: str, table: str, path: Path) -> None:
         if table in self.used:
             return
-        release = subdir or "top-level"
+        release = TOP_LEVEL_RELEASES.get(table, subdir)
         meta_path = path.parent / "release.json"
         if meta_path.exists():
             meta = json.loads(meta_path.read_text())
@@ -346,13 +353,18 @@ def cds_blocks(uid: int, cache: dict[str, Any]) -> dict[str, Any]:
             "intl_aid_avg": int(round(intl)) if intl is not None and intl >= INTL_AID_MIN else None,
         }
     c = cache["cds"].get(key)
-    if c and (c.get("f112_all_housing_pct") is not None or c.get("small_class_lt20_pct") is not None):
-        out["campus"] = {
-            "year": c.get("canonical_year"),
-            "housing_pct": c.get("f112_all_housing_pct"),
-            "small_classes_pct": c.get("small_class_lt20_pct"),
-        }
+    if c:
+        housing = bounded_pct(c.get("f112_all_housing_pct"))
+        small = bounded_pct(c.get("small_class_lt20_pct"))
+        if housing is not None or small is not None:
+            out["campus"] = {"year": c.get("canonical_year"), "housing_pct": housing, "small_classes_pct": small}
     return out
+
+
+def bounded_pct(val: Any) -> Optional[float]:
+    """A CDS percent (0-100) at one decimal; anything unparseable or out of range is dropped."""
+    f = st.parse_float(val)
+    return r1(f) if f is not None and 0 <= f <= 100 else None
 
 
 def pct_from_unit(val: Any) -> Optional[float]:
@@ -546,9 +558,14 @@ class Builder:
         housing = (cds["campus"] or {}).get("housing_pct")
         efd = self.efd.get(uid, {})
         stufacr = st.parse_nonneg_int(efd.get("STUFACR")) if efd.get("XSTUFACR", "").strip() == "R" else None
+        if stufacr is not None and stufacr <= 0:
+            stufacr = None
 
         sfx = "PUB" if hd.get("CONTROL", "").strip() == "1" else "PRIV"
-        igrnt_t, cohort = st.parse_float(sfa.get("IGRNT_T")), st.parse_nonneg_int(sfa.get("SCFA2"))
+        # IGRNT_* describe full-time, first-time degree/certificate-seeking
+        # undergraduates (SFA Group 2), so the denominator is that cohort's
+        # count, SCUGFFN; SCFA2 counts all undergraduates (Group 1).
+        igrnt_t, cohort = st.parse_float(sfa.get("IGRNT_T")), st.parse_nonneg_int(sfa.get("SCUGFFN"))
         return {
             "unitid": uid,
             "slug": slug,
@@ -586,7 +603,7 @@ class Builder:
                 },
                 "inst_grant_pct": st.parse_float(sfa.get("IGRNT_P")),
                 "inst_grant_avg": st.parse_int(sfa.get("IGRNT_A")),
-                # Total institutional grant aid / all full-time first-years (non-recipients count as $0).
+                # Total institutional grant aid / full-time first-time cohort (non-recipients count as $0).
                 "inst_grant_per_student": int(round(igrnt_t / cohort)) if igrnt_t is not None and cohort else None,
                 "median_debt": st.parse_int(sc.get("GRAD_DEBT_MDN")),
                 "earnings_10yr": st.parse_int(sc.get("MD_EARN_WNE_P10")),
@@ -701,6 +718,7 @@ def guard_payload(raw: bytes) -> dict[str, Any]:
     st.assert_no_ranking_fields(payload)
     st.assert_small_cohorts_suppressed(payload["schools"])
     st.assert_gaps_gated(payload["schools"])
+    st.assert_inst_grant_consistent(payload["schools"])
     return payload
 
 
@@ -726,39 +744,57 @@ DEFAULT_WEIGHTS: dict[str, Any] = {
 MODES = ("balanced", "exclude_under_15", "unconstrained")
 
 
-def load_personas() -> list[dict[str, Any]]:
-    personas = json.loads(PERSONAS_PATH.read_text())["personas"]
+def load_personas(key: str = "personas") -> list[dict[str, Any]]:
+    personas = json.loads(PERSONAS_PATH.read_text())[key]
     return [
-        {**p, "filters": {**DEFAULT_FILTERS, **p["filters"]}, "weights": {**DEFAULT_WEIGHTS, **p["weights"]}}
+        {
+            **p,
+            "universe": p.get("universe", "core"),
+            "filters": {**DEFAULT_FILTERS, **p["filters"]},
+            "weights": {**DEFAULT_WEIGHTS, **p["weights"]},
+        }
         for p in personas
     ]
 
 
-def persona_runs(schools: list[dict[str, Any]], personas: list[dict[str, Any]]) -> dict[str, dict[str, list[dict]]]:
-    return {
-        p["id"]: {m: ranker.rank_schools(schools, p["filters"], p["weights"], m) for m in MODES}
-        for p in personas
-    }
+def persona_runs(
+    core: list[dict[str, Any]], extended: list[dict[str, Any]], personas: list[dict[str, Any]]
+) -> dict[str, dict[str, list[dict]]]:
+    runs = {}
+    for p in personas:
+        pool = core + extended if p["universe"] == "all" else core
+        runs[p["id"]] = {m: ranker.rank_schools(pool, p["filters"], p["weights"], m) for m in MODES}
+    return runs
 
 
-def build_fixture(core_file: dict[str, Any], personas: list[dict[str, Any]], runs: dict[str, dict[str, list[dict]]]) -> dict[str, Any]:
+def build_fixture(files: dict[str, dict[str, Any]], cases: list[dict[str, Any]], runs: dict[str, dict[str, list[dict]]]) -> dict[str, Any]:
+    """Expected top 20 per case and mode, with each row's full ordering breakdown."""
     return {
         "note": "Generated by tools/discovery_v2/build_discovery_dataset.py. Do not edit.",
-        "core_file": core_file["file"],
-        "core_sha256": core_file["sha256"],
+        "core_file": files["core"]["file"],
+        "core_sha256": files["core"]["sha256"],
+        "extended_file": files["extended"]["file"],
+        "extended_sha256": files["extended"]["sha256"],
         "top_n": ranker.TOP_N,
-        "personas": [{k: p[k] for k in ("id", "title", "filters", "weights")} for p in personas],
+        "cases": [{k: p[k] for k in ("id", "title", "universe", "filters", "weights")} for p in cases],
         "expected": {
             pid: {
                 mode: {
                     "match_count": len(rows),
-                    "top": [{"unitid": r["unitid"], "missing_key_data": r["missing_key_data"]} for r in rows[: ranker.TOP_N]],
+                    "top": [
+                        {"unitid": r["unitid"], "missing_key_data": r["missing_key_data"], "breakdown": fixture_breakdown(r["breakdown"])}
+                        for r in rows[: ranker.TOP_N]
+                    ],
                 }
                 for mode, rows in by_mode.items()
             }
             for pid, by_mode in runs.items()
         },
     }
+
+
+def fixture_breakdown(b: dict[str, Any]) -> dict[str, Any]:
+    return {k: b[k] for k in ("axes", "active_weight", "present_weight", "numerator")}
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -818,9 +854,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     (args.out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
 
     personas = load_personas()
-    runs = persona_runs(payloads["schools-core"]["schools"], personas)
+    cases = personas + load_personas("parity_cases")
+    core_rows, ext_rows = payloads["schools-core"]["schools"], payloads["schools-extended"]["schools"]
+    runs = persona_runs(core_rows, ext_rows, cases)
     args.fixture.parent.mkdir(parents=True, exist_ok=True)
-    args.fixture.write_text(json.dumps(build_fixture(files["core"], personas, runs), indent=1) + "\n")
+    args.fixture.write_text(json.dumps(build_fixture(files, cases, runs), separators=(",", ":")) + "\n")
 
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(
@@ -830,7 +868,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             manifest=manifest,
             meta=meta,
             personas=personas,
-            runs=runs,
+            runs={p["id"]: runs[p["id"]] for p in personas},
         )
     )
     print(

@@ -219,6 +219,12 @@ export type AxisId = PercentileKey | "major_depth";
 
 export interface AxisContribution {
   axis: AxisId;
+  /** The level the family chose for this priority. */
+  level: Level;
+  /**
+   * Integer weight: the level (nice 1, high 2), times k for non-community
+   * axes when k community groups are selected.
+   */
   weight: number;
   /** Percentile in tenths, or null when the school has no value. */
   pct: number | null;

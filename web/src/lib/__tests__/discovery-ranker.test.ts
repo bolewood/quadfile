@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  BALANCED_MAX_SELECTIVE,
   DEFAULT_FILTERS,
   DEFAULT_WEIGHTS,
   TOP_N,
+  activeAxes,
   cardSummary,
   formatAdmitRate,
   isSelective,
@@ -24,50 +26,99 @@ import { makeSchool } from "./discovery-test-school";
 const DATA_DIR = join(__dirname, "../../../public/data/discovery/v1");
 const manifest = JSON.parse(readFileSync(join(DATA_DIR, "manifest.json"), "utf8")) as DiscoveryManifest;
 const core = JSON.parse(readFileSync(join(DATA_DIR, manifest.files.core.file), "utf8")) as DiscoveryDatasetFile;
+const extended = JSON.parse(readFileSync(join(DATA_DIR, manifest.files.extended.file), "utf8")) as DiscoveryDatasetFile;
 
+interface FixtureRow {
+  unitid: number;
+  missing_key_data: boolean;
+  breakdown: {
+    axes: { axis: string; level: string; weight: number; pct: number | null }[];
+    active_weight: number;
+    present_weight: number;
+    numerator: number;
+  };
+}
+interface ParityCase {
+  id: string;
+  title: string;
+  universe: "core" | "all";
+  filters: DiscoveryFilters;
+  weights: DiscoveryWeights;
+}
 interface ParityFixture {
   core_file: string;
   core_sha256: string;
+  extended_file: string;
+  extended_sha256: string;
   top_n: number;
-  personas: { id: string; title: string; filters: DiscoveryFilters; weights: DiscoveryWeights }[];
-  expected: Record<string, Record<SelectivityMode, { match_count: number; top: { unitid: number; missing_key_data: boolean }[] }>>;
+  cases: ParityCase[];
+  expected: Record<string, Record<SelectivityMode, { match_count: number; top: FixtureRow[] }>>;
 }
 const fixture = JSON.parse(
   readFileSync(join(__dirname, "../__fixtures__/discovery-parity.json"), "utf8"),
 ) as ParityFixture;
 
 const MODES: SelectivityMode[] = ["balanced", "exclude_under_15", "unconstrained"];
-const byId = new Map(core.schools.map((s) => [s.unitid, s]));
+const byId = new Map([...core.schools, ...extended.schools].map((s) => [s.unitid, s]));
+const pool = (c: ParityCase) => (c.universe === "all" ? [...core.schools, ...extended.schools] : core.schools);
+const caseById = (id: string) => fixture.cases.find((c) => c.id === id)!;
 
 describe("Python / TypeScript parity on the committed dataset", () => {
-  it("uses the dataset file the fixture was generated from", () => {
+  it("uses the dataset files the fixture was generated from", () => {
     expect(fixture.core_file).toBe(manifest.files.core.file);
     expect(fixture.core_sha256).toBe(manifest.files.core.sha256);
+    expect(fixture.extended_file).toBe(manifest.files.extended.file);
+    expect(fixture.extended_sha256).toBe(manifest.files.extended.sha256);
     expect(core.schools).toHaveLength(manifest.counts.core);
     expect(fixture.top_n).toBe(TOP_N);
-    expect(fixture.personas).toHaveLength(6);
+    expect(fixture.cases).toHaveLength(12);
   });
 
-  for (const persona of fixture.personas) {
+  for (const c of fixture.cases) {
     for (const mode of MODES) {
-      it(`${persona.id} / ${mode}: identical top 20 and match count`, () => {
-        const ranked = rankSchools(core.schools, persona.filters, persona.weights, mode);
-        const expected = fixture.expected[persona.id][mode];
+      it(`${c.id} / ${mode}: identical top 20, flags and breakdowns`, () => {
+        const ranked = rankSchools(pool(c), c.filters, c.weights, mode);
+        const expected = fixture.expected[c.id][mode];
         expect(ranked.length).toBe(expected.match_count);
         expect(
-          ranked.slice(0, TOP_N).map((r) => ({ unitid: r.school.unitid, missing_key_data: r.missingKeyData })),
+          ranked.slice(0, TOP_N).map((r) => ({
+            unitid: r.school.unitid,
+            missing_key_data: r.missingKeyData,
+            breakdown: {
+              axes: r.breakdown.axes,
+              active_weight: r.breakdown.activeWeight,
+              present_weight: r.breakdown.presentWeight,
+              numerator: r.breakdown.numerator,
+            },
+          })),
         ).toEqual(expected.top);
       });
     }
   }
 
   it("balanced mode breaks the prestige wall for the adversarial persona", () => {
-    const p = fixture.personas.find((x) => x.id === "prestige_cs_earnings")!;
+    const p = caseById("prestige_cs_earnings");
     const count = (mode: SelectivityMode) =>
       rankSchools(core.schools, p.filters, p.weights, mode).slice(0, TOP_N).filter((r) => isSelective(r.school)).length;
     expect(count("unconstrained")).toBeGreaterThan(5);
     expect(count("balanced")).toBe(5);
     expect(count("exclude_under_15")).toBe(0);
+  });
+
+  it("balanced mode keeps every missing-data row after every complete row", () => {
+    const c = caseById("cap_vs_missing");
+    const flags = rankSchools(pool(c), c.filters, c.weights, "balanced").map((r) => r.missingKeyData);
+    const firstMissing = flags.indexOf(true);
+    expect(firstMissing).toBeGreaterThan(-1);
+    expect(firstMissing).toBeLessThan(TOP_N);
+    expect(flags.slice(firstMissing).every(Boolean)).toBe(true);
+  });
+
+  it("with no priorities every mode but exclude keeps pure A-Z order", () => {
+    const c = caseById("browse_a_to_z");
+    const ids = (mode: SelectivityMode) => rankSchools(pool(c), c.filters, c.weights, mode).map((r) => r.school.unitid);
+    expect(ids("balanced")).toEqual(ids("unconstrained"));
+    expect(ids("unconstrained").slice(0, TOP_N).filter((u) => isSelective(byId.get(u)!)).length).toBeGreaterThan(BALANCED_MAX_SELECTIVE);
   });
 });
 
@@ -127,6 +178,57 @@ describe("selectivity modes", () => {
       makeSchool(3, { admit: { rate_pct: null, source: null, open_admission: false }, pct: { earnings: 700 } }),
     ];
     expect(rankSchools(set, DEFAULT_FILTERS, w, "exclude_under_15").map((r) => r.school.unitid)).toEqual([2, 3]);
+  });
+});
+
+describe("balanced cap edge cases", () => {
+  const sel = (id: number, earnings: number | null) =>
+    makeSchool(id, { admit: { rate_pct: 10, source: "x", open_admission: false }, pct: { earnings } });
+  const open = (id: number, earnings: number | null) => makeSchool(id, { pct: { earnings } });
+
+  it("puts capped selective schools ahead of missing-data schools", () => {
+    // 8 complete selective, 2 complete non-selective, 3 missing earnings.
+    const schools = [
+      ...Array.from({ length: 8 }, (_, i) => sel(100 + i, 900 - i)),
+      open(200, 500),
+      open(201, 400),
+      ...[300, 301, 302].map((id) => open(id, null)),
+    ];
+    const ranked = rankSchools(schools, DEFAULT_FILTERS, weights({ earnings: "high" }), "balanced");
+    expect(ranked.map((r) => r.school.unitid)).toEqual([100, 101, 102, 103, 104, 200, 201, 105, 106, 107, 300, 301, 302]);
+  });
+
+  it("does not cap the A-Z list when no priority is set", () => {
+    const schools = Array.from({ length: 10 }, (_, i) => makeSchool(i + 1, { name: `A${i}`, admit: { rate_pct: 5, source: "x", open_admission: false } }));
+    expect(rankSchools(schools, DEFAULT_FILTERS, DEFAULT_WEIGHTS, "balanced").map((r) => r.school.unitid)).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    );
+  });
+});
+
+describe("community groups", () => {
+  it("two groups share one slot: other axes are scaled by k", () => {
+    const w = weights({ groups: ["pell", "hispanic"], outcomes: "high", netPrice: "high" });
+    expect(activeAxes(w, DEFAULT_FILTERS)).toEqual([
+      ["outcome_hispanic", "high", 2],
+      ["outcome_pell", "high", 2],
+      ["net_price_avg", "high", 4],
+    ]);
+    expect(activeAxes({ ...w, groups: ["pell"] }, DEFAULT_FILTERS)).toEqual([
+      ["outcome_pell", "high", 2],
+      ["net_price_avg", "high", 2],
+    ]);
+  });
+
+  it("flags a school missing any selected group's High axis", () => {
+    const a = makeSchool(1, { pct: { outcome_hispanic: null, outcome_pell: 1000, net_price_avg: 500 } });
+    const b = makeSchool(2, { pct: { outcome_hispanic: 100, outcome_pell: 100, net_price_avg: 500 } });
+    const w = weights({ groups: ["hispanic", "pell"], outcomes: "high", netPrice: "high" });
+    const ranked = rankSchools([a, b], DEFAULT_FILTERS, w, "unconstrained");
+    expect(ranked.map((r) => [r.school.unitid, r.missingKeyData])).toEqual([
+      [2, false],
+      [1, true],
+    ]);
   });
 });
 

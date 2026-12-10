@@ -92,3 +92,59 @@ def test_no_absolute_user_paths_in_the_builder():
     assert "/Users/" not in Path(b.__file__).read_text()
     assert b.DEFAULT_IPEDS_DIR == b.REPO_ROOT / "scratch" / "ipeds"
     assert b.DEFAULT_CDS_CACHE == b.REPO_ROOT / "scratch" / "discovery_v2" / "cds-cache.json"
+
+
+# ---------------------------------------------------------------- Builder.record
+
+
+def stub_builder(sfa: dict, efd: dict | None = None) -> b.Builder:
+    """A Builder with one synthetic school loaded in memory (no files read)."""
+    uid = 1
+    builder = b.Builder.__new__(b.Builder)
+    builder.hd = {uid: {"INSTNM": "Test University", "CITY": "Town", "STABBR": "MI", "CONTROL": "1",
+                        "OBEREG": "3", "LOCALE": "13", "C21BASIC": "15", "MEDICAL": "2"}}
+    builder.ic, builder.adm, builder.cost, builder.drvef = {}, {}, {}, {}
+    builder.ef = {uid: {"EFTOTLT": "30000"}}
+    builder.efd = {uid: efd or {"STUFACR": "15", "XSTUFACR": "R"}}
+    builder.sfa = {uid: sfa}
+    builder.scorecard, builder.s_is, builder.eap, builder.flags24 = {}, {}, {}, {}
+    builder.cips, builder.bach_totals, builder.concepts, builder.nicknames = {}, {}, [], {}
+    builder.cache = {"directory": {}, "browser": {}, "merit": {}, "cds": {}}
+    return builder
+
+
+# University of Michigan-Ann Arbor, SFA2324: 4,340 of 7,426 full-time
+# first-time students (58%) got institutional grants averaging $21,722.
+UMICH_SFA = {"SCUGFFN": "7426", "SCFA2": "33730", "IGRNT_N": "4340", "IGRNT_P": "58", "IGRNT_T": "94274330", "IGRNT_A": "21722"}
+
+
+def test_grant_per_student_uses_the_full_time_first_time_cohort():
+    cost = stub_builder(UMICH_SFA).record(1, [])["cost"]
+    assert cost["inst_grant_per_student"] == 12695  # 94,274,330 / 7,426
+    st.assert_inst_grant_consistent([{"unitid": 1, "cost": cost}])
+
+
+def test_grant_guard_catches_the_all_undergraduate_denominator():
+    # Substituting SCFA2 (all undergraduates) for the cohort gives $2,795.
+    wrong = {**UMICH_SFA, "SCUGFFN": UMICH_SFA["SCFA2"]}
+    cost = stub_builder(wrong).record(1, [])["cost"]
+    assert cost["inst_grant_per_student"] == 2795
+    with pytest.raises(st.BuildGuardError, match="pct x avg"):
+        st.assert_inst_grant_consistent([{"unitid": 1, "cost": cost}])
+
+
+@pytest.mark.parametrize("raw,flag,expected", [("15", "R", 15), ("0", "R", None), ("-1", "R", None), ("15", "I", None)])
+def test_student_faculty_ratio_must_be_reported_and_positive(raw, flag, expected):
+    rec = stub_builder(UMICH_SFA, {"STUFACR": raw, "XSTUFACR": flag}).record(1, [])
+    assert rec["campus"]["student_faculty_ratio"] == expected
+
+
+@pytest.mark.parametrize("raw,expected", [(64.37, 64.4), ("100", 100.0), (0, 0.0), (100.5, None), (-2, None), ("n/a", None)])
+def test_cds_campus_percents_are_bounded_and_rounded(raw, expected):
+    out = b.cds_blocks(1, {"browser": {}, "merit": {}, "cds": {"1": {"f112_all_housing_pct": raw, "small_class_lt20_pct": 55}}})
+    assert out["campus"]["housing_pct"] == expected
+
+
+def test_top_level_inputs_name_their_release():
+    assert set(b.TOP_LEVEL_RELEASES) == {"C2024_A", "scorecard-institution"}
+    assert all("top-level" not in v for v in b.TOP_LEVEL_RELEASES.values())

@@ -149,6 +149,24 @@ def test_small_cohort_guard_catches_any_leaked_value():
     leaked_pct = {**ok, "pct": {"outcome_black": 400}}
     with pytest.raises(st.BuildGuardError):
         st.assert_small_cohorts_suppressed([leaked_pct])
+    # No cohort at all (grad[group] is None) must not carry a percentile either.
+    for key in ("outcome_hispanic", "overall_grad"):
+        with pytest.raises(st.BuildGuardError):
+            st.assert_small_cohorts_suppressed([{"unitid": 2, "grad": {"hispanic": None}, "pct": {key: 500}}])
+    st.assert_small_cohorts_suppressed([{"unitid": 2, "grad": {"hispanic": None}, "pct": {"outcome_hispanic": None, "earnings": 500}}])
+
+
+def test_gap_guard_rederives_mission_and_majority_rules_from_raw_fields():
+    # Labelled "reportable" but contradicted by the shipped badges and counts.
+    hbcu = {**school(black={"n": 3000, "rest_n": 900, "gap": 2.0, "gap_status": "reportable"}), "badges": ["hbcu"]}
+    pbi = {**school(black={"n": 300, "rest_n": 900, "gap": 2.0, "gap_status": "reportable"}), "badges": ["pbi"]}
+    majority = school(hispanic={"n": 750, "rest_n": 250, "gap": 2.0, "gap_status": "reportable"})
+    for bad in (hbcu, pbi, majority):
+        with pytest.raises(st.BuildGuardError):
+            st.assert_gaps_gated([bad])
+    # Pell majority (CUNY Lehman-like) and HSI Hispanic gaps are allowed.
+    st.assert_gaps_gated([school(pell={"n": 1962, "rest_n": 640, "gap": 1.9, "gap_status": "reportable"})])
+    st.assert_gaps_gated([{**school(hispanic={"n": 740, "rest_n": 260, "gap": 1.0, "gap_status": "reportable"}), "badges": ["hsi"]}])
 
 
 def test_gap_guard_requires_both_sides_90_and_reportable():
@@ -162,14 +180,14 @@ def test_gap_guard_requires_both_sides_90_and_reportable():
             st.assert_gaps_gated([school(black=g)])
 
 
-@pytest.mark.parametrize("key", ["usn", "usn_rank", "rank_usn", "us_news", "usnews25", "us_news_rank", "usnRank", "USNews"])
+@pytest.mark.parametrize("key", ["usn", "usn_rank", "rank_usn", "us_news", "usnews25", "us_news_rank", "usnRank", "USNews", "rankUsn", "myUsNews", "US_NEWS", "usn-2025"])
 def test_ranking_key_guard_rejects_proprietary_fields_anywhere(key):
     with pytest.raises(st.BuildGuardError):
         st.assert_no_ranking_fields({"schools": [{"unitid": 1, "cds": {"admissions": {key: 1}}}]})
 
 
 def test_ranking_key_guard_allows_ordinary_keys():
-    st.assert_no_ranking_fields({"schools": [{"unitid": 1, "rank_order": 3, "unused": 1, "business": 2, "campus_news": 4}]})
+    st.assert_no_ranking_fields({"schools": [{"unitid": 1, "rank_order": 3, "unused": 1, "business": 2, "campus_news": 4, "focusNews": 5, "usage": 6}]})
 
 
 def test_spd15_guard():
@@ -179,3 +197,12 @@ def test_spd15_guard():
         st.assert_race_columns_stable({2022: base, 2023: base, 2024: base + ["GRMENAT"]})
     with pytest.raises(st.BuildGuardError):
         st.assert_race_columns_stable({2022: base, 2023: [c for c in base if c != "GRNHPIT"], 2024: base})
+
+
+def test_inst_grant_guard_tolerates_rounding_only():
+    ok = {"unitid": 1, "cost": {"inst_grant_pct": 58.0, "inst_grant_avg": 21722, "inst_grant_per_student": 12695}}
+    st.assert_inst_grant_consistent([ok])
+    st.assert_inst_grant_consistent([{"unitid": 2, "cost": {"inst_grant_pct": 0.0, "inst_grant_avg": 0, "inst_grant_per_student": 0}}])
+    bad = {"unitid": 3, "cost": {"inst_grant_pct": 58.0, "inst_grant_avg": 21722, "inst_grant_per_student": 12000}}
+    with pytest.raises(st.BuildGuardError):
+        st.assert_inst_grant_consistent([bad])

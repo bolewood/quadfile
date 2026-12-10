@@ -41,6 +41,7 @@ export const DISCOVERY_CSV_COLUMNS: readonly Column[] = [
   { key: "school_id", source: "quadfile", value: (s) => s.slug },
   { key: "school_name", source: "federal", value: (s) => s.name },
   { key: "ipeds_id", source: "federal", value: (s) => s.unitid },
+  { key: "city", source: "federal", value: (s) => s.city },
   { key: "state", source: "federal", value: (s) => s.state },
   { key: "control", source: "federal", value: (s) => (s.control === 1 ? "public" : "private nonprofit") },
   { key: "undergrads_fall_2024", source: "federal", value: (s) => s.ug },
@@ -102,5 +103,5 @@ export function buildDiscoveryCsv(schools: readonly DiscoverySchool[]): string {
   for (const s of schools) {
     lines.push(DISCOVERY_CSV_COLUMNS.map((c) => csvEscape(cell(c.value(s)))).join(","));
   }
-  return `﻿${lines.join("\r\n")}\r\n`;
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
 }
