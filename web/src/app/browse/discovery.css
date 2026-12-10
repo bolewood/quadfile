@@ -4,8 +4,16 @@
    never hue alone. */
 
 
-/* Hero */
-.dsc-hero { max-width: 760px; margin-bottom: 28px; }
+/* Hero: title on the left, the three-step journey on the right. The page is
+   one full-width column top to bottom: no sidebar can outlive the results. */
+.dsc-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
+  gap: 18px 40px;
+  align-items: end;
+  margin-bottom: 26px;
+}
+.dsc-hero__main { max-width: 760px; }
 .dsc-hero__title {
   margin: 10px 0 0;
   font-weight: 400;
@@ -23,8 +31,40 @@
 }
 .dsc-hero__links { margin: 14px 0 0; font-size: 14px; color: var(--ink-2); }
 
+.dsc-journey {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 0;
+  border-top: 1px solid var(--rule-strong);
+  counter-reset: none;
+}
+.dsc-journey__step {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.dsc-journey__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 26px;
+  block-size: 26px;
+  border: 1px solid var(--forest);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--forest-ink);
+}
+.dsc-journey__text { display: flex; flex-direction: column; gap: 1px; font-size: 13.5px; line-height: 1.4; color: var(--ink-3); }
+.dsc-journey__text strong { font-family: var(--serif); font-weight: 400; font-size: 16.5px; color: var(--ink); }
+
 /* Starter goals */
-.dsc-starters { margin-bottom: 28px; }
+.dsc-starters { margin-bottom: 16px; }
+.dsc-starters__bar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dsc-starters__title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 22px; }
+.dsc-starters__have { font-size: 14px; }
 .dsc-starters__list {
   list-style: none;
   margin: 10px 0 0;
@@ -32,6 +72,15 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 10px;
+}
+.dsc-starter__on {
+  margin-top: auto;
+  padding-top: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper);
 }
 .dsc-starter {
   inline-size: 100%;
@@ -53,23 +102,151 @@
 .dsc-starter__label { font-family: var(--serif); font-size: 17px; line-height: 1.2; }
 .dsc-starter__blurb { font-size: 13px; line-height: 1.4; color: var(--ink-3); }
 .dsc-starter[aria-pressed="true"] .dsc-starter__blurb { color: var(--paper-2); }
-.dsc-starters__more { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
-/* Two-column layout */
-.dsc-layout {
-  display: grid;
-  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
-  gap: 32px;
-  align-items: start;
+/* Guided setup: a full-width card under the goals. Only the current step is
+   mounted, laid out in up to three columns so each step stays short. */
+.dsc-wizard-wrap { margin-bottom: 22px; scroll-margin-top: 16px; }
+.dsc-wizard { padding: 14px 18px; }
+.dsc-wizard__head { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap; }
+.dsc-wizard__title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 20px; }
+.dsc-wizard__sub { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-3); }
+.dsc-wizard__headbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+.dsc-wizard__body { margin-top: 12px; border-top: 1px solid var(--rule); padding-top: 12px; }
+.dsc-wizard__steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dsc-wizard__stepbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  cursor: pointer;
 }
-.dsc-controls { min-inline-size: 0; }
-.dsc-controls__body { display: flex; flex-direction: column; gap: 20px; }
-/* The fold-away button exists only on narrow screens (see the 900px query). */
-.dsc-controls__toggle { display: none; }
+.dsc-wizard__stepbtn:hover { border-color: var(--ink); color: var(--ink); }
+.dsc-wizard__stepbtn[aria-current="step"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.dsc-wizard__stepnum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.dsc-wizard__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px 28px;
+  margin-top: 14px;
+}
+.dsc-wizard__col { display: flex; flex-direction: column; gap: 12px; min-inline-size: 0; }
+/* Off / Nice / High rows: the label and the switch share one line. */
+.dsc-rows { gap: 8px; }
+.dsc-rows .dsc-fieldset { display: block; }
+.dsc-rows .dsc-legend { float: left; inline-size: 46%; margin: 6px 0 0; font-size: 13.5px; }
+.dsc-rows .dsc-seg { float: right; }
+.dsc-rows .dsc-fieldset::after { content: ""; display: block; clear: both; }
+.dsc-rows .dsc-hint { clear: both; padding-top: 2px; }
+/* Short checklists read as one wrapping line of options. */
+/* 10px between rows keeps every checkbox's 24px target clear of its neighbours (WCAG 2.5.8). */
+.dsc-inline .dsc-checks { flex-direction: row; flex-wrap: wrap; gap: 10px 18px; }
+.dsc-wizard .dsc-majors--idle { border-style: dashed; max-block-size: none; }
+.dsc-wizard .dsc-majors { max-block-size: 160px; }
+.dsc-wizard__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+.dsc-btn-forest { background: var(--forest); border-color: var(--forest); color: var(--paper); }
+.dsc-btn-forest:hover { background: var(--forest-ink); border-color: var(--forest-ink); }
+
+/* Active recipe */
+.dsc-recipe-wrap { scroll-margin-top: 16px; }
+.dsc-recipe {
+  padding: 12px 14px;
+  background: var(--paper-2);
+  border-left: 3px solid var(--forest);
+  border-radius: 2px;
+}
+.dsc-recipe__head { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; }
+.dsc-recipe__title { margin: 0; color: var(--ink-2); }
+.dsc-recipe__count { margin: 0; font-size: 14.5px; color: var(--ink); font-weight: 600; }
+.dsc-recipe__btns { margin-left: auto; display: flex; gap: 14px; font-size: 13.5px; }
+.dsc-recipe__list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dsc-recipe__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: #faf6ec;
+  border: 1px solid var(--forest);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.dsc-recipe__pill:hover { background: var(--forest); color: var(--paper); }
+.dsc-recipe__note {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  font-size: 13px;
+  color: var(--ink-2);
+  border: 1px dashed var(--rule-strong);
+  border-radius: 2px;
+}
+.dsc-recipe__empty { margin-top: 6px; }
+
 .dsc-results { min-inline-size: 0; }
-/* With a shortlist, the sticky bar sits at the end of the column: room below
+/* With a shortlist, the sticky bar sits at the end of the results: room below
    the last card or row so it scrolls fully clear. */
 .dsc-results--tray { padding-bottom: 28px; }
+.dsc-results__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 360px);
+  gap: 12px 32px;
+  align-items: start;
+  margin-top: 18px;
+}
+.dsc-results__lead { min-inline-size: 0; }
+
+/* Shortlist invitation (shown while the shortlist is empty) */
+.dsc-invite {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 9px 12px;
+  border: 1px dashed var(--forest);
+  border-radius: 2px;
+  background: #faf6ec;
+  font-size: 14px;
+  color: var(--ink);
+}
+.dsc-invite__mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  background: var(--forest);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 15px;
+}
 
 /* Panels and controls */
 .dsc-panel { border-top: 1px solid var(--rule-strong); padding-top: 12px; }
@@ -181,7 +358,8 @@
 .dsc-alsoask { border-top: 1px solid var(--rule-strong); padding-top: 12px; }
 .dsc-alsoask__item .dsc-hint { margin-left: 24px; }
 .dsc-privacy {
-  margin: 0;
+  margin: 28px 0 0;
+  max-width: 880px;
   padding: 12px 14px;
   background: var(--paper-2);
   border-radius: 2px;
@@ -200,18 +378,19 @@
   padding: 10px 14px;
   background: var(--paper-2);
   border: 1px solid var(--rule-strong);
-  border-top: 2px solid var(--ink);
+  border-top: 2px solid var(--forest);
   border-radius: 2px;
   margin-top: 18px;
   box-shadow: 0 -6px 14px -8px rgba(28, 30, 27, 0.35);
 }
-.dsc-trayhint { margin: -12px 0 18px; }
-.dsc-tray__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dsc-tray__head { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.dsc-tray__head .cd-btn { margin-left: auto; }
 .dsc-tray__title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 20px; }
+.dsc-tray__nudge { margin: 0; font-size: 13.5px; color: var(--ink-2); }
 .dsc-tray__list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* Quick add */
-.dsc-quickadd { margin-bottom: 22px; }
+/* Quick add (beside the results heading) */
+.dsc-quickadd { margin: 0; }
 .dsc-quickadd__list { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--rule); }
 .dsc-quickadd__list li {
   display: flex;
@@ -305,8 +484,13 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.dsc-pin:hover { border-color: var(--ink); }
+.dsc-pin:hover { border-color: var(--forest); color: var(--forest-ink); }
+.dsc-pin--card { padding: 7px 13px; border-color: var(--forest); color: var(--forest-ink); font-weight: 500; }
+.dsc-pin--card:hover { background: var(--paper-2); }
+/* The first card's button while the shortlist is empty: a quiet outline. */
+.dsc-pin--invite { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 4px var(--forest-2); }
 .dsc-pin[aria-pressed="true"] { background: var(--forest); border-color: var(--forest); color: var(--paper); font-weight: 600; }
+.dsc-pin[aria-pressed="true"]:hover { background: var(--forest-ink); border-color: var(--forest-ink); color: var(--paper); }
 .dsc-pin:disabled { color: var(--ink-3); border-color: var(--rule); cursor: not-allowed; }
 
 .dsc-why { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--rule); }
@@ -432,42 +616,179 @@
 .dsc-dontshow ol { margin: 10px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.6; color: var(--ink-2); }
 .dsc-briefing__cds { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--rule-strong); }
 
-/* Narrow screens: one column. The controls fold behind a toggle that comes
-   before the results in the DOM and on screen, so focus order matches what a
-   reader sees and nobody scrolls past 20 cards to reach the filters. */
+/* Briefing order column: position, ↑ ↓, and Make #1. */
+.dsc-order { white-space: nowrap; min-inline-size: 96px; }
+.dsc-order__pos { display: block; font-family: var(--mono); font-size: 15px; color: var(--ink); }
+.dsc-order__btns { display: inline-flex; gap: 4px; margin-top: 4px; }
+.dsc-order__btn {
+  inline-size: 30px;
+  block-size: 30px;
+  padding: 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.dsc-order__btn:hover:not(:disabled) { border-color: var(--forest); color: var(--forest-ink); }
+.dsc-order__btn:disabled { color: var(--ink-3); border-color: var(--rule); border-style: dashed; cursor: default; }
+.dsc-order__top { display: block; margin-top: 6px; font-size: 13px; }
+.dsc-order__anchor {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 1px 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper);
+  background: var(--forest);
+  border-radius: 2px;
+}
+.dsc-briefing__anchor > td,
+.dsc-briefing__anchor > th { background: rgba(63, 91, 58, 0.06); }
+.dsc-anchornote {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-left: 3px solid var(--forest);
+  background: var(--paper-2);
+  font-size: 14px;
+  color: var(--ink);
+}
+
+/* AI Prompt Studio */
+.dsc-ai__teaser { margin: 14px 0 0; max-width: 760px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.dsc-ai {
+  margin: 18px 0 8px;
+  padding: 18px 20px;
+  background: #faf6ec;
+  border: 1px solid var(--rule-strong);
+  border-top: 3px solid var(--forest);
+  border-radius: 2px;
+  scroll-margin-top: 16px;
+}
+.dsc-ai[hidden] { display: none; }
+.dsc-ai__lede { max-width: 760px; font-size: 14px; }
+.dsc-ai__step { margin-top: 18px; }
+.dsc-ai__legend { display: flex; align-items: center; gap: 8px; padding: 0; margin-bottom: 8px; font-family: var(--serif); font-size: 18px; color: var(--ink); }
+.dsc-ai__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  background: var(--forest);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.dsc-ai__styles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.dsc-ai__style { position: relative; display: flex; cursor: pointer; }
+.dsc-ai__style input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.dsc-ai__style-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  inline-size: 100%;
+  padding: 12px 14px;
+  background: var(--paper);
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+}
+.dsc-ai__style-label { font-family: var(--serif); font-size: 16.5px; line-height: 1.2; color: var(--ink); }
+.dsc-ai__style-blurb { font-size: 13px; line-height: 1.45; color: var(--ink-3); }
+.dsc-ai__style:hover .dsc-ai__style-body { border-color: var(--forest); }
+.dsc-ai__style input:checked + .dsc-ai__style-body { border: 2px solid var(--forest); padding: 11px 13px; background: var(--paper-2); }
+.dsc-ai__style input:checked + .dsc-ai__style-body .dsc-ai__style-label { color: var(--forest-ink); font-weight: 600; }
+.dsc-ai__style input:focus-visible + .dsc-ai__style-body { outline: 2px solid var(--forest); outline-offset: 2px; }
+.dsc-ai__topics { margin-top: 8px; }
+.dsc-ai__research { margin: 4px 0 4px 24px; padding: 6px 10px; border-left: 2px solid var(--forest); font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.dsc-ai__copy { display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; margin-top: 18px; }
+.dsc-ai__launch { list-style: none; margin: 0; padding: 0; display: flex; gap: 14px; font-size: 14px; }
+.dsc-ai__preview { margin-top: 14px; border-top: 1px dashed var(--rule-strong); }
+.dsc-ai__preview > summary { cursor: pointer; padding: 10px 0 0; font-size: 14px; color: var(--ink-2); }
+.dsc-ai__pre {
+  margin: 10px 0 0;
+  max-block-size: 360px;
+  overflow: auto;
+  padding: 12px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
+/* All filters (Pro view): a slide-over sheet from the right. */
+.dsc-pro {
+  margin: 0 0 0 auto;
+  padding: 0;
+  inline-size: min(980px, 100vw);
+  max-inline-size: 100vw;
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  border: 0;
+  border-left: 1px solid var(--rule-strong);
+  background: var(--paper);
+  color: var(--ink);
+}
+.dsc-pro::backdrop { background: rgba(28, 30, 27, 0.35); }
+.dsc-pro__sheet { display: flex; flex-direction: column; block-size: 100%; }
+.dsc-pro__head {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--rule-strong);
+  background: var(--paper-2);
+}
+.dsc-pro__title { margin: 0; font-weight: 400; font-size: 24px; }
+.dsc-pro__count { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+.dsc-pro__head .cd-btn { margin-left: auto; }
+.dsc-pro__body { flex: 1; overflow-y: auto; padding: 8px 20px 24px; }
+.dsc-pro__cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
+.dsc-pro__col { display: flex; flex-direction: column; gap: 20px; min-inline-size: 0; }
+
+/* Narrow screens: comfortable tap targets, stacked hero and results top. */
 @media (max-width: 900px) {
-  .dsc-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .dsc-controls__toggle {
-    display: flex;
-    inline-size: 100%;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-block-size: 44px;
-    padding: 10px 14px;
-    font: inherit;
-    font-size: 15px;
-    color: var(--ink);
-    background: #faf6ec;
-    border: 1px solid var(--rule-strong);
-    border-radius: 2px;
-    cursor: pointer;
-  }
-  /* The +/− marker is decorative: empty alt text keeps it out of the
-     button's name, since aria-expanded already says open or closed. */
-  .dsc-controls__toggle::after { content: "+" / ""; font-family: var(--mono); font-size: 18px; color: var(--ink-2); }
-  .dsc-controls__toggle[aria-expanded="true"]::after { content: "−" / ""; }
-  .dsc-controls__count { margin-left: auto; font-size: 12.5px; color: var(--ink-3); }
-  .dsc-controls__body { margin-top: 14px; }
-  .dsc-controls__body[data-open="false"] { display: none; }
-  /* Comfortable tap targets. */
+  .dsc-hero { grid-template-columns: minmax(0, 1fr); }
+  .dsc-results__top { grid-template-columns: minmax(0, 1fr); }
+  .dsc-pro__cols { grid-template-columns: minmax(0, 1fr); }
   .dsc-seg__opt span { display: inline-flex; align-items: center; min-block-size: 40px; padding: 0 13px; }
   .dsc-pill,
-  .dsc-pin { min-block-size: 40px; padding-inline: 12px; }
+  .dsc-pin,
+  .dsc-recipe__pill { min-block-size: 40px; padding-inline: 12px; }
   .dsc-check { min-block-size: 32px; align-items: center; }
   .dsc-check input { margin-top: 0; }
+  .dsc-rows .dsc-legend { float: none; inline-size: auto; margin-bottom: 6px; }
+  .dsc-rows .dsc-seg { float: none; }
+  .dsc-recipe__btns { margin-left: 0; }
 }
 @media (max-width: 560px) {
+  /* Phones: the journey keeps its three titles, and the goals become one
+     swipeable row (scrolling inside the list, never the page), so the first
+     results are a short scroll away. */
+  .dsc-journey__text span { display: none; }
+  .dsc-journey__step { padding: 7px 0; align-items: center; }
+  .dsc-starters__list {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 78%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    padding-bottom: 6px;
+  }
+  .dsc-starters__list > li { scroll-snap-align: start; }
+  .dsc-wizard { padding: 12px; }
+  .dsc-wizard__headbtns .cd-btn { flex: 1 1 auto; justify-content: center; }
+  .dsc-tray__head .cd-btn { margin-left: 0; inline-size: 100%; justify-content: center; }
   .dsc-card__top { grid-template-columns: 30px minmax(0, 1fr); }
   .dsc-card__admit { grid-column: 2; align-items: flex-start; text-align: left; }
   .dsc-card__top .dsc-pin { grid-column: 2; justify-self: start; }
@@ -488,7 +809,15 @@
   .dsc-sharenote,
   .dsc-notes,
   .dsc-remove,
-  .dsc-studio .dsc-controls,
+  .dsc-order__btns,
+  .dsc-order__top,
+  .dsc-anchornote,
+  .dsc-ai,
+  .dsc-ai__teaser,
+  .dsc-wizard-wrap,
+  .dsc-recipe__btns,
+  .dsc-invite,
+  .dsc-pro,
   .dsc-tray,
   .dsc-quickadd,
   .dsc-scrollcue,
@@ -532,3 +861,38 @@
   .dsc-briefing { page: briefing; }
 }
 .dsc-deeplink-msg { display: none; }
+
+/* "Gears turning": a short highlight when a goal or the guided setup changes
+   the list, the new cards fade in, the drawer slides, the shortlist bar rises,
+   and the first + Add to shortlist pulses twice. All of it only when the
+   reader has not asked for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes dsc-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(63, 91, 58, 0.45); background-color: rgba(63, 91, 58, 0.12); }
+    100% { box-shadow: 0 0 0 10px rgba(63, 91, 58, 0); background-color: transparent; }
+  }
+  @keyframes dsc-fade-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes dsc-rise {
+    from { transform: translateY(100%); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes dsc-slide {
+    from { transform: translateX(40px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes dsc-invite {
+    0%, 100% { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 4px var(--forest-2); }
+    50% { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 7px rgba(90, 122, 82, 0.35); }
+  }
+  .dsc-recipe[data-pulse]:not([data-pulse="0"]) { animation: dsc-pulse 300ms ease-out; }
+  .dsc-recipe__count { animation: dsc-fade-in 300ms ease-out; }
+  .dsc-results__head[data-pulse="true"] { animation: dsc-pulse 300ms ease-out; }
+  .dsc-cards > li { animation: dsc-fade-in 280ms ease-out both; }
+  .dsc-tray { animation: dsc-rise 260ms ease-out; }
+  .dsc-pro[open] .dsc-pro__sheet { animation: dsc-slide 220ms ease-out; }
+  .dsc-pin--invite { animation: dsc-invite 1.2s ease-in-out 600ms 2; }
+  .dsc-reveal { animation: dsc-fade-in 220ms ease-out; }
+}

@@ -16,6 +16,8 @@ const { DiscoveryStudio } = await import("./DiscoveryStudio");
 const { ResultCard } = await import("./ResultCard");
 const { ResultsTable } = await import("./ResultsTable");
 const { ShortlistBriefing } = await import("./ShortlistBriefing");
+const { FilterPanel } = await import("./FilterPanel");
+const { PriorityPanel } = await import("./PriorityPanel");
 
 const CONCEPTS: MajorConcept[] = [
   { id: "nursing", label: "Nursing (BSN)", cips: [], prefixes: [] },
@@ -45,22 +47,71 @@ describe("/browse Discovery studio (server render)", () => {
     expect(html).not.toMatch(/aria-pressed="true"[^>]*class="dsc-starter"|class="dsc-starter"[^>]*aria-pressed="true"/);
   });
 
-  it("uses native fieldset/legend radios for Off/Nice/High and keeps the group note", () => {
-    expect(html).toMatch(/<fieldset[^>]*class="dsc-fieldset"/);
-    expect(html).toMatch(/<legend class="dsc-legend">Overall graduation rate<\/legend>/);
-    expect(html).toMatch(/type="radio"[^>]*value="high"/);
+  it("is one full-width column: a journey strip, goals, guided setup and results, with no sidebar", () => {
+    expect(html).not.toMatch(/dsc-layout|dsc-controls/);
+    expect(html).toMatch(/<ol class="dsc-journey" aria-label="How it works">/);
+    expect(html.match(/class="dsc-journey__step"/g)).toHaveLength(3);
+    expect(html).toContain('id="dsc-wizard-heading"');
+    expect(html).toContain("All filters (Pro view)");
+    expect(html).toContain('id="dsc-recipe-heading"');
+    // The drawer is mounted only while open.
+    expect(html).not.toContain('class="dsc-pro"');
+  });
+
+  it("opens the guided setup on step 1 with the major, communities and AI topics together", () => {
+    expect(html).toMatch(/aria-current="step"[^>]*>.*Major &amp; community/);
+    expect(html).toContain("Search majors");
     expect(html).toContain(
       "Federal records report groups separately, not combined, and do not track religious or LGBTQ+ identity.",
     );
+    expect(html).toContain("Outside topics for your AI research");
+    expect(html).toContain("Jewish campus life");
+    // Group weights appear only once a group is picked: never a disabled orphan.
+    expect(html).not.toContain("Graduation rate for these groups");
+    expect(html).not.toMatch(/<fieldset[^>]*disabled/);
+  });
+});
+
+describe("Pro drawer panels", () => {
+  const filtersHtml = renderToStaticMarkup(
+    <FilterPanel
+      filters={{ ...DEFAULT_FILTERS, majors: ["nursing"] }}
+      onChange={() => {}}
+      selectivity="balanced"
+      onSelectivity={() => {}}
+      excludeSpecialty
+      onExcludeSpecialty={() => {}}
+      concepts={CONCEPTS}
+      extendedStatus="idle"
+      majorDepth="off"
+      onMajorDepth={() => {}}
+    />,
+  );
+  const prioritiesHtml = renderToStaticMarkup(<PriorityPanel weights={DEFAULT_WEIGHTS} askForGroups={false} onChange={() => {}} />);
+
+  it("uses native fieldset/legend radios for Off/Nice/High", () => {
+    expect(prioritiesHtml).toMatch(/<fieldset[^>]*class="dsc-fieldset"/);
+    expect(prioritiesHtml).toMatch(/<legend class="dsc-legend">Overall graduation rate<\/legend>/);
+    expect(prioritiesHtml).toMatch(/type="radio"[^>]*value="high"/);
+    expect(prioritiesHtml).not.toMatch(/Major depth/);
   });
 
-  it("separates filters from priorities and defaults the universe toggle on", () => {
-    expect(html).toContain("They never change the order.");
-    expect(html).toMatch(/<input type="checkbox" checked=""\/><span>Exclude specialty, online-only &amp; tiny/);
-    expect(html).toContain("Small city or town");
-    expect(html).not.toMatch(/\(Census\)|\(NCES\)/);
-    expect(html).toContain("Also ask your AI or check on campus (not in federal data)");
+  it("puts Major depth right under the chosen major, and defaults the universe toggle on", () => {
+    const major = filtersHtml.indexOf("Intended major");
+    const depth = filtersHtml.indexOf("Major depth: many degrees in my major");
+    expect(major).toBeGreaterThan(0);
+    expect(depth).toBeGreaterThan(major);
+    expect(depth).toBeLessThan(filtersHtml.indexOf("Very selective schools"));
+    expect(filtersHtml).toContain("They never change the order.");
+    expect(filtersHtml).toMatch(/<input type="checkbox" checked=""\/><span>Exclude specialty, online-only &amp; tiny/);
+    expect(filtersHtml).toContain("Small city or town");
+    expect(filtersHtml).not.toMatch(/\(Census\)|\(NCES\)/);
   });
+
+});
+
+describe("/browse Discovery studio (server render), results", () => {
+  const html = studioHtml();
 
   it("has a single polite live summary, a privacy note, and no lowest-acceptance default", () => {
     expect(html.match(/class="dsc-summary nums" aria-live="polite"/g)).toHaveLength(1);
@@ -103,9 +154,11 @@ describe("result card", () => {
     expect(html).not.toMatch(/759|76\.0|75\.9/);
   });
 
-  it("links the school page and exposes a pin toggle", () => {
+  it("links the school page and offers + Add to shortlist, naming the school for screen readers", () => {
     expect(html).toContain('href="/schools/school-42"');
-    expect(html).toMatch(/<button type="button" class="dsc-pin" aria-pressed="false">/);
+    expect(html).toMatch(/<button type="button" class="dsc-pin dsc-pin--card" aria-pressed="false">/);
+    expect(html).toContain('<span aria-hidden="true">+ </span>Add to shortlist<span class="sr-only">: Example College</span>');
+    expect(html).not.toMatch(/>Pin</);
   });
 
   it("keeps faculty share inside the ordering drawer only", () => {
@@ -172,19 +225,46 @@ describe("shortlist briefing", () => {
     />,
   );
 
-  it("renders the four actions, the back link and the local notes box", () => {
-    for (const label of ["Print or save PDF", "Download CSV", "Copy data + prompt for your AI", "Copy shareable link", "← Back to Discovery"]) {
+  it("renders the actions, the back link and the AI Prompt Studio (closed) with its local notes box", () => {
+    for (const label of ["Build custom AI prompt", "Print or save PDF", "Download CSV", "Copy shareable link", "← Back to Discovery"]) {
       expect(html).toContain(label);
     }
+    expect(html).not.toContain("Copy data + prompt for your AI");
+    expect(html).toMatch(/aria-expanded="false" aria-controls="[^"]+">Build custom AI prompt/);
+    expect(html).toMatch(/<section id="[^"]+" class="dsc-ai"[^>]*hidden=""/);
     expect(html).toContain("Personal notes for your AI (never sent to Quadfile)");
     expect(html).toMatch(/<textarea/);
   });
 
-  it("shows raw figures with small-group wording, in as-entered order, with no score", () => {
+  it("offers four output styles with the visual deck checked, three research topics, a preview and launchers", () => {
+    expect(html.match(/class="dsc-ai__style"/g)).toHaveLength(4);
+    expect(html).toMatch(/value="deck" checked=""|checked="" value="deck"|value="deck"[^>]*checked/);
+    for (const t of ["Jewish campus life", "LGBTQ+ campus life", "Campus vibe &amp; student experience"]) expect(html).toContain(t);
+    expect(html).toContain("Preview prompt before copying");
+    expect(html).toContain("Copy personalized prompt &amp; data");
+    for (const href of ["https://claude.ai/new", "https://chatgpt.com/", "https://gemini.google.com/app"]) {
+      expect(html).toContain(`<a href="${href}" target="_blank" rel="noopener noreferrer">`);
+    }
+    expect(html).toContain("(opens in new tab)");
+  });
+
+  it("orders rows with ↑ ↓ and Make #1, and names #1 as the comparison anchor", () => {
+    expect(html).toContain('aria-label="Move Small College up" disabled=""');
+    expect(html).toContain('aria-label="Move No Page College down" disabled=""');
+    expect(html).toContain("Make #1<span class=\"sr-only\"> for side-by-side comparison: No Page College</span>");
+    // Row 1 is the anchor and has no Make #1.
+    expect(html).not.toContain("side-by-side comparison: Small College");
+    expect(html).toMatch(/data-testid="dsc-anchor-note">Charts and headlines below compare every school against <strong>#1 \(Small College\)<\/strong>/);
+  });
+
+  it("shows raw figures with small-group wording, in shortlist order, with no score", () => {
     expect(html).toContain("88% of 43 students; small group");
     expect(html.indexOf("Small College")).toBeLessThan(html.indexOf("No Page College"));
-    // The Compare dossier below has its own SAT score columns; the briefing table itself carries no score.
-    const briefing = html.slice(0, html.indexOf('class="dsc-briefing__cds"'));
+    // The Compare dossier below has its own SAT score columns, and the prompt
+    // preview forbids scores by name; the briefing table itself carries no score.
+    const start = html.indexOf('aria-labelledby="dsc-brief-fed"');
+    const briefing = html.slice(start, html.indexOf('class="dsc-briefing__cds"'));
+    expect(start).toBeGreaterThan(0);
     expect(briefing).not.toMatch(/\bscore\b|percentile/i);
     expect(html).toContain("What the numbers don’t show");
     expect(html).toContain("Questions for a campus visit");

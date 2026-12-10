@@ -1,17 +1,46 @@
-// PRD 049: "Copy verified data + prompt" packet for Claude / ChatGPT / Gemini.
+// PRD 049: the AI Prompt Studio packet for Claude / ChatGPT / Gemini.
 // Built entirely in the browser; nothing here is sent to Quadfile. Keeps the
 // structure validated 12/12 in PRD 047 Step 0: hard rules first, an optional
-// clearly-unverified family note, definitions, one TSV table in as-entered
-// order, the requested task, provenance. Topics the family did not raise are
-// never named (no pink elephants); outside-context rules appear only for the
-// checklist items they ticked.
+// clearly-unverified family note, definitions, one TSV table in shortlist
+// order, the requested task, provenance. The family picks an output style
+// (visual deck by default); every style keeps the same rules. Topics the
+// family did not raise are never named (no pink elephants); research
+// directives appear only for the checklist items they ticked, and they tell
+// the assistant to do that research now rather than hand back a link.
 
 import { medicalShareLabel } from "./discovery-csv";
-import type { DiscoverySchool, GapStatus, Subgroup } from "./discovery-types";
+import type { DiscoverySchool, GapStatus, NetPriceBracket, Subgroup } from "./discovery-types";
 import { SUBGROUPS } from "./discovery-types";
 import { formatAdmitRate, windowNote } from "./discovery-ranker";
+import { SITE_ORIGIN } from "./site";
 
 export type ChecklistItem = "jewish_life" | "lgbtq_life" | "campus_vibe";
+
+export type PromptStyle = "deck" | "memo" | "interview" | "expand";
+
+/** The four output styles, in the order the studio offers them (deck first, the default). */
+export const PROMPT_STYLES: readonly { id: PromptStyle; label: string; blurb: string }[] = [
+  {
+    id: "deck",
+    label: "Visual decision deck & charts",
+    blurb: "A five-view visual briefing with real charts, trade-off maps and next steps.",
+  },
+  {
+    id: "memo",
+    label: "Deep-dive comparison memo",
+    blurb: "A written briefing with comparison tables, outliers and honest trade-offs.",
+  },
+  {
+    id: "interview",
+    label: "Interview me first",
+    blurb: "The assistant asks 5–7 questions about the student, then tailors the deck to the answers.",
+  },
+  {
+    id: "expand",
+    label: "Expand & stress-test my list",
+    blurb: "Finds blind spots in the list and suggests 5–8 more colleges to look at.",
+  },
+];
 
 export interface PromptOptions {
   /** Community groups the family selected; adds their outcome columns. */
@@ -19,6 +48,10 @@ export interface PromptOptions {
   /** Optional free text, appended only to the clipboard copy. */
   familyNote?: string;
   checklist?: readonly ChecklistItem[];
+  /** What the family wants back. Defaults to the visual deck. */
+  style?: PromptStyle;
+  /** The family's income range, so charts use that net price column. */
+  incomeBracket?: NetPriceBracket;
 }
 
 export const GROUP_LABEL: Record<Subgroup, string> = {
@@ -38,13 +71,29 @@ const GAP_NOTE: Record<GapStatus, string> = {
   extreme_majority: "group is 75%+ of the class: gap withheld",
 };
 
+/** The section title each outside topic's findings go under. */
+export const RESEARCH_LABEL: Record<ChecklistItem, string> = {
+  jewish_life: "Outside research (Hillel / web: verify directly)",
+  lgbtq_life: "Outside research (Campus Pride / web: verify directly)",
+  campus_vibe: "Outside research (web: verify directly)",
+};
+
+const GENERAL_KNOWLEDGE_LABEL = "General knowledge (unverified: confirm directly)";
+
 const CHECKLIST_RULES: Record<ChecklistItem, string> = {
-  jewish_life:
-    "Jewish campus life: federal and Common Data Set records do not measure student religion (a school's religious affiliation is not its students' religion). Point the family to the Hillel International College Guide (https://www.hillel.org/college-guide/) and each campus Hillel or Chabad page, and never attribute those figures to Quadfile.",
-  lgbtq_life:
-    "LGBTQ+ campus life: federal and Common Data Set records do not measure it. Point the family to the Campus Pride Index (https://www.campusprideindex.org/) and campus resource centers, and never attribute those ratings to Quadfile.",
-  campus_vibe:
-    "Campus feel and student happiness: no federal or Common Data Set measure exists. Suggest visits, student newspapers and conversations with current students, and keep any impressions out of the verified table.",
+  jewish_life: `**Jewish campus life.** Federal and Common Data Set records do not measure student religion (a school's religious affiliation is not its students' religion), so this comes from outside research. DO THE RESEARCH NOW: do not just hand the family a link. If you have web search or browsing, look up EVERY school in the table on the Hillel International College Guide (https://www.hillel.org/college-guide/): estimated Jewish undergraduate count and share, kosher dining, Shabbat and High Holiday accommodation, and whether Hillel and Chabad are active on campus. Add the Brandeis Cohen Center for Modern Jewish Studies (https://www.brandeis.edu/cmjs/) where it has relevant findings. Put the school-by-school findings in a dedicated table or slide titled **${RESEARCH_LABEL.jewish_life}**, with the source and date for each figure. Never attribute these outside figures to Quadfile.`,
+  lgbtq_life: `**LGBTQ+ campus life.** Federal and Common Data Set records do not measure it, so this comes from outside research. DO THE RESEARCH NOW: do not just hand the family a link. Look up EVERY school in the table on the Campus Pride Index (https://www.campusprideindex.org/): its star rating, housing and health-care policies, and whether there is an active LGBTQ+ student center. Summarize school by school in a section titled **${RESEARCH_LABEL.lgbtq_life}**, with the source for each finding. Never attribute these outside figures to Quadfile.`,
+  campus_vibe: `**Campus vibe and student experience.** No federal or Common Data Set measure exists, so this comes from outside research. DO THE RESEARCH NOW: look up student journalism, housing culture, first-year community life, and reporting on retention and student satisfaction for each school. Synthesize clear contrasts (social scene, academic pressure, how residential it feels) in a section titled **${RESEARCH_LABEL.campus_vibe}**, citing what you read. Never invent a numeric happiness score, and never attribute these impressions to Quadfile.`,
+};
+
+const NO_SEARCH_FALLBACK = `Only if you have no web search tool in this chat: say so in one sentence, still give your school-by-school observations under **${GENERAL_KNOWLEDGE_LABEL}**, and include the direct URLs the family can use to confirm each one. Do not ask the family whether to start the research; start it.`;
+
+const BRACKET_COLUMN: Record<NetPriceBracket, string> = {
+  avg: "net_price_avg",
+  "0_48k": "net_price_0_48k",
+  "48_75k": "net_price_48_75k",
+  "75_110k": "net_price_75_110k",
+  "110k_plus": "net_price_110k_plus",
 };
 
 const MAX_NOTE_CHARS = 2000;
@@ -102,6 +151,69 @@ function familyNoteBlock(note: string): string {
   ].join("\n");
 }
 
+interface TaskContext {
+  priceCol: string;
+  groups: readonly Subgroup[];
+  checklist: readonly ChecklistItem[];
+  anchor: string;
+}
+
+/** The five views of the visual deck; the interview style ends with the same deck. */
+function deckViews(c: TaskContext): string[] {
+  const groupCols = c.groups.length ? ` and the community columns (${c.groups.map((g) => `${g}_6yr_pct`).join(", ")})` : "";
+  const third = c.checklist.length
+    ? `3. **Community, campus and outside research.** ${c.groups.length ? "What the community columns show for each school, then the" : "The"} school-by-school findings from the outside research above, in a table under its own **Outside research** title, kept visibly apart from the verified figures.`
+    : `3. **Community and campus.** ${c.groups.length ? "What the community columns show for each school, flagging small groups as rule 2 requires, plus" : "What the table shows about each campus, plus"} anything the family note raises (as **Outside research**, never as Quadfile data).`;
+  return [
+    "1. **Shortlist snapshot and standouts.** One line per school in the family's order. Group schools by published admit-rate range (rule 3), never by chances, and call out surprising value or outcome standouts, citing the cells.",
+    `2. **Charts and trade-off maps.** At least two charts drawn only from the table: (a) a scatter or quadrant chart of \`${c.priceCol}\` against \`overall_6yr_pct\`, every school labeled; (b) a bar chart or matrix comparing median debt, 10-year earnings${groupCols}. Title each chart with its source ("Quadfile verified table").`,
+    third,
+    `4. **Head-to-head trade-offs and tough questions.** For each school, its pros and trade-offs against #1 (${c.anchor}), then the campus-visit questions from rule 6.`,
+    "5. **Recommended next steps.** Which figures to check on each school's Net Price Calculator, and which 3 or 4 schools to visit first and why, based on the table and the family note.",
+  ];
+}
+
+const DECK_FORMAT =
+  "Make it visual, not a wall of text. If you can create artifacts, canvases or HTML (for example a Claude artifact or ChatGPT canvas), build one self-contained interactive HTML or React page with real SVG charts and a calm, print-friendly look. Otherwise present it slide by slide, drawing each chart as a compact table or text chart. Use these five views:";
+
+function whatToMake(style: PromptStyle, c: TaskContext): string[] {
+  const research = c.checklist.length ? " Include the outside research above, under its own titles." : "";
+  switch (style) {
+    case "deck":
+      return ["## What to make: a visual decision deck", DECK_FORMAT, ...deckViews(c), research.trim()].filter(Boolean);
+    case "memo":
+      return [
+        "## What to make: a deep-dive comparison memo",
+        "An executive briefing for the parent and student in Markdown, in the family's order or grouped as rule 3 allows:",
+        "1. A one-paragraph bottom line: the main trade-offs across the list, citing cells.",
+        "2. Comparison tables (cost, graduation, debt and earnings, and any community columns), copied from the verified table without changes.",
+        "3. Outliers worth a second look, each tied to a cell, flagging every `TOO_FEW` and `SMALL_30_89` cell as the rules require.",
+        `4. Honest trade-offs for each school against #1 (${c.anchor}).${research}`,
+        "5. The campus-visit questions from rule 6.",
+      ];
+    case "interview":
+      return [
+        "## What to make: interview the family first, then a visual deck",
+        "Before recommending anything, ask the student and family 5 to 7 short questions in one message, shaped by what the table and the family note already show: how the student learns best, the social scene they want, distance from home and region, a yearly budget ceiling, how settled the intended major is, and any deal-breakers. Then stop and wait for the answers." +
+          (c.checklist.length ? " Do the outside research above while you wait or right after; do not ask permission for it." : ""),
+        "After they answer, use their answers and the verified table to decide which schools deserve the most attention (in words, never a score), and build the visual deck below.",
+        DECK_FORMAT,
+        ...deckViews(c),
+      ];
+    case "expand":
+      return [
+        "## What to make: stress-test and expand the list",
+        "1. Diagnose blind spots in the current list, citing cells: the admit-rate mix (rule 3 ranges, never reach or safety), cost exposure at the family's income (`" +
+          c.priceCol +
+          "`), geography, and kinds of school that are missing (for example public flagships, liberal arts colleges, HBCUs or Hispanic-Serving Institutions).",
+        "2. Recommend 5 to 8 additional colleges to consider, each with one line on why it fits the family's priorities and the family note.",
+        `3. If Quadfile's MCP server (${SITE_ORIGIN}/api/mcp) or its public API is connected in this chat, use it to look up each suggestion's figures and cite them as Quadfile. Otherwise put every figure for a suggested school under **${GENERAL_KNOWLEDGE_LABEL}**. Never add suggested schools to the verified table.`,
+        `4. A revised list in a suggested order of attention (in words, never a score), with #1 (${c.anchor}) as the reference point.${research}`,
+        "5. The campus-visit questions from rule 6.",
+      ];
+  }
+}
+
 export function buildPromptPacket(schools: readonly DiscoverySchool[], options: PromptOptions): string {
   const groups = SUBGROUPS.filter((g) => options.groups.includes(g));
   const raceSelected = groups.some((g) => g !== "pell" && g !== "intl");
@@ -157,16 +269,20 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
     ].join("\t"),
   );
 
+  const style = options.style ?? "deck";
+  const anchor = schools[0]?.name ?? "the first school";
+  const priceCol = BRACKET_COLUMN[options.incomeBracket ?? "avg"];
+
   const sections = [
     "# Verified college data packet and briefing request",
     "",
-    `You are helping a student and their family compare a ${n}-school shortlist using federal records and school-published Common Data Set figures assembled by Quadfile.`,
+    `You are helping a student and their family compare a ${n}-school shortlist using federal records and school-published Common Data Set figures assembled by Quadfile. School #1 (${tsv(anchor)}) is the family's anchor school: frame head-to-head comparisons against it.`,
     "",
     "## Rules (follow every one)",
     "1. Do not alter, re-round or replace any number in the table. Reproduce percentages, counts, gaps and dollar figures exactly as printed.",
-    "2. Respect every suppressed cell. `TOO_FEW` or `—` means too few students entered to report reliably, or the figure was not published: say so, and never fill it in from memory or elsewhere. For a row marked `SMALL_30_89`, say it is a small group where a few students either way moves the rate several points. Do not invent confidence intervals, ranges or probabilities.",
-    "3. Do not create any composite score, ranking or grade. Keep schools in the order given (#1 onward) or group them only by type of institution.",
-    "4. Keep Quadfile's verified data separate from anything else. The table holds everything Quadfile verified. Put any other knowledge in a section titled **Outside context (not from Quadfile: verify directly)**, and never attribute it to Quadfile.",
+    "2. Respect every suppressed cell. `TOO_FEW` or `—` means too few students entered to report reliably, or the figure was not published: say so, and never fill it in from memory or elsewhere. For a row marked `SMALL_30_89`, say it is a small group where a few students either way moves the rate several points. Do not invent confidence intervals, ranges or probabilities. In charts, leave a suppressed point out and label it \"not reported\"; never plot it as zero or as an estimate.",
+    "3. Do not create any composite score, ranking or grade. Keep schools in the order given (#1 onward), or group them by type of institution or by published admit-rate range (for example under 15%, 15–50%, over 50%).",
+    "4. Keep Quadfile's verified data separate from anything else. The table holds everything Quadfile verified. Put any other knowledge under a heading that starts **Outside research** or **General knowledge**, as the sections below name them, and never attribute it to Quadfile.",
     "5. Make no admission predictions. Never estimate one applicant's chances and never label schools reach, target, likely or safety. Every graduation rate describes students who entered as first-time, full-time freshmen in fall 2016 through 2018.",
     "6. End with 4 to 6 campus-visit questions, each tied to a specific school and a specific cell or note in the table.",
   ];
@@ -174,8 +290,9 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
   if (checklist.length) {
     sections.push(
       "",
-      "## Topics the family wants covered outside the data",
+      "## Outside research the family asked for (do this now, without waiting to be asked again)",
       ...checklist.map((c) => `- ${CHECKLIST_RULES[c]}`),
+      `- ${NO_SEARCH_FALLBACK}`,
     );
   }
   sections.push(
@@ -193,20 +310,16 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
               : ""),
         ]
       : []),
-    "- **Net price:** average yearly cost after grants for students receiving federal aid, by family income (College Scorecard). Median debt and 10-year earnings are College Scorecard medians.",
+    "- **Net price:** average yearly cost after grants for students receiving federal aid, by family income (College Scorecard). A negative figure such as `-$1,336` means average grants exceeded the listed cost for that income group; reproduce it as printed. Median debt and 10-year earnings are College Scorecard medians.",
     "- **Medical school faculty share:** at universities with a medical school, the federal faculty counts include medical faculty; this column gives their share. `0% (separate medical campus)` means the medical school reports separately.",
     "",
-    `## Verified shortlist table (TSV, ${n} schools, order as entered)`,
+    `## Verified shortlist table (TSV, ${n} schools, the family's order)`,
     "```tsv",
     header.join("\t"),
     ...rows,
     "```",
     "",
-    "## What to write",
-    "A structured comparison briefing in Markdown, keeping the order above or grouping by type of institution:",
-    "1. Summarize the main tradeoffs across these schools using only the table, flagging every `TOO_FEW` and `SMALL_30_89` cell as the rules require.",
-    "2. Add the **Outside context (not from Quadfile: verify directly)** section only for topics the family raised.",
-    "3. Finish with the campus-visit questions from rule 6.",
+    ...whatToMake(style, { priceCol, groups, checklist, anchor: tsv(anchor) }),
     "",
     "## Sources",
     "- Federal: NCES IPEDS (graduation rates GR2022–GR2024 and GR_PELL_SSL, fall 2024 enrollment, 2023–24 aid, faculty and staff) and the U.S. College Scorecard (net price, debt, earnings).",

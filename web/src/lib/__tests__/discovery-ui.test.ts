@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_WEIGHTS, DEFAULT_FILTERS, rankSchools } from "../discovery-ranker";
 import {
   MAX_PINS,
+  activeRecipe,
+  moveKey,
   STARTER_PRESETS,
   activePriorityCount,
   admitBandFromInputs,
@@ -464,5 +466,57 @@ describe("deep-link slugs", () => {
       "georgia-tech",
       "aims",
     ]);
+  });
+});
+
+describe("moveKey (briefing reorder)", () => {
+  const pins = ["a", "unitid:9", "b", "c", "d"];
+  const visible = ["a", "b", "c", "d"]; // unitid:9 has no row
+
+  it("moves up and down past rows on screen, skipping keys without a row", () => {
+    expect(moveKey(pins, visible, "b", "up")).toEqual(["b", "a", "unitid:9", "c", "d"]);
+    expect(moveKey(pins, visible, "a", "down")).toEqual(["unitid:9", "b", "a", "c", "d"]);
+    expect(moveKey(pins, visible, "c", "down")).toEqual(["a", "unitid:9", "b", "d", "c"]);
+  });
+
+  it("makes a school #1 in the whole list and is a no-op at the edges", () => {
+    expect(moveKey(pins, visible, "c", "top")).toEqual(["c", "a", "unitid:9", "b", "d"]);
+    expect(moveKey(pins, visible, "a", "up")).toEqual(pins);
+    expect(moveKey(pins, visible, "d", "down")).toEqual(pins);
+    expect(moveKey(pins, visible, "a", "top")).toEqual(pins);
+    expect(moveKey(pins, visible, "zzz", "top")).toEqual(pins);
+  });
+});
+
+describe("activeRecipe (removable pills)", () => {
+  const concepts = [{ id: "nursing", label: "Nursing (BSN)" }];
+
+  it("lists a preset's filters and priorities in plain words, with major depth beside the major", () => {
+    const s = presetById("affordable_nursing").settings();
+    s.weights.majorDepth = "nice";
+    const labels = activeRecipe(s, concepts).map((r) => r.label);
+    expect(labels.slice(0, 2)).toEqual(["Nursing (BSN)", "Major depth: Nice"]);
+    expect(labels).toContain("Lower net price ($0–48k): High");
+    expect(labels).toContain("Overall graduation: High");
+    expect(labels).toContain("Lower debt: Nice");
+    expect(labels.join(" ")).not.toMatch(/Balanced/);
+  });
+
+  it("is empty for a blank start and hides group weights until a group is picked", () => {
+    expect(activeRecipe(blankSettings(), concepts)).toEqual([]);
+    const s = presetById("outcomes_for_me").settings();
+    expect(activeRecipe(s, concepts).map((r) => r.id)).toEqual(["w:overallGrad"]);
+    s.weights.groups = ["pell"];
+    expect(activeRecipe(s, concepts).map((r) => r.id)).toEqual(["g:pell", "w:outcomes", "w:community", "w:overallGrad"]);
+  });
+
+  it("removing a pill switches off exactly that item", () => {
+    const s = presetById("grants_residential").settings();
+    for (const item of activeRecipe(s, concepts)) {
+      const next = item.remove(s);
+      const ids = activeRecipe(next, concepts).map((r) => r.id);
+      expect(ids, item.id).not.toContain(item.id);
+      expect(ids.length, item.id).toBe(activeRecipe(s, concepts).length - 1);
+    }
   });
 });

@@ -16,6 +16,7 @@ import {
   MAX_PINS,
   SHOW_MORE_STEPS,
   activePriorityCount,
+  activeRecipe,
   admitBucket,
   blankSettings,
   briefingPath,
@@ -24,20 +25,26 @@ import {
   isDefaultSort,
   isSlugKey,
   majorCaveats,
+  moveKey,
   presetById,
   resultsSummary,
   shortlistKey,
   togglePin,
   visibleRows,
+  type MoveAction,
   type PresetId,
   type StudioSettings,
   type TableSortKey,
 } from "@/lib/discovery-ui";
-import type { ConceptInfo, DiscoveryFilters, DiscoverySchool } from "@/lib/discovery-types";
+import type { ConceptInfo, DiscoverySchool } from "@/lib/discovery-types";
+import { RESEARCH_TOPICS } from "./AiPromptStudio";
 import { AlsoAskPanel } from "./AlsoAskPanel";
 import { FilterPanel } from "./FilterPanel";
+import { GuidedWizard } from "./GuidedWizard";
 import { PriorityPanel } from "./PriorityPanel";
+import { ProDrawer } from "./ProDrawer";
 import { QuickAdd } from "./QuickAdd";
+import { RecipeBar, type RecipePill } from "./RecipeBar";
 import { ResultCard } from "./ResultCard";
 import { DEFAULT_SORT_DIR, ResultsTable, type SortDir } from "./ResultsTable";
 import { ShortlistBriefing, type BriefingEntry } from "./ShortlistBriefing";
@@ -55,22 +62,13 @@ export interface DiscoveryStudioProps {
 
 type Mode = "discover" | "briefing";
 
-/** How many filters narrow the list (for the mobile controls toggle). */
-function activeFilterCount(f: DiscoveryFilters, selectivityChanged: boolean): number {
-  return (
-    f.majors.length +
-    f.missions.length +
-    f.locales.length +
-    f.sizes.length +
-    f.controls.length +
-    f.regions.length +
-    (f.admitBand ? 1 : 0) +
-    (f.requireCdsMerit ? 1 : 0) +
-    (f.requireCdsIntlAid ? 1 : 0) +
-    (f.requireSmallClasses ? 1 : 0) +
-    (selectivityChanged ? 1 : 0)
-  );
-}
+const JOURNEY = [
+  { title: "Pick a goal or answer 3 quick questions", body: "Your choices reorder every four-year college right away." },
+  { title: "Add 3–10 favorites to your shortlist", body: "Use + Add to shortlist on any college you like." },
+  { title: "Export a briefing or a custom AI deck", body: "A printable side-by-side briefing and a prompt for your own AI." },
+];
+
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** Only the group picks differ: the one manual edit that keeps "students like me" selected. */
 function onlyGroupsChanged(a: StudioSettings, b: StudioSettings): boolean {
@@ -109,7 +107,16 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
   const [notes, setNotes] = useState("");
   const [pinNotice, setPinNotice] = useState("");
   const [coreWanted, setCoreWanted] = useState(false);
-  const [controlsOpen, setControlsOpen] = useState(false);
+  // Guided setup starts open (it is the default way in) and folds away once a
+  // starter goal is applied or the family clicks Done. Phones start folded.
+  const [wizardOpen, setWizardOpen] = useState(true);
+  const [wizardStep, setWizardStep] = useState(0);
+  const [proOpen, setProOpen] = useState(false);
+  // Bumped by a starter goal or guided Done: replays the results highlight.
+  const [pulse, setPulse] = useState(0);
+  const proButtonRef = useRef<HTMLButtonElement>(null);
+  const wizardRef = useRef<HTMLDivElement>(null);
+  const recipeRef = useRef<HTMLDivElement>(null);
   // Set by "I already have a list" and by removing the last pinned school:
   // focus the quick-add box once it exists and is enabled.
   const [focusQuickAdd, setFocusQuickAdd] = useState(false);
@@ -130,6 +137,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     // The page's pre-paint script hid the studio for `?schools=` links; the
     // mode is now decided, so hand rendering back to React.
     document.getElementById("dsc-deeplink-style")?.remove();
+    if (window.matchMedia?.("(max-width: 700px)").matches) setWizardOpen(false);
     const onPop = () => {
       const next = canonicalSlugs(readSchoolsFromSearch(window.location.search), retiredAliases);
       if (next.length) {
@@ -234,6 +242,8 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     setPreset(id);
     setPanelKey((k) => k + 1);
     setShown(SHOW_MORE_STEPS[0]);
+    setWizardOpen(false);
+    setPulse((n) => n + 1);
   }
 
   function startBlank() {
@@ -243,6 +253,53 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     setChecklist([]);
     setPanelKey((k) => k + 1);
     setShown(SHOW_MORE_STEPS[0]);
+  }
+
+  // "Gears turning": after a starter goal or guided Done, bring the recipe and
+  // count into view when they are off screen (smoothly unless motion is reduced).
+  useEffect(() => {
+    if (pulse === 0) return;
+    const el = recipeRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.top > window.innerHeight * 0.6) {
+      el.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+    }
+  }, [pulse]);
+
+  function wizardDone() {
+    setWizardOpen(false);
+    setPulse((n) => n + 1);
+  }
+
+  function editControls() {
+    setProOpen(false);
+    setWizardOpen(true);
+    window.requestAnimationFrame(() => {
+      wizardRef.current?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+      wizardRef.current?.querySelector<HTMLButtonElement>(".dsc-wizard__stepbtn[aria-current='step']")?.focus({ preventScroll: true });
+    });
+  }
+
+  function closePro() {
+    setProOpen(false);
+    window.requestAnimationFrame(() => proButtonRef.current?.focus());
+  }
+
+  // A pill in the Active recipe: priorities and filters go through update()
+  // (a manual edit); research topics and the specialty toggle are tab state.
+  function removeRecipe(id: string) {
+    if (id.startsWith("ai:")) {
+      setChecklist((cur) => cur.filter((c) => `ai:${c}` !== id));
+      return;
+    }
+    if (id === "universe") {
+      setExcludeSpecialty(true);
+      setShown(SHOW_MORE_STEPS[0]);
+      return;
+    }
+    const item = activeRecipe(settings, concepts).find((r) => r.id === id);
+    if (item) update(item.remove(settings));
   }
 
   // Empty results: clear the filters (and the custom admit-band text inside
@@ -272,7 +329,9 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       return;
     }
     setPins(res.pins);
-    setPinNotice(res.action === "pin" ? `Pinned ${s.name}. ${res.pins.length} on your shortlist.` : `Unpinned ${s.name}.`);
+    setPinNotice(
+      res.action === "pin" ? `Added ${s.name}. ${res.pins.length} on your shortlist.` : `Removed ${s.name} from your shortlist.`,
+    );
     trackDiscovery("discovery_pin_action", pinActionPayload(res.action, res.pins.length));
   }
 
@@ -282,7 +341,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     const next = pins.filter((p) => p !== key);
     const name = byKey.get(key)?.name ?? key;
     setPins(next);
-    setPinNotice(`Unpinned ${name}. ${next.length} on your shortlist.`);
+    setPinNotice(`Removed ${name}. ${next.length} on your shortlist.`);
     if (next.length === 0) setFocusQuickAdd(true);
     trackDiscovery("discovery_pin_action", pinActionPayload("unpin", next.length));
   }
@@ -353,6 +412,13 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     setBriefingPins(next);
   }
 
+  // Reorder from the briefing table: pins, the URL (replaceState), the
+  // comparison's #1 anchor, the CSV and the prompt all follow `pins`.
+  function onBriefingMove(key: string, action: MoveAction) {
+    const visible = pins.filter((k) => byKey.has(k));
+    setBriefingPins(moveKey(pins, visible, key, action));
+  }
+
   const openSchool = (s: DiscoverySchool) => trackDiscovery("discovery_school_opened", schoolOpenedPayload(admitBucket(s)));
 
   const pinnedItems = pins.map((k) => ({ key: k, name: byKey.get(k)?.name ?? k }));
@@ -377,219 +443,279 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
           onBack={backToDiscovery}
           onSchoolsChange={onBriefingSchoolsChange}
           onRemove={onBriefingRemove}
+          onMove={onBriefingMove}
+          onChecklistChange={setChecklist}
         />
       </>
     );
   }
 
   const groupsPrompt = preset !== null && presetById(preset).asksForGroups;
-  const priorityCount = activePriorityCount(weights, filters);
-  const filterCount = activeFilterCount(filters, selectivity !== "balanced");
+  const shownCount = Math.min(shown, ranked.length);
+  const matchLine = universe
+    ? ranked.length < universe.length
+      ? `Showing ${shownCount.toLocaleString("en-US")} of ${ranked.length.toLocaleString("en-US")} matching colleges, narrowed from ${universe.length.toLocaleString("en-US")}`
+      : `Showing ${shownCount.toLocaleString("en-US")} of ${universe.length.toLocaleString("en-US")} colleges`
+    : core.status === "error"
+      ? "Couldn’t load the college data."
+      : "Loading colleges…";
+  const recipePills: RecipePill[] = [
+    ...activeRecipe(settings, concepts).map(({ id, label }) => ({ id, label })),
+    ...(excludeSpecialty ? [] : [{ id: "universe", label: "Including specialty & online campuses" }]),
+    ...checklist.map((c) => ({ id: `ai:${c}`, label: `AI research: ${RESEARCH_TOPICS.find((t) => t.id === c)?.label ?? c}` })),
+  ];
+  const recipeNotes = ordered && selectivity === "balanced" && !customSort ? ["Balanced selectivity"] : [];
+  const full = pins.length >= MAX_PINS;
 
   return (
     <div className="dsc-studio">
       <header className="dsc-hero">
-        <p className="meta">Schools · Discovery</p>
-        <h1 className="dsc-hero__title serif">Find colleges that fit what matters to you</h1>
-        <p className="dsc-hero__deck">
-          Choose the priorities that matter to your family and we order {coreCount.toLocaleString("en-US")} four-year colleges by
-          federal graduation, cost and campus data. Pin the ones you like and compare them side by side.
-        </p>
-        <p className="dsc-hero__links">
-          Looking for an alphabetical list? <Link href="/schools">Open the A–Z directory →</Link>
-          <span aria-hidden="true"> · </span>
-          <Link href="/methodology/discovery">How this works & data sources</Link>
-        </p>
+        <div className="dsc-hero__main">
+          <p className="meta">Schools · Discovery</p>
+          <h1 className="dsc-hero__title serif">Find colleges that fit what matters to you</h1>
+          <p className="dsc-hero__deck">
+            Choose what matters to your family and we order {coreCount.toLocaleString("en-US")} four-year colleges by federal
+            graduation, cost and campus data, then build a side-by-side briefing from the ones you like.
+          </p>
+          <p className="dsc-hero__links">
+            Looking for an alphabetical list? <Link href="/schools">Open the A–Z directory →</Link>
+            <span aria-hidden="true"> · </span>
+            <Link href="/methodology/discovery">How this works & data sources</Link>
+          </p>
+        </div>
+        <ol className="dsc-journey" aria-label="How it works">
+          {JOURNEY.map((j, i) => (
+            <li key={j.title} className="dsc-journey__step">
+              <span className="dsc-journey__num nums" aria-hidden="true">
+                {i + 1}
+              </span>
+              <span className="dsc-journey__text">
+                <strong>{j.title}</strong>
+                <span>{j.body}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
       </header>
 
       <StarterPresets
         active={preset}
         onPreset={applyPreset}
-        onBlank={startBlank}
         onHaveList={() => setFocusQuickAdd(true)}
       />
 
-      <div className="dsc-layout">
-        <div className="dsc-controls" key={panelKey}>
-          {/* Narrow screens: the controls fold behind this button, which sits
-              before the results in both the DOM and the visual order. */}
+      <div ref={wizardRef} className="dsc-wizard-wrap" key={`w${panelKey}`}>
+        <GuidedWizard
+          open={wizardOpen && !proOpen}
+          onToggle={() => setWizardOpen((v) => !v)}
+          step={wizardStep}
+          onStep={setWizardStep}
+          onDone={wizardDone}
+          onOpenPro={() => setProOpen(true)}
+          proButtonRef={proButtonRef}
+          settings={settings}
+          update={update}
+          concepts={concepts}
+          askForGroups={groupsPrompt}
+          checklist={checklist}
+          onChecklist={setChecklist}
+          excludeSpecialty={excludeSpecialty}
+          onExcludeSpecialty={(v) => {
+            setExcludeSpecialty(v);
+            setShown(SHOW_MORE_STEPS[0]);
+          }}
+        />
+      </div>
+
+      {proOpen ? (
+        <ProDrawer matchLine={matchLine} onClose={closePro}>
+          <div className="dsc-pro__cols" key={panelKey}>
+            <div className="dsc-pro__col">
+              <FilterPanel
+                filters={filters}
+                onChange={(f) => update({ filters: f })}
+                selectivity={selectivity}
+                onSelectivity={(m) => update({ selectivity: m })}
+                excludeSpecialty={excludeSpecialty}
+                onExcludeSpecialty={(v) => {
+                  setExcludeSpecialty(v);
+                  setShown(SHOW_MORE_STEPS[0]);
+                }}
+                concepts={concepts}
+                extendedStatus={extended.status}
+                majorDepth={weights.majorDepth}
+                onMajorDepth={(v) => update({ weights: { ...weights, majorDepth: v } })}
+              />
+            </div>
+            <div className="dsc-pro__col">
+              <PriorityPanel weights={weights} askForGroups={groupsPrompt} onChange={(w) => update({ weights: w })} />
+              <AlsoAskPanel selected={checklist} onChange={setChecklist} />
+            </div>
+          </div>
+        </ProDrawer>
+      ) : null}
+
+      <div className={`dsc-results${pins.length ? " dsc-results--tray" : ""}`}>
+        <div ref={recipeRef} className="dsc-recipe-wrap">
+          <RecipeBar
+            key={pulse}
+            pills={recipePills}
+            notes={recipeNotes}
+            matchLine={matchLine}
+            pulse={pulse}
+            onRemove={removeRecipe}
+            onEdit={editControls}
+            onBlank={startBlank}
+          />
+        </div>
+
+        <div className="dsc-results__top">
+          <div className="dsc-results__lead">
+            <div className="dsc-results__head" key={`h${pulse}`} data-pulse={pulse > 0 ? "true" : "false"}>
+              <h2 className="dsc-h2" id="dsc-results-heading">
+                Matching colleges
+              </h2>
+              <div className="cd-segmented" role="group" aria-label="Result view">
+                <button
+                  type="button"
+                  className="cd-segmented__btn"
+                  aria-pressed={view === "cards"}
+                  data-active={view === "cards" ? "true" : "false"}
+                  onClick={() => setView("cards")}
+                >
+                  Cards
+                </button>
+                <button
+                  type="button"
+                  className="cd-segmented__btn"
+                  aria-pressed={view === "table"}
+                  data-active={view === "table" ? "true" : "false"}
+                  onClick={() => setView("table")}
+                >
+                  Table
+                </button>
+              </div>
+            </div>
+            <p className="dsc-summary nums" aria-live="polite" data-testid="dsc-summary">
+              {summary}
+            </p>
+            {capActive ? (
+              <p className="dsc-cap">
+                Showing up to {BALANCED_MAX_SELECTIVE} under-15% admit schools in the top {TOP_N} ·{" "}
+                <button type="button" className="dsc-linkbtn" onClick={() => update({ selectivity: "unconstrained" })}>
+                  Switch to Unconstrained
+                </button>
+              </p>
+            ) : null}
+            {ordered && !customSort ? <p className="dsc-caption">Ordered by your selected priorities, not a Quadfile grade.</p> : null}
+            {!ordered && universe && !customSort ? (
+              <p className="dsc-caption">No priorities are on, so colleges are listed A–Z. Pick a goal above or switch on a priority.</p>
+            ) : null}
+          </div>
+          <QuickAdd ref={quickAddRef} schools={universe} pins={pins} full={full} onToggle={onTogglePin} />
+        </div>
+        <p className="sr-only" role="status" aria-live="polite">
+          {pinNotice}
+        </p>
+
+        {caveats.length ? (
+          <div className="dsc-caveat" role="note">
+            {caveats.map((c) => (
+              <p key={c.label}>
+                <strong>{c.label}:</strong> {c.text}
+              </p>
+            ))}
+          </div>
+        ) : null}
+        {core.status === "error" ? (
+          <p className="dsc-hint dsc-error">
+            Couldn’t load the college data.{" "}
+            <button type="button" className="dsc-linkbtn" onClick={core.retry}>
+              Try again
+            </button>
+          </p>
+        ) : null}
+        {universe && ranked.length === 0 ? (
+          <div className="dsc-empty" role="note">
+            <p>
+              No colleges match all of these filters. Remove a filter, widen the admit-rate range, or start over with the filters
+              cleared (your priorities stay).
+            </p>
+            <button type="button" className="cd-btn" onClick={resetFilters}>
+              Reset filters
+            </button>
+          </div>
+        ) : null}
+
+        {pins.length === 0 && ranked.length ? (
+          <p className="dsc-invite" data-testid="dsc-invite">
+            <span className="dsc-invite__mark" aria-hidden="true">
+              +
+            </span>{" "}
+            Add 3–10 colleges you like to unlock a printable side-by-side briefing and a custom AI prompt (charts, slide deck and
+            campus research).
+          </p>
+        ) : null}
+
+        {view === "cards" ? (
+          <ol className="dsc-cards" aria-labelledby="dsc-results-heading" key={`c${pulse}`}>
+            {visible.map((r, i) => {
+              const key = shortlistKey(r.school);
+              return (
+                <li key={r.school.unitid}>
+                  <ResultCard
+                    ranked={r}
+                    weights={weights}
+                    filters={filters}
+                    concepts={concepts}
+                    ordered={ordered}
+                    referenceCount={coreCount}
+                    pinned={pins.includes(key)}
+                    pinDisabled={full}
+                    invite={i === 0 && pins.length === 0}
+                    onTogglePin={() => onTogglePin(r.school)}
+                    onOpenSchool={() => openSchool(r.school)}
+                  />
+                </li>
+              );
+            })}
+          </ol>
+        ) : ranked.length ? (
+          <ResultsTable
+            rows={visible}
+            weights={weights}
+            filters={filters}
+            concepts={concepts}
+            ordered={ordered}
+            sort={sort}
+            onSort={onSort}
+            bracket={bracket}
+            pins={pins}
+            pinsFull={full}
+            onTogglePin={onTogglePin}
+            onOpenSchool={openSchool}
+          />
+        ) : null}
+
+        {ranked.length > shown && shown < SHOW_MORE_STEPS[SHOW_MORE_STEPS.length - 1] ? (
           <button
             type="button"
-            className="dsc-controls__toggle"
-            aria-expanded={controlsOpen}
-            aria-controls="dsc-controls-body"
-            onClick={() => setControlsOpen((v) => !v)}
+            className="cd-btn cd-btn--ghost dsc-more"
+            onClick={() => setShown(SHOW_MORE_STEPS.find((n) => n > shown) ?? shown)}
           >
-            <span>
-              Priorities & filters<span className="sr-only">:</span>
-            </span>
-            <span className="dsc-controls__count nums">
-              {priorityCount} {priorityCount === 1 ? "priority" : "priorities"} · {filterCount}{" "}
-              {filterCount === 1 ? "filter" : "filters"}
-            </span>
+            Show more ({Math.min(SHOW_MORE_STEPS.find((n) => n > shown) ?? shown, ranked.length)} of{" "}
+            {ranked.length.toLocaleString("en-US")})
           </button>
-          <div id="dsc-controls-body" className="dsc-controls__body" data-open={controlsOpen ? "true" : "false"}>
-            <PriorityPanel
-              weights={weights}
-              filters={filters}
-              askForGroups={groupsPrompt}
-              onChange={(w) => update({ weights: w })}
-            />
-            <FilterPanel
-              filters={filters}
-              onChange={(f) => update({ filters: f })}
-              selectivity={selectivity}
-              onSelectivity={(m) => update({ selectivity: m })}
-              excludeSpecialty={excludeSpecialty}
-              onExcludeSpecialty={(v) => {
-                setExcludeSpecialty(v);
-                setShown(SHOW_MORE_STEPS[0]);
-              }}
-              concepts={concepts}
-              extendedStatus={extended.status}
-            />
-            <AlsoAskPanel selected={checklist} onChange={setChecklist} />
-            <p className="dsc-privacy">
-              <strong>Your choices stay in this tab.</strong> We load one public file of college data and do all the ordering in
-              your browser, so we never learn which priorities or groups you pick. Opening a school page or a shared shortlist
-              link is an ordinary page visit, and opening the Shortlist Briefing asks Quadfile for those schools’ Common Data
-              Set reports. If you paste the copied prompt into an AI assistant, that company receives it under its own terms.
-            </p>
-          </div>
-        </div>
-
-        <div className={`dsc-results${pins.length ? " dsc-results--tray" : ""}`}>
-          <QuickAdd ref={quickAddRef} schools={universe} pins={pins} full={pins.length >= MAX_PINS} onToggle={onTogglePin} />
-          <p className="sr-only" role="status" aria-live="polite">
-            {pinNotice}
-          </p>
-          {pins.length === 0 ? (
-            <p className="dsc-hint dsc-trayhint">
-              Pin schools from the list or the search to compare them side by side. Two to 25 works best.
-            </p>
-          ) : null}
-
-          <div className="dsc-results__head">
-            <h2 className="dsc-h2" id="dsc-results-heading">
-              Matching colleges
-            </h2>
-            <div className="cd-segmented" role="group" aria-label="Result view">
-              <button
-                type="button"
-                className="cd-segmented__btn"
-                aria-pressed={view === "cards"}
-                data-active={view === "cards" ? "true" : "false"}
-                onClick={() => setView("cards")}
-              >
-                Cards
-              </button>
-              <button
-                type="button"
-                className="cd-segmented__btn"
-                aria-pressed={view === "table"}
-                data-active={view === "table" ? "true" : "false"}
-                onClick={() => setView("table")}
-              >
-                Table
-              </button>
-            </div>
-          </div>
-          <p className="dsc-summary nums" aria-live="polite" data-testid="dsc-summary">
-            {summary}
-          </p>
-          {capActive ? (
-            <p className="dsc-cap">
-              Showing up to {BALANCED_MAX_SELECTIVE} under-15% admit schools in the top {TOP_N} ·{" "}
-              <button type="button" className="dsc-linkbtn" onClick={() => update({ selectivity: "unconstrained" })}>
-                Switch to Unconstrained
-              </button>
-            </p>
-          ) : null}
-          {ordered && !customSort ? <p className="dsc-caption">Ordered by your selected priorities, not a Quadfile grade.</p> : null}
-          {!ordered && universe && !customSort ? (
-            <p className="dsc-caption">No priorities are on, so colleges are listed A–Z. Pick a goal above or switch on a priority.</p>
-          ) : null}
-          {caveats.length ? (
-            <div className="dsc-caveat" role="note">
-              {caveats.map((c) => (
-                <p key={c.label}>
-                  <strong>{c.label}:</strong> {c.text}
-                </p>
-              ))}
-            </div>
-          ) : null}
-          {core.status === "error" ? (
-            <p className="dsc-hint dsc-error">
-              Couldn’t load the college data.{" "}
-              <button type="button" className="dsc-linkbtn" onClick={core.retry}>
-                Try again
-              </button>
-            </p>
-          ) : null}
-          {universe && ranked.length === 0 ? (
-            <div className="dsc-empty" role="note">
-              <p>
-                No colleges match all of these filters. Remove a filter, widen the admit-rate range, or start over with the
-                filters cleared (your priorities stay).
-              </p>
-              <button type="button" className="cd-btn" onClick={resetFilters}>
-                Reset filters
-              </button>
-            </div>
-          ) : null}
-
-          {view === "cards" ? (
-            <ol className="dsc-cards" aria-labelledby="dsc-results-heading">
-              {visible.map((r) => {
-                const key = shortlistKey(r.school);
-                return (
-                  <li key={r.school.unitid}>
-                    <ResultCard
-                      ranked={r}
-                      weights={weights}
-                      filters={filters}
-                      concepts={concepts}
-                      ordered={ordered}
-                      referenceCount={coreCount}
-                      pinned={pins.includes(key)}
-                      pinDisabled={pins.length >= MAX_PINS}
-                      onTogglePin={() => onTogglePin(r.school)}
-                      onOpenSchool={() => openSchool(r.school)}
-                    />
-                  </li>
-                );
-              })}
-            </ol>
-          ) : ranked.length ? (
-            <ResultsTable
-              rows={visible}
-              weights={weights}
-              filters={filters}
-              concepts={concepts}
-              ordered={ordered}
-              sort={sort}
-              onSort={onSort}
-              bracket={bracket}
-              pins={pins}
-              pinsFull={pins.length >= MAX_PINS}
-              onTogglePin={onTogglePin}
-              onOpenSchool={openSchool}
-            />
-          ) : null}
-
-          {ranked.length > shown && shown < SHOW_MORE_STEPS[SHOW_MORE_STEPS.length - 1] ? (
-            <button
-              type="button"
-              className="cd-btn cd-btn--ghost dsc-more"
-              onClick={() => setShown(SHOW_MORE_STEPS.find((n) => n > shown) ?? shown)}
-            >
-              Show more ({Math.min(SHOW_MORE_STEPS.find((n) => n > shown) ?? shown, ranked.length)} of{" "}
-              {ranked.length.toLocaleString("en-US")})
-            </button>
-          ) : null}
-          {pins.length ? <ShortlistTray items={pinnedItems} onUnpin={unpinKey} onOpen={openBriefing} /> : null}
-        </div>
+        ) : null}
+        {pins.length ? <ShortlistTray items={pinnedItems} onUnpin={unpinKey} onOpen={openBriefing} /> : null}
       </div>
+
+      <p className="dsc-privacy">
+        <strong>Your choices stay in this tab.</strong> We load one public file of college data and do all the ordering in your
+        browser, so we never learn which priorities or groups you pick. Opening a school page or a shared shortlist link is an
+        ordinary page visit, and opening the Shortlist Briefing asks Quadfile for those schools’ Common Data Set reports. If you
+        paste the copied prompt into an AI assistant, that company receives it under its own terms.
+      </p>
     </div>
   );
 }

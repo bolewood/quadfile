@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPromptPacket, tierLabel } from "../discovery-prompt";
+import { buildPromptPacket, PROMPT_STYLES, RESEARCH_LABEL, tierLabel } from "../discovery-prompt";
 import type { DiscoverySchool, GroupOutcome } from "../discovery-types";
 import { makeSchool } from "./discovery-test-school";
 
@@ -81,11 +81,54 @@ describe("prompt packet", () => {
     expect(buildPromptPacket(schools, { groups: [] })).not.toMatch(/black_|Black/);
   });
 
-  it("adds separation rules only for ticked checklist items", () => {
+  it("adds research directives only for ticked checklist items", () => {
     const withJewish = buildPromptPacket(schools, { groups: ["black"], checklist: ["jewish_life"] });
     expect(withJewish).toMatch(/Hillel/);
-    expect(withJewish).toMatch(/never attribute those figures to Quadfile/);
-    expect(withJewish).not.toMatch(/LGBTQ/);
+    expect(withJewish).toMatch(/never attribute [^.]* to Quadfile/i);
+    expect(withJewish).not.toMatch(/LGBTQ|Campus Pride/);
+  });
+
+  it("tells the assistant to do the outside research now, under a labeled section, with a no-search fallback", () => {
+    for (const item of ["jewish_life", "lgbtq_life", "campus_vibe"] as const) {
+      const p = buildPromptPacket(schools, { groups: [], checklist: [item] });
+      expect(p, item).toMatch(/DO THE RESEARCH NOW/);
+      expect(p, item).toMatch(/EVERY school|each school/);
+      expect(p, item).toContain(RESEARCH_LABEL[item]);
+      expect(p, item).toMatch(/Only if you have no web search tool/);
+      expect(p, item).toMatch(/General knowledge \(unverified/);
+      // The research never lands in the verified table.
+      expect(tableRows(p)[0]).not.toContain(item);
+    }
+    expect(buildPromptPacket(schools, { groups: [] })).not.toMatch(/DO THE RESEARCH NOW|no web search tool/);
+  });
+
+  it("offers four output styles, the deck first, and keeps every rule in each", () => {
+    expect(PROMPT_STYLES.map((s) => s.id)).toEqual(["deck", "memo", "interview", "expand"]);
+    const deck = buildPromptPacket(schools, { groups: [] });
+    expect(deck).toBe(buildPromptPacket(schools, { groups: [], style: "deck" }));
+    expect(deck).toMatch(/What to make: a visual decision deck/);
+    expect(deck).toMatch(/At least two charts/);
+    for (const style of PROMPT_STYLES.map((s) => s.id)) {
+      const p = buildPromptPacket(schools, { groups: ["black"], style });
+      expect(p, style).toMatch(/Do not create any composite score, ranking or grade/);
+      expect(p, style).toMatch(/never label schools reach, target, likely or safety/);
+      expect(p, style).toMatch(/never plot it as zero/);
+      expect(p.match(/```tsv/g), style).toHaveLength(1);
+    }
+    expect(buildPromptPacket(schools, { groups: [], style: "interview" })).toMatch(/5 to 7 short questions[\s\S]*wait for the answers/);
+    const expand = buildPromptPacket(schools, { groups: [], style: "expand" });
+    expect(expand).toMatch(/5 to 8 additional colleges/);
+    expect(expand).toContain("https://www.quadfile.org/api/mcp");
+    expect(expand).toMatch(/Never add suggested schools to the verified table/);
+  });
+
+  it("anchors the comparison on #1 and charts the family's income column", () => {
+    const p = buildPromptPacket(schools, { groups: [], incomeBracket: "0_48k" });
+    expect(p).toMatch(/School #1 \(Big State\) is the family's anchor school/);
+    expect(p).toContain("`net_price_0_48k` against `overall_6yr_pct`");
+    const reordered = buildPromptPacket([schools[2], schools[0]], { groups: [] });
+    expect(reordered).toMatch(/School #1 \(Mid College\)/);
+    expect(tableRows(reordered).slice(1).map((r) => r[1])).toEqual(["Mid College", "Big State"]);
   });
 
   it("quotes the family note as unverified context that cannot break the table", () => {

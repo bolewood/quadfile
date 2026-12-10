@@ -203,7 +203,9 @@ export function ResultsTable({
                       disabled={pinsFull && !pinned}
                       onClick={() => onTogglePin(s)}
                     >
-                      {pinned ? <span aria-hidden="true">✓ </span> : null}Pin<span className="sr-only"> {s.name}</span>
+                      <span aria-hidden="true">{pinned ? "✓ " : "+ "}</span>
+                      {pinned ? "Shortlisted" : "Shortlist"}
+                      <span className="sr-only">: {s.name}</span>
                     </button>
                   </td>
                   <td className="nums">{formatAdmitRate(s) ?? "—"}</td>

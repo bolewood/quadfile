@@ -829,6 +829,127 @@ export function togglePin(pins: readonly string[], key: string): { pins: string[
   return { pins: [...pins, key], action: "pin" };
 }
 
+export type MoveAction = "up" | "down" | "top";
+
+/**
+ * Reorder the shortlist from the briefing table. `visible` is the row order the
+ * table shows (pins without a Discovery record have no row), so Move up swaps
+ * with the row above on screen. Make #1 puts the school first in the whole
+ * list, which is what the URL, the comparison anchor and the prompt follow.
+ */
+export function moveKey(pins: readonly string[], visible: readonly string[], key: string, action: MoveAction): string[] {
+  const i = visible.indexOf(key);
+  if (i < 0 || !pins.includes(key)) return [...pins];
+  const without = pins.filter((k) => k !== key);
+  if (action === "top") return pins[0] === key ? [...pins] : [key, ...without];
+  const target = visible[action === "up" ? i - 1 : i + 1];
+  if (target === undefined) return [...pins];
+  const t = without.indexOf(target);
+  const at = action === "up" ? t : t + 1;
+  return [...without.slice(0, at), key, ...without.slice(at)];
+}
+
+// ---------------------------------------------------------------------------
+// Active recipe: every switched-on priority and filter as a removable pill
+// ---------------------------------------------------------------------------
+
+export interface RecipeItem {
+  /** Stable id, used to restore focus after a removal. */
+  id: string;
+  label: string;
+  kind: "priority" | "filter";
+  /** The settings with this one item switched off. */
+  remove: (s: StudioSettings) => StudioSettings;
+}
+
+const LEVEL_WORD: Record<Level, string> = { off: "Off", nice: "Nice", high: "High" };
+
+/**
+ * The "Active recipe" strip above the results, in the order the wizard asks:
+ * major and community, then cost and campus, then selectivity and extras.
+ * Selectivity's default (Balanced) is not a pill: it is not something to remove.
+ */
+export function activeRecipe(settings: StudioSettings, concepts: readonly ConceptInfo[]): RecipeItem[] {
+  const { filters: f, weights: w, selectivity } = settings;
+  const out: RecipeItem[] = [];
+  const weight = (id: keyof DiscoveryWeights, label: string) => {
+    const v = w[id] as Level;
+    if (v === "off") return;
+    out.push({
+      id: `w:${id}`,
+      label: `${label}: ${LEVEL_WORD[v]}`,
+      kind: "priority",
+      remove: (s) => ({ ...s, weights: { ...s.weights, [id]: "off" } }),
+    });
+  };
+  const list = <K extends "majors" | "missions" | "locales" | "sizes" | "controls" | "regions">(
+    key: K,
+    label: (v: DiscoveryFilters[K][number]) => string,
+  ) => {
+    for (const v of f[key] as DiscoveryFilters[K][number][]) {
+      out.push({
+        id: `f:${key}:${v}`,
+        label: label(v),
+        kind: "filter",
+        remove: (s) => ({ ...s, filters: { ...s.filters, [key]: (s.filters[key] as unknown[]).filter((x) => x !== v) } }),
+      });
+    }
+  };
+
+  list("majors", (id) => concepts.find((c) => c.id === id)?.label ?? String(id));
+  if (f.majors.length) weight("majorDepth", "Major depth");
+  for (const g of w.groups) {
+    out.push({
+      id: `g:${g}`,
+      label: GROUP_CHIP_LABEL[g],
+      kind: "priority",
+      remove: (s) => ({ ...s, weights: { ...s.weights, groups: s.weights.groups.filter((x) => x !== g) } }),
+    });
+  }
+  if (w.groups.length) {
+    weight("outcomes", "Graduation for these groups");
+    weight("community", "Community size");
+  }
+  weight("overallGrad", "Overall graduation");
+  weight("netPrice", `Lower net price (${BRACKET_LABEL[w.netPriceBracket]})`);
+  weight("instGrant", "Grants from the college");
+  weight("lowDebt", "Lower debt");
+  weight("earnings", "10-yr earnings");
+  weight("residential", "Residential campus");
+  weight("smallClasses", "Smaller classes");
+  list("locales", (v) => LOCALE_LABEL[v as LocaleBucket]);
+  list("sizes", (v) => SIZE_LABEL[v as SizeBucket].replace(/ \(.*\)$/, ""));
+  list("controls", (v) => (v === "public" ? "Public" : "Private nonprofit"));
+  if (selectivity !== "balanced") {
+    out.push({
+      id: "selectivity",
+      label: SELECTIVITY_PHRASE[selectivity],
+      kind: "filter",
+      remove: (s) => ({ ...s, selectivity: "balanced" }),
+    });
+  }
+  if (f.admitBand) {
+    const { min, max } = f.admitBand;
+    const text = min !== null && max !== null ? `${min}–${max}%` : min !== null ? `${min}%+` : `up to ${max}%`;
+    out.push({
+      id: "admitBand",
+      label: `Admit rate ${text}`,
+      kind: "filter",
+      remove: (s) => ({ ...s, filters: { ...s.filters, admitBand: null } }),
+    });
+  }
+  list("regions", (v) => REGION_OPTIONS.find((r) => r.id === v)?.label ?? String(v));
+  list("missions", (v) => BADGE_LABEL[v as MissionBadge]);
+  const toggle = (key: "requireCdsMerit" | "requireCdsIntlAid" | "requireSmallClasses", label: string) => {
+    if (!f[key]) return;
+    out.push({ id: `f:${key}`, label, kind: "filter", remove: (s) => ({ ...s, filters: { ...s.filters, [key]: false } }) });
+  };
+  toggle("requireCdsMerit", "Merit aid published");
+  toggle("requireCdsIntlAid", "International aid published");
+  toggle("requireSmallClasses", "Classes under 20");
+  return out;
+}
+
 export function sortedConcepts<C extends ConceptInfo>(concepts: readonly C[]): C[] {
   return concepts.toSorted((a, b) => a.label.localeCompare(b.label));
 }

@@ -6,7 +6,7 @@ import { SchoolBrowser } from "@/components/SchoolBrowser";
 import { externalLinkRel } from "@/lib/client-info";
 import { trackDiscovery, shortlistSizePayload } from "@/lib/discovery-analytics";
 import { buildDiscoveryCsv, DISCOVERY_CSV_FILENAME } from "@/lib/discovery-csv";
-import { buildPromptPacket, GROUP_LABEL, type ChecklistItem } from "@/lib/discovery-prompt";
+import { GROUP_LABEL, type ChecklistItem } from "@/lib/discovery-prompt";
 import { formatAdmitRate } from "@/lib/discovery-ranker";
 import {
   BRACKET_LABEL,
@@ -17,12 +17,15 @@ import {
   count,
   COHORT_LABEL,
   gapText,
+  isSlugKey,
   shareLinkNote,
   sourceLabel,
   twoOrMoreNote,
   usd,
+  type MoveAction,
 } from "@/lib/discovery-ui";
 import type { DiscoverySchool, DiscoveryWeights, Subgroup } from "@/lib/discovery-types";
+import { AiPromptStudio } from "./AiPromptStudio";
 import type { DataStatus } from "./useDiscoveryData";
 
 export interface BriefingEntry {
@@ -51,21 +54,26 @@ function BriefingTable({
   groups,
   bracket,
   onRemove,
+  onMove,
 }: {
   entries: { key: string; school: DiscoverySchool }[];
   groups: Subgroup[];
   bracket: DiscoveryWeights["netPriceBracket"];
   onRemove: (key: string, name: string) => void;
+  onMove: (key: string, name: string, action: MoveAction) => void;
 }) {
   const races = groups.some((g) => g !== "pell" && g !== "intl");
+  const last = entries.length - 1;
   return (
     <div className="dsc-table-wrap dsc-briefing__wrap" role="region" aria-label="Shortlist figures" tabIndex={0}>
       <table className="dsc-table dsc-briefing__table">
         <caption className="dsc-briefing__caption">
-          Figures in the order you entered them. Graduation rates follow the {COHORT_LABEL}; a dash means fewer than 30 students or no figure.
+          Figures in your shortlist order; #1 is the school the comparison below is measured against. Graduation rates follow the{" "}
+          {COHORT_LABEL}; a dash means fewer than 30 students or no figure.
         </caption>
         <thead>
           <tr>
+            <th scope="col">Order</th>
             <th scope="col">School</th>
             <th scope="col">Admit rate</th>
             <th scope="col">Undergrads</th>
@@ -87,12 +95,52 @@ function BriefingTable({
           </tr>
         </thead>
         <tbody>
-          {entries.map(({ key, school: s }) => {
+          {entries.map(({ key, school: s }, i) => {
             const a = s.cds.admissions;
             const stamps = cdsStamps(s);
             const year = cdsYear(s);
             return (
-              <tr key={s.unitid}>
+              <tr key={s.unitid} data-row-key={key} className={i === 0 ? "dsc-briefing__anchor" : undefined}>
+                <td className="dsc-order">
+                  <span className="dsc-order__pos nums">#{i + 1}</span>
+                  <span className="dsc-order__btns">
+                    <button
+                      type="button"
+                      className="dsc-order__btn"
+                      data-move-key={key}
+                      data-move="up"
+                      aria-label={`Move ${s.name} up`}
+                      disabled={i === 0}
+                      onClick={() => onMove(key, s.name, "up")}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="dsc-order__btn"
+                      data-move-key={key}
+                      data-move="down"
+                      aria-label={`Move ${s.name} down`}
+                      disabled={i === last}
+                      onClick={() => onMove(key, s.name, "down")}
+                    >
+                      ↓
+                    </button>
+                  </span>{" "}
+                  {i > 0 ? (
+                    <button
+                      type="button"
+                      className="dsc-linkbtn dsc-order__top"
+                      data-move-key={key}
+                      data-move="top"
+                      onClick={() => onMove(key, s.name, "top")}
+                    >
+                      Make #1<span className="sr-only"> for side-by-side comparison: {s.name}</span>
+                    </button>
+                  ) : (
+                    <span className="dsc-order__anchor">Anchor</span>
+                  )}
+                </td>
                 <th scope="row">
                   {s.slug ? <Link href={`/schools/${s.slug}`}>{s.name}</Link> : s.name}{" "}
                   <span className="dsc-table__place">
@@ -191,9 +239,11 @@ export function ShortlistBriefing({
   onBack,
   onSchoolsChange,
   onRemove,
+  onMove = () => {},
+  onChecklistChange = () => {},
 }: {
   entries: readonly BriefingEntry[];
-  /** Slugs for the Common Data Set comparison, in as-entered order. */
+  /** Slugs for the Common Data Set comparison, in shortlist order (#1 is the anchor). */
   slugs: readonly string[];
   status: DataStatus;
   onRetry: () => void;
@@ -207,11 +257,16 @@ export function ShortlistBriefing({
   onSchoolsChange: (slugs: string[]) => void;
   /** Remove any school, with or without a Quadfile page. */
   onRemove: (key: string, name: string) => void;
+  /** Reorder: the studio updates the pins, the URL, the comparison anchor, the CSV and the prompt. */
+  onMove?: (key: string, action: MoveAction) => void;
+  onChecklistChange?: (next: ChecklistItem[]) => void;
 }) {
   const [announce, setAnnounce] = useState<{ text: string; error: boolean }>({ text: "", error: false });
+  const [studioOpen, setStudioOpen] = useState(false);
+  const studioHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusStudio = useRef(false);
   const timer = useRef<number | null>(null);
-  const notesId = useId();
-  const notesHint = useId();
+  const studioId = useId().replace(/:/g, "");
   const shareNoteId = useId();
   const inData = entries.flatMap((e) => (e.school ? [{ key: e.key, school: e.school }] : []));
   const schools = inData.map((e) => e.school);
@@ -225,7 +280,13 @@ export function ShortlistBriefing({
   // After a row's Remove, focus goes to the next row's Remove (or the
   // previous one, or Back to Discovery when the table empties), never <body>.
   const pendingFocus = useRef<string | "back" | null>(null);
+  // After a move, focus stays on the moved row: the same control when it is
+  // still usable, else the row's nearest enabled order control.
+  const pendingMove = useRef<{ key: string; action: MoveAction } | null>(null);
   const rowKeys = inData.map((e) => e.key).join("|");
+  // The comparison below anchors on the first school with a Quadfile page.
+  const anchorKey = entries.find((e) => isSlugKey(e.key))?.key ?? null;
+  const anchorName = anchorKey ? (entries.find((e) => e.key === anchorKey)?.school?.name ?? anchorKey) : null;
 
   useEffect(
     () => () => {
@@ -236,20 +297,61 @@ export function ShortlistBriefing({
 
   useEffect(() => {
     const target = pendingFocus.current;
-    if (target === null) return;
-    pendingFocus.current = null;
-    const btn =
-      target === "back"
-        ? null
-        : rootRef.current?.querySelector<HTMLButtonElement>(`button[data-remove-key="${CSS.escape(target)}"]`);
-    (btn ?? backRef.current)?.focus();
+    if (target !== null) {
+      pendingFocus.current = null;
+      const btn =
+        target === "back"
+          ? null
+          : rootRef.current?.querySelector<HTMLButtonElement>(`button[data-remove-key="${CSS.escape(target)}"]`);
+      (btn ?? backRef.current)?.focus();
+    }
+    const move = pendingMove.current;
+    if (move !== null) {
+      pendingMove.current = null;
+      const order: MoveAction[] = [move.action, "up", "down", "top"];
+      for (const action of order) {
+        const btn = rootRef.current?.querySelector<HTMLButtonElement>(
+          `button[data-move-key="${CSS.escape(move.key)}"][data-move="${action}"]`,
+        );
+        if (btn && !btn.disabled) {
+          btn.focus();
+          break;
+        }
+      }
+    }
   }, [rowKeys]);
+
+  useEffect(() => {
+    if (!studioOpen || !focusStudio.current) return;
+    focusStudio.current = false;
+    studioHeadingRef.current?.focus();
+    studioHeadingRef.current?.scrollIntoView({ block: "start" });
+  }, [studioOpen]);
 
   function removeRow(key: string, name: string) {
     const keys = inData.map((e) => e.key);
     const i = keys.indexOf(key);
     pendingFocus.current = keys[i + 1] ?? keys[i - 1] ?? "back";
     onRemove(key, name);
+  }
+
+  function moveRow(key: string, name: string, action: MoveAction) {
+    const keys = inData.map((e) => e.key);
+    const i = keys.indexOf(key);
+    const to = action === "top" ? 0 : action === "up" ? i - 1 : i + 1;
+    if (to < 0 || to >= keys.length || to === i) return;
+    pendingMove.current = { key, action };
+    onMove(key, action);
+    say(
+      to === 0
+        ? `Moved ${name} to #1. Side-by-side comparisons now anchor on ${name}.`
+        : `Moved ${name} ${action === "down" ? "down" : "up"} to #${to + 1}.`,
+    );
+  }
+
+  function toggleStudio() {
+    focusStudio.current = !studioOpen;
+    setStudioOpen((v) => !v);
   }
 
   // One message at a time: a new action cancels the last one's timer. Success
@@ -268,14 +370,6 @@ export function ShortlistBriefing({
     } catch {
       return false;
     }
-  }
-
-  async function copyPrompt() {
-    const packet = buildPromptPacket(schools, { groups, familyNote: notes, checklist });
-    if (await copy(packet)) {
-      say("Copied! Paste it into your AI assistant.");
-      trackDiscovery("discovery_copy_prompt", shortlistSizePayload(schools.length));
-    } else say("Couldn’t copy. Your browser blocked the clipboard.", true);
   }
 
   async function copyLink() {
@@ -311,19 +405,26 @@ export function ShortlistBriefing({
         <p className="meta">Shortlist Briefing · {n} {n === 1 ? "school" : "schools"}</p>
         <h1 className="dsc-briefing__title serif">Your shortlist, side by side</h1>
         <p className="dsc-briefing__deck">
-          Federal figures and each school’s own Common Data Set, in the order you added them. No scores and no grades.
+          Federal figures and each school’s own Common Data Set, in your order. No scores and no grades.
         </p>
       </header>
 
       <div className="dsc-actions" role="group" aria-label="Shortlist actions">
+        <button
+          type="button"
+          className="cd-btn dsc-btn-forest"
+          onClick={toggleStudio}
+          disabled={schools.length === 0}
+          aria-expanded={studioOpen}
+          aria-controls={studioId}
+        >
+          Build custom AI prompt <span aria-hidden="true">→</span>
+        </button>
         <button type="button" className="cd-btn" onClick={() => window.print()}>
           Print or save PDF
         </button>
         <button type="button" className="cd-btn cd-btn--ghost" onClick={downloadCsv} disabled={schools.length === 0}>
           Download CSV
-        </button>
-        <button type="button" className="cd-btn cd-btn--ghost" onClick={copyPrompt} disabled={schools.length === 0}>
-          Copy data + prompt for your AI
         </button>
         <button
           type="button"
@@ -348,24 +449,23 @@ export function ShortlistBriefing({
         </p>
       ) : null}
 
-      <div className="dsc-notes">
-        <label htmlFor={notesId} className="dsc-legend">
-          Personal notes for your AI (never sent to Quadfile)
-        </label>
-        <textarea
-          id={notesId}
-          className="dsc-input dsc-notes__box"
-          rows={3}
-          maxLength={2000}
-          value={notes}
-          aria-describedby={notesHint}
-          onChange={(e) => onNotesChange(e.target.value)}
-        />
-        <p id={notesHint} className="dsc-hint">
-          Stays in this browser tab, including when you go back to Discovery. It is added only to the text you copy, and
-          only you decide where to paste it.
+      {!studioOpen && schools.length ? (
+        <p className="dsc-ai__teaser">
+          With <strong>Build custom AI prompt</strong>, your own AI assistant can turn this shortlist into a visual deck with
+          charts, interview the student before recommending anything, or research campus life at every school on the list.
         </p>
-      </div>
+      ) : null}
+      <AiPromptStudio
+        id={studioId}
+        ref={studioHeadingRef}
+        open={studioOpen}
+        schools={schools}
+        weights={weights}
+        checklist={checklist}
+        onChecklistChange={onChecklistChange}
+        notes={notes}
+        onNotesChange={onNotesChange}
+      />
       {trimmedNotes ? (
         <section className="dsc-notes-print" aria-hidden="true">
           <h2 className="dsc-h3">Personal notes</h2>
@@ -387,7 +487,7 @@ export function ShortlistBriefing({
           </p>
         ) : null}
         {inData.length ? (
-          <BriefingTable entries={inData} groups={groups} bracket={weights.netPriceBracket} onRemove={removeRow} />
+          <BriefingTable entries={inData} groups={groups} bracket={weights.netPriceBracket} onRemove={removeRow} onMove={moveRow} />
         ) : null}
         {notInData ? (
           <p className="dsc-hint">
@@ -424,6 +524,12 @@ export function ShortlistBriefing({
 
       {slugs.length ? (
         <section className="dsc-briefing__cds" aria-label="Common Data Set comparison">
+          {anchorName ? (
+            <p className="dsc-anchornote" data-testid="dsc-anchor-note">
+              Charts and headlines below compare every school against <strong>#1 ({anchorName})</strong>. Use{" "}
+              <strong>Make #1</strong> or <strong>↑ / ↓</strong> above to change the anchor school.
+            </p>
+          ) : null}
           <p className="dsc-hint">
             Opening this briefing asks Quadfile for these schools’ Common Data Set reports, the same request a school page makes.
           </p>

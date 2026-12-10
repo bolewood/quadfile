@@ -34,8 +34,7 @@ export const QuickAdd = forwardRef<
     <div className="dsc-quickadd" role="search" aria-label="Add a school to your shortlist">
       <label htmlFor={inputId} className="dsc-legend">
         Add a school you already have in mind
-      </label>
-      <input
+      </label>      <input
         ref={ref}
         id={inputId}
         type="search"
@@ -71,7 +70,9 @@ export const QuickAdd = forwardRef<
                     disabled={!pinned && full}
                     onClick={() => onToggle(s)}
                   >
-                    {pinned ? <span aria-hidden="true">✓ </span> : null}Pin<span className="sr-only"> {s.name}</span>
+                    <span aria-hidden="true">{pinned ? "✓ " : "+ "}</span>
+                    {pinned ? "Shortlisted" : "Shortlist"}
+                    <span className="sr-only">: {s.name}</span>
                   </button>
                 </li>
               );

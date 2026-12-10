@@ -11,33 +11,42 @@ import {
   admitBandFromInputs,
   admitBandInverted,
   filterConcepts,
+  MAJOR_CAVEAT,
 } from "@/lib/discovery-ui";
 import type {
   ConceptInfo,
   ControlFilter,
   DiscoveryFilters,
+  Level,
   LocaleBucket,
   SelectivityMode,
   SizeBucket,
 } from "@/lib/discovery-types";
-import { CheckList, RadioSegment, Section, Toggle } from "./controls";
+import { CheckList, LevelControl, RadioSegment, Section, Toggle } from "./controls";
 
-type BandChoice = "any" | "25_75" | "50_plus" | "custom";
+export type BandChoice = "any" | "25_75" | "50_plus" | "custom";
 
-function bandChoice(band: DiscoveryFilters["admitBand"]): BandChoice {
+export function bandChoice(band: DiscoveryFilters["admitBand"]): BandChoice {
   if (band === null) return "any";
   const preset = ADMIT_BAND_PRESETS.find((p) => p.band && p.band.min === band.min && p.band.max === band.max);
   return preset ? preset.id : "custom";
 }
 
-function MajorPicker({
+/**
+ * Intended-major search. `compact` (the guided setup) lists majors only once
+ * the reader types, so the step stays a few lines tall; the full panel shows
+ * the whole scrolling list.
+ */
+export function MajorPicker({
   concepts,
   selected,
   onChange,
+  compact = false,
 }: {
   concepts: readonly ConceptInfo[];
   selected: readonly string[];
   onChange: (next: string[]) => void;
+  compact?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [removed, setRemoved] = useState("");
@@ -48,7 +57,8 @@ function MajorPicker({
   // Index of the pill just removed: after the re-render, focus moves to the pill
   // now in that place (or the one before), else to the search box, never to <body>.
   const pendingFocus = useRef<number | null>(null);
-  const matches = filterConcepts(concepts, query);
+  const listed = !compact || query.trim() !== "";
+  const matches = listed ? filterConcepts(concepts, query) : [];
   const label = (id: string) => concepts.find((c) => c.id === id)?.label ?? id;
 
   useEffect(() => {
@@ -97,8 +107,9 @@ function MajorPicker({
         aria-controls={listId}
         autoComplete="off"
       />
-      <div id={listId} className="dsc-majors" role="group" aria-label="Majors">
-        {matches.length === 0 ? <p className="dsc-hint">No major matches that search.</p> : null}
+      <div id={listId} className={listed ? "dsc-majors" : "dsc-majors dsc-majors--idle"} role="group" aria-label="Majors">
+        {!listed ? <p className="dsc-hint">Type a few letters, for example “nurs” or “comp”.</p> : null}
+        {listed && matches.length === 0 ? <p className="dsc-hint">No major matches that search.</p> : null}
         {matches.map((c) => {
           const on = selected.includes(c.id);
           return (
@@ -127,6 +138,8 @@ export function FilterPanel({
   onExcludeSpecialty,
   concepts,
   extendedStatus,
+  majorDepth,
+  onMajorDepth,
 }: {
   filters: DiscoveryFilters;
   onChange: (next: DiscoveryFilters) => void;
@@ -136,6 +149,9 @@ export function FilterPanel({
   onExcludeSpecialty: (v: boolean) => void;
   concepts: readonly ConceptInfo[];
   extendedStatus: "idle" | "loading" | "ready" | "error";
+  /** The Major depth priority, shown right under the major it depends on. */
+  majorDepth: Level;
+  onMajorDepth: (v: Level) => void;
 }) {
   const set = <K extends keyof DiscoveryFilters>(key: K, value: DiscoveryFilters[K]) => onChange({ ...filters, [key]: value });
   const [custom, setCustom] = useState<{ min: string; max: string }>({ min: "", max: "" });
@@ -162,6 +178,9 @@ export function FilterPanel({
 
       <Section title="Major" open active={filters.majors.length}>
         <MajorPicker concepts={concepts} selected={filters.majors} onChange={(m) => set("majors", m)} />
+        {filters.majors.length ? (
+          <LevelControl legend="Major depth: many degrees in my major" value={majorDepth} onChange={onMajorDepth} hint={MAJOR_CAVEAT} />
+        ) : null}
       </Section>
 
       <Section title="Selectivity" open active={count(selectivity !== "balanced", filters.admitBand !== null)}>
