@@ -22,6 +22,7 @@ import {
   briefingPath,
   canonicalSlugs,
   defaultTableSort,
+  dropOrphanWeights,
   isDefaultSort,
   isSlugKey,
   majorCaveats,
@@ -68,6 +69,13 @@ const JOURNEY = [
   { title: "Export a briefing or a custom AI deck", body: "A printable side-by-side briefing and a prompt for your own AI." },
 ];
 
+/**
+ * Replays the short "gears turning" highlight without remounting anything:
+ * each goal or guided Done flips between two identical animations, so the
+ * browser starts the animation again on the same elements.
+ */
+const pulseClass =(pulse: number) => (pulse > 0 ? (pulse % 2 ? " dsc-pulse-a" : " dsc-pulse-b") : "");
+
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** Only the group picks differ: the one manual edit that keeps "students like me" selected. */
@@ -107,9 +115,10 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
   const [notes, setNotes] = useState("");
   const [pinNotice, setPinNotice] = useState("");
   const [coreWanted, setCoreWanted] = useState(false);
-  // Guided setup starts open (it is the default way in) and folds away once a
-  // starter goal is applied or the family clicks Done. Phones start folded.
-  const [wizardOpen, setWizardOpen] = useState(true);
+  // Guided setup starts folded on every screen (a slim bar under the goals),
+  // so the server HTML and the hydrated page match and nothing jumps; the
+  // family opens it with Start guided setup.
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(0);
   const [proOpen, setProOpen] = useState(false);
   // Bumped by a starter goal or guided Done: replays the results highlight.
@@ -137,7 +146,6 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     // The page's pre-paint script hid the studio for `?schools=` links; the
     // mode is now decided, so hand rendering back to React.
     document.getElementById("dsc-deeplink-style")?.remove();
-    if (window.matchMedia?.("(max-width: 700px)").matches) setWizardOpen(false);
     const onPop = () => {
       const next = canonicalSlugs(readSchoolsFromSearch(window.location.search), retiredAliases);
       if (next.length) {
@@ -220,7 +228,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
   // sent right after one would identify the starter (and the international
   // preset is a community group).
   const update = (patch: Partial<StudioSettings>) => {
-    const next = { ...settings, ...patch };
+    const next = dropOrphanWeights(settings, { ...settings, ...patch });
     const before = activePriorityCount(settings.weights, settings.filters);
     const after = activePriorityCount(next.weights, next.filters);
     setSettings(next);
@@ -240,6 +248,10 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     const nextOrdered = activeAxes(next.weights, next.filters).length > 0;
     setTableSort({ ...defaultTableSort(nextOrdered), ordered: nextOrdered });
     setPreset(id);
+    // A goal is a fresh start: no AI research topics or wider school list
+    // carried over from before, so no stale pill survives it.
+    setChecklist([]);
+    setExcludeSpecialty(true);
     setPanelKey((k) => k + 1);
     setShown(SHOW_MORE_STEPS[0]);
     setWizardOpen(false);
@@ -251,6 +263,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     setTableSort({ ...defaultTableSort(false), ordered: false });
     setPreset(null);
     setChecklist([]);
+    setExcludeSpecialty(true);
     setPanelKey((k) => k + 1);
     setShown(SHOW_MORE_STEPS[0]);
   }
@@ -506,7 +519,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
 
       <div ref={wizardRef} className="dsc-wizard-wrap" key={`w${panelKey}`}>
         <GuidedWizard
-          open={wizardOpen && !proOpen}
+          open={wizardOpen}
           onToggle={() => setWizardOpen((v) => !v)}
           step={wizardStep}
           onStep={setWizardStep}
@@ -558,7 +571,6 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       <div className={`dsc-results${pins.length ? " dsc-results--tray" : ""}`}>
         <div ref={recipeRef} className="dsc-recipe-wrap">
           <RecipeBar
-            key={pulse}
             pills={recipePills}
             notes={recipeNotes}
             matchLine={matchLine}
@@ -571,7 +583,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
 
         <div className="dsc-results__top">
           <div className="dsc-results__lead">
-            <div className="dsc-results__head" key={`h${pulse}`} data-pulse={pulse > 0 ? "true" : "false"}>
+            <div className={`dsc-results__head${pulseClass(pulse)}`}>
               <h2 className="dsc-h2" id="dsc-results-heading">
                 Matching colleges
               </h2>
@@ -596,21 +608,24 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
                 </button>
               </div>
             </div>
-            <p className="dsc-summary nums" aria-live="polite" data-testid="dsc-summary">
-              {summary}
+            {/* One meta line under the heading: the count, then (only when they
+                apply) the selectivity cap and what the order means. The A–Z
+                state is explained once, in the Active recipe. */}
+            <p className="dsc-meta">
+              <span className="dsc-summary nums" aria-live="polite" data-testid="dsc-summary">
+                {summary}
+              </span>{capActive ? (
+                <span className="dsc-cap">
+                  {" "}
+                  · Up to {BALANCED_MAX_SELECTIVE} under-15% admit schools in the top {TOP_N} (
+                  <button type="button" className="dsc-linkbtn" onClick={() => update({ selectivity: "unconstrained" })}>
+                    switch to Unconstrained
+                  </button>
+                  )
+                </span>
+              ) : null}
+              {ordered && !customSort ? <span className="dsc-meta__order"> · Ordered by your priorities, not a Quadfile grade.</span> : null}
             </p>
-            {capActive ? (
-              <p className="dsc-cap">
-                Showing up to {BALANCED_MAX_SELECTIVE} under-15% admit schools in the top {TOP_N} ·{" "}
-                <button type="button" className="dsc-linkbtn" onClick={() => update({ selectivity: "unconstrained" })}>
-                  Switch to Unconstrained
-                </button>
-              </p>
-            ) : null}
-            {ordered && !customSort ? <p className="dsc-caption">Ordered by your selected priorities, not a Quadfile grade.</p> : null}
-            {!ordered && universe && !customSort ? (
-              <p className="dsc-caption">No priorities are on, so colleges are listed A–Z. Pick a goal above or switch on a priority.</p>
-            ) : null}
           </div>
           <QuickAdd ref={quickAddRef} schools={universe} pins={pins} full={full} onToggle={onTogglePin} />
         </div>
@@ -658,7 +673,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
         ) : null}
 
         {view === "cards" ? (
-          <ol className="dsc-cards" aria-labelledby="dsc-results-heading" key={`c${pulse}`}>
+          <ol className={`dsc-cards${pulseClass(pulse)}`} aria-labelledby="dsc-results-heading">
             {visible.map((r, i) => {
               const key = shortlistKey(r.school);
               return (

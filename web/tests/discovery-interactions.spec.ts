@@ -4,7 +4,9 @@ import { expect, test, type Page } from "@playwright/test";
 // that lives across clicks, focus after removal, and history navigation.
 
 const summary = (page: Page) => page.getByTestId("dsc-summary");
-const proDialog = (page: Page) => page.getByRole("dialog", { name: "All priorities & filters" });
+const proDialog = (page: Page) => page.getByRole("dialog", { name: "All filters (Pro view)" });
+// The briefing's main figures table (a second, snapshot table follows it).
+const briefingRows = (page: Page) => page.getByTestId("dsc-briefing-main").locator("tbody tr");
 
 // Every control at once lives in the "All filters (Pro view)" drawer.
 async function openPro(page: Page) {
@@ -17,7 +19,7 @@ async function closePro(page: Page) {
   await expect(proDialog(page)).toHaveCount(0);
 }
 
-// Phones start with the guided setup folded.
+// The guided setup starts folded on every screen.
 async function openWizard(page: Page) {
   const toggle = page.locator(".dsc-wizard__headbtns").getByRole("button", { name: /guided setup/ });
   if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
@@ -44,7 +46,7 @@ test("two majors give two degree columns and no duplicate fixed columns", async 
   await page.getByRole("button", { name: /An affordable nursing degree/ }).click();
   await page.getByRole("button", { name: "Table", exact: true }).click();
   await openPro(page);
-  await proDialog(page).getByLabel("Search majors").fill("computer sci");
+  await proDialog(page).getByLabel("Intended major").fill("computer sci");
   await proDialog(page).locator(".dsc-majors").getByLabel("Computer science").check();
   const headers = page.locator(".dsc-table thead th");
   await expect(headers.filter({ hasText: /bachelor’s degrees/ })).toHaveCount(2);
@@ -93,11 +95,43 @@ test("the Pro drawer is a modal dialog that Esc closes, returning focus to its b
   await openPro(page);
   await expect(proDialog(page)).toContainText("Intended major");
   await expect(proDialog(page)).toContainText("Priorities");
-  // The guided setup's copies of the controls are not mounted while it is open.
-  await expect(page.getByLabel("Search majors")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(proDialog(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "All filters (Pro view)" })).toBeFocused();
+});
+
+test("with the guided setup open behind the Pro drawer, the page keeps its place and no id repeats", async ({ page }) => {
+  await page.goto("/browse");
+  await expect(page.locator(".dsc-card").first()).toBeVisible();
+  await openWizard(page);
+  const before = await page.locator(".dsc-results").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  await openPro(page);
+  // The guided setup stays mounted (and open) behind the drawer.
+  await expect(page.locator("#dsc-wizard-body")).toBeAttached();
+  const after = await page.locator(".dsc-results").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  expect(after).toBe(before);
+  const dupes = await page.evaluate(() => {
+    const seen = new Map<string, number>();
+    for (const el of document.querySelectorAll("[id]")) seen.set(el.id, (seen.get(el.id) ?? 0) + 1);
+    return [...seen].filter(([, n]) => n > 1).map(([id]) => id);
+  });
+  expect(dupes).toEqual([]);
+  await closePro(page);
+  await expect(page.locator("#dsc-wizard-body")).toBeVisible();
+});
+
+test("a custom admit-rate range survives closing and reopening the Pro drawer", async ({ page }) => {
+  await page.goto("/browse");
+  await expect(page.locator(".dsc-card").first()).toBeVisible();
+  await openPro(page);
+  await proDialog(page).getByRole("group", { name: "Admit rate" }).getByRole("radio", { name: "Custom" }).check();
+  await proDialog(page).getByLabel("Lowest admit %").fill("30");
+  await proDialog(page).getByLabel("Highest admit %").fill("60");
+  await closePro(page);
+  await expect(page.locator(".dsc-recipe__list")).toContainText("Admit rate 30–60%");
+  await openPro(page);
+  await expect(proDialog(page).getByLabel("Lowest admit %")).toHaveValue("30");
+  await expect(proDialog(page).getByLabel("Highest admit %")).toHaveValue("60");
 });
 
 test("guided setup: major depth appears beside the major, group weights beside the groups, and steps advance", async ({ page }) => {
@@ -107,7 +141,7 @@ test("guided setup: major depth appears beside the major, group weights beside t
   const body = page.locator("#dsc-wizard-body");
   await expect(body.getByRole("button", { name: /Major & community/ })).toHaveAttribute("aria-current", "step");
   await expect(body.getByRole("group", { name: /Major depth/ })).toHaveCount(0);
-  await body.getByLabel("Search majors").fill("nurs");
+  await body.getByLabel("Intended major").fill("nurs");
   await body.locator(".dsc-majors").getByLabel("Nursing (BSN)").check();
   const depth = body.getByRole("group", { name: /Major depth/ });
   await expect(depth).toBeVisible();
@@ -126,6 +160,14 @@ test("guided setup: major depth appears beside the major, group weights beside t
 
   await body.getByRole("button", { name: /Next: Cost & campus/ }).click();
   await expect(body.getByRole("button", { name: /Cost & campus/ }).first()).toHaveAttribute("aria-current", "step");
+  // Next moves focus to the new step's visible heading.
+  await expect(body.getByRole("heading", { level: 3, name: "Step 2 of 3: Cost & campus" })).toBeFocused();
+  // A step button clicked directly keeps focus on itself.
+  const stepOne = body.getByRole("button", { name: /Major & community/ });
+  await stepOne.click();
+  await expect(stepOne).toBeFocused();
+  await expect(stepOne).toHaveAttribute("aria-current", "step");
+  await body.getByRole("button", { name: /Next: Cost & campus/ }).click();
   await expect(body.getByRole("group", { name: "Family income" })).toBeVisible();
   await body.getByRole("button", { name: /Next: Selectivity & filters/ }).click();
   await expect(body.getByRole("group", { name: "Very selective schools" })).toBeVisible();
@@ -184,7 +226,7 @@ test("removing a briefing row keeps keyboard focus on the table", async ({ page 
 
 test("Make #1 reorders the briefing, the URL, the comparison anchor and the prompt", async ({ page }) => {
   await page.goto("/browse?schools=unc,umich,duke,emory");
-  const rows = page.locator(".dsc-briefing__table tbody tr");
+  const rows = briefingRows(page);
   await expect(rows).toHaveCount(4);
   await expect(page.getByTestId("dsc-anchor-note")).toContainText("#1 (University of North Carolina at Chapel Hill)");
   // The comparison has loaded (rows on desktop, cards on phones).
@@ -219,16 +261,24 @@ test("Make #1 reorders the briefing, the URL, the comparison anchor and the prom
 test("the AI Prompt Studio switches styles and asks for the Hillel research now", async ({ page }) => {
   await page.goto("/browse?schools=unc,umich");
   const cta = page.getByRole("button", { name: /Build custom AI prompt/ });
+  const studio = page.locator("section.dsc-ai");
   await expect(cta).toHaveAttribute("aria-expanded", "false");
+  await expect(studio).toBeHidden();
   await cta.click();
   await expect(cta).toHaveAttribute("aria-expanded", "true");
-  const studio = page.getByRole("region", { name: "AI Prompt Studio" });
-  await expect(studio).toBeVisible();
+  await expect(page.getByRole("region", { name: "AI Prompt Studio" })).toBeVisible();
   await expect(studio.getByRole("radio", { name: /Visual decision deck & charts/ })).toBeChecked();
+  // No income range is ordering the list, so charts use the all-aided average.
+  await expect(studio.getByRole("radio", { name: "Average (all aided)" })).toBeChecked();
+  await expect(studio).toContainText("turn on Artifacts and web search in Claude");
   await studio.getByText("Preview prompt before copying").click();
   const preview = page.getByTestId("dsc-prompt-preview");
   await expect(preview).toContainText("What to make: a visual decision deck");
+  await expect(preview).toContainText("`net_price_avg` (the average for all aided families)");
   await expect(preview).not.toContainText("Hillel");
+  await studio.getByRole("radio", { name: "$48–75k" }).check();
+  await expect(preview).toContainText("`net_price_48_75k` (the family's selected income range)");
+  await studio.getByRole("radio", { name: "Average (all aided)" }).check();
 
   await studio.getByLabel("Jewish campus life").check();
   await expect(page.getByTestId("dsc-research-jewish_life")).toContainText("Hillel College Guide");
@@ -244,6 +294,30 @@ test("the AI Prompt Studio switches styles and asks for the Hillel research now"
   await studio.getByLabel(/Personal notes/).fill("Loves sports analytics.");
   await expect(preview).toContainText("> Loves sports analytics.");
   await expect(studio.getByRole("link", { name: /Open Claude/ })).toHaveAttribute("target", "_blank");
+});
+
+test("desktop: the default briefing table fits its column with compact rows", async ({ page }, info) => {
+  test.skip(info.project.name !== "chromium", "desktop layout check");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/browse?schools=unc,umich,duke,emory");
+  await expect(briefingRows(page)).toHaveCount(4);
+  const m = await page.getByTestId("dsc-briefing-main").evaluate((el) => ({
+    scroll: el.scrollWidth,
+    client: el.clientWidth,
+    rows: [...el.querySelectorAll("tbody tr")].map((r) => r.getBoundingClientRect().height),
+  }));
+  expect(m.scroll).toBeLessThanOrEqual(m.client);
+  for (const h of m.rows) expect(h).toBeLessThanOrEqual(72);
+  // No scroll cue when nothing is hidden.
+  await expect(page.locator(".dsc-briefing__fed .dsc-scrollcue")).toHaveCount(0);
+  // The page column lines up with the site header.
+  const edges = await page.evaluate(() => {
+    const logo = document.querySelector("nav .cd-nav-row")!.getBoundingClientRect();
+    const main = document.querySelector(".dsc-briefing")!.getBoundingClientRect();
+    return { navLeft: logo.left, navRight: logo.right, left: main.left, right: main.right };
+  });
+  expect(Math.abs(edges.left - (edges.navLeft + 24))).toBeLessThanOrEqual(1);
+  expect(Math.abs(edges.right - (edges.navRight - 24))).toBeLessThanOrEqual(1);
 });
 
 test("one column: no sidebar, results as wide as the page", async ({ page }) => {

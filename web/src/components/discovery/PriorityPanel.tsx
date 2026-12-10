@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { BRACKET_LABEL, GROUP_CHIP_LABEL } from "@/lib/discovery-ui";
 import type { DiscoveryWeights, Level, NetPriceBracket } from "@/lib/discovery-types";
 import { NET_PRICE_BRACKETS, SUBGROUPS } from "@/lib/discovery-types";
@@ -28,6 +29,8 @@ export function GroupControls({
 }) {
   const set = <K extends keyof DiscoveryWeights>(key: K, value: DiscoveryWeights[K]) => onChange({ ...weights, [key]: value });
   const noGroups = weights.groups.length === 0;
+  // Says so when the first group pick switches a weight on by itself.
+  const [woke, setWoke] = useState("");
   return (
     <>
       <CheckList
@@ -37,17 +40,21 @@ export function GroupControls({
         onChange={(picked) => {
           const groups = SUBGROUPS.filter((g) => picked.includes(g));
           const wake = noGroups && groups.length > 0 && weights.outcomes === "off" && weights.community === "off";
+          setWoke(wake ? "Graduation rate for these groups is now on at Nice." : "");
           onChange({ ...weights, groups, ...(wake ? { outcomes: "nice" as Level } : {}) });
         }}
         hint="Federal records report groups separately, not combined, and do not track religious or LGBTQ+ identity."
       />
+      <p className="dsc-hint dsc-woke" role="status">
+        {noGroups ? "" : woke}
+      </p>
       {askForGroups && noGroups ? (
         <p className="dsc-prompt" role="note">
           Pick one or more groups above to order by how students like you graduate and how many share the campus.
         </p>
       ) : null}
       {noGroups ? null : (
-        <div className="dsc-reveal">
+        <div className="dsc-reveal dsc-groupweights">
           <LevelControl legend="Graduation rate for these groups" value={weights.outcomes} onChange={(v) => set("outcomes", v)} />
           <LevelControl legend="Campus community size & share" value={weights.community} onChange={(v) => set("community", v)} />
         </div>

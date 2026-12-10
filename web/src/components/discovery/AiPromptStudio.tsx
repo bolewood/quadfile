@@ -10,7 +10,17 @@ import {
   type ChecklistItem,
   type PromptStyle,
 } from "@/lib/discovery-prompt";
-import type { DiscoverySchool, DiscoveryWeights } from "@/lib/discovery-types";
+import type { DiscoverySchool, DiscoveryWeights, NetPriceBracket } from "@/lib/discovery-types";
+import { RadioSegment } from "./controls";
+
+/** Chart income ranges, average first: the default unless the family switched on Lower net price. */
+const INCOME_OPTIONS: { id: NetPriceBracket; label: string }[] = [
+  { id: "avg", label: "Average (all aided)" },
+  { id: "0_48k", label: "$0–48k" },
+  { id: "48_75k", label: "$48–75k" },
+  { id: "75_110k", label: "$75–110k" },
+  { id: "110k_plus", label: "$110k+" },
+];
 
 export const RESEARCH_TOPICS: { id: ChecklistItem; label: string; what: string }[] = [
   {
@@ -57,6 +67,9 @@ export const AiPromptStudio = forwardRef<
   }
 >(function AiPromptStudio({ id, open, schools, weights, checklist, onChecklistChange, notes, onNotesChange }, headingRef) {
   const [style, setStyle] = useState<PromptStyle>("deck");
+  // The family's income range carries over only when it is actually ordering
+  // the list (Lower net price on); otherwise charts use the all-aided average.
+  const [income, setIncome] = useState<NetPriceBracket>(() => (weights.netPrice !== "off" ? weights.netPriceBracket : "avg"));
   const [status, setStatus] = useState<{ text: string; error: boolean }>({ text: "", error: false });
   const timer = useRef<number | null>(null);
   const notesId = useId();
@@ -71,9 +84,9 @@ export const AiPromptStudio = forwardRef<
         familyNote: notes,
         checklist,
         style,
-        incomeBracket: weights.netPriceBracket,
+        incomeBracket: income,
       }),
-    [schools, weights.groups, weights.netPriceBracket, notes, checklist, style],
+    [schools, weights.groups, income, notes, checklist, style],
   );
 
   useEffect(
@@ -88,7 +101,7 @@ export const AiPromptStudio = forwardRef<
     timer.current = null;
     try {
       await navigator.clipboard.writeText(packet);
-      setStatus({ text: "Copied! Paste it into Claude, ChatGPT or Gemini (⌘V or Ctrl+V).", error: false });
+      setStatus({ text: "Copied! Paste it into Claude, ChatGPT or Gemini (Cmd+V or Ctrl+V).", error: false });
       timer.current = window.setTimeout(() => setStatus({ text: "", error: false }), 6000);
       trackDiscovery("discovery_copy_prompt", shortlistSizePayload(schools.length));
     } catch {
@@ -120,6 +133,19 @@ export const AiPromptStudio = forwardRef<
               </span>
             </label>
           ))}
+        </div>
+        <div className="dsc-ai__income">
+          <RadioSegment<NetPriceBracket>
+            legend="Family income range for charts"
+            value={income}
+            options={INCOME_OPTIONS}
+            onChange={setIncome}
+            hint={
+              income === "avg"
+                ? "Charts use the average for all aided families, and your AI adds a table comparing every income range."
+                : "Charts use the net price for this income range."
+            }
+          />
         </div>
       </fieldset>
 
@@ -193,13 +219,16 @@ export const AiPromptStudio = forwardRef<
           {status.text}
         </p>
       </div>
+      <p className="dsc-hint dsc-ai__coach">
+        For an interactive visual deck, turn on Artifacts and web search in Claude, or use Canvas with search in ChatGPT.
+      </p>
       <p className="dsc-hint">
         If you paste the prompt into an AI assistant, that company receives it under its own terms.
       </p>
 
       <details className="dsc-ai__preview">
         <summary>Preview prompt before copying</summary>
-        <pre className="dsc-ai__pre" data-testid="dsc-prompt-preview" tabIndex={0} aria-label="Prompt preview">
+        <pre className="dsc-ai__pre" data-testid="dsc-prompt-preview" tabIndex={0} role="region" aria-label="Prompt preview">
           {packet}
         </pre>
       </details>

@@ -3,6 +3,7 @@ import { DEFAULT_WEIGHTS, DEFAULT_FILTERS, rankSchools } from "../discovery-rank
 import {
   MAX_PINS,
   activeRecipe,
+  dropOrphanWeights,
   moveKey,
   STARTER_PRESETS,
   activePriorityCount,
@@ -518,5 +519,39 @@ describe("activeRecipe (removable pills)", () => {
       expect(ids, item.id).not.toContain(item.id);
       expect(ids.length, item.id).toBe(activeRecipe(s, concepts).length - 1);
     }
+  });
+});
+
+describe("dropOrphanWeights (dependent priorities)", () => {
+  const concepts = [{ id: "nursing", label: "Nursing (BSN)" }];
+
+  it("switches Major depth off when the last major goes, by pill or by picker", () => {
+    const s = presetById("affordable_nursing").settings();
+    s.weights.majorDepth = "high";
+    const pill = activeRecipe(s, concepts).find((r) => r.id === "f:majors:nursing")!;
+    expect(dropOrphanWeights(s, pill.remove(s)).weights.majorDepth).toBe("off");
+    const picker = { ...s, filters: { ...s.filters, majors: [] } };
+    expect(dropOrphanWeights(s, picker).weights.majorDepth).toBe("off");
+    // With a major still chosen, depth stays.
+    const two = { ...s, filters: { ...s.filters, majors: ["nursing", "biology"] } };
+    expect(dropOrphanWeights(two, s).weights.majorDepth).toBe("high");
+  });
+
+  it("switches the group weights off when the last group goes, but leaves a goal's weights before any pick", () => {
+    const s = presetById("outcomes_for_me").settings();
+    // The goal sets group weights before a group is picked: an unrelated edit keeps them.
+    const edit = { ...s, weights: { ...s.weights, lowDebt: "nice" as const } };
+    expect(dropOrphanWeights(s, edit).weights.outcomes).toBe("high");
+    const picked = { ...s, weights: { ...s.weights, groups: ["pell" as const] } };
+    const pill = activeRecipe(picked, concepts).find((r) => r.id === "g:pell")!;
+    const next = dropOrphanWeights(picked, pill.remove(picked));
+    expect([next.weights.outcomes, next.weights.community]).toEqual(["off", "off"]);
+    expect(activeRecipe(next, concepts).map((r) => r.id)).toEqual(["w:overallGrad"]);
+  });
+});
+
+describe("moveKey guard", () => {
+  it("returns the pins unchanged when the visible neighbour is not pinned", () => {
+    expect(moveKey(["a", "b"], ["a", "x", "b"], "b", "up")).toEqual(["a", "b"]);
   });
 });

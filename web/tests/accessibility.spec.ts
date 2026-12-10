@@ -82,21 +82,24 @@ test.describe("whole pages have no automated WCAG violations", () => {
     await page.goto("/browse");
     await expect(page.locator(".dsc-card").first()).toBeVisible();
     const body = page.locator("#dsc-wizard-body");
-    await body.getByLabel("Search majors").fill("nurs");
+    await page.getByRole("button", { name: /Start guided setup/ }).click();
+    await body.getByLabel("Intended major").fill("nurs");
     await body.locator(".dsc-majors").getByLabel("Nursing (BSN)").check();
     await body.getByLabel("Black students").check();
     await expect(body.getByRole("group", { name: /Major depth/ })).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
     await body.getByRole("button", { name: /Next: Cost & campus/ }).click();
     expect((await wcagScan(page).include("#dsc-wizard-body").analyze()).violations).toEqual([]);
+    await body.getByRole("button", { name: /Next: Selectivity & filters/ }).click();
+    expect((await wcagScan(page).include("#dsc-wizard-body").analyze()).violations).toEqual([]);
     await page.getByRole("button", { name: "All filters (Pro view)" }).click();
-    await expect(page.getByRole("dialog", { name: "All priorities & filters" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "All filters (Pro view)" })).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 
   test("browse shortlist briefing with reordering and the AI Prompt Studio open", async ({ page }) => {
     await page.goto("/browse?schools=unc,umich,duke");
-    await expect(page.locator(".dsc-briefing__table tbody tr")).toHaveCount(3);
+    await expect(page.getByTestId("dsc-briefing-main").locator("tbody tr")).toHaveCount(3);
     await expect(page.locator(".browser-row").first()).toBeVisible();
     await page.getByRole("button", { name: /Make #1 for side-by-side comparison: Duke University/ }).click();
     await page.getByRole("button", { name: /Build custom AI prompt/ }).click();

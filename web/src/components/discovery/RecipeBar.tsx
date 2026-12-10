@@ -34,25 +34,32 @@ export function RecipeBar({
 }) {
   const listRef = useRef<HTMLUListElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
-  const pending = useRef<number | null>(null);
+  // The index of the pill just removed, and how many pills there were then.
+  const pending = useRef<{ index: number; count: number } | null>(null);
   const [removed, setRemoved] = useState("");
   const ids = pills.map((p) => p.id).join("|");
 
   useEffect(() => {
-    const i = pending.current;
-    if (i === null) return;
+    const p = pending.current;
+    if (p === null) return;
     pending.current = null;
+    // Restore focus only when the list really shrank; a removal the studio
+    // ignored (or a list that changed for another reason) leaves focus alone.
+    if (pills.length >= p.count) return;
     const btns = listRef.current?.querySelectorAll<HTMLButtonElement>("button.dsc-recipe__pill") ?? [];
-    (btns[Math.min(i, btns.length - 1)] ?? editRef.current)?.focus();
-  }, [ids]);
+    (btns[Math.min(p.index, btns.length - 1)] ?? editRef.current)?.focus();
+  }, [ids, pills.length]);
+
+  // Two identical animations, alternated, replay the highlight in place.
+  const pulseClass = pulse > 0 ? (pulse % 2 ? " dsc-pulse-a" : " dsc-pulse-b") : "";
 
   return (
-    <section className="dsc-recipe" aria-labelledby="dsc-recipe-heading" data-pulse={pulse}>
+    <section className={`dsc-recipe${pulseClass}`} aria-labelledby="dsc-recipe-heading">
       <div className="dsc-recipe__head">
         <h2 id="dsc-recipe-heading" className="dsc-recipe__title meta">
           Active recipe
         </h2>
-        <p className="dsc-recipe__count nums" key={pulse} data-testid="dsc-recipe-count">
+        <p className="dsc-recipe__count nums" data-testid="dsc-recipe-count">
           {matchLine}
         </p>
         <div className="dsc-recipe__btns">
@@ -72,7 +79,7 @@ export function RecipeBar({
                 type="button"
                 className="dsc-recipe__pill"
                 onClick={() => {
-                  pending.current = i;
+                  pending.current = { index: i, count: pills.length };
                   setRemoved(`Removed ${p.label}.`);
                   onRemove(p.id, p.label);
                 }}
@@ -90,7 +97,7 @@ export function RecipeBar({
         </ul>
       ) : (
         <p className="dsc-hint dsc-recipe__empty">
-          Nothing is on yet, so colleges are listed A–Z. Pick a goal or answer the three questions above.
+          Nothing is on yet, so colleges are listed A–Z. Pick a goal above or start the guided setup.
         </p>
       )}
       <p className="sr-only" role="status">

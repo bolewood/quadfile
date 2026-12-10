@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { SchoolBrowser } from "@/components/SchoolBrowser";
 import { externalLinkRel } from "@/lib/client-info";
 import { trackDiscovery, shortlistSizePayload } from "@/lib/discovery-analytics";
@@ -18,6 +18,7 @@ import {
   COHORT_LABEL,
   gapText,
   isSlugKey,
+  moveAnnouncement,
   shareLinkNote,
   sourceLabel,
   twoOrMoreNote,
@@ -49,14 +50,64 @@ function cdsYear(s: DiscoverySchool): string | null {
   return s.cds.admissions?.year ?? s.cds.merit?.year ?? s.cds.campus?.year ?? null;
 }
 
+/**
+ * A table that scrolls sideways only when it must (extra group columns, or a
+ * narrow screen). While columns are off to the right, a cue line and a soft
+ * right-edge shadow say so; the School column stays pinned at the left.
+ */
+function ScrollTable({ label, testId, children }: { label: string; testId?: string; children: ReactNode }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [moreRight, setMoreRight] = useState(false);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const check = () => setMoreRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+    check();
+    el.addEventListener("scroll", check, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    ro?.observe(el);
+    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener("scroll", check);
+      ro?.disconnect();
+    };
+  }, []);
+  return (
+    <div className="dsc-tablebox">
+      {moreRight ? (
+        <p className="dsc-scrollcue" aria-hidden="true">
+          Scroll sideways for more columns →
+        </p>
+      ) : null}
+      <div
+        ref={wrapRef}
+        className="dsc-table-wrap dsc-briefing__wrap"
+        role="region"
+        aria-label={label}
+        tabIndex={0}
+        data-testid={testId}
+        data-more-right={moreRight ? "true" : "false"}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function BriefingTable({
   entries,
+  positions,
+  anchorKey,
   groups,
   bracket,
   onRemove,
   onMove,
 }: {
   entries: { key: string; school: DiscoverySchool }[];
+  /** 1-based place of each key in the whole shortlist (schools with no row still hold a place). */
+  positions: ReadonlyMap<string, number>;
+  /** The first school with a Common Data Set page: the comparison below anchors on it. */
+  anchorKey: string | null;
   groups: Subgroup[];
   bracket: DiscoveryWeights["netPriceBracket"];
   onRemove: (key: string, name: string) => void;
@@ -65,101 +116,112 @@ function BriefingTable({
   const races = groups.some((g) => g !== "pell" && g !== "intl");
   const last = entries.length - 1;
   return (
-    <div className="dsc-table-wrap dsc-briefing__wrap" role="region" aria-label="Shortlist figures" tabIndex={0}>
+    <ScrollTable label="Shortlist figures" testId="dsc-briefing-main">
       <table className="dsc-table dsc-briefing__table">
         <caption className="dsc-briefing__caption">
-          Figures in your shortlist order; #1 is the school the comparison below is measured against. Graduation rates follow the{" "}
-          {COHORT_LABEL}; a dash means fewer than 30 students or no figure.
+          Figures in your shortlist order. Graduation rates follow the {COHORT_LABEL}; a dash means fewer than 30 students or no
+          figure.
         </caption>
         <thead>
           <tr>
-            <th scope="col">Order</th>
-            <th scope="col">School</th>
+            <th scope="col" className="dsc-stick dsc-stick--order">
+              Order
+            </th>
+            <th scope="col" className="dsc-stick dsc-stick--bschool">
+              School
+            </th>
             <th scope="col">Admit rate</th>
             <th scope="col">Undergrads</th>
-            <th scope="col">Overall 6-yr graduation</th>
+            <th scope="col">6-yr grad</th>
             {groups.map((g) => (
               <th key={g} scope="col">
                 {GROUP_LABEL[g]} students
               </th>
             ))}
             {races ? <th scope="col">Two or more races</th> : null}
-            <th scope="col">Net price (average)</th>
-            {bracket !== "avg" ? <th scope="col">Net price ({BRACKET_LABEL[bracket]})</th> : null}
-            <th scope="col">Grants from the college</th>
+            <th scope="col">Net price</th>
+            <th scope="col">Grants</th>
             <th scope="col">Median debt</th>
-            <th scope="col">Earnings after 10 yrs</th>
-            <th scope="col">Housing (federal)</th>
-            <th scope="col">Students per faculty</th>
-            <th scope="col">Common Data Set</th>
+            <th scope="col">10-yr earnings</th>
           </tr>
         </thead>
         <tbody>
           {entries.map(({ key, school: s }, i) => {
-            const a = s.cds.admissions;
-            const stamps = cdsStamps(s);
-            const year = cdsYear(s);
+            const isAnchor = key === anchorKey;
+            const cds = isSlugKey(key);
             return (
-              <tr key={s.unitid} data-row-key={key} className={i === 0 ? "dsc-briefing__anchor" : undefined}>
-                <td className="dsc-order">
-                  <span className="dsc-order__pos nums">#{i + 1}</span>
-                  <span className="dsc-order__btns">
-                    <button
-                      type="button"
-                      className="dsc-order__btn"
-                      data-move-key={key}
-                      data-move="up"
-                      aria-label={`Move ${s.name} up`}
-                      disabled={i === 0}
-                      onClick={() => onMove(key, s.name, "up")}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      className="dsc-order__btn"
-                      data-move-key={key}
-                      data-move="down"
-                      aria-label={`Move ${s.name} down`}
-                      disabled={i === last}
-                      onClick={() => onMove(key, s.name, "down")}
-                    >
-                      ↓
-                    </button>
+              <tr key={s.unitid} data-row-key={key} className={isAnchor ? "dsc-briefing__anchor" : undefined}>
+                <td className="dsc-order dsc-stick dsc-stick--order">
+                  <span className="dsc-order__line">
+                    <span className="dsc-order__pos nums">#{positions.get(key) ?? i + 1}</span>
+                    <span className="dsc-order__btns">
+                      <button
+                        type="button"
+                        className="dsc-order__btn"
+                        data-move-key={key}
+                        data-move="up"
+                        aria-label={`Move ${s.name} up`}
+                        disabled={i === 0}
+                        onClick={() => onMove(key, s.name, "up")}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="dsc-order__btn"
+                        data-move-key={key}
+                        data-move="down"
+                        aria-label={`Move ${s.name} down`}
+                        disabled={i === last}
+                        onClick={() => onMove(key, s.name, "down")}
+                      >
+                        ↓
+                      </button>
+                    </span>
                   </span>{" "}
-                  {i > 0 ? (
-                    <button
-                      type="button"
-                      className="dsc-linkbtn dsc-order__top"
-                      data-move-key={key}
-                      data-move="top"
-                      onClick={() => onMove(key, s.name, "top")}
-                    >
-                      Make #1<span className="sr-only"> for side-by-side comparison: {s.name}</span>
-                    </button>
-                  ) : (
-                    <span className="dsc-order__anchor">Anchor</span>
-                  )}
+                  <span className="dsc-order__line">
+                    {i > 0 ? (
+                      <button
+                        type="button"
+                        className="dsc-linkbtn dsc-order__top"
+                        data-move-key={key}
+                        data-move="top"
+                        onClick={() => onMove(key, s.name, "top")}
+                      >
+                        Make #1<span className="sr-only">
+                          {cds ? ` for side-by-side comparison: ${s.name}` : ` on your shortlist: ${s.name}`}
+                        </span>
+                      </button>
+                    ) : null}
+                    {isAnchor ? (
+                      <>
+                        {i > 0 ? " " : null}
+                        <span className="dsc-order__anchor">Anchor</span>
+                      </>
+                    ) : null}
+                  </span>
                 </td>
-                <th scope="row">
+                <th scope="row" className="dsc-stick dsc-stick--bschool">
                   {s.slug ? <Link href={`/schools/${s.slug}`}>{s.name}</Link> : s.name}{" "}
                   <span className="dsc-table__place">
-                    {s.city}, {s.state} · {s.control === 1 ? "Public" : "Private nonprofit"}
+                    {s.city}, {s.state} · {s.control === 1 ? "Public" : "Private nonprofit"} ·{" "}
+                    <button
+                      type="button"
+                      className="dsc-linkbtn dsc-remove"
+                      data-remove-key={key}
+                      onClick={() => onRemove(key, s.name)}
+                    >
+                      Remove<span className="sr-only"> {s.name} from your shortlist</span>
+                    </button>
                   </span>
-                  <button
-                    type="button"
-                    className="dsc-linkbtn dsc-remove"
-                    data-remove-key={key}
-                    onClick={() => onRemove(key, s.name)}
-                  >
-                    Remove<span className="sr-only"> {s.name} from your shortlist</span>
-                  </button>
                 </th>
                 <td className="nums">
                   {formatAdmitRate(s) ?? "—"}
-                  {s.admit.source ? <span className="dsc-table__place dsc-nowrap">{sourceLabel(s.admit.source)}</span> : null}
+                  {s.admit.source ? <span className="dsc-table__place">{sourceLabel(s.admit.source)}</span> : null}
                 </td>
-                <td className="nums">{count(s.ug) ?? "—"}</td>
+                <td className="nums">
+                  {count(s.ug) ?? "—"}<span className="dsc-table__place">IPEDS Fall 2024</span>
+                </td>
                 <td className="nums">{cohortRateText(s.grad.overall)}</td>
                 {groups.map((g) => {
                   const o = s.grad[g];
@@ -178,15 +240,61 @@ function BriefingTable({
                     {twoOrMoreNote(s, groups) ? <span className="dsc-table__place">counted separately</span> : null}
                   </td>
                 ) : null}
-                <td className="nums">{usd(s.cost.net_price.avg) ?? "—"}</td>
-                {bracket !== "avg" ? <td className="nums">{usd(s.cost.net_price[bracket]) ?? "—"}</td> : null}
+                <td className="nums">
+                  <span className="dsc-table__line">
+                    {usd(s.cost.net_price.avg) ?? "—"} <span className="dsc-table__sub">avg</span>
+                  </span>{" "}
+                  {bracket !== "avg" ? (
+                    <span className="dsc-table__line">
+                      {usd(s.cost.net_price[bracket]) ?? "—"} <span className="dsc-table__sub">{BRACKET_LABEL[bracket]}</span>
+                    </span>
+                  ) : null}
+                </td>
                 <td className="nums">
                   {pct(s.cost.inst_grant_pct)}
-                  {s.cost.inst_grant_avg ? <span className="dsc-table__place">avg {usd(s.cost.inst_grant_avg)}</span> : null}
+                  {s.cost.inst_grant_avg ? <span className="dsc-table__place dsc-nowrap">avg {usd(s.cost.inst_grant_avg)}</span> : null}
                 </td>
                 <td className="nums">{usd(s.cost.median_debt) ?? "—"}</td>
                 <td className="nums">{usd(s.cost.earnings_10yr) ?? "—"}</td>
-                <td className="nums dsc-briefing__housing">
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </ScrollTable>
+  );
+}
+
+/** Housing, class size and the school's own Common Data Set highlights: wordy cells, so they get their own table. */
+function SnapshotTable({ entries }: { entries: { key: string; school: DiscoverySchool }[] }) {
+  return (
+    <ScrollTable label="Campus and Common Data Set snapshot" testId="dsc-briefing-snapshot">
+      <table className="dsc-table dsc-briefing__table dsc-briefing__snapshot">
+        <caption className="dsc-briefing__caption">Campus & Common Data Set snapshot, in the same order.</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="dsc-stick dsc-stick--school">
+              School
+            </th>
+            <th scope="col">Housing (federal)</th>
+            <th scope="col">Students per faculty</th>
+            <th scope="col">SAT middle 50%</th>
+            <th scope="col">Yield</th>
+            <th scope="col">Retention</th>
+            <th scope="col">From the Common Data Set</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map(({ key, school: s }) => {
+            const a = s.cds.admissions;
+            const stamps = cdsStamps(s);
+            const year = cdsYear(s);
+            return (
+              <tr key={s.unitid} data-row-key={key}>
+                <th scope="row" className="dsc-stick dsc-stick--school">
+                  {s.name}
+                </th>
+                <td className="nums">
                   {s.campus.residential_pct === null ? "—" : `Beds for ${Math.round(s.campus.residential_pct)}%`}
                   {(s.grad_share_pct ?? 0) > 35 ? (
                     <span className="dsc-table__place">
@@ -200,29 +308,25 @@ function BriefingTable({
                   ) : null}
                 </td>
                 <td className="nums">{s.campus.student_faculty_ratio ?? "—"}</td>
+                <td className="nums">{a && a.sat25 !== null && a.sat75 !== null ? `${a.sat25}–${a.sat75}` : "—"}</td>
+                <td className="nums">{pct(a?.yield_pct)}</td>
+                <td className="nums">{pct(a?.retention_pct)}</td>
                 <td>
-                  {a && a.sat25 !== null && a.sat75 !== null ? (
-                    <span className="dsc-table__line nums">
-                      SAT {a.sat25}–{a.sat75}
-                    </span>
-                  ) : null}
-                  {a?.yield_pct !== null && a?.yield_pct !== undefined ? <span className="dsc-table__line nums">Yield {pct(a.yield_pct)}</span> : null}
-                  {a?.retention_pct !== null && a?.retention_pct !== undefined ? (
-                    <span className="dsc-table__line nums">Retention {pct(a.retention_pct)}</span>
-                  ) : null}
                   {stamps.map((st) => (
                     <span key={st.key} className="dsc-table__line">
                       {st.text}
                     </span>
                   ))}
-                  {year ? null : <span className="dsc-table__place">No Common Data Set figures on file</span>}
+                  {year ? (stamps.length ? null : <span className="dsc-table__place">{year}</span>) : (
+                    <span className="dsc-table__place">No Common Data Set figures on file</span>
+                  )}
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollTable>
   );
 }
 
@@ -284,9 +388,12 @@ export function ShortlistBriefing({
   // still usable, else the row's nearest enabled order control.
   const pendingMove = useRef<{ key: string; action: MoveAction } | null>(null);
   const rowKeys = inData.map((e) => e.key).join("|");
-  // The comparison below anchors on the first school with a Quadfile page.
-  const anchorKey = entries.find((e) => isSlugKey(e.key))?.key ?? null;
-  const anchorName = anchorKey ? (entries.find((e) => e.key === anchorKey)?.school?.name ?? anchorKey) : null;
+  // The comparison below anchors on the first school with a Quadfile page,
+  // which is not always #1: a school without a page can sit above it.
+  const positions = new Map(entries.map((e, i) => [e.key, i + 1]));
+  const anchorIndex = entries.findIndex((e) => isSlugKey(e.key));
+  const anchorKey = anchorIndex >= 0 ? entries[anchorIndex].key : null;
+  const anchorName = anchorKey ? (entries[anchorIndex].school?.name ?? anchorKey) : null;
 
   useEffect(
     () => () => {
@@ -342,11 +449,7 @@ export function ShortlistBriefing({
     if (to < 0 || to >= keys.length || to === i) return;
     pendingMove.current = { key, action };
     onMove(key, action);
-    say(
-      to === 0
-        ? `Moved ${name} to #1. Side-by-side comparisons now anchor on ${name}.`
-        : `Moved ${name} ${action === "down" ? "down" : "up"} to #${to + 1}.`,
-    );
+    say(moveAnnouncement(key, name, to, action));
   }
 
   function toggleStudio() {
@@ -420,7 +523,7 @@ export function ShortlistBriefing({
         >
           Build custom AI prompt <span aria-hidden="true">→</span>
         </button>
-        <button type="button" className="cd-btn" onClick={() => window.print()}>
+        <button type="button" className="cd-btn cd-btn--ghost" onClick={() => window.print()}>
           Print or save PDF
         </button>
         <button type="button" className="cd-btn cd-btn--ghost" onClick={downloadCsv} disabled={schools.length === 0}>
@@ -473,7 +576,7 @@ export function ShortlistBriefing({
         </section>
       ) : null}
 
-      <section aria-labelledby="dsc-brief-fed">
+      <section className="dsc-briefing__fed" aria-labelledby="dsc-brief-fed">
         <h2 id="dsc-brief-fed" className="dsc-h2">
           Outcomes, cost and campus
         </h2>
@@ -487,7 +590,18 @@ export function ShortlistBriefing({
           </p>
         ) : null}
         {inData.length ? (
-          <BriefingTable entries={inData} groups={groups} bracket={weights.netPriceBracket} onRemove={removeRow} onMove={moveRow} />
+          <>
+            <BriefingTable
+              entries={inData}
+              positions={positions}
+              anchorKey={anchorKey}
+              groups={groups}
+              bracket={weights.netPriceBracket}
+              onRemove={removeRow}
+              onMove={moveRow}
+            />
+            <SnapshotTable entries={inData} />
+          </>
         ) : null}
         {notInData ? (
           <p className="dsc-hint">
@@ -502,6 +616,11 @@ export function ShortlistBriefing({
           </a>
           .
         </p>
+        {slugs.length ? (
+          <p className="dsc-hint">
+            Opening this briefing asks Quadfile for these schools’ Common Data Set reports, the same request a school page makes.
+          </p>
+        ) : null}
       </section>
 
       <section className="dsc-dontshow" aria-labelledby="dsc-brief-dontshow">
@@ -526,13 +645,22 @@ export function ShortlistBriefing({
         <section className="dsc-briefing__cds" aria-label="Common Data Set comparison">
           {anchorName ? (
             <p className="dsc-anchornote" data-testid="dsc-anchor-note">
-              Charts and headlines below compare every school against <strong>#1 ({anchorName})</strong>. Use{" "}
-              <strong>Make #1</strong> or <strong>↑ / ↓</strong> above to change the anchor school.
+              {anchorIndex === 0 ? (
+                <>
+                  Charts and headlines below compare every school against <strong>#1 ({anchorName})</strong>. Use{" "}
+                  <strong>Make #1</strong> or <strong>↑ / ↓</strong> above to change the anchor school.
+                </>
+              ) : (
+                <>
+                  Charts and headlines below compare every school against{" "}
+                  <strong>
+                    #{anchorIndex + 1} ({anchorName})
+                  </strong>
+                  , the first school on your list with a Common Data Set report.
+                </>
+              )}
             </p>
           ) : null}
-          <p className="dsc-hint">
-            Opening this briefing asks Quadfile for these schools’ Common Data Set reports, the same request a school page makes.
-          </p>
           <SchoolBrowser brandColors={brandColors} schools={[...slugs]} onSchoolsChange={onSchoolsChange} />
         </section>
       ) : null}

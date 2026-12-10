@@ -18,6 +18,8 @@ const { ResultsTable } = await import("./ResultsTable");
 const { ShortlistBriefing } = await import("./ShortlistBriefing");
 const { FilterPanel } = await import("./FilterPanel");
 const { PriorityPanel } = await import("./PriorityPanel");
+const { GuidedWizard } = await import("./GuidedWizard");
+const { blankSettings, moveAnnouncement } = await import("@/lib/discovery-ui");
 
 const CONCEPTS: MajorConcept[] = [
   { id: "nursing", label: "Nursing (BSN)", cips: [], prefixes: [] },
@@ -58,9 +60,49 @@ describe("/browse Discovery studio (server render)", () => {
     expect(html).not.toContain('class="dsc-pro"');
   });
 
-  it("opens the guided setup on step 1 with the major, communities and AI topics together", () => {
+  it("renders the guided setup folded on every screen, so hydration never moves the page", () => {
+    expect(html).toMatch(/<div id="dsc-wizard-body" class="dsc-wizard__body" hidden="">/);
+    expect(html).toMatch(/aria-expanded="false" aria-controls="dsc-wizard-body">Start guided setup <span aria-hidden="true">→<\/span>/);
+    // The folded bar previews the three steps.
+    for (const step of ["Major &amp; community", "Cost &amp; campus", "Selectivity &amp; filters"]) expect(html).toContain(step);
+    expect(html).not.toContain("aria-current=\"step\"");
+  });
+
+  it("says the A–Z state once (in the recipe) and shows no empty ordering disclosure", () => {
+    expect(html.match(/listed A–Z/g)).toHaveLength(1);
+    expect(html).not.toContain("No priorities are on, so colleges are listed A–Z");
+  });
+});
+
+describe("guided setup (open)", () => {
+  const wizard = (step: number) =>
+    renderToStaticMarkup(
+      <GuidedWizard
+        open
+        onToggle={() => {}}
+        step={step}
+        onStep={() => {}}
+        onDone={() => {}}
+        onOpenPro={() => {}}
+        proButtonRef={{ current: null }}
+        settings={blankSettings()}
+        update={() => {}}
+        concepts={CONCEPTS}
+        askForGroups={false}
+        checklist={[]}
+        onChecklist={() => {}}
+        excludeSpecialty
+        onExcludeSpecialty={() => {}}
+      />,
+    );
+
+  it("opens on step 1 with the major, communities and AI topics together", () => {
+    const html = wizard(0);
     expect(html).toMatch(/aria-current="step"[^>]*>.*Major &amp; community/);
-    expect(html).toContain("Search majors");
+    // One label for the major search, with the example as its placeholder; no idle box.
+    expect(html).toMatch(/<label for="[^"]+" class="dsc-legend">Intended major<\/label>/);
+    expect(html).toContain('placeholder="Type a few letters, e.g. nursing or computer science"');
+    expect(html).not.toContain("Search majors");
     expect(html).toContain(
       "Federal records report groups separately, not combined, and do not track religious or LGBTQ+ identity.",
     );
@@ -69,6 +111,16 @@ describe("/browse Discovery studio (server render)", () => {
     // Group weights appear only once a group is picked: never a disabled orphan.
     expect(html).not.toContain("Graduation rate for these groups");
     expect(html).not.toMatch(/<fieldset[^>]*disabled/);
+    // A visible step heading, not a screen-reader-only one.
+    expect(html).toMatch(/<h3 class="dsc-wizard__steptitle" tabindex="-1">Step 1 of 3: Major &amp; community<\/h3>/);
+  });
+
+  it("has one filled button per step: Next on steps 1–2, Done on step 3", () => {
+    const filled = (html: string) => html.match(/class="cd-btn(?: dsc-btn-forest)?"[^>]*>(Next|Done)/g) ?? [];
+    expect(filled(wizard(0))).toEqual([expect.stringContaining("Next")]);
+    expect(filled(wizard(1))).toEqual([expect.stringContaining("Next")]);
+    expect(filled(wizard(2))).toEqual([expect.stringContaining("Done")]);
+    expect(wizard(0)).toMatch(/class="cd-btn cd-btn--ghost"[^>]*>Done, view results/);
   });
 });
 
@@ -251,10 +303,75 @@ describe("shortlist briefing", () => {
   it("orders rows with ↑ ↓ and Make #1, and names #1 as the comparison anchor", () => {
     expect(html).toContain('aria-label="Move Small College up" disabled=""');
     expect(html).toContain('aria-label="Move No Page College down" disabled=""');
-    expect(html).toContain("Make #1<span class=\"sr-only\"> for side-by-side comparison: No Page College</span>");
+    // No Page College has no Common Data Set page, so its Make #1 never promises a comparison.
+    expect(html).toContain('Make #1<span class="sr-only"> on your shortlist: No Page College</span>');
+    expect(html).not.toContain("side-by-side comparison: No Page College");
     // Row 1 is the anchor and has no Make #1.
     expect(html).not.toContain("side-by-side comparison: Small College");
+    expect(html.match(/class="dsc-order__anchor"/g)).toHaveLength(1);
     expect(html).toMatch(/data-testid="dsc-anchor-note">Charts and headlines below compare every school against <strong>#1 \(Small College\)<\/strong>/);
+  });
+
+  it("never claims a school without a Common Data Set page anchors the comparison when it moves to #1", () => {
+    // The state after Make #1 on No Page College.
+    const moved = renderToStaticMarkup(
+      <ShortlistBriefing
+        entries={[
+          { key: "unitid:8", school: noPage },
+          { key: "small-college", school: small },
+        ]}
+        slugs={["small-college"]}
+        status="ready"
+        onRetry={() => {}}
+        notes=""
+        onNotesChange={() => {}}
+        onRemove={() => {}}
+        weights={DEFAULT_WEIGHTS}
+        checklist={[]}
+        onBack={() => {}}
+        onSchoolsChange={() => {}}
+      />,
+    );
+    // The Anchor tag stays on the actual anchor (Small College, now #2), never on No Page College.
+    const rows = moved.split("<tr data-row-key=").slice(1);
+    const mainRows = rows.filter((r) => r.includes("dsc-order"));
+    expect(mainRows[0]).toMatch(/^"unitid:8"/);
+    expect(mainRows[0]).not.toContain("dsc-order__anchor");
+    expect(mainRows[1]).toMatch(/^"small-college" class="dsc-briefing__anchor"/);
+    expect(mainRows[1]).toContain('<span class="dsc-order__anchor">Anchor</span>');
+    expect(moved).toMatch(
+      /data-testid="dsc-anchor-note">Charts and headlines below compare every school against <strong>#2 \(Small College\)<\/strong>, the first school on your list with a Common Data Set report\./,
+    );
+    expect(moved).not.toMatch(/against <strong>#1 \(No Page College\)/);
+    // The live announcement for that move.
+    expect(moveAnnouncement("unitid:8", "No Page College", 0, "top")).toBe("Moved No Page College to #1 on your shortlist.");
+    expect(moveAnnouncement("unitid:8", "No Page College", 0, "top")).not.toMatch(/anchor|side-by-side/i);
+    expect(moveAnnouncement("small-college", "Small College", 0, "top")).toBe(
+      "Moved Small College to #1. Side-by-side comparisons now anchor on Small College.",
+    );
+    expect(moveAnnouncement("small-college", "Small College", 2, "down")).toBe("Moved Small College down to #3.");
+  });
+
+  it("fits the default columns in one compact table and moves wordy fields to a snapshot table", () => {
+    const main = html.slice(html.indexOf('data-testid="dsc-briefing-main"'), html.indexOf('data-testid="dsc-briefing-snapshot"'));
+    const heads = [...main.matchAll(/<th scope="col"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+    expect(heads).toEqual(["Order", "School", "Admit rate", "Undergrads", "6-yr grad", "Net price", "Grants", "Median debt", "10-yr earnings"]);
+    expect(main).toContain('<span class="dsc-table__place">IPEDS Fall 2024</span>');
+    const snapshot = html.slice(html.indexOf('data-testid="dsc-briefing-snapshot"'));
+    for (const h of ["Housing (federal)", "Students per faculty", "From the Common Data Set"]) {
+      expect(main).not.toContain(h);
+      expect(snapshot).toContain(h);
+    }
+  });
+
+  it("has one filled button in the toolbar and keeps the privacy note with the sources", () => {
+    const actions = html.slice(html.indexOf('aria-label="Shortlist actions"'), html.indexOf("dsc-actions__status"));
+    expect(actions.match(/class="cd-btn dsc-btn-forest"/g)).toHaveLength(1);
+    expect(actions).toMatch(/class="cd-btn cd-btn--ghost"[^>]*>Print or save PDF/);
+    const fed = html.slice(html.indexOf('aria-labelledby="dsc-brief-fed"'), html.indexOf('class="dsc-dontshow"'));
+    expect(fed).toContain("Opening this briefing asks Quadfile for these schools’ Common Data Set reports");
+    const cds = html.slice(html.indexOf('class="dsc-briefing__cds"'));
+    expect(cds).not.toContain("Opening this briefing asks Quadfile");
   });
 
   it("shows raw figures with small-group wording, in shortlist order, with no score", () => {

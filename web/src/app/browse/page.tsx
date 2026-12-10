@@ -35,7 +35,7 @@ export default async function BrowsePage() {
   const concepts: ConceptInfo[] = manifest.concepts.map(({ id, label, caveat }) => (caveat ? { id, label, caveat } : { id, label }));
 
   return (
-    <div className="mx-auto max-w-7xl browse-page-shell">
+    <div className="mx-auto max-w-5xl browse-page-shell dsc-page">
       <script dangerouslySetInnerHTML={{ __html: DEEP_LINK_SCRIPT }} />
       <p className="dsc-deeplink-msg meta">Loading your shortlist…</p>
       <DiscoveryStudio

@@ -837,6 +837,20 @@ export type MoveAction = "up" | "down" | "top";
  * with the row above on screen. Make #1 puts the school first in the whole
  * list, which is what the URL, the comparison anchor and the prompt follow.
  */
+/**
+ * What the briefing announces after a move. Only a school with a Quadfile
+ * page (a slug key) can anchor the Common Data Set comparison, so moving a
+ * school without one to #1 says only that it is #1 on the shortlist.
+ */
+export function moveAnnouncement(key: string, name: string, to: number, action: MoveAction): string {
+  if (to === 0) {
+    return isSlugKey(key)
+      ? `Moved ${name} to #1. Side-by-side comparisons now anchor on ${name}.`
+      : `Moved ${name} to #1 on your shortlist.`;
+  }
+  return `Moved ${name} ${action === "down" ? "down" : "up"} to #${to + 1}.`;
+}
+
 export function moveKey(pins: readonly string[], visible: readonly string[], key: string, action: MoveAction): string[] {
   const i = visible.indexOf(key);
   if (i < 0 || !pins.includes(key)) return [...pins];
@@ -845,6 +859,7 @@ export function moveKey(pins: readonly string[], visible: readonly string[], key
   const target = visible[action === "up" ? i - 1 : i + 1];
   if (target === undefined) return [...pins];
   const t = without.indexOf(target);
+  if (t < 0) return [...pins];
   const at = action === "up" ? t : t + 1;
   return [...without.slice(0, at), key, ...without.slice(at)];
 }
@@ -864,6 +879,30 @@ export interface RecipeItem {
 
 const LEVEL_WORD: Record<Level, string> = { off: "Off", nice: "Nice", high: "High" };
 
+/** The weights that are Off / Nice / High switches (not the groups list or the income range). */
+export type LevelWeightKey = {
+  [K in keyof DiscoveryWeights]: DiscoveryWeights[K] extends Level ? K : never;
+}[keyof DiscoveryWeights];
+
+/**
+ * Weights that only mean something beside another choice: Major depth needs a
+ * major, and the two group weights need a group. When an edit removes the last
+ * major or the last group, switch the dependent weights off so no invisible
+ * priority keeps ordering the list (or lingers as a pill). Only that
+ * transition resets them: a starter goal may set group weights before any
+ * group is picked, and those stay.
+ */
+export function dropOrphanWeights(prev: StudioSettings, next: StudioSettings): StudioSettings {
+  let weights = next.weights;
+  if (prev.filters.majors.length > 0 && next.filters.majors.length === 0 && weights.majorDepth !== "off") {
+    weights = { ...weights, majorDepth: "off" };
+  }
+  if (prev.weights.groups.length > 0 && weights.groups.length === 0 && (weights.outcomes !== "off" || weights.community !== "off")) {
+    weights = { ...weights, outcomes: "off", community: "off" };
+  }
+  return weights === next.weights ? next : { ...next, weights };
+}
+
 /**
  * The "Active recipe" strip above the results, in the order the wizard asks:
  * major and community, then cost and campus, then selectivity and extras.
@@ -872,8 +911,8 @@ const LEVEL_WORD: Record<Level, string> = { off: "Off", nice: "Nice", high: "Hig
 export function activeRecipe(settings: StudioSettings, concepts: readonly ConceptInfo[]): RecipeItem[] {
   const { filters: f, weights: w, selectivity } = settings;
   const out: RecipeItem[] = [];
-  const weight = (id: keyof DiscoveryWeights, label: string) => {
-    const v = w[id] as Level;
+  const weight = (id: LevelWeightKey, label: string) => {
+    const v = w[id];
     if (v === "off") return;
     out.push({
       id: `w:${id}`,

@@ -67,38 +67,52 @@ export function GuidedWizard({
   const bodyRef = useRef<HTMLDivElement>(null);
   const stepChanged = useRef(false);
 
-  // Moving between steps puts focus on the new step's heading.
+  // Next and Back put focus on the new step's heading (the step buttons were
+  // left behind). A step button clicked directly keeps focus: its
+  // aria-current changes in place, and the reader is already there.
   useEffect(() => {
     if (!stepChanged.current) return;
     stepChanged.current = false;
     bodyRef.current?.querySelector<HTMLElement>(".dsc-wizard__steptitle")?.focus();
   }, [step]);
 
-  const go = (n: number) => {
-    stepChanged.current = true;
+  const go = (n: number, moveFocus: boolean) => {
+    stepChanged.current = moveFocus;
     onStep(n);
   };
+  const lastStep = step === WIZARD_STEPS.length - 1;
 
   return (
     <section className="dsc-wizard cd-card" aria-labelledby="dsc-wizard-heading" data-open={open ? "true" : "false"}>
       <div className="dsc-wizard__head">
-        <div>
+        <div className="dsc-wizard__intro">
           <h2 id="dsc-wizard-heading" className="dsc-wizard__title">
             Or answer three quick questions
           </h2>
           <p className="dsc-wizard__sub">
-            Major and community, then cost and campus, then selectivity. Each answer reorders the list below right away.
+            {WIZARD_STEPS.map((label, i) => (
+              <span key={label} className="dsc-wizard__preview">
+                {i > 0 ? <span aria-hidden="true"> · </span> : null}
+                <span className="dsc-wizard__previewnum nums">{i + 1}</span> {label}
+              </span>
+            ))}
           </p>
         </div>
         <div className="dsc-wizard__headbtns">
           <button
             type="button"
-            className="cd-btn cd-btn--ghost"
+            className={open ? "cd-btn cd-btn--ghost" : "cd-btn"}
             aria-expanded={open}
             aria-controls="dsc-wizard-body"
             onClick={onToggle}
           >
-            {open ? "Hide guided setup" : "Start guided setup"}
+            {open ? (
+              "Hide guided setup"
+            ) : (
+              <>
+                Start guided setup <span aria-hidden="true">→</span>
+              </>
+            )}
           </button>
           <button type="button" className="cd-btn cd-btn--ghost" onClick={onOpenPro} ref={proButtonRef} aria-haspopup="dialog">
             All filters (Pro view)
@@ -117,7 +131,7 @@ export function GuidedWizard({
                       type="button"
                       className="dsc-wizard__stepbtn"
                       aria-current={step === i ? "step" : undefined}
-                      onClick={() => go(i)}
+                      onClick={() => go(i, false)}
                     >
                       <span className="dsc-wizard__stepnum nums">{i + 1}</span> {label}
                     </button>
@@ -126,7 +140,7 @@ export function GuidedWizard({
               </ol>
             </nav>
 
-            <h3 className="dsc-wizard__steptitle sr-only" tabIndex={-1}>
+            <h3 className="dsc-wizard__steptitle" tabIndex={-1}>
               Step {step + 1} of 3: {WIZARD_STEPS[step]}
             </h3>
 
@@ -271,19 +285,20 @@ export function GuidedWizard({
             ) : null}
 
             <div className="dsc-wizard__foot">
+              {/* One filled button per step: Next until the last step, then Done. */}
               {step > 0 ? (
-                <button type="button" className="cd-btn cd-btn--ghost" onClick={() => go(step - 1)}>
+                <button type="button" className="cd-btn cd-btn--ghost" onClick={() => go(step - 1, true)}>
                   <span aria-hidden="true">← </span>Back
                 </button>
               ) : null}
-              {step < WIZARD_STEPS.length - 1 ? (
-                <button type="button" className="cd-btn" onClick={() => go(step + 1)}>
-                  Next: {WIZARD_STEPS[step + 1]} <span aria-hidden="true">→</span>
-                </button>
-              ) : null}
-              <button type="button" className="cd-btn dsc-btn-forest" onClick={onDone}>
+              <button type="button" className={lastStep ? "cd-btn dsc-btn-forest" : "cd-btn cd-btn--ghost"} onClick={onDone}>
                 Done, view results <span aria-hidden="true">↓</span>
               </button>
+              {lastStep ? null : (
+                <button type="button" className="cd-btn" onClick={() => go(step + 1, true)}>
+                  Next: {WIZARD_STEPS[step + 1]} <span aria-hidden="true">→</span>
+                </button>
+              )}
             </div>
           </>
         ) : null}

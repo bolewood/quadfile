@@ -4,32 +4,40 @@
    never hue alone. */
 
 
+/* The page lines up with the site header and footer: the same 64rem column
+   (max-w-5xl) and 24px gutters. The shared .browse-page-shell rule sets
+   max-inline-size: 100%, so this page restates the cap. */
+.browse-page-shell.dsc-page { max-inline-size: 64rem; }
+@media (min-width: 641px) {
+  .browse-page-shell.dsc-page { padding-top: 28px; }
+}
+
 /* Hero: title on the left, the three-step journey on the right. The page is
    one full-width column top to bottom: no sidebar can outlive the results. */
 .dsc-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
-  gap: 18px 40px;
+  grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr);
+  gap: 18px 36px;
   align-items: end;
-  margin-bottom: 26px;
+  margin-bottom: 16px;
 }
 .dsc-hero__main { max-width: 760px; }
 .dsc-hero__title {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   font-weight: 400;
-  font-size: clamp(34px, 5vw, 56px);
-  line-height: 1.04;
+  font-size: clamp(32px, 4.4vw, 46px);
+  line-height: 1.05;
   letter-spacing: -0.02em;
 }
 .dsc-hero__deck {
-  margin: 16px 0 0;
+  margin: 12px 0 0;
   font-family: var(--serif);
   font-style: italic;
-  font-size: 18px;
-  line-height: 1.55;
+  font-size: 17px;
+  line-height: 1.5;
   color: var(--ink-2);
 }
-.dsc-hero__links { margin: 14px 0 0; font-size: 14px; color: var(--ink-2); }
+.dsc-hero__links { margin: 12px 0 0; font-size: 14px; color: var(--ink-2); }
 
 .dsc-journey {
   list-style: none;
@@ -70,7 +78,8 @@
   margin: 10px 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  /* Five goals fit one row in the 64rem column. */
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
   gap: 10px;
 }
 .dsc-starter__on {
@@ -88,8 +97,8 @@
   text-align: left;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  gap: 5px;
+  padding: 10px 12px;
   background: #faf6ec;
   border: 1px solid var(--rule-strong);
   border-radius: 2px;
@@ -99,18 +108,43 @@
 }
 .dsc-starter:hover { border-color: var(--forest); }
 .dsc-starter[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-.dsc-starter__label { font-family: var(--serif); font-size: 17px; line-height: 1.2; }
-.dsc-starter__blurb { font-size: 13px; line-height: 1.4; color: var(--ink-3); }
+.dsc-starter__label { font-family: var(--serif); font-size: 16px; line-height: 1.2; }
+.dsc-starter__blurb { font-size: 12.5px; line-height: 1.38; color: var(--ink-3); }
 .dsc-starter[aria-pressed="true"] .dsc-starter__blurb { color: var(--paper-2); }
 
 /* Guided setup: a full-width card under the goals. Only the current step is
    mounted, laid out in up to three columns so each step stays short. */
-.dsc-wizard-wrap { margin-bottom: 22px; scroll-margin-top: 16px; }
-.dsc-wizard { padding: 14px 18px; }
+.dsc-wizard-wrap { margin-bottom: 14px; scroll-margin-top: 16px; }
+/* Folded, the guided setup is one slim bar: title, the three steps in
+   miniature, and the way in. */
+.dsc-wizard { padding: 12px 16px; }
 .dsc-wizard__head { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap; }
 .dsc-wizard__title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 20px; }
-.dsc-wizard__sub { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-3); }
+.dsc-wizard__sub { margin: 3px 0 0; font-size: 13.5px; color: var(--ink-3); }
+.dsc-wizard__previewnum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 18px;
+  block-size: 18px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-2);
+}
 .dsc-wizard__headbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+/* The step heading is visible (and focusable after Next or Back). */
+.dsc-wizard__steptitle {
+  margin: 14px 0 0;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 18px;
+  color: var(--ink);
+  scroll-margin-top: 16px;
+}
+.dsc-wizard__steptitle:focus { outline: none; }
+.dsc-wizard__steptitle:focus-visible { outline: 2px solid var(--forest); outline-offset: 4px; }
 .dsc-wizard__body { margin-top: 12px; border-top: 1px solid var(--rule); padding-top: 12px; }
 .dsc-wizard__steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .dsc-wizard__stepbtn {
@@ -143,20 +177,33 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 16px 28px;
-  margin-top: 14px;
+  margin-top: 10px;
 }
-.dsc-wizard__col { display: flex; flex-direction: column; gap: 12px; min-inline-size: 0; }
-/* Off / Nice / High rows: the label and the switch share one line. */
-.dsc-rows { gap: 8px; }
-.dsc-rows .dsc-fieldset { display: block; }
-.dsc-rows .dsc-legend { float: left; inline-size: 46%; margin: 6px 0 0; font-size: 13.5px; }
-.dsc-rows .dsc-seg { float: right; }
-.dsc-rows .dsc-fieldset::after { content: ""; display: block; clear: both; }
-.dsc-rows .dsc-hint { clear: both; padding-top: 2px; }
+.dsc-wizard__col { display: flex; flex-direction: column; gap: 18px; min-inline-size: 0; }
+/* Off / Nice / High rows: the label and the switch share one line, wrapping
+   the switch under the label when the column is narrow. */
+.dsc-rows { gap: 10px; }
+.dsc-rows .dsc-fieldset {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+/* A floated legend is laid out as an ordinary child (not drawn in the border),
+   so it becomes a flex item beside the switch; the float itself does nothing
+   inside a flex container. */
+.dsc-rows .dsc-legend { float: left; margin: 0; font-size: 13.5px; }
+.dsc-rows .dsc-hint { flex-basis: 100%; margin-top: 0; }
+/* Group weights: the same rhythm as Major depth under the major. */
+.dsc-groupweights { display: flex; flex-direction: column; gap: 18px; margin-top: 2px; }
+.dsc-woke:empty { display: none; }
+.dsc-woke { margin-top: -8px; color: var(--forest-ink); }
 /* Short checklists read as one wrapping line of options. */
 /* 10px between rows keeps every checkbox's 24px target clear of its neighbours (WCAG 2.5.8). */
 .dsc-inline .dsc-checks { flex-direction: row; flex-wrap: wrap; gap: 10px 18px; }
-.dsc-wizard .dsc-majors--idle { border-style: dashed; max-block-size: none; }
+/* Before any typing, the guided major search is just the box: no list. */
+.dsc-majors.dsc-majors--idle { display: none; }
 .dsc-wizard .dsc-majors { max-block-size: 160px; }
 .dsc-wizard__foot {
   display: flex;
@@ -217,7 +264,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(260px, 360px);
   gap: 12px 32px;
   align-items: start;
-  margin-top: 18px;
+  margin-top: 14px;
 }
 .dsc-results__lead { min-inline-size: 0; }
 
@@ -226,8 +273,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 16px 0 0;
-  padding: 9px 12px;
+  margin: 12px 0 0;
+  padding: 7px 12px;
   border: 1px dashed var(--forest);
   border-radius: 2px;
   background: #faf6ec;
@@ -406,8 +453,11 @@
 
 /* Results */
 .dsc-results__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.dsc-summary { margin: 8px 0 0; font-size: 14px; color: var(--ink-2); }
-.dsc-cap { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+/* One compact meta line: count · selectivity cap · what the order means. */
+.dsc-meta { margin: 8px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+.dsc-summary { color: var(--ink-2); }
+.dsc-cap,
+.dsc-meta__order { color: var(--ink-3); }
 .dsc-caption { margin: 6px 0 0; font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
 .dsc-linkbtn {
   padding: 0;
@@ -448,8 +498,11 @@
 /* Personal notes print as text when there are any; on screen the textarea shows them. */
 .dsc-notes-print { display: none; }
 
-.dsc-cards { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.dsc-cards { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .dsc-card { padding: 16px 18px; }
+/* A–Z cards have no reasons or ordering drawer: a tighter, scannable row. */
+.dsc-card--plain { padding: 12px 16px; }
+.dsc-card--plain .dsc-stamps { margin-top: 8px; }
 .dsc-card__top {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto auto;
@@ -567,13 +620,35 @@
 }
 .dsc-scrollcue[data-show="false"] { visibility: hidden; }
 /* A soft right-edge shadow while more columns are off screen. */
-.dsc-results-table[data-more-right="true"] { box-shadow: inset -14px 0 12px -12px rgba(28, 30, 27, 0.3); }
+.dsc-table-wrap[data-more-right="true"] { box-shadow: inset -14px 0 12px -12px rgba(28, 30, 27, 0.3); }
 .dsc-table__place { display: block; font-size: 0.9em; color: var(--ink-3); }
 .dsc-table__line { display: block; }
+.dsc-table__sub { font-size: 0.85em; color: var(--ink-3); }
 .dsc-nowrap { white-space: nowrap; }
-.dsc-briefing__table td:last-child { min-width: 280px; }
-/* The housing note is a sentence; a wider cell keeps rows from growing tall. */
-.dsc-briefing__housing { min-width: 210px; }
+
+/* Briefing tables: compact enough that the default columns fit the 64rem
+   column with no sideways scroll and rows stay about 70px tall. Wordy cells
+   (housing notes, Common Data Set highlights) live in the snapshot table. */
+.dsc-briefing__table { font-size: 13px; line-height: 1.35; }
+.dsc-briefing__table th,
+.dsc-briefing__table td { padding: 7px 8px; }
+.dsc-briefing__table thead th { white-space: normal; font-size: 10px; letter-spacing: 0.05em; vertical-align: bottom; }
+.dsc-briefing__table tbody th { min-inline-size: 0; inline-size: 21%; }
+/* A figure and its short label stay on one line ("$212 $0–48k", "avg $62,691"). */
+.dsc-briefing__table .dsc-table__line,
+.dsc-briefing__table .dsc-nowrap { white-space: nowrap; }
+.dsc-briefing__snapshot .dsc-table__line { white-space: normal; }
+.dsc-briefing__table tbody th a { font-weight: 500; }
+.dsc-briefing__table .dsc-table__place { font-size: 11.5px; }
+.dsc-briefing__table .dsc-remove { display: inline; margin: 0; font-size: 11.5px; }
+.dsc-briefing__snapshot tbody th { inline-size: 20%; }
+.dsc-briefing__snapshot td:last-child { inline-size: 30%; }
+.dsc-briefing__snapshot .dsc-table__line + .dsc-table__line { margin-top: 2px; }
+/* The pinned Order and School columns, opaque so scrolled cells never show through. */
+.dsc-stick--order { left: 0; inline-size: 92px; min-inline-size: 92px; max-inline-size: 92px; box-sizing: border-box; }
+.dsc-stick--bschool { left: 92px; box-shadow: 1px 0 0 var(--rule-strong); }
+.dsc-briefing__wrap + .dsc-tablebox,
+.dsc-tablebox + .dsc-tablebox { margin-top: 14px; }
 .dsc-sort {
   display: inline-flex;
   gap: 4px;
@@ -617,12 +692,16 @@
 .dsc-briefing__cds { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--rule-strong); }
 
 /* Briefing order column: position, ↑ ↓, and Make #1. */
-.dsc-order { white-space: nowrap; min-inline-size: 96px; }
-.dsc-order__pos { display: block; font-family: var(--mono); font-size: 15px; color: var(--ink); }
-.dsc-order__btns { display: inline-flex; gap: 4px; margin-top: 4px; }
+/* Two short lines: "#2 ↑ ↓", then "Make #1" (or the Anchor tag). */
+.dsc-order { white-space: nowrap; }
+.dsc-order__line { display: flex; align-items: center; gap: 6px; }
+.dsc-order__line + .dsc-order__line { margin-top: 4px; }
+.dsc-order__line:empty { display: none; }
+.dsc-order__pos { min-inline-size: 2ch; font-family: var(--mono); font-size: 14px; color: var(--ink); }
+.dsc-order__btns { display: inline-flex; gap: 3px; }
 .dsc-order__btn {
-  inline-size: 30px;
-  block-size: 30px;
+  inline-size: 26px;
+  block-size: 26px;
   padding: 0;
   font: inherit;
   font-size: 15px;
@@ -634,10 +713,9 @@
 }
 .dsc-order__btn:hover:not(:disabled) { border-color: var(--forest); color: var(--forest-ink); }
 .dsc-order__btn:disabled { color: var(--ink-3); border-color: var(--rule); border-style: dashed; cursor: default; }
-.dsc-order__top { display: block; margin-top: 6px; font-size: 13px; }
+.dsc-order__top { font-size: 12.5px; }
 .dsc-order__anchor {
   display: inline-block;
-  margin-top: 6px;
   padding: 1px 6px;
   font-family: var(--mono);
   font-size: 10.5px;
@@ -647,8 +725,9 @@
   background: var(--forest);
   border-radius: 2px;
 }
+/* Opaque, so the pinned cells of the anchor row stay solid while scrolling. */
 .dsc-briefing__anchor > td,
-.dsc-briefing__anchor > th { background: rgba(63, 91, 58, 0.06); }
+.dsc-briefing__anchor > th { background: color-mix(in srgb, var(--forest) 7%, #faf6ec); }
 .dsc-anchornote {
   margin: 0 0 10px;
   padding: 9px 12px;
@@ -660,6 +739,10 @@
 
 /* AI Prompt Studio */
 .dsc-ai__teaser { margin: 14px 0 0; max-width: 760px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+/* Room between the actions (or the teaser) and the first table. */
+.dsc-briefing__fed { margin-top: 30px; }
+.dsc-ai__income { margin-top: 14px; }
+.dsc-ai__coach { margin-top: 10px; color: var(--ink-2); }
 .dsc-ai {
   margin: 18px 0 8px;
   padding: 18px 20px;
@@ -751,7 +834,7 @@
 .dsc-pro__title { margin: 0; font-weight: 400; font-size: 24px; }
 .dsc-pro__count { margin: 0; font-size: 13.5px; color: var(--ink-2); }
 .dsc-pro__head .cd-btn { margin-left: auto; }
-.dsc-pro__body { flex: 1; overflow-y: auto; padding: 8px 20px 24px; }
+.dsc-pro__body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 20px 24px; }
 .dsc-pro__cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
 .dsc-pro__col { display: flex; flex-direction: column; gap: 20px; min-inline-size: 0; }
 
@@ -766,15 +849,24 @@
   .dsc-recipe__pill { min-block-size: 40px; padding-inline: 12px; }
   .dsc-check { min-block-size: 32px; align-items: center; }
   .dsc-check input { margin-top: 0; }
-  .dsc-rows .dsc-legend { float: none; inline-size: auto; margin-bottom: 6px; }
-  .dsc-rows .dsc-seg { float: none; }
   .dsc-recipe__btns { margin-left: 0; }
+  /* Bigger reorder buttons for thumbs. */
+  .dsc-order__btn { min-inline-size: 40px; min-block-size: 40px; }
+  /* "#4" plus two 40px buttons and padding. */
+  .dsc-stick--order { inline-size: 132px; min-inline-size: 132px; max-inline-size: 132px; }
+  .dsc-stick--bschool { left: 132px; }
+  /* In the drawer on a phone, the major list grows with the page instead of
+     scrolling inside it (no box that traps a thumb). */
+  .dsc-pro .dsc-majors { max-block-size: none; overflow: visible; }
 }
 @media (max-width: 560px) {
   /* Phones: the journey keeps its three titles, and the goals become one
      swipeable row (scrolling inside the list, never the page), so the first
      results are a short scroll away. */
   .dsc-journey__text span { display: none; }
+  /* Only the school name stays pinned, so the figures have room beside it. */
+  .dsc-briefing__table .dsc-stick--order { position: static; }
+  .dsc-briefing__table .dsc-stick--bschool { left: 0; inline-size: 132px; min-inline-size: 132px; max-inline-size: 132px; box-sizing: border-box; }
   .dsc-journey__step { padding: 7px 0; align-items: center; }
   .dsc-starters__list {
     grid-template-columns: none;
@@ -787,6 +879,11 @@
   }
   .dsc-starters__list > li { scroll-snap-align: start; }
   .dsc-wizard { padding: 12px; }
+  /* Segmented switches become equal-width cells across the full width (long
+     labels wrap inside their cell), so no orphan border or empty cell. */
+  .dsc-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); inline-size: 100%; }
+  .dsc-seg__opt { display: flex; }
+  .dsc-seg__opt span { inline-size: 100%; justify-content: center; text-align: center; padding: 4px 6px; line-height: 1.25; }
   .dsc-wizard__headbtns .cd-btn { flex: 1 1 auto; justify-content: center; }
   .dsc-tray__head .cd-btn { margin-left: 0; inline-size: 100%; justify-content: center; }
   .dsc-card__top { grid-template-columns: 30px minmax(0, 1fr); }
@@ -867,9 +964,32 @@
    and the first + Add to shortlist pulses twice. All of it only when the
    reader has not asked for reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes dsc-pulse {
-    0% { box-shadow: 0 0 0 0 rgba(63, 91, 58, 0.45); background-color: rgba(63, 91, 58, 0.12); }
-    100% { box-shadow: 0 0 0 10px rgba(63, 91, 58, 0); background-color: transparent; }
+  /* Two identical keyframe sets: alternating the class restarts the
+     animation without remounting. The recipe ends on its own paper-2, so it
+     never flashes to transparent and snaps back. */
+  @keyframes dsc-pulse-a {
+    0% { box-shadow: 0 0 0 0 rgba(63, 91, 58, 0.45); background-color: color-mix(in srgb, var(--forest) 14%, var(--paper-2)); }
+    100% { box-shadow: 0 0 0 10px rgba(63, 91, 58, 0); background-color: var(--paper-2); }
+  }
+  @keyframes dsc-pulse-b {
+    0% { box-shadow: 0 0 0 0 rgba(63, 91, 58, 0.45); background-color: color-mix(in srgb, var(--forest) 14%, var(--paper-2)); }
+    100% { box-shadow: 0 0 0 10px rgba(63, 91, 58, 0); background-color: var(--paper-2); }
+  }
+  @keyframes dsc-glow-a {
+    0% { box-shadow: 0 0 0 0 rgba(63, 91, 58, 0.4); }
+    100% { box-shadow: 0 0 0 10px rgba(63, 91, 58, 0); }
+  }
+  @keyframes dsc-glow-b {
+    0% { box-shadow: 0 0 0 0 rgba(63, 91, 58, 0.4); }
+    100% { box-shadow: 0 0 0 10px rgba(63, 91, 58, 0); }
+  }
+  @keyframes dsc-fade-a {
+    from { opacity: 0.35; }
+    to { opacity: 1; }
+  }
+  @keyframes dsc-fade-b {
+    from { opacity: 0.35; }
+    to { opacity: 1; }
   }
   @keyframes dsc-fade-in {
     from { opacity: 0; transform: translateY(6px); }
@@ -887,10 +1007,12 @@
     0%, 100% { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 4px var(--forest-2); }
     50% { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 7px rgba(90, 122, 82, 0.35); }
   }
-  .dsc-recipe[data-pulse]:not([data-pulse="0"]) { animation: dsc-pulse 300ms ease-out; }
-  .dsc-recipe__count { animation: dsc-fade-in 300ms ease-out; }
-  .dsc-results__head[data-pulse="true"] { animation: dsc-pulse 300ms ease-out; }
-  .dsc-cards > li { animation: dsc-fade-in 280ms ease-out both; }
+  .dsc-recipe.dsc-pulse-a { animation: dsc-pulse-a 300ms ease-out; }
+  .dsc-recipe.dsc-pulse-b { animation: dsc-pulse-b 300ms ease-out; }
+  .dsc-results__head.dsc-pulse-a { animation: dsc-glow-a 300ms ease-out; }
+  .dsc-results__head.dsc-pulse-b { animation: dsc-glow-b 300ms ease-out; }
+  .dsc-cards.dsc-pulse-a { animation: dsc-fade-a 300ms ease-out; }
+  .dsc-cards.dsc-pulse-b { animation: dsc-fade-b 300ms ease-out; }
   .dsc-tray { animation: dsc-rise 260ms ease-out; }
   .dsc-pro[open] .dsc-pro__sheet { animation: dsc-slide 220ms ease-out; }
   .dsc-pin--invite { animation: dsc-invite 1.2s ease-in-out 600ms 2; }

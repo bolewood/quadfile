@@ -52,6 +52,7 @@ export function MajorPicker({
   const [removed, setRemoved] = useState("");
   const inputId = useId();
   const listId = useId();
+  const hintId = useId();
   const pillsRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // Index of the pill just removed: after the re-render, focus moves to the pill
@@ -78,8 +79,10 @@ export function MajorPicker({
   }
 
   return (
-    <fieldset className="dsc-fieldset">
-      <legend className="dsc-legend">Intended major</legend>
+    <div className="dsc-fieldset dsc-majorpick">
+      <label htmlFor={inputId} className="dsc-legend">
+        Intended major
+      </label>
       {selected.length ? (
         <ul className="dsc-picked" aria-label="Chosen majors" ref={pillsRef}>
           {selected.map((id, i) => (
@@ -94,21 +97,19 @@ export function MajorPicker({
       <p className="sr-only" role="status">
         {removed}
       </p>
-      <label htmlFor={inputId} className="dsc-sublabel">
-        Search majors
-      </label>
       <input
         ref={searchRef}
         id={inputId}
         type="search"
         className="dsc-input"
         value={query}
+        placeholder="Type a few letters, e.g. nursing or computer science"
         onChange={(e) => setQuery(e.target.value)}
         aria-controls={listId}
+        aria-describedby={hintId}
         autoComplete="off"
       />
       <div id={listId} className={listed ? "dsc-majors" : "dsc-majors dsc-majors--idle"} role="group" aria-label="Majors">
-        {!listed ? <p className="dsc-hint">Type a few letters, for example “nurs” or “comp”.</p> : null}
         {listed && matches.length === 0 ? <p className="dsc-hint">No major matches that search.</p> : null}
         {matches.map((c) => {
           const on = selected.includes(c.id);
@@ -124,9 +125,17 @@ export function MajorPicker({
           );
         })}
       </div>
-      <p className="dsc-hint">A school qualifies if it awarded a bachelor’s degree in any chosen major.</p>
-    </fieldset>
+      <p id={hintId} className="dsc-hint">
+        A school qualifies if it awarded a bachelor’s degree in any chosen major.
+      </p>
+    </div>
   );
+}
+
+/** The text a custom admit band shows in its inputs, so reopening the drawer keeps what the family typed. */
+function customInputs(band: DiscoveryFilters["admitBand"]): { min: string; max: string } {
+  if (band === null || bandChoice(band) !== "custom") return { min: "", max: "" };
+  return { min: band.min === null ? "" : String(band.min), max: band.max === null ? "" : String(band.max) };
 }
 
 export function FilterPanel({
@@ -154,7 +163,9 @@ export function FilterPanel({
   onMajorDepth: (v: Level) => void;
 }) {
   const set = <K extends keyof DiscoveryFilters>(key: K, value: DiscoveryFilters[K]) => onChange({ ...filters, [key]: value });
-  const [custom, setCustom] = useState<{ min: string; max: string }>({ min: "", max: "" });
+  // Lazily from the active band: the drawer unmounts on close, and reopening
+  // it must show the custom range still in force, not blank inputs.
+  const [custom, setCustom] = useState<{ min: string; max: string }>(() => customInputs(filters.admitBand));
   const choice = bandChoice(filters.admitBand);
   const [customOpen, setCustomOpen] = useState(choice === "custom");
   const minId = useId();

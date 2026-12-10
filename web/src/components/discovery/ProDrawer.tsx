@@ -5,8 +5,9 @@ import { useEffect, useRef, type ReactNode } from "react";
 /**
  * "All filters (Pro view)": every control at once in a slide-over drawer, so
  * the page itself never grows a sidebar. A native modal <dialog> gives focus
- * containment and Esc for free; the studio mounts it only while open, so its
- * controls never coexist with the guided setup's copies.
+ * containment and Esc for free, and makes the page behind it inert. The
+ * guided setup stays mounted behind it (so the page never jumps); every
+ * control uses useId, so the two copies never share an id.
  */
 export function ProDrawer({
   matchLine,
@@ -52,7 +53,7 @@ export function ProDrawer({
       <div className="dsc-pro__sheet">
         <div className="dsc-pro__head">
           <h2 id="dsc-pro-heading" className="dsc-pro__title serif">
-            All priorities & filters
+            All filters (Pro view)
           </h2>
           <p className="dsc-pro__count nums" aria-live="polite">
             {matchLine}

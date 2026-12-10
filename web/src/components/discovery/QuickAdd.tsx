@@ -34,7 +34,8 @@ export const QuickAdd = forwardRef<
     <div className="dsc-quickadd" role="search" aria-label="Add a school to your shortlist">
       <label htmlFor={inputId} className="dsc-legend">
         Add a school you already have in mind
-      </label>      <input
+      </label>
+      <input
         ref={ref}
         id={inputId}
         type="search"
