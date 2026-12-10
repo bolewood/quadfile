@@ -551,7 +551,14 @@ def _fetch(base: str, key: str, table: str, select: str, extra: str = "", order:
     offset = 0
     while True:
         url = f"{base}/rest/v1/{table}?select={select}{extra}&order={order}&offset={offset}&limit=1000"
-        req = urllib.request.Request(url, headers={"apikey": key, "Authorization": f"Bearer {key}"})
+        req = urllib.request.Request(
+            url,
+            headers={
+                "apikey": key,
+                "Authorization": f"Bearer {key}",
+                "User-Agent": "quadfile-pipeline/acronyms-snapshot",
+            },
+        )
         with urllib.request.urlopen(req, timeout=60) as resp:
             page = json.load(resp)
         out += page
