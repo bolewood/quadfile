@@ -234,6 +234,7 @@ test("hosted MCP Streamable HTTP handshake and search", async ({ request }) => {
     "compare_schools",
     "get_source_documents",
     "get_field_dictionary",
+    "get_positioning_bands",
   ]);
 
   const init = await request.post("/api/mcp", {

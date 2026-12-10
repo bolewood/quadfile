@@ -21,9 +21,30 @@ The attribution layer covers the friendly Next.js API routes:
 - `/api/schools/:school_id/sources`
 - `/api/facts/:school_id`
 - `/api/compare`
+- `/api/shortlist/positioning-bands` (route kind `positioning_bands`; logs
+  `school_count` only, never the school list. The route accepts `schools` and
+  the exact attribution markers `qf_client`, `qf_client_version`, `qf_tool`,
+  `qf_command` and their `cd_` forms; anything else is a 400, and Sentry
+  filters any other parameter on this route)
 - `/api/fields`
 - `/api/snapshots`
-- `/api/mcp` (the hosted MCP endpoint; recorded as `client_family = 'mcp'`, `client_name = 'mcp-http'`, with the tool name in `client_tool`)
+- `/api/mcp` (the hosted MCP endpoint; recorded as `client_family = 'mcp'`
+  with `client_name = 'mcp-http'`, the tool name in `client_tool`, or
+  `unknown_tool`/`other_method`; `compare_schools` and `get_positioning_bands`
+  also log `school_count`, capped at 25). Details:
+  - `compare_schools` called with a known view is recorded as
+    `compare_schools:<view>` (for example `compare_schools:admissions`); with
+    no view, or one outside the allowlist, it is plain `compare_schools`. View
+    use is measured this way, with no extra column.
+  - The stdio package's manifest fetches (`initialize`, `tools/list`) send
+    `X-Quadfile-Client: mcp-stdio-proxy` and are recorded with
+    `client_name = 'mcp-stdio-proxy'`, so stdio start-ups do not count as
+    hosted connector traffic. Any other header value is recorded as
+    `mcp-http`; the raw header is never stored.
+  - JSON-RPC notifications (`notifications/initialized` and the like) are
+    answered with 202 and not recorded.
+  - The write runs after the response through Next `after()`, so serverless
+    functions do not drop it.
 
 Raw PostgREST requests to `https://api.quadfile.org/rest/v1` and Supabase
 Storage requests bypass the Vercel app. PRD 032 covers them separately from
@@ -169,12 +190,14 @@ order by occurred_at desc
 limit 50;
 ```
 
-MCP usage by tool:
+MCP usage by tool (`split_part` folds `compare_schools:<view>` into
+`compare_schools`; group by `client_tool` itself to see views; add
+`and client_name = 'mcp-http'` to leave out stdio start-ups):
 
 ```sql
 select
   date_trunc('day', occurred_at) as day,
-  client_tool,
+  split_part(client_tool, ':', 1) as tool,
   count(*) as calls
 from public.api_usage_events
 where client_family = 'mcp'

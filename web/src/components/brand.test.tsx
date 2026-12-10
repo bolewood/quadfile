@@ -108,6 +108,7 @@ const ALLOWED: Array<{ file: RegExp; line: RegExp; why: string }> = [
   { file: /^lib\/queries\.ts$/, line: /COLLEGEDATA-FYI-[A-Z0-9]+/, why: "Sentry issue id in a comment" },
   { file: /^app\/api\/sentry-verify\/route\.ts$/, line: /collegedata-sentry-verify/, why: "internal diagnostic text" },
   { file: /^lib\/snapshot-data\.ts$/, line: /collegedata\.duckdb/, why: "still answers the old snapshot file name" },
+  { file: /^lib\/__fixtures__\/compare-15-schools\.json$/, line: /"archive_url": "https:\/\/www\.collegedata\.fyi\/schools\//, why: "recorded production rows: school_browser_rows/school_merit_profile archive_url still store the old host (compare never serves it)" },
   { file: /^data\/community\/projects\.ts$/, line: /AidAtlas\/blob\/main\/backend\/app\/services\/collegedata\.py|college-stats\/blob\/main\/release-notes\/cds-urls-collegedata\.md/, why: "third-party project links" },
 ];
 

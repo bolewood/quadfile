@@ -52,9 +52,11 @@ export async function GET(
     );
   }
 
+  // A degraded answer (a batch read failed) must not sit in the CDN for an hour.
+  const degraded = "warnings" in payload && Array.isArray(payload.warnings) && payload.warnings.length > 0;
   return NextResponse.json(payload, {
     headers: {
-      "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+      "Cache-Control": degraded ? "no-store" : "public, s-maxage=3600, stale-while-revalidate=86400",
     },
   });
 }

@@ -1,11 +1,24 @@
 import { NextResponse } from "next/server";
 import { DATA_ATTRIBUTION, DATA_LICENSE, DATA_LICENSE_NAME } from "@/lib/data-license";
+import { COMPARE_CATEGORIES, COMPARE_VIEWS, FACT_CATEGORIES, MCP_TOOL_NAMES } from "@/lib/mcp/manifest";
 import { selectableFactKeys } from "@/lib/public-data";
+import { POSITIONING_WORDING } from "@/lib/shortlist/positioning-bands";
 import { SITE_NAME, SITE_ORIGIN } from "@/lib/site";
 
 export const revalidate = 3600;
 
-const FACT_CATEGORIES = "identity, admissions, enrollment, cost, aid, finance, outcomes, sources";
+// Views, categories and tool names come from the MCP manifest (lib/mcp/manifest.ts).
+const COMPARE_VIEW_NAMES = COMPARE_VIEWS.map((view) => view.name);
+const VIEW_DESCRIPTION = COMPARE_VIEWS.map((view) => `${view.name}: ${view.description}`).join("; ");
+const SCORE_BAND_SCHEMA = {
+  type: "object",
+  properties: {
+    p25: { type: ["number", "null"] },
+    p50: { type: ["number", "null"] },
+    p75: { type: ["number", "null"] },
+    submit_rate: { type: ["number", "null"], description: "Share of enrolled first-years who submitted this test (0-1)." },
+  },
+};
 const CLIENT_HEADER = {
   name: "X-Quadfile-Client",
   in: "header",
@@ -32,8 +45,6 @@ const REDIRECT_RESPONSE = {
   headers: { Location: { schema: { type: "string" } } },
 };
 
-const COMPARE_CATEGORIES = "identity, admissions, enrollment, cost, aid, outcomes, sources";
-
 export async function GET() {
   const factKeys = selectableFactKeys();
   return NextResponse.json(
@@ -59,7 +70,7 @@ export async function GET() {
             ],
             responses: {
               "200": { description: "School search results" },
-              "400": { description: "Missing q (error: missing_query) or malformed ipeds_id (error: invalid_ipeds_id)", ...ERROR_RESPONSE },
+              "400": { ...ERROR_RESPONSE, description: "Missing q (error: missing_query) or malformed ipeds_id (error: invalid_ipeds_id)" },
             },
           },
         },
@@ -114,8 +125,8 @@ export async function GET() {
                 },
               },
               "308": REDIRECT_RESPONSE,
-              "400": { description: "No recognized categories (error: invalid_categories)", ...ERROR_RESPONSE },
-              "404": { description: "Unknown school (error: school_not_found)", ...ERROR_RESPONSE },
+              "400": { ...ERROR_RESPONSE, description: "No recognized categories (error: invalid_categories)" },
+              "404": { ...ERROR_RESPONSE, description: "Unknown school (error: school_not_found)" },
             },
           },
         },
@@ -126,7 +137,7 @@ export async function GET() {
             responses: {
               "200": { description: "Source ledger" },
               "308": REDIRECT_RESPONSE,
-              "404": { description: "Unknown school", ...ERROR_RESPONSE },
+              "404": { ...ERROR_RESPONSE, description: "Unknown school" },
             },
           },
         },
@@ -139,24 +150,225 @@ export async function GET() {
                 name: "schools",
                 in: "query",
                 required: true,
-                schema: { type: "string", description: "Comma-separated canonical school IDs. At most 25 are read; extras are ignored." },
+                schema: { type: "string" },
+                description: "Comma-separated canonical school IDs. At most 25 are read; extras are ignored.",
               },
               {
                 name: "categories",
                 in: "query",
                 required: false,
-                schema: {
-                  type: "string",
-                  description: `Comma-separated categories. Valid for compare: ${COMPARE_CATEGORIES}. The finance category is facts-only (per-school endpoint), not comparable.`,
-                },
+                schema: { type: "string" },
+                description: `Comma-separated categories. Valid for compare: ${COMPARE_CATEGORIES}. The finance category is facts-only (per-school endpoint), not comparable.`,
               },
-              { name: "fields", in: "query", required: false, schema: { type: "string" } },
+              {
+                name: "fields",
+                in: "query",
+                required: false,
+                schema: { type: "string" },
+                description:
+                  "Comma-separated field keys (up to 50). Unknown keys are dropped, but none known at all is an error (invalid_fields). Overrides categories.",
+              },
+              {
+                name: "view",
+                in: "query",
+                required: false,
+                schema: { type: "string", enum: [...COMPARE_VIEW_NAMES] },
+                description: `A column preset (${VIEW_DESCRIPTION}). Cannot be combined with categories or fields (error: view_conflict).`,
+              },
+              {
+                name: "compact",
+                in: "query",
+                required: false,
+                schema: { type: "string", enum: ["true", "false", "1", "0"] },
+                description:
+                  "true for the compact format (format: \"compact\"): lean cells with column defaults, source_layers and source_refs keyed <school_id>:<family>:<vintage>. Default false: the v1 shape with a source object on every value.",
+              },
             ],
             responses: {
-              "200": { description: "Sparse comparison matrix" },
+              "200": {
+                description:
+                  "Comparison matrix. Each school carries found; unknown ids list did_you_mean suggestions and are never resolved silently; an alias resolves to its canonical id and echoes requested_id. When a batch read fails the payload carries warnings and is served with Cache-Control: no-store.",
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      required: ["generated_at", "schools", "unknown_school_ids", "columns", "rows"],
+                      properties: {
+                        generated_at: { type: "string", format: "date-time" },
+                        format: {
+                          type: "string",
+                          enum: ["compact"],
+                          description: "Present only in compact mode (compact=true). Absent in the v1 shape.",
+                        },
+                        view: { type: "string", enum: [...COMPARE_VIEW_NAMES], description: "The preset used, when one was requested." },
+                        warnings: {
+                          type: "array",
+                          items: { type: "string" },
+                          description: "Present only when a batch read failed or timed out: missing values may not be real gaps.",
+                        },
+                        schools: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            properties: {
+                              school_id: { type: "string" },
+                              school_name: { type: ["string", "null"] },
+                              found: { type: "boolean" },
+                              requested_id: { type: "string" },
+                              error: { type: "string", enum: ["invalid_school_id"] },
+                              did_you_mean: {
+                                type: "array",
+                                items: {
+                                  type: "object",
+                                  properties: { school_id: { type: "string" }, name: { type: "string" }, state: { type: ["string", "null"] } },
+                                },
+                              },
+                            },
+                          },
+                        },
+                        unknown_school_ids: { type: "array", items: { type: "string" } },
+                        columns: {
+                          type: "array",
+                          description:
+                            "v1: {key, label, category, unit, caveat?}. Compact: {key, label, type, unit?, source?, vintage?, flag?, note?, labels?, caveat?}, where a missing caveat is source_layers[source].caveat and null means none.",
+                          items: { type: "object" },
+                        },
+                        rows: {
+                          type: "array",
+                          description:
+                            "v1: values keyed by field, each a full fact with source and quality. Compact: {school_id, refs?, values}, each value a bare v or {v, d?, ref?, flag?, note?}; the compare_schools MCP tool description gives every decoding rule.",
+                          items: { type: "object" },
+                        },
+                        mixed_vintages: { type: "boolean", description: "Compact only: true when one column holds more than one data year." },
+                        vintage_note: { type: ["string", "null"], description: "Compact only: which data years the comparison spans." },
+                        source_layers: {
+                          type: "object",
+                          description:
+                            "Compact only, keyed by source family (cds, scorecard, ipeds, ipeds_gr, fsa, early, directory): name, usual vintage, fields every source of the family shares, link templates with {school_id} and {vintage}, and a caveat its columns share.",
+                          additionalProperties: { type: "object", additionalProperties: { type: "string" } },
+                        },
+                        source_refs: {
+                          type: "object",
+                          description:
+                            "Compact only: fields of one source beyond its layer, keyed <school_id>:<family>:<vintage> with :2, :3 for a variant. A key with nothing of its own has no entry.",
+                          additionalProperties: { type: "object", additionalProperties: { type: "string" } },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
               "400": {
-                description: "missing_schools, invalid_categories, or unsupported_categories (finance is not comparable)",
                 ...ERROR_RESPONSE,
+                description:
+                  "missing_schools, invalid_categories, unsupported_categories (finance is not comparable), invalid_view, view_conflict, invalid_compact or invalid_fields",
+              },
+            },
+          },
+        },
+        "/api/shortlist/positioning-bands": {
+          get: {
+            summary: "Published academic bands and positioning rules for a shortlist",
+            description: `Zero-PII: takes school ids only and never a student's scores or GPA; any score-, test- or GPA-shaped parameter is refused (error: student_data_not_accepted). Apply the returned rules to a student's scores on your side. ${POSITIONING_WORDING.c9_scores} ${POSITIONING_WORDING.not_a_probability}`,
+            parameters: [
+              CLIENT_HEADER,
+              {
+                name: "schools",
+                in: "query",
+                required: true,
+                schema: { type: "string" },
+                description:
+                  "Comma-separated canonical school IDs; repeated schools parameters are merged and duplicates dropped. At most 25 distinct ids: more is a 400 (error: too_many_schools). Aliases resolve (requested_id is echoed); unknown ids get found: false and did_you_mean. Besides schools, only the client-attribution markers qf_client, qf_client_version, qf_tool, qf_command and their cd_ forms are accepted; any other parameter is a 400.",
+              },
+            ],
+            responses: {
+              "200": {
+                description:
+                  "Bands per school. Cache-Control is public for an hour unless warnings is present, then no-store.",
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      required: ["format", "wording", "rules", "schools"],
+                      properties: {
+                        format: { type: "string", enum: ["positioning_bands"] },
+                        wording: {
+                          type: "object",
+                          description: "Copy to quote verbatim.",
+                          additionalProperties: { type: "string" },
+                        },
+                        rules: {
+                          type: "object",
+                          description: "The deterministic /match thresholds (academic fit, admissions outlook, sub-15% suppression, low submit rate, stale CDS).",
+                          additionalProperties: true,
+                        },
+                        warnings: {
+                          type: "array",
+                          items: { type: "string" },
+                          description: "Present only when a batch read failed or timed out: missing values may not be real gaps.",
+                        },
+                        schools: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            required: ["school_id", "found"],
+                            properties: {
+                              school_id: { type: "string" },
+                              requested_id: { type: "string" },
+                              found: { type: "boolean" },
+                              error: { type: "string", enum: ["invalid_school_id"] },
+                              did_you_mean: { type: "array", items: { type: "object" } },
+                              school_name: { type: ["string", "null"] },
+                              cds_year: { type: ["string", "null"] },
+                              sat: SCORE_BAND_SCHEMA,
+                              act: SCORE_BAND_SCHEMA,
+                              avg_hs_gpa: { type: ["number", "null"], description: "CDS C12 average high-school GPA of enrolled first-years." },
+                              hs_gpa_submit_rate: { type: ["number", "null"] },
+                              acceptance_rate: { type: ["number", "null"] },
+                              test_policy_signal: { type: ["string", "null"] },
+                              early_plan_code: { type: ["string", "null"], description: "From the early-round tracker (source_layers.early), not CDS." },
+                              early_index: { type: ["number", "null"], description: "Derived from the school's CDS (Early Index)." },
+                              early_index_year: {
+                                type: "string",
+                                description: "The CDS year early_index was derived from; present only when it is not cds_year.",
+                              },
+                              flags: {
+                                type: "object",
+                                description: "Values withheld for a reason: not_tracked, suppressed or low_confidence_extract. A bare null means no public value.",
+                                additionalProperties: { type: "string", enum: ["not_tracked", "suppressed", "low_confidence_extract"] },
+                              },
+                              caveats: { type: "array", items: { type: "string" } },
+                            },
+                          },
+                        },
+                        unknown_school_ids: { type: "array", items: { type: "string" } },
+                        source_layers: {
+                          type: "object",
+                          description:
+                            "cds: the source name and the mirror-link template ({school_id} and {vintage} from the school's row); early: the early-round tracker behind early_plan_code.",
+                          additionalProperties: { type: "object" },
+                        },
+                        source_refs: {
+                          type: "object",
+                          description:
+                            "Keyed <school_id>:cds:<cds_year> from each school's row: url is the school's own file; archive_url appears only when it differs from the layer template.",
+                          additionalProperties: {
+                            type: "object",
+                            properties: {
+                              url: { type: ["string", "null"] },
+                              archive_url: { type: ["string", "null"] },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              "400": {
+                ...ERROR_RESPONSE,
+                description:
+                  "missing_schools, too_many_schools (more than 25), unknown_parameter or student_data_not_accepted (always no-store)",
               },
             },
           },
@@ -197,7 +409,7 @@ export async function GET() {
                 },
               },
               "308": REDIRECT_RESPONSE,
-              "404": { description: "No extracted filing (error: school_not_found_or_not_extracted)", ...ERROR_RESPONSE },
+              "404": { ...ERROR_RESPONSE, description: "No extracted filing (error: school_not_found_or_not_extracted)" },
             },
           },
         },
@@ -205,7 +417,7 @@ export async function GET() {
           post: {
             summary: "MCP Streamable HTTP endpoint",
             description:
-              `JSON-RPC MCP server. Paste ${SITE_ORIGIN}/api/mcp as a Claude custom connector. No API key.`,
+              `JSON-RPC MCP server. Paste ${SITE_ORIGIN}/api/mcp as a Claude custom connector. No API key. Tools: ${MCP_TOOL_NAMES.join(", ")}.`,
             requestBody: {
               required: true,
               content: {

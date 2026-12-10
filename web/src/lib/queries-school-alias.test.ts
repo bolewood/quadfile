@@ -319,21 +319,36 @@ describe("fetchScorecardByIpedsIds", () => {
     vi.clearAllMocks();
   });
 
-  it("loads every IPEDS id in one scorecard_summary query", async () => {
-    const query = { in: vi.fn().mockResolvedValue({
+  function scorecardQuery(result: unknown) {
+    const query = { in: vi.fn(), limit: vi.fn(), abortSignal: vi.fn().mockResolvedValue(result) };
+    query.in.mockReturnValue(query);
+    query.limit.mockReturnValue(query);
+    supabaseMocks.from.mockReturnValue({ select: vi.fn(() => query) });
+    return query;
+  }
+
+  it("loads every IPEDS id in one bounded scorecard_summary query", async () => {
+    const query = scorecardQuery({
       data: [
         { ipeds_id: "166683", avg_net_price: 19000 },
         { ipeds_id: "243744", avg_net_price: 21000 },
       ],
       error: null,
-    }) };
-    supabaseMocks.from.mockReturnValue({ select: vi.fn(() => query) });
+    });
 
     const index = await fetchScorecardByIpedsIds(["243744", "166683", "243744", null]);
     expect(supabaseMocks.from).toHaveBeenCalledTimes(1);
     expect(supabaseMocks.from).toHaveBeenCalledWith("scorecard_summary");
     expect(query.in).toHaveBeenCalledWith("ipeds_id", ["243744", "166683"]);
+    expect(query.limit).toHaveBeenCalledWith(2);
+    expect(query.abortSignal.mock.calls[0][0]).toBeInstanceOf(AbortSignal);
     expect(index.get("166683")).toEqual({ ipeds_id: "166683", avg_net_price: 19000 });
+  });
+
+  // Compare turns a throw into warnings + no-store; an empty Map would pass for "no Scorecard data".
+  it("throws on a PostgREST error instead of returning an empty Map", async () => {
+    scorecardQuery({ data: null, error: { message: "canceling statement due to statement timeout" } });
+    await expect(fetchScorecardByIpedsIds(["166683", "190415"])).rejects.toThrow(/fetchScorecardByIpedsIds/);
   });
 
   it("skips the network when no IPEDS ids are present", async () => {

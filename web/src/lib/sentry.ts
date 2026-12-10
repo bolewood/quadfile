@@ -1,4 +1,10 @@
 import { isPrivateFeedback, communityBreadcrumb, SENSITIVE_PARAMS } from "./community-privacy";
+import {
+  filterQueryValues,
+  isStudentScoreKey,
+  POSITIONING_BANDS_PARAMS,
+  POSITIONING_BANDS_PATH,
+} from "./student-score-keys";
 /**
  * Single source of truth for Sentry project identity and runtime options.
  *
@@ -125,9 +131,18 @@ export function isHeadlessReaderNoise(event: SentryEventLike): boolean {
 }
 
 const FILTERED = "[Filtered]";
-// Values and fragments stop at ")" so a URL inside a parenthesized stack
-// frame keeps its closing parenthesis.
-const SENSITIVE_QUERY_RE = new RegExp(`(^|[?&;])(${[...SENSITIVE_PARAMS].join("|")})=[^&#\\s"'<>)]*`, "gi");
+
+/** Share codes, search text, shortlists, and anything score-shaped (PRD 046). */
+function isSensitiveQueryKey(key: string): boolean {
+  return SENSITIVE_PARAMS.has(key.toLowerCase()) || isStudentScoreKey(key);
+}
+
+/** On the positioning-bands route every parameter outside its exact allowlist is filtered too. */
+function isUnlistedBandsKey(key: string): boolean {
+  return !POSITIONING_BANDS_PARAMS.has(key.toLowerCase());
+}
+
+const BANDS_URL_RE = /\/+api\/shortlist\/positioning-bands\/?\?[^#\s"'<>]*/gi;
 
 // A fragment on something URL-shaped:
 // - an absolute URL;
@@ -144,8 +159,12 @@ const URL_FRAGMENT_RE =
  * search text, `schools` shortlists) and any URL fragment.
  */
 export function scrubSensitiveUrl(value: string): string {
-  return value
-    .replace(SENSITIVE_QUERY_RE, (_m, sep: string, key: string) => `${sep}${key}=${FILTERED}`)
+  // Values keep balanced parentheses (`sat=(1420)` is one value) and give
+  // back an unbalanced ")" closing a stack frame around the URL. A refused
+  // /api/shortlist/positioning-bands?sat=1420 would otherwise leave the
+  // score in a sampled transaction's URL.
+  return filterQueryValues(value, FILTERED, isSensitiveQueryKey)
+    .replace(BANDS_URL_RE, (url) => filterQueryValues(url, FILTERED, isUnlistedBandsKey))
     .replace(URL_FRAGMENT_RE, (_m, base: string) => `${base}#${FILTERED}`);
 }
 
@@ -168,11 +187,14 @@ function scrubDeep(value: unknown, depth = 0): unknown {
  * Key-name filtering, used only for containers that are URL query params:
  * a query string, [[key, value]] pairs, or a { key: value } params object.
  */
-function scrubQueryContainer(value: unknown): unknown {
-  if (typeof value === "string") return scrubSensitiveUrl(value);
+function scrubQueryContainer(value: unknown, sensitive: (key: string) => boolean = isSensitiveQueryKey): unknown {
+  if (typeof value === "string") {
+    const scrubbed = scrubSensitiveUrl(value);
+    return sensitive === isSensitiveQueryKey ? scrubbed : filterQueryValues(scrubbed, FILTERED, sensitive);
+  }
   if (Array.isArray(value)) {
     return value.map((pair) =>
-      Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && SENSITIVE_PARAMS.has(pair[0].toLowerCase())
+      Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && sensitive(pair[0])
         ? [pair[0], FILTERED]
         : pair,
     );
@@ -180,16 +202,103 @@ function scrubQueryContainer(value: unknown): unknown {
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = SENSITIVE_PARAMS.has(k.toLowerCase()) ? FILTERED : v;
+      out[k] = sensitive(k) ? FILTERED : v;
     }
     return out;
   }
   return value;
 }
 
+/**
+ * Keys that could hold a student's test score or GPA. No public route takes
+ * one (positioning bands send rules out instead), so anything under these
+ * names in developer-attached context is dropped, defence in depth (PRD 046).
+ */
+export { isStudentScoreKey };
+
+/** Fails closed: anything nested deeper than it can inspect is filtered, never passed through. */
+function dropStudentScoreKeys(value: unknown, depth = 0): unknown {
+  if (depth > 8) return FILTERED;
+  if (Array.isArray(value)) return value.map((v) => dropStudentScoreKeys(v, depth + 1));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (isStudentScoreKey(k)) continue;
+      out[k] = dropStudentScoreKeys(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Every path an event names: request.url, the transaction ("POST /api/mcp"),
+ * and the trace's url.path / url.full / http.target. All are checked, since
+ * one can read "/" while another names the API route.
+ */
+function eventPathnames(e: Record<string, any>): string[] {
+  const data = e?.contexts?.trace?.data ?? {};
+  const candidates = [e?.request?.url, e?.transaction, data["url.path"], data["url.full"], data["http.target"], data["http.route"]];
+  const out: string[] = [];
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string" || !candidate) continue;
+    // Transactions read "GET /api/compare"; urls may be absolute.
+    const raw = candidate.trim().replace(/^[A-Za-z]+\s+/, "");
+    // "//api/mcp" is a doubled slash, not a protocol-relative host.
+    const forms = /^\/{2,}/.test(raw) ? [raw.replace(/^\/+/, "/"), raw] : [raw];
+    for (const form of forms) {
+      try {
+        out.push(new URL(form, "https://placeholder.invalid").pathname.replace(/^\/+/, "/").toLowerCase());
+      } catch {
+        // not a URL
+      }
+    }
+  }
+  return out;
+}
+
+function isApiPath(path: string): boolean {
+  return path === "/api" || path.startsWith("/api/");
+}
+
+export function isApiEvent(event: unknown): boolean {
+  return eventPathnames(event as Record<string, any>).some(isApiPath);
+}
+
+function isPositioningBandsEvent(e: Record<string, any>): boolean {
+  return eventPathnames(e).some((path) => path.replace(/\/+$/, "") === POSITIONING_BANDS_PATH);
+}
+
+function breadcrumbList(e: Record<string, any>): any[] {
+  if (Array.isArray(e.breadcrumbs)) return e.breadcrumbs;
+  if (Array.isArray(e.breadcrumbs?.values)) return e.breadcrumbs.values;
+  return [];
+}
+
+/** API routes: drop bodies and cookies wholesale; no API route needs them in an error report. */
+function stripApiRequest(e: Record<string, any>): void {
+  const request = e.request;
+  if (!request || typeof request !== "object") return;
+  delete request.data;
+  delete request.cookies;
+  const headers = request.headers;
+  if (headers && typeof headers === "object") {
+    for (const name of Object.keys(headers)) {
+      if (name.toLowerCase() === "cookie" || name.toLowerCase() === "set-cookie") delete headers[name];
+    }
+  }
+}
+
 /** Remove share codes and search text from URLs on an error or transaction event. */
 export function scrubSentryEvent<E>(event: E): E {
   const e = event as Record<string, any>;
+  if (isApiEvent(e)) stripApiRequest(e);
+  for (const key of ["extra", "contexts", "tags"]) {
+    if (e[key] !== undefined) e[key] = dropStudentScoreKeys(e[key]);
+  }
+  for (const crumb of breadcrumbList(e)) {
+    if (crumb && typeof crumb === "object" && crumb.data !== undefined) crumb.data = dropStudentScoreKeys(crumb.data);
+  }
   // message / exception / logentry / culprit carry thrown error text and
   // stack frames, which can quote window.location.href.
   for (const key of [
@@ -210,9 +319,22 @@ export function scrubSentryEvent<E>(event: E): E {
   if (e.request && e.request.query_string !== undefined) {
     e.request.query_string = scrubQueryContainer(e.request.query_string);
   }
-  if (Array.isArray(e.breadcrumbs)) {
-    for (const crumb of e.breadcrumbs) scrubBreadcrumbParams(crumb);
+  // Positioning bands: only the route's own parameters survive, so a name the
+  // score predicate misses (my_exam=1420) still never reaches Sentry.
+  if (isPositioningBandsEvent(e)) {
+    if (e.request && e.request.query_string !== undefined) {
+      e.request.query_string = scrubQueryContainer(e.request.query_string, isUnlistedBandsKey);
+    }
+    const traceData = e.contexts?.trace?.data;
+    if (traceData && typeof traceData === "object") {
+      for (const key of ["http.query", "url.query"]) {
+        if (typeof traceData[key] === "string") {
+          traceData[key] = filterQueryValues(traceData[key], FILTERED, isUnlistedBandsKey);
+        }
+      }
+    }
   }
+  for (const crumb of breadcrumbList(e)) scrubBreadcrumbParams(crumb);
   return event;
 }
 
@@ -227,6 +349,7 @@ function scrubBreadcrumbParams(crumb: any): void {
 /** Same scrub for a single breadcrumb (url, to, from, message, data). */
 export function scrubSentryBreadcrumb<B>(breadcrumb: B): B {
   const b = breadcrumb as Record<string, unknown>;
+  if (b.data !== undefined) b.data = dropStudentScoreKeys(b.data);
   for (const key of ["message", "data"]) {
     if (b[key] !== undefined) b[key] = scrubDeep(b[key]);
   }

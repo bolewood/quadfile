@@ -125,6 +125,25 @@ export function edCountsInconsistent(
   return false;
 }
 
+/**
+ * True when the C2 wait-list counts cannot be right: the projection flagged
+ * them, more accepted a place than were offered one, or more were admitted
+ * than accepted.
+ */
+export function waitListCountsAreAnomalous(
+  school: Pick<AdmissionStrategySchool, "quality" | "waitListOffered" | "waitListAccepted" | "waitListAdmitted">,
+): boolean {
+  return (
+    school.quality === "wait_list_math_inconsistent" ||
+    (school.waitListOffered != null &&
+      school.waitListAccepted != null &&
+      school.waitListAccepted > school.waitListOffered) ||
+    (school.waitListAccepted != null &&
+      school.waitListAdmitted != null &&
+      school.waitListAdmitted > school.waitListAccepted)
+  );
+}
+
 export function computeAdmissionStrategy(
   school: AdmissionStrategySchool,
 ): AdmissionStrategyDerived {
@@ -197,14 +216,7 @@ export function computeAdmissionStrategy(
     school.waitListOffered != null &&
     school.waitListAccepted != null &&
     school.waitListAdmitted != null;
-  const waitListCountsAnomalous =
-    school.quality === "wait_list_math_inconsistent" ||
-    (school.waitListOffered != null &&
-      school.waitListAccepted != null &&
-      school.waitListAccepted > school.waitListOffered) ||
-    (school.waitListAccepted != null &&
-      school.waitListAdmitted != null &&
-      school.waitListAdmitted > school.waitListAccepted);
+  const waitListCountsAnomalous = waitListCountsAreAnomalous(school);
   const waitListCountsMissing =
     school.waitListPolicy === true && !waitListHasCounts;
   const waitListCanCompute =

@@ -1,5 +1,7 @@
 import {
+  CompareRequestError,
   compareSchools,
+  compareSchoolsCompact,
   getSchoolFacts,
   getSchoolSources,
   publicFieldDefinitions,
@@ -10,6 +12,8 @@ import {
   parseCompareFactCategories,
   parsePublicFactCategories,
 } from "@/lib/public-fact-category";
+import { MAX_SCHOOLS, parseCompareView, parseMcpCompact, parseMcpFields } from "@/lib/compare/request";
+import { getPositioningBands } from "@/lib/shortlist/positioning-bands";
 import { MCP_TOOL_NAMES, type McpToolName } from "./tools";
 import { SITE_NAME } from "../site";
 
@@ -43,12 +47,45 @@ function schoolIds(value: unknown): string[] {
   return [];
 }
 
+/** A non-empty array of non-empty strings, as the tool schema says; stdio applies the same check. */
+function strictSchoolIdArray(value: unknown): string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    !value.every((item) => typeof item === "string" && item.trim() !== "" && !item.includes(","))
+  ) {
+    throw new McpToolError("school_ids must be a non-empty array of school_id strings, one id per element.");
+  }
+  return value.map((item: string) => item.trim());
+}
+
 export async function callMcpTool(name: string, rawArgs: unknown): Promise<unknown> {
   if (!(MCP_TOOL_NAMES as readonly string[]).includes(name)) {
-    throw new McpToolError(`Unknown tool: ${name}`);
+    // Never echo the caller's text back: it is untrusted input.
+    throw new McpToolError("Unknown tool. Call tools/list for the available tools.");
   }
   const args = asRecord(rawArgs);
   const tool = name as McpToolName;
+
+  if (tool === "get_positioning_bands") {
+    // Zero-PII invariant: school_ids is the only argument. Anything else
+    // (a score, a GPA) is refused without being read or echoed.
+    if (Object.keys(args).some((key) => key !== "school_ids")) {
+      throw new McpToolError(
+        "get_positioning_bands takes school_ids only and never a student's scores or GPA. Apply the returned rules on your side.",
+      );
+    }
+    const ids = strictSchoolIdArray(args.school_ids);
+    if (new Set(ids.map((id) => id.toLowerCase())).size > MAX_SCHOOLS) {
+      throw new McpToolError(`Pass at most ${MAX_SCHOOLS} school_ids per call.`);
+    }
+    try {
+      return await getPositioningBands(ids);
+    } catch (error) {
+      if (error instanceof CompareRequestError) throw new McpToolError(error.message);
+      throw error;
+    }
+  }
 
   if (tool === "search_schools") {
     const query = requiredString(args.query, "query");
@@ -87,11 +124,16 @@ export async function callMcpTool(name: string, rawArgs: unknown): Promise<unkno
         "Finance facts are available from get_school_facts, not compare_schools.",
       );
     }
-    const fields =
-      typeof args.fields === "string"
-        ? args.fields.split(",").map((field) => field.trim()).filter(Boolean)
-        : undefined;
-    return compareSchools(ids, { categories, fields });
+    try {
+      const options = { categories, fields: parseMcpFields(args.fields), view: parseCompareView(args.view) };
+      // Compact is the MCP default: agents pay for every token.
+      return parseMcpCompact(args.compact)
+        ? await compareSchoolsCompact(ids, options)
+        : await compareSchools(ids, options);
+    } catch (error) {
+      if (error instanceof CompareRequestError) throw new McpToolError(error.message);
+      throw error;
+    }
   }
 
   if (tool === "get_source_documents") {

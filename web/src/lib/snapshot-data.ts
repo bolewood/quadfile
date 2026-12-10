@@ -1,7 +1,7 @@
 import { dataLicenseFields } from "./data-license";
 import { fetchCoverageRows, fetchManifest } from "./queries";
 import { friendlyApiSupabase as supabase } from "./supabase-friendly-api";
-import { FRIENDLY_FACT_FIELDS, publicFieldDefinitions } from "./public-data";
+import { FRIENDLY_FACT_FIELDS, LEGACY_FACT_KEYS, publicFieldDefinitions } from "./public-data";
 import { SITE_ORIGIN } from "./site";
 
 type UntypedSupabase = {
@@ -116,7 +116,8 @@ export async function snapshotFile(file: string): Promise<{ body: string; conten
       if (schoolId && !latest.has(schoolId)) latest.set(schoolId, row);
     }
     const browserFacts = Array.from(latest.values()).flatMap((row) =>
-      FRIENDLY_FACT_FIELDS.filter((field) => field.path?.startsWith("browser.")).map((field) => {
+      // The select above names the pre-PRD 046 columns, so list those fields only.
+      FRIENDLY_FACT_FIELDS.filter((field) => LEGACY_FACT_KEYS.has(field.key) && field.path?.startsWith("browser.")).map((field) => {
         const key = field.path?.split(".")[1] ?? "";
         return {
           school_id: row.school_id,

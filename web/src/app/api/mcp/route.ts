@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { recordApiUsageEvent } from "@/lib/api-usage";
+import { COMPARE_VIEW_NAMES } from "@/lib/compare/request";
 import { handleMcpMessage, isNotification, type JsonRpcMessage } from "@/lib/mcp/protocol";
 import { clientIp, rateLimitToolCall } from "@/lib/mcp/rate-limit";
 import {
@@ -81,7 +82,74 @@ export async function DELETE() {
   );
 }
 
-async function recordMcpUsage(request: Request, method: string, toolName: string | null) {
+const LOGGED_METHODS = new Set([
+  "initialize",
+  "notifications/initialized",
+  "server/discover",
+  "ping",
+  "tools/list",
+  "tools/call",
+  "resources/list",
+  "prompts/list",
+]);
+
+const COMPARE_VIEWS: ReadonlySet<string> = new Set(COMPARE_VIEW_NAMES);
+
+/**
+ * Caller text never reaches the usage table: a known tool or method name,
+ * else a fixed marker. compare_schools adds an allowlisted view
+ * (compare_schools:admissions), so view use is measurable without a column.
+ */
+function loggedTool(method: string, toolName: string | null, args: unknown): string {
+  if (method === "tools/call") {
+    if (!toolName || !(MCP_TOOL_NAMES as readonly string[]).includes(toolName)) return "unknown_tool";
+    if (toolName === "compare_schools") {
+      const view = args && typeof args === "object" ? (args as { view?: unknown }).view : undefined;
+      if (typeof view === "string" && COMPARE_VIEWS.has(view)) return `compare_schools:${view}`;
+    }
+    return toolName;
+  }
+  return LOGGED_METHODS.has(method) ? method : "other_method";
+}
+
+/** The stdio package's manifest fetches identify themselves; any other header value counts as hosted. */
+const STDIO_PROXY_CLIENT = "mcp-stdio-proxy";
+
+function loggedClientName(request: Request): "mcp-http" | typeof STDIO_PROXY_CLIENT {
+  const header = request.headers.get("x-quadfile-client");
+  return header?.trim().toLowerCase() === STDIO_PROXY_CLIENT ? STDIO_PROXY_CLIENT : "mcp-http";
+}
+
+/**
+ * Keeps the usage write alive past the response on serverless (Next after()).
+ * Outside a request scope (unit tests, scripts) after() throws, so the write
+ * runs at once instead.
+ */
+function runAfterResponse(task: () => Promise<void>): void {
+  const guarded = () => task().catch(() => {});
+  try {
+    after(guarded);
+  } catch {
+    void guarded();
+  }
+}
+
+/** Shortlist tools log how many schools were asked for (capped like the tools), never which. */
+const SHORTLIST_TOOLS = new Set(["compare_schools", "get_positioning_bands"]);
+
+function loggedSchoolCount(toolName: string | null, args: unknown): number | null {
+  if (!toolName || !SHORTLIST_TOOLS.has(toolName)) return null;
+  const ids = args && typeof args === "object" ? (args as { school_ids?: unknown }).school_ids : undefined;
+  return Array.isArray(ids) ? Math.min(ids.length, 25) : null;
+}
+
+async function recordMcpUsage(
+  request: Request,
+  method: string,
+  toolName: string | null,
+  args: unknown,
+  schoolCount: number | null,
+) {
   const country = request.headers.get("x-vercel-ip-country");
   await recordApiUsageEvent({
     request_source: "friendly_api",
@@ -89,14 +157,14 @@ async function recordMcpUsage(request: Request, method: string, toolName: string
     route_kind: "mcp",
     http_method: "POST",
     client_family: "mcp",
-    client_name: "mcp-http",
+    client_name: loggedClientName(request),
     client_version: MCP_SERVER_VERSION,
-    client_tool: toolName ?? method,
+    client_tool: loggedTool(method, toolName, args),
     user_agent_family: "ai_agent",
     referer_host: null,
     country: country && country.trim() ? country.trim().slice(0, 8) : null,
     school_id: null,
-    school_count: null,
+    school_count: schoolCount,
   });
 }
 
@@ -223,7 +291,9 @@ export async function POST(request: Request) {
       ? message.params.name
       : null;
   if (typeof message.method === "string") {
-    void recordMcpUsage(request, message.method, toolName);
+    const method = message.method;
+    const args = message.params?.arguments;
+    runAfterResponse(() => recordMcpUsage(request, method, toolName, args, loggedSchoolCount(toolName, args)));
   }
 
   const handled = await handleMcpMessage(message);
