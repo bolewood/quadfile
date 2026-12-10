@@ -54,6 +54,7 @@ OUT_DIR = REPO_ROOT / "web" / "public" / "data" / "discovery" / "v1"
 FIXTURE_PATH = REPO_ROOT / "web" / "src" / "lib" / "__fixtures__" / "discovery-parity.json"
 REPORT_PATH = REPO_ROOT / "scratch" / "discovery_v2" / "audit-report.md"
 NICKNAMES_PATH = REPO_ROOT / "data" / "search_nicknames.yaml"
+ACRONYMS_PATH = REPO_ROOT / "data" / "college-acronyms.json"
 CONCEPTS_PATH = HERE / "major_concepts.json"
 PERSONAS_PATH = HERE / "personas.json"
 
@@ -312,6 +313,34 @@ def load_nicknames(path: Path) -> dict[str, list[str]]:
     return {n["school_id"]: list(n.get("aliases") or []) for n in data.get("nicknames") or []}
 
 
+def load_acronyms(path: Path) -> dict[int, list[str]]:
+    """unitid -> search acronyms from data/college-acronyms.json (issue #680).
+
+    A missing file is an error, not "no acronyms": a typo in --acronyms would
+    otherwise strip every acronym from the published dataset.
+    """
+    if not path.exists():
+        raise FileNotFoundError(f"acronyms file not found: {path}")
+    data = json.loads(path.read_text())
+    return {int(uid): [a["token"] for a in s.get("aliases") or []] for uid, s in (data.get("schools") or {}).items()}
+
+
+def merge_aliases(nicknames: list[str], acronyms: list[str]) -> list[str]:
+    """Nicknames unchanged, then each acronym whose letters-and-digits form is not already there."""
+
+    def key(alias: str) -> str:
+        return "".join(ch for ch in alias.lower() if ch.isascii() and ch.isalnum())
+
+    out = list(nicknames)
+    seen = {key(a) for a in nicknames}
+    for alias in acronyms:
+        k = key(alias)
+        if k and k not in seen:
+            seen.add(k)
+            out.append(alias)
+    return out
+
+
 # --------------------------------------------------------------------------
 # Records
 # --------------------------------------------------------------------------
@@ -444,12 +473,13 @@ def group_block(group: str, pool: Optional[st.PooledCohort], hbcu_or_pbi: bool) 
 
 
 class Builder:
-    def __init__(self, ipeds_dir: Path, cds_cache: Path):
+    def __init__(self, ipeds_dir: Path, cds_cache: Path, acronyms: Path = ACRONYMS_PATH):
         self.src = Sources(ipeds_dir)
         self.cache = json.loads(cds_cache.read_text())
         self.cds_cache_path = cds_cache
         self.concepts = json.loads(CONCEPTS_PATH.read_text())["concepts"]
         self.nicknames = load_nicknames(NICKNAMES_PATH)
+        self.acronyms = load_acronyms(acronyms)
         self.funnel: Counter[str] = Counter()
 
     def load(self) -> None:
@@ -570,7 +600,7 @@ class Builder:
             "unitid": uid,
             "slug": slug,
             "name": hd.get("INSTNM", "").strip(),
-            "aliases": self.nicknames.get(slug or "", []),
+            "aliases": merge_aliases(self.nicknames.get(slug or "", []), self.acronyms.get(uid, [])),
             "city": hd.get("CITY", "").strip(),
             "state": hd.get("STABBR", "").strip(),
             "control": st.parse_int(hd.get("CONTROL")),
@@ -797,6 +827,47 @@ def fixture_breakdown(b: dict[str, Any]) -> dict[str, Any]:
     return {k: b[k] for k in ("axes", "active_weight", "present_weight", "numerator")}
 
 
+def refresh_aliases(out_dir: Path, fixture_path: Path, acronyms_path: Path) -> int:
+    """Rewrite only `aliases` in the committed payloads, for an alias change without the IPEDS inputs.
+
+    Uses the same merge_aliases() as a full build, re-runs the payload guards,
+    re-hashes the files, updates the manifest's `files` block (everything else,
+    built_at and the CDS snapshot included, describes the unchanged data) and
+    regenerates the parity fixture, whose persona results do not read aliases.
+    """
+    manifest_path = out_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    nicknames = load_nicknames(NICKNAMES_PATH)
+    acronyms = load_acronyms(acronyms_path)
+    before = {k: manifest["files"][k]["gzip_bytes"] for k in ("core", "extended")}
+    raws = {}
+    for key in ("core", "extended"):
+        payload = json.loads((out_dir / manifest["files"][key]["file"]).read_text())
+        for school in payload["schools"]:
+            school["aliases"] = merge_aliases(nicknames.get(school["slug"] or "", []), acronyms.get(school["unitid"], []))
+        raws[f"schools-{key}"] = dumps(payload)
+    try:
+        payloads = {stem: guard_payload(raw) for stem, raw in raws.items()}
+    except st.BuildGuardError as exc:
+        print(f"BUILD FAILED: {exc}", file=sys.stderr)
+        return 1
+    files = {stem.replace("schools-", ""): write_hashed(out_dir, stem, raw) for stem, raw in raws.items()}
+    manifest["files"] = files
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+
+    cases = load_personas() + load_personas("parity_cases")
+    core_rows, ext_rows = payloads["schools-core"]["schools"], payloads["schools-extended"]["schools"]
+    runs = persona_runs(core_rows, ext_rows, cases)
+    fixture_path.parent.mkdir(parents=True, exist_ok=True)
+    fixture_path.write_text(json.dumps(build_fixture(files, cases, runs), separators=(",", ":")) + "\n")
+    with_alias = sum(1 for rows in (core_rows, ext_rows) for s in rows if s["aliases"])
+    print(
+        f"aliases only: {with_alias} schools with aliases; gzip core {before['core']:,} -> {files['core']['gzip_bytes']:,} B, "
+        f"extended {before['extended']:,} -> {files['extended']['gzip_bytes']:,} B"
+    )
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ipeds-dir", type=Path, default=DEFAULT_IPEDS_DIR)
@@ -804,9 +875,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--out-dir", type=Path, default=OUT_DIR)
     ap.add_argument("--fixture", type=Path, default=FIXTURE_PATH)
     ap.add_argument("--report", type=Path, default=REPORT_PATH)
+    ap.add_argument("--acronyms", type=Path, default=ACRONYMS_PATH, help="data/college-acronyms.json (issue #680)")
+    ap.add_argument(
+        "--aliases-only",
+        action="store_true",
+        help="refresh only the aliases in the committed files (no IPEDS or CDS inputs needed)",
+    )
     args = ap.parse_args(argv)
 
-    builder = Builder(args.ipeds_dir, args.cds_cache)
+    if args.aliases_only:
+        return refresh_aliases(args.out_dir, args.fixture, args.acronyms)
+
+    builder = Builder(args.ipeds_dir, args.cds_cache, args.acronyms)
     try:
         core, extended, meta = builder.build()
         check_reconciliation(meta["reconciliation"])

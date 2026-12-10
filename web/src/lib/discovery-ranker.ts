@@ -335,21 +335,39 @@ function normalize(text: string): string {
 }
 
 /**
- * Quick-add search over the loaded catalog: name, city, state and
- * nicknames. Runs entirely in memory (no request, no analytics). Ranked:
- * exact alias or name, then name prefix, then every query token found.
+ * Letters and digits only, as the search_institutions RPC compares slugs and
+ * aliases: "W&M" and "w-m" both become "wm", "Ole Miss" becomes "olemiss".
+ */
+function compactForm(text: string): string {
+  // Reuse normalize() (accents stripped, lower case); drop "&" first so it
+  // does not become "and", then remove the spaces.
+  return normalize(text.replace(/&/g, " ")).replace(/ /g, "");
+}
+
+/**
+ * Quick-add search over the loaded catalog: name, slug, city, state,
+ * nicknames and acronyms. Runs entirely in memory (no request, no
+ * analytics). Ranked: exact name, slug or alias, then name, slug or alias
+ * prefix, then every query token found. Ties go to the core universe before
+ * extended (so "bc" is Boston College, not Broward), then bachelor's degrees
+ * awarded, as suggestSchools does, then undergraduates. Bachelor's degrees
+ * track the search_institutions RPC's Scorecard enrollment better than the
+ * IPEDS headcount, which counts non-degree students ("wsu" is Washington
+ * State, not Weber State).
  */
 export function searchCatalog(schools: readonly DiscoverySchool[], query: string, limit = 10): DiscoverySchool[] {
   const q = normalize(query);
-  if (!q) return [];
+  const qc = compactForm(query);
+  if (!q || !qc) return [];
   const tokens = q.split(" ");
   const hits: { school: DiscoverySchool; tier: number }[] = [];
   for (const s of schools) {
     const name = normalize(s.name);
     const aliases = s.aliases.map(normalize);
+    const ids = [...(s.slug ? [compactForm(s.slug)] : []), ...s.aliases.map(compactForm)];
     let tier: number;
-    if (name === q || aliases.includes(q)) tier = 0;
-    else if (name.startsWith(q)) tier = 1;
+    if (name === q || aliases.includes(q) || ids.includes(qc)) tier = 0;
+    else if (name.startsWith(q) || ids.some((id) => id.startsWith(qc))) tier = 1;
     else {
       const haystack = ` ${name} ${normalize(s.city)} ${s.state.toLowerCase()} ${aliases.join(" ")} `;
       if (!tokens.every((t) => haystack.includes(` ${t}`))) continue;
@@ -357,6 +375,13 @@ export function searchCatalog(schools: readonly DiscoverySchool[], query: string
     }
     hits.push({ school: s, tier });
   }
-  hits.sort((a, b) => a.tier - b.tier || b.school.ug - a.school.ug || a.school.unitid - b.school.unitid);
+  hits.sort(
+    (a, b) =>
+      a.tier - b.tier ||
+      Number(a.school.universe === "extended") - Number(b.school.universe === "extended") ||
+      (b.school.bachelors ?? 0) - (a.school.bachelors ?? 0) ||
+      b.school.ug - a.school.ug ||
+      a.school.unitid - b.school.unitid,
+  );
   return hits.slice(0, limit).map((h) => h.school);
 }

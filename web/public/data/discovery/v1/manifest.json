@@ -3,16 +3,16 @@
   "built_at": "2026-12-10T04:13:20Z",
   "files": {
     "core": {
-      "file": "schools-core.b0753aebf7ad.json",
-      "sha256": "b0753aebf7ad7d83fb7c3745fd121402d7d5e091da7665ea67702648e8cad839",
-      "bytes": 3643362,
-      "gzip_bytes": 580096
+      "file": "schools-core.a25608368f4f.json",
+      "sha256": "a25608368f4fff6117753131e84abe1d30bf0e7155ef429891bc0a19a549abdd",
+      "bytes": 3655796,
+      "gzip_bytes": 587716
     },
     "extended": {
-      "file": "schools-extended.096ad6e6b65f.json",
-      "sha256": "096ad6e6b65f965d04c88252cbfdf3b52a284cb2ed5497b6a2848749500a09d6",
-      "bytes": 929199,
-      "gzip_bytes": 104008
+      "file": "schools-extended.76efc985e009.json",
+      "sha256": "76efc985e0099f662d1b8a79022e5c07034dc9c72d48502d02172c15d3ca5d60",
+      "bytes": 932162,
+      "gzip_bytes": 106011
     }
   },
   "counts": {
