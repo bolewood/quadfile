@@ -1,0 +1,11 @@
+{
+  "_source": "Copy of data/search_nicknames.yaml (Next builds from web/ and cannot read files above it). search-nicknames.test.ts keeps the two in step.",
+  "nicknames": [
+    { "school_id": "upenn", "aliases": ["penn"] },
+    { "school_id": "uc-berkeley", "aliases": ["cal"] },
+    { "school_id": "washington-university-in-st-louis", "aliases": ["washu", "wustl"] },
+    { "school_id": "johns-hopkins", "aliases": ["jhu"] },
+    { "school_id": "georgia-tech", "aliases": ["gt"] },
+    { "school_id": "william-and-mary", "aliases": ["wm", "w&m"] }
+  ]
+}

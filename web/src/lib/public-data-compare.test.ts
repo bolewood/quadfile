@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const queryMocks = vi.hoisted(() => ({
+  fetchCanonicalSchoolId: vi.fn(async () => null),
   fetchInstitutionCoverage: vi.fn(),
   fetchSchoolBrandColors: vi.fn(),
   fetchSchoolDocuments: vi.fn(),
@@ -19,10 +20,15 @@ vi.mock("./supabase-friendly-api", () => ({
     from: (table: string) => {
       const query: Record<string, unknown> = {};
       const self = () => query;
-      for (const method of ["select", "eq", "gte", "is", "order", "limit", "in"]) {
+      for (const method of ["select", "eq", "gte", "is", "order", "limit", "in", "abortSignal"]) {
         query[method] = self;
       }
       query.maybeSingle = async () => ({ data: tableRows.byTable.get(table) ?? null, error: null });
+      // The compare batches await the builder itself and read an array.
+      query.then = (resolve: (r: unknown) => unknown) => {
+        const row = tableRows.byTable.get(table);
+        return Promise.resolve({ data: row ? [row] : [], error: null }).then(resolve);
+      };
       return query;
     },
     rpc: vi.fn(),
@@ -106,8 +112,13 @@ describe("compareSchools with unknown school ids (#651)", () => {
     const compared = await compareSchools(["alpha", "amherst-college", "tulane"], { fields: ["avg_net_price"] });
     expect(compared.schools).toEqual([
       { school_id: "alpha", school_name: "Alpha College", found: true },
-      { school_id: "amherst-college", school_name: null, found: false },
-      { school_id: "tulane", school_name: null, found: false },
+      {
+        school_id: "amherst-college",
+        school_name: null,
+        found: false,
+        did_you_mean: [{ school_id: "amherst", name: "Amherst College", state: "MA" }],
+      },
+      { school_id: "tulane", school_name: null, found: false, did_you_mean: [{ school_id: "tulane-university", name: "Tulane University of Louisiana", state: "LA" }] },
     ]);
     expect(compared.unknown_school_ids).toEqual(["amherst-college", "tulane"]);
     expect(compared.rows.map((row) => row.found)).toEqual([true, false, false]);

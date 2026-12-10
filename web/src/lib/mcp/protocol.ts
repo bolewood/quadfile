@@ -101,7 +101,8 @@ export async function handleMcpMessage(message: JsonRpcMessage): Promise<McpHand
       const { callMcpTool } = await import("./call-tool");
       const payload = await callMcpTool(name, params.arguments ?? {});
       return result(id, {
-        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+        // Compact compare payloads are sized for tokens: no indentation.
+        content: [{ type: "text", text: JSON.stringify(payload, null, (payload as { format?: unknown } | null)?.format === "compact" ? undefined : 2) }],
       });
     } catch (caught) {
       const messageText = caught instanceof Error ? caught.message : String(caught);

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SchoolTrendYearRow } from "./trend-years";
 
 const queryMocks = vi.hoisted(() => ({
+  fetchCanonicalSchoolId: vi.fn(async () => null),
   fetchInstitutionCoverage: vi.fn(),
   fetchSchoolBrandColors: vi.fn(),
   fetchSchoolDocuments: vi.fn(),
@@ -33,7 +34,7 @@ vi.mock("./supabase-friendly-api", () => ({
         return Promise.resolve(r ?? { data: null, error: null });
       };
       const query: Record<string, unknown> = {};
-      for (const method of ["select", "gte", "is", "order", "limit", "in"]) query[method] = () => query;
+      for (const method of ["select", "gte", "is", "order", "limit", "in", "abortSignal"]) query[method] = () => query;
       query.eq = (column: string, value: unknown) => {
         call.filters.push([column, value]);
         return query;

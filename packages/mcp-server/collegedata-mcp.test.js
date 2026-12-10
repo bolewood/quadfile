@@ -103,7 +103,7 @@ describe("collegedata MCP stdio", () => {
 
 // Rename prep: QUADFILE_API_BASE wins, COLLEGEDATA_API_BASE still works, and
 // every request carries both the new and the old client headers.
-async function requestsSeen(env) {
+async function requestsSeen(env, call = { name: "search_schools", arguments: { query: "mit" } }) {
   const seen = [];
   const http = createServer((req, res) => {
     seen.push({ url: req.url, headers: req.headers });
@@ -119,7 +119,7 @@ async function requestsSeen(env) {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "search_schools", arguments: { query: "mit" } },
+      params: call,
     });
     await server.readJson(5000);
   } finally {
@@ -151,6 +151,30 @@ describe("collegedata MCP identity", () => {
     assert.equal(headers["x-collegedata-client-version"], "0.2.0");
     assert.equal(headers["x-quadfile-mcp-tool"], "search_schools");
     assert.equal(headers["x-collegedata-mcp-tool"], "search_schools");
+  });
+});
+
+// PRD 046: compare_schools is compact unless the caller passes compact: false.
+describe("collegedata MCP compare_schools", () => {
+  const compareQuery = async (args) => {
+    const [{ url }] = await requestsSeen((origin) => ({ QUADFILE_API_BASE: origin }), {
+      name: "compare_schools",
+      arguments: args,
+    });
+    return new URL(url, "http://local").searchParams;
+  };
+
+  it("asks for the compact format by default and forwards view", async () => {
+    const params = await compareQuery({ school_ids: ["mit", "yale"], view: "overview" });
+    assert.equal(params.get("schools"), "mit,yale");
+    assert.equal(params.get("compact"), "true");
+    assert.equal(params.get("view"), "overview");
+  });
+
+  it("asks for the verbose v1 format when compact is false", async () => {
+    const params = await compareQuery({ school_ids: ["mit"], compact: false });
+    assert.equal(params.get("compact"), null);
+    assert.equal(params.get("view"), null);
   });
 });
 

@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
-import { compareSchools } from "@/lib/public-data";
+import { CompareRequestError, compareSchools, compareSchoolsCompact } from "@/lib/public-data";
+import { parseCompactParam, parseCompareView } from "@/lib/compare/request";
 import { parseCompareFactCategories } from "@/lib/public-fact-category";
 
 export const revalidate = 3600;
+
+function badRequest(error: string, message: string, extra: Record<string, unknown> = {}) {
+  return NextResponse.json({ error, message, ...extra }, { status: 400 });
+}
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -22,37 +27,33 @@ export async function GET(request: Request) {
       .filter(Boolean) ?? undefined;
 
   if (schools.length === 0) {
-    return NextResponse.json(
-      { error: "missing_schools", message: "Pass one or more canonical school IDs with ?schools=." },
-      { status: 400 },
-    );
+    return badRequest("missing_schools", "Pass one or more canonical school IDs with ?schools=.");
   }
 
   if (rawCategories !== null && categories?.length === 0) {
-    return NextResponse.json(
-      {
-        error: "invalid_categories",
-        message: "Pass at least one recognized public fact category.",
-      },
-      { status: 400 },
-    );
+    return badRequest("invalid_categories", "Pass at least one recognized public fact category.");
   }
 
   if (unsupported.length > 0) {
-    return NextResponse.json(
-      {
-        error: "unsupported_categories",
-        categories: unsupported,
-        message: "Finance facts are available from the per-school facts endpoint, not the fixed-schema compare endpoint.",
-      },
-      { status: 400 },
+    return badRequest(
+      "unsupported_categories",
+      "Finance facts are available from the per-school facts endpoint, not the fixed-schema compare endpoint.",
+      { categories: unsupported },
     );
   }
 
-  const payload = await compareSchools(schools, { categories, fields });
-  return NextResponse.json(payload, {
-    headers: {
-      "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
-    },
-  });
+  try {
+    const view = parseCompareView(url.searchParams.get("view"));
+    const compact = parseCompactParam(url.searchParams.get("compact"));
+    const options = { categories, fields, view };
+    const payload = compact ? await compareSchoolsCompact(schools, options) : await compareSchools(schools, options);
+    return NextResponse.json(payload, {
+      headers: {
+        "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+      },
+    });
+  } catch (error) {
+    if (error instanceof CompareRequestError) return badRequest(error.code, error.message);
+    throw error;
+  }
 }

@@ -1,5 +1,7 @@
 import {
+  CompareRequestError,
   compareSchools,
+  compareSchoolsCompact,
   getSchoolFacts,
   getSchoolSources,
   publicFieldDefinitions,
@@ -10,6 +12,7 @@ import {
   parseCompareFactCategories,
   parsePublicFactCategories,
 } from "@/lib/public-fact-category";
+import { parseCompareView } from "@/lib/compare/request";
 import { MCP_TOOL_NAMES, type McpToolName } from "./tools";
 import { SITE_NAME } from "../site";
 
@@ -41,6 +44,15 @@ function schoolIds(value: unknown): string[] {
     return value.split(",").map((item) => item.trim()).filter(Boolean);
   }
   return [];
+}
+
+/** compact defaults to true; only an explicit false (or "false") turns it off. */
+function compactArg(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value === "boolean") return value;
+  if (value === "false") return false;
+  if (value === "true") return true;
+  throw new McpToolError("compact must be true or false.");
 }
 
 export async function callMcpTool(name: string, rawArgs: unknown): Promise<unknown> {
@@ -91,7 +103,16 @@ export async function callMcpTool(name: string, rawArgs: unknown): Promise<unkno
       typeof args.fields === "string"
         ? args.fields.split(",").map((field) => field.trim()).filter(Boolean)
         : undefined;
-    return compareSchools(ids, { categories, fields });
+    try {
+      const options = { categories, fields, view: parseCompareView(args.view) };
+      // Compact is the MCP default: agents pay for every token.
+      return compactArg(args.compact)
+        ? await compareSchoolsCompact(ids, options)
+        : await compareSchools(ids, options);
+    } catch (error) {
+      if (error instanceof CompareRequestError) throw new McpToolError(error.message);
+      throw error;
+    }
   }
 
   if (tool === "get_source_documents") {

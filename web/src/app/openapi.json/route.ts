@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { DATA_ATTRIBUTION, DATA_LICENSE, DATA_LICENSE_NAME } from "@/lib/data-license";
+import { COMPARE_VIEW_NAMES } from "@/lib/compare/request";
 import { selectableFactKeys } from "@/lib/public-data";
 import { SITE_NAME, SITE_ORIGIN } from "@/lib/site";
 
 export const revalidate = 3600;
 
-const FACT_CATEGORIES = "identity, admissions, enrollment, cost, aid, finance, outcomes, sources";
+const FACT_CATEGORIES = "identity, admissions, enrollment, cost, aid, finance, outcomes, academics, community, sources";
 const CLIENT_HEADER = {
   name: "X-Quadfile-Client",
   in: "header",
@@ -32,7 +33,7 @@ const REDIRECT_RESPONSE = {
   headers: { Location: { schema: { type: "string" } } },
 };
 
-const COMPARE_CATEGORIES = "identity, admissions, enrollment, cost, aid, outcomes, sources";
+const COMPARE_CATEGORIES = "identity, admissions, enrollment, cost, aid, outcomes, academics, community, sources";
 
 export async function GET() {
   const factKeys = selectableFactKeys();
@@ -150,12 +151,42 @@ export async function GET() {
                   description: `Comma-separated categories. Valid for compare: ${COMPARE_CATEGORIES}. The finance category is facts-only (per-school endpoint), not comparable.`,
                 },
               },
-              { name: "fields", in: "query", required: false, schema: { type: "string" } },
+              {
+                name: "fields",
+                in: "query",
+                required: false,
+                schema: { type: "string", description: "Comma-separated field keys (up to 50); unknown keys are dropped. Overrides categories." },
+              },
+              {
+                name: "view",
+                in: "query",
+                required: false,
+                schema: {
+                  type: "string",
+                  enum: [...COMPARE_VIEW_NAMES],
+                  description: "A column preset. Cannot be combined with categories or fields (error: view_conflict).",
+                },
+              },
+              {
+                name: "compact",
+                in: "query",
+                required: false,
+                schema: {
+                  type: "string",
+                  enum: ["true", "false", "1", "0"],
+                  description:
+                    "true for the compact format: lean cells with top-level columns defaults, source_layers and source_refs keyed <school_id>:<family>:<vintage>. Default false: the v1 shape with a source object on every value.",
+                },
+              },
             ],
             responses: {
-              "200": { description: "Sparse comparison matrix" },
+              "200": {
+                description:
+                  "Comparison matrix. Each school carries found; unknown ids list did_you_mean suggestions and are never resolved silently; an alias resolves to its canonical id and echoes requested_id.",
+              },
               "400": {
-                description: "missing_schools, invalid_categories, or unsupported_categories (finance is not comparable)",
+                description:
+                  "missing_schools, invalid_categories, unsupported_categories (finance is not comparable), invalid_view, view_conflict or invalid_compact",
                 ...ERROR_RESPONSE,
               },
             },

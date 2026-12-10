@@ -3,23 +3,50 @@ import { friendlyApiSupabase as supabase } from "./supabase-friendly-api";
 import { dataLicenseFields } from "./data-license";
 import { compareCdsYearDesc, isCanonicalCdsYear } from "./format";
 import {
+  fetchCanonicalSchoolId,
   fetchInstitutionCoverage,
   fetchInstitutionCoverageByIpedsId,
   fetchSchoolBrandColors,
   fetchSchoolDocuments,
   fetchSchoolFederalBaselineIndex,
   fetchSchoolFederalFacts,
-  fetchScorecardByIpedsId,
   fetchScorecardByIpedsIds,
   fetchFsaNonpaymentBySchoolId,
 } from "./queries";
 import { glyphSearchFields } from "./derive-inks";
-import type { InstitutionCoverage, ManifestRow, SchoolFactUnifiedRow, FsaNonpaymentCurrent } from "./types";
+import type { InstitutionCoverage, ManifestRow, SchoolFactUnifiedRow, FsaNonpaymentCurrent, ScorecardSummary } from "./types";
 import {
   federalCategory,
   type PublicFactCategory,
 } from "./public-fact-category";
 import { SITE_NAME, SITE_ORIGIN } from "./site";
+import { SUBGROUPS, type Subgroup } from "./discovery-types";
+import { discoverySchoolFor, suggestSchools, type SchoolSuggestion } from "./discovery-server";
+import { loadEarlyIndex } from "./early-index-data";
+import { sanitizeExternalText } from "./mcp/sanitize";
+import { fetchBrowserFactsRows, fetchMeritFactsRows } from "./compare/batch";
+import { buildCompactPayload } from "./compare/compact";
+import {
+  EXTENDED_SCOPES,
+  browserEdCountsInconsistent,
+  browserWaitListAnomalous,
+  federalFactQuality,
+  federalFactSource,
+  resolveExtendedFact,
+} from "./compare/extended-facts";
+import {
+  SCHOOL_ID_PATTERN,
+  normalizeRequestedSchools,
+  selectFieldKeys,
+  type CompareView,
+} from "./compare/request";
+import type {
+  FactDefinitionInput,
+  PublicFact,
+  PublicFieldDefinition,
+  PublicSchoolContext,
+} from "./compare/types";
+import { GENERIC_NOTES, formatValue, normalizeNumber, normalizeValue } from "./compare/values";
 import {
   isMissingRelationError,
   PUBLIC_INSIGHT_SELECT,
@@ -32,6 +59,13 @@ import {
 import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "./trend-years";
 
 export type { PublicFactCategory } from "./public-fact-category";
+export type {
+  PublicFact,
+  PublicFactQualityFlag,
+  PublicFieldDefinition,
+  PublicSourceLayer,
+} from "./compare/types";
+export { CompareRequestError, COMPARE_VIEW_NAMES, type CompareView } from "./compare/request";
 
 const SITE_URL = SITE_ORIGIN;
 
@@ -40,64 +74,7 @@ type UntypedSupabase = {
   rpc: (fn: string, args?: Record<string, unknown>) => any;
 };
 
-export type PublicSourceLayer = "cds" | "ipeds" | "scorecard" | "fsa" | "derived" | "directory";
-
-export type PublicFactQualityFlag =
-  | "reported"
-  | "derived"
-  | "imputed"
-  | "provisional"
-  | "definition_mismatch"
-  | "not_reported"
-  | "not_available"
-  | "low_confidence_extract";
-
-export type PublicFact = {
-  key: string;
-  label: string;
-  value: string | number | boolean | null;
-  display_value: string;
-  unit: string | null;
-  category: PublicFactCategory;
-  source: {
-    layer: PublicSourceLayer;
-    name?: string;
-    url?: string | null;
-    archive_url?: string | null;
-    data_year?: number | null;
-    canonical_year?: string | null;
-    release_type?: string | null;
-    source_table?: string | null;
-    source_variable?: string | null;
-    field_ids?: string[];
-    derivation?: string | null;
-    imputation_label?: string | null;
-    definition_alignment?: string | null;
-  } | null;
-  quality: {
-    flag: PublicFactQualityFlag;
-    note: string | null;
-  };
-};
-
-export type PublicFieldDefinition = {
-  key: string;
-  label: string;
-  category: PublicFactCategory;
-  source_layer: PublicSourceLayer | "mixed";
-  unit: string | null;
-  value_type: "string" | "number" | "boolean" | "percent" | "money";
-  definition: string;
-  source_fields?: string[];
-  derivation_note?: string | null;
-  caveat?: string | null;
-};
-
-type FactDefinitionInput = PublicFieldDefinition & {
-  path?: string;
-};
-
-export const FRIENDLY_FACT_FIELDS: FactDefinitionInput[] = [
+const BASE_FACT_FIELDS: FactDefinitionInput[] = [
   {
     key: "city",
     label: "City",
@@ -203,7 +180,7 @@ export const FRIENDLY_FACT_FIELDS: FactDefinitionInput[] = [
     unit: "score",
     value_type: "number",
     definition: "Midpoint SAT composite score from the CDS testing section.",
-    source_fields: ["C.905", "C.908"],
+    source_fields: ["C.906"],
     path: "browser.sat_composite_p50",
   },
   {
@@ -214,7 +191,7 @@ export const FRIENDLY_FACT_FIELDS: FactDefinitionInput[] = [
     unit: "score",
     value_type: "number",
     definition: "Midpoint ACT composite score from the CDS testing section.",
-    source_fields: ["C.930"],
+    source_fields: ["C.915"],
     path: "browser.act_composite_p50",
   },
   {
@@ -225,7 +202,7 @@ export const FRIENDLY_FACT_FIELDS: FactDefinitionInput[] = [
     unit: "percent",
     value_type: "percent",
     definition: "Share of enrolled first-year students submitting SAT scores.",
-    source_fields: ["C.907"],
+    source_fields: ["C.901"],
     path: "browser.sat_submit_rate",
   },
   {
@@ -236,7 +213,7 @@ export const FRIENDLY_FACT_FIELDS: FactDefinitionInput[] = [
     unit: "percent",
     value_type: "percent",
     definition: "Share of enrolled first-year students submitting ACT scores.",
-    source_fields: ["C.930"],
+    source_fields: ["C.902"],
     path: "browser.act_submit_rate",
   },
   {
@@ -420,7 +397,396 @@ export const FRIENDLY_FACT_FIELDS: FactDefinitionInput[] = [
   },
 ];
 
+const SCORECARD_COHORT_CAVEAT =
+  "College Scorecard figures cover students who received federal (Title IV) aid, not every student.";
+const EARLY_SCOPE =
+  "Covers only the schools in the early-round tracker; any other school is flagged not_tracked.";
+
+function cdsField(
+  key: string,
+  label: string,
+  unit: string | null,
+  valueType: PublicFieldDefinition["value_type"],
+  sourceFields: string[],
+  definition: string,
+): FactDefinitionInput {
+  return {
+    key,
+    label,
+    category: "admissions",
+    source_layer: "cds",
+    unit,
+    value_type: valueType,
+    definition,
+    source_fields: sourceFields,
+    path: `browser.${key}`,
+  };
+}
+
+function scorecardField(
+  key: string,
+  label: string,
+  category: PublicFactCategory,
+  valueType: "percent" | "money",
+  definition: string,
+): FactDefinitionInput {
+  return {
+    key,
+    label,
+    category,
+    source_layer: "scorecard",
+    unit: valueType === "money" ? "USD" : "percent",
+    value_type: valueType,
+    definition: `${definition} from College Scorecard.`,
+    source_fields: [key],
+    path: `scorecard.${key}`,
+    caveat: SCORECARD_COHORT_CAVEAT,
+  };
+}
+
+function meritField(
+  key: string,
+  label: string,
+  unit: string | null,
+  valueType: PublicFieldDefinition["value_type"],
+  sourceFields: string[],
+  definition: string,
+): FactDefinitionInput {
+  return {
+    key,
+    label,
+    category: "aid",
+    source_layer: "cds",
+    unit,
+    value_type: valueType,
+    definition,
+    source_fields: sourceFields,
+    path: `merit.${key}`,
+  };
+}
+
+function ipedsCostField(key: string, label: string, variable: string, definition: string): FactDefinitionInput {
+  return {
+    key,
+    label,
+    category: "cost",
+    source_layer: "ipeds",
+    unit: "USD",
+    value_type: "money",
+    definition: `${definition} (NCES/IPEDS). Published sticker price, before any aid.`,
+    source_fields: [variable],
+    path: `federal.${key}`,
+  };
+}
+
+const GROUP_LABELS: Record<Subgroup, string> = {
+  black: "Black",
+  hispanic: "Hispanic or Latino",
+  pell: "Pell Grant",
+  intl: "international (U.S. nonresident)",
+  asian: "Asian",
+};
+
+const GRAD_WINDOW = "2016–18 entering classes";
+
+function communityField(
+  key: string,
+  label: string,
+  unit: string | null,
+  valueType: PublicFieldDefinition["value_type"],
+  definition: string,
+  caveat: string | null = null,
+): FactDefinitionInput {
+  return {
+    key,
+    label,
+    category: "community",
+    source_layer: "ipeds",
+    unit,
+    value_type: valueType,
+    definition,
+    path: `community.${key}`,
+    caveat,
+  };
+}
+
+// PRD 046 Surface A + PRD 049 Phase 2: columns read from already-clean,
+// populated sources only. No unaudited CDS B2/F/I-3/J, no raw endowment, and
+// never a third-party ranking (usn_rank stays out of every output).
+const SURFACE_A_FACT_FIELDS: FactDefinitionInput[] = [
+  {
+    key: "control",
+    label: "Control",
+    category: "identity",
+    source_layer: "ipeds",
+    unit: null,
+    value_type: "string",
+    definition: "Public or private nonprofit (IPEDS HD2024 CONTROL), from the Discovery dataset.",
+    path: "discovery.control",
+  },
+  {
+    key: "campus_setting",
+    label: "Campus setting",
+    category: "identity",
+    source_layer: "ipeds",
+    unit: null,
+    value_type: "string",
+    definition:
+      "Census locale of the campus: city, suburb, small city or town, or rural (IPEDS HD2024 LOCALE). A Census category, not a description of campus life.",
+    path: "discovery.campus_setting",
+  },
+  cdsField("sat_composite_p25", "SAT composite 25th percentile", "score", "number", ["C.905"],
+    "25th percentile SAT composite of enrolled first-years who submitted scores (CDS C9)."),
+  cdsField("sat_composite_p75", "SAT composite 75th percentile", "score", "number", ["C.907"],
+    "75th percentile SAT composite of enrolled first-years who submitted scores (CDS C9)."),
+  cdsField("act_composite_p25", "ACT composite 25th percentile", "score", "number", ["C.914"],
+    "25th percentile ACT composite of enrolled first-years who submitted scores (CDS C9)."),
+  cdsField("act_composite_p75", "ACT composite 75th percentile", "score", "number", ["C.916"],
+    "75th percentile ACT composite of enrolled first-years who submitted scores (CDS C9)."),
+  {
+    key: "test_policy_signal",
+    label: "Test submission pattern",
+    category: "admissions",
+    source_layer: "derived",
+    unit: null,
+    value_type: "string",
+    definition:
+      "high_submit (85%+ submitted a score), effective_optional, or mostly_non_submitters (10% or fewer), from the higher of the SAT and ACT submit rates.",
+    source_fields: ["C.901", "C.902"],
+    derivation_note: "Inferred from CDS C9 submit rates of enrolled first-years; not the school's stated policy.",
+    path: "derived.test_policy_signal",
+  },
+  cdsField("wait_list_accepted", "Wait-list places accepted", "students", "number", ["C.203"],
+    "Applicants who accepted a place on the wait list (CDS C2)."),
+  cdsField("wait_list_admitted", "Admitted from the wait list", "students", "number", ["C.204"],
+    "Wait-listed students who were admitted (CDS C2)."),
+  {
+    key: "wait_list_admit_rate",
+    label: "Wait-list admit rate",
+    category: "admissions",
+    source_layer: "derived",
+    unit: "percent",
+    value_type: "percent",
+    definition: "Students admitted from the wait list divided by those who accepted a wait-list place.",
+    source_fields: ["C.203", "C.204"],
+    derivation_note: "Derived from CDS C2; withheld when the wait-list counts do not add up.",
+    path: "derived.wait_list_admit_rate",
+  },
+  cdsField("app_fee_amount", "Application fee", "USD", "money", ["C.1302"], "First-year application fee (CDS C13)."),
+  cdsField("app_fee_waiver_offered", "Application fee waiver", null, "boolean", ["C.1305"],
+    "Whether the school waives the application fee for applicants with financial need (CDS C13)."),
+  cdsField("ed_has_second_deadline", "Second Early Decision deadline", null, "boolean", ["C.2104", "C.2105", "C.2106", "C.2107", "C.2108", "C.2109"],
+    "Whether the CDS reports a second Early Decision (ED II) deadline."),
+  cdsField("ea_restrictive", "Restrictive Early Action", null, "boolean", ["C.2206"],
+    "Whether the school's Early Action plan restricts applying early elsewhere (CDS C22)."),
+  {
+    key: "early_plan_code",
+    label: "Early plan",
+    category: "admissions",
+    source_layer: "early_rounds",
+    unit: null,
+    value_type: "string",
+    definition: `The school's early plan: ED, ED_I_II, ED_EA, EA, REA or SCEA. ${EARLY_SCOPE}`,
+    path: "early.early_plan_code",
+  },
+  {
+    key: "early_index",
+    label: "Early Index",
+    category: "admissions",
+    source_layer: "derived",
+    unit: "ratio",
+    value_type: "number",
+    definition: `Early Decision admit rate divided by the non-ED admit rate, as on the public Early Index. ${EARLY_SCOPE}`,
+    source_fields: ["C.116", "C.117", "C.2106", "C.2107", "C.2110", "C.2111"],
+    derivation_note: "Same row, year checks and holdouts as the Early Index page.",
+    path: "early.early_index",
+  },
+  {
+    key: "ed_admit_rate",
+    label: "Early Decision admit rate",
+    category: "admissions",
+    source_layer: "derived",
+    unit: "percent",
+    value_type: "percent",
+    definition: `Early Decision admits divided by ED applicants (CDS C21). ${EARLY_SCOPE}`,
+    source_fields: ["C.2106", "C.2107", "C.2110", "C.2111"],
+    path: "early.ed_admit_rate",
+  },
+  {
+    key: "non_ed_admit_rate",
+    label: "Non-Early Decision admit rate",
+    category: "admissions",
+    source_layer: "derived",
+    unit: "percent",
+    value_type: "percent",
+    definition: `Admits outside Early Decision divided by applicants outside Early Decision (CDS C1 minus C21). ${EARLY_SCOPE}`,
+    source_fields: ["C.116", "C.117", "C.2106", "C.2107", "C.2110", "C.2111"],
+    path: "early.non_ed_admit_rate",
+  },
+  {
+    key: "ed_share_of_class",
+    label: "Early Decision share of the class",
+    category: "admissions",
+    source_layer: "derived",
+    unit: "percent",
+    value_type: "percent",
+    definition: `Share of enrolled first-years admitted through Early Decision: exact when C21 reports ED enrollees, otherwise estimated. ${EARLY_SCOPE}`,
+    source_fields: ["C.120", "C.2107", "C.2111"],
+    path: "early.ed_share_of_class",
+  },
+  {
+    key: "latest_early_round_rate",
+    label: "Latest early-round admit rate (Class of 2031)",
+    category: "admissions",
+    source_layer: "early_rounds",
+    unit: "percent",
+    value_type: "percent",
+    definition: `Admit rate the school announced for its December 2026 early round, from its newsroom or admissions office. ${EARLY_SCOPE}`,
+    path: "early.latest_early_round_rate",
+  },
+  {
+    key: "latest_early_round_status",
+    label: "Latest early-round status (Class of 2031)",
+    category: "admissions",
+    source_layer: "early_rounds",
+    unit: null,
+    value_type: "string",
+    definition: `Whether the December 2026 early-round figures are released, partly released or still expected. ${EARLY_SCOPE}`,
+    path: "early.latest_early_round_status",
+  },
+  scorecardField("net_price_30k_48k", "Net price for $30-48k income", "cost", "money", "Average net price for families with $30-48k income"),
+  scorecardField("net_price_48k_75k", "Net price for $48-75k income", "cost", "money", "Average net price for families with $48-75k income"),
+  scorecardField("net_price_75k_110k", "Net price for $75-110k income", "cost", "money", "Average net price for families with $75-110k income"),
+  scorecardField("net_price_110k_plus", "Net price for $110k+ income", "cost", "money", "Average net price for families with $110k or more income"),
+  ipedsCostField("tuition_in_state", "In-state tuition", "TUITION2", "Published in-state tuition"),
+  ipedsCostField("tuition_out_of_state", "Out-of-state tuition", "TUITION3", "Published out-of-state tuition"),
+  ipedsCostField("room_and_board_on_campus", "On-campus room and board", "RMBRDAMT", "Published on-campus room and board"),
+  ipedsCostField("total_price_in_state_on_campus", "Total price, in-state on campus", "CINSON", "Published total cost of attendance for in-state students living on campus"),
+  ipedsCostField("total_price_out_of_state_on_campus", "Total price, out-of-state on campus", "COTSON", "Published total cost of attendance for out-of-state students living on campus"),
+  meritField("avg_need_grant_first_year_ft", "Average first-year need-based grant", "USD", "money", ["H.211"],
+    "Average need-based scholarship or grant for first-year full-time students who received one (CDS H2)."),
+  meritField("avg_aid_package_first_year_ft", "Average first-year aid package", "USD", "money", ["H.210"],
+    "Average financial aid package for first-year full-time students with need who received aid (CDS H2)."),
+  {
+    ...meritField("non_need_aid_share_all_ft", "Non-need aid share, all full-time undergraduates", "percent", "percent", ["H.2A05", "H.214"],
+      "Share of all full-time undergraduates receiving non-need institutional grant aid (CDS H2A)."),
+    caveat: "CDS H2A excludes some mixed-need merit awards and can understate full merit-aid availability.",
+  },
+  meritField("avg_non_need_grant_all_ft", "Average non-need grant, all full-time undergraduates", "USD", "money", ["H.2A06"],
+    "Average institutional non-need grant for full-time undergraduate recipients (CDS H2A)."),
+  meritField("institutional_need_aid_nonresident", "Need-based aid for international students", null, "boolean", ["H.601"],
+    "Whether the school offers institutional need-based aid to nonresident (international) students (CDS H6)."),
+  meritField("institutional_non_need_aid_nonresident", "Non-need aid for international students", null, "boolean", ["H.602"],
+    "Whether the school offers institutional non-need aid to nonresident (international) students (CDS H6)."),
+  {
+    key: "inst_grant_per_ftft_student",
+    label: "Institutional grant dollars per first-year student",
+    category: "aid",
+    source_layer: "ipeds",
+    unit: "USD",
+    value_type: "money",
+    definition:
+      "Total institutional grant aid to full-time first-time undergraduates divided by the size of that cohort (IPEDS SFA2324 IGRNT_T / SCUGFFN). Averages over every first-year, aided or not.",
+    path: "discovery.inst_grant_per_ftft_student",
+  },
+  scorecardField("grad_rate_pell", "Graduation rate, Pell Grant recipients", "outcomes", "percent", "Completion rate for Pell Grant recipients within 150% of normal time"),
+  scorecardField("median_debt_pell", "Median debt, Pell Grant recipients", "outcomes", "money", "Median federal loan debt for Pell Grant recipients"),
+  scorecardField("earnings_6yr_median", "Median earnings after 6 years", "outcomes", "money", "Median earnings six years after entry"),
+  scorecardField("earnings_8yr_median", "Median earnings after 8 years", "outcomes", "money", "Median earnings eight years after entry"),
+  scorecardField("earnings_10yr_p25", "Earnings after 10 years, 25th percentile", "outcomes", "money", "25th percentile of earnings ten years after entry"),
+  scorecardField("earnings_10yr_p75", "Earnings after 10 years, 75th percentile", "outcomes", "money", "75th percentile of earnings ten years after entry"),
+  scorecardField("first_generation_share", "First-generation share", "outcomes", "percent", "Share of students whose parents did not complete college"),
+  {
+    key: "student_faculty_ratio",
+    label: "Student-faculty ratio",
+    category: "academics",
+    source_layer: "ipeds",
+    unit: "students per faculty",
+    value_type: "number",
+    definition:
+      "Students per instructional faculty member (IPEDS EF2024D STUFACR). Falls back to the Discovery dataset build of the same table, labeled as such.",
+    source_fields: ["STUFACR"],
+    path: "federal.student_faculty_ratio",
+  },
+  {
+    key: "bachelors_by_major",
+    label: "Bachelor's degrees by major",
+    category: "academics",
+    source_layer: "ipeds",
+    unit: null,
+    value_type: "string",
+    definition:
+      "Bachelor's degrees awarded July 2023–June 2024 (first and second majors) in each of the audited Discovery major concepts (IPEDS C2024_A).",
+    path: "discovery.bachelors_by_major",
+    caveat: "Degrees awarded, not admission to the major: confirm first-year direct entry with the school.",
+  },
+  ...SUBGROUPS.map((group) =>
+    communityField(
+      `grad_rate_6yr_${group}`,
+      `Six-year graduation rate, ${GROUP_LABELS[group]} students`,
+      "percent",
+      "percent",
+      `Six-year bachelor's graduation rate of ${GROUP_LABELS[group]} students, pooled over the ${GRAD_WINDOW} (IPEDS GR${group === "pell" ? " Pell" : ""}). Groups under 30 students are suppressed; 30–89 is a small group.`,
+    ),
+  ),
+  ...SUBGROUPS.map((group) =>
+    communityField(
+      `grad_gap_${group}`,
+      `Graduation gap, ${GROUP_LABELS[group]} students vs everyone else`,
+      "points",
+      "number",
+      `The group's pooled six-year rate minus everyone else in the same entering bachelor's cohort, in percentage points (${GRAD_WINDOW}).`,
+      "Context only, never a score. Shown when both groups number 90 or more; not shown at HBCUs and PBIs or where the group is 75% or more of the cohort.",
+    ),
+  ),
+  ...([...SUBGROUPS, "two_or_more"] as const).map((group) =>
+    communityField(
+      `ug_share_${group}`,
+      group === "two_or_more" ? "Undergraduate share, two or more races" : `Undergraduate share, ${GROUP_LABELS[group]} students`,
+      "percent",
+      "percent",
+      group === "pell"
+        ? "Share of undergraduates awarded a Pell Grant (IPEDS SFA2324 UPGRNTP), with the headcount."
+        : "Share of fall 2024 undergraduates (IPEDS EF2024A), with the headcount.",
+    ),
+  ),
+  communityField(
+    "mission_badges",
+    "Mission",
+    null,
+    "string",
+    "Federal mission designations: hbcu, hsi (Hispanic-Serving), pbi (Predominantly Black), womens (women's college), or none.",
+  ),
+  ...(["black", "hispanic", "asian", "intl"] as const).map((group) =>
+    communityField(
+      `faculty_share_${group}`,
+      `Instructional faculty share, ${GROUP_LABELS[group]}`,
+      "percent",
+      "percent",
+      `Share of instructional staff who are ${GROUP_LABELS[group]} (IPEDS S2024_IS).`,
+      "At universities with a medical school, the faculty count can include medical-school faculty; see the cell note.",
+    ),
+  ),
+  communityField(
+    "residential_capacity_share",
+    "Federal housing capacity relative to undergraduates",
+    "percent",
+    "percent",
+    "Dormitory capacity divided by undergraduate headcount, capped at 100% (IPEDS COST1_2024 ROOMCAP / EF2024A). A capacity ratio, not the share who live on campus.",
+  ),
+];
+
+export const FRIENDLY_FACT_FIELDS: FactDefinitionInput[] = [...BASE_FACT_FIELDS, ...SURFACE_A_FACT_FIELDS];
+
+/**
+ * The fields served before PRD 046. /api/schools/{id}/facts with no fields or
+ * categories still returns exactly these (plus its IPEDS facts); the new
+ * fields are opt-in there, so a default facts call does not grow.
+ */
+export const LEGACY_FACT_KEYS: ReadonlySet<string> = new Set(BASE_FACT_FIELDS.map((field) => field.key));
+
 const FIELD_BY_KEY = new Map(FRIENDLY_FACT_FIELDS.map((field) => [field.key, field]));
+const FIELD_BY_KEY_SET: ReadonlySet<string> = new Set(FIELD_BY_KEY.keys());
 
 // Documentation-only definitions for the federal endowment facts (PRD 027).
 // These facts are assembled from school_facts_unified, not from a `path`
@@ -513,39 +879,6 @@ export function fieldsForCategories(categories: PublicFactCategory[]): string[] 
   return FRIENDLY_FACT_FIELDS.filter((field) => wanted.has(field.category)).map((field) => field.key);
 }
 
-function normalizeNumber(value: unknown): number | null {
-  if (value == null || value === "") return null;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  const parsed = Number(String(value).replace(/[$,%\s,]/g, ""));
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function normalizePercent(value: unknown): number | null {
-  const parsed = normalizeNumber(value);
-  if (parsed == null) return null;
-  return parsed > 1 ? parsed / 100 : parsed;
-}
-
-function formatValue(
-  value: string | number | boolean | null,
-  valueType: PublicFieldDefinition["value_type"],
-): string {
-  if (value == null) return "Not available";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (valueType === "percent" && typeof value === "number") {
-    return `${(value * 100).toFixed(value * 100 < 10 ? 1 : 0)}%`;
-  }
-  if (valueType === "money" && typeof value === "number") {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-      maximumFractionDigits: 0,
-    }).format(value);
-  }
-  if (typeof value === "number") return new Intl.NumberFormat("en-US").format(value);
-  return value;
-}
-
 function storageUrl(storagePath: string | null | undefined): string | null {
   if (!storagePath) return null;
   return `${STORAGE_BASE_URL}/${storagePath}`;
@@ -634,26 +967,37 @@ function sourceForDefinition(
   return null;
 }
 
+const MERIT_PROFILE_NOTE =
+  "This school's CDS Section H aid table is only partly reported; check the source file before relying on it.";
+
+/** Why a projected CDS count is withheld, or null when it passes every gate. */
+function gatedNote(definition: FactDefinitionInput, context: PublicSchoolContext): string | null {
+  const [scope, key] = definition.path?.split(".") ?? [];
+  if (scope !== "browser") return null;
+  if (isAdmissionsCountKey(key) && hasIncoherentAdmissionsCounts(context.browserRow)) {
+    return "The projected CDS admissions counts are internally inconsistent, so this field is withheld from the friendly API.";
+  }
+  if (isEdCountKey(key) && browserEdCountsInconsistent(context.browserRow)) {
+    return "The CDS Early Decision counts do not add up against the admissions totals, so this field is withheld.";
+  }
+  if (isWaitListCountKey(key) && browserWaitListAnomalous(context.browserRow)) {
+    return "The CDS wait-list counts do not add up, so this field is withheld.";
+  }
+  return null;
+}
+
 function qualityForDefinition(
   definition: FactDefinitionInput,
   value: unknown,
   context: PublicSchoolContext,
 ): PublicFact["quality"] {
-  if (
-    definition.path?.startsWith("browser.") &&
-    hasIncoherentAdmissionsCounts(context.browserRow) &&
-    isAdmissionsCountKey(definition.path.split(".")[1])
-  ) {
-    return {
-      flag: "low_confidence_extract",
-      note: "The projected CDS admissions counts are internally inconsistent, so this field is withheld from the friendly API.",
-    };
-  }
+  const gated = gatedNote(definition, context);
+  if (gated) return { flag: "low_confidence_extract", note: gated };
   if (value == null) {
     const note =
       definition.source_layer === "cds" || definition.source_layer === "derived"
-        ? "No public CDS-backed value is available for this field."
-        : "No public value is available for this field.";
+        ? GENERIC_NOTES.cdsNotAvailable
+        : GENERIC_NOTES.notAvailable;
     return { flag: "not_available", note };
   }
   if (definition.source_layer === "derived") {
@@ -661,27 +1005,23 @@ function qualityForDefinition(
   }
   if (definition.source_layer === "cds") {
     const doc = docForDefinition(definition, context);
+    const limitedMerit =
+      definition.path?.startsWith("merit.") &&
+      (context.meritRow?.merit_profile_quality === "limited" || context.meritRow?.merit_profile_quality === "missing");
     return {
       flag: doc?.data_quality_flag && doc.data_quality_flag !== "ok" ? "low_confidence_extract" : "reported",
-      note: definition.caveat ?? null,
+      note: [definition.caveat, limitedMerit ? MERIT_PROFILE_NOTE : null].filter(Boolean).join(" ") || null,
     };
   }
   return { flag: "reported", note: definition.caveat ?? null };
 }
 
-function getByPath(context: PublicSchoolContext, path: string | undefined): unknown {
-  if (!path) return null;
-  const [scope, key] = path.split(".");
-  if (
-    scope === "browser" &&
-    isAdmissionsCountKey(key) &&
-    hasIncoherentAdmissionsCounts(context.browserRow)
-  ) {
-    return null;
-  }
+function getByPath(context: PublicSchoolContext, definition: FactDefinitionInput): unknown {
+  if (!definition.path || gatedNote(definition, context)) return null;
+  const [scope, key] = definition.path.split(".");
   if (scope === "coverage") return context.coverage?.[key as keyof InstitutionCoverage] ?? null;
   if (scope === "browser") return context.browserRow?.[key] ?? null;
-  if (scope === "scorecard") return context.scorecard?.[key as keyof NonNullable<PublicSchoolContext["scorecard"]>] ?? null;
+  if (scope === "scorecard") return context.scorecard?.[key as keyof ScorecardSummary] ?? null;
   if (scope === "nonpayment") return context.nonpayment?.[key as keyof FsaNonpaymentCurrent] ?? null;
   if (scope === "merit") return context.meritRow?.[key] ?? null;
   return null;
@@ -691,7 +1031,15 @@ function isAdmissionsCountKey(key: string | undefined): boolean {
   return key === "applied" || key === "admitted" || key === "enrolled_first_year";
 }
 
-function hasIncoherentAdmissionsCounts(row: BrowserRow | null): boolean {
+function isEdCountKey(key: string | undefined): boolean {
+  return key === "ed_applicants" || key === "ed_admitted";
+}
+
+function isWaitListCountKey(key: string | undefined): boolean {
+  return key === "wait_list_offered" || key === "wait_list_accepted" || key === "wait_list_admitted";
+}
+
+function hasIncoherentAdmissionsCounts(row: PublicSchoolContext["browserRow"]): boolean {
   if (!row) return false;
   const applied = normalizeNumber(row.applied);
   const admitted = normalizeNumber(row.admitted);
@@ -702,76 +1050,12 @@ function hasIncoherentAdmissionsCounts(row: BrowserRow | null): boolean {
   );
 }
 
-function normalizeValue(
-  raw: unknown,
-  valueType: PublicFieldDefinition["value_type"],
-): string | number | boolean | null {
-  if (raw == null) return null;
-  if (valueType === "boolean") return typeof raw === "boolean" ? raw : String(raw).toLowerCase() === "true";
-  if (valueType === "percent") return normalizePercent(raw);
-  if (valueType === "number" || valueType === "money") return normalizeNumber(raw);
-  return String(raw);
-}
-
 function scorecardYear(scorecard: PublicSchoolContext["scorecard"]): number | null {
   const raw = scorecard?.scorecard_data_year;
   if (!raw) return null;
   const parsed = Number(String(raw).slice(0, 4));
   return Number.isFinite(parsed) ? parsed : null;
 }
-
-type BrowserRow = Record<string, any>;
-type MeritRow = Record<string, any>;
-
-type PublicSchoolContext = {
-  schoolId: string;
-  schoolName: string;
-  docs: ManifestRow[];
-  coverage: InstitutionCoverage | null;
-  browserRow: BrowserRow | null;
-  meritRow: MeritRow | null;
-  scorecard: Awaited<ReturnType<typeof fetchScorecardByIpedsId>>;
-  nonpayment: FsaNonpaymentCurrent | null;
-  federalFacts: SchoolFactUnifiedRow[];
-};
-
-async function fetchBrowserFactsRow(schoolId: string): Promise<BrowserRow | null> {
-  const { data, error } = await (supabase as unknown as UntypedSupabase)
-    .from("school_browser_rows")
-    .select(
-      "document_id, school_id, school_name, canonical_year, year_start, source_format, data_quality_flag, archive_url, applied, admitted, enrolled_first_year, acceptance_rate, yield_rate, undergrad_enrollment_scorecard, scorecard_data_year, retention_rate, avg_net_price, pell_rate, sat_submit_rate, act_submit_rate, sat_composite_p25, sat_composite_p50, sat_composite_p75, act_composite_p25, act_composite_p50, act_composite_p75, ed_offered, ed_applicants, ed_admitted, ed_has_second_deadline, ea_offered, ea_restrictive, wait_list_policy, wait_list_offered, wait_list_accepted, wait_list_admitted, app_fee_amount, app_fee_waiver_offered",
-    )
-    .eq("school_id", schoolId)
-    .gte("year_start", 2024)
-    .is("sub_institutional", null)
-    .order("year_start", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (error) {
-    console.warn(`fetchBrowserFactsRow: ${error.message}`);
-    return null;
-  }
-  return data ?? null;
-}
-
-async function fetchMeritFactsRow(schoolId: string): Promise<MeritRow | null> {
-  const { data, error } = await (supabase as unknown as UntypedSupabase)
-    .from("school_merit_profile")
-    .select(
-      "school_id, school_name, canonical_year, archive_url, non_need_aid_share_first_year_ft, avg_non_need_grant_first_year_ft, merit_profile_quality",
-    )
-    .eq("school_id", schoolId)
-    .limit(1)
-    .maybeSingle();
-
-  if (error) {
-    console.warn(`fetchMeritFactsRow: ${error.message}`);
-    return null;
-  }
-  return data ?? null;
-}
-
 // PRD 041: trends and insight blocks. Each read stands alone and returns null
 // on any error, so the API and MCP keep working before the
 // school_trend_years / school_insights migrations are applied (PGRST205,
@@ -817,83 +1101,161 @@ async function fetchInsightBlock(schoolId: string): Promise<PublicInsightBlock |
   }
 }
 
-async function resolveIpedsId(schoolId: string): Promise<string | null> {
-  const [docs, coverage, federalFacts] = await Promise.all([
-    fetchSchoolDocuments(schoolId),
-    fetchInstitutionCoverage(schoolId),
-    fetchSchoolFederalFacts(schoolId),
-  ]);
-  return coverage?.ipeds_id ?? docs.find((doc) => doc.ipeds_id)?.ipeds_id ?? federalFacts[0]?.ipeds_id ?? null;
-}
+type SchoolBase = {
+  docs: ManifestRow[];
+  coverage: InstitutionCoverage | null;
+  federalFacts: SchoolFactUnifiedRow[];
+  nonpayment: FsaNonpaymentCurrent | null;
+};
 
-async function buildSchoolContext(
-  schoolId: string,
-  scorecardByIpedsId?: Map<string, NonNullable<PublicSchoolContext["scorecard"]>>,
-): Promise<PublicSchoolContext | null> {
-  const [docs, coverage, browserRow, meritRow, federalFacts, nonpayment] = await Promise.all([
+/** The four per-school reads, each in the Data Cache under its own `school:<id>` tag. */
+async function fetchSchoolBase(schoolId: string): Promise<SchoolBase> {
+  const [docs, coverage, federalFacts, nonpayment] = await Promise.all([
     fetchSchoolDocuments(schoolId),
     fetchInstitutionCoverage(schoolId),
-    fetchBrowserFactsRow(schoolId),
-    fetchMeritFactsRow(schoolId),
     fetchSchoolFederalFacts(schoolId),
     fetchFsaNonpaymentBySchoolId(schoolId),
   ]);
+  return { docs, coverage, federalFacts, nonpayment };
+}
 
-  if (docs.length === 0 && !coverage && !browserRow && federalFacts.length === 0 && !nonpayment) return null;
+/** Coverage first, then a filing, then the IPEDS row: IPEDS-only schools keep their id. */
+function baseIpedsId(base: SchoolBase): string | null {
+  return (
+    base.coverage?.ipeds_id ??
+    base.docs.find((doc) => doc.ipeds_id)?.ipeds_id ??
+    base.federalFacts[0]?.ipeds_id ??
+    null
+  );
+}
 
-  const ipedsId =
-    coverage?.ipeds_id ?? docs.find((doc) => doc.ipeds_id)?.ipeds_id ?? federalFacts[0]?.ipeds_id ?? null;
-  const scorecard = scorecardByIpedsId
-    ? (ipedsId ? (scorecardByIpedsId.get(ipedsId) ?? null) : null)
-    : await fetchScorecardByIpedsId(ipedsId);
-  const schoolName =
-    coverage?.school_name ?? docs[0]?.school_name ?? browserRow?.school_name ?? federalFacts[0]?.school_name ?? schoolId;
+const EARLY_INDEX_PATHS = new Set([
+  "early.early_index",
+  "early.ed_admit_rate",
+  "early.non_ed_admit_rate",
+  "early.ed_share_of_class",
+]);
 
+type FieldNeeds = { browser: boolean; merit: boolean; scorecard: boolean; earlyIndex: boolean; discovery: boolean };
+
+/** Which reads the requested fields need; anything else is skipped. */
+function fieldNeeds(definitions: FactDefinitionInput[]): FieldNeeds {
+  const scopes = new Set(definitions.map((definition) => definition.path?.split(".")[0]));
   return {
-    schoolId,
-    schoolName,
-    docs,
-    coverage,
-    browserRow,
-    meritRow,
-    scorecard,
-    nonpayment,
-    federalFacts,
+    browser: scopes.has("browser") || scopes.has("derived"),
+    merit: scopes.has("merit"),
+    scorecard: scopes.has("scorecard"),
+    earlyIndex: definitions.some((definition) => EARLY_INDEX_PATHS.has(definition.path ?? "")),
+    discovery:
+      scopes.has("community") ||
+      scopes.has("discovery") ||
+      definitions.some((definition) => definition.path === "federal.student_faculty_ratio"),
   };
 }
 
-function makeStaticFact(definition: FactDefinitionInput, context: PublicSchoolContext): PublicFact {
-  const raw = getByPath(context, definition.path);
-  const value = normalizeValue(raw, definition.value_type);
-  return {
+/**
+ * Contexts for a set of schools. Per-school reads stay cached per school; the
+ * projected CDS row and the merit profile are one uncached .in() query each,
+ * and the Scorecard rows one batched query, each only when a field needs it.
+ * A school whose lookups throw is left out (reported as unknown), never
+ * failing the batch (#651).
+ */
+async function loadSchoolContexts(
+  schoolIds: string[],
+  definitions: FactDefinitionInput[],
+): Promise<Map<string, PublicSchoolContext>> {
+  const needs = fieldNeeds(definitions);
+  const bases = await Promise.all(
+    schoolIds.map((id) =>
+      fetchSchoolBase(id).catch((error) => {
+        console.warn(`loadSchoolContexts fetchSchoolBase: ${String(error)}`);
+        return null;
+      }),
+    ),
+  );
+  const loaded = schoolIds.flatMap((id, i) => (bases[i] ? [{ id, base: bases[i]!, ipedsId: baseIpedsId(bases[i]!) }] : []));
+  const loadedIds = loaded.map((school) => school.id);
+  const [scorecards, browserRows, meritRows, earlyIndex] = await Promise.all([
+    needs.scorecard
+      ? fetchScorecardByIpedsIds(loaded.map((school) => school.ipedsId)).catch((error) => {
+          console.warn(`loadSchoolContexts fetchScorecardByIpedsIds: ${String(error)}`);
+          return new Map<string, ScorecardSummary>();
+        })
+      : new Map<string, ScorecardSummary>(),
+    needs.browser ? fetchBrowserFactsRows(loadedIds) : new Map<string, Record<string, any>>(),
+    needs.merit ? fetchMeritFactsRows(loadedIds) : new Map<string, Record<string, any>>(),
+    needs.earlyIndex ? loadEarlyIndex() : null,
+  ]);
+
+  const out = new Map<string, PublicSchoolContext>();
+  for (const { id, base, ipedsId } of loaded) {
+    const browserRow = browserRows.get(id) ?? null;
+    const { docs, coverage, federalFacts, nonpayment } = base;
+    if (docs.length === 0 && !coverage && !browserRow && federalFacts.length === 0 && !nonpayment) continue;
+    const rawName =
+      coverage?.school_name ?? docs[0]?.school_name ?? browserRow?.school_name ?? federalFacts[0]?.school_name ?? id;
+    out.set(id, {
+      schoolId: id,
+      schoolName: sanitizeExternalText(rawName) || id,
+      ipedsId,
+      docs,
+      coverage,
+      browserRow,
+      meritRow: meritRows.get(id) ?? null,
+      scorecard: ipedsId ? (scorecards.get(ipedsId) ?? null) : null,
+      nonpayment,
+      federalFacts,
+      earlyIndex,
+      discovery: needs.discovery ? discoverySchoolFor({ ipedsId, schoolId: id }) : null,
+    });
+  }
+  return out;
+}
+
+function makeFact(definition: FactDefinitionInput, context: PublicSchoolContext): PublicFact {
+  const base = {
     key: definition.key,
     label: definition.label,
-    value,
-    display_value: formatValue(value, definition.value_type),
     unit: definition.unit,
     category: definition.category,
+  };
+  const scope = definition.path?.split(".")[0] ?? "";
+  if (EXTENDED_SCOPES.has(scope)) {
+    const resolved = resolveExtendedFact(definition, context);
+    const value = resolved.value;
+    return {
+      ...base,
+      value,
+      display_value: value == null ? formatValue(null, definition.value_type) : (resolved.display ?? formatValue(value, definition.value_type)),
+      source: resolved.source,
+      quality: { flag: resolved.flag, note: resolved.note ?? fallbackNote(resolved.flag, definition) },
+    };
+  }
+  const value = normalizeValue(getByPath(context, definition), definition.value_type);
+  return {
+    key: base.key,
+    label: base.label,
+    value,
+    display_value: formatValue(value, definition.value_type),
+    unit: base.unit,
+    category: base.category,
     source: value == null ? null : sourceForDefinition(definition, context),
     quality: qualityForDefinition(definition, value, context),
   };
 }
 
+function fallbackNote(flag: PublicFact["quality"]["flag"], definition: FactDefinitionInput): string | null {
+  if (flag === "not_tracked") return GENERIC_NOTES.notTracked;
+  if (flag === "not_available") {
+    return definition.source_layer === "cds" || definition.source_layer === "derived"
+      ? GENERIC_NOTES.cdsNotAvailable
+      : GENERIC_NOTES.notAvailable;
+  }
+  return definition.caveat ?? null;
+}
+
 function makeFederalFact(row: SchoolFactUnifiedRow): PublicFact {
   const value = row.value_numeric ?? row.value_label ?? row.value_text ?? null;
-  const isImputed = row.quality_flag === "imputed" || Boolean(row.imputation_label);
-  const definitionMismatch =
-    row.definition_alignment === "near" ||
-    row.definition_alignment === "context_only" ||
-    row.definition_alignment === "not_cds_equivalent";
-  const flag: PublicFactQualityFlag = isImputed
-    ? "imputed"
-    : definitionMismatch
-      ? "definition_mismatch"
-      : row.release_type === "provisional"
-        ? "provisional"
-        : row.quality_flag === "reported"
-          ? "reported"
-          : "not_available";
-
   return {
     key: `ipeds.${row.field_key}`,
     label: row.field_label,
@@ -901,24 +1263,10 @@ function makeFederalFact(row: SchoolFactUnifiedRow): PublicFact {
     display_value: row.display_value ?? formatValue(value, row.unit === "percent" ? "percent" : "string"),
     unit: row.unit,
     category: federalCategory(row),
-    source: {
-      layer: "ipeds",
-      name: "NCES/IPEDS",
-      url: "https://nces.ed.gov/ipeds/",
-      data_year: row.data_year,
-      release_type: row.release_type,
-      source_table: row.source_table,
-      source_variable: row.source_variable,
-      imputation_label: row.imputation_label,
-      definition_alignment: row.definition_alignment,
-    },
-    quality: {
-      flag,
-      note: row.definition_note ?? row.imputation_label ?? null,
-    },
+    source: federalFactSource(row),
+    quality: federalFactQuality(row),
   };
 }
-
 export async function searchSchools(query: string, limit = 10) {
   const trimmed = query.trim();
   if (!trimmed) return { query, results: [] };
@@ -1007,26 +1355,28 @@ export async function findSchoolsByIpedsId(ipedsId: string) {
 export async function getSchoolFacts(
   schoolId: string,
   options: { categories?: PublicFactCategory[]; fields?: string[]; includeSummaries?: boolean } = {},
-  scorecardByIpedsId?: Map<string, NonNullable<PublicSchoolContext["scorecard"]>>,
 ) {
-  // compareSchools passes includeSummaries: false; it never shows trends or prose.
   const includeSummaries = options.includeSummaries ?? true;
-  const [context, trends, insight] = await Promise.all([
-    buildSchoolContext(schoolId, scorecardByIpedsId),
+  const categories = options.categories?.length ? new Set(options.categories) : null;
+  const fields = options.fields?.length ? new Set(options.fields) : null;
+  const keep = (key: string, category: PublicFactCategory) =>
+    (!fields || fields.has(key)) && (!categories || categories.has(category));
+  // With neither filter, the pre-PRD 046 field set: a default call does not grow.
+  const definitions = FRIENDLY_FACT_FIELDS.filter((definition) =>
+    fields || categories ? keep(definition.key, definition.category) : LEGACY_FACT_KEYS.has(definition.key),
+  );
+  const [contexts, trends, insight] = await Promise.all([
+    loadSchoolContexts([schoolId], definitions),
     includeSummaries ? fetchTrendsBlock(schoolId) : Promise.resolve(null),
     includeSummaries ? fetchInsightBlock(schoolId) : Promise.resolve(null),
   ]);
+  const context = contexts.get(schoolId);
   if (!context) return null;
 
-  const categories = options.categories?.length ? new Set(options.categories) : null;
-  const fields = options.fields?.length ? new Set(options.fields) : null;
-  const staticFacts = FRIENDLY_FACT_FIELDS.map((definition) => makeStaticFact(definition, context));
-  const federalFacts = context.federalFacts.map(makeFederalFact);
-  const facts = [...staticFacts, ...federalFacts].filter((fact) => {
-    if (fields && !fields.has(fact.key)) return false;
-    if (categories && !categories.has(fact.category)) return false;
-    return true;
-  });
+  const facts = [
+    ...definitions.map((definition) => makeFact(definition, context)),
+    ...context.federalFacts.map(makeFederalFact).filter((fact) => keep(fact.key, fact.category)),
+  ];
 
   return {
     school_id: context.schoolId,
@@ -1108,92 +1458,173 @@ export async function getSchoolSources(schoolId: string) {
   };
 }
 
-export async function compareSchools(
-  schoolIds: string[],
-  options: { categories?: PublicFactCategory[]; fields?: string[] } = {},
-) {
-  const fieldKeys = options.fields?.length
-    ? options.fields.filter((key) => FIELD_BY_KEY.has(key))
-    : options.categories?.length
-      ? fieldsForCategories(options.categories)
-      : fieldsForCategories(["admissions", "cost", "aid", "outcomes"]);
-  const uniqueSchoolIds = Array.from(new Set(schoolIds.map((id) => id.trim()).filter(Boolean))).slice(0, 25);
-  // One bad or unknown id never fails the batch (#651): each lookup settles on
-  // its own, and a failed one is reported like an unknown id.
-  const ipedsIds = await Promise.all(
-    uniqueSchoolIds.map((id) =>
-      resolveIpedsId(id).catch((error) => {
-        console.warn(`compareSchools resolveIpedsId(${id}): ${String(error)}`);
+export type CompareOptions = {
+  categories?: PublicFactCategory[];
+  fields?: string[];
+  /** A complete column preset; cannot be combined with categories or fields. */
+  view?: CompareView;
+};
+
+export type CompareSchoolEntry = {
+  school_id: string;
+  school_name: string | null;
+  found: boolean;
+  /** The id the caller sent, when an alias resolved to a different canonical id. */
+  requested_id?: string;
+  /** Set when the token is not a valid school_id; it was never looked up. */
+  error?: "invalid_school_id";
+  /** Up to two likely schools for an unknown id. Suggestions only: never resolved silently. */
+  did_you_mean?: SchoolSuggestion[];
+};
+
+type ResolvedRequest = { requestedId: string; schoolId: string | null };
+
+const MAX_ECHOED_ID_LENGTH = 121;
+
+/**
+ * Validate first, then resolve exact aliases: the reviewed retired-slug
+ * manifest, then an unambiguous slug-crosswalk alias (the same resolver that
+ * redirects /schools/<alias>). Fuzzy matches are never resolved here. An alias
+ * and its canonical id in one request are compared once, at the first position.
+ */
+async function resolveRequestedSchools(rawIds: readonly string[]): Promise<ResolvedRequest[]> {
+  const requested = normalizeRequestedSchools(rawIds);
+  const resolved = await Promise.all(
+    requested.map(async ({ requestedId, valid }): Promise<ResolvedRequest> => {
+      if (!valid) return { requestedId, schoolId: null };
+      const canonical = await fetchCanonicalSchoolId(requestedId).catch((error) => {
+        console.warn(`compareSchools fetchCanonicalSchoolId: ${String(error)}`);
         return null;
-      }),
-    ),
+      });
+      return { requestedId, schoolId: canonical ?? requestedId };
+    }),
   );
-  const scorecards = await fetchScorecardByIpedsIds(ipedsIds).catch((error) => {
-    console.warn(`compareSchools fetchScorecardByIpedsIds: ${String(error)}`);
-    return new Map<string, NonNullable<PublicSchoolContext["scorecard"]>>();
+  const seen = new Set<string>();
+  return resolved.filter((request) => {
+    if (!request.schoolId) return true;
+    if (seen.has(request.schoolId)) return false;
+    seen.add(request.schoolId);
+    return true;
   });
-  const payloads = await Promise.all(
-    uniqueSchoolIds.map((id) =>
-      getSchoolFacts(id, { fields: fieldKeys, includeSummaries: false }, scorecards)
-        .catch((error) => {
-          console.warn(`compareSchools getSchoolFacts(${id}): ${String(error)}`);
-          return null;
-        })
-        .then((payload) => [id, payload] as const),
-    ),
+}
+
+/** In-memory suggestions only: a request with 25 unknown ids costs no database reads. */
+function didYouMean(request: ResolvedRequest): SchoolSuggestion[] {
+  const token = request.schoolId
+    ? request.requestedId
+    : request.requestedId.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, MAX_ECHOED_ID_LENGTH);
+  return SCHOOL_ID_PATTERN.test(token) ? suggestSchools(token) : [];
+}
+
+function schoolEntry(request: ResolvedRequest, context: PublicSchoolContext | null): CompareSchoolEntry {
+  const schoolId = request.schoolId ?? sanitizeExternalText(request.requestedId, MAX_ECHOED_ID_LENGTH);
+  const entry: CompareSchoolEntry = { school_id: schoolId, school_name: context?.schoolName ?? null, found: context != null };
+  if (request.schoolId && request.schoolId !== request.requestedId) entry.requested_id = request.requestedId;
+  if (!request.schoolId) entry.error = "invalid_school_id";
+  if (!context) {
+    const suggestions = didYouMean(request);
+    if (suggestions.length) entry.did_you_mean = suggestions;
+  }
+  return entry;
+}
+
+const UNKNOWN_SCHOOL_NOTE = "Unknown school_id. Use search_schools to find a canonical school_id.";
+const INVALID_SCHOOL_NOTE =
+  "Not a valid school_id (lowercase letters, digits and hyphens). Use search_schools to find a canonical school_id.";
+
+/** Everything both wire formats share: columns, resolved requests and contexts. */
+async function prepareComparison(schoolIds: string[], options: CompareOptions) {
+  const fieldKeys = selectFieldKeys(options, FIELD_BY_KEY_SET, fieldsForCategories);
+  const definitions = fieldKeys.map((key) => FIELD_BY_KEY.get(key)!);
+  const requests = await resolveRequestedSchools(schoolIds);
+  const contexts = await loadSchoolContexts(
+    requests.flatMap((request) => (request.schoolId ? [request.schoolId] : [])),
+    definitions,
   );
-  const columns = fieldKeys.map((key) => {
-    const definition = FIELD_BY_KEY.get(key)!;
-    return {
-      key,
-      label: definition.label,
-      category: definition.category,
-      unit: definition.unit,
-    };
+  const resolved = requests.map((request) => {
+    const context = request.schoolId ? (contexts.get(request.schoolId) ?? null) : null;
+    return { request, context, entry: schoolEntry(request, context) };
   });
-  const rows = payloads.map(([schoolId, payload]) => {
-    const found = payload != null;
-    const factMap = new Map((payload?.facts ?? []).map((fact) => [fact.key, fact]));
-    return {
-      school_id: schoolId,
-      school_name: payload?.school_name ?? null,
-      found,
-      values: Object.fromEntries(
-        fieldKeys.map((key) => {
-          const definition = FIELD_BY_KEY.get(key)!;
-          const existing = found ? factMap.get(key) : undefined;
-          return [
-            key,
-            existing ?? {
-              key,
+  const schools = resolved.map(({ entry }) => entry);
+  return {
+    definitions,
+    resolved,
+    envelope: {
+      generated_at: new Date().toISOString(),
+      ...dataLicenseFields(),
+      ...(options.view ? { view: options.view } : {}),
+      schools,
+      unknown_school_ids: schools.filter((school) => !school.found).map((school) => school.school_id),
+    },
+  };
+}
+
+/**
+ * Compare up to 25 schools in the compact wire format (see compare/compact.ts).
+ * The default for MCP compare_schools; opt-in on GET /api/compare.
+ */
+export async function compareSchoolsCompact(schoolIds: string[], options: CompareOptions = {}) {
+  const { definitions, resolved, envelope } = await prepareComparison(schoolIds, options);
+  return {
+    ...envelope,
+    format: "compact" as const,
+    ...buildCompactPayload(
+      definitions,
+      resolved.flatMap(({ context }) =>
+        context
+          ? [
+              {
+                schoolId: context.schoolId,
+                scorecardVintage: context.scorecard?.scorecard_data_year ?? null,
+                facts: new Map(definitions.map((definition) => [definition.key, makeFact(definition, context)])),
+              },
+            ]
+          : [],
+      ),
+    ),
+  };
+}
+
+/**
+ * Compare up to 25 schools in the v1 verbose shape. Shared by GET /api/compare
+ * and MCP compare_schools (compact: false). Throws CompareRequestError for an
+ * unknown view or a view combined with fields/categories; every per-school
+ * problem is reported in the payload.
+ */
+export async function compareSchools(schoolIds: string[], options: CompareOptions = {}) {
+  const { definitions, resolved, envelope } = await prepareComparison(schoolIds, options);
+  const columns = definitions.map((definition) => ({
+    key: definition.key,
+    label: definition.label,
+    category: definition.category,
+    unit: definition.unit,
+  }));
+  const rows = resolved.map(({ request, context, entry }) => ({
+    school_id: entry.school_id,
+    school_name: entry.school_name,
+    found: entry.found,
+    ...(entry.requested_id ? { requested_id: entry.requested_id } : {}),
+    values: Object.fromEntries(
+      definitions.map((definition) => [
+        definition.key,
+        context
+          ? makeFact(definition, context)
+          : {
+              key: definition.key,
               label: definition.label,
               value: null,
               display_value: "Not available",
               unit: definition.unit,
               category: definition.category,
               source: null,
-              quality: found
-                ? {
-                    flag: "not_available",
-                    note: "No public value is available for this requested field.",
-                  }
-                : {
-                    flag: "not_available",
-                    note: "Unknown school_id. Use search_schools to find a canonical school_id.",
-                  },
+              quality: {
+                flag: "not_available" as const,
+                note: request.schoolId ? UNKNOWN_SCHOOL_NOTE : INVALID_SCHOOL_NOTE,
+              },
             },
-          ];
-        }),
-      ),
-    };
-  });
+      ]),
+    ),
+  }));
 
-  return {
-    generated_at: new Date().toISOString(),
-    ...dataLicenseFields(),
-    schools: rows.map((row) => ({ school_id: row.school_id, school_name: row.school_name, found: row.found })),
-    unknown_school_ids: rows.filter((row) => !row.found).map((row) => row.school_id),
-    columns,
-    rows,
-  };
+  return { ...envelope, columns, rows };
 }

@@ -8,6 +8,8 @@ export type PublicFactCategory =
   | "aid"
   | "finance"
   | "outcomes"
+  | "academics"
+  | "community"
   | "sources";
 
 const PUBLIC_FACT_CATEGORIES = new Set<PublicFactCategory>([
@@ -18,6 +20,8 @@ const PUBLIC_FACT_CATEGORIES = new Set<PublicFactCategory>([
   "aid",
   "finance",
   "outcomes",
+  "academics",
+  "community",
   "sources",
 ]);
 
@@ -28,6 +32,8 @@ const COMPARE_FACT_CATEGORIES = new Set<PublicFactCategory>([
   "cost",
   "aid",
   "outcomes",
+  "academics",
+  "community",
   "sources",
 ]);
 

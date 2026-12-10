@@ -29,6 +29,12 @@ export const nextConfig: NextConfig = {
     "/coverage": ["./src/data/data-quality/*.json"],
     "/data-quality": ["./src/data/data-quality/**/*.json"],
     "/data-quality/reports/[date]": ["./src/data/data-quality/**/*.json"],
+    // PRD 046 / PRD 049 Phase 2: compare and facts read the Discovery dataset
+    // with node:fs (lib/discovery-server.ts). Files under public/ are served
+    // by the CDN, not bundled, so list them for the routes that read them.
+    "/api/compare": ["./public/data/discovery/v1/*.json"],
+    "/api/mcp": ["./public/data/discovery/v1/*.json"],
+    "/api/schools/[school_id]/facts": ["./public/data/discovery/v1/*.json"],
   },
   // Next traces the whole data-quality directory for any route that reads it, so /coverage would still carry the reports
   // file; leave it out there (the include above is not enough on its own, measured with `npm run build`).
