@@ -37,6 +37,7 @@ from tools.scorecard.load_directory import (  # noqa: E402
     normalize_ipeds,
     previous_predominant_degrees,
     printable_refresh_delta,
+    sanitize_website_url,
 )
 
 
@@ -932,6 +933,60 @@ class DirectoryOpeidTests(unittest.TestCase):
         )
         self.assertEqual(row["opeid"], "00100201")
         self.assertNotEqual(row["opeid"], "100201")
+
+
+class SanitizeWebsiteUrlTests(unittest.TestCase):
+    def test_preserves_clean_urls(self):
+        self.assertEqual(sanitize_website_url("https://www.example.edu/"), "https://www.example.edu/")
+        self.assertEqual(sanitize_website_url("www.example.edu/admissions"), "www.example.edu/admissions")
+        self.assertEqual(sanitize_website_url("  http://example.edu/  "), "http://example.edu/")
+
+    def test_strips_userinfo_on_institutional_hosts(self):
+        self.assertEqual(
+            sanitize_website_url("https://contact@example.edu/"),
+            "https://example.edu/",
+        )
+        self.assertEqual(
+            sanitize_website_url("http://user:secret@example.edu:8080/home?a=1#top"),
+            "http://example.edu:8080/home?a=1#top",
+        )
+        self.assertEqual(
+            sanitize_website_url("contact@example.edu/"),
+            "example.edu/",
+        )
+
+    def test_drops_consumer_webmail_addresses(self):
+        self.assertIsNone(sanitize_website_url("https://owner@gmail.com/"))
+        self.assertIsNone(sanitize_website_url("owner@yahoo.com"))
+        self.assertIsNone(sanitize_website_url("https://admin@www.outlook.com/"))
+
+    def test_rejects_unsafe_schemes_and_invalid_values(self):
+        self.assertIsNone(sanitize_website_url("javascript:alert(1)"))
+        self.assertIsNone(sanitize_website_url("mailto:admissions@example.edu"))
+        self.assertIsNone(sanitize_website_url("data:text/html,hi"))
+        self.assertIsNone(sanitize_website_url("https://example.edu/\nfoo"))
+        self.assertIsNone(sanitize_website_url("not-a-host"))
+        self.assertIsNone(sanitize_website_url("NULL"))
+        self.assertIsNone(sanitize_website_url(""))
+        self.assertIsNone(sanitize_website_url(None))
+
+    def test_build_directory_row_sanitizes_insturl(self):
+        row = build_directory_row(
+            {
+                "UNITID": "203845",
+                "INSTNM": "Example College",
+                "INSTURL": "https://staff@example.edu/",
+                "UGDS": 1200,
+                "CONTROL": 2,
+                "ICLEVEL": 1,
+                "PREDDEG": 3,
+                "HIGHDEG": 3,
+                "CURROPER": 1,
+                "MAIN": 1,
+            },
+            "2023-24",
+        )
+        self.assertEqual(row["website_url"], "https://example.edu/")
 
 
 if __name__ == "__main__":
