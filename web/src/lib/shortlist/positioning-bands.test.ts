@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../supabase", () => ({ STORAGE_BASE_URL: "https://example.test/storage", supabase: {} }));
 vi.mock("../supabase-friendly-api", () => ({ friendlyApiSupabase: {} }));
 
-import { classifyTier, STALE_CDS_YEAR_AGE, SUB_15_ADMIT_RATE } from "../positioning";
+import { scorePosition, STALE_CDS_YEAR_AGE, type SchoolAcademicProfile } from "../positioning";
 import {
   bandCaveats,
   parsePositioningBandsParams,
@@ -12,6 +12,18 @@ import {
   readGpa,
   STUDENT_SCORE_PARAM,
 } from "./positioning-bands";
+
+/** Applies the published percentile rule as an agent would read it. */
+function publishedPercentile(score: number, p25: number, p50: number, p75: number): number {
+  const low = Math.max(1, p50 - p25);
+  const high = Math.max(1, p75 - p50);
+  let pct: number;
+  if (score <= p25) pct = 25 - ((p25 - score) / low) * 25;
+  else if (score <= p50) pct = 25 + ((score - p25) / low) * 25;
+  else if (score <= p75) pct = 50 + ((score - p50) / high) * 25;
+  else pct = 75 + ((score - p75) / high) * 25;
+  return Math.round(Math.min(95, Math.max(5, pct)));
+}
 
 /** Applies the published tier rules as an agent would read them. */
 function publishedTier(percentile: number, acceptanceRate: number): string {
@@ -35,12 +47,39 @@ function publishedTier(percentile: number, acceptanceRate: number): string {
 }
 
 describe("published rules match positioning.ts", () => {
-  it("reproduces scorePosition's tier on a grid of percentiles and admit rates", () => {
-    for (const percentile of [5, 10, 24, 25, 40, 50, 75, 76, 90, 95]) {
-      for (const rate of [0.04, 0.09, 0.1, 0.12, 0.149, 0.15, 0.2, 0.249, 0.25, 0.4, 0.499, 0.5, 0.8]) {
-        let expected = classifyTier(percentile, null, rate);
-        if (rate < SUB_15_ADMIT_RATE && percentile >= 25 && percentile <= 75) expected = "unknown";
-        expect([percentile, rate, publishedTier(percentile, rate)]).toEqual([percentile, rate, expected]);
+  // Asymmetric spans (80 below p50, 120 above) so the two slopes differ.
+  const school = (acceptanceRate: number): SchoolAcademicProfile => ({
+    schoolId: "x",
+    schoolName: "X",
+    cdsYear: "2025-26",
+    acceptanceRate,
+    satSubmitRate: 0.9,
+    actSubmitRate: null,
+    satCompositeP25: 1320,
+    satCompositeP50: 1400,
+    satCompositeP75: 1520,
+    actCompositeP25: null,
+    actCompositeP50: null,
+    actCompositeP75: null,
+    avgHsGpa: null,
+    hsGpaSubmitRate: null,
+    dataQualityFlag: null,
+  });
+  const SCORES = [400, 1100, 1250, 1300, 1319, 1320, 1321, 1360, 1400, 1460, 1519, 1520, 1521, 1550, 1600];
+  const RATES = [0.04, 0.09, 0.1, 0.12, 0.149, 0.15, 0.2, 0.249, 0.25, 0.4, 0.499, 0.5, 0.8];
+
+  it("reproduces scorePosition's percentile from the published text", () => {
+    for (const sat of SCORES) {
+      expect([sat, scorePosition({ sat }, school(0.3)).satPercentile]).toEqual([sat, publishedPercentile(sat, 1320, 1400, 1520)]);
+    }
+  });
+
+  it("reproduces scorePosition's tier, suppression included, from the published rules", () => {
+    for (const sat of SCORES) {
+      for (const rate of RATES) {
+        const actual = scorePosition({ sat }, school(rate)).tier;
+        const published = publishedTier(publishedPercentile(sat, 1320, 1400, 1520), rate);
+        expect([sat, rate, published]).toEqual([sat, rate, actual]);
       }
     }
   });

@@ -1,4 +1,5 @@
 import { isPrivateFeedback, communityBreadcrumb, SENSITIVE_PARAMS } from "./community-privacy";
+import { filterStudentScoreQuery, isStudentScoreKey } from "./student-score-keys";
 /**
  * Single source of truth for Sentry project identity and runtime options.
  *
@@ -146,14 +147,12 @@ const URL_FRAGMENT_RE =
 export function scrubSensitiveUrl(value: string): string {
   return value
     .replace(SENSITIVE_QUERY_RE, (_m, sep: string, key: string) => `${sep}${key}=${FILTERED}`)
-    .replace(STUDENT_SCORE_QUERY_RE, (_m, sep: string, key: string) => `${sep}${key}=${FILTERED}`)
-    .replace(URL_FRAGMENT_RE, (_m, base: string) => `${base}#${FILTERED}`);
+    .replace(URL_FRAGMENT_RE, (_m, base: string) => `${base}#${FILTERED}`)
+    // A refused /api/shortlist/positioning-bands?sat=1420 still leaves the
+    // score in a sampled transaction's URL: filter score-shaped params, using
+    // the same predicate the route refuses with.
+    .replace(/[^\s"'<>()]*=[^\s"'<>()]*/g, (chunk) => filterStudentScoreQuery(chunk, FILTERED));
 }
-
-// A refused /api/shortlist/positioning-bands?sat=1420 still leaves the score
-// in the request URL of a sampled transaction: filter score-shaped params.
-const STUDENT_SCORE_QUERY_RE =
-  /(^|[?&;])((?:sat|act|gpa)(?:_[^=&#\s"'<>)]*)?|student_sat|student_act|student_gpa|sat_score|act_score|hs_gpa)=[^&#\s"'<>)]*/gi;
 
 /** URL-string scrub only. Never filters by key name, so error codes survive. */
 function scrubDeep(value: unknown, depth = 0): unknown {
@@ -201,12 +200,7 @@ function scrubQueryContainer(value: unknown): unknown {
  * one (positioning bands send rules out instead), so anything under these
  * names in developer-attached context is dropped, defence in depth (PRD 046).
  */
-const STUDENT_SCORE_KEY_RE = /^(?:sat|act|gpa)(?:_.*)?$/i;
-const STUDENT_SCORE_KEYS = new Set(["student_sat", "student_act", "student_gpa", "sat_score", "act_score", "hs_gpa"]);
-
-export function isStudentScoreKey(key: string): boolean {
-  return STUDENT_SCORE_KEY_RE.test(key) || STUDENT_SCORE_KEYS.has(key.toLowerCase());
-}
+export { isStudentScoreKey };
 
 function dropStudentScoreKeys(value: unknown, depth = 0): unknown {
   if (depth > 8) return value;

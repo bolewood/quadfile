@@ -23,6 +23,7 @@ import {
 import { loadShortlistFacts } from "@/lib/public-data";
 import type { PublicFact } from "@/lib/compare/types";
 import { SITE_ORIGIN } from "@/lib/site";
+import { STUDENT_SCORE_PARAM } from "@/lib/student-score-keys";
 
 /** The compare fields the bands are built from. */
 export const POSITIONING_FIELD_KEYS = [
@@ -68,7 +69,7 @@ export const POSITIONING_RULES = {
     likely: `acceptance_rate >= ${OUTLOOK_ADMIT_RATE.possibleBelow}`,
   },
   percentile:
-    "the student's score placed on the school's band: p25 is 25, p50 is 50, p75 is 75, linear between anchors and clamped to 5-95; the better of the SAT and ACT percentiles counts",
+    "the student's score placed on the school's band: p25 is 25, p50 is 50, p75 is 75, linear between anchors; below p25 continues the p25-p50 slope and above p75 the p50-p75 slope (each span at least 1 point); clamped to 5-95 and rounded to a whole number; the higher of the SAT and ACT percentiles counts",
   tier: {
     first_match_wins: [
       `long_shot: acceptance_rate < ${OUTLOOK_ADMIT_RATE.highReachBelow}`,
@@ -303,7 +304,7 @@ export type PositioningBandsPayload = Awaited<ReturnType<typeof getPositioningBa
  * nothing else is accepted, so a student's SAT, ACT or GPA can never reach
  * this server as a parameter. qf_* / cd_* are client attribution markers.
  */
-export const STUDENT_SCORE_PARAM = /^(?:student[_-]?)?(?:sat|act|gpa|psat|score|scores|hs[_-]?gpa)(?:[_-].*)?$/i;
+export { STUDENT_SCORE_PARAM };
 
 export type BandsParamCheck =
   | { ok: true; schools: string[] }

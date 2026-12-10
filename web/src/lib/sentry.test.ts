@@ -377,6 +377,22 @@ describe("PRD 046 /api/* scrubbing: no student scores or cookies reach Sentry", 
     expect(scrubSensitiveUrl("/api/compare?view=admissions&saturday=1&action=x")).toBe("/api/compare?view=admissions&saturday=1&action=x");
   });
 
+  // Same names the positioning-bands route refuses (positioning-bands.test.ts).
+  it.each(["sat", "SAT", "act", "gpa", "sat_score", "act_composite", "student_sat", "student-gpa", "hs_gpa", "hsgpa", "score", "scores", "psat"])(
+    "filters %s from a refused request's URL and query string",
+    (name) => {
+      const scrubbed = sentryBeforeSendTransaction({
+        transaction: "GET /api/shortlist/positioning-bands",
+        request: {
+          url: `https://www.quadfile.org/api/shortlist/positioning-bands?schools=mit&${name}=1417`,
+          query_string: `schools=mit&${name}=1417`,
+        },
+      } as never) as unknown as Record<string, any>;
+      expect(JSON.stringify(scrubbed)).not.toContain("1417");
+      expect(scrubbed.request.query_string).toContain(`${name}=[Filtered]`);
+    },
+  );
+
   it("recognizes API transactions by name as well as by url", () => {
     const event = { transaction: "POST /api/mcp", request: { data: { sat: 1420 } } };
     const scrubbed = sentryBeforeSendTransaction(event as never) as unknown as Record<string, any>;
