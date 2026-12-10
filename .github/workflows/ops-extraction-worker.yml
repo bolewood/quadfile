@@ -153,6 +153,7 @@ jobs:
       - name: Verify visual OCR tooling
         run: |
           pdftoppm -h >/dev/null 2>&1
+          pdftocairo -v >/dev/null 2>&1
           tesseract --version
 
       - name: Heartbeat extraction_worker start

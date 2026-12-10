@@ -20,6 +20,7 @@ it increased full-cleaner field recovery without introducing conflicts.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
@@ -28,6 +29,7 @@ import tempfile
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 # Docling's models load pages through a torch DataLoader with pin_memory=True.
 # With no GPU (the hosted runner, an owned machine run on CPU) torch warns
@@ -45,7 +47,7 @@ ignore_noisy_warnings()
 
 
 PRODUCER_NAME = "tier4_docling"
-PRODUCER_VERSION = "0.3.52"
+PRODUCER_VERSION = "0.3.53"
 DOCLING_CONFIG_NAME = "production-fast-no-orphan-clusters"
 DOCLING_NATIVE_TABLES_VERSION = "docling_table_cells_compact_v1"
 SCANNED_ADMISSIONS_OCR_MAX_PAGE = 35
@@ -221,6 +223,52 @@ def _needs_visual_ocr_supplement(markdown: str, values: dict[str, dict]) -> bool
     return c1_missing or c9_missing or b1_missing
 
 
+def _has_populated_acroform_fields(pdf_path: Path) -> bool:
+    """True when the PDF carries at least one non-empty, non-/Off AcroForm value."""
+    try:
+        import pypdf
+
+        fields = pypdf.PdfReader(str(pdf_path)).get_fields() or {}
+    except Exception:
+        return False
+    for meta in fields.values():
+        if not isinstance(meta, dict):
+            continue
+        raw = meta.get("/V")
+        if raw is None:
+            continue
+        text = str(raw).strip()
+        if text and text.lower() != "/off":
+            return True
+    return False
+
+
+@contextlib.contextmanager
+def _flattened_acroform_pdf(pdf_path: Path) -> Iterator[tuple[Path, bool]]:
+    """Flatten populated AcroForm widgets into page streams for Tier 4 reads."""
+    if not _has_populated_acroform_fields(pdf_path) or not shutil.which("pdftocairo"):
+        yield pdf_path, False
+        return
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        flattened = Path(tmp_dir) / "flattened.pdf"
+        ok = False
+        try:
+            subprocess.run(
+                ["pdftocairo", "-pdf", str(pdf_path), str(flattened)],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=120,
+            )
+            ok = flattened.is_file() and flattened.stat().st_size > 0
+        except Exception:
+            ok = False
+        if ok:
+            yield flattened, True
+        else:
+            yield pdf_path, False
+
+
 def _clean_with_supplements(
     markdown: str,
     pdf_path: Path,
@@ -376,25 +424,27 @@ def extract(
         format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline)}
     )
 
-    result = converter.convert(str(pdf_path))
-    doc = result.document
-    markdown = doc.export_to_markdown()
-
-    page_count = 0
-    try:
-        page_count = len(doc.pages)
-    except Exception:
-        pass
-
-    # Run the schema-targeting cleaner to map markdown → canonical fields.
     from tier4_native_tables import compact_tables
-    cleaned = _clean_with_supplements(markdown, pdf_path, schema, page_count, force_ocr)
-    values = cleaned["values"]
-    pdf_layout_text = cleaned["pdf_layout_text"]
-    visual_ocr_text = cleaned["visual_ocr_text"]
-    visual_ocr_pages = cleaned["visual_ocr_pages"]
-    visual_ocr_missing_tools = cleaned["visual_ocr_missing_tools"]
-    native_tables = compact_tables(doc)
+
+    with _flattened_acroform_pdf(pdf_path) as (working_pdf, acroform_flattened):
+        result = converter.convert(str(working_pdf))
+        doc = result.document
+        markdown = doc.export_to_markdown()
+
+        page_count = 0
+        try:
+            page_count = len(doc.pages)
+        except Exception:
+            pass
+
+        # Run the schema-targeting cleaner to map markdown → canonical fields.
+        cleaned = _clean_with_supplements(markdown, working_pdf, schema, page_count, force_ocr)
+        values = cleaned["values"]
+        pdf_layout_text = cleaned["pdf_layout_text"]
+        visual_ocr_text = cleaned["visual_ocr_text"]
+        visual_ocr_pages = cleaned["visual_ocr_pages"]
+        visual_ocr_missing_tools = cleaned["visual_ocr_missing_tools"]
+        native_tables = compact_tables(doc)
 
     artifact = {
         "producer": PRODUCER_NAME,
@@ -421,6 +471,7 @@ def extract(
             "native_table_count": native_tables["table_count"],
             "native_table_cell_count": native_tables["cell_count"],
             "pdf_layout_text_length": len(pdf_layout_text),
+            "acroform_flattened": acroform_flattened,
             "c21_text_layer_fields": cleaned["c21_text_layer_fields"],
             "visual_ocr_text_length": len(visual_ocr_text),
             "visual_ocr_pages": visual_ocr_pages,
@@ -460,7 +511,8 @@ def reclean(
     if not isinstance(native_tables, dict):
         native_tables = {}
 
-    cleaned = _clean_with_supplements(markdown, pdf_path, schema, page_count, force_ocr)
+    with _flattened_acroform_pdf(pdf_path) as (working_pdf, acroform_flattened):
+        cleaned = _clean_with_supplements(markdown, working_pdf, schema, page_count, force_ocr)
     values = cleaned["values"]
 
     return {
@@ -485,6 +537,7 @@ def reclean(
             "native_table_count": int(native_tables.get("table_count") or 0),
             "native_table_cell_count": int(native_tables.get("cell_count") or 0),
             "pdf_layout_text_length": len(cleaned["pdf_layout_text"]),
+            "acroform_flattened": acroform_flattened,
             "c21_text_layer_fields": cleaned["c21_text_layer_fields"],
             "visual_ocr_text_length": len(cleaned["visual_ocr_text"]),
             "visual_ocr_pages": cleaned["visual_ocr_pages"],
