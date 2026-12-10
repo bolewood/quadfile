@@ -101,8 +101,10 @@ describe("guided setup (open)", () => {
     expect(html).toMatch(/aria-current="step"[^>]*>.*Major &amp; community/);
     // One label for the major search, with the example as its placeholder; no idle box.
     expect(html).toMatch(/<label for="[^"]+" class="dsc-legend">Intended major<\/label>/);
-    expect(html).toContain('placeholder="Type a few letters, e.g. nursing or computer science"');
-    expect(html).not.toContain("Search majors");
+    expect(html).toContain('placeholder="Search majors, e.g. nursing"');
+    // One visible label: "Search majors" survives only as placeholder text.
+    expect(html).not.toMatch(/>Search majors</);
+    expect(html.match(/Search majors/g)).toHaveLength(1);
     expect(html).toContain(
       "Federal records report groups separately, not combined, and do not track religious or LGBTQ+ identity.",
     );
@@ -113,6 +115,19 @@ describe("guided setup (open)", () => {
     expect(html).not.toMatch(/<fieldset[^>]*disabled/);
     // A visible step heading, not a screen-reader-only one.
     expect(html).toMatch(/<h3 class="dsc-wizard__steptitle" tabindex="-1">Step 1 of 3: Major &amp; community<\/h3>/);
+  });
+
+  it("wraps the five income ranges as pills and fills one even row for the selectivity choices", () => {
+    const seg = (html: string, legend: string) => {
+      const at = html.indexOf(`<legend class="dsc-legend">${legend}</legend>`);
+      expect(at).toBeGreaterThan(-1);
+      return html.slice(at).match(/<div class="(dsc-seg[^"]*)">/)?.[1];
+    };
+    expect(seg(wizard(1), "Family income")).toBe("dsc-seg dsc-seg--wrap");
+    expect(seg(wizard(2), "Very selective schools")).toBe("dsc-seg dsc-seg--fill");
+    expect(seg(wizard(2), "Admit rate")).toBe("dsc-seg dsc-seg--fill");
+    // Off / Nice / High carry no variant class; the guided setup's CSS fills them across the column too.
+    expect(seg(wizard(1), "Lower net price")).toBe("dsc-seg");
   });
 
   it("has one filled button per step: Next on steps 1–2, Done on step 3", () => {
@@ -356,7 +371,12 @@ describe("shortlist briefing", () => {
     const main = html.slice(html.indexOf('data-testid="dsc-briefing-main"'), html.indexOf('data-testid="dsc-briefing-snapshot"'));
     const heads = [...main.matchAll(/<th scope="col"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
     expect(heads).toEqual(["Order", "School", "Admit rate", "Undergrads", "6-yr grad", "Net price", "Grants", "Median debt", "10-yr earnings"]);
-    expect(main).toContain('<span class="dsc-table__place">IPEDS Fall 2024</span>');
+    // A space separates each figure from its label, so copied text reads "2,000 IPEDS Fall 2024".
+    expect(main).toMatch(/data-label="Undergrads">[\d,—]+ <span class="dsc-table__place">IPEDS Fall 2024<\/span>/);
+    // Every figure cell carries its column name for the phone card layout.
+    for (const label of ["Admit rate", "Undergrads", "6-yr grad", "Net price", "Grants", "Median debt", "10-yr earnings"]) {
+      expect(main).toContain(`data-label="${label}"`);
+    }
     const snapshot = html.slice(html.indexOf('data-testid="dsc-briefing-snapshot"'));
     for (const h of ["Housing (federal)", "Students per faculty", "From the Common Data Set"]) {
       expect(main).not.toContain(h);

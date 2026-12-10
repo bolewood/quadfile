@@ -104,6 +104,11 @@ function tsv(value: string | number | null | undefined): string {
   return String(value).replace(/[\t\r\n]+/g, " ").trim();
 }
 
+/** Whole-number counts with thousands separators (6,523), as the site prints them. */
+function int(v: number | null | undefined): string | null {
+  return v === null || v === undefined ? null : v.toLocaleString("en-US");
+}
+
 function pct(v: number | null | undefined): string | null {
   return v === null || v === undefined ? null : `${v}%`;
 }
@@ -126,12 +131,12 @@ function groupCells(s: DiscoverySchool, g: Subgroup): string[] {
   const ugPct = g === "pell" ? s.enrollment.pell_pct : ug !== null && s.ug ? Math.round((1000 * ug) / s.ug) / 10 : null;
   return [
     tsv(o === null ? null : o.rate === null ? "TOO_FEW" : `${o.rate}%`),
-    tsv(o?.n),
+    tsv(int(o?.n)),
     tsv(tierLabel(o?.n)),
     tsv(o ? windowNote(o.years) ?? "3 of 3 yrs" : null),
     tsv(o?.gap === null || o?.gap === undefined ? null : `${o.gap > 0 ? "+" : ""}${o.gap} pts`),
     tsv(o ? GAP_NOTE[o.gap_status] : "no entering bachelor's cohort reported"),
-    tsv(ug),
+    tsv(int(ug)),
     tsv(pct(ugPct)),
   ];
 }
@@ -195,13 +200,15 @@ function deckViews(c: TaskContext): string[] {
     "1. **Shortlist snapshot and standouts.** One line per school in the family's order. Group schools by published admit-rate range (rule 3), never by chances, and call out surprising value or outcome standouts, citing the cells.",
     `2. **Charts and trade-off maps.** At least two charts drawn only from the table: (a) a scatter or quadrant chart of ${priceChart(c)} against \`overall_6yr_pct\`, every school labeled; (b) a bar chart or matrix comparing ${compare}. Title each chart with its source ("Quadfile verified table").${c.bracketChosen ? "" : ` ${BRACKET_TABLE}`}`,
     third,
-    `4. **Head-to-head trade-offs and tough questions.** For each school, its pros and trade-offs against #1 (${c.anchor}), then the campus-visit questions from rule 6.`,
+    c.n === 1
+      ? "4. **Strengths, trade-offs and tough questions.** Its strengths, trade-offs, and the campus-visit questions from rule 6."
+      : `4. **Head-to-head trade-offs and tough questions.** For each school, its pros and trade-offs against #1 (${c.anchor}), then the campus-visit questions from rule 6.`,
     `5. **Recommended next steps.** Which figures to check on each school's Net Price Calculator, and ${c.n <= 3 ? "which schools to visit first" : "which 3 or 4 schools to visit first"} and why, based on the table and the family note.`,
   ];
 }
 
 const DECK_FORMAT =
-  "Make it visual, not a wall of text. If you can create artifacts, canvases or HTML (for example a Claude artifact or ChatGPT canvas), build one self-contained interactive HTML or React page with real SVG charts and a calm, print-friendly look. Otherwise present it slide by slide, drawing each chart as a compact table or text chart. Use these five views:";
+  "Make it visual, not a wall of text. If you can create artifacts, canvases or HTML (for example a Claude artifact or ChatGPT canvas), build one self-contained interactive HTML or React page with real SVG charts. Use a calm, print-friendly editorial look (warm paper background, serif headings, and one muted accent color, without branding it as Quadfile). Otherwise present it slide by slide, drawing each chart as a compact table or text chart. Use these five views:";
 
 function whatToMake(style: PromptStyle, c: TaskContext): string[] {
   const research = c.checklist.length ? " Include the outside research above, under its own titles." : "";
@@ -216,8 +223,11 @@ function whatToMake(style: PromptStyle, c: TaskContext): string[] {
         "1. A one-paragraph bottom line: the main trade-offs across the list, citing cells.",
         `2. Comparison tables (cost, graduation, debt and earnings, and any community columns), copied from the verified table without changes. Lead the cost table with ${priceChart(c)}.${c.bracketChosen ? "" : ` ${BRACKET_TABLE}`}`,
         "3. Outliers worth a second look, each tied to a cell, flagging every `TOO_FEW` and `SMALL_30_89` cell as the rules require.",
-        `4. Honest trade-offs for each school against #1 (${c.anchor}).${research}`,
-        "5. The campus-visit questions from rule 6.",
+        c.n === 1
+          ? `4. Its strengths, trade-offs, and the campus-visit questions from rule 6.${research}`
+          : `4. Honest trade-offs for each school against #1 (${c.anchor}).${research}`,
+        // One school: item 4 already asks for the visit questions.
+        ...(c.n === 1 ? [] : ["5. The campus-visit questions from rule 6."]),
       ];
     case "interview":
       return [
@@ -238,8 +248,10 @@ function whatToMake(style: PromptStyle, c: TaskContext): string[] {
           ", geography, and kinds of school that are missing (for example public flagships, liberal arts colleges, HBCUs or Hispanic-Serving Institutions).",
         "2. Recommend 5 to 8 additional colleges to consider, each with one line on why it fits the family's priorities and the family note.",
         `3. If Quadfile's MCP server (${SITE_ORIGIN}/api/mcp) or its public API is connected in this chat, use it to look up each suggestion's figures and cite them as Quadfile. Otherwise put every figure for a suggested school under **${GENERAL_KNOWLEDGE_LABEL}**. Never add suggested schools to the verified table.`,
-        `4. A revised list in a suggested order of attention (in words, never a score), with #1 (${c.anchor}) as the reference point.${research}`,
-        "5. The campus-visit questions from rule 6.",
+        c.n === 1
+          ? `4. Its strengths, trade-offs, and the campus-visit questions from rule 6, then a revised list in a suggested order of attention (in words, never a score).${research}`
+          : `4. A revised list in a suggested order of attention (in words, never a score), with #1 (${c.anchor}) as the reference point.${research}`,
+        ...(c.n === 1 ? [] : ["5. The campus-visit questions from rule 6."]),
       ];
   }
 }
@@ -289,13 +301,13 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
       tsv(s.badges.join(", ") || "none"),
       tsv(formatAdmitRate(s)),
       tsv(s.admit.source),
-      tsv(s.ug),
+      tsv(int(s.ug)),
       tsv(s.grad.overall === null ? null : s.grad.overall.rate === null ? "TOO_FEW" : `${s.grad.overall.rate}%`),
-      tsv(s.grad.overall?.n),
+      tsv(int(s.grad.overall?.n)),
       tsv(tierLabel(s.grad.overall?.n)),
       tsv(s.grad.overall ? windowNote(s.grad.overall.years) ?? "3 of 3 yrs" : null),
       ...groups.flatMap((g) => groupCells(s, g)),
-      ...(raceSelected ? [tsv(s.enrollment.two_or_more)] : []),
+      ...(raceSelected ? [tsv(int(s.enrollment.two_or_more))] : []),
       tsv(usd(s.cost.net_price.avg)),
       tsv(usd(s.cost.net_price["0_48k"])),
       tsv(usd(s.cost.net_price["48_75k"])),
@@ -367,7 +379,7 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
     "- **Medical school faculty share:** the share of a university's faculty who work at its medical school, which makes faculty counts look larger than what undergraduates experience; `0% (separate medical campus)` means the medical school is counted separately.",
     "- A `—` in any column means the figure was not published or too few students were counted; say so, and never fill it in (rule 2).",
     "",
-    `## Verified shortlist table (TSV, ${n} schools, the family's order)`,
+    `## Verified shortlist table (TSV, ${n} ${n === 1 ? "school" : "schools"}, the family's order)`,
     "```tsv",
     header.join("\t"),
     ...rows,

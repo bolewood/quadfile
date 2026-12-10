@@ -269,7 +269,7 @@ test("the AI Prompt Studio switches styles and asks for the Hillel research now"
   await expect(page.getByRole("region", { name: "AI Prompt Studio" })).toBeVisible();
   await expect(studio.getByRole("radio", { name: /Visual decision deck & charts/ })).toBeChecked();
   // No income range is ordering the list, so charts use the all-aided average.
-  await expect(studio.getByRole("radio", { name: "Average (all aided)" })).toBeChecked();
+  await expect(studio.getByRole("radio", { name: "Average", exact: true })).toBeChecked();
   await expect(studio).toContainText("turn on Artifacts and web search in Claude");
   await studio.getByText("Preview prompt before copying").click();
   const preview = page.getByTestId("dsc-prompt-preview");
@@ -278,7 +278,7 @@ test("the AI Prompt Studio switches styles and asks for the Hillel research now"
   await expect(preview).not.toContainText("Hillel");
   await studio.getByRole("radio", { name: "$48–75k" }).check();
   await expect(preview).toContainText("`net_price_48_75k` (the family's selected income range)");
-  await studio.getByRole("radio", { name: "Average (all aided)" }).check();
+  await studio.getByRole("radio", { name: "Average", exact: true }).check();
 
   await studio.getByLabel("Jewish campus life").check();
   await expect(page.getByTestId("dsc-research-jewish_life")).toContainText("Hillel College Guide");
@@ -294,6 +294,83 @@ test("the AI Prompt Studio switches styles and asks for the Hillel research now"
   await studio.getByLabel(/Personal notes/).fill("Loves sports analytics.");
   await expect(preview).toContainText("> Loves sports analytics.");
   await expect(studio.getByRole("link", { name: /Open Claude/ })).toHaveAttribute("target", "_blank");
+});
+
+test("desktop: guided setup switches sit cleanly in their columns, labels above", async ({ page }, info) => {
+  test.skip(info.project.name !== "chromium", "desktop layout check");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/browse");
+  await expect(page.locator(".dsc-card").first()).toBeVisible();
+  await openWizard(page);
+  const body = page.locator("#dsc-wizard-body");
+  await body.getByRole("button", { name: /Next: Cost & campus/ }).click();
+
+  // Step 2: five income ranges wrap as separate pills, with no hollow outer box.
+  const income = body.getByRole("group", { name: "Family income" }).locator(".dsc-seg");
+  await expect(income).toHaveClass(/dsc-seg--wrap/);
+  const pills = await income.evaluate((el) => ({
+    outerBorder: getComputedStyle(el).borderTopWidth,
+    fits: el.scrollWidth <= el.clientWidth,
+    borders: [...el.querySelectorAll(".dsc-seg__opt span")].map((s) => getComputedStyle(s).borderTopWidth),
+  }));
+  expect(pills.outerBorder).toBe("0px");
+  expect(pills.fits).toBe(true);
+  expect(pills.borders).toEqual(["1px", "1px", "1px", "1px", "1px"]);
+
+  // Every Off / Nice / High label sits above its switch.
+  const stacked = await body.locator(".dsc-rows .dsc-fieldset").evaluateAll((sets) =>
+    sets.map((f) => {
+      const legend = f.querySelector("legend")!.getBoundingClientRect();
+      const segEl = f.querySelector(".dsc-seg")!;
+      const seg = segEl.getBoundingClientRect();
+      const full = segEl.classList.contains("dsc-seg--wrap") || Math.abs(seg.width - f.getBoundingClientRect().width) <= 1;
+      return seg.top >= legend.bottom - 1 && full;
+    }),
+  );
+  // Labels above, and every Off / Nice / High switch as wide as its column.
+  expect(stacked.length).toBeGreaterThanOrEqual(8);
+  expect(stacked.every(Boolean)).toBe(true);
+
+  // Step 3: the three selectivity choices fill one row, no cell alone on a second row.
+  await body.getByRole("button", { name: /Next: Selectivity & filters/ }).click();
+  const selective = body.getByRole("group", { name: "Very selective schools" });
+  const tops = await selective.locator(".dsc-seg__opt").evaluateAll((opts) => opts.map((o) => Math.round(o.getBoundingClientRect().top)));
+  expect(tops).toHaveLength(3);
+  expect(new Set(tops).size).toBe(1);
+  const widths = await selective.locator(".dsc-seg").evaluate((el) => [el.getBoundingClientRect().width, el.parentElement!.getBoundingClientRect().width]);
+  expect(Math.abs(widths[0] - widths[1])).toBeLessThanOrEqual(1);
+});
+
+test("phones: the briefing tables become one card per school with no sideways scroll", async ({ page }, info) => {
+  test.skip(info.project.name === "chromium", "phone layout check");
+  await page.goto("/browse?schools=unc,umich,duke,emory");
+  await expect(briefingRows(page)).toHaveCount(4);
+  const cards = await page.locator(".dsc-briefing__fed tbody tr").evaluateAll((rows) =>
+    rows.map((r) => ({ width: Math.round(r.getBoundingClientRect().width), height: Math.round(r.getBoundingClientRect().height) })),
+  );
+  expect(cards).toHaveLength(8);
+  const wrapWidth = await page.getByTestId("dsc-briefing-main").evaluate((el) => el.clientWidth);
+  for (const c of cards) {
+    expect(Math.abs(c.width - wrapWidth)).toBeLessThanOrEqual(1);
+    expect(c.height).toBeLessThan(420);
+  }
+  for (const id of ["dsc-briefing-main", "dsc-briefing-snapshot"]) {
+    expect(await page.getByTestId(id).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  await expect(page.locator(".dsc-briefing__fed .dsc-scrollcue")).toHaveCount(0);
+  // Each figure is labelled in the card.
+  const label = await page
+    .getByTestId("dsc-briefing-main")
+    .locator('td[data-label="Net price"]')
+    .first()
+    .evaluate((el) => getComputedStyle(el, "::before").content);
+  expect(label).toBe('"Net price"');
+  // The reorder buttons keep their thumb size, and Make #1 still works.
+  const btn = await page.locator(".dsc-order__btn").first().boundingBox();
+  expect(btn!.width).toBeGreaterThanOrEqual(40);
+  await page.getByRole("button", { name: /Make #1 for side-by-side comparison: Duke University/ }).click();
+  await expect(briefingRows(page).first().locator("th")).toContainText("Duke University");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 
 test("desktop: the default briefing table fits its column with compact rows", async ({ page }, info) => {

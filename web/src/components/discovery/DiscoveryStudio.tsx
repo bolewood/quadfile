@@ -66,7 +66,7 @@ type Mode = "discover" | "briefing";
 const JOURNEY = [
   { title: "Pick a goal or answer 3 quick questions", body: "Your choices reorder every four-year college right away." },
   { title: "Add 3–10 favorites to your shortlist", body: "Use + Add to shortlist on any college you like." },
-  { title: "Export a briefing or a custom AI deck", body: "A printable side-by-side briefing and a prompt for your own AI." },
+  { title: "Export a briefing or a custom AI deck", body: "A printable briefing and a prompt for your own AI." },
 ];
 
 /**
@@ -74,7 +74,7 @@ const JOURNEY = [
  * each goal or guided Done flips between two identical animations, so the
  * browser starts the animation again on the same elements.
  */
-const pulseClass =(pulse: number) => (pulse > 0 ? (pulse % 2 ? " dsc-pulse-a" : " dsc-pulse-b") : "");
+const pulseClass = (pulse: number) => (pulse > 0 ? (pulse % 2 ? " dsc-pulse-a" : " dsc-pulse-b") : "");
 
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 

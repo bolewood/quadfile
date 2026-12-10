@@ -195,6 +195,7 @@ export function GuidedWizard({
                     legend="Family income"
                     value={weights.netPriceBracket}
                     options={BRACKET_OPTIONS}
+                    layout="wrap"
                     onChange={(v) => setW("netPriceBracket", (NET_PRICE_BRACKETS as readonly string[]).includes(v) ? (v as NetPriceBracket) : "avg")}
                   />
                   <LevelControl legend="Lower net price" value={weights.netPrice} onChange={(v) => setW("netPrice", v)} />
@@ -240,12 +241,14 @@ export function GuidedWizard({
                     legend="Very selective schools"
                     value={selectivity}
                     options={SELECTIVITY_OPTIONS}
+                    layout="fill"
                     onChange={(m) => update({ selectivity: m })}
                     hint="Balanced shows up to 5 schools that admit under 15% in the top 20."
                   />
                   <RadioSegment<BandChoice>
                     legend="Admit rate"
                     value={band}
+                    layout="fill"
                     options={[
                       ...ADMIT_BAND_PRESETS.map((p) => ({ id: p.id as BandChoice, label: p.label })),
                       ...(band === "custom" ? [{ id: "custom" as BandChoice, label: "Custom" }] : []),

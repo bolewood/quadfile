@@ -15,7 +15,7 @@ import { RadioSegment } from "./controls";
 
 /** Chart income ranges, average first: the default unless the family switched on Lower net price. */
 const INCOME_OPTIONS: { id: NetPriceBracket; label: string }[] = [
-  { id: "avg", label: "Average (all aided)" },
+  { id: "avg", label: "Average" },
   { id: "0_48k", label: "$0–48k" },
   { id: "48_75k", label: "$48–75k" },
   { id: "75_110k", label: "$75–110k" },
@@ -139,6 +139,7 @@ export const AiPromptStudio = forwardRef<
             legend="Family income range for charts"
             value={income}
             options={INCOME_OPTIONS}
+            layout="wrap"
             onChange={setIncome}
             hint={
               income === "avg"

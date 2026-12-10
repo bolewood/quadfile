@@ -103,7 +103,7 @@ export function MajorPicker({
         type="search"
         className="dsc-input"
         value={query}
-        placeholder="Type a few letters, e.g. nursing or computer science"
+        placeholder="Search majors, e.g. nursing"
         onChange={(e) => setQuery(e.target.value)}
         aria-controls={listId}
         aria-describedby={hintId}
@@ -199,12 +199,14 @@ export function FilterPanel({
           legend="Very selective schools"
           value={selectivity}
           options={SELECTIVITY_OPTIONS}
+          layout="fill"
           onChange={onSelectivity}
           hint="Balanced shows up to 5 schools that admit under 15% in the top 20."
         />
         <RadioSegment<BandChoice>
           legend="Admit rate"
           value={customOpen ? "custom" : choice}
+          layout="fill"
           options={[...ADMIT_BAND_PRESETS.map((p) => ({ id: p.id as BandChoice, label: p.label })), { id: "custom", label: "Custom" }]}
           onChange={(v) => {
             if (v === "custom") {

@@ -22,6 +22,7 @@ export function RadioSegment<T extends string>({
   onChange,
   disabled,
   hint,
+  layout,
 }: {
   legend: ReactNode;
   name?: string;
@@ -30,6 +31,11 @@ export function RadioSegment<T extends string>({
   onChange: (v: T) => void;
   disabled?: boolean;
   hint?: ReactNode;
+  /**
+   * "fill": equal cells across the full width (a few long labels, one row).
+   * "wrap": separate pills that wrap onto more lines (five income ranges).
+   */
+  layout?: "fill" | "wrap";
 }) {
   const auto = useId();
   const hintId = useId();
@@ -37,7 +43,7 @@ export function RadioSegment<T extends string>({
   return (
     <fieldset className="dsc-fieldset" disabled={disabled} aria-describedby={hint ? hintId : undefined}>
       <legend className="dsc-legend">{legend}</legend>
-      <div className="dsc-seg">
+      <div className={layout ? `dsc-seg dsc-seg--${layout}` : "dsc-seg"}>
         {options.map((o) => (
           <label key={o.id} className="dsc-seg__opt">
             <input

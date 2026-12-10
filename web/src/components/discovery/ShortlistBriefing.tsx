@@ -57,11 +57,17 @@ function cdsYear(s: DiscoverySchool): string | null {
  */
 function ScrollTable({ label, testId, children }: { label: string; testId?: string; children: ReactNode }) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  // hasOverflow decides whether the cue line exists at all; moreRight only
+  // fades it, so reaching the right edge never makes the table jump up.
+  const [hasOverflow, setHasOverflow] = useState(false);
   const [moreRight, setMoreRight] = useState(false);
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const check = () => setMoreRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+    const check = () => {
+      setHasOverflow(el.scrollWidth - el.clientWidth > 4);
+      setMoreRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+    };
     check();
     el.addEventListener("scroll", check, { passive: true });
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
@@ -74,8 +80,8 @@ function ScrollTable({ label, testId, children }: { label: string; testId?: stri
   }, []);
   return (
     <div className="dsc-tablebox">
-      {moreRight ? (
-        <p className="dsc-scrollcue" aria-hidden="true">
+      {hasOverflow ? (
+        <p className="dsc-scrollcue" aria-hidden="true" data-show={moreRight ? "true" : "false"}>
           Scroll sideways for more columns →
         </p>
       ) : null}
@@ -215,19 +221,21 @@ function BriefingTable({
                     </button>
                   </span>
                 </th>
-                <td className="nums">
-                  {formatAdmitRate(s) ?? "—"}
+                <td className="nums" data-label="Admit rate">
+                  {formatAdmitRate(s) ?? "—"}{" "}
                   {s.admit.source ? <span className="dsc-table__place">{sourceLabel(s.admit.source)}</span> : null}
                 </td>
-                <td className="nums">
-                  {count(s.ug) ?? "—"}<span className="dsc-table__place">IPEDS Fall 2024</span>
+                <td className="nums" data-label="Undergrads">
+                  {count(s.ug) ?? "—"} <span className="dsc-table__place">IPEDS Fall 2024</span>
                 </td>
-                <td className="nums">{cohortRateText(s.grad.overall)}</td>
+                <td className="nums dsc-cell--wide" data-label="6-yr grad">
+                  {cohortRateText(s.grad.overall)}
+                </td>
                 {groups.map((g) => {
                   const o = s.grad[g];
                   const gap = gapText(o);
                   return (
-                    <td key={g} className="nums">
+                    <td key={g} className="nums dsc-cell--wide" data-label={`${GROUP_LABEL[g]} students`}>
                       <span className="dsc-table__line">Graduation: {cohortRateText(o)}</span>{" "}
                       {gap ? <span className="dsc-table__place">{gap}</span> : null}{" "}
                       <span className="dsc-table__line">On campus: {communityText(s, g)}</span>
@@ -235,12 +243,12 @@ function BriefingTable({
                   );
                 })}
                 {races ? (
-                  <td className="nums">
-                    {count(s.enrollment.two_or_more) ?? "—"}
+                  <td className="nums" data-label="Two or more races">
+                    {count(s.enrollment.two_or_more) ?? "—"}{" "}
                     {twoOrMoreNote(s, groups) ? <span className="dsc-table__place">counted separately</span> : null}
                   </td>
                 ) : null}
-                <td className="nums">
+                <td className="nums" data-label="Net price">
                   <span className="dsc-table__line">
                     {usd(s.cost.net_price.avg) ?? "—"} <span className="dsc-table__sub">avg</span>
                   </span>{" "}
@@ -250,12 +258,16 @@ function BriefingTable({
                     </span>
                   ) : null}
                 </td>
-                <td className="nums">
-                  {pct(s.cost.inst_grant_pct)}
+                <td className="nums" data-label="Grants">
+                  {pct(s.cost.inst_grant_pct)}{" "}
                   {s.cost.inst_grant_avg ? <span className="dsc-table__place dsc-nowrap">avg {usd(s.cost.inst_grant_avg)}</span> : null}
                 </td>
-                <td className="nums">{usd(s.cost.median_debt) ?? "—"}</td>
-                <td className="nums">{usd(s.cost.earnings_10yr) ?? "—"}</td>
+                <td className="nums" data-label="Median debt">
+                  {usd(s.cost.median_debt) ?? "—"}
+                </td>
+                <td className="nums" data-label="10-yr earnings">
+                  {usd(s.cost.earnings_10yr) ?? "—"}
+                </td>
               </tr>
             );
           })}
@@ -294,7 +306,7 @@ function SnapshotTable({ entries }: { entries: { key: string; school: DiscoveryS
                 <th scope="row" className="dsc-stick dsc-stick--school">
                   {s.name}
                 </th>
-                <td className="nums">
+                <td className="nums dsc-cell--wide" data-label="Housing (federal)">
                   {s.campus.residential_pct === null ? "—" : `Beds for ${Math.round(s.campus.residential_pct)}%`}
                   {(s.grad_share_pct ?? 0) > 35 ? (
                     <span className="dsc-table__place">
@@ -307,11 +319,19 @@ function SnapshotTable({ entries }: { entries: { key: string; school: DiscoveryS
                     </span>
                   ) : null}
                 </td>
-                <td className="nums">{s.campus.student_faculty_ratio ?? "—"}</td>
-                <td className="nums">{a && a.sat25 !== null && a.sat75 !== null ? `${a.sat25}–${a.sat75}` : "—"}</td>
-                <td className="nums">{pct(a?.yield_pct)}</td>
-                <td className="nums">{pct(a?.retention_pct)}</td>
-                <td>
+                <td className="nums" data-label="Students per faculty">
+                  {s.campus.student_faculty_ratio ?? "—"}
+                </td>
+                <td className="nums" data-label="SAT middle 50%">
+                  {a && a.sat25 !== null && a.sat75 !== null ? `${a.sat25}–${a.sat75}` : "—"}
+                </td>
+                <td className="nums" data-label="Yield">
+                  {pct(a?.yield_pct)}
+                </td>
+                <td className="nums" data-label="Retention">
+                  {pct(a?.retention_pct)}
+                </td>
+                <td className="dsc-cell--wide" data-label="From the Common Data Set">
                   {stamps.map((st) => (
                     <span key={st.key} className="dsc-table__line">
                       {st.text}

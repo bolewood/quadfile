@@ -110,6 +110,7 @@ export function PriorityPanel({
           legend="Family income for net price"
           value={weights.netPriceBracket}
           options={BRACKET_OPTIONS}
+          layout="wrap"
           onChange={(v) => set("netPriceBracket", NET_PRICE_BRACKETS.includes(v) ? v : "avg")}
           hint="The Table view’s net price column shows this income range right away. It orders the list when Lower net price is on."
         />

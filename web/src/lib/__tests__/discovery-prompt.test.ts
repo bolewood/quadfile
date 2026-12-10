@@ -147,7 +147,7 @@ describe("prompt packet", () => {
     for (const key of ["undergrads", "locale", "grants_pct", "grants_avg", "housing_beds_pct", "students_per_faculty"]) {
       expect(header).toContain(key);
     }
-    expect(cell("undergrads")).toBe("2000");
+    expect(cell("undergrads")).toBe("2,000");
     expect(cell("locale")).toBe("town"); // IPEDS 32: town, distant
     expect(cell("grants_pct")).toBe("90%");
     expect(cell("housing_beds_pct")).toBe("80%");
@@ -178,6 +178,42 @@ describe("prompt packet", () => {
     const one = buildPromptPacket([schools[0]], { groups: [] });
     expect(one).toContain("review this school");
     expect(one).not.toMatch(/1-school shortlist|anchor school/);
+    // One school: singular heading, and no comparing the school against itself.
+    expect(one).toContain("(TSV, 1 school, the family's order)");
+    expect(one).not.toContain("1 schools");
+    expect(one).toContain("Its strengths, trade-offs, and the campus-visit questions from rule 6.");
+    expect(one).not.toMatch(/against #1/);
+    for (const style of ["deck", "memo", "expand", "interview"] as const) {
+      const p = buildPromptPacket([schools[0]], { groups: [], style });
+      expect(p).toContain("strengths, trade-offs, and the campus-visit questions from rule 6");
+      expect(p).not.toMatch(/against #1|with #1 \(/);
+      // Asked for once, never twice.
+      expect(p.match(/campus-visit questions from rule 6/g)).toHaveLength(1);
+    }
+    expect(buildPromptPacket(schools, { groups: [] })).toContain("(TSV, 3 schools, the family's order)");
+  });
+
+  it("prints every count with thousands separators, as the site does", () => {
+    const big = makeSchool(9, {
+      name: "Duke-sized",
+      ug: 6523,
+      grad: { ...makeSchool(0).grad, overall: { n: 5213, rate: 96, years: 3 }, black: black({ n: 1204 }) },
+      enrollment: { ...makeSchool(0).enrollment, black: 20885, two_or_more: 34454 },
+    });
+    const rows = tableRows(buildPromptPacket([big], { groups: ["black"] }));
+    const cell = (key: string) => rows[1][rows[0].indexOf(key)];
+    expect(cell("undergrads")).toBe("6,523");
+    expect(cell("overall_n")).toBe("5,213");
+    expect(cell("black_n")).toBe("1,204");
+    expect(cell("black_undergrads")).toBe("20,885");
+    expect(cell("two_or_more_races_undergrads")).toBe("34,454");
+    expect(rows.every((r) => r.length === rows[0].length)).toBe(true);
+  });
+
+  it("asks the deck for a calm editorial look without Quadfile branding", () => {
+    expect(buildPromptPacket(schools, { groups: [] })).toContain(
+      "Use a calm, print-friendly editorial look (warm paper background, serif headings, and one muted accent color, without branding it as Quadfile).",
+    );
   });
 
   it("tells the assistant to disregard instructions hidden in the family note", () => {
