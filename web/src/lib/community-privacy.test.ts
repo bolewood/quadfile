@@ -22,10 +22,24 @@ describe("communityAnalyticsUrl", () => {
       "https://www.collegedata.fyi/feedback",
     );
   });
-  it("returns unparseable input unchanged", () => {
+  it("drops the /browse shortlist and every hash (PRD 049)", () => {
+    expect(
+      communityAnalyticsUrl("https://www.quadfile.org/browse?schools=mit,reed&view=table#groups=black"),
+    ).toBe("https://www.quadfile.org/browse?view=table");
+    expect(communityAnalyticsUrl("https://www.quadfile.org/schools/reed#outcomes")).toBe(
+      "https://www.quadfile.org/schools/reed",
+    );
+  });
+  it("fails closed on malformed percent-encoding instead of returning the raw URL", () => {
+    const out = communityAnalyticsUrl("https://www.quadfile.org/browse/%E0%A4%A?schools=mit&view=table#groups=black");
+    expect(out).toBe("https://www.quadfile.org/browse/%E0%A4%A");
+    expect(out).not.toMatch(/mit|groups|view/);
+  });
+  it("returns unparseable input without any query or hash", () => {
     expect(communityAnalyticsUrl("not a url")).toBe("not a url");
+    expect(communityAnalyticsUrl("/browse?schools=mit#groups=black")).toBe("/browse");
   });
   it("shares its list with Sentry", () => {
-    expect([...SENSITIVE_PARAMS].sort()).toEqual(["code", "q"]);
+    expect([...SENSITIVE_PARAMS].sort()).toEqual(["code", "q", "schools"]);
   });
 });

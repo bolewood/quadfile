@@ -190,7 +190,7 @@ export default async function HomePage() {
               Build match list
             </Link>
             <Link href="/browse" className="cd-btn">
-              Compare schools
+              Discover schools
             </Link>
             <Link href="/schools" className="cd-btn">
               Browse all schools

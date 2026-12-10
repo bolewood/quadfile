@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "note": "Sanity-check personas for the audit report and the Python/TypeScript parity fixture. State objects use the DiscoveryFilters / DiscoveryWeights shapes in web/src/lib/discovery-types.ts; omitted keys take the defaults there. parity_cases are extra edge cases for the parity fixture only (not in the audit report); universe 'all' ranks core + extended.",
+  "personas": [
+    {
+      "id": "black_sport_management",
+      "title": "Black student, sport management, Black outcomes + community + residential",
+      "filters": {
+        "majors": [
+          "sport_management"
+        ]
+      },
+      "weights": {
+        "groups": [
+          "black"
+        ],
+        "outcomes": "high",
+        "community": "high",
+        "residential": "nice",
+        "majorDepth": "nice"
+      }
+    },
+    {
+      "id": "pell_nursing",
+      "title": "First-gen / Pell ($0-48k), nursing BSN, low net price + low debt",
+      "filters": {
+        "majors": [
+          "nursing"
+        ]
+      },
+      "weights": {
+        "groups": [
+          "pell"
+        ],
+        "outcomes": "high",
+        "netPrice": "high",
+        "netPriceBracket": "0_48k",
+        "lowDebt": "nice"
+      }
+    },
+    {
+      "id": "hispanic_cs",
+      "title": "Hispanic / Latino student, computer science, earnings + net price",
+      "filters": {
+        "majors": [
+          "computer_science"
+        ]
+      },
+      "weights": {
+        "groups": [
+          "hispanic"
+        ],
+        "outcomes": "high",
+        "community": "nice",
+        "earnings": "high",
+        "netPrice": "nice"
+      }
+    },
+    {
+      "id": "intl_econ_data",
+      "title": "International student, economics or data science, intl outcomes + published CDS international aid",
+      "filters": {
+        "majors": [
+          "economics",
+          "data_science"
+        ],
+        "requireCdsIntlAid": true
+      },
+      "weights": {
+        "groups": [
+          "intl"
+        ],
+        "outcomes": "high",
+        "community": "nice",
+        "earnings": "nice"
+      }
+    },
+    {
+      "id": "middle_income_grants_town",
+      "title": "Middle income ($75k-110k), institutional grants + residential, small city or town, 25-75% admit",
+      "filters": {
+        "locales": [
+          "town"
+        ],
+        "admitBand": {
+          "min": 25,
+          "max": 75
+        }
+      },
+      "weights": {
+        "instGrant": "high",
+        "netPrice": "high",
+        "netPriceBracket": "75_110k",
+        "residential": "high"
+      }
+    },
+    {
+      "id": "prestige_cs_earnings",
+      "title": "Adversarial: computer science + 10-year earnings + high graduation rate, no community priority",
+      "filters": {
+        "majors": [
+          "computer_science"
+        ]
+      },
+      "weights": {
+        "earnings": "high",
+        "overallGrad": "high"
+      }
+    }
+  ],
+  "parity_cases": [
+    {
+      "id": "cap_vs_missing",
+      "title": "Balanced cap with missing-data rows: small schools under 20% admit, earnings + Black outcomes (High)",
+      "filters": {
+        "admitBand": {
+          "min": null,
+          "max": 20
+        },
+        "sizes": [
+          "small"
+        ]
+      },
+      "weights": {
+        "earnings": "high",
+        "groups": [
+          "black"
+        ],
+        "outcomes": "high"
+      }
+    },
+    {
+      "id": "browse_a_to_z",
+      "title": "No priorities: Northeast schools under 30% admit stay A-Z in every mode (no cap)",
+      "filters": {
+        "admitBand": {
+          "min": null,
+          "max": 30
+        },
+        "regions": [
+          1,
+          2
+        ]
+      },
+      "weights": {}
+    },
+    {
+      "id": "hsi_two_groups",
+      "title": "Two groups (Hispanic + Pell) at mid/large public HSIs",
+      "filters": {
+        "missions": [
+          "hsi"
+        ],
+        "sizes": [
+          "mid",
+          "large"
+        ],
+        "controls": [
+          "public"
+        ]
+      },
+      "weights": {
+        "groups": [
+          "hispanic",
+          "pell"
+        ],
+        "outcomes": "high",
+        "community": "nice",
+        "netPrice": "nice"
+      }
+    },
+    {
+      "id": "merit_small_classes_asian",
+      "title": "Southeast, CDS merit + small classes required, small classes + grants + Asian community",
+      "filters": {
+        "regions": [
+          5
+        ],
+        "requireCdsMerit": true,
+        "requireSmallClasses": true
+      },
+      "weights": {
+        "smallClasses": "high",
+        "instGrant": "nice",
+        "groups": [
+          "asian"
+        ],
+        "community": "nice"
+      }
+    },
+    {
+      "id": "extended_small_low_debt",
+      "title": "Core + extended small schools, low debt + earnings",
+      "universe": "all",
+      "filters": {
+        "sizes": [
+          "small"
+        ]
+      },
+      "weights": {
+        "lowDebt": "high",
+        "earnings": "nice"
+      }
+    },
+    {
+      "id": "residential_ties",
+      "title": "Mid-Atlantic privates on residential capacity alone (many at the 100% cap): exact-score ties",
+      "filters": {
+        "regions": [
+          2
+        ],
+        "controls": [
+          "private"
+        ]
+      },
+      "weights": {
+        "residential": "high"
+      }
+    }
+  ]
+}

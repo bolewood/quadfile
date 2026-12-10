@@ -5,9 +5,16 @@ type NavLink = { href: string; label: string; alsoActiveOn?: string[] };
 
 // PRD 040: before the launch gate the item stays "Coverage". After it, the item
 // is "Archive status" and stays lit on both tabs (/coverage and /data-quality).
+// PRD 049: "Schools" opens the /browse Discovery studio and stays lit on the
+// A–Z directory (/schools) and every school hub (/schools/[id]).
+export const PRIMARY_NAV_LINKS: NavLink[] = [
+  { href: "/match", label: "Match" },
+  { href: "/browse", label: "Schools", alsoActiveOn: ["/schools"] },
+  { href: "/api", label: "API" },
+];
+
 export function secondaryNavLinks(launched: boolean): NavLink[] {
   return [
-    { href: "/browse", label: "Compare" },
     { href: "/early-index", label: "Early Index" },
     launched
       ? { href: "/coverage", label: "Archive status", alsoActiveOn: ["/data-quality"] }

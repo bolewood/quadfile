@@ -62,9 +62,30 @@ test.describe("whole pages have no automated WCAG violations", () => {
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 
-  test("browse table", async ({ page }) => {
+  test("browse discovery", async ({ page }) => {
     await page.goto("/browse");
+    await expect(page.locator(".dsc-card").first()).toBeVisible();
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+  });
+
+  test("browse discovery table and shortlist bar", async ({ page }) => {
+    await page.goto("/browse");
+    await page.getByRole("button", { name: /An affordable nursing degree/ }).click();
+    await page.locator(".dsc-card .dsc-pin").first().click();
+    await page.getByRole("button", { name: "Table", exact: true }).click();
+    await expect(page.locator(".dsc-table").first()).toBeVisible();
+    await expect(page.locator(".dsc-tray")).toBeVisible();
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+  });
+
+  test("browse shortlist briefing", async ({ page }) => {
+    await page.goto("/browse?schools=unc,umich");
+    await expect(page.getByRole("heading", { level: 1, name: /Your shortlist/ })).toBeVisible();
+    await expect(page.locator(".dsc-briefing__table tbody tr").first()).toBeVisible();
+    await expect(page.getByTestId("comparison-dossier")).toBeVisible();
+    // The dossier's table dims while it loads; scan the settled page.
     await expect(page.locator(".browser-row").first()).toBeVisible();
+    await expect(page.locator(".browser-table-wrap")).toHaveCSS("opacity", "1");
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 

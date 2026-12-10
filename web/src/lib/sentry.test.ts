@@ -222,6 +222,77 @@ describe("sentry URL scrubbing", () => {
   });
 });
 
+describe("sentry scrubbing for /browse discovery (PRD 049)", () => {
+  it("filters the schools shortlist and URL fragments", () => {
+    expect(scrubSensitiveUrl("https://x.test/browse?schools=mit,reed&view=table")).toBe(
+      "https://x.test/browse?schools=[Filtered]&view=table",
+    );
+    expect(scrubSensitiveUrl("https://x.test/browse#groups=black,pell")).toBe("https://x.test/browse#[Filtered]");
+    expect(scrubSensitiveUrl("/browse?schools=mit#major=nursing")).toBe("/browse?schools=[Filtered]#[Filtered]");
+    expect(scrubSensitiveUrl('navigated to "/browse#x" from /a#b')).toBe(
+      'navigated to "/browse#[Filtered]" from /a#[Filtered]',
+    );
+  });
+
+  it("leaves a '#' outside a URL alone and is idempotent", () => {
+    expect(scrubSensitiveUrl("Error #5 in step a/b#c")).toBe("Error #5 in step a/b#c");
+    const once = scrubSensitiveUrl("https://x.test/browse?schools=a#b");
+    expect(scrubSensitiveUrl(once)).toBe(once);
+    expect(scrubSensitiveUrl("querySelector('div#app') failed at div#app > span")).toBe(
+      "querySelector('div#app') failed at div#app > span",
+    );
+  });
+
+  it("filters hash-only URLs and href/to attributes", () => {
+    expect(scrubSensitiveUrl("#groups=black,pell")).toBe("#[Filtered]");
+    expect(scrubSensitiveUrl('a[href="#groups=black"]')).toBe('a[href="#[Filtered]"]');
+    expect(scrubSensitiveUrl("to: '#groups=black'")).toBe("to: '#[Filtered]'");
+    expect(scrubSensitiveUrl("href=#major=nursing")).toBe("href=#[Filtered]");
+    const crumb = sentryBeforeBreadcrumb({ category: "navigation", data: { to: "#groups=black,pell", from: "/browse" } }) as unknown as {
+      data: { to: string; from: string };
+    };
+    expect(crumb.data).toEqual({ to: "#[Filtered]", from: "/browse" });
+  });
+
+  it("keeps the closing parenthesis of a stack frame", () => {
+    expect(scrubSensitiveUrl("at render (https://www.quadfile.org/browse?schools=mit#groups=black)")).toBe(
+      "at render (https://www.quadfile.org/browse?schools=[Filtered]#[Filtered])",
+    );
+    expect(scrubSensitiveUrl("at x (/browse#groups=black:12:3)")).toBe("at x (/browse#[Filtered])");
+  });
+
+  it("scrubs message, exception, logentry and culprit", () => {
+    const href = "https://www.quadfile.org/browse?schools=harvard,yale#groups=black";
+    const event = sentryBeforeSend({
+      message: `Failed on ${href}`,
+      logentry: { message: `at ${href}`, params: [href] },
+      culprit: `render(${href})`,
+      exception: {
+        values: [
+          {
+            value: `Cannot load ${href}`,
+            stacktrace: { frames: [{ function: "load", abs_path: href, filename: href }] },
+          },
+        ],
+      },
+    } as never) as unknown as Record<string, any>;
+    const json = JSON.stringify(event);
+    expect(json).not.toMatch(/harvard|yale|groups=black/);
+    expect(event.culprit).toBe("render(https://www.quadfile.org/browse?schools=[Filtered]#[Filtered])");
+    expect(event.exception.values[0].stacktrace.frames[0].function).toBe("load");
+  });
+
+  it("removes shortlist and hash from a whole event", () => {
+    const event = sentryBeforeSend({
+      request: { url: "https://x.test/browse?schools=harvard,yale#groups=black", query_string: "schools=harvard,yale" },
+      breadcrumbs: [{ category: "navigation", data: { to: "/browse#groups=black", params: { schools: "harvard" } } }],
+    } as never) as unknown as Record<string, any>;
+    const json = JSON.stringify(event);
+    expect(json).not.toMatch(/harvard|yale|groups=black/);
+    expect(event.request.query_string).toBe("schools=[Filtered]");
+  });
+});
+
 describe("sentry scrub keeps error codes", () => {
   it("does not filter object keys named code or q in extra, contexts, tags, or spans", () => {
     const event = sentryBeforeSend({

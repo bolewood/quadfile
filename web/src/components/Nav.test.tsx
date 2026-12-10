@@ -39,7 +39,8 @@ describe("Nav More popover", () => {
     expect(idMatch?.[1]).toBe(targetMatch?.[1]);
     expect(listAttrs).toContain('popover="auto"');
 
-    expect(listInner).toContain('href="/browse"');
+    // PRD 049: Compare (/browse) left More; /browse is the primary Schools link.
+    expect(listInner).not.toContain('href="/browse"');
     expect(listInner).toContain('href="/early-index"');
     expect(listInner).toContain('href="/coverage"');
     expect(listInner).toContain('href="/recipes"');
@@ -58,5 +59,32 @@ describe("Nav More popover", () => {
     const linkMatch = /<a([^>]*)href="\/early-index"([^>]*)>Early Index<\/a>/.exec(html);
     expect(linkMatch).not.toBeNull();
     expect(`${linkMatch![1]} ${linkMatch![2]}`).toContain('aria-current="page"');
+  });
+});
+
+describe("Nav primary Schools link (PRD 049)", () => {
+  const schoolsLink = (html: string) => /<a([^>]*)href="\/browse"([^>]*)>Schools<\/a>/.exec(html);
+
+  it("points Schools at /browse and no longer links /schools from the header", () => {
+    mockPathname = "/";
+    const html = renderToStaticMarkup(<Nav />);
+    expect(schoolsLink(html)).not.toBeNull();
+    expect(html).not.toMatch(/<a[^>]*href="\/schools"[^>]*>Schools<\/a>/);
+    expect(html).not.toContain(">Compare<");
+  });
+
+  it.each(["/browse", "/schools", "/schools/bowdoin", "/schools/bowdoin/2024-25"])(
+    "keeps Schools lit on %s",
+    (path) => {
+      mockPathname = path;
+      const m = schoolsLink(renderToStaticMarkup(<Nav />));
+      expect(`${m![1]} ${m![2]}`).toContain('aria-current="page"');
+    },
+  );
+
+  it("does not light Schools on /match", () => {
+    mockPathname = "/match";
+    const m = schoolsLink(renderToStaticMarkup(<Nav />));
+    expect(`${m![1]} ${m![2]}`).not.toContain('aria-current="page"');
   });
 });

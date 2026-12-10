@@ -290,8 +290,8 @@ export function CmdKCatalog() {
     const routes: CatalogItem[] = [
       {
         id: "route-browse",
-        title: "Compare schools workbench",
-        subtitle: "Filter admissions, SAT/ACT bands, retention, and net price side by side",
+        title: "Schools Discovery",
+        subtitle: "Order colleges by graduation, cost, major and campus, then compare a shortlist",
         callNumber: "§ /BROWSE",
         href: "/browse",
       },
@@ -348,6 +348,12 @@ export function CmdKCatalog() {
   function activateItem(item: CatalogItem) {
     closeDialog();
     setQuery("");
+    // Same path, current URL carries a query the router may not know about
+    // (e.g. a /browse?schools= briefing): router.push can be a no-op there.
+    if (item.href === window.location.pathname && window.location.search) {
+      window.location.assign(item.href);
+      return;
+    }
     router.push(item.href);
   }
 

@@ -5,19 +5,16 @@ import { describe, expect, it } from "vitest";
 const src = (rel: string) => readFileSync(join(process.cwd(), "src", rel), "utf8");
 
 describe("Wave 2 product copy", () => {
-  it("keeps Compare chrome free of browser/primary/queryable", () => {
-    const browse = src("app/browse/page.tsx");
-    expect(browse).toContain('title: "Compare schools"');
-    expect(browse).toMatch(/as\s+the school published it/);
+  it("keeps /browse Discovery chrome free of browser/primary/queryable and federal codes", () => {
+    // PRD 049 replaced the Compare hero with the Discovery studio; the Compare
+    // dossier lives on inside the Shortlist Briefing.
+    const browse = src("app/browse/page.tsx") + src("components/discovery/DiscoveryStudio.tsx");
+    expect(browse).toContain('title: "Schools Discovery"');
     expect(browse).toContain("side by side");
-    expect(browse).toContain('label="Reports"');
-    expect(browse).toMatch(/2024[–-]25 and newer/);
     expect(browse).not.toMatch(/Queryable/);
     expect(browse).not.toMatch(/PRIMARY ROWS/);
     expect(browse).not.toMatch(/§ BROWSER/);
-    // queryable_field_count is a corpus total over 2024+ cds_fields, never a per-report count or metric-definition count
-    expect(browse).not.toMatch(/per report/i);
-    expect(browse).not.toContain('label="Metrics"');
+    expect(browse).not.toMatch(/\b(LOCALE|STUFACR|C21BASIC|GRTYPE|SISCAT|RELAFFIL)\b/);
 
     const browser = src("components/SchoolBrowser.tsx");
     expect(browser).toContain("Building a list? Use Match.");

@@ -1,0 +1,394 @@
+{
+  "schema_version": 1,
+  "built_at": "2026-12-10T04:13:20Z",
+  "files": {
+    "core": {
+      "file": "schools-core.b0753aebf7ad.json",
+      "sha256": "b0753aebf7ad7d83fb7c3745fd121402d7d5e091da7665ea67702648e8cad839",
+      "bytes": 3643362,
+      "gzip_bytes": 580096
+    },
+    "extended": {
+      "file": "schools-extended.096ad6e6b65f.json",
+      "sha256": "096ad6e6b65f965d04c88252cbfdf3b52a284cb2ed5497b6a2848749500a09d6",
+      "bytes": 929199,
+      "gzip_bytes": 104008
+    }
+  },
+  "counts": {
+    "core": 1608,
+    "extended": 514
+  },
+  "graduation_window": {
+    "label": "2016–18 entering classes",
+    "entering_fall": [
+      2016,
+      2017,
+      2018
+    ],
+    "tables": [
+      "GR2022",
+      "GR2023",
+      "GR2024",
+      "GR2022_PELL_SSL",
+      "GR2023_PELL_SSL",
+      "GR2024_PELL_SSL"
+    ],
+    "min_report_n": 30,
+    "min_gap_n": 90
+  },
+  "shrinkage": {
+    "k": 15,
+    "group_median_rate": {
+      "black": 41.93,
+      "hispanic": 51.93,
+      "pell": 48.66,
+      "intl": 64.88,
+      "asian": 69.7
+    }
+  },
+  "percentiles": {
+    "reference": "core",
+    "reference_count": 1608,
+    "scale": "integer tenths, 0-1000 (mid-rank; extended schools placed on the core distribution)"
+  },
+  "selectivity": {
+    "cutoff_pct": 15.0,
+    "balanced_max_in_top": 5,
+    "top_n": 20
+  },
+  "concepts": [
+    {
+      "id": "accounting",
+      "label": "Accounting",
+      "cips": [
+        "52.0301"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "architecture",
+      "label": "Architecture",
+      "cips": [
+        "04.0201"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "biology",
+      "label": "Biology",
+      "cips": [
+        "26.0101"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "business",
+      "label": "Business administration",
+      "cips": [
+        "52.0101",
+        "52.0201"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "civil_engineering",
+      "label": "Civil engineering",
+      "cips": [
+        "14.0801"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "communications",
+      "label": "Communication and media studies",
+      "cips": [],
+      "prefixes": [
+        "09.01"
+      ]
+    },
+    {
+      "id": "computer_science",
+      "label": "Computer science",
+      "cips": [
+        "11.0101",
+        "11.0701"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "data_science",
+      "label": "Data science and analytics",
+      "cips": [],
+      "prefixes": [
+        "30.70"
+      ]
+    },
+    {
+      "id": "economics",
+      "label": "Economics",
+      "cips": [],
+      "prefixes": [
+        "45.06"
+      ]
+    },
+    {
+      "id": "education",
+      "label": "Education",
+      "cips": [],
+      "prefixes": [
+        "13."
+      ]
+    },
+    {
+      "id": "electrical_computer_engineering",
+      "label": "Electrical and computer engineering",
+      "cips": [
+        "14.0901",
+        "14.1001"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "environmental_science",
+      "label": "Environmental science and studies",
+      "cips": [],
+      "prefixes": [
+        "03.01"
+      ]
+    },
+    {
+      "id": "finance",
+      "label": "Finance",
+      "cips": [
+        "52.0801"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "mechanical_engineering",
+      "label": "Mechanical engineering",
+      "cips": [
+        "14.1901"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "neuroscience",
+      "label": "Neuroscience",
+      "cips": [
+        "26.1501",
+        "30.2401"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "nursing",
+      "label": "Nursing (BSN)",
+      "cips": [
+        "51.3801"
+      ],
+      "prefixes": [],
+      "caveat": "Bachelor's degrees awarded (NCES); confirm first-year direct entry. Some nursing counts include accelerated second-degree tracks."
+    },
+    {
+      "id": "performing_arts_film",
+      "label": "Performing arts and film",
+      "cips": [],
+      "prefixes": [
+        "50.05",
+        "50.06",
+        "50.09"
+      ]
+    },
+    {
+      "id": "political_science",
+      "label": "Political science",
+      "cips": [
+        "45.1001"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "psychology",
+      "label": "Psychology",
+      "cips": [
+        "42.0101"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "public_health",
+      "label": "Public health",
+      "cips": [
+        "51.2201",
+        "51.2207"
+      ],
+      "prefixes": []
+    },
+    {
+      "id": "sport_management",
+      "label": "Sport management, kinesiology and exercise science",
+      "cips": [],
+      "prefixes": [
+        "31.05"
+      ]
+    }
+  ],
+  "sources": {
+    "ipeds": [
+      {
+        "table": "ADM2024",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "ADM2024.csv",
+        "sha256": "be42a3b9bf1f2632fb61c216e32a645a43ae6070414a045e3188b945ad4ff69e"
+      },
+      {
+        "table": "C2024_A",
+        "release": "2023-24 Completions (NCES C2024_A, July 2023-June 2024 awards)",
+        "file": "C2024_A.zip",
+        "sha256": "03234cc27fe4e7eb835a66d4f37aaec11bdac8dfa278f971584e1b20d03e1159"
+      },
+      {
+        "table": "COST1_2024",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "COST1_2024.csv",
+        "sha256": "8879d4fa887d9156559b25af8a84316ec1de1bc99b3ceec5510e504eb5b7d7e0"
+      },
+      {
+        "table": "DRVEF2024",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "DRVEF2024.csv",
+        "sha256": "d5105a40bcdf75efad28e822e1605faf30be1ade3518c9fcdcfb55781035601d"
+      },
+      {
+        "table": "DRVGR2022",
+        "release": "2022-23 final (March 2026)",
+        "file": "DRVGR2022.csv",
+        "sha256": "ea3e5bb28adad98e80de21cdc0b71d1328ec72a40c7b5777d5fad6f5ebda335a"
+      },
+      {
+        "table": "DRVGR2023",
+        "release": "2023-24 final (March 2026)",
+        "file": "DRVGR2023.csv",
+        "sha256": "2f6be916b86f6b814d1b35f4d3439e19d5665dbfa9158c17732850d11244aade"
+      },
+      {
+        "table": "DRVGR2024",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "DRVGR2024.csv",
+        "sha256": "f4ed14b999d1fa2855a46467c6e420137c97a15a6ce39400323484f917364794"
+      },
+      {
+        "table": "EAP2024",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "EAP2024.csv",
+        "sha256": "406d8e45732de9631181ddcff935e8125aade845d39e070fb87e5445ed6a719e"
+      },
+      {
+        "table": "EF2024A",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "EF2024A.csv",
+        "sha256": "2f650a9d933019fa0c376c2b917a3596328026e10de10174aba0f0bd37781082"
+      },
+      {
+        "table": "EF2024D",
+        "release": "2024-25 NCES data-center CSV",
+        "file": "EF2024D.zip",
+        "sha256": "cfe8f5961b9e9f9915eccc5953d0d21bca60456e669d2f901e95d32ce0837c81"
+      },
+      {
+        "table": "FLAGS2022",
+        "release": "2022-23 final (March 2026)",
+        "file": "FLAGS2022.csv",
+        "sha256": "8e48acbec95195054fa342fe52caad08b12235c68c5a6ff4ecba5f81da10740a"
+      },
+      {
+        "table": "FLAGS2023",
+        "release": "2023-24 final (March 2026)",
+        "file": "FLAGS2023.csv",
+        "sha256": "f1c4de8e26f6719203b94dbcc60c397218250c50c471f19595125b697e544a9c"
+      },
+      {
+        "table": "FLAGS2024",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "FLAGS2024.csv",
+        "sha256": "443e0a327aad3774712f14f9bbd9ca07a245b39868359a9f49dfcbaf49f81ff2"
+      },
+      {
+        "table": "GR2022",
+        "release": "2022-23 final (March 2026)",
+        "file": "GR2022.csv",
+        "sha256": "d1f7d8e911911b9b6461fa0c6f4141dfc1e7191b368313f9c949a150e31ddf2d"
+      },
+      {
+        "table": "GR2022_PELL_SSL",
+        "release": "2022-23 final (March 2026)",
+        "file": "GR2022_PELL_SSL.csv",
+        "sha256": "fa9bd48b8a92f33d4911757e60ca619bc9b9969e898aee9a7f3da52957c5a97c"
+      },
+      {
+        "table": "GR2023",
+        "release": "2023-24 final (March 2026)",
+        "file": "GR2023.csv",
+        "sha256": "a81e4924ddacb256db87739cf51ba89aebb8e5cb2c20b11c2f466d800ed92dd0"
+      },
+      {
+        "table": "GR2023_PELL_SSL",
+        "release": "2023-24 final (March 2026)",
+        "file": "GR2023_PELL_SSL.csv",
+        "sha256": "b461eab630a93c5fc267efca5e9f35ec31e9bfccdd90b9957d7c4fecb64e325d"
+      },
+      {
+        "table": "GR2024",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "GR2024.csv",
+        "sha256": "c9506a383024cdb1c7867ee4527ab17e0b4d06ad8b7fb84287207e34d9395927"
+      },
+      {
+        "table": "GR2024_PELL_SSL",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "GR2024_PELL_SSL.csv",
+        "sha256": "17c8ce66bcce5271ca31dcaba1fbbe5016c13783fb44664956424523ef16fe8e"
+      },
+      {
+        "table": "HD2024",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "HD2024.csv",
+        "sha256": "950e42e5ef5ee1bf2510d835964bf73728736328b5f3e7ad225fc59ef7740cd7"
+      },
+      {
+        "table": "IC2024",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "IC2024.csv",
+        "sha256": "4a0278865054ee00ec1edfab2a337de4d3f69dae8a5b477e551fb11c300e29ab"
+      },
+      {
+        "table": "S2024_IS",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "S2024_IS.csv",
+        "sha256": "a6cc32b5726e73cca89129c56b9b76b4d9eb76f76814427d77c98fe44f5b94da"
+      },
+      {
+        "table": "SFA2324",
+        "release": "2024-25 provisional (March 2026)",
+        "file": "SFA2324.csv",
+        "sha256": "d37343e3ab3cb016dccc8b89691850a1a1ac5296489d4d0f7e2bf089eecee158"
+      },
+      {
+        "table": "scorecard-institution",
+        "release": "College Scorecard Most-Recent-Cohorts-Institution",
+        "file": "scorecard-institution.zip",
+        "sha256": "f56a181b000ca4914e924c16b6b81dcc656e25aeb2ac68ab7d271ac0f29ffd58"
+      }
+    ],
+    "cds_snapshot": {
+      "fetched_at_utc": "2026-12-09T23:52:53Z",
+      "file_sha256": "1b08e0891aee522d15c06687576d7ae47674791633955c9ea77ff9cee210dec1"
+    }
+  },
+  "license": {
+    "federal": "IPEDS and College Scorecard figures are U.S. federal data, not covered by Quadfile's license.",
+    "cds": "Common Data Set extracts from Quadfile (https://www.quadfile.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)."
+  }
+}

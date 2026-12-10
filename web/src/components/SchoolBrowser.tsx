@@ -211,18 +211,30 @@ function downloadCsv(rows: BrowserRow[]) {
 export function SchoolBrowser({
   brandColors,
   defaultHero,
+  schools: controlledSchools,
+  onSchoolsChange,
 }: {
   brandColors?: Record<string, string[]>;
   defaultHero?: ReactNode;
+  /**
+   * PRD 049: when set, the parent (the /browse Discovery studio) owns the
+   * selection. The browser then never reads or writes the URL itself and never
+   * runs the legacy all-schools search; removals go to onSchoolsChange.
+   */
+  schools?: string[];
+  onSchoolsChange?: (slugs: string[]) => void;
 }) {
-  const [urlHydrated, setUrlHydrated] = useState(false);
-  const [selectedSchools, setSelectedSchools] = useState<string[]>([]);
+  const controlled = controlledSchools !== undefined;
+  // Controlled: start from the parent's list so the first render is already
+  // the comparison, never a flash of the all-schools workbench.
+  const [urlHydrated, setUrlHydrated] = useState(controlled);
+  const [selectedSchools, setSelectedSchools] = useState<string[]>(() => controlledSchools ?? []);
   const [selectedRows, setSelectedRows] = useState<BrowserRow[]>([]);
   const [missingSchools, setMissingSchools] = useState<string[]>([]);
-  const [useUrlOrder, setUseUrlOrder] = useState(false);
+  const [useUrlOrder, setUseUrlOrder] = useState(controlled);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<FilterState>(controlled ? EMPTY_FILTERS : DEFAULT_FILTERS);
   const [sortIndex, setSortIndex] = useState(1);
   const [preset, setPreset] = useState<ColumnPreset>("overview");
   const [density, setDensity] = useState<RowDensity>("compact");
@@ -240,6 +252,7 @@ export function SchoolBrowser({
 
   // Hydrate `?schools=slug1,slug2,...` on mount without forcing dynamic SSR on /browse
   useEffect(() => {
+    if (controlled) return;
     const slugs = readSchoolsFromSearch(window.location.search);
     if (slugs.length > 0) {
       setSelectedSchools(slugs);
@@ -250,7 +263,20 @@ export function SchoolBrowser({
     setUrlHydrated(true);
   }, []);
 
+  // Controlled (PRD 049): follow the parent's list. Sort and refine settings
+  // are kept, as they are when a school is removed in the uncontrolled flow.
+  const controlledKey = controlledSchools ? controlledSchools.join(",") : null;
+  useEffect(() => {
+    if (controlledKey === null) return;
+    // Keep the same array when nothing changed, or the fetch effect would rerun.
+    setSelectedSchools((cur) => (cur.join(",") === controlledKey ? cur : controlledKey ? controlledKey.split(",") : []));
+  }, [controlledKey]);
+
   function syncSchoolsUrl(nextSlugs: string[]) {
+    if (controlled) {
+      onSchoolsChange?.(nextSlugs);
+      return;
+    }
     const nextUrl = new URL(window.location.href);
     if (nextSlugs.length > 0) {
       nextUrl.searchParams.set("schools", nextSlugs.join(","));
@@ -406,6 +432,7 @@ export function SchoolBrowser({
   }, [inspectedDocId]);
 
   useEffect(() => {
+    if (controlled) return;
     if (!urlHydrated || isSelectedMode) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
@@ -719,6 +746,8 @@ export function SchoolBrowser({
             onExport={handleExport}
             onRemoveSchool={removeSelectedSchool}
             onClearSelection={clearSelectedSchools}
+            titleAs={controlled ? "h2" : "h1"}
+            hideToolbar={controlled}
           />
 
           <div
@@ -948,7 +977,6 @@ export function SchoolBrowser({
                         onClick={() =>
                           trackEvent("browser_school_opened", {
                             surface: "table",
-                            school_id: row.school_id,
                             cds_year: row.canonical_year,
                           })
                         }
@@ -1167,7 +1195,6 @@ export function SchoolBrowser({
                         onClick={() =>
                           trackSourceOpened({
                             surface: "school_browser_table",
-                            schoolId: row.school_id,
                             cdsYear: row.canonical_year,
                             sourceFormat: row.source_format,
                             action: "open_archive",
@@ -1556,7 +1583,6 @@ function BrowserResultCard({
             onClick={() =>
               trackEvent("browser_school_opened", {
                 surface: "card",
-                school_id: row.school_id,
                 cds_year: row.canonical_year,
               })
             }
@@ -1606,7 +1632,6 @@ function BrowserResultCard({
           onClick={() =>
             trackSourceOpened({
               surface: "school_browser_card",
-              schoolId: row.school_id,
               cdsYear: row.canonical_year,
               sourceFormat: row.source_format,
               action: "open_archive",

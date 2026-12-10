@@ -64,6 +64,23 @@ export default async function SchoolsPage() {
           <Link href="/coverage">Coverage</Link>. Colleges without a published
           Common Data Set still have pages with federal data.
         </p>
+        {/* PRD 049: the A–Z directory stays crawlable; Discovery is one click away. */}
+        <p
+          data-testid="schools-discovery-callout"
+          style={{
+            margin: "18px 0 0",
+            maxWidth: 640,
+            padding: "10px 14px",
+            background: "var(--paper-2)",
+            borderRadius: 2,
+            fontSize: 14.5,
+            lineHeight: 1.5,
+            color: "var(--ink-2)",
+          }}
+        >
+          Looking to narrow schools by outcomes, major, cost, or campus feel?{" "}
+          <Link href="/browse">Open Schools Discovery →</Link>
+        </p>
         <p className="meta" style={{ marginTop: 16 }}>
           {schools.length} schools
         </p>

@@ -1,0 +1,187 @@
+"use client";
+
+import Link from "next/link";
+import { cardSummary } from "@/lib/discovery-ranker";
+import {
+  BADGE_LABEL,
+  cardBadges,
+  cdsStamps,
+  drawerContent,
+  sourceLabel,
+  twoOrMoreNote,
+  whySurfaced,
+} from "@/lib/discovery-ui";
+import type { ConceptInfo, DiscoveryFilters, DiscoveryWeights, RankedSchool } from "@/lib/discovery-types";
+
+// One Discovery result. Shows a position, never a score: the only numbers
+// behind the order are the per-priority percentiles in the drawer.
+export function ResultCard({
+  ranked,
+  weights,
+  filters,
+  concepts,
+  ordered,
+  referenceCount,
+  pinned,
+  pinDisabled,
+  onTogglePin,
+  onOpenSchool,
+}: {
+  ranked: RankedSchool;
+  weights: DiscoveryWeights;
+  filters: DiscoveryFilters;
+  concepts: readonly ConceptInfo[];
+  /** False when no priority is on and the list is A–Z. */
+  ordered: boolean;
+  referenceCount: number;
+  pinned: boolean;
+  pinDisabled: boolean;
+  onTogglePin: () => void;
+  onOpenSchool: () => void;
+}) {
+  const card = cardSummary(ranked);
+  const s = ranked.school;
+  const reasons = whySurfaced(s, weights, filters, concepts);
+  const stamps = cdsStamps(s);
+  const drawer = drawerContent(ranked, concepts, filters.majors);
+  const headingId = `dsc-card-${card.unitid}`;
+  const badges = cardBadges(card.badges, filters.missions);
+  // Shown once, as a footnote under the group lines; it is context, not a reason.
+  const groupsShown = weights.groups.length > 0 && (weights.outcomes !== "off" || weights.community !== "off");
+  const multiracial = groupsShown ? twoOrMoreNote(s, weights.groups) : null;
+
+  return (
+    <article className="dsc-card cd-card" aria-labelledby={headingId}>
+      <div className="dsc-card__top">
+        <div className="dsc-card__rank nums">
+          <span className="sr-only">Number </span>
+          {card.rank}
+        </div>
+        <div className="dsc-card__id">
+          <h3 id={headingId} className="dsc-card__name">
+            {card.slug ? (
+              <Link href={`/schools/${card.slug}`} onClick={onOpenSchool}>
+                {card.name}
+              </Link>
+            ) : (
+              card.name
+            )}
+          </h3>
+          <p className="dsc-card__place">
+            {card.city}, {card.state} · {card.control}
+            {s.universe === "extended" ? " · Specialty, online or small campus" : ""}
+          </p>
+          {badges.length ? (
+            <p className="dsc-card__badges">
+              {badges.map((b) => (
+                <span key={b} className="cd-chip">
+                  {BADGE_LABEL[b]}
+                </span>
+              ))}
+            </p>
+          ) : null}
+        </div>
+        <div className="dsc-card__admit">
+          <span className="meta">Admit rate</span>
+          <span className="dsc-card__admit-value nums">{card.admitRate ?? "—"}</span>
+          {card.admitSource ? <span className="dsc-card__src">{sourceLabel(card.admitSource)}</span> : null}
+        </div>
+        <button
+          type="button"
+          className="dsc-pin"
+          aria-pressed={pinned}
+          disabled={pinDisabled && !pinned}
+          onClick={onTogglePin}
+        >
+          {pinned ? <span aria-hidden="true">✓ </span> : null}Pin<span className="sr-only"> {card.name} to your shortlist</span>
+        </button>
+      </div>
+
+      {card.missingKeyData ? (
+        <p className="dsc-card__missing">
+          Missing data for some of your priorities, so this school sits below schools with complete data.
+        </p>
+      ) : null}
+
+      {ordered && reasons.length ? (
+        <div className="dsc-why">
+          <h4 className="meta">Why it surfaced</h4>
+          <dl className="dsc-why__list">
+            {reasons.map((r) => (
+              <div key={r.key} className="dsc-why__row">
+                <dt>{r.label}</dt>
+                <dd>
+                  <span className="nums">{r.value}</span>{" "}
+                  {r.notes.map((n) => (
+                    <span key={n} className="dsc-why__note">
+                      {n}
+                    </span>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {multiracial ? <p className="dsc-why__foot">{multiracial}</p> : null}
+        </div>
+      ) : null}
+
+      {stamps.length ? (
+        <ul className="dsc-stamps" aria-label="From the school's Common Data Set">
+          {stamps.map((st) => (
+            <li key={st.key} className="dsc-stamp">
+              {st.text}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <details className="dsc-drawer">
+        <summary>How your list is ordered</summary>
+        <div className="dsc-drawer__body">
+          {drawer.rows.length ? (
+            <table className="dsc-drawer__table">
+              <caption className="sr-only">Where {card.name} sits on each priority, among {referenceCount.toLocaleString("en-US")} four-year colleges</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Priority</th>
+                  <th scope="col">Weight</th>
+                  <th scope="col">Among four-year colleges</th>
+                </tr>
+              </thead>
+              <tbody>
+                {drawer.rows.map((row) => (
+                  <tr key={row.label}>
+                    <th scope="row">{row.label}</th>
+                    <td>{row.level}</td>
+                    <td className="nums">{row.percentile}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="dsc-hint">No priorities are on, so the list is in A–Z order.</p>
+          )}
+          <p className="dsc-drawer__line">
+            Overall 6-year graduation rate: <span className="nums">{drawer.overallGrad}</span>
+          </p>
+          {drawer.facultyShare.length ? (
+            <div className="dsc-drawer__faculty">
+              <span className="meta">Full-time faculty (context only, not used to order)</span>
+              <ul>
+                {drawer.facultyShare.map((f) => (
+                  <li key={f.label}>
+                    {f.label}: <span className="nums">{f.value}</span>
+                  </li>
+                ))}
+                {drawer.medical ? <li>{drawer.medical}</li> : null}
+              </ul>
+            </div>
+          ) : null}
+          <p className="dsc-hint">
+            Percentiles compare this school with {referenceCount.toLocaleString("en-US")} traditional four-year colleges on federal data only. <Link href="/methodology/discovery">How this works</Link>
+          </p>
+        </div>
+      </details>
+    </article>
+  );
+}

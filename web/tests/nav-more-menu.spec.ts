@@ -54,7 +54,8 @@ test.describe("Header More menu popover", () => {
     await trigger.click();
     await expect(panel).toBeVisible();
     await page.locator(".cd-nav-links a.nav-link", { hasText: "Schools" }).click();
-    await expect(page).toHaveURL(/\/schools$/);
+    // PRD 049: primary Schools opens the /browse Discovery studio.
+    await expect(page).toHaveURL(/\/browse$/);
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await expect(panel).toBeHidden();
 

@@ -195,13 +195,16 @@ test.describe("Data quality gate (matches the build)", () => {
   });
 });
 
-test("browser loads live rows and source links resolve", async ({ page, request }) => {
+test("browse discovery loads and the shortlist briefing source links resolve", async ({ page, request }) => {
+  // PRD 049: /browse opens Discovery; a ?schools= link opens the briefing,
+  // which still hosts the Compare dossier and its source links.
   await page.goto("/browse");
-  await expect(
-    page.getByRole("heading", { name: /Compare schools/i }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /Find colleges/i })).toBeVisible();
+  await expect(page.locator(".dsc-card").first()).toBeVisible();
+
+  await page.goto("/browse?schools=unc,umich,uva");
+  await expect(page.getByRole("heading", { level: 1, name: /Your shortlist/i })).toBeVisible();
   await expect(page.getByText("Couldn't load")).toHaveCount(0);
-  await expect(page.getByText(/Showing 1-/)).toBeVisible();
 
   const source = page.locator('[data-testid="browser-source-link"]:visible').first();
   await expect(source).toBeVisible();
