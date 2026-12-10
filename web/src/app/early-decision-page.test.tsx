@@ -47,7 +47,7 @@ import {
   earlyDecisionSitemapEntries,
   isEarlyDecisionSchool,
 } from "@/lib/early-decision-pilot";
-import { EARLY_ROUNDS_LAST_VERIFIED } from "@/lib/early-rounds";
+import { EARLY_ROUNDS_LAST_VERIFIED, getEarlyRoundSchool, type EarlyRoundSchool } from "@/lib/early-rounds";
 import { earlyDecisionSitemap, fetchEarlyDecisionPageServed } from "@/lib/acceptance-history-data";
 import { proxy } from "@/proxy";
 
@@ -126,6 +126,35 @@ async function html(element: Promise<React.ReactElement>) {
   return renderToStaticMarkup(resolved);
 }
 
+const PENDING_UNSCHEDULED_DEC_2026: Partial<EarlyRoundSchool["dec_2026"]> = {
+  status: "Pending",
+  scheduled_or_released: null,
+  released_date: null,
+  applications: null,
+  admitted: null,
+  calculated_rate: null,
+  published_rate: null,
+  footnote: null,
+  source_name: null,
+  source_type: null,
+  source_url: null,
+};
+
+async function withDec2026<T>(
+  schoolId: string,
+  patch: Partial<EarlyRoundSchool["dec_2026"]>,
+  run: () => Promise<T>,
+): Promise<T> {
+  const store = getEarlyRoundSchool(schoolId)!;
+  const saved = store.dec_2026;
+  store.dec_2026 = { ...saved, ...patch };
+  try {
+    return await run();
+  } finally {
+    store.dec_2026 = saved;
+  }
+}
+
 describe("early-round routes", () => {
   it("are static segments that win over the [year] route", () => {
     const dir = resolve(__dirname, "schools/[school_id]");
@@ -164,27 +193,31 @@ describe("early-round routes", () => {
   });
 
   it("serves a school with C21 history as indexable with a self canonical", async () => {
-    mocks.fetchSchoolDocuments.mockResolvedValue(
-      manifest("bowdoin", "Bowdoin College", ["2025-26", "2024-25", "2023-24"]),
-    );
-    const metadata = await generateMetadata(params("bowdoin"));
-    expect(metadata.title).toBe("Bowdoin College Early Decision Rate: 20.0% for Fall 2025");
-    expect(metadata.robots).toEqual({ index: true, follow: true });
-    expect(metadata.alternates).toEqual({ canonical: "/schools/bowdoin/early-decision" });
-    const markup = await html(EarlyDecisionPage(params("bowdoin")));
-    expect(markup).toContain("Class of 2031");
-    expect(markup).toContain(`Last verified: ${EARLY_ROUNDS_LAST_VERIFIED}`);
-    expect(markup).toContain("Non-ED rate");
-    expect(markup).toContain(`"dateModified":"${EARLY_ROUNDS_LAST_VERIFIED}"`);
+    await withDec2026("bowdoin", PENDING_UNSCHEDULED_DEC_2026, async () => {
+      mocks.fetchSchoolDocuments.mockResolvedValue(
+        manifest("bowdoin", "Bowdoin College", ["2025-26", "2024-25", "2023-24"]),
+      );
+      const metadata = await generateMetadata(params("bowdoin"));
+      expect(metadata.title).toBe("Bowdoin College Early Decision Rate: 20.0% for Fall 2025");
+      expect(metadata.robots).toEqual({ index: true, follow: true });
+      expect(metadata.alternates).toEqual({ canonical: "/schools/bowdoin/early-decision" });
+      const markup = await html(EarlyDecisionPage(params("bowdoin")));
+      expect(markup).toContain("Class of 2031");
+      expect(markup).toContain(`Last verified: ${EARLY_ROUNDS_LAST_VERIFIED}`);
+      expect(markup).toContain("Non-ED rate");
+      expect(markup).toContain(`"dateModified":"${EARLY_ROUNDS_LAST_VERIFIED}"`);
+    });
   });
 
   it("serves the December boxes when the school has no CDS data at all", async () => {
-    const markup = await html(EarlyDecisionPage(params("colby")));
-    expect(markup).toContain("Colby College");
-    expect(markup).toContain("every day through December 23");
-    expect(markup).toContain("issues/651");
-    const metadata = await generateMetadata(params("colby"));
-    expect(metadata.robots).toEqual({ index: true, follow: true });
+    await withDec2026("colby", PENDING_UNSCHEDULED_DEC_2026, async () => {
+      const markup = await html(EarlyDecisionPage(params("colby")));
+      expect(markup).toContain("Colby College");
+      expect(markup).toContain("every day through December 23");
+      expect(markup).toContain("issues/651");
+      const metadata = await generateMetadata(params("colby"));
+      expect(metadata.robots).toEqual({ index: true, follow: true });
+    });
   });
 
   it("explains a brand-new ED plan instead of blaming missing counts (Florida, Michigan)", async () => {
@@ -249,19 +282,21 @@ describe("early-round routes", () => {
     });
 
     it("leaves the old CDS rate out of a held-out school's title and description, but not its page", async () => {
-      mocks.earlyIndexRowFor.mockResolvedValue(dukeHoldout);
-      mocks.fetchSchoolDocuments.mockResolvedValue(manifest("duke", "Duke University", ["2024-25", "2023-24"]));
-      const metadata = await generateMetadata(params("duke"));
-      expect(metadata.title).toBe("Duke University Early Decision Acceptance Rate");
-      expect(metadata.description).toBe(
-        "Duke University Early Decision acceptance rate: Class of 2031 status, last December’s figures, and sources.",
-      );
-      expect(metadata.openGraph).toMatchObject({ title: metadata.title, description: metadata.description });
-      // The page body keeps the multi-year history beside the holdout line.
-      const markup = await html(EarlyDecisionPage(params("duke")));
-      expect(markup).toContain("for fall 2024");
-      expect(markup).toContain("Not on the Early Index yet");
-      expect(markup).toContain('"@type":"WebPage","name":"Duke University Early Decision Acceptance Rate"');
+      await withDec2026("duke", PENDING_UNSCHEDULED_DEC_2026, async () => {
+        mocks.earlyIndexRowFor.mockResolvedValue(dukeHoldout);
+        mocks.fetchSchoolDocuments.mockResolvedValue(manifest("duke", "Duke University", ["2024-25", "2023-24"]));
+        const metadata = await generateMetadata(params("duke"));
+        expect(metadata.title).toBe("Duke University Early Decision Acceptance Rate");
+        expect(metadata.description).toBe(
+          "Duke University Early Decision acceptance rate: Class of 2031 status, last December’s figures, and sources.",
+        );
+        expect(metadata.openGraph).toMatchObject({ title: metadata.title, description: metadata.description });
+        // The page body keeps the multi-year history beside the holdout line.
+        const markup = await html(EarlyDecisionPage(params("duke")));
+        expect(markup).toContain("for fall 2024");
+        expect(markup).toContain("Not on the Early Index yet");
+        expect(markup).toContain('"@type":"WebPage","name":"Duke University Early Decision Acceptance Rate"');
+      });
     });
 
     it("titles a held-out school's released Class of 2031 figure", async () => {
@@ -297,20 +332,21 @@ describe("early-round routes", () => {
     });
 
     it("holds the title plain from the audit record alone, with no Index read", async () => {
-      const { getEarlyRoundSchool } = await import("@/lib/early-rounds");
-      const store = getEarlyRoundSchool("middlebury-college")!;
-      const saved = store.index_audit;
-      store.index_audit = { ...saved, holdout_reason: "Admit counts are being checked against the original file." };
-      try {
-        mocks.earlyIndexRowFor.mockResolvedValue(null);
-        mocks.fetchSchoolDocuments.mockResolvedValue(
-          manifest("middlebury-college", "Middlebury College", ["2025-26", "2024-25", "2023-24"]),
-        );
-        const metadata = await generateMetadata(params("middlebury-college"));
-        expect(metadata.title).toBe("Middlebury College Early Decision Acceptance Rate");
-      } finally {
-        store.index_audit = saved;
-      }
+      await withDec2026("middlebury-college", PENDING_UNSCHEDULED_DEC_2026, async () => {
+        const store = getEarlyRoundSchool("middlebury-college")!;
+        const saved = store.index_audit;
+        store.index_audit = { ...saved, holdout_reason: "Admit counts are being checked against the original file." };
+        try {
+          mocks.earlyIndexRowFor.mockResolvedValue(null);
+          mocks.fetchSchoolDocuments.mockResolvedValue(
+            manifest("middlebury-college", "Middlebury College", ["2025-26", "2024-25", "2023-24"]),
+          );
+          const metadata = await generateMetadata(params("middlebury-college"));
+          expect(metadata.title).toBe("Middlebury College Early Decision Acceptance Rate");
+        } finally {
+          store.index_audit = saved;
+        }
+      });
     });
 
     it("keeps the CDS rate in a ranked school's title and description (Dartmouth, Cornell, Penn, Middlebury)", async () => {
@@ -320,20 +356,24 @@ describe("early-round routes", () => {
         ["upenn", "University of Pennsylvania"],
         ["middlebury-college", "Middlebury College"],
       ] as const) {
-        mocks.earlyIndexRowFor.mockResolvedValue(ranked(id));
-        mocks.fetchSchoolDocuments.mockResolvedValue(manifest(id, name, ["2025-26", "2024-25", "2023-24"]));
-        const metadata = await generateMetadata(params(id));
-        // A long official name falls back to the short one to fit; the rate stays.
-        expect(String(metadata.title), id).toMatch(/ Early Decision Rate: 20\.0% for Fall 2025$/);
-        expect(String(metadata.description), id).toMatch(/ admitted 20\.0% of early-decision applicants for fall 2025\./);
+        await withDec2026(id, PENDING_UNSCHEDULED_DEC_2026, async () => {
+          mocks.earlyIndexRowFor.mockResolvedValue(ranked(id));
+          mocks.fetchSchoolDocuments.mockResolvedValue(manifest(id, name, ["2025-26", "2024-25", "2023-24"]));
+          const metadata = await generateMetadata(params(id));
+          // A long official name falls back to the short one to fit; the rate stays.
+          expect(String(metadata.title), id).toMatch(/ Early Decision Rate: 20\.0% for Fall 2025$/);
+          expect(String(metadata.description), id).toMatch(/ admitted 20\.0% of early-decision applicants for fall 2025\./);
+        });
       }
     });
 
     it("keeps the CDS rate when the Index read throws", async () => {
-      mocks.earlyIndexRowFor.mockRejectedValue(new Error("statement timeout"));
-      mocks.fetchSchoolDocuments.mockResolvedValue(manifest("dartmouth", "Dartmouth College", ["2025-26", "2024-25"]));
-      const metadata = await generateMetadata(params("dartmouth"));
-      expect(metadata.title).toBe("Dartmouth College Early Decision Rate: 20.0% for Fall 2025");
+      await withDec2026("dartmouth", PENDING_UNSCHEDULED_DEC_2026, async () => {
+        mocks.earlyIndexRowFor.mockRejectedValue(new Error("statement timeout"));
+        mocks.fetchSchoolDocuments.mockResolvedValue(manifest("dartmouth", "Dartmouth College", ["2025-26", "2024-25"]));
+        const metadata = await generateMetadata(params("dartmouth"));
+        expect(metadata.title).toBe("Dartmouth College Early Decision Rate: 20.0% for Fall 2025");
+      });
     });
   });
 
@@ -391,8 +431,10 @@ describe("early-round routes", () => {
   });
 
   it("tells Northeastern readers its round notified after December last year", async () => {
-    const markup = await html(EarlyDecisionPage(params("northeastern")));
-    expect(markup).toContain("notified by Jan 1, 2026");
+    await withDec2026("northeastern", PENDING_UNSCHEDULED_DEC_2026, async () => {
+      const markup = await html(EarlyDecisionPage(params("northeastern")));
+      expect(markup).toContain("notified by Jan 1, 2026");
+    });
   });
 
   it("promises daily checks only for schools the watcher follows", async () => {

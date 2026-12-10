@@ -35,7 +35,7 @@ vi.mock("next/navigation", () => ({
 
 import EarlyActionPage, { generateMetadata } from "./schools/[school_id]/early-action/page";
 import EarlyDecisionPage, { generateMetadata as generateEdMetadata } from "./schools/[school_id]/early-decision/page";
-import { allBindingEdSchools, allEarlyActionOnlySchools } from "@/lib/early-rounds";
+import { allBindingEdSchools, allEarlyActionOnlySchools, getEarlyRoundSchool } from "@/lib/early-rounds";
 import { TITLE_MAX, DESCRIPTION_MAX } from "@/lib/acceptance-rate-copy";
 
 const EARLY_DECISION = /early[\s-]+decision/i;
@@ -139,8 +139,33 @@ describe("EA, REA and SCEA-only pages never say early decision", () => {
   });
 
   it("names REA and SCEA in full where the plan is restrictive", async () => {
-    expect(String((await generateMetadata(params("harvard"))).title)).toContain("Restrictive Early Action (REA)");
-    expect(String((await generateMetadata(params("yale"))).title)).toContain("Single-Choice Early Action (SCEA)");
+    const saved = (["harvard", "yale"] as const).map((id) => {
+      const school = getEarlyRoundSchool(id)!;
+      const dec = school.dec_2026;
+      school.dec_2026 = {
+        ...dec,
+        status: "Pending",
+        scheduled_or_released: null,
+        released_date: null,
+        applications: null,
+        admitted: null,
+        calculated_rate: null,
+        published_rate: null,
+        footnote: null,
+        source_name: null,
+        source_type: null,
+        source_url: null,
+      };
+      return { school, dec };
+    });
+    try {
+      expect(String((await generateMetadata(params("harvard"))).title)).toContain("Restrictive Early Action (REA)");
+      expect(String((await generateMetadata(params("yale"))).title)).toContain("Single-Choice Early Action (SCEA)");
+    } finally {
+      for (const { school, dec } of saved) {
+        school.dec_2026 = dec;
+      }
+    }
   });
 });
 

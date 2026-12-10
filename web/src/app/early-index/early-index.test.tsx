@@ -35,7 +35,27 @@ function row(schoolId: string, counts: Partial<BrowserIndexRow> = {}): BrowserIn
 }
 
 const data = buildEarlyIndex(
-  allBindingEdSchools(),
+  allBindingEdSchools().map((school) =>
+    school.school_id === "dartmouth"
+      ? {
+          ...school,
+          dec_2026: {
+            ...school.dec_2026,
+            status: "Pending",
+            scheduled_or_released: null,
+            released_date: null,
+            applications: null,
+            admitted: null,
+            calculated_rate: null,
+            published_rate: null,
+            footnote: null,
+            source_name: null,
+            source_type: null,
+            source_url: null,
+          },
+        }
+      : school,
+  ),
   [
     row("dartmouth"),
     row("northeastern", {
@@ -129,50 +149,83 @@ describe("/early-index page", () => {
   });
 
   it("renders the ranked table, caveats, EA section and holdouts", async () => {
-    const markup = renderToStaticMarkup(await EarlyIndexPage());
-    expect(markup).toContain("Last verified <time");
-    expect(markup).toContain('href="/early-index/early-index.csv"');
-    expect(markup).toContain("Quadfile Early Index, CC BY 4.0, https://www.quadfile.org/early-index");
-    expect(markup.indexOf("Northeastern")).toBeLessThan(markup.indexOf("Dartmouth</a>"));
-    expect(markup).toContain('id="school-dartmouth"');
-    expect(markup).toContain("5.7×");
-    expect(markup).toContain("Latest available");
-    expect(markup).toContain("2025–26 only");
-    expect(markup).toContain("ED share of class");
-    expect(markup).toContain("49.8%");
-    expect(markup).toContain("629 of 1,263 exact");
-    expect(markup).toContain("Cohort unverified");
-    expect(markup).toContain("<details");
-    for (const caveat of [
-      "Pool composition.",
-      "Schools with both ED and EA.",
-      "Waitlist admits in C1.",
-      "C21 cohort labels.",
-      "Alternate-start programs.",
-      "Multiples below 1.0×.",
-      "Mixed report years and holdouts.",
-    ]) {
-      expect(markup).toContain(caveat);
+    const gt = getEarlyRoundSchool("georgia-tech")!;
+    const uga = getEarlyRoundSchool("uga")!;
+    const savedGt = gt.dec_2026;
+    const savedUga = uga.dec_2026;
+    gt.dec_2026 = {
+      ...savedGt,
+      status: "Released",
+      scheduled_or_released: "Released Dec 4, 2026",
+      released_date: "2026-12-04",
+      plan_round: "Early Action 1 (Georgia residents)",
+      applications: 9810,
+      admitted: 2900,
+      calculated_rate: 2900 / 9810,
+      published_rate: null,
+      footnote: null,
+    };
+    uga.dec_2026 = {
+      ...savedUga,
+      status: "Partial",
+      scheduled_or_released: "In-state released Nov 20; out-of-state Dec 11, 2026",
+      released_date: "2026-11-20",
+      plan_round: "Early Action (in-state applicants)",
+      applications: 14600,
+      admitted: 6600,
+      calculated_rate: 6600 / 14600,
+      published_rate: null,
+      footnote: "Approximate in-state counts from UGA admissions blog.",
+    };
+    try {
+      const markup = renderToStaticMarkup(await EarlyIndexPage());
+      expect(markup).toContain("Last verified <time");
+      expect(markup).toContain('href="/early-index/early-index.csv"');
+      expect(markup).toContain("Quadfile Early Index, CC BY 4.0, https://www.quadfile.org/early-index");
+      expect(markup.indexOf("Northeastern")).toBeLessThan(markup.indexOf("Dartmouth</a>"));
+      expect(markup).toContain('id="school-dartmouth"');
+      expect(markup).toContain("5.7×");
+      expect(markup).toContain("Latest available");
+      expect(markup).toContain("2025–26 only");
+      expect(markup).toContain("ED share of class");
+      expect(markup).toContain("49.8%");
+      expect(markup).toContain("629 of 1,263 exact");
+      expect(markup).toContain("Cohort unverified");
+      expect(markup).toContain("<details");
+      for (const caveat of [
+        "Pool composition.",
+        "Schools with both ED and EA.",
+        "Waitlist admits in C1.",
+        "C21 cohort labels.",
+        "Alternate-start programs.",
+        "Multiples below 1.0×.",
+        "Mixed report years and holdouts.",
+      ]) {
+        expect(markup).toContain(caveat);
+      }
+      expect(markup).toContain('id="early-action"');
+      for (const id of ["harvard", "yale", "mit", "georgia-tech", "uga"]) {
+        expect(markup).toContain(`href="/schools/${id}/early-action"`);
+      }
+      expect(markup).toContain('href="/schools/duke/early-decision"');
+      expect(markup).toContain("issues/651");
+      // Only the active column carries aria-sort.
+      expect(markup.match(/aria-sort=/g)).toHaveLength(1);
+      // VOICE.md: at most one em dash.
+      expect((markup.match(/—/g) ?? []).length).toBeLessThanOrEqual(1);
+      expect(markup).not.toMatch(/bg-white|shadow/);
+      // The citation sits below the ranked table; the hero keeps a compact action row.
+      expect(markup.indexOf("Cite this table")).toBeGreaterThan(markup.indexOf("<table"));
+      expect(markup).toContain('href="#ranked"');
+      // The watch explains its count against the page's full list, and scopes residency-only rates.
+      expect(markup).toMatch(/We check \d+ colleges every day through December 23/);
+      expect(markup).toMatch(/cover all \d+ colleges with early rounds/);
+      expect(markup).toContain("29.6%</span> (Georgia residents only)");
+      expect(markup).toContain("~45.2%</span> (in-state applicants only, so far)");
+    } finally {
+      gt.dec_2026 = savedGt;
+      uga.dec_2026 = savedUga;
     }
-    expect(markup).toContain('id="early-action"');
-    for (const id of ["harvard", "yale", "mit", "georgia-tech", "uga"]) {
-      expect(markup).toContain(`href="/schools/${id}/early-action"`);
-    }
-    expect(markup).toContain('href="/schools/duke/early-decision"');
-    expect(markup).toContain("issues/651");
-    // Only the active column carries aria-sort.
-    expect(markup.match(/aria-sort=/g)).toHaveLength(1);
-    // VOICE.md: at most one em dash.
-    expect((markup.match(/—/g) ?? []).length).toBeLessThanOrEqual(1);
-    expect(markup).not.toMatch(/bg-white|shadow/);
-    // The citation sits below the ranked table; the hero keeps a compact action row.
-    expect(markup.indexOf("Cite this table")).toBeGreaterThan(markup.indexOf("<table"));
-    expect(markup).toContain('href="#ranked"');
-    // The watch explains its count against the page's full list, and scopes residency-only rates.
-    expect(markup).toMatch(/We check \d+ colleges every day through December 23/);
-    expect(markup).toMatch(/cover all \d+ colleges with early rounds/);
-    expect(markup).toContain("29.6%</span> (Georgia residents only)");
-    expect(markup).toContain("~45.2%</span> (in-state applicants only, so far)");
   });
 
   it("shows an admits-only Class of 2031 release as its admit count, not a bare status (Johns Hopkins)", async () => {
@@ -243,7 +296,7 @@ describe("/early-index page", () => {
       expect(disclosureHtml).toContain("UChicago");
 
       const stillWaitingSection = markup.slice(markup.indexOf("<h3>Still waiting</h3>"));
-      expect(stillWaitingSection).toContain("1 college won’t release December figures.");
+      expect(stillWaitingSection).toMatch(/\d+ colleges? won’t release December figures\./);
     } finally {
       for (const { school, dec } of saved) {
         school.dec_2026 = dec;

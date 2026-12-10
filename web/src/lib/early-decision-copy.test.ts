@@ -107,6 +107,24 @@ function record(id: string, patch: Partial<EarlyRoundSchool> = {}): EarlyRoundSc
 }
 
 describe("PRD 042 early-round copy", () => {
+  const pending = (base: EarlyRoundSchool, scheduled: string | null = null): EarlyRoundSchool => ({
+    ...base,
+    dec_2026: {
+      ...base.dec_2026,
+      status: "Pending",
+      scheduled_or_released: scheduled,
+      released_date: null,
+      applications: null,
+      admitted: null,
+      calculated_rate: null,
+      published_rate: null,
+      footnote: null,
+      source_name: null,
+      source_type: null,
+      source_url: null,
+    },
+  });
+
   const released = (base: EarlyRoundSchool): EarlyRoundSchool => ({
     ...base,
     dec_2026: {
@@ -205,8 +223,7 @@ describe("PRD 042 early-round copy", () => {
   it("titles a held-out binding-ED school plainly: the page passes no CDS history (Duke, NYU, Holy Cross)", () => {
     // EarlyRoundPage's metadata passes null history for a school held out of the Early Index.
     for (const [id, name] of [["duke", "Duke"], ["nyu", "NYU"], ["college-of-the-holy-cross", "Holy Cross"]] as const) {
-      const school = record(id);
-      expect(school.dec_2026.status, id).not.toBe("Released");
+      const school = pending(record(id));
       const title = earlyRoundTitle(name, school, null);
       const description = earlyRoundDescription(name, school, null);
       expect(title, id).toBe(`${name} Early Decision Acceptance Rate`);
@@ -225,7 +242,7 @@ describe("PRD 042 early-round copy", () => {
 
   it("titles a ranked binding-ED school with its CDS rate (Dartmouth, Cornell, Penn, Middlebury)", () => {
     for (const [id, name] of [["dartmouth", "Dartmouth"], ["cornell", "Cornell"], ["upenn", "Penn"], ["middlebury-college", "Middlebury"]] as const) {
-      const school = record(id);
+      const school = pending(record(id));
       expect(earlyRoundTitle(name, school, history), id).toBe(`${name} Early Decision Rate: 14.9% for Fall 2025`);
       expect(earlyRoundDescription(name, school, history), id).toMatch(
         new RegExp(`^${name} admitted 14\\.9% of early-decision applicants for fall 2025\\.`),
@@ -234,7 +251,7 @@ describe("PRD 042 early-round copy", () => {
   });
 
   it("keeps the CDS figure first while the school is still pending", () => {
-    const school = record("dartmouth");
+    const school = pending(record("dartmouth"));
     expect(earlyRoundTitle("Dartmouth", school, history)).toMatch(/for Fall 2025$/);
     const lead = earlyRoundLead("Dartmouth", school, history);
     expect(lead[0]).toMatch(/fall 2025/);
@@ -244,13 +261,28 @@ describe("PRD 042 early-round copy", () => {
 
   it("adds last December's figure when the newest CDS year is two years old (Duke)", () => {
     const old = buildAcceptanceHistory([year("2024-25", 13000, 950, 2005, 270, NOTE), year("2023-24", 12000, 1000, 1009, 267, NOTE)]);
-    const lead = earlyRoundLead("Duke University", record("duke"), old).join(" ");
+    const lead = earlyRoundLead("Duke University", pending(record("duke")), old).join(" ");
     expect(lead).toMatch(/fall 2024/);
     expect(lead).toContain("Last December, for the Class of 2030, it admitted 731 of 6,159 early applicants (11.9%).");
   });
 
   it("labels Georgia Tech's Georgia-residents-only pool everywhere its rate appears", () => {
-    const gt = record("georgia-tech");
+    const base = record("georgia-tech");
+    const gt: EarlyRoundSchool = {
+      ...base,
+      dec_2026: {
+        ...base.dec_2026,
+        status: "Released",
+        scheduled_or_released: "Released Dec 4, 2026",
+        released_date: "2026-12-04",
+        plan_round: "Early Action 1 (Georgia residents)",
+        applications: 9810,
+        admitted: 2900,
+        calculated_rate: 2900 / 9810,
+        published_rate: null,
+        footnote: null,
+      },
+    };
     expect(dec2026Sentence("Georgia Tech", gt)).toBe(
       "For the Class of 2031, Georgia Tech admitted 2,900 of 9,810 early applicants (29.6%), counting Georgia residents only (Early Action 1).",
     );
@@ -262,7 +294,22 @@ describe("PRD 042 early-round copy", () => {
   });
 
   it("states UGA's in-state partial release as approximate and scoped, and keeps it out of the title", () => {
-    const uga = record("uga");
+    const base = record("uga");
+    const uga: EarlyRoundSchool = {
+      ...base,
+      dec_2026: {
+        ...base.dec_2026,
+        status: "Partial",
+        scheduled_or_released: "In-state released Nov 20; out-of-state Dec 11, 2026",
+        released_date: "2026-11-20",
+        plan_round: "Early Action (in-state applicants)",
+        applications: 14600,
+        admitted: 6600,
+        calculated_rate: 6600 / 14600,
+        published_rate: null,
+        footnote: "Approximate in-state counts from UGA admissions blog.",
+      },
+    };
     expect(dec2026Sentence("UGA", uga)).toBe(
       "So far for the Class of 2031, UGA has admitted about 6,600 of 14,600 early applicants (roughly 45.2%), counting in-state applicants only (Early Action).",
     );
@@ -294,7 +341,7 @@ describe("PRD 042 early-round copy", () => {
       "University of Florida began binding Early Decision with applicants for fall 2027. Its Common Data Set reports so far cover earlier classes, so they count overall first-year admissions but no early decision applicants yet.",
     );
     // The New plan box carries the plan change, so the lede doesn't repeat it.
-    const lead = earlyRoundLead("University of Florida", record("uf"), null).join(" ");
+    const lead = earlyRoundLead("University of Florida", pending(record("uf"), "By Dec 11, 2026 (scheduled)"), null).join(" ");
     expect(lead).toBe("Class of 2031 early results are expected by Dec 11, 2026.");
   });
 });
