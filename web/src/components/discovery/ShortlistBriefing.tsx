@@ -365,6 +365,8 @@ export function ShortlistBriefing({
   onRemove,
   onMove = () => {},
   onChecklistChange = () => {},
+  banner = null,
+  onClearDevice,
 }: {
   entries: readonly BriefingEntry[];
   /** Slugs for the Common Data Set comparison, in shortlist order (#1 is the anchor). */
@@ -384,6 +386,10 @@ export function ShortlistBriefing({
   /** Reorder: the studio updates the pins, the URL, the comparison anchor, the CSV and the prompt. */
   onMove?: (key: string, action: MoveAction) => void;
   onChecklistChange?: (next: ChecklistItem[]) => void;
+  /** The shared-list banner, shown directly above the toolbar. */
+  banner?: ReactNode;
+  /** Your own list only: "Clear shortlist on this device" in the footer. */
+  onClearDevice?: () => void;
 }) {
   const [announce, setAnnounce] = useState<{ text: string; error: boolean }>({ text: "", error: false });
   const [studioOpen, setStudioOpen] = useState(false);
@@ -532,6 +538,7 @@ export function ShortlistBriefing({
         </p>
       </header>
 
+      {banner}
       <div className="dsc-actions" role="group" aria-label="Shortlist actions">
         <button
           type="button"
@@ -683,6 +690,14 @@ export function ShortlistBriefing({
           ) : null}
           <SchoolBrowser brandColors={brandColors} schools={[...slugs]} onSchoolsChange={onSchoolsChange} />
         </section>
+      ) : null}
+      {onClearDevice ? (
+        <p className="dsc-hint dsc-cleardevice">
+          Your shortlist (just the school names) is saved in this browser; Quadfile never receives it.{" "}
+          <button type="button" className="dsc-linkbtn" onClick={onClearDevice}>
+            Clear shortlist on this device
+          </button>
+        </p>
       ) : null}
     </div>
   );

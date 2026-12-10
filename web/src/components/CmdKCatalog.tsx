@@ -7,6 +7,7 @@ import type { InstitutionSearchResult } from "@/lib/types";
 import { withGlyph, type GlyphInks } from "@/lib/derive-inks";
 import { isCanonicalCdsYear } from "@/lib/format";
 import { SchoolGlyph } from "./SchoolGlyph";
+import { trackEvent } from "@/lib/analytics";
 
 import {
   CDS_CATALOG_SECTIONS,
@@ -91,6 +92,7 @@ export function CmdKCatalog() {
           closeDialog();
         } else {
           openDialog();
+          trackEvent("cmdk_opened", { method: "keyboard" });
         }
       }
     }
@@ -372,22 +374,7 @@ export function CmdKCatalog() {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={openDialog}
-        className="cd-chip cd-cmdk-trigger"
-        aria-keyshortcuts="Meta+K Control+K"
-        data-testid="cmdk-trigger"
-        style={{ cursor: "pointer" }}
-      >
-        {/* Name is "Open the INDEX command palette" so it contains the visible
-            label (WCAG 2.5.3); on phones INDEX is hidden and drops out. */}
-        <span aria-hidden="true">⌘K</span>
-        <span className="sr-only">Open the </span>
-        <span className="cd-cmdk-trigger__label">INDEX</span>
-        <span className="sr-only"> command palette</span>
-      </button>
-
+      {/* No header button: the catalog opens with ⌘K / Ctrl+K from any page. */}
       <dialog
         ref={dialogRef}
         {...({ closedby: "any" } as Record<string, unknown>)}

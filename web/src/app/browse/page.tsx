@@ -19,13 +19,17 @@ export const revalidate = 3600;
 
 const DATA_BASE = "/data/discovery/v1";
 
-// /browse is prerendered, so a `?schools=` link would paint the Discovery hero
+// /browse is prerendered, so a briefing link would paint the Discovery hero
 // until hydration. This runs before first paint: it hides the studio and shows
 // a one-line placeholder until DiscoveryStudio picks the briefing and removes
 // the style (it removes it on every mount, so the placeholder can't stick). It
-// goes in <head>, where React tolerates injected nodes. An empty `?schools=`
-// is not a shortlist, so it never hides the studio.
-const DEEP_LINK_SCRIPT = `if(/[?&]schools=[^&]/.test(location.search)){var s=document.createElement("style");s.id="dsc-deeplink-style";s.textContent=".dsc-studio{display:none}.dsc-deeplink-msg{display:block}";document.head.appendChild(s)}`;
+// goes in <head>, where React tolerates injected nodes. A briefing link is a
+// non-empty `?schools=`, or `?view=shortlist` when this browser has a saved
+// shortlist (with none saved, that view falls back to Discovery, so the hero
+// stays). The storage check is a cheap pre-test; DiscoveryStudio validates.
+// The key is SHORTLIST_STORAGE_KEY (a test pins it); inlined because this
+// server page must not import the client hook's module.
+const DEEP_LINK_SCRIPT = `(function(){var q=location.search,h=/[?&]schools=[^&]/.test(q);if(!h&&/[?&]view=shortlist(&|$)/.test(q)){try{var d=JSON.parse(localStorage.getItem("quadfile.shortlist.v1")||"null");h=!!(d&&d.keys&&d.keys.length)}catch(e){}}if(h){var s=document.createElement("style");s.id="dsc-deeplink-style";s.textContent=".dsc-studio{display:none}.dsc-deeplink-msg{display:block}";document.head.appendChild(s)}})()`;
 
 export default async function BrowsePage() {
   const manifest = manifestJson as unknown as DiscoveryManifest;

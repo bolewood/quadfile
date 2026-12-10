@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   fetchSchoolYearFacts: vi.fn(),
   fetchExtract: vi.fn(),
   fetchSchoolBrandColors: vi.fn(),
+  fetchSchoolFederalFacts: vi.fn(),
   permanentRedirect: vi.fn(),
   notFound: vi.fn(),
 }));
@@ -20,6 +21,7 @@ vi.mock("@/lib/queries", () => ({
   fetchSchoolYearFacts: mocks.fetchSchoolYearFacts,
   fetchExtract: mocks.fetchExtract,
   fetchSchoolBrandColors: mocks.fetchSchoolBrandColors,
+  fetchSchoolFederalFacts: mocks.fetchSchoolFederalFacts,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -76,6 +78,7 @@ beforeEach(() => {
   mocks.fetchSchoolDocuments.mockResolvedValue([]);
   mocks.fetchSchoolYearFacts.mockResolvedValue([]);
   mocks.fetchSchoolBrandColors.mockResolvedValue(null);
+  mocks.fetchSchoolFederalFacts.mockResolvedValue([]);
   mocks.fetchExtract.mockImplementation(async (documentId: string) =>
     extractFor(10000, documentId.endsWith("2025-26") ? 500 : 800),
   );

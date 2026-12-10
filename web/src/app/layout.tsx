@@ -5,6 +5,7 @@ import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import "./globals.css";
 import { SITE_NAME, SITE_ORIGIN } from "@/lib/site";
+import { SHORTLIST_PREPAINT_SCRIPT } from "@/lib/shortlist-storage";
 
 // Self-hosted (see ./fonts/README.md): next/font/google fetched these from
 // Google on every build, and a failed fetch failed the whole Vercel build.
@@ -64,7 +65,12 @@ export default function RootLayout({
 }>) {
   const fontVars = `${newsreader.variable} ${geist.variable} ${jetbrains.variable}`;
   return (
-    <html lang="en" className={`h-full antialiased ${fontVars}`}>
+    // suppressHydrationWarning: the pre-paint script may add data-shortlist to
+    // <html> before React hydrates (it covers this element's attributes only).
+    <html lang="en" className={`h-full antialiased ${fontVars}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: SHORTLIST_PREPAINT_SCRIPT }} />
+      </head>
       <body className="cd-theme min-h-full flex flex-col">
         <Nav />
         <main className="flex-1">{children}</main>

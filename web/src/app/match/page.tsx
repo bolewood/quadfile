@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { MatchListBuilder } from "@/components/MatchListBuilder";
 import { fetchMatchBuilderSchools, fetchBrandColorIndex } from "@/lib/queries";
 import { SITE_NAME } from "@/lib/site";
+// Imported, not read with fs (the same file /browse reads): only the count is used.
+import discoveryManifest from "../../../public/data/discovery/v1/manifest.json";
 
 // Hourly ISR. Do not read searchParams here — that opts /match out of
 // static generation and re-runs the school query on every share-link hit.
@@ -50,7 +52,7 @@ export default async function MatchPage() {
         </p>
       </header>
 
-      <MatchListBuilder schools={schools} brandColors={brandColors} />
+      <MatchListBuilder schools={schools} brandColors={brandColors} browseCount={discoveryManifest.counts.core} />
     </div>
   );
 }

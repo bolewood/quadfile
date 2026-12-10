@@ -37,7 +37,7 @@ import { earlyRoundNavLabel, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPath } from "@/lib/gpa-pilot";
 import { readC1Totals, type C1HeadlineTotals } from "@/lib/c1-headline-totals";
 import { academicYearStart } from "@/lib/acceptance-history";
-import { storageUrl, formatBadgeLabel, sourceDownloadLabel } from "@/lib/format";
+import { isCanonicalCdsYear, storageUrl, formatBadgeLabel, sourceDownloadLabel } from "@/lib/format";
 import { KeyStats } from "@/components/KeyStats";
 import { FieldsView } from "@/components/FieldsView";
 import { MarkdownView } from "@/components/MarkdownView";
@@ -54,6 +54,7 @@ import { yearArchiveLead } from "@/lib/archive-lead";
 import { schemaFallbackNoteFromArtifact } from "@/lib/schema-fallback";
 import { SchoolGlyph } from "@/components/SchoolGlyph";
 import { ShareButton } from "@/components/ShareButton";
+import { ShortlistPinControl } from "@/components/ShortlistPinControl";
 import { externalLinkRel } from "@/lib/client-info";
 import { SITE_NAME, SITE_ORIGIN } from "@/lib/site";
 
@@ -172,6 +173,17 @@ export default async function SchoolYearPage({ params }: {
   });
   const ipeds = ipedsAdmissions(school.federalFacts, ipedsId);
   const administrativeUnit = ipeds.administrativeUnit;
+  // The shortlist pins the school, not this year: only for a college someone
+  // applies to (no administrative unit, not a sub-institutional filing), and a
+  // past year's page says briefings use the latest figures.
+  const pinnable = !administrativeUnit && docs.some((d) => d.sub_institutional == null);
+  const latestYear =
+    school.docs
+      .filter((d) => d.sub_institutional == null)
+      .map((d) => d.canonical_year)
+      .filter((y): y is string => typeof y === "string" && isCanonicalCdsYear(y))
+      .sort()
+      .at(-1) ?? year;
   const gate = { pilot: isAcceptancePilotSchool(school_id), ipeds };
   const yearLead = yearArchiveLead({
     schoolId: school_id,
@@ -291,6 +303,14 @@ export default async function SchoolYearPage({ params }: {
             text={`Source-linked admissions, enrollment, aid, and CDS documents from ${SITE_NAME}.`}
             path={`/schools/${school_id}/${year}`}
           />
+          {pinnable ? (
+            <ShortlistPinControl
+              schoolKey={school_id}
+              schoolName={schoolName}
+              surface="school_year"
+              historicalYear={year !== latestYear ? year : null}
+            />
+          ) : null}
         </div>
       </header>
       <ArchiveLead lead={yearLead} showHeading={false} />

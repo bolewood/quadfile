@@ -182,7 +182,8 @@ describe("/browse Discovery studio (server render), results", () => {
 
   it("has a single polite live summary, a privacy note, and no lowest-acceptance default", () => {
     expect(html.match(/class="dsc-summary nums" aria-live="polite"/g)).toHaveLength(1);
-    expect(html).toContain("Your choices stay in this tab.");
+    expect(html).toContain("Your priorities, groups and notes stay in this tab.");
+    expect(html).toContain("Quadfile never receives it, and you can clear it anytime.");
     expect(html).not.toMatch(/Lowest acceptance/i);
     expect(html).not.toMatch(/\b(LOCALE|STUFACR|C21BASIC|GRTYPE|SISCAT)\b/);
   });
@@ -459,7 +460,15 @@ describe("Discovery privacy contract (source scan)", () => {
     for (const [file, src] of sources) {
       expect(src, file).not.toMatch(/trackEvent\(|trackSchoolSearchSelected|trackSourceOpened|@vercel\/analytics/);
       for (const m of src.matchAll(/trackDiscovery\(\s*"([a-z_]+)"\s*,\s*([^)]*\))/g)) {
-        expect(["discovery_priority_changed", "discovery_pin_action", "discovery_copy_prompt", "discovery_csv_download", "discovery_school_opened"]).toContain(m[1]);
+        expect([
+          "discovery_priority_changed",
+          "discovery_copy_prompt",
+          "discovery_csv_download",
+          "discovery_school_opened",
+          "shortlist_pin",
+          "shortlist_open",
+          "shortlist_shared_view",
+        ]).toContain(m[1]);
         expect(m[2], `${file}: ${m[0]}`).not.toMatch(/slug|unitid|school_id|preset|group|major|name/i);
       }
     }
@@ -468,8 +477,20 @@ describe("Discovery privacy contract (source scan)", () => {
   it("never logs a starter id and never writes anything but school slugs to the URL", () => {
     const all = sources.map(([, s]) => s).join("\n");
     expect(all).not.toMatch(/discovery_starter/);
-    for (const m of all.matchAll(/history\.(?:push|replace)State\([^)]*\)/g)) {
-      expect(m[0]).toMatch(/^history\.(push|replace)State\(null, "", (briefingPath\(\w+\)|"\/browse"\))$/);
+    // A shared view's link (briefingPath), plain /browse, or the saved-list
+    // view (?view=shortlist, via the constant or shortlistHref).
+    for (const m of all.matchAll(/history\.(?:push|replace)State\([^)]*\)[^;]*;/g)) {
+      expect(m[0]).toMatch(
+        /^history\.(push|replace)State\(null, "", (briefingPath\(\w+\)|"\/browse"|SHORTLIST_VIEW_PATH|shortlistHref\(\w+\)|toView \? SHORTLIST_VIEW_PATH : "\/browse")\);$/,
+      );
+    }
+  });
+
+  it("writes only school keys to browser storage, never priorities, groups or notes", () => {
+    const all = sources.map(([, s]) => s).join("\n");
+    expect(all).not.toMatch(/localStorage|sessionStorage/);
+    for (const m of all.matchAll(/(?:writeShortlist|replaceShortlistKeys|mergeShortlistKeys)\(([^)]*)\)/g)) {
+      expect(m[1], m[0]).not.toMatch(/notes|weights|settings|groups|checklist/);
     }
   });
 

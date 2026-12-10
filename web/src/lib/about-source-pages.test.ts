@@ -31,13 +31,13 @@ describe("Wave 1 product copy", () => {
   const src = (rel: string) =>
     readFileSync(join(process.cwd(), "src", rel), "utf8");
 
-  it("keeps API in the header and demotes GitHub off the hero", () => {
+  it("keeps API in the header's More menu and demotes GitHub off the hero", () => {
     const nav = src("components/Nav.tsx");
     // Primary and secondary links live in lib/nav-links.ts (PRD 040 gates the
-    // Coverage item; PRD 049 points Schools at /browse and retires Compare).
+    // Coverage item). Primary is Browse (/browse) and Match; API sits in More.
     const links = nav + src("lib/nav-links.ts");
     expect(links).toMatch(/href: "\/api", label: "API"/);
-    expect(links).toMatch(/href: "\/browse", label: "Schools"/);
+    expect(links).toMatch(/href: "\/browse", label: "Browse"/);
     expect(links).not.toMatch(/label: "Compare"/);
     expect(links).not.toMatch(/label: "Browser"/);
     expect(links).not.toMatch(/pipeline-observation/);

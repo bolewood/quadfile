@@ -176,6 +176,13 @@
 .cd-nav-links {
   display: flex; gap: 24px; font-size: 14px; align-items: center;
 }
+/* "Shortlist (N)": shown only while <html data-shortlist> is set, which a
+   pre-paint script does for a returning visitor, so the header keeps one
+   shape from the first frame. The count box is sized for "(25)" so filling
+   it in after hydration moves nothing. */
+.cd-nav-shortlist { display: none; }
+html[data-shortlist] .cd-nav-shortlist { display: inline; }
+.cd-nav-shortlist__n { display: inline-block; min-inline-size: 1.9em; }
 .cd-nav-more {
   display: block;
   position: relative;
@@ -490,6 +497,69 @@
   content: "·";
   margin-right: 8px;
   color: var(--ink-4);
+}
+
+/* "+ Add to shortlist" on school pages. Fixed widths and an always-present
+   second line, so the saved state that arrives after hydration (Shortlisted,
+   "Your shortlist (N)") never changes the header's size. */
+.cd-shortlist-pin {
+  inline-size: 15rem;
+  max-inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  text-align: right;
+}
+.cd-shortlist-pin__btn {
+  inline-size: 11.5rem;
+  justify-content: center;
+  padding: 8px 14px;
+  white-space: nowrap;
+}
+.cd-shortlist-pin__btn[aria-pressed="true"] {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: var(--paper);
+  font-weight: 600;
+}
+.cd-shortlist-pin__btn[aria-pressed="true"]:hover {
+  background: var(--forest-ink);
+  border-color: var(--forest-ink);
+}
+.cd-shortlist-pin__btn[aria-disabled="true"],
+.cd-shortlist-pin__btn[aria-disabled="true"]:hover {
+  background: transparent;
+  border-color: var(--rule);
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+.cd-shortlist-pin__line {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.cd-shortlist-pin__note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+/* Acceptance-rate page: one compact row under the lead. */
+.cd-shortlist-pin--row {
+  inline-size: auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 16px;
+  text-align: left;
+}
+.cd-shortlist-pin--row .cd-shortlist-pin__note { flex-basis: 100%; }
+@media (max-width: 640px) {
+  .cd-shortlist-pin { align-items: flex-start; text-align: left; }
 }
 
 /* PRD 028 — crawlable archive lead. Typesetting, not a marketing card. */
@@ -2512,6 +2582,39 @@
   justify-content: flex-start;
   gap: 7px;
 }
+/* "+ Shortlist" on a /match row: the same outline → forest fill as /browse.
+   Fixed width so the label swap never moves the chips beside it. */
+.match-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-inline-size: 7.75rem;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.match-pin:hover { border-color: var(--forest); color: var(--forest-ink); }
+.match-pin[aria-pressed="true"] { background: var(--forest); border-color: var(--forest); color: var(--paper); font-weight: 600; }
+.match-pin[aria-pressed="true"]:hover { background: var(--forest-ink); border-color: var(--forest-ink); color: var(--paper); }
+.match-shortlist-link {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+}
+.match-shortlist-link a { color: var(--forest-ink); }
+.match-browse-note {
+  margin: 12px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
 .match-source-link {
   display: inline-flex;
   align-items: center;
@@ -3157,6 +3260,23 @@
   background: transparent;
   color: color-mix(in srgb, var(--paper) 60%, var(--ink-a));
   border-color: color-mix(in srgb, var(--paper) 35%, var(--ink-a));
+}
+/* Shortlisted on the inked header: a paper fill (forest on a forest header
+   would vanish). */
+.school-record .cd-school-header .cd-shortlist-pin__btn[aria-pressed="true"],
+.school-record .cd-school-header .cd-shortlist-pin__btn[aria-pressed="true"]:hover {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--ink-a);
+}
+.school-record .cd-school-header .cd-shortlist-pin__btn[aria-disabled="true"],
+.school-record .cd-school-header .cd-shortlist-pin__btn[aria-disabled="true"]:hover {
+  background: transparent;
+  color: color-mix(in srgb, var(--paper) 60%, var(--ink-a));
+  border-color: color-mix(in srgb, var(--paper) 35%, var(--ink-a));
+}
+.school-record .cd-school-header .cd-shortlist-pin__note {
+  color: color-mix(in srgb, var(--paper) 88%, var(--ink-a));
 }
 .school-record .cd-school-header h2,
 .school-record .cd-school-header .cd-archive-lead__heading,
@@ -4097,20 +4217,8 @@ a.cd-ribbon__source:hover {
   flex-wrap: wrap;
 }
 
-/* Cmd+K Catalog Index Call Desk (<dialog closedby="any">) */
-.cd-cmdk-trigger {
-  font-size: 10.5px;
-  padding: 3px 8px;
-}
-.cd-cmdk-trigger:hover {
-  border-color: var(--forest);
-  color: var(--forest-ink);
-}
-@media (max-width: 640px) {
-  .cd-cmdk-trigger__label {
-    display: none;
-  }
-}
+/* Cmd+K Catalog Index Call Desk (<dialog closedby="any">). No header
+   trigger: it opens from the global ⌘K / Ctrl+K shortcut. */
 .cd-cmdk-dialog {
   padding: 0;
   border: 0;

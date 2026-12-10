@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
-import { fetchCanonicalSchoolId, fetchSchoolBrandColors } from "@/lib/queries";
+import { fetchCanonicalSchoolId, fetchSchoolBrandColors, fetchSchoolFederalFacts } from "@/lib/queries";
+import { ipedsAdmissions } from "@/lib/c1-hub-gate";
+import { ShortlistPinControl } from "@/components/ShortlistPinControl";
 import { fetchAcceptanceHistory } from "@/lib/acceptance-history-data";
 import {
   acceptancePageDecision,
@@ -72,13 +74,16 @@ export default async function AcceptanceRatePage({ params }: { params: Promise<P
   if (canonicalSchoolId && canonicalSchoolId !== school_id) {
     permanentRedirect(acceptanceRatePath(canonicalSchoolId));
   }
-  const [page, brandColors] = await Promise.all([
+  const [page, brandColors, federalFacts] = await Promise.all([
     loadServedPage(school_id),
     isAcceptancePilotSchool(school_id) ? fetchSchoolBrandColors(school_id) : null,
+    isAcceptancePilotSchool(school_id) ? fetchSchoolFederalFacts(school_id) : null,
   ]);
   if (!page) notFound();
 
   const { schoolName, history, gpa, documents, decision } = page;
+  const ipedsId = documents.find((doc) => doc.ipeds_id)?.ipeds_id ?? null;
+  const pinnable = !ipedsAdmissions(federalFacts ?? [], ipedsId).administrativeUnit;
   const rows = acceptanceTableRows(history, documents);
   const reportYears = new Set(
     documents.filter((doc) => doc.sub_institutional == null).map((doc) => doc.canonical_year ?? ""),
@@ -142,6 +147,9 @@ export default async function AcceptanceRatePage({ params }: { params: Promise<P
             {lead ? <p>{lead}</p> : null}
             {decision.kind === "serve-degraded" ? <p>{degradedNote()}</p> : null}
           </div>
+          {pinnable ? (
+            <ShortlistPinControl schoolKey={school_id} schoolName={schoolName} surface="acceptance_rate" layout="row" />
+          ) : null}
         </div>
       </header>
 

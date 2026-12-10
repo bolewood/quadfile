@@ -464,6 +464,22 @@
 .dsc-tray__title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 20px; }
 .dsc-tray__nudge { margin: 0; font-size: 13.5px; color: var(--ink-2); }
 .dsc-tray__list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dsc-tray__clear { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-3); }
+.dsc-tray__clear .dsc-linkbtn,
+.dsc-cleardevice .dsc-linkbtn { color: var(--ink-2); }
+.dsc-cleardevice { margin-top: 28px; }
+
+/* Shared-list banner: a quiet ruled note above the briefing toolbar. */
+.dsc-shared {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--ochre);
+  background: var(--paper-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.dsc-shared__text { margin: 0; color: var(--ink); }
+.dsc-shared__actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 4px; color: var(--ink-3); }
 
 /* Quick add (beside the results heading) */
 .dsc-quickadd { margin: 0; }
@@ -782,6 +798,8 @@
   scroll-margin-top: 16px;
 }
 .dsc-ai[hidden] { display: none; }
+/* The heading takes focus when the studio opens: a ring for keyboard focus only. */
+.dsc-ai > h2:focus:not(:focus-visible) { outline: none; }
 .dsc-ai__lede { max-width: 760px; font-size: 14px; }
 .dsc-ai__step { margin-top: 18px; }
 .dsc-ai__legend { display: flex; align-items: flex-start; gap: 8px; padding: 0; margin-bottom: 8px; font-family: var(--serif); font-size: 18px; color: var(--ink); }
@@ -997,6 +1015,8 @@
      Compare dossier rows and their source links. Only controls are hidden. */
   .dsc-back,
   .dsc-actions,
+  .dsc-shared,
+  .dsc-cleardevice,
   .dsc-sharenote,
   .dsc-notes,
   .dsc-remove,

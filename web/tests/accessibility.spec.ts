@@ -27,14 +27,16 @@ test("reconstructed CDS tables have no automated WCAG violations", async ({ page
 });
 
 test.describe("whole pages have no automated WCAG violations", () => {
-  // Desktop only: the palette trigger shows its INDEX label above 640px,
-  // which is where a name/label mismatch would surface.
   test.skip(({ isMobile }) => isMobile, "desktop viewport scan");
   test.use({ viewport: { width: 1280, height: 900 } });
 
   test("home page", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByTestId("cmdk-trigger")).toBeVisible();
+    // The ⌘K catalog has no header button; its shortcut still opens it.
+    await expect(page.getByTestId("cmdk-trigger")).toHaveCount(0);
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+    await page.keyboard.press("Control+k");
+    await expect(page.getByTestId("cmdk-dialog")).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 

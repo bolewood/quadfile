@@ -8,10 +8,27 @@ import { HeaderSchoolSearch } from "./HeaderSchoolSearch";
 import { CmdKCatalog } from "./CmdKCatalog";
 import { HeaderLockup } from "./Lockup";
 import { dataQualityLaunched } from "@/lib/data-quality";
+import { trackEvent } from "@/lib/analytics";
 import { PRIMARY_NAV_LINKS, isActive, secondaryNavLinks } from "@/lib/nav-links";
+import { trackShortlistOpen } from "@/lib/shortlist-analytics";
+import { SHORTLIST_HTML_ATTR, getShortlistSnapshot, shortlistHref } from "@/lib/shortlist-storage";
+import { useShortlist } from "@/lib/use-shortlist";
+
+/** Click counts per nav link; the href is the only property. */
+const navClicked = (href: string) => trackEvent("nav_link_clicked", { href });
 
 export function Nav() {
   const pathname = usePathname();
+  // Empty on the server and during hydration, so the link appears only after
+  // hydration for a returning family; it never shows for a first visit.
+  const shortlistCount = useShortlist().length;
+  // Keep <html data-shortlist> in step with the saved list after hydration
+  // (the layout's pre-paint script sets it for the first frame).
+  // Reads the live store, not the rendered count: the hydration render still
+  // holds the server's empty list and must not drop the attribute.
+  useEffect(() => {
+    document.documentElement.toggleAttribute(SHORTLIST_HTML_ATTR, getShortlistSnapshot().length > 0);
+  }, [shortlistCount]);
   const secondaryLinks = secondaryNavLinks(dataQualityLaunched());
   const secondaryActive = secondaryLinks.some((l) => isActive(pathname, l.href, l.alsoActiveOn));
 
@@ -129,6 +146,7 @@ export function Nav() {
         </Link>
         <HeaderSchoolSearch />
         <div className="cd-nav-links">
+          {/* No header button: the catalog keeps its global ⌘K / Ctrl+K shortcut. */}
           <CmdKCatalog />
           {PRIMARY_NAV_LINKS.map((l) => {
             const active = isActive(pathname, l.href, l.alsoActiveOn);
@@ -146,11 +164,30 @@ export function Nav() {
                     : "1px solid transparent",
                 }}
                 className="nav-link"
+                onClick={() => navClicked(l.href)}
               >
                 {l.label}
               </Link>
             );
           })}
+          {/* Always rendered, shown by CSS only while <html data-shortlist> is
+              set (before first paint by the layout's script, then by the
+              effect above), so the header never changes shape on hydration. */}
+          <Link
+            href={shortlistHref(shortlistCount)}
+            className="nav-link cd-nav-shortlist"
+            data-testid="nav-shortlist"
+            style={{
+              textDecoration: "none",
+              color: "var(--ink-3)",
+              paddingBottom: 2,
+              borderBottom: "1px solid transparent",
+            }}
+            onClick={() => trackShortlistOpen("nav", shortlistCount)}
+          >
+            Shortlist{" "}
+            <span className="nums cd-nav-shortlist__n">{shortlistCount > 0 ? `(${shortlistCount})` : ""}</span>
+          </Link>
           <div
             ref={moreRef}
             className="cd-nav-more"
@@ -182,7 +219,10 @@ export function Nav() {
                     <Link
                       href={l.href}
                       aria-current={active ? "page" : undefined}
-                      onClick={closeMore}
+                      onClick={() => {
+                        navClicked(l.href);
+                        closeMore();
+                      }}
                     >
                       {l.label}
                     </Link>
@@ -194,7 +234,10 @@ export function Nav() {
                   href={REPO_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={closeMore}
+                  onClick={() => {
+                    navClicked(REPO_URL);
+                    closeMore();
+                  }}
                 >
                   GitHub ↗
                 </a>

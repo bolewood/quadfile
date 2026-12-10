@@ -45,9 +45,14 @@ function caveatLabel(caveat: Caveat): string {
 export function SchoolListItem({
   school,
   brandColors,
+  pinned = false,
+  onTogglePin,
 }: {
   school: RankedMatchSchool;
   brandColors?: string[] | null;
+  /** On the browser-local shortlist (which stores the slug only, never scores or fit labels). */
+  pinned?: boolean;
+  onTogglePin?: () => void;
 }) {
   const caveats = school.result.caveats
     .filter((caveat) =>
@@ -107,6 +112,26 @@ export function SchoolListItem({
       </div>
 
       <div className="match-school-row__actions">
+        {onTogglePin ? (
+          <button
+            type="button"
+            className="match-pin"
+            aria-pressed={pinned}
+            data-testid="match-pin"
+            onClick={onTogglePin}
+          >
+            {pinned ? (
+              <>
+                <span aria-hidden="true">✓</span> Shortlisted
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true">+</span> Shortlist
+              </>
+            )}
+            <span className="sr-only">: {school.schoolName}</span>
+          </button>
+        ) : null}
         <span className="cd-chip">{school.control.replace(/_/g, " ")}</span>
         {caveats.map((caveat) => (
           <span key={caveat} className="cd-chip cd-chip--ochre">

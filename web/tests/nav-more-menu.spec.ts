@@ -28,6 +28,10 @@ test.describe("Header More menu popover", () => {
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("link", { name: "Early Index" })).toBeVisible();
+    // API moved into More (first item); the header has no ⌘K INDEX button.
+    await expect(panel.getByRole("link", { name: "API", exact: true })).toBeVisible();
+    await expect(page.locator(".cd-nav-links a.nav-link", { hasText: /^API$/ })).toHaveCount(0);
+    await expect(page.getByTestId("cmdk-trigger")).toHaveCount(0);
 
     const [triggerBox, panelBox, vp] = await Promise.all([
       trigger.boundingBox(),
@@ -50,11 +54,11 @@ test.describe("Header More menu popover", () => {
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await expect(panel).toBeHidden();
 
-    // Re-open More and click primary Schools link -> navigates cleanly without getting stuck
+    // Re-open More and click primary Browse link -> navigates cleanly without getting stuck
     await trigger.click();
     await expect(panel).toBeVisible();
-    await page.locator(".cd-nav-links a.nav-link", { hasText: "Schools" }).click();
-    // PRD 049: primary Schools opens the /browse Discovery studio.
+    await page.locator(".cd-nav-links a.nav-link", { hasText: "Browse" }).click();
+    // Primary Browse opens the /browse Discovery studio.
     await expect(page).toHaveURL(/\/browse$/);
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await expect(panel).toBeHidden();

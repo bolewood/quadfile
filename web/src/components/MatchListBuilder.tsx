@@ -27,6 +27,9 @@ import { countsFromGroups, formatMatchSummary } from "@/lib/match-share";
 import { ShareButton } from "./ShareButton";
 import { SchoolListItem } from "./SchoolListItem";
 import { SITE_NAME } from "@/lib/site";
+import { trackShortlistOpen, trackShortlistPin } from "@/lib/shortlist-analytics";
+import { shortlistHref, toggleShortlistKey } from "@/lib/shortlist-storage";
+import { useShortlist } from "@/lib/use-shortlist";
 
 const SHARE_NOTICE = "Anyone with this link can open this Match profile.";
 const STORAGE_KEY = "cdfyi.matchProfile.v1";
@@ -76,13 +79,32 @@ export function MatchListBuilder({
   schools,
   initialCode,
   brandColors,
+  browseCount,
 }: {
   schools: MatchBuilderSchool[];
   initialCode?: string;
   brandColors?: Record<string, string[]>;
+  /** How many four-year colleges /browse orders (from its dataset manifest). */
+  browseCount?: number;
 }) {
   const [profile, setProfile] = useState<MatchProfile | null>(null);
   const [filters, setFilters] = useState<MatchFilters>(DEFAULT_MATCH_FILTERS);
+  // The shared browser-local shortlist: school slugs only. Scores, GPA and fit
+  // labels stay in this page's own profile key and never go into it.
+  const shortlist = useShortlist();
+  const [pinNotice, setPinNotice] = useState("");
+
+  function togglePin(schoolId: string, schoolName: string) {
+    const res = toggleShortlistKey(schoolId);
+    trackShortlistPin("match", res.action, res.keys.length);
+    setPinNotice(
+      res.action === "pin"
+        ? `Added ${schoolName}. ${res.keys.length} on your shortlist.`
+        : res.action === "unpin"
+          ? `Removed ${schoolName} from your shortlist.`
+          : "Your shortlist is full at 25 schools.",
+    );
+  }
 
   useEffect(() => {
     const shareCode = resolveMatchShareCode(initialCode, window.location.search);
@@ -198,6 +220,13 @@ export function MatchListBuilder({
             Rank schools
           </button>
         </form>
+        <p className="match-browse-note">
+          Looking by major, cost or campus life?{" "}
+          <Link href="/browse">
+            Explore all{browseCount ? <> <span className="nums">{browseCount.toLocaleString("en-US")}</span></> : null} four-year
+            colleges in Browse →
+          </Link>
+        </p>
 
         <form className="match-filter-form rule" onChange={onFilterChange}>
           <div className="meta">Filters</div>
@@ -319,6 +348,19 @@ export function MatchListBuilder({
             {hasScoreInput ? `${ranked.length} schools` : "Enter SAT or ACT"}
           </div>
         </div>
+        {shortlist.length > 0 ? (
+          <p className="match-shortlist-link mono" data-testid="match-shortlist-link">
+            <Link href={shortlistHref(shortlist.length)} onClick={() => trackShortlistOpen("match", shortlist.length)}>
+              Your shortlist (<span className="nums">{shortlist.length}</span>) →{" "}
+              {shortlist.length === 1
+                ? "Open Browse to add more schools"
+                : "Compare cost, outcomes and campus life side by side"}
+            </Link>
+          </p>
+        ) : null}
+        <p className="sr-only" role="status" aria-live="polite">
+          {pinNotice}
+        </p>
         <p className="match-scope-note">
           Schools are grouped using campus-wide admit rates and test-score ranges for enrolled first-years from each school's Common Data Set. Individual programs or colleges within a university may be more selective.{" "}
           <Link href="/methodology/positioning">How academic fit works</Link>
@@ -375,6 +417,8 @@ export function MatchListBuilder({
                         key={school.documentId}
                         school={school}
                         brandColors={brandColors?.[school.schoolId]}
+                        pinned={shortlist.includes(school.schoolId)}
+                        onTogglePin={() => togglePin(school.schoolId, school.schoolName)}
                       />
                     ))}
                   </div>

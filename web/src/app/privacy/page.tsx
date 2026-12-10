@@ -69,6 +69,18 @@ export default function PrivacyPage() {
           <li>No sale of personal data to schools, lenders, advertisers, or data brokers.</li>
         </ul>
 
+        <h2 id="saved-in-your-browser" style={{ fontFamily: "var(--serif)", fontWeight: 500, fontSize: 26, letterSpacing: "-0.01em", color: "var(--ink)", marginTop: 40 }}>
+          Saved in your browser
+        </h2>
+        <p>
+          A few tools remember your input in this browser’s local storage so it is there on your next visit: the scores
+          you enter in Match, the scores you enter on a school page’s positioning card, and your shortlist, which holds
+          school names only (no priorities, groups, notes or scores). None of it is sent to Quadfile. To clear the
+          shortlist, use <em>Clear shortlist on this device</em> in Browse; it also expires after 180 days without a
+          change. To clear positioning scores, use the card’s <em>Clear</em> button. To clear Match scores, or all of it at
+          once, delete this site’s data in your browser settings.
+        </p>
+
         <h2 id="feedback" className="serif mt-10 text-2xl">Private feedback</h2>
         <p>The feedback form collects your message and the optional fields you choose to submit. Email is optional unless you ask to discuss being featured. We use reply details only for that conversation, never for a mailing list or marketing.</p>
         <p>Messages are sent through Formspree to the maintainer and are not sold or included in public college-data exports. Only a separately approved final write-up and credit may be published; interest in being featured is not permission to publish.</p>
