@@ -125,12 +125,19 @@ export function isHeadlessReaderNoise(event: SentryEventLike): boolean {
 }
 
 const FILTERED = "[Filtered]";
-const SENSITIVE_QUERY_RE = new RegExp(`(^|[?&;])(${[...SENSITIVE_PARAMS].join("|")})=[^&#\\s"'<>]*`, "gi");
+// Values and fragments stop at ")" so a URL inside a parenthesized stack
+// frame keeps its closing parenthesis.
+const SENSITIVE_QUERY_RE = new RegExp(`(^|[?&;])(${[...SENSITIVE_PARAMS].join("|")})=[^&#\\s"'<>)]*`, "gi");
 
-// A fragment on something URL-shaped: an absolute URL, or a path that starts
-// the string or follows whitespace, a quote, "(" or "=". "Error #5" is left
-// alone. No lookbehind: Safari before 16.4 cannot parse one.
-const URL_FRAGMENT_RE = /(https?:\/\/[^\s#"'<>]*|(?:^|[\s"'(=])\/[^\s#"'<>]*)#[^\s"'<>]+/g;
+// A fragment on something URL-shaped:
+// - an absolute URL;
+// - a path that starts the string or follows whitespace, a quote, "(" or "=";
+// - a hash-only URL that starts the string or follows a quote or "="
+//   (`#groups=black`, `a[href="#groups=black"]`).
+// "Error #5" (after a space) and CSS selectors such as `div#app` (after a
+// letter) are left alone. No lookbehind: Safari before 16.4 cannot parse one.
+const URL_FRAGMENT_RE =
+  /(https?:\/\/[^\s#"'<>()]*|(?:^|[\s"'(=])\/[^\s#"'<>()]*|(?:^|["'=]))#[^\s"'<>)]+/g;
 
 /**
  * Replace the values of sensitive query params (`code` share codes, `q`
@@ -183,7 +190,21 @@ function scrubQueryContainer(value: unknown): unknown {
 /** Remove share codes and search text from URLs on an error or transaction event. */
 export function scrubSentryEvent<E>(event: E): E {
   const e = event as Record<string, any>;
-  for (const key of ["request", "breadcrumbs", "transaction", "spans", "contexts", "extra", "tags"]) {
+  // message / exception / logentry / culprit carry thrown error text and
+  // stack frames, which can quote window.location.href.
+  for (const key of [
+    "request",
+    "breadcrumbs",
+    "transaction",
+    "spans",
+    "contexts",
+    "extra",
+    "tags",
+    "message",
+    "exception",
+    "logentry",
+    "culprit",
+  ]) {
     if (e[key] !== undefined) e[key] = scrubDeep(e[key]);
   }
   if (e.request && e.request.query_string !== undefined) {

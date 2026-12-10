@@ -309,6 +309,45 @@ describe("hard filters", () => {
     ];
     expect(rankSchools(s, filters({ admitBand: { min: 50, max: null } }), DEFAULT_WEIGHTS, "unconstrained").map((r) => r.school.unitid)).toEqual([1, 2]);
     expect(rankSchools(s, filters({ admitBand: { min: 25, max: 75 } }), DEFAULT_WEIGHTS, "unconstrained").map((r) => r.school.unitid)).toEqual([1]);
+    // A cleared band is no filter: the school without a published rate stays.
+    expect(rankSchools(s, filters({ admitBand: { min: null, max: null } }), DEFAULT_WEIGHTS, "unconstrained").map((r) => r.school.unitid)).toEqual([1, 2, 3]);
+  });
+
+  it("requires a published CDS international aid average", () => {
+    const merit = (intl: number | null) => ({ admissions: null, campus: null, merit: { year: "2025-26", pct: 10, avg: 5000, basis: "first_year_ft" as const, intl_aid_avg: intl } });
+    const s = [makeSchool(1, { cds: merit(42000) }), makeSchool(2, { cds: merit(null) }), makeSchool(3)];
+    expect(rankSchools(s, filters({ requireCdsIntlAid: true }), DEFAULT_WEIGHTS, "unconstrained").map((r) => r.school.unitid)).toEqual([1]);
+  });
+
+  it("small classes need 50.0% or more of classes under 20 (49.9 and missing fail)", () => {
+    const campus = (pct: number | null) => ({ admissions: null, merit: null, campus: { year: "2025-26", housing_pct: null, small_classes_pct: pct } });
+    const s = [makeSchool(1, { cds: campus(49.9) }), makeSchool(2, { cds: campus(50.0) }), makeSchool(3, { cds: campus(null) }), makeSchool(4)];
+    expect(rankSchools(s, filters({ requireSmallClasses: true }), DEFAULT_WEIGHTS, "unconstrained").map((r) => r.school.unitid)).toEqual([2]);
+  });
+
+  it("major filter is any-of and major depth takes the best chosen concept", () => {
+    const a = makeSchool(1, { majors: { economics: [40, 2, 300], data_science: [12, 0, 900] } });
+    const b = makeSchool(2, { majors: { economics: [200, 9, 800] } });
+    const c = makeSchool(3, { majors: { nursing: [100, 0, 999] } });
+    const ranked = rankSchools([a, b, c], filters({ majors: ["economics", "data_science"] }), weights({ majorDepth: "high" }), "unconstrained");
+    expect(ranked.map((r) => [r.school.unitid, r.breakdown.numerator])).toEqual([
+      [1, 1800],
+      [2, 1600],
+    ]);
+    // Inherited object keys are not majors.
+    expect(rankSchools([a], filters({ majors: ["toString" as never] }), DEFAULT_WEIGHTS, "unconstrained")).toEqual([]);
+  });
+});
+
+describe("partial percentile maps", () => {
+  it("an omitted pct key counts as missing data, never NaN", () => {
+    const partial = makeSchool(1);
+    const complete = makeSchool(2, { pct: { earnings: 100 } });
+    const [first, second] = rankSchools([partial, complete], DEFAULT_FILTERS, weights({ earnings: "high" }), "unconstrained");
+    expect(first.school.unitid).toBe(2);
+    expect(second).toMatchObject({ missingKeyData: true, breakdown: { numerator: 0, presentWeight: 0 } });
+    expect(second.breakdown.axes[0].pct).toBeNull();
+    expect(Number.isNaN(second.breakdown.numerator)).toBe(false);
   });
 });
 

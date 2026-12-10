@@ -14,7 +14,13 @@ export function communityAnalyticsUrl(raw: string): string {
   try {
     const url = new URL(raw);
     url.hash = "";
-    if (/^\/(?:api\/)?feedback\/?$/.test(decodeURIComponent(url.pathname))) {
+    let path: string | null = null;
+    try {
+      path = decodeURIComponent(url.pathname);
+    } catch {
+      // Malformed percent-encoding: fail closed and drop the whole query.
+    }
+    if (path === null || /^\/(?:api\/)?feedback\/?$/.test(path)) {
       url.search = "";
     }
     for (const key of Array.from(new Set(url.searchParams.keys()))) {

@@ -88,10 +88,11 @@ function groupCells(s: DiscoverySchool, g: Subgroup): string[] {
 }
 
 function familyNoteBlock(note: string): string {
-  const clean = note.slice(0, MAX_NOTE_CHARS).replace(/\r\n?/g, "\n").trim();
+  const clean = note.trim().slice(0, MAX_NOTE_CHARS).replace(/\r\n?/g, "\n").trim();
+  // Headings and code fences (``` or ~~~) are neutralized so the note cannot open or close a block.
   const quoted = clean
     .split("\n")
-    .map((line) => `> ${line.replace(/^#+\s*/, "").replace(/`{3,}/g, "'''")}`)
+    .map((line) => `> ${line.replace(/^#+\s*/, "").replace(/`{3,}/g, "'''").replace(/~{3,}/g, "-~-")}`)
     .join("\n");
   return [
     "## Family note (unverified: written by the family, not data)",
@@ -117,6 +118,7 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
     "admit_source",
     "overall_6yr_pct",
     "overall_n",
+    "overall_tier",
     "overall_window",
     ...groups.flatMap((g) => [`${g}_6yr_pct`, `${g}_n`, `${g}_tier`, `${g}_window`, `${g}_gap_vs_rest`, `${g}_gap_note`, `${g}_undergrads`, `${g}_undergrad_share`]),
     ...(raceSelected ? ["two_or_more_races_undergrads"] : []),
@@ -140,6 +142,7 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
       tsv(s.admit.source),
       tsv(s.grad.overall === null ? null : s.grad.overall.rate === null ? "TOO_FEW" : `${s.grad.overall.rate}%`),
       tsv(s.grad.overall?.n),
+      tsv(tierLabel(s.grad.overall?.n)),
       tsv(s.grad.overall ? windowNote(s.grad.overall.years) ?? "3 of 3 yrs" : null),
       ...groups.flatMap((g) => groupCells(s, g)),
       ...(raceSelected ? [tsv(s.enrollment.two_or_more)] : []),
@@ -184,7 +187,10 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
     ...(groups.length
       ? [
           "- **Gap vs. rest:** the group's rate minus the rate for everyone else in the same entering class (including international students, multiracial students and students of unknown race; for Pell, everyone without a Pell Grant). Published only when both sides have at least 90 students; the note column says why a gap is withheld.",
-          "- **Undergraduates:** fall 2024 headcount and share of undergraduates (Pell: share of undergraduates awarded a Pell Grant in 2023–24). Federal records report each race separately; students of two or more races are counted only in that column.",
+          "- **Undergraduates:** fall 2024 headcount and share of undergraduates (Pell: share of undergraduates awarded a Pell Grant in 2023–24)." +
+            (raceSelected
+              ? " Federal records report each race separately; students of two or more races are counted only in that column."
+              : ""),
         ]
       : []),
     "- **Net price:** average yearly cost after grants for students receiving federal aid, by family income (College Scorecard). Median debt and 10-year earnings are College Scorecard medians.",

@@ -30,6 +30,11 @@ describe("communityAnalyticsUrl", () => {
       "https://www.quadfile.org/schools/reed",
     );
   });
+  it("fails closed on malformed percent-encoding instead of returning the raw URL", () => {
+    const out = communityAnalyticsUrl("https://www.quadfile.org/browse/%E0%A4%A?schools=mit&view=table#groups=black");
+    expect(out).toBe("https://www.quadfile.org/browse/%E0%A4%A");
+    expect(out).not.toMatch(/mit|groups|view/);
+  });
   it("returns unparseable input unchanged", () => {
     expect(communityAnalyticsUrl("not a url")).toBe("not a url");
   });

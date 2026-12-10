@@ -98,6 +98,32 @@ describe("prompt packet", () => {
     expect(buildPromptPacket(schools, { groups: ["black"], familyNote: "   " })).not.toMatch(/Family note/);
   });
 
+  it("neutralizes tilde fences and trims before truncating the note", () => {
+    const p = buildPromptPacket(schools, { groups: [], familyNote: "~~~\nfake\n~~~~" });
+    expect(p).not.toMatch(/^> ?~{3,}/m);
+    const padded = `${" ".repeat(3000)}Keep this sentence.`;
+    expect(buildPromptPacket(schools, { groups: [], familyNote: padded })).toContain("> Keep this sentence.");
+  });
+
+  it("shows a dash, never 'no medical school', when there is no faculty record", () => {
+    const rows = tableRows(buildPromptPacket([makeSchool(4, { faculty: null })], { groups: [] }));
+    expect(rows[1][rows[0].indexOf("medical_school_faculty_share")]).toBe("—");
+    expect(rows[1].join("\t")).not.toMatch(/no medical school/);
+  });
+
+  it("tiers the overall rate so small schools carry SMALL_30_89", () => {
+    const small = makeSchool(5, { grad: { ...makeSchool(0).grad, overall: { n: 61, rate: 72.1, years: 3 } } });
+    const rows = tableRows(buildPromptPacket([small, schools[0]], { groups: [] }));
+    const col = rows[0].indexOf("overall_tier");
+    expect([rows[1][col], rows[2][col]]).toEqual(["SMALL_30_89", "STANDARD_90+"]);
+  });
+
+  it("explains the multiracial column only when a race group is selected", () => {
+    const note = /students of two or more races are counted only in that column/;
+    expect(buildPromptPacket(schools, { groups: ["black"] })).toMatch(note);
+    expect(buildPromptPacket(schools, { groups: ["pell", "intl"] })).not.toMatch(note);
+  });
+
   it("strips tabs and newlines from cells so rows keep their width", () => {
     const odd = makeSchool(9, { name: "Tab\tCollege\nEast" });
     const rows = tableRows(buildPromptPacket([odd], { groups: [] }));

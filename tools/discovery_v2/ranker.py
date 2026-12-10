@@ -96,7 +96,8 @@ def passes_filters(school: Mapping[str, Any], f: Mapping[str, Any]) -> bool:
     if regions and school.get("region") not in regions:
         return False
     band = f.get("admitBand")
-    if band:
+    # A cleared band ({"min": None, "max": None}) is no filter at all.
+    if band and (band.get("min") is not None or band.get("max") is not None):
         rate = effective_admit_rate(school)
         if rate is None:
             return False

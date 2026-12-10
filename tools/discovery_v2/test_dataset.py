@@ -183,6 +183,12 @@ def ranker_defaults():
         "groups": [], "netPriceBracket": "avg"}
 
 
+def test_cleared_admit_band_is_no_filter():
+    no_rate = {"unitid": 1, "admit": {"rate_pct": None, "open_admission": False}, "majors": {}, "badges": [], "cds": {}}
+    assert ranker.passes_filters(no_rate, {"admitBand": {"min": None, "max": None}})
+    assert not ranker.passes_filters(no_rate, {"admitBand": {"min": 25, "max": None}})
+
+
 def test_grant_figures_satisfy_the_pct_times_average_identity():
     st.assert_inst_grant_consistent(CORE + EXTENDED)
     umich = BY_ID[170976]["cost"]

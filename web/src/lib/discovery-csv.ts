@@ -8,7 +8,8 @@ import type { DiscoverySchool, Subgroup } from "./discovery-types";
 import { SUBGROUPS } from "./discovery-types";
 import { csvEscape } from "./spreadsheet";
 
-export type ColumnSource = "quadfile" | "federal" | "cds";
+/** "federal_or_cds": per row, the admit_rate_source column names which one. */
+export type ColumnSource = "quadfile" | "federal" | "cds" | "federal_or_cds";
 
 /** Small-cohort label shared by the CSV and the prompt packet. */
 export type ConfidenceTier = "too_few" | "small_group" | "standard" | "none";
@@ -45,8 +46,9 @@ export const DISCOVERY_CSV_COLUMNS: readonly Column[] = [
   { key: "state", source: "federal", value: (s) => s.state },
   { key: "control", source: "federal", value: (s) => (s.control === 1 ? "public" : "private nonprofit") },
   { key: "undergrads_fall_2024", source: "federal", value: (s) => s.ug },
-  { key: "admit_rate_pct", source: "cds", value: (s) => s.admit.rate_pct },
+  { key: "admit_rate_pct", source: "federal_or_cds", value: (s) => s.admit.rate_pct },
   { key: "admit_rate_source", source: "quadfile", value: (s) => s.admit.source },
+  { key: "open_admission", source: "federal", value: (s) => (s.admit.open_admission ? "yes" : "no") },
   { key: "cohort_window", source: "federal", value: () => "fall 2016-2018 entering classes" },
   { key: "overall_6yr_grad_pct", source: "federal", value: (s) => s.grad.overall?.rate },
   { key: "overall_n_3yr", source: "federal", value: (s) => s.grad.overall?.n },
@@ -69,6 +71,8 @@ export const DISCOVERY_CSV_COLUMNS: readonly Column[] = [
   { key: "student_faculty_ratio", source: "federal", value: (s) => s.campus.student_faculty_ratio },
   { key: "faculty_black_pct", source: "federal", value: (s) => s.faculty?.black_pct },
   { key: "faculty_hispanic_pct", source: "federal", value: (s) => s.faculty?.hispanic_pct },
+  { key: "faculty_asian_pct", source: "federal", value: (s) => s.faculty?.asian_pct },
+  { key: "faculty_intl_pct", source: "federal", value: (s) => s.faculty?.intl_pct },
   { key: "medical_school_faculty_share", source: "federal", value: (s) => medicalShareLabel(s) },
   { key: "cds_housing_pct", source: "cds", value: (s) => s.campus.cds_housing_pct },
   { key: "cds_classes_under_20_pct", source: "cds", value: (s) => s.cds.campus?.small_classes_pct },
@@ -78,10 +82,15 @@ export const DISCOVERY_CSV_COLUMNS: readonly Column[] = [
   { key: "cds_year", source: "cds", value: (s) => s.cds.admissions?.year ?? s.cds.merit?.year ?? s.cds.campus?.year },
 ];
 
-/** Human-readable medical-school share of full-time instructional staff. */
+/**
+ * Human-readable medical-school share of full-time instructional staff.
+ * Blank when there is no faculty record: absence of data is never reported
+ * as "no medical school".
+ */
 export function medicalShareLabel(s: DiscoverySchool): string {
   const f = s.faculty;
-  if (!f || f.medical === "none") return "no medical school";
+  if (!f) return "";
+  if (f.medical === "none") return "no medical school";
   if (f.medical === "separate_campus") return "0% (separate medical campus)";
   return f.medical_share_pct === null ? "" : `${f.medical_share_pct}%`;
 }
@@ -89,6 +98,7 @@ export function medicalShareLabel(s: DiscoverySchool): string {
 /** Shown next to the download button; the file itself carries no license rows (PRD 040). */
 export const DISCOVERY_CSV_LICENSE_NOTE =
   `Columns marked federal come from NCES IPEDS and the College Scorecard, which are public federal data our license does not cover. ` +
+  `admit_rate_pct comes from a school's Common Data Set or from IPEDS, as admit_rate_source says for each row. ` +
   `Columns from the Common Data Set (admit rate when sourced from a CDS, cds_*) are Quadfile extracts licensed ${DATA_LICENSE_NAME} (${DATA_LICENSE_URL}).`;
 
 export const DISCOVERY_CSV_FILENAME = "quadfile-shortlist.csv";

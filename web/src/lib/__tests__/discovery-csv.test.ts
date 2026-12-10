@@ -133,8 +133,32 @@ describe("discovery CSV", () => {
     expect(buildDiscoveryCsv([fac("separate_campus", null)])).not.toContain("this_unitid");
   });
 
+  it("leaves the medical share blank when there is no faculty record", () => {
+    const none = makeSchool(1, { faculty: null });
+    expect(medicalShareLabel(none)).toBe("");
+    const [row] = parse(buildDiscoveryCsv([none]));
+    expect(row.medical_school_faculty_share).toBe("");
+    expect(row.faculty_asian_pct).toBe("");
+  });
+
+  it("carries all four faculty shares", () => {
+    const s = makeSchool(1, { faculty: { total: 900, black_pct: 4, hispanic_pct: 5, asian_pct: 10.5, intl_pct: 2, medical: "none", medical_share_pct: null } });
+    const [row] = parse(buildDiscoveryCsv([s]));
+    expect([row.faculty_black_pct, row.faculty_hispanic_pct, row.faculty_asian_pct, row.faculty_intl_pct]).toEqual(["4", "5", "10.5", "2"]);
+  });
+
+  it("marks open admission instead of leaving the admit rate silently blank", () => {
+    const open = makeSchool(1, { admit: { rate_pct: null, source: null, open_admission: true } });
+    const [row, row2] = parse(buildDiscoveryCsv([open, makeSchool(2)]));
+    expect(row).toMatchObject({ admit_rate_pct: "", open_admission: "yes" });
+    expect(row2).toMatchObject({ admit_rate_pct: "50", admit_rate_source: "IPEDS Fall 2024", open_admission: "no" });
+  });
+
   it("labels every column's source and names both licenses in the note", () => {
-    expect(DISCOVERY_CSV_COLUMNS.every((c) => ["quadfile", "federal", "cds"].includes(c.source))).toBe(true);
+    const sources = ["quadfile", "federal", "cds", "federal_or_cds"];
+    expect(DISCOVERY_CSV_COLUMNS.every((c) => sources.includes(c.source))).toBe(true);
+    expect(DISCOVERY_CSV_COLUMNS.find((c) => c.key === "admit_rate_pct")?.source).toBe("federal_or_cds");
+    expect(DISCOVERY_CSV_LICENSE_NOTE).toMatch(/admit_rate_source/);
     expect(DISCOVERY_CSV_COLUMNS.filter((c) => c.key.startsWith("cds_")).every((c) => c.source === "cds")).toBe(true);
     expect(DISCOVERY_CSV_LICENSE_NOTE).toMatch(/federal/);
     expect(DISCOVERY_CSV_LICENSE_NOTE).toMatch(/CC BY 4\.0/);

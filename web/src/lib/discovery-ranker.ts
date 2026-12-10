@@ -106,7 +106,7 @@ export function isSelective(school: DiscoverySchool): boolean {
 }
 
 export function passesFilters(school: DiscoverySchool, f: DiscoveryFilters): boolean {
-  if (f.majors.length && !f.majors.some((m) => m in school.majors)) return false;
+  if (f.majors.length && !f.majors.some((m) => Object.hasOwn(school.majors, m))) return false;
   if (f.missions.length && !f.missions.some((b) => school.badges.includes(b))) return false;
   if (f.locales.length) {
     const bucket = localeBucket(school.locale);
@@ -118,7 +118,8 @@ export function passesFilters(school: DiscoverySchool, f: DiscoveryFilters): boo
   }
   if (f.controls.length && !f.controls.includes(school.control === 1 ? "public" : "private")) return false;
   if (f.regions.length && (school.region === null || !f.regions.includes(school.region))) return false;
-  if (f.admitBand) {
+  // A cleared band ({ min: null, max: null }) is no filter at all.
+  if (f.admitBand && (f.admitBand.min !== null || f.admitBand.max !== null)) {
     const rate = effectiveAdmitRate(school);
     if (rate === null) return false;
     if (f.admitBand.min !== null && rate < f.admitBand.min) return false;
@@ -163,12 +164,13 @@ function axisPercentile(school: DiscoverySchool, axis: AxisId, filters: Discover
     // Best depth among the chosen concepts.
     let best: number | null = null;
     for (const m of filters.majors) {
-      const entry = school.majors[m];
-      if (entry && (best === null || entry[2] > best)) best = entry[2];
+      const depth = Object.hasOwn(school.majors, m) ? (school.majors[m][2] ?? null) : null;
+      if (depth !== null && (best === null || depth > best)) best = depth;
     }
     return best;
   }
-  return school.pct[axis];
+  // An omitted key is missing data, never undefined (which would turn the score into NaN).
+  return school.pct[axis] ?? null;
 }
 
 interface Scored {
@@ -325,7 +327,7 @@ export function cardSummary(r: RankedSchool): CardSummary {
 function normalize(text: string): string {
   return text
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/&/g, " and ")
     .replace(/[^a-z0-9]+/g, " ")
