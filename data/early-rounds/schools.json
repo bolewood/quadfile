@@ -331,9 +331,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 11, 2026, 4:00 p.m. PT (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Restrictive Early Action",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -342,7 +342,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://news.stanford.edu/",
@@ -2754,9 +2754,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "By Dec 12, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -2765,7 +2765,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-09"
       },
       "watcher": {
         "newsroom_url": "https://www.bates.edu/news/",
