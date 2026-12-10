@@ -2,7 +2,7 @@
 
 Mirror of web/src/lib/discovery-ranker.ts. It reads the serialized school
 records (the same JSON the browser loads), so the two implementations agree
-by construction on inputs; test_parity.py and discovery-ranker.test.ts pin
+by construction on inputs; test_dataset.py and discovery-ranker.test.ts pin
 that they agree on outputs.
 
 Rules (kept identical in both languages):

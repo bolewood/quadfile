@@ -68,6 +68,14 @@ describe("prompt packet", () => {
     expect(tableRows(packet).slice(1).map((r) => r[1])).toEqual(["Big State", "Small College", "Mid College"]);
   });
 
+  it("prints negative dollars as -$1,336, never $-1,336", () => {
+    const base = makeSchool(7);
+    const neg = { ...base, cost: { ...base.cost, net_price: { ...base.cost.net_price, "110k_plus": -1336 } } };
+    const rows = tableRows(buildPromptPacket([neg], { groups: [] }));
+    expect(rows[1][rows[0].indexOf("net_price_110k_plus")]).toBe("-$1,336");
+    expect(rows[1][rows[0].indexOf("net_price_avg")]).toBe("$20,000");
+  });
+
   it("names no outside topic the family did not raise", () => {
     expect(packet).not.toMatch(/Hillel|Jewish|LGBTQ|Campus Pride|religio|happiness/i);
     expect(buildPromptPacket(schools, { groups: [] })).not.toMatch(/black_|Black/);

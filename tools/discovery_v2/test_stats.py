@@ -180,7 +180,7 @@ def test_gap_guard_requires_both_sides_90_and_reportable():
             st.assert_gaps_gated([school(black=g)])
 
 
-@pytest.mark.parametrize("key", ["usn", "usn_rank", "rank_usn", "us_news", "usnews25", "us_news_rank", "usnRank", "USNews", "rankUsn", "myUsNews", "US_NEWS", "usn-2025"])
+@pytest.mark.parametrize("key", ["usn", "usn_rank", "rank_usn", "us_news", "usnews25", "us_news_rank", "usnRank", "USNews", "rankUsn", "myUsNews", "US_NEWS", "usn-2025", "usnwr_rank", "USNWR", "rankUsnwr"])
 def test_ranking_key_guard_rejects_proprietary_fields_anywhere(key):
     with pytest.raises(st.BuildGuardError):
         st.assert_no_ranking_fields({"schools": [{"unitid": 1, "cds": {"admissions": {key: 1}}}]})

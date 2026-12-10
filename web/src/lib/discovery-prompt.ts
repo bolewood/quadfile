@@ -60,7 +60,8 @@ function pct(v: number | null | undefined): string | null {
 }
 
 function usd(v: number | null | undefined): string | null {
-  return v === null || v === undefined ? null : `$${v.toLocaleString("en-US")}`;
+  if (v === null || v === undefined) return null;
+  return `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US")}`;
 }
 
 /** Tier label used in the table; the rules section explains each one. */

@@ -276,15 +276,17 @@ class BuildGuardError(RuntimeError):
 
 # Third-party proprietary ranking keys must never enter the schema. Keys are
 # split into words on "_", "-", digits and camelCase humps, then checked for a
-# "usn" word or a "us" + "news" pair: usn_rank, rank_usn, usnews25, rankUsn,
-# myUsNews and US_NEWS fail; business, campus_news and focus_news pass.
+# "usn" / "usnwr" word or a "us" + "news" pair: usn_rank, rank_usn, usnews25,
+# rankUsn, USNWR, myUsNews and US_NEWS fail; business, campus_news and
+# focus_news pass.
 _KEY_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 
 
 def _is_ranking_key(key: str) -> bool:
     words = [w.lower() for w in _KEY_WORD.findall(key)]
     joined = {a + b for a, b in zip(words, words[1:])}
-    return bool({"usn", "usnews"} & (set(words) | joined))
+    return bool({"usn", "usnwr", "usnews"} & (set(words) | joined))
+
 
 RACE_CODES_SPD15_PRE = frozenset({"AIAN", "ASIA", "BKAA", "HISP", "NHPI", "WHIT", "2MOR", "UNKN", "NRAL", "TOTL"})
 _GR_RACE_COLUMN = re.compile(r"^GR([A-Z0-9]{4})T$")
