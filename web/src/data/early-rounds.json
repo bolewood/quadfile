@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-09",
+  "last_verified": "2026-12-10",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -1219,19 +1219,19 @@
         "source_url": "https://news.emory.edu/stories/2025/12/emory-admits-first-students-class-2030"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "Dec 9, 2026, 6:00 p.m. ET (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Released Dec 9, 2026",
+        "released_date": "2026-12-09",
         "plan_round": "Early Decision I",
-        "applications": null,
-        "admitted": null,
-        "calculated_rate": null,
+        "applications": 3445,
+        "admitted": 1032,
+        "calculated_rate": 0.299565,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-09"
+        "footnote": "Unduplicated across Emory College (829 admitted) and Oxford College (453 admitted; 250 admitted to both). Excludes 74 QuestBridge National College Match Scholars admitted Dec 1 from 1,804 applications.",
+        "source_name": "Emory News Center",
+        "source_type": "Newsroom",
+        "source_url": "https://news.emory.edu/stories/2026/12/emory-admits-first-students-class-2031",
+        "last_checked": "2026-12-10"
       },
       "watcher": {
         "newsroom_url": "https://news.emory.edu/",
@@ -1692,9 +1692,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 14, 2026, 6:52 p.m. ET (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1703,7 +1703,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-10"
       },
       "watcher": {
         "newsroom_url": "https://now.tufts.edu/",
