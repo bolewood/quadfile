@@ -542,6 +542,12 @@ html[data-shortlist] .cd-nav-shortlist { display: inline; }
   line-height: 1.5;
   white-space: nowrap;
 }
+/* Meet WCAG 2.5.8 (24px minimum target size) even when the Share popover opens
+   immediately above this link in .cd-school-header__aside. */
+.cd-shortlist-pin__line a {
+  display: inline-block;
+  padding-block: 6px;
+}
 /* A returning visitor (pre-paint <html data-shortlist>): the control keeps
    its box but stays invisible until hydration knows whether this school is
    saved, so the first state anyone sees is the right one and nothing moves. */
