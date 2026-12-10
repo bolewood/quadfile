@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Iterator
@@ -37,6 +38,15 @@ ALIASES = REPO / "web" / "src" / "data" / "searchable-slug-aliases.json"
 EA_ONLY_CODES = {"EA", "REA", "SCEA"}
 ED_CODES = {"ED", "ED_I_II", "ED_EA"}
 RATE_TOLERANCE = 1e-4
+
+DEC_2026_TEXT_KEYS = ("footnote", "scheduled_or_released", "plan_round", "source_name")
+EARLY_DECISION_RE = re.compile(r"early[\s-]+decision", re.I)
+SCHEDULE_FORMATS = (
+    re.compile(r"^by\s", re.I),
+    re.compile(r"^(mid|early|late)[-\s]", re.I),
+    re.compile(r"^[A-Z][a-z]+\.?\s+\d{1,2}\b"),
+    re.compile(r"^[A-Z][a-z]+\s+\d{4}$"),
+)
 
 # Statuses that publish a figure, so they must cite the school's own page.
 SOURCED_STATUSES = {
@@ -120,6 +130,19 @@ def check_round(sid: str, label: str, block: dict) -> list[str]:
         errors.append(f"{sid}.{label}: a source link needs a source_type badge")
     if block.get("status") in SOURCED_STATUSES.get(label, ()) and not (block.get("source_url") or "").startswith("https://"):
         errors.append(f"{sid}.{label}: a {block['status']!r} figure needs its primary https source link")
+    if label == "dec_2026":
+        for key in DEC_2026_TEXT_KEYS:
+            value = block.get(key)
+            if isinstance(value, str) and "—" in value:
+                errors.append(f"{sid}.dec_2026.{key}: avoid em dashes (VOICE.md)")
+        sched = block.get("scheduled_or_released")
+        if block.get("status") == "Pending" and isinstance(sched, str) and sched:
+            cleaned = re.sub(r"\s*\(scheduled\)\s*$", "", sched, flags=re.I).strip()
+            if not any(pattern.match(cleaned) for pattern in SCHEDULE_FORMATS):
+                errors.append(
+                    f"{sid}.dec_2026.scheduled_or_released: {sched!r} must use a supported schedule format "
+                    "(e.g. 'Dec 15, 2026 (scheduled)', 'By Dec 15, 2026 (scheduled)', or 'Mid-December 2026 (scheduled)')"
+                )
     return errors
 
 
@@ -171,6 +194,10 @@ def validate(data: Any, aliases: set[str] | None = None) -> list[str]:
             errors.append(f"{sid}: ea_in_non_ed_pool is set but the plan is not ED_EA")
         errors.extend(check_round(sid, "dec_2025", school["dec_2025"]))
         errors.extend(check_round(sid, "dec_2026", school["dec_2026"]))
+        if route == "early-action":
+            for key, value in school["dec_2026"].items():
+                if isinstance(value, str) and EARLY_DECISION_RE.search(value):
+                    errors.append(f"{sid}.dec_2026.{key}: early-action-only schools must not mention early decision")
         if school["ed_first_entry_fall"] is not None and route != "early-decision":
             errors.append(f"{sid}: ed_first_entry_fall is only for binding early decision schools")
         audit = school["index_audit"]
