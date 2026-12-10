@@ -11,44 +11,55 @@ import {
   admitBandFromInputs,
   admitBandInverted,
   filterConcepts,
+  MAJOR_CAVEAT,
 } from "@/lib/discovery-ui";
 import type {
   ConceptInfo,
   ControlFilter,
   DiscoveryFilters,
+  Level,
   LocaleBucket,
   SelectivityMode,
   SizeBucket,
 } from "@/lib/discovery-types";
-import { CheckList, RadioSegment, Section, Toggle } from "./controls";
+import { CheckList, LevelControl, RadioSegment, Section, Toggle } from "./controls";
 
-type BandChoice = "any" | "25_75" | "50_plus" | "custom";
+export type BandChoice = "any" | "25_75" | "50_plus" | "custom";
 
-function bandChoice(band: DiscoveryFilters["admitBand"]): BandChoice {
+export function bandChoice(band: DiscoveryFilters["admitBand"]): BandChoice {
   if (band === null) return "any";
   const preset = ADMIT_BAND_PRESETS.find((p) => p.band && p.band.min === band.min && p.band.max === band.max);
   return preset ? preset.id : "custom";
 }
 
-function MajorPicker({
+/**
+ * Intended-major search. `compact` (the guided setup) lists majors only once
+ * the reader types, so the step stays a few lines tall; the full panel shows
+ * the whole scrolling list.
+ */
+export function MajorPicker({
   concepts,
   selected,
   onChange,
+  compact = false,
 }: {
   concepts: readonly ConceptInfo[];
   selected: readonly string[];
   onChange: (next: string[]) => void;
+  compact?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [removed, setRemoved] = useState("");
   const inputId = useId();
   const listId = useId();
+  const hintId = useId();
   const pillsRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // Index of the pill just removed: after the re-render, focus moves to the pill
   // now in that place (or the one before), else to the search box, never to <body>.
   const pendingFocus = useRef<number | null>(null);
-  const matches = filterConcepts(concepts, query);
+  const listed = !compact || query.trim() !== "";
+  const matches = listed ? filterConcepts(concepts, query) : [];
   const label = (id: string) => concepts.find((c) => c.id === id)?.label ?? id;
 
   useEffect(() => {
@@ -68,8 +79,10 @@ function MajorPicker({
   }
 
   return (
-    <fieldset className="dsc-fieldset">
-      <legend className="dsc-legend">Intended major</legend>
+    <div className="dsc-fieldset dsc-majorpick">
+      <label htmlFor={inputId} className="dsc-legend">
+        Intended major
+      </label>
       {selected.length ? (
         <ul className="dsc-picked" aria-label="Chosen majors" ref={pillsRef}>
           {selected.map((id, i) => (
@@ -84,21 +97,20 @@ function MajorPicker({
       <p className="sr-only" role="status">
         {removed}
       </p>
-      <label htmlFor={inputId} className="dsc-sublabel">
-        Search majors
-      </label>
       <input
         ref={searchRef}
         id={inputId}
         type="search"
         className="dsc-input"
         value={query}
+        placeholder="Search majors, e.g. nursing"
         onChange={(e) => setQuery(e.target.value)}
         aria-controls={listId}
+        aria-describedby={hintId}
         autoComplete="off"
       />
-      <div id={listId} className="dsc-majors" role="group" aria-label="Majors">
-        {matches.length === 0 ? <p className="dsc-hint">No major matches that search.</p> : null}
+      <div id={listId} className={listed ? "dsc-majors" : "dsc-majors dsc-majors--idle"} role="group" aria-label="Majors">
+        {listed && matches.length === 0 ? <p className="dsc-hint">No major matches that search.</p> : null}
         {matches.map((c) => {
           const on = selected.includes(c.id);
           return (
@@ -113,9 +125,17 @@ function MajorPicker({
           );
         })}
       </div>
-      <p className="dsc-hint">A school qualifies if it awarded a bachelor’s degree in any chosen major.</p>
-    </fieldset>
+      <p id={hintId} className="dsc-hint">
+        A school qualifies if it awarded a bachelor’s degree in any chosen major.
+      </p>
+    </div>
   );
+}
+
+/** The text a custom admit band shows in its inputs, so reopening the drawer keeps what the family typed. */
+function customInputs(band: DiscoveryFilters["admitBand"]): { min: string; max: string } {
+  if (band === null || bandChoice(band) !== "custom") return { min: "", max: "" };
+  return { min: band.min === null ? "" : String(band.min), max: band.max === null ? "" : String(band.max) };
 }
 
 export function FilterPanel({
@@ -127,6 +147,8 @@ export function FilterPanel({
   onExcludeSpecialty,
   concepts,
   extendedStatus,
+  majorDepth,
+  onMajorDepth,
 }: {
   filters: DiscoveryFilters;
   onChange: (next: DiscoveryFilters) => void;
@@ -136,9 +158,14 @@ export function FilterPanel({
   onExcludeSpecialty: (v: boolean) => void;
   concepts: readonly ConceptInfo[];
   extendedStatus: "idle" | "loading" | "ready" | "error";
+  /** The Major depth priority, shown right under the major it depends on. */
+  majorDepth: Level;
+  onMajorDepth: (v: Level) => void;
 }) {
   const set = <K extends keyof DiscoveryFilters>(key: K, value: DiscoveryFilters[K]) => onChange({ ...filters, [key]: value });
-  const [custom, setCustom] = useState<{ min: string; max: string }>({ min: "", max: "" });
+  // Lazily from the active band: the drawer unmounts on close, and reopening
+  // it must show the custom range still in force, not blank inputs.
+  const [custom, setCustom] = useState<{ min: string; max: string }>(() => customInputs(filters.admitBand));
   const choice = bandChoice(filters.admitBand);
   const [customOpen, setCustomOpen] = useState(choice === "custom");
   const minId = useId();
@@ -162,6 +189,9 @@ export function FilterPanel({
 
       <Section title="Major" open active={filters.majors.length}>
         <MajorPicker concepts={concepts} selected={filters.majors} onChange={(m) => set("majors", m)} />
+        {filters.majors.length ? (
+          <LevelControl legend="Major depth: many degrees in my major" value={majorDepth} onChange={onMajorDepth} hint={MAJOR_CAVEAT} />
+        ) : null}
       </Section>
 
       <Section title="Selectivity" open active={count(selectivity !== "balanced", filters.admitBand !== null)}>
@@ -169,12 +199,14 @@ export function FilterPanel({
           legend="Very selective schools"
           value={selectivity}
           options={SELECTIVITY_OPTIONS}
+          layout="fill"
           onChange={onSelectivity}
           hint="Balanced shows up to 5 schools that admit under 15% in the top 20."
         />
         <RadioSegment<BandChoice>
           legend="Admit rate"
           value={customOpen ? "custom" : choice}
+          layout="fill"
           options={[...ADMIT_BAND_PRESETS.map((p) => ({ id: p.id as BandChoice, label: p.label })), { id: "custom", label: "Custom" }]}
           onChange={(v) => {
             if (v === "custom") {

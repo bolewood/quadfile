@@ -41,17 +41,18 @@ export function ShortlistTray({
         <h2 id="dsc-tray-heading" className="dsc-tray__title">
           My Shortlist <span className="nums">({n})</span>
         </h2>
-        <button type="button" className="cd-btn" onClick={onOpen}>
-          Open Shortlist Briefing →
+        {n < 3 ? <p className="dsc-tray__nudge">Add {3 - n} more for the most useful side-by-side briefing.</p> : null}
+        <button type="button" className="cd-btn dsc-btn-forest" onClick={onOpen}>
+          Compare & build AI briefing <span className="nums">({n})</span> <span aria-hidden="true">→</span>
         </button>
       </div>
-      <ul className="dsc-tray__list" ref={listRef} aria-label="Pinned schools">
+      <ul className="dsc-tray__list" ref={listRef} aria-label="Shortlisted schools">
         {items.map((it, i) => (
           <li key={it.key}>
             <button
               type="button"
               className="dsc-pill"
-              aria-label={`Unpin ${it.name}`}
+              aria-label={`Remove ${it.name} from your shortlist`}
               onClick={() => {
                 pendingFocus.current = i;
                 onUnpin(it.key);
@@ -62,7 +63,7 @@ export function ShortlistTray({
           </li>
         ))}
       </ul>
-      {n >= MAX_PINS ? <p className="dsc-hint">The shortlist holds {MAX_PINS} schools. Unpin one to add another.</p> : null}
+      {n >= MAX_PINS ? <p className="dsc-hint">The shortlist holds {MAX_PINS} schools. Remove one to add another.</p> : null}
     </section>
   );
 }

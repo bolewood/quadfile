@@ -24,9 +24,12 @@ export function ResultCard({
   referenceCount,
   pinned,
   pinDisabled,
+  invite = false,
   onTogglePin,
   onOpenSchool,
 }: {
+  /** The first card while the shortlist is empty: its button gets a quiet emphasis. */
+  invite?: boolean;
   ranked: RankedSchool;
   weights: DiscoveryWeights;
   filters: DiscoveryFilters;
@@ -51,7 +54,7 @@ export function ResultCard({
   const multiracial = groupsShown ? twoOrMoreNote(s, weights.groups) : null;
 
   return (
-    <article className="dsc-card cd-card" aria-labelledby={headingId}>
+    <article className={`dsc-card cd-card${ordered ? "" : " dsc-card--plain"}`} aria-labelledby={headingId}>
       <div className="dsc-card__top">
         <div className="dsc-card__rank nums">
           <span className="sr-only">Number </span>
@@ -88,12 +91,14 @@ export function ResultCard({
         </div>
         <button
           type="button"
-          className="dsc-pin"
+          className={`dsc-pin dsc-pin--card${invite ? " dsc-pin--invite" : ""}`}
           aria-pressed={pinned}
           disabled={pinDisabled && !pinned}
           onClick={onTogglePin}
         >
-          {pinned ? <span aria-hidden="true">✓ </span> : null}Pin<span className="sr-only"> {card.name} to your shortlist</span>
+          <span aria-hidden="true">{pinned ? "✓ " : "+ "}</span>
+          {pinned ? "Shortlisted" : "Add to shortlist"}
+          <span className="sr-only">: {card.name}</span>
         </button>
       </div>
 
@@ -135,6 +140,8 @@ export function ResultCard({
         </ul>
       ) : null}
 
+      {/* In A–Z order there is nothing to explain, so no empty disclosure on every card. */}
+      {ordered ? (
       <details className="dsc-drawer">
         <summary>How your list is ordered</summary>
         <div className="dsc-drawer__body">
@@ -182,6 +189,7 @@ export function ResultCard({
           </p>
         </div>
       </details>
+      ) : null}
     </article>
   );
 }

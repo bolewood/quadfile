@@ -4,34 +4,92 @@
    never hue alone. */
 
 
-/* Hero */
-.dsc-hero { max-width: 760px; margin-bottom: 28px; }
+/* The page lines up with the site header and footer: the same 64rem column
+   (max-w-5xl) and 24px gutters. The shared .browse-page-shell rule sets
+   max-inline-size: 100%, so this page restates the cap. */
+.browse-page-shell.dsc-page { max-inline-size: 64rem; }
+@media (min-width: 641px) {
+  .browse-page-shell.dsc-page { padding-top: 28px; }
+}
+
+/* Hero: title on the left, the three-step journey on the right. The page is
+   one full-width column top to bottom: no sidebar can outlive the results. */
+.dsc-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr);
+  gap: 18px 36px;
+  align-items: end;
+  margin-bottom: 16px;
+}
+.dsc-hero__main { max-width: 760px; }
 .dsc-hero__title {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   font-weight: 400;
-  font-size: clamp(34px, 5vw, 56px);
-  line-height: 1.04;
+  font-size: clamp(32px, 4.4vw, 46px);
+  line-height: 1.05;
   letter-spacing: -0.02em;
 }
 .dsc-hero__deck {
-  margin: 16px 0 0;
+  margin: 12px 0 0;
   font-family: var(--serif);
   font-style: italic;
-  font-size: 18px;
-  line-height: 1.55;
+  font-size: 17px;
+  line-height: 1.5;
   color: var(--ink-2);
 }
-.dsc-hero__links { margin: 14px 0 0; font-size: 14px; color: var(--ink-2); }
+.dsc-hero__links { margin: 12px 0 0; font-size: 14px; color: var(--ink-2); }
+
+.dsc-journey {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 0;
+  border-top: 1px solid var(--rule-strong);
+  counter-reset: none;
+}
+.dsc-journey__step {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.dsc-journey__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 26px;
+  block-size: 26px;
+  border: 1px solid var(--forest);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--forest-ink);
+}
+.dsc-journey__text { display: flex; flex-direction: column; gap: 1px; font-size: 13.5px; line-height: 1.4; color: var(--ink-3); text-wrap: pretty; }
+.dsc-journey__text strong { font-family: var(--serif); font-weight: 400; font-size: 16.5px; color: var(--ink); }
 
 /* Starter goals */
-.dsc-starters { margin-bottom: 28px; }
+.dsc-starters { margin-bottom: 16px; }
+.dsc-starters__bar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dsc-starters__title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 22px; }
+.dsc-starters__have { font-size: 14px; }
 .dsc-starters__list {
   list-style: none;
   margin: 10px 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  /* Five goals fit one row in the 64rem column. */
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
   gap: 10px;
+}
+.dsc-starter__on {
+  margin-top: auto;
+  padding-top: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper);
 }
 .dsc-starter {
   inline-size: 100%;
@@ -39,8 +97,8 @@
   text-align: left;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  gap: 5px;
+  padding: 10px 12px;
   background: #faf6ec;
   border: 1px solid var(--rule-strong);
   border-radius: 2px;
@@ -50,26 +108,189 @@
 }
 .dsc-starter:hover { border-color: var(--forest); }
 .dsc-starter[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-.dsc-starter__label { font-family: var(--serif); font-size: 17px; line-height: 1.2; }
-.dsc-starter__blurb { font-size: 13px; line-height: 1.4; color: var(--ink-3); }
+.dsc-starter__label { font-family: var(--serif); font-size: 16px; line-height: 1.2; }
+.dsc-starter__blurb { font-size: 12.5px; line-height: 1.38; color: var(--ink-3); }
 .dsc-starter[aria-pressed="true"] .dsc-starter__blurb { color: var(--paper-2); }
-.dsc-starters__more { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
-/* Two-column layout */
-.dsc-layout {
-  display: grid;
-  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
-  gap: 32px;
-  align-items: start;
+/* Guided setup: a full-width card under the goals. Only the current step is
+   mounted, laid out in up to three columns so each step stays short. */
+.dsc-wizard-wrap { margin-bottom: 14px; scroll-margin-top: 16px; }
+/* Folded, the guided setup is one slim bar: title, the three steps in
+   miniature, and the way in. */
+.dsc-wizard { padding: 12px 16px; }
+.dsc-wizard__head { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap; }
+.dsc-wizard__title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 20px; }
+.dsc-wizard__sub { margin: 3px 0 0; font-size: 13.5px; color: var(--ink-3); }
+.dsc-wizard__previewnum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 18px;
+  block-size: 18px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-2);
 }
-.dsc-controls { min-inline-size: 0; }
-.dsc-controls__body { display: flex; flex-direction: column; gap: 20px; }
-/* The fold-away button exists only on narrow screens (see the 900px query). */
-.dsc-controls__toggle { display: none; }
+.dsc-wizard__headbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+/* The step heading is visible (and focusable after Next or Back). */
+.dsc-wizard__steptitle {
+  margin: 14px 0 0;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 18px;
+  color: var(--ink);
+  scroll-margin-top: 16px;
+}
+.dsc-wizard__steptitle:focus { outline: none; }
+.dsc-wizard__steptitle:focus-visible { outline: 2px solid var(--forest); outline-offset: 4px; }
+.dsc-wizard__body { margin-top: 12px; border-top: 1px solid var(--rule); padding-top: 12px; }
+.dsc-wizard__steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dsc-wizard__stepbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.dsc-wizard__stepbtn:hover { border-color: var(--ink); color: var(--ink); }
+.dsc-wizard__stepbtn[aria-current="step"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.dsc-wizard__stepnum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.dsc-wizard__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px 28px;
+  margin-top: 10px;
+}
+.dsc-wizard__col { display: flex; flex-direction: column; gap: 18px; min-inline-size: 0; }
+/* Guided setup rows: every label sits above its switch, so each column keeps
+   one even rhythm whatever the label's length. */
+.dsc-rows { gap: 14px; }
+.dsc-rows .dsc-legend { margin-bottom: 6px; font-size: 13.5px; }
+.dsc-rows .dsc-hint { margin-top: 6px; }
+/* Group weights: the same rhythm as Major depth under the major. */
+.dsc-groupweights { display: flex; flex-direction: column; gap: 18px; margin-top: 2px; }
+/* The status line stays mounted (an empty live region), so the
+   announcement is heard when its text appears; empty, it takes no room. */
+.dsc-woke { margin-top: -8px; color: var(--forest-ink); }
+.dsc-woke:empty { margin: 0; min-block-size: 0; }
+/* Short checklists read as one wrapping line of options. */
+/* 10px between rows keeps every checkbox's 24px target clear of its neighbours (WCAG 2.5.8). */
+.dsc-inline .dsc-checks { flex-direction: row; flex-wrap: wrap; gap: 10px 18px; }
+/* Before any typing, the guided major search is just the box: no list. */
+.dsc-majors.dsc-majors--idle { display: none; }
+.dsc-wizard .dsc-majors { max-block-size: 160px; }
+.dsc-wizard__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+.dsc-btn-forest { background: var(--forest); border-color: var(--forest); color: var(--paper); }
+.dsc-btn-forest:hover { background: var(--forest-ink); border-color: var(--forest-ink); }
+
+/* Active recipe */
+.dsc-recipe-wrap { scroll-margin-top: 16px; }
+.dsc-recipe {
+  padding: 12px 14px;
+  background: var(--paper-2);
+  border-left: 3px solid var(--forest);
+  border-radius: 2px;
+}
+.dsc-recipe__head { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; }
+.dsc-recipe__title { margin: 0; color: var(--ink-2); }
+.dsc-recipe__count { margin: 0; font-size: 14.5px; color: var(--ink); font-weight: 600; }
+.dsc-recipe__btns { margin-left: auto; display: flex; gap: 14px; font-size: 13.5px; }
+.dsc-recipe__list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dsc-recipe__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: #faf6ec;
+  border: 1px solid var(--forest);
+  border-radius: 2px;
+  cursor: pointer;
+}
+/* Hover fill only where a pointer can hover, so a tapped pill on a phone
+   never stays filled; keyboard focus gets a ring instead of the fill. */
+@media (hover: hover) {
+  .dsc-recipe__pill:hover { background: var(--forest); color: var(--paper); }
+}
+.dsc-recipe__pill:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.dsc-recipe__note {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  font-size: 13px;
+  color: var(--ink-2);
+  border: 1px dashed var(--rule-strong);
+  border-radius: 2px;
+}
+.dsc-recipe__empty { margin-top: 6px; }
+
 .dsc-results { min-inline-size: 0; }
-/* With a shortlist, the sticky bar sits at the end of the column: room below
+/* With a shortlist, the sticky bar sits at the end of the results: room below
    the last card or row so it scrolls fully clear. */
 .dsc-results--tray { padding-bottom: 28px; }
+.dsc-results__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 360px);
+  gap: 12px 32px;
+  align-items: start;
+  margin-top: 14px;
+}
+.dsc-results__lead { min-inline-size: 0; }
+
+/* Shortlist invitation (shown while the shortlist is empty) */
+.dsc-invite {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 7px 12px;
+  border: 1px dashed var(--forest);
+  border-radius: 2px;
+  background: #faf6ec;
+  font-size: 14px;
+  color: var(--ink);
+}
+.dsc-invite__mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  background: var(--forest);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 15px;
+}
 
 /* Panels and controls */
 .dsc-panel { border-top: 1px solid var(--rule-strong); padding-top: 12px; }
@@ -134,6 +355,38 @@
 .dsc-seg__opt input:checked + span { background: var(--ink); color: var(--paper); font-weight: 600; }
 .dsc-seg__opt input:focus-visible + span { outline: 2px solid var(--forest); outline-offset: 2px; }
 .dsc-seg__opt:hover input:not(:checked):not(:disabled) + span { background: var(--paper-2); color: var(--ink); }
+/* Equal cells across the full width: three long choices sit on one row,
+   wrapping their words inside the cell, never leaving a cell alone. */
+.dsc-seg.dsc-seg--fill,
+.dsc-wizard .dsc-seg:not(.dsc-seg--wrap) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); inline-size: 100%; }
+.dsc-seg--fill .dsc-seg__opt,
+.dsc-wizard .dsc-seg:not(.dsc-seg--wrap) .dsc-seg__opt { display: flex; }
+/* In the guided setup every switch fills its column the same way. */
+.dsc-wizard .dsc-seg:not(.dsc-seg--wrap) .dsc-seg__opt span,
+.dsc-seg--fill .dsc-seg__opt span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  padding: 6px 6px;
+  text-align: center;
+  line-height: 1.25;
+}
+/* Separate pills that wrap (five income ranges): no outer box to leave hollow. */
+.dsc-seg.dsc-seg--wrap { display: flex; flex-wrap: wrap; gap: 6px; inline-size: auto; border: 0; background: transparent; }
+.dsc-seg--wrap .dsc-seg__opt { display: flex; }
+.dsc-seg--wrap .dsc-seg__opt span,
+.dsc-seg--wrap .dsc-seg__opt:last-child span {
+  display: inline-flex;
+  align-items: center;
+  inline-size: auto;
+  padding: 6px 11px;
+  background: #faf6ec;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  white-space: nowrap;
+}
+.dsc-seg--wrap .dsc-seg__opt input:checked + span { background: var(--ink); border-color: var(--ink); }
 
 .dsc-checks { display: flex; flex-direction: column; gap: 6px; }
 .dsc-check { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 1.35; cursor: pointer; }
@@ -181,7 +434,8 @@
 .dsc-alsoask { border-top: 1px solid var(--rule-strong); padding-top: 12px; }
 .dsc-alsoask__item .dsc-hint { margin-left: 24px; }
 .dsc-privacy {
-  margin: 0;
+  margin: 28px 0 0;
+  max-width: 880px;
   padding: 12px 14px;
   background: var(--paper-2);
   border-radius: 2px;
@@ -200,18 +454,19 @@
   padding: 10px 14px;
   background: var(--paper-2);
   border: 1px solid var(--rule-strong);
-  border-top: 2px solid var(--ink);
+  border-top: 2px solid var(--forest);
   border-radius: 2px;
   margin-top: 18px;
   box-shadow: 0 -6px 14px -8px rgba(28, 30, 27, 0.35);
 }
-.dsc-trayhint { margin: -12px 0 18px; }
-.dsc-tray__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dsc-tray__head { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.dsc-tray__head .cd-btn { margin-left: auto; }
 .dsc-tray__title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 20px; }
+.dsc-tray__nudge { margin: 0; font-size: 13.5px; color: var(--ink-2); }
 .dsc-tray__list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* Quick add */
-.dsc-quickadd { margin-bottom: 22px; }
+/* Quick add (beside the results heading) */
+.dsc-quickadd { margin: 0; }
 .dsc-quickadd__list { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--rule); }
 .dsc-quickadd__list li {
   display: flex;
@@ -227,8 +482,11 @@
 
 /* Results */
 .dsc-results__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.dsc-summary { margin: 8px 0 0; font-size: 14px; color: var(--ink-2); }
-.dsc-cap { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+/* One compact meta line: count · selectivity cap · what the order means. */
+.dsc-meta { margin: 8px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+.dsc-summary { color: var(--ink-2); }
+.dsc-cap,
+.dsc-meta__order { color: var(--ink-3); }
 .dsc-caption { margin: 6px 0 0; font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
 .dsc-linkbtn {
   padding: 0;
@@ -269,8 +527,11 @@
 /* Personal notes print as text when there are any; on screen the textarea shows them. */
 .dsc-notes-print { display: none; }
 
-.dsc-cards { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.dsc-cards { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .dsc-card { padding: 16px 18px; }
+/* A–Z cards have no reasons or ordering drawer: a tighter, scannable row. */
+.dsc-card--plain { padding: 12px 16px; }
+.dsc-card--plain .dsc-stamps { margin-top: 8px; }
 .dsc-card__top {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto auto;
@@ -305,8 +566,13 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.dsc-pin:hover { border-color: var(--ink); }
+.dsc-pin:hover { border-color: var(--forest); color: var(--forest-ink); }
+.dsc-pin--card { padding: 7px 13px; border-color: var(--forest); color: var(--forest-ink); font-weight: 500; }
+.dsc-pin--card:hover { background: var(--paper-2); }
+/* The first card's button while the shortlist is empty: a quiet outline. */
+.dsc-pin--invite { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 4px var(--forest-2); }
 .dsc-pin[aria-pressed="true"] { background: var(--forest); border-color: var(--forest); color: var(--paper); font-weight: 600; }
+.dsc-pin[aria-pressed="true"]:hover { background: var(--forest-ink); border-color: var(--forest-ink); color: var(--paper); }
 .dsc-pin:disabled { color: var(--ink-3); border-color: var(--rule); cursor: not-allowed; }
 
 .dsc-why { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--rule); }
@@ -381,15 +647,37 @@
   text-transform: uppercase;
   color: var(--ink-3);
 }
-.dsc-scrollcue[data-show="false"] { visibility: hidden; }
+.dsc-scrollcue[data-show="false"] { visibility: hidden; opacity: 0; }
 /* A soft right-edge shadow while more columns are off screen. */
-.dsc-results-table[data-more-right="true"] { box-shadow: inset -14px 0 12px -12px rgba(28, 30, 27, 0.3); }
+.dsc-table-wrap[data-more-right="true"] { box-shadow: inset -14px 0 12px -12px rgba(28, 30, 27, 0.3); }
 .dsc-table__place { display: block; font-size: 0.9em; color: var(--ink-3); }
 .dsc-table__line { display: block; }
+.dsc-table__sub { font-size: 0.85em; color: var(--ink-3); }
 .dsc-nowrap { white-space: nowrap; }
-.dsc-briefing__table td:last-child { min-width: 280px; }
-/* The housing note is a sentence; a wider cell keeps rows from growing tall. */
-.dsc-briefing__housing { min-width: 210px; }
+
+/* Briefing tables: compact enough that the default columns fit the 64rem
+   column with no sideways scroll and rows stay about 70px tall. Wordy cells
+   (housing notes, Common Data Set highlights) live in the snapshot table. */
+.dsc-briefing__table { font-size: 13px; line-height: 1.35; }
+.dsc-briefing__table th,
+.dsc-briefing__table td { padding: 7px 8px; }
+.dsc-briefing__table thead th { white-space: normal; font-size: 10px; letter-spacing: 0.05em; vertical-align: bottom; }
+.dsc-briefing__table tbody th { min-inline-size: 0; inline-size: 21%; }
+/* A figure and its short label stay on one line ("$212 $0–48k", "avg $62,691"). */
+.dsc-briefing__table .dsc-table__line,
+.dsc-briefing__table .dsc-nowrap { white-space: nowrap; }
+.dsc-briefing__snapshot .dsc-table__line { white-space: normal; }
+.dsc-briefing__table tbody th a { font-weight: 500; }
+.dsc-briefing__table .dsc-table__place { font-size: 11.5px; }
+.dsc-briefing__table .dsc-remove { display: inline; margin: 0; font-size: 11.5px; }
+.dsc-briefing__snapshot tbody th { inline-size: 20%; }
+.dsc-briefing__snapshot td:last-child { inline-size: 30%; }
+.dsc-briefing__snapshot .dsc-table__line + .dsc-table__line { margin-top: 2px; }
+/* The pinned Order and School columns, opaque so scrolled cells never show through. */
+.dsc-stick--order { left: 0; inline-size: 92px; min-inline-size: 92px; max-inline-size: 92px; box-sizing: border-box; }
+.dsc-stick--bschool { left: 92px; box-shadow: 1px 0 0 var(--rule-strong); }
+.dsc-briefing__wrap + .dsc-tablebox,
+.dsc-tablebox + .dsc-tablebox { margin-top: 14px; }
 .dsc-sort {
   display: inline-flex;
   gap: 4px;
@@ -432,42 +720,266 @@
 .dsc-dontshow ol { margin: 10px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.6; color: var(--ink-2); }
 .dsc-briefing__cds { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--rule-strong); }
 
-/* Narrow screens: one column. The controls fold behind a toggle that comes
-   before the results in the DOM and on screen, so focus order matches what a
-   reader sees and nobody scrolls past 20 cards to reach the filters. */
+/* Briefing order column: position, ↑ ↓, and Make #1. */
+/* Two short lines: "#2 ↑ ↓", then "Make #1" (or the Anchor tag). */
+.dsc-order { white-space: nowrap; }
+.dsc-order__line { display: flex; align-items: center; gap: 6px; }
+.dsc-order__line + .dsc-order__line { margin-top: 4px; }
+.dsc-order__line:empty { display: none; }
+.dsc-order__pos { min-inline-size: 2ch; font-family: var(--mono); font-size: 14px; color: var(--ink); }
+.dsc-order__btns { display: inline-flex; gap: 3px; }
+.dsc-order__btn {
+  inline-size: 26px;
+  block-size: 26px;
+  padding: 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.dsc-order__btn:hover:not(:disabled) { border-color: var(--forest); color: var(--forest-ink); }
+.dsc-order__btn:disabled { color: var(--ink-3); border-color: var(--rule); border-style: dashed; cursor: default; }
+.dsc-order__top { font-size: 12.5px; }
+.dsc-order__anchor {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper);
+  background: var(--forest);
+  border-radius: 2px;
+}
+/* Opaque, so the pinned cells of the anchor row stay solid while scrolling. */
+.dsc-briefing__anchor > td,
+.dsc-briefing__anchor > th { background: color-mix(in srgb, var(--forest) 7%, #faf6ec); }
+.dsc-anchornote {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-left: 3px solid var(--forest);
+  background: var(--paper-2);
+  font-size: 14px;
+  color: var(--ink);
+}
+
+/* AI Prompt Studio */
+.dsc-ai__teaser { margin: 14px 0 0; max-width: 760px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+/* Room between the actions (or the teaser) and the first table. */
+.dsc-briefing__fed { margin-top: 30px; }
+.dsc-ai__income { margin-top: 14px; }
+.dsc-ai__coach { margin-top: 10px; color: var(--ink-2); }
+.dsc-ai {
+  margin: 18px 0 8px;
+  padding: 18px 20px;
+  background: #faf6ec;
+  border: 1px solid var(--rule-strong);
+  border-top: 3px solid var(--forest);
+  border-radius: 2px;
+  scroll-margin-top: 16px;
+}
+.dsc-ai[hidden] { display: none; }
+.dsc-ai__lede { max-width: 760px; font-size: 14px; }
+.dsc-ai__step { margin-top: 18px; }
+.dsc-ai__legend { display: flex; align-items: flex-start; gap: 8px; padding: 0; margin-bottom: 8px; font-family: var(--serif); font-size: 18px; color: var(--ink); }
+.dsc-ai__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  background: var(--forest);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 11px;
+  flex: none;
+  margin-top: 2px;
+}
+.dsc-ai__styles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.dsc-ai__style { position: relative; display: flex; cursor: pointer; }
+.dsc-ai__style input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.dsc-ai__style-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  inline-size: 100%;
+  padding: 12px 14px;
+  background: var(--paper);
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+}
+.dsc-ai__style-label { font-family: var(--serif); font-size: 16.5px; line-height: 1.2; color: var(--ink); }
+.dsc-ai__style-blurb { font-size: 13px; line-height: 1.45; color: var(--ink-3); }
+.dsc-ai__style:hover .dsc-ai__style-body { border-color: var(--forest); }
+.dsc-ai__style input:checked + .dsc-ai__style-body { border: 2px solid var(--forest); padding: 11px 13px; background: var(--paper-2); }
+.dsc-ai__style input:checked + .dsc-ai__style-body .dsc-ai__style-label { color: var(--forest-ink); font-weight: 600; }
+.dsc-ai__style input:focus-visible + .dsc-ai__style-body { outline: 2px solid var(--forest); outline-offset: 2px; }
+.dsc-ai__topics { margin-top: 8px; }
+.dsc-ai__research { margin: 4px 0 4px 24px; padding: 6px 10px; border-left: 2px solid var(--forest); font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.dsc-ai__copy { display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; margin-top: 18px; }
+.dsc-ai__launch { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
+/* "Open Claude ↗" never leaves its arrow alone on the next line. */
+.dsc-ai__launch a { white-space: nowrap; }
+/* The comparison's headline breaks evenly ("Duke University, / compared side by side"). */
+.dsc-briefing h1,
+.dsc-briefing h2 { text-wrap: balance; }
+.dsc-ai__preview { margin-top: 14px; border-top: 1px dashed var(--rule-strong); }
+.dsc-ai__preview > summary { cursor: pointer; padding: 10px 0 0; font-size: 14px; color: var(--ink-2); }
+.dsc-ai__pre {
+  margin: 10px 0 0;
+  max-block-size: 360px;
+  overflow: auto;
+  padding: 12px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
+/* All filters (Pro view): a slide-over sheet from the right. */
+.dsc-pro {
+  margin: 0 0 0 auto;
+  padding: 0;
+  inline-size: min(980px, 100vw);
+  max-inline-size: 100vw;
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  border: 0;
+  border-left: 1px solid var(--rule-strong);
+  background: var(--paper);
+  color: var(--ink);
+}
+.dsc-pro::backdrop { background: rgba(28, 30, 27, 0.35); }
+.dsc-pro__sheet { display: flex; flex-direction: column; block-size: 100%; }
+.dsc-pro__head {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--rule-strong);
+  background: var(--paper-2);
+}
+.dsc-pro__title { margin: 0; font-weight: 400; font-size: 24px; }
+.dsc-pro__count { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+.dsc-pro__head .cd-btn { margin-left: auto; }
+.dsc-pro__body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 20px 24px; }
+.dsc-pro__cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
+.dsc-pro__col { display: flex; flex-direction: column; gap: 20px; min-inline-size: 0; }
+
+/* Narrow screens: comfortable tap targets, stacked hero and results top. */
 @media (max-width: 900px) {
-  .dsc-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .dsc-controls__toggle {
-    display: flex;
-    inline-size: 100%;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-block-size: 44px;
-    padding: 10px 14px;
-    font: inherit;
-    font-size: 15px;
-    color: var(--ink);
+  .dsc-hero { grid-template-columns: minmax(0, 1fr); }
+  .dsc-results__top { grid-template-columns: minmax(0, 1fr); }
+  .dsc-pro__cols { grid-template-columns: minmax(0, 1fr); }
+  .dsc-seg__opt span { display: inline-flex; align-items: center; min-block-size: 40px; padding: 0 13px; }
+  .dsc-pill,
+  .dsc-pin,
+  .dsc-recipe__pill { min-block-size: 40px; padding-inline: 12px; }
+  .dsc-check { min-block-size: 32px; align-items: center; }
+  .dsc-check input { margin-top: 0; }
+  .dsc-recipe__btns { margin-left: 0; }
+  /* Bigger reorder buttons for thumbs. */
+  .dsc-order__btn { min-inline-size: 40px; min-block-size: 40px; }
+  /* "#4" plus two 40px buttons and padding. */
+  .dsc-stick--order { inline-size: 132px; min-inline-size: 132px; max-inline-size: 132px; }
+  .dsc-stick--bschool { left: 132px; }
+  /* In the drawer on a phone, the major list grows with the page instead of
+     scrolling inside it (no box that traps a thumb). */
+  .dsc-pro .dsc-majors { max-block-size: none; overflow: visible; }
+}
+@media (max-width: 560px) {
+  /* Phones: the journey keeps its three titles, and the goals become one
+     swipeable row (scrolling inside the list, never the page), so the first
+     results are a short scroll away. */
+  .dsc-journey__text span { display: none; }
+  /* Phones: each school in the two briefing tables becomes a card (order and
+     buttons, then the name, then labelled figures two to a row), so nothing
+     scrolls sideways and no cell is squeezed into a tall narrow column. */
+  .dsc-briefing__fed .dsc-table-wrap { overflow: visible; border: 0; background: transparent; box-shadow: none; }
+  .dsc-briefing__fed .dsc-briefing__table,
+  .dsc-briefing__fed .dsc-briefing__table caption,
+  .dsc-briefing__fed .dsc-briefing__table tbody { display: block; }
+  .dsc-briefing__fed .dsc-briefing__table caption { padding: 0 0 8px; }
+  .dsc-briefing__fed .dsc-briefing__table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .dsc-briefing__fed .dsc-briefing__table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    margin-bottom: 10px;
+    padding: 12px;
     background: #faf6ec;
     border: 1px solid var(--rule-strong);
     border-radius: 2px;
-    cursor: pointer;
   }
-  /* The +/− marker is decorative: empty alt text keeps it out of the
-     button's name, since aria-expanded already says open or closed. */
-  .dsc-controls__toggle::after { content: "+" / ""; font-family: var(--mono); font-size: 18px; color: var(--ink-2); }
-  .dsc-controls__toggle[aria-expanded="true"]::after { content: "−" / ""; }
-  .dsc-controls__count { margin-left: auto; font-size: 12.5px; color: var(--ink-3); }
-  .dsc-controls__body { margin-top: 14px; }
-  .dsc-controls__body[data-open="false"] { display: none; }
-  /* Comfortable tap targets. */
-  .dsc-seg__opt span { display: inline-flex; align-items: center; min-block-size: 40px; padding: 0 13px; }
-  .dsc-pill,
-  .dsc-pin { min-block-size: 40px; padding-inline: 12px; }
-  .dsc-check { min-block-size: 32px; align-items: center; }
-  .dsc-check input { margin-top: 0; }
-}
-@media (max-width: 560px) {
+  .dsc-briefing__fed .dsc-briefing__table tbody tr.dsc-briefing__anchor {
+    background: color-mix(in srgb, var(--forest) 7%, #faf6ec);
+    border-left: 3px solid var(--forest);
+  }
+  .dsc-briefing__fed .dsc-briefing__table tbody th,
+  .dsc-briefing__fed .dsc-briefing__table tbody td {
+    display: block;
+    position: static;
+    inline-size: auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    white-space: normal;
+  }
+  .dsc-briefing__fed .dsc-briefing__table tbody th,
+  .dsc-briefing__fed .dsc-briefing__table td.dsc-order,
+  .dsc-briefing__fed .dsc-briefing__table .dsc-cell--wide { grid-column: 1 / -1; }
+  .dsc-briefing__fed .dsc-briefing__table td.dsc-order { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .dsc-briefing__fed .dsc-briefing__table tbody th { font-size: 15px; }
+  .dsc-briefing__fed .dsc-briefing__table tbody th .dsc-table__place { margin-top: 2px; }
+  .dsc-briefing__fed .dsc-briefing__table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .dsc-briefing__fed .dsc-briefing__table .dsc-table__line,
+  .dsc-briefing__fed .dsc-briefing__table .dsc-nowrap { white-space: normal; }
+  .dsc-journey__step { padding: 7px 0; align-items: center; }
+  .dsc-starters__list {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 78%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    padding-bottom: 6px;
+  }
+  .dsc-starters__list > li { scroll-snap-align: start; }
+  .dsc-wizard { padding: 12px; }
+  /* Segmented switches become equal-width cells across the full width (long
+     labels wrap inside their cell), so no orphan border or empty cell. */
+  .dsc-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); inline-size: 100%; }
+  .dsc-seg__opt { display: flex; }
+  .dsc-seg__opt span { inline-size: 100%; justify-content: center; text-align: center; padding: 4px 6px; line-height: 1.25; }
+  .dsc-wizard__headbtns .cd-btn { flex: 1 1 auto; justify-content: center; }
+  .dsc-tray__head .cd-btn { margin-left: 0; inline-size: 100%; justify-content: center; }
   .dsc-card__top { grid-template-columns: 30px minmax(0, 1fr); }
   .dsc-card__admit { grid-column: 2; align-items: flex-start; text-align: left; }
   .dsc-card__top .dsc-pin { grid-column: 2; justify-self: start; }
@@ -488,7 +1000,15 @@
   .dsc-sharenote,
   .dsc-notes,
   .dsc-remove,
-  .dsc-studio .dsc-controls,
+  .dsc-order__btns,
+  .dsc-order__top,
+  .dsc-anchornote,
+  .dsc-ai,
+  .dsc-ai__teaser,
+  .dsc-wizard-wrap,
+  .dsc-recipe__btns,
+  .dsc-invite,
+  .dsc-pro,
   .dsc-tray,
   .dsc-quickadd,
   .dsc-scrollcue,
@@ -532,3 +1052,63 @@
   .dsc-briefing { page: briefing; }
 }
 .dsc-deeplink-msg { display: none; }
+
+/* "Gears turning": a short highlight when a goal or the guided setup changes
+   the list, the new cards fade in, the drawer slides, the shortlist bar rises,
+   and the first + Add to shortlist pulses twice. All of it only when the
+   reader has not asked for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Two identical keyframe sets: alternating the class restarts the
+     animation without remounting. The recipe ends on its own paper-2, so it
+     never flashes to transparent and snaps back. */
+  @keyframes dsc-pulse-a {
+    0% { box-shadow: 0 0 0 0 rgba(63, 91, 58, 0.45); background-color: color-mix(in srgb, var(--forest) 14%, var(--paper-2)); }
+    100% { box-shadow: 0 0 0 10px rgba(63, 91, 58, 0); background-color: var(--paper-2); }
+  }
+  @keyframes dsc-pulse-b {
+    0% { box-shadow: 0 0 0 0 rgba(63, 91, 58, 0.45); background-color: color-mix(in srgb, var(--forest) 14%, var(--paper-2)); }
+    100% { box-shadow: 0 0 0 10px rgba(63, 91, 58, 0); background-color: var(--paper-2); }
+  }
+  @keyframes dsc-glow-a {
+    0% { box-shadow: 0 0 0 0 rgba(63, 91, 58, 0.4); }
+    100% { box-shadow: 0 0 0 10px rgba(63, 91, 58, 0); }
+  }
+  @keyframes dsc-glow-b {
+    0% { box-shadow: 0 0 0 0 rgba(63, 91, 58, 0.4); }
+    100% { box-shadow: 0 0 0 10px rgba(63, 91, 58, 0); }
+  }
+  @keyframes dsc-fade-a {
+    from { opacity: 0.35; }
+    to { opacity: 1; }
+  }
+  @keyframes dsc-fade-b {
+    from { opacity: 0.35; }
+    to { opacity: 1; }
+  }
+  @keyframes dsc-fade-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes dsc-rise {
+    from { transform: translateY(100%); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes dsc-slide {
+    from { transform: translateX(40px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes dsc-invite {
+    0%, 100% { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 4px var(--forest-2); }
+    50% { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 7px rgba(90, 122, 82, 0.35); }
+  }
+  .dsc-recipe.dsc-pulse-a { animation: dsc-pulse-a 300ms ease-out; }
+  .dsc-recipe.dsc-pulse-b { animation: dsc-pulse-b 300ms ease-out; }
+  .dsc-results__head.dsc-pulse-a { animation: dsc-glow-a 300ms ease-out; }
+  .dsc-results__head.dsc-pulse-b { animation: dsc-glow-b 300ms ease-out; }
+  .dsc-cards.dsc-pulse-a { animation: dsc-fade-a 300ms ease-out; }
+  .dsc-cards.dsc-pulse-b { animation: dsc-fade-b 300ms ease-out; }
+  .dsc-tray { animation: dsc-rise 260ms ease-out; }
+  .dsc-pro[open] .dsc-pro__sheet { animation: dsc-slide 220ms ease-out; }
+  .dsc-pin--invite { animation: dsc-invite 1.2s ease-in-out 600ms 2; }
+  .dsc-reveal { animation: dsc-fade-in 220ms ease-out; }
+}

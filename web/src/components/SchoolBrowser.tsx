@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { ListLink } from "./ListLink";
@@ -266,11 +266,23 @@ export function SchoolBrowser({
   // Controlled (PRD 049): follow the parent's list. Sort and refine settings
   // are kept, as they are when a school is removed in the uncontrolled flow.
   const controlledKey = controlledSchools ? controlledSchools.join(",") : null;
+  const prevControlledKey = useRef(controlledKey);
   useEffect(() => {
     if (controlledKey === null) return;
-    // Keep the same array when nothing changed, or the fetch effect would rerun.
+    const prev = prevControlledKey.current;
+    prevControlledKey.current = controlledKey;
+    // Same schools in a new order (Make #1, Move up or down) is the family
+    // choosing the anchor school, so the rows follow that order again even
+    // after a column sort. A removal keeps the sort, as before.
+    const sameSet = (k: string | null) => (k ?? "").split(",").toSorted().join(",");
+    if (prev !== null && prev !== controlledKey && sameSet(prev) === sameSet(controlledKey)) setUseUrlOrder(true);
+    // Keep the same array when nothing changed.
     setSelectedSchools((cur) => (cur.join(",") === controlledKey ? cur : controlledKey ? controlledKey.split(",") : []));
   }, [controlledKey]);
+
+  // The fetch depends on which schools are selected, not their order, so a
+  // reorder re-sorts the rows already loaded instead of requesting them again.
+  const selectedSetKey = useMemo(() => selectedSchools.toSorted().join(","), [selectedSchools]);
 
   function syncSchoolsUrl(nextSlugs: string[]) {
     if (controlled) {
@@ -322,11 +334,11 @@ export function SchoolBrowser({
 
   // Fetch focused comparison cohort when `?schools=` is active
   useEffect(() => {
-    if (!urlHydrated || selectedSchools.length === 0) return;
+    if (!urlHydrated || !selectedSetKey) return;
 
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
-    const query = new URLSearchParams({ schools: selectedSchools.join(",") });
+    const query = new URLSearchParams({ schools: selectedSetKey });
 
     (async () => {
       setLoading(true);
@@ -355,7 +367,7 @@ export function SchoolBrowser({
     return () => {
       controller.abort();
     };
-  }, [urlHydrated, selectedSchools]);
+  }, [urlHydrated, selectedSetKey]);
 
   // Apply client-side filters & sorting to focused comparison cohort
   const selectedView = useMemo(() => {
