@@ -35,8 +35,9 @@ describe("communityAnalyticsUrl", () => {
     expect(out).toBe("https://www.quadfile.org/browse/%E0%A4%A");
     expect(out).not.toMatch(/mit|groups|view/);
   });
-  it("returns unparseable input unchanged", () => {
+  it("returns unparseable input without any query or hash", () => {
     expect(communityAnalyticsUrl("not a url")).toBe("not a url");
+    expect(communityAnalyticsUrl("/browse?schools=mit#groups=black")).toBe("/browse");
   });
   it("shares its list with Sentry", () => {
     expect([...SENSITIVE_PARAMS].sort()).toEqual(["code", "q", "schools"]);

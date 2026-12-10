@@ -28,7 +28,9 @@ export function communityAnalyticsUrl(raw: string): string {
     }
     return url.toString();
   } catch {
-    return raw;
+    // Not an absolute URL (for example a relative path): keep only the part
+    // before any query or hash, so nothing sensitive can pass through.
+    return raw.split(/[?#]/)[0];
   }
 }
 export function isPrivateFeedback(value: unknown): boolean {
