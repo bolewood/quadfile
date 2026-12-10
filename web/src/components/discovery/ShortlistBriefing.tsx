@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { SchoolBrowser } from "@/components/SchoolBrowser";
 import { externalLinkRel } from "@/lib/client-info";
 import { trackDiscovery, shortlistSizePayload } from "@/lib/discovery-analytics";
@@ -108,7 +108,10 @@ function BriefingTable({
   bracket,
   onRemove,
   onMove,
+  isShared = false,
 }: {
+  /** A shared link being viewed: "the list's order", not "your shortlist order". */
+  isShared?: boolean;
   entries: { key: string; school: DiscoverySchool }[];
   /** 1-based place of each key in the whole shortlist (schools with no row still hold a place). */
   positions: ReadonlyMap<string, number>;
@@ -125,7 +128,7 @@ function BriefingTable({
     <ScrollTable label="Shortlist figures" testId="dsc-briefing-main">
       <table className="dsc-table dsc-briefing__table">
         <caption className="dsc-briefing__caption">
-          Figures in your shortlist order. Graduation rates follow the {COHORT_LABEL}; a dash means fewer than 30 students or no
+          {isShared ? "Figures in the list’s order." : "Figures in your shortlist order."} Graduation rates follow the {COHORT_LABEL}; a dash means fewer than 30 students or no
           figure.
         </caption>
         <thead>
@@ -365,7 +368,15 @@ export function ShortlistBriefing({
   onRemove,
   onMove = () => {},
   onChecklistChange = () => {},
+  banner = null,
+  onClearDevice,
+  isShared = false,
+  headingRef,
 }: {
+  /** Viewing a shared link (not the saved list): the heading and captions say so. */
+  isShared?: boolean;
+  /** The <h1>, focusable (tabIndex -1) so the studio can move focus there after a banner action. */
+  headingRef?: Ref<HTMLHeadingElement>;
   entries: readonly BriefingEntry[];
   /** Slugs for the Common Data Set comparison, in shortlist order (#1 is the anchor). */
   slugs: readonly string[];
@@ -384,6 +395,10 @@ export function ShortlistBriefing({
   /** Reorder: the studio updates the pins, the URL, the comparison anchor, the CSV and the prompt. */
   onMove?: (key: string, action: MoveAction) => void;
   onChecklistChange?: (next: ChecklistItem[]) => void;
+  /** The shared-list banner, shown directly above the toolbar. */
+  banner?: ReactNode;
+  /** Your own list only: "Clear shortlist on this device" in the footer. */
+  onClearDevice?: () => void;
 }) {
   const [announce, setAnnounce] = useState<{ text: string; error: boolean }>({ text: "", error: false });
   const [studioOpen, setStudioOpen] = useState(false);
@@ -525,13 +540,20 @@ export function ShortlistBriefing({
         ← Back to Discovery
       </button>
       <header className="dsc-briefing__head">
-        <p className="meta">Shortlist Briefing · {n} {n === 1 ? "school" : "schools"}</p>
-        <h1 className="dsc-briefing__title serif">Your shortlist, side by side</h1>
+        <p className="meta">
+          {isShared ? "Shared list" : "Shortlist Briefing"} · {n} {n === 1 ? "school" : "schools"}
+        </p>
+        <h1 className="dsc-briefing__title serif" tabIndex={-1} ref={headingRef}>
+          {isShared ? "A shared list, side by side" : "Your shortlist, side by side"}
+        </h1>
         <p className="dsc-briefing__deck">
-          Federal figures and each school’s own Common Data Set, in your order. No scores and no grades.
+          {isShared
+            ? "Federal figures and each school’s own Common Data Set, in the order it was shared. No scores and no grades."
+            : "Federal figures and each school’s own Common Data Set, in your order. No scores and no grades."}
         </p>
       </header>
 
+      {banner}
       <div className="dsc-actions" role="group" aria-label="Shortlist actions">
         <button
           type="button"
@@ -588,6 +610,7 @@ export function ShortlistBriefing({
         onChecklistChange={onChecklistChange}
         notes={notes}
         onNotesChange={onNotesChange}
+        isShared={isShared}
       />
       {trimmedNotes ? (
         <section className="dsc-notes-print" aria-hidden="true">
@@ -619,6 +642,7 @@ export function ShortlistBriefing({
               bracket={weights.netPriceBracket}
               onRemove={removeRow}
               onMove={moveRow}
+              isShared={isShared}
             />
             <SnapshotTable entries={inData} />
           </>
@@ -683,6 +707,15 @@ export function ShortlistBriefing({
           ) : null}
           <SchoolBrowser brandColors={brandColors} schools={[...slugs]} onSchoolsChange={onSchoolsChange} />
         </section>
+      ) : null}
+      {onClearDevice ? (
+        <p className="dsc-hint dsc-cleardevice">
+          Your shortlist (just the school names) is saved in this browser, not stored by Quadfile. Opening this briefing
+          asks Quadfile for these schools’ reports, like any page visit.{" "}
+          <button type="button" className="dsc-linkbtn" onClick={onClearDevice}>
+            Clear shortlist on this device
+          </button>
+        </p>
       ) : null}
     </div>
   );

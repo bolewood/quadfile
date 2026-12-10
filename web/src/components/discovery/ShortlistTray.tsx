@@ -18,10 +18,13 @@ export function ShortlistTray({
   items,
   onUnpin,
   onOpen,
+  onClear,
 }: {
   items: readonly PinnedItem[];
   onUnpin: (key: string) => void;
   onOpen: () => void;
+  /** Forget the saved shortlist in this browser. */
+  onClear?: () => void;
 }) {
   const n = items.length;
   const listRef = useRef<HTMLUListElement>(null);
@@ -64,6 +67,14 @@ export function ShortlistTray({
         ))}
       </ul>
       {n >= MAX_PINS ? <p className="dsc-hint">The shortlist holds {MAX_PINS} schools. Remove one to add another.</p> : null}
+      {onClear ? (
+        <p className="dsc-tray__clear">
+          Saved in this browser only.{" "}
+          <button type="button" className="dsc-linkbtn" onClick={onClear}>
+            Clear shortlist on this device
+          </button>
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -26,7 +26,9 @@ import type {
 } from "./discovery-types";
 import { SUBGROUPS } from "./discovery-types";
 
-export const MAX_PINS = 25;
+// The cap, alias resolution and key shape live with the browser-local shortlist.
+import { MAX_PINS, isSlugKey } from "./shortlist-storage";
+export { MAX_PINS, canonicalSlugs, isSlugKey } from "./shortlist-storage";
 export const SHOW_MORE_STEPS = [20, 50, 100] as const;
 export const COHORT_LABEL = "2016–18 entering classes";
 
@@ -806,10 +808,6 @@ export function shortlistKey(s: Pick<DiscoverySchool, "slug" | "unitid">): strin
   return s.slug ?? `unitid:${s.unitid}`;
 }
 
-export function isSlugKey(key: string): boolean {
-  return !key.startsWith("unitid:");
-}
-
 /** The note beside "Copy shareable link" when some schools can't be in it; null when all can. */
 export function shareLinkNote(total: number, slugCount: number): string | null {
   const missing = total - slugCount;
@@ -997,22 +995,4 @@ export function filterConcepts<C extends ConceptInfo>(concepts: readonly C[], qu
   const q = query.trim().toLowerCase();
   if (!q) return sortedConcepts(concepts);
   return sortedConcepts(concepts).filter((c) => c.label.toLowerCase().includes(q) || c.id.replace(/_/g, " ").includes(q));
-}
-
-/**
- * `?schools=` slugs resolved through the retired-alias list (the same file the
- * server redirects use), deduplicated in first-seen order, so an old link to a
- * renamed school still finds its Discovery record and pin.
- */
-export function canonicalSlugs(
-  slugs: readonly string[],
-  redirects: readonly { alias: string; school_id: string }[],
-): string[] {
-  const map = new Map(redirects.map((r) => [r.alias, r.school_id]));
-  const out: string[] = [];
-  for (const s of slugs) {
-    const c = map.get(s) ?? s;
-    if (!out.includes(c)) out.push(c);
-  }
-  return out;
 }

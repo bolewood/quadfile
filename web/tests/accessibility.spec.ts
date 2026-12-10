@@ -27,14 +27,16 @@ test("reconstructed CDS tables have no automated WCAG violations", async ({ page
 });
 
 test.describe("whole pages have no automated WCAG violations", () => {
-  // Desktop only: the palette trigger shows its INDEX label above 640px,
-  // which is where a name/label mismatch would surface.
   test.skip(({ isMobile }) => isMobile, "desktop viewport scan");
   test.use({ viewport: { width: 1280, height: 900 } });
 
   test("home page", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByTestId("cmdk-trigger")).toBeVisible();
+    // The ⌘K catalog has no header button; its shortcut still opens it.
+    await expect(page.getByTestId("cmdk-trigger")).toHaveCount(0);
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+    await page.keyboard.press("Control+k");
+    await expect(page.getByTestId("cmdk-dialog")).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 
@@ -110,8 +112,9 @@ test.describe("whole pages have no automated WCAG violations", () => {
   });
 
   test("browse shortlist briefing", async ({ page }) => {
+    // A ?schools= link with nothing saved is a shared list (with its banner).
     await page.goto("/browse?schools=unc,umich");
-    await expect(page.getByRole("heading", { level: 1, name: /Your shortlist/ })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "A shared list, side by side" })).toBeVisible();
     await expect(page.locator(".dsc-briefing__table tbody tr").first()).toBeVisible();
     await expect(page.getByTestId("comparison-dossier")).toBeVisible();
     // The dossier's table dims while it loads; scan the settled page.

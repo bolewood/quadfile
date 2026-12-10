@@ -27,9 +27,13 @@ import { countsFromGroups, formatMatchSummary } from "@/lib/match-share";
 import { ShareButton } from "./ShareButton";
 import { SchoolListItem } from "./SchoolListItem";
 import { SITE_NAME } from "@/lib/site";
+import { trackShortlistOpen, trackShortlistPin } from "@/lib/shortlist-analytics";
+import { MAX_PINS, shortlistHref, toggleShortlistKey } from "@/lib/shortlist-storage";
+import { useShortlist } from "@/lib/use-shortlist";
 
 const SHARE_NOTICE = "Anyone with this link can open this Match profile.";
 const STORAGE_KEY = "cdfyi.matchProfile.v1";
+const FULL_NOTE = `Your shortlist is full at ${MAX_PINS} schools. Remove one in Browse to add another.`;
 const ACADEMIC_FIT_SEQUENCE: AcademicFit[] = [
   "strong_academic_fit",
   "above_range",
@@ -76,13 +80,42 @@ export function MatchListBuilder({
   schools,
   initialCode,
   brandColors,
+  browseCount,
 }: {
   schools: MatchBuilderSchool[];
   initialCode?: string;
   brandColors?: Record<string, string[]>;
+  /** How many four-year colleges /browse orders (from its dataset manifest). */
+  browseCount?: number;
 }) {
   const [profile, setProfile] = useState<MatchProfile | null>(null);
   const [filters, setFilters] = useState<MatchFilters>(DEFAULT_MATCH_FILTERS);
+  // The shared browser-local shortlist: school slugs only. Scores, GPA and fit
+  // labels stay in this page's own profile key and never go into it.
+  const shortlist = useShortlist();
+  const [pinNotice, setPinNotice] = useState("");
+  // Clicks on "+ Shortlist" while the list is full. The visible note shows
+  // from the first; each repeat changes the live text so it is heard again.
+  const [fullClicks, setFullClicks] = useState(0);
+  const shortlistFull = shortlist.length >= MAX_PINS;
+
+  function togglePin(schoolId: string, schoolName: string) {
+    const res = toggleShortlistKey(schoolId);
+    trackShortlistPin("match", res.action, res.keys.length);
+    if (res.action === "full") {
+      const next = fullClicks + 1;
+      setFullClicks(next);
+      // A trailing no-break space on alternate clicks: same words, new text.
+      setPinNotice(`${FULL_NOTE}${next % 2 ? "" : " "}`);
+      return;
+    }
+    setFullClicks(0);
+    setPinNotice(
+      res.action === "pin"
+        ? `Added ${schoolName}. ${res.keys.length} on your shortlist.`
+        : `Removed ${schoolName} from your shortlist.`,
+    );
+  }
 
   useEffect(() => {
     const shareCode = resolveMatchShareCode(initialCode, window.location.search);
@@ -198,6 +231,13 @@ export function MatchListBuilder({
             Rank schools
           </button>
         </form>
+        <p className="match-browse-note">
+          Looking by major, cost or campus life?{" "}
+          <Link href="/browse">
+            Explore all{browseCount ? <> <span className="nums">{browseCount.toLocaleString("en-US")}</span></> : null} four-year
+            colleges in Browse <span aria-hidden="true">→</span>
+          </Link>
+        </p>
 
         <form className="match-filter-form rule" onChange={onFilterChange}>
           <div className="meta">Filters</div>
@@ -319,6 +359,27 @@ export function MatchListBuilder({
             {hasScoreInput ? `${ranked.length} schools` : "Enter SAT or ACT"}
           </div>
         </div>
+        {/* Always rendered: empty in the server HTML, its line reserved by CSS
+            for a returning visitor (<html data-shortlist>), so the link
+            arriving after hydration moves nothing below it. */}
+        <p className="match-shortlist-link mono" data-testid="match-shortlist-link">
+          {shortlist.length > 0 ? (
+            <Link href={shortlistHref(shortlist.length)} onClick={() => trackShortlistOpen("match", shortlist.length)}>
+              Your shortlist (<span className="nums">{shortlist.length}</span>) <span aria-hidden="true">→</span>{" "}
+              {shortlist.length === 1
+                ? "Open Browse to add more schools"
+                : "Compare cost, outcomes and campus life side by side"}
+            </Link>
+          ) : null}
+        </p>
+        {fullClicks > 0 && shortlistFull ? (
+          <p className="match-full-note" data-testid="match-full-note">
+            {FULL_NOTE}
+          </p>
+        ) : null}
+        <p className="sr-only" role="status" aria-live="polite">
+          {pinNotice}
+        </p>
         <p className="match-scope-note">
           Schools are grouped using campus-wide admit rates and test-score ranges for enrolled first-years from each school's Common Data Set. Individual programs or colleges within a university may be more selective.{" "}
           <Link href="/methodology/positioning">How academic fit works</Link>
@@ -375,6 +436,9 @@ export function MatchListBuilder({
                         key={school.documentId}
                         school={school}
                         brandColors={brandColors?.[school.schoolId]}
+                        pinned={shortlist.includes(school.schoolId)}
+                        full={shortlistFull && !shortlist.includes(school.schoolId)}
+                        onTogglePin={() => togglePin(school.schoolId, school.schoolName)}
                       />
                     ))}
                   </div>

@@ -39,8 +39,10 @@ describe("Nav More popover", () => {
     expect(idMatch?.[1]).toBe(targetMatch?.[1]);
     expect(listAttrs).toContain('popover="auto"');
 
-    // PRD 049: Compare (/browse) left More; /browse is the primary Schools link.
+    // /browse is the primary Browse link; API moved into More.
     expect(listInner).not.toContain('href="/browse"');
+    expect(listInner).toContain('href="/api"');
+    expect(listInner.indexOf('href="/api"')).toBeLessThan(listInner.indexOf('href="/early-index"'));
     expect(listInner).toContain('href="/early-index"');
     expect(listInner).toContain('href="/coverage"');
     expect(listInner).toContain('href="/recipes"');
@@ -62,29 +64,53 @@ describe("Nav More popover", () => {
   });
 });
 
-describe("Nav primary Schools link (PRD 049)", () => {
-  const schoolsLink = (html: string) => /<a([^>]*)href="\/browse"([^>]*)>Schools<\/a>/.exec(html);
+describe("Nav primary links: Browse · Match · More", () => {
+  const browseLink = (html: string) => /<a([^>]*)href="\/browse"([^>]*)>Browse<\/a>/.exec(html);
 
-  it("points Schools at /browse and no longer links /schools from the header", () => {
+  it("renders Browse then Match, with API only inside More", () => {
     mockPathname = "/";
     const html = renderToStaticMarkup(<Nav />);
-    expect(schoolsLink(html)).not.toBeNull();
+    expect(browseLink(html)).not.toBeNull();
+    const browseAt = html.indexOf(">Browse</a>");
+    const matchAt = html.indexOf(">Match</a>");
+    const moreAt = html.indexOf(">More</button>");
+    expect(browseAt).toBeGreaterThan(0);
+    expect(matchAt).toBeGreaterThan(browseAt);
+    expect(moreAt).toBeGreaterThan(matchAt);
+    // API is not a primary link: its only header link sits after the More trigger.
+    expect(html.indexOf('href="/api"')).toBeGreaterThan(moreAt);
     expect(html).not.toMatch(/<a[^>]*href="\/schools"[^>]*>Schools<\/a>/);
     expect(html).not.toContain(">Compare<");
+    expect(html).not.toContain(">Schools</a>");
+  });
+
+  it("has no visible ⌘K INDEX button, but keeps the catalog dialog mounted", () => {
+    const html = renderToStaticMarkup(<Nav />);
+    expect(html).not.toContain('data-testid="cmdk-trigger"');
+    expect(html).not.toContain("INDEX");
+    expect(html).toContain('data-testid="cmdk-dialog"');
+  });
+
+  it("server-renders the Shortlist link empty, for CSS to show only when <html data-shortlist> is set", () => {
+    const html = renderToStaticMarkup(<Nav />);
+    const m = /<a([^>]*class="nav-link cd-nav-shortlist"[^>]*)>([\s\S]*?)<\/a>/.exec(html);
+    expect(m, html).not.toBeNull();
+    expect(m![1]).toContain('href="/browse"');
+    expect(m![2]).toMatch(/Shortlist <span class="nums cd-nav-shortlist__n"><\/span>/);
   });
 
   it.each(["/browse", "/schools", "/schools/bowdoin", "/schools/bowdoin/2024-25"])(
-    "keeps Schools lit on %s",
+    "keeps Browse lit on %s",
     (path) => {
       mockPathname = path;
-      const m = schoolsLink(renderToStaticMarkup(<Nav />));
+      const m = browseLink(renderToStaticMarkup(<Nav />));
       expect(`${m![1]} ${m![2]}`).toContain('aria-current="page"');
     },
   );
 
-  it("does not light Schools on /match", () => {
+  it("does not light Browse on /match", () => {
     mockPathname = "/match";
-    const m = schoolsLink(renderToStaticMarkup(<Nav />));
+    const m = browseLink(renderToStaticMarkup(<Nav />));
     expect(`${m![1]} ${m![2]}`).not.toContain('aria-current="page"');
   });
 });

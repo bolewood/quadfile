@@ -203,7 +203,7 @@ test("browse discovery loads and the shortlist briefing source links resolve", a
   await expect(page.locator(".dsc-card").first()).toBeVisible();
 
   await page.goto("/browse?schools=unc,umich,uva");
-  await expect(page.getByRole("heading", { level: 1, name: /Your shortlist/i })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /side by side/i })).toBeVisible();
   await expect(page.getByText("Couldn't load")).toHaveCount(0);
 
   const source = page.locator('[data-testid="browser-source-link"]:visible').first();

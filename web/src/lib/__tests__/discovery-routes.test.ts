@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   DISCOVERY_EVENTS,
-  pinActionPayload,
+  sharedViewPayload,
+  shortlistOpenPayload,
+  shortlistPinPayload,
   priorityChangedPayload,
   schoolOpenedPayload,
   shortlistSizePayload,
@@ -37,12 +39,15 @@ describe("PRD 049 routes", () => {
     expect(page.indexOf("schools-discovery-callout")).toBeGreaterThan(page.indexOf("Colleges without a published"));
   });
 
-  it("points primary Schools at /browse, lit on /schools, and drops Compare from More", () => {
-    const schools = PRIMARY_NAV_LINKS.find((l) => l.label === "Schools")!;
-    expect(schools.href).toBe("/browse");
-    expect(isActive("/schools/mit", schools.href, schools.alsoActiveOn)).toBe(true);
+  it("points primary Browse at /browse, lit on /schools, keeps Match primary and moves API into More", () => {
+    expect(PRIMARY_NAV_LINKS.map((l) => l.label)).toEqual(["Browse", "Match"]);
+    const browse = PRIMARY_NAV_LINKS.find((l) => l.label === "Browse")!;
+    expect(browse.href).toBe("/browse");
+    expect(isActive("/schools/mit", browse.href, browse.alsoActiveOn)).toBe(true);
     for (const launched of [true, false]) {
-      expect(secondaryNavLinks(launched).map((l) => l.href)).not.toContain("/browse");
+      const more = secondaryNavLinks(launched).map((l) => l.href);
+      expect(more).not.toContain("/browse");
+      expect(more[0]).toBe("/api");
     }
   });
 
@@ -63,13 +68,17 @@ describe("Discovery analytics payloads", () => {
   it("carry counts and coarse buckets only", () => {
     const payloads = [
       priorityChangedPayload(3),
-      pinActionPayload("pin", 4),
+      shortlistPinPayload("browse", "pin", 4),
+      shortlistOpenPayload("browse", 7),
+      sharedViewPayload("merge"),
       shortlistSizePayload(5),
       schoolOpenedPayload("<15%"),
     ];
     expect(payloads).toEqual([
       { active_count: 3 },
-      { action: "pin", pinned_count: 4 },
+      { surface: "browse", action: "pin", count_bucket: "3-5" },
+      { surface: "browse", count_bucket: "6+" },
+      { action: "merge" },
       { school_count: 5 },
       { admit_bucket: "<15%" },
     ]);
@@ -78,17 +87,19 @@ describe("Discovery analytics payloads", () => {
     }
   });
 
-  it("only knows the five discovery event names", async () => {
+  it("only knows the discovery and shared shortlist event names (no separate pin event)", async () => {
     expect(DISCOVERY_EVENTS).toEqual([
       "discovery_priority_changed",
-      "discovery_pin_action",
       "discovery_copy_prompt",
       "discovery_csv_download",
       "discovery_school_opened",
+      "shortlist_pin",
+      "shortlist_open",
+      "shortlist_shared_view",
     ]);
     const { track } = await import("@vercel/analytics");
-    trackDiscovery("discovery_pin_action", pinActionPayload("unpin", 0));
-    expect(track).toHaveBeenCalledWith("discovery_pin_action", { action: "unpin", pinned_count: 0 });
+    trackDiscovery("shortlist_pin", shortlistPinPayload("browse", "unpin", 0));
+    expect(track).toHaveBeenCalledWith("shortlist_pin", { surface: "browse", action: "unpin", count_bucket: "0" });
   });
 
   it("strips school ids from the Compare dossier analytics that /browse still hosts", () => {

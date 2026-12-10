@@ -203,7 +203,13 @@ export default function DiscoveryMethodologyPage() {
           <li>Priorities, groups and personal notes are never written to the address bar or saved by Quadfile.</li>
           <li>A shareable shortlist link carries school names only.</li>
           <li>
-            Site analytics record only coarse counters: how many priorities are on, pin and unpin counts, copy and
+            Your shortlist (school names only) is saved in this browser’s local storage so it follows you to school
+            pages and Match. Quadfile doesn’t store it (opening the briefing requests those schools’ reports, like any page visit); it expires after 180 days without a change, and Clear shortlist
+            on this device removes it. Opening someone else’s shortlist link never replaces yours unless you choose to.
+          </li>
+          <li>
+            Site analytics record only coarse counters: how many priorities are on, pin and unpin counts with the list
+            size as a band (1, 2, 3–5, 6+), copy and
             download clicks, and an admit-rate band (under 15%, 15–50%, 50%+ or open/unknown) when a school page
             is opened. Never a school, a group, a major or a starter goal. The side-by-side comparison in the
             briefing also counts sort changes and clicks on archived source files (with the report year and file

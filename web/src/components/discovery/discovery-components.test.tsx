@@ -16,6 +16,7 @@ const { DiscoveryStudio } = await import("./DiscoveryStudio");
 const { ResultCard } = await import("./ResultCard");
 const { ResultsTable } = await import("./ResultsTable");
 const { ShortlistBriefing } = await import("./ShortlistBriefing");
+const { AdoptedStatus, SharedListBanner } = await import("./SharedListBanner");
 const { FilterPanel } = await import("./FilterPanel");
 const { PriorityPanel } = await import("./PriorityPanel");
 const { GuidedWizard } = await import("./GuidedWizard");
@@ -182,7 +183,9 @@ describe("/browse Discovery studio (server render), results", () => {
 
   it("has a single polite live summary, a privacy note, and no lowest-acceptance default", () => {
     expect(html.match(/class="dsc-summary nums" aria-live="polite"/g)).toHaveLength(1);
-    expect(html).toContain("Your choices stay in this tab.");
+    expect(html).toContain("Your priorities, groups and notes stay in this tab.");
+    expect(html).toContain("Quadfile doesn’t store it, and you can clear it anytime.");
+    expect(html).not.toMatch(/never receives/);
     expect(html).not.toMatch(/Lowest acceptance/i);
     expect(html).not.toMatch(/\b(LOCALE|STUFACR|C21BASIC|GRTYPE|SISCAT)\b/);
   });
@@ -291,6 +294,50 @@ describe("shortlist briefing", () => {
       onSchoolsChange={() => {}}
     />,
   );
+
+  it("says 'your shortlist' for your own list and 'a shared list' for a shared link, heading and caption alike", () => {
+    expect(html).toContain("Your shortlist, side by side");
+    expect(html).toContain("Figures in your shortlist order.");
+    expect(html).toMatch(/<h1[^>]*tabindex="-1"/);
+    const shared = renderToStaticMarkup(
+      <ShortlistBriefing
+        entries={[{ key: "small-college", school: small }]}
+        slugs={["small-college"]}
+        status="ready"
+        onRetry={() => {}}
+        notes=""
+        onNotesChange={() => {}}
+        onRemove={() => {}}
+        weights={DEFAULT_WEIGHTS}
+        checklist={[]}
+        onBack={() => {}}
+        onSchoolsChange={() => {}}
+        isShared
+      />,
+    );
+    expect(shared).toContain("Shared list · 1 school");
+    expect(shared).toContain("A shared list, side by side");
+    expect(shared).toContain("in the order it was shared. No scores and no grades.");
+    expect(shared).toContain("Figures in the list’s order.");
+    expect(shared).toContain("this list’s verified figures, in the list’s order,");
+    expect(shared).not.toMatch(/Your shortlist, side by side|your shortlist order|your shortlist’s|in your order/);
+  });
+
+  it("names what the shared-list banner replaces, and offers Undo after", () => {
+    const banner = renderToStaticMarkup(
+      <SharedListBanner savedCount={4} onMerge={() => {}} onReplace={() => {}} onSave={() => {}} onOpenSaved={() => {}} />,
+    );
+    expect(banner.replace(/<[^>]+>/g, "")).toContain("Replace my 4 with these");
+    expect(banner).not.toContain("Use as my shortlist");
+    const empty = renderToStaticMarkup(
+      <SharedListBanner savedCount={0} onMerge={() => {}} onReplace={() => {}} onSave={() => {}} onOpenSaved={() => {}} />,
+    );
+    expect(empty).toContain("Save to my shortlist");
+    const done = renderToStaticMarkup(<AdoptedStatus text="Replaced your 4 saved schools with these 2." onUndo={() => {}} />);
+    expect(done).toContain("Replaced your 4 saved schools with these 2.");
+    expect(done).toContain(">Undo</button>");
+    expect(renderToStaticMarkup(<AdoptedStatus text="Saved 2 schools as your shortlist." />)).not.toContain("Undo");
+  });
 
   it("renders the actions, the back link and the AI Prompt Studio (closed) with its local notes box", () => {
     for (const label of ["Build custom AI prompt", "Print or save PDF", "Download CSV", "Copy shareable link", "← Back to Discovery"]) {
@@ -459,7 +506,15 @@ describe("Discovery privacy contract (source scan)", () => {
     for (const [file, src] of sources) {
       expect(src, file).not.toMatch(/trackEvent\(|trackSchoolSearchSelected|trackSourceOpened|@vercel\/analytics/);
       for (const m of src.matchAll(/trackDiscovery\(\s*"([a-z_]+)"\s*,\s*([^)]*\))/g)) {
-        expect(["discovery_priority_changed", "discovery_pin_action", "discovery_copy_prompt", "discovery_csv_download", "discovery_school_opened"]).toContain(m[1]);
+        expect([
+          "discovery_priority_changed",
+          "discovery_copy_prompt",
+          "discovery_csv_download",
+          "discovery_school_opened",
+          "shortlist_pin",
+          "shortlist_open",
+          "shortlist_shared_view",
+        ]).toContain(m[1]);
         expect(m[2], `${file}: ${m[0]}`).not.toMatch(/slug|unitid|school_id|preset|group|major|name/i);
       }
     }
@@ -468,8 +523,20 @@ describe("Discovery privacy contract (source scan)", () => {
   it("never logs a starter id and never writes anything but school slugs to the URL", () => {
     const all = sources.map(([, s]) => s).join("\n");
     expect(all).not.toMatch(/discovery_starter/);
-    for (const m of all.matchAll(/history\.(?:push|replace)State\([^)]*\)/g)) {
-      expect(m[0]).toMatch(/^history\.(push|replace)State\(null, "", (briefingPath\(\w+\)|"\/browse"\))$/);
+    // A shared view's link (briefingPath), plain /browse, or the saved-list
+    // view (?view=shortlist, via the constant or shortlistHref).
+    for (const m of all.matchAll(/history\.(?:push|replace)State\([^)]*\)[^;]*;/g)) {
+      expect(m[0]).toMatch(
+        /^history\.(push|replace)State\(null, "", (briefingPath\([\w.]+\)|"\/browse"|SHORTLIST_VIEW_PATH|shortlistHref\(\w+\)|toView \? SHORTLIST_VIEW_PATH : "\/browse")\);$/,
+      );
+    }
+  });
+
+  it("writes only school keys to browser storage, never priorities, groups or notes", () => {
+    const all = sources.map(([, s]) => s).join("\n");
+    expect(all).not.toMatch(/localStorage|sessionStorage/);
+    for (const m of all.matchAll(/(?:writeShortlist|replaceShortlistKeys|mergeShortlistKeys)\(([^)]*)\)/g)) {
+      expect(m[1], m[0]).not.toMatch(/notes|weights|settings|groups|checklist/);
     }
   });
 

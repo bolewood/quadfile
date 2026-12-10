@@ -134,13 +134,33 @@ door.
 
 ## Chrome
 
-- **Primary nav:** Match / Schools / API. API stays in the header (for
-  researchers, and for families pointing LLMs at a public endpoint).
-- **More menu:** Compare, Archive status, Recipes, About, GitHub. Do not put
-  Pipeline in More.
+- **Primary nav:** Browse (`/browse`) / Match (`/match`) / a conditional
+  **Shortlist (N)** once a school is saved in this browser / More. Shortlist
+  (1) opens Browse with the school in the tray; two or more open the
+  Shortlist Briefing. On your own briefing, Shortlist (N) is the current
+  page, not Browse.
+- **Homepage hero:** "Browse schools" (`/browse`) and "All schools A–Z"
+  (`/schools`), so the buttons use the nav's names.
+- **More menu:** API, Early Index, Archive status, Recipes, About, GitHub.
+  API stays one click from every page (for researchers, and for families
+  pointing LLMs at a public endpoint). Do not put Pipeline in More.
+- **No ⌘K button in the header.** The catalog keeps its ⌘K / Ctrl+K
+  shortcut from any page.
 - **Footer:** Pipeline stays here like a status link; GitHub lives here
   and in More, not on the homepage hero.
-- **Public name for `/browse`:** always **Compare**, never "Browser."
+- **Public names for `/browse`:** **Browse** in the nav, **Schools
+  Discovery** in headings and titles, **Shortlist Briefing** in comparison
+  mode. Never "Browser" or "Compare" as its name.
+- **Shortlist buttons:** "+ Add to shortlist" / "✓ Shortlisted" (school
+  pages and Browse), "+ Shortlist" / "✓ Shortlisted" (Match rows). Under
+  the school-page button, one link that only changes its words: "Compare
+  with other schools →", "Your shortlist (N) →", "Added · Your shortlist
+  (N) →" after a click, "Shortlist full (25) →".
+- **Shared lists:** a `?schools=` link that isn't your saved list is "A
+  shared list, side by side", in "the list's order". Its banner offers "Add
+  these to my shortlist", "Replace my N with these" (with Undo after) and
+  "Open my shortlist (N)". Never say Quadfile "never receives" the list:
+  it isn't stored, but opening a briefing requests those schools' reports.
 
 ---
 
@@ -153,7 +173,7 @@ left.
 |---|---|
 | extracted / extractor / Docling / AcroForm / Tier 4 | read from the school’s file / published by the school |
 | canonical year | 2025–26 (the actual academic year) |
-| drain, manifest, projection, browser row, comparer, Browser, alias | recently added reports; comparable reports; Compare |
+| drain, manifest, projection, browser row, comparer, Browser, alias | recently added reports; comparable reports; Browse / Shortlist Briefing |
 | Title-IV (on parent ledes) | colleges that accept federal student aid |
 | "files a school has since taken down" | historical years; the original file (do not advertise takedowns) |
 | "the government’s own numbers" | federal tuition, debt, and earnings data (or federal records) |
