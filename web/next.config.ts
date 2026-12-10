@@ -69,6 +69,17 @@ export const nextConfig: NextConfig = {
         ],
       },
       {
+        // PRD 049 Discovery datasets: the content hash is in the filename, so
+        // a given path never changes. The manifest itself is not matched.
+        source: "/data/discovery/v1/:file(schools-[a-z]+\\.[0-9a-f]{12}\\.json)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
         // Operator clocks. ISR + SWR served the build-time seed as STALE.
         source: "/pipeline-observation",
         headers: [

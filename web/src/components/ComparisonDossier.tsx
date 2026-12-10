@@ -45,6 +45,7 @@ export function ComparisonDossier({
   onExport,
   onRemoveSchool,
   onClearSelection,
+  titleAs: Title = "h1",
 }: {
   selectedSchools: string[];
   rows: BrowserRow[];
@@ -57,6 +58,8 @@ export function ComparisonDossier({
   onExport: () => void;
   onRemoveSchool: (slug: string) => void;
   onClearSelection: () => void;
+  /** PRD 049: the Shortlist Briefing owns the page h1, so the dossier steps down. */
+  titleAs?: "h1" | "h2";
 }) {
   const hero = rows[0] ?? null;
   const heroInks = hero ? deriveInks(brandColors?.[hero.school_id]) : null;
@@ -89,7 +92,7 @@ export function ComparisonDossier({
           </div>
         </div>
         <div style={{ minWidth: 0 }}>
-          <h1
+          <Title
             style={{
               margin: 0,
               fontFamily: "var(--serif)",
@@ -107,7 +110,7 @@ export function ComparisonDossier({
                 <em style={{ fontStyle: "italic" }}>{headline.emphasis}</em>
               </>
             )}
-          </h1>
+          </Title>
 
           {/* School strip with verified brand-color glyphs and remove controls */}
           <div

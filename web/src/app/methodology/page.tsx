@@ -28,6 +28,11 @@ const METHODS = [
     body: "Need-based and non-need aid from Section H, paired with federal net-price and graduate outcome data.",
   },
   {
+    href: "/methodology/discovery",
+    title: "Schools Discovery",
+    body: "How /browse orders four-year colleges by a family's priorities using federal percentiles, with small-group rules, the Balanced selectivity cap and the privacy contract.",
+  },
+  {
     href: "/methodology/scholarships",
     title: "Scholarship programs",
     body: "How we document named merit scholarships at selected schools, with source URLs and review dates for every term.",

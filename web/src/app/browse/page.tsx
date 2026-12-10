@@ -1,127 +1,53 @@
 import type { Metadata } from "next";
-import { SchoolBrowser } from "@/components/SchoolBrowser";
-import { fetchSiteStats, fetchBrandColorIndex } from "@/lib/queries";
-import { formatCount, formatShortDate } from "@/lib/format";
+import { DiscoveryStudio } from "@/components/discovery/DiscoveryStudio";
+import type { DiscoveryManifest } from "@/lib/discovery-types";
+import { fetchBrandColorIndex } from "@/lib/queries";
+// Imported, not read with fs: public/ is not traced into the server function,
+// so a runtime file read could fail on the hourly ISR re-render.
+import manifestJson from "../../../public/data/discovery/v1/manifest.json";
+import "./discovery.css";
 
 export const metadata: Metadata = {
-  title: "Compare schools",
+  title: "Schools Discovery",
   description:
-    "Compare admissions, test scores, cost, and financial aid across U.S. colleges using each school’s latest published report, with the original file one click away.",
+    "Order U.S. four-year colleges by what matters to your family: graduation rates, cost, major, and campus life from federal data. Pin a shortlist and compare it side by side.",
   alternates: { canonical: "/browse" },
   openGraph: { url: "/browse" },
 };
 
 export const revalidate = 3600;
 
-export default async function BrowsePage() {
-  const [stats, brandColors] = await Promise.all([
-    fetchSiteStats(),
-    fetchBrandColorIndex(),
-  ]);
+const DATA_BASE = "/data/discovery/v1";
 
-  const defaultHero = (
-    <section
-      style={{
-        display: "grid",
-        gridTemplateColumns: "160px 1fr",
-        gap: 34,
-        alignItems: "start",
-        marginBottom: 34,
-      }}
-      className="browser-hero"
-    >
-      <div className="meta" style={{ paddingTop: 10, lineHeight: 1.8 }}>
-        <div>§ Compare</div>
-        <div>2024–25+</div>
-      </div>
-      <div>
-        <h1
-          style={{
-            margin: 0,
-            fontFamily: "var(--serif)",
-            fontWeight: 400,
-            fontSize: "clamp(42px, 6vw, 68px)",
-            lineHeight: 1,
-            letterSpacing: "-0.02em",
-          }}
-        >
-          Compare schools side by side
-        </h1>
-        <p
-          className="serif"
-          style={{
-            margin: "20px 0 0",
-            maxWidth: 720,
-            color: "var(--ink-2)",
-            fontSize: 18,
-            fontStyle: "italic",
-            lineHeight: 1.55,
-          }}
-        >
-          Filter and sort admissions, test scores, cost, and financial aid
-          across colleges. Each row reflects the latest comparable report as
-          the school published it, with the original file linked right
-          alongside the numbers.
-        </p>
-        <div
-          className="browser-hero-stats rule-2"
-          style={{
-            marginTop: 24,
-            paddingTop: 16,
-            display: "grid",
-            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-            gap: 18,
-          }}
-        >
-          <BrowserHeroStat
-            label="Schools"
-            value={formatCount(stats.browser_school_count)}
-            note="In this table"
-          />
-          <BrowserHeroStat
-            label="Reports"
-            value={formatCount(stats.browser_primary_row_count)}
-            note="2024–25 and newer"
-          />
-          <BrowserHeroStat
-            label="Data points"
-            value={formatCount(stats.queryable_field_count)}
-            note="Reported values across 2024–25+ reports"
-          />
-          <BrowserHeroStat
-            label="Updated"
-            value={formatShortDate(stats.browser_updated_at)}
-          />
-        </div>
-      </div>
-    </section>
-  );
+// /browse is prerendered, so a `?schools=` link would paint the Discovery hero
+// until hydration. This runs before first paint: it hides the studio and shows
+// a one-line placeholder until DiscoveryStudio picks the briefing and removes
+// the style. It goes in <head>, where React tolerates injected nodes.
+const DEEP_LINK_SCRIPT = `if(/[?&]schools=/.test(location.search)){var s=document.createElement("style");s.id="dsc-deeplink-style";s.textContent=".dsc-studio{display:none}.dsc-deeplink-msg{display:block}";document.head.appendChild(s)}`;
+
+export default async function BrowsePage() {
+  const manifest = manifestJson as unknown as DiscoveryManifest;
+  const brandColors = await fetchBrandColorIndex();
+  // Only what the client needs: hashed file URLs, counts and concept labels.
+  const concepts = manifest.concepts.map(({ id, label, caveat }) => ({
+    id,
+    label,
+    cips: [],
+    prefixes: [],
+    ...(caveat ? { caveat } : {}),
+  }));
 
   return (
     <div className="mx-auto max-w-7xl browse-page-shell">
-      <SchoolBrowser brandColors={brandColors} defaultHero={defaultHero} />
-    </div>
-  );
-}
-
-function BrowserHeroStat({
-  label,
-  value,
-  note,
-}: {
-  label: string;
-  value: string;
-  note?: string;
-}) {
-  return (
-    <div>
-      <div className="meta" style={{ marginBottom: 4 }}>{label}</div>
-      <div className="nums" style={{ fontSize: 22, color: "var(--ink)" }}>{value}</div>
-      {note ? (
-        <div style={{ marginTop: 6, fontSize: 13, color: "var(--ink-3)", lineHeight: 1.4 }}>
-          {note}
-        </div>
-      ) : null}
+      <script dangerouslySetInnerHTML={{ __html: DEEP_LINK_SCRIPT }} />
+      <p className="dsc-deeplink-msg meta">Loading your shortlist…</p>
+      <DiscoveryStudio
+        coreUrl={`${DATA_BASE}/${manifest.files.core.file}`}
+        extendedUrl={`${DATA_BASE}/${manifest.files.extended.file}`}
+        concepts={concepts}
+        coreCount={manifest.counts.core}
+        brandColors={brandColors}
+      />
     </div>
   );
 }

@@ -8,13 +8,7 @@ import { HeaderSchoolSearch } from "./HeaderSchoolSearch";
 import { CmdKCatalog } from "./CmdKCatalog";
 import { HeaderLockup } from "./Lockup";
 import { dataQualityLaunched } from "@/lib/data-quality";
-import { isActive, secondaryNavLinks } from "@/lib/nav-links";
-
-const PRIMARY_NAV_LINKS = [
-  { href: "/match", label: "Match" },
-  { href: "/schools", label: "Schools" },
-  { href: "/api", label: "API" },
-];
+import { PRIMARY_NAV_LINKS, isActive, secondaryNavLinks } from "@/lib/nav-links";
 
 export function Nav() {
   const pathname = usePathname();
@@ -137,7 +131,7 @@ export function Nav() {
         <div className="cd-nav-links">
           <CmdKCatalog />
           {PRIMARY_NAV_LINKS.map((l) => {
-            const active = isActive(pathname, l.href);
+            const active = isActive(pathname, l.href, l.alsoActiveOn);
             return (
               <Link
                 key={l.href}

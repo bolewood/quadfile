@@ -33,16 +33,18 @@ describe("Wave 1 product copy", () => {
 
   it("keeps API in the header and demotes GitHub off the hero", () => {
     const nav = src("components/Nav.tsx");
-    expect(nav).toMatch(/href: "\/api", label: "API"/);
-    // The secondary links live in lib/nav-links.ts (PRD 040 gates the Coverage item).
+    // Primary and secondary links live in lib/nav-links.ts (PRD 040 gates the
+    // Coverage item; PRD 049 points Schools at /browse and retires Compare).
     const links = nav + src("lib/nav-links.ts");
-    expect(links).toMatch(/href: "\/browse", label: "Compare"/);
+    expect(links).toMatch(/href: "\/api", label: "API"/);
+    expect(links).toMatch(/href: "\/browse", label: "Schools"/);
+    expect(links).not.toMatch(/label: "Compare"/);
     expect(links).not.toMatch(/label: "Browser"/);
     expect(links).not.toMatch(/pipeline-observation/);
 
     const home = src("app/page.tsx");
     expect(home).toContain('href="/api"');
-    expect(home).toContain("Compare schools");
+    expect(home).toContain("Discover schools");
     expect(home).toContain("Recently added");
     expect(home).toContain('className="serif"');
     expect(home).not.toContain("Latest drain");

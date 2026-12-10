@@ -29,6 +29,7 @@ const STATIC_PAGES: StaticEntry[] = [
   { path: "/methodology/admission-strategy", changeFrequency: "monthly", priority: 0.5 },
   { path: "/methodology/merit-profile", changeFrequency: "monthly", priority: 0.5 },
   { path: "/methodology/scholarships", changeFrequency: "monthly", priority: 0.5 },
+  { path: "/methodology/discovery", changeFrequency: "monthly", priority: 0.5 },
   { path: "/recipes", changeFrequency: "monthly", priority: 0.6 },
   { path: "/recipes/acceptance-vs-yield", changeFrequency: "monthly", priority: 0.5 },
   { path: "/recipes/test-optional-tracker", changeFrequency: "monthly", priority: 0.5 },

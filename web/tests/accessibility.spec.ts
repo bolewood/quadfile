@@ -62,9 +62,9 @@ test.describe("whole pages have no automated WCAG violations", () => {
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 
-  test("browse table", async ({ page }) => {
+  test("browse discovery", async ({ page }) => {
     await page.goto("/browse");
-    await expect(page.locator(".browser-row").first()).toBeVisible();
+    await expect(page.locator(".dsc-card").first()).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 
