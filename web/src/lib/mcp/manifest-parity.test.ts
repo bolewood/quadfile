@@ -4,12 +4,19 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 // /openapi.json imports the data layer; nothing here reads a database.
 vi.mock("../supabase", () => ({ STORAGE_BASE_URL: "https://example.test/storage", supabase: {} }));
 vi.mock("../supabase-friendly-api", () => ({ friendlyApiSupabase: {} }));
+// The /api docs page reads one stats row; nothing else here touches the database.
+vi.mock("../queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../queries")>()),
+  fetchSiteStats: vi.fn(async () => ({ scorecard_data_year: "2022-23" })),
+}));
 
 import {
   API_ENDPOINTS,
@@ -30,20 +37,33 @@ import { LLMS_TXT } from "../llms-txt";
 const STDIO_SERVER = fileURLToPath(new URL("../../../../packages/mcp-server/bin/collegedata-mcp.js", import.meta.url));
 
 /** The stdio server with its hosted proxy pointed at a closed port: what users get offline. */
-async function stdioFallback(): Promise<{ instructions: string; tools: unknown[] }> {
+function stdioFallback() {
+  return stdioHandshake("http://127.0.0.1:9", "500");
+}
+
+/** Runs initialize + tools/list through the stdio server against a base URL; returns both results and stderr. */
+async function stdioHandshake(
+  baseUrl: string,
+  timeoutMs: string,
+): Promise<{ instructions: string; tools: unknown[]; stderr: string }> {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    QUADFILE_BASE_URL: "http://127.0.0.1:9",
-    QUADFILE_MCP_MANIFEST_TIMEOUT_MS: "500",
+    QUADFILE_BASE_URL: baseUrl,
+    QUADFILE_MCP_MANIFEST_TIMEOUT_MS: timeoutMs,
   };
   delete env.QUADFILE_API_BASE;
   delete env.COLLEGEDATA_BASE_URL;
   delete env.COLLEGEDATA_API_BASE;
   const proc = spawn(process.execPath, [STDIO_SERVER], { stdio: ["pipe", "pipe", "pipe"], env });
   proc.stdout.setEncoding("utf8");
+  proc.stderr.setEncoding("utf8");
   let stdout = "";
+  let stderr = "";
   proc.stdout.on("data", (chunk: string) => {
     stdout += chunk;
+  });
+  proc.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
   });
   try {
     proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } })}\n`);
@@ -54,11 +74,53 @@ async function stdioFallback(): Promise<{ instructions: string; tools: unknown[]
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     const [init, list] = stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line));
-    return { instructions: init.result.instructions, tools: list.result.tools };
+    return { instructions: init.result.instructions, tools: list.result.tools, stderr };
   } finally {
     proc.kill("SIGTERM");
     await Promise.race([once(proc, "exit"), new Promise((resolve) => setTimeout(resolve, 500))]);
   }
+}
+
+/**
+ * A local HTTP server that hands POST /api/mcp to the real Next route
+ * handler, so the stdio proxy is tested against the hosted code itself:
+ * headers, status, content type and JSON-RPC framing included.
+ */
+async function realHostedServer() {
+  const { POST } = await import("../../app/api/mcp/route");
+  const seen: Array<{ accept: string | undefined; client: string | undefined; status: number; contentType: string | null }> = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk: string) => {
+      body += chunk;
+    });
+    req.on("end", async () => {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(req.headers)) if (typeof value === "string") headers.set(key, value);
+      const response = await POST(new Request(`http://local${req.url}`, { method: req.method, headers, body }));
+      seen.push({
+        accept: req.headers.accept,
+        client: req.headers["x-quadfile-client"] as string | undefined,
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+      });
+      res.statusCode = response.status;
+      response.headers.forEach((value, key) => res.setHeader(key, value));
+      res.end(Buffer.from(await response.arrayBuffer()));
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    seen,
+    close: () => {
+      server.closeAllConnections?.();
+      server.close();
+    },
+  };
 }
 
 async function openapi() {
@@ -102,6 +164,27 @@ describe("MCP manifest parity", () => {
     const fallback = await stdioFallback();
     expect(fallback.instructions).toBe(MCP_INSTRUCTIONS);
     expect(fallback.tools).toEqual(JSON.parse(JSON.stringify(MCP_TOOLS)));
+    expect(fallback.stderr).toContain("manifest: bundled");
+  });
+
+  it("proxies initialize and tools/list through the real hosted /api/mcp handler", async () => {
+    const hosted = await realHostedServer();
+    try {
+      const proxied = await stdioHandshake(hosted.origin, "5000");
+      expect(proxied.stderr).toContain("manifest: hosted");
+      expect(proxied.instructions).toBe(MCP_INSTRUCTIONS);
+      // Every hosted argument is one stdio forwards, so nothing is cut.
+      expect(proxied.tools).toEqual(JSON.parse(JSON.stringify(MCP_TOOLS)));
+      expect(hosted.seen).toHaveLength(2);
+      for (const request of hosted.seen) {
+        expect(request).toMatchObject({ client: "mcp-stdio-proxy", status: 200 });
+        expect(request.accept).toContain("application/json");
+        expect(request.accept).toContain("text/event-stream");
+        expect(request.contentType).toContain("application/json");
+      }
+    } finally {
+      hosted.close();
+    }
   });
 
   it("generates /openapi.json views, categories, tool names and paths from the manifest", async () => {
@@ -122,6 +205,16 @@ describe("MCP manifest parity", () => {
     expect(spec.paths["/api/mcp"].post.description).toContain(MCP_TOOL_NAMES.join(", "));
     const bands = spec.paths["/api/shortlist/positioning-bands"].get;
     expect(bands.parameters.map((param: { name: string }) => param.name)).toEqual(["X-Quadfile-Client", "schools"]);
+  });
+
+  it("renders the /api docs page from the manifest: tool count, every tool, a view example", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { default: ApiDocsPage } = await import("../../app/api/page");
+    const html = renderToStaticMarkup(await ApiDocsPage());
+    expect(html).toContain(`${MCP_TOOL_NAMES.length} tools`);
+    for (const name of MCP_TOOL_NAMES) expect(html).toContain(name);
+    expect(html).toMatch(/\/api\/compare\?schools=[^'"]*&amp;view=\w+&amp;compact=true/);
+    expect(html).toContain("/api/shortlist/positioning-bands?schools=");
   });
 
   it("keeps OpenAPI 3.1 nullable types as type arrays, never the 3.0 nullable keyword", async () => {

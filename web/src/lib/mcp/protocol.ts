@@ -5,6 +5,7 @@ import {
   MCP_TOOL_NAMES,
   MCP_TOOLS,
   negotiateProtocolVersion,
+  type McpToolName,
 } from "./tools";
 
 export type JsonRpcId = string | number | null;
@@ -114,7 +115,15 @@ export async function handleMcpMessage(message: JsonRpcMessage): Promise<McpHand
       // McpToolError messages are written for the caller; anything else may
       // carry internal detail (a database error), so it stays in the log.
       const isToolError = caught instanceof Error && caught.name === "McpToolError";
-      if (!isToolError) console.warn(`mcp tools/call failed: ${caught instanceof Error ? caught.name : "error"}`);
+      if (!isToolError) {
+        // The tool name passed the allowlist above; the class and a short code
+        // are enough to find the failure. Arguments and messages are never logged.
+        const knownTool = name as McpToolName;
+        const errorClass = caught instanceof Error ? caught.constructor?.name || caught.name : typeof caught;
+        const rawCode = (caught as { code?: unknown } | null)?.code;
+        const errorCode = typeof rawCode === "string" && /^[A-Za-z0-9_.-]{1,32}$/.test(rawCode) ? rawCode : "none";
+        console.warn(`mcp tools/call failed: tool=${knownTool} class=${errorClass} code=${errorCode}`);
+      }
       return result(id, {
         content: [{ type: "text", text: isToolError ? (caught as Error).message : "The tool failed. Retry shortly." }],
         isError: true,

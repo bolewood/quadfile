@@ -30,8 +30,15 @@ const queryMocks = vi.hoisted(() => ({
   fetchFsaNonpaymentBySchoolId: vi.fn(),
 }));
 
+type Clause = [method: string, ...args: unknown[]];
 const db = vi.hoisted(() => ({
-  calls: [] as Array<{ table: string; filters: Record<string, string[]>; limit: number | null; abortSignal: boolean }>,
+  calls: [] as Array<{
+    table: string;
+    filters: Record<string, string[]>;
+    clauses: Clause[];
+    limit: number | null;
+    abortSignal: boolean;
+  }>,
   rows: {} as Record<string, Row[]>,
   failing: new Set<string>(),
 }));
@@ -41,15 +48,46 @@ vi.mock("../supabase", () => ({ STORAGE_BASE_URL: "https://example.test/storage"
 vi.mock("../supabase-friendly-api", () => ({
   friendlyApiSupabase: {
     from: (table: string) => {
-      const call = { table, filters: {} as Record<string, string[]>, limit: null as number | null, abortSignal: false };
+      const call = {
+        table,
+        filters: {} as Record<string, string[]>,
+        clauses: [] as Clause[],
+        limit: null as number | null,
+        abortSignal: false,
+      };
       db.calls.push(call);
+      // Every clause is recorded, and the filtering ones are applied, so a
+      // dropped .eq/.is/.in changes what the code under test sees.
+      const predicates: Array<(row: Row) => boolean> = [];
       const query: Record<string, unknown> = {};
-      for (const method of ["select", "gte", "is", "eq", "order"]) query[method] = () => query;
+      for (const method of ["select", "order"]) {
+        query[method] = (...args: unknown[]) => {
+          call.clauses.push([method, ...args]);
+          return query;
+        };
+      }
+      query.eq = (column: string, value: unknown) => {
+        call.clauses.push(["eq", column, value]);
+        predicates.push((row) => !(column in row) || row[column] === value);
+        return query;
+      };
+      query.is = (column: string, value: unknown) => {
+        call.clauses.push(["is", column, value]);
+        predicates.push((row) => (value === null ? row[column] == null : row[column] === value));
+        return query;
+      };
+      query.gte = (column: string, value: number) => {
+        call.clauses.push(["gte", column, value]);
+        predicates.push((row) => !(column in row) || Number(row[column]) >= value);
+        return query;
+      };
       query.in = (column: string, values: string[]) => {
+        call.clauses.push(["in", column, values]);
         call.filters[column] = values;
         return query;
       };
       query.limit = (n: number) => {
+        call.clauses.push(["limit", n]);
         call.limit = n;
         return query;
       };
@@ -63,6 +101,7 @@ vi.mock("../supabase-friendly-api", () => ({
         }
         const data = (db.rows[table] ?? [])
           .filter((row) => Object.entries(call.filters).every(([column, values]) => values.includes(row[column])))
+          .filter((row) => predicates.every((predicate) => predicate(row)))
           .sort(
             (a, b) =>
               (b.year_start ?? 0) - (a.year_start ?? 0) ||
@@ -90,6 +129,7 @@ vi.mock("../early-index-data", async (importOriginal) => {
 import { POST as mcpRoute } from "../../app/api/mcp/route";
 import { GET as bandsRoute } from "../../app/api/shortlist/positioning-bands/route";
 import { COMPARE_VIEW_NAMES } from "../compare/request";
+import { BROWSER_ROWS_PER_SCHOOL } from "../compare/batch";
 import { GPA_BATCH_WARNING, POSITIONING_RULES, type PositioningSchool } from "../shortlist/positioning-bands";
 import { ABOVE_RANGE_DELTA, LOW_SUBMIT_RATE, STALE_CDS_YEAR_AGE, SUB_15_ADMIT_RATE } from "../positioning";
 
@@ -229,7 +269,10 @@ describe("get_positioning_bands on the 15-school fixture", () => {
     console.info(`[benchmark] get_positioning_bands 15 schools: ${bytes(text)} B`);
     expect(text).not.toContain("\n");
     expect(payload.format).toBe("positioning_bands");
-    expect(bytes(text)).toBeLessThanOrEqual(12 * 1024);
+    // 11.5 KiB: at least half a KiB of headroom under the 12 KiB target.
+    expect(bytes(text)).toBeLessThanOrEqual(11.5 * 1024);
+    // A clean school carries no flags object at all.
+    for (const school of payload.schools) if (school.flags) expect(Object.keys(school.flags).length).toBeGreaterThan(0);
   });
 
   it("returns each school's newest CDS bands, as the compare pipeline reads them", async () => {
@@ -239,8 +282,8 @@ describe("get_positioning_bands on the 15-school fixture", () => {
       const row = newestRow(school.school_id);
       expect(school.found).toBe(true);
       expect(school.cds_year).toBe(row.canonical_year);
-      expect(school.source_ref).toBe(`${school.school_id}:cds:${row.canonical_year}`);
-      const ref = payload.source_refs[school.source_ref!];
+      expect(school).not.toHaveProperty("source_ref");
+      const ref = payload.source_refs[`${school.school_id}:cds:${school.cds_year}`];
       expect(ref).toBeDefined();
       // The mirror link comes from the layer template unless this filing's differs.
       const archive =
@@ -318,6 +361,37 @@ describe("get_positioning_bands on the 15-school fixture", () => {
     expect(caveated("stale_cds")).toEqual([]);
   });
 
+  it("marks stale_cds through MCP once a filing is more than STALE_CDS_YEAR_AGE years old", async () => {
+    // Two years on, a 2024-25 filing is 4 years old and a 2025-26 one 3: only the former is stale.
+    vi.setSystemTime(new Date("2028-12-10T12:00:00Z"));
+    try {
+      const { payload } = await bands();
+      const stale = payload.schools.filter((school) => school.caveats?.includes("stale_cds")).map((school) => school.school_id).sort();
+      const expected = CANONICAL_15.filter((id) => 2028 - Number(newestRow(id).year_start) > STALE_CDS_YEAR_AGE).sort();
+      expect(expected.length).toBeGreaterThan(0);
+      expect(stale).toEqual(expected);
+    } finally {
+      vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+    }
+  });
+
+  it("turns a stored 0.00 GPA into null and an out-of-range GPA into low_confidence_extract, through MCP", async () => {
+    const zeroDoc = newestRow("georgia-tech").document_id;
+    const wildDoc = newestRow("howard-university").document_id;
+    db.rows.cds_fields = (fixture.c12_rows as Row[]).map((row) => {
+      if (row.field_id !== "C.1201") return row;
+      if (row.document_id === zeroDoc) return { ...row, value_num: 0, value_text: "0.00" };
+      if (row.document_id === wildDoc) return { ...row, value_num: 93.4, value_text: "93.4" };
+      return row;
+    });
+    const { payload } = await bands();
+    const zero = payload.schools.find((school) => school.school_id === "georgia-tech")!;
+    const wild = payload.schools.find((school) => school.school_id === "howard-university")!;
+    // A blank average keeps the share that was filed.
+    expect([zero.avg_hs_gpa, zero.hs_gpa_submit_rate, zero.flags?.avg_hs_gpa]).toEqual([null, 0.9531, undefined]);
+    expect([wild.avg_hs_gpa, wild.hs_gpa_submit_rate, wild.flags?.avg_hs_gpa]).toEqual([null, null, "low_confidence_extract"]);
+  });
+
   it("decides caveats on unrounded rates, and rounds only the output", async () => {
     db.rows.school_browser_rows = (fixture.browser_rows as Row[]).map((row) =>
       row.document_id === newestRow("uva").document_id ? { ...row, acceptance_rate: 0.149996, sat_submit_rate: 0.499996 } : row,
@@ -348,7 +422,7 @@ describe("get_positioning_bands on the 15-school fixture", () => {
   it("publishes the /match rules from positioning.ts and the exact wording", async () => {
     const { payload } = await bands();
     expect(payload.rules).toEqual(JSON.parse(JSON.stringify(POSITIONING_RULES)));
-    expect(payload.rules.academic_fit.above_range_delta).toEqual({ sat: ABOVE_RANGE_DELTA.sat, act: ABOVE_RANGE_DELTA.act });
+    expect(payload.rules.academic_fit.delta).toEqual({ sat: ABOVE_RANGE_DELTA.sat, act: ABOVE_RANGE_DELTA.act });
     expect(payload.rules.sub_15_admit_rate_suppression.acceptance_rate_below).toBe(SUB_15_ADMIT_RATE);
     expect(payload.rules.low_submit_rate_below).toBe(LOW_SUBMIT_RATE);
     expect(payload.rules.stale_cds_after_years).toBe(STALE_CDS_YEAR_AGE);
@@ -392,6 +466,60 @@ describe("GET /api/shortlist/positioning-bands", () => {
     expect(response.headers.get("Cache-Control")).toBe("public, s-maxage=3600, stale-while-revalidate=86400");
     const payload = await response.json();
     expect(payload.schools).toHaveLength(15);
+  });
+
+  it("reads each table once with the full filter and a bounded limit, for 25 schools", async () => {
+    // 15 fixture schools plus 10 valid ids with no data: the batch still sizes for 25.
+    const ids = [...CANONICAL_15, ...Array.from({ length: 10 }, (_, i) => `no-such-school-${i}`)];
+    const response = await get(`schools=${ids.join(",")}`);
+    expect(response.status).toBe(200);
+    const browser = db.calls.filter((call) => call.table === "school_browser_rows");
+    expect(browser).toHaveLength(1);
+    expect(browser[0].clauses).toEqual([
+      ["select", expect.stringContaining("sat_composite_p50")],
+      ["in", "school_id", ids],
+      ["gte", "year_start", expect.any(Number)],
+      ["is", "sub_institutional", null],
+      ["order", "year_start", { ascending: false }],
+      ["order", "document_id", { ascending: false }],
+      ["limit", 25 * BROWSER_ROWS_PER_SCHOOL],
+    ]);
+    expect(browser[0].abortSignal).toBe(true);
+    const c12 = db.calls.filter((call) => call.table === "cds_fields");
+    expect(c12).toHaveLength(1);
+    expect(c12[0].clauses).toEqual([
+      ["select", "document_id, field_id, schema_version, value_num, value_text"],
+      ["in", "document_id", expect.any(Array)],
+      ["in", "field_id", ["C.1201", "C.1202"]],
+      ["order", "document_id", { ascending: true }],
+      ["order", "schema_version", { ascending: false }],
+      // 15 documents x 8 rows, plus the one row that detects a cut-short read.
+      ["limit", 15 * 8 + 1],
+    ]);
+    expect(c12[0].filters.document_id).toHaveLength(15);
+    expect(c12[0].abortSignal).toBe(true);
+  });
+
+  it("refuses 26 distinct schools with too_many_schools, and merges repeated ?schools=", async () => {
+    const tooMany = await get(`schools=${Array.from({ length: 26 }, (_, i) => `school-${i}`).join(",")}`);
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.headers.get("Cache-Control")).toBe("no-store");
+    expect((await tooMany.json()).error).toBe("too_many_schools");
+    expect(db.calls).toEqual([]);
+
+    const merged = await (await get("schools=mit&schools=georgia-tech,MIT")).json();
+    expect(merged.schools.map((school: PositioningSchool) => school.school_id)).toEqual(["mit", "georgia-tech"]);
+  });
+
+  it("keeps exact attribution markers and refuses score-shaped look-alikes of them", async () => {
+    expect((await get("schools=mit&cd_client=claude&qf_tool=x&cd_client_version=1")).status).toBe(200);
+    for (const query of ["schools=mit&cd_sat=1420", "schools=mit&qf_gpa=3.9"]) {
+      const response = await get(query);
+      expect([query, response.status]).toEqual([query, 400]);
+      expect((await response.json()).error).toBe("student_data_not_accepted");
+    }
+    const unknown = await get("schools=mit&cd_whatever=1");
+    expect((await unknown.json()).error).toBe("unknown_parameter");
   });
 
   it("warns and sends no-store when the C12 read fails", async () => {

@@ -97,6 +97,21 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+/**
+ * Why a band is unusable: no anchors at all is "no data"; any anchor present
+ * but the band not monotonic (a missing p50, p25 > p75) is "data_incomplete".
+ * Null when the band is usable.
+ */
+export function bandDataCaveat<C extends string>(
+  p25: number | null,
+  p50: number | null,
+  p75: number | null,
+  noData: C,
+): C | "data_incomplete" | null {
+  if (hasMonotonicAnchors(p25, p50, p75)) return null;
+  return p25 == null && p50 == null && p75 == null ? noData : "data_incomplete";
+}
+
 export function hasMonotonicAnchors(
   p25: number | null,
   p50: number | null,
@@ -304,8 +319,10 @@ export function scorePosition(
     school.actCompositeP75,
   );
 
-  if (!hasSatAnchors) caveats.add(school.satCompositeP50 == null ? "no_sat_data" : "data_incomplete");
-  if (!hasActAnchors) caveats.add(school.actCompositeP50 == null ? "no_act_data" : "data_incomplete");
+  const satGap = bandDataCaveat(school.satCompositeP25, school.satCompositeP50, school.satCompositeP75, "no_sat_data");
+  const actGap = bandDataCaveat(school.actCompositeP25, school.actCompositeP50, school.actCompositeP75, "no_act_data");
+  if (satGap) caveats.add(satGap);
+  if (actGap) caveats.add(actGap);
   if (!hasSatAnchors && !hasActAnchors) caveats.add("no_test_data");
   if ((school.satSubmitRate ?? 1) < LOW_SUBMIT_RATE) caveats.add("low_sat_submit_rate");
   if (!sat && !act) caveats.add("student_not_submitting");

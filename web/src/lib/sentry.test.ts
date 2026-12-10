@@ -12,6 +12,7 @@ import {
   SENTRY_READER_SELF_NOISE,
   isHeadlessReaderNoise,
   isJsonLdContextExtensionNoise,
+  isStudentScoreKey,
   isSentryVerifyAllowed,
   sentryBeforeSend,
   sentryBeforeSendTransaction,
@@ -415,5 +416,95 @@ describe("PRD 046 /api/* scrubbing: no student scores or cookies reach Sentry", 
       extra: { action: "compare", saturday: true, gpa_scale: "4.0" },
     } as never) as unknown as Record<string, any>;
     expect(scrubbed.extra).toEqual({ action: "compare", saturday: true });
+  });
+});
+
+describe("PRD 046 M2 round 2: Sentry leak paths", () => {
+  const send = (event: unknown) => sentryBeforeSend(event as never) as unknown as Record<string, any>;
+  const sendTx = (event: unknown) => sentryBeforeSendTransaction(event as never) as unknown as Record<string, any>;
+
+  it("matches camelCase and compound score names, and leaves look-alikes", () => {
+    for (const key of ["satScore", "actScore", "satComposite", "actComposite", "weighted_gpa", "unweighted_gpa", "cumulative_gpa", "my_sat", "user_gpa", "test_score", "HSGPA"]) {
+      expect([key, isStudentScoreKey(key)]).toEqual([key, true]);
+    }
+    for (const key of ["saturday", "action", "state", "satisfaction", "react", "school_count"]) {
+      expect([key, isStudentScoreKey(key)]).toEqual([key, false]);
+    }
+    const scrubbed = send({
+      request: { url: "https://www.quadfile.org/api/compare?satScore=1417&weighted_gpa=4.21" },
+      extra: { satScore: 1417, weighted_gpa: 4.21, saturday: true },
+    });
+    expect(JSON.stringify(scrubbed)).not.toMatch(/1417|4\.21/);
+    expect(scrubbed.extra).toEqual({ saturday: true });
+  });
+
+  it("filters every parameter outside the positioning-bands allowlist", () => {
+    const scrubbed = sendTx({
+      transaction: "GET /api/shortlist/positioning-bands",
+      request: {
+        url: "https://www.quadfile.org/api/shortlist/positioning-bands?schools=mit&my_exam=1417&cd_client=claude",
+        query_string: "schools=mit&my_exam=1417&cd_client=claude",
+      },
+      contexts: { trace: { data: { "http.query": "?schools=mit&my_exam=1417", "url.path": "/api/shortlist/positioning-bands" } } },
+    });
+    expect(JSON.stringify(scrubbed)).not.toContain("1417");
+    expect(scrubbed.request.url).toContain("my_exam=[Filtered]");
+    expect(scrubbed.request.url).toContain("cd_client=claude");
+    expect(scrubbed.request.query_string).toContain("cd_client=claude");
+    // The allowlist only applies to that route: other routes keep their parameters.
+    expect(scrubSensitiveUrl("https://www.quadfile.org/api/compare?view=overview&my_exam=1")).toContain("my_exam=1");
+  });
+
+  it("filters score params in contexts.trace.data http.query", () => {
+    const scrubbed = sendTx({
+      transaction: "GET /api/compare",
+      contexts: { trace: { data: { "http.query": "?schools=mit&sat=1417" } } },
+    });
+    expect(JSON.stringify(scrubbed)).not.toContain("1417");
+  });
+
+  it("treats an event as an API event when any candidate names /api, not just the first", () => {
+    const scrubbed = send({
+      transaction: "POST /api/mcp",
+      request: { url: "/", data: { sat: 1417 }, cookies: { s: "cookie-value-xyz" } },
+    });
+    expect(scrubbed.request.data).toBeUndefined();
+    expect(scrubbed.request.cookies).toBeUndefined();
+  });
+
+  it("normalizes repeated leading slashes and case", () => {
+    for (const url of ["//api/mcp", "///API/mcp"]) {
+      const scrubbed = send({ request: { url, data: { body: "x" } } });
+      expect([url, scrubbed.request.data]).toEqual([url, undefined]);
+    }
+  });
+
+  it("scrubs a parenthesized value whole, and keeps a stack frame's closing parenthesis", () => {
+    expect(scrubSensitiveUrl("/api/compare?sat=(1417)")).toBe("/api/compare?sat=[Filtered]");
+    expect(scrubSensitiveUrl("at handler (https://www.quadfile.org/api/compare?sat=1417)")).toBe(
+      "at handler (https://www.quadfile.org/api/compare?sat=[Filtered])",
+    );
+    expect(scrubSensitiveUrl("at f (https://www.quadfile.org/match?q=(abc))")).toBe("at f (https://www.quadfile.org/match?q=[Filtered])");
+  });
+
+  it("fails closed below depth 8", () => {
+    let deep: Record<string, unknown> = { secret: "deep-value-xyz" };
+    for (let i = 0; i < 9; i += 1) deep = { level: deep };
+    const scrubbed = send({ request: { url: "https://www.quadfile.org/api/compare" }, extra: deep });
+    expect(JSON.stringify(scrubbed)).not.toContain("deep-value-xyz");
+    expect(JSON.stringify(scrubbed)).toContain("[Filtered]");
+  });
+
+  it("drops score keys from tags and breadcrumb data", () => {
+    const scrubbed = send({
+      request: { url: "https://www.quadfile.org/api/compare" },
+      tags: { satScore: "1417", route: "compare" },
+      breadcrumbs: [{ category: "fetch", data: { user_gpa: 3.97, method: "GET" } }],
+    });
+    expect(JSON.stringify(scrubbed)).not.toMatch(/1417|3\.97/);
+    expect(scrubbed.tags).toEqual({ route: "compare" });
+    expect(scrubbed.breadcrumbs[0].data).toEqual({ method: "GET" });
+    const crumb = sentryBeforeBreadcrumb({ category: "ui", data: { actScore: 34, kept: 1 } } as never) as unknown as Record<string, any>;
+    expect(crumb.data).toEqual({ kept: 1 });
   });
 });

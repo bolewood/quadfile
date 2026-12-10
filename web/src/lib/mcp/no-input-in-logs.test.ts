@@ -41,7 +41,41 @@ const INPUT_NAMES = [
 
 const src = (path: string) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), "utf8");
 
-/** Every console.* call and every `new Error`/`McpToolError`/`CompareRequestError` with its argument text. */
+/** Index just past the string or template literal starting at `start` (handles escapes and nested ${}). */
+function skipLiteral(source: string, start: number): number {
+  const quote = source[start];
+  let i = start + 1;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === quote) return i + 1;
+    if (quote === "`" && ch === "$" && source[i + 1] === "{") {
+      let depth = 1;
+      i += 2;
+      while (i < source.length && depth > 0) {
+        if (source[i] === "`" || source[i] === '"' || source[i] === "'") {
+          i = skipLiteral(source, i);
+          continue;
+        }
+        if (source[i] === "{") depth += 1;
+        if (source[i] === "}") depth -= 1;
+        i += 1;
+      }
+      continue;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+/**
+ * Every console.* call and every `new Error`/`McpToolError`/`CompareRequestError`
+ * with its full argument text. Parentheses inside string and template literals
+ * do not count, so `console.warn("a)", input)` still captures `input`.
+ */
 function sinks(source: string): string[] {
   const out: string[] = [];
   const re = /(console\.\w+|new\s+(?:\w*Error))\s*\(/g;
@@ -49,11 +83,32 @@ function sinks(source: string): string[] {
     let depth = 1;
     let i = re.lastIndex;
     while (i < source.length && depth > 0) {
-      if (source[i] === "(") depth += 1;
-      if (source[i] === ")") depth -= 1;
+      const ch = source[i];
+      if (ch === '"' || ch === "'" || ch === "`") {
+        i = skipLiteral(source, i);
+        continue;
+      }
+      if (ch === "(") depth += 1;
+      if (ch === ")") depth -= 1;
       i += 1;
     }
     out.push(source.slice(match.index, i));
+  }
+  return out;
+}
+
+/** The call's code with every string and template literal removed. */
+function codeOnly(sink: string): string {
+  let out = "";
+  for (let i = 0; i < sink.length; ) {
+    const ch = sink[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      i = skipLiteral(sink, i);
+      out += '""';
+      continue;
+    }
+    out += ch;
+    i += 1;
   }
   return out;
 }
@@ -63,9 +118,12 @@ function interpolatesInput(sink: string): string | null {
     const root = expr[1].trim().split(/[.?[\s(]/)[0];
     if (INPUT_NAMES.includes(root)) return expr[1];
   }
-  // String concatenation of an input name.
+  // An input passed as its own argument (console.warn("bad", schools)) or
+  // concatenated ("bad: " + body): any bare use outside a literal, not a
+  // property of something else (error.message is fine).
+  const args = codeOnly(sink).replace(/^[^(]*\(/, "");
   for (const name of INPUT_NAMES) {
-    if (new RegExp(`["'\`]\\s*\\+\\s*${name}\\b|\\b${name}\\b\\s*\\+\\s*["'\`]`).test(sink)) return name;
+    if (new RegExp(`(^|[^.\\w$])${name}\\b`).test(args)) return name;
   }
   return null;
 }
@@ -86,5 +144,17 @@ describe("no raw request input in logs or error messages", () => {
     expect(interpolatesInput("new McpToolError(`Unknown tool: ${name}`)")).toBe("name");
     expect(interpolatesInput('new Error("bad: " + body)')).toBe("body");
     expect(interpolatesInput("console.warn(`mcp failed: ${caught instanceof Error ? caught.name : 1}`)")).toBeNull();
+    expect(interpolatesInput('console.warn("bad request", schools)')).toBe("schools");
+    expect(interpolatesInput("console.error('x', { body })")).toBe("body");
+    expect(interpolatesInput('new McpToolError(error.message)')).toBeNull();
+    expect(interpolatesInput('console.warn("the word schools in text")')).toBeNull();
+  });
+
+  it("captures the whole call when a literal holds a parenthesis", () => {
+    const [sink] = sinks('console.warn("closing ) inside a string", schools); const after = 1;');
+    expect(sink).toBe('console.warn("closing ) inside a string", schools)');
+    expect(interpolatesInput(sink)).toBe("schools");
+    const [template] = sinks("console.warn(`a ) ${'b)'} c`, args)");
+    expect(interpolatesInput(template)).toBe("args");
   });
 });

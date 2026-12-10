@@ -129,7 +129,7 @@ async function handshakeAgainst(handler, extraEnv = {}) {
       body += chunk;
     });
     req.on("end", () => {
-      posts.push({ url: req.url, method: req.method, body: body ? JSON.parse(body) : null });
+      posts.push({ url: req.url, method: req.method, headers: req.headers, body: body ? JSON.parse(body) : null });
       handler(req, res, body ? JSON.parse(body) : null);
     });
   });
@@ -272,6 +272,152 @@ describe("quadfile MCP hosted manifest proxy", () => {
     assert.match(reply.result.content[0].text, /Unknown view/);
   });
 
+  it("names itself mcp-stdio-proxy and accepts JSON or an event stream on the manifest fetch", async () => {
+    const seen = await handshakeAgainst(hostedOk);
+    for (const post of seen.posts) {
+      assert.equal(post.headers["x-quadfile-client"], "mcp-stdio-proxy");
+      assert.equal(post.headers["content-type"], "application/json");
+      assert.match(post.headers.accept, /application\/json/);
+      assert.match(post.headers.accept, /text\/event-stream/);
+    }
+  });
+
+  it("retries the hosted manifest after the cooldown instead of keeping the bundled copy", async () => {
+    let failing = true;
+    const http = createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        if (failing) {
+          res.statusCode = 503;
+          res.end("{}");
+          return;
+        }
+        hostedOk(req, res, JSON.parse(body));
+      });
+    });
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    const server = startServer({
+      QUADFILE_BASE_URL: `http://127.0.0.1:${http.address().port}`,
+      QUADFILE_MCP_MANIFEST_TIMEOUT_MS: "400",
+      QUADFILE_MCP_MANIFEST_RETRY_MS: "300",
+    });
+    try {
+      server.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      assert.equal((await server.readJson(3000)).result.tools.length, 6);
+      failing = false;
+      // Inside the cooldown: still the bundled copy, with no new fetch.
+      server.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+      assert.equal((await server.readJson(3000)).result.tools.length, 6);
+      // The background retry fetches the hosted list and tells the client it changed.
+      assert.deepEqual(await server.readJson(3000), { jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+      server.send({ jsonrpc: "2.0", id: 3, method: "tools/list" });
+      assert.deepEqual((await server.readJson(3000)).result.tools, [HOSTED_TOOL]);
+    } finally {
+      await server.close();
+      http.closeAllConnections?.();
+      http.close();
+    }
+  });
+
+  it("recovers a client that lists tools only once: list_changed after the background retry", async () => {
+    let failing = true;
+    let posts = 0;
+    const http = createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        posts += 1;
+        if (failing) {
+          res.statusCode = 503;
+          res.end("{}");
+          return;
+        }
+        hostedOk(req, res, JSON.parse(body));
+      });
+    });
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    const server = startServer({
+      QUADFILE_BASE_URL: `http://127.0.0.1:${http.address().port}`,
+      QUADFILE_MCP_MANIFEST_TIMEOUT_MS: "400",
+      QUADFILE_MCP_MANIFEST_RETRY_MS: "200",
+    });
+    try {
+      server.send({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+      const init = await server.readJson(3000);
+      assert.deepEqual(init.result.capabilities, { tools: { listChanged: true } });
+      server.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      assert.equal((await server.readJson(3000)).result.tools.length, 6);
+      failing = false;
+      // No further request from the client: the timer alone brings the hosted list.
+      assert.deepEqual(await server.readJson(3000), { jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+      server.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+      assert.deepEqual((await server.readJson(3000)).result.tools, [HOSTED_TOOL]);
+      // A hosted manifest is kept: no more retries.
+      const seen = posts;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      assert.equal(posts, seen);
+    } finally {
+      await server.close();
+      http.closeAllConnections?.();
+      http.close();
+    }
+  });
+
+  it("sends no list_changed when the client never listed tools", async () => {
+    const server = startServer({ ...OFFLINE, QUADFILE_MCP_MANIFEST_RETRY_MS: "100" });
+    try {
+      server.send({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+      await server.readJson(3000);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      server.send({ jsonrpc: "2.0", id: 1, method: "ping" });
+      assert.deepEqual(await server.readJson(3000), { jsonrpc: "2.0", id: 1, result: {} });
+    } finally {
+      await server.close();
+    }
+  });
+
+  for (const raw of ["-1", "0", "Infinity", "NaN"]) {
+    it(`uses the 3 s default for a manifest timeout of ${raw}`, async () => {
+      // Answers after 300 ms: a negative or zero timeout would abort at once and fall back.
+      const seen = await handshakeAgainst((req, res, body) => setTimeout(() => hostedOk(req, res, body), 300), {
+        QUADFILE_MCP_MANIFEST_TIMEOUT_MS: raw,
+      });
+      assert.equal(seen.init.instructions, HOSTED_INSTRUCTIONS);
+    });
+  }
+
+  it("advertises only the arguments this package forwards, and hides a tool needing more", async () => {
+    const seen = await handshakeAgainst((_req, res, body) => {
+      res.setHeader("content-type", "application/json");
+      const result =
+        body?.method === "initialize"
+          ? { instructions: HOSTED_INSTRUCTIONS }
+          : {
+              tools: [
+                { ...HOSTED_TOOL, inputSchema: { ...HOSTED_TOOL.inputSchema, properties: { ...HOSTED_TOOL.inputSchema.properties, lens: { type: "string", description: "new" } } } },
+                {
+                  ...HOSTED_TOOL,
+                  name: "get_school_facts",
+                  inputSchema: {
+                    type: "object",
+                    properties: { school_id: { type: "string", description: "id" }, lens: { type: "string", description: "new" } },
+                    required: ["school_id", "lens"],
+                  },
+                },
+              ],
+            };
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: body?.id ?? null, result }));
+    });
+    assert.deepEqual(seen.tools, [HOSTED_TOOL]);
+  });
+
   it("falls back when the hosted site is unreachable", async () => {
     const server = startServer();
     try {
@@ -391,6 +537,10 @@ describe("collegedata MCP compare_schools", () => {
     ["numeric fields", { fields: 7 }, /fields must be/],
     ["an array with a non-string field", { fields: ["acceptance_rate", 3] }, /fields must be/],
     ["an object as fields", { fields: { key: "acceptance_rate" } }, /fields must be/],
+    ["missing school_ids", { school_ids: undefined }, /school_ids must be a non-empty array/],
+    ["a string school_ids", { school_ids: "mit,yale" }, /school_ids must be a non-empty array/],
+    ["a non-string school id", { school_ids: ["mit", 7] }, /school_ids must be a non-empty array/],
+    ["an empty school id", { school_ids: ["mit", " "] }, /school_ids must be a non-empty array/],
   ]) {
     it(`refuses ${label} before any request`, async () => {
       const { seen, reply } = await callSeen((origin) => ({ QUADFILE_API_BASE: origin }), {
@@ -429,6 +579,7 @@ describe("quadfile MCP get_positioning_bands", () => {
     ["a comma-joined string", { school_ids: "mit,yale" }, /non-empty array/],
     ["an element holding a comma", { school_ids: ["mit,yale"] }, /one id per element/],
     ["a non-string element", { school_ids: ["mit", 7] }, /non-empty array/],
+    ["26 distinct schools", { school_ids: Array.from({ length: 26 }, (_, i) => `school-${i}`) }, /at most 25/],
   ]) {
     it(`refuses ${label} before any request, with isError`, async () => {
       const { seen, reply } = await callSeen((origin) => ({ QUADFILE_BASE_URL: origin }), {
@@ -557,11 +708,17 @@ describe("quadfile-mcp package", () => {
     assert.ok(pkg.files.includes(target.replace(/^\.\//, "")), `${target} is in files`);
   });
 
-  it("reports the version in package.json", async () => {
+  it("reports the version in package.json, read at startup", async () => {
     const { readFile } = await import("node:fs/promises");
     const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-    const source = await readFile(script, "utf8");
-    assert.match(source, new RegExp(`^const CLIENT_VERSION = "${pkg.version.replace(/\./g, "\\.")}";$`, "m"));
+    const server = startServer();
+    try {
+      server.send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } });
+      const reply = await server.readJson(3000);
+      assert.equal(reply.result.serverInfo.version, pkg.version);
+    } finally {
+      await server.close();
+    }
   });
 
   it("carries the MCP Registry name from server.json", async () => {

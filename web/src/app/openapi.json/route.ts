@@ -70,7 +70,7 @@ export async function GET() {
             ],
             responses: {
               "200": { description: "School search results" },
-              "400": { description: "Missing q (error: missing_query) or malformed ipeds_id (error: invalid_ipeds_id)", ...ERROR_RESPONSE },
+              "400": { ...ERROR_RESPONSE, description: "Missing q (error: missing_query) or malformed ipeds_id (error: invalid_ipeds_id)" },
             },
           },
         },
@@ -125,8 +125,8 @@ export async function GET() {
                 },
               },
               "308": REDIRECT_RESPONSE,
-              "400": { description: "No recognized categories (error: invalid_categories)", ...ERROR_RESPONSE },
-              "404": { description: "Unknown school (error: school_not_found)", ...ERROR_RESPONSE },
+              "400": { ...ERROR_RESPONSE, description: "No recognized categories (error: invalid_categories)" },
+              "404": { ...ERROR_RESPONSE, description: "Unknown school (error: school_not_found)" },
             },
           },
         },
@@ -137,7 +137,7 @@ export async function GET() {
             responses: {
               "200": { description: "Source ledger" },
               "308": REDIRECT_RESPONSE,
-              "404": { description: "Unknown school", ...ERROR_RESPONSE },
+              "404": { ...ERROR_RESPONSE, description: "Unknown school" },
             },
           },
         },
@@ -259,9 +259,9 @@ export async function GET() {
                 },
               },
               "400": {
+                ...ERROR_RESPONSE,
                 description:
                   "missing_schools, invalid_categories, unsupported_categories (finance is not comparable), invalid_view, view_conflict, invalid_compact or invalid_fields",
-                ...ERROR_RESPONSE,
               },
             },
           },
@@ -278,7 +278,7 @@ export async function GET() {
                 required: true,
                 schema: { type: "string" },
                 description:
-                  "Comma-separated canonical school IDs. At most 25 are read; extras are ignored. Aliases resolve (requested_id is echoed); unknown ids get found: false and did_you_mean. No other parameter is accepted.",
+                  "Comma-separated canonical school IDs; repeated schools parameters are merged and duplicates dropped. At most 25 distinct ids: more is a 400 (error: too_many_schools). Aliases resolve (requested_id is echoed); unknown ids get found: false and did_you_mean. Besides schools, only the client-attribution markers qf_client, qf_client_version, qf_tool, qf_command and their cd_ forms are accepted; any other parameter is a 400.",
               },
             ],
             responses: {
@@ -326,15 +326,18 @@ export async function GET() {
                               hs_gpa_submit_rate: { type: ["number", "null"] },
                               acceptance_rate: { type: ["number", "null"] },
                               test_policy_signal: { type: ["string", "null"] },
-                              early_plan_code: { type: ["string", "null"] },
-                              early_index: { type: ["number", "null"] },
+                              early_plan_code: { type: ["string", "null"], description: "From the early-round tracker (source_layers.early), not CDS." },
+                              early_index: { type: ["number", "null"], description: "Derived from the school's CDS (Early Index)." },
+                              early_index_year: {
+                                type: "string",
+                                description: "The CDS year early_index was derived from; present only when it is not cds_year.",
+                              },
                               flags: {
                                 type: "object",
                                 description: "Values withheld for a reason: not_tracked, suppressed or low_confidence_extract. A bare null means no public value.",
                                 additionalProperties: { type: "string", enum: ["not_tracked", "suppressed", "low_confidence_extract"] },
                               },
                               caveats: { type: "array", items: { type: "string" } },
-                              source_ref: { type: ["string", "null"], description: "<school_id>:cds:<year>, a key into source_refs." },
                             },
                           },
                         },
@@ -342,13 +345,13 @@ export async function GET() {
                         source_layers: {
                           type: "object",
                           description:
-                            "cds: the source name and the mirror-link template; {school_id} and {vintage} come from the source_ref key.",
-                          additionalProperties: { type: "object", additionalProperties: { type: "string" } },
+                            "cds: the source name and the mirror-link template ({school_id} and {vintage} from the school's row); early: the early-round tracker behind early_plan_code.",
+                          additionalProperties: { type: "object" },
                         },
                         source_refs: {
                           type: "object",
                           description:
-                            "Keyed <school_id>:cds:<year>: url is the school's own file; archive_url appears only when it differs from the layer template.",
+                            "Keyed <school_id>:cds:<cds_year> from each school's row: url is the school's own file; archive_url appears only when it differs from the layer template.",
                           additionalProperties: {
                             type: "object",
                             properties: {
@@ -363,8 +366,9 @@ export async function GET() {
                 },
               },
               "400": {
-                description: "missing_schools, unknown_parameter or student_data_not_accepted (always no-store)",
                 ...ERROR_RESPONSE,
+                description:
+                  "missing_schools, too_many_schools (more than 25), unknown_parameter or student_data_not_accepted (always no-store)",
               },
             },
           },
@@ -405,7 +409,7 @@ export async function GET() {
                 },
               },
               "308": REDIRECT_RESPONSE,
-              "404": { description: "No extracted filing (error: school_not_found_or_not_extracted)", ...ERROR_RESPONSE },
+              "404": { ...ERROR_RESPONSE, description: "No extracted filing (error: school_not_found_or_not_extracted)" },
             },
           },
         },

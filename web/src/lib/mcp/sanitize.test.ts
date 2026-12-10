@@ -103,6 +103,7 @@ describe("citableUrl", () => {
   it("treats a trailing DNS dot as the same host", () => {
     expect(citableUrl("https://public.boxcloud.com./d/1/b1!abc/download")).toBeNull();
     expect(citableUrl("https://boxcloud.com./x")).toBeNull();
+    expect(citableUrl("https://boxcloud.com../x")).toBeNull();
     expect(citableUrl("https://ir.example.edu./cds.pdf")).toBe("https://ir.example.edu./cds.pdf");
   });
 

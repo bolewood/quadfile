@@ -47,12 +47,22 @@ Point it at `http://localhost:3000` when developing the friendly API locally.
 work, in that order after `QUADFILE_BASE_URL`.
 
 On `initialize` and `tools/list` the server asks the hosted `POST /api/mcp`
-for the current instructions and tool list (3-second timeout, once per
-process), so new compare views and field keys reach you without a package
-update. If the site cannot be reached, times out, or answers with anything
-unexpected, it uses the copy bundled in this package instead, silently. A
-hosted tool this package cannot run yet is left out of the list, and a new
-tool argument needs a package update before it is passed through.
+for the current instructions and tool list (3-second timeout), so new compare
+views and field keys reach you without a package update. A hosted answer is
+kept for the life of the process. If the site cannot be reached, times out,
+or answers with anything unexpected, the server uses the copy bundled in this
+package instead, silently, and asks the site again a minute later, in the
+background; when that brings a different tool list it sends
+`notifications/tools/list_changed`, so a client that lists tools once per
+session picks up the hosted list without reconnecting. A hosted
+tool this package cannot run yet is left out of the list, and a hosted
+argument this package does not pass on is left out of the tool's schema until
+a package update. These fetches identify themselves as `mcp-stdio-proxy`, so
+they are counted apart from hosted connector use.
+
+`QUADFILE_MCP_MANIFEST_TIMEOUT_MS` (default 3000) and
+`QUADFILE_MCP_MANIFEST_RETRY_MS` (default 60000) change the timeout and the
+retry wait; a value that is not a positive number uses the default.
 
 Tools (the same six as the hosted endpoint, defined in [`web/src/lib/mcp/manifest.ts`](https://github.com/bolewood/quadfile/blob/main/web/src/lib/mcp/manifest.ts)):
 

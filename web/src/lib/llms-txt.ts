@@ -1,6 +1,7 @@
 import { DATA_ATTRIBUTION, DERIVED_DATA_LICENSE_SENTENCE, SOURCE_OWNERSHIP_SENTENCE } from "./data-license";
 import { SITE_URL } from "./sitemap-static";
 import { API_HOST, FORMER_NAME, SITE_NAME } from "./site";
+import { MAX_SCHOOLS } from "./compare/request";
 import {
   API_ENDPOINTS,
   COMPARE_VIEWS,
@@ -42,7 +43,7 @@ School facts (\`/api/schools/{school_id}/facts\` and the MCP \`get_school_facts\
 
 Endowment health (IPEDS Finance Part H, fiscal years 2020+): request categories=finance for per-school endowment values, gifts, investment return, spending distribution, and the residual change line. Caveats travel inside each fact's quality.note — keep them when citing.
 
-Shortlist workflow: resolve school names to canonical \`school_id\` slugs with \`/api/schools/search\` (or MCP \`search_schools\`), then call \`/api/compare\` (or MCP \`compare_schools\`) once for up to 25 schools rather than calling \`/api/schools/{school_id}/facts\` (\`get_school_facts\`) N times in a loop. Use \`get_school_facts\` when you need full single-school detail, \`trends\`, \`insight\`, or endowment \`finance\` data. ${POSITIONING_RECIPE}
+Shortlist workflow: resolve school names to canonical \`school_id\` slugs with \`/api/schools/search\` (or MCP \`search_schools\`), then call \`/api/compare\` (or MCP \`compare_schools\`) once for up to ${MAX_SCHOOLS} schools rather than calling \`/api/schools/{school_id}/facts\` (\`get_school_facts\`) N times in a loop. For a standard table add \`view=\` (${COMPARE_VIEWS.map((view) => `\`${view.name}\``).join(", ")}) and \`compact=true\` for the lean format. For academic positioning call \`/api/shortlist/positioning-bands?schools=...\` (MCP \`get_positioning_bands\`) with the same ids. Use \`get_school_facts\` when you need full single-school detail, \`trends\`, \`insight\`, or endowment \`finance\` data. ${POSITIONING_RECIPE}
 
 What ${SITE_NAME} does NOT have:
 ${NOT_PROVIDED.map((item) => `- ${item.llms}`).join("\n")}

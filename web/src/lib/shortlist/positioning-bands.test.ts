@@ -83,6 +83,58 @@ describe("published rules match positioning.ts", () => {
       }
     }
   });
+
+  /** Applies a published first_match_wins list ("name: lhs op rhs [+ term]" or "name: else"). */
+  function firstMatch(rules: readonly string[], values: Record<string, number>): string {
+    const value = (expr: string) =>
+      expr
+        .split("+")
+        .map((term) => term.trim())
+        .reduce((sum, term) => sum + (term in values ? values[term] : Number(term)), 0);
+    for (const rule of rules) {
+      const [name, condition] = rule.split(": ");
+      if (condition === "else") return name;
+      const match = condition.match(/^(.+?)\s*(<=|>=|<|>)\s*(.+)$/)!;
+      const [left, op, right] = [value(match[1]), match[2], value(match[3])];
+      const holds = op === "<" ? left < right : op === "<=" ? left <= right : op === ">" ? left > right : left >= right;
+      if (holds) return name;
+    }
+    return "unknown";
+  }
+
+  it("reproduces scorePosition's academic fit at the p25, p75 and p75 + delta boundaries", () => {
+    const fit = POSITIONING_RULES.academic_fit;
+    for (const sat of [1319, 1320, 1321, 1519, 1520, 1521, 1600]) {
+      const published = firstMatch(fit.first_match_wins, { score: sat, p25: 1320, p75: 1520, delta: fit.delta.sat });
+      expect([sat, published]).toEqual([sat, scorePosition({ sat }, school(0.3)).academicFit]);
+    }
+    // A lower band puts p75 + delta (1500) inside the SAT score bounds.
+    const lower: SchoolAcademicProfile = { ...school(0.3), satCompositeP25: 1200, satCompositeP50: 1300, satCompositeP75: 1400 };
+    for (const sat of [1399, 1400, 1499, 1500, 1501]) {
+      const published = firstMatch(fit.first_match_wins, { score: sat, p25: 1200, p75: 1400, delta: fit.delta.sat });
+      expect([sat, published]).toEqual([sat, scorePosition({ sat }, lower).academicFit]);
+    }
+  });
+
+  it("prefers the published both_tests_prefer order when SAT and ACT disagree", () => {
+    const fit = POSITIONING_RULES.academic_fit;
+    const withAct: SchoolAcademicProfile = { ...school(0.3), actCompositeP25: 30, actCompositeP50: 32, actCompositeP75: 34 };
+    for (const [sat, act] of [[1530, 36], [1600, 31], [1300, 35], [1400, 29]] as const) {
+      const satFit = firstMatch(fit.first_match_wins, { score: sat, p25: 1320, p75: 1520, delta: fit.delta.sat });
+      const actFit = firstMatch(fit.first_match_wins, { score: act, p25: 30, p75: 34, delta: fit.delta.act });
+      const published = [satFit, actFit].sort(
+        (a, b) => fit.both_tests_prefer.indexOf(a as never) - fit.both_tests_prefer.indexOf(b as never),
+      )[0];
+      expect([sat, act, published]).toEqual([sat, act, scorePosition({ sat, act }, withAct).academicFit]);
+    }
+  });
+
+  it("reproduces scorePosition's admissions outlook at each threshold", () => {
+    for (const rate of RATES) {
+      const published = firstMatch(POSITIONING_RULES.admissions_outlook.first_match_wins, { acceptance_rate: rate });
+      expect([rate, published]).toEqual([rate, scorePosition({ sat: 1400 }, school(rate)).admissionsOutlook]);
+    }
+  });
 });
 
 const band = (p25: number | null, p50: number | null, p75: number | null, submit_rate: number | null) => ({
@@ -115,6 +167,33 @@ describe("bandCaveats", () => {
       bandCaveats({ cdsYear: "2025-26", sat: band(1430, 1470, 1430, 0.9), act: band(null, null, null, null), acceptanceRate: null, now }),
     ).toEqual(["data_incomplete", "no_act_data", "no_test_data", "no_admit_rate"]);
   });
+
+  it("calls a band with any anchor present data_incomplete, and only an all-null band no data", () => {
+    const base = { cdsYear: "2025-26", act: band(30, 32, 34, 0.9), acceptanceRate: 0.5, now };
+    expect(bandCaveats({ ...base, sat: band(1400, null, 1520, 0.9) })).toEqual(["data_incomplete"]);
+    expect(bandCaveats({ ...base, sat: band(null, null, 1520, 0.9) })).toEqual(["data_incomplete"]);
+    expect(bandCaveats({ ...base, sat: band(null, null, null, 0.9) })).toEqual(["no_sat_data"]);
+    // /match applies the same rule.
+    const profile: SchoolAcademicProfile = {
+      schoolId: "x",
+      schoolName: "X",
+      cdsYear: "2025-26",
+      acceptanceRate: 0.5,
+      satSubmitRate: 0.9,
+      actSubmitRate: 0.9,
+      satCompositeP25: 1400,
+      satCompositeP50: null,
+      satCompositeP75: 1520,
+      actCompositeP25: 30,
+      actCompositeP50: 32,
+      actCompositeP75: 34,
+      avgHsGpa: null,
+      hsGpaSubmitRate: null,
+      dataQualityFlag: null,
+    };
+    expect(scorePosition({ sat: 1450 }, profile).caveats).toContain("data_incomplete");
+    expect(scorePosition({ sat: 1450 }, profile).caveats).not.toContain("no_sat_data");
+  });
 });
 
 describe("readGpa", () => {
@@ -129,6 +208,13 @@ describe("readGpa", () => {
   });
   it("keeps a submit share filed without an average", () => {
     expect(readGpa({ avgHsGpa: null, hsGpaSubmitRate: 0.7425 })).toEqual({ avg: null, submitRate: 0.7425, flag: null });
+  });
+  it("never reports a 0 submit share beside a real average", () => {
+    expect(readGpa({ avgHsGpa: 3.85, hsGpaSubmitRate: 0 })).toEqual({ avg: 3.85, submitRate: null, flag: null });
+    expect(readGpa({ avgHsGpa: 3.85, hsGpaSubmitRate: -0.2 })).toEqual({ avg: 3.85, submitRate: null, flag: null });
+  });
+  it("keeps a positive submit share when the average cell is a stored 0", () => {
+    expect(readGpa({ avgHsGpa: 0, hsGpaSubmitRate: 0.61 })).toEqual({ avg: null, submitRate: 0.61, flag: null });
   });
 });
 
@@ -149,5 +235,30 @@ describe("zero-PII parameters", () => {
     });
     expect(parsePositioningBandsParams(new URLSearchParams("schools=mit&gpa=3.9"))).toMatchObject({ ok: false, error: "student_data_not_accepted" });
     expect(parsePositioningBandsParams(new URLSearchParams("schools=mit&compact=true"))).toMatchObject({ ok: false, error: "unknown_parameter" });
+  });
+
+  it("refuses attribution look-alikes that carry a score, and unknown attribution names", () => {
+    expect(parsePositioningBandsParams(new URLSearchParams("schools=mit&cd_sat=1420"))).toMatchObject({
+      ok: false,
+      error: "student_data_not_accepted",
+    });
+    expect(parsePositioningBandsParams(new URLSearchParams("schools=mit&qf_gpa=3.9"))).toMatchObject({
+      ok: false,
+      error: "student_data_not_accepted",
+    });
+    expect(parsePositioningBandsParams(new URLSearchParams("schools=mit&cd_exam=1"))).toMatchObject({ ok: false, error: "unknown_parameter" });
+  });
+
+  it("merges repeated schools params, de-duplicates, and refuses more than 25 distinct ids", () => {
+    expect(parsePositioningBandsParams(new URLSearchParams("schools=mit,yale&schools=MIT,brown"))).toEqual({
+      ok: true,
+      schools: ["mit", "yale", "brown"],
+    });
+    const twentyFive = Array.from({ length: 25 }, (_, i) => `s${i}`).join(",");
+    expect(parsePositioningBandsParams(new URLSearchParams(`schools=${twentyFive},s0`))).toMatchObject({ ok: true });
+    expect(parsePositioningBandsParams(new URLSearchParams(`schools=${twentyFive},s25`))).toMatchObject({
+      ok: false,
+      error: "too_many_schools",
+    });
   });
 });

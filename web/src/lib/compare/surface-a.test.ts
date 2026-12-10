@@ -245,6 +245,18 @@ describe("targeted batching (25 schools)", () => {
     expect(JSON.stringify(body)).not.toContain("canceling");
   });
 
+  it("degrades the per-school facts route on a Scorecard failure too: warnings + no-store, never a 500", async () => {
+    queryMocks.fetchScorecardByIpedsIds.mockRejectedValueOnce(new Error("fetchScorecardByIpedsIds: canceling statement"));
+    const response = await factsRoute(new Request("https://www.quadfile.org/api/schools/mit/facts?categories=cost"), {
+      params: Promise.resolve({ school_id: "mit" }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const body = await response.json();
+    expect(body.warnings).toContain(BATCH_WARNINGS.scorecard);
+    expect(JSON.stringify(body)).not.toContain("canceling");
+  });
+
   it("serves community_outcomes with zero uncached queries and no Scorecard read", async () => {
     await compareSchoolsCompact(TWENTY_FIVE, { view: "community_outcomes" });
     expect(uncachedCalls()).toEqual([]);

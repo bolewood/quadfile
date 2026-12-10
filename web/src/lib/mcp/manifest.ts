@@ -20,18 +20,18 @@ export const MCP_SERVER_VERSION = "0.3.0";
 export const FACT_CATEGORIES = PUBLIC_FACT_CATEGORY_NAMES.join(", ");
 export const COMPARE_CATEGORIES = COMPARE_FACT_CATEGORY_NAMES.join(", ");
 
-/** compare_schools / GET /api/compare view presets. Columns are the exact keys, in order. */
-export const COMPARE_VIEWS: ReadonlyArray<{ name: CompareView; description: string; columns: readonly string[] }> = (
-  [
-    ["overview", "the headline numbers on one screen"],
-    ["admissions", "test scores, wait list and early rounds"],
-    ["cost_aid", "sticker price, net price by income, aid, Pell debt and graduation, and earnings"],
-    [
-      "community_outcomes",
-      "federal graduation rates and gaps by group (2016-18 entering classes), undergraduate shares, mission, faculty and housing",
-    ],
-  ] as const
-).map(([name, description]) => ({ name, description, columns: VIEW_COLUMNS[name] }));
+/** One description per view: a view added to compare/request.ts fails typecheck until it is described here. */
+const VIEW_DESCRIPTIONS: Record<CompareView, string> = {
+  overview: "the headline numbers on one screen",
+  admissions: "test scores, wait list and early rounds",
+  cost_aid: "sticker price, net price by income, aid, Pell debt and graduation, and earnings",
+  community_outcomes:
+    "federal graduation rates and gaps by group (2016-18 entering classes), undergraduate shares, mission, faculty and housing",
+};
+
+/** compare_schools / GET /api/compare view presets, in COMPARE_VIEW_NAMES order. Columns are the exact keys, in order. */
+export const COMPARE_VIEWS: ReadonlyArray<{ name: CompareView; description: string; columns: readonly string[] }> =
+  COMPARE_VIEW_NAMES.map((name) => ({ name, description: VIEW_DESCRIPTIONS[name], columns: VIEW_COLUMNS[name] }));
 
 const VIEW_SUMMARY = COMPARE_VIEWS.map((view) => `${view.name} covers ${view.description}`).join("; ");
 
@@ -77,11 +77,16 @@ const SCHOOL_ID_DESCRIPTION = "Canonical school_id from a search_schools result.
 
 const SCHOOL_IDS_DESCRIPTION = `Array of canonical school_id values from search_schools results. Duplicates are removed and only the first ${MAX_SCHOOLS} are used. A retired or alias slug resolves to its canonical id and the school echoes requested_id. An unknown id gets found: false (and did_you_mean suggestions when any match), is listed in unknown_school_ids, and never fails the batch.`;
 
+// Unlike compare, positioning bands refuses more than MAX_SCHOOLS distinct ids rather than dropping the rest.
+const BANDS_SCHOOL_IDS_DESCRIPTION = `Array of canonical school_id values from search_schools results. Duplicates are removed; more than ${MAX_SCHOOLS} distinct ids is refused. A retired or alias slug resolves to its canonical id and the school echoes requested_id. An unknown id gets found: false (and did_you_mean suggestions when any match), is listed in unknown_school_ids, and never fails the batch. This is the only argument: the tool never accepts a student's scores or GPA.`;
+
 const COMPARE_SCHOOLS_DESCRIPTION =
-  'Compare up to 25 schools in one call. Compact by default (compact: false gives the verbose shape). columns lists each field once: key, label, type, unit, source (its usual source family), vintage (only when the whole column is on another year), caveat, and the defaults flag, note and labels. Each row has values keyed by field; a cell is { v, d?, ref?, flag?, note? } or just the bare v. Missing cell keys: d is v formatted by the column (labels[v] for coded text, signed points for unit points, else by type; percent v is a 0-1 fraction); flag is not_available when v is null, else the column flag (only ever "derived") or "reported"; note is the column note, and note: null means none. A column without caveat takes source_layers[column.source].caveat; caveat: null means none. Sources: a ref key is "<school_id>:<family>:<vintage>", with ":2", ":3" for a variant (families cds, scorecard, ipeds, ipeds_gr, fsa, early, directory). The source is source_layers[family] (name, usual vintage, fields the family shares; {school_id} and {vintage} in links come from the key) plus source_refs[key] when that exists. A cell without ref cites "<school_id>:<column.source>:<column.vintage>" if the column has a vintage, else row.refs[column.source], else "<school_id>:<column.source>:<source_layers[column.source].vintage>"; a not_available cell cites a source only through ref, and ref: null means none. Withheld or doubtful values always carry their flag: not_tracked (outside that dataset, such as the early-round tracker), suppressed (withheld by a statistical or mission rule) or low_confidence_extract (failed a sanity check); not_available means no public value. mixed_vintages is true when one column holds more than one data year; vintage_note lists the years. warnings, when present, means a read failed and missing values may not be real gaps. Every school carries found: true or false; when an id is unknown, offer its did_you_mean suggestions to the user instead of guessing.';
+  `Compare up to ${MAX_SCHOOLS} schools in one call.` +
+  ' Compact by default (compact: false gives the verbose shape). columns lists each field once: key, label, type, unit, source (its usual source family), vintage (only when the whole column is on another year), caveat, and the defaults flag, note and labels. Each row has values keyed by field; a cell is { v, d?, ref?, flag?, note? } or just the bare v. Missing cell keys: d is v formatted by the column (labels[v] for coded text, signed points for unit points, else by type; percent v is a 0-1 fraction); flag is not_available when v is null, else the column flag (only ever "derived") or "reported"; note is the column note, and note: null means none. A column without caveat takes source_layers[column.source].caveat; caveat: null means none. Sources: a ref key is "<school_id>:<family>:<vintage>", with ":2", ":3" for a variant (families cds, scorecard, ipeds, ipeds_gr, fsa, early, directory). The source is source_layers[family] (name, usual vintage, fields the family shares; {school_id} and {vintage} in links come from the key) plus source_refs[key] when that exists. A cell without ref cites "<school_id>:<column.source>:<column.vintage>" if the column has a vintage, else row.refs[column.source], else "<school_id>:<column.source>:<source_layers[column.source].vintage>"; a not_available cell cites a source only through ref, and ref: null means none. Withheld or doubtful values always carry their flag: not_tracked (outside that dataset, such as the early-round tracker), suppressed (withheld by a statistical or mission rule) or low_confidence_extract (failed a sanity check); not_available means no public value. mixed_vintages is true when one column holds more than one data year; vintage_note lists the years. warnings, when present, means a read failed and missing values may not be real gaps. Every school carries found: true or false; when an id is unknown, offer its did_you_mean suggestions to the user instead of guessing.';
 
 const POSITIONING_BANDS_DESCRIPTION =
-  "Published academic bands for up to 25 schools, for positioning a student without sending the student's data anywhere: takes school ids only, never scores or GPA. Per school: sat and act { p25, p50, p75, submit_rate } (CDS C9: enrolled first-years who submitted scores), avg_hs_gpa and hs_gpa_submit_rate (CDS C12), acceptance_rate (0-1), test_policy_signal, early_plan_code and early_index, caveats (the /match codes, such as low_sat_submit_rate, stale_cds and sub_15_admit_rate_suppression) and source_ref (<school_id>:cds:<year>): source_layers.cds gives the source name and the mirror-link template, and source_refs[source_ref] the school's own file URL. A null value means no public value; flags names values withheld for a reason (not_tracked outside the early-round tracker, suppressed, low_confidence_extract). Top level: rules (the deterministic /match thresholds; apply them to the student's scores yourself) and wording (quote verbatim; these bands are not an admission probability). warnings, when present, means a read failed. Unknown ids carry found: false and did_you_mean.";
+  `Published academic bands for up to ${MAX_SCHOOLS} schools, for positioning a student without sending the student's data anywhere: takes school ids only, never scores or GPA. ` +
+  "Per school: sat and act { p25, p50, p75, submit_rate } (CDS C9: enrolled first-years who submitted scores), avg_hs_gpa and hs_gpa_submit_rate (CDS C12), acceptance_rate (0-1), test_policy_signal, early_plan_code (from source_layers.early, the early-round tracker), early_index (derived from the school's CDS; early_index_year names the filing when it is not cds_year) and caveats (the /match codes, such as low_sat_submit_rate, stale_cds and sub_15_admit_rate_suppression). Every other value cites the school's cds_year filing: source_refs[\"<school_id>:cds:<cds_year>\"] gives its file URL, and source_layers.cds the source name and the mirror-link template. A null value means no public value; flags names values withheld for a reason (not_tracked outside the early-round tracker, suppressed, low_confidence_extract). Top level: rules (the deterministic /match thresholds; apply them to the student's scores yourself) and wording (quote verbatim; these bands are not an admission probability). warnings, when present, means a read failed. Unknown ids carry found: false and did_you_mean.";
 
 // Every tool only reads this site's own public data.
 function readOnlyAnnotations(title: string) {
@@ -206,7 +211,7 @@ export const MCP_TOOLS = [
         school_ids: {
           type: "array",
           items: { type: "string" },
-          description: `${SCHOOL_IDS_DESCRIPTION} This is the only argument: the tool never accepts a student's scores or GPA.`,
+          description: BANDS_SCHOOL_IDS_DESCRIPTION,
         },
       },
       required: ["school_ids"],
@@ -263,7 +268,7 @@ export const API_ENDPOINTS: ReadonlyArray<{ title: string; path: string; url: st
     title: "Positioning bands",
     path: "/api/shortlist/positioning-bands",
     url: `${SITE_URL}/api/shortlist/positioning-bands?schools=mit,yale`,
-    description: "Published SAT/ACT bands, average GPA, admit rates, caveats and the /match rules for up to 25 schools. Takes school ids only, never a student's scores",
+    description: `Published SAT/ACT bands, average GPA, admit rates, caveats and the /match rules for up to ${MAX_SCHOOLS} schools. Takes school ids only, never a student's scores`,
   },
   { title: "Field dictionary", path: "/api/fields", url: `${SITE_URL}/api/fields`, description: "V1 friendly field definitions" },
   {

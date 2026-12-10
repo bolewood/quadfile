@@ -12,7 +12,7 @@ import {
   parseCompareFactCategories,
   parsePublicFactCategories,
 } from "@/lib/public-fact-category";
-import { parseCompareView, parseMcpCompact, parseMcpFields } from "@/lib/compare/request";
+import { MAX_SCHOOLS, parseCompareView, parseMcpCompact, parseMcpFields } from "@/lib/compare/request";
 import { getPositioningBands } from "@/lib/shortlist/positioning-bands";
 import { MCP_TOOL_NAMES, type McpToolName } from "./tools";
 import { SITE_NAME } from "../site";
@@ -76,7 +76,15 @@ export async function callMcpTool(name: string, rawArgs: unknown): Promise<unkno
       );
     }
     const ids = strictSchoolIdArray(args.school_ids);
-    return getPositioningBands(ids);
+    if (new Set(ids.map((id) => id.toLowerCase())).size > MAX_SCHOOLS) {
+      throw new McpToolError(`Pass at most ${MAX_SCHOOLS} school_ids per call.`);
+    }
+    try {
+      return await getPositioningBands(ids);
+    } catch (error) {
+      if (error instanceof CompareRequestError) throw new McpToolError(error.message);
+      throw error;
+    }
   }
 
   if (tool === "search_schools") {

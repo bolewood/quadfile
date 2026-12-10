@@ -15,6 +15,7 @@ import {
 } from "@/lib/data-license";
 import { isUsageLaunched } from "@/lib/usage";
 import { MCP_TOOL_NAMES } from "@/lib/mcp/manifest";
+import { COMPARE_VIEW_NAMES, MAX_SCHOOLS } from "@/lib/compare/request";
 import { API_HOST, API_ORIGIN, FORMER_NAME, SITE_ORIGIN } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -119,6 +120,8 @@ curl '${SITE_ORIGIN}/api/schools/mit/sources'
 
 curl '${SITE_ORIGIN}/api/compare?schools=mit,yale,university-of-chicago&categories=admissions,cost,outcomes'
 
+curl '${SITE_ORIGIN}/api/compare?schools=mit,yale,university-of-chicago&view=${COMPARE_VIEW_NAMES[1]}&compact=true'
+
 curl '${SITE_ORIGIN}/api/shortlist/positioning-bands?schools=mit,yale'
 
 curl '${SITE_ORIGIN}/api/fields'
@@ -152,8 +155,9 @@ curl '${SITE_ORIGIN}/openapi.json'`}</CodeBlock>
         parameter, or an unusable <code>categories</code> filter, returns{" "}
         <code>400</code>. An unknown school returns <code>404</code> on the per-school endpoints;{" "}
         <code>/api/compare</code> returns a row of blanks for it.{" "}
-        <code>/api/compare</code> reads at most 25 schools per request and
-        ignores the rest.
+        <code>/api/compare</code> reads at most {MAX_SCHOOLS} schools per request and
+        ignores the rest; <code>/api/shortlist/positioning-bands</code> refuses more than{" "}
+        {MAX_SCHOOLS} with <code>too_many_schools</code>.
       </p>
       <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
         If you pass an old or alternate school slug to{" "}

@@ -16,14 +16,16 @@ import {
   SCORE_BOUNDS,
   STALE_CDS_YEAR_AGE,
   SUB_15_ADMIT_RATE,
-  hasMonotonicAnchors,
+  bandDataCaveat,
   isStaleCdsYear,
   type Caveat,
 } from "@/lib/positioning";
 import { loadShortlistFacts } from "@/lib/public-data";
 import type { PublicFact } from "@/lib/compare/types";
 import { SITE_ORIGIN } from "@/lib/site";
-import { STUDENT_SCORE_PARAM } from "@/lib/student-score-keys";
+import { MAX_SCHOOLS } from "@/lib/compare/request";
+import { EARLY_ROUNDS_CYCLE } from "@/lib/early-rounds";
+import { POSITIONING_BANDS_PARAMS, STUDENT_SCORE_PARAM } from "@/lib/student-score-keys";
 
 /** The compare fields the bands are built from. */
 export const POSITIONING_FIELD_KEYS = [
@@ -54,22 +56,29 @@ export const POSITIONING_WORDING = {
  * A student's score stays with the caller: apply these on the client side.
  */
 export const POSITIONING_RULES = {
+  // Each list is checked in order and the first matching line wins.
+  usable_band: "p25 <= p50 <= p75 and p25 < p75; scores outside score_bounds are ignored",
   academic_fit: {
-    above_range: "score >= p75 + above_range_delta",
-    strong_academic_fit: "p75 <= score < p75 + above_range_delta",
-    in_range: "p25 <= score < p75",
-    below_range: "score < p25",
-    above_range_delta: { sat: ABOVE_RANGE_DELTA.sat, act: ABOVE_RANGE_DELTA.act },
-    uses: "the better of the SAT and ACT results; a band counts only when p25 <= p50 <= p75 and p25 < p75",
+    first_match_wins: [
+      "above_range: score >= p75 + delta",
+      "strong_academic_fit: score >= p75",
+      "in_range: score >= p25",
+      "below_range: score < p25",
+    ],
+    delta: { sat: ABOVE_RANGE_DELTA.sat, act: ABOVE_RANGE_DELTA.act },
+    // With both tests, the result earlier in this list is kept.
+    both_tests_prefer: ["strong_academic_fit", "above_range", "in_range", "below_range"],
   },
   admissions_outlook: {
-    high_reach: `acceptance_rate < ${OUTLOOK_ADMIT_RATE.highReachBelow}`,
-    reach: `${OUTLOOK_ADMIT_RATE.highReachBelow} <= acceptance_rate < ${OUTLOOK_ADMIT_RATE.reachBelow}`,
-    possible: `${OUTLOOK_ADMIT_RATE.reachBelow} <= acceptance_rate < ${OUTLOOK_ADMIT_RATE.possibleBelow}`,
-    likely: `acceptance_rate >= ${OUTLOOK_ADMIT_RATE.possibleBelow}`,
+    first_match_wins: [
+      `high_reach: acceptance_rate < ${OUTLOOK_ADMIT_RATE.highReachBelow}`,
+      `reach: acceptance_rate < ${OUTLOOK_ADMIT_RATE.reachBelow}`,
+      `possible: acceptance_rate < ${OUTLOOK_ADMIT_RATE.possibleBelow}`,
+      "likely: else",
+    ],
   },
   percentile:
-    "the student's score placed on the school's band: p25 is 25, p50 is 50, p75 is 75, linear between anchors; below p25 continues the p25-p50 slope and above p75 the p50-p75 slope (each span at least 1 point); clamped to 5-95 and rounded to a whole number; the higher of the SAT and ACT percentiles counts",
+    "p25=25, p50=50, p75=75, linear between; below p25 extends the p25-p50 slope, above p75 the p50-p75 slope (spans >= 1); clamp 5-95, round; the higher of SAT and ACT counts",
   tier: {
     first_match_wins: [
       `long_shot: acceptance_rate < ${OUTLOOK_ADMIT_RATE.highReachBelow}`,
@@ -79,12 +88,11 @@ export const POSITIONING_RULES = {
       `strong_fit: acceptance_rate >= ${OUTLOOK_ADMIT_RATE.reachBelow}`,
       `possible: acceptance_rate >= ${OUTLOOK_ADMIT_RATE.highReachBelow}`,
     ],
-    unknown: "no usable band for the student's test, or no acceptance_rate",
+    unknown: "no usable band or no acceptance_rate",
   },
   sub_15_admit_rate_suppression: {
     acceptance_rate_below: SUB_15_ADMIT_RATE,
-    effect:
-      "applied after the tier rules: when the percentile is between 25 and 75 inclusive, the tier is unknown; academic fit and admissions outlook are unchanged",
+    effect: "after tier: 25 <= percentile <= 75 makes tier unknown; fit and outlook unchanged",
   },
   low_submit_rate_below: LOW_SUBMIT_RATE,
   stale_cds_after_years: STALE_CDS_YEAR_AGE,
@@ -104,14 +112,25 @@ type GpaReading = { avg: number | null; submitRate: number | null; flag: Withhel
 export function readGpa(c12: { avgHsGpa: number | null; hsGpaSubmitRate: number | null } | undefined): GpaReading {
   if (!c12) return { avg: null, submitRate: null, flag: null };
   const avg = c12.avgHsGpa;
-  const submit = c12.hsGpaSubmitRate != null && c12.hsGpaSubmitRate >= 0 && c12.hsGpaSubmitRate <= 1 ? c12.hsGpaSubmitRate : null;
-  if (avg === 0) return { avg: null, submitRate: null, flag: null };
-  if (avg == null) return { avg: null, submitRate: submit, flag: null };
+  // A share of 0 is a blank cell too: never "0% submitted" beside a real average.
+  const submit = c12.hsGpaSubmitRate != null && c12.hsGpaSubmitRate > 0 && c12.hsGpaSubmitRate <= 1 ? c12.hsGpaSubmitRate : null;
+  // A blank average says nothing about the share, which can still be filed.
+  if (avg == null || avg === 0) return { avg: null, submitRate: submit, flag: null };
   if (avg < GPA_PLAUSIBLE_RANGE[0] || avg > GPA_PLAUSIBLE_RANGE[1]) {
     return { avg: null, submitRate: null, flag: "low_confidence_extract" };
   }
   return { avg: round(avg, 2), submitRate: submit, flag: null };
 }
+
+/** Band facts that cite the school's filing, in order of preference. */
+const CITED_FACT_KEYS = [
+  "sat_composite_p50",
+  "acceptance_rate",
+  "sat_submit_rate",
+  "act_composite_p50",
+  "act_submit_rate",
+  "test_policy_signal",
+] as const;
 
 /** Quadfile's mirror page for one school's filing; {school_id} and {vintage} come from the source_ref key. */
 const CDS_ARCHIVE_TEMPLATE = `${SITE_ORIGIN}/schools/{school_id}/{vintage}`;
@@ -140,10 +159,11 @@ export type PositioningSchool = {
   test_policy_signal?: string | null;
   early_plan_code?: string | null;
   early_index?: number | null;
+  /** The CDS year early_index was derived from, when it is not cds_year. */
+  early_index_year?: string;
   /** Present only for values withheld for a reason; a bare null means no public value. */
   flags?: Record<string, WithheldFlag>;
   caveats?: Caveat[];
-  source_ref?: string | null;
 };
 
 const USABLE = new Set(["reported", "derived"]);
@@ -197,11 +217,11 @@ export function bandCaveats(input: {
 }): Caveat[] {
   const caveats = new Set<Caveat>();
   if (input.cdsYear && isStaleCdsYear(input.cdsYear, input.now)) caveats.add("stale_cds");
-  const satOk = hasMonotonicAnchors(input.sat.p25, input.sat.p50, input.sat.p75);
-  const actOk = hasMonotonicAnchors(input.act.p25, input.act.p50, input.act.p75);
-  if (!satOk) caveats.add(input.sat.p50 == null ? "no_sat_data" : "data_incomplete");
-  if (!actOk) caveats.add(input.act.p50 == null ? "no_act_data" : "data_incomplete");
-  if (!satOk && !actOk) caveats.add("no_test_data");
+  const satGap = bandDataCaveat(input.sat.p25, input.sat.p50, input.sat.p75, "no_sat_data");
+  const actGap = bandDataCaveat(input.act.p25, input.act.p50, input.act.p75, "no_act_data");
+  if (satGap) caveats.add(satGap);
+  if (actGap) caveats.add(actGap);
+  if (satGap && actGap) caveats.add("no_test_data");
   if (input.sat.submit_rate != null && input.sat.submit_rate < LOW_SUBMIT_RATE) caveats.add("low_sat_submit_rate");
   if (input.act.submit_rate != null && input.act.submit_rate < LOW_SUBMIT_RATE) caveats.add("low_act_submit_rate");
   if (input.acceptanceRate == null) caveats.add("no_admit_rate");
@@ -245,10 +265,11 @@ export async function getPositioningBands(schoolIds: string[]) {
       if (flag) flags[name] = flag;
     }
 
-    let sourceRef: string | null = null;
+    // source_refs is keyed <school_id>:cds:<cds_year>, so each row already names its key.
     if (cdsYear) {
-      sourceRef = `${entry.school_id}:cds:${cdsYear}`;
-      const cited = [facts.get("sat_composite_p50"), facts.get("acceptance_rate"), facts.get("sat_submit_rate")].find(
+      const sourceRef = `${entry.school_id}:cds:${cdsYear}`;
+      // Any band fact from this filing carries its URL; test-blind schools have no SAT facts.
+      const cited = CITED_FACT_KEYS.map((key) => facts.get(key)).find(
         (fact) => fact?.source && fact.source.canonical_year === cdsYear,
       );
       // The layer's archive template covers the usual mirror link; only a different one is spelled out.
@@ -259,6 +280,10 @@ export async function getPositioningBands(schoolIds: string[]) {
         ...(archiveUrl === templated ? {} : { archive_url: archiveUrl }),
       };
     }
+
+    // early_index is derived from the school's CDS, possibly another year's filing than the bands.
+    const earlyIndex = numberFact(facts.get("early_index"));
+    const earlyIndexYear = earlyIndex == null ? null : (facts.get("early_index")?.source?.canonical_year ?? null);
 
     return {
       ...base,
@@ -271,10 +296,10 @@ export async function getPositioningBands(schoolIds: string[]) {
       acceptance_rate: rate(acceptanceRate),
       test_policy_signal: stringFact(facts.get("test_policy_signal")),
       early_plan_code: stringFact(facts.get("early_plan_code")),
-      early_index: numberFact(facts.get("early_index")),
+      early_index: earlyIndex,
+      ...(earlyIndexYear && earlyIndexYear !== cdsYear ? { early_index_year: earlyIndexYear } : {}),
       ...(Object.keys(flags).length ? { flags } : {}),
       caveats: bandCaveats({ cdsYear, sat, act, acceptanceRate }),
-      source_ref: sourceRef,
     };
   });
 
@@ -292,6 +317,8 @@ export async function getPositioningBands(schoolIds: string[]) {
         name: "Common Data Set {vintage}, as filed by the school",
         archive_url: CDS_ARCHIVE_TEMPLATE,
       },
+      // Not CDS: the plan badge comes from Quadfile's own early-round tracker.
+      early: { name: "Quadfile early-round tracker", vintage: EARLY_ROUNDS_CYCLE, fields: ["early_plan_code"] },
     },
     source_refs: sourceRefs,
   };
@@ -300,15 +327,20 @@ export async function getPositioningBands(schoolIds: string[]) {
 export type PositioningBandsPayload = Awaited<ReturnType<typeof getPositioningBands>>;
 
 /**
- * Query parameters the route accepts. Anything score-shaped is refused, and
- * nothing else is accepted, so a student's SAT, ACT or GPA can never reach
- * this server as a parameter. qf_* / cd_* are client attribution markers.
+ * Query parameters the route accepts: schools plus the exact attribution
+ * markers in POSITIONING_BANDS_PARAMS. Anything score-shaped is refused first
+ * (so cd_sat=1420 gets student_data_not_accepted), and nothing else is
+ * accepted, so a student's SAT, ACT or GPA can never reach this server.
  */
 export { STUDENT_SCORE_PARAM };
 
 export type BandsParamCheck =
   | { ok: true; schools: string[] }
-  | { ok: false; error: "student_data_not_accepted" | "unknown_parameter" | "missing_schools"; message: string };
+  | {
+      ok: false;
+      error: "student_data_not_accepted" | "unknown_parameter" | "missing_schools" | "too_many_schools";
+      message: string;
+    };
 
 export function parsePositioningBandsParams(params: URLSearchParams): BandsParamCheck {
   for (const name of params.keys()) {
@@ -320,18 +352,26 @@ export function parsePositioningBandsParams(params: URLSearchParams): BandsParam
           "This endpoint never takes a student's scores or GPA. Pass school ids only and apply the returned rules on your side.",
       };
     }
-    if (name !== "schools" && !/^(?:qf|cd)_[a-z_]+$/.test(name)) {
+    if (!POSITIONING_BANDS_PARAMS.has(name)) {
       return { ok: false, error: "unknown_parameter", message: "Only the schools parameter is accepted." };
     }
   }
-  const schools =
-    params
-      .get("schools")
-      ?.split(",")
-      .map((school) => school.trim())
-      .filter(Boolean) ?? [];
+  // Repeated ?schools= values are merged, then de-duplicated as compare does.
+  const seen = new Set<string>();
+  const schools: string[] = [];
+  for (const value of params.getAll("schools")) {
+    for (const raw of value.split(",")) {
+      const school = raw.trim();
+      if (!school || seen.has(school.toLowerCase())) continue;
+      seen.add(school.toLowerCase());
+      schools.push(school);
+    }
+  }
   if (schools.length === 0) {
     return { ok: false, error: "missing_schools", message: "Pass one or more canonical school IDs with ?schools=." };
+  }
+  if (schools.length > MAX_SCHOOLS) {
+    return { ok: false, error: "too_many_schools", message: `Pass at most ${MAX_SCHOOLS} schools per request.` };
   }
   return { ok: true, schools };
 }

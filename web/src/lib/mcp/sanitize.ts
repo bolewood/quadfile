@@ -103,6 +103,6 @@ export function citableUrl(value: string | null | undefined): string | null {
   const url = sanitizeUrl(value);
   if (!url || url.length > MAX_CITABLE_URL_LENGTH) return null;
   // "boxcloud.com." (a fully-qualified trailing dot) is the same host.
-  const host = new URL(url).hostname.replace(/\.$/, "");
+  const host = new URL(url).hostname.replace(/\.+$/, "");
   return host === "boxcloud.com" || host.endsWith(".boxcloud.com") ? null : url;
 }

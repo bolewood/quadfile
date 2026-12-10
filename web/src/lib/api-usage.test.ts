@@ -263,4 +263,55 @@ describe("MCP usage events stay coarse", () => {
     expect(JSON.parse(posted[0]).client_tool).toBe("unknown_tool");
     expect(posted[0]).not.toContain("1420");
   });
+
+  async function postMcp(message: unknown, headers: Record<string, string> = {}) {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.example.invalid");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-key");
+    const posted: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+        posted.push(String(init?.body ?? ""));
+        return new Response(null, { status: 201 });
+      }),
+    );
+    const { POST } = await import("@/app/api/mcp/route");
+    const response = await POST(
+      new Request("https://www.quadfile.org/api/mcp", { method: "POST", body: JSON.stringify(message), headers }),
+    );
+    return { response, posted };
+  }
+
+  it("records compare_schools with an allowlisted view, and plain compare_schools otherwise", async () => {
+    for (const [args, expected] of [
+      [{ school_ids: ["mit"], view: "admissions" }, "compare_schools:admissions"],
+      [{ school_ids: ["mit"] }, "compare_schools"],
+      [{ school_ids: ["mit"], view: "my sat 1420" }, "compare_schools"],
+    ] as const) {
+      const { posted } = await postMcp({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "compare_schools", arguments: args } });
+      await vi.waitFor(() => expect(posted).toHaveLength(1));
+      expect(JSON.parse(posted[0]).client_tool).toBe(expected);
+      expect(posted[0]).not.toContain("1420");
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("labels the stdio package's manifest fetches mcp-stdio-proxy, and any other header value mcp-http", async () => {
+    const stdio = await postMcp({ jsonrpc: "2.0", id: 4, method: "tools/list" }, { "X-Quadfile-Client": "mcp-stdio-proxy" });
+    await vi.waitFor(() => expect(stdio.posted).toHaveLength(1));
+    expect(JSON.parse(stdio.posted[0])).toMatchObject({ client_name: "mcp-stdio-proxy", client_tool: "tools/list" });
+    vi.unstubAllGlobals();
+
+    const other = await postMcp({ jsonrpc: "2.0", id: 5, method: "tools/list" }, { "X-Quadfile-Client": "my-gpa-3.9" });
+    await vi.waitFor(() => expect(other.posted).toHaveLength(1));
+    expect(JSON.parse(other.posted[0]).client_name).toBe("mcp-http");
+    expect(other.posted[0]).not.toContain("3.9");
+  });
+
+  it("does not record JSON-RPC notifications such as notifications/initialized", async () => {
+    const { response, posted } = await postMcp({ jsonrpc: "2.0", method: "notifications/initialized" });
+    expect(response.status).toBe(202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(posted).toEqual([]);
+  });
 });

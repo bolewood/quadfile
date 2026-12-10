@@ -98,6 +98,32 @@ export const C12_FIELD_IDS = ["C.1201", "C.1202"] as const;
  * limit is reported as failed rather than silently cut short.
  */
 const C12_ROWS_PER_DOCUMENT = C12_FIELD_IDS.length * 4;
+/** Floor so a one-document read still has room to see every schema version. */
+const C12_MIN_LIMIT = 64;
+
+/**
+ * cds_fields.schema_version is text ("2024-25", "2025-26"). Compare its digit
+ * runs as numbers so a "v10"-style version still beats "v2"; ties fall back to
+ * plain string order.
+ */
+export function compareSchemaVersions(a: string, b: string): number {
+  const pa = a.match(/\d+|\D+/g) ?? [];
+  const pb = b.match(/\d+|\D+/g) ?? [];
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const x = pa[i];
+    const y = pb[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const nx = /^\d+$/.test(x) ? Number(x) : null;
+    const ny = /^\d+$/.test(y) ? Number(y) : null;
+    if (nx != null && ny != null) {
+      if (nx !== ny) return nx - ny;
+    } else if (x !== y) {
+      return x < y ? -1 : 1;
+    }
+  }
+  return 0;
+}
 
 function numberOrNull(value: unknown): number | null {
   if (value == null || value === "") return null;
@@ -121,8 +147,10 @@ export async function fetchC12AvgGpaRows(documentIds: readonly string[]): Promis
   const rows = new Map<string, C12Row>();
   const ids = Array.from(new Set(documentIds.filter(Boolean)));
   if (ids.length === 0) return { rows, failed: false };
-  const limit = ids.length * C12_ROWS_PER_DOCUMENT;
+  const limit = Math.max(ids.length * C12_ROWS_PER_DOCUMENT, C12_MIN_LIMIT);
   try {
+    // One row past the limit tells a full read (exactly `limit` rows, fine)
+    // from a cut-short one (more rows than that exist).
     const { data, error } = await db()
       .from("cds_fields")
       .select("document_id, field_id, schema_version, value_num, value_text")
@@ -130,24 +158,31 @@ export async function fetchC12AvgGpaRows(documentIds: readonly string[]): Promis
       .in("field_id", [...C12_FIELD_IDS])
       .order("document_id", { ascending: true })
       .order("schema_version", { ascending: false })
-      .limit(limit)
+      .limit(limit + 1)
       .abortSignal(AbortSignal.timeout(BATCH_TIMEOUT_MS));
     if (error) {
-      console.warn(`fetchC12AvgGpaRows: ${error.message}`);
+      console.warn("fetchC12AvgGpaRows: query error");
       return { rows, failed: true };
     }
     const list = (data ?? []) as Array<Record<string, unknown>>;
-    if (list.length >= limit) {
-      console.warn(`fetchC12AvgGpaRows: read hit its ${limit}-row limit`);
+    if (list.length > limit) {
+      console.warn(`fetchC12AvgGpaRows: read passed its ${limit}-row limit`);
       return { rows, failed: true };
     }
-    const seen = new Set<string>();
+    // Newest schema version per (document, field), compared numerically in JS:
+    // the SQL order is text order and is only a hint.
+    const newest = new Map<string, Record<string, unknown>>();
     for (const row of list) {
       const documentId = typeof row.document_id === "string" ? row.document_id : null;
       if (!documentId) continue;
       const key = `${documentId}:${String(row.field_id)}`;
-      if (seen.has(key)) continue; // newest schema_version arrives first
-      seen.add(key);
+      const held = newest.get(key);
+      if (!held || compareSchemaVersions(String(row.schema_version ?? ""), String(held.schema_version ?? "")) > 0) {
+        newest.set(key, row);
+      }
+    }
+    for (const row of newest.values()) {
+      const documentId = row.document_id as string;
       const current = rows.get(documentId) ?? { avgHsGpa: null, hsGpaSubmitRate: null };
       const raw = row.value_num ?? row.value_text;
       if (row.field_id === "C.1201") current.avgHsGpa = numberOrNull(raw);
@@ -156,7 +191,7 @@ export async function fetchC12AvgGpaRows(documentIds: readonly string[]): Promis
     }
     return { rows, failed: false };
   } catch (error) {
-    console.warn(`fetchC12AvgGpaRows: ${String(error)}`);
+    console.warn(`fetchC12AvgGpaRows: ${error instanceof Error ? error.name : "error"}`);
     return { rows, failed: true };
   }
 }
