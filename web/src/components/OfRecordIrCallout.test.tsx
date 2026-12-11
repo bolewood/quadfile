@@ -40,6 +40,9 @@ describe("OfRecordIrCallout", () => {
     expect(html).toContain("Bolewood Group, LLC");
     expect(html).toContain("free workbook check; paid publishing");
     expect(html).toContain("kept separate from Quadfile’s public archive");
+    expect(html).toContain(
+      "Whether a school uses OfRecord has no effect on how Quadfile archives or displays its data.",
+    );
   });
 
   it("uses the quiet tertiary style", () => {
