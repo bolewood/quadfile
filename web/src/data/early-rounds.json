@@ -507,19 +507,19 @@
         "source_url": "https://hub.jhu.edu/2025/12/12/johns-hopkins-class-of-2030-early-decision/"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "Dec 11, 2026 (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Released Dec 11, 2026",
+        "released_date": "2026-12-11",
         "plan_round": "Early Decision I",
         "applications": null,
-        "admitted": null,
+        "admitted": 593,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "Includes QuestBridge National College Match Scholars; no applicant count released. Admits rose 7.2% from 553 last December.",
+        "source_name": "Johns Hopkins Hub",
+        "source_type": "Newsroom",
+        "source_url": "https://hub.jhu.edu/2026/12/11/johns-hopkins-class-of-2031-early-decision/",
+        "last_checked": "2026-12-11"
       },
       "watcher": {
         "newsroom_url": "https://hub.jhu.edu/",
@@ -1337,19 +1337,19 @@
         "source_url": "https://news.virginia.edu/node/385756"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "Dec 11, 2026, 5:00 p.m. ET (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Released Dec 11, 2026",
+        "released_date": "2026-12-11",
         "plan_round": "Early Decision",
-        "applications": null,
-        "admitted": null,
-        "calculated_rate": null,
+        "applications": 5091,
+        "admitted": 1326,
+        "calculated_rate": 0.26046,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-09"
+        "footnote": "In-state (792 of 3,007, 26%) and out-of-state (534 of 2,084, 26%) combined from unofficial day-of admission office figures. Offers rose 9% from 1,217 last December while applications were nearly flat at 5,091 vs. 5,099.",
+        "source_name": "UVA Admission Blog (Notes from Peabody)",
+        "source_type": "Admissions office",
+        "source_url": "https://uvaapplication.blogspot.com/2026/12/unofficial-2026-2027-early-decision.html",
+        "last_checked": "2026-12-11"
       },
       "watcher": {
         "newsroom_url": "https://news.virginia.edu/",
