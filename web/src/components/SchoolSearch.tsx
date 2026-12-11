@@ -23,7 +23,7 @@ type SearchHit = InstitutionSearchResult & { glyph: GlyphInks };
 
 const DEBOUNCE_MS = 220;
 
-export function SchoolSearch() {
+export function SchoolSearch({ align = "center" }: { align?: "center" | "left" } = {}) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchHit[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -37,15 +37,20 @@ export function SchoolSearch() {
   // commits to state.
   const genRef = useRef(0);
 
+  const trimmedQuery = query.trim();
+  const [hasSearched, setHasSearched] = useState(false);
+
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length === 0) {
       setResults([]);
       setIsLoading(false);
+      setHasSearched(false);
       return;
     }
     const gen = ++genRef.current;
     setIsLoading(true);
+    setHasSearched(false);
     const timer = setTimeout(async () => {
       // database.types.ts lags new RPCs until regenerated; cast to a
       // permissive shape so the call typechecks. Same pattern queries.ts
@@ -65,6 +70,7 @@ export function SchoolSearch() {
       });
       if (gen !== genRef.current) return; // a newer query has fired
       setIsLoading(false);
+      setHasSearched(true);
       if (error) {
         setResults([]);
         return;
@@ -108,11 +114,16 @@ export function SchoolSearch() {
     }
   }
 
-  const showDropdown = isOpen && (results.length > 0 || (isLoading && query.trim().length > 0));
+  const showDropdown =
+    isOpen && trimmedQuery.length > 0 && (results.length > 0 || isLoading || hasSearched);
 
   return (
-    <div className="relative w-full max-w-lg mx-auto">
+    <div className={align === "left" ? "relative w-full max-w-xl" : "relative w-full max-w-lg mx-auto"}>
+      <label htmlFor="home-school-search" className="sr-only">
+        Find a college
+      </label>
       <input
+        id="home-school-search"
         ref={inputRef}
         type="text"
         value={query}
@@ -124,6 +135,7 @@ export function SchoolSearch() {
         onBlur={() => setTimeout(() => setIsOpen(false), 200)}
         onKeyDown={handleKeyDown}
         placeholder="Search any U.S. college by name or city…"
+        aria-autocomplete="list"
         className="w-full px-4 py-3"
         style={{
           border: "1px solid var(--rule-strong)",
@@ -158,6 +170,14 @@ export function SchoolSearch() {
               style={{ color: "var(--ink-3)", fontSize: 12 }}
             >
               Searching…
+            </li>
+          )}
+          {results.length === 0 && !isLoading && hasSearched && (
+            <li
+              className="px-4 py-3"
+              style={{ color: "var(--ink-3)", fontSize: 13 }}
+            >
+              No colleges matched “{trimmedQuery}”. Try a full school name, acronym, or city.
             </li>
           )}
           {results.map((r, i) => (

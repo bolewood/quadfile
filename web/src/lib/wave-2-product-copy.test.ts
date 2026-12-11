@@ -82,8 +82,8 @@ describe("Wave 2 product copy", () => {
 
   it("keeps homepage stats and lede truthful to the underlying counts and directory pages", () => {
     const home = src("app/page.tsx");
-    // total_schools counts schools, not reports, and scorecard_institution_count includes CDS schools
-    expect(home).toContain('label="Schools" value={schoolsValue}');
+    // total_schools counts schools with archived CDS reports, kept separate from federal total
+    expect(home).toContain("{schoolsValue} colleges");
     expect(home).not.toMatch(/plus\s+\$\{stats\.scorecard_institution_count/);
     // queryable_field_count is a corpus total, never a per-report count
     expect(home).not.toMatch(/per report/i);
