@@ -310,6 +310,7 @@ lower keeps a tall spire, higher drops sky>, "reject_reason": "<short reason if 
 VISION_ERROR = "vision_parse_error"
 VISION_ATTEMPTS = 3
 CHECKPOINT_EVERY = 20
+VISION_MAX_TOKENS = 2048
 CROP_Y_MIN, CROP_Y_MAX = 0.3, 0.7
 
 
@@ -401,6 +402,7 @@ def ask_vision(post, api_key: str, model: str, content: list[dict], indexes: set
     payload = {
         "model": model, "messages": [{"role": "user", "content": content}],
         "response_format": {"type": "json_object"}, "usage": {"include": True}, "temperature": 0,
+        "max_tokens": VISION_MAX_TOKENS,  # the default reserves 65536 against the credit balance
     }
     if reasoning_effort:
         payload["reasoning"] = {"effort": reasoning_effort}
@@ -518,9 +520,10 @@ AUTHOR_BLOCK_ANYWHERE = (
     "nazi", "hitler", "horny", "milf", "dildo", "retard", "boob", "nigger", "asshole",
 )
 # Matched only as whole words: each also lives inside ordinary names
-# (Sussex, Matsushita, Hancock, Dickinson, Grapevine, Fagan, Penistone, Cummings).
+# (Sussex, Matsushita, Hancock, Grapevine, Fagan, Penistone, Cummings). "Dick" is left
+# out: it is a common first name in real photo credits ("Dick Rochester").
 AUTHOR_BLOCK_WORD = (
-    "shit", "cock", "dick", "penis", "vagina", "tits", "sex", "anal", "rape", "fag", "piss",
+    "shit", "cock", "penis", "vagina", "tits", "sex", "anal", "rape", "fag", "piss",
     "crap", "cum", "bastard", "ass",
 )
 

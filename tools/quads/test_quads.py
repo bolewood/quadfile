@@ -704,7 +704,7 @@ def test_vision_spend_cap_counts_previous_runs(tmp_path):
 @pytest.mark.parametrize("author, flagged", [
     ("Jane Smith", None), ("Middlesex University", None), ("Kenji Matsushita", None), ("Grapevine Photo", None),
     ("John Hancock", None), ("Emily Dickinson", None), ("E. E. Cummings", None), ("Penistone Archive", None),
-    ("xXsexyXx", "sexy"), ("Big Dick Energy", "dick"), ("PornStarCampus", "porn"), ("shit happens", "shit"),
+    ("xXsexyXx", "sexy"), ("Dick Rochester from Lafayette", None), ("Cock Lane", "cock"), ("PornStarCampus", "porn"), ("shit happens", "shit"),
 ])
 def test_author_flag(author, flagged):
     assert cp.author_flag(author) == flagged
