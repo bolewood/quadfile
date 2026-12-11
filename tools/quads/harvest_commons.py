@@ -10,7 +10,8 @@ For each school:
      subcategories, the P18 image, and a full-text fallback search. Files are
      filtered on MIME, landscape aspect, resolution and a filename/category
      denylist; the best are license-checked against their wikitext
-     (tools/quads/licenses.py) and up to 4 thumbnails are downloaded.
+     (tools/quads/licenses.py) and up to --max-downloads (default 4)
+     thumbnails are downloaded.
 
 Output, per school: <out>/candidates/<slug>/candidates.json and
 c<N>.jpg thumbnails. Nothing is written to the repo or to Supabase.
@@ -18,6 +19,8 @@ c<N>.jpg thumbnails. Nothing is written to the repo or to Supabase.
     python3 tools/quads/harvest_commons.py --pilot 50
     python3 tools/quads/harvest_commons.py --slug ohio-state,smith-college
     python3 tools/quads/harvest_commons.py --all-cds --resume
+    python3 tools/quads/harvest_commons.py --schools-file target.json --all-cds \
+        --skip-starter --max-downloads 8 --resume --out scratch/campus-quad-archive-full
 """
 
 from __future__ import annotations
@@ -70,8 +73,8 @@ MIN_ASPECT = 1.20
 MAX_ASPECT = 2.20
 ALLOWED_MIMES = ("image/jpeg", "image/png")
 THUMB_WIDTHS = (1280, 1920)  # Commons serves standard steps; 1200px returns 400.
-MAX_DOWNLOADS = 4
-LICENSE_SHORTLIST = 10
+MAX_DOWNLOADS = 4  # default for --max-downloads
+MIN_LICENSE_SHORTLIST = 10
 MAX_SUBCATS = 6
 MAX_FILES_PER_SCHOOL = 1500
 
@@ -127,6 +130,26 @@ def load_schools(path: Path) -> list[dict]:
 
 def cds_covered(school: dict) -> bool:
     return any((school.get("cds") or {}).values())
+
+
+def school_unitid(school: dict) -> Optional[str]:
+    """IPEDS UNITID as a string. schools-core files call it ``unitid``;
+    the target lists built for full runs call it ``ipeds_id``."""
+    value = school.get("unitid") or school.get("ipeds_id")
+    return str(value) if value else None
+
+
+def license_shortlist(max_downloads: int) -> int:
+    """How many top-ranked files get the (costly) wikitext license check:
+    twice the download count, so rejected files leave alternates."""
+    return max(MIN_LICENSE_SHORTLIST, max_downloads * 2)
+
+
+def drop_starter(schools: list[dict]) -> list[dict]:
+    """Remove the homepage starter-set schools (already hand-curated in
+    web/public/quads/ and web/public/about/), matched on slug or alias."""
+    starter = set(STARTER_SET)
+    return [s for s in schools if s["slug"] not in starter and not starter & set(s.get("aliases") or [])]
 
 
 def stable_key(slug: str, salt: str = "quads-pilot-v1") -> str:
@@ -588,10 +611,12 @@ def mentions_school(title: str, categories: list[str], school: dict, category: O
     return any(category_anchored(c, a) for c in categories for a in anchors if a)
 
 
-def harvest_school(http: Http, school: dict, wd: Optional[dict], match: str, out_dir: Path) -> dict:
+def harvest_school(http: Http, school: dict, wd: Optional[dict], match: str, out_dir: Path,
+                   max_downloads: int = MAX_DOWNLOADS) -> dict:
     slug = school["slug"]
+    unitid = school_unitid(school)
     record: dict = {
-        "school_id": slug, "ipeds_id": school.get("unitid"), "school_name": school["name"],
+        "school_id": slug, "ipeds_id": int(unitid) if unitid else None, "school_name": school["name"],
         "location": f"{school.get('city')}, {school.get('state')}",
         "region": school.get("region"), "control": school.get("control"),
         "badges": school.get("badges") or [], "carnegie_basic": school.get("carnegie_basic"),
@@ -638,7 +663,7 @@ def harvest_school(http: Http, school: dict, wd: Optional[dict], match: str, out
     record["counts"]["technical_pass"] = len(passing)
 
     passing.sort(key=lambda r: (-r[0], r[1]))
-    shortlist = passing[:LICENSE_SHORTLIST]
+    shortlist = passing[:license_shortlist(max_downloads)]
     short_titles = [t for _, t, _, _ in shortlist]
     texts = wikitexts(http, short_titles) if shortlist else {}
     templates = transcluded_templates(http, short_titles) if shortlist else {}
@@ -660,7 +685,9 @@ def harvest_school(http: Http, school: dict, wd: Optional[dict], match: str, out
 
     school_dir = out_dir / "candidates" / slug
     school_dir.mkdir(parents=True, exist_ok=True)
-    for idx, (score, title, info, origin, verdict, author) in enumerate(licensed[:MAX_DOWNLOADS]):
+    for stale in school_dir.glob("c*.jpg"):
+        stale.unlink()  # a re-harvest after a failed run starts clean
+    for idx, (score, title, info, origin, verdict, author) in enumerate(licensed[:max_downloads]):
         url = thumb_url(info["url"], int(info["width"]), int(info["height"]))
         data = http.get(url, raw=True, timeout=120)
         local = school_dir / f"c{idx}.jpg"
@@ -678,8 +705,21 @@ def harvest_school(http: Http, school: dict, wd: Optional[dict], match: str, out
             "origin": origin, "score": score,
         })
     record["counts"]["downloaded"] = len(record["candidates"])
-    (school_dir / "candidates.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    # Written last and atomically: --resume treats candidates.json as "done",
+    # so a run killed mid-school must not leave a partial one behind.
+    tmp = school_dir / "candidates.json.tmp"
+    tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    tmp.replace(school_dir / "candidates.json")
+    (school_dir / "error.txt").unlink(missing_ok=True)
     return record
+
+
+def resume_todo(selected: list[dict], out: Path, resume: bool) -> list[dict]:
+    """Schools still to harvest: with --resume, skip any whose
+    <out>/candidates/<slug>/candidates.json exists."""
+    if not resume:
+        return list(selected)
+    return [s for s in selected if not (out / "candidates" / s["slug"] / "candidates.json").exists()]
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -691,8 +731,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     mode.add_argument("--all-cds", action="store_true")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--resume", action="store_true", help="skip schools with candidates.json")
+    ap.add_argument("--max-downloads", type=int, default=MAX_DOWNLOADS, metavar="N",
+                    help=f"candidate thumbnails per school (default {MAX_DOWNLOADS}); the license "
+                         f"shortlist is max({MIN_LICENSE_SHORTLIST}, 2N)")
+    ap.add_argument("--skip-starter", action="store_true",
+                    help="skip the 11 homepage starter-set schools (already hand-curated)")
     ap.add_argument("--list-only", action="store_true", help="print the selection and stop")
     args = ap.parse_args(argv)
+    if args.max_downloads < 1:
+        ap.error("--max-downloads must be at least 1")
 
     schools = load_schools(args.schools_file or default_schools_file())
     if args.pilot:
@@ -702,6 +749,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     else:
         selected = [s for s in schools if cds_covered(s)]
         selected.sort(key=lambda s: s["slug"])
+    if args.skip_starter:
+        before = len(selected)
+        selected = drop_starter(selected)
+        print(f"--skip-starter: dropped {before - len(selected)} starter-set schools")
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "selection.json").write_text(json.dumps(
         [{"slug": s["slug"], "name": s["name"], "region": s.get("region"), "buckets": pilot_bucket(s)} for s in selected],
@@ -712,20 +763,22 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"  {s['slug']:45s} {REGIONS.get(s.get('region'), '?'):16s} {','.join(pilot_bucket(s))}")
         return 0
 
-    todo = [s for s in selected if not (args.resume and (args.out / "candidates" / s["slug"] / "candidates.json").exists())]
+    todo = resume_todo(selected, args.out, args.resume)
+    print(f"to harvest: {len(todo)} (resume skipped {len(selected) - len(todo)})")
     http = Http()
     started = time.monotonic()
-    wd = wikidata_by_unitid(http, [str(s["unitid"]) for s in todo if s.get("unitid")])
+    wd = wikidata_by_unitid(http, [u for u in map(school_unitid, todo) if u])
     for i, school in enumerate(todo, 1):
-        hit = wd.get(str(school.get("unitid")))
+        unitid = school_unitid(school)
+        hit = wd.get(unitid) if unitid else None
         match = "p1771" if hit else "none"
-        if not hit:
-            hit = wikidata_by_name(http, school["name"], school.get("state", ""))
-            if hit and hit.get("other_unitid") and hit["other_unitid"] != str(school.get("unitid")):
-                hit = None
-            match = "name" if hit else "none"
         try:
-            rec = harvest_school(http, school, hit, match, args.out)
+            if not hit:
+                hit = wikidata_by_name(http, school["name"], school.get("state", ""))
+                if hit and hit.get("other_unitid") and hit["other_unitid"] != unitid:
+                    hit = None
+                match = "name" if hit else "none"
+            rec = harvest_school(http, school, hit, match, args.out, args.max_downloads)
             c = rec["counts"]
             print(f"[{i}/{len(todo)}] {school['slug']}: {match} cat={rec['commons_category']!r} "
                   f"raw={c['raw_files']} pass={c['technical_pass']} lic={c['license_pass_in_shortlist']} dl={c['downloaded']}")

@@ -9,7 +9,12 @@ scratch/campus-quad-archive/):
            decisions.json.
   vision   Ask a vision model on OpenRouter to pick per school and write
            decisions-vision.json. Logs tokens and dollar spend; capped by
-           --max-usd. Spot-check its picks on the contact sheet before use.
+           --max-usd. Checkpoints every 20 schools; --resume continues a run
+           (spend included) and --skip-decisions leaves out schools a manual
+           decisions file already approved. Spot-check its picks on the
+           contact sheet before use.
+  sheets   Re-render contact sheets from approved.json (--prefix,
+           --homepage-only) without re-optimizing.
   apply    Read a decisions file (--decisions), optimize each approved photo
            to EXIF-stripped 960x640 WebP + JPEG (quality 80) in optimized/,
            write approved.json and the labeled contact sheet(s).
@@ -32,6 +37,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -236,10 +242,17 @@ def apply_decisions(out: Path, decisions: dict) -> list[dict]:
     return approved
 
 
-def render_contact_sheets(out: Path, approved: list[dict], per_sheet: int = 25) -> list[Path]:
+def render_contact_sheets(out: Path, approved: list[dict], per_sheet: int = 25, *,
+                          prefix: str = "pilot-contact-sheet", homepage_only: bool = False) -> list[Path]:
+    """Labeled grids of approved photos, written as <out>/<prefix>[-N].jpg.
+    homepage_only keeps just the homepage-eligible photos."""
     cols, tw, th, pad, cap = 5, 384, 256, 18, 74
     title_f, name_f, small = _font(30), _font(17), _font(13)
     paths = []
+    if homepage_only:
+        approved = [r for r in approved if r["homepage_eligible"]]
+    label = prefix.removesuffix("-contact-sheet").replace("-", " ").strip().capitalize() or "Campus quads"
+    scope = "homepage-eligible photos" if homepage_only else "approved photos"
     chunks = [approved[i:i + per_sheet] for i in range(0, len(approved), per_sheet)] or [[]]
     for n, chunk in enumerate(chunks, 1):
         rows = max(1, (len(chunk) + cols - 1) // cols)
@@ -247,7 +260,7 @@ def render_contact_sheets(out: Path, approved: list[dict], per_sheet: int = 25) 
         H = 70 + rows * (th + cap + pad) + pad
         sheet = Image.new("RGB", (W, H), PAPER)
         d = ImageDraw.Draw(sheet)
-        d.text((pad, 20), f"Campus quad pilot: approved photos ({n}/{len(chunks)}).  HOMEPAGE badge = homepage eligible",
+        d.text((pad, 20), f"{label} campus quads: {scope} ({n}/{len(chunks)}).  HOMEPAGE badge = homepage eligible",
                fill=INK, font=title_f)
         for i, row in enumerate(chunk):
             x = pad + (i % cols) * (tw + pad)
@@ -262,7 +275,7 @@ def render_contact_sheets(out: Path, approved: list[dict], per_sheet: int = 25) 
             d.text((x, y + th + 44), _fit(d, f"q{row['quality_score']} · {row['license']} · {row['author']}", small, tw),
                    fill=ACCENT, font=small)
         suffix = "" if len(chunks) == 1 else f"-{n}"
-        path = out / f"pilot-contact-sheet{suffix}.jpg"
+        path = out / f"{prefix}{suffix}.jpg"
         sheet.save(path, "JPEG", quality=88)
         paths.append(path)
     return paths
@@ -271,17 +284,37 @@ def render_contact_sheets(out: Path, approved: list[dict], per_sheet: int = 25) 
 # --------------------------------------------------------------------------
 # Vision mode (OpenRouter)
 
-VISION_PROMPT = """You are curating ONE campus photo for a college website hero image.
-School: {name} ({location}). Below are {n} candidate photos, numbered 0..{last} in order.
-Reject any that show: parking lots or cars as the subject, signs or logos, interiors,
-stadiums or sports, people as the main subject, construction, blur, heavy noise, bad
-exposure, or a crop that cuts the main building awkwardly. Prefer a striking outdoor
-view of a quad, lawn, green or signature building in good light.
-Reply with JSON only:
-{{"pick": <index or null>, "quality_score": <1-5>, "homepage_eligible": <true only if
-quality_score >= 4 and genuinely striking>, "place_name": "<short name of the place
-shown, e.g. 'Old Main' or 'Main Quad'>", "alt": "<plain descriptive English, <= 140
-chars>", "reject_reason": "<if pick is null>"}}"""
+VISION_HEADER = """You are curating ONE campus photo for a college website hero image that
+parents and students will see. School: {name} ({location}). Below are {n} candidate photos,
+numbered 0..{last}. Each image is preceded by a line with its Wikimedia Commons file name,
+author (uploader credit), license and original size.
+Reject a candidate when:
+- its author name or username is sexually explicit, profane, slurring or otherwise
+  inappropriate to print as a photo credit on a family-facing college website;
+- it shows parked cars or a parking lot, traffic signals or a road as a main element,
+  logos, signs, plaques or banners as the subject, an interior, a stadium or sports,
+  an event crowd or people as the main subject, construction, or a map/diagram;
+- it is blurred, noisy, badly exposed, or cropped awkwardly through the main building.
+Prefer a striking outdoor view of a quad, lawn, green or signature building in good light.
+Name the place accurately (e.g. "Norlin Quadrangle", "Old Main"), using the file name and
+what you can see; never invent a landmark. If unsure, use a plain description such as
+"Campus lawn"."""
+
+VISION_FOOTER = """Reply with JSON only:
+{"pick": <candidate index or null>, "quality_score": <1-5>, "homepage_eligible": <true
+ONLY for a genuinely striking outdoor quad or campus shot with quality_score >= 4>,
+"place_name": "<accurate short name of the place shown>", "alt": "<plain descriptive
+English, <= 140 chars>", "crop_y": <vertical center for a 3:2 crop, 0.3-0.7, default 0.5;
+lower keeps a tall spire, higher drops sky>, "reject_reason": "<short reason if pick is null>"}"""
+
+VISION_ERROR = "vision_parse_error"
+VISION_ATTEMPTS = 3
+CHECKPOINT_EVERY = 20
+CROP_Y_MIN, CROP_Y_MAX = 0.3, 0.7
+
+
+class VisionRetry(Exception):
+    """A transient or malformed answer worth asking again."""
 
 
 def _b64_jpeg(path: str, max_side: int = 768) -> str:
@@ -293,49 +326,214 @@ def _b64_jpeg(path: str, max_side: int = 768) -> str:
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def run_vision(out: Path, model: str, max_usd: float, api_key: str) -> dict:
-    import requests
+def candidate_line(c: dict) -> str:
+    return (f"Candidate #{c['index']}: file \"{c['commons_file'].removeprefix('File:')}\"; "
+            f"author \"{c.get('author', '')}\"; license {c.get('license', '')}; "
+            f"{c.get('orig_width')}x{c.get('orig_height')} px")
 
-    decisions, spend = {}, {"model": model, "calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "usd": 0.0}
-    for rec in load_harvest(out):
-        if not rec["candidates"]:
-            decisions[rec["school_id"]] = {"pick": None, "reject_reason": "no candidates"}
+
+def vision_content(out: Path, rec: dict, encode=None) -> list[dict]:
+    """Message parts: header, then each candidate's metadata line directly
+    before its image (so indexes map unambiguously), then the reply format."""
+    encode = encode or (lambda p: _b64_jpeg(str(p)))
+    cands = rec["candidates"]
+    parts = [{"type": "text", "text": VISION_HEADER.format(
+        name=rec["school_name"], location=rec["location"], n=len(cands), last=len(cands) - 1)}]
+    for c in cands:
+        parts.append({"type": "text", "text": candidate_line(c)})
+        parts.append({"type": "image_url", "image_url": {
+            "url": "data:image/jpeg;base64," + encode(candidate_path(out, rec, c))}})
+    parts.append({"type": "text", "text": VISION_FOOTER})
+    return parts
+
+
+def parse_vision_reply(text: str, indexes: set[int]) -> dict:
+    """Parse and normalize one answer; VisionRetry when it is unusable."""
+    text = (text or "").strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    try:
+        dec = json.loads(text)
+    except ValueError as exc:
+        raise VisionRetry(f"invalid JSON: {exc}") from exc
+    if not isinstance(dec, dict) or "pick" not in dec:
+        raise VisionRetry("no pick field")
+    pick = dec["pick"]
+    if pick is None:
+        return {"pick": None, "reject_reason": str(dec.get("reject_reason") or "vision rejected all")}
+    if isinstance(pick, bool) or not isinstance(pick, int) or pick not in indexes:
+        raise VisionRetry(f"pick {pick!r} is not a candidate index")
+    try:
+        q = int(dec.get("quality_score"))
+    except (TypeError, ValueError) as exc:
+        raise VisionRetry("quality_score missing") from exc
+    if not 1 <= q <= 5:
+        raise VisionRetry(f"quality_score {q} out of range")
+    place, alt = str(dec.get("place_name") or "").strip(), str(dec.get("alt") or "").strip()
+    if not place or not alt:
+        raise VisionRetry("empty place_name or alt")
+    try:
+        crop_y = float(dec.get("crop_y", 0.5))
+    except (TypeError, ValueError):
+        crop_y = 0.5
+    return {
+        "pick": pick, "quality_score": q, "homepage_eligible": bool(dec.get("homepage_eligible")) and q >= 4,
+        "place_name": place, "alt": alt[:140], "crop_y": round(min(max(crop_y, CROP_Y_MIN), CROP_Y_MAX), 2),
+    }
+
+
+def _write_json_atomic(path: Path, data) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    tmp.replace(path)
+
+
+def is_vision_error(dec: Optional[dict]) -> bool:
+    return bool(dec) and dec.get("pick") is None and str(dec.get("reject_reason", "")).startswith("vision_")
+
+
+def ask_vision(post, api_key: str, model: str, content: list[dict], indexes: set[int], spend: dict,
+               *, attempts: int = VISION_ATTEMPTS, sleep=time.sleep) -> dict:
+    """One school's decision, retrying 429/5xx, network errors and unusable
+    answers with exponential backoff. Every billed call is added to spend.
+    After the last failed attempt the school is recorded as VISION_ERROR
+    rather than aborting the run. 401/402/403 (key or credit) raise."""
+    last = ""
+    for attempt in range(attempts):
+        if attempt:
+            sleep(2 ** attempt)
+        try:
+            resp = post(OPENROUTER_URL, timeout=180, headers={"Authorization": f"Bearer {api_key}"}, json={
+                "model": model, "messages": [{"role": "user", "content": content}],
+                "response_format": {"type": "json_object"}, "usage": {"include": True}, "temperature": 0,
+            })
+        except Exception as exc:  # timeout, connection reset
+            last = f"network: {exc!r}"[:200]
             continue
-        if spend["usd"] >= max_usd:
-            print(f"stopping: spend ${spend['usd']:.4f} reached --max-usd {max_usd}")
-            break
-        content = [{"type": "text", "text": VISION_PROMPT.format(
-            name=rec["school_name"], location=rec["location"], n=len(rec["candidates"]),
-            last=len(rec["candidates"]) - 1)}]
-        for c in rec["candidates"]:
-            content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + _b64_jpeg(str(candidate_path(out, rec, c)))}})
-        resp = requests.post(OPENROUTER_URL, timeout=120, headers={"Authorization": f"Bearer {api_key}"}, json={
-            "model": model, "messages": [{"role": "user", "content": content}],
-            "response_format": {"type": "json_object"}, "usage": {"include": True}, "temperature": 0,
-        })
-        resp.raise_for_status()
-        body = resp.json()
+        if resp.status_code in (401, 402, 403):
+            raise SystemExit(f"OpenRouter HTTP {resp.status_code}: {resp.text[:200]}")
+        if resp.status_code == 429 or resp.status_code >= 500:
+            last = f"HTTP {resp.status_code}"
+            continue
+        if resp.status_code >= 400:
+            return {"pick": None, "reject_reason": f"vision_http_{resp.status_code}", "detail": resp.text[:200]}
+        try:
+            body = resp.json()
+        except ValueError:
+            last = "non-JSON response body"
+            continue
         usage = body.get("usage") or {}
         spend["calls"] += 1
         spend["prompt_tokens"] += int(usage.get("prompt_tokens") or 0)
         spend["completion_tokens"] += int(usage.get("completion_tokens") or 0)
-        spend["usd"] += float(usage.get("cost") or 0.0)
-        text = body["choices"][0]["message"]["content"].strip().removeprefix("```json").removesuffix("```")
-        dec = json.loads(text)
-        if dec.get("pick") is not None and int(dec.get("quality_score", 0)) < 4:
-            dec["homepage_eligible"] = False
-        decisions[rec["school_id"]] = dec
-        print(f"{rec['school_id']}: pick={dec.get('pick')} q={dec.get('quality_score')} ${spend['usd']:.4f}")
-        time.sleep(0.2)
-    (out / "decisions-vision.json").write_text(json.dumps(decisions, indent=2, sort_keys=True) + "\n")
-    (out / "vision-spend.json").write_text(json.dumps(spend, indent=2) + "\n")
+        spend["usd"] = round(spend["usd"] + float(usage.get("cost") or 0.0), 6)
+        try:
+            text = body["choices"][0]["message"]["content"]
+            return parse_vision_reply(text, indexes)
+        except (KeyError, IndexError, TypeError, VisionRetry) as exc:
+            last = f"answer: {exc}"[:200]
+            continue
+    print(f"  giving up after {attempts} attempts: {last}")
+    return {"pick": None, "reject_reason": VISION_ERROR, "detail": last}
+
+
+def approved_slugs(path: Optional[Path]) -> set[str]:
+    """Schools a decisions file approved (non-null pick). Rejections are not
+    skipped: a re-harvest may have found better candidates for them."""
+    if not path:
+        return set()
+    return {k for k, v in json.loads(Path(path).read_text()).items() if v.get("pick") is not None}
+
+
+def run_vision(out: Path, model: str, max_usd: float, api_key: str, *, resume: bool = False,
+               skip_decisions: Optional[Path] = None, checkpoint_every: int = CHECKPOINT_EVERY,
+               limit: Optional[int] = None, post=None, sleep=time.sleep, encode=None) -> dict:
+    """Decide each harvested school with a vision model.
+
+    --resume keeps decisions-vision.json and the running spend in
+    vision-spend.json (so --max-usd caps the whole run) and re-asks only
+    schools without a decision or with a vision_* error. Schools approved in
+    --skip-decisions are left out. Both files are rewritten atomically every
+    ``checkpoint_every`` schools and on exit, even after an exception.
+    """
+    if post is None:
+        import requests
+
+        post = requests.Session().post
+    dec_path, spend_path = out / "decisions-vision.json", out / "vision-spend.json"
+    decisions: dict = {}
+    spend = {"model": model, "calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "usd": 0.0}
+    if resume and dec_path.exists():
+        decisions = json.loads(dec_path.read_text())
+    if resume and spend_path.exists():
+        spend.update(json.loads(spend_path.read_text()))
+    skip = approved_slugs(skip_decisions)
+    asked = 0
+
+    def checkpoint() -> None:
+        _write_json_atomic(dec_path, decisions)
+        _write_json_atomic(spend_path, spend)
+
+    try:
+        for rec in load_harvest(out):
+            slug = rec["school_id"]
+            if slug in skip:
+                decisions.pop(slug, None)
+                continue
+            if slug in decisions and not is_vision_error(decisions[slug]):
+                continue
+            if not rec["candidates"]:
+                decisions[slug] = {"pick": None, "reject_reason": "no candidates"}
+                continue
+            if spend["usd"] >= max_usd:
+                print(f"stopping: spend ${spend['usd']:.4f} reached --max-usd {max_usd}")
+                break
+            if limit is not None and asked >= limit:
+                break
+            indexes = {c["index"] for c in rec["candidates"]}
+            dec = ask_vision(post, api_key, model, vision_content(out, rec, encode), indexes, spend, sleep=sleep)
+            decisions[slug] = dec
+            asked += 1
+            print(f"{slug}: pick={dec.get('pick')} q={dec.get('quality_score')} "
+                  f"{dec.get('place_name') or dec.get('reject_reason')} ${spend['usd']:.4f}", flush=True)
+            if asked % checkpoint_every == 0:
+                checkpoint()
+            sleep(0.2)
+    finally:
+        checkpoint()
     print(f"vision spend: {spend}")
     return decisions
 
 
+# Words that must not appear in a printed photo credit. Commons usernames are
+# free-form; the vision prompt also screens authors, this is the hard check.
+# Matched anywhere in the credit, so they catch run-together usernames.
+AUTHOR_BLOCK_ANYWHERE = (
+    "fuck", "cunt", "pussy", "porn", "xxx", "sexy", "nude", "naked", "slut", "whore", "bitch",
+    "nazi", "hitler", "horny", "milf", "dildo", "retard", "boob", "nigger", "asshole",
+)
+# Matched only as whole words: each also lives inside ordinary names
+# (Sussex, Matsushita, Hancock, Dickinson, Grapevine, Fagan, Penistone, Cummings).
+AUTHOR_BLOCK_WORD = (
+    "shit", "cock", "dick", "penis", "vagina", "tits", "sex", "anal", "rape", "fag", "piss",
+    "crap", "cum", "bastard", "ass",
+)
+
+
+def author_flag(author: str) -> Optional[str]:
+    """The blocklisted word an author credit contains, else None."""
+    low = (author or "").lower()
+    for word in AUTHOR_BLOCK_ANYWHERE:
+        if word in low:
+            return word
+    for word in AUTHOR_BLOCK_WORD:
+        if re.search(rf"(?<![a-z]){word}(?![a-z])", low):
+            return word
+    return None
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=("review", "vision", "apply"))
+    ap.add_argument("step", choices=("review", "vision", "apply", "sheets"),
+                    help="sheets: re-render contact sheets from approved.json without re-optimizing")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--mode", choices=("manual", "vision"), default="manual",
                     help="apply: manual reads --decisions; vision reads decisions-vision.json")
@@ -343,6 +541,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--model", default=DEFAULT_VISION_MODEL)
     ap.add_argument("--max-usd", type=float, default=1.0)
     ap.add_argument("--env", type=Path, default=REPO_ROOT / ".env")
+    ap.add_argument("--resume", action="store_true",
+                    help="vision: keep decisions-vision.json and spend; ask only undecided schools")
+    ap.add_argument("--skip-decisions", type=Path,
+                    help="vision: skip schools this decisions file approved (e.g. the manual pilot)")
+    ap.add_argument("--limit", type=int, help="vision: ask at most N schools this run")
+    ap.add_argument("--prefix", default="pilot-contact-sheet", help="apply/sheets: contact sheet file prefix")
+    ap.add_argument("--homepage-only", action="store_true", help="apply/sheets: only homepage-eligible photos")
     args = ap.parse_args(argv)
 
     if args.step == "review":
@@ -357,12 +562,18 @@ def main(argv: Optional[list[str]] = None) -> int:
         key = os.environ.get("OPENROUTER_API_KEY")
         if not key:
             raise SystemExit("OPENROUTER_API_KEY not set")
-        run_vision(args.out, args.model, args.max_usd, key)
+        run_vision(args.out, args.model, args.max_usd, key, resume=args.resume,
+                   skip_decisions=args.skip_decisions, limit=args.limit)
+        return 0
+    if args.step == "sheets":
+        approved = json.loads((args.out / "approved.json").read_text())
+        sheets = render_contact_sheets(args.out, approved, prefix=args.prefix, homepage_only=args.homepage_only)
+        print(f"contact sheets: {', '.join(map(str, sheets))}")
         return 0
     dec_path = args.decisions or (args.out / ("decisions-vision.json" if args.mode == "vision" else "decisions.json"))
     decisions = json.loads(dec_path.read_text())
     approved = apply_decisions(args.out, decisions)
-    sheets = render_contact_sheets(args.out, approved)
+    sheets = render_contact_sheets(args.out, approved, prefix=args.prefix, homepage_only=args.homepage_only)
     print(f"approved {len(approved)} of {len(decisions)}; contact sheets: {', '.join(map(str, sheets))}")
     return 0
 

@@ -35,6 +35,11 @@ MANIFEST_PATH = REPO_ROOT / "data" / "campus-quads.json"
 # this byte-identical copy; web/src/lib/featured-quads.test.ts checks they match.
 WEB_MANIFEST_PATH = REPO_ROOT / "web" / "src" / "data" / "campus-quads.json"
 USER_AGENT = "quadfile-pipeline/campus-quads-upload"
+# Sent as a header on a raw binary POST, Supabase Storage stores this value
+# verbatim and serves it on the public URL (storage-api uploader.ts and
+# renderer.ts). Only multipart uploads take bare seconds and prefix
+# "max-age=". The "private, no-cache" seen on a HEAD came from the 400
+# not-found reply for an object that did not exist yet, not from this value.
 CACHE_CONTROL = "public, max-age=31536000, immutable"
 CONTENT_TYPES = {".webp": "image/webp", ".jpg": "image/jpeg"}
 

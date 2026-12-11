@@ -478,3 +478,245 @@ def test_upload_user_agent_is_internal_pipeline_token():
 
     assert uq.USER_AGENT.startswith("quadfile-pipeline/")
     assert classify.ua_is_internal(uq.USER_AGENT)
+
+
+# ---------------------------------------------------------------- full-run scaling
+
+
+def test_school_unitid_reads_unitid_or_ipeds_id():
+    assert hc.school_unitid({"unitid": 100654}) == "100654"
+    assert hc.school_unitid({"ipeds_id": 126182}) == "126182"
+    assert hc.school_unitid({"slug": "x"}) is None
+
+
+def test_license_shortlist_scales_with_max_downloads():
+    assert hc.license_shortlist(4) == 10  # pilot behaviour unchanged
+    assert hc.license_shortlist(8) == 16
+    assert hc.license_shortlist(1) == 10
+
+
+def _harvest_fakes(monkeypatch, n_files):
+    files = [(f"File:Campus quad {i}.jpg", {
+        "url": f"https://upload.wikimedia.org/wikipedia/commons/a/ab/Campus_quad_{i}.jpg",
+        "descriptionurl": f"https://commons.wikimedia.org/wiki/File:Campus_quad_{i}.jpg",
+        "width": 4000 - i, "height": 2600, "mime": "image/jpeg",
+        "extmetadata": {"LicenseShortName": {"value": "CC BY-SA 4.0"}, "Artist": {"value": f"Author {i}"}},
+    }) for i in range(n_files)]
+    checked: list[list[str]] = []
+    monkeypatch.setattr(hc, "category_files", lambda http, cat, limit: files)
+    monkeypatch.setattr(hc, "subcategories", lambda http, cat: [])
+    monkeypatch.setattr(hc, "titles_info", lambda http, titles: [])
+    monkeypatch.setattr(hc, "search_files", lambda http, name: [])
+
+    def texts(http, titles):
+        checked.append(list(titles))
+        return {t: "{{cc-by-sa-4.0}}" for t in titles}
+
+    monkeypatch.setattr(hc, "wikitexts", texts)
+    monkeypatch.setattr(hc, "transcluded_templates", lambda http, titles: {t: [] for t in titles})
+
+    class Http:
+        def get(self, url, params=None, raw=False, timeout=60):
+            return b"jpegbytes"
+
+    return Http(), checked
+
+
+@pytest.mark.parametrize("max_downloads, shortlist", [(4, 10), (8, 16)])
+def test_harvest_school_honours_max_downloads(tmp_path, monkeypatch, max_downloads, shortlist):
+    http, checked = _harvest_fakes(monkeypatch, 30)
+    school = {"slug": "foo-college", "name": "Foo College", "ipeds_id": 123456, "city": "X", "state": "OH"}
+    wd = {"qid": "Q1", "commons_category": "Foo College", "p18": None}
+    rec = hc.harvest_school(http, school, wd, "p1771", tmp_path, max_downloads)
+    assert len(checked[0]) == shortlist
+    assert [c["index"] for c in rec["candidates"]] == list(range(max_downloads))
+    assert rec["ipeds_id"] == 123456
+    d = tmp_path / "candidates" / "foo-college"
+    assert sorted(p.name for p in d.glob("c*.jpg")) == [f"c{i}.jpg" for i in range(max_downloads)]
+    assert not (d / "candidates.json.tmp").exists()
+
+
+def test_harvest_school_default_is_four_downloads(tmp_path, monkeypatch):
+    http, _ = _harvest_fakes(monkeypatch, 30)
+    school = {"slug": "foo-college", "name": "Foo College", "unitid": 1, "city": "X", "state": "OH"}
+    rec = hc.harvest_school(http, school, {"commons_category": "Foo College"}, "p1771", tmp_path)
+    assert rec["counts"]["downloaded"] == 4
+
+
+def test_cli_max_downloads_default_and_skip_starter(tmp_path):
+    schools = [_school(s, 5) for s in hc.STARTER_SET] + [_school("alpha-u", 1), _school("beta-u", 2)]
+    schools.append(_school("renamed-u", 3, aliases=["unc"]))  # a starter reached through an alias
+    sf = tmp_path / "schools.json"
+    sf.write_text(json.dumps({"schools": schools}))
+    assert hc.main(["--schools-file", str(sf), "--all-cds", "--skip-starter", "--list-only", "--out", str(tmp_path)]) == 0
+    assert [s["slug"] for s in json.loads((tmp_path / "selection.json").read_text())] == ["alpha-u", "beta-u"]
+    assert hc.main(["--schools-file", str(sf), "--all-cds", "--list-only", "--out", str(tmp_path)]) == 0
+    assert len(json.loads((tmp_path / "selection.json").read_text())) == len(schools)
+    with pytest.raises(SystemExit):
+        hc.main(["--schools-file", str(sf), "--all-cds", "--max-downloads", "0", "--out", str(tmp_path)])
+
+
+def test_resume_skips_only_finished_schools(tmp_path):
+    schools = [_school(s, 1) for s in ("done-u", "failed-u", "new-u")]
+    (tmp_path / "candidates" / "done-u").mkdir(parents=True)
+    (tmp_path / "candidates" / "done-u" / "candidates.json").write_text("{}")
+    (tmp_path / "candidates" / "failed-u").mkdir()
+    (tmp_path / "candidates" / "failed-u" / "error.txt").write_text("boom")
+    assert [s["slug"] for s in hc.resume_todo(schools, tmp_path, True)] == ["failed-u", "new-u"]
+    assert len(hc.resume_todo(schools, tmp_path, False)) == 3
+
+
+# ---------------------------------------------------------------- vision
+
+
+def _vision_tree(tmp_path, slugs, n=2):
+    for slug in slugs:
+        d = tmp_path / "candidates" / slug
+        d.mkdir(parents=True)
+        cands = [{"index": i, "commons_file": f"File:{slug} lawn {i}.jpg", "author": f"User{i}",
+                  "license": "CC BY-SA 4.0", "orig_width": 3000, "orig_height": 2000,
+                  "local_path": f"/elsewhere/c{i}.jpg"} for i in range(n)]
+        (d / "candidates.json").write_text(json.dumps({
+            "school_id": slug, "school_name": slug.title(), "location": "Town, ST", "candidates": cands}))
+
+
+class _Resp:
+    def __init__(self, status, body=None, text=""):
+        self.status_code, self._body, self.text = status, body, text
+
+    def json(self):
+        if self._body is None:
+            raise ValueError("no json")
+        return self._body
+
+
+def _answer(content, cost=0.001):
+    return _Resp(200, {"choices": [{"message": {"content": content}}],
+                       "usage": {"prompt_tokens": 100, "completion_tokens": 20, "cost": cost}})
+
+
+GOOD = json.dumps({"pick": 1, "quality_score": 4, "homepage_eligible": True, "place_name": "Old Main",
+                   "alt": "Brick hall on a lawn", "crop_y": 0.9})
+
+
+def test_vision_prompt_lists_each_candidate_author_before_its_image(tmp_path):
+    _vision_tree(tmp_path, ["a-u"], n=2)
+    rec = cp.load_harvest(tmp_path)[0]
+    parts = cp.vision_content(tmp_path, rec, encode=lambda p: "B64")
+    kinds = [p["type"] for p in parts]
+    assert kinds == ["text", "text", "image_url", "text", "image_url", "text"]
+    assert 'author "User0"' in parts[1]["text"] and 'file "a-u lawn 0.jpg"' in parts[1]["text"]
+    assert "Candidate #1" in parts[3]["text"] and "CC BY-SA 4.0" in parts[3]["text"] and "3000x2000" in parts[3]["text"]
+    assert "inappropriate" in parts[0]["text"] and "crop_y" in parts[-1]["text"]
+
+
+def test_parse_vision_reply_normalizes_and_rejects():
+    dec = cp.parse_vision_reply("```json\n" + GOOD + "\n```", {0, 1})
+    assert dec == {"pick": 1, "quality_score": 4, "homepage_eligible": True, "place_name": "Old Main",
+                   "alt": "Brick hall on a lawn", "crop_y": 0.7}
+    low = cp.parse_vision_reply(json.dumps({"pick": 0, "quality_score": 3, "homepage_eligible": True,
+                                            "place_name": "Quad", "alt": "x"}), {0})
+    assert low["homepage_eligible"] is False and low["crop_y"] == 0.5
+    assert cp.parse_vision_reply('{"pick": null, "reject_reason": "cars"}', {0})["pick"] is None
+    for bad in ("not json", '{"pick": 5, "quality_score": 4, "place_name": "a", "alt": "b"}',
+                '{"pick": 0, "quality_score": 9, "place_name": "a", "alt": "b"}',
+                '{"pick": 0, "quality_score": 4, "place_name": "", "alt": "b"}', '{"quality_score": 4}'):
+        with pytest.raises(cp.VisionRetry):
+            cp.parse_vision_reply(bad, {0, 1})
+
+
+def test_vision_retries_then_records_parse_error_without_crashing(tmp_path):
+    _vision_tree(tmp_path, ["a-u", "b-u"])
+    calls = []
+
+    def post(url, **kw):
+        calls.append(kw["json"]["messages"][0]["content"][1]["text"])
+        if len(calls) == 1:
+            return _Resp(429)
+        if len(calls) == 2:
+            raise ConnectionError("reset")
+        if len(calls) == 3:
+            return _answer(GOOD)  # a-u succeeds on the third attempt
+        return _answer("garbage")  # b-u never parses
+    decs = cp.run_vision(tmp_path, "m", 5.0, "k", post=post, sleep=lambda s: None, encode=lambda p: "B64")
+    assert decs["a-u"]["pick"] == 1
+    assert decs["b-u"] == {"pick": None, "reject_reason": cp.VISION_ERROR, "detail": decs["b-u"]["detail"]}
+    assert len(calls) == 6
+    spend = json.loads((tmp_path / "vision-spend.json").read_text())
+    assert spend["calls"] == 4 and spend["usd"] == pytest.approx(0.004)  # failed parses are billed too
+
+
+def test_vision_auth_failure_stops_the_run_but_keeps_checkpoint(tmp_path):
+    _vision_tree(tmp_path, ["a-u", "b-u"])
+    answers = iter([_answer(GOOD), _Resp(402, text="no credit")])
+    with pytest.raises(SystemExit):
+        cp.run_vision(tmp_path, "m", 5.0, "k", post=lambda u, **k: next(answers), sleep=lambda s: None,
+                      encode=lambda p: "B64")
+    assert json.loads((tmp_path / "decisions-vision.json").read_text())["a-u"]["pick"] == 1
+
+
+def test_vision_resume_skip_decisions_and_checkpoints(tmp_path, monkeypatch):
+    slugs = [f"s{i:02d}" for i in range(45)]
+    _vision_tree(tmp_path, slugs + ["manual-ok", "manual-rejected"])
+    skip = tmp_path / "manual.json"
+    skip.write_text(json.dumps({"manual-ok": {"pick": 0}, "manual-rejected": {"pick": None, "reject_reason": "x"}}))
+    writes = []
+    real = cp._write_json_atomic
+
+    def spy(path, data):
+        if path.name == "decisions-vision.json":
+            writes.append(len(data))
+        real(path, data)
+
+    monkeypatch.setattr(cp, "_write_json_atomic", spy)
+    asked = []
+
+    def post(url, **kw):
+        asked.append(kw["json"]["messages"][0]["content"][0]["text"])
+        return _answer(GOOD)
+
+    kw = dict(post=post, sleep=lambda s: None, encode=lambda p: "B64")
+    cp.run_vision(tmp_path, "m", 5.0, "k", skip_decisions=skip, limit=30, **kw)
+    assert len(asked) == 30 and writes[:1] == [20]  # checkpoint after 20 schools, final write on exit
+    saved = json.loads((tmp_path / "decisions-vision.json").read_text())
+    assert len(saved) == 30 and "manual-ok" not in saved
+    saved["s05"] = {"pick": None, "reject_reason": cp.VISION_ERROR}
+    (tmp_path / "decisions-vision.json").write_text(json.dumps(saved))
+
+    asked.clear()
+    decs = cp.run_vision(tmp_path, "m", 5.0, "k", skip_decisions=skip, resume=True, **kw)
+    # 47 schools - 1 approved manual - 29 already decided = 17 asked (s05 retried, manual-rejected re-curated)
+    assert len(asked) == 17 and decs["s05"]["pick"] == 1 and decs["manual-rejected"]["pick"] == 1
+    assert "manual-ok" not in decs and len(decs) == 46
+    spend = json.loads((tmp_path / "vision-spend.json").read_text())
+    assert spend["calls"] == 47  # spend carried across the resume
+
+
+def test_vision_spend_cap_counts_previous_runs(tmp_path):
+    _vision_tree(tmp_path, ["a-u", "b-u"])
+    (tmp_path / "vision-spend.json").write_text(json.dumps({"model": "m", "calls": 9, "prompt_tokens": 0,
+                                                             "completion_tokens": 0, "usd": 3.5}))
+    decs = cp.run_vision(tmp_path, "m", 3.5, "k", resume=True, post=lambda u, **k: pytest.fail("over cap"),
+                         sleep=lambda s: None, encode=lambda p: "B64")
+    assert decs == {}
+
+
+@pytest.mark.parametrize("author, flagged", [
+    ("Jane Smith", None), ("Middlesex University", None), ("Kenji Matsushita", None), ("Grapevine Photo", None),
+    ("John Hancock", None), ("Emily Dickinson", None), ("E. E. Cummings", None), ("Penistone Archive", None),
+    ("xXsexyXx", "sexy"), ("Big Dick Energy", "dick"), ("PornStarCampus", "porn"), ("shit happens", "shit"),
+])
+def test_author_flag(author, flagged):
+    assert cp.author_flag(author) == flagged
+
+
+def test_contact_sheets_prefix_and_homepage_only(tmp_path):
+    rows = []
+    for i, hp in enumerate((True, False, True)):
+        jpg = tmp_path / f"r{i}.jpg"
+        Image.new("RGB", (960, 640), (90, 90, 90)).save(jpg)
+        rows.append({"school_name": f"S{i}", "place_name": "Quad", "location": "X, ST", "quality_score": 4 if hp else 3,
+                     "license": "CC BY 4.0", "author": "A", "homepage_eligible": hp, "local_jpg": str(jpg)})
+    paths = cp.render_contact_sheets(tmp_path, rows, per_sheet=1, prefix="full-homepage-contact-sheet", homepage_only=True)
+    assert [p.name for p in paths] == ["full-homepage-contact-sheet-1.jpg", "full-homepage-contact-sheet-2.jpg"]
+    assert [p.name for p in cp.render_contact_sheets(tmp_path, rows)] == ["pilot-contact-sheet.jpg"]
