@@ -40,7 +40,12 @@ non-null.
 
 Selection: `--pilot N` (deterministic diverse sample), `--slug a,b` (slugs or
 aliases), or `--all-cds`. `--resume` skips schools that already have a
-`candidates.json`; `--list-only` prints the selection.
+`candidates.json` (written last and atomically, so a killed run never leaves
+a partial one); `--skip-starter` drops the eleven homepage starter-set
+schools; `--list-only` prints the selection. `--max-downloads N` (default 4)
+sets the thumbnails per school, and the license shortlist grows to
+`max(10, 2N)` so rejected files leave alternates. The target lists used for
+full runs carry `ipeds_id` instead of `unitid`; both are read.
 
 The pilot pool is CDS-covered schools in IPEDS regions 1–8, minus the eleven
 homepage starter-set schools, minus schools with a published admit rate under
@@ -103,6 +108,23 @@ frames.
 stopping at `--max-usd`. Always look at the resulting contact sheet before
 uploading: the model's picks are a first pass, not the decision.
 
+The prompt puts each candidate's Commons file name, author, license and size
+directly before its image. The model names the landmark, rejects candidates
+whose author credit is not printable on a family-facing site, and may suggest
+`crop_y` (clamped to 0.3–0.7). An answer with an unknown pick, a score outside
+1–5 or an empty `place_name`/`alt` counts as malformed. 429/5xx replies,
+network errors and malformed answers are retried 3 times with backoff; after
+that the school is recorded as `vision_parse_error` and the run goes on.
+Both output files are rewritten atomically every 20 schools. `--resume`
+keeps them, so `--max-usd` caps the whole run and only undecided or errored
+schools are asked again. `--skip-decisions decisions.json` leaves out schools
+a manual decisions file approved; its rejections are asked again.
+`curate_photos.author_flag` is the hard word-list check on author credits.
+
+`apply` and `sheets` take `--prefix` (default `pilot-contact-sheet`) and
+`--homepage-only`; `sheets` re-renders from `approved.json` without
+re-optimizing.
+
 `apply` center-crops to 3:2, resizes to 960×640, converts to sRGB, strips all
 metadata (EXIF, GPS, XMP, ICC) and saves WebP and JPEG at quality 80. The
 object name embeds the first 8 hex digits of the WebP's SHA-256, so a changed
@@ -119,7 +141,11 @@ bucket.
 `SUPABASE_URL`, see `tools/common/site.py`) skips objects that already exist,
 uploads the rest to `campus-photos/quads/<school_id>.<hash8>.{webp,jpg}` with
 `Cache-Control: public, max-age=31536000, immutable` and
-`User-Agent: quadfile-pipeline/campus-quads-upload`, then merges the rows into
+`User-Agent: quadfile-pipeline/campus-quads-upload`. A raw binary upload
+stores that header as-is and the public URL serves it; only multipart
+uploads take bare seconds. A HEAD on a missing object returns
+`private, no-cache` with the not-found reply, which is not the stored value.
+It then merges the rows into
 `data/campus-quads.json` (sorted by `school_id`, validated by `manifest.py`).
 It writes the same bytes to `web/src/data/campus-quads.json`, the copy the
 site reads (Next cannot import files outside `web/`); a web test fails if
@@ -131,11 +157,12 @@ of homepage-eligible photos.
 ## Scaling past the pilot
 
 ```
-python3 tools/quads/harvest_commons.py --all-cds --resume
-python3 tools/quads/curate_photos.py review
-python3 tools/quads/curate_photos.py vision --max-usd 2     # first pass
-# inspect the contact sheets, fix decisions-vision.json by hand
-python3 tools/quads/curate_photos.py apply --mode vision
+python3 tools/quads/harvest_commons.py --all-cds --skip-starter --max-downloads 8 --resume
+python3 tools/quads/curate_photos.py vision --max-usd 3.5 --resume \
+    --skip-decisions scratch/campus-quad-archive/decisions.json   # first pass
+# merge with the manual decisions, inspect the contact sheets, fix by hand
+python3 tools/quads/curate_photos.py apply --decisions decisions-merged.json --prefix full-contact-sheet
+python3 tools/quads/curate_photos.py sheets --prefix full-homepage-contact-sheet --homepage-only
 python3 tools/quads/upload_quads.py                          # dry run, read it
 python3 tools/quads/upload_quads.py --apply --env .env
 ```

@@ -270,9 +270,12 @@ for (const st of ["DE", "DC", "FL", "GA", "MD", "NC", "SC", "VA", "WV", "AL", "K
 for (const st of ["AZ", "CO", "ID", "MT", "NV", "NM", "UT", "WY", "AK", "CA", "HI", "OR", "WA"]) CENSUS_REGION[st] = "west";
 const REGION_ORDER = ["west", "midwest", "south", "northeast", "other"] as const;
 
+function stateOf(location: string): string {
+  return location.split(",").pop()?.trim().toUpperCase() ?? "";
+}
+
 function regionOf(location: string): (typeof REGION_ORDER)[number] {
-  const state = location.split(",").pop()?.trim().toUpperCase() ?? "";
-  return CENSUS_REGION[state] ?? "other";
+  return CENSUS_REGION[stateOf(location)] ?? "other";
 }
 
 /** FNV-1a: a stable, build-independent shuffle key. */
@@ -286,19 +289,33 @@ function stableHash(text: string): number {
 }
 
 /**
- * Round-robin across census regions, each region in hash order, so
- * consecutive days rarely show two schools from the same part of the country.
+ * Interleave across census regions and states so consecutive days show
+ * different parts of the country and never repeat the same state back to back.
  */
 export function interleaveByRegion(quads: readonly FeaturedQuad[]): FeaturedQuad[] {
-  const buckets = new Map<string, FeaturedQuad[]>(REGION_ORDER.map((r) => [r, []]));
-  for (const q of quads) buckets.get(regionOf(q.location))!.push(q);
-  for (const list of buckets.values()) {
+  const byRegion = new Map<string, FeaturedQuad[]>(REGION_ORDER.map((r) => [r, []]));
+  for (const q of quads) byRegion.get(regionOf(q.location))!.push(q);
+  for (const list of byRegion.values()) {
     list.sort((a, b) => stableHash(a.schoolSlug) - stableHash(b.schoolSlug) || a.schoolSlug.localeCompare(b.schoolSlug));
   }
   const out: FeaturedQuad[] = [];
-  const lists = REGION_ORDER.map((r) => buckets.get(r)!);
-  for (let i = 0; out.length < quads.length; i++) {
-    for (const list of lists) if (i < list.length) out.push(list[i]);
+  let prevRegion = "";
+  let prevState = "";
+  while (out.length < quads.length) {
+    const nonEmpty = REGION_ORDER.filter((r) => byRegion.get(r)!.length > 0);
+    // Prefer a different region from yesterday, picking the largest remaining
+    // region so one big region never dumps a same-region tail at the end.
+    const candidates = nonEmpty.filter((r) => r !== prevRegion);
+    const pool = candidates.length > 0 ? candidates : nonEmpty;
+    pool.sort((a, b) => byRegion.get(b)!.length - byRegion.get(a)!.length);
+    const chosenRegion = pool[0];
+    const list = byRegion.get(chosenRegion)!;
+    // Within the chosen region, prefer an entry from a different state than yesterday.
+    const idx = list.findIndex((q) => stateOf(q.location) !== prevState);
+    const [picked] = list.splice(idx >= 0 ? idx : 0, 1);
+    out.push(picked);
+    prevRegion = chosenRegion;
+    prevState = stateOf(picked.location);
   }
   return out;
 }

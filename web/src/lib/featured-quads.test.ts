@@ -70,10 +70,13 @@ describe("featured-quads registry", () => {
     }
   });
 
-  it("resolves all 48 schools by canonical slug", () => {
-    expect(ALL_QUADS).toHaveLength(48);
+  it("resolves all starter and manifest schools by canonical slug", () => {
+    const starterSlugs = new Set(STARTER_QUADS.map((q) => q.schoolSlug));
+    const netNewManifest = webManifest.photos.filter((r) => !starterSlugs.has(r.school_id)).length;
+    expect(ALL_QUADS).toHaveLength(STARTER_QUADS.length + netNewManifest);
+    expect(ALL_QUADS.length).toBeGreaterThanOrEqual(600);
     for (const q of ALL_QUADS) expect(quadForSchool(q.schoolSlug)).toBe(q);
-    for (const slug of ["unc", "goshen-college", "scripps-college", "colorado-college", "uc-irvine"]) {
+    for (const slug of ["unc", "goshen-college", "scripps-college", "colorado-college", "uc-irvine", "wesleyan-university", "virginia-tech"]) {
       expect(quadForSchool(slug)?.schoolSlug).toBe(slug);
     }
     expect(quadForSchool("unc")?.placeName).toBe("Polk Place");
