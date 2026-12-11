@@ -685,7 +685,7 @@
       },
       "dec_2026": {
         "status": "Not announced",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 15, 2026, 7:00 p.m. ET (scheduled)",
         "released_date": null,
         "plan_round": "Early Decision",
         "applications": null,
@@ -696,7 +696,7 @@
         "source_name": "Columbia Spectator",
         "source_type": "Student paper",
         "source_url": "https://www.columbiaspectator.com/news/2026/09/04/columbia-to-delay-admissions-data-release-until-following-school-year-begins/",
-        "last_checked": "2026-12-09"
+        "last_checked": "2026-12-10"
       },
       "watcher": {
         "newsroom_url": "https://news.columbia.edu/",
@@ -2105,7 +2105,7 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": "By Dec 11, 2026 (scheduled)",
+        "scheduled_or_released": "Dec 11, 2026 (scheduled)",
         "released_date": null,
         "plan_round": "Early Decision",
         "applications": null,
@@ -2116,7 +2116,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-10"
       },
       "watcher": {
         "newsroom_url": "https://news.ufl.edu/",
