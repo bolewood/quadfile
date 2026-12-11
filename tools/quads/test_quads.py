@@ -720,3 +720,21 @@ def test_contact_sheets_prefix_and_homepage_only(tmp_path):
     paths = cp.render_contact_sheets(tmp_path, rows, per_sheet=1, prefix="full-homepage-contact-sheet", homepage_only=True)
     assert [p.name for p in paths] == ["full-homepage-contact-sheet-1.jpg", "full-homepage-contact-sheet-2.jpg"]
     assert [p.name for p in cp.render_contact_sheets(tmp_path, rows)] == ["pilot-contact-sheet.jpg"]
+
+
+def test_vision_retired_model_stops_and_reasoning_effort_is_sent(tmp_path):
+    _vision_tree(tmp_path, ["a-u"])
+    with pytest.raises(SystemExit):
+        cp.run_vision(tmp_path, "gone/model", 1.0, "k", post=lambda u, **k: _Resp(404, text="no provider"),
+                      sleep=lambda s: None, encode=lambda p: "B64")
+    sent = []
+
+    def post(url, **kw):
+        sent.append(kw["json"])
+        return _answer(GOOD)
+
+    cp.run_vision(tmp_path, "m", 1.0, "k", resume=True, post=post, sleep=lambda s: None, encode=lambda p: "B64",
+                  reasoning_effort="minimal")
+    assert sent[0]["reasoning"] == {"effort": "minimal"}
+    cp.ask_vision(post, "k", "m", [], {1}, {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "usd": 0.0})
+    assert "reasoning" not in sent[-1]

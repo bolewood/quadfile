@@ -391,24 +391,29 @@ def is_vision_error(dec: Optional[dict]) -> bool:
 
 
 def ask_vision(post, api_key: str, model: str, content: list[dict], indexes: set[int], spend: dict,
-               *, attempts: int = VISION_ATTEMPTS, sleep=time.sleep) -> dict:
+               *, attempts: int = VISION_ATTEMPTS, sleep=time.sleep, reasoning_effort: Optional[str] = None) -> dict:
     """One school's decision, retrying 429/5xx, network errors and unusable
     answers with exponential backoff. Every billed call is added to spend.
     After the last failed attempt the school is recorded as VISION_ERROR
-    rather than aborting the run. 401/402/403 (key or credit) raise."""
+    rather than aborting the run. 401/402/403/404 (key, credit, retired
+    model) raise. reasoning_effort is passed as OpenRouter's
+    reasoning.effort; reasoning tokens bill at the output rate."""
+    payload = {
+        "model": model, "messages": [{"role": "user", "content": content}],
+        "response_format": {"type": "json_object"}, "usage": {"include": True}, "temperature": 0,
+    }
+    if reasoning_effort:
+        payload["reasoning"] = {"effort": reasoning_effort}
     last = ""
     for attempt in range(attempts):
         if attempt:
             sleep(2 ** attempt)
         try:
-            resp = post(OPENROUTER_URL, timeout=180, headers={"Authorization": f"Bearer {api_key}"}, json={
-                "model": model, "messages": [{"role": "user", "content": content}],
-                "response_format": {"type": "json_object"}, "usage": {"include": True}, "temperature": 0,
-            })
+            resp = post(OPENROUTER_URL, timeout=180, headers={"Authorization": f"Bearer {api_key}"}, json=payload)
         except Exception as exc:  # timeout, connection reset
             last = f"network: {exc!r}"[:200]
             continue
-        if resp.status_code in (401, 402, 403):
+        if resp.status_code in (401, 402, 403, 404):  # key, credit, or a retired model: every school would fail
             raise SystemExit(f"OpenRouter HTTP {resp.status_code}: {resp.text[:200]}")
         if resp.status_code == 429 or resp.status_code >= 500:
             last = f"HTTP {resp.status_code}"
@@ -445,7 +450,8 @@ def approved_slugs(path: Optional[Path]) -> set[str]:
 
 def run_vision(out: Path, model: str, max_usd: float, api_key: str, *, resume: bool = False,
                skip_decisions: Optional[Path] = None, checkpoint_every: int = CHECKPOINT_EVERY,
-               limit: Optional[int] = None, post=None, sleep=time.sleep, encode=None) -> dict:
+               limit: Optional[int] = None, post=None, sleep=time.sleep, encode=None,
+               reasoning_effort: Optional[str] = None) -> dict:
     """Decide each harvested school with a vision model.
 
     --resume keeps decisions-vision.json and the running spend in
@@ -489,7 +495,8 @@ def run_vision(out: Path, model: str, max_usd: float, api_key: str, *, resume: b
             if limit is not None and asked >= limit:
                 break
             indexes = {c["index"] for c in rec["candidates"]}
-            dec = ask_vision(post, api_key, model, vision_content(out, rec, encode), indexes, spend, sleep=sleep)
+            dec = ask_vision(post, api_key, model, vision_content(out, rec, encode), indexes, spend, sleep=sleep,
+                             reasoning_effort=reasoning_effort)
             decisions[slug] = dec
             asked += 1
             print(f"{slug}: pick={dec.get('pick')} q={dec.get('quality_score')} "
@@ -546,6 +553,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--skip-decisions", type=Path,
                     help="vision: skip schools this decisions file approved (e.g. the manual pilot)")
     ap.add_argument("--limit", type=int, help="vision: ask at most N schools this run")
+    ap.add_argument("--reasoning-effort", choices=("none", "minimal", "low", "medium", "high"),
+                    help="vision: OpenRouter reasoning.effort (default: the model's own)")
     ap.add_argument("--prefix", default="pilot-contact-sheet", help="apply/sheets: contact sheet file prefix")
     ap.add_argument("--homepage-only", action="store_true", help="apply/sheets: only homepage-eligible photos")
     args = ap.parse_args(argv)
@@ -563,7 +572,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if not key:
             raise SystemExit("OPENROUTER_API_KEY not set")
         run_vision(args.out, args.model, args.max_usd, key, resume=args.resume,
-                   skip_decisions=args.skip_decisions, limit=args.limit)
+                   skip_decisions=args.skip_decisions, limit=args.limit, reasoning_effort=args.reasoning_effort)
         return 0
     if args.step == "sheets":
         approved = json.loads((args.out / "approved.json").read_text())
