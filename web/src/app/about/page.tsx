@@ -119,9 +119,9 @@ export default function AboutPage() {
       </p>
 
       <div className="cd-source-story">
-        <h2>How it started</h2>
+        <h2>How {SITE_NAME} started</h2>
         <p>
-          {SITE_NAME} started with a conversation with a dentist friend. He was
+          It started with a conversation with a dentist friend. He was
           building a college spreadsheet for his eleventh-grade son and was
           delighted to have found the Common Data Set reports tucked away on
           college websites, full of numbers on admissions, financial aid, class
@@ -129,7 +129,7 @@ export default function AboutPage() {
           school at a time.
         </p>
         <p>
-          Watching him do that, I wondered whether those numbers could be easier
+          Watching him do that, I wondered how those numbers could be easier
           for other families to find. Most sites I looked at either sat behind a
           subscription or asked families to create an account first. I kept
           wondering: where is the Wikipedia of college data?
@@ -185,14 +185,14 @@ export default function AboutPage() {
             <strong>
               <Link href="/browse">Browse schools</Link>
             </strong>{" "}
-            by majors, costs, outcomes, and campus life, save a shortlist in
-            this browser, export a spreadsheet, or copy a source-cited prompt
+            by majors, costs, outcomes, and campus life; save a shortlist in
+            this browser; export a spreadsheet or copy a source-cited prompt
             for your own AI assistant.
           </li>
           <li>
             <strong>Look up a college</strong> to read its available reports
-            alongside federal data, and open the original PDF or spreadsheet the
-            school posted.
+            alongside federal data. Then open the original PDF or spreadsheet
+            the school posted.
           </li>
           <li>
             <strong>
@@ -218,11 +218,11 @@ export default function AboutPage() {
 
         <h2>Why “Quadfile”?</h2>
         <p>
-          I grew up in Goshen, Indiana, three houses down from the Goshen
+          I grew up in Goshen, Indiana, three houses north of the Goshen
           College campus gate. My parents taught there for 28 years, and my
           mother served as college president. As a kid, I rode my banana-seat
           bike through the gate and across the quad with my friends, headed for
-          basketball games, the snack shop, or the arcade.
+          the soccer field, basketball games, the snack shop, or the arcade.
         </p>
         <p>
           A campus quad can be a magical place, and the name brings together
@@ -273,14 +273,14 @@ export default function AboutPage() {
             <p className="cd-founder-card__eyebrow">Founder</p>
             <h3 className="cd-founder-card__name">Anthony Showalter</h3>
             <p>
-              I'm also the parent of a 15-year-old, and we're just starting the
+              I'm also the parent of two teens, and we're just starting the
               college search ourselves. I've spent nearly three decades building
               education tools with teachers, school leaders, and families.
             </p>
             <p>
               I co-founded Pear Deck (acquired by GoGuardian) and worked at
-              Haiku Learning. Today I run Bolewood Group in Tulsa, Oklahoma,
-              which supports {SITE_NAME}.
+              Haiku Learning. Today my company, Bolewood Group in Tulsa,
+              Oklahoma, supports {SITE_NAME}.
             </p>
             <p className="cd-founder-card__links">
               <a
