@@ -315,11 +315,41 @@ def wikidata_by_unitid(http: Http, unitids: list[str], chunk: int = 40) -> dict[
     return found
 
 
+US_STATES = {
+    "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California",
+    "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "DC": "District of Columbia",
+    "FL": "Florida", "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois",
+    "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana",
+    "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota",
+    "MS": "Mississippi", "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada",
+    "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York",
+    "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon",
+    "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota",
+    "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia",
+    "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming",
+    "PR": "Puerto Rico", "GU": "Guam", "VI": "U.S. Virgin Islands",
+}
+
+
+def names_state(text: str, state: str) -> bool:
+    """True when ``text`` names the state in full or as ", ST"/"(ST)".
+    "West Virginia" does not count for Virginia."""
+    full = US_STATES.get(state.upper())
+    if full:
+        for m in re.finditer(rf"\b{re.escape(full)}\b", text, re.I):
+            before = text[:m.start()].rstrip().split()
+            if not (before and before[-1].lower() in ("west", "new") and full.lower() in ("virginia", "mexico", "york", "jersey", "hampshire")):
+                return True
+    return bool(state) and re.search(rf"(,\s*|\(){re.escape(state.upper())}\b", text) is not None
+
+
 EDU_WORDS = re.compile(r"universit|college|institut|school|seminary|academy|conservatory", re.I)
 
 
 def wikidata_by_name(http: Http, name: str, state: str) -> Optional[dict]:
-    """Fallback: wbsearchentities by name, keep the first educational hit."""
+    """Fallback: wbsearchentities by name; keep the first educational hit whose
+    label or description names the school's state (search returns same-name
+    schools in other states, e.g. Lincoln University PA / MO / NZ)."""
     res = http.get(WIKIDATA_API, {
         "action": "wbsearchentities", "search": name, "language": "en",
         "type": "item", "limit": 7, "format": "json",
@@ -327,6 +357,8 @@ def wikidata_by_name(http: Http, name: str, state: str) -> Optional[dict]:
     for hit in res.get("search", []):
         desc = hit.get("description", "")
         if not EDU_WORDS.search(desc + " " + hit.get("label", "")):
+            continue
+        if not names_state(desc + " " + hit.get("label", ""), state):
             continue
         ent = http.get(WIKIDATA_API, {
             "action": "wbgetentities", "ids": hit["id"], "props": "claims", "format": "json",

@@ -42,6 +42,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from tools.quads.licenses import license_url_for
 from tools.quads.manifest import object_paths, validate_record
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -211,6 +212,7 @@ def apply_decisions(out: Path, decisions: dict) -> list[dict]:
             "alt": dec["alt"],
             "author": cand["author"],
             "license": cand["license"],
+            "license_url": license_url_for(cand["license"]),
             "commons_file": cand["commons_file"],
             "commons_url": cand["commons_url"],
             "orig_width": cand["orig_width"],
@@ -221,7 +223,6 @@ def apply_decisions(out: Path, decisions: dict) -> list[dict]:
             "webp_path": webp_path,
             "jpg_path": jpg_path,
             "license_family": cand["license_family"],
-            "license_url": cand.get("license_url", ""),
             "webp_bytes": len(webp),
             "jpg_bytes": len(jpg),
             "local_webp": str(opt_dir / Path(webp_path).name),

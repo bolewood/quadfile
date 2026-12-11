@@ -185,3 +185,17 @@ def verify_license(
     if not matches:
         return _reject(f"short name {meta.label!r} not backed by wikitext templates {names[:4]!r}")
     return LicenseVerdict(True, meta.label, meta.family, "short name + wikitext")
+
+
+def license_url_for(label: str) -> str:
+    """Canonical deed URL for a canonical label; empty for Public Domain."""
+    if label == "Public Domain":
+        return ""
+    if label == "CC0 1.0":
+        return "https://creativecommons.org/publicdomain/zero/1.0/"
+    m = re.fullmatch(r"CC BY(-SA)? (\d\.\d)(?: ([A-Z]{2,}))?", label)
+    if not m:
+        raise ValueError(f"not a canonical license label: {label!r}")
+    kind = "by-sa" if m.group(1) else "by"
+    port = f"{m.group(3).lower()}/" if m.group(3) else ""
+    return f"https://creativecommons.org/licenses/{kind}/{m.group(2)}/{port}"

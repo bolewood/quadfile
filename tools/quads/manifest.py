@@ -12,6 +12,8 @@ import hashlib
 import re
 from typing import Any, Optional
 
+from tools.quads.licenses import license_url_for
+
 SCHEMA_VERSION = 1
 BUCKET = "campus-photos"
 LICENSE_LABEL_RE = re.compile(r"^(Public Domain|CC0 1\.0|CC BY(-SA)? (2\.0|2\.5|3\.0|4\.0)( [A-Z]{2,})?)$")
@@ -25,6 +27,7 @@ REQUIRED: dict[str, Any] = {
     "alt": str,
     "author": str,
     "license": str,
+    "license_url": str,  # deed link; empty only for Public Domain
     "commons_file": str,
     "commons_url": str,
     "orig_width": int,
@@ -56,6 +59,8 @@ def validate_record(rec: dict) -> list[str]:
         errors.append(f"{sid}: bad school_id")
     if not LICENSE_LABEL_RE.match(rec["license"]):
         errors.append(f"{sid}: license {rec['license']!r} not allowlisted")
+    elif rec["license_url"] != license_url_for(rec["license"]):
+        errors.append(f"{sid}: license_url does not match {rec['license']!r}")
     if not 1 <= rec["quality_score"] <= 5:
         errors.append(f"{sid}: quality_score out of range")
     if rec["homepage_eligible"] and rec["quality_score"] < 4:

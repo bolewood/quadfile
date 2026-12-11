@@ -54,8 +54,9 @@ Per school:
 
 - **Wikidata** – one SPARQL query per 40 schools on IPEDS UNITID (`P1771`)
   for the QID, Commons category (`P373`) and lead image (`P18`); fallback
-  `wbsearchentities` on the name (rejected if the hit carries a different
-  UNITID).
+  `wbsearchentities` on the name, keeping the first educational hit whose
+  label or description names the school's state (rejected if it carries a
+  different UNITID).
 - **Commons** – files in the category, up to 6 campus-like subcategories, the
   P18 image and a full-text search (`"<name>" (quad OR campus OR lawn OR
   hall)`, kept only when the file names the school). Filters: JPEG/PNG,

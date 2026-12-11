@@ -239,6 +239,31 @@ def test_parse_sparql_prefers_item_with_category_then_lowest_qid():
     assert out["198419"]["p18"] is None
 
 
+class _FakeHttp:
+    def __init__(self, search_hits, claims):
+        self.search_hits, self.claims = search_hits, claims
+
+    def get(self, url, params=None, **kw):
+        if params["action"] == "wbsearchentities":
+            return {"search": self.search_hits}
+        qid = params["ids"]
+        return {"entities": {qid: {"claims": self.claims.get(qid, {})}}}
+
+
+def test_name_fallback_requires_matching_state():
+    hits = [
+        {"id": "Q1", "label": "Lincoln University", "description": "university in Lincoln, New Zealand"},
+        {"id": "Q2", "label": "Lincoln University", "description": "public university in Jefferson City, Missouri"},
+        {"id": "Q3", "label": "Lincoln University", "description": "historically black university in Pennsylvania, United States"},
+    ]
+    claims = {"Q3": {"P373": [{"mainsnak": {"datavalue": {"value": "Lincoln University (Pennsylvania)"}}}]}}
+    got = hc.wikidata_by_name(_FakeHttp(hits, claims), "Lincoln University", "PA")
+    assert got["qid"] == "Q3" and got["commons_category"] == "Lincoln University (Pennsylvania)"
+    assert hc.wikidata_by_name(_FakeHttp(hits[:2], claims), "Lincoln University", "PA") is None
+    assert not hc.names_state("university in Morgantown, West Virginia", "VA")
+    assert hc.names_state("college in Lexington, VA", "VA")
+
+
 def test_sparql_query_quotes_unitids_as_strings():
     q = hc.sparql_query(["100654", "198419"])
     assert 'VALUES ?unitid { "100654" "198419" }' in q
@@ -345,7 +370,8 @@ def _row(slug="foo-college", **kw):
     row = {
         "school_id": slug, "ipeds_id": 123456, "school_name": "Foo College", "place_name": "Main Quad",
         "location": "Foo, OH", "alt": "Brick hall across a green lawn", "author": "Jane Roe",
-        "license": "CC BY-SA 4.0", "commons_file": "File:Foo.jpg",
+        "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "commons_file": "File:Foo.jpg",
         "commons_url": "https://commons.wikimedia.org/wiki/File:Foo.jpg", "orig_width": 4000,
         "orig_height": 3000, "quality_score": 4, "homepage_eligible": True, "sha256": sha,
         "webp_path": webp, "jpg_path": jpg,
@@ -364,6 +390,8 @@ def test_manifest_builds_sorted_and_valid():
 
 @pytest.mark.parametrize("bad", [
     {"license": "CC BY-NC 4.0"},
+    {"license_url": ""},  # CC needs its deed link
+    {"license_url": "https://creativecommons.org/licenses/by/4.0/"},  # wrong license
     {"quality_score": 3, "homepage_eligible": True},
     {"quality_score": 6},
     {"sha256": "abc"},
@@ -375,6 +403,19 @@ def test_manifest_builds_sorted_and_valid():
 ])
 def test_manifest_rejects_bad_rows(bad):
     assert mf.validate_record(_row(**bad))
+
+
+@pytest.mark.parametrize("label,url", [
+    ("Public Domain", ""),
+    ("CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+    ("CC BY 2.0", "https://creativecommons.org/licenses/by/2.0/"),
+    ("CC BY-SA 3.0 DE", "https://creativecommons.org/licenses/by-sa/3.0/de/"),
+])
+def test_license_url_per_label(label, url):
+    from tools.quads.licenses import license_url_for
+
+    assert license_url_for(label) == url
+    assert mf.validate_record(_row(license=label, license_url=url)) == []
 
 
 def test_manifest_rejects_unsorted_and_duplicates():
