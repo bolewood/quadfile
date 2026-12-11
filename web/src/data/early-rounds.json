@@ -2990,7 +2990,7 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": "Dec 15, 2026 (scheduled)",
+        "scheduled_or_released": "Dec 15, 2026, 9:00 p.m. ET (scheduled)",
         "released_date": null,
         "plan_round": "Early Decision I",
         "applications": null,
@@ -3001,7 +3001,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-09"
+        "last_checked": "2026-12-10"
       },
       "watcher": {
         "newsroom_url": "https://www.davidson.edu/news",
