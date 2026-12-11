@@ -31,6 +31,9 @@ from tools.quads.manifest import BUCKET, build_manifest, validate_manifest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = REPO_ROOT / "scratch" / "campus-quad-archive"  # gitignored
 MANIFEST_PATH = REPO_ROOT / "data" / "campus-quads.json"
+# The web app cannot import files outside web/ (Turbopack root), so it reads
+# this byte-identical copy; web/src/lib/featured-quads.test.ts checks they match.
+WEB_MANIFEST_PATH = REPO_ROOT / "web" / "src" / "data" / "campus-quads.json"
 USER_AGENT = "quadfile-pipeline/campus-quads-upload"
 CACHE_CONTROL = "public, max-age=31536000, immutable"
 CONTENT_TYPES = {".webp": "image/webp", ".jpg": "image/jpeg"}
@@ -128,8 +131,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             continue
         upload_object(session, origin, key, local, obj, ctype)
         uploaded += 1
-    MANIFEST_PATH.write_text(json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
-    print(f"uploaded {uploaded}, already present {skipped}; wrote {MANIFEST_PATH}")
+    text = json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    MANIFEST_PATH.write_text(text)
+    WEB_MANIFEST_PATH.write_text(text)
+    print(f"uploaded {uploaded}, already present {skipped}; wrote {MANIFEST_PATH} and {WEB_MANIFEST_PATH}")
     return 0
 
 

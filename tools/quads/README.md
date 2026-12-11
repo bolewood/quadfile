@@ -121,7 +121,9 @@ uploads the rest to `campus-photos/quads/<school_id>.<hash8>.{webp,jpg}` with
 `Cache-Control: public, max-age=31536000, immutable` and
 `User-Agent: quadfile-pipeline/campus-quads-upload`, then merges the rows into
 `data/campus-quads.json` (sorted by `school_id`, validated by `manifest.py`).
-Apply the bucket migration from `main` first.
+It writes the same bytes to `web/src/data/campus-quads.json`, the copy the
+site reads (Next cannot import files outside `web/`); a web test fails if
+the two differ. Apply the bucket migration from `main` first.
 
 `manifest.daily_order(manifest, date)` gives the deterministic per-day order
 of homepage-eligible photos.

@@ -159,7 +159,16 @@ export default async function HomePage() {
                 Wikimedia Commons
               </a>
               ,{" "}
-              <span style={{ whiteSpace: "nowrap" }}>{quad.license})</span>
+              <span style={{ whiteSpace: "nowrap" }}>
+                {quad.licenseUrl ? (
+                  <a href={quad.licenseUrl} target="_blank" rel="noopener noreferrer">
+                    {quad.license}
+                  </a>
+                ) : (
+                  quad.license
+                )}
+                )
+              </span>
             </span>
           </figcaption>
         </figure>

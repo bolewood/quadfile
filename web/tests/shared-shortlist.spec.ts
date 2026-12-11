@@ -11,6 +11,8 @@ const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 const YEAR_PAGE = "/schools/duke/2024-25";
 const HUB_PAGE = "/schools/emory";
 const ACCEPTANCE_PAGE = "/schools/unc/acceptance-rate";
+// A hub whose header carries a campus photo from the campus-photos bucket.
+const QUAD_HUB_PAGE = "/schools/colorado-college";
 
 async function saved(page: Page): Promise<{ v: number; keys: string[]; updatedAt: string } | null> {
   return page.evaluate((k) => {
@@ -374,10 +376,45 @@ for (const width of [320, 390, 414, 430]) {
   });
 }
 
+test.describe("hub with a campus photo", () => {
+  test.skip(({ isMobile }) => isMobile, "desktop layout; the 375px loop below covers phones");
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("pinning moves neither the title, the photo nor the key figures", async ({ page }) => {
+    await watchShifts(page);
+    await page.goto(QUAD_HUB_PAGE);
+    const header = page.locator(".cd-school-header--with-quad");
+    const photo = header.locator(".cd-school-quad img");
+    await expect(photo).toBeVisible();
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(960);
+    await page.waitForLoadState("networkidle");
+    expect(await cls(page)).toBeLessThan(0.01);
+    const boxes = () =>
+      Promise.all([
+        page.locator("h1").first().boundingBox(),
+        header.locator(".cd-school-quad").boundingBox(),
+        page.getByTestId("metric-band").boundingBox(),
+        header.boundingBox(),
+      ]);
+    const before = await boxes();
+    await pinButton(page).click();
+    await expect(pinButton(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(header.getByTestId("shortlist-pin-line")).toHaveText("Added · Your shortlist (1) →");
+    const after = await boxes();
+    for (let i = 0; i < before.length; i++) {
+      expect(Math.abs(after[i]!.y - before[i]!.y)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(after[i]!.height - before[i]!.height)).toBeLessThanOrEqual(0.5);
+    }
+    // Title, photo and the key figures all clear the fold at 1440x900.
+    expect(before[0]!.y + before[0]!.height).toBeLessThanOrEqual(900);
+    expect(before[1]!.y + before[1]!.height).toBeLessThanOrEqual(900);
+  });
+});
+
 test.describe("mobile 375px", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
-  for (const path of [YEAR_PAGE, HUB_PAGE, "/match", "/browse"]) {
+  for (const path of [YEAR_PAGE, HUB_PAGE, QUAD_HUB_PAGE, "/match", "/browse"]) {
     test(`no horizontal overflow and no axe violations in the header on ${path}`, async ({ page }) => {
       await seed(page, ["duke", "emory"]);
       await watchShifts(page);

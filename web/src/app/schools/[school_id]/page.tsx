@@ -58,6 +58,8 @@ import { EARLY_INDEX_PATH, earlyRoundNavLabel, earlyRoundPath } from "@/lib/earl
 import { gpaPath } from "@/lib/gpa-pilot";
 import { ArchiveLead } from "@/components/ArchiveLead";
 import { SchemaFallbackNote } from "@/components/SchemaFallbackNote";
+import { SchoolQuadFigure } from "@/components/SchoolQuadFigure";
+import { quadForSchool } from "@/lib/featured-quads";
 import { SchoolGlyph } from "@/components/SchoolGlyph";
 import { schemaFallbackNoteFromArtifact } from "@/lib/schema-fallback";
 import { ShareButton } from "@/components/ShareButton";
@@ -423,6 +425,37 @@ export default async function SchoolDetailPage({ params }: {
     meritProfile?.archiveUrl ??
     null;
 
+  const quad = quadForSchool(school_id);
+  // Right gutter without a photo; a horizontal bar under the metadata with one.
+  const headerActions = (
+    <div className={quad ? "cd-school-header__aside cd-school-header__actions" : "cd-school-header__aside"}>
+      <div className="meta cd-school-header__count">
+        <span className="cd-school-header__glyph">§</span>
+        <span>
+          {docs.length} report{docs.length !== 1 ? "s" : ""}
+        </span>
+        {earliestYear && latestYear && earliestYear !== latestYear && (
+          <span className="cd-school-header__years">
+            {earliestYear}–{latestYear}
+          </span>
+        )}
+      </div>
+      {history.length > 1 && (
+        <Sparkline data={history} w={120} h={26} color="currentColor" />
+      )}
+      <ShareButton
+        surface="school"
+        title={`${name} Common Data Set archive`}
+        text={`Source-linked admissions, enrollment, aid, and CDS documents from ${SITE_NAME}.`}
+        path={`/schools/${school_id}`}
+      />
+      {/* Not for a system office or other administrative unit: no one applies there. */}
+      {!administrativeUnit ? (
+        <ShortlistPinControl schoolKey={school_id} schoolName={name} surface="school_hub" />
+      ) : null}
+    </div>
+  );
+
   return (
     <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8">
       <script
@@ -432,8 +465,9 @@ export default async function SchoolDetailPage({ params }: {
         }}
       />
 
-      {/* Header */}
-      <header className="cd-school-header">
+      {/* Header. With a campus photo: title and actions on the left, the
+          photo on the right (stacked below the actions on phones). */}
+      <header className={quad ? "cd-school-header cd-school-header--with-quad" : "cd-school-header"}>
         <div>
           <div
             className="mono"
@@ -544,34 +578,10 @@ export default async function SchoolDetailPage({ params }: {
               </span>
             )}
           </div>
+          {quad ? headerActions : null}
         </div>
 
-        <div className="cd-school-header__aside">
-          <div className="meta cd-school-header__count">
-            <span className="cd-school-header__glyph">§</span>
-            <span>
-              {docs.length} report{docs.length !== 1 ? "s" : ""}
-            </span>
-            {earliestYear && latestYear && earliestYear !== latestYear && (
-              <span className="cd-school-header__years">
-                {earliestYear}–{latestYear}
-              </span>
-            )}
-          </div>
-          {history.length > 1 && (
-            <Sparkline data={history} w={120} h={26} color="currentColor" />
-          )}
-          <ShareButton
-            surface="school"
-            title={`${name} Common Data Set archive`}
-            text={`Source-linked admissions, enrollment, aid, and CDS documents from ${SITE_NAME}.`}
-            path={`/schools/${school_id}`}
-          />
-          {/* Not for a system office or other administrative unit: no one applies there. */}
-          {!administrativeUnit ? (
-            <ShortlistPinControl schoolKey={school_id} schoolName={name} surface="school_hub" />
-          ) : null}
-        </div>
+        {quad ? <SchoolQuadFigure quad={quad} /> : headerActions}
       </header>
 
       {bandCells.length > 0 ? (
@@ -716,6 +726,17 @@ async function DirectoryOnlySchoolPage({
   const lead = directoryOnlyLead(hasFederal);
   // A branch whose main campus files a report that does not cover it.
   const campusLead = notIncludedLead(school_id, hasFederal);
+  const quad = quadForSchool(school_id);
+  const headerActions = (
+    <div className={quad ? "cd-school-header__aside cd-school-header__actions" : "cd-school-header__aside"}>
+      <ShareButton
+        surface="school"
+        title={`${coverage.school_name} Common Data Set archive`}
+        text={`Source-linked admissions, enrollment, aid, and CDS documents from ${SITE_NAME}.`}
+        path={`/schools/${school_id}`}
+      />
+    </div>
+  );
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -734,7 +755,7 @@ async function DirectoryOnlySchoolPage({
         }}
       />
 
-      <header className="cd-school-header">
+      <header className={quad ? "cd-school-header cd-school-header--with-quad" : "cd-school-header"}>
         <div>
         <div className="meta" style={{ marginBottom: 16 }}>
           Common Data Set
@@ -770,15 +791,9 @@ async function DirectoryOnlySchoolPage({
             )}
           </div>
         )}
+        {quad ? headerActions : null}
         </div>
-        <div className="cd-school-header__aside">
-          <ShareButton
-            surface="school"
-            title={`${coverage.school_name} Common Data Set archive`}
-            text={`Source-linked admissions, enrollment, aid, and CDS documents from ${SITE_NAME}.`}
-            path={`/schools/${school_id}`}
-          />
-        </div>
+        {quad ? <SchoolQuadFigure quad={quad} /> : headerActions}
       </header>
 
       <section
