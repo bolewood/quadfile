@@ -48,7 +48,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from tools.quads.licenses import license_url_for
+from tools.quads.licenses import license_url_for, normalize_author
 from tools.quads.manifest import object_paths, validate_record
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -216,7 +216,7 @@ def apply_decisions(out: Path, decisions: dict) -> list[dict]:
             "place_name": dec["place_name"],
             "location": rec["location"],
             "alt": dec["alt"],
-            "author": cand["author"],
+            "author": normalize_author(cand["author"]),  # re-clean credits stored by older harvests
             "license": cand["license"],
             "license_url": license_url_for(cand["license"]),
             "commons_file": cand["commons_file"],

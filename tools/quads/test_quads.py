@@ -120,6 +120,44 @@ def test_normalize_author_strips_html_and_whitespace():
     assert normalize_author("Pubdog ( talk )") == "Pubdog"
 
 
+@pytest.mark.parametrize("raw, clean", [
+    ("Unknown author Unknown author or not provided", "Unknown author"),
+    ("Unknown author Unknown author", "Unknown author"),
+    ("Unknown author Unknown author Self-scanned", "Unknown author"),
+    ("Unknown artist Unknown artist", "Unknown artist"),
+    ("unknown photographer", "Unknown photographer"),
+    ("The original uploader was Imagine at English Wikipedia .", "Imagine"),
+    ("The original uploader was Ld at English Wikipedia.", "Ld"),
+    ("Original uploader was Jamesontai at en.wikipedia", "Jamesontai"),
+    ("The original uploader was Mary Ann Smith at the English Wikipedia", "Mary Ann Smith"),
+    ("Tim Zink. Original uploader was Twzink at en.wikipedia", "Tim Zink"),
+    ("No machine-readable author provided. Rmj12345~commonswiki assumed (based on copyright claims).", "Rmj12345"),
+    ("No machine-readable author provided. Owupix assumed (based on copyright claims).", "Owupix"),
+    # left alone: real names and the "X at English Wikipedia" credit form
+    ("Pmoreno at English Wikipedia", "Pmoreno at English Wikipedia"),
+    ("Warren LeMay from Cincinnati, OH, United States", "Warren LeMay from Cincinnati, OH, United States"),
+    ("Unknownmortal", "Unknownmortal"),
+])
+def test_normalize_author_cleans_commons_boilerplate(raw, clean):
+    assert normalize_author(raw) == clean
+    assert normalize_author(clean) == clean  # idempotent on stored credits
+
+
+def test_apply_renormalizes_stored_author(tmp_path):
+    d = tmp_path / "candidates" / "foo-college"
+    d.mkdir(parents=True)
+    Image.new("RGB", (1920, 1280), (90, 120, 60)).save(d / "c0.jpg")
+    (d / "candidates.json").write_text(json.dumps({
+        "school_id": "foo-college", "ipeds_id": 123456, "school_name": "Foo College", "location": "X, OH",
+        "candidates": [{"index": 0, "local_path": "/elsewhere/c0.jpg", "commons_file": "File:Foo.jpg",
+                        "commons_url": "https://commons.wikimedia.org/wiki/File:Foo.jpg", "orig_width": 1920,
+                        "orig_height": 1280, "license": "Public Domain", "license_family": "Public Domain",
+                        "author": "Unknown author Unknown author or not provided"}]}))
+    rows = cp.apply_decisions(tmp_path, {"foo-college": {"pick": 0, "quality_score": 3, "homepage_eligible": False,
+                                                         "place_name": "Old Main", "alt": "Brick hall"}})
+    assert rows[0]["author"] == "Unknown author"
+
+
 # ---------------------------------------------------------------- filters
 
 

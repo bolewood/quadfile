@@ -50,11 +50,37 @@ def clean_text(value: Optional[str]) -> str:
     return _WS_RE.sub(" ", text).strip()
 
 
+# Commons {{Unknown|author}} renders "Unknown author", often twice and with a
+# trailing note ("Unknown author Unknown author or not provided").
+_UNKNOWN_RE = re.compile(r"^(unknown (?:author|artist|photographer))\b.*$", re.I)
+# "{{Original uploader|X|wikipedia|en}}" and its plain-text variants.
+_UPLOADER_RE = re.compile(
+    r"^(?:the )?original uploader was (?P<name>.+?)"
+    r"(?: (?:at|of) (?:the )?(?:[a-z-]+\.wikipedia(?:\.org)?|[A-Z][a-z]+ Wikipedia)\b.*)?\.?$",
+    re.I,
+)
+_ASSUMED_RE = re.compile(r"^no machine-readable author provided\. (?P<name>.+?) assumed\b.*$", re.I)
+
+
 def normalize_author(artist: Optional[str], credit: Optional[str] = None) -> str:
-    """Author string from extmetadata Artist (falling back to Credit)."""
+    """Author string from extmetadata Artist (falling back to Credit), with
+    Commons template boilerplate reduced to the name. Idempotent, so it can
+    clean an already-stored credit."""
     author = clean_text(artist) or clean_text(credit)
     # Commons often appends "(talk)" or a trailing pipe from user signatures.
     author = re.sub(r"\s*\(\s*(talk|contribs)\s*\)\s*$", "", author, flags=re.I).strip(" |,;")
+    m = _UNKNOWN_RE.match(author)
+    if m:
+        return m.group(1)[0].upper() + m.group(1)[1:].lower()
+    # "Tim Zink. Original uploader was Twzink at en.wikipedia": keep the named author.
+    if not re.match(r"(?:the )?original uploader was ", author, re.I):
+        author = re.sub(r"(?<=\S)\.?\s+(?:the )?original uploader was .*$", "", author, flags=re.I)
+    for pattern in (_UPLOADER_RE, _ASSUMED_RE):
+        m = pattern.match(author)
+        if m:
+            author = m.group("name").strip(" .,;|")
+            break
+    author = re.sub(r"~commonswiki$", "", author)
     return author
 
 
