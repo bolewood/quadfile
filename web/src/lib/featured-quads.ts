@@ -340,6 +340,15 @@ export function pickDailyQuad(date: Date = new Date()): FeaturedQuad {
   return HOMEPAGE_QUADS[idx];
 }
 
+/**
+ * The author to print after "Photo:", or null when the record names only the
+ * hosting site ("Wikimedia Commons"), which the credit already links.
+ */
+export function creditedAuthor(quad: FeaturedQuad): string | null {
+  const author = quad.author.trim();
+  return author && author.toLowerCase() !== "wikimedia commons" ? author : null;
+}
+
 /** The photo for any school in the starter set or the manifest, else null. */
 export function quadForSchool(schoolSlug: string): FeaturedQuad | null {
   return QUAD_BY_SLUG.get(schoolSlug) ?? null;

@@ -465,10 +465,18 @@ export default async function SchoolDetailPage({ params }: {
         }}
       />
 
-      {/* Header. With a campus photo: title and actions on the left, the
-          photo on the right (stacked below the actions on phones). */}
-      <header className={quad ? "cd-school-header cd-school-header--with-quad" : "cd-school-header"}>
-        <div>
+      {/* Header. With a campus photo: title on the left; the photo, its
+          credit and the actions on the right (grid areas), so the actions
+          stay above the fold however long the lead is. Phones: title,
+          actions, then the photo. */}
+      <header
+        className={
+          quad
+            ? "cd-school-header cd-school-header--with-quad cd-school-header--quad-actions"
+            : "cd-school-header"
+        }
+      >
+        <div className={quad ? "cd-school-header__main" : undefined}>
           <div
             className="mono"
             style={{
@@ -578,10 +586,16 @@ export default async function SchoolDetailPage({ params }: {
               </span>
             )}
           </div>
-          {quad ? headerActions : null}
         </div>
 
-        {quad ? <SchoolQuadFigure quad={quad} /> : headerActions}
+        {quad ? (
+          <>
+            {headerActions}
+            <SchoolQuadFigure quad={quad} />
+          </>
+        ) : (
+          headerActions
+        )}
       </header>
 
       {bandCells.length > 0 ? (

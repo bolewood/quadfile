@@ -405,9 +405,24 @@ test.describe("hub with a campus photo", () => {
       expect(Math.abs(after[i]!.y - before[i]!.y)).toBeLessThanOrEqual(0.5);
       expect(Math.abs(after[i]!.height - before[i]!.height)).toBeLessThanOrEqual(0.5);
     }
-    // Title, photo and the key figures all clear the fold at 1440x900.
+    // Title, photo and + Add to shortlist clear the fold at 1440x900, and the
+    // key figures start above it.
     expect(before[0]!.y + before[0]!.height).toBeLessThanOrEqual(900);
     expect(before[1]!.y + before[1]!.height).toBeLessThanOrEqual(900);
+    const pin = await pinButton(page).boundingBox();
+    expect(pin!.y + pin!.height).toBeLessThanOrEqual(900);
+    expect(before[2]!.y).toBeLessThan(900);
+  });
+
+  test("a long lead does not push + Add to shortlist below the fold", async ({ page }) => {
+    // UNC's lead runs to the bottom of the left column; the actions sit
+    // under the photo in the right column instead.
+    await page.goto("/schools/unc");
+    await expect(page.locator(".cd-school-header--quad-actions")).toBeVisible();
+    const pin = await pinButton(page).boundingBox();
+    expect(pin!.y + pin!.height).toBeLessThanOrEqual(900);
+    const band = await page.getByTestId("metric-band").boundingBox();
+    expect(band!.y).toBeLessThan(900);
   });
 });
 

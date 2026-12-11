@@ -23,11 +23,14 @@ describe("SchoolQuadFigure", () => {
     );
   });
 
-  it("prints Public Domain without a license link", () => {
+  it("prints Public Domain without a license link and does not repeat Wikimedia Commons", () => {
     const quad = quadForSchool("goshen-college")!;
     const html = renderToStaticMarkup(<SchoolQuadFigure quad={quad} />);
     expect(html).toContain("Public Domain");
     expect(html.match(/<a /g)).toHaveLength(1);
-    expect(html).toContain("Wikimedia Commons</a>");
+    expect(html).not.toContain("Photo:");
+    expect(html.match(/Wikimedia Commons/g)).toHaveLength(1);
+    const text = html.replace(/<[^>]+>/g, "");
+    expect(text).toBe("The campus gate and quad Public Domain · Wikimedia Commons");
   });
 });

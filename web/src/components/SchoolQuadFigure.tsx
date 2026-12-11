@@ -1,4 +1,4 @@
-import type { FeaturedQuad } from "@/lib/featured-quads";
+import { creditedAuthor, type FeaturedQuad } from "@/lib/featured-quads";
 
 /**
  * A school's campus photograph beside the school-page header, with the
@@ -6,6 +6,7 @@ import type { FeaturedQuad } from "@/lib/featured-quads";
  * there is one) and the Wikimedia Commons file page.
  */
 export function SchoolQuadFigure({ quad }: { quad: FeaturedQuad }) {
+  const author = creditedAuthor(quad);
   return (
     <figure className="cd-school-quad">
       <div className="cd-school-quad__frame">
@@ -24,7 +25,7 @@ export function SchoolQuadFigure({ quad }: { quad: FeaturedQuad }) {
       <figcaption>
         {quad.placeName ? <span className="cd-school-quad__place">{quad.placeName}</span> : null}{" "}
         <span className="cd-school-quad__credit">
-          Photo: {quad.author} ·{" "}
+          {author ? `Photo: ${author} · ` : null}
           {quad.licenseUrl ? (
             <a href={quad.licenseUrl} target="_blank" rel="noopener noreferrer">
               {quad.license}

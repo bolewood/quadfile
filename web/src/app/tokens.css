@@ -580,8 +580,30 @@ html[data-shortlist] .cd-nav-shortlist { display: inline; }
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* CDS school pages: the action bar sits under the photo credit in the right
+   column, so a long lead never pushes + Add to shortlist (or the key figures
+   under the header) below the fold. Directory-only pages keep Share under the
+   title, where their short left column has room. */
+.cd-school-header--quad-actions {
+  grid-template-areas:
+    "main quad"
+    "main actions";
+  grid-template-rows: auto 1fr;
+  row-gap: 18px;
+}
+.cd-school-header--quad-actions > .cd-school-header__main { grid-area: main; min-inline-size: 0; }
+.cd-school-header--quad-actions > .cd-school-quad { grid-area: quad; }
+.cd-school-header--quad-actions > .cd-school-header__actions {
+  grid-area: actions;
+  margin-top: 0;
+  column-gap: 10px;
+}
 @media (max-width: 767px) {
   .cd-school-header--with-quad { grid-template-columns: 1fr; gap: 20px; }
+  .cd-school-header--quad-actions {
+    grid-template-areas: "main" "actions" "quad";
+    grid-template-rows: auto;
+  }
 }
 
 /* "+ Add to shortlist" on school pages. Fixed widths and an always-present
