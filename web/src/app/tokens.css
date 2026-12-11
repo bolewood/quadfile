@@ -500,6 +500,112 @@ html[data-shortlist] .cd-nav-shortlist { display: inline; }
   color: var(--ink-4);
 }
 
+/* School page header with a campus photo: title, metadata and a horizontal
+   action bar on the left, the 3:2 photo and its credit on the right. Pages
+   without a photo keep the plain .cd-school-header above. */
+.cd-school-header--with-quad {
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 34vw, 340px);
+  gap: 28px 36px;
+  align-items: start;
+}
+.cd-school-header__actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 18px;
+  text-align: left;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+/* Count and sparkline sit on the buttons' centre line (buttons are 36px). */
+.cd-school-header__actions > .cd-school-header__count,
+.cd-school-header__actions > svg {
+  min-block-size: 36px;
+  align-items: center;
+  justify-content: flex-start;
+}
+.cd-school-header__actions > svg { align-self: flex-start; margin-block: 5px; min-block-size: 0; }
+/* Report count and sparkline on the first row; Share and + Add to shortlist
+   side by side on the second (a zero-height break item between them). */
+.cd-school-header__actions:has(> .cd-school-header__count) { row-gap: 0; }
+.cd-school-header__actions:has(> .cd-school-header__count)::after {
+  content: "";
+  order: 1;
+  flex-basis: 100%;
+}
+.cd-school-header__actions:has(> .cd-school-header__count) > :not(.cd-school-header__count):not(svg) {
+  order: 2;
+  margin-top: 8px;
+}
+/* Left-aligned, same fixed width as in the gutter: "Added · Your shortlist
+   (N) →" after a click fits the box, so nothing in the header moves. */
+.cd-school-header__actions .cd-shortlist-pin {
+  align-items: flex-start;
+  text-align: left;
+}
+.cd-school-quad {
+  margin: 0;
+  min-inline-size: 0;
+}
+.cd-school-quad__frame {
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper-2);
+  overflow: hidden;
+}
+.cd-school-quad__frame img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+}
+.cd-school-quad figcaption {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+.cd-school-quad__place {
+  display: block;
+  color: var(--ink-2);
+}
+.cd-school-quad__credit {
+  display: block;
+}
+.cd-school-quad__credit a {
+  white-space: nowrap;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* CDS school pages: the action bar sits under the photo credit in the right
+   column, so a long lead never pushes + Add to shortlist (or the key figures
+   under the header) below the fold. Directory-only pages keep Share under the
+   title, where their short left column has room. */
+.cd-school-header--quad-actions {
+  grid-template-areas:
+    "main quad"
+    "main actions";
+  grid-template-rows: auto 1fr;
+  row-gap: 18px;
+}
+.cd-school-header--quad-actions > .cd-school-header__main { grid-area: main; min-inline-size: 0; }
+.cd-school-header--quad-actions > .cd-school-quad { grid-area: quad; }
+.cd-school-header--quad-actions > .cd-school-header__actions {
+  grid-area: actions;
+  margin-top: 0;
+  column-gap: 10px;
+}
+@media (max-width: 767px) {
+  .cd-school-header--with-quad { grid-template-columns: 1fr; gap: 20px; }
+  .cd-school-header--quad-actions {
+    grid-template-areas: "main" "actions" "quad";
+    grid-template-rows: auto;
+  }
+}
+
 /* "+ Add to shortlist" on school pages. Fixed widths and an always-present
    second line, so the saved state that arrives after hydration (Shortlisted,
    "Your shortlist (N)") never changes the header's size. */
@@ -3428,6 +3534,20 @@ html:not([data-shortlist]) .match-shortlist-link:empty { display: none; }
   border-color: color-mix(in srgb, var(--paper) 35%, var(--ink-a));
 }
 .school-record .cd-school-header .cd-shortlist-pin__added { color: var(--paper); }
+/* Campus photo on the inked header: a quiet paper-tint frame and rule, and a
+   credit in the same paper mix as the lead text (house inks fail on --ink-a). */
+.school-record .cd-school-header__actions {
+  border-top-color: color-mix(in srgb, var(--paper) 35%, var(--ink-a));
+}
+.school-record .cd-school-quad__frame {
+  border-color: color-mix(in srgb, var(--paper) 35%, var(--ink-a));
+  background: color-mix(in srgb, var(--paper) 12%, var(--ink-a));
+}
+.school-record .cd-school-quad figcaption,
+.school-record .cd-school-quad__credit a {
+  color: color-mix(in srgb, var(--paper) 88%, var(--ink-a));
+}
+.school-record .cd-school-quad__place { color: var(--paper); }
 .school-record .cd-school-header .cd-shortlist-pin__year {
   color: color-mix(in srgb, var(--paper) 80%, var(--ink-a));
 }

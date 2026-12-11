@@ -18,11 +18,11 @@ By Anthony Showalter, founder of Quadfile. Quadfile is supported by Bolewood Gro
 
 ---
 
-## How it started
+## How Quadfile started
 
-Quadfile started with a conversation with a dentist friend. He was building a college spreadsheet for his eleventh-grade son and was delighted to have found the Common Data Set reports tucked away on college websites, full of numbers on admissions, financial aid, class sizes, and test scores. He was copying them into his spreadsheet, one school at a time.
+It started with a conversation with a dentist friend. He was building a college spreadsheet for his eleventh-grade son and was delighted to have found the Common Data Set reports tucked away on college websites, full of numbers on admissions, financial aid, class sizes, and test scores. He was copying them into his spreadsheet, one school at a time.
 
-Watching him do that, I wondered whether those numbers could be easier for other families to find. Most sites I looked at either sat behind a subscription or asked families to create an account first. I kept wondering: where is the Wikipedia of college data?
+Watching him do that, I wondered how those numbers could be easier for other families to find. Most sites I looked at either sat behind a subscription or asked families to create an account first. I kept wondering: where is the Wikipedia of college data?
 
 That is why I built Quadfile. It brings colleges' published reports together with federal data on costs, debt, and earnings so you can open the original school files and check the federal sources yourself, for free and with no login.
 
@@ -42,8 +42,8 @@ These are figures as the schools and federal agencies published them. Open the s
 
 ## What you can do here
 
-- **Browse schools** by majors, costs, outcomes, and campus life, save a shortlist in this browser, export a spreadsheet, or copy a source-cited prompt for your own AI assistant.
-- **Look up a college** to read its available reports alongside federal data, and open the original PDF or spreadsheet the school posted.
+- **Browse schools** by majors, costs, outcomes, and campus life; save a shortlist in this browser; export a spreadsheet or copy a source-cited prompt for your own AI assistant.
+- **Look up a college** to read its available reports alongside federal data. Then open the original PDF or spreadsheet the school posted.
 - **Read the Quadfile Early Index** to see how early decision admission odds and class shares have shifted across selective colleges since 2019.
 - **Explore academic fit** privately in your browser, without creating an account or saving a student profile on our servers.
 - **Use the public API** for research, reporting, or your own tools.
@@ -52,7 +52,7 @@ These are figures as the schools and federal agencies published them. Open the s
 
 ## Why “Quadfile”?
 
-I grew up in Goshen, Indiana, three houses down from the Goshen College campus gate. My parents taught there for 28 years, and my mother served as college president. As a kid, I rode my banana-seat bike through the gate and across the quad with my friends, headed for basketball games, the snack shop, or the arcade.
+I grew up in Goshen, Indiana, three houses north of the Goshen College campus gate. My parents taught there for 28 years, and my mother served as college president. As a kid, I rode my banana-seat bike through the gate and across the quad with my friends, headed for the soccer field, basketball games, the snack shop, or the arcade.
 
 A campus quad can be a magical place, and the name brings together that college quad with the source files you can open here.
 
@@ -64,9 +64,9 @@ A campus quad can be a magical place, and the name brings together that college 
 
 **Anthony Showalter**, Founder *(editorial portrait)*
 
-I'm also the parent of a 15-year-old, and we're just starting the college search ourselves. I've spent nearly three decades building education tools with teachers, school leaders, and families.
+I'm also the parent of two teens, and we're just starting the college search ourselves. I've spent nearly three decades building education tools with teachers, school leaders, and families.
 
-I co-founded Pear Deck (acquired by GoGuardian) and worked at Haiku Learning. Today I run Bolewood Group in Tulsa, Oklahoma, which supports Quadfile.
+I co-founded Pear Deck (acquired by GoGuardian) and worked at Haiku Learning. Today my company, Bolewood Group in Tulsa, Oklahoma, supports Quadfile.
 
 Links: LinkedIn · GitHub · Bolewood Group
 
@@ -84,7 +84,7 @@ Questions about the data, a story, or a partnership? Send feedback or email cont
 
 ## Code and data
 
-Quadfile's code is open source under the MIT license on GitHub, and the full dataset is available through the public API. The structured extracts we derive are licensed CC BY 4.0, so you can reuse them with credit. The Common Data Set documents belong to the schools that published them, and the IPEDS, College Scorecard and FSA figures come from federal sources; our licenses cover neither. You can also see how the archive is used on the usage page.
+Quadfile's code is open source under the MIT license on GitHub, and the full dataset is available through the public API. The structured extracts we derive are licensed CC BY 4.0, so you can reuse them with credit. The Common Data Set documents belong to the schools that published them, and the IPEDS, College Scorecard, and FSA figures come from federal sources; our licenses cover neither. You can also see how the archive is used on the usage page.
 
 Quadfile was called collegedata.fyi until November 2026. The archive and API are the same, and old links redirect here. Built on Supabase.
 

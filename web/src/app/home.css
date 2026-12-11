@@ -1,0 +1,423 @@
+/* Homepage layout — search-first front door with daily campus quad photograph. */
+
+.qf-home {
+  max-inline-size: 64rem;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+
+/* Band 1: Search-first hero + Quad of the Day photograph */
+.qf-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  gap: 44px;
+  align-items: start;
+  padding-block: 48px 44px;
+}
+
+.qf-hero__main {
+  min-inline-size: 0;
+}
+
+.qf-hero h1 {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(38px, 4.8vw, 54px);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  margin: 0;
+  text-wrap: balance;
+}
+
+.qf-hero__lead {
+  margin: 16px 0 0;
+  font-size: 17px;
+  line-height: 1.58;
+  color: var(--ink-2);
+  max-inline-size: 34rem;
+}
+
+.qf-hero__search {
+  margin-block-start: 24px;
+}
+
+.qf-hero__examples {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--ink-3);
+}
+
+.qf-hero__examples a {
+  display: inline-block;
+  padding-block: 2px;
+  white-space: nowrap;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+.qf-hero__examples a:hover {
+  color: var(--forest-ink);
+  text-decoration-color: var(--forest-ink);
+}
+
+.qf-hero__routes {
+  margin: 14px 0 0;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--ink-3);
+}
+
+.qf-hero__routes a {
+  display: inline-block;
+  padding-block: 3px;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--forest-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+.qf-hero__routes a:hover {
+  text-decoration-color: var(--forest-ink);
+}
+
+/* Quad of the Day figure */
+.qf-quad {
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.qf-quad__frame {
+  display: block;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-2);
+}
+
+.qf-quad__frame img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+}
+
+.qf-quad figcaption {
+  margin-block-start: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+.qf-quad__place {
+  display: block;
+  color: var(--ink);
+}
+
+.qf-quad__place a {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+.qf-quad__place a:hover {
+  color: var(--forest-ink);
+  text-decoration-color: var(--forest-ink);
+}
+
+.qf-quad__credit {
+  display: block;
+  margin-block-start: 2px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.qf-quad__credit a {
+  color: var(--ink-3);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 2px;
+}
+
+/* Band 2: Three clear ways to start (Grid + subgrid alignment) */
+.qf-ways {
+  border-block-start: 1px solid var(--rule-strong);
+  padding-block: 36px 40px;
+}
+
+.qf-section-heading {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(24px, 2.8vw, 30px);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  margin: 0 0 20px;
+}
+
+.qf-ways__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 32px;
+  row-gap: 8px;
+}
+
+.qf-way {
+  grid-row: span 3;
+  display: grid;
+  /* Same-cascade fallback before subgrid */
+  grid-template-rows: auto 1fr auto;
+  grid-template-rows: subgrid;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--rule);
+  min-inline-size: 0;
+}
+
+.qf-way__title {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 21px;
+  line-height: 1.22;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin: 0;
+}
+
+.qf-way__body {
+  font-size: 15px;
+  line-height: 1.58;
+  color: var(--ink-2);
+  margin: 0;
+}
+
+.qf-way__link {
+  display: inline-block;
+  justify-self: start;
+  padding-block: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--forest-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+.qf-way__link:hover {
+  text-decoration-color: var(--forest-ink);
+}
+
+/* Band 3: From the Early Index — single clean editorial panel, zero KPI repetition */
+.qf-feature {
+  padding: 26px 28px;
+  border: 1px solid var(--rule-strong);
+  background: #faf6ec;
+}
+
+.qf-feature__eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--forest-ink);
+  margin: 0 0 8px;
+}
+
+.qf-feature__title {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(23px, 2.8vw, 29px);
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  margin: 0 0 10px;
+  max-inline-size: 42rem;
+}
+
+.qf-feature__body {
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  margin: 0 0 14px;
+  max-inline-size: 46rem;
+}
+
+.qf-feature__cta {
+  display: inline-block;
+  padding-block: 4px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--forest-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--forest-ink);
+  text-underline-offset: 3px;
+}
+
+/* Band 4: Named first-person founder story & archive coverage */
+.qf-story {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  column-gap: 24px;
+  row-gap: 8px;
+  align-items: start;
+  padding-block: 40px 36px;
+}
+
+.qf-story__portrait {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  margin: 0;
+}
+
+.qf-story__portrait img {
+  display: block;
+  inline-size: 96px;
+  block-size: 96px;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-2);
+}
+
+.qf-story__header-mobile {
+  display: contents;
+}
+
+.qf-story__heading {
+  grid-column: 2;
+  grid-row: 1;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 24px;
+  line-height: 1.2;
+  color: var(--ink);
+  margin: 0;
+}
+
+.qf-story__content {
+  grid-column: 2;
+  grid-row: 2;
+  min-inline-size: 0;
+}
+
+.qf-story__body {
+  font-size: 15.5px;
+  line-height: 1.62;
+  color: var(--ink-2);
+  margin: 0 0 10px;
+  max-inline-size: 44rem;
+}
+
+.qf-story__coverage {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  margin: 0 0 12px;
+  max-inline-size: 44rem;
+}
+
+.qf-story__links {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--ink-3);
+}
+
+.qf-story__links a {
+  display: inline-block;
+  padding-block: 2px;
+  white-space: nowrap;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+.qf-story__links a:hover {
+  color: var(--forest-ink);
+  text-decoration-color: var(--forest-ink);
+}
+
+/* Band 5: Quiet inline freshness line */
+.qf-freshness {
+  border-block-start: 1px solid var(--rule);
+  padding-block: 16px 40px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--ink-3);
+  margin: 0;
+}
+
+.qf-freshness a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+.qf-freshness a:hover {
+  color: var(--forest-ink);
+}
+
+@media (max-width: 860px) {
+  .qf-hero {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding-block: 32px 32px;
+  }
+
+  .qf-ways__grid {
+    grid-template-columns: 1fr;
+    row-gap: 22px;
+  }
+
+  .qf-way {
+    grid-row: auto;
+    grid-template-rows: auto auto auto;
+    row-gap: 6px;
+  }
+
+  .qf-feature {
+    padding: 22px 20px;
+  }
+}
+
+@media (max-width: 560px) {
+  .qf-home {
+    padding-inline: 16px;
+  }
+
+  .qf-story {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding-block: 32px 28px;
+  }
+
+  .qf-story__header-mobile {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .qf-story__portrait,
+  .qf-story__heading,
+  .qf-story__content {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .qf-story__portrait img {
+    inline-size: 56px;
+    block-size: 56px;
+  }
+
+  .qf-story__heading {
+    margin: 0;
+    font-size: 22px;
+  }
+}

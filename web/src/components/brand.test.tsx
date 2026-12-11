@@ -80,8 +80,8 @@ describe("former-name notes", () => {
     expect(LLMS_TXT).toContain("Quadfile was formerly collegedata.fyi.");
   });
 
-  it("reads the old name from FORMER_NAME on the homepage and API docs", () => {
-    for (const file of ["app/page.tsx", "app/api/page.tsx"]) {
+  it("reads the old name from FORMER_NAME in the footer and API docs", () => {
+    for (const file of ["components/Footer.tsx", "app/api/page.tsx"]) {
       const text = readFileSync(join(SRC, file), "utf8");
       expect(text, file).toMatch(/Formerly \{FORMER_NAME\}/);
     }

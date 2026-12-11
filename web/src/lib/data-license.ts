@@ -38,7 +38,7 @@ export const DERIVED_DATA_LICENSE_SENTENCE =
 
 /** Who owns what our license does not cover. */
 export const SOURCE_OWNERSHIP_SENTENCE =
-  "The Common Data Set documents belong to the schools that published them, and the IPEDS, College Scorecard and FSA figures come from federal sources; our licenses cover neither.";
+  "The Common Data Set documents belong to the schools that published them, and the IPEDS, College Scorecard, and FSA figures come from federal sources; our licenses cover neither.";
 
 /**
  * Added to friendly API envelopes, snapshot manifests and MCP payloads as one
