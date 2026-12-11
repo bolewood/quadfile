@@ -5,7 +5,7 @@ import type { ManifestRow } from "@/lib/types";
 import { SchoolSearch } from "@/components/SchoolSearch";
 import { loadEarlyIndex, loadEarlyIndexTrend } from "@/lib/early-index-data";
 import { trendFacts, trendHeadline } from "@/lib/early-index-trend";
-import { pickDailyQuad } from "@/lib/featured-quads";
+import { creditedAuthor, pickDailyQuad } from "@/lib/featured-quads";
 import { SITE_NAME, SITE_ORIGIN } from "@/lib/site";
 import "./home.css";
 
@@ -76,6 +76,7 @@ export default async function HomePage() {
   const recentSchools = recentlyAddedSchools(manifest, 3);
   const earlyFacts = earlyTrend ? trendFacts(earlyTrend) : null;
   const quad = pickDailyQuad();
+  const quadAuthor = creditedAuthor(quad);
 
   const schoolsValue = stats.total_schools.toLocaleString();
   const docsValue = stats.total_documents.toLocaleString();
@@ -150,7 +151,7 @@ export default async function HomePage() {
               </Link>
             </span>
             <span className="qf-quad__credit">
-              Quad of the day · Photo: {quad.author} (
+              {quadAuthor ? `Quad of the day · Photo: ${quadAuthor} (` : "Quad of the day ("}
               <a
                 href={quad.commonsUrl}
                 target="_blank"
@@ -159,7 +160,16 @@ export default async function HomePage() {
                 Wikimedia Commons
               </a>
               ,{" "}
-              <span style={{ whiteSpace: "nowrap" }}>{quad.license})</span>
+              <span style={{ whiteSpace: "nowrap" }}>
+                {quad.licenseUrl ? (
+                  <a href={quad.licenseUrl} target="_blank" rel="noopener noreferrer">
+                    {quad.license}
+                  </a>
+                ) : (
+                  quad.license
+                )}
+                )
+              </span>
             </span>
           </figcaption>
         </figure>

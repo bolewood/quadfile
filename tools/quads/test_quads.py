@@ -454,6 +454,8 @@ def test_upload_dry_run_touches_nothing(tmp_path, monkeypatch):
     (tmp_path / "approved.json").write_text(json.dumps([row]))
     repo_manifest = tmp_path / "repo-campus-quads.json"
     monkeypatch.setattr(uq, "MANIFEST_PATH", repo_manifest)
+    web_manifest = tmp_path / "web-campus-quads.json"
+    monkeypatch.setattr(uq, "WEB_MANIFEST_PATH", web_manifest)
 
     def boom(*a, **k):
         raise AssertionError("network used in dry run")
@@ -463,6 +465,7 @@ def test_upload_dry_run_touches_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(requests.Session, "request", boom)
     assert uq.main(["--out", str(tmp_path)]) == 0
     assert not repo_manifest.exists()
+    assert not web_manifest.exists()
     dry = json.loads((tmp_path / "campus-quads.dryrun.json").read_text())
     assert mf.validate_manifest(dry) == []
     plan = uq.plan_uploads([row])

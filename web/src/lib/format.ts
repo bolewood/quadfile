@@ -1,4 +1,6 @@
 const STORAGE_BASE_URL = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/sources`;
+// Campus photographs (tools/quads/): same Storage origin as the sources bucket.
+const CAMPUS_PHOTOS_BASE_URL = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/campus-photos`;
 
 export function formatBadgeLabel(format: string | null): string {
   switch (format) {
@@ -89,6 +91,11 @@ export function formatColor(): string {
 export function storageUrl(path: string | null): string | null {
   if (!path) return null;
   return `${STORAGE_BASE_URL}/${path}`;
+}
+
+/** Public URL of an object in the campus-photos bucket (e.g. `quads/uw.ab12cd34.webp`). */
+export function campusPhotoUrl(objectPath: string): string {
+  return `${CAMPUS_PHOTOS_BASE_URL}/${objectPath.replace(/^\/+/, "")}`;
 }
 
 export function formatCurrency(

@@ -41,8 +41,10 @@ test.describe("whole pages have no automated WCAG violations", () => {
   });
 
   // Two schools with different header inks; the share popover opens inside
-  // the inked header, so scan it open as well.
-  for (const slug of ["university-of-wisconsin-madison", "bowdoin"]) {
+  // the inked header, so scan it open as well. Colorado College (bucket photo)
+  // and Goshen College (directory-only, local photo) carry a campus photo and
+  // its credit links on the inked header.
+  for (const slug of ["university-of-wisconsin-madison", "bowdoin", "colorado-college", "goshen-college"]) {
     test(`school page: ${slug}`, async ({ page }) => {
       await page.goto(`/schools/${slug}`);
       const header = page.locator(".cd-school-header").first();
