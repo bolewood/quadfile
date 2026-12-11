@@ -172,7 +172,7 @@ export function Nav() {
         <Link href="/" className="cd-nav-home" style={{ textDecoration: "none" }}>
           <HeaderLockup />
         </Link>
-        <HeaderSchoolSearch />
+        {pathname !== "/" ? <HeaderSchoolSearch /> : null}
         <div className="cd-nav-links">
           {/* No header button: the catalog keeps its global ⌘K / Ctrl+K shortcut. */}
           <CmdKCatalog />
