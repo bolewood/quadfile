@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SOURCE_OWNERSHIP_SENTENCE } from "@/lib/data-license";
 import { isUsageLaunched } from "@/lib/usage";
-import { FORMER_NAME, SITE_NAME } from "@/lib/site";
+import { FORMER_NAME, SITE_NAME, SITE_ORIGIN } from "@/lib/site";
 
 type PressOrPartnerEntry = {
   title: string;
@@ -20,16 +20,64 @@ type PressOrPartnerEntry = {
 const PRESS_AND_PARTNERS: PressOrPartnerEntry[] = [];
 
 export const metadata: Metadata = {
-  title: "About",
+  title: {
+    absolute: "About Quadfile: Free, Open-Source Common Data Set Archive",
+  },
   description:
-    "Meet Quadfile's founder and learn why this free college-data archive pairs Common Data Set reports with federal IPEDS and College Scorecard records, with source links and no account.",
+    "About Quadfile: a free, open-source archive of college Common Data Set reports alongside federal IPEDS and College Scorecard data, with original source links and no account.",
   alternates: { canonical: "/about" },
-  openGraph: { url: "/about" },
+  openGraph: {
+    title: "About Quadfile: Free, Open-Source Common Data Set Archive",
+    description:
+      "About Quadfile: a free, open-source archive of college Common Data Set reports alongside federal IPEDS and College Scorecard data, with original source links and no account.",
+    url: "/about",
+  },
+};
+
+const aboutJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "AboutPage",
+  name: `About ${SITE_NAME}`,
+  url: `${SITE_ORIGIN}/about`,
+  mainEntity: {
+    "@type": "Organization",
+    name: SITE_NAME,
+    url: SITE_ORIGIN,
+    email: "contact@bolewood.com",
+    sameAs: [REPO_URL],
+    parentOrganization: {
+      "@type": "Organization",
+      name: "Bolewood Group, LLC",
+      url: "https://bolewood.com",
+    },
+    founder: {
+      "@type": "Person",
+      name: "Anthony Showalter",
+      jobTitle: "Founder",
+      image: `${SITE_ORIGIN}/about/anthony-showalter.jpg`,
+      homeLocation: {
+        "@type": "Place",
+        name: "Tulsa, Oklahoma",
+      },
+      sameAs: [
+        "https://www.linkedin.com/in/santhonys/",
+        "https://github.com/santhonys",
+        "https://bolewood.com",
+      ],
+    },
+  },
 };
 
 export default function AboutPage() {
   return (
     <div className="mx-auto max-w-2xl px-4 py-12" style={{ color: "var(--ink-2)" }}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(aboutJsonLd).replace(/</g, "\\u003c"),
+        }}
+      />
+
       <h1
         className="serif"
         style={{
@@ -94,6 +142,11 @@ export default function AboutPage() {
         </p>
 
         <h2>The three data sources</h2>
+        <p>
+          Today the archive holds more than 6,200 original school reports across
+          750+ colleges, alongside federal records for over 6,000 U.S.
+          institutions, updated daily:
+        </p>
         <ul>
           <li>
             <strong>
@@ -140,6 +193,13 @@ export default function AboutPage() {
             <strong>Look up a college</strong> to read its available reports
             alongside federal data, and open the original PDF or spreadsheet the
             school posted.
+          </li>
+          <li>
+            <strong>
+              <Link href="/early-index">Read the {SITE_NAME} Early Index</Link>
+            </strong>{" "}
+            to see how early decision admission odds and class shares have
+            shifted across selective colleges since 2019.
           </li>
           <li>
             <strong>
@@ -218,9 +278,9 @@ export default function AboutPage() {
               education tools with teachers, school leaders, and families.
             </p>
             <p>
-              I co-founded Pear Deck and worked at Haiku Learning and
-              GoGuardian. Today I run Bolewood Group in Tulsa, Oklahoma, which
-              supports {SITE_NAME}.
+              I co-founded Pear Deck (acquired by GoGuardian) and worked at
+              Haiku Learning. Today I run Bolewood Group in Tulsa, Oklahoma,
+              which supports {SITE_NAME}.
             </p>
             <p className="cd-founder-card__links">
               <a
@@ -269,14 +329,26 @@ export default function AboutPage() {
           </>
         ) : null}
 
-        <h2>Get in touch</h2>
+        <h2>Get in touch and corrections</h2>
         <p>
-          Questions about the data, a correction, or a story?{" "}
+          Questions about the data, a story, or a partnership?{" "}
           <Link href="/feedback">Send feedback</Link>{" "}
           or email{" "}
           <a href="mailto:contact@bolewood.com">contact@bolewood.com</a>. High
           school counselors and education reporters are always welcome to reach
           out.
+        </p>
+        <p>
+          <strong>Found an error?</strong> Report it through the{" "}
+          <Link href="/feedback">feedback form</Link>, email{" "}
+          <a href="mailto:contact@bolewood.com">contact@bolewood.com</a>, or
+          open an issue on{" "}
+          <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
+            GitHub
+          </a>
+          . We check every report against the school's original file, correct
+          confirmed mistakes in the public archive, and record fixes in the
+          public git history.
         </p>
 
         <h2>Code and data</h2>

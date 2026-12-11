@@ -2,6 +2,8 @@
 
 Read-aloud prose source for `web/src/app/about/page.tsx` (per `web/VOICE.md`).
 
+**`<title>`:** About Quadfile: Free, Open-Source Common Data Set Archive
+
 ---
 
 ## Hero
@@ -28,6 +30,8 @@ That is why I built Quadfile. It brings colleges' published reports together wit
 
 ## The three data sources
 
+Today the archive holds more than 6,200 original school reports across 750+ colleges, alongside federal records for over 6,000 U.S. institutions, updated daily:
+
 - **Common Data Set**: the annual report colleges publish on admissions, enrollment, cost, and financial aid.
 - **College Scorecard**: federal figures on net price, student debt, and post-college earnings.
 - **IPEDS**: annual federal data on U.S. colleges that accept federal student aid.
@@ -40,6 +44,7 @@ These are figures as the schools and federal agencies published them. Open the s
 
 - **Browse schools** by majors, costs, outcomes, and campus life, save a shortlist in this browser, export a spreadsheet, or copy a source-cited prompt for your own AI assistant.
 - **Look up a college** to read its available reports alongside federal data, and open the original PDF or spreadsheet the school posted.
+- **Read the Quadfile Early Index** to see how early decision admission odds and class shares have shifted across selective colleges since 2019.
 - **Explore academic fit** privately in your browser, without creating an account or saving a student profile on our servers.
 - **Use the public API** for research, reporting, or your own tools.
 
@@ -61,17 +66,19 @@ A campus quad can be a magical place, and the name brings together that college 
 
 I'm also the parent of a 15-year-old, and we're just starting the college search ourselves. I've spent nearly three decades building education tools with teachers, school leaders, and families.
 
-I co-founded Pear Deck and worked at Haiku Learning and GoGuardian. Today I run Bolewood Group in Tulsa, Oklahoma, which supports Quadfile.
+I co-founded Pear Deck (acquired by GoGuardian) and worked at Haiku Learning. Today I run Bolewood Group in Tulsa, Oklahoma, which supports Quadfile.
 
 Links: LinkedIn · GitHub · Bolewood Group
 
 ---
 
-## Get in touch
+## Get in touch and corrections
 
 *(Structured `PRESS_AND_PARTNERS` section renders automatically above this heading once entries are added.)*
 
-Questions about the data, a correction, or a story? Send feedback or email contact@bolewood.com. High school counselors and education reporters are always welcome to reach out.
+Questions about the data, a story, or a partnership? Send feedback or email contact@bolewood.com. High school counselors and education reporters are always welcome to reach out.
+
+**Found an error?** Report it through the feedback form, email contact@bolewood.com, or open an issue on GitHub. We check every report against the school's original file, correct confirmed mistakes in the public archive, and record fixes in the public git history.
 
 ---
 
@@ -85,4 +92,4 @@ Quadfile was called collegedata.fyi until November 2026. The archive and API are
 
 ## Related-business disclosure (`OfRecordIrCallout`)
 
-For institutional research offices: Bolewood Group, LLC also builds OfRecord, a separate tool for checking Common Data Set workbooks and publishing accessible web and PDF editions (free workbook check; paid publishing). It is kept separate from Quadfile’s public archive.
+For institutional research offices: Bolewood Group, LLC also builds OfRecord, a separate tool for checking Common Data Set workbooks and publishing accessible web and PDF editions (free workbook check; paid publishing). It is kept separate from Quadfile’s public archive. Whether a school uses OfRecord has no effect on how Quadfile archives or displays its data.

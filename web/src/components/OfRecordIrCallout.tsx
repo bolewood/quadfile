@@ -26,7 +26,7 @@ export function OfRecordIrCallout({
         analyticsProperties={schoolId ? { surface, school_id: schoolId } : { surface }}
       >
         OfRecord
-      </TrackedLink>{", a separate tool for checking Common Data Set workbooks and publishing accessible web and PDF editions (free workbook check; paid publishing). It is kept separate from Quadfile’s public archive."}
+      </TrackedLink>{", a separate tool for checking Common Data Set workbooks and publishing accessible web and PDF editions (free workbook check; paid publishing). It is kept separate from Quadfile’s public archive. Whether a school uses OfRecord has no effect on how Quadfile archives or displays its data."}
     </p>
   );
 }
