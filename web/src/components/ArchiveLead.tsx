@@ -25,6 +25,8 @@ export type ArchiveLeadInsight = {
   sourceSummary?: string | null;
   /** #634: the school's acceptance-rate page, linked from the paragraph's first "acceptance rate". */
   acceptanceRateHref?: string | null;
+  /** PRD 041 Amendment A: "Keep in mind" notes, already chosen and worded. */
+  cautions?: { id: string; paragraphs: string[] }[];
 };
 
 /** #634: the one-line generation disclosure that follows the source summary. */
@@ -86,6 +88,7 @@ export function ArchiveLead({
   const paragraph = insight?.paragraph?.trim() || null;
   const sourceLine = paragraph ? insightSourceLine(insight?.sourceSummary) : null;
   if (!lead && !paragraph) return null;
+  const cautions = paragraph ? (insight?.cautions ?? []) : [];
   const utility = lead?.utility ?? [];
   return (
     <div className="cd-archive-lead">
@@ -101,6 +104,20 @@ export function ArchiveLead({
         <p className="cd-archive-lead__meta" data-testid="school-insight-sources">
           {sourceLine}
         </p>
+      )}
+      {cautions.length > 0 && (
+        <div className="cd-cautions" data-testid="school-cautions">
+          <h2 className="cd-archive-lead__heading">Keep in mind</h2>
+          <ul>
+            {cautions.map((caution) => (
+              <li key={caution.id} data-caution={caution.id}>
+                {caution.paragraphs.map((text) => (
+                  <p key={text}>{text}</p>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {lead?.paragraphs.map((parts, i) => (
         <p key={i}>
