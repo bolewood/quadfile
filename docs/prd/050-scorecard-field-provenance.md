@@ -280,7 +280,9 @@ rows fails rather than passing on too little evidence.
 
    **Run on the June 2026 release** (downloaded as `College_Scorecard_Raw_Data_06102026.zip`; the
    folder inside is dated `06032026`, so a date check must read the download name, not the folder.
-   Its Most-Recent CSV is byte-identical to the file production was loaded from), all 45 loader
+   Production was loaded from the March 23, 2026 release. Its values equal this file on every row
+   both have, apart from 81 school names; the June file drops 140 of March's 6,322 schools and
+   adds 91), all 45 loader
    columns against the merged file the June map names:
 
    | Columns | Numeric exact | Numeric roll-up | `PS` (exact / roll-up) | Unexplained |
