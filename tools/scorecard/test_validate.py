@@ -28,7 +28,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.scorecard import refresh_summary as loader  # noqa: E402
 from tools.scorecard import validate  # noqa: E402
 from tools.scorecard.columns import COLUMNS  # noqa: E402
-from tools.scorecard.dictionary import read_dictionary  # noqa: E402
 from tools.scorecard.scorecard_fixtures import (  # noqa: E402
     CSV_NAME, FIXTURES, cohort_map, june_rows, write_csv, write_dictionary)
 
@@ -158,6 +157,8 @@ class Check2Tests(LoaderCase):
         out = self.assert_fails("check 2: NPT4_PUB: values changed", rows=rows,
                                 extra=["--previous-release", str(previous)], **self.November)
         self.assertIn("check 2: MD_EARN_WNE_P10: values changed", out)
+        self.assertIn("check 4: NPT4_PUB: ", out)
+        self.assertIn("check 4: MD_EARN_WNE_P10: ", out)
 
     def test_restated_period_override(self):
         previous = self.previous_dir()
@@ -210,16 +211,10 @@ class Check3And4Tests(LoaderCase):
 
     def test_wrong_merged_file(self):
         cohorts = cohort_map()
-        columns = tuple(c for c in COLUMNS if c.name == "avg_net_price")
-        for v in columns[0].variables:
+        for v in ("NPT4_PUB", "NPT4_PRIV"):
             cohorts[v] = (cohorts[v][0], "2022_23")
-        periods, failures = validate.check1(
-            read_dictionary(write_dictionary(self.tmp / "d.xlsx", cohorts)), columns)
-        self.assertEqual(failures, [])
-        rows = {r["UNITID"]: r for r in june_rows()}
-        _, failures = validate.check4(rows, periods, FIXTURES, min_rows=5)
-        self.assertRegex("\n".join(failures), "check 4: NPT4_PUB: .*unexplained by MERGED2022_23")
-        self.assertRegex("\n".join(failures), "check 4: NPT4_PRIV: .*unexplained by MERGED2022_23")
+        out = self.assert_fails("check 4: NPT4_PUB: .*unexplained by MERGED2022_23", cohorts=cohorts)
+        self.assertRegex(out, "check 4: NPT4_PRIV: .*unexplained by MERGED2022_23")
 
     def test_thousand_dollars_on_a_small_group(self):
         rows = june_rows()

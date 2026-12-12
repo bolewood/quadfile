@@ -96,6 +96,8 @@ python tools/scorecard/refresh_summary.py \
   --data-year 2022-23 --dry-run
 # Then run the same command with --apply instead of --dry-run.
 # Omit --previous-release only for the first load through this loader.
+# The directory must hold the exact CSV file (.zip) and dictionary that were
+# loaded: --apply compares their hashes with the current release.
 
 # 4. Refresh the institution directory from the exact same CSV and vintage.
 # Parse locally first, then audit the production delta without writing.
