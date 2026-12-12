@@ -53,3 +53,15 @@ describe("latest valid report: the school page agrees with the SQL definition", 
     expect(newestCdsYear(docs.map((d) => d.canonical_year))).toBe(want.year);
   });
 });
+
+describe("latestValidReport on unfiltered rows", () => {
+  const row = (canonical_year: string, data_quality_flag: string | null) => ({
+    canonical_year,
+    data_quality_flag,
+    sub_institutional: null,
+  });
+
+  it.each(["blank_template", "wrong_file"])("never picks a %s document", (flag) => {
+    expect(latestValidReport([row("2025-26", flag), row("2024-25", null)])?.canonical_year).toBe("2024-25");
+  });
+});
