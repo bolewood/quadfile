@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from browser_backend import project_browser_data as projection  # noqa: E402
-from tools.ops.reproject_changed_sources import candidates, drops, run, write_school_lists  # noqa: E402
+from tools.ops.reproject_changed_sources import candidates, drops, run, split_held, write_school_list  # noqa: E402
 
 
 def _fetch(table, params):
@@ -30,6 +30,10 @@ class ReprojectTests(unittest.TestCase):
     def test_only_multi_file_documents_with_a_stored_projection(self):
         self.assertEqual([(d["id"], d["fields"], d["browser_row"]) for d in candidates(_fetch)],
                          [("browser", 0, True), ("fields", 1, False)])
+
+    def test_a_school_with_hand_held_trend_rows_is_left_for_the_owner(self):
+        found = [{"id": "a", "school_id": "free"}, {"id": "b", "school_id": "held"}]
+        self.assertEqual(split_held(found, {"held"}), (found[:1], found[1:]))
 
     def test_a_lost_browse_row_or_a_fifth_of_the_fields_is_a_drop(self):
         stored = {"fields": 100, "browser_row": True}
@@ -64,9 +68,8 @@ class ReprojectTests(unittest.TestCase):
             self.assertEqual(run(found, project, state, out=lambda _: None), 1)
             self.assertEqual(seen, ["one", "two", "three"])  # "one" is not repeated
             self.assertEqual((state / "held.tsv").read_text(), "s-two\ttwo\n")
-            write_school_lists(state, {"s-three"})
+            write_school_list(state)
             self.assertEqual((state / "schools.txt").read_text(), "s-one\ns-three\n")
-            self.assertEqual((state / "trend-schools.txt").read_text(), "s-one\n")
 
 
 if __name__ == "__main__":

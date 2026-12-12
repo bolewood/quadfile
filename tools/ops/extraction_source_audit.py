@@ -232,7 +232,9 @@ def audit(fetch: Fetch, now: Optional[datetime] = None, aged_days: int = 14) -> 
         elif made_by:
             # Also when the newest one could have made it: after A -> B -> A the row may still be B's,
             # while an older extraction of A keeps the document itself matching.
-            read_hashes(made_by)
+            read_hashes(made_by[:1])  # usually already read and matching
+            if not matches(made_by[0]):
+                read_hashes(made_by[1:])
             if not any(matches(c) for c in made_by):
                 stale.append(stored(document_id, "browser_row"))
     stale += [stored(i, "trend_years")

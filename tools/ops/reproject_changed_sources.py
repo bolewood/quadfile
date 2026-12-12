@@ -15,9 +15,11 @@ Finished documents go to ``<state-dir>/done.tsv`` and are skipped on the next
 run, so a stopped run is resumed by running it again. A document that would
 lose its Browse row or more than a fifth of its fields is not written; it is
 listed in ``held.tsv`` for a person (``--allow-drops`` with ``--only`` writes
-it). ``schools.txt`` and ``trend-schools.txt`` list what to revalidate and
-whose trend rows to rebuild; the latter leaves out schools with trend rows the
-owner holds by hand, which a rebuild would overwrite.
+it). ``schools.txt`` lists the schools to rebuild trends for and revalidate.
+
+Documents of a school with trend rows the owner holds by hand are skipped and
+listed in ``owner.tsv``: writing their projection makes the daily workflow
+rebuild that school's trends, which would overwrite the hold.
 
 Exit 0 finished, 1 finished with held documents, 2 stopped.
 """
@@ -68,6 +70,12 @@ def drops(stored: dict[str, Any], fields: int, browser_row: bool) -> bool:
     return (stored["browser_row"] and not browser_row) or fields < stored["fields"] * KEEP_SHARE
 
 
+def split_held(found: list[dict[str, Any]], held_by_hand: set[str]) -> tuple[list, list]:
+    """(to write, left for the owner)."""
+    return ([d for d in found if d["school_id"] not in held_by_hand],
+            [d for d in found if d["school_id"] in held_by_hand])
+
+
 def _read_ids(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
@@ -107,10 +115,9 @@ def run(
     return 1 if held else 0
 
 
-def write_school_lists(state_dir: Path, held_by_hand: set[str]) -> None:
+def write_school_list(state_dir: Path) -> None:
     schools = sorted(set(_read_ids(state_dir / "done.tsv").values()))
     (state_dir / "schools.txt").write_text("".join(f"{s}\n" for s in schools))
-    (state_dir / "trend-schools.txt").write_text("".join(f"{s}\n" for s in schools if s not in held_by_hand))
 
 
 def main() -> int:
@@ -141,6 +148,13 @@ def main() -> int:
              if d["id"] not in args.exclude and (not args.only or d["id"] in args.only)]
     print(f"{len(found)} documents: {sum(d['browser_row'] for d in found)} with a Browse row, "
           f"{sum(d['fields'] > 0 for d in found)} with cds_fields")
+    held_by_hand = {r["school_id"] for r in offset_pages(fetch, "school_trend_years", {
+        "select": "school_id", "gate_reason": "like.held_source_check*",
+        "order": "school_id,metric_key,source,year_start"})}
+    found, for_owner = split_held(found, held_by_hand)
+    args.state_dir.mkdir(parents=True, exist_ok=True)
+    (args.state_dir / "owner.tsv").write_text("".join(f"{d['school_id']}\t{d['id']}\n" for d in for_owner))
+    print(f"{len(for_owner)} left for the owner (hand-held trend rows), {len(found)} to write")
     if not args.apply:
         return 0
 
@@ -157,10 +171,7 @@ def main() -> int:
         return projection.project_document(client, docs[0], definitions, True, hold=hold)
 
     code = run(found, project, args.state_dir, args.allow_drops, lambda: floor.wait() == "ok", args.delay)
-    held_by_hand = {r["school_id"] for r in offset_pages(fetch, "school_trend_years", {
-        "select": "school_id", "gate_reason": "like.held_source_check*",
-        "order": "school_id,metric_key,source,year_start"})}
-    write_school_lists(args.state_dir, held_by_hand)
+    write_school_list(args.state_dir)
     return code
 
 
