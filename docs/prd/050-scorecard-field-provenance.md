@@ -1,0 +1,307 @@
+# PRD 050: Scorecard field provenance and release validation
+
+**Status:** Draft (2026-12-12). Design only. Implementation lands in separate PRs; the November
+2026 Scorecard refresh is a separate step after this design ships (owner decision, 2026-12-12).
+**Author:** Anthony Showalter (drafted with Claude)
+**Related:** [PRD 041](041-school-page-trends-and-insights.md) (summary paragraphs, trend rows),
+[PRD 044](044-three-prices-not-one-average.md) rev 2.1 (net-price population; interim no-year rule),
+`tools/scorecard/refresh_summary.py`, `tools/scorecard/load_directory.py`, tracking issue #698
+
+---
+
+## Summary
+
+Every College Scorecard value Quadfile serves is labeled with one string, `scorecard_data_year`,
+typed by hand at load time (`refresh_summary.py --data-year 2022-23`) and stamped on all 6,322
+rows of `scorecard_summary`. A Scorecard "Most-Recent" file mixes fields from many periods, so one
+label is wrong for most of them. In production today it is wrong for every field checked.
+
+This PRD gives each Scorecard field its own provenance (source, release, measurement period,
+cohort, population, dollar basis), read from the federal data dictionary that ships with the
+release. It also makes the loader refuse a release whose periods it cannot establish, rather than
+carrying the previous release's labels forward.
+
+## Problem, with evidence
+
+**What production serves.** Comparing production `scorecard_summary` with the Scorecard
+`Most-Recent-Cohorts-Institution_06102026` file on every row both have, with zero differences:
+
+| Field | Rows equal / differ |
+|---|---|
+| `avg_net_price` (`NPT4_PUB`/`_PRIV`) | 5,035 / 0 |
+| `earnings_10yr_median` (`MD_EARN_WNE_P10`) | 5,078 / 0 |
+| `graduation_rate_6yr` (`C150_4`) | 2,263 / 0 |
+| `median_debt_completers` (`GRAD_DEBT_MDN`) | 4,729 / 0 |
+| `retention_rate_ft` (`RET_FT4`) | 2,058 / 0 |
+
+Against the November 2026 file (`_11022026`) the same comparison differs on 4,930 of 4,936 net
+prices and 5,035 of 5,035 earnings, so production has not taken the November release.
+
+**What those values measure.** The release's data dictionary (`CollegeScorecardDataDictionary.xlsx`,
+sheet `Most_Recent_Inst_Cohort_Map`) was archived on 2026-05-05 and 2026-08-30; both copies give
+identical mappings for all 29 variables checked. For the fields above:
+
+| Field | Federal cohort map (verbatim) | Label shown today |
+|---|---|---|
+| Net price, average and 5 brackets | AcadYr 2023-24, reported in IPEDS DCY2024-25 | 2022-23 |
+| Median earnings 10 years after entry | Treasury AY2009-10, AY2010-11 pooled cohort measured in CY2020, CY2021, inflation adjusted to 2022 dollars | "2022-23", and "in 2022-23 dollars" |
+| Graduation rate (150%) | Fall 2018 or AcadYr 2018-19 cohort, reported in IPEDS DCY2024-25 | 2022-23 |
+| Median debt, completers | NSLDS FY2020, FY2021 pooled cohorts | 2022-23 |
+| Retention, full-time | Fall 2023 bachelor's-seeking cohort, reported in IPEDS DCY2024-25 | 2022-23 |
+| 90th-percentile cumulative debt | NSLDS FY2016, FY2017 pooled cohorts | 2022-23 |
+
+Net price is the only one confirmed two ways: by the map, and by matching the served values to the
+`Merged2024_25` file (`Institution_Cohort_Map`: `NPT4_*` = "AcadYr 2023-24").
+
+**Population and dollars, from the federal documentation** (*Technical Documentation: College
+Scorecard Institution-Level Data*, June 2024): net price covers full-time, first-time Title IV
+recipients, in-state only at public colleges (p. 14, footnote 15; see PRD 044 rev 2.1). Earnings in
+a data file are "inflation adjusted to XXXX+2 dollars" (earnings section). Income brackets are
+nominal (p. 14, footnote 16).
+
+**Already wrong today, independent of the redesign:**
+
+- `components/OutcomesSection.tsx:175`, "Ten years after enrollment, in {year} dollars" (fixed in
+  the net price captions PR by dropping the year).
+- `lib/school-insights.ts:155` (`TRENDS_NOTE`, sent through the API and MCP): "Dollars are nominal",
+  but Scorecard earnings are inflation-adjusted.
+- `lib/public-data.ts:1107-1111`, where `scorecardYear()` sends `data_year: 2022` (an integer) on
+  every Scorecard fact to agents.
+- `content/policy.v1.json:655-671` via `lib/discovery/reasons.ts`: "/discover" reasons print
+  earnings, debt and graduation "in 2022-23".
+- `lib/browse-schools.ts:356`, which attaches `scorecard_data_year` even when retention or Pell fell
+  back to IPEDS.
+- `lib/comparison-insights.ts:390-394`, which labels retention "§B22" although the browser-row value
+  comes from Scorecard `retention_rate_ft`.
+- `tools/insights/writer.ts:266-274`, which uses one release label for both net price and earnings:
+  "College Scorecard's {release} release shows ...".
+
+**Reach into published summaries.** As of 2026-12-12, 258 summary paragraphs are public. 257 of
+their fact sheets include a Scorecard fact labeled "2022–23", 237 rank a Scorecard signal, and 49
+public paragraphs contain the phrase "College Scorecard's 2022–23 release". The fact's year is part
+of `inputHash` (`tools/insights/fact_sheet.ts:559-574`), and `school_insights` keeps one row per
+school.
+
+## Goals and non-goals
+
+**Goals**
+
+1. Every served Scorecard value can answer six questions, in data, not prose:
+
+   | Attribute | Example (net price, June 2026 release) |
+   |---|---|
+   | Source | U.S. Department of Education, College Scorecard |
+   | Release | Most-Recent-Cohorts-Institution, published 2026-06-10 |
+   | Measurement period | Academic year 2023–24 |
+   | Cohort | First-time, full-time undergraduates |
+   | Population | Title IV federal-aid recipients; in-state tuition payers at public colleges |
+   | Dollar basis | Nominal dollars |
+
+2. Every displayed period comes from stored metadata. No surface prints `scorecard_data_year`.
+3. A release cannot load unless the loader has established each loaded field's period from that
+   release's own dictionary. A missing or unverified mapping fails the load, or is stored as an
+   explicit `unverified` state that surfaces show as "period not verified" and never as a year.
+4. Families see one plain label per number ("2023–24 school year", "graduates who entered in
+   2009–11, earnings in 2020–21, in 2022 dollars"). The full record sits behind the source link and
+   in the API.
+
+**Non-goals**
+
+- Loading the November 2026 release (next step, after this ships).
+- IPEDS, FSA and CDS provenance. They have their own period columns; the same pattern can follow
+  later.
+- Redesigning the pages that show these numbers.
+
+## Design
+
+### Data model
+
+```sql
+-- One row per Scorecard release Quadfile has loaded.
+create table public.scorecard_releases (
+  release_id          text primary key,          -- '2026-06-10' (the file's date stamp)
+  csv_file            text not null,             -- 'Most-Recent-Cohorts-Institution_06102026.zip'
+  csv_sha256          text not null,
+  dictionary_sha256   text not null,
+  dictionary_changelog_latest date,              -- newest dated ChangeLog entry in the dictionary
+  dictionary_archive  text not null,             -- storage path of the archived dictionary
+  loaded_at           timestamptz not null default now(),
+  is_current          boolean not null default false
+);
+create unique index on public.scorecard_releases (is_current) where is_current;
+
+-- One row per (release, Quadfile column). About 45 rows per release.
+create table public.scorecard_field_provenance (
+  release_id          text not null references public.scorecard_releases,
+  column_name         text not null,             -- 'avg_net_price'
+  source_variables    text[] not null,           -- {NPT4_PUB,NPT4_PRIV}
+  merged_file         text,                      -- '2024_25' (cohort map column 3)
+  cohort_map_text     text not null,             -- verbatim dictionary text
+  period_kind         text not null check (period_kind in
+                        ('academic_year','fall_cohort','fiscal_year_cohort','entry_cohort_measured','fiscal_year','unverified')),
+  period_label        text not null,             -- '2023–24 school year' ('' when unverified)
+  cohort_label        text,                      -- 'first-time, full-time undergraduates'
+  population_label    text,                      -- 'Title IV federal-aid recipients; in-state only at public colleges'
+  dollar_basis        text check (dollar_basis in ('nominal','real','not_dollars')),
+  dollar_year         int,                       -- 2022 for real dollars
+  verified_by         text not null check (verified_by in ('dictionary','dictionary+values','unverified')),
+  primary key (release_id, column_name)
+);
+
+alter table public.scorecard_summary add column release_id text references public.scorecard_releases;
+```
+
+`scorecard_data_year` stays during migration for compatibility, then is dropped. A view
+`scorecard_field_provenance_current` joins the current release for readers.
+
+### Parsing the dictionary
+
+The loader maps each Quadfile column to its source variables (it already has this map,
+`refresh_summary.py:47-99`) and reads `Most_Recent_Inst_Cohort_Map` for them. A small table of
+parsers turns the verbatim text into `period_kind` and `period_label`:
+
+| Pattern in cohort map | period_kind | Label |
+|---|---|---|
+| `AcadYr 2023-24, reported in IPEDS DCY2024-25` | academic_year | 2023–24 school year |
+| `Fall 2018 or AcadYr 2018-19 cohort ...` | fall_cohort | students who started in fall 2018 |
+| `Fall 2023 bachelor's-seeking cohort ...` | fall_cohort | students who started in fall 2023 |
+| `NSLDS FY2020, FY2021 pooled cohorts` | fiscal_year_cohort | borrowers who left school in FY2020–21 |
+| `Treasury AY2009-10, AY2010-11 pooled cohort measured in CY2020, CY2021, inflation adjusted to 2022 dollars` | entry_cohort_measured | students who entered in 2009–11, earnings in 2020–21 (2022 dollars) |
+| `FY2024, reported in IPEDS DCY2024-25` | fiscal_year | fiscal year 2024 |
+| anything else, or `NA` with non-null values | **load fails** | |
+
+Unknown text fails the load with the variable and the text, so a new federal phrasing gets a parser
+and a test before it reaches a page.
+
+### Release validation: no silent inheritance
+
+`refresh_summary.py --apply` requires `--release-date`, `--csv` and `--dictionary`. It refuses to
+write unless all of these hold:
+
+1. **Every loaded column has a parsed mapping** from this dictionary. Provenance rows are keyed by
+   `release_id`. There is no code path that copies or falls back to an earlier release's rows. A
+   reader that finds no provenance row for `scorecard_summary.release_id` shows "period not
+   verified", never the previous label.
+2. **The dictionary belongs to this release.** Its newest dated ChangeLog entry is on or before the
+   CSV's date stamp, and no older than the dictionary recorded for the previous loaded release
+   (2026-11-02 file: newest entry "October 15, 2026"). The SHA-256 of both files is stored, and the
+   dictionary is archived to storage, because federal dictionaries are replaced in place.
+3. **Population check:** for every school with all five brackets and counts, `NPT4_*` equals
+   `Σ NPT4i·NUM4i / Σ NUM4i` within $1 for at least 99% of schools. Run on the June 2026 file, this
+   reproduces Bowdoin ($14,398.18), Purdue ($14,600.13) and Rice ($13,370.10). If a future release
+   redefines the average, the load stops.
+4. **Optional period check (`--merged-zip`):** given the raw-data archive, for each column the
+   Most-Recent value must equal the value in the `MERGED{merged_file}_PP.csv` the map names, for at
+   least 99% of rows. Passing sets `verified_by = 'dictionary+values'`.
+
+**Failing example (test fixture):** load the November CSV (`_11022026`) with the May 2026
+dictionary. Check 2 fails, because the dictionary's newest entry predates the previous release's,
+and with `--merged-zip`, check 4 fails on net price: May's map points `NPT4_*` at `2024_25`, but the
+November values match `2025_26`. A second fixture drops `MD_EARN_WNE_P10` from the map, and the
+load must exit non-zero naming that variable.
+
+### Reading and display
+
+- **One formatter.** A shared module (`web/src/lib/scorecard-provenance.ts`) formats a provenance
+  row into the short label, the long label and the API object. No surface builds a Scorecard period
+  string by hand. A test fails CI if `scorecard_data_year` appears in a rendering path under
+  `web/src` outside the compatibility layer.
+- **API and MCP.** Every Scorecard fact gains
+  `provenance: { source, release, period, cohort, population, dollar_basis, verified_by }` in place
+  of `source.data_year`. `TRENDS_NOTE` and the OpenAPI, `llms.txt` and MCP manifest wording are
+  rewritten from the same module.
+- **Trend rows.** `school_trend_years` stores Scorecard level rows with the field's own
+  `period_label`, and `year_start` comes from the period. Today `trend-gates.ts:648-654` gives net
+  price and earnings one shared `release`, and `academicYearStart` silently drops any label that is
+  not `YYYY-YY`. Each metric gets its own period, and an unparseable period fails loudly.
+- **Unverified state.** Where `verified_by = 'unverified'` (only reachable through a reviewed
+  override), surfaces show the source with "period not verified" and no year.
+
+### Consumer audit
+
+A read-only sweep on 2026-12-12 found about 45 consumers. The full table is in the tracking issue;
+grouped here by the change each needs:
+
+| Group | Consumers (file:line) | Change |
+|---|---|---|
+| SQL views and matviews exposing the year | `cds_scorecard` (`20260420180000_scorecard_pell_remap.sql:30-76`), `school_merit_profile(_cache)` (`20261108200000_…:164-182`), `site_stats_cache` (`20260627133000_…:260-298`, sorts the text as "latest vintage") | Add `release_id`; expose provenance through the view; drop and recreate the matview; replace the vintage sort with `scorecard_releases.is_current` |
+| Denormalized browser rows | `school_browser_rows.scorecard_data_year` via `replace_browser_projection_for_document` (`20261113042100_…`), `tools/browser_backend/project_browser_data.py:2250-2262`, Edge `browser-search/browser_search.ts:32-36` | One shared year covers four fields from three periods: replace it with `scorecard_release_id` and per-field periods from the view |
+| School page | `ScorecardVintageNote.tsx:27`, `OutcomesSection.tsx:82, 175`, `NetPriceByIncome.tsx:66`, `SchoolFactRibbon.tsx:576`, `lib/metric-band.ts:470-869` | Per-field labels from the formatter |
+| Browse and compare | `SchoolBrowser.tsx:1509-1511, 1633`, `lib/comparison-insights.ts:216-260, 353-439`, `lib/compare/compact.ts:121-383` (`column.vintage` already supports per-column) | Per-field labels; the compare vintage note lists periods per column |
+| Public API and MCP | `lib/public-data.ts:945-951, 1107-1111`, `lib/school-insights.ts:155`, `app/openapi.json`, `lib/llms-txt.ts:42`, `lib/mcp/manifest.ts:70, 85`, `app/api/page.tsx:62, 1397, 1449` | `provenance` object; rewritten notes |
+| /discover evidence | `tools/discovery/build_evidence_bundle.py:28-39, 78` → `public/discovery/evidence-v1.json` (895 rows, all "2022-23"), `content/policy.v1.json:655-671` | Carry per-field period in the bundle; templates use it |
+| Trends and insights | `tools/trends/trend-builder.ts:322-348`, `web/src/lib/trend-gates.ts:378-409, 648-654`, `tools/insights/fact_sheet.ts:253-262, 301-313`, `writer.ts:266-274`, `checks.ts:378-384` | Per-metric periods; writer names each fact's own period; checks verify each |
+| Recipes and static data | `lib/pricing-power-recipe-data.ts`, `lib/alignment-gap-recipe-data.ts` (`scorecardYears: ["2022-23"]`), builders in `tools/ipeds/` and `tools/scorecard/` | Regenerate with per-field periods |
+| Directory | `institution_directory.scorecard_data_year` from `load_directory.py --data-year` | Same hand-typed pattern: point it at `scorecard_releases` |
+| /match discovery data | `tools/discovery_v2/build_discovery_dataset.py` (raw CSV, no period at all) | Out of scope here; record the release it was built from |
+
+### Summary paragraphs: migration without disappearance
+
+**How it fails if nothing changes.** Changing the Scorecard label in `school_trend_years` changes
+the input hash of 257 of the 258 public summaries. The daily job (`ops-page-refresh.yml`) reruns
+only schools with new CDS documents, so they would be rewritten over weeks. Each rewrite replaces
+the row in place (`school_insights` primary key `school_id`). In steady state a draft auto-publishes
+only when the judge passes it at high confidence with no flags; otherwise it is stored with
+`public_visible = false`, and the school's published paragraph disappears until someone reviews it.
+The November refresh would then change every Scorecard value and repeat the whole cycle.
+
+**Proposed sequence** (one regeneration, not two; each step separately verifiable):
+
+1. **Display and API layer first, on June data.** Ship the tables, loader validation (backfilled
+   for the June 2026 release from its archived dictionary, `verified_by = 'dictionary+values'` for
+   net price and `'dictionary'` for the rest), the formatter and every non-insight consumer. Leave
+   `school_trend_years` and the insight pipeline untouched, so no hash moves. Verify on the live
+   site.
+2. **Interim text patch for summaries.** The 49 public paragraphs with the exact phrase "College
+   Scorecard's 2022–23 release" get one reviewed mechanical edit: drop the wrong year
+   ("College Scorecard shows ..."), stored as `review_status = 'edited'` with the diff listed for
+   the owner. The 3 other public paragraphs that mention Scorecard are listed for hand review. No
+   regeneration, and nothing disappears.
+3. **Keep the old text while a new one waits.** Before any regeneration, change the write path so a
+   new draft that is not auto-published goes to a pending slot and the last approved paragraph
+   stays public until the new one is approved. This needs a second row or a
+   `school_insight_drafts` table; schema to be settled in the implementation PR.
+4. **November refresh plus trend-row provenance together.** Load November through the validated
+   loader, rebuild `school_trend_years` with per-metric periods, and regenerate the 257 affected
+   summaries in one run. Cost is bounded by `--max-usd`; the current daily cap is $1.50 for 120
+   calls, so this needs a one-time manual run of about 257 writer calls plus judges. The owner
+   reviews drafts in batches with `tools/insights/review.py` while the old text stays public
+   (step 3).
+5. **Then** extend the writer and checks so each Scorecard fact names its own period (net price
+   "2024–25 school year", earnings with cohort and dollar year), and add the in-state qualifier for
+   public colleges' net price that PRD 044 rev 2.1 calls for.
+
+## Acceptance criteria
+
+- Loader tests: the two failing fixtures above exit non-zero with a message naming the variable or
+  dictionary. The June 2026 backfill passes the population check at ≥99%.
+- `select count(*) from scorecard_summary where release_id is null` = 0, and every column the loader
+  writes has a provenance row for the current release.
+- `grep -rn scorecard_data_year web/src` matches only the compatibility layer and tests.
+- The school page for Purdue shows net price with "2023–24 school year" (June data) and earnings
+  with "students who entered in 2009–11, earnings in 2020–21 (2022 dollars)". The API
+  `/api/schools/purdue/facts` returns the same in `provenance`.
+- Summaries: after step 2, `count(*) where paragraph_text like '%2022–23 release%' and public_visible`
+  = 0, and the public count is still 258 (or higher). After step 4, no public paragraph has
+  disappeared because of the regeneration.
+
+## Owner decisions
+
+1. **Sequence.** (a) Display layer on June data, interim text patch, then November plus summary
+   regeneration together [recommended]; (b) load November first, then build provenance on November
+   data only (one less backfill, but a week or more of November values under the wrong label).
+2. **Interim patch for the 49 paragraphs.** (a) Mechanical edit that drops the wrong year, listed
+   for review [recommended]; (b) hide Scorecard sentences until regeneration; (c) leave them until
+   regeneration.
+3. **Storage for pending summaries.** (a) Separate `school_insight_drafts` table [recommended,
+   smallest change to the serving path]; (b) a version column on `school_insights`.
+
+## Risks
+
+- **Dictionary replaced in place.** Federal files are overwritten without version numbers. The loader
+  archives the dictionary and records hashes; the archived copies used here are Wayback Machine
+  `id_` captures from 2026-05-05 and 2026-08-30.
+- **New cohort-map phrasing.** Unknown text fails the load. That is a safe failure, but it can delay
+  a refresh until a parser is added.
+- **Plain labels lose detail.** "Students who entered in 2009–11" hides the pooled-cohort and
+  measurement-year detail. The API and source link carry the verbatim cohort text.
