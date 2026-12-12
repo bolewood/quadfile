@@ -981,6 +981,30 @@ function sourceForDefinition(
 const MERIT_PROFILE_NOTE =
   "This school's CDS Section H aid table is only partly reported; check the source file before relying on it.";
 
+/** Projected columns each browser fact is read or computed from. */
+const COLUMNS_BEHIND: Readonly<Record<string, readonly string[]>> = {
+  applied: ["applied"],
+  admitted: ["admitted"],
+  enrolled_first_year: ["enrolled_first_year"],
+  acceptance_rate: ["applied", "admitted"],
+  yield_rate: ["admitted", "enrolled_first_year"],
+};
+
+export const SOURCE_CORRECTED_NOTE =
+  "Checked against the school's file: based on the total the file prints.";
+export const SOURCE_HELD_NOTE =
+  "Withheld: the figure read from the school's file did not hold up when checked against it.";
+
+/** The note for a figure a check of the school's file corrected or withheld (#708), else null. */
+function sourceCheckNote(definition: FactDefinitionInput, value: unknown, context: PublicSchoolContext): string | null {
+  const [scope, key] = definition.path?.split(".") ?? [];
+  if (scope !== "browser" || !context.browserRow) return null;
+  const columns = COLUMNS_BEHIND[key ?? ""] ?? [];
+  const listed = (field: string) => columns.some((column) => (context.browserRow?.[field] as string[] | undefined)?.includes(column));
+  if (value == null) return listed("source_held") ? SOURCE_HELD_NOTE : null;
+  return listed("source_corrected") ? SOURCE_CORRECTED_NOTE : null;
+}
+
 /** Why a projected CDS count is withheld, or null when it passes every gate. */
 function gatedNote(definition: FactDefinitionInput, context: PublicSchoolContext): string | null {
   const [scope, key] = definition.path?.split(".") ?? [];
@@ -1004,7 +1028,9 @@ function qualityForDefinition(
 ): PublicFact["quality"] {
   const gated = gatedNote(definition, context);
   if (gated) return { flag: "low_confidence_extract", note: gated };
+  const checked = sourceCheckNote(definition, value, context);
   if (value == null) {
+    if (checked) return { flag: "not_available", note: checked };
     const note =
       definition.source_layer === "cds" || definition.source_layer === "derived"
         ? GENERIC_NOTES.cdsNotAvailable
@@ -1012,7 +1038,7 @@ function qualityForDefinition(
     return { flag: "not_available", note };
   }
   if (definition.source_layer === "derived") {
-    return { flag: "derived", note: definition.derivation_note ?? null };
+    return { flag: "derived", note: [checked, definition.derivation_note].filter(Boolean).join(" ") || null };
   }
   if (definition.source_layer === "cds") {
     const doc = docForDefinition(definition, context);
@@ -1021,7 +1047,7 @@ function qualityForDefinition(
       (context.meritRow?.merit_profile_quality === "limited" || context.meritRow?.merit_profile_quality === "missing");
     return {
       flag: doc?.data_quality_flag && doc.data_quality_flag !== "ok" ? "low_confidence_extract" : "reported",
-      note: [cellCaveat(definition), limitedMerit ? MERIT_PROFILE_NOTE : null].filter(Boolean).join(" ") || null,
+      note: [checked, cellCaveat(definition), limitedMerit ? MERIT_PROFILE_NOTE : null].filter(Boolean).join(" ") || null,
     };
   }
   return { flag: "reported", note: cellCaveat(definition) };

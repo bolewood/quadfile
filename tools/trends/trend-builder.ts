@@ -93,6 +93,9 @@ export function parseVerifications(text: string): Verification[] {
     if (v.verdict === "stored_wrong" && (!Number.isInteger(v.file_value) || v.file_value === v.stored_value)) {
       throw bad("stored_wrong needs a different file_value");
     }
+    if (v.verdict === "stored_wrong" && v.file_value_basis !== "printed_total" && v.file_value_basis !== "detail_sum") {
+      throw bad("stored_wrong needs file_value_basis: printed_total or detail_sum");
+    }
     return [v];
   });
 }

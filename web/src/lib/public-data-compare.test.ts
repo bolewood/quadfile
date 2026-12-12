@@ -13,20 +13,32 @@ const queryMocks = vi.hoisted(() => ({
   fetchFsaNonpaymentBySchoolId: vi.fn(),
 }));
 
-const tableRows = vi.hoisted(() => ({ byTable: new Map<string, Record<string, unknown> | null>() }));
+const tableRows = vi.hoisted(() => ({
+  byTable: new Map<string, Record<string, unknown> | null>(),
+  /** Answer a select naming the label columns as a database without them does. */
+  noLabelColumns: false,
+}));
 
 vi.mock("./queries", () => queryMocks);
 vi.mock("./supabase-friendly-api", () => ({
   friendlyApiSupabase: {
     from: (table: string) => {
       const query: Record<string, unknown> = {};
+      let selected = "";
       const self = () => query;
-      for (const method of ["select", "eq", "gte", "is", "order", "limit", "in", "abortSignal"]) {
+      query.select = (columns: string) => {
+        selected = columns;
+        return query;
+      };
+      for (const method of ["eq", "gte", "is", "order", "limit", "in", "abortSignal"]) {
         query[method] = self;
       }
       query.maybeSingle = async () => ({ data: tableRows.byTable.get(table) ?? null, error: null });
       // The compare batches await the builder itself and read an array.
       query.then = (resolve: (r: unknown) => unknown) => {
+        if (tableRows.noLabelColumns && selected.includes("source_corrected")) {
+          return Promise.resolve({ data: null, error: { code: "42703", message: "column does not exist" } }).then(resolve);
+        }
         const row = tableRows.byTable.get(table);
         return Promise.resolve({ data: row ? [row] : [], error: null }).then(resolve);
       };
@@ -40,7 +52,14 @@ vi.mock("./supabase", () => ({
 }));
 
 import { dataLicenseFields } from "./data-license";
-import { compareSchools, compareSchoolsCompact, getSchoolFacts, publicFieldDefinitions } from "./public-data";
+import {
+  compareSchools,
+  compareSchoolsCompact,
+  getSchoolFacts,
+  publicFieldDefinitions,
+  SOURCE_CORRECTED_NOTE,
+  SOURCE_HELD_NOTE,
+} from "./public-data";
 
 const scorecards = {
   "100001": { ipeds_id: "100001", avg_net_price: 11111, scorecard_data_year: 2023 },
@@ -98,6 +117,43 @@ describe("compareSchools scorecard batching", () => {
       expect(payload?.data_license.license).toBe("CC-BY-4.0");
       // Never a bare top-level license: these payloads also carry federal facts.
       expect(payload).not.toHaveProperty("license");
+    }
+  });
+});
+
+describe("source-check labels (#708)", () => {
+  const facts = async (row: Record<string, unknown>) => {
+    tableRows.byTable.clear();
+    tableRows.byTable.set("school_browser_rows", { school_id: "alpha", year_start: 2025, canonical_year: "2025-26", ...row });
+    queryMocks.fetchSchoolDocuments.mockResolvedValue([]);
+    queryMocks.fetchSchoolFederalFacts.mockResolvedValue([]);
+    queryMocks.fetchFsaNonpaymentBySchoolId.mockResolvedValue(null);
+    queryMocks.fetchInstitutionCoverage.mockResolvedValue({ school_id: "alpha", school_name: "Alpha College", ipeds_id: "100001" });
+    queryMocks.fetchScorecardByIpedsIds.mockResolvedValue(new Map());
+    const result = await getSchoolFacts("alpha", { fields: ["applied", "admitted", "acceptance_rate"], includeSummaries: false });
+    return Object.fromEntries((result?.facts ?? []).map((fact) => [fact.key, fact]));
+  };
+
+  it("labels a corrected count and the rate computed from it", async () => {
+    const shown = await facts({ applied: 9599, admitted: 9599, acceptance_rate: 1, source_corrected: ["applied"] });
+    expect(shown.applied.value).toBe(9599);
+    expect(shown.applied.quality.note).toContain(SOURCE_CORRECTED_NOTE);
+    expect(shown.acceptance_rate.quality.note).toContain(SOURCE_CORRECTED_NOTE);
+    expect(shown.admitted.quality.note ?? "").not.toContain(SOURCE_CORRECTED_NOTE);
+  });
+
+  it("still serves the values from a database without the label columns", async () => {
+    tableRows.noLabelColumns = true;
+    const shown = await facts({ applied: 9599, admitted: 9599, acceptance_rate: 1 });
+    tableRows.noLabelColumns = false;
+    expect(shown.applied.value).toBe(9599);
+  });
+
+  it("says why a held count is missing", async () => {
+    const shown = await facts({ applied: null, admitted: 1365, acceptance_rate: null, source_held: ["applied"] });
+    for (const key of ["applied", "acceptance_rate"]) {
+      expect(shown[key].value).toBeNull();
+      expect(shown[key].quality).toMatchObject({ flag: "not_available", note: SOURCE_HELD_NOTE });
     }
   });
 });

@@ -92,8 +92,14 @@ export const TREND_GATE_REASONS = {
    */
   c21WithC1: "c21_with_c1",
 
-  /** A person read the source file and found the stored figure wrong (tools/trends/verified_values.jsonl). */
+  /**
+   * A person found the stored figure wrong (tools/trends/verified_values.jsonl)
+   * and there is no printed total to show in its place, or the check no longer
+   * matches the file, extraction version or value.
+   */
   heldSourceCheck: "held_source_check",
+  /** The stored figure was wrong: this is the total the school's file prints. */
+  correctedFromSource: "corrected_from_source",
   /** A person read the source file and it prints the stored figure: shown even where IPEDS differs. */
   verifiedAgainstSource: "verified_against_source",
   /** More than 10% from IPEDS for the same fall and not yet checked against the file. */
@@ -174,6 +180,8 @@ export type Verification = {
   stored_value: number;
   /** As printed in the file. */
   file_value: number | null;
+  /** stored_wrong only. A sum of detail rows is not shown in place of the stored figure. */
+  file_value_basis?: "printed_total" | "detail_sum";
   verdict: (typeof VERDICTS)[number];
   date: string;
   issue: number;
@@ -642,15 +650,22 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
       else if (metric === "enrolled" && gate.enrolledMismatch) c1[metric] = suppress(R.ipedsMismatchUnverified);
     }
 
-    // Source checks override the gate, in both directions.
+    // Source checks override the gate, in both directions. A negative check
+    // that no longer matches holds the count: it is never corrected on stale
+    // evidence, nor released by the gate.
+    const version = extract ? `${extract.producer}-${extract.producerVersion}` : null;
+    const negativeStale = new Set<VerifiableMetric>();
     for (const check of input.verifications ?? []) {
       if (check.year_start !== yearStart || check.document_id !== documentId) continue;
       seen.add(check);
-      const version = extract ? `${extract.producer}-${extract.producerVersion}` : null;
       const shown = c1[check.metric];
-      const current = shown?.passed
-        ? [shown.value]
-        : gate.readings.map((reading) => positive(check.metric, reading?.[gated[check.metric]]));
+      const negative = check.verdict !== "file_matches_stored";
+      const current = [
+        ...(shown?.passed ? [shown.value] : []),
+        ...(negative || !shown?.passed
+          ? gate.readings.map((reading) => positive(check.metric, reading?.[gated[check.metric]]))
+          : []),
+      ];
       const why =
         input.sourceSha256?.get(documentId) !== check.source_sha256
           ? "source file changed"
@@ -659,14 +674,21 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
             : !current.includes(check.stored_value)
               ? `value changed to ${current.find((v) => v != null) ?? "none"}`
               : null;
-      if (why) stale.push({ ...check, why });
-      else {
-        applied.add(`${documentId}|${check.metric}`);
-        c1[check.metric] =
-          check.verdict === "file_matches_stored"
-            ? pass(check.stored_value, R.verifiedAgainstSource)
-            : suppress(R.heldSourceCheck);
+      if (why) {
+        stale.push({ ...check, why });
+        if (negative) negativeStale.add(check.metric);
+        continue;
       }
+      applied.add(`${documentId}|${check.metric}`);
+      c1[check.metric] =
+        check.verdict === "file_matches_stored"
+          ? pass(check.stored_value, R.verifiedAgainstSource)
+          : check.verdict === "stored_wrong" && check.file_value_basis === "printed_total" && check.file_value != null
+            ? pass(check.file_value, R.correctedFromSource)
+            : suppress(R.heldSourceCheck);
+    }
+    for (const metric of negativeStale) {
+      if (!applied.has(`${documentId}|${metric}`)) c1[metric] = suppress(R.heldSourceCheck);
     }
 
     // Rates follow their counts: shown only when both counts are.
@@ -675,7 +697,8 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
       const out = [top, bottom].filter((count) => !count.passed);
       if (out.length) return out.find((count) => count.reason === R.heldSourceCheck) ?? out[0];
       const [n, d] = [top.value as number, bottom.value as number];
-      const reason = [top, bottom].find((count) => count.reason === R.verifiedAgainstSource)?.reason ?? top.reason;
+      const checkedReason = [R.correctedFromSource, R.verifiedAgainstSource].find((r) => top.reason === r || bottom.reason === r);
+      const reason = checkedReason ?? top.reason;
       return n <= d && d > 0 ? pass(n / d, reason) : null;
     };
     for (const metric of VERIFIABLE_METRICS) if (c1[metric]) cds(metric, c1[metric]);

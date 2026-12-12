@@ -136,20 +136,40 @@ adds the extraction version the audit records lack.
 | `document_id`, `source_sha256` | The file that was read (`cds_documents`) |
 | `extraction_version` | `<producer>-<producer_version>` of the newest canonical artifact behind the value |
 | `stored_value`, `file_value` | What we held, and what the file prints |
-| `verdict` | `file_matches_stored`, `stored_wrong` or `wrong_document` |
+| `verdict` | `file_matches_stored`, `stored_wrong` or `wrong_document` (the figures are not this school's, such as a two-campus total on a campus page) |
+| `file_value_basis` | `stored_wrong` only: `printed_total` or `detail_sum` |
 | `date`, `issue` | When and where |
 
-A check applies only while the file, the extraction version and the value are
-all unchanged. `file_matches_stored` shows the value
-(`verified_against_source`) even where IPEDS differs; `stored_wrong` and
-`wrong_document` hold it (`held_source_check`) whatever IPEDS says. Rates
-follow their counts: `admit_rate` and `enrolled_share` show only when both
-counts do. A check that no longer applies is ignored, the normal gate decides,
-and the run report lists it under `stale_verifications`.
+A check matches only while the file, the extraction version and the stored
+value are all unchanged.
 
-**After a re-extraction**, read that list. A new extraction version releases a
-`stored_wrong` hold even if the value did not change; re-check the file and add
-a record for the new version.
+| Verdict | Matching | No longer matching |
+| --- | --- | --- |
+| `file_matches_stored` | shows the value (`verified_against_source`) even where IPEDS differs | ignored; the normal gate decides |
+| `stored_wrong`, `printed_total` | shows `file_value` (`corrected_from_source`) | holds (`held_source_check`) |
+| `stored_wrong`, `detail_sum` | holds: a sum of detail rows is not shown as the school's figure | holds |
+| `wrong_document` | holds | holds |
+
+Rates are recomputed from what the counts show, and only when both are shown.
+Every check that no longer matches is listed under `stale_verifications`.
+
+The same file drives the browser projection
+(`tools/browser_backend/source_checks.py`), so `school_browser_rows` and
+`cds_fields`, and with them Browse, Match and the API, show the printed total or
+null. The projection labels them in `source_corrected`, `source_held` and
+`source_check`. After adding a check for a 2024-25 or later document, re-project
+it:
+
+```bash
+python tools/browser_backend/project_browser_data.py --document-id <uuid> --apply
+```
+
+IPEDS-mismatch holds are trend-table only: the projection does not apply them.
+The year and acceptance-rate pages read the extract directly and apply neither.
+
+**After a re-extraction**, read `stale_verifications`. A new extraction version
+turns a correction into a hold until the file is re-checked and a record is
+added for the new version.
 
 ## Tests
 

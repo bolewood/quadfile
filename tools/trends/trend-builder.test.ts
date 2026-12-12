@@ -557,8 +557,85 @@ describe("same-fall IPEDS and hand holds (#708)", () => {
     expect(byMetric((fake.rpcs[0].body as { p_rows: Shown[] }).p_rows)).toEqual(all("suppressed", "held_source_check"));
   });
 
+  // The checked-in records for one school and fall, against a fake database
+  // whose extract reads what was stored.
+  async function fromRecords(
+    schoolId: string,
+    year: string,
+    { extract, projected, ipeds, version }: { extract?: number[]; projected?: (number | null)[]; ipeds?: number[]; version?: string } = {},
+  ) {
+    const records = loadVerifications().filter((v) => v.school_id === schoolId && v.year_start === Number(year.slice(0, 4)));
+    const stored = Object.fromEntries(records.map((v) => [v.metric, v.stored_value]));
+    const id = records[0].document_id;
+    const [producer, producerVersion] = records[0].extraction_version.split(/-(?=[^-]*$)/);
+    const [applied, admitted, enrolled] = extract ?? [stored.applicants, stored.admitted, stored.enrolled ?? 100];
+    const t = school(schoolId, {
+      cds_manifest: [manifestRow(schoolId, year, { document_id: id })],
+      cds_artifacts: [{ ...artifact(id, filing(applied, admitted, enrolled)), producer, producer_version: version ?? producerVersion }],
+      cds_documents: [{ id, source_sha256: records[0].source_sha256 }],
+    });
+    t.ipeds_facts = ipeds ? fall(Number(year.slice(0, 4)), ipeds[0], ipeds[1], ipeds[2]) : [];
+    if (projected) {
+      t.school_browser_rows = [
+        { document_id: id, school_id: schoolId, ipeds_id: "100001", canonical_year: year, sub_institutional: null,
+          applied: projected[0], admitted: projected[1], enrolled_first_year: projected[2], ed_applicants: null, ed_admitted: null },
+      ];
+    }
+    const fake = fakePostgrest(t);
+    const { build } = await buildSchool(fake.rest, await loadCrosswalk(fake.rest), schoolId, {});
+    const rows = build.rows.filter((r) => C1_KEYS.includes(r.metric_key));
+    return {
+      shown: byMetric(rows),
+      values: Object.fromEntries(rows.map((r) => [r.metric_key, r.value_numeric])),
+      stale: build.staleVerifications,
+    };
+  }
+
+  it.each([
+    ["before", [9371, 9371, 3554]],
+    ["after", [9599, 9599, 3586]],
+  ])("corrects Weber State 2025 to the printed totals, %s the projection is corrected", async (_when, projected) => {
+    const result = await fromRecords("weber-state-university", "2025-26", { extract: [9371, 9371, 3554], projected });
+    expect(result.values).toMatchObject({ applicants: 9599, admitted: 9599, enrolled: 3586, admit_rate: 1, enrolled_share: 3586 / 9599 });
+    expect(result.shown).toEqual(all("passed", "corrected_from_source"));
+    expect(result.stale).toEqual([]);
+  });
+
+  it("serves a printed total even where it differs from IPEDS (Saint Mary's 2024)", async () => {
+    const result = await fromRecords("saint-marys-college-of-california", "2024-25", { ipeds: [5175, 4478, 424] });
+    expect(result.values).toMatchObject({ applicants: 4310, admitted: 3816, admit_rate: 3816 / 4310 });
+    expect(result.shown.applicants).toEqual(passed("corrected_from_source"));
+    expect(result.shown.admitted).toEqual(passed("verified_against_source"));
+    expect(result.shown.admit_rate).toEqual(passed("corrected_from_source"));
+  });
+
+  it.each([
+    ["extraction version", { version: "9.9.9" }],
+    ["value", { extract: [9400, 9400, 3560] }],
+  ])("holds, and does not correct, once the %s has changed", async (_what, change) => {
+    const result = await fromRecords("weber-state-university", "2025-26", change);
+    expect(result.shown).toEqual(all("suppressed", "held_source_check"));
+    expect(result.stale).toHaveLength(3);
+  });
+
+  it("keeps a count held when the file only gives a sum of detail rows (Kentucky State 2024)", async () => {
+    const result = await fromRecords("kentucky-state-university", "2024-25", { extract: [1419, 1365, 355] });
+    expect(result.shown.applicants).toEqual(held("held_source_check"));
+    expect(result.shown.admitted).toEqual(held("held_source_check"));
+    expect(result.shown.admit_rate).toEqual(held("held_source_check"));
+    expect(result.values.applicants).toBeNull();
+  });
+
+  it("holds Fairleigh Dickinson's two-campus total whatever IPEDS says", async () => {
+    for (const campus of ["florham", "metropolitan"]) {
+      const result = await fromRecords(`fairleigh-dickinson-university-${campus}-campus`, "2024-25", { ipeds: [11478, 10665, 1188] });
+      expect(result.shown).toEqual(all("suppressed", "held_source_check"));
+    }
+  });
+
   it("the checked-in file parses, and a malformed line stops the build", () => {
     expect(loadVerifications().filter((v) => v.verdict === "stored_wrong")).toHaveLength(20);
+    expect(() => parseVerifications(JSON.stringify(check("applicants", 1, 2)))).toThrow(/file_value_basis/);
     expect(() => parseVerifications("- nope")).toThrow(/line 1: not JSON/);
     expect(() => parseVerifications(JSON.stringify({ ...check("applicants", 1, 2), verdict: "file_matches_stored" }))).toThrow(/file_value/);
     expect(() => parseVerifications(JSON.stringify({ ...check("applicants", 1, 1), metric: "admit_rate" }))).toThrow(/metric/);
