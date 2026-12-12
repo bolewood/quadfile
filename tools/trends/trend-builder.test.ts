@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   PAGE,
-  buildSchool,
+  buildSchool, readExtract,
   catalogSchoolIds,
   getUnpaged,
   loadCrosswalk,
@@ -236,6 +236,22 @@ describe("an extraction of another source file (#712)", () => {
     expect(fromStale).toEqual([]);
     expect(fromMatching.length).toBeGreaterThan(0);
     expect(result.extracts_read).toBe(1);
+  });
+});
+
+describe("readExtract after a file reverts (#712, A, B, A)", () => {
+  it("reads the older canonical of the current file, not the newer one of the other", async () => {
+    const read = (id: string, sha: string, value: string, created_at: string) => ({
+      id, document_id: "d", kind: "canonical", producer: "tier4_docling", producer_version: "1", created_at,
+      notes: { source_sha256: sha, values: { "B.101": { value } } },
+    });
+    const fake = fakePostgrest(school("x-college", {
+      cds_documents: [{ id: "d", source_sha256: "a" }],
+      cds_artifacts: [read("new-b", "b", "2", "2026-05-01T00:00:00+00:00"), read("old-a", "a", "1", "2026-04-01T00:00:00+00:00")],
+    }));
+    const extract = await readExtract(fake.rest, "d");
+    expect(JSON.stringify(extract)).toContain('"value":"1"');
+    expect(JSON.stringify(extract)).not.toContain('"value":"2"');
   });
 });
 
