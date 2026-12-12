@@ -1,5 +1,8 @@
 import {
+  bestScorePosition,
+  formatScorePosition,
   scorePosition,
+  type ScorePositionMark,
   type AcademicFit,
   type AdmissionsOutlook,
   type PositionResult,
@@ -46,6 +49,8 @@ export type MatchFilters = {
 export type RankedMatchSchool = MatchBuilderSchool & {
   result: PositionResult;
   bestPercentile: number | null;
+  /** Display position: the better of the SAT and ACT marks (SAT on a full tie). */
+  bestPosition: ScorePositionMark | null;
   rankScore: number;
 };
 
@@ -273,6 +278,11 @@ export function rankMatchSchools(
       const result = scorePosition(profile, school);
       const bestPercentile = Math.max(result.satPercentile ?? -1, result.actPercentile ?? -1);
       const normalizedBestPercentile = bestPercentile < 0 ? null : bestPercentile;
+      // Chosen from the raw-score marks, not the rounded percentiles, so a
+      // score below the band never wins a rounded tie (SAT 1199 vs ACT at the
+      // 25th). An exact published anchor beats an estimate that rounds to the
+      // same number, by design.
+      const bestPosition = bestScorePosition(result.satPosition, result.actPosition);
       const admitBonus = (school.acceptanceRate ?? 0) * 25;
       const gpaTiebreaker =
         profile.gpa != null && school.avgHsGpa != null
@@ -282,6 +292,7 @@ export function rankMatchSchools(
         ...school,
         result,
         bestPercentile: normalizedBestPercentile,
+        bestPosition,
         rankScore: (normalizedBestPercentile ?? 0) + admitBonus + gpaTiebreaker,
       };
     })
@@ -329,6 +340,16 @@ export function csvValue(value: string | number | null | undefined): string {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
+/**
+ * The Match "Download CSV" file. Columns are a public contract for counselors.
+ *
+ * Changed 2026-12-12: `best_percentile` (an integer, extrapolated to 5..95
+ * outside the published band) was replaced by `score_vs_enrolled`, text:
+ * "Below 25th", "approx. Nth" (estimate between published anchors), "25th",
+ * "50th" or "75th" (exactly an anchor), "Above 75th", or empty without a
+ * usable score band. ASCII "approx." because the file has no UTF-8 BOM.
+ * The text does not sort numerically; sort by academic_fit or tier instead.
+ */
 export function rankedSchoolsCsv(rows: RankedMatchSchool[]): string {
   const header = [
     "school_name",
@@ -336,7 +357,7 @@ export function rankedSchoolsCsv(rows: RankedMatchSchool[]): string {
     "academic_fit",
     "admissions_outlook",
     "tier",
-    "best_percentile",
+    "score_vs_enrolled",
     "admit_rate",
     "cds_year",
     "source_pdf_url",
@@ -347,7 +368,7 @@ export function rankedSchoolsCsv(rows: RankedMatchSchool[]): string {
     row.result.academicFit,
     row.result.admissionsOutlook,
     row.result.tier,
-    row.bestPercentile,
+    formatScorePosition(row.bestPosition, "ascii"),
     row.acceptanceRate == null ? null : Number((row.acceptanceRate * 100).toFixed(1)),
     row.cdsYear,
     row.archiveUrl,

@@ -17,6 +17,7 @@ import {
 } from "@/lib/list-builder";
 import { decodeProfileCode, encodeProfileCode, resolveMatchShareCode } from "@/lib/savecode";
 import {
+  ESTIMATED_PERCENTILE_NOTE,
   academicFitLabel,
   academicFitSubtitle,
   type AcademicFit,
@@ -382,6 +383,7 @@ export function MatchListBuilder({
         </p>
         <p className="match-scope-note">
           Schools are grouped using campus-wide admit rates and test-score ranges for enrolled first-years from each school's Common Data Set. Individual programs or colleges within a university may be more selective.{" "}
+          {ESTIMATED_PERCENTILE_NOTE}{" "}
           <Link href="/methodology/positioning">How academic fit works</Link>
         </p>
 

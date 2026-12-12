@@ -3,7 +3,13 @@
 import { ListLink } from "./ListLink";
 import { SchoolGlyph } from "./SchoolGlyph";
 import { trackEvent, trackSourceOpened } from "@/lib/analytics";
-import { academicFitLabel, admissionsOutlookLabel, type Caveat } from "@/lib/positioning";
+import {
+  academicFitLabel,
+  admissionsOutlookLabel,
+  formatScorePosition,
+  scorePositionAccessibleLabel,
+  type Caveat,
+} from "@/lib/positioning";
 import type { RankedMatchSchool } from "@/lib/list-builder";
 import { externalLinkRel } from "@/lib/client-info";
 
@@ -12,10 +18,6 @@ function formatPercent(value: number | null): string {
   return `${Math.round(value * 100)}%`;
 }
 
-function formatPercentile(value: number | null): string {
-  if (value == null) return "n/a";
-  return `${value}th`;
-}
 
 function caveatLabel(caveat: Caveat): string {
   switch (caveat) {
@@ -101,8 +103,17 @@ export function SchoolListItem({
           <strong>{admissionsOutlookLabel(school.result.admissionsOutlook)}</strong>
         </div>
         <div>
-          <span className="mono">Best pct</span>
-          <strong>{formatPercentile(school.bestPercentile)}</strong>
+          <span className="mono">Vs. enrolled</span>
+          <strong>
+            {school.bestPosition ? (
+              <>
+                <span aria-hidden="true">{formatScorePosition(school.bestPosition)}</span>
+                <span className="sr-only">{scorePositionAccessibleLabel(school.bestPosition)}</span>
+              </>
+            ) : (
+              "n/a"
+            )}
+          </strong>
         </div>
         <div>
           <span className="mono">SAT mid</span>

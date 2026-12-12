@@ -68,6 +68,13 @@ describe("published rules match positioning.ts", () => {
   const SCORES = [400, 1100, 1250, 1300, 1319, 1320, 1321, 1360, 1400, 1460, 1519, 1520, 1521, 1550, 1600];
   const RATES = [0.04, 0.09, 0.1, 0.12, 0.149, 0.15, 0.2, 0.249, 0.25, 0.4, 0.499, 0.5, 0.8];
 
+  it("tells agents, in the serialized rules, never to display the tier percentile", () => {
+    const published = JSON.parse(JSON.stringify(POSITIONING_RULES));
+    expect(published.percentile).toMatch(/^tier only, never display/);
+    expect(published.percentile_display.join(" ")).toContain("Above 75th");
+    expect(published.percentile_display.join(" ")).toContain("≈63rd");
+  });
+
   it("reproduces scorePosition's percentile from the published text", () => {
     for (const sat of SCORES) {
       expect([sat, scorePosition({ sat }, school(0.3)).satPercentile]).toEqual([sat, publishedPercentile(sat, 1320, 1400, 1520)]);

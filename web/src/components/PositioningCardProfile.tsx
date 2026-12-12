@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { trackEvent } from "@/lib/analytics";
 import {
+  ESTIMATED_PERCENTILE_NOTE,
+  formatScorePosition,
+  scorePositionAccessibleLabel,
   scorePosition,
   tierLabel,
   type SchoolAcademicProfile,
@@ -26,23 +29,15 @@ function formatGpa(value: number | null | undefined): string {
   return value.toFixed(2).replace(/0$/, "").replace(/\.0$/, "");
 }
 
-function formatPercentile(value: number | null): string {
-  return value == null ? "n/a" : `${value}th percentile`;
-}
-
-function ordinal(value: number): string {
-  const mod100 = value % 100;
-  if (mod100 >= 11 && mod100 <= 13) return `${value}TH`;
-  switch (value % 10) {
-    case 1:
-      return `${value}ST`;
-    case 2:
-      return `${value}ND`;
-    case 3:
-      return `${value}RD`;
-    default:
-      return `${value}TH`;
-  }
+function PositionNote({ mark }: { mark: ReturnType<typeof scorePosition>["satPosition"] }) {
+  const label = formatScorePosition(mark);
+  if (label == null) return <small>n/a</small>;
+  return (
+    <small>
+      <span aria-hidden="true">{label} percentile</span>
+      <span className="sr-only">{scorePositionAccessibleLabel(mark)}</span>
+    </small>
+  );
 }
 
 function tierBasis(result: ReturnType<typeof scorePosition>, school: SchoolAcademicProfile): string {
@@ -53,10 +48,10 @@ function tierBasis(result: ReturnType<typeof scorePosition>, school: SchoolAcade
     return "TIER UNKNOWN · BASIS INCOMPLETE";
   }
   const basis =
-    result.satPercentile != null
-      ? `SAT ${ordinal(result.satPercentile)} PCTL`
-      : result.actPercentile != null
-        ? `ACT ${ordinal(result.actPercentile)} PCTL`
+    result.satPosition != null
+      ? `SAT ${formatScorePosition(result.satPosition, "ascii")!.toUpperCase()} PCTL`
+      : result.actPosition != null
+        ? `ACT ${formatScorePosition(result.actPosition, "ascii")!.toUpperCase()} PCTL`
         : "TEST POSITION UNKNOWN";
   const admit =
     school.acceptanceRate == null
@@ -198,12 +193,12 @@ export function PositioningCardProfile({ school }: { school: SchoolAcademicProfi
         <div>
           <span className="mono">Your SAT</span>
           <strong>{profile.sat ?? "n/a"}</strong>
-          {result && <small>{formatPercentile(result.satPercentile)}</small>}
+          {result && <PositionNote mark={result.satPosition} />}
         </div>
         <div>
           <span className="mono">Your ACT</span>
           <strong>{profile.act ?? "n/a"}</strong>
-          {result && <small>{formatPercentile(result.actPercentile)}</small>}
+          {result && <PositionNote mark={result.actPosition} />}
         </div>
         <div>
           <span className="mono">School avg HS GPA</span>
@@ -211,6 +206,9 @@ export function PositioningCardProfile({ school }: { school: SchoolAcademicProfi
           <small>Your entered GPA {formatGpa(profile.gpa)}</small>
         </div>
       </div>
+      {result && (result.satPosition?.kind === "estimate" || result.actPosition?.kind === "estimate") ? (
+        <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--ink-2)" }}>{ESTIMATED_PERCENTILE_NOTE}</p>
+      ) : null}
       <div className="positioning-profile__actions">
         <button className="cd-btn cd-btn--ghost" type="button" onClick={() => setEditing(true)}>
           Edit scores

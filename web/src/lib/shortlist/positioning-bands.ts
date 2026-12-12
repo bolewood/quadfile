@@ -78,7 +78,15 @@ export const POSITIONING_RULES = {
     ],
   },
   percentile:
-    "p25=25, p50=50, p75=75, linear between; below p25 extends the p25-p50 slope, above p75 the p50-p75 slope (spans >= 1); clamp 5-95, round; the higher of SAT and ACT counts",
+    "tier only, never display: p25=25, p50=50, p75=75, linear between; below p25 extends the p25-p50 slope, above p75 the p50-p75 slope (spans >= 1); clamp 5-95, round; the higher of SAT and ACT counts",
+  percentile_display: [
+    "use raw score, not rounded percentile",
+    "< p25: 'Below 25th'; > p75: 'Above 75th'",
+    "= p75, p50, p25 (that order): '75th', '50th', '25th'",
+    "else estimate: '≈63rd' (only p25/p50/p75 published)",
+    "two tests: higher one; exact anchor wins ties",
+  ],
+
   tier: {
     first_match_wins: [
       `long_shot: acceptance_rate < ${OUTLOOK_ADMIT_RATE.highReachBelow}`,
