@@ -12,7 +12,7 @@ type PositioningCardProps = {
 const HIDDEN_QUALITY_FLAGS = new Set(["wrong_file", "blank_template", "low_coverage"]);
 
 function formatShare(value: number | null): string {
-  return value == null ? "n/a" : formatSubmitShare(value);
+  return value == null ? "n/a" : formatSubmitShare(value).toUpperCase();
 }
 
 function formatPercent(value: number | null): string {

@@ -75,6 +75,20 @@ describe("out-of-state price gap", () => {
     expect(read(2023)).toBeNull();
   });
 
+  it("lets the trend rows alone decide when they hold a same-year pair", () => {
+    const newerFacts = [
+      fact("total_price_in_state_on_campus", 2024, 26_172),
+      fact("total_price_out_of_state_on_campus", 2024, 44_974),
+    ];
+    const read = outOfStateGap({
+      control: "public",
+      school: "Purdue University",
+      trendRows: prices({ 2023: 20_000 }, { 2023: 30_000 }),
+      federalFacts: newerFacts,
+    });
+    expect(read).toMatchObject({ year: "2023–24", gap: 10_000 });
+  });
+
   const gap = { school: "Purdue University", year: "2024–25", gap: 18_802 };
   const panel = (control: "public" | "private", outOfState: typeof gap | null) =>
     text(
@@ -227,6 +241,10 @@ describe("school page academic profile card", () => {
     const html = card({ sat: 0.35, act: 0.62 });
     expect(html).toContain(`Only 35% of Bowdoin College's incoming students submitted SAT ${TAIL}`);
     expect(html).toContain(`62% of Bowdoin College's incoming students submitted ACT ${TAIL}`);
+  });
+
+  it("keeps the stats line in capitals below 1%", () => {
+    expect(card({ sat: 0.006, act: 0.62 })).toContain("SAT SUBMIT UNDER 1%");
   });
 
   it("shows no range, caption or score for a test with a 0% share", () => {
