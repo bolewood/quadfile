@@ -377,7 +377,8 @@ rules engine. Prompted by an external UX critique (tracking issue #698).
 Today the summary says *what changed*. Families also need *what it means* and *what to be careful
 about*. The current rules block the first: rule 10 of the writer prompt reads "Never use: yield,
 draw rate, Carnegie, struggling, elite, because, in response to, due to, as a result. Do not
-explain why anything changed" (`tools/insights/writer.ts:67`), and the judge fails any sentence
+explain why anything changed, ..." (`tools/insights/writer.ts:67`), the code checks ban the same
+words plus "thanks to" (`BANNED`, `tools/insights/checks.ts:81`), and the judge fails any sentence
 that explains a change (`causal_or_motive`, `tools/insights/judge.ts:67-75`). Those bans are right
 for causes and motives that no data shows. They also block arithmetic that the data proves.
 
@@ -390,7 +391,9 @@ Bowdoin's published paragraph today (live API, 2026-12-12):
 > federal aid.
 
 A reader can't tell from it that Bowdoin admitted *more* students (862 → 957) and enrolled about as
-many (508 → 515). The counts are in the fact sheet already. (The Scorecard sentence's "2022–23" is
+many (508 → 515). The counts are in the trend data (`school_trend_years`, and the API's
+`trends`), but not yet in the fact sheet, which carries only `admit_rate`, `applicants` and
+`enrolled_share` from C1 (`tools/insights/fact_sheet.ts:321-323`). (The Scorecard sentence's "2022–23" is
 wrong; see [PRD 050](050-scorecard-field-provenance.md).)
 
 ### Three jobs, three mechanisms
@@ -437,8 +440,8 @@ admitted, so the subtraction overstates it, and it mixes early action with regul
 - **Fact sheet:** add the count facts and the identities (`rate`, `numerator`, `denominator`, one
   year window). Counts are ranked with the other signals, so a paragraph cites one only when it
   matters. `enrolled` can also stand alone, with no "so".
-- **Writer prompt, rule 10:** keep the ban on "because", "in response to", "due to" and "as a
-  result", and add "drove", "pushed", "led to", "caused" and "causing". Add one permission: "so"
+- **Writer prompt, rule 10, and `BANNED` in `checks.ts`:** keep both lists, and add "drove",
+  "pushed", "led to", "caused" and "causing" to both. Add one permission: "so"
   may join a rate's two inputs to the rate. "So" is not in the banned list today; the new rule
   limits it to this use.
 - **Code checks:** a sentence containing "so" must cite both the numerator and the denominator of
@@ -446,14 +449,16 @@ admitted, so the subtraction overstates it, and it mixes early action with regul
   else with "so" fails. The added cause verbs fail in code wherever they appear.
 - **Judge:** split `causal_or_motive` into `arithmetic_link` (passes when the stated link is an
   input-to-rate identity in the stated direction) and `outside_cause` (fails any reason, motive or
-  strategy, unchanged from today). Verdicts stay with `prediction_or_verdict` (`judge.ts:76-82`).
+  strategy, unchanged from today). Verdicts stay with `prediction_or_verdict` (`judge.ts:76-84`).
 
 ### 2. What to be careful about: a fixed caution catalog
 
 Cautions are not generated. Each is a fixed sentence with a deterministic trigger, written once
-and reviewed by the owner, with figures filled from the fact sheet. A caution appears only when
-the paragraph cites the figure it is about. Triggers read two inputs: the fact sheet, and the
-fact ids the paragraph cites (which the code checks already parse). Score-range cautions are out
+and reviewed by the owner, with figures filled from the school's trend rows. A caution appears only
+when the paragraph cites the figure it is about. Triggers read two inputs: the school's
+`school_trend_years` rows (which hold the C1 and C21 counts the fact sheet lacks), and the fact
+ids the paragraph cites (which the code checks already parse). They never read the fact sheet, so
+they don't touch `inputHash`. Score-range cautions are out
 of scope here, because rule 10 keeps score ranges out of the paragraph; they belong beside the
 academic-profile card (follow-up on #698).
 
@@ -462,7 +467,7 @@ Proposed starting catalog (wording for review):
 | id | Trigger (cited fact + data) | Text |
 |---|---|---|
 | `early_round_share` | paragraph cites the acceptance rate; early decision admits are at least 30% and under 100% of C1 admits | "{share} of admitted students for fall {year} came through early decision, where the college admitted {ed_rate} of early decision applicants. The overall acceptance rate combines early decision with all other applicants." |
-| `small_class` | paragraph cites a rate whose denominator is the entering class (retention, the share sending test scores); C1 first-year enrolled under 300. Never the acceptance rate, whose denominator is applicants | "With an entering class of {n} for fall {year}, a few students can move a rate like this by several points." |
+| `small_class` | paragraph cites retention or the share sending test scores, and that rate's own denominator (retention: the prior fall's cohort; test share: C1 first-year enrolled) is under 300. Never the acceptance rate, whose denominator is applicants | "This rate is based on {n} students, so a few students can move it by a point or more." |
 | `sticker_not_price` | paragraph cites the published price and no net price | "The published price is before grants. The college's net price calculator gives a personal estimate of what a family would pay." |
 
 `net_price_population` is dropped from the catalog: rule 9 already puts the federal-aid caveat in
@@ -475,7 +480,7 @@ acceptance rate, and its first-year class is 515.
 
 **Rules for the catalog:**
 
-- Every caution is exact arithmetic on reported figures; none names a cause, predicts or ranks.
+- Every figure in a caution is a reported figure; none names a cause, predicts or ranks.
 - At most two show per school, in an order the owner sets per caution (decision 5).
 - Adding or rewording a caution is a PR that the owner reviews, like any public copy.
 - Before building, count how often each trigger fires across the 258 published schools. A
@@ -490,13 +495,13 @@ picks (decision 3). They're also exposed in the API and MCP `insight` object as
 
 ### 4. How it lands without hiding published text
 
-- **Cautions first, alone.** They are computed at read time from the fact sheet and the stored
+- **Cautions first, alone.** They are computed at read time from trend rows and the stored tagged
   paragraph, never written into `school_insights`, and don't enter `inputHash`, so they ship
   without rewriting any published summary. They read the paragraph's cited fact ids from the
   tagged copy of each paragraph that `school_insights` already stores.
 - **Derived facts with the PRD 050 regeneration.** Adding facts changes `inputHash` for every school.
-  So they ride along with the single regeneration PRD 050 already plans (its step 4, with old text
-  kept public until the new one is approved). That way summaries are regenerated once, not twice.
+  So they ride along with the single regeneration PRD 050 already plans (its step 5; its step 2
+  keeps old text public until the new one is approved). That way summaries are regenerated once, not twice.
 - **Spike before the change.** Rerun the writer on the PRD's 20 spike schools with derived facts
   on, and read them side by side with today's paragraphs before the prompt change goes to all
   schools.
@@ -526,8 +531,9 @@ picks (decision 3). They're also exposed in the API and MCP `insight` object as
 - Judge: a valid two-input link passes `arithmetic_link`, and a reversed link phrased without "so"
   ("the falling acceptance rate meant more applications") fails it; a valid link followed by an
   outside cause ("so the rate fell as the college grew more popular") fails `outside_cause`; a
-  verdict ("became more selective") fails `prediction_or_verdict`. The fixtures that fail `causal_or_motive` today must still
-  fail `outside_cause`.
+  verdict ("became more selective") fails `prediction_or_verdict`. Today's judge tests mock the judge's answers
+  (`pipeline.test.ts`), so the implementation PR first writes real sentence fixtures for every
+  `causal_or_motive` example in `judge.ts`, and they must fail `outside_cause`.
 - Spike: the 20 spike schools' paragraphs, old and new, are read side by side and attached to the
   PR before the prompt change reaches every school.
 - Cautions: each trigger has a positive and a negative test. Trigger counts over the 258 published
