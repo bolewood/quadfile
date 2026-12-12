@@ -147,7 +147,7 @@ Rendered for Bowdoin:
 |---|---|
 | Applies | The summary cites the share of first-years sending SAT or ACT scores, and the C1 first-year class of the latest fall it cites for that share is under 300. Later: IPEDS retention, once its cohort count is loaded. Never the acceptance rate (its base is applicants) or CDS retention (B22 reports no count). |
 | Severity | **Low**. |
-| **Approved** | "There were {n} students in the incoming class in fall {year}. With a class that small, just {k_words} students represent about one percentage point." {k} = round(n ÷ 100), written as a word: 187 → "two", 272 → "three". The trigger (under 300) keeps k at two or three today; below 150 the rule needs "one student represents", so the template refuses n < 150 until that case is written. |
+| **Approved** (by class size) | n ≥ 150: "There were {n} students in the incoming class in fall {year}. With a class that small, just {k_words} students represent about one percentage point." ({k} = round(n ÷ 100) as a word: 187 → "two", 272 → "three".) 100 ≤ n < 150: "…just one student represents about one percentage point." n < 100: "…each student represents about {pp} percentage points." ({pp} = 100 ÷ n to one decimal place: 70 → 1.4.) |
 | Source | CDS C1, C9. |
 | Fires | 10 of 258 (4%). Evergreen State is the near miss: it cites fall 2022 (class 279) and fall 2025 (358), and the later fall decides. |
 
