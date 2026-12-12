@@ -827,6 +827,12 @@ export function SchoolBrowser({
         ))}
       </div>
 
+      {showNetPrice && (
+        <p className="browser-table-note" style={{ margin: "0 0 6px", fontSize: 12, color: "var(--ink-3)" }}>
+          Net price: {netPriceShort("unknown")}
+        </p>
+      )}
+
       <div
         className="browser-table-wrap"
         tabIndex={0}
@@ -834,11 +840,6 @@ export function SchoolBrowser({
         aria-labelledby="browser-table-caption"
         style={{ overflowX: "auto", opacity: loading ? 0.62 : 1 }}
       >
-        {showNetPrice && (
-          <p style={{ margin: "0 0 6px", fontSize: 12, color: "var(--ink-3)" }}>
-            Net price: {netPriceShort("unknown")}
-          </p>
-        )}
         <table
           className="browser-table"
           data-density={density}
@@ -1344,6 +1345,7 @@ export function SchoolBrowser({
             grid-template-columns: 1fr !important;
           }
           .browser-table-wrap,
+          .browser-table-note,
           .browser-density-toggle {
             display: none !important;
           }
@@ -1639,9 +1641,11 @@ function BrowserResultCard({
         />
         <CardMetric label="Net price" value={formatCurrency(row.avg_net_price) || "-"} />
       </div>
-      <p style={{ margin: "6px 0 0", fontSize: 11.5, lineHeight: 1.4, color: "var(--ink-3)" }}>
-        Net price: {netPriceShort("unknown")}
-      </p>
+      {row.avg_net_price != null && (
+        <p style={{ margin: "6px 0 0", fontSize: 11.5, lineHeight: 1.4, color: "var(--ink-3)" }}>
+          Net price: {netPriceShort("unknown")}
+        </p>
+      )}
       <div className="rule" style={{ marginTop: 12, paddingTop: 10, display: "flex", gap: 8, alignItems: "center" }}>
         <a
           href={row.archive_url}

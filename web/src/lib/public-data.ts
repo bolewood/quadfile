@@ -1,4 +1,4 @@
-import { netPriceLong } from "@/lib/net-price-copy";
+import { netPriceLong, netPriceShort } from "@/lib/net-price-copy";
 import { STORAGE_BASE_URL } from "./supabase";
 import { friendlyApiSupabase as supabase } from "./supabase-friendly-api";
 import { dataLicenseFields } from "./data-license";
@@ -285,6 +285,7 @@ const BASE_FACT_FIELDS: FactDefinitionInput[] = [
     definition: `Average annual net price from the federal College Scorecard. ${netPriceLong("unknown")}`,
     source_fields: ["avg_net_price"],
     path: "scorecard.avg_net_price",
+    caveat: netPriceShort("unknown"),
   },
   {
     key: "net_price_0_30k",
@@ -296,6 +297,7 @@ const BASE_FACT_FIELDS: FactDefinitionInput[] = [
     definition: `Average net price at $0-30k family income from College Scorecard. ${netPriceLong("unknown")}`,
     source_fields: ["net_price_0_30k"],
     path: "scorecard.net_price_0_30k",
+    caveat: netPriceShort("unknown"),
   },
   {
     key: "pell_grant_rate",
@@ -444,7 +446,7 @@ function scorecardField(
     definition: `${definition} from College Scorecard.${key.startsWith("net_price_") ? ` ${netPriceLong("unknown")}` : ""}`,
     source_fields: [key],
     path: `scorecard.${key}`,
-    caveat: SCORECARD_COHORT_CAVEAT,
+    caveat: key.startsWith("net_price_") ? netPriceShort("unknown") : SCORECARD_COHORT_CAVEAT,
   };
 }
 

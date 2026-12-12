@@ -6,7 +6,7 @@
 import { netPriceControlFromIpeds, netPricePopulation } from "@/lib/net-price-copy";
 import { DECK_CARDS, LIMITATIONS, POLICY, resolveZip } from "./content";
 import { haversineMiles } from "./matchers";
-import { renderReasons } from "./reasons";
+import { netPriceTemplate, renderReasons } from "./reasons";
 import { composeRound, edgeSets, scoreSchool, type ComposedRound } from "./rounds";
 import {
   aggregateKeys,
@@ -86,10 +86,8 @@ function affordabilityReason(school: RoundSchool["school"]): RoundReason | null 
   if (!tpl || typeof tpl === "string") return null;
   const np = school.scorecard.avg_net_price;
   if (np === null) return null;
-  const year = school.scorecard.scorecard_data_year ?? "recent";
   // No year beside net price: the stored Scorecard year is wrong for it.
-  const text = tpl.text
-    .replace(" in {data_year}", "")
+  const text = netPriceTemplate(tpl.text)
     .replaceAll("{value}", `$${Math.round(np).toLocaleString("en-US")}`)
     .replaceAll("{population}", netPricePopulation(netPriceControlFromIpeds(school.control)));
   const limitation = LIMITATIONS[tpl.limitation_id];
@@ -99,7 +97,7 @@ function affordabilityReason(school: RoundSchool["school"]): RoundReason | null 
     ref: "scorecard.avg_net_price",
     text,
     evidence_class: "scorecard",
-    data_year: year,
+    data_year: null,
     limitation,
     tunable_key: null,
   };

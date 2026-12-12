@@ -43,8 +43,8 @@ export const NOT_PROVIDED = [
     llms: "No major-specific or college-within-university admission rates (CDS Section C1 is institution-wide).",
   },
   {
-    mcp: `individualized Net Price Calculator quotes (Scorecard income brackets are institutional averages for Title IV federal-aid recipients. ${NET_PRICE_IN_STATE_NOTE})`,
-    llms: `No individualized Net Price Calculator quotes (College Scorecard income brackets are institutional averages for Title IV federal-aid recipients). ${NET_PRICE_IN_STATE_NOTE}`,
+    mcp: `individualized Net Price Calculator quotes (Scorecard income brackets are institutional averages for first-time, full-time Title IV federal-aid recipients. ${NET_PRICE_IN_STATE_NOTE})`,
+    llms: `No individualized Net Price Calculator quotes (College Scorecard income brackets are institutional averages for first-time, full-time Title IV federal-aid recipients). ${NET_PRICE_IN_STATE_NOTE}`,
   },
   {
     mcp: 'individual admission-probability or "chance me" predictions (CDS C9 reflects enrolled first-years who submitted scores, not admitted applicants)',

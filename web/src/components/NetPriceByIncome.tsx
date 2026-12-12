@@ -29,11 +29,11 @@ export function hasNetPriceByIncome(scorecard: ScorecardSummary): boolean {
 // pricing.
 export function NetPriceByIncome({
   scorecard,
-  control = "unknown",
+  control,
   state,
 }: {
   scorecard: ScorecardSummary;
-  control?: NetPriceControl;
+  control: NetPriceControl;
   /** Two-letter state, named in the public-college note. */
   state?: string | null;
 }) {

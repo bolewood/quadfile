@@ -25,14 +25,19 @@ import {
 import type {
   DiscoverySessionV1,
   EvidenceBundle,
+  RoundReason,
   RoundSchool,
   SchoolReaction,
 } from "@/lib/discovery/types";
 import { ProfileStrip } from "./ProfileStrip";
 
-/** Reasons that quote a net price print no year (the stored Scorecard year is wrong for it). */
-function isNetPriceReason(ref: string): boolean {
-  return ref === "scorecard.avg_net_price" || ref === "match:cost.need_aid_strength";
+/** The "source & limits" line. The year shows only when the reason carries one. */
+export function ReasonSource({ reason }: { reason: RoundReason }) {
+  return (
+    <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-3)" }}>
+      {reason.evidence_class} data{reason.data_year ? `, ${reason.data_year}` : ""}. {reason.limitation}
+    </p>
+  );
 }
 
 const CONTROL_LABELS: Record<number, string> = {
@@ -436,9 +441,7 @@ function RoundCard({
               >
                 source & limits
               </summary>
-              <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-3)" }}>
-                {r.evidence_class} data{isNetPriceReason(r.ref) ? "" : `, ${r.data_year}`}. {r.limitation}
-              </p>
+              <ReasonSource reason={r} />
             </details>
           </li>
           );

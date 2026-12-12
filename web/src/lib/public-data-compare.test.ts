@@ -1,3 +1,4 @@
+import { netPriceShort } from "./net-price-copy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const queryMocks = vi.hoisted(() => ({
@@ -39,7 +40,7 @@ vi.mock("./supabase", () => ({
 }));
 
 import { dataLicenseFields } from "./data-license";
-import { compareSchools, getSchoolFacts, publicFieldDefinitions } from "./public-data";
+import { compareSchools, compareSchoolsCompact, getSchoolFacts, publicFieldDefinitions } from "./public-data";
 
 const scorecards = {
   "100001": { ipeds_id: "100001", avg_net_price: 11111, scorecard_data_year: 2023 },
@@ -80,6 +81,13 @@ describe("compareSchools scorecard batching", () => {
       alpha?.facts.find((fact) => fact.key === "avg_net_price"),
     );
     expect(compared.rows[1].values.avg_net_price.value).toBe(22222);
+  });
+
+  it("says who the older net price fields cover, in v1 notes and compact columns", async () => {
+    const facts = await getSchoolFacts("alpha", { fields: ["avg_net_price"] });
+    expect(facts?.facts.find((fact) => fact.key === "avg_net_price")?.quality.note).toContain(netPriceShort("unknown"));
+    const compact = await compareSchoolsCompact(["alpha"], { fields: ["avg_net_price"] });
+    expect(JSON.stringify(compact)).toContain(netPriceShort("unknown"));
   });
 
   it("carries the data license and credit line on both envelopes", async () => {

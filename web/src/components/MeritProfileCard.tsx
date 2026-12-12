@@ -7,7 +7,7 @@ import { externalLinkRel } from "@/lib/client-info";
 type MeritProfileCardProps = {
   profile: MeritProfileRow;
   sourceHref: string | null;
-  control?: NetPriceControl;
+  control: NetPriceControl;
 };
 
 function valueOrNa(value: string): string {
@@ -72,7 +72,7 @@ function StatBlock({
   );
 }
 
-export function MeritProfileCard({ profile, sourceHref, control = "unknown" }: MeritProfileCardProps) {
+export function MeritProfileCard({ profile, sourceHref, control }: MeritProfileCardProps) {
   if (profile.cdsMeritFieldCount === 0) return null;
 
   const qualityLabel =

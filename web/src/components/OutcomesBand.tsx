@@ -70,7 +70,7 @@ type OutcomesBandProps = {
   scorecard?: ScorecardSummary | null;
   nonpayment?: FsaNonpaymentCurrent | null;
   omitBandKeys?: readonly BandCellKey[];
-  control?: NetPriceControl;
+  control: NetPriceControl;
 };
 
 type OutcomesBandCard = { label: string; value: string; hint?: string; sourceTag: string };
@@ -80,7 +80,7 @@ export function outcomesBandCards({
   scorecard,
   nonpayment,
   omitBandKeys,
-  control = "unknown",
+  control,
 }: OutcomesBandProps): OutcomesBandCard[] {
   const inBand = (key: BandCellKey) => omitBandKeys?.includes(key) ?? false;
   const cards: OutcomesBandCard[] = [];

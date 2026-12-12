@@ -1,3 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ReasonSource } from "./discover/RoundsStep";
+import { matcher } from "@/lib/discovery/matchers";
+import { renderReasons } from "@/lib/discovery/reasons";
+import { composeNextRound } from "@/lib/discovery/round-session";
+import { newSession } from "@/lib/discovery/session";
+import type { EvidenceBundle, RoundReason } from "@/lib/discovery/types";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { buildHubRibbonCells } from "./SchoolFactRibbon";
@@ -88,5 +96,56 @@ describe("net price on other surfaces", () => {
       const line = whySurfaced(school, weights, DEFAULT_FILTERS, []).find((l) => l.key === "net_price_avg")!;
       expect(line.notes).toContain(netPriceShort(control));
     }
+  });
+});
+
+describe("earnings heading", () => {
+  it("carries no year and claims no dollar basis", () => {
+    const scorecard = {
+      ...SCORECARD,
+      earnings_10yr_p25: 40_000,
+      earnings_10yr_median: 55_000,
+      earnings_10yr_p75: 70_000,
+    } as unknown as ScorecardSummary;
+    const html = renderToStaticMarkup(<OutcomesSection scorecard={scorecard} control="public" />);
+    const heading = html.match(/<h3[^>]*>(Ten years after enrollment.*?)<\/h3>/)![1];
+    expect(heading).toBe("Ten years after enrollment");
+  });
+});
+
+// Real round output, rendered through the "source & limits" line.
+describe("discovery source line", () => {
+  const bundle = JSON.parse(
+    readFileSync(join(__dirname, "../../public/discovery/evidence-v1.json"), "utf-8"),
+  ) as EvidenceBundle;
+  const line = (reason: RoundReason) => renderToStaticMarkup(<ReasonSource reason={reason} />);
+
+  it("prints no year for net price reasons and keeps it for the others", () => {
+    const school = bundle.schools.find(
+      (x) => matcher("cost.need_aid_strength", x) === 1 && matcher("cost.low_debt", x) === 1,
+    )!;
+    const preference = renderReasons(
+      {
+        school,
+        score: 0,
+        distance: null,
+        inPreferred: false,
+        reasons: [["cost.need_aid_strength", "match:a"], ["cost.low_debt", "match:b"]],
+      },
+      [],
+      new Set(),
+      new Set(),
+      { "cost.need_aid_strength": 3, "cost.low_debt": 2 },
+    );
+    const needAid = preference.find((r) => r.kind === "cost.need_aid_strength")!;
+    const debt = preference.find((r) => r.kind === "cost.low_debt")!;
+    const affordability = composeNextRound(newSession(new Date("2026-01-01")), bundle)
+      .schools.flatMap((x) => x.reasons)
+      .find((r) => r.kind === "affordability_slot")!;
+    for (const reason of [needAid, affordability]) {
+      expect(line(reason)).toContain(`scorecard data. ${escaped(reason.limitation)}`);
+    }
+    expect(debt.data_year).toBeTruthy();
+    expect(line(debt)).toContain(`scorecard data, ${debt.data_year}. `);
   });
 });
