@@ -129,14 +129,20 @@ school.
 -- One row per Scorecard release Quadfile has loaded.
 create table public.scorecard_releases (
   release_id          text primary key,          -- '2026-06-10' (the file's date stamp)
-  csv_file            text not null,             -- 'Most-Recent-Cohorts-Institution_06102026.zip'
-  csv_sha256          text not null,
+  csv_zip_file        text not null,             -- 'Most-Recent-Cohorts-Institution_06102026.zip'
+  csv_zip_sha256      text not null,             -- of the zip as downloaded
+  csv_sha256          text not null,             -- of the CSV inside it
   dictionary_sha256   text not null,
   dictionary_released date not null,             -- README "Released" date (2026-06-10)
   errata_reason       text,                      -- set only when loaded with --errata-dictionary
   baseline_release_id text references public.scorecard_releases,  -- release check 2 compared with; null on the first load
   restated_columns    jsonb,                     -- {column: reason} from --restated-period, normally null
   dictionary_archive  text not null,             -- storage path of the archived dictionary
+  csv_zip_archive     text not null,             -- storage path of the archived CSV zip
+  csv_zip_url         text,                      -- where the CSV zip was downloaded from
+  merged_zip_file     text not null,             -- 'College_Scorecard_Raw_Data_06102026.zip'
+  merged_zip_sha256   text not null,
+  merged_zip_url      text not null,             -- too large to archive: URL and hash instead
   loaded_at           timestamptz not null default now(),
   is_current          boolean not null default false
 );
@@ -231,8 +237,11 @@ rows fails rather than passing on too little evidence.
      match that new merged file (a slow-moving metric whose period really did advance). `as_of` identity columns (`INSTNM`, `LOCALE`,
    `CCBASIC`, `HBCU`, `PBI`, `HSI`) are exempt: their label moves every year while most values
    don't. The first load through the new loader has no previous release to compare with, so check
-   2 records `baseline_release_id = null` on the release row and check 4 carries the load alone. The SHA-256 of both files is stored, and the dictionary is
-   archived to storage, because federal dictionaries are replaced in place.
+   2 records `baseline_release_id = null` on the release row and check 4 carries the load alone. The release row stores four SHA-256 hashes:
+   `csv_zip_sha256` (the CSV zip as downloaded), `csv_sha256` (the CSV inside it),
+   `dictionary_sha256` and `merged_zip_sha256` (the raw data zip as downloaded). The dictionary and the CSV zip are archived to the private
+   `scorecard-archive` bucket, because federal files are replaced in place. The merged zip is
+   over the 50 MB limit, so its exact download URL and SHA-256 are recorded instead.
 3. **Population check:** for every school with all five brackets and counts, `NPT4_*` equals
    `Σ NPT4i·NUM4i / Σ NUM4i` within $1 for at least 99% of schools. On the June 2026 file it holds
    for all 3,025 schools that report all five brackets and counts (of 5,035 with an average), and
@@ -271,7 +280,9 @@ rows fails rather than passing on too little evidence.
 
    **Run on the June 2026 release** (downloaded as `College_Scorecard_Raw_Data_06102026.zip`; the
    folder inside is dated `06032026`, so a date check must read the download name, not the folder.
-   Its Most-Recent CSV is byte-identical to the file production was loaded from), all 45 loader
+   Production was loaded from the March 23, 2026 release. Its values equal this file on every row
+   both have, apart from 81 school names; the June file drops 140 of March's 6,322 schools and
+   adds 91), all 45 loader
    columns against the merged file the June map names:
 
    | Columns | Numeric exact | Numeric roll-up | `PS` (exact / roll-up) | Unexplained |
@@ -312,7 +323,57 @@ rows fails rather than passing on too little evidence.
 
 5. **Stored-value check:** after the load, every stored value in all 39 columns is read back and
    compared with the source CSV at zero tolerance (missing equals missing; both suppression tokens
-   count as missing). Check 4 compares two federal files with each other, so it can't see a loader
+   count as missing). One conversion per column type turns the CSV number into the expected
+   stored value, because the June file carries more places than the columns hold (20,503 values):
+
+   | Column | DB type | Expected value from the CSV |
+   |---|---|---|
+   | `school_name` | `text` | the string |
+   | `earnings_6yr_median` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_8yr_median` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_10yr_median` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_10yr_p25` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_10yr_p75` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_completers` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_noncompleters` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_monthly_payment` | `numeric(8,2)` | Decimal `ROUND_HALF_UP` to 2 places |
+   | `cumulative_debt_p90` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_pell` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `avg_net_price` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_0_30k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_30k_48k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_48k_75k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_75k_110k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_110k_plus` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `graduation_rate_4yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `graduation_rate_6yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `graduation_rate_8yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `grad_rate_pell` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `transfer_out_rate` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `repayment_rate_3yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `default_rate_3yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `enrollment` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `pell_grant_rate` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `federal_loan_rate` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `first_generation_share` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `median_family_income` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `female_share` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `retention_rate_ft` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `carnegie_basic` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `locale` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `endowment_end` | `bigint` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `instructional_expenditure_fte` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `faculty_salary_avg` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `historically_black` | `boolean` | 1 is true, 0 is false |
+   | `predominantly_black` | `boolean` | 1 is true, 0 is false |
+   | `hispanic_serving` | `boolean` | 1 is true, 0 is false |
+
+   `ROUND_HALF_UP`, not Python `round()`, which rounds half to even.
+
+   A CSV value too large for its column fails the check before the database sees it. The loader
+   converts the same way. Before this it truncated `int` columns, so after the June reload a
+   `.5` value in median family income or 90th-percentile debt shows one dollar higher.
+   Check 4 compares two federal files with each other, so it can't see a loader
    bug; this check does. Example: today's loader turns `PS` into null only because the number cast
    fails, and a change to that path would show up here. A single difference fails the load and
    rolls back the release.
@@ -413,7 +474,10 @@ The November refresh would then change every Scorecard value and repeat the whol
    capture of its dictionary ("Released June 10, 2026"). The new loader also reads `NPCURL`, the
    school's net price calculator link (present for 5,034 of the 5,035 schools with a June net
    price), which the net price info control (#700) then links, per the owner's 9A mockup. It is
-   untrusted text: stored and linked only if it parses as an `https:` or `http:` URL. Then ship
+   untrusted text: stored and linked only if it parses as an `https:` or `http:` URL. A value with no
+   scheme whose first segment is a bare hostname (letters, digits, hyphens and dots, at least
+   one dot) gets `https://` first. The result must have a dotted host, no userinfo and no
+   whitespace or control characters; the normalized URL is stored. Then ship
    the formatter and every non-insight consumer. `school_trend_years` and the insight pipeline stay untouched, so no hash
    moves. Verify on the live site.
 2. **Keep the old text while a new one waits.** Change the write path so a draft that is not

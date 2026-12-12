@@ -1,0 +1,46 @@
+variable,text,merged_file
+INSTNM,"AcadYr 2025-26, reported in IPEDS DCY2025-26",2025_26
+MD_EARN_WNE_P6,"Treasury AY2013-14, AY2014-15 pooled cohort measured in CY2020, CY2021, inflation adjusted to 2022 dollars",2020_21
+MD_EARN_WNE_P8,"Treasury AY2011-12, AY2012-13 pooled cohort measured in CY2020, CY2021, inflation adjusted to 2022 dollars",2020_21
+MD_EARN_WNE_P10,"Treasury AY2009-10, AY2010-11 pooled cohort measured in CY2020, CY2021, inflation adjusted to 2022 dollars",2020_21
+PCT25_EARN_WNE_P10,"Treasury AY2009-10, AY2010-11 pooled cohort measured in CY2020, CY2021, inflation adjusted to 2022 dollars",2020_21
+PCT75_EARN_WNE_P10,"Treasury AY2009-10, AY2010-11 pooled cohort measured in CY2020, CY2021, inflation adjusted to 2022 dollars",2020_21
+GRAD_DEBT_MDN,"NSLDS FY2020, FY2021 pooled cohorts",2020_21
+WDRAW_DEBT_MDN,"NSLDS FY2020, FY2021 pooled cohorts",2020_21
+GRAD_DEBT_MDN10YR,"NSLDS FY2020, FY2021 pooled cohorts",2020_21
+CUML_DEBT_P90,"NSLDS FY2016, FY2017 pooled cohorts",2016_17
+PELL_DEBT_MDN,"NSLDS FY2020, FY2021 pooled cohorts",2020_21
+NPT4_PUB,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT4_PRIV,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT41_PUB,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT41_PRIV,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT42_PUB,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT42_PRIV,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT43_PUB,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT43_PRIV,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT44_PUB,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT44_PRIV,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT45_PUB,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+NPT45_PRIV,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+C100_4,"Fall 2018 or AcadYr 2018-19 cohort (differs by institutional calendar), reported in IPEDS DCY2024-25",2024_25
+C150_4,"Fall 2018 or AcadYr 2018-19 cohort (differs by institutional calendar), reported in IPEDS DCY2024-25",2024_25
+C200_4,"Fall 2016 or AcadYr 2016-17 cohort (differs by institutional calendar), reported in IPEDS DCY2024-25",2024_25
+C150_4_PELL,"Fall 2018 or AcadYr 2018-19 cohort (differs by institutional calendar), reported in IPEDS DCY2024-25",2024_25
+TRANS_4,"Fall 2018 or AcadYr 2018-19 cohort (differs by institutional calendar), reported in IPEDS DCY2024-25",2024_25
+RPY_3YR_RT,"NSLDS pooled FY2013, FY2014 cohorts measured in FY2016, FY2017",2016_17
+CDR3,FSA FY2022 cohort measured in FY2024,2024_25
+UGDS,"Fall 2024, reported in IPEDS DCY2024-25",2024_25
+PCTPELL,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+PCTFLOAN,"AcadYr 2023-24, reported in IPEDS DCY2024-25",2024_25
+PAR_ED_PCT_1STGEN,"NSLDS AY2015-16, AY2016-17 pooled cohorts",2016_17
+MD_FAMINC,"NSLDS AY2015-16, AY2016-17 pooled cohorts",2016_17
+FEMALE,"NSLDS AY2015-16, AY2016-17 pooled cohorts",2016_17
+RET_FT4,"Fall 2023 bachelor's-seeking cohort, reported in IPEDS DCY2024-25",2024_25
+CCBASIC,"AcadYr 2025-26, reported in IPEDS DCY2025-26",2025_26
+LOCALE,"AcadYr 2025-26, reported in IPEDS DCY2025-26",2025_26
+ENDOWEND,"FY2024, reported in IPEDS DCY2024-25",2024_25
+INEXPFTE,"FY2024 (numerator) and AY2023-24 (denominator), reported in IPEDS DCY2024-25",2024_25
+AVGFACSAL,"AcadYr 2024-25 salaries of Fall 2024 faculty, reported in IPEDS DCY2024-25",2024_25
+HBCU,"AcadYr 2025-26, reported in IPEDS DCY2025-26",2025_26
+PBI,OPE FY2025,2025_26
+HSI,OPE FY2025,2025_26

@@ -191,7 +191,7 @@ jobs:
       - name: Run search acronym generator, loader and fixture tests (issue 680)
         run: python -m pytest tools/acronyms -q
       - name: Run scorecard loader tests
-        run: python -m unittest tools.scorecard.test_load_directory
+        run: python -m unittest tools.scorecard.test_load_directory tools.scorecard.test_validate tools.scorecard.test_dictionary
       - name: Run waitlist recipe builder tests
         run: python -m unittest tools.scorecard.test_build_waitlist_recipe
       - name: Run FSA nonpayment tests
