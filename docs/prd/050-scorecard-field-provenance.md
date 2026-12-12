@@ -236,14 +236,61 @@ rows fails rather than passing on too little evidence.
    reproduces Bowdoin ($14,398.18), Purdue ($14,600.13) and Rice ($13,370.10). On the November
    file it holds for 99.83%. If a future release redefines the average, the load stops. Schools
    without all five brackets are not tested by this check.
-4. **Value check (`--merged-zip`, required):** given the raw-data archive the Scorecard publishes
-   with each release, for each metric column the Most-Recent value must equal the value in the
-   merged file the map names, for at least 99% of rows. It runs on every load, not only when
-   check 2 flags a column; `as_of` identity columns are exempt. Passing sets
+4. **Value check (`--merged-zip`, required): zero unexplained differences, no percentage
+   threshold.** Given the raw-data archive the Scorecard publishes with each release, every
+   non-missing Most-Recent value in a metric column must be explained by one of these, in order:
+   1. **exact:** it equals the same UNITID's value in the merged file the map names;
+   2. **OPEID roll-up:** for NSLDS and Treasury measures (earnings, debt, repayment, family
+      income, first-generation and gender shares), it equals the value of another row in that
+      merged file with the same 6-digit OPEID. The technical documentation (p. 3) says these
+      measures are "rolled up to the institution level (6-digit OPE ID)" and that "IPEDS
+      institutions sharing a common 6-digit OPEID are all assigned the same ... outcome". Other
+      columns don't get this rule;
+   3. **suppressed:** both files hold `PrivacySuppressed`.
+
+   Any value left over fails the load, naming the column, the count, and a breakdown by control
+   and predominant degree with examples. One unexplained value is enough. Numbers compare
+   exactly, with no rounding tolerance: they are copied, not computed. It runs on every load, not
+   only when check 2 flags a column; `as_of` identity columns are exempt. Passing sets
    `verified_by = 'dictionary+values'`. Check 2 remains as a fast first failure that needs no
-   archive. **Unproven:** this check has not been run against any release yet, so the 99%
-   threshold is a starting guess; the step 1 PR runs it on the June file and sets the threshold
-   from what it finds.
+   archive.
+
+   **Run on the June 2026 release** (archive `College_Scorecard_Raw_Data_06102026.zip`, whose
+   Most-Recent CSV is byte-identical to the file production was loaded from), all 45 loader
+   columns against the merged file the June map names:
+
+   | Columns | Exact | OPEID roll-up | Unexplained |
+   |---|---|---|---|
+   | 24 IPEDS columns from `2024_25` (net price and all ten brackets, graduation, retention, transfer, `UGDS`, `PCTPELL`, `PCTFLOAN`, faculty salary, spending, endowment) | 100% | 0 | 0 |
+   | `CDR3` (default rate, NSLDS) from `2024_25` | 99.1% | 51 | 0 |
+   | 9 debt and earnings columns from `2020_21` | 95.3–95.5% | 232–271 per column | 0 |
+   | 5 family, gender and repayment columns from `2016_17` | 91.7–92.0% | 426–470 per column | 0 |
+   | 6 `as_of` columns from `2025_26` | 100% | 0 | 0 |
+
+   So the real data meets the zero-unexplained rule with no tolerance. A 99% exact-match rule
+   would have failed 14 correct columns, because the roll-ups are documented, not errors. Of the
+   4,592 roll-up values, most are at for-profit schools and at campuses with no predominant
+   degree.
+
+   **What it catches** (fixtures for the step 1 PR):
+   - *Wrong merged file.* Comparing June net price with `2022_23`, the period production labels it
+     today, leaves 100% of values unexplained (1,796 public, 3,239 private); earnings and debt
+     against `2022_23` also 100%; graduation and retention 97–98%.
+   - *A small systematic error.* Adding $1,000 to the net price of one small group, against the
+     right file:
+
+     | Group altered | Rows | Match rate | A 99% rule | Zero unexplained |
+     |---|---|---|---|---|
+     | Alaska and Hawaii, public | 15 | 99.16% | passes | fails |
+     | Alaska and Hawaii, private | 13 | 99.60% | passes | fails |
+     | Vermont, private | 9 | 99.72% | passes | fails |
+     | Tribal colleges, private | 5 | 99.85% | passes | fails |
+
+     A 99% rule would let 17 wrong net prices through at 1,796 public colleges, or 32 at 3,239
+     private ones; that is why it is not used.
+
+   Not yet run: the November 2, 2026 archive. The step 1 PR runs it there before November is
+   loaded, and any new kind of difference needs a documented rule here first, never a tolerance.
 
 **Check 2 against real data.** Run on the June 10 and November 2, 2026 files for all 45 loader
 variables, comparing only rows non-null in both:
@@ -271,7 +318,8 @@ check 2 fails both columns. Check 4 should fail them too, since the June map nam
 merged file and November's values differ from the June values on almost every row; the fixture
 must show it. Under the right (October 15) dictionary,
 the map text moves (net price "AcadYr 2024-25", earnings "AY2011-12, AY2012-13 ... 2024 dollars"),
-and the columns pass. Further fixtures, each of which must exit non-zero naming the variable: a
+and the columns pass. Run against the November archive, check 4 must pass every column with zero
+unexplained values; the step 1 PR shows it. Further fixtures, each of which must exit non-zero naming the variable: a
 map with `MD_EARN_WNE_P10` removed; values moved under unchanged text (no override); an unknown phrasing; `NA` text over non-null values;
 `NPT4_PUB` and `NPT4_PRIV` mapped to different years; a column with under 100 comparable rows; and
 map text that moved while the values did not.
