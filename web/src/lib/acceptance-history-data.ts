@@ -7,7 +7,7 @@ import {
   SCHOOL_DATA_TAG,
   schoolCacheTag,
 } from "./school-cache-tags";
-import { fetchExtract, fetchSchoolDocuments, fetchSchoolYearFacts } from "./queries";
+import { fetchExtract, fetchSchoolDocuments, fetchSchoolYearFactsUnchecked } from "./queries";
 import type { SchoolYearFacts } from "./school-summary";
 import { gateC1Counts, ipedsAdmissions, type GateReason } from "./c1-hub-gate";
 import {
@@ -40,11 +40,10 @@ import {
 import { buildGpaHistory, type GpaHistory } from "./c11-gpa";
 import type { ArtifactNotes, ManifestRow, SchoolFactUnifiedRow } from "./types";
 
-const fetchHistoryExtract = cache(async function fetchHistoryExtract(
-  documentId: string,
-  schoolId: string,
-): Promise<HistoryExtract | null> {
-  const { canonical, mergedValues } = await fetchExtract(documentId, schoolId);
+function toHistoryExtract({
+  canonical,
+  mergedValues,
+}: Awaited<ReturnType<typeof fetchExtract>>): HistoryExtract | null {
   if (!canonical) return null;
   const notes = canonical.notes as ArtifactNotes | null;
   return {
@@ -53,6 +52,13 @@ const fetchHistoryExtract = cache(async function fetchHistoryExtract(
     producer: canonical.producer ?? null,
     markdown: notes?.markdown ?? null,
   };
+}
+
+const fetchHistoryExtract = cache(async function fetchHistoryExtract(
+  documentId: string,
+  schoolId: string,
+): Promise<HistoryExtract | null> {
+  return toHistoryExtract(await fetchExtract(documentId, schoolId));
 });
 
 export type SchoolAcceptanceHistory = {
@@ -71,15 +77,19 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
     async () => {
       const [documents, facts] = await Promise.all([
         fetchSchoolDocuments(schoolId),
-        fetchSchoolYearFacts(schoolId),
+        fetchSchoolYearFactsUnchecked(schoolId),
       ]);
       const candidates = documents.filter(isHistoryCandidate);
-      const extracts = await Promise.all(
-        candidates.map((doc) => fetchHistoryExtract(doc.document_id as string, schoolId)),
+      const reads = await Promise.all(
+        candidates.map((doc) => fetchExtract(doc.document_id as string, schoolId)),
       );
+      const extracts = reads.map(toHistoryExtract);
+      // #712: a filing whose extraction read another file gives no projected
+      // counts either.
+      const stale = new Set(candidates.filter((_, i) => reads[i].sourceMismatch).map((doc) => doc.document_id));
       const browserByDocument = new Map<string, BrowserCounts>();
       for (const row of facts) {
-        if (!row.document_id) continue;
+        if (!row.document_id || stale.has(row.document_id)) continue;
         browserByDocument.set(row.document_id, {
           applied: row.applied,
           admitted: row.admitted,
@@ -96,7 +106,7 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
         gpa: buildGpaHistory(pairs),
       };
     },
-    ["fetchAcceptanceHistory", schoolId],
+    ["fetchAcceptanceHistory", "source-match", schoolId],
     {
       revalidate: SCHOOL_DATA_REVALIDATE_SECONDS,
       tags: [SCHOOL_DATA_TAG, schoolCacheTag(schoolId)],

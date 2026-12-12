@@ -150,6 +150,16 @@ describe("a mismatched canonical with a populated projection", () => {
     expect(await data.gatedYearFacts(current, tables.cds_manifest as never, { schoolId: "s", ipedsId: null, federalFacts: [] })).toBeNull();
   });
 
+  it("builds the history without the school-wide check, which the sitemap cannot afford", async () => {
+    tables.cds_manifest = [{
+      document_id: "good", school_id: "s", school_name: "S College", canonical_year: "2024-25",
+      extraction_status: "extracted", sub_institutional: null,
+    }];
+    await (await import("./acceptance-history-data")).fetchAcceptanceHistory("s");
+    // Only the one filing's own canonical and fallback reads: none across all the school's documents.
+    expect(reads.filter((t) => t === "cds_artifacts")).toHaveLength(2);
+  });
+
   it("is left out of the compare reads behind the API and MCP", async () => {
     const batch = await import("./compare/batch");
     const browser = await batch.fetchBrowserFactsRows(["s"]);

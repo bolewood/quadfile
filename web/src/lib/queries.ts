@@ -1463,11 +1463,11 @@ type SchoolBrowserHubRow = {
   admission_strategy_card_quality: unknown;
 };
 
-const fetchSchoolBrowserHubRows = cache(async function fetchSchoolBrowserHubRows(
+const fetchSchoolBrowserHubRowsUnchecked = cache(async function fetchSchoolBrowserHubRowsUnchecked(
   schoolId: string,
 ): Promise<SchoolBrowserHubRow[]> {
   const { aliases, ipedsId } = await fetchLiveAliasContext(schoolId);
-  return cachedSchoolScopedQuery(schoolId, ["fetchSchoolBrowserHubRows", "source-match", schoolId], async () => {
+  return cachedSchoolScopedQuery(schoolId, ["fetchSchoolBrowserHubRows", schoolId], async () => {
     const { data, error } = await (supabase as unknown as UntypedSupabase)
       .from("school_browser_rows")
       .select(SCHOOL_BROWSER_HUB_SELECT)
@@ -1475,15 +1475,22 @@ const fetchSchoolBrowserHubRows = cache(async function fetchSchoolBrowserHubRows
       .is("sub_institutional", null)
       .order("year_start", { ascending: false });
     throwIfPostgrestError(error, "Failed to fetch school browser rows");
-    // #712: a row read from a file the document no longer holds is dropped
-    // here, before any caller picks its newest year.
-    const current = await withoutSchoolMismatched(schoolId, (data as SchoolBrowserHubRow[] | null) ?? []);
-    const rows = current.map((row) => ({
+    const rows = ((data as SchoolBrowserHubRow[] | null) ?? []).map((row) => ({
       ...row,
       sub_institutional: null,
     }));
     return mergeAliasDocuments(schoolId, rows, ipedsId);
   });
+});
+
+/**
+ * #712: a row read from a file the document no longer holds is dropped here,
+ * before any caller picks its newest year.
+ */
+const fetchSchoolBrowserHubRows = cache(async function fetchSchoolBrowserHubRows(
+  schoolId: string,
+): Promise<SchoolBrowserHubRow[]> {
+  return withoutSchoolMismatched(schoolId, await fetchSchoolBrowserHubRowsUnchecked(schoolId));
 });
 
 function latestHubRowFrom2024(rows: SchoolBrowserHubRow[]): SchoolBrowserHubRow | null {
@@ -1516,10 +1523,7 @@ function mapAcademicProfileRow(data: SchoolBrowserHubRow): BrowserAcademicProfil
 // Every whole-institution browser row for a school (and its live aliases),
 // newest first. Powers the plain-English summary and the year-over-year line
 // on school and year pages; callers narrow it to the documents they serve.
-export const fetchSchoolYearFacts = cache(async function fetchSchoolYearFacts(
-  schoolId: string,
-): Promise<SchoolYearFacts[]> {
-  const rows = await fetchSchoolBrowserHubRows(schoolId);
+function toYearFacts(rows: SchoolBrowserHubRow[]): SchoolYearFacts[] {
   return rows.map((row) => ({
     document_id: row.document_id == null ? null : String(row.document_id),
     school_id: row.school_id == null ? null : String(row.school_id),
@@ -1542,6 +1546,23 @@ export const fetchSchoolYearFacts = cache(async function fetchSchoolYearFacts(
     waitListAccepted: numberOrNull(row.wait_list_accepted),
     waitListAdmitted: numberOrNull(row.wait_list_admitted),
   }));
+}
+
+export const fetchSchoolYearFacts = cache(async function fetchSchoolYearFacts(
+  schoolId: string,
+): Promise<SchoolYearFacts[]> {
+  return toYearFacts(await fetchSchoolBrowserHubRows(schoolId));
+});
+
+/**
+ * The same rows without the #712 check, for a caller that reads every
+ * document's extract anyway and drops the mismatched ones itself (the
+ * acceptance history, which the sitemap builds for many schools).
+ */
+export const fetchSchoolYearFactsUnchecked = cache(async function fetchSchoolYearFactsUnchecked(
+  schoolId: string,
+): Promise<SchoolYearFacts[]> {
+  return toYearFacts(await fetchSchoolBrowserHubRowsUnchecked(schoolId));
 });
 
 export const fetchBrowserRowBySchoolId = cache(
