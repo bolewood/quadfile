@@ -19,7 +19,7 @@ Usage:
       --data-year 2022-23 --dry-run
 
     # Apply: the same command with --apply instead of --dry-run, the .zip for
-    # --csv and --merged-zip, and --merged-url (and --csv-url) naming where the
+    # --csv and --merged-zip, and --merged-url (and --csv-zip-url) naming where the
     # files were downloaded from.
 
 ``--previous-release`` is a directory holding the previous load's dated CSV (or
@@ -320,7 +320,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Raw data zip with the MERGED files (a directory works for --dry-run)")
     parser.add_argument("--merged-url",
                         help="Where --merged-zip was downloaded from (required with --apply)")
-    parser.add_argument("--csv-url", help="Where the CSV zip was downloaded from")
+    parser.add_argument("--csv-zip-url", help="Where the CSV zip was downloaded from")
     parser.add_argument("--previous-release", type=Path,
                         help="Directory with the previous load's CSV and dictionary")
     parser.add_argument("--data-year", required=True, help="Legacy scorecard_data_year label")
@@ -359,7 +359,7 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
             raise validate.InputError(
                 "--apply needs the CSV release .zip for --csv: it is archived, and the "
                 "unzipped file is over the 50 MB limit")
-        for flag, url in (("--merged-url", args.merged_url), ("--csv-url", args.csv_url)):
+        for flag, url in (("--merged-url", args.merged_url), ("--csv-zip-url", args.csv_zip_url)):
             if (url or flag == "--merged-url") and not str(url).startswith("https://"):
                 raise validate.InputError(f"--apply needs an https:// URL for {flag}")
 
@@ -423,26 +423,27 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
     if previous:
         baseline = {
             "release_id": previous.release_date.isoformat(),
-            "csv_sha256": sha256(previous_csv),
+            "csv_sha256": validate.csv_sha256(previous_csv),
             "dictionary_sha256": sha256(previous_dictionary),
         }
     digest = sha256(args.dictionary)
     release = {
         "release_id": release_id,
-        "csv_file": args.csv.name,
-        "csv_sha256": sha256(args.csv),
+        "csv_zip_file": args.csv.name,
+        "csv_zip_sha256": sha256(args.csv),
+        "csv_sha256": validate.csv_sha256(args.csv),
         "dictionary_sha256": digest,
         "dictionary_released": dictionary.released,
         "errata_reason": args.errata_dictionary if dictionary.released > args.release_date else None,
         "baseline_release_id": baseline["release_id"] if baseline else None,
         "restated_columns": restated or None,
         "dictionary_archive": archive_file(args.dictionary, digest, dict(os.environ)),
-        "csv_url": args.csv_url,
+        "csv_zip_url": args.csv_zip_url,
         "merged_zip_file": args.merged_zip.name,
         "merged_zip_sha256": sha256(args.merged_zip),
         "merged_zip_url": args.merged_url,
     }
-    release["csv_archive"] = archive_file(args.csv, release["csv_sha256"], dict(os.environ))
+    release["csv_zip_archive"] = archive_file(args.csv, release["csv_zip_sha256"], dict(os.environ))
     with psycopg.connect(os.environ["SCORECARD_ADMIN_DATABASE_URL"], autocommit=True) as conn:
         if args.only_cds:
             with conn.cursor() as cur:
@@ -500,10 +501,15 @@ def print_summary(args, dictionary, periods, counts2, counts3, results, counts5,
                   for d, n in deltas.items())
               for name, deltas in sorted(changes.items())) or "none")
           + f"; the other {len(COLUMNS) - len(changes)} columns are unchanged")
-    for label, path in (("CSV", args.csv), ("dictionary", args.dictionary),
-                        ("merged zip", args.merged_zip)):
-        digest = sha256(path) if path.is_file() else "not a file (directory)"
-        print(f"sha256 {label}: {digest}")
+    def of_zip(path: Path) -> str:
+        if path.is_dir():
+            return "none (a directory was given)"
+        return sha256(path) if zipfile.is_zipfile(path) else "none (not a zip)"
+
+    print(f"csv_zip_sha256 ({args.csv.name}): {of_zip(args.csv)}")
+    print(f"csv_sha256 (the CSV inside it): {validate.csv_sha256(args.csv)}")
+    print(f"dictionary_sha256 ({args.dictionary.name}): {sha256(args.dictionary)}")
+    print(f"merged_zip_sha256 ({args.merged_zip.name}): {of_zip(args.merged_zip)}")
     links = collections.Counter()
     rejected = []
     for record in raw.values():

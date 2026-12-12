@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import datetime as dt
+import hashlib
 import io
 import re
 import sys
@@ -111,12 +112,21 @@ class PositiveTests(LoaderCase):
             for path in FIXTURES.glob("MERGED*.csv"):
                 z.write(path, f"College_Scorecard_Raw_Data_06032026/{path.name}")
         dictionary = write_dictionary(self.tmp / "d.xlsx", cohort_map())
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             code = loader.main(
                 ["--csv", str(csv_zip), "--dictionary", str(dictionary), "--release-date",
                  "2026-06-10", "--merged-zip", str(raw_zip), "--data-year", "2022-23"],
                 min_rows=5)
         self.assertEqual(code, 0)
+        member = hashlib.sha256((FIXTURES / CSV_NAME).read_bytes()).hexdigest()
+        zipped = hashlib.sha256(csv_zip.read_bytes()).hexdigest()
+        self.assertNotEqual(member, zipped)
+        printed = out.getvalue()
+        self.assertIn(f"csv_zip_sha256 ({csv_zip.name}): {zipped}", printed)
+        self.assertIn(f"csv_sha256 (the CSV inside it): {member}", printed)
+        self.assertIn("merged_zip_sha256 (College_Scorecard_Raw_Data_06102026.zip): "
+                      + hashlib.sha256(raw_zip.read_bytes()).hexdigest(), printed)
 
 
 class Check1Tests(LoaderCase):

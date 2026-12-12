@@ -12,6 +12,7 @@ import collections
 import contextlib
 import csv
 import datetime as dt
+import hashlib
 import io
 import re
 import zipfile
@@ -59,15 +60,16 @@ def same_value(a: str, b: str) -> bool:
 
 
 @contextlib.contextmanager
-def _open_member(source: Path, basename_pattern: str) -> Iterator[Any]:
-    """Text handle for the one file in a .zip or directory whose base name
+def _open_member(source: Path, basename_pattern: str, binary: bool = False) -> Iterator[Any]:
+    """Text (or binary) handle for the one file in a .zip or directory whose base name
     matches. The folder name inside a federal zip is not checked."""
     regex = re.compile(basename_pattern)
     if source.is_dir():
         found = [p for p in source.rglob("*") if p.is_file() and regex.fullmatch(p.name)]
         if len(found) != 1:
             raise InputError(f"{source}: expected one file matching {basename_pattern}, found {len(found)}")
-        with open(found[0], encoding="utf-8-sig", newline="") as handle:
+        with (open(found[0], "rb") if binary
+              else open(found[0], encoding="utf-8-sig", newline="")) as handle:
             yield handle
         return
     with zipfile.ZipFile(source) as z:
@@ -77,8 +79,8 @@ def _open_member(source: Path, basename_pattern: str) -> Iterator[Any]:
         ]
         if len(names) != 1:
             raise InputError(f"{source}: expected one file matching {basename_pattern}, found {len(names)}")
-        with z.open(names[0]) as binary:
-            yield io.TextIOWrapper(binary, encoding="utf-8-sig", newline="")
+        with z.open(names[0]) as member:
+            yield member if binary else io.TextIOWrapper(member, encoding="utf-8-sig", newline="")
 
 
 def _read_rows(handle: Any, columns: Iterable[str], label: str) -> Rows:
@@ -104,6 +106,20 @@ def read_csv(source: Path, columns: Iterable[str]) -> Rows:
             return _read_rows(handle, columns, str(source))
     with _open_member(source, r"Most-Recent[^/]*\.csv") as handle:
         return _read_rows(handle, columns, str(source))
+
+
+def csv_sha256(source: Path) -> str:
+    """SHA-256 of the CSV itself: the file, or the member inside the zip. The
+    zip has its own, different hash."""
+    digest = hashlib.sha256()
+    if source.suffix.lower() == ".csv":
+        context = open(source, "rb")
+    else:
+        context = _open_member(source, r"Most-Recent[^/]*\.csv", binary=True)
+    with context as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def release_stamp(csv_path: Path) -> dt.date | None:

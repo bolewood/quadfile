@@ -6,16 +6,17 @@
 -- One row per Scorecard release Quadfile has loaded.
 create table public.scorecard_releases (
   release_id          text primary key,          -- '2026-06-10' (the file's date stamp)
-  csv_file            text not null,             -- 'Most-Recent-Cohorts-Institution_06102026.zip'
-  csv_sha256          text not null,
+  csv_zip_file        text not null,             -- 'Most-Recent-Cohorts-Institution_06102026.zip'
+  csv_zip_sha256      text not null,             -- of the zip as downloaded
+  csv_sha256          text not null,             -- of the CSV inside it
   dictionary_sha256   text not null,
   dictionary_released date not null,             -- README "Released" date
   errata_reason       text,                      -- set only when loaded with --errata-dictionary
   baseline_release_id text references public.scorecard_releases,  -- release check 2 compared with; null on the first load
   restated_columns    jsonb,                     -- {column: reason} from --restated-period, normally null
   dictionary_archive  text not null,             -- storage path of the archived dictionary
-  csv_archive         text not null,             -- storage path of the archived CSV zip
-  csv_url             text,                      -- where the CSV zip was downloaded from
+  csv_zip_archive     text not null,             -- storage path of the archived CSV zip
+  csv_zip_url         text,                      -- where the CSV zip was downloaded from
   merged_zip_file     text not null,             -- 'College_Scorecard_Raw_Data_06102026.zip'
   merged_zip_sha256   text not null,
   merged_zip_url      text not null,             -- too large to archive: URL and hash instead

@@ -129,16 +129,17 @@ school.
 -- One row per Scorecard release Quadfile has loaded.
 create table public.scorecard_releases (
   release_id          text primary key,          -- '2026-06-10' (the file's date stamp)
-  csv_file            text not null,             -- 'Most-Recent-Cohorts-Institution_06102026.zip'
-  csv_sha256          text not null,
+  csv_zip_file        text not null,             -- 'Most-Recent-Cohorts-Institution_06102026.zip'
+  csv_zip_sha256      text not null,             -- of the zip as downloaded
+  csv_sha256          text not null,             -- of the CSV inside it
   dictionary_sha256   text not null,
   dictionary_released date not null,             -- README "Released" date (2026-06-10)
   errata_reason       text,                      -- set only when loaded with --errata-dictionary
   baseline_release_id text references public.scorecard_releases,  -- release check 2 compared with; null on the first load
   restated_columns    jsonb,                     -- {column: reason} from --restated-period, normally null
   dictionary_archive  text not null,             -- storage path of the archived dictionary
-  csv_archive         text not null,             -- storage path of the archived CSV zip
-  csv_url             text,                      -- where the CSV zip was downloaded from
+  csv_zip_archive     text not null,             -- storage path of the archived CSV zip
+  csv_zip_url         text,                      -- where the CSV zip was downloaded from
   merged_zip_file     text not null,             -- 'College_Scorecard_Raw_Data_06102026.zip'
   merged_zip_sha256   text not null,
   merged_zip_url      text not null,             -- too large to archive: URL and hash instead
@@ -236,8 +237,9 @@ rows fails rather than passing on too little evidence.
      match that new merged file (a slow-moving metric whose period really did advance). `as_of` identity columns (`INSTNM`, `LOCALE`,
    `CCBASIC`, `HBCU`, `PBI`, `HSI`) are exempt: their label moves every year while most values
    don't. The first load through the new loader has no previous release to compare with, so check
-   2 records `baseline_release_id = null` on the release row and check 4 carries the load alone. The release row stores the SHA-256 of the CSV, the
-   dictionary and the merged zip. The dictionary and the CSV zip are archived to the private
+   2 records `baseline_release_id = null` on the release row and check 4 carries the load alone. The release row stores four SHA-256 hashes:
+   `csv_zip_sha256` (the CSV zip as downloaded), `csv_sha256` (the CSV inside it),
+   `dictionary_sha256` and `merged_zip_sha256` (the raw data zip as downloaded). The dictionary and the CSV zip are archived to the private
    `scorecard-archive` bucket, because federal files are replaced in place. The merged zip is
    over the 50 MB limit, so its exact download URL and SHA-256 are recorded instead.
 3. **Population check:** for every school with all five brackets and counts, `NPT4_*` equals
