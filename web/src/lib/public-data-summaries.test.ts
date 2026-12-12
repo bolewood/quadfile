@@ -87,6 +87,37 @@ beforeEach(() => {
   queryMocks.fetchInstitutionCoverage.mockImplementation(async (schoolId: string) => ({ school_id: schoolId, school_name: "Alpha College", ipeds_id: "100001" }));
 });
 
+// PRD 050: stored trend rows of a retained school are dropped as they are read.
+describe("retained school trends", () => {
+  const row = (stamp: object) => ({ ipeds_id: "100001", scorecard_data_year: "2022-23", ...stamp }) as never;
+  const metrics = async (options?: Parameters<typeof getSchoolFacts>[1]) => {
+    tables.responses.school_trend_years = { data: ROWS, error: null };
+    const payload = await getSchoolFacts("alpha", options);
+    return { payload: payload!, keys: payload!.trends!.metrics.map((m) => m.metric) };
+  };
+
+  // "acceptance_rate" is a CDS field: the request loads no Scorecard row of its own.
+  it.each([undefined, { fields: ["acceptance_rate"] }])("leave Scorecard points out (%o)", async (options) => {
+    queryMocks.fetchScorecardByIpedsId.mockResolvedValue(row({ release_id: "2026-03-23", is_current_release: false }));
+    expect((await metrics(options)).keys).toEqual(["admit_rate"]);
+    expect(queryMocks.fetchScorecardByIpedsId).toHaveBeenCalledWith("100001");
+  });
+
+  it("keep them for current and pre-load rows", async () => {
+    for (const stamp of [{ release_id: "2026-06-10", is_current_release: true }, { release_id: null, is_current_release: false }]) {
+      queryMocks.fetchScorecardByIpedsId.mockResolvedValue(row(stamp));
+      expect((await metrics({ fields: ["acceptance_rate"] })).keys).toEqual(["admit_rate", "avg_net_price"]);
+    }
+  });
+
+  it("leave them out, with a warning, when the stamp read fails", async () => {
+    queryMocks.fetchScorecardByIpedsId.mockRejectedValue(new Error("timeout"));
+    const { payload, keys } = await metrics({ fields: ["acceptance_rate"] });
+    expect(keys).toEqual(["admit_rate"]);
+    expect(payload.warnings?.join(" ")).toContain("College Scorecard");
+  });
+});
+
 describe("getSchoolFacts trends and insight", () => {
   it("adds the trends block (fall 2022 on, Scorecard level kept) and the published insight", async () => {
     tables.responses.school_trend_years = { data: ROWS, error: null };

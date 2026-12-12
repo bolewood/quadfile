@@ -540,3 +540,49 @@ describe("school hub consolidation", () => {
     expect(outcomesBand(html)).toContain("Median earnings");
   });
 });
+
+describe("school hub, a school the current Scorecard release dropped (PRD 050)", () => {
+  const NOTE = "From the March 2026 Scorecard release; the June 2026 release no longer includes this school.";
+  const retained = {
+    ...SCORECARD,
+    enrollment: 900,
+    release_id: "2026-03-23",
+    is_current_release: false,
+    current_release_id: "2026-06-10",
+  };
+
+  beforeEach(() => {
+    mocks.trendRows = [];
+    mocks.federalFacts = [];
+    mocks.directoryOnly = false;
+  });
+
+  it("says so above the figures, in the lead and in federal outcomes", async () => {
+    mocks.scorecard = retained;
+    const html = await renderHub();
+    expect(html.indexOf(NOTE)).toBeGreaterThan(-1);
+    expect(html.indexOf(NOTE)).toBeLessThan(html.indexOf('data-testid="band-cell-'));
+    expect(html.split(NOTE).length - 1).toBe(2);
+    expect(html).toContain("College Scorecard, March 2026 release");
+  });
+
+  it("does not show stored Scorecard trend rows as the current release", async () => {
+    mocks.trendRows = fullSchool();
+    mocks.scorecard = SCORECARD;
+    const current = await renderHub();
+    expect(current).toContain("Scorecard 2022-23");
+    mocks.scorecard = retained;
+    expect(await renderHub()).not.toContain("Scorecard 2022-23");
+  });
+
+  it("says so once on the directory-only page", async () => {
+    mocks.directoryOnly = true;
+    mocks.scorecard = retained;
+    expect((await renderHub()).split(NOTE).length - 1).toBe(1);
+  });
+
+  it("says nothing before the first load", async () => {
+    mocks.scorecard = { ...SCORECARD, release_id: null, is_current_release: false };
+    expect(await renderHub()).not.toContain("From the March");
+  });
+});

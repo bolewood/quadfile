@@ -321,7 +321,7 @@ export async function buildSchool(
   const [scorecard] =
     has && ipedsId
       ? await rest.get<ScorecardLevels[]>(
-          `scorecard_summary?ipeds_id=eq.${ipedsId}&select=scorecard_data_year,avg_net_price,earnings_10yr_median`,
+          `scorecard_summary?ipeds_id=eq.${ipedsId}&select=*`,
         )
       : [];
 
@@ -343,6 +343,8 @@ export async function buildSchool(
     scorecard: scorecard
       ? {
           scorecard_data_year: scorecard.scorecard_data_year,
+          release_id: scorecard.release_id,
+          is_current_release: scorecard.is_current_release,
           avg_net_price: num(scorecard.avg_net_price),
           earnings_10yr_median: num(scorecard.earnings_10yr_median),
         }
