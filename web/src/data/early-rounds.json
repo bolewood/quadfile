@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-10",
+  "last_verified": "2026-12-11",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -507,19 +507,19 @@
         "source_url": "https://hub.jhu.edu/2025/12/12/johns-hopkins-class-of-2030-early-decision/"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "Dec 11, 2026 (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Released Dec 11, 2026",
+        "released_date": "2026-12-11",
         "plan_round": "Early Decision I",
         "applications": null,
-        "admitted": null,
+        "admitted": 593,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "Includes QuestBridge National College Match Scholars; no applicant count released. Admits rose 7.2% from 553 last December.",
+        "source_name": "Johns Hopkins Hub",
+        "source_type": "Newsroom",
+        "source_url": "https://hub.jhu.edu/2026/12/11/johns-hopkins-class-of-2031-early-decision/",
+        "last_checked": "2026-12-11"
       },
       "watcher": {
         "newsroom_url": "https://hub.jhu.edu/",
@@ -1337,19 +1337,19 @@
         "source_url": "https://news.virginia.edu/node/385756"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "Dec 11, 2026, 5:00 p.m. ET (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Released Dec 11, 2026",
+        "released_date": "2026-12-11",
         "plan_round": "Early Decision",
-        "applications": null,
-        "admitted": null,
-        "calculated_rate": null,
+        "applications": 5091,
+        "admitted": 1326,
+        "calculated_rate": 0.26046,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-09"
+        "footnote": "In-state (792 of 3,007, 26%) and out-of-state (534 of 2,084, 26%) combined from unofficial day-of admission office figures. Offers rose 9% from 1,217 last December while applications were nearly flat at 5,091 vs. 5,099.",
+        "source_name": "UVA Admission Blog (Notes from Peabody)",
+        "source_type": "Admissions office",
+        "source_url": "https://uvaapplication.blogspot.com/2026/12/unofficial-2026-2027-early-decision.html",
+        "last_checked": "2026-12-11"
       },
       "watcher": {
         "newsroom_url": "https://news.virginia.edu/",
@@ -1573,19 +1573,19 @@
         "source_url": "https://news.uga.edu/uga-fall-2026-early-action-admissions/"
       },
       "dec_2026": {
-        "status": "Partial",
-        "scheduled_or_released": "In-state released Nov 20; out-of-state Dec 11, 2026",
-        "released_date": "2026-11-20",
-        "plan_round": "Early Action (in-state applicants)",
-        "applications": 14600,
-        "admitted": 6600,
-        "calculated_rate": 0.452055,
+        "status": "Released",
+        "scheduled_or_released": "Released Dec 11, 2026",
+        "released_date": "2026-12-11",
+        "plan_round": "Early Action",
+        "applications": 38100,
+        "admitted": 12620,
+        "calculated_rate": 0.331234,
         "published_rate": null,
-        "footnote": "In-state applicants only, so far: UGA reported 6,600+ offers from 14,600+ in-state applicants (Georgia residents plus a few non-residents at Georgia high schools), roughly 45%. It calls these mid-range figures, so the rate is approximate. UGA received 38,100+ Early Action applications in all; out-of-state decisions are due Dec 11, 2026.",
+        "footnote": "Combines in-state (Nov 20) and out-of-state/international (Dec 11) Early Action pools: 12,620+ total offers from 38,100+ applications, including 6,000+ out-of-state/international offers from 23,500+ applicants, reported as mid-range figures so the rate is approximate. Overall Early Action applications rose over 11% from last year, and total offers also increased from 10,700+ last December.",
         "source_name": "UGA Admissions Blog",
         "source_type": "Admissions office",
-        "source_url": "https://admissions.uga.edu/blog/2027-ea-in-state-decisions/",
-        "last_checked": "2026-12-08"
+        "source_url": "https://admissions.uga.edu/blog/2027-ea-totals-and-out-of-state-decisions/",
+        "last_checked": "2026-12-11"
       },
       "watcher": {
         "newsroom_url": "https://news.uga.edu/",
