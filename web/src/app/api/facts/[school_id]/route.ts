@@ -62,15 +62,25 @@ export async function GET(
   // projection row. Prefer the newest dated whole-institution filing; fall back
   // to the first extracted document only when none qualifies.
   const candidates = docs.filter((d) => d.extraction_status === "extracted" && d.document_id);
-  const extracted =
-    candidates.find(
-      (d) =>
-        /^\d{4}-\d{2}$/.test(d.canonical_year ?? "") &&
-        d.data_quality_flag !== "wrong_file" &&
-        d.sub_institutional == null,
-    ) ?? candidates[0];
+  const preferred = candidates.filter(
+    (d) =>
+      /^\d{4}-\d{2}$/.test(d.canonical_year ?? "") &&
+      d.data_quality_flag !== "wrong_file" &&
+      d.sub_institutional == null,
+  );
+  // #712: a document whose extraction read another file counts as pending, so
+  // the next candidate is used.
+  let extracted: (typeof candidates)[number] | undefined;
+  let extract: Awaited<ReturnType<typeof fetchExtract>> | undefined;
+  for (const doc of preferred.length ? preferred : candidates.slice(0, 1)) {
+    const result = await fetchExtract(doc.document_id!, school_id);
+    if (result.sourceMismatch) continue;
+    extracted = doc;
+    extract = result;
+    break;
+  }
 
-  if (!extracted || !extracted.document_id) {
+  if (!extracted || !extracted.document_id || !extract) {
     return NextResponse.json(
       {
         error: "school_not_found_or_not_extracted",
@@ -82,10 +92,8 @@ export async function GET(
     );
   }
 
-  const [{ canonical, mergedValues }, yearFacts] = await Promise.all([
-    fetchExtract(extracted.document_id, school_id),
-    fetchSchoolYearFacts(school_id),
-  ]);
+  const { canonical, mergedValues } = extract;
+  const yearFacts = await fetchSchoolYearFacts(school_id);
 
   // Counts come from the year-aware school_browser_rows projection for this
   // same document, never from hardcoded question numbers (issue #267).

@@ -4,6 +4,7 @@ import {
   fetchDirectoryIpedsId,
   fetchMostRecentDocumentForSchool,
   pickMostRecentDocument,
+  refreshDocumentWithNewSha,
   resolveInsertIpedsId,
 } from "./db.ts";
 import type { SchoolEntry } from "./schools.ts";
@@ -191,4 +192,51 @@ Deno.test("pickMostRecentDocument: malformed years are ignored", () => {
     { id: "c", cds_year: "2023-24" },
   ];
   assertEquals(pickMostRecentDocument(rows)?.id, "c");
+});
+
+// #712 / #709: a refresh with a new file sets the document pending, drops the
+// stored rows read from the old one, and leaves a hidden flagged document hidden.
+async function refresh(flag: string | null) {
+  const updates: Record<string, unknown>[] = [];
+  const rpcs: [string, unknown][] = [];
+  const client = {
+    from: (table: string) => {
+      const q = {
+        select: () => q,
+        eq: () => q,
+        is: () => q,
+        single: () => Promise.resolve({ data: { school_id: "s", cds_year: "2025-26", data_quality_flag: flag }, error: null }),
+        update: (values: Record<string, unknown>) => {
+          if (table === "cds_documents") updates.push(values);
+          return { eq: () => Promise.resolve({ error: null }) };
+        },
+        insert: () => Promise.resolve({ error: null }),
+      };
+      return q;
+    },
+    rpc: (fn: string, args: unknown) => {
+      rpcs.push([fn, args]);
+      return Promise.resolve({ error: null });
+    },
+  } as unknown as SupabaseClient;
+  await refreshDocumentWithNewSha(client, { document_id: "d", source_url: "u", source_sha256: "new", storage_path: "p" });
+  return { update: updates[0], rpcs };
+}
+
+Deno.test("refresh: a new file sets the document pending and drops its stored rows", async () => {
+  const { update, rpcs } = await refresh(null);
+  assertEquals(update.extraction_status, "extraction_pending");
+  assertEquals(update.source_sha256, "new");
+  assertEquals(update.removed_at, null);
+  assertEquals(rpcs, [["replace_browser_projection_for_document", { p_document_id: "d", p_field_rows: [], p_browser_row: null }]]);
+});
+
+Deno.test("refresh: a document flagged wrong_file or blank_template stays hidden", async () => {
+  for (const flag of ["wrong_file", "blank_template"]) {
+    const { update } = await refresh(flag);
+    assertEquals("removed_at" in update, false, flag);
+    assertEquals("data_quality_flag" in update, false, flag);
+    assertEquals(update.extraction_status, "extraction_pending", flag);
+  }
+  assertEquals((await refresh("low_coverage")).update.removed_at, null);
 });

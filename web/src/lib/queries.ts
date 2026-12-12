@@ -58,6 +58,7 @@ import {
 } from "./school-cache-tags";
 import { PUBLIC_EXCLUDED_STATUSES, excludeHiddenQualityDocuments } from "./public-documents";
 import { fallbackMatchesCanonical, mergeFallbackValues } from "./extract-merge";
+import { extractionMatchesSource } from "./source-match";
 import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "./trend-years";
 import { PUBLIC_INSIGHT_SELECT, type PublicInsightRow } from "./school-insights";
 
@@ -1903,22 +1904,31 @@ export const fetchDocumentsBySchoolAndYear = cache(async function fetchDocuments
   });
 });
 
-export async function fetchCanonicalArtifact(
-  documentId: string
-): Promise<ArtifactRow | null> {
-  const { data, error } = await supabase
-    .from("cds_artifacts")
-    .select("*")
-    .eq("document_id", documentId)
-    .eq("kind", "canonical")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .single();
-
-  if (error && error.code !== "PGRST116") {
-    throw new Error(`Failed to fetch artifact: ${error.message}`);
-  }
-  return data ?? null;
+/**
+ * #712: whether the canonical was made from the file the document holds now.
+ * Narrow reads: the document's hash, and only for an artifact that records
+ * none, the one source archived at or before it.
+ */
+async function canonicalMatchesDocument(documentId: string, canonical: ArtifactRow): Promise<boolean> {
+  const doc = await supabase
+    .from("cds_documents")
+    .select("source_sha256")
+    .eq("id", documentId)
+    .maybeSingle();
+  throwIfPostgrestError(doc.error, "Failed to fetch document source hash");
+  return extractionMatchesSource(canonical, doc.data?.source_sha256, async (createdAt) => {
+    const source = await supabase
+      .from("cds_artifacts")
+      .select("sha256")
+      .eq("document_id", documentId)
+      .eq("kind", "source")
+      .lte("created_at", createdAt)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    throwIfPostgrestError(source.error, "Failed to fetch source artifact");
+    return source.data?.sha256 ?? null;
+  });
 }
 
 const OVERLAY_PAGE_SIZE = 25;
@@ -1953,6 +1963,10 @@ async function fetchOverlayCandidates(documentId: string, canonical: ArtifactRow
  *
  * Callers that need the raw canonical (markdown, stats) still get it back
  * via `canonical`. The `mergedValues` field is the shape to render to users.
+ *
+ * #712: a canonical made from another source file is not returned at all.
+ * The result is empty with `sourceMismatch`, and callers treat the document
+ * as extraction_pending.
  */
 export const fetchExtract = cache(async function fetchExtract(
   documentId: string,
@@ -1963,14 +1977,16 @@ export const fetchExtract = cache(async function fetchExtract(
   mergedValues: Record<string, FieldValue>;
   /** Present only when served overlay values were merged (PRD 038; off by default). */
   overlay?: ArtifactRow | null;
+  /** Present only when the newest extraction read a different file (#712). */
+  sourceMismatch?: true;
 }> {
   // PRD 038: server-only env, read per call. With the set empty (the default) nothing below changes: same cache
   // key, same two queries, same returned object shape.
   const overlayClasses = overlayServeClassesFromEnv();
   const cacheKey =
     overlayClasses.size === 0
-      ? ["fetchExtract", documentId]
-      : ["fetchExtract", documentId, overlayServeKey(overlayClasses)];
+      ? ["fetchExtract", "source-match", documentId]
+      : ["fetchExtract", "source-match", documentId, overlayServeKey(overlayClasses)];
   return cachedSchoolScopedQuery(schoolId, cacheKey, async () => {
     const [canonicalRes, fallbackRes] = await Promise.all([
       supabase
@@ -1993,6 +2009,10 @@ export const fetchExtract = cache(async function fetchExtract(
 
     throwIfPostgrestError(canonicalRes.error, "Failed to fetch canonical artifact");
     throwIfPostgrestError(fallbackRes.error, "Failed to fetch fallback artifact");
+
+    if (canonicalRes.data && !(await canonicalMatchesDocument(documentId, canonicalRes.data))) {
+      return { canonical: null, fallback: null, mergedValues: {}, sourceMismatch: true };
+    }
 
     const compatibleFallback = fallbackMatchesCanonical(canonicalRes.data ?? null, fallbackRes.data ?? null)
       ? fallbackRes.data

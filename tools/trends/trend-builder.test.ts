@@ -55,7 +55,8 @@ function artifact(documentId: string, values: Record<string, string>): Row {
     kind: "canonical",
     producer: "tier4_docling",
     producer_version: "1",
-    notes: { schema_version: "2025-26", markdown: null, values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { value: v }])) },
+    created_at: "2026-01-01T00:00:00Z",
+    notes: { source_sha256: "sha", schema_version: "2025-26", markdown: null, values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { value: v }])) },
   };
 }
 
@@ -79,7 +80,9 @@ function fakePostgrest(tables: Tables, respond?: (url: URL) => Response | null) 
       rpcs.push({ fn: path.slice(4), body: JSON.parse(String(init?.body)) });
       return Response.json(path === "rpc/prune_school_trend_years" ? 0 : 1);
     }
-    let rows = [...(tables[path] ?? [])];
+    // #712: unless a test says otherwise, every document holds the file its extraction read.
+    const id = url.searchParams.get("id")?.slice(3);
+    let rows = [...(tables[path] ?? (path === "cds_documents" ? [{ id, source_sha256: "sha" }] : []))];
     for (const [key, raw] of url.searchParams) {
       if (["select", "order", "limit", "offset"].includes(key)) continue;
       const value = raw;
@@ -210,7 +213,29 @@ describe("pagination and truncation", () => {
     await buildSchool(fake.rest, await loadCrosswalk(fake.rest), "x-college");
     const artifactReads = fake.urls.filter((u) => u.pathname.endsWith("/cds_artifacts"));
     expect(artifactReads.length).toBe(4);
-    for (const u of artifactReads) expect(u.searchParams.get("select")).toBe("id,producer,producer_version,notes");
+    for (const u of artifactReads) expect(u.searchParams.get("select")).toBe("id,producer,producer_version,notes,created_at");
+  });
+});
+
+describe("an extraction of another source file (#712)", () => {
+  it("is skipped, and the projected counts that came from it too", async () => {
+    const tables = school("x-college", {
+      school_browser_rows: ["2025-26", "2024-25"].map((year) => ({
+        document_id: `x-college-${year}`, school_id: "x-college", ipeds_id: "100001", canonical_year: year,
+        sub_institutional: null, applied: 1000, admitted: 200, enrolled_first_year: 100, ed_applicants: null, ed_admitted: null,
+      })),
+      cds_documents: [
+        { id: "x-college-2025-26", source_sha256: "newer-file" },
+        { id: "x-college-2024-25", source_sha256: "sha" },
+      ],
+    });
+    const fake = fakePostgrest(tables);
+    const result = await buildSchool(fake.rest, await loadCrosswalk(fake.rest), "x-college");
+    const fromStale = result.build.rows.filter((r) => r.source_document_id === "x-college-2025-26");
+    const fromMatching = result.build.rows.filter((r) => r.source_document_id === "x-college-2024-25");
+    expect(fromStale).toEqual([]);
+    expect(fromMatching.length).toBeGreaterThan(0);
+    expect(result.extracts_read).toBe(1);
   });
 });
 

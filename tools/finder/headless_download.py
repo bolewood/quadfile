@@ -419,6 +419,11 @@ def upload_and_record(sb, school_id: str, year: str, body: bytes,
         raise RuntimeError(f"cds_documents upsert returned no data: {doc_res}")
     document_id = doc_res.data[0]["id"]
 
+    # #712: a replaced file leaves stored rows read from the old one.
+    sb.rpc("replace_browser_projection_for_document", {
+        "p_document_id": document_id, "p_field_rows": [], "p_browser_row": None,
+    }).execute()
+
     # Insert cds_artifacts row for the source file.
     art_row = {
         "document_id": document_id,

@@ -121,6 +121,11 @@ from html_to_markdown import html_to_markdown  # noqa: E402 (PRD 008 Tier 6)
 from pdf_text import PdfPageTexts  # noqa: E402
 from revalidate_notify import notify_school_revalidation  # noqa: E402
 from browser_backend.project_browser_data import tier2_stats_unusable  # noqa: E402 (one test, shared with the projection)
+from browser_backend.source_match import (  # noqa: E402 (#712: one rule, shared with the projection and the audit)
+    artifact_time as _artifact_time,
+    canonical_source_sha,
+    extraction_matches_source,
+)
 from db_guards import (  # noqa: E402
     SMALL_RUN_DOCUMENTS,
     DEFAULT_LEASE_TTL_MINUTES,
@@ -700,7 +705,7 @@ def previous_canonical(
         # Some artifacts record their source only under notes.source_artifact,
         # the second place previous_canonical_field_count looks.
         newest = dict(newest, source_sha=newest["source_artifact_sha"])
-    if _canonical_source_sha(newest, rows) != source_sha256:
+    if canonical_source_sha(newest, rows) != source_sha256:
         return None
     detail = (
         client.table("cds_artifacts")
@@ -3365,11 +3370,6 @@ def clear_recoverable_quality_flag(client: Client, document_id: str) -> None:
     ).execute()
 
 
-def _artifact_time(value: Any) -> datetime:
-    """A PostgREST timestamp as an aware datetime (fraction digits vary)."""
-    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-
-
 def has_canonical_for_current_bytes(
     client: Client,
     document_id: str,
@@ -3382,13 +3382,7 @@ def has_canonical_for_current_bytes(
     extraction of the current bytes does not help when a later one read a
     different file.
 
-    An artifact that records the source it read (``notes.source_sha256``, or
-    ``notes.source_selection.latest_sha256`` when an earlier fillable source
-    was chosen over a flattened reprint) is matched on that. One that records
-    nothing is attributed to the source that was current when it was written:
-    the most recently archived source artifact at or before its
-    ``created_at``, because extraction always downloads the document's current
-    source.
+    The match itself is ``extraction_matches_source`` (#712).
 
     "Written after the current bytes were first archived" is not enough. A
     document can go from file A to file B and back to A (Penn State's slug was
@@ -3411,6 +3405,7 @@ def has_canonical_for_current_bytes(
         .select(
             "kind,sha256,created_at,"
             "source_sha:notes->>source_sha256,"
+            "source_artifact_sha:notes->source_artifact->>sha256,"
             "selection_latest_sha:notes->source_selection->>latest_sha256"
         )
         .eq("document_id", document_id)
@@ -3424,26 +3419,7 @@ def has_canonical_for_current_bytes(
     ):
         return False
     newest = max(canonicals, key=lambda r: _artifact_time(r["created_at"]))
-    if newest.get("source_sha"):
-        return source_sha256 in (newest["source_sha"], newest.get("selection_latest_sha"))
-    return _canonical_source_sha(newest, rows) == source_sha256
-
-
-def _canonical_source_sha(canonical: dict[str, Any], rows: list[dict[str, Any]]) -> Optional[str]:
-    """The source file a canonical artifact was made from: the hash it
-    records, or failing that the source archived most recently at or before
-    it was written. ``rows`` are the document's artifact rows."""
-    if canonical.get("source_sha"):
-        return canonical["source_sha"]
-    # Sources in the order they were archived. Rows written at the same
-    # instant keep the order the database returned them in.
-    sources = sorted(
-        ((_artifact_time(r["created_at"]), r.get("sha256")) for r in rows if r.get("kind") == "source"),
-        key=lambda item: item[0],
-    )
-    written_at = _artifact_time(canonical["created_at"])
-    current_then = [sha for archived_at, sha in sources if archived_at <= written_at]
-    return current_then[-1] if current_then else None
+    return extraction_matches_source(newest, source_sha256, rows)
 
 
 def reconcile_pending_documents(

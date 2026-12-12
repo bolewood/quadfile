@@ -266,6 +266,9 @@ export interface RefreshArgs {
   source_artifact_notes?: Record<string, unknown>;
 }
 
+// Quality flags that keep a hidden document hidden through a refresh.
+const KEEP_HIDDEN_FLAGS = ["wrong_file", "blank_template"];
+
 // Used when a new SHA is seen for an existing (school, year) row.
 // Update cds_documents FIRST (points at the new canonical version and flips
 // extraction_status back to extraction_pending), then insert the new
@@ -283,6 +286,18 @@ export async function refreshDocumentWithNewSha(
   client: SupabaseClient,
   args: RefreshArgs,
 ): Promise<void> {
+  const { data: existing, error: readErr } = await client
+    .from("cds_documents")
+    .select("school_id, cds_year, data_quality_flag")
+    .eq("id", args.document_id)
+    .single();
+  if (readErr) {
+    throw new Error(`refreshDocumentWithNewSha (lookup): ${readErr.message}`);
+  }
+  // #709: a document hidden as the wrong file or a blank template stays
+  // hidden until someone looks at the new one.
+  const keepHidden = KEEP_HIDDEN_FLAGS.includes(existing.data_quality_flag as string);
+
   const { error: updErr } = await client
     .from("cds_documents")
     .update({
@@ -291,9 +306,9 @@ export async function refreshDocumentWithNewSha(
       last_verified_at: new Date().toISOString(),
       extraction_status: "extraction_pending",
       participation_status: "published",
-      // New bytes arrived: relist the row (unchanged behaviour) and clear
-      // the source-gone observation.
-      removed_at: null,
+      // New bytes arrived: relist the row, unless its flag keeps it hidden,
+      // and clear the source-gone observation.
+      ...(keepHidden ? {} : { removed_at: null }),
       source_gone_at: null,
       source_provenance: args.source_provenance ?? "school_direct",
       source_http_last_modified: args.source_http_last_modified ?? null,
@@ -301,6 +316,17 @@ export async function refreshDocumentWithNewSha(
     .eq("id", args.document_id);
   if (updErr) {
     throw new Error(`refreshDocumentWithNewSha (document): ${updErr.message}`);
+  }
+
+  // #712: the stored projection was read from the old file. Cleared before
+  // the source row is written, so a failure here is retried by the next run.
+  const { error: rowsErr } = await client.rpc("replace_browser_projection_for_document", {
+    p_document_id: args.document_id,
+    p_field_rows: [],
+    p_browser_row: null,
+  });
+  if (rowsErr) {
+    throw new Error(`refreshDocumentWithNewSha (projection): ${rowsErr.message}`);
   }
 
   const { error: artErr } = await client.from("cds_artifacts").insert({
@@ -314,15 +340,6 @@ export async function refreshDocumentWithNewSha(
   });
   if (artErr) {
     throw new Error(`refreshDocumentWithNewSha (artifact): ${artErr.message}`);
-  }
-
-  const { data: existing, error: readErr } = await client
-    .from("cds_documents")
-    .select("school_id, cds_year")
-    .eq("id", args.document_id)
-    .single();
-  if (readErr) {
-    throw new Error(`refreshDocumentWithNewSha (event lookup): ${readErr.message}`);
   }
 
   await recordPublishEvent(client, {

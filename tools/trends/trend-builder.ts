@@ -16,6 +16,7 @@ import {
 } from "../../web/src/lib/trend-gates.ts";
 import { isHistoryCandidate, type BrowserCounts, type HistoryExtract } from "../../web/src/lib/acceptance-history.ts";
 import { mergeFallbackValues, type MergeableArtifact } from "../../web/src/lib/extract-merge.ts";
+import { extractionMatchesSource } from "../../web/src/lib/source-match.ts";
 import { excludeHiddenQualityDocuments, isPublicParticipation } from "../../web/src/lib/public-documents.ts";
 import {
   liveAliasSlugsFor,
@@ -195,13 +196,28 @@ type BrowserRow = {
 
 const num = (v: unknown): number | null => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
+/** The newest canonical read another file than the document holds now (#712). */
+export const OTHER_FILE = "other_file";
+
 /** The extract fetchHistoryExtract (acceptance-history-data.ts) builds: merged values, notes.schema_version, producer, markdown. */
-export async function readExtract(rest: Rest, documentId: string): Promise<HistoryExtract | null> {
-  const cols = "id,producer,producer_version,notes";
-  const [canonical] = await rest.get<MergeableArtifact[]>(
+export async function readExtract(rest: Rest, documentId: string): Promise<HistoryExtract | typeof OTHER_FILE | null> {
+  const cols = "id,producer,producer_version,notes,created_at";
+  const [canonical] = await rest.get<(MergeableArtifact & { created_at: string })[]>(
     `cds_artifacts?document_id=eq.${documentId}&kind=eq.canonical&order=created_at.desc&limit=1&select=${cols}`,
   );
   if (!canonical) return null;
+  // #712: an extraction of another file is not used, as on the site.
+  const [doc] = await rest.get<{ source_sha256: string | null }[]>(
+    `cds_documents?id=eq.${documentId}&select=source_sha256`,
+  );
+  const matches = await extractionMatchesSource(canonical, doc?.source_sha256, async (createdAt) => {
+    const [source] = await rest.get<{ sha256: string | null }[]>(
+      `cds_artifacts?document_id=eq.${documentId}&kind=eq.source&created_at=lte.${encodeURIComponent(createdAt)}` +
+        "&order=created_at.desc&limit=1&select=sha256",
+    );
+    return source?.sha256 ?? null;
+  });
+  if (!matches) return OTHER_FILE;
   const [fallback] = await rest.get<MergeableArtifact[]>(
     `cds_artifacts?document_id=eq.${documentId}&producer=eq.tier4_llm_fallback&order=created_at.desc&limit=1&select=${cols}`,
   );
@@ -329,7 +345,15 @@ export async function buildSchool(
   // database is small and back-to-back artifact reads have taken it down.
   const extracts = new Map<string, HistoryExtract | null>();
   for (const doc of documents.filter(isHistoryCandidate)) {
-    extracts.set(doc.document_id as string, await readExtract(rest, doc.document_id as string));
+    const id = doc.document_id as string;
+    const extract = await readExtract(rest, id);
+    if (extract === OTHER_FILE) {
+      // #712: counts as pending, and its projected counts came from that read.
+      doc.extraction_status = "extraction_pending";
+      browserByDocument.delete(id);
+    } else {
+      extracts.set(id, extract);
+    }
     if (delayMs > 0) await sleepImpl(delayMs);
   }
 

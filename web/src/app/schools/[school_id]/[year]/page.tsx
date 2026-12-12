@@ -402,9 +402,14 @@ async function DocumentVariant({
   let schemaVersion: string | undefined;
   let schemaFallbackCopy: string | null = null;
   let c1: C1HeadlineTotals | undefined;
+  // #712: the extraction read another file than the one archived now. Shown
+  // like a pending document: no values, projected ones included.
+  let sourceMismatch = false;
 
   if (isExtracted && doc.document_id) {
-    const { canonical, mergedValues } = await fetchExtract(doc.document_id, doc.school_id ?? "");
+    const extract = await fetchExtract(doc.document_id, doc.school_id ?? "");
+    const { canonical, mergedValues } = extract;
+    sourceMismatch = extract.sourceMismatch === true;
     const notes = canonical?.notes as ArtifactNotes | null;
     values = mergedValues;
     totalFields = notes?.stats?.total_fields;
@@ -429,7 +434,7 @@ async function DocumentVariant({
   }
 
   const hasValues = Object.keys(values).length > 0;
-  const admissionStrategy = doc.document_id
+  const admissionStrategy = doc.document_id && !sourceMismatch
     ? await fetchAdmissionStrategyByDocumentId(doc.document_id, doc.school_id ?? "")
     : null;
 

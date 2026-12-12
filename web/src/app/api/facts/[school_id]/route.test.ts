@@ -67,6 +67,14 @@ async function get(id: string) {
 describe("GET /api/facts/{school_id} (legacy)", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("#712: a document whose extraction read another file is skipped like a pending one", async () => {
+    setup(AMHERST_2024);
+    mocks.fetchExtract.mockResolvedValue({ canonical: null, fallback: null, mergedValues: {}, sourceMismatch: true });
+    const { res, body } = await get("amherst");
+    expect(res.status).toBe(404);
+    expect(body.error).toBe("school_not_found_or_not_extracted");
+  });
+
   it("2024-25: counts come from the projection, not C.116/C.117/C.120", async () => {
     setup(AMHERST_2024);
     const { body } = await get("amherst");

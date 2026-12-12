@@ -43,14 +43,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 try:
     from . import overlay_serving as _overlay  # type: ignore[no-redef]
     from . import sanity_rules as _sanity  # type: ignore[no-redef]
+    from .source_match import extraction_matches_source
 except ImportError:  # pragma: no cover - script / sys.path layouts
     try:
         from browser_backend import overlay_serving as _overlay  # type: ignore[no-redef]
         from browser_backend import sanity_rules as _sanity  # type: ignore[no-redef]
+        from browser_backend.source_match import extraction_matches_source
     except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import overlay_serving as _overlay  # type: ignore[no-redef]
         import sanity_rules as _sanity  # type: ignore[no-redef]
+        from source_match import extraction_matches_source
 SCHEMA_DIR = REPO_ROOT / "schemas"
 if str(REPO_ROOT) not in sys.path:  # run as a script, `tools` is not importable yet
     sys.path.insert(0, str(REPO_ROOT))
@@ -1830,6 +1833,12 @@ def build_projection_rows(
     )
     if selected is None:
         return [], None
+    # #712: an extraction of another file publishes nothing, which also clears
+    # rows written from it. document["source_sha256"] is required: a caller
+    # that does not read it must fail loudly, not clear every projection.
+    base = next(a for a in artifacts if str(a.get("id")) == selected.base_artifact_id)
+    if not extraction_matches_source(base, document["source_sha256"], artifacts):
+        return [], None
 
     schema_defs = definitions.get(selected.schema_version) or definitions.get(DEFAULT_SCHEMA_VERSION) or {}
     direct_metrics = direct_metrics_by_canonical_field()
@@ -2239,7 +2248,7 @@ def fetch_artifacts(client: Any, document_id: str) -> list[dict[str, Any]]:
         client.table("cds_artifacts")
         .select("*")
         .eq("document_id", document_id)
-        .in_("kind", ["canonical", "cleaned"])
+        .in_("kind", ["canonical", "cleaned", "source"])
     )
     if not _overlay.served_classes():
         # PRD 038: with the served set empty (the default) overlay artifacts are not fetched or carried at all.
@@ -2276,7 +2285,7 @@ def fetch_documents(client: Any, document_id: Optional[str] = None) -> list[dict
             .limit(1)
             .execute()
         )
-        return result.data or []
+        return attach_source_shas(client, result.data or [])
 
     page_size = 1000
     offset = 0
@@ -2296,7 +2305,24 @@ def fetch_documents(client: Any, document_id: Optional[str] = None) -> list[dict
         if len(batch) < page_size:
             break
         offset += page_size
-    return rows
+    return attach_source_shas(client, rows)
+
+
+def attach_source_shas(client: Any, documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add cds_documents.source_sha256 (#712), which cds_manifest lacks."""
+    ids = [str(d["document_id"]) for d in documents]
+    shas: dict[str, Optional[str]] = {}
+    for start in range(0, len(ids), 100):
+        rows = (
+            client.table("cds_documents")
+            .select("id,source_sha256")
+            .in_("id", ids[start:start + 100])
+            .execute()
+            .data
+            or []
+        )
+        shas.update({str(r["id"]): r.get("source_sha256") for r in rows})
+    return [{**d, "source_sha256": shas.get(str(d["document_id"]))} for d in documents]
 
 
 def _upsert_chunks(client: Any, table: str, rows: list[dict[str, Any]], on_conflict: str, size: int = 500) -> None:
