@@ -610,8 +610,8 @@ export default function AcceptanceVsYieldPage() {
           instructional spending per FTE come from the College Scorecard{" "}
           {scorecardYears} file. Scorecard earnings describe federally aided
           students from a much earlier entering cohort, measured about 10 years
-          after they first enrolled. Average net price is also from{" "}
-          {scorecardYears}, not from the fall 2024 class. The join is by
+          after they first enrolled. Average net price describes an earlier year
+          too, not the fall 2024 class. The join is by
           institution, not by one class of students moving through college.
         </p>
         <p style={prose}>
