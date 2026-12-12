@@ -12,9 +12,11 @@
 Rev 2 said Scorecard's *average* net price covers students with grant aid "from any source" and
 that only the income brackets are limited to federal-aid students. That is wrong for the field
 Quadfile stores (`scorecard_summary.avg_net_price`, loaded from `NPT4_PUB` / `NPT4_PRIV` by
-`tools/scorecard/refresh_summary.py`, whose field map reads only the `_PUB` and `_PRIV` columns,
-never `_PROG` (program-calendar schools, where the figure describes the largest program) or
-`_OTHER`).
+`tools/scorecard/refresh_summary.py`, whose field map reads only the `_PUB` and `_PRIV` columns).
+The separate `_PROG` and `_OTHER` columns are empty in the June 2026 file (0 non-null values), so
+program-calendar schools, where p. 14 says the figure describes the largest program, are reported
+inside `_PUB` and `_PRIV` too; the file has no calendar column to tell which ones. `NPT4_PRIV` is
+populated for 1,627 for-profit certificate schools and `NPT4_PUB` for 605 public ones.
 
 College Scorecard, *Technical Documentation: College Scorecard Institution-Level Data*, version June 2024
 (https://collegescorecard.ed.gov/assets/InstitutionDataDocumentation.pdf), "Average Net Price", p. 14:
@@ -39,15 +41,17 @@ The rules for every Scorecard net-price field in this PRD:
   This rule governs the views this PRD adds. Elsewhere on the site, captions come from
   `web/src/lib/net-price-copy.ts` (#700): its short wording ("Students with federal aid, after
   grants") does not name first-time, full-time, and its long wording, used in section notes,
-  briefings and the API, does.
+  briefings and the API documentation page, does.
 - **Public colleges:** in-state tuition payers only, for the average and the brackets alike.
 - **Not College Navigator's figure.** Footnote 15 says Scorecard's average is derived differently.
   Never relabel one as the other.
 - **Period (interim rule, one rule everywhere):** show **no year** beside any Scorecard net-price
   figure (average or bracket) until [PRD 050](050-scorecard-field-provenance.md) ships per-field
   periods. The stored `scorecard_data_year` (`2022-23`) is wrong for net price: the cohort map
-  dates `Merged2024_25` `NPT4_PUB`, `NPT4_PRIV` and `NPT41_*`–`NPT45_*` (`_PUB` and `_PRIV`) to
-  "AcadYr 2023-24", and the served values come from that release. Any surface that reuses
+  (`Institution_Cohort_Map`, column "MERGED_2024-25 datafile") dates `NPT4_PUB`, `NPT4_PRIV` and
+  `NPT41_*`–`NPT45_*` (`_PUB` and `_PRIV`) to "AcadYr 2023-24, reported in IPEDS DCY2024-25". The
+  served values equal the June 2026 Most-Recent file on all 5,035 schools present in both; 78
+  more production rows have no June row, so their release is unknown. Any surface that reuses
   `NetPriceByIncome.tsx` must suppress `scorecard_data_year` until then. After PRD 050, label each figure with the period PRD 050 stores
   for it; never type a year into copy by hand.
 
@@ -66,7 +70,7 @@ Revised against `origin/main` (`17e1d7ee`) and live API measurements (574 rows i
 - **Grounded coverage and projection work in live data:** Explicitly scopes the Supabase migration and refresh extending `school_merit_profile_cache` with `H.205`, `H.208`, `H.209`, `H.2A03`, `H.401`, and `H.501`–`H.515` (none of which are in a serving view today), drops the unreachable `≥500` target (only 361 of 574 rows pass overflow checks today before H5/IPEDS joins), adds three-state merit display (`Not reported`, `None reported (0)`, `Failed check`), and adds an `H.2A01 = 0` PDF audit check.
 - **Rebuilt Phase 2 privacy as a sealed route (`/prices/local`):** Dropped the unreliable live `PerformanceObserver` counter (Next.js `<Link>` viewport prefetching, Vercel Analytics, Sentry, and lazy chunks would break a naive "0 requests" counter, while CI disables Sentry and Analytics by default). Phase 2 now uses an isolated route with Analytics omitted, Sentry disabled by pathname, `prefetch={false}` on all links, statically imported data, `autocomplete="off"` + `pageshow` bfcache reset, and a production-build Playwright CI gate (`next build && next start`) with a sentinel-income taint test.
 - **Split curated income-based aid thresholds into a future PRD:** Moved `data/aid-thresholds/` (poverty-line formulas, CSS Profile asset rules, 13-month expiration rules, PRD 036 evidence model) out of PRD 044 so Phase 1 and Phase 2 stay focused and maintainable.
-- **Tightened Compare sequencing, public OOS handling, and citations:** Extended the existing Compare `cost` preset with `?view=cost` instead of adding a fifth preset; hid in-state Scorecard income brackets whenever an out-of-state user views a public university; fixed the `schemas/cds_schema_2025_26.json` `H.401` cohort-year drift note; removed unverified citations and approximate cross-year multipliers.
+- **Tightened Compare sequencing, public OOS handling, and citations:** Extended the existing Compare `cost` preset with `?view=cost` instead of adding a fifth preset; hid in-state Scorecard income brackets whenever an out-of-state user views a public university (rev 2.1 replaces this: the brackets stay, with the in-state label, and only the highlight is hidden); fixed the `schemas/cds_schema_2025_26.json` `H.401` cohort-year drift note; removed unverified citations and approximate cross-year multipliers.
 
 ---
 
@@ -110,7 +114,7 @@ Non-goals:
 
 ## Why only Quadfile can build this
 
-- **College Scorecard** sees grant-aided students in its overall average and federal-aid recipients in its income brackets, and sees only federal student loans. It cannot tell a family what share of non-need students received institutional merit grants (`H.2A01`), how large those grants were (`H.2A02`), what share of first-years received neither need-based nor non-need institutional grants, or what private-loan debt (`H.515`) graduating borrowers carried.
+- **College Scorecard** sees only first-time, full-time federal-aid recipients, in both its average and its income brackets (rev 2.1), and only federal student loans. It cannot tell a family what share of non-need students received institutional merit grants (`H.2A01`), how large those grants were (`H.2A02`), what share of first-years received neither need-based nor non-need institutional grants, or what private-loan debt (`H.515`) graduating borrowers carried.
 - **Georgetown CEW** and **Opportunity Insights** focus on earnings and mobility rankings rather than separating CDS Section H need-based, merit-only, and sticker cost structures.
 - **Quadfile** pairs extracted **CDS Section H (`H.2`, `H.2A`, `H.4`, `H.5`)** with **IPEDS `DRVCOST`** (both in-state and out-of-state on-campus total price), **College Scorecard** 5-bracket net prices, and **FSA institutional nonpayment**, with every value linked back to the archived filing.
 
