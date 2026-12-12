@@ -96,6 +96,15 @@ describe("lead audit", () => {
     expect(auditLead(text, rows(spec)), text).toEqual([]);
   });
 
+  it("still checks the first-year sentence's figure", () => {
+    const spec = synthetic.find(([name]) => name === "local low since")![1];
+    const text = lead("X College", rows(spec));
+    const sentence = text.match(/The overall rate was (\d+\.\d)% for fall 2018\./);
+    expect(sentence, text).not.toBeNull();
+    const wrong = text.replace(sentence![0], "The overall rate was 99.9% for fall 2018.");
+    expect(auditLead(wrong, rows(spec)).join(" ")).toContain("printed 17.8%");
+  });
+
   describe("fails on the round-5 leads", () => {
     const find = (id: string) => pilots.find((school) => school.school === id)!.rows;
 

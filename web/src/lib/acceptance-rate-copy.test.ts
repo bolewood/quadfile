@@ -137,7 +137,7 @@ describe("lead: answer first, then history", () => {
   it("Duke: latest year is a record low; long-run start in its own sentence", () => {
     expect(leadSentences("Duke University", duke)).toEqual([
       "Duke University admitted 5.7% of first-year applicants for fall 2024 (2,957 of 51,795), the lowest in the five years with figures, down from 6.8% for fall 2023.",
-      "It was 8.9% for fall 2018.",
+      "The overall rate was 8.9% for fall 2018.",
       "Applications rose from 35,767 to 51,795 over that span.",
       "Usable figures for fall 2021 and fall 2022 are not in our archive.",
     ]);
@@ -146,7 +146,7 @@ describe("lead: answer first, then history", () => {
   it("Brown: the most recent low the series has moved away from, then the start", () => {
     expect(leadSentences("Brown University", brown)).toEqual([
       "Brown University admitted 6.3% of first-year applicants for fall 2025 (2,710 of 42,774), up from 5.4% for fall 2024 and from a low of 5.1% for fall 2022.",
-      "It was 7.7% for fall 2018.",
+      "The overall rate was 7.7% for fall 2018.",
       "Applications fell 12.5% for fall 2025, to 42,774 from 48,904; the most in the years shown was 51,316, for fall 2023.",
     ]);
   });
@@ -155,7 +155,7 @@ describe("lead: answer first, then history", () => {
     expect(leadSentences("Georgetown University", georgetown)).toEqual([
       "Georgetown University admitted 13.5% of first-year applicants for fall 2025 (3,618 of 26,822), up from 12.9% for fall 2024 and from a low of 12.0% for fall 2021.",
       "The high was 16.8%, for fall 2020.",
-      "It was 14.5% for fall 2018.",
+      "The overall rate was 14.5% for fall 2018.",
       "Applications rose 2.6% for fall 2025, to 26,822 from 26,131; the most in the years shown was 27,506, for fall 2021.",
     ]);
   });
@@ -185,7 +185,7 @@ describe("lead: answer first, then history", () => {
   it("Haverford: a low in the previous year reads as part of the answer", () => {
     expect(leadSentences("Haverford College", haverford)).toEqual([
       "Haverford College admitted 13.3% of first-year applicants for fall 2025 (896 of 6,730), up from 12.4% for fall 2024, the lowest in the eight years shown.",
-      "It was 18.8% for fall 2018.",
+      "The overall rate was 18.8% for fall 2018.",
       "Applications fell 8.3% for fall 2025, to 6,730 from 7,341.",
     ]);
   });
@@ -271,7 +271,7 @@ describe("rate shape: the most recent extreme the series moved away from", () =>
     expect(rateShape(h)).toMatchObject({ kind: "turn", extreme: "high", row: { yearStart: 2023 }, global: true });
     expect(leadSentences("X College", h).slice(0, 2)).toEqual([
       "X College admitted 15.0% of first-year applicants for fall 2025 (15 of 100), down from 20.0% for fall 2024 and from a high of 30.0% for fall 2023.",
-      "It was 12.0% for fall 2022.",
+      "The overall rate was 12.0% for fall 2022.",
     ]);
   });
 

@@ -114,8 +114,8 @@ export function auditLead(lead: string, rows: AuditRow[], reportYears?: Readonly
     if (!sameSet(listed, sameShown(listed[0]))) fail(`"${m[0]}": tied years not all named`);
   }
 
-  // "It was V% for fall Y"
-  for (const m of lead.matchAll(/It was (\d+\.\d)% for fall (\d{4})/g)) {
+  // "The overall rate was V% for fall Y" (older leads said "It was V% for fall Y")
+  for (const m of lead.matchAll(/(?:The overall rate|It) was (\d+\.\d)% for fall (\d{4})/g)) {
     if (display(Number(m[2])) !== m[1]) fail(`"${m[0]}": printed ${display(Number(m[2]))}%`);
   }
 

@@ -165,7 +165,7 @@ type AnswerParts = {
 };
 
 /**
- * The answer and which years it already named (so "It was …" never
+ * The answer and which years it already named (so "The overall rate was …" never
  * repeats one). Rules, all at display precision (one decimal):
  * - Record: nothing prints below (above) the latest → "the lowest in the N
  *   years shown/with figures"; ties are named ("tied with fall X").
@@ -177,7 +177,7 @@ type AnswerParts = {
  *   where Z is the most recent earlier year that printed lower.
  * - Far extreme: moving down but not the series low → its own sentence,
  *   "The low was 7.3%, for fall 2022." (mirror for up), unless the first
- *   year ties it (the "It was" sentence then carries it) or it was already
+ *   year ties it (the first-year sentence then carries it) or it was already
  *   named. Kept out of the answer so it stays under ~35 words.
  */
 function answerParts(schoolName: string, history: AcceptanceHistory): AnswerParts | null {
@@ -278,7 +278,8 @@ export function firstYearSentence(history: AcceptanceHistory): string | null {
   const parts = answerParts("", history);
   const first = series[0];
   if (!parts || parts.named.has(first)) return null;
-  return `It was ${pct(first.rate)} for fall ${fallYear(first.yearStart)}.`;
+  // "The overall rate", not "It": on pages with early decision this follows the ED sentence.
+  return `The overall rate was ${pct(first.rate)} for fall ${fallYear(first.yearStart)}.`;
 }
 
 export const DOMINANT_SHARE = 0.6;
@@ -452,7 +453,7 @@ function fitLead(sentences: string[]): string[] {
   const rank = (s: string) =>
     s.startsWith("Applications ")
       ? 1
-      : s.startsWith("It was ")
+      : s.startsWith("The overall rate was ")
         ? 2
         : s.startsWith("The low was ") || s.startsWith("The high was ")
           ? 3

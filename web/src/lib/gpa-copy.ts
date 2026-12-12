@@ -159,7 +159,7 @@ export function gpaChartCaption(history: GpaHistory): string {
   const averages = history.years.filter((row) => row.average != null).length;
   return averages >= 4
     ? "Average high school GPA of enrolled first-years who reported one, by fall entering class."
-    : "Share of enrolled first-years who reported a GPA of 4.0, by fall entering class.";
+    : "Share of enrolled first-years who reported a 4.0 GPA, by fall entering class.";
 }
 
 export function gpaChartKind(history: GpaHistory): "average" | "gpa4" {
