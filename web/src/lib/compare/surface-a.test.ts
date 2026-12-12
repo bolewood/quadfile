@@ -758,4 +758,15 @@ describe("a 0% submit share gives no score (PRD 041 Amendment A)", () => {
     const facts = (await getSchoolFacts("mit", { categories: ["admissions"] }))!;
     expect(facts.facts.find((f) => f.key === "sat_composite_p25")!.quality.flag).toBe("suppressed");
   });
+
+  it("publishes no positioning band through MCP, and says why", async () => {
+    withShares(0, 0.4);
+    const result = (await callMcpTool("get_positioning_bands", { school_ids: ["mit"] })) as {
+      schools: Array<{ sat: unknown; caveats: string[]; flags: Record<string, string> }>;
+    };
+    const [school] = result.schools;
+    expect(school.sat).toEqual({ p25: null, p50: null, p75: null, submit_rate: 0 });
+    expect(school.caveats).toContain("no_sat_data");
+    expect(school.flags.sat).toBe("suppressed");
+  });
 });
