@@ -86,9 +86,30 @@ describe("small_class", () => {
     });
   });
 
-  it("fires from 150 to 299 students, with k as round(n / 100) in words", () => {
-    const k = (n: number) => smallClass(enrolled(n), TAGGED)?.paragraphs[0].match(/just (\w+) students/)?.[1] ?? null;
-    expect([149, 150, 249, 250, 299, 300].map(k)).toEqual([null, "two", "two", "three", "three", null]);
+  const note = (n: number) => smallClass(enrolled(n), TAGGED)?.paragraphs[0].split("With a class that small, ")[1] ?? null;
+  const students = (k: string) => `just ${k} students represent about one percentage point.`;
+  const oneStudent = "just one student represents about one percentage point.";
+
+  it("gives each student's share under 100 students, to one decimal place", () => {
+    expect(note(70)).toBe("each student represents about 1.4 percentage points.");
+    expect(note(99)).toBe("each student represents about 1.0 percentage points.");
+    expect(note(100)).toBe(oneStudent);
+  });
+
+  it("says one student from 100 to 149 and two from 150", () => {
+    expect(note(149)).toBe(oneStudent);
+    expect(note(150)).toBe(students("two"));
+  });
+
+  it("turns from two to three students at 250", () => {
+    expect(note(249)).toBe(students("two"));
+    expect(note(250)).toBe(students("three"));
+  });
+
+  it("stops at 300 students", () => {
+    expect(note(299)).toBe(students("three"));
+    expect(note(300)).toBeNull();
+    expect(note(0)).toBeNull();
   });
 
   it("fires only when the summary cites a score-submission share", () => {

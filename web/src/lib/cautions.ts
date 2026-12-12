@@ -104,14 +104,19 @@ export function smallClass(rows: readonly SchoolTrendYearRow[], taggedText: stri
   const fall = latestCitedScoreFall(taggedText);
   if (fall == null) return null;
   const n = cdsCounts(rows, "enrolled").get(fall);
-  // Under 150 needs "one student represents", which is not written yet.
-  if (n == null || n < 150 || n >= 300) return null;
-  const k = K_WORDS[Math.round(n / 100)];
+  if (n == null || n <= 0 || n >= 300) return null;
+  // Owner-approved wording by class size (2026-12-12).
+  const each =
+    n >= 150
+      ? `just ${K_WORDS[Math.round(n / 100)]} students represent about one percentage point`
+      : n >= 100
+        ? "just one student represents about one percentage point"
+        : `each student represents about ${(100 / n).toFixed(1)} percentage points`;
   return {
     id: "small_class",
     severity: "low",
     paragraphs: [
-      `There were ${n.toLocaleString("en-US")} students in the incoming class in fall ${fall}. With a class that small, just ${k} students represent about one percentage point.`,
+      `There were ${n.toLocaleString("en-US")} students in the incoming class in fall ${fall}. With a class that small, ${each}.`,
     ],
   };
 }
