@@ -375,10 +375,11 @@ rules engine. Prompted by an external UX critique (tracking issue #698).
 ### Why
 
 Today the summary says *what changed*. Families also need *what it means* and *what to be careful
-about*, and the current rules forbid both: the writer prompt bans "because", "due to" and "as a
-result" (`tools/insights/writer.ts:36`), and the judge fails any sentence that explains a change
-(`tools/insights/judge.ts:67-74`). Those bans are right for causes and motives that no data shows.
-They also block arithmetic that the data proves.
+about*. The current rules block the first: rule 10 of the writer prompt reads "Never use: yield,
+draw rate, Carnegie, struggling, elite, because, in response to, due to, as a result. Do not
+explain why anything changed" (`tools/insights/writer.ts:67`), and the judge fails any sentence
+that explains a change (`causal_or_motive`, `tools/insights/judge.ts:67-75`). Those bans are right
+for causes and motives that no data shows. They also block arithmetic that the data proves.
 
 Bowdoin's published paragraph today (live API, 2026-12-12):
 
@@ -388,97 +389,106 @@ Bowdoin's published paragraph today (live API, 2026-12-12):
 > release puts the average net price at $14,398 for 2022–23, counting only students who received
 > federal aid.
 
-A reader can't tell from it that Bowdoin admitted *more* students (862 → 957), or that the entering
-class stayed the same size (508 → 515). The falling rate and falling enrolled share come from the
-counts, and the counts are in the fact sheet already. (The Scorecard sentence's "2022–23" is wrong;
-see [PRD 050](050-scorecard-field-provenance.md).)
+A reader can't tell from it that Bowdoin admitted *more* students (862 → 957) and enrolled about as
+many (508 → 515). The counts are in the fact sheet already. (The Scorecard sentence's "2022–23" is
+wrong; see [PRD 050](050-scorecard-field-provenance.md).)
 
 ### Three jobs, three mechanisms
 
 | Job | What it says | Made by | Checked by |
 |---|---|---|---|
 | What changed | the ranked signals (as now) | writer | code checks + judge (as now) |
-| What it means | arithmetic between linked figures: the counts behind a rate, a rate split by round | **code** computes derived facts; writer may phrase them | code checks (numbers) + judge (new rule below) |
-| What to be careful about | limits on reading a figure | **code** selects from a fixed caution catalog; text is owner-approved, not generated | trigger tests; no judge needed |
+| What it means | the counts behind a rate, stated next to it | **code** adds derived facts; writer may phrase them | code checks (numbers, direction) + judge (split rule below) |
+| What to be careful about | limits on reading a figure the paragraph cites | **code** selects from a fixed caution catalog; text is owner-approved, not generated | trigger tests; no judge needed |
 
 ### 1. What it means: derived facts
 
-The fact sheet gains derived facts. Each one is an identity between figures the CDS reports, so it
-can be checked as arithmetic:
+The fact sheet gains a small set of derived facts. Each is exact arithmetic on CDS C1 or C21
+figures the school reports, with no estimate in it:
 
-| Derived fact | Identity | Bowdoin, fall 2022 → fall 2025 |
+| Derived fact | Definition (exact CDS figures only) | Bowdoin, fall 2022 → fall 2025 |
 |---|---|---|
-| `admitted_change` | admits behind the acceptance rate (C1) | 862 → 957 (+95, +11%) while applications rose 50% |
-| `class_size_change` | first-year enrolled (C1) | 508 → 515 |
-| `rate_driver` | acceptance rate = admitted ÷ applications; which side moved more | applications +50%, admits +11% |
-| `early_round_split` | rate inside and outside early decision (C21 against C1) | fall 2025: 14.9% of early decision applicants admitted (296 of 1,985); 5.5% of everyone else (661 of 12,060); 31% of admits came through early decision |
-| `enrolled_from_admits` | enrolled share = enrolled ÷ admitted | 59% → 54%, with 95 more admits and 7 more enrolled |
+| `admitted_change` | C1 admitted, first and last year of the window | 862 → 957 (+95, +11%) |
+| `class_size_change` | C1 first-year enrolled, first and last year | 508 → 515 (+7) |
+| `rate_inputs` | acceptance rate = admitted ÷ applications, with the % change of each side | applications +50%, admitted +11% |
 
-Allowed wording joins only figures linked by an identity in this table, and only the way the
-identity runs: "admitted 95 more students, but applications grew much faster, so the acceptance
-rate fell". Causes outside the arithmetic stay banned: why applications rose, why the college
-admitted more, what the college intended.
+A rate fact can name its inputs and their direction: "applications rose 50% and admissions 11%, so
+the acceptance rate fell". The link runs only from inputs to the rate, never back, and never to
+anything outside the identity. Why applications rose, why the college admitted more, and what the
+college intended stay banned.
 
-**Proposed Bowdoin paragraph** (illustrative; every number is in the fact sheet or table above):
+No derived fact uses a figure CDS can't give exactly. For example, a rate "outside early decision"
+from (C1 − C21) is left out: deferred early decision applicants admitted later count in C1
+admitted, so the subtraction overstates it, and it mixes early action with regular decision.
+
+**Proposed Bowdoin paragraph** (illustrative; every number has a year, per rule 12):
 
 > Bowdoin College's applications rose 50%, from 9,376 for fall 2022 to 14,045 for fall 2025. It
-> admitted 957 students for fall 2025, 95 more than for fall 2022, but applications grew much
-> faster, so the acceptance rate fell from 9.2% to 6.8%. A smaller share of admitted students
-> enrolled (54%, down from 59%), and the entering class stayed about the same size: 515 students,
-> against 508.
+> admitted 11% more students, 957 for fall 2025 against 862 for fall 2022, so its acceptance rate
+> fell from 9.2% for fall 2022 to 6.8% for fall 2025. The share of admitted students who enrolled went from 59% for fall
+> 2022 to 54% for fall 2025, and the entering class was 515 students for fall 2025, against 508 for
+> fall 2022.
 
 **Changes to the existing stages:**
 
-- **Fact sheet:** add the derived facts with ids, units and the identity they come from; they get
-  ranked with the other signals, so a paragraph cites one only when it matters.
-- **Writer prompt:** replace the blanket ban on "because / as a result / so" with: use them only
-  between figures whose derived fact names the identity; never for anything else.
-- **Code checks:** a sentence that uses a linking word must cite two fact ids that share an identity
-  (an `identity_id` on the derived fact); otherwise fail.
-- **Judge:** split `causal_or_motive` into two rules: `arithmetic_link` (passes when the stated link
-  is the identity) and `outside_cause` (fails any reason, motive or strategy not in the facts,
-  unchanged from today).
+- **Fact sheet:** add the derived facts with ids, units and `inputs_of` (the rate fact they feed).
+  They're ranked with the other signals, so a paragraph cites one only when it matters.
+- **Writer prompt, rule 10:** keep the ban on "because", "in response to", "due to" and "as a
+  result". Add one permission: "so" may join a rate's inputs to the rate, using the derived facts'
+  numbers. "So" is not in the banned list today; the new rule limits it to this use.
+- **Code checks:** a sentence containing "so" must cite an input fact before "so" and its rate fact
+  after it (direction checked by `inputs_of`). A sentence that says "so" without that pair fails.
+  Verbs that imply a cause ("drove", "pushed", "led to", "made") stay banned and are added to the
+  banned list.
+- **Judge:** split `causal_or_motive` into `arithmetic_link` (passes when the stated link is an
+  input-to-rate identity in the stated direction) and `outside_cause` (fails any reason, motive,
+  strategy or verdict, unchanged from today).
 
 ### 2. What to be careful about: a fixed caution catalog
 
 Cautions are not generated. Each is a fixed sentence with a deterministic trigger, written once
-and reviewed by the owner, with figures filled from the fact sheet. At most two show per school,
-in catalog order. Proposed starting catalog (wording for review):
+and reviewed by the owner, with figures filled from the fact sheet. A caution appears only when
+the paragraph cites the figure it is about. Triggers read two inputs: the fact sheet, and the
+fact ids the paragraph cites (which the code checks already parse). Score-range cautions are out
+of scope here, because rule 10 keeps score ranges out of the paragraph; they belong beside the
+academic-profile card, and are listed as a follow-up.
 
-| id | Trigger | Text |
+Proposed starting catalog (wording for review):
+
+| id | Trigger (cited fact + data) | Text |
 |---|---|---|
-| `test_scores_minority` | latest SAT submit rate under 50% (checked per test; students can send both, so the rates are never added) | "{share} of enrolled students sent SAT scores, so the published SAT range describes only those students." |
-| `test_share_moved` | SAT or ACT submit rate moved 20+ points in the window | "The share of students sending test scores changed a lot over these years (SAT: {from} to {to}), so score ranges from different years don't compare directly." |
-| `early_round_heavy` | early decision admits are 30%+ of admits | "{share} of admitted students came through early decision. Outside early decision the college admitted {rate} of applicants, below its overall rate." |
-| `small_class` | first-year class under 300 | "With an entering class of {n}, a few students can move these rates by several points." |
-| `net_price_population` | a Scorecard net price is cited | "Net price is an average for first-time, full-time students who received federal aid{, paying in-state tuition}. Your price depends on your family's finances; the college's net price calculator gives a personal estimate." |
-| `sticker_not_price` | a sticker price is cited and no net price is | "The published price is before grants. Many families pay less; the college's net price calculator gives a personal estimate." |
+| `early_round_share` | paragraph cites the acceptance rate; early decision admits are 30% or more of C1 admits | "{share} of admitted students for fall {year} came through early decision, where the college admitted {ed_rate} of early decision applicants. The overall acceptance rate counts both." |
+| `small_class` | paragraph cites a rate built on first-year counts; C1 first-year enrolled under 300 | "With an entering class of {n} for fall {year}, a few students can move these rates by several points." |
+| `sticker_not_price` | paragraph cites the published price and no net price | "The published price is before grants. The college's net price calculator gives a personal estimate of what a family would pay." |
 
-Bowdoin today triggers three: `test_scores_minority` (35% sent SAT scores), `test_share_moved`
-(SAT 58% → 35%) and `early_round_heavy` (31% of admits; 5.5% outside early decision against 6.8%
-overall). With a two-caution cap in catalog order it would show the two test cautions and drop the
-early decision one, which is arguably the more useful. Order and cap are owner decision 5. `net_price_population` reuses the strings from the net
-price captions PR, so the two never drift apart.
+`net_price_population` is dropped from the catalog: rule 9 already puts the federal-aid caveat in
+the same sentence as any Scorecard figure, and the net price captions PR states it on every page
+surface.
+
+Bowdoin today triggers one: `early_round_share` (31% of fall 2025 admits through early decision;
+296 of 1,985 early decision applicants admitted, 14.9%; overall 6.8%). Its paragraph cites the
+acceptance rate, and its first-year class is 515.
 
 **Rules for the catalog:**
 
-- Every trigger is a pure function of the fact sheet, with a test per trigger.
-- A caution never names a cause, never predicts, and never ranks.
+- Every caution is exact arithmetic on reported figures; none names a cause, predicts or ranks.
+- At most two show per school, in an order the owner sets per caution (decision 5).
 - Adding or rewording a caution is a PR that the owner reviews, like any public copy.
-- Before building, count how often each trigger fires across the 258 published schools. Cut or
-  tighten any caution that fires on most schools: a warning everyone sees, nobody reads.
+- Before building, count how often each trigger fires across the 258 published schools. A
+  caution that fires on more than 40% of them is cut or tightened.
 
 ### 3. Placement
 
 The paragraph stays where the layout above puts it (after the lead). Cautions sit directly under
 it, set apart from the prose, as a short list in `--ink-2` at body size, with a heading the owner
-picks (options below). They're also exposed in the API and MCP `insight` object as
+picks (decision 3). They're also exposed in the API and MCP `insight` object as
 `cautions: [{id, text}]`, so agents quote them with the paragraph.
 
 ### 4. How it lands without hiding published text
 
 - **Cautions first, alone.** They render outside the paragraph and don't enter `inputHash`, so they
-  ship without rewriting any published summary.
+  ship without rewriting any published summary. They read the paragraph's cited fact ids from the
+  tagged copy of each paragraph that `school_insights` already stores.
 - **Derived facts with the PRD 050 regeneration.** Adding facts changes `inputHash` for every school.
   So they ride along with the single regeneration PRD 050 already plans (its step 4, with old text
   kept public until the new one is approved). That way summaries are regenerated once, not twice.
@@ -488,25 +498,30 @@ picks (options below). They're also exposed in the API and MCP `insight` object 
 
 ### Owner decisions (editorial direction)
 
-1. **Scope of "what it means".** (a) Arithmetic between linked CDS figures only, as above
+1. **Scope of "what it means".** (a) Input-to-rate arithmetic on exact CDS figures only, as above
    [recommended]; (b) also peer context from the existing peer buckets ("a larger rise than most
    similar colleges"); (c) also outside context such as policy changes, cited from school sources.
 2. **Who writes cautions.** (a) A fixed catalog with owner-approved text [recommended]; (b) the
    writer phrases cautions from catalog ids, checked by the judge.
 3. **Caution heading.** (a) "Keep in mind" [recommended]; (b) "Reading these numbers"; (c) no
    heading, a muted list only.
-4. **Linking words.** (a) Allow "so" and "but ... so" for identity-linked facts only, enforced in
-   code [recommended]; (b) keep the full ban and put interpretation only in cautions.
-5. **Caution cap and order.** (a) At most two, ordered by a priority the owner sets per caution,
-   with the two test cautions merged into one sentence when both fire [recommended]; (b) at most
-   two in fixed catalog order; (c) no cap.
+4. **Linking word.** (a) Allow "so" only between a rate's inputs and the rate, enforced in code
+   [recommended]; (b) no linking word: state the counts next to the rate and let readers connect
+   them.
+5. **Caution cap and order.** (a) At most two, ordered by a priority the owner sets per caution
+   [recommended]; (b) no cap.
 
 ### Acceptance criteria (for the implementation PRs)
 
-- Derived facts: each has a unit test showing its identity holds on the fixture schools, and the
-  code check fails a sentence that links two facts with no shared identity.
+- Derived facts: each has a unit test on fixture schools, including one where admits fell.
+- Code checks: a fixture set of bad sentences must each fail, including a reversed link ("the
+  acceptance rate fell, so applications rose"), a cause verb ("more applicants pushed the rate
+  down"), a verdict ("became more selective"), and "so" between two unrelated facts. The fixtures
+  that fail `causal_or_motive` today must still fail `outside_cause`.
+- Spike: the 20 spike schools' paragraphs, old and new, are read side by side and attached to the
+  PR before the prompt change reaches every school.
 - Cautions: each trigger has a positive and a negative test. Trigger counts over the 258 published
-  schools are in the PR body.
-- Bowdoin's regenerated paragraph states the admit count, and its cautions follow the order and cap from decision 5.
-- No published paragraph is hidden by this change. Public count before and after, from
-  `school_insights where public_visible`, is in the PR body.
+  schools are in the PR body, and none is above 40%. An API test asserts `cautions` in the
+  `insight` object.
+- No published paragraph is hidden: the set of public `school_id`s before and after is identical
+  (compared as a set, not a count).
