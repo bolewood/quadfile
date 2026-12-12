@@ -31,6 +31,9 @@ What the sweep looks at (all read with the service role):
   school_browser_rows.updated_at    projection refreshes
   cds_field_change_events.updated_at  new events only: nothing maintains the
                                     column on re-projection or delete
+  school_insights.updated_at        summary approvals, suppressions and new
+                                    drafts (tools/insights/review.py stamps it)
+  school_trend_years.refreshed_at   trend rebuilds and hand-held rows
   scholarship_programs.loaded_at    a newly added program only; the loader
                                     workflow refreshes edited programs itself
   scholarship_version_checks        only checks that change what the page
@@ -196,6 +199,19 @@ def find_changed_schools(fetch: Fetch, since: datetime) -> dict:
         )
     schools |= add("artifacts", artifact_schools)
     cds_schools = set(schools)
+
+    # Derived reads the page shows: the summary paragraph and the trend rows.
+    # They refresh the page but are left out of cds_schools on purpose: the
+    # daily workflow rebuilds trends and summaries for cds_schools, and a
+    # summary suppression or a hand-held trend row must not trigger the
+    # rebuild that would undo it.
+    schools |= add(
+        "insights", _school_ids(fetch("school_insights", {"select": "school_id", "updated_at": after, "order": "school_id"}))
+    )
+    schools |= add(
+        "trends",
+        _school_ids(fetch("school_trend_years", {"select": "school_id", "refreshed_at": after, "order": "school_id"})),
+    )
 
     # Scholarships: a load, or a monitor check that changes what the page says.
     program_ids = {
