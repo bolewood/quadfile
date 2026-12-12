@@ -246,7 +246,7 @@ export function YieldDebtBurdenChart({
             {sizeEncoding
               ? "Dot size is a rough cue to average net price, compressed so the largest schools do not dominate the plot. It is not a second quantitative axis."
               : "Each school is drawn at the same size. Average net price is in the tooltip."}{" "}
-            {netPriceLong("unknown")}
+            {netPriceLong("unknown")} It is not what a full-pay family pays.
           </p>
           <p
             style={{

@@ -65,9 +65,7 @@ The denominator is College Scorecard average net price, not total spending. The 
 plotted channel.
 
 <!-- The next paragraph is netPriceLong("unknown") from web/src/lib/net-price-copy.ts, verbatim. -->
-Average for first-time, full-time students who received federal aid, after grants and scholarships. The college's net price calculator gives a personal estimate. At public colleges this covers in-state students only.
-
-It is not the bill for a full-pay family, and full-pay students are not in the average.
+**Average net price.** Average for first-time, full-time students who received federal aid, after grants and scholarships. The college's net price calculator gives a personal estimate. At public colleges this covers in-state students only. It is not the bill for a full-pay family, and full-pay students are not in the average.
 
 ## Join
 
