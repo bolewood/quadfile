@@ -496,7 +496,7 @@ review. In short:
   metric. `old_report` sits under the school name: it fires for 124 schools, none of which has a
   summary.
 - **Cautions ("Keep in mind"):** `early_decision_gap` (11 schools, 4 high) and `small_class`
-  (9 schools, low). No school triggers both today.
+  (10 schools, low). No school triggers both today.
 - **Priority:** severity per school, then whether the summary cites the figure, then library
   order. At most two.
 - **Not adopted:** the major-specific note (no per-school source; proposed as help text instead),
