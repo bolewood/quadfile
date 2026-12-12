@@ -40,14 +40,16 @@ Data dictionary:
 from __future__ import annotations
 
 import argparse
+import collections
 import datetime as dt
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.parse
 import zipfile
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -55,75 +57,56 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.scorecard import validate  # noqa: E402
-from tools.scorecard.columns import BOOL_COLUMNS, COLUMNS, source_variables  # noqa: E402
+from tools.scorecard.columns import (  # noqa: E402
+    BOOL_COLUMNS, COLUMNS, Column, source_variables, to_column_type)
 from tools.scorecard.dictionary import DictionaryError, read_dictionary  # noqa: E402
-
-# Integer columns (the CSV writes some as "37.0").
-INT_COLS = {
-    "earnings_6yr_median", "earnings_8yr_median", "earnings_10yr_median",
-    "earnings_10yr_p25", "earnings_10yr_p75",
-    "median_debt_completers", "median_debt_noncompleters",
-    "cumulative_debt_p90", "median_debt_pell",
-    "avg_net_price", "net_price_0_30k", "net_price_30k_48k",
-    "net_price_48k_75k", "net_price_75k_110k", "net_price_110k_plus",
-    "enrollment", "median_family_income", "carnegie_basic", "locale",
-    "endowment_end", "instructional_expenditure_fte", "faculty_salary_avg",
-}
-
-# Numeric (float) columns. Scorecard ships rates as 0-1 decimals already.
-NUMERIC_COLS = {
-    "median_debt_monthly_payment",
-    "graduation_rate_4yr", "graduation_rate_6yr", "graduation_rate_8yr",
-    "grad_rate_pell", "transfer_out_rate",
-    "repayment_rate_3yr", "default_rate_3yr",
-    "pell_grant_rate", "federal_loan_rate", "first_generation_share",
-    "female_share", "retention_rate_ft",
-}
-
-# Declared scale of the numeric(p,s) columns in scorecard_summary.
-NUMERIC_SCALE = {name: 4 for name in NUMERIC_COLS} | {"median_debt_monthly_payment": 2}
 
 DICTIONARY_BUCKET = "sources"
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def _coerce(value: str | None, col: str) -> Any:
+def _coerce(value: str | None, column: Column) -> Any:
     """Cast a raw CSV value to the column's type. Missing values and both
     privacy-suppression tokens ('PS', 'PrivacySuppressed') become None."""
     if validate.is_null(value):
         return None
     value = value.strip()
-    if col in BOOL_COLUMNS:
-        try:
-            return bool(int(value))
-        except ValueError:
-            return None
-    if col in INT_COLS:
-        try:
-            return int(float(value))
-        except ValueError:
-            return None
-    if col in NUMERIC_COLS:
-        try:
-            return float(value)
-        except ValueError:
-            return None
-    return value
-
-
-def http_url(value: str | None) -> str | None:
-    """NPCURL is untrusted text: keep it only if it is an http(s) URL."""
-    if validate.is_null(value):
-        return None
-    value = value.strip()
-    if any(c.isspace() or not c.isprintable() for c in value):
-        return None
+    if column.name == "school_name":
+        return value
     try:
-        parsed = urllib.parse.urlsplit(value)
+        if column.name in BOOL_COLUMNS:
+            return bool(int(value))
+        number = to_column_type(Decimal(value), column.sql_type)
+    except (ValueError, InvalidOperation):
+        return None  # check 5 fails on a value dropped or overflowing here
+    return number if column.sql_type.startswith("numeric") else int(number)
+
+
+_HOSTNAME = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+
+
+def npc_link(value: str | None) -> tuple[str | None, str]:
+    """NPCURL is untrusted text. Returns (URL to store, 'kept' | 'prefixed' |
+    'rejected' | 'empty'). https:// is added only when the value starts with a
+    bare hostname; the result must be http(s), with a dotted host, no userinfo
+    and no whitespace or control characters."""
+    if validate.is_null(value):
+        return None, "empty"
+    url = value.strip()
+    prefixed = bool(_HOSTNAME.fullmatch(re.split(r"[/?#]", url, maxsplit=1)[0]))
+    if prefixed:
+        url = "https://" + url
+    if any(c.isspace() or not c.isprintable() for c in url):
+        return None, "rejected"
+    try:
+        parsed = urllib.parse.urlsplit(url)
         host = parsed.hostname
+        parsed.port  # raises on a port that is not a number
     except ValueError:
-        return None
-    return value if parsed.scheme in ("http", "https") and host else None
+        return None, "rejected"
+    if parsed.scheme not in ("http", "https") or "@" in parsed.netloc or not host or "." not in host:
+        return None, "rejected"
+    return url, "prefixed" if prefixed else "kept"
 
 
 def normalize_unitid(value: str) -> str | None:
@@ -145,19 +128,13 @@ def build_row(raw: dict[str, str], data_year: str, release_id: str) -> dict[str,
         "ipeds_id": ipeds,
         "scorecard_data_year": data_year,
         "release_id": release_id,
-        "npc_url": http_url(raw.get("NPCURL")),
+        "npc_url": npc_link(raw.get("NPCURL"))[0],
     }
     for column in COLUMNS:
-        out[column.name] = _coerce(validate.expected_value(column, raw), column.name)
-    return out
-
-
-def as_stored(row: dict[str, Any]) -> dict[str, Any]:
-    """What the database column types would hold, for the dry run's check 5."""
-    out = dict(row)
-    for name, scale in NUMERIC_SCALE.items():
-        if out.get(name) is not None:
-            out[name] = Decimal(repr(out[name])).quantize(Decimal(1).scaleb(-scale), ROUND_HALF_UP)
+        # The loader makes its own public/private pick so check 5 can catch a
+        # wrong one.
+        first, last = column.variables[0], column.variables[-1]
+        out[column.name] = _coerce(raw[last if validate.is_null(raw[first]) else first], column)
     return out
 
 
@@ -369,13 +346,13 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
         if row is not None:
             rows[row["ipeds_id"]] = row
             expected[row["ipeds_id"]] = record
-    fail5, counts5 = validate.check5(expected, {k: as_stored(v) for k, v in rows.items()})
+    # Before the write this compares the rows as built; write_release repeats it
+    # on the values read back from the database.
+    fail5, counts5 = validate.check5(expected, rows)
 
     print_summary(args, dictionary, periods, counts2, counts3, results, counts5,
                   rows, raw, (fail1, fail2, fail3, fail4, fail5))
-    failures = [*fail1, *fail2, *fail3, *fail4]
-    if not args.apply:
-        failures += fail5
+    failures = [*fail1, *fail2, *fail3, *fail4, *fail5]
     for failure in failures:
         print(f"FAIL {failure}", file=sys.stderr)
     if failures:
@@ -458,12 +435,22 @@ def print_summary(args, dictionary, periods, counts2, counts3, results, counts5,
         print(f"  {v:20} {r.merged_file:7} {r.numeric:>7} {c['exact_num']:>6} {share:>7} "
               f"{c['roll_num']:>5} {c['exact_ps']:>8} {c['roll_ps']:>7} "
               f"{c['blank_explained']:>8} {r.unexplained:>6}")
-    when = "simulated from column types" if not args.apply else "simulated; re-run on read-back"
-    print(f"check 5 {verdict(4)} ({when}): {counts5['rows']:,} rows, "
-          f"{counts5['values_differ']:,} values differ from the CSV")
-    kept = sum(r["npc_url"] is not None for r in rows.values())
-    present = sum(not validate.is_null(r["NPCURL"]) for r in raw.values())
-    print(f"NPCURL: {kept:,} kept of {present:,} non-empty")
+    print(f"check 5 {verdict(4)} (rows as built; --apply repeats it on read-back): "
+          f"{counts5['rows']:,} rows, "
+          f"{counts5['values_differ']:,} values differ from the CSV, "
+          f"{counts5['overflows']:,} overflow their column")
+    links = collections.Counter()
+    rejected = []
+    for record in raw.values():
+        status = npc_link(record["NPCURL"])[1]
+        links[status] += 1
+        if status == "rejected" and len(rejected) < 5:
+            rejected.append(f"{record['UNITID']}: {record['NPCURL']!r}")
+    print(f"NPCURL: {links['kept'] + links['prefixed']:,} stored ({links['kept']:,} as written, "
+          f"{links['prefixed']:,} with https:// added), {links['rejected']:,} rejected, "
+          f"{links['empty']:,} empty")
+    for example in rejected:
+        print(f"  rejected {example}")
 
 
 if __name__ == "__main__":

@@ -312,7 +312,22 @@ rows fails rather than passing on too little evidence.
 
 5. **Stored-value check:** after the load, every stored value in all 39 columns is read back and
    compared with the source CSV at zero tolerance (missing equals missing; both suppression tokens
-   count as missing). Check 4 compares two federal files with each other, so it can't see a loader
+   count as missing). One conversion per column type turns the CSV number into the expected
+   stored value, because the June file carries more places than the columns hold (20,503 values):
+
+   | Columns | Type | Expected value |
+   |---|---|---|
+   | `graduation_rate_4yr`, `_6yr`, `_8yr`, `grad_rate_pell`, `transfer_out_rate`, `repayment_rate_3yr`, `default_rate_3yr`, `pell_grant_rate`, `federal_loan_rate`, `first_generation_share`, `female_share`, `retention_rate_ft` | `numeric(5,4)` | Decimal quantize to 4 places, `ROUND_HALF_UP` |
+   | `median_debt_monthly_payment` | `numeric(8,2)` | Decimal quantize to 2 places, `ROUND_HALF_UP` |
+   | `endowment_end` | `bigint` | Decimal to 0 places, `ROUND_HALF_UP` |
+   | the other 22 number columns (earnings, debt, net price, enrollment, family income, Carnegie, locale, spending, salary) | `int` | Decimal to 0 places, `ROUND_HALF_UP` (not Python `round()`, which rounds half to even) |
+   | `historically_black`, `predominantly_black`, `hispanic_serving` | `boolean` | 1 is true, 0 is false |
+   | `school_name` | `text` | the string |
+
+   A CSV value too large for its column fails the check before the database sees it. The loader
+   converts the same way. Before this it truncated `int` columns, so after the June reload a
+   `.5` value in median family income or 90th-percentile debt shows one dollar higher.
+   Check 4 compares two federal files with each other, so it can't see a loader
    bug; this check does. Example: today's loader turns `PS` into null only because the number cast
    fails, and a change to that path would show up here. A single difference fails the load and
    rolls back the release.
@@ -413,7 +428,10 @@ The November refresh would then change every Scorecard value and repeat the whol
    capture of its dictionary ("Released June 10, 2026"). The new loader also reads `NPCURL`, the
    school's net price calculator link (present for 5,034 of the 5,035 schools with a June net
    price), which the net price info control (#700) then links, per the owner's 9A mockup. It is
-   untrusted text: stored and linked only if it parses as an `https:` or `http:` URL. Then ship
+   untrusted text: stored and linked only if it parses as an `https:` or `http:` URL. A value with no
+   scheme whose first segment is a bare hostname (letters, digits, hyphens and dots, at least
+   one dot) gets `https://` first. The result must have a dotted host, no userinfo and no
+   whitespace or control characters; the normalized URL is stored. Then ship
    the formatter and every non-insight consumer. `school_trend_years` and the insight pipeline stay untouched, so no hash
    moves. Verify on the live site.
 2. **Keep the old text while a new one waits.** Change the write path so a draft that is not

@@ -26,11 +26,30 @@ Row counts change with every refresh; see [/coverage](https://www.quadfile.org/c
 ## Files
 
 - [`backfill_ipeds_ids.py`](./backfill_ipeds_ids.py) — one-shot fill of `cds_documents.ipeds_id` for rows inserted before the migration shipped. New rows pick up `ipeds_id` automatically via the archive edge functions (`_shared/archive.ts` reads it off `SchoolInput`).
-- [`refresh_summary.py`](./refresh_summary.py) — annual upsert of `scorecard_summary` from the Scorecard Most-Recent Institution CSV. Schema-drift guard catches renamed columns; per-row dedup prevents `ON CONFLICT` failures; `--only-cds` scopes to schools we actually have CDS docs for.
+- [`refresh_summary.py`](./refresh_summary.py) — validated annual upsert of `scorecard_summary` from the Scorecard Most-Recent Institution CSV. Schema-drift guard fails on renamed columns; per-row dedup prevents `ON CONFLICT` failures; `--only-cds` scopes to schools we actually have CDS docs for.
 - [`load_directory.py`](./load_directory.py) — PRD 015 M1. Refreshes `institution_directory` and `institution_slug_crosswalk` from the same Scorecard CSV. Before slug assignment or any database connection, the shared finder identity guard verifies every `schools.yaml` UNITID against the incoming official name/domain and fails closed on mismatches. It reserves every reviewed `retired_aliases` slug during assignment, refuses collisions with canonical `schools.yaml` claims, and prevents generated non-primary aliases from taking a retired slug. It then applies the MVP in-scope filter (active, undergraduate-serving, two-or-four-year, degree-granting), preserves verified `schools.yaml` slugs, and generates deterministic slugs for Scorecard-only rows with collision resolution `state → city → ipeds_id`. When given the immediately previous release via `--previous-csv`, it stabilizes one-release `PREDDEG 2/3/4 → 1` regressions only when current `HIGHDEG` still confirms an associate-or-higher award. Apply runs print the live scope delta, mark rows absent from the new Scorecard vintage out of scope, refresh `refreshed_at`, and rebuild `institution_cds_coverage`. Writes a refresh summary to `scratch/scorecard/directory-refresh-<year>.json`.
 - [`test_load_directory.py`](./test_load_directory.py) — unit tests for the loader's pure functions (slug determinism, collision tiers, schools.yaml preservation, in-scope filter, UNITID normalization, crosswalk construction).
 - [`build_waitlist_recipe.py`](./build_waitlist_recipe.py) — rebuilds `web/src/lib/waitlist-recipe-data.ts` from public PostgREST (`school_browser_rows` C2 counts joined by IPEDS id to `institution_directory` and `scorecard_summary`). Keeps rows with at least one wait-list count, excludes rows whose counts are internally impossible (listed in the file header), and needs only `SUPABASE_ANON_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Selection rules are in the script docstring.
 - [`build_alignment_gap_recipe.py`](./build_alignment_gap_recipe.py) — rebuilds `web/src/lib/alignment-gap-recipe-data.ts` from public PostgREST. Panel B is `scorecard_summary` × `institution_directory` × `school_browser_rows` SAT midpoints. Panel A is `school_merit_profile` CDS H2A × Scorecard endowment and `school_browser_rows` enrollment, keeping published `$0` grants. Requires `SUPABASE_URL` and `SUPABASE_ANON_KEY`. The recipe page at `/recipes/alignment-gap` reads the generated TypeScript; it does not query live at request time.
+
+## Release validation
+
+`refresh_summary.py` refuses a release unless these pass (details in
+[PRD 050](../../docs/prd/050-scorecard-field-provenance.md)):
+
+1. every stored column has a period parsed from this release's dictionary;
+2. dates match, and values and labels moved together since the previous load;
+3. average net price matches its income brackets;
+4. every value is explained by the federal merged file the dictionary names;
+5. every stored value reads back equal to the CSV, or the load rolls back.
+
+The per-column config is [`columns.py`](./columns.py), the dictionary parser
+[`dictionary.py`](./dictionary.py) and the checks [`validate.py`](./validate.py).
+A new cohort-map phrase fails check 1 until it has a parser and a test.
+`--apply` needs `psycopg[binary]` and `SCORECARD_ADMIN_DATABASE_URL` (a direct
+or session-mode PostgreSQL URI), so the load is one transaction. Keep the loaded
+CSV and dictionary together in one directory: the next load passes it as
+`--previous-release`.
 
 ## Migrations
 
@@ -43,6 +62,7 @@ Apply in order — the third depends on the first via `cds_manifest.ipeds_id`, a
 | `20260420170200_cds_scorecard_view.sql` | Creates the joined `cds_scorecard` view with `WITH (security_invoker = true)`. |
 | `20260420180000_scorecard_pell_remap.sql` | Drops `median_debt_non_pell` and `grad_rate_non_pell` (Scorecard removed the underlying CSV columns between the V2 plan and the March 2026 release). Recreates `cds_scorecard` without those fields. |
 | `20260429113212_institution_directory.sql` | PRD 015 M1. Adds `institution_directory` (one row per Title-IV institution, with `in_scope` flag) and `institution_slug_crosswalk` (every alias for an institution → its canonical `school_id`). RLS-gated public read. Populated by `load_directory.py`. |
+| `20261213000000_scorecard_field_provenance.sql` | PRD 050. `scorecard_releases`, `scorecard_field_provenance`, and `release_id` and `npc_url` on `scorecard_summary`. |
 | `20260503120000_school_merit_profile.sql` | PRD 018. Creates `school_merit_profile`, latest primary 2024-25+ Section H CDS merit/need-aid facts plus selected Scorecard affordability/outcome fields. |
 
 ## First-time setup
@@ -64,15 +84,18 @@ head -20 scratch/scorecard/backfill.sql       # sanity check
 # Then write through the service-role client:
 python tools/scorecard/backfill_ipeds_ids.py --apply
 
-# 3. Load the Scorecard CSV
-unzip ~/Downloads/Most-Recent-Cohorts.zip -d scratch/scorecard/current
+# 3. Load the Scorecard release (PRD 050). Needs the dated CSV zip, the data
+#    dictionary shipped with it and the raw-data zip with the MERGED files.
+#    The dry run runs every check and writes nothing.
 python tools/scorecard/refresh_summary.py \
-  --csv scratch/scorecard/current/Most-Recent-Cohorts-Institution.csv \
-  --data-year 2022-23
-# Dry run prints the first row + total count. Re-run with --apply when satisfied.
-python tools/scorecard/refresh_summary.py \
-  --csv scratch/scorecard/current/Most-Recent-Cohorts-Institution.csv \
-  --data-year 2022-23 --apply
+  --csv ~/Downloads/Most-Recent-Cohorts-Institution_MMDDYYYY.zip \
+  --release-date YYYY-MM-DD \
+  --dictionary ~/Downloads/CollegeScorecardDataDictionary.xlsx \
+  --merged-zip ~/Downloads/College_Scorecard_Raw_Data_MMDDYYYY.zip \
+  --previous-release scratch/scorecard/previous \
+  --data-year 2022-23 --dry-run
+# Then run the same command with --apply instead of --dry-run.
+# Omit --previous-release only for the first load through this loader.
 
 # 4. Refresh the institution directory from the exact same CSV and vintage.
 # Parse locally first, then audit the production delta without writing.
@@ -92,7 +115,7 @@ python tools/scorecard/load_directory.py \
 
 ## Annual refresh
 
-Scorecard releases a new Most-Recent-Cohorts bundle each fall (typically October). Run both steps 3 and 4 above with the same new CSV and updated `--data-year`. Refreshing only `scorecard_summary` leaves search and coverage backed by the prior directory vintage.
+Scorecard releases a new Most-Recent-Cohorts bundle each fall (typically October). Run both steps 3 and 4 above with the same new release and updated `--data-year`. Refreshing only `scorecard_summary` leaves search and coverage backed by the prior directory vintage.
 
 `load_directory.py --apply` treats the incoming institution file as the complete vintage. Before writing, it prints the number and largest examples of schools entering and leaving public scope and records the full delta in the refresh summary JSON. Existing UNITIDs absent from the incoming file are retained for stable aliases but marked `missing_from_current_scorecard`, which hides them from public coverage/search. As a truncated-file guard, apply aborts if more than 250 existing UNITIDs are missing; raise `--max-missing` only after verifying the release is complete. The loader refreshes `institution_cds_coverage` after all directory writes, so corrected scope is visible immediately rather than waiting for the hourly projection refresh.
 
@@ -101,7 +124,7 @@ Always retain the prior complete institution CSV for the next directory run and 
 The schema-drift guard fires loudly on any renamed/removed column, so the first symptom of a Scorecard schema change is a clean error from `refresh_summary.py` listing exactly which CSV columns are missing. When that happens:
 
 1. Look the missing column up in the latest [data dictionary](https://collegescorecard.ed.gov/files/CollegeScorecardDataDictionary.xlsx) — Scorecard publishes a deprecation note for renames.
-2. Update `COLUMN_MAP` in `refresh_summary.py`.
+2. Update the column's source variables in `columns.py`.
 3. If a column has no replacement (as happened with `GRAD_DEBT_MDN_NOPELL` in 2026), write a migration that drops the dead column from `scorecard_summary` AND recreates `cds_scorecard` without it. Use `20260420180000_scorecard_pell_remap.sql` as the template.
 
 Then expire the cached school pages, which otherwise keep the old numbers for
@@ -160,7 +183,7 @@ Capture each Scorecard schema-rename event here so future-us doesn't relitigate:
 ## Requirements
 
 ```bash
-pip install pandas supabase python-dotenv pyyaml
+pip install pandas supabase python-dotenv pyyaml 'psycopg[binary]'
 ```
 
 `.env` at repo root (`load_directory.py` also accepts `--search-nicknames`, `--identity-exceptions` and `--summary-out`; run it with `--help`):

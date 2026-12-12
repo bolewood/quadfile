@@ -20,7 +20,9 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Iterator, Mapping
 
-from tools.scorecard.columns import BOOL_COLUMNS, COLUMNS, SAME_PERIOD_GROUPS, Column
+from tools.scorecard.columns import (
+    BOOL_COLUMNS, COLUMNS, SAME_PERIOD_GROUPS, Column, ColumnOverflow,
+    to_column_type)
 from tools.scorecard.dictionary import Dictionary, DictionaryError, Period, parse_period
 
 csv.field_size_limit(10**9)
@@ -426,9 +428,21 @@ def _equals_csv(column: Column, raw: str | None, stored: Any) -> bool:
         number = Decimal(raw)
         if column.name in BOOL_COLUMNS:
             return isinstance(stored, bool) and number == int(stored)
+        if column.sql_type is not None:
+            number = to_column_type(number, column.sql_type)
         return number == Decimal(str(stored))
     except InvalidOperation:
         return False
+
+
+def _overflows(column: Column, raw: str) -> bool:
+    try:
+        to_column_type(Decimal(raw), column.sql_type)
+    except ColumnOverflow:
+        return True
+    except InvalidOperation:
+        return False
+    return False
 
 
 def check5(
@@ -436,16 +450,23 @@ def check5(
     stored_rows: Mapping[str, Mapping[str, Any]],
     columns: tuple[Column, ...] = COLUMNS,
 ) -> tuple[list[str], dict[str, int]]:
-    """``expected_rows`` and ``stored_rows`` are keyed by ipeds_id."""
+    """``expected_rows`` (raw CSV rows) and ``stored_rows`` are keyed by
+    ipeds_id. Each CSV number is converted to its column's type first; the
+    comparison itself has no tolerance."""
     bad: collections.Counter = collections.Counter()
     examples: dict[str, str] = {}
     absent = [i for i in expected_rows if i not in stored_rows]
+    overflow: collections.Counter = collections.Counter()
     for ipeds_id, row in expected_rows.items():
         stored = stored_rows.get(ipeds_id)
         if stored is None:
             continue
         for column in columns:
             raw = expected_value(column, row)
+            if column.sql_type and raw is not None and _overflows(column, raw):
+                overflow[column.name] += 1
+                examples.setdefault(column.name, f"{ipeds_id}: CSV {raw!r}")
+                continue
             if not _equals_csv(column, raw, stored.get(column.name)):
                 bad[column.name] += 1
                 examples.setdefault(
@@ -456,6 +477,11 @@ def check5(
         f"from the CSV (e.g. {examples[name]})"
         for name, n in bad.items()
     ]
+    failures += [
+        f"check 5: {' / '.join(by_name[name].variables)} ({name}): {n:,} CSV values overflow "
+        f"{by_name[name].sql_type} (e.g. {examples[name]})"
+        for name, n in overflow.items()
+    ]
     if absent:
         failures.append(f"check 5: {len(absent):,} rows were not stored (e.g. {absent[0]})")
-    return failures, {"rows": len(expected_rows), "values_differ": sum(bad.values())}
+    return failures, {"rows": len(expected_rows), "values_differ": sum(bad.values()), "overflows": sum(overflow.values())}
