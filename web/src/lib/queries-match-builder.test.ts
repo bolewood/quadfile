@@ -140,4 +140,17 @@ describe("/match page rendering contract", () => {
     expect(page).not.toMatch(/searchParams:/);
     expect(page).not.toMatch(/initialCode=/);
   });
+
+  it.each([
+    [0.55, 1300, 29],
+    [0, null, null],
+  ])("at a %s submit share gives Match a SAT median of %s and ACT median of %s", async (share, sat, act) => {
+    mockMatchQueries({
+      ...enrichment,
+      school_browser_rows: { data: [{ ...browserRow, sat_submit_rate: share, act_submit_rate: share }], error: null },
+    });
+    const [school] = await fetchMatchBuilderSchools();
+    expect(school).toMatchObject({ satCompositeP50: sat, actCompositeP50: act });
+    expect([school.satCompositeP25 === null, school.actCompositeP75 === null]).toEqual([share === 0, share === 0]);
+  });
 });

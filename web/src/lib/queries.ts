@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { withoutZeroSubmitScores } from "@/lib/submit-share";
 import {
   OVERLAY_BASE_PRODUCER,
   OVERLAY_PRODUCER,
@@ -1656,6 +1657,18 @@ async function loadMatchBuilderSchools(): Promise<MatchBuilderSchool[]> {
           hsGpaSubmitRate: null,
         };
 
+        // A share of 0 means no range: not shown, and not used to place a score.
+        const scores = withoutZeroSubmitScores({
+          sat_submit_rate: satSubmitRate,
+          act_submit_rate: actSubmitRate,
+          sat_composite_p25: numberOrNull(row.sat_composite_p25),
+          sat_composite_p50: numberOrNull(row.sat_composite_p50),
+          sat_composite_p75: numberOrNull(row.sat_composite_p75),
+          act_composite_p25: numberOrNull(row.act_composite_p25),
+          act_composite_p50: numberOrNull(row.act_composite_p50),
+          act_composite_p75: numberOrNull(row.act_composite_p75),
+        });
+
         return {
           documentId: String(row.document_id),
           schoolId,
@@ -1668,12 +1681,12 @@ async function loadMatchBuilderSchools(): Promise<MatchBuilderSchool[]> {
           acceptanceRate: normalizeRate(row.acceptance_rate),
           satSubmitRate,
           actSubmitRate,
-          satCompositeP25: numberOrNull(row.sat_composite_p25),
-          satCompositeP50: numberOrNull(row.sat_composite_p50),
-          satCompositeP75: numberOrNull(row.sat_composite_p75),
-          actCompositeP25: numberOrNull(row.act_composite_p25),
-          actCompositeP50: numberOrNull(row.act_composite_p50),
-          actCompositeP75: numberOrNull(row.act_composite_p75),
+          satCompositeP25: scores.sat_composite_p25,
+          satCompositeP50: scores.sat_composite_p50,
+          satCompositeP75: scores.sat_composite_p75,
+          actCompositeP25: scores.act_composite_p25,
+          actCompositeP50: scores.act_composite_p50,
+          actCompositeP75: scores.act_composite_p75,
           avgHsGpa: gpa.avgHsGpa,
           hsGpaSubmitRate: gpa.hsGpaSubmitRate,
           dataQualityFlag: row.data_quality_flag ?? null,
