@@ -821,13 +821,19 @@ overrides:
     browse_url: https://idr.umn.edu/institutional-metrics-compliance-reporting/common-data-set
     direct_archive_urls:
       - { url: https://idr.umn.edu/sites/idr.umn.edu/files/cds_2024_2025_tc_2.pdf, year: "2024-25" }
+    pinned_archive_urls:
+      - { url: "https://idr.umn.edu/sites/idr.umn.edu/files/cds_2025_2026_tc_0.pdf", year: "2025-26" }
+      - { url: "https://idr.umn.edu/sites/idr.umn.edu/files/cds_2024_2025_tc_2.pdf", year: "2024-25" }
     hosting_override:
       file_storage: same_origin
       cms: drupal
       notes: >-
-        UMN's page separates Rochester and Twin Cities files. For this slug,
-        use only Twin Cities Campus CDS links; the newest Twin Cities link
-        visible on 2026-05-06 was 2024-2025.
+        UMN's page lists Rochester (`_ro_`) and Twin Cities (`_tc`) files for
+        the same year. For this slug, use only Twin Cities files. On
+        2026-11-24 the resolver took cds_2025_2026_ro_0.pdf (Rochester) for
+        2025-26 and it was published as Twin Cities (#706); the pins hold
+        each year to the Twin Cities file until the resolver enforces the
+        campus rule itself. Add a pin for each new year until then.
 
   - school_id: university-of-arizona
     browse_url: https://uair.arizona.edu/content/common-data-set
