@@ -58,7 +58,7 @@ import {
 } from "./school-cache-tags";
 import { PUBLIC_EXCLUDED_STATUSES, excludeHiddenQualityDocuments } from "./public-documents";
 import { fallbackMatchesCanonical, mergeFallbackValues } from "./extract-merge";
-import { mismatchedDocumentIds, sourcesAtOrBefore, withoutMismatched } from "./source-mismatch";
+import { mismatchedDocumentIds, sourcesAtOrBefore } from "./source-mismatch";
 import {
   CANONICAL_MATCH_SELECT,
   extractionMatchesSource,
@@ -1303,6 +1303,34 @@ export function isMissingRelationError(
 }
 
 /**
+ * #712: the school's documents whose extractions all read another file. Worked
+ * out once per school and shared by every reader of its stored rows.
+ */
+const fetchSchoolMismatchedIds = cache(async function fetchSchoolMismatchedIds(schoolId: string): Promise<string[]> {
+  return cachedSchoolScopedQuery(schoolId, ["mismatchedDocuments", "source-match", schoolId], async () => {
+    const { aliases } = await fetchLiveAliasContext(schoolId);
+    const { data, error } = await (supabase as unknown as UntypedSupabase)
+      .from("cds_documents")
+      .select("id")
+      .in("school_id", [schoolId, ...aliases]);
+    throwIfPostgrestError(error, "fetchSchoolMismatchedIds");
+    const ids = ((data as { id: string }[] | null) ?? []).map((d) => d.id);
+    return [...(await mismatchedDocumentIds(supabase as unknown as UntypedSupabase, ids))];
+  });
+});
+
+/** `rows` of one school without those of a mismatched document. */
+async function withoutSchoolMismatched<T>(
+  schoolId: string,
+  rows: T[],
+  key: keyof T & string = "document_id" as keyof T & string,
+): Promise<T[]> {
+  if (!rows.some((row) => row[key] != null)) return rows;
+  const mismatched = new Set(await fetchSchoolMismatchedIds(schoolId));
+  return rows.filter((row) => !mismatched.has(String(row[key])));
+}
+
+/**
  * PRD 041: the school's gated trend rows (public.school_trend_years), passing
  * rows only, oldest first. Returns [] when the table does not exist yet or
  * has no rows for the school, so the hub falls back to its existing inputs;
@@ -1323,7 +1351,7 @@ export const fetchSchoolTrendYears = cache(
       if (isMissingRelationError(error, status)) return [];
       throwIfPostgrestError(error, "fetchSchoolTrendYears");
       const rows = (data as SchoolTrendYearRow[] | null) ?? [];
-      return (await withoutMismatched(supabase as unknown as UntypedSupabase, rows, "source_document_id")).map((row) => ({
+      return (await withoutSchoolMismatched(schoolId, rows, "source_document_id")).map((row) => ({
         ...row,
         value_numeric: row.value_numeric == null ? null : Number(row.value_numeric),
       }));
@@ -1440,7 +1468,7 @@ const fetchSchoolBrowserHubRows = cache(async function fetchSchoolBrowserHubRows
     throwIfPostgrestError(error, "Failed to fetch school browser rows");
     // #712: a row read from a file the document no longer holds is dropped
     // here, before any caller picks its newest year.
-    const current = await withoutMismatched(supabase as unknown as UntypedSupabase, (data as SchoolBrowserHubRow[] | null) ?? []);
+    const current = await withoutSchoolMismatched(schoolId, (data as SchoolBrowserHubRow[] | null) ?? []);
     const rows = current.map((row) => ({
       ...row,
       sub_institutional: null,
@@ -1722,7 +1750,7 @@ export const fetchAdmissionStrategyByDocumentId = cache(
           .maybeSingle();
 
         throwIfPostgrestError(error, "fetchAdmissionStrategyByDocumentId");
-        if (!data || (await mismatchedDocumentIds(supabase as unknown as UntypedSupabase, [documentId])).size > 0) return null;
+        if (!data || (await fetchSchoolMismatchedIds(schoolId)).includes(documentId)) return null;
         return mapAdmissionStrategyRow(data);
       },
     );
@@ -1745,7 +1773,7 @@ export const fetchAvgGpaBySchoolId = cache(
 
       throwIfPostgrestError(error, "fetchAvgGpaBySchoolId");
       type GpaRow = { document_id?: unknown; field_id: string; value_num: unknown; value_text: unknown; year_start: unknown };
-      const current = await withoutMismatched(supabase as unknown as UntypedSupabase, (data ?? []) as GpaRow[]);
+      const current = await withoutSchoolMismatched(schoolId, (data ?? []) as GpaRow[]);
       if (current.length === 0) {
         return { avgHsGpa: null, hsGpaSubmitRate: null };
       }
@@ -1784,7 +1812,7 @@ export const fetchMeritProfileBySchoolId = cache(
         .maybeSingle();
 
       throwIfPostgrestError(error, "fetchMeritProfileBySchoolId");
-      if (!data || (await mismatchedDocumentIds(supabase as unknown as UntypedSupabase, [String(data.document_id)])).size > 0) return null;
+      if (!data || (await fetchSchoolMismatchedIds(schoolId)).includes(String(data.document_id))) return null;
 
       return {
         documentId: String(data.document_id),

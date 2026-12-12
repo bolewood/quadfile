@@ -48,7 +48,7 @@ begin
   -- Hidden, not deleted. An already suppressed paragraph stays suppressed.
   update public.school_insights
   set public_visible = false,
-      review_status = case when review_status = 'suppressed' then 'suppressed' else p_review_status end,
+      review_status = case when review_status in ('suppressed', 'failed') then review_status else p_review_status end,
       flag_reasons = case
         when 'source_file_changed' = any (flag_reasons) then flag_reasons
         else flag_reasons || array['source_file_changed']
@@ -76,6 +76,13 @@ end;
 $$;
 
 revoke all on function public.invalidate_on_source_change() from public;
+
+-- The merit view serves a materialized cache that is only refreshed by the projection worker. It now shows a row
+-- only while the Browse row it was built from exists, so clearing a document hides its merit values at once.
+create or replace view public.school_merit_profile with (security_invoker = true) as
+select c.*
+from public.school_merit_profile_cache c
+where exists (select 1 from public.school_browser_rows b where b.document_id = c.document_id);
 
 -- A first hash (NULL to a value, the #722 backfill) changes no file, so it clears nothing.
 drop trigger if exists cds_documents_source_change_clears_derived on public.cds_documents;

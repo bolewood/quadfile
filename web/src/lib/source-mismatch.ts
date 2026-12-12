@@ -37,6 +37,31 @@ export async function sourcesAtOrBefore(client: SourceClient, documentId: string
   return (data as SourceRow[] | null) ?? [];
 }
 
+function recordsNoHash(notes: unknown): boolean {
+  const n = (notes ?? {}) as { source_sha256?: unknown; source_artifact?: { sha256?: unknown } | null };
+  return !n.source_sha256 && !n.source_artifact?.sha256;
+}
+
+/** Every source row of these documents, newest first. */
+async function sourceRows(client: SourceClient, documentIds: string[]): Promise<Map<string, SourceRow[]>> {
+  const out = new Map<string, SourceRow[]>();
+  for (let from = 0; documentIds.length > 0; from += PAGE) {
+    const { data, error } = await client
+      .from("cds_artifacts")
+      .select("document_id,sha256,created_at")
+      .in("document_id", documentIds)
+      .eq("kind", "source")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + PAGE - 1);
+    check(error, "Failed to fetch source artifacts");
+    const rows = (data as (SourceRow & { document_id: string })[] | null) ?? [];
+    for (const row of rows) out.set(row.document_id, [...(out.get(row.document_id) ?? []), row]);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
+
 /**
  * The ids among `documentIds` whose canonicals all read another file. A
  * document with no canonical is not listed: it has no extraction to judge.
@@ -71,11 +96,18 @@ export async function mismatchedDocumentIds(
     const held = new Map(
       ((data as { id: string; source_sha256: string | null }[] | null) ?? []).map((d) => [d.id, d.source_sha256]),
     );
+    // Documents with a canonical that records no hash are attributed by date;
+    // their source rows are read once for the batch.
+    const unrecorded = [...byDocument]
+      .filter(([, rows]) => rows.some((row) => recordsNoHash(fromMatchRow(row).notes)))
+      .map(([documentId]) => documentId);
+    const sources = await sourceRows(client, unrecorded);
     for (const [documentId, canonicals] of byDocument) {
       let matches = false;
       for (const row of canonicals) {
-        matches = await extractionMatchesSource(fromMatchRow(row), held.get(documentId), (at) =>
-          sourcesAtOrBefore(client, documentId, at),
+        // Timestamps compare as the strings the database returned, which keeps microseconds.
+        matches = await extractionMatchesSource(fromMatchRow(row), held.get(documentId), async (at) =>
+          (sources.get(documentId) ?? []).filter((source) => source.created_at <= at).slice(0, SOURCE_TIE_LIMIT),
         );
         if (matches) break;
       }

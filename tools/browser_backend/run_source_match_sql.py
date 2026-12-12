@@ -36,6 +36,8 @@ create table public.cds_artifacts (
   notes jsonb default '{}', created_at timestamptz default now());
 create table public.cds_fields (document_id uuid, field_id text);
 create table public.school_browser_rows (document_id uuid);
+create materialized view public.school_merit_profile_cache as select document_id from public.school_browser_rows;
+create view public.school_merit_profile with (security_invoker = true) as select document_id from public.school_merit_profile_cache;
 create function public.cds_overlay_serve_classes() returns text[] language sql as $$ select '{}'::text[] $$;
 """
 
@@ -163,10 +165,19 @@ def invalidation(db: Db) -> None:
     check("a first hash (backfill) clears nothing", derived(db, first, "first-hash"), KEPT)
 
     changed = seed_school(db, 11, "changed", "a")
+    db.run("refresh materialized view public.school_merit_profile_cache;")
+    merit = f"select count(*) from public.school_merit_profile where document_id = '{changed}';"
+    check("the merit view shows the document", db.run(merit), "1")
     db.run(f"update cds_documents set source_sha256 = 'a', source_url = 'u' where id = '{changed}';")
     check("the same hash again clears nothing", derived(db, changed, "changed"), KEPT)
     db.run(f"update cds_documents set source_sha256 = 'b' where id = '{changed}';")
     check("A to B clears the derived data and holds the paragraph", derived(db, changed, "changed"), CLEARED)
+    check("and the merit view drops it before the cache is refreshed", db.run(merit), "0")
+
+    failed = seed_school(db, 13, "failed", "a")
+    db.run("update school_insights set review_status = 'failed', public_visible = false where school_id = 'failed';")
+    db.run(f"update cds_documents set source_sha256 = 'b' where id = '{failed}';")
+    check("a failed draft stays failed", derived(db, failed, "failed")[-1], "false failed source_file_changed")
 
     wrong = seed_school(db, 12, "known-wrong", "a")
     db.run(f"select public.invalidate_document_derived_data('{wrong}', 'suppressed');")

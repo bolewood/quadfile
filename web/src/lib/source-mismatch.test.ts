@@ -4,11 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
 let tables: Record<string, Row[]>;
+let reads: string[] = [];
 
 function client() {
   return {
     rpc: async () => ({ data: null, error: null }),
     from(table: string) {
+      reads.push(table);
       const filters: ((r: Row) => boolean)[] = [];
       const orders: [string, boolean][] = [];
       let limit: number | undefined;
@@ -70,7 +72,16 @@ describe("a mismatched canonical with a populated projection", () => {
   beforeEach(() => {
     vi.resetModules();
     tables = world();
-    vi.doMock("next/cache", () => ({ unstable_cache: (fn: () => unknown) => fn, revalidateTag: () => {} }));
+    reads = [];
+    const cached = new Map<string, unknown>();
+    vi.doMock("next/cache", () => ({
+      unstable_cache: (fn: () => unknown, keys: string[]) => () => {
+        const key = JSON.stringify(keys);
+        if (!cached.has(key)) cached.set(key, fn());
+        return cached.get(key);
+      },
+      revalidateTag: () => {},
+    }));
     vi.doMock("react", async (orig) => ({ ...(await orig<typeof import("react")>()), cache: (fn: unknown) => fn }));
     vi.doMock("./supabase", () => ({ supabase: client(), STORAGE_BASE_URL: "https://example.test/storage" }));
     vi.doMock("./supabase-friendly-api", () => ({ friendlyApiSupabase: client() }));
@@ -91,6 +102,46 @@ describe("a mismatched canonical with a populated projection", () => {
     expect((await q.fetchAvgGpaBySchoolId("s")).avgHsGpa).toBe(3.3);
     expect(await q.fetchMeritProfileBySchoolId("s")).toBeNull();
     expect((await q.fetchSchoolTrendYears("s")).map((r) => r.source_document_id)).toEqual(["good"]);
+  });
+
+  it("judges a school's documents once, whatever number of readers ask", async () => {
+    const q = await import("./queries");
+    await q.fetchSchoolYearFacts("s");
+    await q.fetchAvgGpaBySchoolId("s");
+    await q.fetchSchoolTrendYears("s");
+    await q.fetchMeritProfileBySchoolId("s");
+    await q.fetchAdmissionStrategyByDocumentId("bad", "s");
+    expect(reads.filter((t) => t === "cds_artifacts")).toHaveLength(1);
+  });
+
+  it("reads canonicals and sources once per batch, not once per document", async () => {
+    for (const row of tables.cds_artifacts) delete (row.notes as Row).source_sha256;
+    tables.cds_artifacts.push(
+      { id: "s1", document_id: "bad", kind: "source", sha256: "old", created_at: "2026-01-01T00:00:00+00:00" },
+      { id: "s2", document_id: "good", kind: "source", sha256: "new", created_at: "2026-01-01T00:00:00+00:00" },
+    );
+    const { mismatchedDocumentIds } = await import("./source-mismatch");
+    expect([...(await mismatchedDocumentIds(client(), ["bad", "good"]))]).toEqual(["bad"]);
+    expect(reads.filter((t) => t === "cds_artifacts")).toHaveLength(2);
+    expect(reads.filter((t) => t === "cds_documents")).toHaveLength(1);
+  });
+
+  it("is left out of the acceptance history and the year page's figures", async () => {
+    const doc = (id: string, year: number) => ({
+      document_id: id, school_id: "s", school_name: "S College", canonical_year: `${year}-${String(year + 1).slice(2)}`,
+      extraction_status: "extracted", sub_institutional: null,
+    });
+    tables.cds_manifest = [doc("bad", 2025), doc("good", 2024)];
+    const data = await import("./acceptance-history-data");
+    const q = await import("./queries");
+    const { factsForYear } = await import("./school-summary");
+    const { history } = await data.fetchAcceptanceHistory("s");
+    expect(history.years.map((y) => [y.documentId, y.applied])).toEqual([["good", 2024]]);
+    // The other filing is listed as left out, with no figure.
+    expect(history.excluded).toEqual([{ year: "2025-26", documentId: "bad", reason: "no extract" }]);
+    const { current } = factsForYear(await q.fetchSchoolYearFacts("s"), "2025-26");
+    expect(current).toBeNull();
+    expect(await data.gatedYearFacts(current, tables.cds_manifest as never, { schoolId: "s", ipedsId: null, federalFacts: [] })).toBeNull();
   });
 
   it("is left out of the compare reads behind the API and MCP", async () => {

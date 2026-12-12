@@ -197,7 +197,7 @@ Deno.test("pickMostRecentDocument: malformed years are ignored", () => {
 // #712: a refresh writes the hash and the source row in one SQL function, so
 // no failure can leave one without the other. What the function and its trigger
 // do is tested in Postgres (tools/browser_backend/run_source_match_sql.py).
-async function refresh(rpcError: string | null) {
+async function refresh(rpcError: string | null, code?: string, flag: string | null = null) {
   const writes: string[] = [];
   const rpcs: [string, Record<string, unknown>][] = [];
   const client = {
@@ -205,15 +205,19 @@ async function refresh(rpcError: string | null) {
       const q = {
         select: () => q,
         eq: () => q,
-        single: () => Promise.resolve({ data: { school_id: "s", cds_year: "2025-26" }, error: null }),
-        update: () => (writes.push(`update ${table}`), { eq: () => Promise.resolve({ error: null }) }),
+        single: () => Promise.resolve({ data: { school_id: "s", cds_year: "2025-26", data_quality_flag: flag }, error: null }),
+        update: (values: Record<string, unknown>) => (
+          writes.push(`update ${table}${table === "cds_documents" && "removed_at" in values ? " relist" : ""}`),
+          { eq: () => Promise.resolve({ error: null }) }
+        ),
         insert: () => (writes.push(`insert ${table}`), Promise.resolve({ error: null })),
       };
       return q;
     },
     rpc: (fn: string, args: Record<string, unknown>) => {
       rpcs.push([fn, args]);
-      return Promise.resolve({ error: rpcError ? { message: rpcError } : null });
+      const failed = rpcError && fn === "refresh_document_source";
+      return Promise.resolve({ error: failed ? { message: rpcError, code } : null });
     },
   } as unknown as SupabaseClient;
   const run = refreshDocumentWithNewSha(client, { document_id: "d", source_url: "u", source_sha256: "new", storage_path: "p" });
@@ -236,4 +240,11 @@ Deno.test("refresh: a failed transaction fails the refresh and records nothing",
   const { writes, error } = await refresh("boom");
   assertEquals(error, "refreshDocumentWithNewSha: boom");
   assertEquals(writes, []);
+});
+
+Deno.test("refresh: before the migration is applied, the old writes run", async () => {
+  const missing = await refresh("no function", "PGRST202");
+  assertEquals(missing.error, null);
+  assertEquals(missing.writes.slice(0, 2), ["update cds_documents relist", "insert cds_artifacts"]);
+  assertEquals((await refresh("no function", "PGRST202", "wrong_file")).writes[0], "update cds_documents");
 });
