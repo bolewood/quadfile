@@ -352,6 +352,7 @@ export default async function SchoolDetailPage({ params }: {
           schoolId: school_id,
           rows: shownTrendRows,
           control,
+          state: coverage?.state,
           administrativeUnit,
           federalFacts,
           scorecard,
@@ -369,6 +370,7 @@ export default async function SchoolDetailPage({ params }: {
           scorecard,
           federalFacts,
           control,
+          state: coverage?.state,
           administrativeUnit,
         });
   const bandYear =
@@ -654,6 +656,7 @@ export default async function SchoolDetailPage({ params }: {
         <MeritProfileCard
           profile={meritProfile}
           control={control}
+          state={coverage?.state}
           sourceHref={meritProfileSourceHref}
         />
       )}

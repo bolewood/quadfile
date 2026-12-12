@@ -4,7 +4,7 @@
 // populated, the hub's existing inputs) into at most eight plain cells.
 // MetricBand.tsx only renders what this returns.
 
-import { netPriceShort } from "@/lib/net-price-copy";
+import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
 import type { ScorecardSummary, SchoolFactUnifiedRow } from "./types";
 import type { SchoolAcademicProfile } from "./positioning";
 import { acceptanceRateOf, type SchoolYearFacts } from "./school-summary";
@@ -61,6 +61,8 @@ export type MetricBandCell = {
   sourceLabel: string;
   sourceHref: string | null;
   caption: string | null;
+  /** Net price only: the cell's label opens the full population definition. */
+  detail?: NetPriceDetail;
   deltaText: string | null;
   /** Shown when the line breaks on a change of source. */
   note: string | null;
@@ -538,6 +540,7 @@ export function buildTrendBandCells({
   schoolId,
   rows,
   control,
+  state,
   administrativeUnit = false,
   federalFacts,
   scorecard,
@@ -545,6 +548,8 @@ export function buildTrendBandCells({
   schoolId: string;
   rows: readonly SchoolTrendYearRow[];
   control: SchoolControl;
+  /** Two-letter code, for the net price panel. */
+  state?: string | null;
   /** Belt and braces: the builder already suppresses CDS rows for administrative units. */
   administrativeUnit?: boolean;
   /** For the enrollment and graduation-rate cells, which school_trend_years does not carry. */
@@ -659,6 +664,7 @@ export function buildTrendBandCells({
         sourceLabel: "Scorecard",
         sourceHref: "#outcomes",
         caption: netPriceShort(control),
+        detail: { control, state },
       }),
     );
   }
@@ -715,6 +721,7 @@ export function buildFallbackBandCells({
   scorecard,
   federalFacts,
   control,
+  state,
   administrativeUnit = false,
 }: {
   schoolId: string;
@@ -723,6 +730,8 @@ export function buildFallbackBandCells({
   scorecard?: ScorecardSummary | null;
   federalFacts?: readonly SchoolFactUnifiedRow[];
   control: SchoolControl;
+  /** Two-letter code, for the net price panel. */
+  state?: string | null;
   /** Leaves out the campus-level enrollment and graduation-rate cells. */
   administrativeUnit?: boolean;
 }): MetricBandCell[] {
@@ -858,6 +867,7 @@ export function buildFallbackBandCells({
         sourceLabel: "Scorecard",
         sourceHref: "#outcomes",
         caption: netPriceShort(control),
+        detail: { control, state },
       }),
     );
   }

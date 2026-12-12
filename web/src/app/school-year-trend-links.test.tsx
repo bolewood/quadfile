@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/queries", () => ({
   fetchCanonicalSchoolId: vi.fn(async () => "example-college"),
+  fetchInstitutionCoverage: vi.fn(async () => null),
   fetchDocumentsBySchoolAndYear: vi.fn(async () => [
     {
       document_id: "doc-2024",

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { BandRangeBar, BandSparkline, MetricBandCell } from "@/lib/metric-band";
+import { NetPriceDetails } from "./NetPriceDetails";
 import { Sparkline } from "./Sparkline";
 
 // PRD 041 metric band: one cell per metric, at most eight, above the
@@ -39,7 +40,13 @@ function BandCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDee
   return (
     <div className="cd-ribbon__cell" data-testid={`band-cell-${cell.key}`} data-band-key={cell.key}>
       <div className="cd-ribbon__cell-head">
-        <span className="meta cd-ribbon__label">{cell.label}</span>
+        {cell.detail ? (
+          <NetPriceDetails {...cell.detail}>
+            <span className="meta cd-ribbon__label">{cell.label}</span>
+          </NetPriceDetails>
+        ) : (
+          <span className="meta cd-ribbon__label">{cell.label}</span>
+        )}
         {cell.sourceHref ? (
           <Link href={cell.sourceHref} className="mono cd-ribbon__source">
             {cell.sourceLabel}

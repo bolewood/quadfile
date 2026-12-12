@@ -126,7 +126,7 @@ describe("buildHeroHighlights", () => {
     expect(buildHeroHighlights(hero)).toEqual([
       { sectionCode: "§C1", label: "Acceptance rate", value: "16.7%" },
       { sectionCode: "§B22", label: "First-year retention", value: "97%" },
-      { sectionCode: "Scorecard", label: "Avg net price", value: "$11,655", note: netPriceShort("unknown") },
+      { sectionCode: "Scorecard", label: "Avg net price", value: "$11,655", note: netPriceShort("unknown"), detail: { control: "unknown" } },
     ]);
   });
 

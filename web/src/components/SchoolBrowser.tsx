@@ -1,6 +1,7 @@
 "use client";
 
-import { netPriceShort } from "@/lib/net-price-copy";
+import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
+import { NetPriceDetails } from "@/components/NetPriceDetails";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
@@ -1416,7 +1417,7 @@ function SortableTh({
   );
 }
 
-function BrowserInspectionDrawer({
+export function BrowserInspectionDrawer({
   row,
   brandColors,
   onClose,
@@ -1521,6 +1522,7 @@ function BrowserInspectionDrawer({
             label="Avg net price"
             value={formatCurrency(row.avg_net_price) || "—"}
             sub={netPriceShort("unknown")}
+            detail={row.avg_net_price == null ? undefined : { control: "unknown" }}
           />
           <DrawerStat label="Pell share" value={formatPercent(row.pell_rate, 0) || "—"} />
           <DrawerStat
@@ -1564,14 +1566,22 @@ function DrawerStat({
   label,
   value,
   sub,
+  detail,
 }: {
   label: string;
   value: string;
   sub?: string;
+  detail?: NetPriceDetail;
 }) {
   return (
     <div>
-      <div className="meta" style={{ fontSize: 10, marginBottom: 2 }}>{label}</div>
+      {detail ? (
+        <NetPriceDetails {...detail}>
+          <span className="meta" style={{ fontSize: 10 }}>{label}</span>
+        </NetPriceDetails>
+      ) : (
+        <div className="meta" style={{ fontSize: 10, marginBottom: 2 }}>{label}</div>
+      )}
       <div className="nums" style={{ fontFamily: "var(--mono)", fontSize: 15, fontWeight: 500 }}>
         {value}
       </div>
@@ -1584,7 +1594,7 @@ function DrawerStat({
   );
 }
 
-function BrowserResultCard({
+export function BrowserResultCard({
   row,
   brandColors,
   onInspect,
@@ -1639,7 +1649,11 @@ function BrowserResultCard({
           label="SAT 25–75"
           value={satRange || (row.test_policy === "test_blind" ? "Not used" : "-")}
         />
-        <CardMetric label="Net price" value={formatCurrency(row.avg_net_price) || "-"} />
+        <CardMetric
+          label="Net price"
+          value={formatCurrency(row.avg_net_price) || "-"}
+          detail={row.avg_net_price == null ? undefined : { control: "unknown" }}
+        />
       </div>
       {row.avg_net_price != null && (
         <p style={{ margin: "6px 0 0", fontSize: 11.5, lineHeight: 1.4, color: "var(--ink-3)" }}>
@@ -1677,10 +1691,16 @@ function BrowserResultCard({
   );
 }
 
-function CardMetric({ label, value }: { label: string; value: string }) {
+function CardMetric({ label, value, detail }: { label: string; value: string; detail?: NetPriceDetail }) {
   return (
-    <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 7 }}>
-      <div className="meta" style={{ marginBottom: 4 }}>{label}</div>
+    <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 7, minWidth: 0 }}>
+      {detail ? (
+        <NetPriceDetails {...detail}>
+          <span className="meta">{label}</span>
+        </NetPriceDetails>
+      ) : (
+        <div className="meta" style={{ marginBottom: 4 }}>{label}</div>
+      )}
       <div className="nums" style={{ fontFamily: "var(--serif)", fontSize: 20, lineHeight: 1 }}>{value}</div>
     </div>
   );

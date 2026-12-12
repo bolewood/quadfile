@@ -13,6 +13,7 @@ import { deriveInks } from "@/lib/derive-inks";
 import { externalLinkRel } from "@/lib/client-info";
 import { formatBadgeLabel, isCanonicalCdsYear } from "@/lib/format";
 import { ListLink } from "./ListLink";
+import { NetPriceDetails } from "./NetPriceDetails";
 import { SchoolGlyph } from "./SchoolGlyph";
 
 function barFillForSchool(
@@ -298,9 +299,17 @@ export function ComparisonDossier({
             >
               {heroHighlights.map((stat) => (
                 <div key={stat.label} style={{ minWidth: 0 }}>
-                  <div className="meta" style={{ fontSize: 10, marginBottom: 3 }}>
-                    {`${stat.sectionCode} · ${stat.label}`}
-                  </div>
+                  {stat.detail ? (
+                    <NetPriceDetails {...stat.detail}>
+                      <span className="meta" style={{ fontSize: 10 }}>
+                        {`${stat.sectionCode} · ${stat.label}`}
+                      </span>
+                    </NetPriceDetails>
+                  ) : (
+                    <div className="meta" style={{ fontSize: 10, marginBottom: 3 }}>
+                      {`${stat.sectionCode} · ${stat.label}`}
+                    </div>
+                  )}
                   <div
                     className="nums"
                     style={{

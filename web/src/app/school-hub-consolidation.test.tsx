@@ -445,7 +445,7 @@ describe("school hub consolidation", () => {
     mocks.directoryOnly = true;
     const html = await renderHub();
     expect(html).not.toContain('data-testid="metric-band"');
-    expect(html).not.toContain("<details");
+    expect(html).not.toContain('data-testid="federal-baseline-details"');
     expect(html).toContain("Source-labeled federal facts");
     expect(html).toContain("<table");
     const outcomes = outcomesBand(html);

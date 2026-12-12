@@ -1,4 +1,4 @@
-import { netPriceShort } from "@/lib/net-price-copy";
+import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
 import type { BrowserRow } from "./browser-search";
 import { formatCurrency, formatPercent, isCanonicalCdsYear } from "./format";
 
@@ -60,6 +60,8 @@ export type HeroHighlight = {
   value: string;
   /** Who the figure covers, shown under the value. */
   note?: string;
+  /** Net price only: the label opens the full population definition. */
+  detail?: NetPriceDetail;
 };
 
 const SHORT_NAME_OVERRIDES: Record<string, string> = {
@@ -222,6 +224,7 @@ export function buildHeroHighlights(hero: BrowserRow): HeroHighlight[] {
       label: "Avg net price",
       value: formatCurrency(hero.avg_net_price),
       note: netPriceShort("unknown"),
+      detail: { control: "unknown" },
     });
   }
 

@@ -11,6 +11,12 @@
 
 export type NetPriceControl = "public" | "private" | "unknown";
 
+/** What a disclosure needs to word one school's figure. */
+export type NetPriceDetail = { control: NetPriceControl; state?: string | null };
+
+export const NET_PRICE_ABOUT = "About this figure";
+export const NET_PRICE_SOURCE = "Source: College Scorecard";
+
 /** IPEDS CONTROL code: 1 public; 2 and 3 private (Scorecard's PRIV columns). */
 export function netPriceControlFromIpeds(control: number | null | undefined): NetPriceControl {
   if (control === 1) return "public";

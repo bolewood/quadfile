@@ -149,6 +149,7 @@ export function OutcomesSection({
           nonpayment={nonpayment}
           omitBandKeys={omitBandKeys}
           control={control}
+          state={state}
         />
         {nonpayment?.nonpayment_rate != null && (
           <p

@@ -17,6 +17,7 @@ import {
   fetchFsaNonpaymentBySchoolId,
   fetchSchoolYearFacts,
   fetchSchoolFederalFacts,
+  fetchInstitutionCoverage,
 } from "@/lib/queries";
 import {
   factsForYear,
@@ -148,6 +149,7 @@ export default async function SchoolYearPage({ params }: {
     acceptancePageServed,
     earlyDecisionPageServed,
     gpaPageServed,
+    coverage,
   ] = await Promise.all([
     fetchScorecardByIpedsId(ipedsId),
     fetchSchoolBrandColors(school_id),
@@ -158,6 +160,8 @@ export default async function SchoolYearPage({ params }: {
     fetchAcceptancePageServed(school_id),
     fetchEarlyDecisionPageServed(school_id),
     fetchGpaPageServed(school_id),
+    // Only for the state named in the net price panel.
+    fetchInstitutionCoverage(school_id),
   ]);
   const trendLinks = yearTrendLinks({
     acceptanceRate: acceptancePageServed ? acceptanceRatePath(school_id) : null,
@@ -338,6 +342,7 @@ export default async function SchoolYearPage({ params }: {
           showSpreadsheetLinks={i === 0}
           gate={gate}
           netPriceControl={schoolControl(school.federalFacts)}
+          state={coverage?.state}
           priorFacts={!doc.sub_institutional ? priorFacts : null}
           gatedC1={
             administrativeUnit
@@ -368,6 +373,7 @@ async function DocumentVariant({
   gate,
   priorFacts,
   netPriceControl,
+  state,
 }: {
   doc: Awaited<ReturnType<typeof fetchDocumentsBySchoolAndYear>>[number];
   schoolId: string;
@@ -380,6 +386,7 @@ async function DocumentVariant({
   gate: { pilot: boolean; ipeds: IpedsAdmissions };
   priorFacts?: SchoolYearFacts | null;
   netPriceControl: NetPriceControl;
+  state?: string | null;
 }) {
   const sourceDownloadUrl = storageUrl(doc.source_storage_path);
   const isExtracted = doc.extraction_status === "extracted";
@@ -492,7 +499,7 @@ async function DocumentVariant({
           <div style={{ marginTop: 4 }}><ScorecardVintageNote scorecard={scorecard} /></div>
           )}
           <div style={{ marginTop: 12 }}>
-            <OutcomesBand scorecard={scorecard} nonpayment={nonpayment} control={netPriceControl} />
+            <OutcomesBand scorecard={scorecard} nonpayment={nonpayment} control={netPriceControl} state={state} />
           </div>
           {nonpayment?.nonpayment_rate != null && (
             <p
