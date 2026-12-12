@@ -16,6 +16,7 @@ import {
   PRICING_POWER_META,
   PRICING_POWER_SCHOOLS,
 } from "@/lib/pricing-power-recipe-data";
+import { netPriceLong, netPriceShort } from "@/lib/net-price-copy";
 
 const W = 920;
 const H = 560;
@@ -243,8 +244,9 @@ export function YieldDebtBurdenChart({
             }}
           >
             {sizeEncoding
-              ? "Dot size is a rough cue to average net price for Title IV aid recipients, compressed so the largest schools do not dominate the plot. It is not a second quantitative axis, and it is not what a full-pay family pays."
-              : "Each school is drawn at the same size. Average net price is in the tooltip. It is the College Scorecard average for Title IV aid recipients, not the price a full-pay family pays."}
+              ? "Dot size is a rough cue to average net price, compressed so the largest schools do not dominate the plot. It is not a second quantitative axis."
+              : "Each school is drawn at the same size. Average net price is in the tooltip."}{" "}
+            {netPriceLong("unknown")}
           </p>
           <p
             style={{
@@ -527,6 +529,7 @@ export function YieldDebtBurdenChart({
               Median 10-yr earnings {formatUsd(hover.earnings10yr)}
             </div>
             <div className="nums">Avg net price {formatUsd(hover.avgNetPrice)}</div>
+            <div style={{ color: "var(--paper-3)" }}>{netPriceShort("unknown")}</div>
             <div className="nums">
               Instruction/FTE {formatUsd(hover.instructionFte)}
             </div>

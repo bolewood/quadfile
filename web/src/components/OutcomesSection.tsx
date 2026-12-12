@@ -84,7 +84,7 @@ export function OutcomesSection({
     scorecard?.earnings_10yr_p75 != null;
 
   const sourceLine = scorecard
-    ? `SRC · U.S. DEPT. OF ED., COLLEGE SCORECARD ${scorecard.scorecard_data_year}.`
+    ? "SRC · U.S. DEPT. OF ED., COLLEGE SCORECARD."
     : nonpayment
       ? `SRC · U.S. DEPT. OF ED., FEDERAL STUDENT AID${nonpayment.as_of_label ? ` ${nonpayment.as_of_label.toUpperCase()}` : ""}.`
       : null;

@@ -160,8 +160,12 @@ export default async function SchoolYearPage({ params }: {
     fetchAcceptancePageServed(school_id),
     fetchEarlyDecisionPageServed(school_id),
     fetchGpaPageServed(school_id),
-    // Only for the state named in the net price panel.
-    fetchInstitutionCoverage(school_id),
+    // Only for the state named in the net price panel, so a failed read must
+    // not fail the page.
+    fetchInstitutionCoverage(school_id).catch((error: unknown) => {
+      console.warn(`year page ${school_id}: coverage read failed, state omitted`, error);
+      return null;
+    }),
   ]);
   const trendLinks = yearTrendLinks({
     acceptanceRate: acceptancePageServed ? acceptanceRatePath(school_id) : null,
@@ -496,7 +500,7 @@ async function DocumentVariant({
             Federal outcomes
           </h2>
           {scorecard && (
-          <div style={{ marginTop: 4 }}><ScorecardVintageNote scorecard={scorecard} /></div>
+          <div style={{ marginTop: 4 }}><ScorecardVintageNote /></div>
           )}
           <div style={{ marginTop: 12 }}>
             <OutcomesBand scorecard={scorecard} nonpayment={nonpayment} control={netPriceControl} state={state} />

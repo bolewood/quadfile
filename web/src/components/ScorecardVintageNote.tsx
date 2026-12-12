@@ -1,10 +1,6 @@
-import type { ScorecardSummary } from "@/lib/types";
-
-export function ScorecardVintageNote({
-  scorecard,
-}: {
-  scorecard: ScorecardSummary;
-}) {
+// No year here: the stored Scorecard year describes none of its fields.
+// Per-field periods return with PRD 050 step 1.
+export function ScorecardVintageNote() {
   return (
     <p
       className="serif"
@@ -24,8 +20,8 @@ export function ScorecardVintageNote({
       >
         College Scorecard
       </a>
-      , vintage {scorecard.scorecard_data_year}. Outcomes reflect earlier
-      cohorts than the CDS year shown elsewhere on this page.
+      . Outcomes reflect earlier cohorts than the CDS year shown elsewhere on
+      this page.
     </p>
   );
 }

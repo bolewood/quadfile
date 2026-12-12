@@ -19,6 +19,7 @@ import {
   PRICING_POWER_META,
   PRICING_POWER_SCHOOLS,
 } from "@/lib/pricing-power-recipe-data";
+import { netPriceLong, netPricePopulation } from "@/lib/net-price-copy";
 import { API_ORIGIN } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -433,8 +434,9 @@ export default function AcceptanceVsYieldPage() {
         </p>
         <p style={prose}>
           Sticker price is important, but it is not the College Scorecard
-          net-price figure. That figure averages what Title IV aid recipients
-          paid after grant aid; it is not what a full-pay family is billed.
+          net-price figure. That figure averages what{" "}
+          {netPricePopulation("unknown")} paid after grant aid; it is not what a
+          full-pay family is billed.
         </p>
         <p style={prose}>
           Federal student-debt data tell another part of the story.
@@ -453,14 +455,16 @@ export default function AcceptanceVsYieldPage() {
           {formatRatePercent(syracuse.acceptanceRate, 2)}) and enrolled{" "}
           {syracuse.enrolled.toLocaleString("en-US")} (
           {formatRatePercent(syracuse.yieldRate, 2)} yield). Average net price
-          for Title IV recipients is {formatUsd(syracuse.avgNetPrice)}. Median
+          for {netPricePopulation("private")} is{" "}
+          {formatUsd(syracuse.avgNetPrice)}. Median
           completer debt is {formatUsd(syracuse.medianDebt)}.
         </p>
         <p style={prose}>
           A published cost of attendance near $100,000 does not, in this
           federal-loan measure, come with unusually heavy payments relative to
           later earnings. The fall 2024 admissions file shows a high average
-          net price for Title IV recipients and a yield near the middle of this
+          net price for {netPricePopulation("private")} and a yield near the
+          middle of this
           sample. It does not show a federal-debt-burden outlier, and it does
           not depict the fall 2025 recruiting scramble or the fall 2026
           shortfall described by the Journal.
@@ -475,7 +479,7 @@ export default function AcceptanceVsYieldPage() {
           ), and {smu.name} ({formatRatePercent(smu.yieldRate, 1)},{" "}
           {formatBurdenPercent(smu.burden)}, {formatUsd(smu.avgNetPrice)}) also
           sit below both Panel B medians on yield and burden while posting
-          above-median Title IV net prices. Northeastern, Boston University, and
+          above-median net prices. Northeastern, Boston University, and
           NYU — the Journal's full-pay comparison set — do not: each has a
           much higher fall 2024 yield.
         </p>
@@ -522,8 +526,8 @@ export default function AcceptanceVsYieldPage() {
         </p>
         <p style={prose}>
           We are putting several published measures about the same college on
-          one page: how broadly it admits, how often admits enroll, what Title
-          IV recipients pay after grant aid, and how large federal loan payments
+          one page: how broadly it admits, how often admits enroll, what{" "}
+          {netPricePopulation("unknown")} pay, and how large federal loan payments
           are relative to later earnings.
         </p>
         <p style={prose}>
@@ -533,10 +537,8 @@ export default function AcceptanceVsYieldPage() {
           Yield tells us how often an offer of admission becomes an enrollment.
         </p>
         <p style={prose}>
-          Average net price tells us what undergraduates who received Title IV
-          federal aid paid, on average, after grant and scholarship aid. It is
-          not the bill for a full-pay family, and full-pay students are not in
-          the average.
+          Average net price. {netPriceLong("unknown")} It is not the bill for a
+          full-pay family, and full-pay students are not in the average.
         </p>
         <p style={prose}>
           Debt burden adds a later outcome for federally aided students.
@@ -665,8 +667,8 @@ export default function AcceptanceVsYieldPage() {
           Journal).
         </p>
         <p style={prose}>
-          Average net price is the College Scorecard figure for undergraduates
-          who received Title IV federal aid. Full-pay students are not in that
+          Average net price is the College Scorecard figure for{" "}
+          {netPricePopulation("unknown")}. Full-pay students are not in that
           average, so the number is not what a typical full-pay family pays and
           is not an enrollment-weighted average of the whole undergraduate body.
         </p>

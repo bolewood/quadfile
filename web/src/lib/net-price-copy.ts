@@ -6,8 +6,10 @@
 // average over full-time, first-time Title IV recipients, after federal, state
 // and institutional grants and scholarships; _PUB covers in-state tuition
 // payers only. Quadfile loads only NPT4_PUB / NPT4_PRIV (and the matching
-// NPT41..NPT45 brackets), never _PROG / _OTHER, which describe a single
-// largest program.
+// NPT41..NPT45 brackets), never _PROG or _OTHER. The documentation (p. 14)
+// gives _OTHER to "other academic calendar institutions"; both are empty in the
+// June 2026 file, where program-calendar schools report inside _PUB / _PRIV
+// (PRD 044 rev 2.1).
 
 export type NetPriceControl = "public" | "private" | "unknown";
 

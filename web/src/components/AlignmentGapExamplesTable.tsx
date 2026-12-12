@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { formatRecipeShare } from "@/lib/format";
+import { netPriceShort } from "@/lib/net-price-copy";
 import { formatUsd, type AlignmentGapMeritRow } from "@/lib/alignment-gap-recipe-analysis";
 
 export function AlignmentGapExamplesTable({
@@ -58,6 +59,9 @@ export function AlignmentGapExamplesTable({
           Click a school to highlight on the chart
         </span>
       </div>
+      <p style={{ margin: "0 0 8px", fontSize: 12, color: "var(--ink-3)" }}>
+        Net price: {netPriceShort("unknown")}
+      </p>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
         <thead>
           <tr className="meta" style={{ textAlign: "left", color: "var(--ink-3)" }}>

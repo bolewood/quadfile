@@ -253,8 +253,8 @@ def _readme_rows(
         ),
         (
             "Fig. 2 outcomes",
-            f"College Scorecard {scorecard_years} net price, debt, payments, "
-            "earnings, instructional spending. Earnings describe federally "
+            "College Scorecard net price; debt, payments, earnings and "
+            f"instructional spending from the {scorecard_years} file. Earnings describe federally "
             "aided students from a much earlier entering cohort (~10 years).",
         ),
         (
@@ -275,8 +275,8 @@ def _readme_rows(
         (
             "instruction / net-price",
             "instruction_fte / avg_net_price. Not the share of a college's "
-            "budget spent on teaching. Denominator is Title IV average net "
-            "price, not total spending.",
+            "budget spent on teaching. Denominator is College Scorecard "
+            "average net price, not total spending.",
         ),
         ("", ""),
         ("Sample", ""),
@@ -310,9 +310,12 @@ def _readme_rows(
             "self-selected pool can all produce the same conversion rate.",
         ),
         (
-            "Title IV net price only",
-            "Scorecard average net price covers undergraduates who received "
-            "Title IV federal aid. Full-pay students are not in the average.",
+            "Net price population",
+            # Verbatim netPriceLong("unknown") from web/src/lib/net-price-copy.ts.
+            "Average for first-time, full-time students who received federal aid, "
+            "after grants and scholarships. The college's net price calculator "
+            "gives a personal estimate. At public colleges this covers in-state "
+            "students only. Full-pay students are not in the average.",
         ),
         (
             "Federal debt only",

@@ -701,7 +701,7 @@ export default async function SchoolDetailPage({ params }: {
       </p>
       {scorecard && (
         <div style={{ marginTop: 24 }}>
-          <ScorecardVintageNote scorecard={scorecard} />
+          <ScorecardVintageNote />
         </div>
       )}
     </div>
@@ -925,7 +925,7 @@ async function DirectoryOnlySchoolPage({
 
       {scorecard && (
         <div style={{ marginTop: 24 }}>
-          <ScorecardVintageNote scorecard={scorecard} />
+          <ScorecardVintageNote />
         </div>
       )}
 

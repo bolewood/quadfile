@@ -8,7 +8,7 @@ import { OutcomesSection } from "./OutcomesSection";
 import { BrowserInspectionDrawer, BrowserResultCard } from "./SchoolBrowser";
 import type { BrowserRow } from "@/lib/browser-search";
 import { buildFallbackBandCells, buildTrendBandCells } from "@/lib/metric-band";
-import { netPriceLong } from "@/lib/net-price-copy";
+import { netPriceLong, netPriceShort, type NetPriceControl } from "@/lib/net-price-copy";
 import { trendRow } from "@/lib/__fixtures__/trend-row-fixtures";
 import type { MeritProfileRow, ScorecardSummary } from "@/lib/types";
 
@@ -134,5 +134,59 @@ describe("disclosure on each net price surface", () => {
       />,
     );
     expectDisclosure(between(html, 'data-testid="comparison-hero-highlights"'), netPriceLong("unknown"));
+  });
+});
+
+// Each panel follows its own figure's control and state. Exact text: the public
+// and unknown sentences are not interchangeable with the private one.
+describe("disclosure panel wording per control and state", () => {
+  const CASES: [NetPriceControl, string | null][] = [
+    ["public", "IN"],
+    ["public", null],
+    ["private", "IN"],
+    ["unknown", "IN"],
+  ];
+
+  const surfaces: [string, string, (control: NetPriceControl, state: string | null) => string][] = [
+    [
+      "metric band",
+      'data-testid="band-cell-net_price"',
+      (control, state) =>
+        renderToStaticMarkup(
+          <MetricBand
+            cells={buildFallbackBandCells({ schoolId: "x", latestFacts: null, scorecard: SCORECARD, control, state })}
+            ariaLabel="Key figures"
+          />,
+        ),
+    ],
+    [
+      "outcomes tile",
+      "cd-outcomes-band__cell",
+      (control, state) =>
+        renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} control={control} state={state} />),
+    ],
+    [
+      "merit profile card",
+      "merit-profile-stats",
+      (control, state) =>
+        renderToStaticMarkup(
+          <MeritProfileCard
+            profile={{ cdsMeritFieldCount: 1, avgNetPrice: 21_500 } as unknown as MeritProfileRow}
+            sourceHref={null}
+            control={control}
+            state={state}
+          />,
+        ),
+    ],
+  ];
+
+  it.each(surfaces)("%s", (_name, start, render) => {
+    for (const [control, state] of CASES) {
+      const html = render(control, state);
+      const figure = between(html, start);
+      const panel = figure.match(/<div class="cd-npd__panel"><p>(.*?)<\/p>/)![1];
+      expect(panel, `${control} ${state}`).toBe(escaped(netPriceLong(control, state)));
+      expect(html).toContain(escaped(netPriceShort(control)));
+    }
   });
 });

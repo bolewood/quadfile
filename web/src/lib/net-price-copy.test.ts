@@ -52,7 +52,7 @@ describe("net price wording stays in the module", () => {
   const files = (readdirSync(src, { recursive: true }) as string[])
     .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
     .map((f) => join(src, f))
-    .filter((f) => !/net-price-copy\.ts$|[/\\]recipes[/\\]|-recipe-/.test(f));
+    .filter((f) => !/net-price-copy\.ts$|-recipe-data\.ts$/.test(f));
   const hits = (pattern: RegExp) =>
     files.filter((f) => pattern.test(readFileSync(f, "utf8"))).map((f) => relative(src, f));
 
@@ -63,6 +63,25 @@ describe("net price wording stays in the module", () => {
 
   it("has no net price label that carries a year", () => {
     expect(hits(/net price \(\$\{[^}]*(year|vintage)/i)).toEqual([]);
+  });
+
+  it("words net price on the recipe surfaces from the module", () => {
+    for (const path of [
+      "app/recipes/acceptance-vs-yield/page.tsx",
+      "components/YieldDebtBurdenChart.tsx",
+      "components/AlignmentGapExamplesTable.tsx",
+    ]) {
+      const source = readFileSync(join(src, path), "utf8");
+      expect(files).toContain(join(src, path));
+      expect(source, path).toMatch(/netPrice(Long|Short|Population)\("/);
+      expect(source, path).not.toMatch(/Title\s+IV/);
+    }
+  });
+
+  // Markdown cannot import the module, so it carries the sentence verbatim.
+  it("keeps the recipe doc's copy of the long wording exact", () => {
+    const doc = readFileSync(join(src, "../../docs/recipes/acceptance-vs-yield.md"), "utf8");
+    expect(doc).toContain(netPriceLong("unknown"));
   });
 
   it("has no 'all aided' population claim", () => {
