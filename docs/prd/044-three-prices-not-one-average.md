@@ -1,17 +1,60 @@
 # PRD 044: Three Prices, Not One Average — Bucketed Price & Debt Breakdown and Sealed Local Income Check
 
-**Status:** Draft rev 2 (2026-12-08) — revised after Opus 5.5 red-team review against `origin/main` (`17e1d7ee`) and live API coverage counts. Ready for Phase 1a audit and implementation.
+**Status:** Draft rev 2.1 (2026-12-12): rev 2's net-price population definition reversed against the federal documentation (see below). Rev 2 (2026-12-08) was revised after Opus 5.5 red-team review against `origin/main` (`17e1d7ee`) and live API coverage counts. Ready for Phase 1a audit and implementation.
 **Created:** 2026-12-08
 **Author:** Anthony Showalter
 **Related:** [PRD 010](010-queryable-data-browser.md) (`/browse` Compare), [PRD 017](017-match-list-builder.md) (`/match` local browser tool), [PRD 018](018-open-college-fit-data.md) (Section H merit profile), [PRD 025](025-school-spreadsheet-download.md) (exports), [PRD 036](036-named-scholarship-directory.md) (evidence-backed dataset model), [PRD 040](040-data-quality-page.md) (CSV + CC BY license `Link` header contract), [PRD 041](041-school-page-trends-and-insights.md) (school hub metrics and writer rules), [PRD 042](042-early-decision-pages-and-early-index.md) (press hub pattern), [PRD 043](043-school-page-action-row-and-peers.md) (peer compare routing), [ADR 0009](../decisions/0009-derived-dataset-cc-by.md) (CC BY 4.0 derived data), [privacy policy](../../web/src/app/privacy/page.tsx), [design system](../../web/DESIGN_SYSTEM.md), [voice](../../web/VOICE.md)
 
 ---
 
+## What changed in rev 2.1 (federal definition check)
+
+Rev 2 said the Scorecard *average* net price covers students with grant aid "from any source" and
+that only the income brackets are limited to federal-aid students. That is the College Navigator
+(IPEDS) definition, not Scorecard's. Quadfile stores Scorecard's figure (`scorecard_summary.avg_net_price`
+← `NPT4_PUB` / `NPT4_PRIV`, loaded by `tools/scorecard/refresh_summary.py`).
+
+The College Scorecard *Technical Documentation: Institution-Level Data* (version June 2024,
+https://collegescorecard.ed.gov/assets/InstitutionDataDocumentation.pdf), "Average Net Price", p. 14:
+
+> Average net price (NPT4_* for _PUB [public colleges; for public institutions, this metric is
+> limited to those undergraduates who pay in-state tuition] and _PRIV [private colleges]) includes
+> a weighted average of all full-time, first-time undergraduate Title IV-receiving students[15];
+> whereas average net price by income quintile (NPT41_*, ... NPT45_*) provides the net price
+> separately for each income bracket for those students.
+>
+> [15] Scorecard derivation of net price based on this weighted average is different than the
+> methodology used in other presentations of net price (e.g. College Navigator)
+
+Independent check (2026-12-12): weighting the five bracket prices (`NPT41`–`NPT45`) by their
+Title IV student counts (`NUM41`–`NUM45`) in the Most-Recent institution file Quadfile loaded
+reproduces the served averages: Bowdoin $14,398.18 → $14,398, Purdue $14,600.13 → $14,600,
+Rice $13,370.10 → $13,370. An external reviewer got the same Bowdoin and Purdue results from
+`MERGED2024_25_PP.csv`.
+
+So, for every Scorecard net-price field Quadfile shows:
+
+- **Population:** full-time, first-time undergraduates who received Title IV federal aid, after
+  federal, state and institutional grants and scholarships. The average and the brackets cover
+  the same students.
+- **Public colleges:** in-state tuition payers only.
+- **Not the IPEDS figure.** IPEDS/College Navigator's average net price covers students with
+  grant aid from any source. If Quadfile ever serves the IPEDS figure, it is a different field
+  with a different label; never relabel one as the other.
+- **Period:** the loaded values describe academic year 2023–24 (Scorecard cohort map:
+  `Merged2024_25` `NPT4_*` = "AcadYr 2023-24"), not the stored `scorecard_data_year` (`2022-23`).
+  Field-level periods are being redesigned in a separate design doc; until then, label net price
+  without a year rather than with the stored one.
+
+Rule for this PRD and its implementation: cite the federal documentation (above) in any code
+comment or copy module that defines a net-price population, so a future edit has to argue with
+the source.
+
 ## What changed in rev 2 (red-team review)
 
 Revised against `origin/main` (`17e1d7ee`) and live API measurements (574 rows in `school_merit_profile`):
 
-- **Corrected federal net-price definitions:** IPEDS/Scorecard *average* net price (`NPT4_PUB/PRIV`) covers first-time full-time students receiving grant or scholarship aid **from any source** (federal, state/local, or institutional). Only the **five income-bracket net prices** (`NPT41_*`–`NPT45_*`) are restricted to students who received federal aid (Title IV). Neither figure includes families who received no grant aid, and for public colleges both cover **in-state students only**.
+- ~~**Corrected federal net-price definitions:**~~ *Reversed in rev 2.1.* Rev 2 applied the IPEDS/College Navigator population (grant aid from any source) to Scorecard's `NPT4_PUB/PRIV`. Scorecard's average and its five brackets both cover Title IV federal-aid recipients; for public colleges, in-state students only.
 - **Fixed all three derived formulas and labels:**
   - Residual no-grant share now subtracts `H.205` (need-based *grant*), not `H.204` (which includes loan-only students), is labeled plainly (*"First-year full-time students with neither a need-based grant nor a no-need institutional grant"*, never "full-pay" or an "upper bound"), and moves H2 nesting validation into `tools/browser_backend/sanity_rules.py` so `/prices`, Compare, API, and CSV always agree.
   - Dropped the misleading `IPEDS COA − H.2A02` derived "merit-only price" (which violated PRD 041's no-subtraction rule and misrepresented rare grants like Rice's 5.9% recipient share); merit aid is shown as recipient share, recipient count, and average grant among recipients, completely separate from sticker price.
@@ -28,8 +71,8 @@ Revised against `origin/main` (`17e1d7ee`) and live API measurements (574 rows i
 Almost nobody pays a college's "average net price," and almost nobody graduates with its "average student debt."
 
 Federal tools lead with single averages that collapse very different family situations into one number:
-- The federal **average net price** (College Scorecard / IPEDS `NPT4_PUB` and `NPT4_PRIV`) covers first-time full-time students who received grant or scholarship aid from any source (federal, state/local, or institutional), leaving out students who received no grants.
-- The federal **income-bracket net prices** (`net_price_0_30k` through `net_price_110k_plus`) cover only students who received federal aid (Title IV), again excluding non-aided families.
+- The College Scorecard **average net price** (`NPT4_PUB` and `NPT4_PRIV`) is a weighted average over first-time, full-time undergraduates who received Title IV federal aid, after grants and scholarships. Students who received no federal aid are not in it. (IPEDS/College Navigator publishes a different average over students with grant aid from any source; Quadfile serves Scorecard's.)
+- The **income-bracket net prices** (`net_price_0_30k` through `net_price_110k_plus`) cover the same federal-aid students, split by family income.
 - For **public** universities, both federal net-price figures cover **in-state students only**.
 - Headline **average student debt** omits how many graduates borrowed nothing, leaves out Parent PLUS loans and non-graduates, and (in College Scorecard) omits private student loans entirely.
 
@@ -101,8 +144,8 @@ Live measurement across the 574 rows in `school_merit_profile` found 378 rows wi
 
 - **View 1 — Need-Based Aid:**
   - CDS `H.205 / H.201` (share of first-year full-time students awarded need-based grants), `H.211` (average need-based grant among recipients), `H.209` (average % of need met), and `H.208 / H.204` (share of aided students with need fully met).
-  - College Scorecard 5 income brackets (`net_price_0_30k` through `net_price_110k_plus`, reusing `NetPriceByIncome.tsx`), always carrying `scorecard_data_year` and `"students who got federal aid"` (and for publics: **`"in-state students who got federal aid"`**).
-  - Overall Scorecard `avg_net_price`, labeled `"students receiving grant aid from any source"` (and `"in-state"` for publics).
+  - College Scorecard 5 income brackets (`net_price_0_30k` through `net_price_110k_plus`, reusing `NetPriceByIncome.tsx`), always carrying the field's own period (per the Scorecard provenance design, not the single stored `scorecard_data_year`) and `"students who got federal aid"` (and for publics: **`"in-state students who got federal aid"`**).
+  - Overall Scorecard `avg_net_price`, labeled `"students who got federal aid"` (and `"in-state students who got federal aid"` for publics): the same population as the brackets.
 - **View 2 — Institutional Merit Grants (No Financial Need):**
   - Display strictly as **share, count, and average among recipients** — **never subtract `H.2A02` from sticker price** (preserving PRD 041's no-subtraction rule and avoiding misleading numbers when recipient share is small, such as Rice's 74 of 1,263 first-years = 5.9%):
     - `"X% of first-years without financial need (N of M) received an institutional merit grant, averaging $Y (CDS H2A, YYYY–YY)."`
@@ -128,11 +171,11 @@ Always display **cohort scope, borrower count, and debt type separately** — ne
 | **Share with no known student loans** | `1 - H.506` (cross-checked vs. `H.501 / H.401`) | `"Of [School]'s class of 2025 bachelor's graduates who started here (n = H.401), Z% took out no student loans the school knows of. Transfers-in, non-graduates, and Parent PLUS loans are not counted."` |
 | **Average debt, any known loan (borrowers only)** | CDS `H.511` + borrower count `H.501` | `"Among graduates who borrowed from federal, institutional, state, or private loans the school is aware of (class of 2025, 2025–26 CDS)."` |
 | **Federal vs. private borrower averages** | CDS `H.512` (`n = H.502`) & `H.515` (`n = H.505`) | Shown in separate rows with explicit `n` counts; suppress `H.515` average when `H.505 < 10` (statistical noise suppression, not privacy). |
-| **Median federal debt (completers)** | Scorecard `median_debt_completers` | Labeled with `scorecard_data_year` and `"federal loans, completers who received federal aid"`. |
+| **Median federal debt (completers)** | Scorecard `median_debt_completers` | Labeled with the field's own cohort (NSLDS fiscal-year cohorts; see the Scorecard provenance design) and `"federal loans, completers who received federal aid"`. |
 | **Loan nonpayment rate** | FSA `nonpayment_rate` (`0–1` scale) | Labeled with `2026 FSA` vintage. |
 
 #### 5. Illustrative examples on `/prices` (no cross-year multipliers)
-When illustrating why single averages mislead on the `/prices` editorial intro, show each number with its own source and academic year and **never** compute a cross-year ratio (e.g., show Rice's 2022 College Scorecard `$0–$30k` federal-aid net price of `$5,827`, all-grant average net price of `$13,370`, and 2024–25 IPEDS on-campus sticker cost of `$87,824` as separate dated facts; show Baylor's `38.7%` and TCU's `38.0%` CDS H2A no-need merit shares with their CDS year and recipient counts).
+When illustrating why single averages mislead on the `/prices` editorial intro, show each number with its own source and academic year and **never** compute a cross-year ratio (e.g., show Rice's College Scorecard `$0–$30k` net price of `$5,827` and average net price of `$13,370` (both federal-aid students, academic year 2023–24 in the release Quadfile serves today), and 2024–25 IPEDS on-campus sticker cost of `$87,824` as separate dated facts; show Baylor's `38.7%` and TCU's `38.0%` CDS H2A no-need merit shares with their CDS year and recipient counts).
 
 ---
 
@@ -212,7 +255,7 @@ Instead, `/prices/local` is built as a **sealed route**:
 ## Risks and edge cases
 
 - **CDS Section H extraction noise and zero-vs-blank ambiguity:** Mitigated by `sanity_rules.py` nesting/consistency checks, the Phase 1a `H.2A01 = 0` source-PDF audit, and three-state display (`Not reported`, `None reported (0)`, `Failed check`).
-- **Vintage mismatch across IPEDS (2024–25), Scorecard (2022), CDS (2025–26), and FSA (2026):** Every column, card row, and CSV field carries its own source and academic-year label; cross-source subtraction and cross-year multipliers are prohibited.
+- **Vintage mismatch across IPEDS (2024–25), Scorecard (a different period per field: net price 2023–24 academic year, graduation and earnings from much older cohorts), CDS (2025–26), and FSA (2026):** Every column, card row, and CSV field carries its own source and academic-year label; cross-source subtraction and cross-year multipliers are prohibited.
 - **Public out-of-state confusion:** Scorecard net prices cover in-state students only; out-of-state views hide in-state bracket highlights and explain the federal data gap plainly.
 - **Production telemetry leaks on `/prices/local`:** Because Sentry and Vercel Analytics behave differently in dev/CI vs. production, running the Playwright isolation gate strictly against a production build with telemetry forced on prevents silent regressions.
-- **Separate pre-existing follow-up noted during audit:** `tools/insights/checks.test.ts:133` and `fact_sheet.ts:261` currently enforce `"counting only students who received federal aid"` on all Scorecard figures, which is accurate for earnings, debt, and income brackets but too narrow for overall `avg_net_price` (grant recipients from any source). Track and fix as a small separate PR.
+- **Insights wording (resolved in rev 2.1):** `tools/insights/checks.test.ts:133` and `fact_sheet.ts:261` enforce `"counting only students who received federal aid"` on Scorecard figures. Rev 2 called this too narrow for `avg_net_price`; it is correct (see rev 2.1). No change needed there. The year those paragraphs print is a separate problem, covered by the Scorecard provenance design.
