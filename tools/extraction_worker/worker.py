@@ -122,9 +122,12 @@ from pdf_text import PdfPageTexts  # noqa: E402
 from revalidate_notify import notify_school_revalidation  # noqa: E402
 from browser_backend.project_browser_data import tier2_stats_unusable  # noqa: E402 (one test, shared with the projection)
 from browser_backend.source_match import (  # noqa: E402 (#712: one rule, shared with the projection and the audit)
+    MATCH_COLUMNS,
+    artifact_order,
     artifact_time as _artifact_time,
     canonical_source_sha,
     extraction_matches_source,
+    fetch_artifact_rows,
 )
 from db_guards import (  # noqa: E402
     SMALL_RUN_DOCUMENTS,
@@ -684,27 +687,13 @@ def previous_canonical(
     current when it was written, the rule the reconcile gate uses."""
     if not source_sha256:
         return None
-    rows = (
-        client.table("cds_artifacts")
-        .select(
-            "id,kind,producer,sha256,created_at,schema_version,"
-            "source_sha:notes->>source_sha256,"
-            "source_artifact_sha:notes->source_artifact->>sha256,"
-            "selection_latest_sha:notes->source_selection->>latest_sha256"
-        )
-        .eq("document_id", document_id)
-        .execute()
-        .data
-        or []
+    rows = fetch_artifact_rows(
+        client, document_id, f"id,kind,producer,sha256,created_at,schema_version,{MATCH_COLUMNS}", ["canonical", "source"]
     )
     canonicals = [r for r in rows if r.get("kind") == "canonical"]
     if not canonicals:
         return None
-    newest = max(canonicals, key=lambda r: _artifact_time(r["created_at"]))
-    if not newest.get("source_sha") and newest.get("source_artifact_sha"):
-        # Some artifacts record their source only under notes.source_artifact,
-        # the second place previous_canonical_field_count looks.
-        newest = dict(newest, source_sha=newest["source_artifact_sha"])
+    newest = max(canonicals, key=artifact_order)
     if canonical_source_sha(newest, rows) != source_sha256:
         return None
     detail = (
@@ -3375,20 +3364,14 @@ def has_canonical_for_current_bytes(
     document_id: str,
     source_sha256: Optional[str],
 ) -> bool:
-    """True if the document's NEWEST canonical artifact was produced from its
-    current source bytes.
-
-    The newest one is judged because it is the one that gets served: an older
-    extraction of the current bytes does not help when a later one read a
-    different file.
-
-    The match itself is ``extraction_matches_source`` (#712).
+    """True if a canonical artifact was produced from the document's current
+    source bytes. Readers drop every other file's extraction before ranking
+    (#712), so any matching one is what gets served.
 
     "Written after the current bytes were first archived" is not enough. A
     document can go from file A to file B and back to A (Penn State's slug was
     pointed at each campus's file in turn): an extraction of B was written
-    after A was first archived, and counting it marked the document extracted
-    while it still served B's values.
+    after A was first archived, and is not an extraction of A.
 
     When the current source artifact can't be identified (no source row
     matching the document's ``source_sha256``), this returns False so the
@@ -3400,26 +3383,12 @@ def has_canonical_for_current_bytes(
     """
     if not source_sha256:
         return False
-    rows = (
-        client.table("cds_artifacts")
-        .select(
-            "kind,sha256,created_at,"
-            "source_sha:notes->>source_sha256,"
-            "source_artifact_sha:notes->source_artifact->>sha256,"
-            "selection_latest_sha:notes->source_selection->>latest_sha256"
-        )
-        .eq("document_id", document_id)
-        .execute()
-        .data
-        or []
-    )
-    canonicals = [r for r in rows if r.get("kind") == "canonical"]
-    if not canonicals or not any(
-        r.get("kind") == "source" and r.get("sha256") == source_sha256 for r in rows
-    ):
+    rows = fetch_artifact_rows(client, document_id, f"id,kind,sha256,created_at,{MATCH_COLUMNS}", ["canonical", "source"])
+    if not any(r.get("kind") == "source" and r.get("sha256") == source_sha256 for r in rows):
         return False
-    newest = max(canonicals, key=lambda r: _artifact_time(r["created_at"]))
-    return extraction_matches_source(newest, source_sha256, rows)
+    return any(
+        extraction_matches_source(r, source_sha256, rows) for r in rows if r.get("kind") == "canonical"
+    )
 
 
 def reconcile_pending_documents(

@@ -348,6 +348,15 @@ class WorkerProjectionRefreshTests(unittest.TestCase):
         def limit(self, _count):
             return self
 
+        def in_(self, _column, _kinds):
+            return self
+
+        def order(self, _column):
+            return self
+
+        def range(self, _start, _end):
+            return self
+
         def execute(self):
             if self.columns.startswith("notes->values"):
                 values = self.values_by_id.get(self.filters.get("id"))

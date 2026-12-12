@@ -43,17 +43,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 try:
     from . import overlay_serving as _overlay  # type: ignore[no-redef]
     from . import sanity_rules as _sanity  # type: ignore[no-redef]
-    from .source_match import extraction_matches_source
+    from .source_match import extraction_matches_source, fetch_artifact_rows
 except ImportError:  # pragma: no cover - script / sys.path layouts
     try:
         from browser_backend import overlay_serving as _overlay  # type: ignore[no-redef]
         from browser_backend import sanity_rules as _sanity  # type: ignore[no-redef]
-        from browser_backend.source_match import extraction_matches_source
+        from browser_backend.source_match import extraction_matches_source, fetch_artifact_rows
     except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import overlay_serving as _overlay  # type: ignore[no-redef]
         import sanity_rules as _sanity  # type: ignore[no-redef]
-        from source_match import extraction_matches_source
+        from source_match import extraction_matches_source, fetch_artifact_rows
 SCHEMA_DIR = REPO_ROOT / "schemas"
 if str(REPO_ROOT) not in sys.path:  # run as a script, `tools` is not importable yet
     sys.path.insert(0, str(REPO_ROOT))
@@ -2248,16 +2248,12 @@ def clear_orphaned_projection_rows(client: Any, keep_document_ids: set[str], all
 
 
 def fetch_artifacts(client: Any, document_id: str) -> list[dict[str, Any]]:
-    query = (
-        client.table("cds_artifacts")
-        .select("*")
-        .eq("document_id", document_id)
-        .in_("kind", ["canonical", "cleaned", "source"])
+    # PRD 038: with the served set empty (the default) overlay artifacts are not fetched or carried at all.
+    excluded = None if _overlay.served_classes() else _overlay.OVERLAY_PRODUCER
+    # #712: the source rows are only compared by hash and time.
+    return fetch_artifact_rows(client, document_id, "*", ["canonical", "cleaned"], excluded) + fetch_artifact_rows(
+        client, document_id, "id,document_id,kind,sha256,created_at", ["source"]
     )
-    if not _overlay.served_classes():
-        # PRD 038: with the served set empty (the default) overlay artifacts are not fetched or carried at all.
-        query = query.neq("producer", _overlay.OVERLAY_PRODUCER)
-    return query.execute().data or []
 
 
 def fetch_scorecard(client: Any, ipeds_id: Optional[str]) -> Optional[dict[str, Any]]:

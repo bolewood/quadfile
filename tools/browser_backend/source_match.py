@@ -14,6 +14,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Iterable, Optional
 
+PAGE = 1000
+
 # The narrow select for judging canonicals without their values.
 MATCH_COLUMNS = (
     "source_sha:notes->>source_sha256,source_artifact_sha:notes->source_artifact->>sha256,"
@@ -58,6 +60,44 @@ def source_at_or_before(created_at: Any, rows: Iterable[dict[str, Any]]) -> Opti
     newest = max(at for at, _ in earlier)
     shas = {sha for at, sha in earlier if at == newest}
     return shas.pop() if len(shas) == 1 else None
+
+
+def recorded_source_sha(canonical: dict[str, Any]) -> Optional[str]:
+    """The hash the artifact says it read, when it says exactly one."""
+    recorded = recorded_shas(canonical)
+    return recorded.pop() if len(recorded) == 1 else None
+
+
+def canonical_source_sha(canonical: dict[str, Any], rows: Iterable[dict[str, Any]]) -> Optional[str]:
+    """The file the extraction read: the one it records, else the one current
+    when it was written. None when its two records disagree."""
+    if recorded_shas(canonical):
+        return recorded_source_sha(canonical)
+    return source_at_or_before(canonical["created_at"], rows)
+
+
+def artifact_order(row: dict[str, Any]) -> tuple[datetime, str]:
+    """(created_at, id): the one order artifacts are read and picked in."""
+    return artifact_time(row["created_at"]), str(row.get("id") or "")
+
+
+def fetch_artifact_rows(
+    client: Any,
+    document_id: str,
+    columns: str,
+    kinds: Iterable[str],
+    exclude_producer: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Every artifact of those kinds, oldest first, paged past the REST row cap."""
+    out: list[dict[str, Any]] = []
+    while True:
+        query = client.table("cds_artifacts").select(columns).eq("document_id", document_id).in_("kind", list(kinds))
+        if exclude_producer:
+            query = query.neq("producer", exclude_producer)
+        page = query.order("created_at").order("id").range(len(out), len(out) + PAGE - 1).execute().data or []
+        out.extend(page)
+        if len(page) < PAGE:
+            return out
 
 
 def extraction_matches_source(

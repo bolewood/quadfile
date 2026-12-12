@@ -169,7 +169,7 @@ jobs:
       - name: Install Python test dependencies
         run: python -m pip install -r tools/ci-requirements.txt
       - name: Run browser projection tests
-        run: python -m unittest tools.browser_backend.project_browser_data_test tools.browser_backend.overlay_parity_test
+        run: python -m unittest tools.browser_backend.project_browser_data_test tools.browser_backend.overlay_parity_test tools.browser_backend.source_match_test
       - name: Run extraction scoreboard tests
         run: python -m unittest discover -s tools/extraction-validator -p "test_*.py"
       - name: Run Tier 4 cleaner tests
