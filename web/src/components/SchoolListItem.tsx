@@ -6,8 +6,8 @@ import { trackEvent, trackSourceOpened } from "@/lib/analytics";
 import {
   academicFitLabel,
   admissionsOutlookLabel,
-  ESTIMATED_PERCENTILE_NOTE,
   formatScorePosition,
+  scorePositionAccessibleLabel,
   type Caveat,
 } from "@/lib/positioning";
 import type { RankedMatchSchool } from "@/lib/list-builder";
@@ -104,9 +104,7 @@ export function SchoolListItem({
         </div>
         <div>
           <span className="mono">Vs. enrolled</span>
-          <strong
-            title={school.bestPosition?.kind === "estimate" ? ESTIMATED_PERCENTILE_NOTE : undefined}
-          >
+          <strong aria-label={scorePositionAccessibleLabel(school.bestPosition) ?? undefined}>
             {formatScorePosition(school.bestPosition) ?? "n/a"}
           </strong>
         </div>

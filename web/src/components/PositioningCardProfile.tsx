@@ -5,6 +5,7 @@ import { trackEvent } from "@/lib/analytics";
 import {
   ESTIMATED_PERCENTILE_NOTE,
   formatScorePosition,
+  scorePositionAccessibleLabel,
   scorePosition,
   tierLabel,
   type SchoolAcademicProfile,
@@ -31,9 +32,7 @@ function formatGpa(value: number | null | undefined): string {
 function PositionNote({ mark }: { mark: ReturnType<typeof scorePosition>["satPosition"] }) {
   const label = formatScorePosition(mark);
   if (label == null) return <small>n/a</small>;
-  return (
-    <small title={mark?.kind === "estimate" ? ESTIMATED_PERCENTILE_NOTE : undefined}>{label} percentile</small>
-  );
+  return <small aria-label={scorePositionAccessibleLabel(mark) ?? undefined}>{label} percentile</small>;
 }
 
 function tierBasis(result: ReturnType<typeof scorePosition>, school: SchoolAcademicProfile): string {
@@ -202,6 +201,9 @@ export function PositioningCardProfile({ school }: { school: SchoolAcademicProfi
           <small>Your entered GPA {formatGpa(profile.gpa)}</small>
         </div>
       </div>
+      {result && (result.satPosition?.kind === "estimate" || result.actPosition?.kind === "estimate") ? (
+        <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--ink-2)" }}>{ESTIMATED_PERCENTILE_NOTE}</p>
+      ) : null}
       <div className="positioning-profile__actions">
         <button className="cd-btn cd-btn--ghost" type="button" onClick={() => setEditing(true)}>
           Edit scores

@@ -1,4 +1,5 @@
 import {
+  bestScorePosition,
   formatScorePosition,
   scorePosition,
   type ScorePositionMark,
@@ -48,7 +49,7 @@ export type MatchFilters = {
 export type RankedMatchSchool = MatchBuilderSchool & {
   result: PositionResult;
   bestPercentile: number | null;
-  /** Position for the test that gave bestPercentile (SAT on a tie). */
+  /** Display position: the better of the SAT and ACT marks (SAT on a full tie). */
   bestPosition: ScorePositionMark | null;
   rankScore: number;
 };
@@ -277,12 +278,9 @@ export function rankMatchSchools(
       const result = scorePosition(profile, school);
       const bestPercentile = Math.max(result.satPercentile ?? -1, result.actPercentile ?? -1);
       const normalizedBestPercentile = bestPercentile < 0 ? null : bestPercentile;
-      const bestPosition =
-        normalizedBestPercentile == null
-          ? null
-          : (result.satPercentile ?? -1) >= (result.actPercentile ?? -1)
-            ? result.satPosition
-            : result.actPosition;
+      // Chosen from the raw-score marks, not the rounded percentiles, so a
+      // rounded tie never shows the weaker test (SAT 1199 vs ACT at the 25th).
+      const bestPosition = bestScorePosition(result.satPosition, result.actPosition);
       const admitBonus = (school.acceptanceRate ?? 0) * 25;
       const gpaTiebreaker =
         profile.gpa != null && school.avgHsGpa != null
@@ -340,6 +338,16 @@ export function csvValue(value: string | number | null | undefined): string {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
+/**
+ * The Match "Download CSV" file. Columns are a public contract for counselors.
+ *
+ * Changed 2026-12-12: `best_percentile` (an integer, extrapolated to 5..95
+ * outside the published band) was replaced by `score_vs_enrolled`, text:
+ * "Below 25th", "approx. Nth" (estimate between published anchors), "25th",
+ * "50th" or "75th" (exactly an anchor), "Above 75th", or empty without a
+ * usable score band. ASCII "approx." because the file has no UTF-8 BOM.
+ * The text does not sort numerically; sort by academic_fit or tier instead.
+ */
 export function rankedSchoolsCsv(rows: RankedMatchSchool[]): string {
   const header = [
     "school_name",

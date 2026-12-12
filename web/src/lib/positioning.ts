@@ -272,10 +272,9 @@ export function ordinal(value: number): string {
  * The kind comes from the raw score, never the rounded percentile, so a
  * score one point under the 25th never reads as "25th".
  */
-export type ScorePositionMark = {
-  kind: "below" | "anchor" | "estimate" | "above";
-  percentile: number;
-};
+export type ScorePositionMark =
+  | { kind: "below" | "above" }
+  | { kind: "anchor" | "estimate"; percentile: number };
 
 export function scorePositionMark(
   score: number | null | undefined,
@@ -287,17 +286,52 @@ export function scorePositionMark(
   const a25 = p25 as number;
   const a50 = p50 as number;
   const a75 = p75 as number;
-  if (score < a25) return { kind: "below", percentile: 25 };
-  if (score > a75) return { kind: "above", percentile: 75 };
-  if (score === a25) return { kind: "anchor", percentile: 25 };
-  if (score === a50) return { kind: "anchor", percentile: 50 };
+  if (score < a25) return { kind: "below" };
+  if (score > a75) return { kind: "above" };
+  // Top anchor first: with a collapsed band (35/36/36) a 36 is the 75th.
   if (score === a75) return { kind: "anchor", percentile: 75 };
+  if (score === a50) return { kind: "anchor", percentile: 50 };
+  if (score === a25) return { kind: "anchor", percentile: 25 };
   return { kind: "estimate", percentile: Math.round(interpolatePercentile(score, a25, a50, a75)) };
 }
 
-/** Shown when a percentile is an estimate between published anchors. */
+/** Visible legend wherever an estimated ("≈") percentile can appear. */
 export const ESTIMATED_PERCENTILE_NOTE =
-  "Estimated: schools publish only the 25th, 50th and 75th percentiles, so values between them are drawn on a straight line.";
+  "≈ marks an estimate. Schools publish only the 25th, 50th and 75th percentiles; values between them are drawn on a straight line.";
+
+/**
+ * Orders marks for "which test places the student higher": below the band,
+ * then by percentile (an exact anchor beats an estimate that rounds to the
+ * same number), then above the band.
+ */
+export function scorePositionRank(mark: ScorePositionMark | null): number {
+  if (mark == null) return -Infinity;
+  if (!("percentile" in mark)) return mark.kind === "below" ? -1 : 1000;
+  return mark.percentile * 2 + (mark.kind === "anchor" ? 1 : 0);
+}
+
+/** The better of two marks; the first wins a full tie. */
+export function bestScorePosition(
+  a: ScorePositionMark | null,
+  b: ScorePositionMark | null,
+): ScorePositionMark | null {
+  return scorePositionRank(b) > scorePositionRank(a) ? b : a;
+}
+
+/** Screen-reader text: "about the 63rd percentile, estimated". */
+export function scorePositionAccessibleLabel(mark: ScorePositionMark | null): string | null {
+  if (mark == null) return null;
+  switch (mark.kind) {
+    case "below":
+      return "below the 25th percentile";
+    case "above":
+      return "above the 75th percentile";
+    case "anchor":
+      return `the ${ordinal(mark.percentile)} percentile`;
+    case "estimate":
+      return `about the ${ordinal(mark.percentile)} percentile, estimated`;
+  }
+}
 
 /**
  * "Below 25th", "≈63rd", "50th", "Above 75th". `ascii` swaps "≈" for

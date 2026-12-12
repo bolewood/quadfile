@@ -232,6 +232,27 @@ describe("match list helpers", () => {
     expect(csv).toContain("strong_fit");
   });
 
+  it("shows the better test's position when rounded percentiles tie", () => {
+    const school = { ...baseSchool, actCompositeP25: 25, actCompositeP50: 28, actCompositeP75: 31 };
+    // SAT 1199 rounds to the 25th but sits below the band; ACT 25 is exactly the 25th.
+    const [row] = rankMatchSchools({ sat: 1199, act: 25 }, [school]);
+    expect(row.result.satPercentile).toBe(25);
+    expect(row.result.actPercentile).toBe(25);
+    expect(row.bestPosition).toEqual({ kind: "anchor", percentile: 25 });
+    expect(rankedSchoolsCsv([row])).toContain(",25th,");
+  });
+
+  it("exports Below 25th and an empty cell without a usable band", () => {
+    const below = rankedSchoolsCsv(rankMatchSchools({ sat: 1000 }, [baseSchool]));
+    expect(below).toContain(",Below 25th,");
+    const noBand = rankedSchoolsCsv(
+      rankMatchSchools({ sat: 1300 }, [
+        { ...baseSchool, satCompositeP25: null, satCompositeP50: null, satCompositeP75: null },
+      ]),
+    );
+    expect(noBand.split("\n")[1].split(",")[5]).toBe("");
+  });
+
   it("exports an anchor label, not an extrapolated percentile, above the 75th", () => {
     const csv = rankedSchoolsCsv(rankMatchSchools({ sat: 1500 }, [baseSchool]));
     expect(csv).toContain(",Above 75th,");

@@ -6,7 +6,9 @@ import {
   classifyTier,
   interpolatePercentile,
   ordinal,
+  bestScorePosition,
   formatScorePosition,
+  scorePositionAccessibleLabel,
   scorePositionMark,
   scorePosition,
   type AcademicFit,
@@ -68,6 +70,30 @@ describe("scorePositionMark and formatScorePosition", () => {
     expect(formatScorePosition(scorePositionMark(1350, 1100, 1220, 1300))).toBe("Above 75th");
   });
 
+  it("reads a collapsed top band as the 75th, not the 50th", () => {
+    expect(formatScorePosition(scorePositionMark(36, 35, 36, 36))).toBe("75th");
+    expect(formatScorePosition(scorePositionMark(35, 35, 35, 36))).toBe("50th");
+  });
+
+  it("prefers the better test, and an exact anchor over a same-number estimate", () => {
+    const below = scorePositionMark(1199, 1200, 1300, 1400);
+    const anchor25 = scorePositionMark(25, 25, 28, 31);
+    expect(bestScorePosition(below, anchor25)).toEqual({ kind: "anchor", percentile: 25 });
+    expect(bestScorePosition({ kind: "estimate", percentile: 75 }, { kind: "anchor", percentile: 75 })).toEqual({
+      kind: "anchor",
+      percentile: 75,
+    });
+    expect(bestScorePosition({ kind: "anchor", percentile: 75 }, { kind: "above" })).toEqual({ kind: "above" });
+    expect(bestScorePosition(null, below)).toEqual({ kind: "below" });
+  });
+
+  it("gives screen readers words, not a bare ≈", () => {
+    expect(scorePositionAccessibleLabel({ kind: "estimate", percentile: 63 })).toBe(
+      "about the 63rd percentile, estimated",
+    );
+    expect(scorePositionAccessibleLabel({ kind: "below" })).toBe("below the 25th percentile");
+  });
+
   it("returns null without a score or a usable band", () => {
     expect(scorePositionMark(null, 1200, 1300, 1400)).toBeNull();
     expect(scorePositionMark(1300, 1400, 1300, 1200)).toBeNull();
@@ -77,7 +103,7 @@ describe("scorePositionMark and formatScorePosition", () => {
   it("feeds the positional sentence from the raw score", () => {
     const result = scorePosition({ sat: 1199 }, baseSchool);
     expect(result.satPercentile).toBe(25);
-    expect(result.satPosition).toEqual({ kind: "below", percentile: 25 });
+    expect(result.satPosition).toEqual({ kind: "below" });
     expect(result.positionalSentence).toContain("Your SAT is below the 25th percentile");
   });
 });

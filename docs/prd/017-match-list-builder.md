@@ -37,7 +37,7 @@ If any pre-condition fails, do not build PRD 017. Consider PRD 018 (merit-aid in
 - **Side panel:** student profile entry (GPA + scale, SAT, ACT, optional state, optional intended-major). Reuses the same `StudentProfile` type from PRD 016's `positioning.ts`.
 - **Main panel:** filterable, sortable list of schools across the full corpus, grouped by tier (Likely / Strong fit / Possible / Unlikely / Long shot). Each row uses the per-school positioning card from PRD 016 in a compact horizontal layout.
 - **Filters:** public/private, region, admit-rate range, test-optional vs required, has-current-CDS, Carnegie classification.
-- **Counselor-friendly export (CSV).** One row per school, columns covering tier, percentile, admit rate, source CDS year, source PDF URL. Matches what a counselor would paste into a Google Doc or share with a family.
+- **Counselor-friendly export (CSV).** One row per school, columns covering tier, percentile, admit rate, source CDS year, source PDF URL. Matches what a counselor would paste into a Google Doc or share with a family. *(2026-12-12: the integer `best_percentile` column became text `score_vs_enrolled`: `Below 25th`, `approx. Nth`, `25th`/`50th`/`75th`, `Above 75th`, or empty. Outside the published 25th–75th band the old number was an extrapolation no school published. See `rankedSchoolsCsv` in `web/src/lib/list-builder.ts`.)*
 - **Print-friendly view.** PDF generated client-side via `window.print()` with a print-only stylesheet. No server-side PDF rendering — simpler.
 
 ### Data layer
