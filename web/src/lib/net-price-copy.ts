@@ -26,8 +26,17 @@ export const NET_PRICE_SOURCE = "Source: College Scorecard";
 /** When the panel also states published prices. */
 export const NET_PRICE_SOURCE_WITH_PRICES = "Sources: College Scorecard; IPEDS published prices";
 
-export function netPriceOutOfStateSentence({ school, year, gap }: OutOfStatePrice): string {
-  return `Coming from another state? In ${year}, ${school}'s published cost for living on campus was ${formatCurrency(gap)} higher for out-of-state students, before financial aid.`;
+/** The sentence as [before, amount, after], so the figure can be set in mono. */
+export function netPriceOutOfStateParts({ school, year, gap }: OutOfStatePrice): [string, string, string] {
+  return [
+    `Coming from another state? In ${year}, ${school}'s published cost for living on campus was `,
+    formatCurrency(gap),
+    " higher for out-of-state students, before financial aid.",
+  ];
+}
+
+export function netPriceOutOfStateSentence(gap: OutOfStatePrice): string {
+  return netPriceOutOfStateParts(gap).join("");
 }
 
 /** IPEDS CONTROL code: 1 public; 2 and 3 private (Scorecard's PRIV columns). */

@@ -293,3 +293,18 @@ Deno.test("unsupported fields are rejected", () => {
     "unsupported filter field",
   );
 });
+
+Deno.test("a 0% submit share leaves no score to filter, sort or project", () => {
+  const rows = [
+    row({ school_id: "zero", school_name: "Zero", sat_submit_rate: "0.0000", sat_composite_p75: 1500, act_submit_rate: 0.4, act_composite_p75: 30 }),
+    row({ document_id: "2", school_id: "sent", school_name: "Sent", sat_submit_rate: 0.4, sat_composite_p75: 1200 }),
+  ];
+  const columns = ["school_id", "sat_composite_p75", "act_composite_p75"];
+  const sorted = searchBrowserRows(rows, { columns, sort: { field: "sat_composite_p75", direction: "desc" } });
+  assertEquals(sorted.rows, [
+    { school_id: "sent", sat_composite_p75: 1200, act_composite_p75: null },
+    { school_id: "zero", sat_composite_p75: null, act_composite_p75: 30 },
+  ]);
+  const filtered = searchBrowserRows(rows, { columns, filters: [{ field: "sat_composite_p75", op: ">=", value: 1000 }] });
+  assertEquals(filtered.rows.map((r) => r.school_id), ["sent"]);
+});

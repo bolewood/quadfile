@@ -715,6 +715,38 @@ function validScore(n: number | null | undefined, min: number, max: number): num
   return Math.round(n);
 }
 
+const SCORE_RANGE = { sat: { min: 400, max: 1600 }, act: { min: 1, max: 36 } };
+
+/**
+ * One test's 25th–75th from a single filing: the facts year when it has both
+ * bounds, else the academic profile's. Bounds from different falls are never
+ * joined, and the share and median are that same fall's.
+ */
+export function pickTestRange(
+  test: "sat" | "act",
+  facts: SchoolYearFacts | null | undefined,
+  profile: SchoolAcademicProfile | null | undefined,
+): { low: number; high: number; median: number | null; share: number | null; year: string } | null {
+  const { min, max } = SCORE_RANGE[test];
+  for (const year of [facts?.canonical_year, profile?.cdsYear]) {
+    if (!year) continue;
+    const own = facts?.canonical_year === year ? facts : null;
+    const other = profile?.cdsYear === year ? profile : null;
+    const low = validScore(own?.[`${test}CompositeP25`], min, max) ?? validScore(other?.[`${test}CompositeP25`], min, max);
+    const high = validScore(own?.[`${test}CompositeP75`], min, max) ?? validScore(other?.[`${test}CompositeP75`], min, max);
+    if (low == null || high == null || low > high) continue;
+    const mid = validScore(other?.[`${test}CompositeP50`], min, max);
+    return {
+      low,
+      high,
+      median: mid != null && mid >= low && mid <= high ? mid : null,
+      share: own?.[`${test}SubmitRate`] ?? other?.[`${test}SubmitRate`] ?? null,
+      year,
+    };
+  }
+  return null;
+}
+
 /**
  * Latest values only, from the inputs the hub already loads. Only the latest
  * CDS year is gated in that data, so there is no sparkline or change here:
@@ -781,57 +813,18 @@ export function buildFallbackBandCells({
 
   cells.push(...enrollmentGradCells({ federalFacts, scorecard, administrativeUnit }));
 
-  const tests = [
-    {
-      key: "sat" as const,
-      name: "SAT" as const,
-      lows: [latestFacts?.satCompositeP25, positioningSchool?.satCompositeP25],
-      highs: [latestFacts?.satCompositeP75, positioningSchool?.satCompositeP75],
-      median: positioningSchool?.satCompositeP50,
-      factsSubmit: latestFacts?.satSubmitRate ?? null,
-      submit: positioningSchool?.satSubmitRate ?? null,
-      bounds: { min: 400, max: 1600 },
-    },
-    {
-      key: "act" as const,
-      name: "ACT" as const,
-      lows: [latestFacts?.actCompositeP25, positioningSchool?.actCompositeP25],
-      highs: [latestFacts?.actCompositeP75, positioningSchool?.actCompositeP75],
-      median: positioningSchool?.actCompositeP50,
-      factsSubmit: latestFacts?.actSubmitRate ?? null,
-      submit: positioningSchool?.actSubmitRate ?? null,
-      bounds: { min: 1, max: 36 },
-    },
-  ];
-  for (const test of tests) {
-    const { min, max } = test.bounds;
-    // Each bound keeps the CDS year of the input it came from.
-    const pick = ([fromFacts, fromProfile]: (number | null | undefined)[]) => {
-      const facts = validScore(fromFacts, min, max);
-      return facts != null
-        ? { score: facts, year: latestFacts?.canonical_year ?? null }
-        : { score: validScore(fromProfile, min, max), year: positioningSchool?.cdsYear ?? null };
-    };
-    const low = pick(test.lows);
-    const high = pick(test.highs);
-    if (low.score == null || high.score == null || low.score > high.score) continue;
-    const rangeYear = low.year === high.year ? low.year : null;
-    const fromProfile = rangeYear != null && positioningSchool?.cdsYear === rangeYear ? test.submit : null;
-    const fromFacts = rangeYear != null && latestFacts?.canonical_year === rangeYear ? test.factsSubmit : null;
-    const share = fromFacts ?? fromProfile;
-    if (share === 0) continue;
-    const mid = validScore(test.median, min, max);
-    const median = mid != null && mid >= low.score && mid <= high.score ? mid : null;
+  for (const [key, name] of [["sat", "SAT"], ["act", "ACT"]] as const) {
+    const range = pickTestRange(key, latestFacts, positioningSchool);
+    if (!range || range.share === 0) continue;
+    const { low, high, median, share, year } = range;
     cells.push(
-      cell(test.key, {
-        label: `${test.name} 25th–75th`,
-        value: `${low.score}–${high.score}`,
-        sourceLabel: cdsLabel,
-        sourceHref: cdsHref("C"),
-        caption: rangeYear
-          ? submitShareCaption({ test: test.name, school: schoolName, share, fall: fallOfCdsYear(rangeYear) })
-          : null,
-        rangeBar: { low: low.score, high: high.score, ...test.bounds, median },
+      cell(key, {
+        label: `${name} 25th–75th`,
+        value: `${low}–${high}`,
+        sourceLabel: `${year} CDS`,
+        sourceHref: `/schools/${schoolId}/${year}#sec-C`,
+        caption: submitShareCaption({ test: name, school: schoolName, share, fall: fallOfCdsYear(year) }),
+        rangeBar: { low, high, ...SCORE_RANGE[key], median },
       }),
     );
   }

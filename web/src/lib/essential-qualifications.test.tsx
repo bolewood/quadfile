@@ -10,10 +10,11 @@ import { MatchListBuilder } from "@/components/MatchListBuilder";
 import { MetricBand } from "@/components/MetricBand";
 import { NetPriceDetails } from "@/components/NetPriceDetails";
 import { PositioningCard } from "@/components/PositioningCard";
-import { BrowserInspectionDrawer, BrowserResultCard } from "@/components/SchoolBrowser";
-import { buildYearPageRibbonBands } from "@/components/SchoolFactRibbon";
+import { BrowserInspectionDrawer, BrowserResultCard, browserCsv } from "@/components/SchoolBrowser";
+import { buildHubRibbonCells, buildYearPageRibbonBands } from "@/components/SchoolFactRibbon";
+import { rowMatchesFilters, sortBrowserRows } from "./browse-schools";
 import { series, trendRow } from "./__fixtures__/trend-row-fixtures";
-import type { BrowserRow } from "./browser-search";
+import { sanitizeBrowserRow, type BrowserRow } from "./browser-search";
 import { buildSatComparison } from "./comparison-insights";
 import { buildFallbackBandCells, buildTrendBandCells } from "./metric-band";
 import { netPriceOutOfStateSentence } from "./net-price-copy";
@@ -75,18 +76,25 @@ describe("out-of-state price gap", () => {
     expect(read(2023)).toBeNull();
   });
 
-  it("lets the trend rows alone decide when they hold a same-year pair", () => {
-    const newerFacts = [
-      fact("total_price_in_state_on_campus", 2024, 26_172),
-      fact("total_price_out_of_state_on_campus", 2024, 44_974),
-    ];
-    const read = outOfStateGap({
+  const facts = (year: number, inState: number, outOfState: number) => [
+    fact("total_price_in_state_on_campus", year, inState),
+    fact("total_price_out_of_state_on_campus", year, outOfState),
+  ];
+  const both = (federalFacts: SchoolFactUnifiedRow[]) =>
+    outOfStateGap({
       control: "public",
       school: "Purdue University",
       trendRows: prices({ 2023: 20_000 }, { 2023: 30_000 }),
-      federalFacts: newerFacts,
+      federalFacts,
     });
-    expect(read).toMatchObject({ year: "2023–24", gap: 10_000 });
+
+  it("takes the newest year across the trend rows and the current facts", () => {
+    expect(both(facts(2024, 26_172, 44_974))).toMatchObject({ year: "2024–25", gap: 18_802 });
+    expect(both(facts(2022, 26_172, 44_974))).toMatchObject({ year: "2023–24", gap: 10_000 });
+  });
+
+  it("prefers the trend values when both cover the newest year", () => {
+    expect(both(facts(2023, 26_172, 44_974))).toMatchObject({ year: "2023–24", gap: 10_000 });
   });
 
   const gap = { school: "Purdue University", year: "2024–25", gap: 18_802 };
@@ -144,7 +152,7 @@ describe("submit-share caption", () => {
   });
 
   it("reads under 1% below one percent and rounds from one percent up", () => {
-    expect(caption(0.006)).toBe(`Only under 1% of Bowdoin College's incoming students submitted SAT ${TAIL}`);
+    expect(caption(0.006)).toBe(`Under 1% of Bowdoin College's incoming students submitted SAT ${TAIL}`);
     expect(formatSubmitShare(0.012)).toBe("1%");
     expect(formatSubmitShare(0)).toBe("0%");
   });
@@ -276,8 +284,8 @@ const row = (rate: number) =>
   }) as unknown as BrowserRow;
 
 describe("Browse, Compare and the year page ribbon", () => {
-  const card = (rate: number) => renderToStaticMarkup(<BrowserResultCard row={row(rate)} onInspect={() => {}} />);
-  const drawer = (rate: number) => renderToStaticMarkup(<BrowserInspectionDrawer row={row(rate)} onClose={() => {}} />);
+  const card = (rate: number) => renderToStaticMarkup(<BrowserResultCard row={sanitizeBrowserRow(row(rate))} onInspect={() => {}} />);
+  const drawer = (rate: number) => renderToStaticMarkup(<BrowserInspectionDrawer row={sanitizeBrowserRow(row(rate))} onClose={() => {}} />);
 
   it("shows the range when scores were sent and none at 0%", () => {
     expect(card(0.3)).toContain("1350–1520");
@@ -291,7 +299,7 @@ describe("Browse, Compare and the year page ribbon", () => {
     renderToStaticMarkup(
       <ComparisonDossier
         selectedSchools={["example", "other"]}
-        rows={[row(rate), { ...row(0.6), document_id: "e", school_id: "other", school_name: "Other College" }, { ...row(0.7), document_id: "f", school_id: "third", school_name: "Third College" }]}
+        rows={[sanitizeBrowserRow(row(rate)), { ...row(0.6), document_id: "e", school_id: "other", school_name: "Other College" }, { ...row(0.7), document_id: "f", school_id: "third", school_name: "Third College" }]}
         missingSchools={[]}
         loading={false}
         copiedLink={false}
@@ -342,5 +350,89 @@ describe("whole-college acceptance line", () => {
       .filter((f) => /nursing or engineering|MATCH_WHOLE_COLLEGE_NOTE/.test(readFileSync(join(src, f), "utf8")))
       .map((f) => relative(src, join(src, f)));
     expect(holders).toEqual(["components/MatchListBuilder.tsx"]);
+  });
+});
+
+// ── Review round 1 ──────────────────────────────────────────────────────────
+
+describe("Browse drops a 0% share's scores before filter, sort and CSV", () => {
+  const rows = [0, 0.6].map((rate, i) =>
+    sanitizeBrowserRow({ ...row(rate), school_id: `s${i}`, school_name: `School ${i}`, sat_composite_p75: rate ? 1200 : 1520 }),
+  );
+
+  it("keeps the row but no score, however the server sends the zero", () => {
+    expect([rows[0].sat_composite_p75, rows[0].act_composite_p25, rows[1].sat_composite_p75]).toEqual([null, null, 1200]);
+    const fromText = sanitizeBrowserRow({ ...row(0.5), sat_submit_rate: "0.0000" as unknown as number });
+    expect(fromText.sat_composite_p25).toBeNull();
+  });
+
+  it("does not match a score filter or lead a score sort", () => {
+    expect(rows.filter((r) => rowMatchesFilters(r, [{ field: "sat_composite_p75", op: ">=", value: 1000 }]))).toEqual([rows[1]]);
+    expect(sortBrowserRows(rows, { field: "sat_composite_p75", direction: "desc" }).map((r) => r.school_id)).toEqual(["s1", "s0"]);
+  });
+
+  it("exports no score to CSV", () => {
+    const [header, zero, sent] = browserCsv(rows).split("\n").map((line) => line.split(","));
+    const at = header.indexOf("sat_composite_p75");
+    expect([zero[at], sent[at]]).toEqual(["", "1200"]);
+  });
+});
+
+describe("Compare takeaway names schools by the share it prints", () => {
+  const school = (name: string, rate: number) => ({ ...row(rate), school_id: name, school_name: name });
+
+  it("does not call a 1.2% school under 1%", () => {
+    const takeaway = buildSatComparison([school("Alpha", 0.006), school("Beta", 0.012), school("Gamma", 0.9)])!.takeaway;
+    expect(takeaway).toContain("under 1% (Alpha)");
+    expect(takeaway).not.toContain("Alpha and Beta");
+  });
+
+  it("drops a 0% school's band itself", () => {
+    const items = buildSatComparison([school("Alpha", 0), school("Beta", 0.5), school("Gamma", 0.9)])!.items;
+    expect(items.map((i) => i.p25)).toEqual([null, 1350, 1350]);
+  });
+});
+
+describe("a fallback range comes from one filing", () => {
+  const facts = (p25: number | null, p75: number | null, share: number | null) =>
+    ({
+      canonical_year: "2025-26",
+      satCompositeP25: p25,
+      satCompositeP75: p75,
+      actCompositeP25: null,
+      actCompositeP75: null,
+      satSubmitRate: share,
+      actSubmitRate: null,
+    }) as SchoolYearFacts;
+  const older = (share: number) =>
+    ({
+      cdsYear: "2024-25",
+      satCompositeP25: 1000,
+      satCompositeP50: 1150,
+      satCompositeP75: 1280,
+      satSubmitRate: share,
+      actSubmitRate: null,
+    }) as SchoolAcademicProfile;
+  const band = (latestFacts: SchoolYearFacts, positioningSchool: SchoolAcademicProfile) =>
+    buildFallbackBandCells({ schoolId: "x", schoolName: "X", control: "private", latestFacts, positioningSchool }).find((c) => c.key === "sat");
+  const ribbon = (latestFacts: SchoolYearFacts, positioningSchool: SchoolAcademicProfile) =>
+    buildHubRibbonCells({ schoolId: "x", latestFacts, shownFacts: [], positioningSchool }).find((c) => c.key === "hub-sat");
+
+  it("never joins a bound from each fall", () => {
+    const partial = facts(1050, null, 0);
+    expect(band(partial, older(0.4))).toMatchObject({ value: "1000–1280", sourceLabel: "2024-25 CDS", sourceHref: "/schools/x/2024-25#sec-C" });
+    expect(band(partial, older(0.4))!.caption).toContain("40% of X's incoming students submitted SAT scores in fall 2024");
+    expect(ribbon(partial, older(0.4))).toMatchObject({ value: "1000–1280", sourceHref: "/schools/x/2024-25#testing" });
+    expect(band(partial, older(0))).toBeUndefined();
+    expect(ribbon(partial, older(0))).toBeUndefined();
+  });
+
+  it("judges a complete range by its own fall's share and takes no other fall's median", () => {
+    expect(band(facts(1050, 1300, 0.5), older(0))!.rangeBar!.median).toBeNull();
+    expect(ribbon(facts(1050, 1300, 0.5), older(0))).toMatchObject({ value: "1050–1300" });
+    expect(band(facts(1050, 1300, 0), older(0.4))).toBeUndefined();
+    expect(ribbon(facts(1050, 1300, 0), older(0.4))).toBeUndefined();
+    // No share reported for the newer fall: the older share is not borrowed.
+    expect(ribbon(facts(1050, 1300, null), older(0.4))!.subCaption).not.toContain("40%");
   });
 });

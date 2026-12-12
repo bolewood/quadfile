@@ -203,12 +203,10 @@ function withheld(fact: PublicFact | undefined): WithheldFlag | null {
 
 /** Unrounded: caveats are decided on these, and only the output is rounded. */
 function band(facts: Map<string, PublicFact>, test: "sat" | "act"): ScoreBand {
-  return {
-    p25: numberFact(facts.get(`${test}_composite_p25`)),
-    p50: numberFact(facts.get(`${test}_composite_p50`)),
-    p75: numberFact(facts.get(`${test}_composite_p75`)),
-    submit_rate: numberFact(facts.get(`${test}_submit_rate`)),
-  };
+  const submit_rate = numberFact(facts.get(`${test}_submit_rate`));
+  // A share of 0 means nobody's scores are behind the band, so there is none.
+  const score = (p: "p25" | "p50" | "p75") => (submit_rate === 0 ? null : numberFact(facts.get(`${test}_composite_${p}`)));
+  return { p25: score("p25"), p50: score("p50"), p75: score("p75"), submit_rate };
 }
 
 function roundedBand(value: ScoreBand): ScoreBand {

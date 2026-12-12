@@ -2,7 +2,7 @@
 
 import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
 import { NetPriceDetails } from "@/components/NetPriceDetails";
-import { formatSubmitShare, withoutZeroSubmitScores } from "@/lib/submit-share";
+import { formatSubmitShare } from "@/lib/submit-share";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
@@ -163,7 +163,7 @@ function csvEscape(value: unknown): string {
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-function downloadCsv(rows: BrowserRow[]) {
+export function browserCsv(rows: BrowserRow[]): string {
   const columns: { key: keyof BrowserRow; label: string }[] = [
     { key: "school_name", label: "school_name" },
     { key: "canonical_year", label: "canonical_year" },
@@ -199,8 +199,11 @@ function downloadCsv(rows: BrowserRow[]) {
     { key: "archive_url", label: "archive_url" },
   ];
   const body = rows.map((row) => columns.map((col) => csvEscape(row[col.key])).join(","));
-  const csv = [columns.map((col) => col.label).join(","), ...body].join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  return [columns.map((col) => col.label).join(","), ...body].join("\n");
+}
+
+function downloadCsv(rows: BrowserRow[]) {
+  const blob = new Blob([browserCsv(rows)], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -949,8 +952,7 @@ export function SchoolBrowser({
             </tr>
           </thead>
           <tbody>
-            {effectiveRows.map((reported) => {
-              const row = withoutZeroSubmitScores(reported);
+            {effectiveRows.map((row) => {
               const isInspected = inspectedDocId === row.document_id;
               const satRange = formatScoreRange(row.sat_composite_p25, row.sat_composite_p75);
               const actRange = formatScoreRange(row.act_composite_p25, row.act_composite_p75);
@@ -1420,7 +1422,7 @@ function SortableTh({
 }
 
 export function BrowserInspectionDrawer({
-  row: reported,
+  row,
   brandColors,
   onClose,
 }: {
@@ -1428,7 +1430,6 @@ export function BrowserInspectionDrawer({
   brandColors?: string[] | null;
   onClose: () => void;
 }) {
-  const row = withoutZeroSubmitScores(reported);
   const satRange = formatScoreRange(row.sat_composite_p25, row.sat_composite_p75);
   const actRange = formatScoreRange(row.act_composite_p25, row.act_composite_p75);
   const ebrwRange = formatScoreRange(row.sat_ebrw_p25, row.sat_ebrw_p75);
@@ -1598,7 +1599,7 @@ function DrawerStat({
 }
 
 export function BrowserResultCard({
-  row: reported,
+  row,
   brandColors,
   onInspect,
 }: {
@@ -1606,7 +1607,6 @@ export function BrowserResultCard({
   brandColors?: string[] | null;
   onInspect: () => void;
 }) {
-  const row = withoutZeroSubmitScores(reported);
   const satRange = formatScoreRange(row.sat_composite_p25, row.sat_composite_p75);
   return (
     <article className="cd-card" style={{ padding: 14, minWidth: 0, maxWidth: "100%" }}>

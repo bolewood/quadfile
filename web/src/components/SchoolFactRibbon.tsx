@@ -1,4 +1,5 @@
 import { netPriceShort } from "@/lib/net-price-copy";
+import { pickTestRange } from "@/lib/metric-band";
 import { schoolControl } from "@/lib/metric-band";
 import Link from "next/link";
 import type { FieldValue, ScorecardSummary, SchoolFactUnifiedRow } from "@/lib/types";
@@ -467,63 +468,19 @@ export function buildHubRibbonCells({
     });
   }
 
-  // 3. SAT 25th-75th
-  const sat25 =
-    validScore(latestFacts?.satCompositeP25 ?? null, 400, 1600) ??
-    validScore(positioningSchool?.satCompositeP25 ?? null, 400, 1600);
-  const sat75 =
-    validScore(latestFacts?.satCompositeP75 ?? null, 400, 1600) ??
-    validScore(positioningSchool?.satCompositeP75 ?? null, 400, 1600);
-  const sat50 = validScore(positioningSchool?.satCompositeP50 ?? null, 400, 1600);
-  const satSubRate = positioningSchool?.satSubmitRate ?? null;
-  if (satSubRate !== 0 && latestFacts?.satSubmitRate !== 0 && sat25 != null && sat75 != null && sat25 <= sat75) {
+  // 3 and 4. SAT and ACT 25th-75th, each from one filing with that filing's share.
+  for (const [test, name] of [["sat", "SAT"], ["act", "ACT"]] as const) {
+    const range = pickTestRange(test, latestFacts, positioningSchool);
+    if (!range || range.share === 0) continue;
+    const { low, high, median, share, year } = range;
     cells.push({
-      key: "hub-sat",
-      label: "SAT 25–75",
-      value: `${sat25}–${sat75}`,
+      key: `hub-${test}`,
+      label: `${name} 25–75`,
+      value: `${low}–${high}`,
       sourceLabel: "§C9",
-      sourceHref: yearBaseHref ? `${yearBaseHref}#testing` : null,
-      subCaption: formatSubmitSubCaption(
-        satSubRate != null ? satSubRate * 100 : null,
-        sat50,
-      ),
-      rangeBar: {
-        low: sat25,
-        high: sat75,
-        min: 400,
-        max: 1600,
-        median: sat50 && sat50 >= sat25 && sat50 <= sat75 ? sat50 : null,
-      },
-    });
-  }
-
-  // 4. ACT 25th-75th
-  const act25 =
-    validScore(latestFacts?.actCompositeP25 ?? null, 1, 36) ??
-    validScore(positioningSchool?.actCompositeP25 ?? null, 1, 36);
-  const act75 =
-    validScore(latestFacts?.actCompositeP75 ?? null, 1, 36) ??
-    validScore(positioningSchool?.actCompositeP75 ?? null, 1, 36);
-  const act50 = validScore(positioningSchool?.actCompositeP50 ?? null, 1, 36);
-  const actSubRate = positioningSchool?.actSubmitRate ?? null;
-  if (actSubRate !== 0 && latestFacts?.actSubmitRate !== 0 && act25 != null && act75 != null && act25 <= act75) {
-    cells.push({
-      key: "hub-act",
-      label: "ACT 25–75",
-      value: `${act25}–${act75}`,
-      sourceLabel: "§C9",
-      sourceHref: yearBaseHref ? `${yearBaseHref}#testing` : null,
-      subCaption: formatSubmitSubCaption(
-        actSubRate != null ? actSubRate * 100 : null,
-        act50,
-      ),
-      rangeBar: {
-        low: act25,
-        high: act75,
-        min: 1,
-        max: 36,
-        median: act50 && act50 >= act25 && act50 <= act75 ? act50 : null,
-      },
+      sourceHref: `/schools/${schoolId}/${year}#testing`,
+      subCaption: formatSubmitSubCaption(share != null ? share * 100 : null, median),
+      rangeBar: { low, high, ...(test === "sat" ? { min: 400, max: 1600 } : { min: 1, max: 36 }), median },
     });
   }
 

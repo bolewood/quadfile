@@ -1,6 +1,6 @@
 import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
 import type { BrowserRow } from "./browser-search";
-import { formatSubmitShare } from "./submit-share";
+import { formatSubmitShare, withoutZeroSubmitScores } from "./submit-share";
 import { formatCurrency, formatPercent, isCanonicalCdsYear } from "./format";
 
 export type ComparisonMetricId =
@@ -479,7 +479,7 @@ export function buildSatComparison(rows: BrowserRow[]): SatComparisonCard | null
   if (rows.length === 0) return null;
   const heroId = rows[0].school_id;
 
-  const items: SatRangeItem[] = rows.map((row) => {
+  const items: SatRangeItem[] = rows.map(withoutZeroSubmitScores).map((row) => {
     const p25 = row.sat_composite_p25;
     const p75 = row.sat_composite_p75;
     const p50 = row.sat_composite_p50;
@@ -537,20 +537,20 @@ export function buildSatComparison(rows: BrowserRow[]): SatComparisonCard | null
     const bySub = withSubmit.toSorted((a, b) => a.submitRate - b.submitRate);
     const minSub = bySub[0].submitRate;
     const maxSub = bySub[bySub.length - 1].submitRate;
-    if (maxSub - minSub >= SAT_NOTABLE_SUBMIT_SPREAD) {
-      const minPct = Math.round(minSub * 100);
-      const maxPct = Math.round(maxSub * 100);
+    const minShare = formatSubmitShare(minSub);
+    const maxShare = formatSubmitShare(maxSub);
+    if (maxSub - minSub >= SAT_NOTABLE_SUBMIT_SPREAD && minShare !== maxShare) {
       const minNames = joinNames(
         bySub
-          .filter((x) => Math.round(x.submitRate * 100) === minPct)
+          .filter((x) => formatSubmitShare(x.submitRate) === minShare)
           .map((x) => x.shortName),
       );
       const maxNames = joinNames(
         bySub
-          .filter((x) => Math.round(x.submitRate * 100) === maxPct)
+          .filter((x) => formatSubmitShare(x.submitRate) === maxShare)
           .map((x) => x.shortName),
       );
-      submitClause = { minShare: formatSubmitShare(minSub), maxShare: formatSubmitShare(maxSub), minNames, maxNames };
+      submitClause = { minShare, maxShare, minNames, maxNames };
     }
   }
 

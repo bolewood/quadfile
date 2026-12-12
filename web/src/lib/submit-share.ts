@@ -29,8 +29,9 @@ export function submitShareCaption({
   fall: number | string;
 }): string | null {
   if (share == null || !(share > 0 && share <= 1)) return null;
-  const only = Math.round(share * 100) < 50 ? "Only " : "";
-  return `${only}${formatSubmitShare(share)} of ${school}'s incoming students submitted ${test} scores in fall ${fall}. The published range describes those students.`;
+  const shown = formatSubmitShare(share);
+  const lead = shown === "under 1%" ? "Under 1%" : Math.round(share * 100) < 50 ? `Only ${shown}` : shown;
+  return `${lead} of ${school}'s incoming students submitted ${test} scores in fall ${fall}. The published range describes those students.`;
 }
 
 type ScoreRow = {
@@ -43,27 +44,36 @@ type ScoreRow = {
   act_composite_p50: number | null;
   act_composite_p75: number | null;
   sat_ebrw_p25?: number | null;
+  sat_ebrw_p50?: number | null;
   sat_ebrw_p75?: number | null;
   sat_math_p25?: number | null;
+  sat_math_p50?: number | null;
   sat_math_p75?: number | null;
 };
 
-/** For Browse and Compare: a row whose share is 0 shows no range for that test. */
+/** PostgREST can return a numeric as a string, so "0.0000" counts too. */
+function isZero(rate: number | null): boolean {
+  return rate != null && String(rate) !== "" && Number(rate) === 0;
+}
+
+/** For Browse, Compare and Match: a row whose share is 0 has no scores for that test. */
 export function withoutZeroSubmitScores<T extends ScoreRow>(row: T): T {
   let out = row;
-  if (row.sat_submit_rate === 0) {
+  if (isZero(row.sat_submit_rate)) {
     out = {
       ...out,
       sat_composite_p25: null,
       sat_composite_p50: null,
       sat_composite_p75: null,
       sat_ebrw_p25: null,
+      sat_ebrw_p50: null,
       sat_ebrw_p75: null,
       sat_math_p25: null,
+      sat_math_p50: null,
       sat_math_p75: null,
     };
   }
-  if (row.act_submit_rate === 0) {
+  if (isZero(row.act_submit_rate)) {
     out = { ...out, act_composite_p25: null, act_composite_p50: null, act_composite_p75: null };
   }
   return out;

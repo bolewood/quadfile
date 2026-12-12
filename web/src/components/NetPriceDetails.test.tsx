@@ -169,7 +169,7 @@ describe("disclosure panel wording per control", () => {
             profile={{ cdsMeritFieldCount: 1, avgNetPrice: 21_500 } as unknown as MeritProfileRow}
             sourceHref={null}
             control={control}
-           
+
           />,
         ),
     ],

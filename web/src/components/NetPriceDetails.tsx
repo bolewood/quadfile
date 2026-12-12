@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
-import { formatCurrency } from "@/lib/format";
 import {
   NET_PRICE_ABOUT,
   NET_PRICE_SOURCE,
   NET_PRICE_SOURCE_WITH_PRICES,
   netPriceLong,
-  netPriceOutOfStateSentence,
+  netPriceOutOfStateParts,
   type NetPriceDetail,
 } from "@/lib/net-price-copy";
 
@@ -19,8 +18,7 @@ export function NetPriceDetails({
 }: NetPriceDetail & { children: ReactNode }) {
   const gap = control === "public" ? outOfState : null;
   // The gap is a figure, so it is set in mono like every other number.
-  const amount = gap ? formatCurrency(gap.gap) : "";
-  const [before, after] = gap ? netPriceOutOfStateSentence(gap).split(amount) : [];
+  const [before, amount, after] = gap ? netPriceOutOfStateParts(gap) : [];
   return (
     <details className="cd-npd">
       <summary className="cd-npd__summary">

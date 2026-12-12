@@ -49,17 +49,14 @@ export function outOfStateGap({
   federalFacts?: readonly SchoolFactUnifiedRow[];
 }): OutOfStatePrice | null {
   if (control !== "public") return null;
-  // The gated trend rows are what the sticker cell shows, so when they pair up
-  // at all they alone decide; the current facts serve schools without them.
-  const trend = pairs(fromTrend(trendRows, "sticker_price_in_state"), fromTrend(trendRows, "sticker_price_out_of_state"));
-  const byYear = new Map<number, Pair>(
-    trend.length > 0
-      ? trend
-      : pairs(
-          fromFacts(federalFacts, "total_price_in_state_on_campus"),
-          fromFacts(federalFacts, "total_price_out_of_state_on_campus"),
-        ),
-  );
+  // Later entries win, so a year both cover takes the gated trend values.
+  const byYear = new Map<number, Pair>([
+    ...pairs(
+      fromFacts(federalFacts, "total_price_in_state_on_campus"),
+      fromFacts(federalFacts, "total_price_out_of_state_on_campus"),
+    ),
+    ...pairs(fromTrend(trendRows, "sticker_price_in_state"), fromTrend(trendRows, "sticker_price_out_of_state")),
+  ]);
   if (byYear.size === 0) return null;
   const { inState, outOfState } = byYear.get(Math.max(...byYear.keys()))!;
   const gap = Math.round(outOfState.value) - Math.round(inState.value);
