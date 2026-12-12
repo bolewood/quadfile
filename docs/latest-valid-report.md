@@ -83,7 +83,8 @@ the same flag as an empty form. The daily corpus audit
   left out) that no official blank form holds. PDF text and form answers, or
   workbook cells.
 - **unverified**: the file cannot be judged. A PDF of 3 or more pages with under
-  120 words a page, an unsupported format, or a failed download. Also any
+  120 words a page (under 40 at any length), an unsupported format, or a failed
+  download. Also any
   flagged file that would be its school's newest year, or has no year,
   whatever it scores.
 
