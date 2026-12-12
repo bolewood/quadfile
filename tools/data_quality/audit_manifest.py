@@ -2,7 +2,7 @@
 """Flag documents with data-quality issues that aren't extraction bugs.
 
 Queries cds_artifacts for canonical artifacts and flags documents where:
-  - schema_fields_populated < 5 (blank template or wrong file)
+  - schema_fields_populated < 5 (flagged low_coverage)
   - All field values are empty/zero (boilerplate document)
 
 A Tier 4 document is judged on its served set: the base plus the LLM
@@ -118,13 +118,9 @@ def main():
         if fields_populated < LOW_FIELD_THRESHOLD and artifact.get("producer") == "tier4_docling":
             fields_populated = served_field_count(sb, artifact)
 
-        reason = None
-        if fields_populated < LOW_FIELD_THRESHOLD:
-            # Check if it's a blank template vs wrong file
-            if fields_populated == 0:
-                reason = "blank_template"
-            else:
-                reason = "low_coverage"
+        # Zero fields says nothing about the file, so this never calls one
+        # blank; the worker does that, with the file in hand.
+        reason = "low_coverage" if fields_populated < LOW_FIELD_THRESHOLD else None
 
         if reason:
             flagged.append({
@@ -150,11 +146,12 @@ def main():
 
     # Persist flags
     if args.write and flagged:
+        _served_helpers()  # puts the worker on sys.path
+        from worker import mark_document_quality_flag
+
         print(f"\nWriting data_quality_flag to {len(flagged)} documents...")
         for f in flagged:
-            sb.table("cds_documents").update(
-                {"data_quality_flag": f["reason"]}
-            ).eq("id", f["document_id"]).execute()
+            mark_document_quality_flag(sb, f["document_id"], f["reason"])
         print("Done.")
     elif args.write and not flagged:
         print("\nNo documents to flag.")

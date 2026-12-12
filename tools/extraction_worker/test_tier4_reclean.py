@@ -128,6 +128,9 @@ class _Query:
     def is_(self, column, value):
         return self
 
+    def or_(self, _):
+        return self
+
     def limit(self, _):
         return self
 

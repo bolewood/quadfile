@@ -186,7 +186,7 @@ class ServedQualityFlagTests(unittest.TestCase):
 
     def test_blank_base_with_overlay_is_judged_on_the_overlay(self):
         base = _base([], pages=30)
-        self.assertEqual(extraction_quality_flag(base), "blank_template")
+        self.assertEqual(extraction_quality_flag(base), "low_coverage")
         self.assertIsNone(served_quality_flag(_Client([_overlay(OVERLAY_400)]), "d1", base))
 
     def test_real_document_shape_uccs_2024_25(self):
