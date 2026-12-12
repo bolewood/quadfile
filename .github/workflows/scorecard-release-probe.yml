@@ -1,5 +1,8 @@
 name: Scorecard release probe
 
+# Manual dispatch only. The weekly scheduled probe runs on the owned extraction
+# worker host via systemd (tools/scorecard/host/quadfile-scorecard-probe.timer)
+# because collegescorecard.ed.gov returns HTTP 403 to GitHub Actions runners.
 on:
   workflow_dispatch:
     inputs:
@@ -12,9 +15,6 @@ on:
         type: boolean
         required: false
         default: false
-  schedule:
-    # Weekly read-only check against collegescorecard.ed.gov/data/.
-    - cron: "17 15 * * 1"
 
 concurrency:
   group: scorecard-release-probe
@@ -27,9 +27,7 @@ permissions:
 jobs:
   probe:
     name: Probe College Scorecard upstream releases
-    # Pinned to ubuntu-24.04 for Playwright 1.60.0 browser fallback compatibility
-    # (same pin and cache key as scholarships-monitor.yml).
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       INPUT_AS_OF: ${{ github.event_name == 'workflow_dispatch' && inputs.as_of || '' }}
@@ -44,22 +42,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: |
-            tools/ci-requirements.txt
-            tools/scholarships/monitor-requirements.txt
+          cache-dependency-path: tools/ci-requirements.txt
 
       - name: Install probe dependencies
-        run: python -m pip install -r tools/ci-requirements.txt -r tools/scholarships/monitor-requirements.txt
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('tools/scholarships/monitor-requirements.txt') }}
-
-      - name: Install Chromium for browser fallback
-        continue-on-error: true
-        run: python -m playwright install --with-deps chromium
+        run: python -m pip install -r tools/ci-requirements.txt
 
       - id: run_probe
         name: Run College Scorecard release probe
@@ -75,7 +61,6 @@ jobs:
           fi
           mkdir -p scorecard-release-probe
           args=(
-            --browser-fallback
             --out-json scorecard-release-probe/summary.json
             --out-heartbeat scorecard-release-probe/heartbeat.json
             --run-url "${PIPELINE_RUN_URL}"
