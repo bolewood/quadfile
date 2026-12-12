@@ -3,9 +3,9 @@
 // rows) must not be shown. The rule itself is source-match.ts.
 import {
   CANONICAL_MATCH_SELECT,
-  SOURCE_TIE_LIMIT,
   extractionMatchesSource,
   fromMatchRow,
+  newestSources,
   type SourceRow,
 } from "./source-match";
 
@@ -24,17 +24,19 @@ function check(error: { message: string } | null, context: string) {
 }
 
 export async function sourcesAtOrBefore(client: SourceClient, documentId: string, createdAt: string): Promise<SourceRow[]> {
-  const { data, error } = await client
-    .from("cds_artifacts")
-    .select("sha256,created_at")
-    .eq("document_id", documentId)
-    .eq("kind", "source")
-    .lte("created_at", createdAt)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(SOURCE_TIE_LIMIT);
-  check(error, "Failed to fetch source artifacts");
-  return (data as SourceRow[] | null) ?? [];
+  return newestSources(async (from, to) => {
+    const { data, error } = await client
+      .from("cds_artifacts")
+      .select("sha256,created_at")
+      .eq("document_id", documentId)
+      .eq("kind", "source")
+      .lte("created_at", createdAt)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to);
+    check(error, "Failed to fetch source artifacts");
+    return (data as SourceRow[] | null) ?? [];
+  });
 }
 
 function recordsNoHash(notes: unknown): boolean {
@@ -107,7 +109,7 @@ export async function mismatchedDocumentIds(
       for (const row of canonicals) {
         // Timestamps compare as the strings the database returned, which keeps microseconds.
         matches = await extractionMatchesSource(fromMatchRow(row), held.get(documentId), async (at) =>
-          (sources.get(documentId) ?? []).filter((source) => source.created_at <= at).slice(0, SOURCE_TIE_LIMIT),
+          (sources.get(documentId) ?? []).filter((source) => source.created_at <= at),
         );
         if (matches) break;
       }

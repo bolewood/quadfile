@@ -32,7 +32,7 @@ begin
   delete from public.school_browser_rows where document_id = p_document_id;
   delete from public.school_trend_years
   where source_document_id = p_document_id
-    and gate_reason not like 'held\_source\_check%';
+    and coalesce(gate_reason, '') not like 'held\_source\_check%';
 
   -- the school that files the document, and any whose fact sheet quoted it (alias merges)
   select coalesce(array_agg(distinct s.school_id), '{}'::text[])

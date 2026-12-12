@@ -229,7 +229,9 @@ def audit(fetch: Fetch, now: Optional[datetime] = None, aged_days: int = 14) -> 
                    if all(c.get(k) == row.get(k) for k in ("producer", "producer_version", "schema_version"))]
         if document_id in mismatched:
             stale.append(stored(document_id, "browser_row"))
-        elif made_by and made_by[0]["id"] != canonicals[document_id][0]["id"]:
+        elif made_by:
+            # Also when the newest one could have made it: after A -> B -> A the row may still be B's,
+            # while an older extraction of A keeps the document itself matching.
             read_hashes(made_by)
             if not any(matches(c) for c in made_by):
                 stale.append(stored(document_id, "browser_row"))

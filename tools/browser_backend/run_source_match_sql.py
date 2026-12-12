@@ -160,6 +160,20 @@ CLEARED = ["0", "0", "2022-23,2023-24 CDS", "0", "false pending source_file_chan
 
 
 def invalidation(db: Db) -> None:
+    # The daily page sweep finds a refresh by the source row's created_at (test_revalidate_pages).
+    swept = seed_school(db, 16, "swept", "a")
+    db.run(f"select refresh_document_source('{swept}', 'u', 'b', 'p', 'archiver', '1');")
+    check("a refresh writes a source row dated now, which the page sweep reads", db.run(
+        f"select count(*) from cds_artifacts where document_id = '{swept}' and kind = 'source' "
+        "and sha256 = 'b' and created_at > now() - interval '1 minute';"), "1")
+
+    # The column is NOT NULL today; a row without a reason must still not survive if that changes.
+    unreasoned = seed_school(db, 15, "no-reason", "a")
+    db.run("alter table school_trend_years alter column gate_reason drop not null;")
+    db.run(f"update school_trend_years set gate_reason = null where source_document_id = '{unreasoned}' and year_start = 2025;")
+    db.run(f"update cds_documents set source_sha256 = 'b' where id = '{unreasoned}';")
+    check("a trend row with no gate reason is cleared too", derived(db, unreasoned, "no-reason"), CLEARED)
+
     first = seed_school(db, 10, "first-hash", None)
     db.run(f"update cds_documents set source_sha256 = 'a' where id = '{first}';")
     check("a first hash (backfill) clears nothing", derived(db, first, "first-hash"), KEPT)

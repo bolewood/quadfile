@@ -255,6 +255,25 @@ describe("readExtract after a file reverts (#712, A, B, A)", () => {
   });
 });
 
+describe("readExtract with many sources tied at one instant (#712)", () => {
+  it("reads the whole group: one file is served, a second file past the first page is not", async () => {
+    const sources = (n: number) =>
+      Array.from({ length: n }, () => ({ document_id: "d", kind: "source", sha256: "a", created_at: "2026-01-01T00:00:00+00:00" }));
+    const read = async (rows: Row[]) => {
+      const fake = fakePostgrest(school("x-college", {
+        cds_documents: [{ id: "d", source_sha256: "a" }],
+        cds_artifacts: [{
+          id: "c", document_id: "d", kind: "canonical", producer: "tier4_docling", producer_version: "1",
+          created_at: "2026-05-01T00:00:00+00:00", notes: { values: { "B.101": { value: "1" } } },
+        }, ...rows],
+      }));
+      return readExtract(fake.rest, "d");
+    };
+    expect(await read(sources(120))).not.toBe("other_file");
+    expect(await read([...sources(120), { ...sources(1)[0], sha256: "b" }])).toBe("other_file");
+  });
+});
+
 describe("document filtering in fetchSchoolDocuments' order", () => {
   const doc = (schoolId: string, year: string, overrides: Row = {}) => manifestRow(schoolId, year, overrides) as TrendManifestDocument;
 

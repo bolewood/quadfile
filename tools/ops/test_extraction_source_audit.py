@@ -75,6 +75,18 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(sorted((r["kind"], r["document_id"]) for r in report["stale_stored_rows"]),
                          [("browser_row", "both"), ("browser_row", "moved"), ("trend_years", "moved")])
 
+    def test_a_browse_row_made_from_the_newest_read_is_listed_when_only_an_older_one_matches(self):
+        # A -> B -> A: the older read of A keeps the document matching; the row is from the newer read of B.
+        documents = [_document("back", "a")]
+        artifacts = [
+            {**_artifact("a1", "back", "canonical", "2026-01-01T00:00:00+00:00", read="a"), "producer_version": "1"},
+            {**_artifact("b1", "back", "canonical", "2026-02-01T00:00:00+00:00", read="b"), "producer_version": "2"},
+        ]
+        row = {"document_id": "back", "producer": "tier4_docling", "producer_version": "2", "schema_version": None}
+        report = audit(_fetch(documents, artifacts, browser_rows=[row]))
+        self.assertEqual(report["mismatched_documents"], 0)
+        self.assertEqual([(r["kind"], r["document_id"]) for r in report["stale_stored_rows"]], [("browser_row", "back")])
+
     def test_refreshed_documents_still_hidden_are_queued(self):
         pending = {"extraction_status": "extraction_pending"}
         documents = [

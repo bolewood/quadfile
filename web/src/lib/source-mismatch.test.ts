@@ -185,4 +185,42 @@ describe("a mismatched canonical with a populated projection", () => {
     expect((await q.fetchExtract("bad", "s")).mergedValues["B.101"]).toEqual({ value: "new" });
     expect(ids(await q.fetchSchoolYearFacts("s"))).toEqual(["bad", "good"]);
   });
+  it("does not blank a file named by more than 50 sources tied at one instant", async () => {
+    const tied = (id: string, sha: string, n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `s-${id}-${String(i).padStart(3, "0")}`, document_id: id, kind: "source", sha256: sha,
+        created_at: "2026-01-01T00:00:00+00:00",
+      }));
+    for (const row of tables.cds_artifacts) delete (row.notes as Row).source_sha256;
+    tables.cds_artifacts.push(...tied("bad", "new", 120), ...tied("good", "new", 120));
+    const mismatch = await import("./source-mismatch");
+    expect((await mismatch.sourcesAtOrBefore(client(), "good", "2026-05-01T00:00:00+00:00")).length).toBeGreaterThan(100);
+    expect([...(await mismatch.mismatchedDocumentIds(client(), ["bad", "good"]))]).toEqual([]);
+    expect((await (await import("./queries")).fetchExtract("good", "s")).sourceMismatch).toBeFalsy();
+    // One other file anywhere in the tied group, past the first page, is still ambiguous.
+    // ("bad" for the single-file read: fetchExtract is cached per document.)
+    tables.cds_artifacts.push(...tied("bad", "other", 1).map((r) => ({ ...r, id: "s-bad-000a" })));
+    expect([...(await mismatch.mismatchedDocumentIds(client(), ["bad"]))]).toEqual(["bad"]);
+    expect((await (await import("./queries")).fetchExtract("bad", "s")).sourceMismatch).toBe(true);
+  });
+
+  // Known limitation (#720, Codex round 2 M1). A stored row does not record which file it was made from, so a
+  // row written from another file before the source-change trigger existed is served while any older
+  // extraction of the current file exists. The rollout re-projects those documents, which closes it.
+  it.fails("known limitation: an older matching canonical authorizes a stored row made from another file", async () => {
+    tables.cds_artifacts.push(canonical("bad", "new", "2026-01-01T00:00:00+00:00"));
+    const q = await import("./queries");
+    expect(ids(await q.fetchSchoolYearFacts("s"))).not.toContain("bad");
+  });
+
+  it.fails("known limitation: history borrows that row's counts when the matching canonical has no C1", async () => {
+    tables.cds_artifacts.push(canonical("bad", "new", "2026-01-01T00:00:00+00:00"));
+    tables.cds_manifest = [{
+      document_id: "bad", school_id: "s", school_name: "S College", canonical_year: "2025-26",
+      extraction_status: "extracted", sub_institutional: null,
+    }];
+    const { history } = await (await import("./acceptance-history-data")).fetchAcceptanceHistory("s");
+    expect(history.years.map((y) => [y.documentId, y.applied])).not.toContainEqual(["bad", 2025]);
+  });
+
 });

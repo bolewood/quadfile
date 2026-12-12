@@ -12,8 +12,22 @@ export type SourcedArtifact = { notes?: unknown; created_at: string };
 /** A source artifact, newest first as the readers query them. */
 export type SourceRow = { sha256?: string | null; created_at: string };
 
-/** Readers fetch this many source rows; more ties than this fail closed. */
-export const SOURCE_TIE_LIMIT = 50;
+/** Source rows fetched per request while reading a tied group. */
+export const SOURCE_PAGE = 50;
+
+/**
+ * Every row tied at the newest timestamp, read a page at a time. `page` returns
+ * rows newest first for the inclusive range. A large group naming one file is
+ * not ambiguous, so it is never cut short.
+ */
+export async function newestSources(page: (from: number, to: number) => Promise<SourceRow[]>): Promise<SourceRow[]> {
+  const out: SourceRow[] = [];
+  for (let from = 0; ; from += SOURCE_PAGE) {
+    const rows = await page(from, from + SOURCE_PAGE - 1);
+    out.push(...rows);
+    if (rows.length < SOURCE_PAGE || rows[rows.length - 1].created_at !== out[0].created_at) return out;
+  }
+}
 
 /** The narrow select for judging canonicals without their values. */
 export const CANONICAL_MATCH_SELECT =
@@ -57,7 +71,6 @@ export function fromMatchRow<T extends Record<string, unknown>>(row: T): T & Sou
 function newestSha(rows: SourceRow[]): string | null {
   if (rows.length === 0) return null;
   const tied = rows.filter((row) => row.created_at === rows[0].created_at);
-  if (tied.length >= SOURCE_TIE_LIMIT) return null;
   const shas = new Set(tied.map((row) => text(row.sha256)));
   return shas.size === 1 ? [...shas][0] : null;
 }
@@ -74,8 +87,8 @@ function newestSha(rows: SourceRow[]): string | null {
  *
  * One that records nothing is attributed to the source archived most recently
  * at or before it was written; `sourcesAtOrBefore` returns those rows newest
- * first (at most SOURCE_TIE_LIMIT). No match, or no hash to compare, means not
- * served.
+ * first, with the whole newest tied group. No match, or no hash to compare,
+ * means not served.
  */
 export async function extractionMatchesSource(
   canonical: SourcedArtifact,

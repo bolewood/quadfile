@@ -18,7 +18,7 @@ import { isHistoryCandidate, type BrowserCounts, type HistoryExtract } from "../
 import { mergeFallbackValues, type MergeableArtifact } from "../../web/src/lib/extract-merge.ts";
 import {
   CANONICAL_MATCH_SELECT,
-  SOURCE_TIE_LIMIT,
+  newestSources,
   extractionMatchesSource,
   fromMatchRow,
   type SourceRow,
@@ -224,9 +224,11 @@ async function currentCanonical(rest: Rest, documentId: string): Promise<Mergeab
   );
   const matches = (canonical: SourcedArtifact) =>
     extractionMatchesSource(canonical, doc?.source_sha256, (createdAt) =>
-      rest.get<SourceRow[]>(
-        `cds_artifacts?document_id=eq.${documentId}&kind=eq.source&created_at=lte.${encodeURIComponent(createdAt)}` +
-          `&${order}&limit=${SOURCE_TIE_LIMIT}&select=sha256,created_at`,
+      newestSources((from, to) =>
+        rest.get<SourceRow[]>(
+          `cds_artifacts?document_id=eq.${documentId}&kind=eq.source&created_at=lte.${encodeURIComponent(createdAt)}` +
+            `&${order}&offset=${from}&limit=${to - from + 1}&select=sha256,created_at`,
+        ),
       ),
     );
   if (await matches(newest)) return newest;

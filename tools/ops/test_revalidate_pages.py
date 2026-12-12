@@ -103,6 +103,14 @@ class SweepTests(unittest.TestCase):
         self.assertIs(opener.bodies[0]["scholarships"], True)
         self.assertIn("6 school(s) changed in 26 h", lines[0])
 
+    def test_a_source_file_refresh_is_seen_through_its_new_source_row(self):
+        # #712: refresh_document_source stamps last_verified_at, so the documents query leaves the school out.
+        # The source row it inserts in the same transaction is what the sweep finds.
+        db = FakeDb({"cds_artifacts": [{"document_id": "d1"}], "cds_documents:by_id": [{"school_id": "yale"}]})
+        found = rp.find_changed_schools(db, NOW)
+        self.assertEqual(found["schools"], {"yale"})
+        self.assertEqual(found["cds_schools"], {"yale"})
+
     def test_window_and_scholarship_check_filter_reach_the_database(self):
         db = FakeDb({})
         run(["--changed-since-hours", "26", "--dry-run"], db=db)
