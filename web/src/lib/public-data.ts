@@ -901,7 +901,7 @@ function storageUrl(storagePath: string | null | undefined): string | null {
  * to point at anyway: the newest dated whole-institution one, then any. An
  * "unknown" or malformed year never wins over a dated filing (#651).
  */
-function latestPrimaryDoc(docs: ManifestRow[]): ManifestRow | null {
+export function latestPrimaryDoc(docs: ManifestRow[]): ManifestRow | null {
   const primary = docs.filter((doc) => doc.sub_institutional == null);
   // Facts are about the whole institution, so its filings come first.
   const valid = latestValidReport(primary) ?? latestValidReport(docs);

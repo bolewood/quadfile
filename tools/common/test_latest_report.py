@@ -64,6 +64,12 @@ class PythonMirror(Expectations, unittest.TestCase):
         self.assertEqual(set(re.findall(r"\('([a-z0-9-]+)'\)", block)), retired_aliases())
 
 
+def coverage_ctes() -> str:
+    """The CTEs the coverage refresh takes its years from, as the migration has them."""
+    body = MIGRATION[MIGRATION.index("create or replace function public.refresh_institution_cds_coverage()"):]
+    return body[body.index("    -- Years, documents and aliases"):body.index("    queue_latest as (")].rstrip().rstrip(",")
+
+
 class Sql(Expectations, unittest.TestCase):
     """CI runners ship Postgres, so there a missing server is a failure."""
 
@@ -96,12 +102,17 @@ class Sql(Expectations, unittest.TestCase):
                     sql += (f"insert into public.{table} select * from "
                             f"json_populate_recordset(null::public.{table}, $j${json.dumps(rows)}$j$);\n")
                 sql += definition_sql()
-                sql += ("\nselect coalesce(json_object_agg(school_id, json_build_array(report_year, document_id)), '{}') "
-                        "from public.cds_latest_valid_report;\n")
+                pairs = "select coalesce(json_object_agg(school_id, json_build_array({}, {})), '{{}}') from {};\n"
+                sql += "\n" + pairs.format("report_year", "document_id", "public.cds_latest_valid_report")
+                sql += "with " + coverage_ctes() + "\n" + pairs.format(
+                    "latest_extracted_year", "latest_document_id", "cds_extracted")
                 out = run(str(bin_dir / "psql"), "-h", tmp, "-U", "postgres", "-d", "postgres",
                           "-v", "ON_ERROR_STOP=1", "-qAt", input=sql)
-                got = json.loads(out.strip().splitlines()[-1])
-                self.check({s: tuple(v) for s, v in got.items()})
+                view, coverage = (json.loads(line) for line in out.strip().splitlines()[-2:])
+                self.check({s: tuple(v) for s, v in view.items()})
+                # The coverage refresh reaches the same answer (every chosen
+                # document in the cases is extracted).
+                self.check({s: tuple(v) for s, v in coverage.items()})
             finally:
                 run(str(bin_dir / "pg_ctl"), "-D", data, "-m", "immediate", "stop")
 
