@@ -57,6 +57,11 @@ const db = vi.hoisted(() => ({
   rpc: vi.fn(),
 }));
 
+vi.mock("../source-mismatch", () => ({
+  sourcesAtOrBefore: async () => [],
+  mismatchedDocumentIds: async () => new Set<string>(),
+  withoutMismatched: async (_client: unknown, rows: unknown[]) => rows,
+}));
 vi.mock("../queries", () => queryMocks);
 vi.mock("../supabase", () => ({ STORAGE_BASE_URL: "https://example.test/storage", supabase: {} }));
 vi.mock("../supabase-friendly-api", () => ({

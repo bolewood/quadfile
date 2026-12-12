@@ -69,10 +69,11 @@ export async function GET(
       d.sub_institutional == null,
   );
   // #712: a document whose extraction read another file counts as pending, so
-  // the next candidate is used.
+  // it is skipped and the choice moves on as if it were not a candidate.
+  const ordered = [...preferred, ...candidates.filter((d) => !preferred.includes(d))];
   let extracted: (typeof candidates)[number] | undefined;
   let extract: Awaited<ReturnType<typeof fetchExtract>> | undefined;
-  for (const doc of preferred.length ? preferred : candidates.slice(0, 1)) {
+  for (const doc of ordered) {
     const result = await fetchExtract(doc.document_id!, school_id);
     if (result.sourceMismatch) continue;
     extracted = doc;

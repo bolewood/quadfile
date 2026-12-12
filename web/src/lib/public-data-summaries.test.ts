@@ -22,6 +22,11 @@ const tables = vi.hoisted(() => ({
   calls: [] as { table: string; filters: [string, unknown][] }[],
 }));
 
+const queryReads = vi.hoisted(() => ({ mismatched: new Set<string>() }));
+vi.mock("./source-mismatch", () => ({
+  withoutMismatched: async (_client: unknown, rows: Record<string, unknown>[], key = "document_id") =>
+    rows.filter((row) => !queryReads.mismatched.has(String(row[key]))),
+}));
 vi.mock("./queries", () => queryMocks);
 vi.mock("./supabase-friendly-api", () => ({
   friendlyApiSupabase: {
@@ -79,6 +84,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   tables.calls.length = 0;
   tables.responses = {};
+  queryReads.mismatched = new Set();
   queryMocks.fetchSchoolDocuments.mockResolvedValue([]);
   queryMocks.fetchSchoolFederalFacts.mockResolvedValue([]);
   queryMocks.fetchFsaNonpaymentBySchoolId.mockResolvedValue(null);
@@ -101,6 +107,14 @@ describe("getSchoolFacts trends and insight", () => {
     // The nested data_license block stays; no top-level license.
     expect(payload).toMatchObject(dataLicenseFields());
     expect(payload).not.toHaveProperty("license");
+  });
+
+  it("#712: leaves trend values read from a replaced file out of the block", async () => {
+    tables.responses.school_trend_years = { data: ROWS, error: null };
+    queryReads.mismatched = new Set(["doc-2025"]);
+    const payload = await getSchoolFacts("alpha");
+    const admit = payload!.trends!.metrics.find((m) => m.metric === "admit_rate")!;
+    expect(admit.latest).toMatchObject({ year_start: 2023 });
   });
 
   it("asks for passing trend rows and published insights only", async () => {

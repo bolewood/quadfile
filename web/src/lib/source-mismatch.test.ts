@@ -1,0 +1,121 @@
+// #712: a mismatched canonical with a fully populated projection exposes
+// nothing through any reader the site, the API or MCP uses.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Row = Record<string, unknown>;
+let tables: Record<string, Row[]>;
+
+function client() {
+  return {
+    rpc: async () => ({ data: null, error: null }),
+    from(table: string) {
+      const filters: ((r: Row) => boolean)[] = [];
+      const orders: [string, boolean][] = [];
+      let limit: number | undefined;
+      const rows = () =>
+        (tables[table] ?? [])
+          .filter((r) => filters.every((f) => f(r)))
+          .sort((a, b) => {
+            for (const [k, ascending] of orders) {
+              const d = String(a[k]).localeCompare(String(b[k]));
+              if (d !== 0) return ascending ? d : -d;
+            }
+            return 0;
+          })
+          .slice(0, limit);
+      const chain: Record<string, unknown> = {
+        eq: (k: string, v: unknown) => (filters.push((r) => !(k in r) || r[k] === v), chain),
+        is: (k: string, v: unknown) => (filters.push((r) => (r[k] ?? null) === v), chain),
+        in: (k: string, v: unknown[]) => (filters.push((r) => !(k in r) || v.includes(r[k])), chain),
+        gte: (k: string, v: number) => (filters.push((r) => !(k in r) || Number(r[k]) >= v), chain),
+        lte: (k: string, v: string) => (filters.push((r) => String(r[k]) <= v), chain),
+        order: (k: string, o?: { ascending?: boolean }) => (orders.push([k, o?.ascending !== false]), chain),
+        limit: (n: number) => ((limit = n), chain),
+        range: async (from: number, to: number) => ({ data: rows().slice(from, to + 1), error: null }),
+        maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
+        then: (resolve: (r: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(resolve),
+      };
+      for (const method of ["select", "neq", "not", "or", "abortSignal"]) chain[method] = () => chain;
+      return chain;
+    },
+  };
+}
+
+const canonical = (id: string, read: string, created_at = "2026-05-01T00:00:00+00:00"): Row => ({
+  id: `c-${id}-${read}`, document_id: id, kind: "canonical", producer: "tier4_docling", producer_version: "1",
+  created_at, notes: { source_sha256: read, values: { "B.101": { value: read } } },
+});
+
+/** One school with a current 2024-25 filing and, newer, one whose extraction read a replaced file. */
+function world() {
+  const perDocument = (row: (id: string, year: number) => Row) => [row("bad", 2025), row("good", 2024)];
+  const base = (id: string, year: number): Row => ({
+    document_id: id, school_id: "s", school_name: "S College", sub_institutional: null,
+    canonical_year: `${year}-${String(year + 1).slice(2)}`, year_start: year,
+  });
+  return {
+    cds_documents: [{ id: "bad", source_sha256: "new" }, { id: "good", source_sha256: "new" }],
+    cds_artifacts: [canonical("bad", "old"), canonical("good", "new")],
+    school_browser_rows: perDocument((id, year) => ({ ...base(id, year), applied: year, admitted: 10, acceptance_rate: 0.5 })),
+    cds_fields: perDocument((id, year) => ({ ...base(id, year), field_id: "C.1201", value_num: id === "bad" ? 2.2 : 3.3 })),
+    school_merit_profile: [{ ...base("bad", 2025), cds_merit_field_count: 3 }],
+    school_trend_years: perDocument((id, year) => ({
+      school_id: "s", metric_key: "admit_rate", year_start: year, value_numeric: 0.5, source: "cds",
+      source_document_id: id, gate_status: "passed",
+    })),
+  };
+}
+
+describe("a mismatched canonical with a populated projection", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    tables = world();
+    vi.doMock("next/cache", () => ({ unstable_cache: (fn: () => unknown) => fn, revalidateTag: () => {} }));
+    vi.doMock("react", async (orig) => ({ ...(await orig<typeof import("react")>()), cache: (fn: unknown) => fn }));
+    vi.doMock("./supabase", () => ({ supabase: client(), STORAGE_BASE_URL: "https://example.test/storage" }));
+    vi.doMock("./supabase-friendly-api", () => ({ friendlyApiSupabase: client() }));
+  });
+  afterEach(() => {
+    vi.doUnmock("./supabase");
+    vi.doUnmock("./supabase-friendly-api");
+  });
+
+  const ids = (rows: { documentId?: string | null; document_id?: string | null }[]) => rows.map((r) => r.documentId ?? r.document_id);
+
+  it("is left out of year facts, the hub row, strategy, GPA, merit and trends", async () => {
+    const q = await import("./queries");
+    expect(ids(await q.fetchSchoolYearFacts("s"))).toEqual(["good"]);
+    expect((await q.fetchBrowserRowBySchoolId("s"))?.documentId).toBe("good");
+    expect((await q.fetchAdmissionStrategyBySchoolId("s"))?.documentId).toBe("good");
+    expect(await q.fetchAdmissionStrategyByDocumentId("bad")).toBeNull();
+    expect((await q.fetchAvgGpaBySchoolId("s")).avgHsGpa).toBe(3.3);
+    expect(await q.fetchMeritProfileBySchoolId("s")).toBeNull();
+    expect((await q.fetchSchoolTrendYears("s")).map((r) => r.source_document_id)).toEqual(["good"]);
+  });
+
+  it("is left out of the compare reads behind the API and MCP", async () => {
+    const batch = await import("./compare/batch");
+    const browser = await batch.fetchBrowserFactsRows(["s"]);
+    expect([...browser.rows.values()].map((r) => r.document_id)).toEqual(["good"]);
+    expect((await batch.fetchMeritFactsRows(["s"])).rows.size).toBe(0);
+  });
+
+  it("exposes nothing when it is the only filing", async () => {
+    tables.school_browser_rows = tables.school_browser_rows.slice(0, 1);
+    tables.cds_fields = tables.cds_fields.slice(0, 1);
+    tables.school_trend_years = tables.school_trend_years.slice(0, 1);
+    const q = await import("./queries");
+    expect(await q.fetchSchoolYearFacts("s")).toEqual([]);
+    expect(await q.fetchBrowserRowBySchoolId("s")).toBeNull();
+    expect(await q.fetchAvgGpaBySchoolId("s")).toEqual({ avgHsGpa: null, hsGpaSubmitRate: null });
+    expect(await q.fetchSchoolTrendYears("s")).toEqual([]);
+    expect((await (await import("./compare/batch")).fetchBrowserFactsRows(["s"])).rows.size).toBe(0);
+  });
+
+  it("serves the older canonical again when the file reverts (A, B, A)", async () => {
+    tables.cds_artifacts = [canonical("bad", "new", "2026-01-01T00:00:00+00:00"), canonical("bad", "old")];
+    const q = await import("./queries");
+    expect((await q.fetchExtract("bad", "s")).mergedValues["B.101"]).toEqual({ value: "new" });
+    expect(ids(await q.fetchSchoolYearFacts("s"))).toEqual(["bad", "good"]);
+  });
+});

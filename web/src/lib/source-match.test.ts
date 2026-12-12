@@ -1,29 +1,24 @@
 // #712: an extraction of a different source file is never served.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { extractionMatchesSource } from "./source-match";
+import { extractionMatchesSource, type SourceRow } from "./source-match";
+import cases from "../../../tools/browser_backend/fixtures/source_match_cases.json";
 
 const NOW = "sha-now";
-const none = async () => {
-  throw new Error("an artifact with a recorded hash must not be attributed by date");
+
+/** What a reader's source query returns: rows at or before, newest first. */
+const atOrBefore = (sources: SourceRow[]) => async (createdAt: string) => {
+  const micro = (t: string) => t.replace(/(:\d\d)(\.\d+)?(?=[+Z])/, (_, s, f = ".") => s + (f + "000000").slice(0, 7));
+  return sources.filter((r) => micro(r.created_at) <= micro(createdAt)).sort((a, b) => micro(b.created_at).localeCompare(micro(a.created_at)));
 };
-const made = (notes: Record<string, unknown>, created_at = "2026-05-01T00:00:00+00:00") => ({ notes, created_at });
 
-describe("extractionMatchesSource", () => {
-  it("judges a recorded hash on the record alone", async () => {
-    expect(await extractionMatchesSource(made({ source_sha256: NOW }), NOW, none)).toBe(true);
-    expect(await extractionMatchesSource(made({ source_sha256: "sha-old" }), NOW, none)).toBe(false);
-    expect(await extractionMatchesSource(made({ source_artifact: { sha256: "sha-old" } }), NOW, none)).toBe(false);
-  });
-
-  it("accepts an earlier fillable file read in place of the current reprint", async () => {
-    const notes = { source_sha256: "sha-fillable", source_selection: { latest_sha256: NOW } };
-    expect(await extractionMatchesSource(made(notes), NOW, none)).toBe(true);
-    expect(await extractionMatchesSource(made(notes), "sha-newer", none)).toBe(false);
-  });
-
-  it("serves nothing when the document has no hash", async () => {
-    expect(await extractionMatchesSource(made({ source_sha256: NOW }), null, none)).toBe(false);
-  });
+describe("extractionMatchesSource: the cases the Python and SQL copies run too", () => {
+  for (const c of cases.cases) {
+    it(c.name, async () => {
+      const sources = c.sources as SourceRow[];
+      expect(await extractionMatchesSource(c.canonical, c.document_sha, atOrBefore(sources))).toBe(c.matches);
+      expect(await extractionMatchesSource(c.canonical, c.document_sha, atOrBefore([...sources].reverse()))).toBe(c.matches);
+    });
+  }
 });
 
 describe("fetchExtract", () => {
@@ -53,6 +48,9 @@ describe("fetchExtract", () => {
             lte: (k: string, v: string) => (filters.push((r) => String(r[k]) <= v), chain),
             order: () => ((newestFirst = true), chain),
             limit: () => chain,
+            in: (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), chain),
+            range: (from: number, to: number) => Promise.resolve({ data: rows().slice(from, to + 1), error: null }),
+            then: (resolve: (r: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(resolve),
             maybeSingle: () => Promise.resolve({ data: rows()[0] ?? null, error: null }),
           };
           return chain;

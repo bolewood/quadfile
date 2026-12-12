@@ -58,7 +58,13 @@ import {
 } from "./school-cache-tags";
 import { PUBLIC_EXCLUDED_STATUSES, excludeHiddenQualityDocuments } from "./public-documents";
 import { fallbackMatchesCanonical, mergeFallbackValues } from "./extract-merge";
-import { extractionMatchesSource } from "./source-match";
+import { mismatchedDocumentIds, sourcesAtOrBefore, withoutMismatched } from "./source-mismatch";
+import {
+  CANONICAL_MATCH_SELECT,
+  extractionMatchesSource,
+  fromMatchRow,
+  type SourcedArtifact,
+} from "./source-match";
 import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "./trend-years";
 import { PUBLIC_INSIGHT_SELECT, type PublicInsightRow } from "./school-insights";
 
@@ -1306,7 +1312,7 @@ export function isMissingRelationError(
  */
 export const fetchSchoolTrendYears = cache(
   async function fetchSchoolTrendYears(schoolId: string): Promise<SchoolTrendYearRow[]> {
-    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolTrendYears", schoolId], async () => {
+    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolTrendYears", "source-match", schoolId], async () => {
       const { data, error, status } = await (supabase as unknown as UntypedSupabase)
         .from("school_trend_years")
         .select(SCHOOL_TREND_YEARS_SELECT)
@@ -1316,7 +1322,8 @@ export const fetchSchoolTrendYears = cache(
         .order("year_start", { ascending: true });
       if (isMissingRelationError(error, status)) return [];
       throwIfPostgrestError(error, "fetchSchoolTrendYears");
-      return ((data as SchoolTrendYearRow[] | null) ?? []).map((row) => ({
+      const rows = (data as SchoolTrendYearRow[] | null) ?? [];
+      return (await withoutMismatched(supabase as unknown as UntypedSupabase, rows, "source_document_id")).map((row) => ({
         ...row,
         value_numeric: row.value_numeric == null ? null : Number(row.value_numeric),
       }));
@@ -1423,7 +1430,7 @@ const fetchSchoolBrowserHubRows = cache(async function fetchSchoolBrowserHubRows
   schoolId: string,
 ): Promise<SchoolBrowserHubRow[]> {
   const { aliases, ipedsId } = await fetchLiveAliasContext(schoolId);
-  return cachedSchoolScopedQuery(schoolId, ["fetchSchoolBrowserHubRows", schoolId], async () => {
+  return cachedSchoolScopedQuery(schoolId, ["fetchSchoolBrowserHubRows", "source-match", schoolId], async () => {
     const { data, error } = await (supabase as unknown as UntypedSupabase)
       .from("school_browser_rows")
       .select(SCHOOL_BROWSER_HUB_SELECT)
@@ -1431,7 +1438,10 @@ const fetchSchoolBrowserHubRows = cache(async function fetchSchoolBrowserHubRows
       .is("sub_institutional", null)
       .order("year_start", { ascending: false });
     throwIfPostgrestError(error, "Failed to fetch school browser rows");
-    const rows = ((data as SchoolBrowserHubRow[] | null) ?? []).map((row) => ({
+    // #712: a row read from a file the document no longer holds is dropped
+    // here, before any caller picks its newest year.
+    const current = await withoutMismatched(supabase as unknown as UntypedSupabase, (data as SchoolBrowserHubRow[] | null) ?? []);
+    const rows = current.map((row) => ({
       ...row,
       sub_institutional: null,
     }));
@@ -1703,7 +1713,7 @@ export const fetchAdmissionStrategyByDocumentId = cache(
   ): Promise<BrowserAdmissionStrategyRow | null> {
     return cachedSchoolScopedQuery(
       schoolId,
-      ["fetchAdmissionStrategyByDocumentId", documentId],
+      ["fetchAdmissionStrategyByDocumentId", "source-match", documentId],
       async () => {
         const { data, error } = await (supabase as unknown as UntypedSupabase)
           .from("school_browser_rows")
@@ -1712,7 +1722,8 @@ export const fetchAdmissionStrategyByDocumentId = cache(
           .maybeSingle();
 
         throwIfPostgrestError(error, "fetchAdmissionStrategyByDocumentId");
-        return data ? mapAdmissionStrategyRow(data) : null;
+        if (!data || (await mismatchedDocumentIds(supabase as unknown as UntypedSupabase, [documentId])).size > 0) return null;
+        return mapAdmissionStrategyRow(data);
       },
     );
   },
@@ -1722,10 +1733,10 @@ export const fetchAvgGpaBySchoolId = cache(
   async function fetchAvgGpaBySchoolId(
     schoolId: string,
   ): Promise<Pick<SchoolAcademicProfile, "avgHsGpa" | "hsGpaSubmitRate">> {
-    return cachedSchoolScopedQuery(schoolId, ["fetchAvgGpaBySchoolId", schoolId], async () => {
+    return cachedSchoolScopedQuery(schoolId, ["fetchAvgGpaBySchoolId", "source-match", schoolId], async () => {
       const { data, error } = await (supabase as unknown as UntypedSupabase)
         .from("cds_fields")
-        .select("field_id, value_num, value_text, year_start")
+        .select("document_id, field_id, value_num, value_text, year_start")
         .eq("school_id", schoolId)
         .gte("year_start", 2024)
         .is("sub_institutional", null)
@@ -1733,18 +1744,20 @@ export const fetchAvgGpaBySchoolId = cache(
         .order("year_start", { ascending: false });
 
       throwIfPostgrestError(error, "fetchAvgGpaBySchoolId");
-      if (!data || data.length === 0) {
+      type GpaRow = { document_id?: unknown; field_id: string; value_num: unknown; value_text: unknown; year_start: unknown };
+      const current = await withoutMismatched(supabase as unknown as UntypedSupabase, (data ?? []) as GpaRow[]);
+      if (current.length === 0) {
         return { avgHsGpa: null, hsGpaSubmitRate: null };
       }
 
       const latestYear = Math.max(
-        ...data
+        ...current
           .map((row: { year_start: unknown }) => numberOrNull(row.year_start))
           .filter((year: number | null): year is number => year != null),
       );
       const rows = Number.isFinite(latestYear)
-        ? data.filter((row: { year_start: unknown }) => numberOrNull(row.year_start) === latestYear)
-        : data;
+        ? current.filter((row: { year_start: unknown }) => numberOrNull(row.year_start) === latestYear)
+        : current;
 
       const avg = rows.find((row: { field_id: string }) => row.field_id === "C.1201");
       const submit = rows.find((row: { field_id: string }) => row.field_id === "C.1202");
@@ -1760,7 +1773,7 @@ export const fetchMeritProfileBySchoolId = cache(
   async function fetchMeritProfileBySchoolId(
     schoolId: string,
   ): Promise<MeritProfileRow | null> {
-    return cachedSchoolScopedQuery(schoolId, ["fetchMeritProfileBySchoolId", schoolId], async () => {
+    return cachedSchoolScopedQuery(schoolId, ["fetchMeritProfileBySchoolId", "source-match", schoolId], async () => {
       const { data, error } = await (supabase as unknown as UntypedSupabase)
         .from("school_merit_profile")
         .select(
@@ -1771,7 +1784,7 @@ export const fetchMeritProfileBySchoolId = cache(
         .maybeSingle();
 
       throwIfPostgrestError(error, "fetchMeritProfileBySchoolId");
-      if (!data) return null;
+      if (!data || (await mismatchedDocumentIds(supabase as unknown as UntypedSupabase, [String(data.document_id)])).size > 0) return null;
 
       return {
         documentId: String(data.document_id),
@@ -1904,31 +1917,45 @@ export const fetchDocumentsBySchoolAndYear = cache(async function fetchDocuments
   });
 });
 
+const OLDER_CANONICAL_PAGE = 100;
+
 /**
- * #712: whether the canonical was made from the file the document holds now.
- * Narrow reads: the document's hash, and only for an artifact that records
- * none, the one source archived at or before it.
+ * #712: the newest canonical that read the document's current file. The newest
+ * one is judged first; only when it read another file are the older ones
+ * looked through (a school can revert to an earlier file). Null when none did.
  */
-async function canonicalMatchesDocument(documentId: string, canonical: ArtifactRow): Promise<boolean> {
+async function currentCanonical(documentId: string, newest: ArtifactRow): Promise<ArtifactRow | null> {
   const doc = await supabase
     .from("cds_documents")
     .select("source_sha256")
     .eq("id", documentId)
     .maybeSingle();
   throwIfPostgrestError(doc.error, "Failed to fetch document source hash");
-  return extractionMatchesSource(canonical, doc.data?.source_sha256, async (createdAt) => {
-    const source = await supabase
+  const matches = (canonical: SourcedArtifact) =>
+    extractionMatchesSource(canonical, doc.data?.source_sha256, (at) =>
+      sourcesAtOrBefore(supabase as unknown as UntypedSupabase, documentId, at),
+    );
+  if (await matches(newest)) return newest;
+
+  for (let from = 0; ; from += OLDER_CANONICAL_PAGE) {
+    const older = await (supabase as unknown as UntypedSupabase)
       .from("cds_artifacts")
-      .select("sha256")
+      .select(CANONICAL_MATCH_SELECT)
       .eq("document_id", documentId)
-      .eq("kind", "source")
-      .lte("created_at", createdAt)
+      .eq("kind", "canonical")
       .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    throwIfPostgrestError(source.error, "Failed to fetch source artifact");
-    return source.data?.sha256 ?? null;
-  });
+      .order("id", { ascending: false })
+      .range(from, from + OLDER_CANONICAL_PAGE - 1);
+    throwIfPostgrestError(older.error, "Failed to fetch older canonical artifacts");
+    const rows = (older.data ?? []) as (Record<string, unknown> & { id: string })[];
+    for (const row of rows) {
+      if (row.id === newest.id || !(await matches(fromMatchRow(row)))) continue;
+      const full = await supabase.from("cds_artifacts").select("*").eq("id", row.id).maybeSingle();
+      throwIfPostgrestError(full.error, "Failed to fetch canonical artifact");
+      return full.data ?? null;
+    }
+    if (rows.length < OLDER_CANONICAL_PAGE) return null;
+  }
 }
 
 const OVERLAY_PAGE_SIZE = 25;
@@ -1995,6 +2022,7 @@ export const fetchExtract = cache(async function fetchExtract(
         .eq("document_id", documentId)
         .eq("kind", "canonical")
         .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(1)
         .maybeSingle(),
       supabase
@@ -2010,11 +2038,13 @@ export const fetchExtract = cache(async function fetchExtract(
     throwIfPostgrestError(canonicalRes.error, "Failed to fetch canonical artifact");
     throwIfPostgrestError(fallbackRes.error, "Failed to fetch fallback artifact");
 
-    if (canonicalRes.data && !(await canonicalMatchesDocument(documentId, canonicalRes.data))) {
-      return { canonical: null, fallback: null, mergedValues: {}, sourceMismatch: true };
+    let canonical = canonicalRes.data ?? null;
+    if (canonical) {
+      canonical = await currentCanonical(documentId, canonical);
+      if (!canonical) return { canonical: null, fallback: null, mergedValues: {}, sourceMismatch: true };
     }
 
-    const compatibleFallback = fallbackMatchesCanonical(canonicalRes.data ?? null, fallbackRes.data ?? null)
+    const compatibleFallback = fallbackMatchesCanonical(canonical, fallbackRes.data ?? null)
       ? fallbackRes.data
       : null;
     const fallbackValues =
@@ -2025,9 +2055,9 @@ export const fetchExtract = cache(async function fetchExtract(
       // deterministic cleaner's values always win on collision (extract-merge.ts,
       // shared with the PRD 041 trend builder).
       return {
-        canonical: canonicalRes.data ?? null,
+        canonical,
         fallback: compatibleFallback,
-        mergedValues: mergeFallbackValues(canonicalRes.data ?? null, compatibleFallback),
+        mergedValues: mergeFallbackValues(canonical, compatibleFallback),
       };
     }
 
@@ -2035,15 +2065,15 @@ export const fetchExtract = cache(async function fetchExtract(
     // Eligibility is filtered in the query (producer, kind, schema version and the base's recorded source sha) and the
     // rows are paged newest first until a page holds an eligible one, so a run of newer held or stale overlays cannot
     // hide an older eligible overlay (a fixed `limit` before eligibility did).
-    const overlayCandidates = await fetchOverlayCandidates(documentId, canonicalRes.data ?? null);
+    const overlayCandidates = await fetchOverlayCandidates(documentId, canonical);
     const merged = mergeWithOverlay({
-      canonical: canonicalRes.data ?? null,
+      canonical,
       fallbackValues,
       overlayCandidates,
       classes: overlayClasses,
     });
     return {
-      canonical: canonicalRes.data ?? null,
+      canonical,
       fallback: compatibleFallback,
       mergedValues: merged.mergedValues,
       overlay: merged.overlay,

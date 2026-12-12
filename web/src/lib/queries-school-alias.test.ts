@@ -4,6 +4,11 @@ const supabaseMocks = vi.hoisted(() => ({
   from: vi.fn(),
 }));
 
+vi.mock("./source-mismatch", () => ({
+  sourcesAtOrBefore: async () => [],
+  mismatchedDocumentIds: async () => new Set<string>(),
+  withoutMismatched: async (_client: unknown, rows: unknown[]) => rows,
+}));
 vi.mock("./supabase", () => ({
   supabase: { from: supabaseMocks.from },
   STORAGE_BASE_URL: "https://example.test/storage/v1/object/public/sources",

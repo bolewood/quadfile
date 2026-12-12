@@ -16,7 +16,14 @@ import {
 } from "../../web/src/lib/trend-gates.ts";
 import { isHistoryCandidate, type BrowserCounts, type HistoryExtract } from "../../web/src/lib/acceptance-history.ts";
 import { mergeFallbackValues, type MergeableArtifact } from "../../web/src/lib/extract-merge.ts";
-import { extractionMatchesSource } from "../../web/src/lib/source-match.ts";
+import {
+  CANONICAL_MATCH_SELECT,
+  SOURCE_TIE_LIMIT,
+  extractionMatchesSource,
+  fromMatchRow,
+  type SourceRow,
+  type SourcedArtifact,
+} from "../../web/src/lib/source-match.ts";
 import { excludeHiddenQualityDocuments, isPublicParticipation } from "../../web/src/lib/public-documents.ts";
 import {
   liveAliasSlugsFor,
@@ -196,28 +203,52 @@ type BrowserRow = {
 
 const num = (v: unknown): number | null => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
-/** The newest canonical read another file than the document holds now (#712). */
+/** Every canonical read another file than the document holds now (#712). */
 export const OTHER_FILE = "other_file";
+
+const OLDER_CANONICAL_PAGE = 100;
+
+/**
+ * The newest canonical that read the document's current file (#712), as the
+ * site picks it (queries.ts currentCanonical).
+ */
+async function currentCanonical(rest: Rest, documentId: string): Promise<MergeableArtifact | typeof OTHER_FILE | null> {
+  const cols = "id,producer,producer_version,notes,created_at";
+  const order = "order=created_at.desc,id.desc";
+  const [newest] = await rest.get<(MergeableArtifact & { created_at: string })[]>(
+    `cds_artifacts?document_id=eq.${documentId}&kind=eq.canonical&${order}&limit=1&select=${cols}`,
+  );
+  if (!newest) return null;
+  const [doc] = await rest.get<{ source_sha256: string | null }[]>(
+    `cds_documents?id=eq.${documentId}&select=source_sha256`,
+  );
+  const matches = (canonical: SourcedArtifact) =>
+    extractionMatchesSource(canonical, doc?.source_sha256, (createdAt) =>
+      rest.get<SourceRow[]>(
+        `cds_artifacts?document_id=eq.${documentId}&kind=eq.source&created_at=lte.${encodeURIComponent(createdAt)}` +
+          `&${order}&limit=${SOURCE_TIE_LIMIT}&select=sha256,created_at`,
+      ),
+    );
+  if (await matches(newest)) return newest;
+  for (let offset = 0; ; offset += OLDER_CANONICAL_PAGE) {
+    const rows = await rest.get<(Record<string, unknown> & { id: string })[]>(
+      `cds_artifacts?document_id=eq.${documentId}&kind=eq.canonical&${order}&limit=${OLDER_CANONICAL_PAGE}` +
+        `&offset=${offset}&select=${CANONICAL_MATCH_SELECT}`,
+    );
+    for (const row of rows) {
+      if (row.id === (newest as { id?: string }).id || !(await matches(fromMatchRow(row)))) continue;
+      const [full] = await rest.get<MergeableArtifact[]>(`cds_artifacts?id=eq.${row.id}&select=${cols}`);
+      return full ?? null;
+    }
+    if (rows.length < OLDER_CANONICAL_PAGE) return OTHER_FILE;
+  }
+}
 
 /** The extract fetchHistoryExtract (acceptance-history-data.ts) builds: merged values, notes.schema_version, producer, markdown. */
 export async function readExtract(rest: Rest, documentId: string): Promise<HistoryExtract | typeof OTHER_FILE | null> {
   const cols = "id,producer,producer_version,notes,created_at";
-  const [canonical] = await rest.get<(MergeableArtifact & { created_at: string })[]>(
-    `cds_artifacts?document_id=eq.${documentId}&kind=eq.canonical&order=created_at.desc&limit=1&select=${cols}`,
-  );
-  if (!canonical) return null;
-  // #712: an extraction of another file is not used, as on the site.
-  const [doc] = await rest.get<{ source_sha256: string | null }[]>(
-    `cds_documents?id=eq.${documentId}&select=source_sha256`,
-  );
-  const matches = await extractionMatchesSource(canonical, doc?.source_sha256, async (createdAt) => {
-    const [source] = await rest.get<{ sha256: string | null }[]>(
-      `cds_artifacts?document_id=eq.${documentId}&kind=eq.source&created_at=lte.${encodeURIComponent(createdAt)}` +
-        "&order=created_at.desc&limit=1&select=sha256",
-    );
-    return source?.sha256 ?? null;
-  });
-  if (!matches) return OTHER_FILE;
+  const canonical = await currentCanonical(rest, documentId);
+  if (!canonical || canonical === OTHER_FILE) return canonical;
   const [fallback] = await rest.get<MergeableArtifact[]>(
     `cds_artifacts?document_id=eq.${documentId}&producer=eq.tier4_llm_fallback&order=created_at.desc&limit=1&select=${cols}`,
   );
