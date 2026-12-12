@@ -11,6 +11,8 @@ import type { RtLabel, RtMarker, RtModel } from "@/lib/rate-trend";
 // tab stops, and the table below the chart remains the full record.
 
 const noop = () => () => {};
+/** Left edge of a year's column, rounded so the style never carries float noise like -8.9e-16%. */
+const colLeft = (x: number, width: number) => `${Number((x - width / 2).toFixed(4))}%`;
 
 function labelClass(label: RtLabel, tone: string): string {
   const cls = ["rt-val", `rt-val--p${label.priority}`, `rt-val--${label.place}`, `rt-val--${tone}`];
@@ -63,7 +65,7 @@ export function RateTrendPlot({ model, ariaLabel }: { model: RtModel; ariaLabel:
               <span
                 key={`gap-${slot.yearStart}`}
                 className="rt-gap"
-                style={{ left: `${slot.x - colWidth / 2}%`, width: `${colWidth}%` }}
+                style={{ left: colLeft(slot.x, colWidth), width: `${Number(colWidth.toFixed(4))}%` }}
               />
             ) : null,
           )}
@@ -137,7 +139,7 @@ export function RateTrendPlot({ model, ariaLabel }: { model: RtModel; ariaLabel:
             <span
               key={`hit-${slot.yearStart}`}
               className="rt-hit"
-              style={{ left: `${slot.x - colWidth / 2}%`, width: `${colWidth}%` }}
+              style={{ left: colLeft(slot.x, colWidth), width: `${Number(colWidth.toFixed(4))}%` }}
               onMouseEnter={() => setHover(i)}
               onClick={() => choose(i)}
             />

@@ -242,14 +242,14 @@ export function buildRateTrend({
   domain: TrendDomain;
 }): RtModel {
   const n = slotInput.length;
-  const xAt = (i: number) => ((i + 0.5) / n) * 100;
+  const xAt = (i: number) => Number((((i + 0.5) / n) * 100).toFixed(4));
   const index = new Map(slotInput.map((s, i) => [s.yearStart, i]));
   const values = seriesInput.flatMap((s) => s.points.map((p) => p.value));
   const tickValues =
     domain === "zero" ? zeroTicks(Math.max(...values, 0)) : fitTicks(Math.min(...values), Math.max(...values));
   const d0 = tickValues[0];
   const d1 = tickValues[tickValues.length - 1];
-  const yAt = (v: number) => (d1 === d0 ? 50 : (1 - (v - d0) / (d1 - d0)) * 100);
+  const yAt = (v: number) => (d1 === d0 ? 50 : Number(((1 - (v - d0) / (d1 - d0)) * 100).toFixed(4)));
   const step = tickValues.length >= 2 ? tickValues[1] - tickValues[0] : 1;
   const ticks = tickValues.map((t) => ({ y: yAt(t), text: formatTick(t, step, format) }));
   const dense = n > DENSE_YEARS;
