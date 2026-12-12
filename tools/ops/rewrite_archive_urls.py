@@ -8,6 +8,8 @@ rename still carry the old domain. The old URLs redirect, so this is tidying.
 Stored in: school_browser_rows.archive_url, cds_fields.archive_url and
 cds_field_change_events.from_archive_url / to_archive_url.
 
+cds_fields goes before the change events, which copy their URL from it.
+
 Dry run by default: it only reads. `--apply` writes. One request at a time with
 a pause after each, because the database is small; cds_fields (about 500,000
 rows) is only ever read by document_id, never scanned.
@@ -133,7 +135,7 @@ def run(rest: Rest, apply: bool) -> dict[str, int]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--apply", action="store_true", help="write; without it nothing changes")
-    parser.add_argument("--pause", type=float, default=1.0, help="seconds after each request")
+    parser.add_argument("--pause", type=float, default=3.0, help="seconds after each request")
     args = parser.parse_args(argv)
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
     if not key:

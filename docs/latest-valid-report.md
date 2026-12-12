@@ -89,7 +89,10 @@ working between a merge and the migration being applied.
 
 One deliberate difference: the page's newest **listed** year (and the old-report
 note, which reads it) can be a `low_coverage` file that is not the latest
-**valid** report.
+**valid** report. On 2026-12-12 that was 21 schools (11 of them with no valid
+dated report at all), and the old-report note would read differently on four
+pages (arcadia-university, bradley-university,
+colorado-state-university-fort-collins, reed-college).
 
 ## Keeping the copies together
 

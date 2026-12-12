@@ -84,7 +84,7 @@ jobs:
           python_re='^(tools/|ops/|schemas/|data/|tests/|\.github/workflows/|\.python-version$|docs/prd/036-|supabase/migrations/|supabase/functions/_shared/retired_aliases\.ts$|web/src/data/|web/public/data/|web/public/discovery/evidence-v1\.json$|web/src/lib/discovery/__fixtures__/|web/src/lib/__fixtures__/discovery-parity\.json$|web/src/lib/(site|queries|pipeline-lamps|public-documents)\.ts$)'
           tier2_re='^(tools/tier2_extractor/|tools/extraction_worker/b1_derive_totals\.py$|tools/browser_backend/overlay_serving\.py$|tools/browser_backend/__init__\.py$|schemas/|tools/ci-requirements\.txt$|\.github/workflows/ci\.yml$)'
           migrations_re='^(supabase/migrations/|\.github/workflows/ci\.yml$)'
-          deno_re='^(supabase/functions/|tools/data_quality/reprobe_resolver_cohort(\.test)?\.ts$|\.github/workflows/ci\.yml$)'
+          deno_re='^(supabase/functions/|tools/data_quality/reprobe_resolver_cohort(\.test)?\.ts$|tools/finder/school_overrides\.yaml$|\.github/workflows/ci\.yml$)'
           mcp_re='^(packages/|tools/snapshots/|server\.json$|\.github/workflows/ci\.yml$)'
           web_re='^(web/|tools/insights/|tools/trends/|docs/copy/|docs/recipes/|DATA_LICENSE\.md$|packages/cli/bin/collegedata\.js$|tools/snapshots/build_public_snapshots\.mjs$|tools/extraction-validator/scoreboard\.py$|tools/browser_backend/fixtures/overlay_parity\.json$|schemas/|data/discovery/|data/scholarships/LICENSE$|data/search-acronym-fixture\.json$|tests/fixtures/freshness_floor_cases\.json$|tests/fixtures/latest_report_cases\.json$|supabase/migrations/|supabase/pending/|supabase/functions/archive-enqueue/|\.github/workflows/ci\.yml$)'
           web_build_re='^(web/|\.github/workflows/ci\.yml$)'

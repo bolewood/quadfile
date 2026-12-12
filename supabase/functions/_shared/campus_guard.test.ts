@@ -65,3 +65,31 @@ Deno.test("campus guard: a page with only another campus's files resolves nothin
   const directRo = await withPages("", () => resolveCdsForSchool(RO, "x", rule));
   assertEquals(directRo.kind, "no_cds_found");
 });
+
+// Production passes no rule (archive.ts, discover): the school's checked-in
+// entry has to be found through the real loader.
+Deno.test("campus guard: with no rule passed, the school_overrides.yaml entry applies", async () => {
+  const read = (name: string) => Deno.readTextFile(new URL(`../../../tools/finder/${name}`, import.meta.url));
+  const files: Record<string, [string, string]> = {
+    "school_overrides.yaml": [await read("school_overrides.yaml"), "text/yaml"],
+    "schools.yaml": [await read("schools.yaml"), "text/yaml"],
+    "common-data-set": [link(RO) + link(TC), "text/html"],
+  };
+  const real = globalThis.fetch;
+  globalThis.fetch = (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const file = url === PAGE || url.endsWith(".yaml") ? files[url.split("/").pop()!] : undefined;
+    const response = file
+      ? new Response(file[0], { headers: { "content-type": file[1] } })
+      : new Response("", { status: 404 });
+    Object.defineProperty(response, "url", { value: url });
+    return Promise.resolve(response);
+  };
+  try {
+    const result = await resolveCdsForSchool(PAGE, "university-of-minnesota-twin-cities");
+    assert(result.kind === "resolved");
+    assertEquals(result.docs.map((d) => d.url), [TC]);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

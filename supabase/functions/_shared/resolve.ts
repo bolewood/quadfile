@@ -9,6 +9,9 @@
 
 import { DOMParser, type Element as DomElement } from "jsr:@b-fuze/deno-dom";
 import { normalizeYear } from "./year.ts";
+// A cycle (schools.ts imports USER_AGENT from here), safe because neither module
+// reads the other's exports until a function runs.
+import { resolveSchoolCampusRule } from "./schools.ts";
 
 // Mozilla-compatible UA. A plain "<name>/0.1" UA was getting
 // 403'd by Bepress-hosted Digital Commons sites (Fairfield, others) and
@@ -2257,8 +2260,6 @@ export async function resolveCdsForSchool(
 ): Promise<ResolveResult> {
   let campus = campusRule ?? null;
   if (campusRule === undefined && schoolId) {
-    // Imported on use: schools.ts imports this module.
-    const { resolveSchoolCampusRule } = await import("./schools.ts");
     campus = await resolveSchoolCampusRule(schoolId);
   }
   const result = await resolveHint(hint, schoolId, campus);
