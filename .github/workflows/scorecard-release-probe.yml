@@ -27,7 +27,9 @@ permissions:
 jobs:
   probe:
     name: Probe College Scorecard upstream releases
-    runs-on: ubuntu-latest
+    # Pinned to ubuntu-24.04 for Playwright 1.60.0 browser fallback compatibility
+    # (same pin and cache key as scholarships-monitor.yml).
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       INPUT_AS_OF: ${{ github.event_name == 'workflow_dispatch' && inputs.as_of || '' }}
@@ -42,10 +44,22 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: tools/ci-requirements.txt
+          cache-dependency-path: |
+            tools/ci-requirements.txt
+            tools/scholarships/monitor-requirements.txt
 
       - name: Install probe dependencies
-        run: python -m pip install -r tools/ci-requirements.txt
+        run: python -m pip install -r tools/ci-requirements.txt -r tools/scholarships/monitor-requirements.txt
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('tools/scholarships/monitor-requirements.txt') }}
+
+      - name: Install Chromium for browser fallback
+        continue-on-error: true
+        run: python -m playwright install --with-deps chromium
 
       - id: run_probe
         name: Run College Scorecard release probe
@@ -61,6 +75,7 @@ jobs:
           fi
           mkdir -p scorecard-release-probe
           args=(
+            --browser-fallback
             --out-json scorecard-release-probe/summary.json
             --out-heartbeat scorecard-release-probe/heartbeat.json
             --run-url "${PIPELINE_RUN_URL}"

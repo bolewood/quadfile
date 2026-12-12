@@ -396,6 +396,37 @@ class ScorecardReleaseProbeTests(unittest.TestCase):
             {"vintage": "2024-25", "release_id": "2026-11-02", "rows": 6273},
         )
 
+    def test_build_html_fetcher_uses_polite_fetcher(self) -> None:
+        from unittest.mock import patch
+        from tools.common.polite_fetch import OK, FetchResult
+
+        with patch(
+            "tools.common.polite_fetch.PoliteFetcher.fetch",
+            return_value=FetchResult(status=OK, url=probe.SCORECARD_DATA_PAGE, http_status=200, body=b"<html>ok</html>"),
+        ):
+            fetcher, close = probe.build_html_fetcher(browser_fallback=False, timeout=5)
+            try:
+                self.assertEqual(fetcher(probe.SCORECARD_DATA_PAGE), "<html>ok</html>")
+            finally:
+                close()
+
+        with patch(
+            "tools.common.polite_fetch.PoliteFetcher.fetch",
+            return_value=FetchResult(
+                status="http_error",
+                url=probe.SCORECARD_DATA_PAGE,
+                http_status=403,
+                reason="Forbidden",
+                transport="browser",
+            ),
+        ):
+            fetcher, close = probe.build_html_fetcher(browser_fallback=False, timeout=5)
+            try:
+                with self.assertRaisesRegex(probe.ProbeFetchError, "HTTP 403 via browser"):
+                    fetcher(probe.SCORECARD_DATA_PAGE)
+            finally:
+                close()
+
 
 if __name__ == "__main__":
     unittest.main()

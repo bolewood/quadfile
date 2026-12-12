@@ -290,18 +290,57 @@ def parse_data_page(
     )
 
 
+def build_html_fetcher(
+    *,
+    browser_fallback: bool = False,
+    timeout: int = 30,
+) -> tuple[Callable[[str], str], Callable[[], None]]:
+    """Build a polite HTML fetcher reusing tools.common.polite_fetch.
+
+    When ``browser_fallback`` is true, plain-client 403/404/406 responses that
+    are not a login or CAPTCHA challenge are retried once through headless
+    Chromium (``BrowserTransport``), matching ``scholarships-monitor.yml``.
+    """
+    from tools.common.polite_fetch import OK, PoliteFetcher
+
+    browser = None
+    if browser_fallback:
+        from tools.common.browser_transport import BrowserTransport
+
+        browser = BrowserTransport(navigation_timeout=float(timeout))
+
+    polite = PoliteFetcher(
+        "pipeline",
+        timeout=float(timeout),
+        browser_fallback=browser,
+    )
+
+    def _fetch(url: str) -> str:
+        result = polite.fetch(url)
+        if result.status == OK and result.body is not None:
+            return result.body.decode("utf-8", errors="replace")
+        detail = result.reason or result.status
+        if result.http_status:
+            detail = (
+                f"HTTP {result.http_status} via {result.transport} ({result.status}: {result.reason})"
+                if result.reason
+                else f"HTTP {result.http_status} via {result.transport} ({result.status})"
+            )
+        raise ProbeFetchError(f"failed fetching {url}: {detail}")
+
+    def _close() -> None:
+        if browser is not None:
+            browser.close()
+
+    return _fetch, _close
+
+
 def fetch_html(url: str, *, timeout: int = 30) -> str:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    fetcher, close = build_html_fetcher(browser_fallback=False, timeout=timeout)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            status = getattr(response, "status", 200)
-            if status != 200:
-                raise ProbeFetchError(f"HTTP {status} fetching {url}")
-            return response.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as exc:
-        raise ProbeFetchError(f"HTTP {exc.code} fetching {url}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ProbeFetchError(f"network error fetching {url}: {exc}") from exc
+        return fetcher(url)
+    finally:
+        close()
 
 
 def fetch_remote_release(
@@ -845,6 +884,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--repo", default=os.environ.get("REPO") or os.environ.get("GITHUB_REPOSITORY") or "")
     parser.add_argument("--run-url", default=os.environ.get("PIPELINE_RUN_URL") or "")
     parser.add_argument("--dry-run", action="store_true", help="Do not mutate GitHub issues or post to Discord.")
+    parser.add_argument(
+        "--browser-fallback",
+        action="store_true",
+        help="Retry plain-client 403/404/406 responses once through headless Chromium (never bypasses CAPTCHA/login).",
+    )
     parser.add_argument("--env", type=Path, default=REPO_ROOT / ".env", help="Optional .env file for local runs.")
     return parser
 
@@ -897,7 +941,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             loaded_release = fetch_loaded_release()
 
-        remote_release = fetch_remote_release()
+        html_fetcher, close_fetcher = build_html_fetcher(browser_fallback=args.browser_fallback)
+        try:
+            remote_release = fetch_remote_release(fetcher=html_fetcher)
+        finally:
+            close_fetcher()
         summary = summarize_probe(loaded_release, remote_release, as_of=as_of)
     except (ProbeError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
