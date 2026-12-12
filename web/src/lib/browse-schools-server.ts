@@ -11,9 +11,8 @@ import {
   type ScorecardFallbackRow,
   type UnifiedFactRow,
 } from "./browse-schools";
-import { isCanonicalCdsYear } from "./format";
 import { latestValidReport } from "./latest-report";
-import { excludeHiddenQualityDocuments } from "./public-documents";
+import { fetchSchoolDocuments } from "./queries";
 import { supabase } from "./supabase";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -91,20 +90,16 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
 
   const missingFromBrowser = ordered.filter((slug) => !rowBySchool.has(slug));
   if (missingFromBrowser.length > 0) {
-    const [dirRes, manifestRes, factsRes] = await Promise.all([
+    // The school page's own documents: public participation only, alias slugs
+    // merged, hidden flags dropped. Whole-institution filings, as before.
+    const [dirRes, docsBySchool, factsRes] = await Promise.all([
       db
         .from("institution_directory")
         .select("ipeds_id, school_id, school_name, undergraduate_enrollment")
         .in("school_id", missingFromBrowser),
-      db
-        .from("cds_manifest")
-        .select(
-          "document_id, school_id, school_name, ipeds_id, canonical_year, source_format, source_storage_path, data_quality_flag, removed_at",
-        )
-        .in("school_id", missingFromBrowser)
-        .is("sub_institutional", null)
-        .is("removed_at", null)
-        .order("canonical_year", { ascending: false }),
+      Promise.all(
+        missingFromBrowser.map(async (slug) => ({ slug, docs: await fetchSchoolDocuments(slug) })),
+      ),
       db
         .from("school_facts_unified")
         .select("school_id, ipeds_id, school_name, field_key, value_numeric, data_year")
@@ -118,15 +113,10 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
     }
 
     const docBySchool = new Map<string, ManifestFallbackRow>();
-    // The school's latest valid report (#709); with none, the newest dated
-    // document the site still lists.
-    const listed = excludeHiddenQualityDocuments((manifestRes.data ?? []) as ManifestFallbackRow[]).filter(
-      (row) => isCanonicalCdsYear(row.canonical_year),
-    );
-    for (const slug of missingFromBrowser) {
-      const own = listed.filter((row) => row.school_id === slug);
-      const latest = latestValidReport(own.map((row) => ({ ...row, sub_institutional: null }))) ?? own[0];
-      if (latest) docBySchool.set(slug, latest);
+    for (const { slug, docs } of docsBySchool) {
+      const latest = latestValidReport(docs.filter((doc) => doc.sub_institutional == null));
+      // An alias row keeps its own slug; the fallback row is this school's.
+      if (latest) docBySchool.set(slug, { ...latest, school_id: slug } as ManifestFallbackRow);
     }
 
     const factsBySchool = new Map<string, UnifiedFactRow[]>();

@@ -22,7 +22,7 @@ import {
 } from "./data-quality-reports";
 import { SNAPSHOT_DIR, loadLatestSnapshot, loadReportsFor } from "./data-quality-snapshots";
 import { snapshotDay, validateSnapshot, type QualitySnapshot } from "./data-quality";
-import { PUBLIC_HIDDEN_QUALITY_FLAGS, isPubliclyListedDocument } from "./public-documents";
+import { PUBLIC_LISTED_QUALITY_FLAGS, isPubliclyListedDocument } from "./public-documents";
 
 // The latest committed snapshot and its reports file: a new snapshot brings its own, so nothing below names a date.
 const DAY = () => snapshotDay(loadLatestSnapshot());
@@ -93,12 +93,13 @@ describe("the reports behind every count (the latest committed snapshot)", () =>
     }
   });
 
-  it("hides the same quality flags as the Python producer (so a row is unlinked exactly when the page query would find nothing)", () => {
+  it("lists the same quality flags as the Python producer (so a row is unlinked exactly when the page query would find nothing)", () => {
     const py = fs.readFileSync(path.join(process.cwd(), "..", "tools", "extraction-validator", "scoreboard.py"), "utf8");
-    const listed = /PUBLIC_HIDDEN_QUALITY_FLAGS = \(([^)]*)\)/.exec(py)![1];
-    expect([...listed.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual([...PUBLIC_HIDDEN_QUALITY_FLAGS]);
-    for (const flag of [...PUBLIC_HIDDEN_QUALITY_FLAGS, "low_coverage", "wrong_file", null]) {
-      expect(isPubliclyListedDocument({ data_quality_flag: flag })).toBe(!(PUBLIC_HIDDEN_QUALITY_FLAGS as readonly string[]).includes(flag ?? ""));
+    const listed = /PUBLIC_LISTED_QUALITY_FLAGS = \(([^)]*)\)/.exec(py)![1];
+    expect([...listed.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual([...PUBLIC_LISTED_QUALITY_FLAGS]);
+    for (const flag of ["low_coverage", null]) expect(isPubliclyListedDocument({ data_quality_flag: flag })).toBe(true);
+    for (const flag of ["blank_template", "wrong_file", "flag_added_later"]) {
+      expect(isPubliclyListedDocument({ data_quality_flag: flag })).toBe(false);
     }
   });
 

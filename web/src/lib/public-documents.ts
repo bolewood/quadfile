@@ -1,10 +1,9 @@
 /** Quality flags omitted from public school, year, and manifest listings.
 
-blank_template and wrong_file rows stay in cds_documents / PostgREST for
-transparency. low_coverage rows stay listed and count as reports: these two
-flags are also the only ones latest-report.ts excludes.
-To hide a row from the public API as well, set removed_at from main
-after merge (not from a feature branch):
+Only no flag or low_coverage is listed (PUBLIC_LISTED_QUALITY_FLAGS), the same
+rule latest-report.ts applies. Hidden rows stay in cds_documents / PostgREST
+for transparency. To hide a row from the public API as well, set removed_at
+from main after merge (not from a feature branch):
 
   update cds_documents
      set removed_at = now()
@@ -14,7 +13,7 @@ after merge (not from a feature branch):
 // Documents with these participation_status values are excluded from every
 // public-facing manifest query. 'withdrawn' = takedown per ADR 0008.
 // 'verified_absent' = school is publicly known not to publish CDS.
-// blank_template and wrong_file rows are hidden separately via excludeHiddenQualityDocuments
+// Flagged rows are hidden separately via excludeHiddenQualityDocuments
 // (school, year, and manifest listings). To hide a row from PostgREST as
 // well, set removed_at from main after merge — see the note above.
 // Consumers who need the full manifest (audit, transparency log reconciliation)
@@ -29,15 +28,15 @@ export function isPublicParticipation(doc: {
   return !PUBLIC_EXCLUDED_STATUSES.includes(doc.participation_status ?? "") && doc.removed_at == null;
 }
 
-export const PUBLIC_HIDDEN_QUALITY_FLAGS = ["blank_template", "wrong_file"] as const;
-
-export type PublicQualityFlag = (typeof PUBLIC_HIDDEN_QUALITY_FLAGS)[number];
+// The flags a listed document may carry. Any other flag hides it, so a flag
+// added later stays hidden until it is named here.
+export const PUBLIC_LISTED_QUALITY_FLAGS = ["low_coverage"] as const;
 
 export function isPubliclyListedDocument(doc: {
   data_quality_flag?: string | null;
 }): boolean {
   const flag = doc.data_quality_flag ?? "";
-  return !(PUBLIC_HIDDEN_QUALITY_FLAGS as readonly string[]).includes(flag);
+  return !flag || (PUBLIC_LISTED_QUALITY_FLAGS as readonly string[]).includes(flag);
 }
 
 export function excludeHiddenQualityDocuments<

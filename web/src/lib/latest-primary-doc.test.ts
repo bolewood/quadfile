@@ -20,8 +20,8 @@ describe("latestPrimaryDoc (which document a public fact points at)", () => {
     expect(latestPrimaryDoc(docs)).toMatchObject({ document_id: "thin" });
   });
 
-  it("still points somewhere when no report is valid", () => {
-    expect(latestPrimaryDoc([doc("blank", "2025-26", { data_quality_flag: "blank_template" })])).toMatchObject({ document_id: "blank" });
+  it("points nowhere rather than at a hidden document", () => {
+    expect(latestPrimaryDoc([doc("blank", "2025-26", { data_quality_flag: "blank_template" })])).toBeNull();
   });
 
   it("prefers the whole institution's filings", () => {

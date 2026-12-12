@@ -6,6 +6,8 @@ import io
 import logging
 import sys
 import unittest
+import unittest.mock
+from collections import Counter
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
@@ -31,8 +33,14 @@ def workbook(sheets: dict[str, list[int]]) -> bytes:
     return out.getvalue()
 
 
-def text(numbers: int, *, words: int = 3000, pages: int = 10) -> dict:
-    return {"numbers": {str(1000 + i) for i in range(numbers)}, "pages": pages, "words": words}
+FORM = {"items": Counter(f"w{i}" for i in range(3000)), "numbers": set(), "pages": 10, "words": 3000}
+
+
+def text(added: int = 0, *, words: int = 3000, pages: int = 10) -> dict:
+    """A measured PDF: the form's words, plus `added` numbers it does not have."""
+    extra = [str(1000 + i) for i in range(added)]
+    items = Counter(f"w{i}" for i in range(words)) + Counter(extra)
+    return {"items": items, "numbers": set(extra), "pages": pages, "words": words}
 
 
 class BlankFormsAreConsistent(unittest.TestCase):
@@ -79,11 +87,21 @@ class FilledFilesContradictTheFlag(unittest.TestCase):
         writer.write(out)
         result = check.judge_bytes(out.getvalue())
         self.assertEqual(result["verdict"], "contradicts")
-        self.assertGreaterEqual(result["numbers"], check.FILLED_NUMBERS)
+        self.assertGreaterEqual(result["numbers"], 40)
 
-    def test_the_threshold(self):
-        self.assertEqual(check.judge(text(check.FILLED_NUMBERS - 1), ())["verdict"], "consistent")
-        self.assertEqual(check.judge(text(check.FILLED_NUMBERS), ())["verdict"], "contradicts")
+    def test_one_thing_the_form_lacks_is_enough(self):
+        self.assertEqual(check.judge(text(0), [FORM])["verdict"], "consistent")
+        self.assertEqual(check.judge(text(1), [FORM])["verdict"], "contradicts")
+
+    def test_words_and_small_numbers_are_answers(self):
+        path = check.TEMPLATES_DIR / "cds_2025-26_template.xlsx"
+        for answer in ("Jane Doe", 7, "45%", "X"):
+            with self.subTest(answer=answer):
+                book = load_workbook(path)
+                book["CDS-C"].cell(row=400, column=2, value=answer)
+                out = io.BytesIO()
+                book.save(out)
+                self.assertEqual(check.judge_bytes(out.getvalue())["verdict"], "contradicts")
 
     def test_years_and_short_numbers_are_not_answers(self):
         self.assertEqual(check.numbers_in_text("Fall 2025, C1, 12 of 1,234 students, 98%"), {"1234"})
@@ -91,15 +109,15 @@ class FilledFilesContradictTheFlag(unittest.TestCase):
 
 class UncheckableFilesAreReported(unittest.TestCase):
     def test_a_long_pdf_with_a_broken_text_layer(self):
-        self.assertEqual(check.judge(text(0, words=2899, pages=37), ())["verdict"], "unreadable")
-        # A short cover sheet and a full blank form are both readable enough.
-        self.assertEqual(check.judge(text(0, words=160, pages=2), ())["verdict"], "consistent")
-        self.assertEqual(check.judge(text(0, words=14000, pages=50), ())["verdict"], "consistent")
+        garbled = {**text(), "items": Counter({"/0/1": 2899}), "pages": 37, "words": 2899}
+        self.assertEqual(check.judge(garbled, [FORM])["verdict"], "unreadable")
+        # A full blank form is readable enough.
+        self.assertEqual(check.judge(text(), [FORM])["verdict"], "consistent")
 
     def test_a_short_scan_has_no_text_to_count(self):
-        self.assertEqual(check.judge(text(0, words=0, pages=1), ())["verdict"], "unreadable")
-        self.assertEqual(check.judge(text(0, words=79, pages=2), ())["verdict"], "unreadable")
-        self.assertEqual(check.judge(text(0, words=80, pages=2), ())["verdict"], "consistent")
+        self.assertEqual(check.judge(text(words=0, pages=1), [FORM])["verdict"], "unreadable")
+        self.assertEqual(check.judge(text(words=79, pages=2), [FORM])["verdict"], "unreadable")
+        self.assertEqual(check.judge(text(words=80, pages=2), [FORM])["verdict"], "consistent")
 
     def test_reading_a_pdf_leaves_the_pypdf_log_level_alone(self):
         logger = logging.getLogger("pypdf")
@@ -114,6 +132,30 @@ class UncheckableFilesAreReported(unittest.TestCase):
 
 def flagged(n: int, path: str | None, year: str | None = "2025-26") -> dict:
     return {"document_id": f"d{n}", "school_id": f"s{n}", "canonical_year": year, "source_storage_path": path}
+
+
+class ZeroFieldReviewList(unittest.TestCase):
+    def test_low_coverage_documents_whose_newest_extraction_read_nothing(self):
+        documents = [{"id": i, "school_id": i, "cds_year": "2025-26", "data_quality_flag": flag}
+                     for i, flag in (("zero", "low_coverage"), ("reread", "low_coverage"), ("thin", "low_coverage"),
+                                     ("hidden", "wrong_file"))]
+        artifacts = [("zero", "2026-01-01", "0"), ("reread", "2026-01-01", "0"), ("reread", "2026-02-01", "400"),
+                     ("thin", "2026-01-01", "12")]
+        asked: list[list[str]] = []
+
+        def fetch(ids):
+            asked.append(ids)
+            return [{"document_id": d, "created_at": at, "fields": n} for d, at, n in artifacts if d in ids]
+
+        with unittest.mock.patch.object(audit, "ZERO_FIELD_CHUNK", 2):
+            found = audit.zero_field_documents(documents, fetch, sleep=lambda _s: None)
+        self.assertEqual([d["id"] for d in found], ["zero"])
+        self.assertEqual(asked, [["reread", "thin"], ["zero"]])
+        report = audit.build_report(
+            documents=[], browser_rows=[], federal_rows=[], rule_field_rows=[], name_rows=[],
+            parse_error_rows=[], accepted={}, zero_field_documents=found,
+        )
+        self.assertIn("zero 2025-26: listed, but no field was read", audit.render_markdown(report))
 
 
 class AuditWiringTests(unittest.TestCase):
@@ -133,12 +175,12 @@ class AuditWiringTests(unittest.TestCase):
         contradicts, unverified = audit.blank_flag_findings(rows, documents, [])
         self.assertEqual([(f["schools"][0], f["newest"]) for f in contradicts], [("s3", "undated")])
         self.assertEqual([(f["schools"][0], f["newest"]) for f in unverified], [("s1", "dated"), ("s2", "undated")])
-        self.assertIn("few numbers, but read it once (hides the newest year)", audit._describe(unverified[0]))
+        self.assertIn("reads as a blank form, but check it once (hides the newest year)", audit._describe(unverified[0]))
 
     def test_every_flagged_file_is_accounted_for(self):
         files = {
             "filled": workbook({"CDS-C": [5000 + i for i in range(50)]}),
-            "blank": workbook({"CDS-C": [1]}),
+            "blank": (check.TEMPLATES_DIR / "cds_2025-26_template.xlsx").read_bytes(),
             "old": b"\xd0\xcf\x11\xe0",
         }
 
@@ -166,7 +208,7 @@ class AuditWiringTests(unittest.TestCase):
         self.assertEqual(sorted(d for d, _ in by_check["blank_flag_unverified"]), ["d2", "d3", "d4", "d5"])
         markdown = audit.render_markdown(report)
         self.assertIn("6 flagged, 2 contradicts", markdown)
-        self.assertIn("s1 2025-26: 50 numbers no blank form has (hides the newest year) `d1`", markdown)
+        self.assertIn("s1 2025-26: not a blank form (50 numbers no blank form has) (hides the newest year) `d1`", markdown)
         # An operator can explain one and it stops being new.
         accepted = audit.build_report(
             documents=[], browser_rows=[], federal_rows=[], rule_field_rows=[], name_rows=[],

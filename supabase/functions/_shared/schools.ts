@@ -196,6 +196,7 @@ export interface FetchSchoolsYamlResult {
   // about overrides can ignore this field.
   overrides: Map<string, SchoolOverride>;
   skipped_invalid_overrides: number;
+  overrides_error?: string;
 }
 
 // Fetch school_overrides.yaml from GitHub raw. Best-effort: any failure
@@ -205,6 +206,9 @@ export interface FetchSchoolsYamlResult {
 async function fetchSchoolOverrides(): Promise<{
   overrides: Map<string, SchoolOverride>;
   skipped_invalid: number;
+  // Set when the file could not be read, which is not the same as having no
+  // overrides: the campus guard and pins refuse to run on it.
+  error?: string;
 }> {
   const empty = { overrides: new Map<string, SchoolOverride>(), skipped_invalid: 0 };
   let resp: Response;
@@ -220,7 +224,7 @@ async function fetchSchoolOverrides(): Promise<{
       event: "school_overrides_fetch_failed",
       error: (e as Error).message,
     }));
-    return empty;
+    return { ...empty, error: `fetch failed: ${(e as Error).message}` };
   }
   if (!resp.ok) {
     // 404 is a normal state if the file hasn't been added yet.
@@ -231,7 +235,7 @@ async function fetchSchoolOverrides(): Promise<{
       event: "school_overrides_fetch_failed",
       status: resp.status,
     }));
-    return empty;
+    return { ...empty, error: `HTTP ${resp.status}` };
   }
   let parsed: unknown;
   try {
@@ -243,7 +247,7 @@ async function fetchSchoolOverrides(): Promise<{
       event: "school_overrides_parse_failed",
       error: (e as Error).message,
     }));
-    return empty;
+    return { ...empty, error: `parse failed: ${(e as Error).message}` };
   }
   let rawOverrides: unknown[] = [];
   if (
@@ -316,7 +320,7 @@ export async function fetchSchoolsYaml(): Promise<FetchSchoolsYamlResult> {
   // awaited the schools fetch. Sequential is fine — overrides is
   // tiny (4 rows today, probably never more than 50) and the round
   // trip dominates parsing cost.
-  const { overrides, skipped_invalid: skipped_invalid_overrides } =
+  const { overrides, skipped_invalid: skipped_invalid_overrides, error: overrides_error } =
     await fetchSchoolOverrides();
 
   // Apply overrides on top of entries. Only browse_url is overlaid
@@ -338,6 +342,7 @@ export async function fetchSchoolsYaml(): Promise<FetchSchoolsYamlResult> {
     skipped_invalid,
     overrides,
     skipped_invalid_overrides,
+    overrides_error,
   };
 }
 
@@ -526,52 +531,42 @@ export function chooseDocumentIpedsId(
 // isolation guarantees.
 let _schoolsYamlCache: Promise<FetchSchoolsYamlResult> | null = null;
 
-// The pinned archive URLs for a school, from school_overrides.yaml. Empty when
-// there are none or the lookup fails: a pin is a correction on top of the
-// resolver, so losing it must not stop the school from being archived.
-export async function resolveSchoolPinnedUrls(
-  schoolId: string,
-): Promise<PinnedArchiveUrl[]> {
+// The school's override entry, or a throw when the files that hold it cannot be
+// read. A failed read is not cached, so the next call tries again.
+async function schoolOverride(schoolId: string): Promise<SchoolOverride | undefined> {
   try {
     if (_schoolsYamlCache === null) {
       _schoolsYamlCache = fetchSchoolsYaml();
     }
     const result = await _schoolsYamlCache;
-    return pinnedArchiveUrls(result.overrides.get(schoolId));
+    if (result.overrides_error) {
+      throw new Error(`school_overrides.yaml ${result.overrides_error}`);
+    }
+    return result.overrides.get(schoolId);
   } catch (e) {
     _schoolsYamlCache = null;
-    // Without this line a pinned school is archived unpinned and nothing says
-    // why its document moved.
     console.log(JSON.stringify({
       ts: new Date().toISOString(),
       fn: "schools.ts",
-      event: "school_pins_lookup_failed",
+      event: "school_rules_lookup_failed",
       school_id: schoolId,
       error: (e as Error).message,
     }));
-    return [];
+    throw new Error(`school rules unavailable: ${(e as Error).message}`);
   }
 }
 
-// The school's campus guard, or null. Like the pins, a failed lookup must not
-// stop the archive run, so it is logged and the school resolves unguarded.
+// The pinned archive URLs and the campus guard, from school_overrides.yaml.
+// Both throw when the lookup fails: without them a school may be archived from
+// another campus's file, so the run waits and retries.
+export async function resolveSchoolPinnedUrls(
+  schoolId: string,
+): Promise<PinnedArchiveUrl[]> {
+  return pinnedArchiveUrls(await schoolOverride(schoolId));
+}
+
 export async function resolveSchoolCampusRule(schoolId: string): Promise<CampusRule | null> {
-  try {
-    if (_schoolsYamlCache === null) {
-      _schoolsYamlCache = fetchSchoolsYaml();
-    }
-    return campusRule((await _schoolsYamlCache).overrides.get(schoolId));
-  } catch (e) {
-    _schoolsYamlCache = null;
-    console.log(JSON.stringify({
-      ts: new Date().toISOString(),
-      fn: "schools.ts",
-      event: "school_campus_rule_lookup_failed",
-      school_id: schoolId,
-      error: (e as Error).message,
-    }));
-    return null;
-  }
+  return campusRule(await schoolOverride(schoolId));
 }
 
 export async function resolveSchoolIpedsId(

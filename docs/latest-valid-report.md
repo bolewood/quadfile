@@ -7,7 +7,7 @@ decided it their own way.
 ## Definition
 
 The source of truth is SQL:
-[`20261212120000_latest_valid_report.sql`](../supabase/migrations/20261212120000_latest_valid_report.sql).
+[`20261215000000_latest_valid_report.sql`](../supabase/migrations/20261215000000_latest_valid_report.sql).
 
 - `public.cds_report_documents`: every public document, filed under the school
   that serves it.
@@ -17,8 +17,9 @@ A **valid report** is a document that:
 
 1. is public: `removed_at is null` and `participation_status` is not `withdrawn`
    or `verified_absent`;
-2. is not flagged `blank_template` (not a report) or `wrong_file` (not this
-   school or year), the two flags the site hides;
+2. has no quality flag, or `low_coverage`. Every other flag excludes it:
+   `blank_template` (not a report), `wrong_file` (not this school or year), and
+   any flag added later until it is named in all three copies;
 3. has a year of the form `YYYY-YY`. The year is
    `coalesce(detected_year, cds_year)`, the manifest's `canonical_year`, which is
    what the school page sorts by. A detected year therefore wins even when the
@@ -74,22 +75,33 @@ count): median 555, 5th percentile 179, 53 of them at 249 or fewer.
 
 ## A blank_template flag must agree with the file
 
-`blank_template` removes a document from the school's reports. The extraction
-worker sets it whenever it reads 0 fields, so a filled file it cannot parse gets
-the same flag as an empty form. The daily corpus audit
-(`tools/data_quality/blank_flag_check.py`) opens every such file:
+`blank_template` removes a document from the school's reports, so only positive
+evidence earns it: the file adds nothing to an official blank form. No word,
+number, tick or cell. `tools/data_quality/blank_flag_check.py` answers that for
+the extraction worker, `audit_manifest.py` and the daily corpus audit, which
+opens every flagged file:
 
-- **contradicts**: 10 or more distinct numbers of three digits or more (years
-  left out) that no official blank form holds. PDF text and form answers, or
-  workbook cells.
-- **unverified**: the file cannot be judged. A PDF of 3 or more pages with under
-  120 words a page (under 40 at any length), an unsupported format, or a failed
-  download. Also any
-  flagged file that would be its school's newest year, or has no year,
-  whatever it scores.
+- **contradicts**: the file holds something no blank form does.
+- **unverified**: the file cannot be judged (almost no text, a long PDF with a
+  broken text layer, an unsupported format, a failed download). Also any flagged
+  file that would be its school's newest year, or has no year, whatever it
+  reads as.
 
 A contradiction says the file is not a blank form. Whoever reviews it chooses
 `low_coverage` (a report we could not read) or `wrong_file`.
+
+The same audit lists every `low_coverage` document whose newest extraction read
+no field (`zero_field_document`). The worker gives that flag to any zero-field
+file that is not a blank form, wrong files among them, so a person looks once
+and either marks it `wrong_file` or records it in `corpus_audit_accepted.yaml`.
+
+An automatic `wrong_file` for files with no CDS markers was tried and dropped:
+on 59 files the owner had reviewed, the best marker rule agreed on 57, and one
+miss hid a filled report with a broken text layer.
+
+A form a school has retyped, printed to a new PDF or prefilled with its name is
+not identical to an official one, so it reads as a report. The count of numbers
+below is how the threshold this replaced was measured.
 
 Measured 2026-12-12:
 
@@ -107,7 +119,10 @@ Measured 2026-12-12:
 | Consumer | How |
 |---|---|
 | `institution_cds_coverage` (and search, which reads it) | the SQL view |
-| School page: listed documents | `public-documents.ts`, the same two hidden flags |
+| School page: listed documents | `public-documents.ts`, the same allowlist |
+| School directory and sitemap | `fetchServedManifest`: merge aliases, then filter flags |
+| Daily-escalation clock (`publish_alert_freshness_anchors`) | the SQL view, whole-institution filings |
+| Fetch-failure triage | `tools/common/latest_report.py` |
 | Old-report note, `listed_years.ts`, public facts, `/browse` fallback | `web/src/lib/latest-report.ts` |
 | Renewal alarm, seed age, stuck-seed check | `tools/common/latest_report.py` |
 

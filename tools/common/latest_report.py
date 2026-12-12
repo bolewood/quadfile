@@ -1,7 +1,7 @@
 """A school's latest valid report (issue #709), for pipeline tools.
 
 Mirror of the SQL views in
-supabase/migrations/20261212120000_latest_valid_report.sql (the definition:
+supabase/migrations/20261215000000_latest_valid_report.sql (the definition:
 docs/latest-valid-report.md). tests/fixtures/latest_report_cases.json runs
 against this module, the SQL and the school page, so change all three
 together.
@@ -25,8 +25,8 @@ RETIRED_ALIASES_PATH = Path(__file__).resolve().parents[2] / "web/src/data/schoo
 CROSSWALK_COLUMNS = "ipeds_id,school_id,alias,is_primary"
 YEAR_RE = re.compile(r"^\d{4}-\d{2}$")
 HIDDEN_STATUSES = ("withdrawn", "verified_absent")
-# web/src/lib/public-documents.ts PUBLIC_HIDDEN_QUALITY_FLAGS; a test compares them.
-HIDDEN_QUALITY_FLAGS = ("blank_template", "wrong_file")
+# web/src/lib/public-documents.ts PUBLIC_LISTED_QUALITY_FLAGS; a test compares them.
+LISTED_QUALITY_FLAGS = ("low_coverage",)
 
 
 def retired_aliases() -> set[str]:
@@ -47,9 +47,11 @@ def report_year(row: dict[str, Any]) -> str | None:
 
 
 def is_valid_report(row: dict[str, Any]) -> bool:
-    """A report unless the site hides its flag. low_coverage describes our
-    extraction, not what the school published, so it counts."""
-    return (row.get("data_quality_flag") or "") not in HIDDEN_QUALITY_FLAGS
+    """A report with no flag or low_coverage, which describes our extraction,
+    not what the school published. Any other flag, unknown ones included,
+    excludes the document."""
+    flag = row.get("data_quality_flag")
+    return not flag or flag in LISTED_QUALITY_FLAGS
 
 
 def _doc_id(row: dict[str, Any]) -> str:

@@ -84,6 +84,18 @@
    "school_id": "own-blank",
    "alias": "own-blank-alias",
    "is_primary": false
+  },
+  {
+   "ipeds_id": "90",
+   "school_id": "null-status-alias",
+   "alias": "null-status-alias",
+   "is_primary": true
+  },
+  {
+   "ipeds_id": "90",
+   "school_id": "null-status-alias",
+   "alias": "aaa-null-status-alias",
+   "is_primary": false
   }
  ],
  "documents": [
@@ -581,6 +593,96 @@
    "data_quality_flag": null,
    "source_url": "https://x.edu/a.pdf",
    "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000034",
+   "school_id": "flag-future",
+   "school_name": "flag-future",
+   "ipeds_id": null,
+   "sub_institutional": null,
+   "cds_year": "2024-25",
+   "detected_year": "2024-25",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000035",
+   "school_id": "flag-future",
+   "school_name": "flag-future",
+   "ipeds_id": null,
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": "flag_added_later",
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000036",
+   "school_id": "null-status",
+   "school_name": "null-status",
+   "ipeds_id": null,
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": null,
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000037",
+   "school_id": "null-status",
+   "school_name": "null-status",
+   "ipeds_id": null,
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000038",
+   "school_id": "null-status-alias",
+   "school_name": "null-status-alias",
+   "ipeds_id": null,
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": null,
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000039",
+   "school_id": "aaa-null-status-alias",
+   "school_name": "aaa-null-status-alias",
+   "ipeds_id": null,
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": null,
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
   }
  ],
  "expected": {
@@ -600,9 +702,9 @@
    "document_id": "00000000-0000-0000-0000-000000000006"
   },
   "flag-new": {
-   "why": "only the flags the page hides exclude a document",
-   "year": "2025-26",
-   "document_id": "00000000-0000-0000-0000-000000000008"
+   "why": "a flag the site does not list excludes the document",
+   "year": "2024-25",
+   "document_id": "00000000-0000-0000-0000-000000000007"
   },
   "detected-fallback": {
    "why": "an unknown filed year takes the detected year",
@@ -663,6 +765,21 @@
    "why": "within a year the whole institution's filing wins",
    "year": "2025-26",
    "document_id": "00000000-0000-0000-0000-000000000033"
+  },
+  "flag-future": {
+   "why": "a flag nobody listed excludes the document",
+   "year": "2024-25",
+   "document_id": "00000000-0000-0000-0000-000000000034"
+  },
+  "null-status": {
+   "why": "a document with no extraction status never outranks an extracted one",
+   "year": "2025-26",
+   "document_id": "00000000-0000-0000-0000-000000000037"
+  },
+  "null-status-alias": {
+   "why": "with no status on either side the school's own document keeps the slot",
+   "year": "2025-26",
+   "document_id": "00000000-0000-0000-0000-000000000038"
   }
  }
 }

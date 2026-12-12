@@ -10,7 +10,9 @@ cds_field_change_events.from_archive_url / to_archive_url.
 
 cds_fields goes before the change events, which copy their URL from it.
 
-Dry run by default: it only reads. `--apply` writes. One request at a time with
+Dry run by default: it only reads, and fails on any old URL it could not
+rewrite. `--apply` writes, after appending each row's key, old and new URL to the
+journal (`--journal`). One request at a time with
 a pause after each, because the database is small; cds_fields (about 500,000
 rows) is only ever read by document_id, never scanned.
 
@@ -28,7 +30,7 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, TextIO
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -84,15 +86,24 @@ class Rest:
         return int(total)
 
 
-def swap(rest: Rest, table: str, column: str, match: dict[str, str], old: str, apply: bool) -> None:
-    """Rewrite the rows that hold exactly `old` in `column`."""
-    if not apply:
+def swap(rest: Rest, table: str, column: str, match: dict[str, str], old: str, journal: TextIO | None,
+         ids: list[dict[str, str]] | None = None) -> None:
+    """Rewrite the rows that hold exactly `old` in `column`. Without a journal
+    (a dry run) only check that the URL can be rewritten. With one, record every
+    row's key, old and new URL before the write, so it can be put back."""
+    new = new_url(old)
+    if journal is None:
         return
+    for row_id in ids or [match]:
+        journal.write(json.dumps({"table": table, "column": column, "id": row_id, "old": old, "new": new}) + "\n")
+    journal.flush()
+    os.fsync(journal.fileno())
     query = urllib.parse.urlencode({**{k: f"eq.{v}" for k, v in match.items()}, column: f"eq.{old}"})
-    rest.request(f"{table}?{query}", method="PATCH", body={column: new_url(old)}, prefer="return=minimal")
+    rest.request(f"{table}?{query}", method="PATCH", body={column: new}, prefer="return=minimal")
 
 
-def run(rest: Rest, apply: bool) -> dict[str, int]:
+def run(rest: Rest, journal: TextIO | None) -> dict[str, int]:
+    """Count the old URLs; with a journal, rewrite them."""
     counts: dict[str, int] = {}
 
     browser = rest.pages("school_browser_rows?select=document_id,archive_url&order=document_id")
@@ -100,7 +111,7 @@ def run(rest: Rest, apply: bool) -> dict[str, int]:
     counts["school_browser_rows"] = len(old)
     counts["school_browser_rows_total"] = len(browser)
     for row in old:
-        swap(rest, "school_browser_rows", "archive_url", {"document_id": row["document_id"]}, row["archive_url"], apply)
+        swap(rest, "school_browser_rows", "archive_url", {"document_id": row["document_id"]}, row["archive_url"], journal)
 
     # cds_fields holds 2024-25 and later: ask about each document that can be there.
     documents = {r["document_id"] for r in browser}
@@ -115,20 +126,24 @@ def run(rest: Rest, apply: bool) -> dict[str, int]:
             continue
         docs_with_old += 1
         fields += total
-        while apply and total:
-            page, _ = rest.request(f"{where}&limit=1")
-            swap(rest, "cds_fields", "archive_url", {"document_id": document_id}, page[0]["archive_url"], apply)
-            remaining = rest.count(where)
-            if remaining >= total:
-                raise RuntimeError(f"cds_fields rewrite made no progress for {document_id}")
-            total = remaining
+        rows = rest.pages(
+            f"cds_fields?select=schema_version,field_id,archive_url&document_id=eq.{document_id}"
+            f"&archive_url=like.{OLD_LIKE}&order=schema_version,field_id")
+        by_url: dict[str, list[dict[str, str]]] = {}
+        for row in rows:
+            by_url.setdefault(row["archive_url"], []).append(
+                {"document_id": document_id, "schema_version": row["schema_version"], "field_id": row["field_id"]})
+        for old_url, ids in by_url.items():
+            swap(rest, "cds_fields", "archive_url", {"document_id": document_id}, old_url, journal, ids)
+        if journal is not None and rest.count(where):
+            raise RuntimeError(f"cds_fields rewrite left old URLs for {document_id}")
     counts.update(cds_fields=fields, cds_fields_documents=docs_with_old, cds_fields_documents_checked=len(documents))
 
     for column in ("from_archive_url", "to_archive_url"):
         rows = rest.pages(f"cds_field_change_events?select=id,{column}&{column}=like.{OLD_LIKE}&order=id")
         counts[f"cds_field_change_events.{column}"] = len(rows)
         for row in rows:
-            swap(rest, "cds_field_change_events", column, {"id": row["id"]}, row[column], apply)
+            swap(rest, "cds_field_change_events", column, {"id": row["id"]}, row[column], journal)
     return counts
 
 
@@ -136,13 +151,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--apply", action="store_true", help="write; without it nothing changes")
     parser.add_argument("--pause", type=float, default=3.0, help="seconds after each request")
+    parser.add_argument("--journal", type=Path, help="rollback record, appended before each write",
+                        default=REPO_ROOT / "scratch/rewrite-archive-urls" / f"journal-{int(time.time())}.jsonl")
     args = parser.parse_args(argv)
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
     if not key:
         print("SUPABASE_SERVICE_ROLE_KEY is required", file=sys.stderr)
         return 1
-    counts = run(Rest(runtime_api_origin(), key, args.pause), args.apply)
-    print(json.dumps({"applied": args.apply, "old_domain_rows": counts}, indent=2))
+    rest = Rest(runtime_api_origin(), key, args.pause)
+    if args.apply:
+        args.journal.parent.mkdir(parents=True, exist_ok=True)
+        with args.journal.open("a", encoding="utf-8") as journal:
+            counts = run(rest, journal)
+    else:
+        counts = run(rest, None)
+    print(json.dumps({"applied": args.apply, "old_domain_rows": counts,
+                      "journal": str(args.journal) if args.apply else None}, indent=2))
     return 0
 
 

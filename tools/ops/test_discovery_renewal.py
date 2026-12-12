@@ -554,11 +554,11 @@ class FlaggedAndSubInstitutionTests(unittest.TestCase):
         self.assertEqual(dr.summary_dict(result)["flagged_current_docs"], 3)
         self.assertIn("s0", result.current.missing)
 
-    def test_only_hidden_flags_are_uncounted(self) -> None:
-        # Only the flags the site hides keep a document from counting.
+    def test_only_listed_flags_count(self) -> None:
+        # Only no flag or a listed one counts; an unknown flag fails closed.
         for flag, counts in (("wrong_file", False), ("blank_template", False),
-                             ("low_coverage", True), ("some_other_flag", True),
-                             ("brand_new_flag_2027", True), ("", True), (None, True)):
+                             ("low_coverage", True), ("some_other_flag", False),
+                             ("brand_new_flag_2027", False), ("", True), (None, True)):
             rows = self.base()
             for r in rows:
                 if r["school_id"] == "s0" and r["canonical_year"] == "2025-26":

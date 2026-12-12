@@ -1946,8 +1946,9 @@ DEFAULT_SCHOOLS_YAML = REPO_ROOT / "tools" / "finder" / "schools.yaml"
 REPORT_CODES = {"m": "matches", "n": "no_value", "s": "differs_2_to_10pct", "l": "differs_over_10pct"}
 CHECK_NAMES = ("enrollment", "tuition")
 # A school's year page (/schools/<id>/<year>) 404s when it has no publicly listed document that year: web/src/lib/public-documents.ts
-# hides the flags below, and the page's query also leaves out removed documents. A test keeps this list equal to that file's.
-PUBLIC_HIDDEN_QUALITY_FLAGS = ("blank_template", "wrong_file")
+# lists only unflagged documents and the flags below, and the page's query also leaves out removed documents. A test keeps
+# this list equal to that file's.
+PUBLIC_LISTED_QUALITY_FLAGS = ("low_coverage",)
 LISTED_STATUSES = ("published", "set_aside", "couldnt_read", "not_read_yet")
 
 
@@ -1985,7 +1986,7 @@ def build_reports(run: dict[str, Any], public: dict[str, Any], names: dict[str, 
         # query also leaves out schools whose `participation_status` is withdrawn or verified_absent, which the run does not carry.
         has_page = {(served[m["document_id"]].get("school_id") if m["document_id"] in served else m.get("school_id"))
                     for m in run["manifest"]
-                    if m["year"] == year and not m["removed"] and m.get("data_quality_flag") not in PUBLIC_HIDDEN_QUALITY_FLAGS}
+                    if m["year"] == year and not m["removed"] and (m.get("data_quality_flag") or "") in ("", *PUBLIC_LISTED_QUALITY_FLAGS)}
         rows = []
         for entry in (m for m in run["manifest"] if m["year"] == year):
             doc = served.get(entry["document_id"])

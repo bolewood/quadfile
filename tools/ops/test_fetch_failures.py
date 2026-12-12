@@ -135,12 +135,13 @@ def doc(sid, year, removed=None, status="published"):
 
 
 class PopulationTests(unittest.TestCase):
-    def build(self, schools, waf=None, manifest=(), queue=()):
+    def build(self, schools, waf=None, manifest=(), queue=(), crosswalk=()):
         return ff.build_cases(
             schools={s["id"]: s for s in schools},
             waf=waf or {},
             manifest_rows=list(manifest),
             queue_rows=list(queue),
+            crosswalk_rows=list(crosswalk),
             as_of=AS_OF,
         )[0]
 

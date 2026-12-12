@@ -2260,7 +2260,12 @@ export async function resolveCdsForSchool(
 ): Promise<ResolveResult> {
   let campus = campusRule ?? null;
   if (campusRule === undefined && schoolId) {
-    campus = await resolveSchoolCampusRule(schoolId);
+    try {
+      campus = await resolveSchoolCampusRule(schoolId);
+    } catch (e) {
+      // Nothing is accepted that the campus guard could not check.
+      return { kind: "transient", reason: (e as Error).message };
+    }
   }
   const result = await resolveHint(hint, schoolId, campus);
   return campus ? withoutOtherCampuses(result, campus, schoolId) : result;

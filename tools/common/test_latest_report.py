@@ -14,7 +14,7 @@ from glob import glob
 from pathlib import Path
 
 from tools.common.latest_report import (
-    HIDDEN_QUALITY_FLAGS,
+    LISTED_QUALITY_FLAGS,
     latest_valid_reports,
     report_documents,
     report_year,
@@ -23,11 +23,12 @@ from tools.common.latest_report import (
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = json.loads((ROOT / "tests/fixtures/latest_report_cases.json").read_text())
-MIGRATION = (ROOT / "supabase/migrations/20261212120000_latest_valid_report.sql").read_text()
+MIGRATION = (ROOT / "supabase/migrations/20261215000000_latest_valid_report.sql").read_text()
 DOC_COLUMNS = (
     "id text, school_id text, school_name text, ipeds_id text, sub_institutional text, cds_year text, "
     "detected_year text, extraction_status text, participation_status text, removed_at timestamptz, "
-    "data_quality_flag text, source_url text, source_format text, discovered_at timestamptz"
+    "data_quality_flag text, source_url text, source_format text, discovered_at timestamptz, "
+    "source_modification_date timestamptz, source_creation_date timestamptz, source_http_last_modified timestamptz"
 )
 
 
@@ -44,6 +45,20 @@ def definition_sql() -> str:
     start = MIGRATION.index("create or replace function public.cds_retired_school_aliases()")
     end = MIGRATION.index("revoke all on function public.cds_retired_school_aliases()")
     return MIGRATION[start:end]
+
+
+def freshness_sql() -> str:
+    """The escalation-clock function, as the migration creates it."""
+    start = MIGRATION.index("create or replace function public.publish_alert_freshness_anchors")
+    return MIGRATION[start:MIGRATION.index("revoke all on function public.publish_alert_freshness_anchors")]
+
+
+def freshness_expected() -> dict[str, str]:
+    """Each school's clock: its latest valid whole-institution report's own
+    timestamp, which the test sets from the document's number."""
+    whole = [d for d in CASES["documents"] if d["sub_institutional"] is None]
+    docs = report_documents(whole, CASES["crosswalk"])
+    return {s: d["id"] for s, d in latest_valid_reports(docs).items()}
 
 
 class Expectations:
@@ -64,14 +79,13 @@ class PythonMirror(Expectations, unittest.TestCase):
         block = MIGRATION[start:MIGRATION.index("$$;", start)]
         self.assertEqual(set(re.findall(r"\('([a-z0-9-]+)'\)", block)), retired_aliases())
 
-    def test_excluded_flags_are_the_ones_the_site_hides(self):
-        def flags(path: str, pattern: str) -> set[str]:
-            return set(re.findall(r"[\"']([a-z_]+)[\"']", re.search(pattern, (ROOT / path).read_text()).group(1)))
-
-        site = flags("web/src/lib/public-documents.ts", r"PUBLIC_HIDDEN_QUALITY_FLAGS = \[([^\]]*)\]")
-        sql = set(re.findall(r"'([a-z_]+)'", re.search(r"not in \(([^)]*)\) as is_valid", MIGRATION).group(1)))
-        self.assertEqual(sql, site)
-        self.assertEqual(set(HIDDEN_QUALITY_FLAGS), site)
+    def test_listed_flags_match_the_site(self):
+        source = (ROOT / "web/src/lib/public-documents.ts").read_text()
+        block = re.search(r"PUBLIC_LISTED_QUALITY_FLAGS = \[([^\]]*)\]", source).group(1)
+        site = set(re.findall(r'"([a-z_]+)"', block))
+        listed = re.search(r"in \(([^)]*)\) as is_valid", MIGRATION).group(1)
+        self.assertEqual(set(re.findall(r"'([a-z_]+)'", listed)), site)
+        self.assertEqual(set(LISTED_QUALITY_FLAGS), site)
 
 
 def coverage_ctes() -> str:
@@ -111,18 +125,29 @@ class Sql(Expectations, unittest.TestCase):
                                     ("institution_slug_crosswalk", CASES["crosswalk"])):
                     sql += (f"insert into public.{table} select * from "
                             f"json_populate_recordset(null::public.{table}, $j${json.dumps(rows)}$j$);\n")
+                sql += "update public.cds_documents set discovered_at = date '2000-01-01' + right(id, 12)::int;\n"
                 sql += definition_sql()
+                sql += freshness_sql()
                 pairs = "select coalesce(json_object_agg(school_id, json_build_array({}, {})), '{{}}') from {};\n"
                 sql += "\n" + pairs.format("report_year", "document_id", "public.cds_latest_valid_report")
                 sql += "with " + coverage_ctes() + "\n" + pairs.format(
                     "latest_extracted_year", "latest_document_id", "cds_extracted")
+                sql += ("select json_object_agg(school_id, (freshness_at::date - date '2000-01-01')) "
+                        "from public.publish_alert_freshness_anchors(array(select distinct school_id "
+                        "from public.cds_documents));\n")
                 out = run(str(bin_dir / "psql"), "-h", tmp, "-U", "postgres", "-d", "postgres",
                           "-v", "ON_ERROR_STOP=1", "-qAt", input=sql)
-                view, coverage = (json.loads(line) for line in out.strip().splitlines()[-2:])
+                view, coverage, clocks = (json.loads(line) for line in out.strip().splitlines()[-3:])
+                self.assertEqual({s: int(n) for s, n in clocks.items()},
+                                 {s: int(i[-12:]) for s, i in freshness_expected().items()})
                 self.check({s: tuple(v) for s, v in view.items()})
-                # The coverage refresh reaches the same answer (every chosen
-                # document in the cases is extracted).
-                self.check({s: tuple(v) for s, v in coverage.items()})
+                # The coverage refresh reaches the same answer wherever the
+                # chosen document is extracted; it names no other.
+                extracted = {d["id"] for d in CASES["documents"] if d["extraction_status"] == "extracted"}
+                for school, want in CASES["expected"].items():
+                    if want["document_id"] in extracted:
+                        with self.subTest(coverage=school):
+                            self.assertEqual(tuple(coverage.get(school, ())), (want["year"], want["document_id"]))
             finally:
                 run(str(bin_dir / "pg_ctl"), "-D", data, "-m", "immediate", "stop")
 

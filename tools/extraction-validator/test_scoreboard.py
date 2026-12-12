@@ -1620,10 +1620,10 @@ class ReportRows(unittest.TestCase):
         self.assertEqual(order, sorted(order, key=str.casefold))
         self.assertEqual(order.index("Alpha College") < order.index("beta College") < order.index("zeta University"), True)
 
-    def test_the_hidden_flags_are_the_ones_the_web_hides(self) -> None:
+    def test_the_listed_flags_are_the_ones_the_web_lists(self) -> None:
         web = (Path(scoreboard.__file__).resolve().parents[2] / "web" / "src" / "lib" / "public-documents.ts").read_text()
-        listed = re.search(r"PUBLIC_HIDDEN_QUALITY_FLAGS = \[([^\]]*)\]", web).group(1)
-        self.assertEqual(tuple(re.findall(r'"([^"]+)"', listed)), scoreboard.PUBLIC_HIDDEN_QUALITY_FLAGS)
+        listed = re.search(r"PUBLIC_LISTED_QUALITY_FLAGS = \[([^\]]*)\]", web).group(1)
+        self.assertEqual(tuple(re.findall(r'"([^"]+)"', listed)), scoreboard.PUBLIC_LISTED_QUALITY_FLAGS)
 
     def test_the_manifest_carries_the_school(self) -> None:
         self.assertEqual(scoreboard.manifest_entry({"document_id": "d", "canonical_year": "2024-25", "extraction_status": "failed",

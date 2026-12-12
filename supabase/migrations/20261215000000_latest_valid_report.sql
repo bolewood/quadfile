@@ -88,11 +88,11 @@ with
     select
       w.*,
       bool_or(w.is_own) over slot as slot_has_own,
-      bool_or(w.is_own and w.extraction_status = 'extracted') over slot as own_extracted,
-      bool_or(not w.is_own and w.extraction_status = 'extracted') over slot as alias_extracted,
+      bool_or(w.is_own and (w.extraction_status = 'extracted') is true) over slot as own_extracted,
+      bool_or(not w.is_own and (w.extraction_status = 'extracted') is true) over slot as alias_extracted,
       row_number() over (
         partition by w.served_school_id, w.canonical_year, coalesce(w.sub_institutional, ''), w.is_own
-        order by (w.extraction_status = 'extracted') desc, w.school_id, w.id
+        order by (w.extraction_status = 'extracted') is true desc, w.school_id, w.id
       ) as side_rank
     from with_ipeds w
     where w.is_own
@@ -118,9 +118,9 @@ select
   s.source_format,
   s.data_quality_flag,
   s.discovered_at,
-  -- The flags the site hides (PUBLIC_HIDDEN_QUALITY_FLAGS). Every other
-  -- document the page lists is a report, low_coverage included.
-  coalesce(s.data_quality_flag, '') not in ('blank_template', 'wrong_file') as is_valid
+  -- No flag, or one the site lists (PUBLIC_LISTED_QUALITY_FLAGS). A flag
+  -- added later excludes the document until it is named here.
+  coalesce(s.data_quality_flag, '') in ('', 'low_coverage') as is_valid
 from slotted s
 where case
   when s.slot_has_own and (s.own_extracted or not s.alias_extracted) then s.is_own
@@ -128,7 +128,7 @@ where case
 end;
 
 comment on view public.cds_report_documents is
-  'Public CDS documents keyed by the school that serves them, alias slugs merged as the school page merges them. report_year is null for undated documents; is_valid is false for blank_template and wrong_file. See docs/latest-valid-report.md.';
+  'Public CDS documents keyed by the school that serves them, alias slugs merged as the school page merges them. report_year is null for undated documents; is_valid is true only with no flag or low_coverage. See docs/latest-valid-report.md.';
 
 -- One row per school: its latest valid report. The newest year; within a year
 -- the whole-institution filing wins over a sub-institution's.
@@ -141,11 +141,45 @@ order by
   r.school_id,
   r.report_year desc,
   (r.sub_institutional is not null),
-  (r.extraction_status = 'extracted') desc,
+  (r.extraction_status = 'extracted') is true desc,
   r.document_id;
 
 comment on view public.cds_latest_valid_report is
   'The one definition of a school''s latest valid report. See docs/latest-valid-report.md.';
+
+-- PRD 029's daily-escalation clock: the timestamp of the school's latest valid
+-- whole-institution report. Replaces 20260818120000, which took the highest
+-- year text of any row, so an "unknown", hidden or blank row set the clock.
+create or replace function public.publish_alert_freshness_anchors(p_school_ids text[])
+returns table(school_id text, freshness_at timestamptz)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select distinct on (r.school_id)
+    r.school_id,
+    coalesce(
+      d.source_modification_date,
+      d.source_creation_date,
+      d.source_http_last_modified,
+      d.discovered_at
+    ) as freshness_at
+  from public.cds_report_documents r
+  join public.cds_documents d on d.id = r.document_id
+  where r.school_id = any(p_school_ids)
+    and r.is_valid
+    and r.report_year is not null
+    and r.sub_institutional is null
+  order by
+    r.school_id,
+    r.report_year desc,
+    (r.extraction_status = 'extracted') is true desc,
+    r.document_id;
+$$;
+
+revoke all on function public.publish_alert_freshness_anchors(text[]) from public;
+grant execute on function public.publish_alert_freshness_anchors(text[]) to service_role;
 
 revoke all on function public.cds_retired_school_aliases() from public;
 grant execute on function public.cds_retired_school_aliases() to anon, authenticated, service_role;
@@ -194,7 +228,7 @@ begin
         and report_year is not null
         and source_url is not null
       order by school_id, report_year desc, (sub_institutional is not null),
-        (extraction_status = 'extracted') desc, document_id
+        (extraction_status = 'extracted') is true desc, document_id
     ),
     -- Schools with at least one valid dated document.
     visible_docs as (

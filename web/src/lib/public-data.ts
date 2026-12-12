@@ -4,6 +4,7 @@ import { friendlyApiSupabase as supabase } from "./supabase-friendly-api";
 import { dataLicenseFields } from "./data-license";
 import { compareCdsYearDesc, isCanonicalCdsYear } from "./format";
 import { latestValidReport } from "./latest-report";
+import { excludeHiddenQualityDocuments } from "./public-documents";
 import {
   fetchCanonicalSchoolId,
   fetchInstitutionCoverage,
@@ -904,14 +905,16 @@ function storageUrl(storagePath: string | null | undefined): string | null {
  * "unknown" or malformed year never wins over a dated filing (#651).
  */
 export function latestPrimaryDoc(docs: ManifestRow[]): ManifestRow | null {
-  const primary = docs.filter((doc) => doc.sub_institutional == null);
+  // A hidden document is never cited, even as a last resort.
+  const listed = excludeHiddenQualityDocuments(docs);
+  const primary = listed.filter((doc) => doc.sub_institutional == null);
   // Facts are about the whole institution, so its filings come first.
-  const valid = latestValidReport(primary) ?? latestValidReport(docs);
+  const valid = latestValidReport(primary) ?? latestValidReport(listed);
   if (valid) return valid;
   const dated = primary
     .filter((doc) => isCanonicalCdsYear(doc.canonical_year))
     .sort((a, b) => compareCdsYearDesc(a.canonical_year, b.canonical_year));
-  return dated[0] ?? primary[0] ?? docs[0] ?? null;
+  return dated[0] ?? primary[0] ?? listed[0] ?? null;
 }
 
 /**
