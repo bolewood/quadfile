@@ -34,7 +34,7 @@ vi.mock("./supabase", () => ({
 }));
 
 import { latestValidReport } from "./latest-report";
-import { compareCdsYearDesc, isCanonicalCdsYear } from "./format";
+import { newestCdsYear } from "./cautions";
 import { fetchSchoolDocuments, resetSchoolQueryCachesForTests } from "./queries";
 
 const expected = Object.entries(cases.expected);
@@ -52,10 +52,6 @@ describe("latest valid report: the school page agrees with the SQL definition", 
 
     // The newest year the page lists is the same year, except where a listed
     // document carries a flag the page does not hide (low_coverage).
-    const listed = docs
-      .filter((d) => d.sub_institutional == null && isCanonicalCdsYear(d.canonical_year))
-      .map((d) => d.canonical_year)
-      .sort(compareCdsYearDesc);
-    expect(listed[0] ?? null).toBe(pageYear[school] ?? want.year);
+    expect(newestCdsYear(docs.map((d) => d.canonical_year))).toBe(pageYear[school] ?? want.year);
   });
 });

@@ -121,14 +121,14 @@ def report_documents(
 
 def latest_valid_reports(documents: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """school_id -> its latest valid report, from `report_documents` output.
-    The whole-institution filing wins over a sub-institution's."""
+    The newest year; within a year the whole-institution filing wins."""
     ordered = sorted(
         (d for d in documents if is_valid_report(d) and report_year(d)),
         key=lambda d: _doc_id(d),
     )
     ordered.sort(key=lambda d: d.get("extraction_status") != "extracted")
-    ordered.sort(key=lambda d: report_year(d), reverse=True)
     ordered.sort(key=lambda d: d.get("sub_institutional") is not None)
+    ordered.sort(key=lambda d: report_year(d), reverse=True)
     out: dict[str, dict[str, Any]] = {}
     for d in ordered:
         out.setdefault(d["school_id"], d)

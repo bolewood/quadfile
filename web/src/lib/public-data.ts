@@ -902,9 +902,10 @@ function storageUrl(storagePath: string | null | undefined): string | null {
  * "unknown" or malformed year never wins over a dated filing (#651).
  */
 function latestPrimaryDoc(docs: ManifestRow[]): ManifestRow | null {
-  const valid = latestValidReport(docs);
-  if (valid) return valid;
   const primary = docs.filter((doc) => doc.sub_institutional == null);
+  // Facts are about the whole institution, so its filings come first.
+  const valid = latestValidReport(primary) ?? latestValidReport(docs);
+  if (valid) return valid;
   const dated = primary
     .filter((doc) => isCanonicalCdsYear(doc.canonical_year))
     .sort((a, b) => compareCdsYearDesc(a.canonical_year, b.canonical_year));

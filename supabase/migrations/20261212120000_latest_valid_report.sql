@@ -129,8 +129,8 @@ end;
 comment on view public.cds_report_documents is
   'Public CDS documents keyed by the school that serves them, alias slugs merged as the school page merges them. report_year is null for undated documents; is_valid is false for any data_quality_flag. See docs/latest-valid-report.md.';
 
--- One row per school: its latest valid report. The whole-institution filing
--- wins over a sub-institution's, then the newest year.
+-- One row per school: its latest valid report. The newest year; within a year
+-- the whole-institution filing wins over a sub-institution's.
 create or replace view public.cds_latest_valid_report
 with (security_invoker = true) as
 select distinct on (r.school_id) r.*
@@ -138,8 +138,8 @@ from public.cds_report_documents r
 where r.is_valid and r.report_year is not null
 order by
   r.school_id,
-  (r.sub_institutional is not null),
   r.report_year desc,
+  (r.sub_institutional is not null),
   (r.extraction_status = 'extracted') desc,
   r.document_id;
 
@@ -181,7 +181,7 @@ begin
       where is_valid
         and report_year is not null
         and extraction_status = 'extracted'
-      order by school_id, (sub_institutional is not null), report_year desc, document_id
+      order by school_id, report_year desc, (sub_institutional is not null), document_id
     ),
     cds_found as (
       select distinct on (school_id)
@@ -192,7 +192,7 @@ begin
       where is_valid
         and report_year is not null
         and source_url is not null
-      order by school_id, (sub_institutional is not null), report_year desc,
+      order by school_id, report_year desc, (sub_institutional is not null),
         (extraction_status = 'extracted') desc, document_id
     ),
     -- Schools with at least one valid dated document.

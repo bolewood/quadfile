@@ -333,6 +333,8 @@ The extraction worker changes what ends up in `cds_fields`, so several guards ke
 
 ### Institution directory + coverage
 
+**Latest valid report.** Which document is a school's newest is defined once, in SQL (`cds_report_documents`, `cds_latest_valid_report`): [latest-valid-report.md](latest-valid-report.md). Coverage reads the view; the school page, facts and pipeline tools use mirrors tied to it by a shared fixture.
+
 PRD 015 (shipped 2026-04-29) layers an institution directory and public coverage transparency on top of the CDS archive. Full PRD: [`docs/prd/015-institution-directory-and-cds-coverage.md`](prd/015-institution-directory-and-cds-coverage.md).
 
 | Component | Role |

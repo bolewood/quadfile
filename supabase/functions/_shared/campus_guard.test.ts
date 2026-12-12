@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertFalse } from "jsr:@std/assert";
 import { parse as parseYaml } from "jsr:@std/yaml";
 import { namesOtherCampus, resolveCdsForSchool } from "./resolve.ts";
-import { campusRule, parseSchoolOverrides, type SchoolOverride } from "./schools.ts";
+import { campusRule, type SchoolOverride } from "./schools.ts";
 
 const FILES = "https://idr.umn.edu/sites/idr.umn.edu/files";
 const RO = `${FILES}/cds_2025_2026_ro_0.pdf`;
@@ -21,11 +21,12 @@ async function withPages<T>(body: string, run: () => Promise<T>): Promise<T> {
   const real = globalThis.fetch;
   globalThis.fetch = (input: string | URL | Request) => {
     const url = input instanceof Request ? input.url : String(input);
-    return Promise.resolve(
-      url === PAGE
-        ? new Response(body, { headers: { "content-type": "text/html" } })
-        : new Response("", { status: 404 }),
-    );
+    const response = url === PAGE
+      ? new Response(body, { headers: { "content-type": "text/html" } })
+      : new Response("", { status: 404 });
+    // A constructed Response has no url, which the resolver treats as unsafe.
+    Object.defineProperty(response, "url", { value: url });
+    return Promise.resolve(response);
   };
   try {
     return await run();

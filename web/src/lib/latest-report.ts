@@ -23,9 +23,9 @@ export function latestValidReport<
   const valid = docs.filter((doc) => !doc.data_quality_flag?.trim() && isCanonicalCdsYear(doc.canonical_year));
   valid.sort(
     (a, b) =>
-      // The whole institution's filing wins over a sub-institution's.
-      Number(a.sub_institutional != null) - Number(b.sub_institutional != null) ||
       compareCdsYearDesc(a.canonical_year, b.canonical_year) ||
+      // Within a year, the whole institution's filing wins over a sub-institution's.
+      Number(a.sub_institutional != null) - Number(b.sub_institutional != null) ||
       extracted(a) - extracted(b) ||
       (a.document_id ?? "").localeCompare(b.document_id ?? ""),
   );

@@ -551,6 +551,36 @@
    "data_quality_flag": null,
    "source_url": "https://x.edu/a.pdf",
    "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000032",
+   "school_id": "subunit-tie",
+   "school_name": "subunit-tie",
+   "ipeds_id": "1",
+   "sub_institutional": "Columbia College",
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000033",
+   "school_id": "subunit-tie",
+   "school_name": "subunit-tie",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
   }
  ],
  "expected": {
@@ -625,9 +655,14 @@
    "document_id": "00000000-0000-0000-0000-000000000029"
   },
   "subunit": {
-   "why": "the whole institution's filing wins over a sub-institution's",
-   "year": "2023-24",
-   "document_id": "00000000-0000-0000-0000-000000000030"
+   "why": "a newer sub-institution filing is the school's newest, as the page lists it",
+   "year": "2025-26",
+   "document_id": "00000000-0000-0000-0000-000000000031"
+  },
+  "subunit-tie": {
+   "why": "within a year the whole institution's filing wins",
+   "year": "2025-26",
+   "document_id": "00000000-0000-0000-0000-000000000033"
   }
  },
  "page_year": {
