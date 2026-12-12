@@ -1914,7 +1914,7 @@ def build_projection_rows(
         if value is not None:
             metric_values[metric.canonical_metric] = value
 
-    decisions = _checks.decide(
+    held = _checks.held_metrics(
         _checks.load_checks().get(str(document["document_id"]), ()),
         document.get("source_sha256"),
         f"{selected.base_producer}-{selected.base_producer_version}",
@@ -1923,38 +1923,20 @@ def build_projection_rows(
             for metric, (canonical, _column) in _checks.METRICS.items()
         },
     )
-    _apply_source_checks(decisions, field_rows, metric_values)
+    _withhold(held, field_rows, metric_values)
 
     browser_row = build_browser_row(document, selected, metric_values, schema_defs, scorecard)
-    if browser_row is not None and decisions:
-        # Sent only when set, like overlay_producer_version: the RPC drops
-        # unknown keys until the migration adding these columns is applied.
-        for key, status in (("source_corrected", _checks.CORRECTED), ("source_held", _checks.HELD)):
-            columns = sorted(_checks.METRICS[m][1] for m, (s, _v) in decisions.items() if s == status)
-            if columns:
-                browser_row[key] = columns
     return field_rows, browser_row
 
 
-def _apply_source_checks(
-    decisions: dict[str, tuple[str, Optional[int]]],
-    field_rows: list[dict[str, Any]],
-    metric_values: dict[str, Decimal],
-) -> None:
-    """Put a checked figure (or nothing) in place of the extraction's reading."""
-    for metric, (status, value) in decisions.items():
-        canonical = _checks.METRICS[metric][0]
-        if value is None:
-            metric_values.pop(canonical, None)
-        else:
-            metric_values[canonical] = Decimal(value)
-        for row in field_rows:
-            if row["canonical_metric"] != canonical:
-                continue
-            row["value_num"] = None if value is None else str(value)
-            row["value_text"] = None if value is None else str(value)
-            row["value_status"] = "parse_error" if value is None else "reported"
-            row["source_check"] = status
+def _withhold(held: set[str], field_rows: list[dict[str, Any]], metric_values: dict[str, Decimal]) -> None:
+    """Drop the counts a source check withholds; rates built from them follow."""
+    canonical = {_checks.METRICS[metric][0] for metric in held}
+    for name in canonical:
+        metric_values.pop(name, None)
+    for row in field_rows:
+        if row["canonical_metric"] in canonical:
+            row.update(value_num=None, value_text=None, value_status="parse_error")
 
 
 def build_browser_row(

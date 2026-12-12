@@ -53,8 +53,6 @@ export type AcceptanceYear = {
   ed: C21Counts | null;
   /** School-written C21 "significant details" note, when present. */
   edNote: string | null;
-  /** Set when a check of the school's file corrected a count (#708). */
-  sourceNote?: string;
 };
 
 export type ExcludedYear = {

@@ -621,29 +621,36 @@ describe("same-fall IPEDS and hand holds (#708)", () => {
 
   it.each([
     ["before", [9371, 9371, 3554]],
-    ["after", [9599, 9599, 3586]],
-  ])("corrects Weber State 2025 to the printed totals, %s the projection is corrected", async (_when, projected) => {
+    ["after", [null, null, null]],
+  ])("holds Weber State 2025, never serving the printed totals, %s the projection is held", async (_when, projected) => {
     const result = await fromRecords("weber-state-university", "2025-26", { extract: [9371, 9371, 3554], projected });
-    expect(result.values).toMatchObject({ applicants: 9599, admitted: 9599, enrolled: 3586, admit_rate: 1, enrolled_share: 3586 / 9599 });
-    expect(result.shown).toEqual(all("passed", "corrected_from_source"));
+    expect(result.shown).toEqual(all("suppressed", "held_source_check"));
+    expect(Object.values(result.values).every((value) => value == null)).toBe(true);
     expect(result.stale).toEqual([]);
   });
 
-  it("serves a printed total even where it differs from IPEDS (Saint Mary's 2024)", async () => {
+  it("holds Saint Mary's 2024 applicants and the rate over them, keeping the verified counts", async () => {
     const result = await fromRecords("saint-marys-college-of-california", "2024-25", { ipeds: [5175, 4478, 424] });
-    expect(result.values).toMatchObject({ applicants: 4310, admitted: 3816, admit_rate: 3816 / 4310 });
-    expect(result.shown.applicants).toEqual(passed("corrected_from_source"));
+    expect(result.values).toMatchObject({ applicants: null, admitted: 3816, admit_rate: null });
+    expect(result.shown.applicants).toEqual(held("held_source_check"));
     expect(result.shown.admitted).toEqual(passed("verified_against_source"));
-    expect(result.shown.admit_rate).toEqual(passed("corrected_from_source"));
+    expect(result.shown.admit_rate).toEqual(held("held_source_check"));
   });
 
   it.each([
     ["extraction version", { version: "9.9.9" }],
     ["value", { extract: [9400, 9400, 3560] }],
-  ])("holds, and does not correct, once the %s has changed", async (_what, change) => {
+    ["value, with the old projection still in place", { extract: [9400, 9400, 3560], projected: [9371, 9371, 3554] }],
+  ])("keeps the hold once the %s has changed", async (_what, change) => {
     const result = await fromRecords("weber-state-university", "2025-26", change);
     expect(result.shown).toEqual(all("suppressed", "held_source_check"));
     expect(result.stale).toHaveLength(3);
+  });
+
+  it("does not call a check stale because the projection is already held (Kentucky State)", async () => {
+    const result = await fromRecords("kentucky-state-university", "2024-25", { extract: [1419, 1365, 355], projected: [null, null, 355] });
+    expect(result.shown.applicants).toEqual(held("held_source_check"));
+    expect(result.stale?.filter((check) => check.year_start === 2024)).toEqual([]);
   });
 
   it("keeps a count held when the file only gives a sum of detail rows (Kentucky State 2024)", async () => {

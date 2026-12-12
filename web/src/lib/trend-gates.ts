@@ -22,7 +22,7 @@ import {
 } from "./acceptance-history";
 import { isAcceptancePilotSchool } from "./acceptance-pilot";
 import { compareCdsYearDesc } from "./format";
-import { checkedValue, resolveSourceChecks } from "./source-checks";
+import { decideSourceChecks } from "./source-checks";
 import { c1TemplateForArtifact } from "./c1-headline-totals";
 import { campusFiling } from "./campus-filings";
 import { isPublicParticipation, isPubliclyListedDocument } from "./public-documents";
@@ -95,13 +95,10 @@ export const TREND_GATE_REASONS = {
   c21WithC1: "c21_with_c1",
 
   /**
-   * A person found the stored figure wrong (tools/trends/verified_values.jsonl)
-   * and there is no printed total to show in its place, or the check no longer
-   * matches the file, extraction version or value.
+   * A person found the stored figure wrong (tools/trends/verified_values.jsonl).
+   * Held whether or not that check is still fresh.
    */
   heldSourceCheck: "held_source_check",
-  /** The stored figure was wrong: this is the total the school's file prints. */
-  correctedFromSource: "corrected_from_source",
   /** A person read the source file and it prints the stored figure: shown even where IPEDS differs. */
   verifiedAgainstSource: "verified_against_source",
   /** More than 10% from IPEDS for the same fall and not yet checked against the file. */
@@ -180,9 +177,9 @@ export type Verification = {
   metric: VerifiableMetric;
   year_start: number;
   stored_value: number;
-  /** As printed in the file. */
+  /** As printed in the file. Evidence only: never shown in place of the stored figure. */
   file_value: number | null;
-  /** stored_wrong only. A sum of detail rows is not shown in place of the stored figure. */
+  /** stored_wrong only: what file_value is. */
   file_value_basis?: "printed_total" | "detail_sum";
   verdict: (typeof VERDICTS)[number];
   date: string;
@@ -519,8 +516,6 @@ export function gateYearC1({
   counts: C1Counts | null;
   reason: string;
   enrolledMismatch?: true;
-  /** What the two CDS readers said, for matching source checks against a held year. */
-  readings: (C1Counts | null)[];
 } {
   const projection: C1Counts | null = browser
     ? { applied: browser.applied, admitted: browser.admitted, enrolled: browser.enrolled }
@@ -531,7 +526,7 @@ export function gateYearC1({
     extract,
     browser ? { applied: browser.applied, admitted: browser.admitted, enrolled: browser.enrolled } : null,
   );
-  const decision = gateC1Counts({
+  return gateC1Counts({
     pilot: isAcceptancePilotSchool(schoolId),
     yearStart,
     projection,
@@ -539,7 +534,6 @@ export function gateYearC1({
     ipeds,
     checkSameFall: true,
   });
-  return { ...decision, readings: [resolver, projection] };
 }
 
 const C1_METRICS: TrendMetricKey[] = ["applicants", "admitted", "enrolled", "admit_rate", "enrolled_share"];
@@ -605,7 +599,6 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
   const years: SchoolTrendBuild["years"] = [];
   const stale: StaleVerification[] = [];
   const seen = new Set<Verification>();
-  const applied = new Set<string>();
   for (const [year, doc] of yearDocs) {
     const yearStart = academicYearStart(year) as number;
     const documentId = doc.document_id as string;
@@ -654,45 +647,20 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
       else if (metric === "enrolled" && gate.enrolledMismatch) c1[metric] = suppress(R.ipedsMismatchUnverified);
     }
 
-    // Source checks override the gate, in both directions. A negative check
-    // that no longer matches holds the count: it is never corrected on stale
-    // evidence, nor released by the gate.
-    const version = extract ? `${extract.producer}-${extract.producerVersion}` : null;
+    // Source checks override the gate (source-checks.ts).
     const ownChecks = (input.verifications ?? []).filter(
       (check) => check.year_start === yearStart && check.document_id === documentId,
     );
-    const matched = new Set<(typeof ownChecks)[number]>();
-    for (const check of ownChecks) {
-      seen.add(check);
-      const shown = c1[check.metric];
-      const negative = check.verdict !== "file_matches_stored";
-      const current = [
-        ...(shown?.passed ? [shown.value] : []),
-        ...(negative || !shown?.passed
-          ? gate.readings.map((reading) => positive(check.metric, reading?.[gated[check.metric]]))
-          : []),
-      ];
-      const why =
-        input.sourceSha256?.get(documentId) !== check.source_sha256
-          ? "source file changed"
-          : version !== check.extraction_version
-            ? `extraction version changed to ${version}`
-            : !current.includes(check.stored_value)
-              ? `value changed to ${current.find((v) => v != null) ?? "none"}`
-              : null;
-      if (why) {
-        stale.push({ ...check, why });
-        continue;
-      }
-      matched.add(check);
-      // A metric with a matching check is not listed as stale.
-      applied.add(`${documentId}|${check.metric}`);
-    }
-    const decided = resolveSourceChecks<VerifiableMetric, (typeof ownChecks)[number]>(ownChecks, (c) => matched.has(c));
-    for (const [metric, check] of decided) {
-      const value = check ? checkedValue(check) : null;
-      const reason = check?.verdict === "file_matches_stored" ? R.verifiedAgainstSource : R.correctedFromSource;
-      c1[metric] = value == null ? suppress(R.heldSourceCheck) : pass(value, reason);
+    for (const check of ownChecks) seen.add(check);
+    const checked = decideSourceChecks(ownChecks, {
+      documentId,
+      canonicalYear: year,
+      extract,
+      sha256: input.sourceSha256?.get(documentId),
+    });
+    stale.push(...checked.stale);
+    for (const [metric, value] of checked.decided) {
+      c1[metric] = value == null ? suppress(R.heldSourceCheck) : pass(value, R.verifiedAgainstSource);
     }
 
     // Rates follow their counts: shown only when both counts are.
@@ -701,8 +669,9 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
       const out = [top, bottom].filter((count) => !count.passed);
       if (out.length) return out.find((count) => count.reason === R.heldSourceCheck) ?? out[0];
       const [n, d] = [top.value as number, bottom.value as number];
-      const checkedReason = [R.correctedFromSource, R.verifiedAgainstSource].find((r) => top.reason === r || bottom.reason === r);
-      const reason = checkedReason ?? top.reason;
+      const reason = [top, bottom].some((count) => count.reason === R.verifiedAgainstSource)
+        ? R.verifiedAgainstSource
+        : top.reason;
       return n <= d && d > 0 ? pass(n / d, reason) : null;
     };
     for (const metric of VERIFIABLE_METRICS) if (c1[metric]) cds(metric, c1[metric]);
@@ -826,7 +795,5 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
   for (const check of input.verifications ?? []) {
     if (!seen.has(check)) stale.push({ ...check, why: "document not used for its year" });
   }
-  // An older check superseded by one that applies is not stale.
-  const staleVerifications = stale.filter((check) => !applied.has(`${check.document_id}|${check.metric}`));
-  return { rows, years: years.sort((a, b) => compareCdsYearDesc(a.year, b.year)), staleVerifications };
+  return { rows, years: years.sort((a, b) => compareCdsYearDesc(a.year, b.year)), staleVerifications: stale };
 }

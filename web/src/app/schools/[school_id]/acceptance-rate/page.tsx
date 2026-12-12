@@ -5,7 +5,6 @@ import { fetchCanonicalSchoolId, fetchSchoolBrandColors, fetchSchoolFederalFacts
 import { ipedsAdmissions } from "@/lib/c1-hub-gate";
 import { ShortlistPinControl } from "@/components/ShortlistPinControl";
 import { fetchAcceptanceHistory } from "@/lib/acceptance-history-data";
-import { SOURCE_CORRECTED_NOTE, SOURCE_HELD_NOTE } from "@/lib/source-checks";
 import {
   acceptancePageDecision,
   acceptanceRatePath,
@@ -162,11 +161,6 @@ export default async function AcceptanceRatePage({ params }: { params: Promise<P
         <AcceptanceRateChart schoolName={schoolName} rows={rows} />
         <AcceptanceRateTable schoolId={school_id} schoolName={schoolName} rows={rows} history={history} />
         <p className="acc-note">{sourceNote(schoolName, history)}</p>
-        {[...history.years.map((row) => [row.year, row.sourceNote]), ...history.excluded.map((row) => [row.year, row.reason])]
-          .filter(([, note]) => note === SOURCE_CORRECTED_NOTE || note === SOURCE_HELD_NOTE)
-          .map(([year, note]) => (
-            <p key={year} className="acc-note">{year}: {note}</p>
-          ))}
       </section>
 
       <nav aria-label={`More on ${schoolName}`} className="acc-related">

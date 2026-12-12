@@ -5,11 +5,10 @@ file. The trend builder applies it to school_trend_years; this module applies
 the same rule to school_browser_rows and cds_fields, so Browse, Match and the
 API cannot show a figure the trend table corrects or holds.
 
-A check that says the stored figure is wrong:
-- shows the printed total, when the file prints one and the source sha,
-  extraction version and stored value all still match;
-- otherwise holds the value (null), including when any of those has changed.
-A check that says the file matches changes nothing here.
+A check that says the stored figure is wrong withholds it (null), fresh or not,
+unless a fresh "file matches" check covers the same count. Fresh means the source
+sha, extraction version and stored value are all unchanged. The printed value in
+a record is evidence only and is never served.
 """
 
 from __future__ import annotations
@@ -27,8 +26,6 @@ METRICS = {
     "admitted": ("admitted", "admitted"),
     "enrolled": ("first_year_enrolled", "enrolled_first_year"),
 }
-CORRECTED = "corrected_from_source"
-HELD = "held_source_check"
 
 
 @lru_cache(maxsize=1)
@@ -45,36 +42,28 @@ def load_checks() -> dict[str, tuple[dict[str, Any], ...]]:
     return {document_id: tuple(checks) for document_id, checks in by_document.items()}
 
 
-def decide(
+def held_metrics(
     checks: Iterable[dict[str, Any]],
     source_sha256: Optional[str],
     extraction_version: str,
     stored: dict[str, Optional[int]],
-) -> dict[str, tuple[str, Optional[int]]]:
-    """What the checks for one document change: metric -> (CORRECTED or HELD, value).
+) -> set[str]:
+    """The check metrics to withhold for one document.
 
-    ``stored`` is the extraction's own reading, keyed by check metric.
+    ``stored`` is the extraction's own reading, keyed by check metric. Mirrors
+    decideSourceChecks in web/src/lib/source-checks.ts.
     """
-    applying: dict[str, dict[str, Any]] = {}
-    negative: set[str] = set()
+    held: set[str] = set()
+    fresh: dict[str, bool] = {}  # metric -> the fresh check says the file matches
     for check in checks:
         metric = check["metric"]
-        if check["verdict"] != "file_matches_stored":
-            negative.add(metric)
+        matches_file = check["verdict"] == "file_matches_stored"
         if (
             source_sha256 == check["source_sha256"]
             and extraction_version == check["extraction_version"]
             and stored.get(metric) == check["stored_value"]
         ):
-            applying[metric] = check
-    out: dict[str, tuple[str, Optional[int]]] = {}
-    for metric, check in applying.items():
-        if check["verdict"] == "file_matches_stored":
-            continue
-        if check["verdict"] == "stored_wrong" and check.get("file_value_basis") == "printed_total":
-            out[metric] = (CORRECTED, int(check["file_value"]))
-        else:
-            out[metric] = (HELD, None)
-    for metric in negative - applying.keys():
-        out[metric] = (HELD, None)
-    return out
+            fresh[metric] = matches_file
+        elif not matches_file:
+            held.add(metric)
+    return (held - fresh.keys()) | {metric for metric, ok in fresh.items() if not ok}

@@ -8,7 +8,8 @@ import {
   schoolCacheTag,
 } from "./school-cache-tags";
 import { fetchExtract, fetchSchoolDocuments, fetchSchoolYearFacts, fetchSourceSha256 } from "./queries";
-import { applySourceChecks, sourceChecksFor } from "./source-checks";
+import { applySourceChecks, decideSourceChecks } from "./source-checks";
+import sourceCheckRecords from "../data/source-checks.json";
 import type { SchoolYearFacts } from "./school-summary";
 import type { C1HeadlineTotals } from "./c1-headline-totals";
 import { gateC1Counts, ipedsAdmissions, type GateReason } from "./c1-hub-gate";
@@ -58,21 +59,19 @@ const fetchHistoryExtract = cache(async function fetchHistoryExtract(
   };
 });
 
-/** The counts a page may show for one document: corrected or withheld where its file was checked (#708). */
+/** The counts a page may show for one document, after any check of its file (#708). */
 export async function sourceCheckedCounts<T extends C1HeadlineTotals>(
   counts: T,
   documentId: string,
   schoolId: string,
   canonicalYear: string,
-): Promise<T & { note: string | null }> {
-  const checks = sourceChecksFor(documentId);
-  if (checks.length === 0) return { ...counts, note: null };
+  release = true,
+): Promise<T> {
+  const checks = sourceCheckRecords.filter((check) => check.document_id === documentId);
+  if (checks.length === 0) return counts;
   const [extract, sha256] = await Promise.all([fetchHistoryExtract(documentId, schoolId), fetchSourceSha256(documentId)]);
-  return applySourceChecks(counts, checks, {
-    stored: printedC1Counts(documentId, canonicalYear, extract, null),
-    sha256,
-    version: `${extract?.producer}-${extract?.producerVersion}`,
-  });
+  const { decided } = decideSourceChecks(checks, { documentId, canonicalYear, extract, sha256 });
+  return applySourceChecks(counts, decided, release);
 }
 
 export type SchoolAcceptanceHistory = {
@@ -112,15 +111,15 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
       const history = buildAcceptanceHistory(pairs, browserByDocument);
       const years = await Promise.all(
         history.years.map(async (row) => {
-          const { note, ...counts } = await sourceCheckedCounts(
-            { applied: row.applied as number | null, admitted: row.admitted as number | null, enrolled: row.enrolled },
-            row.documentId, schoolId, row.year,
-          );
-          if (!note) return row;
+          const stored = { applied: row.applied as number | null, admitted: row.admitted as number | null, enrolled: row.enrolled };
+          const counts = await sourceCheckedCounts(stored, row.documentId, schoolId, row.year);
           const { applied, admitted, enrolled } = counts;
-          if (applied == null || admitted == null) return { ...row, withheld: note };
-          return { ...row, applied, admitted, enrolled, sourceNote: note,
-            rate: admitted / applied, yieldRate: enrolled != null ? enrolled / admitted : null };
+          if (applied === stored.applied && admitted === stored.admitted && enrolled === stored.enrolled) return row;
+          if (applied == null || admitted == null) {
+            return { year: row.year, documentId: row.documentId, reason: "withheld after a check of the school's file" };
+          }
+          return { ...row, applied, admitted, enrolled, rate: admitted / applied,
+            yieldRate: enrolled != null ? enrolled / admitted : null };
         }),
       );
       return {
@@ -128,11 +127,8 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
         documents,
         history: {
           ...history,
-          years: years.filter((row) => !("withheld" in row)),
-          excluded: [
-            ...history.excluded,
-            ...years.flatMap((row) => ("withheld" in row ? [{ year: row.year, documentId: row.documentId, reason: row.withheld }] : [])),
-          ],
+          years: years.flatMap((row) => ("reason" in row ? [] : [row])),
+          excluded: [...history.excluded, ...years.flatMap((row) => ("reason" in row ? [row] : []))],
         },
         gpa: buildGpaHistory(pairs),
       };
@@ -200,7 +196,7 @@ export async function gatedYearFacts(
     enrolled: decision.counts?.enrolled ?? null,
   };
   const counts = row.document_id
-    ? await sourceCheckedCounts(gated, row.document_id, context.schoolId, row.canonical_year)
+    ? await sourceCheckedCounts(gated, row.document_id, context.schoolId, row.canonical_year, !ipeds.administrativeUnit)
     : gated;
   return {
     ...row,

@@ -140,40 +140,36 @@ adds the extraction version the audit records lack.
 | `file_value_basis` | `stored_wrong` only: `printed_total` or `detail_sum` |
 | `date`, `issue` | When and where |
 
-A check matches only while the file, the extraction version and the stored
-value are all unchanged.
+A check is fresh only while the file, the extraction version and the stored
+value are all unchanged. "Stored" means the figure in the current canonical
+extract, never the browser projection.
 
-| Verdict | Matching | No longer matching |
+| Verdict | Fresh | Stale |
 | --- | --- | --- |
 | `file_matches_stored` | shows the value (`verified_against_source`) even where IPEDS differs | ignored; the normal gate decides |
-| `stored_wrong`, `printed_total` | shows `file_value` (`corrected_from_source`) | holds (`held_source_check`) |
-| `stored_wrong`, `detail_sum` | holds: a sum of detail rows is not shown as the school's figure | holds |
-| `wrong_document` | holds | holds |
+| `stored_wrong`, `wrong_document` | holds (`held_source_check`) | holds |
 
-Rates are recomputed from what the counts show, and only when both are shown.
-Every check that no longer matches is listed under `stale_verifications`.
+`file_value` is evidence only: it is never shown in place of the stored figure.
+A fresh match covers a stale negative record for the same count. A rate is held
+when either of its counts is. Every stale check with no fresh one covering it is
+listed under `stale_verifications`.
 
-The same file drives the browser projection
-(`tools/browser_backend/source_checks.py`), so `school_browser_rows` and
-`cds_fields`, and with them Browse, Match and the API, show the printed total or
-null. The projection labels them in `source_corrected`, `source_held` and
-`source_check`. After adding a check for a 2024-25 or later document, re-project
-it:
+The trend builder and the pages share one function
+(`web/src/lib/source-checks.ts`). The year pages, their social images, the
+school hub and `/acceptance-rate` read
+`web/src/data/source-checks.json`, a copy of this file (the web build cannot
+read `tools/`), so add every new record to both; a test fails when they differ.
+The browser projection (`tools/browser_backend/source_checks.py`) withholds the
+same negative counts from `school_browser_rows` and `cds_fields`, and with them
+Browse, Match and the API. After adding a check for a 2024-25 or later document,
+re-project it:
 
 ```bash
 python tools/browser_backend/project_browser_data.py --document-id <uuid> --apply
 ```
 
-IPEDS-mismatch holds are trend-table only: the projection does not apply them.
-The year pages (and their social images), the school hub and `/acceptance-rate`
-read the extract directly. They apply the same record rule from
-`web/src/data/source-checks.json`, a copy of this file (the web build cannot
-read `tools/`), so add every new record to both; a test fails when they differ. A year whose applied or admitted count is held leaves
-`/acceptance-rate` and the early-round pages' history.
-
-**After a re-extraction**, read `stale_verifications`. A new extraction version
-turns a correction into a hold until the file is re-checked and a record is
-added for the new version.
+IPEDS-mismatch holds are trend-table only. The year page's raw C1 table and the
+per-school downloads still show extracted cells (#729).
 
 ## Tests
 

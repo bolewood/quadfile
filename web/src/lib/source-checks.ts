@@ -1,76 +1,69 @@
-// The record rule of tools/trends/verified_values.jsonl (#708): what a check of
-// a school's file lets a page show. The web build cannot read tools/, so
-// source-checks.json is a copy of that file (a test keeps the two equal).
-import checks from "../data/source-checks.json";
+// The record rule of tools/trends/verified_values.jsonl (#708), shared by the
+// trend builder and the pages. A record is fresh while the source file, the
+// extraction version and the figure in the CURRENT canonical extract are the
+// ones that were read. A check that found the figure wrong withholds it, fresh
+// or not. A fresh "file matches" check releases it; a stale one decides nothing.
+import { printedC1Counts, type HistoryExtract } from "./acceptance-history";
 import type { C1HeadlineTotals } from "./c1-headline-totals";
 
-export const SOURCE_CORRECTED_NOTE = "Checked against the school's file: based on the total the file prints.";
-export const SOURCE_HELD_NOTE =
-  "Withheld: the figure read from the school's file did not hold up when checked against it.";
-
-type Check = (typeof checks)[number];
 const METRICS = { applicants: "applied", admitted: "admitted", enrolled: "enrolled" } as const;
+export type CheckedMetric = keyof typeof METRICS;
 
-/** What a check that still matches shows: null when the count is withheld. */
-export function checkedValue(check: {
+type Check = {
+  metric: string;
   verdict: string;
   stored_value: number;
-  file_value: number | null;
-  file_value_basis?: string;
-}): number | null {
-  if (check.verdict === "file_matches_stored") return check.stored_value;
-  return check.verdict === "stored_wrong" && check.file_value_basis === "printed_total" ? check.file_value : null;
-}
+  source_sha256: string;
+  extraction_version: string;
+};
 
-/**
- * The check that decides each metric of one document: the last one that still
- * matches, or null (withhold) when only checks that found the figure wrong
- * exist and none of them matches. Metrics no check decides are absent. The
- * trend builder and the pages both resolve through this (as does decide() in
- * tools/browser_backend/source_checks.py).
- */
-export function resolveSourceChecks<M extends string, C extends { metric: M; verdict: string }>(
+/** Per metric: the figure to show, or null to withhold it. `stale` lists checks no fresh one covers. */
+export function decideSourceChecks<C extends Check>(
   documentChecks: readonly C[],
-  matches: (check: C) => boolean,
-): Map<M, C | null> {
-  const out = new Map<M, C | null>();
+  {
+    documentId,
+    canonicalYear,
+    extract,
+    sha256,
+  }: { documentId: string; canonicalYear: string; extract: HistoryExtract | null | undefined; sha256: string | null | undefined },
+): { decided: Map<CheckedMetric, number | null>; stale: (C & { why: string })[] } {
+  const stored: C1HeadlineTotals | null = printedC1Counts(documentId, canonicalYear, extract ?? null, null);
+  const version = extract ? `${extract.producer}-${extract.producerVersion}` : null;
+  const decided = new Map<CheckedMetric, number | null>();
+  const fresh = new Set<string>();
+  const stale: (C & { why: string })[] = [];
   for (const check of documentChecks) {
-    if (matches(check)) out.set(check.metric, check);
-    else if (check.verdict !== "file_matches_stored" && !out.has(check.metric)) out.set(check.metric, null);
+    const metric = check.metric as CheckedMetric;
+    const current = stored?.[METRICS[metric]] ?? null;
+    const why =
+      sha256 !== check.source_sha256
+        ? "source file changed"
+        : version !== check.extraction_version
+          ? `extraction version changed to ${version}`
+          : current !== check.stored_value
+            ? `value changed to ${current ?? "none"}`
+            : null;
+    const matchesFile = check.verdict === "file_matches_stored";
+    if (why) {
+      stale.push({ ...check, why });
+      if (!matchesFile && !fresh.has(metric)) decided.set(metric, null);
+    } else {
+      fresh.add(metric);
+      decided.set(metric, matchesFile ? check.stored_value : null);
+    }
   }
-  return out;
+  return { decided, stale: stale.filter((check) => !fresh.has(check.metric)) };
 }
 
-export function sourceChecksFor(documentId: string): readonly Check[] {
-  return checks.filter((check) => check.document_id === documentId);
-}
-
-/**
- * `counts` with the checked figures in place. `stored` is the extract's own
- * reading; a check matches only while it, the file and the extraction version
- * are unchanged. `note` is null when the checks change nothing.
- */
+/** `counts` with the decisions in place. `release: false` only withholds. */
 export function applySourceChecks<T extends C1HeadlineTotals>(
   counts: T,
-  documentChecks: readonly Check[],
-  { stored, sha256, version }: { stored: C1HeadlineTotals | null; sha256: string | null; version: string },
-): T & { note: string | null } {
-  const out = { ...counts, note: null as string | null };
-  type Metric = keyof typeof METRICS;
-  const decided = resolveSourceChecks<Metric, Check & { metric: Metric }>(
-    documentChecks as readonly (Check & { metric: Metric })[],
-    (check) =>
-      sha256 === check.source_sha256 &&
-      version === check.extraction_version &&
-      stored?.[METRICS[check.metric]] === check.stored_value,
-  );
-  for (const [metric, check] of decided) {
-    // A figure that matches the file leaves the page's own reading alone.
-    if (check?.verdict === "file_matches_stored") continue;
-    const value = check ? checkedValue(check) : null;
-    (out as C1HeadlineTotals)[METRICS[metric]] = value;
-    if (value == null) out.note = SOURCE_HELD_NOTE;
-    else out.note ??= SOURCE_CORRECTED_NOTE;
+  decided: ReadonlyMap<CheckedMetric, number | null>,
+  release = true,
+): T {
+  const out = { ...counts };
+  for (const [metric, value] of decided) {
+    if (value == null || release) (out as C1HeadlineTotals)[METRICS[metric]] = value;
   }
   return out;
 }

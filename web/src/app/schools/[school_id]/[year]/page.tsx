@@ -177,12 +177,13 @@ export default async function SchoolYearPage({ params }: {
   });
 
   const schoolName = school.name;
-  const { current: projectedCurrent, prior: priorFacts } = factsForYear(school.facts, year);
-  const currentFacts = await gatedYearFacts(projectedCurrent, school.docs, {
-    schoolId: school_id,
-    ipedsId,
-    federalFacts: school.federalFacts,
-  });
+  const { current: projectedCurrent, prior: projectedPrior } = factsForYear(school.facts, year);
+  // Both years are gated: the prior one feeds the year-over-year sentence and deltas.
+  const gateContext = { schoolId: school_id, ipedsId, federalFacts: school.federalFacts };
+  const [currentFacts, priorFacts] = await Promise.all([
+    gatedYearFacts(projectedCurrent, school.docs, gateContext),
+    gatedYearFacts(projectedPrior, school.docs, gateContext),
+  ]);
   const ipeds = ipedsAdmissions(school.federalFacts, ipedsId);
   const administrativeUnit = ipeds.administrativeUnit;
   // The shortlist pins the school, not this year: only for a college someone
@@ -404,7 +405,6 @@ async function DocumentVariant({
   let schemaVersion: string | undefined;
   let schemaFallbackCopy: string | null = null;
   let c1: C1HeadlineTotals | undefined;
-  let sourceNote: string | null = null;
 
   if (isExtracted && doc.document_id) {
     const { canonical, mergedValues } = await fetchExtract(doc.document_id, doc.school_id ?? "");
@@ -429,7 +429,9 @@ async function DocumentVariant({
         ? gateC1Counts({ pilot: gate.pilot, yearStart, projection: null, resolver: reading.totals, ipeds: gate.ipeds }).counts
         : null) ??
       { applied: null, admitted: null, enrolled: null };
-    ({ note: sourceNote, ...c1 } = await sourceCheckedCounts(c1, doc.document_id, doc.school_id ?? "", doc.canonical_year ?? ""));
+    c1 = await sourceCheckedCounts(
+      c1, doc.document_id, doc.school_id ?? "", doc.canonical_year ?? "", !gate.ipeds.administrativeUnit,
+    );
   }
 
   const hasValues = Object.keys(values).length > 0;
@@ -471,7 +473,6 @@ async function DocumentVariant({
       </div>
 
       {schemaFallbackCopy ? <SchemaFallbackNote note={schemaFallbackCopy} /> : null}
-      {sourceNote ? <SchemaFallbackNote note={sourceNote} /> : null}
       {combinedFilingNote(schoolId) ? (
         <SchemaFallbackNote note={combinedFilingNote(schoolId) as string} />
       ) : null}

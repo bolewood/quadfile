@@ -598,7 +598,7 @@ export async function runBuild(rest: Rest, options: RunOptions) {
       : []),
   ];
   if (staleVerifications.length > 0) {
-    warn(`${staleVerifications.length} stale verification(s): the normal gate decided; see stale_verifications in the report`);
+    warn(`${staleVerifications.length} stale verification(s): a stale stored_wrong or wrong_document stays held, a stale match leaves the gate's decision; see stale_verifications in the report`);
   }
 
   return {
