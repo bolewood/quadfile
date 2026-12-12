@@ -3,8 +3,12 @@ import { REPO_URL } from "@/lib/repo";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SOURCE_OWNERSHIP_SENTENCE } from "@/lib/data-license";
+import { fetchSiteStats } from "@/lib/queries";
+import { archiveScaleFromStats } from "@/lib/site-scale";
 import { isUsageLaunched } from "@/lib/usage";
 import { FORMER_NAME, SITE_NAME, SITE_ORIGIN } from "@/lib/site";
+
+export const revalidate = 3600;
 
 type PressOrPartnerEntry = {
   title: string;
@@ -68,7 +72,10 @@ const aboutJsonLd = {
   },
 };
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const stats = await fetchSiteStats().catch(() => null);
+  const scale = archiveScaleFromStats(stats);
+
   return (
     <div className="mx-auto max-w-2xl px-4 py-12" style={{ color: "var(--ink-2)" }}>
       <script
@@ -143,9 +150,9 @@ export default function AboutPage() {
 
         <h2>The three data sources</h2>
         <p>
-          Today the archive holds more than 6,200 original school reports across
-          750+ colleges, alongside federal records for over 6,000 U.S.
-          institutions, updated daily:
+          Today the archive holds more than {scale.documents} original school
+          reports across {scale.schoolsPlus} colleges, alongside federal records
+          for over {scale.federal} U.S. institutions, updated daily:
         </p>
         <ul>
           <li>

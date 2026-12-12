@@ -4,6 +4,8 @@ import { fetchPipelineObservation } from "@/lib/pipeline-observation";
 import type { ExtractionActivityItem } from "@/lib/pipeline-observation";
 import type { Lamp } from "@/lib/pipeline-lamps";
 import { formatLabel } from "@/lib/format-labels";
+import { fetchSiteStats } from "@/lib/queries";
+import { formatCount, formatShortDate } from "@/lib/format";
 import "./pipeline-observation.css";
 
 // Live clocks: ISR + stale-while-revalidate served the build-time seed
@@ -47,8 +49,43 @@ const OUTCOME_LABEL: Record<ExtractionActivityItem["outcome"], string> = {
   failed: "Failed",
 };
 
+function compactYearRange(earliest: string | null, latest: string | null): string {
+  if (!earliest || !latest) return earliest ?? latest ?? "—";
+  const startOf = (y: string) => y.split("-")[0];
+  return `${startOf(earliest)}\u2013${startOf(latest)}`;
+}
+
+function PipelineStatCell({
+  label,
+  value,
+  note,
+}: {
+  label: string;
+  value: string;
+  note: string;
+}) {
+  return (
+    <div className="po-stat">
+      <div className="meta po-stat__label">{label}</div>
+      <div className="po-stat__value">{value}</div>
+      <div className="mono po-stat__note">{note}</div>
+    </div>
+  );
+}
+
 export default async function PipelineObservationPage() {
-  const snapshot = await fetchPipelineObservation();
+  const [snapshot, stats] = await Promise.all([
+    fetchPipelineObservation(),
+    fetchSiteStats().catch(() => null),
+  ]);
+
+  const schoolsNote =
+    stats?.scorecard_institution_count != null
+      ? `With archived reports · ${stats.scorecard_institution_count.toLocaleString("en-US")} total with federal data`
+      : "Colleges with archived reports";
+  const yearRangeValue = stats
+    ? compactYearRange(stats.earliest_year, stats.latest_year)
+    : "—";
 
   return (
     <div className="po-page mx-auto max-w-5xl px-4 sm:px-6 py-8">
@@ -87,6 +124,33 @@ export default async function PipelineObservationPage() {
           scheduled run succeeds.
         </p>
       </header>
+
+      {stats ? (
+        <section className="po-stats" aria-label="Archive overview">
+          <div className="po-stat-grid">
+            <PipelineStatCell
+              label="Schools"
+              value={stats.total_schools.toLocaleString("en-US")}
+              note={schoolsNote}
+            />
+            <PipelineStatCell
+              label="Source files"
+              value={stats.total_documents.toLocaleString("en-US")}
+              note={`Original school reports, ${yearRangeValue}`}
+            />
+            <PipelineStatCell
+              label="Data points"
+              value={formatCount(stats.queryable_field_count)}
+              note="Admissions, cost, and aid values across recent reports"
+            />
+            <PipelineStatCell
+              label="Recent reports"
+              value={formatCount(stats.browser_primary_row_count)}
+              note={`2024\u201325 and newer · updated ${formatShortDate(stats.browser_updated_at)}`}
+            />
+          </div>
+        </section>
+      ) : null}
 
       <section>
         <h2

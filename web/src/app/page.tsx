@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { fetchManifest, fetchSiteStats } from "@/lib/queries";
 import { formatShortDate } from "@/lib/format";
+import { archiveScaleFromStats } from "@/lib/site-scale";
 import type { ManifestRow } from "@/lib/types";
 import { SchoolSearch } from "@/components/SchoolSearch";
 import { loadEarlyIndex, loadEarlyIndexTrend } from "@/lib/early-index-data";
@@ -64,6 +65,17 @@ function formatMultiple(value: number): string {
   return `${value.toFixed(1)} times`;
 }
 
+function renderNoBreakFirstYear(text: string) {
+  const parts = text.split("first-year");
+  if (parts.length === 1) return text;
+  return parts.map((part, i) => (
+    <span key={i}>
+      {i > 0 ? <span style={{ whiteSpace: "nowrap" }}>first-year</span> : null}
+      {part}
+    </span>
+  ));
+}
+
 export default async function HomePage() {
   const [manifest, stats, earlyTrend] = await Promise.all([
     fetchManifest(),
@@ -78,12 +90,11 @@ export default async function HomePage() {
   const quad = pickDailyQuad();
   const quadAuthor = creditedAuthor(quad);
 
-  const schoolsValue = stats.total_schools.toLocaleString();
-  const docsValue = stats.total_documents.toLocaleString();
-  const federalValue = stats.scorecard_institution_count?.toLocaleString() ?? null;
-  const coverageSentence = federalValue
-    ? `The archive currently holds ${docsValue} original Common Data Set files from ${schoolsValue} colleges, alongside federal records for ${federalValue} U.S. institutions with available cost, debt, and earnings figures.`
-    : `The archive currently holds ${docsValue} original Common Data Set files from ${schoolsValue} colleges.`;
+  const scale = archiveScaleFromStats(stats);
+  const coverageSentence =
+    stats.scorecard_institution_count != null
+      ? `The archive currently holds more than ${scale.documents} original Common Data Set files from ${scale.schoolsPlus} colleges, alongside federal records for over ${scale.federal} U.S. institutions with available cost, debt, and earnings figures.`
+      : `The archive currently holds more than ${scale.documents} original Common Data Set files from ${scale.schoolsPlus} colleges.`;
 
   return (
     <div className="qf-home">
@@ -224,7 +235,7 @@ export default async function HomePage() {
         <section className="qf-feature" aria-labelledby="home-feature-heading">
           <p className="qf-feature__eyebrow">From the Early Index</p>
           <h2 id="home-feature-heading" className="qf-feature__title">
-            {trendHeadline(earlyFacts)}
+            {renderNoBreakFirstYear(trendHeadline(earlyFacts))}
           </h2>
           <p className="qf-feature__body">
             Across {earlyFacts.n} colleges with comparable reports in both
@@ -266,13 +277,13 @@ export default async function HomePage() {
 
         <div className="qf-story__content">
           <p className="qf-story__body">
-            A dentist friend of mine was building a college spreadsheet for his
+            A dentist friend was building a college spreadsheet for his
             eleventh-grade son, copying admissions and aid numbers out of PDFs
             one school at a time. The numbers were public, just scattered and
             hard to find, so I put them in one place. {SITE_NAME} is open source
             and paid for by my company, Bolewood Group in Tulsa, Oklahoma. There
-            are no paywalls, no accounts, and we never sell your information to
-            colleges or lenders.
+            are no paywalls and no accounts, and we never sell your information
+            to colleges or lenders.
           </p>
           <p className="qf-story__coverage">{coverageSentence}</p>
           <p className="qf-story__links">

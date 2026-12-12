@@ -2,7 +2,8 @@ import { REPO_URL } from "@/lib/repo";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { fetchSiteStats } from "@/lib/queries";
-import { formatCount, formatShortDate } from "@/lib/format";
+import { formatShortDate } from "@/lib/format";
+import { archiveScaleFromStats } from "@/lib/site-scale";
 import { CommunityInvitation } from "@/components/CommunityInvitation";
 import { CopyButton } from "@/components/CopyButton";
 import { TrackedLink } from "@/components/TrackedLink";
@@ -57,6 +58,7 @@ function CodeBlock({ children }: { children: string }) {
 
 export default async function ApiDocsPage() {
   const stats = await fetchSiteStats();
+  const scale = archiveScaleFromStats(stats);
   const scorecardVintage = stats.scorecard_data_year ?? "the current published Scorecard vintage";
 
   return (
@@ -555,7 +557,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="cds_fields"
-          description={`${formatCount(stats.queryable_field_count)} normalized field rows from 2024-25 and newer filings. Derived metrics such as acceptance_rate live on school_browser_rows.`}
+          description={`${scale.dataPointsPlus} normalized field rows from 2024-25 and newer filings. Derived metrics such as acceptance_rate live on school_browser_rows.`}
           fields={[
             "school_id",
             "school_name",
@@ -595,7 +597,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="school_browser_rows"
-          description={`${formatCount(stats.browser_primary_row_count)} primary 2024-25+ rows across ${formatCount(stats.browser_school_count)} schools, refreshed ${formatShortDate(stats.browser_updated_at)}. The curated serving layer behind Compare, CSV export, and the academic-profile and admission-rounds cards.`}
+          description={`${scale.browserRowsPlus} primary 2024-25+ rows across ${scale.browserSchoolsPlus} schools, refreshed ${formatShortDate(stats.browser_updated_at)}. The curated serving layer behind Compare, CSV export, and the academic-profile and admission-rounds cards.`}
           fields={[
             "school_id",
             "school_name",
@@ -1444,7 +1446,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="scorecard_summary"
-          description={`Curated federal College Scorecard subset, one row per IPEDS UNITID (${formatCount(stats.scorecard_institution_count)} institutions, not just CDS-archived ones). Refreshed ${formatShortDate(stats.scorecard_refreshed_at)} after the ${scorecardVintage} Scorecard load. Its endowment_end column is a latest-vintage snapshot; use ipeds_facts endowment_value_begin/end for source-variable-labeled fiscal-year history. For per-program earnings, race-stratified completion, or other fields beyond the curated subset, query Scorecard directly.`}
+          description={`Curated federal College Scorecard subset, one row per IPEDS UNITID (${scale.federalPlus} institutions, not just CDS-archived ones). Refreshed ${formatShortDate(stats.scorecard_refreshed_at)} after the ${scorecardVintage} Scorecard load. Its endowment_end column is a latest-vintage snapshot; use ipeds_facts endowment_value_begin/end for source-variable-labeled fiscal-year history. For per-program earnings, race-stratified completion, or other fields beyond the curated subset, query Scorecard directly.`}
           fields={[
             "ipeds_id",
             "school_name",
