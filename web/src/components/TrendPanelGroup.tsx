@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { CPI_U_BASE_YEAR } from "@/lib/cpi-u";
 import {
   formatValue,
   linePaths,
@@ -16,8 +17,8 @@ import {
   type LineStyle,
 } from "@/lib/trend-charts";
 
-// The interactive part of TrendCharts: a mode toggle shared by a group of
-// panels (indexed or log counts; nominal or CPI-U dollars) and a per-panel
+// The interactive part of the Cost and aid card: a dollar toggle shared by a
+// group of panels (as published, or in CPI-U base-year dollars) and a per-panel
 // readout that shows exact values for the year under the pointer or focus.
 // Everything it receives is plain data, so the server renders the default
 // mode and the data tables stay in server HTML.
@@ -49,8 +50,7 @@ function readout(panel: ChartPanel, plottedLines: ChartLine[], mode: ChartMode |
     let text = `${line.label} ${formatValue(raw, panel.format)}`;
     const plotted = plottedLines.find((p) => p.key === line.key);
     const shown = plotted ? valueAt(plotted, yearStart) : null;
-    if (mode === "indexed" && shown != null) text += ` (index ${formatValue(shown, "index")})`;
-    if (mode === "cpi") text += shown != null ? ` (${formatValue(shown, "usd")} adjusted)` : " (not adjusted)";
+    if (mode === "cpi") text += shown != null ? ` (${formatValue(shown, "usd")} in ${CPI_U_BASE_YEAR} dollars)` : " (not adjusted)";
     return text;
   });
   return `${yearLabel(yearStart, panel.axis)}: ${parts.join("; ")}.`;

@@ -13,9 +13,9 @@ import type { SchoolControl } from "./metric-band";
 export type ChartPoint = { yearStart: number; value: number };
 export type LineStyle = "ink" | "accent" | "dashed";
 export type ChartLine = { key: TrendMetricKey; label: string; style: LineStyle; segments: ChartPoint[][] };
-export type ValueFormat = "count" | "rate" | "usd" | "index";
-/** What the group toggle may do to a panel: counts (indexed or log) or dollars (nominal or CPI-U). */
-export type PanelTransform = "counts" | "dollars" | null;
+export type ValueFormat = "count" | "rate" | "usd";
+/** What the group toggle may do to a panel: dollars (as published or CPI-U adjusted), or nothing. */
+export type PanelTransform = "dollars" | null;
 export type YearAxis = "fall" | "academic";
 
 export type ChartPanel = {
@@ -28,7 +28,7 @@ export type ChartPanel = {
   lines: ChartLine[];
 };
 
-export type ChartMode = "indexed" | "log" | "nominal" | "cpi";
+export type ChartMode = "nominal" | "cpi";
 
 export const MIN_CHART_YEARS = 2;
 
@@ -96,7 +96,7 @@ export function admissionsChartData(rows: readonly SchoolTrendYearRow[]): Admiss
     sourceLabel: "",
     axis: "fall",
     format: "count",
-    transform: "counts",
+    transform: null,
     lines: linesFrom(rows, [
       { key: "applicants", label: "Applicants", style: "ink" },
       { key: "admitted", label: "Admitted", style: "accent" },
@@ -154,7 +154,6 @@ export function costAidChartData(rows: readonly SchoolTrendYearRow[], control: S
 export type PlottedPanel = {
   lines: ChartLine[];
   format: ValueFormat;
-  scale: "linear" | "log";
   /** Years left out of an adjusted line because CPI-U has no average for them yet. */
   unadjusted: number[];
 };
@@ -176,25 +175,7 @@ function mapSegments(segments: ChartPoint[][], f: (p: ChartPoint) => number | nu
   return out;
 }
 
-/** Each line divided by its own first plotted value, times 100. */
-export function indexLine(line: ChartLine): ChartLine {
-  const first = line.segments[0]?.[0]?.value;
-  if (!first) return { ...line, segments: [] };
-  return { ...line, segments: mapSegments(line.segments, (p) => (p.value / first) * 100) };
-}
-
 export function plotPanel(panel: ChartPanel, mode: ChartMode | null, baseYear: number = CPI_U_BASE_YEAR): PlottedPanel {
-  if (panel.transform === "counts" && mode === "indexed") {
-    return { lines: panel.lines.map(indexLine), format: "index", scale: "linear", unadjusted: [] };
-  }
-  if (panel.transform === "counts" && mode === "log") {
-    return {
-      lines: panel.lines.map((line) => ({ ...line, segments: mapSegments(line.segments, (p) => (p.value > 0 ? p.value : null)) })),
-      format: "count",
-      scale: "log",
-      unadjusted: [],
-    };
-  }
   if (panel.transform === "dollars" && mode === "cpi") {
     const unadjusted = new Set<number>();
     const lines = panel.lines.map((line) => ({
@@ -205,9 +186,115 @@ export function plotPanel(panel: ChartPanel, mode: ChartMode | null, baseYear: n
         return v;
       }),
     }));
-    return { lines, format: "usd", scale: "linear", unadjusted: Array.from(unadjusted).sort((a, b) => a - b) };
+    return { lines, format: "usd", unadjusted: Array.from(unadjusted).sort((a, b) => a - b) };
   }
-  return { lines: panel.lines, format: panel.format, scale: "linear", unadjusted: [] };
+  return { lines: panel.lines, format: panel.format, unadjusted: [] };
+}
+
+// ── Percentage change (Admissions over time) ────────────────────────────────
+//
+// Applicant, admitted and enrolled counts are charted as the percentage change
+// from one shared base year, so every line is read against the same 0% rule.
+// The base is a calendar year, never a line's first point: when Applicants
+// start in 2022 and Enrolled in 2023, both lines are measured from 2023, and
+// Applicants' 2022 point plots below or above 0% relative to it.
+
+export type PctLine = ChartLine & {
+  /** The year this line's 0% comes from. Equal to the panel's shared base year unless it has none. */
+  baseYear: number;
+  /** The unrounded count in the base year. */
+  baseValue: number;
+  /** Raw counts, kept for the exact-value ledger. */
+  counts: ChartPoint[][];
+};
+
+export type PctChangePanel = {
+  /** The earliest year every charted line has a positive count; null when no year has them all. */
+  sharedBaseYear: number | null;
+  lines: PctLine[];
+  /** Lines with no positive count to measure change from: left off the chart, kept in the table. */
+  omitted: ChartLine[];
+};
+
+function positiveYears(line: ChartLine): number[] {
+  return line.segments
+    .flat()
+    .filter((p) => p.value > 0)
+    .map((p) => p.yearStart)
+    .sort((a, b) => a - b);
+}
+
+/** The earliest calendar year in which every line with a positive count has one; null if there is none. */
+export function sharedBaseYear(lines: readonly ChartLine[]): number | null {
+  const sets = lines.map((line) => new Set(positiveYears(line))).filter((s) => s.size > 0);
+  if (sets.length === 0) return null;
+  const candidates = Array.from(sets[0]).sort((a, b) => a - b);
+  return candidates.find((year) => sets.every((s) => s.has(year))) ?? null;
+}
+
+/** Percentage change of `value` from `base`, from unrounded counts. */
+export function pctChange(value: number, base: number): number {
+  return (value / base - 1) * 100;
+}
+
+export function pctChangePanel(panel: Pick<ChartPanel, "lines">): PctChangePanel {
+  const shared = sharedBaseYear(panel.lines);
+  const lines: PctLine[] = [];
+  const omitted: ChartLine[] = [];
+  for (const line of panel.lines) {
+    const baseYear = shared ?? positiveYears(line)[0];
+    const baseValue = baseYear == null ? null : valueAt(line, baseYear);
+    if (baseYear == null || baseValue == null || !(baseValue > 0)) {
+      omitted.push(line);
+      continue;
+    }
+    lines.push({
+      ...line,
+      baseYear,
+      baseValue,
+      counts: line.segments,
+      segments: mapSegments(line.segments, (p) => pctChange(p.value, baseValue)),
+    });
+  }
+  return { sharedBaseYear: shared, lines, omitted };
+}
+
+const MINUS = "−";
+
+/**
+ * "+50%", "0%", "−35%" (a true minus sign). Rounded to a whole percent, and
+ * never "+0%" or "−0%". Above +995% the change is shown as a multiple ("×12")
+ * so a four-digit percentage never runs out of the label gutter.
+ */
+export function formatPctChange(pct: number): string {
+  const rounded = Math.round(pct);
+  if (rounded === 0) return "0%";
+  if (rounded > 995) return `×${Math.round(1 + pct / 100)}`;
+  return rounded > 0 ? `+${rounded}%` : `${MINUS}${Math.abs(rounded)}%`;
+}
+
+/** A change domain never spans less than this many points, so a flat school reads as flat. */
+export const PCT_MIN_SPAN = 20;
+
+/**
+ * Signed ticks for a percentage-change axis: always includes 0, spans at
+ * least −10% to +10% when the data is nearly flat, never caps at 100%, and
+ * gives 4 to 6 round ticks.
+ */
+export function pctChangeTicks(values: readonly number[]): number[] {
+  let lo = Math.min(0, ...values);
+  let hi = Math.max(0, ...values);
+  if (hi - lo < PCT_MIN_SPAN) {
+    lo = Math.min(lo, -PCT_MIN_SPAN / 2);
+    hi = Math.max(hi, PCT_MIN_SPAN / 2);
+  }
+  let best: number[] = [];
+  for (const target of [5, 4, 6, 3]) {
+    const ticks = niceLinearTicks(lo, hi, target);
+    if (ticks.length >= 4 && ticks.length <= 6) return ticks;
+    if (best.length === 0 || Math.abs(ticks.length - 5) < Math.abs(best.length - 5)) best = ticks;
+  }
+  return best;
 }
 
 // ── Geometry ────────────────────────────────────────────────────────────────
@@ -228,19 +315,6 @@ export function niceLinearTicks(min: number, max: number, target = 4): number[] 
   const ticks: number[] = [];
   for (let t = start; t <= end + step / 1e6; t += step) ticks.push(Number(t.toPrecision(12)));
   return ticks;
-}
-
-/** 1-2-5 ticks per decade covering [min, max] on a log axis. */
-export function logTicks(min: number, max: number): number[] {
-  const lo = Math.floor(Math.log10(min));
-  const hi = Math.ceil(Math.log10(max));
-  const all: number[] = [];
-  for (let e = lo; e <= hi; e++) for (const m of [1, 2, 5]) all.push(m * 10 ** e);
-  const below = all.filter((t) => t <= min).at(-1) ?? all[0];
-  const above = all.find((t) => t >= max) ?? all[all.length - 1];
-  const ticks = all.filter((t) => t >= below && t <= above);
-  // Keep labels readable: drop the 2s and 5s when the range spans many decades.
-  return ticks.length > 7 ? ticks.filter((t) => Math.log10(t) % 1 === 0 || t === below || t === above) : ticks;
 }
 
 export type Geometry = {
@@ -264,26 +338,19 @@ export function panelGeometry(
 ): Geometry {
   const margin = { top: 12, right: 14, bottom: 26, left: 52 };
   const values = plotted.lines.flatMap((line) => line.segments.flat().map((p) => p.value));
-  const lo = values.length ? Math.min(...values) : 0;
   const hi = values.length ? Math.max(...values) : 1;
-  let ticks: number[];
   // Nothing to plot (every dollar year lacks a CPI-U average): no axis, rather than invented $0 to $1 gridlines.
-  if (values.length === 0) ticks = [];
-  else if (plotted.scale === "log") ticks = logTicks(Math.max(lo, 1), Math.max(hi, 1));
-  // Dollars and rates start at zero; an index is read against 100, so it hugs the data.
-  else if (plotted.format === "index") ticks = niceLinearTicks(Math.min(lo, 100), Math.max(hi, 100));
-  else ticks = niceLinearTicks(0, hi);
+  // Dollars and counts start at zero.
+  const ticks = values.length === 0 ? [] : niceLinearTicks(0, hi);
   const d0 = ticks[0];
   const d1 = ticks[ticks.length - 1];
   const innerW = width - margin.left - margin.right;
   const innerH = height - margin.top - margin.bottom;
   const slotWidth = slots.length > 0 ? innerW / slots.length : innerW;
   const x = (yearStart: number) => margin.left + (slots.indexOf(yearStart) + 0.5) * slotWidth;
-  const t = (v: number) => (plotted.scale === "log" ? Math.log10(v) : v);
   const y = (v: number) => {
     if (ticks.length === 0) return margin.top + innerH / 2;
-    const [a, b] = [t(d0), t(d1)];
-    return margin.top + (b === a ? innerH / 2 : (1 - (t(v) - a) / (b - a)) * innerH);
+    return margin.top + (d1 === d0 ? innerH / 2 : (1 - (v - d0) / (d1 - d0)) * innerH);
   };
   return { width, height, margin, x, y, ticks, slots, slotWidth };
 }
@@ -312,7 +379,6 @@ export function formatValue(
     // Steps under one point (rates at or below 2%) need a decimal, or labels repeat.
     return step != null && step < 0.01 ? `${(value * 100).toFixed(1)}%` : `${Math.round(value * 100)}%`;
   }
-  if (format === "index") return axis ? String(Math.round(value)) : value.toFixed(0);
   if (format === "usd") {
     if (axis && Math.abs(value) >= 1000) return `$${Number((value / 1000).toFixed(1))}k`;
     return `$${Math.round(value).toLocaleString("en-US")}`;

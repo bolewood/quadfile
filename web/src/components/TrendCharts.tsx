@@ -11,12 +11,16 @@ import {
   type ChartPanel,
 } from "@/lib/trend-charts";
 import type { SchoolTrendYearRow } from "@/lib/trend-years";
+import { buildAdmissionsChange } from "@/lib/admissions-change";
+import { AdmissionsTrendPlot } from "./AdmissionsTrendPlot";
 import { TrendPanelGroup, type GroupToggle } from "./TrendPanelGroup";
 
 // PRD 041 trend charts, below the documents ledger on /schools/[school_id]:
 // admissions over time, and cost and aid on two separate axes. Server
 // component: it builds the panels from school_trend_years rows and renders
-// the exact-value tables; TrendPanelGroup adds the toggles and hover readout.
+// the exact-value tables. AdmissionsTrendPlot draws admissions as the
+// percentage change since one shared base year beside an actual-counts
+// ledger; TrendPanelGroup adds the dollar toggle and hover readout.
 // No endowment chart (waits for PRD 027 Phase 2) and no summary paragraph.
 
 export const CPI_NOTE =
@@ -25,26 +29,13 @@ export const CPI_NOTE =
   `calendar year it starts in` +
   (CPI_U_PARTIAL_YEARS[CPI_U_BASE_YEAR] ? `; ${CPI_U_PARTIAL_YEARS[CPI_U_BASE_YEAR]}.` : ".");
 
-const NOMINAL_NOTE = "Nominal dollars: each year as published, not adjusted for inflation.";
-
-export const COUNT_TOGGLE: GroupToggle = {
-  label: "Scale for applicant, admitted and enrolled counts",
-  options: [
-    { id: "indexed", label: "Indexed" },
-    { id: "log", label: "Log scale" },
-  ],
-  initial: "indexed",
-  notes: {
-    indexed: "Counts are indexed: each line starts at 100 in its first year, so the lines show relative change.",
-    log: "Counts on a log scale, so equal percentage changes look the same size on every line.",
-  },
-};
+const NOMINAL_NOTE = "As published each year, not adjusted for inflation.";
 
 export const DOLLAR_TOGGLE: GroupToggle = {
   label: "Dollars",
   options: [
-    { id: "nominal", label: "Nominal" },
-    { id: "cpi", label: `${CPI_U_BASE_YEAR} dollars (CPI-U)` },
+    { id: "nominal", label: "As published" },
+    { id: "cpi", label: `In ${CPI_U_BASE_YEAR} dollars` },
   ],
   initial: "nominal",
   notes: { nominal: NOMINAL_NOTE, cpi: CPI_NOTE },
@@ -125,6 +116,7 @@ export function TrendCharts({
   acceptanceRateHref?: string | null;
 }) {
   const admissions = admissionsChartData(rows);
+  const admissionsModel = admissions ? buildAdmissionsChange(admissions.counts) : null;
   const cost = costAidChartData(rows, control);
   if (!admissions && !cost) return null;
   const costPanels = cost ? [cost.sticker, cost.grant].filter((p): p is ChartPanel => p != null) : [];
@@ -136,7 +128,7 @@ export function TrendCharts({
         How the numbers have moved.
       </h2>
 
-      {admissions ? (
+      {admissions && admissionsModel ? (
         <div className="trend-charts__card cd-card" data-testid="trend-admissions">
           <div className="trend-charts__card-head">
             <h3 className="serif trend-charts__card-title">Admissions over time</h3>
@@ -147,10 +139,12 @@ export function TrendCharts({
             ) : null}
           </div>
           <p className="trend-charts__lede">
-            First-year applicants, admitted students and enrolled students by fall entering class, as the school
-            reported them in its Common Data Set. A break in a line is a year with no usable figure.
+            {admissionsModel.sharedBaseYear != null
+              ? `How much first-year applicants, admitted students, and enrolled students have changed since Fall ${admissionsModel.sharedBaseYear}, as the school reported in its Common Data Set.`
+              : "How much first-year applicants, admitted students, and enrolled students have changed since each was first reported in the school’s Common Data Set."}{" "}
+            A break in a line is a year with no usable figure.
           </p>
-          <TrendPanelGroup panels={[admissions.counts]} toggle={COUNT_TOGGLE} />
+          <AdmissionsTrendPlot model={admissionsModel} />
           <Disclosure summary="Exact admissions data">
             <PanelTable panel={admissions.counts} adjusted={false} caption={`${schoolName} applicants, admitted and enrolled by fall entering class`} />
           </Disclosure>
