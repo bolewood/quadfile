@@ -1,7 +1,7 @@
 # PRD 041: School page trends and multi-year insights
 
 **Status:** Rev 3 (2026-12-04), built; 258 summaries public on 2026-12-12.
-**Amendment A (draft, 2026-12-12):** interpretation and cautions in the summary. Editorial direction for owner review; implementation held. See [Amendment A](#amendment-a-draft-interpretation-and-cautions).
+**Amendment A (draft, 2026-12-12):** interpretation and cautions in the summary. Direction approved by the owner 2026-12-12; caution library wording for owner review; implementation held. See [Amendment A](#amendment-a-draft-interpretation-and-cautions).
 **Created:** 2026-12-04
 **Author:** Anthony Showalter (with Claude)
 **Related:** [PRD 019](019-cds-change-intelligence.md) (change intelligence), [PRD 023](023-admission-visualization-upgrades.md) (admission visuals; Phase 3 trend strip not built), [PRD 027](027-endowment-financial-health.md) (endowment health; Phase 2 view not built), [PRD 031](031-school-stat-pages.md) (gated acceptance history), [PRD 035](035-calibrated-information-density.md) (hub ribbon), [PRD 040](040-data-quality-page.md) (data-quality snapshot), [ADR 0008](../decisions/0008-takedown-process.md) (takedowns), [ADR 0009](../decisions/0009-derived-dataset-cc-by.md) (data license), [design system](../../web/DESIGN_SYSTEM.md), [voice](../../web/VOICE.md)
@@ -423,6 +423,19 @@ because one input alone can point the wrong way, as it does here. The link runs 
 the rate, never back, and never to anything outside the identity. Why applications rose, why the
 college admitted more, and what the college intended stay banned.
 
+Counts, differences and percent changes are computed in code from the counts the school
+reports, and the writer copies them. Neither the writer nor code derives a count back from a
+rounded rate. The owner's boundary, as test fixtures:
+
+| Sentence | Allowed |
+|---|---|
+| "Applications rose 50%, while admissions rose 11%, so the acceptance rate fell." | yes |
+| "The college received 4,669 more applications and admitted 95 more students." | yes, from exact counts |
+| "The college became more selective because its reputation improved." | no |
+| "The college is becoming more desirable." | no |
+| "The college is getting harder for you to get into." | no |
+| "The college appears to be pursuing an enrollment management strategy." | no |
+
 No derived fact uses a figure CDS can't give exactly. For example, a rate "outside early decision"
 from (C1 − C21) is left out: deferred early decision applicants admitted later count in C1
 admitted, so the subtraction overstates it, and it mixes early action with regular decision.
@@ -451,47 +464,83 @@ admitted, so the subtraction overstates it, and it mixes early action with regul
   input-to-rate identity in the stated direction) and `outside_cause` (fails any reason, motive or
   strategy, unchanged from today). Verdicts stay with `prediction_or_verdict` (`judge.ts:76-84`).
 
-### 2. What to be careful about: a fixed caution catalog
+### 2. What to be careful about: qualifications and the caution library
 
-Cautions are not generated. Each is a fixed sentence with a deterministic trigger, written once
-and reviewed by the owner, with figures filled from the school's trend rows. A caution appears only
-when the paragraph cites the figure it is about. Triggers read two inputs: the school's
-`school_trend_years` rows (which hold the C1 and C21 counts the fact sheet lacks), and the fact
-ids the paragraph cites (which the code checks already parse). They never read the fact sheet, so
-they don't touch `inputHash`. Score-range cautions are out
-of scope here, because rule 10 keeps score ranges out of the paragraph; they belong beside the
-academic-profile card (follow-up on #698).
+Two kinds of note, kept apart (owner decision 8):
 
-Proposed starting catalog (wording for review):
+- **Essential qualifications** are true of every school that shows a metric. They always sit next
+  to the metric, wherever it appears, and never take a caution slot.
+- **Editorial cautions** are true of some schools only. They appear in a "Keep in mind" block
+  under the summary, at most two per school, chosen by how much a misreading would cost that
+  school's reader.
 
-| id | Trigger (cited fact + data) | Text |
-|---|---|---|
-| `early_round_share` | paragraph cites the acceptance rate; early decision admits are at least 30% and under 100% of C1 admits | "{share} of admitted students for fall {year} came through early decision, where the college admitted {ed_rate} of early decision applicants. The overall acceptance rate combines early decision with all other applicants." |
-| `small_class` | paragraph cites retention or the share sending test scores, and that rate's own denominator (retention: the prior fall's cohort; test share: C1 first-year enrolled) is under 300. Never the acceptance rate, whose denominator is applicants | "This rate is based on {n} students, so a few students can move it by a point or more." |
-| `sticker_not_price` | paragraph cites the published price and no net price | "The published price is before grants. The college's net price calculator gives a personal estimate of what a family would pay." |
+The test that sorts them: if a note would fire for more than 40% of published schools, it is a
+qualification of the metric, not a caution.
 
-`net_price_population` is dropped from the catalog: rule 9 already puts the federal-aid caveat in
-the same sentence as any Scorecard figure, and the net price captions PR states it on every page
-surface.
+Every entry has an id, a severity, an applicability rule on exact reported figures, an approved
+text template, and a source. Text is fixed and owner-approved; code fills the figures from the
+school's `school_trend_years` rows (which hold the C1, C21 and C9 figures the fact sheet lacks, and IPEDS retention and prices) and
+the stored Scorecard provenance. Triggers never read the fact sheet, so they don't touch
+`inputHash`. Every figure in a note is a reported figure, or a share or difference that code
+computes from reported counts; none names a cause, predicts or ranks.
 
-Bowdoin today triggers one: `early_round_share` (31% of fall 2025 admits through early decision;
-296 of 1,985 early decision applicants admitted, 14.9%; overall 6.8%). Its paragraph cites the
-acceptance rate, and its first-year class is 515.
+**Firing counts** below are over the 258 published schools on 2026-12-12, using each school's
+latest fall with figures that passed the trend gates (`gate_status = 'passed'`). `old_report` was
+counted from the newest year in the trend rows.
 
-**Rules for the catalog:**
+#### Essential qualifications (always beside the metric)
 
-- Every figure in a caution is a reported figure; none names a cause, predicts or ranks.
-- At most two show per school, in an order the owner sets per caution (decision 5).
-- Adding or rewording a caution is a PR that the owner reviews, like any public copy.
-- Before building, count how often each trigger fires across the 258 published schools. A
-  caution that fires on more than 40% of them is cut or tightened.
+| id | Metric | Applies when | Proposed text | Source | Ships with |
+|---|---|---|---|---|---|
+| `net_price_in_state` | average net price, income brackets | public college | short caption: "In-state students with federal aid, after grants". Full text in the info control: "Coming from another state? This average covers students paying in-state tuition. The published price for out-of-state students living on campus is {out_minus_in} more for {year}." | Scorecard documentation p. 14 fn 15; IPEDS total price on campus, in-state and out-of-state (trend metrics `sticker_price_in_state`, `sticker_price_out_of_state`) | #700 (short caption and control); the out-of-state sentence in a follow-up |
+| `earnings_cohort` | 10-year earnings | always | "These are earnings in {earn_years} of students who started college in {entry_years}. A lot can change in that time, including the job market." | Scorecard cohort map, stored per field | PRD 050 step 4 (the periods); no year until then |
+| `sat_submitters` | SAT range | always (78% of published schools are under 50%) | "{pct} of first-year students who enrolled for fall {year} sent SAT scores. The range describes them, not the whole class." Under 50%, start "Only {pct}". | CDS C9 | the academic profile card; follow-up PR |
+
+The owner's draft said an out-of-state cost "could be considerably higher". The rewrite states the
+published-price difference IPEDS reports instead, because "considerably" is a prediction that
+Scorecard doesn't make: it has no out-of-state net price. The published-price gap is a fact; what
+an out-of-state family pays after grants is not known.
+
+#### Editorial cautions ("Keep in mind", at most two)
+
+| id | Severity | Applies when | Proposed text | Source | Fires |
+|---|---|---|---|---|---|
+| `old_report` | high | the newest Common Data Set we hold is 3 or more years older than the current CDS year | "The newest Common Data Set we could find for {school} is for fall {year}, {n} years ago. We'd check with the college before relying on these figures." | `cds_freshness_floor()` | 0 (0%) |
+| `early_decision_gap` | high when early decision admits are 30% or more of all admits; otherwise medium | latest fall has C1 and C21 counts; the early decision admit rate is at least 1.5 times the overall rate; early decision admits are at least 20% of all admits | "Early decision applicants were admitted at {ed_rate} for fall {year}, against {overall_rate} overall. The two groups of applicants can be quite different, so these numbers can't show how much applying early helped." | CDS C1, C21 | 11 (4%); 4 of them high |
+| `small_class` | low | the summary cites retention or the share sending test scores, and that rate's own denominator (retention: the prior fall's cohort; test share: C1 first-year enrolled) is under 300. Never the acceptance rate | "This rate is based on {n} students, so a few students can move it by a point or more." | IPEDS retention cohort; CDS C1, C9 | test share: 18 (7%) have an entering class under 300, fewer once the cite rule applies. Retention: the IPEDS cohort count is not in the trend rows yet, so retention is covered only once it is added |
+
+**Selection.** Sort by severity (high, medium, low). The severity is set per school by the rule in
+the table, so early decision wins only where its share of admits is large. Ties go in table order.
+Show the first two. Bowdoin today: `early_decision_gap` at high (296 of 1,985 early decision
+applicants admitted for fall 2025, 14.9%, against 6.8% overall; 31% of admits came through early
+decision). Nothing else fires, so it shows one.
+
+**Not adopted, and why:**
+- *University-wide admission rate vs a major* ("Some programs have their own admission
+  requirements"). No source tells us which schools admit by program; CDS C1 is institution-wide.
+  Shown everywhere, it is general advice, not a caution. Proposed instead: one fixed line in the
+  admissions section help text and on Match, owner to approve.
+- *Sticker price is not net price* (in the first draft). Every page already shows net price next to
+  the published price, so the note would add nothing.
+- *Low SAT submission* as a caution: it fires for 78% of published schools, so it moved to the
+  qualifications.
+
+**Rules for the library:**
+
+- Adding or rewording an entry is a PR the owner reviews, like any public copy.
+- Every entry's trigger has a positive and a negative test, and its firing count over the published
+  schools is in the PR that adds it. A caution over 40% becomes a qualification or is tightened.
+- Shares, rates and differences in a note are computed in code from reported counts, never back
+  from a rounded percentage.
 
 ### 3. Placement
 
-The paragraph stays where the layout above puts it (after the lead). Cautions sit directly under
-it, set apart from the prose, as a short list in `--ink-2` at body size, with a heading the owner
-picks (decision 3). They're also exposed in the API and MCP `insight` object as
-`cautions: [{id, text}]`, so agents quote them with the paragraph.
+The paragraph stays where the layout above puts it (after the lead). Editorial cautions sit
+directly under it, set apart from the prose, as a short list in `--ink-2` at body size, under the
+heading "Keep in mind". Qualifications sit with their metric on every surface (school page,
+Browse, compare, Match, briefings). Both are exposed in the API and MCP: cautions in the `insight`
+object as `cautions: [{id, severity, text}]`, so agents quote them with the paragraph, and
+qualifications with the metric they qualify.
 
 ### 4. How it lands without hiding published text
 
@@ -506,20 +555,20 @@ picks (decision 3). They're also exposed in the API and MCP `insight` object as
   on, and read them side by side with today's paragraphs before the prompt change goes to all
   schools.
 
-### Owner decisions (editorial direction)
+### Owner decisions (2026-12-12)
 
-1. **Scope of "what it means".** (a) Input-to-rate arithmetic on exact CDS figures only, as above
-   [recommended]; (b) also peer context from the existing peer buckets ("a larger rise than most
-   similar colleges"); (c) also outside context such as policy changes, cited from school sources.
-2. **Who writes cautions.** (a) A fixed catalog with owner-approved text [recommended]; (b) the
-   writer phrases cautions from catalog ids, checked by the judge.
-3. **Caution heading.** (a) "Keep in mind" [recommended]; (b) "Reading these numbers"; (c) no
-   heading, a muted list only.
-4. **Linking word.** (a) Allow "so" only between a rate's inputs and the rate, enforced in code
-   [recommended]; (b) no linking word: state the counts next to the rate and let readers connect
-   them.
-5. **Caution cap and order.** (a) At most two, in the order `early_round_share`, `small_class`,
-   `sticker_not_price` [recommended]; (b) no cap.
+1. **Scope of "what it means":** exact arithmetic on CDS figures only. Peer comparison needs its
+   own method and its own PRD.
+2. **Who writes cautions:** an approved library (section 2), each entry with severity,
+   applicability rule, template and source.
+3. **Heading:** "Keep in mind".
+4. **Linking word:** "so" allowed for arithmetic consequences only, under the rules in section 1;
+   human behavior and causes stay out.
+5. **Cap:** at most two editorial cautions, chosen by the consequence of misreading for that
+   school, not by a fixed order. Essential qualifications are always shown and don't count.
+
+**Still for the owner:** the wording of every entry in section 2; the thresholds (1.5 times, 20%,
+30%, 300, 3 years); and the replacement line for the major-specific admission note.
 
 ### Acceptance criteria (for the implementation PRs)
 
@@ -536,9 +585,12 @@ picks (decision 3). They're also exposed in the API and MCP `insight` object as
   `causal_or_motive` example in `judge.ts`, and they must fail `outside_cause`.
 - Spike: the 20 spike schools' paragraphs, old and new, are read side by side and attached to the
   PR before the prompt change reaches every school.
-- Cautions: each trigger has a positive and a negative test. Trigger counts over the 258 published
-  schools are in the PR body, and none is above 40%. Tests cover the two-caution cap and order, a
-  school that meets a data threshold but whose paragraph doesn't cite the figure (no caution), and
-  `cautions: [{id, text}]` in both the API and MCP `insight` object.
+- Cautions: each trigger has a positive and a negative test. Trigger counts over the published
+  schools are in the PR body, and none is above 40%. Tests cover the two-caution cap, the per-school
+  severity (an early decision school under 30% loses to `old_report`), `small_class` with and
+  without the cited rate, and `cautions: [{id, severity, text}]` in both the API and MCP `insight`
+  object.
+- Qualifications: each appears beside its metric on every surface that shows the metric, with a
+  test per surface; none appears in the "Keep in mind" block.
 - No published paragraph is hidden: the set of public `school_id`s before and after is identical
   (compared as a set, not a count).
