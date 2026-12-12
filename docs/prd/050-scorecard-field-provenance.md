@@ -216,7 +216,8 @@ Owner decision, 2026-12-12: keep all 140 schools that the March 23, 2026 release
   period; the verbatim text is kept and the reason is on the release row. Nothing is copied from
   June. (A one-off run of check 4 on March against `College_Scorecard_Raw_Data_03232026.zip`,
   SHA-256 `08ea04edaf483f1622e67490c1db7f2b8ec152a0db5fa6fab1ba30b80460ffb2`, compared 39
-  variables with 0 unexplained. The loader does not repeat it or record it.)
+  variables with 0 unexplained. That zip is a local copy dated 2026-04-11 whose download URL was not
+  recorded. The loader does not repeat the check or record it.)
 - **Retained rows are rewritten from the March file** with the same column conversion as June and
   read back by check 5, so they can be reproduced from the archived zip. Against production's
   truncating loader this moves `median_family_income` on 22 rows and `cumulative_debt_p90` on 1,
@@ -227,6 +228,9 @@ Owner decision, 2026-12-12: keep all 140 schools that the March 23, 2026 release
   matches the files. Any mismatch rolls back both releases. With `--retained-release`, the rows
   already stored must be exactly that release's UNITIDs (or the table empty).
 - `--only-cds` is removed: a partial load would mark schools that are in the release as retained.
+
+**Gate for the production load.** The 140 must not be mistakable for current records, so the June
+`--apply` against production waits for, or ships with, the school-page and site-stats changes below.
 
 **Readers of `scorecard_summary`.** No surface is changed in step 1. All 140 retained schools have
 no live CDS document, so readers that start from CDS documents hold no retained row today.
