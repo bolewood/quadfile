@@ -56,21 +56,25 @@ function cdsCounts(rows: readonly SchoolTrendYearRow[], metric: TrendMetricKey):
 
 const rate = (part: number, whole: number) => `${((100 * part) / whole).toFixed(1)}%`;
 
+const isCount = (n: number | undefined): n is number => n != null && Number.isFinite(n) && n > 0;
+
 /** The latest C1 fall's early decision figures, never an earlier fall's. */
 export function earlyDecisionGap(schoolName: string, rows: readonly SchoolTrendYearRow[]): Caution | null {
   const applicants = cdsCounts(rows, "applicants");
   const admitted = cdsCounts(rows, "admitted");
-  const falls = [...applicants.keys()].filter((y) => admitted.has(y));
+  // Any C1 figure marks a fall as the latest, even when its counts are incomplete.
+  const falls = [...applicants.keys(), ...admitted.keys(), ...cdsCounts(rows, "admit_rate").keys()];
   if (falls.length === 0) return null;
   const fall = Math.max(...falls);
-  const apps = applicants.get(fall)!;
-  const adm = admitted.get(fall)!;
+  const apps = applicants.get(fall);
+  const adm = admitted.get(fall);
   const edApps = cdsCounts(rows, "ed_applicants").get(fall);
   const edAdm = cdsCounts(rows, "ed_admitted").get(fall);
-  if (edApps == null || edAdm == null || !(apps > 0 && adm > 0 && edApps > 0 && edAdm > 0)) return null;
+  if (!isCount(apps) || !isCount(adm) || !isCount(edApps) || !isCount(edAdm)) return null;
 
-  // Counts that look wrong: everyone admitted, or over 60% of admits (likely early action).
-  if (edAdm === edApps || 5 * edAdm > 3 * adm) return null;
+  // Counts that look wrong: more admits than applicants, everyone (or more) admitted
+  // early, or early decision over 60% of admits (likely early action).
+  if (adm > apps || edAdm >= edApps || 5 * edAdm > 3 * adm) return null;
   // ED rate at least 1.5 times the overall rate, and at least 20% of all admits.
   if (2 * edAdm * apps < 3 * edApps * adm || 5 * edAdm < adm) return null;
 
@@ -85,17 +89,47 @@ export function earlyDecisionGap(schoolName: string, rows: readonly SchoolTrendY
   };
 }
 
-const SUBMIT_TAG = /\{(?:sat|act)_submit\}/;
-// A period after "St.", "Mt." or "Ft." is part of a name, not a sentence end.
-const SENTENCE_BREAK = /(?<=[.!?])(?<!\b(?:St|Mt|Ft)\.)\s+(?=[A-Z"(])/;
+// A sentence ends at . ! or ? before a capital, digit or opening quote. "St.",
+// "Mt." and "Ft." never end one; "U.S." and "D.C." end one only before a word
+// that plainly starts the next sentence.
+const SENTENCE_BREAK =
+  /(?<=[.!?]["”’]?)(?<!\b(?:St|Mt|Ft|Dr|U\.S|D\.C)\.)\s+(?=[A-Z0-9"“‘(])|(?<=\b(?:U\.S|D\.C)\.)\s+(?=\d|(?:The|It|Its|In|Among|Over|Applications|Students|From|Between|For|At|IPEDS|College|SAT|ACT)\b)/;
+/** Where another subject starts inside a sentence. "Between 2022 and 2025" is not one. */
+const CLAUSE_BREAK = /;|\b(?:while|whereas|but|compared|with)\b|,\s*and\b|\band\b(?=\s+(?:the|its|applications?|acceptance|SAT|ACT)\b)/i;
+const TAG = /\{([a-z0-9_]+)\}/g;
+/** A calendar year on its own: not "$2,025", a tagged count, or an academic "2022–23". */
+const BARE_YEAR = /(?<![$\d,.])\b(?:19|20)\d{2}\b(?![–-]\d|%|\{|,\d|\.\d)/g;
+const isScoreTag = (tag: string) => tag === "sat_submit" || tag === "act_submit";
 
-/** Latest "fall YYYY" in any sentence of the summary that cites an SAT or ACT share. */
+/**
+ * The latest year the summary gives for a SAT or ACT share. Within a clause a
+ * year belongs to the tagged figure before it (or, when it leads, the first one
+ * after it), so another metric's later year is not borrowed.
+ */
 export function latestCitedScoreFall(taggedText: string): number | null {
-  const falls = taggedText
-    .split(SENTENCE_BREAK)
-    .filter((sentence) => SUBMIT_TAG.test(sentence))
-    .flatMap((sentence) => [...sentence.matchAll(/\bfall (\d{4})\b/gi)].map((m) => Number(m[1])));
-  return falls.length ? Math.max(...falls) : null;
+  const years: number[] = [];
+  for (const sentence of taggedText.split(SENTENCE_BREAK)) {
+    let leading: number[] = [];
+    let lastTag: string | null = null;
+    for (const clause of sentence.split(CLAUSE_BREAK)) {
+      const tags = [...clause.matchAll(TAG)];
+      const found = [...clause.matchAll(BARE_YEAR)];
+      if (tags.length === 0) {
+        leading.push(...found.map((y) => Number(y[0])));
+        continue;
+      }
+      if (isScoreTag(tags[0][1])) years.push(...leading);
+      leading = [];
+      for (const year of found) {
+        const owner = tags.findLast((t) => t.index < year.index) ?? tags[0];
+        if (isScoreTag(owner[1])) years.push(Number(year[0]));
+      }
+      lastTag = tags.at(-1)![1];
+    }
+    // "..., and did so by fall 2025": trailing years stay with the last figure.
+    if (lastTag && isScoreTag(lastTag)) years.push(...leading);
+  }
+  return years.length ? Math.max(...years) : null;
 }
 
 const K_WORDS: Record<number, string> = { 2: "two", 3: "three" };
@@ -104,7 +138,7 @@ export function smallClass(rows: readonly SchoolTrendYearRow[], taggedText: stri
   const fall = latestCitedScoreFall(taggedText);
   if (fall == null) return null;
   const n = cdsCounts(rows, "enrolled").get(fall);
-  if (n == null || n <= 0 || n >= 300) return null;
+  if (n == null || !(n > 0 && n < 300)) return null;
   // Owner-approved wording by class size (2026-12-12).
   const each =
     n >= 150
@@ -129,19 +163,26 @@ export function schoolCautions({
 }: {
   schoolName: string;
   rows: readonly SchoolTrendYearRow[];
-  taggedText: string;
+  /** Null when the summary has no tagged copy: notes that don't need it still show. */
+  taggedText: string | null | undefined;
 }): Caution[] {
+  const tagged = taggedText ?? "";
   const candidates: CautionCandidate<Caution>[] = [];
   const add = (caution: Caution | null, cited: boolean) => {
     if (caution) candidates.push({ caution, severity: caution.severity, cited, order: CAUTION_ORDER.indexOf(caution.id) });
   };
-  add(earlyDecisionGap(schoolName, rows), taggedText.includes("{admit_rate}"));
-  add(smallClass(rows, taggedText), true);
+  add(earlyDecisionGap(schoolName, rows), tagged.includes("{admit_rate}"));
+  add(smallClass(rows, tagged), true);
   return selectCautions(candidates);
 }
 
 /** Years behind the freshness floor at which the school page says the report is old. */
 export const OLD_REPORT_YEARS = 3;
+
+/** The newest real CDS year among a school's listed documents, in any order. */
+export function newestCdsYear(years: readonly (string | null | undefined)[]): string | null {
+  return years.filter(isCanonicalCdsYear).reduce<string | null>((max, y) => (max == null || y > max ? y : max), null);
+}
 
 /** The note under the school name, or null when the newest report is recent enough. */
 export function oldReportNote(

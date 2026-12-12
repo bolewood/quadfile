@@ -95,7 +95,6 @@ vi.mock("@/lib/queries", () => ({
   fetchExtract: vi.fn(async () => null),
   fetchSchoolTrendYears: vi.fn(async () => mocks.trendRows),
   fetchSchoolInsight: vi.fn(async () => null),
-  fetchSchoolInsightTaggedText: vi.fn(async () => null),
 }));
 
 vi.mock("@/lib/acceptance-history-data", () => ({

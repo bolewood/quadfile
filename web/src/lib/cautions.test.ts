@@ -3,6 +3,7 @@ import { series, trendRow } from "./__fixtures__/trend-row-fixtures";
 import {
   earlyDecisionGap,
   latestCitedScoreFall,
+  newestCdsYear,
   oldReportNote,
   schoolCautions,
   selectCautions,
@@ -66,6 +67,26 @@ describe("early_decision_gap", () => {
     expect(earlyDecisionGap("Duke", fall(2024, 10_000, 1_000, 1_500, 350))).not.toBeNull();
   });
 
+  it("shows nothing for impossible or unreadable counts", () => {
+    // More admitted early than applied early.
+    expect(gap(10_000, 1_000, 300, 301)).toBeNull();
+    // More admitted than applied (the 1.5 times rule rejects these too).
+    expect(gap(900, 1_000, 500, 300)).toBeNull();
+    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(gap(bad, 1_000, 1_500, 300)).toBeNull();
+      expect(gap(10_000, bad, 1_500, 300)).toBeNull();
+      expect(gap(10_000, 1_000, bad, 300)).toBeNull();
+      expect(gap(10_000, 1_000, 1_500, bad)).toBeNull();
+    }
+  });
+
+  it("does not fall back when a newer fall is only partly reported", () => {
+    const older = fall(2024, 10_000, 1_000, 1_500, 350);
+    for (const metric of ["applicants", "admitted", "admit_rate"] as const) {
+      expect(earlyDecisionGap("Example", [...older, trendRow(metric, 2025, 100)])).toBeNull();
+    }
+  });
+
   it("reads only passed CDS rows", () => {
     const suppressed = [...fall(2025, 10_000, 1_000, 1_500), trendRow("ed_admitted", 2025, 350, "cds", { gate_status: "suppressed" })];
     expect(earlyDecisionGap("Example", suppressed)).toBeNull();
@@ -124,6 +145,44 @@ describe("small_class", () => {
     expect(smallClass(rows, "SAT submission was 13%{sat_submit} in fall 2022.")).not.toBeNull();
   });
 
+  it("returns null for an unreadable class size", () => {
+    expect(smallClass(enrolled(Number.NaN), TAGGED)).toBeNull();
+  });
+
+  it("reads a bare second endpoint year", () => {
+    expect(latestCitedScoreFall("SAT went from 40%{sat_submit} in fall 2022 to 35%{sat_submit} in 2025.")).toBe(2025);
+    expect(latestCitedScoreFall("Between fall 2022 and fall 2025, SAT submission fell from 13%{sat_submit} to 6%{sat_submit}.")).toBe(2025);
+    expect(latestCitedScoreFall("SAT submission was 13%{sat_submit} for 2022–23.")).toBeNull();
+  });
+
+  it("does not borrow another metric's later year from the same sentence", () => {
+    for (const join of [", while the", " and the", ", with an", ", compared with an"]) {
+      const text = `SAT submission was 13%{sat_submit} in fall 2022${join} acceptance rate was 70%{admit_rate} in fall 2025.`;
+      expect(latestCitedScoreFall(text)).toBe(2022);
+    }
+    expect(latestCitedScoreFall("The acceptance rate was 70%{admit_rate} in fall 2025 and SAT submission was 6%{sat_submit} in fall 2023.")).toBe(2023);
+    // Two figures in one clause: each year stays with the figure before it.
+    expect(latestCitedScoreFall("SAT submission was 13%{sat_submit} in fall 2022, its acceptance rate 70%{admit_rate} in fall 2025.")).toBe(2022);
+    // The other subject's year comes before its figure.
+    expect(latestCitedScoreFall("SAT submission was 6%{sat_submit} in fall 2022, while in fall 2025 the acceptance rate was 70%{admit_rate}.")).toBe(2022);
+    expect(latestCitedScoreFall("In fall 2025, 6%{sat_submit} sent SAT scores.")).toBe(2025);
+  });
+
+  it("splits sentences around abbreviations, digits and curly quotes", () => {
+    const sat = "SAT submission was 13%{sat_submit} in fall 2022";
+    // The next sentence is separate: its year is not the share's.
+    for (const next of ["2025 brought more.", "“Fall 2025” was busier.", "Applications rose in fall 2025."]) {
+      expect(latestCitedScoreFall(`${sat}. ${next}`)).toBe(2022);
+    }
+    for (const place of ["the U.S.", "Washington, D.C."]) {
+      expect(latestCitedScoreFall(`${sat} in ${place} The fall 2025 class was larger.`)).toBe(2022);
+      expect(latestCitedScoreFall(`${sat} in ${place} 2025 brought more.`)).toBe(2022);
+    }
+    // Mid-sentence, the abbreviation does not cut the share off from its year.
+    expect(latestCitedScoreFall("SAT submission of 13%{sat_submit} at the U.S. Naval Academy held in fall 2024.")).toBe(2024);
+    expect(latestCitedScoreFall("SAT submission of 13%{sat_submit} at the Washington, D.C. Campus held in fall 2024.")).toBe(2024);
+  });
+
   it("takes the fall only from sentences that carry the tag", () => {
     const text =
       "SAT submission was 13.5%{sat_submit} at St. Mary's in fall 2022. The acceptance rate was 70%{admit_rate} in fall 2025.";
@@ -147,6 +206,13 @@ describe("selection", () => {
     expect(selectCautions([candidate("second", "low", true, 1), candidate("first", "low", true, 0)])).toEqual(["first", "second"]);
   });
 
+  it("keeps the early decision note when there is no tagged text", () => {
+    const rows = [...fall(2025, 1_000, 500, 110, 100), ...enrolled(200)];
+    for (const taggedText of [null, undefined]) {
+      expect(schoolCautions({ schoolName: "Example", rows, taggedText }).map((c) => c.id)).toEqual(["early_decision_gap"]);
+    }
+  });
+
   it("puts a medium early decision note above a low small class note", () => {
     const rows = [...fall(2025, 1_000, 500, 110, 100), ...enrolled(200)];
     expect(schoolCautions({ schoolName: "Example", rows, taggedText: TAGGED }).map((c) => c.id)).toEqual([
@@ -157,6 +223,11 @@ describe("selection", () => {
 });
 
 describe("old_report", () => {
+  it("takes the newest real year in any order", () => {
+    expect(newestCdsYear(["2019-20", "unknown", "2023-24", null, "2021-22"])).toBe("2023-24");
+    expect(newestCdsYear(["unknown", undefined])).toBeNull();
+  });
+
   // The floor is 2025-26 on this date.
   const today = new Date("2026-12-12T12:00:00Z");
 

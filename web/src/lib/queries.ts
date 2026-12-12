@@ -1332,44 +1332,27 @@ export const fetchSchoolTrendYears = cache(
  * Cached per school for up to 7 days: after publishing OR suppressing a
  * paragraph, run `python tools/ops/revalidate_pages.py --school-id <id>`
  * (or `--all`) so the hub page picks up the change.
+ *
+ * The tagged copy ("35%{sat_submit}") comes from the same row in the same
+ * read, so the "Keep in mind" notes never disagree with the paragraph they
+ * sit under. It stays on the server: `insight` holds only the public columns.
  */
 export const fetchSchoolInsight = cache(
-  async function fetchSchoolInsight(schoolId: string): Promise<PublicInsightRow | null> {
-    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolInsight", schoolId], async () => {
+  async function fetchSchoolInsight(schoolId: string): Promise<{ insight: PublicInsightRow; taggedText: string | null } | null> {
+    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolInsight", "tagged", schoolId], async () => {
       const { data, error, status } = await (supabase as unknown as UntypedSupabase)
         .from("school_insights")
-        .select(PUBLIC_INSIGHT_SELECT)
+        .select(`${PUBLIC_INSIGHT_SELECT}, tagged_text`)
         .eq("school_id", schoolId)
         .eq("public_visible", true)
         .limit(1)
         .maybeSingle();
       if (isMissingRelationError(error, status)) return null;
       throwIfPostgrestError(error, "fetchSchoolInsight");
-      const row = data as PublicInsightRow | null;
+      const row = data as (PublicInsightRow & { tagged_text?: string | null }) | null;
       if (!row || row.public_visible !== true || !row.paragraph_text?.trim()) return null;
-      return row;
-    });
-  },
-);
-
-/**
- * The published summary's tagged copy ("35%{sat_submit}"), which the hub's
- * "Keep in mind" notes read to see what the paragraph cites. A separate read
- * so PUBLIC_INSIGHT_COLUMNS, which the API serves, never carries it.
- */
-export const fetchSchoolInsightTaggedText = cache(
-  async function fetchSchoolInsightTaggedText(schoolId: string): Promise<string | null> {
-    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolInsightTaggedText", schoolId], async () => {
-      const { data, error, status } = await (supabase as unknown as UntypedSupabase)
-        .from("school_insights")
-        .select("tagged_text")
-        .eq("school_id", schoolId)
-        .eq("public_visible", true)
-        .limit(1)
-        .maybeSingle();
-      if (isMissingRelationError(error, status)) return null;
-      throwIfPostgrestError(error, "fetchSchoolInsightTaggedText");
-      return (data as { tagged_text: string | null } | null)?.tagged_text ?? null;
+      const { tagged_text, ...insight } = row;
+      return { insight, taggedText: tagged_text ?? null };
     });
   },
 );

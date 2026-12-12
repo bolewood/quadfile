@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   insight: null as unknown,
   taggedText: null as string | null,
   year: "2025-26",
+  otherYears: [] as string[],
   acceptanceServed: false,
   extractionStatus: "extracted" as string,
 }));
@@ -46,6 +47,16 @@ const latestFacts: SchoolYearFacts = {
 vi.mock("@/lib/queries", () => ({
   fetchCanonicalSchoolId: vi.fn(async () => "example-college"),
   fetchSchoolDocuments: vi.fn(async () => [
+    ...mocks.otherYears.map((year) => ({
+      document_id: `doc-${year}`,
+      school_id: "example-college",
+      school_name: "Example College",
+      ipeds_id: mocks.ipedsId,
+      canonical_year: year,
+      extraction_status: "extracted",
+      sub_institutional: null,
+      source_storage_path: null,
+    })),
     {
       document_id: "doc-2025",
       school_id: "example-college",
@@ -74,8 +85,7 @@ vi.mock("@/lib/queries", () => ({
   fetchSchoolYearFacts: vi.fn(async () => [latestFacts]),
   fetchExtract: vi.fn(async () => null),
   fetchSchoolTrendYears: vi.fn(async () => mocks.trendRows),
-  fetchSchoolInsight: vi.fn(async () => mocks.insight),
-  fetchSchoolInsightTaggedText: vi.fn(async () => mocks.taggedText),
+  fetchSchoolInsight: vi.fn(async () => (mocks.insight ? { insight: mocks.insight, taggedText: mocks.taggedText } : null)),
 }));
 
 vi.mock("@/lib/acceptance-history-data", () => ({
@@ -169,6 +179,7 @@ describe("school hub with PRD 041 band and charts", () => {
     mocks.insight = null;
     mocks.taggedText = null;
     mocks.year = "2025-26";
+    mocks.otherYears = [];
     mocks.extractionStatus = "extracted";
     mocks.acceptanceServed = false;
   });
@@ -392,16 +403,51 @@ describe("school hub with PRD 041 band and charts", () => {
     expect(await renderHub()).not.toContain("Keep in mind");
   });
 
-  it("puts the old-report note under the school name, from the listed documents", async () => {
-    // Pinned: the note depends on today's freshness floor.
+  it("puts the old-report note under the school name, from the newest listed year", async () => {
+    // Pinned: the note depends on today's freshness floor (2025-26 here).
     vi.setSystemTime(new Date("2026-12-12T12:00:00Z"));
-    expect(await renderHub()).not.toContain('data-testid="old-report"');
-    mocks.year = "2019-20";
+    try {
+      // Unsorted, with an "unknown" document: the newest real year decides.
+      mocks.year = "unknown";
+      mocks.otherYears = ["2019-20", "2023-24", "2021-22"];
+      expect(await renderHub()).not.toContain('data-testid="old-report"');
+      mocks.otherYears = ["2019-20", "2022-23", "2021-22"];
+      const html = await renderHub();
+      const note = html.indexOf('data-testid="old-report"');
+      expect(note).toBeGreaterThan(html.indexOf("</h1>"));
+      expect(note).toBeLessThan(html.indexOf('data-testid="metric-band"'));
+      expect(html).toContain("is for 2022–23.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lists one item per caution, and shows the early decision note without tagged text", async () => {
+    mocks.insight = {
+      school_id: "example-college",
+      paragraph_text: "Example College had 3% SAT submission in fall 2025.",
+      source_summary: "Based on CDS 2025–26",
+      updated_with_cds_year: "2025–26",
+      published_at: "2026-12-04T00:00:00Z",
+      public_visible: true,
+    };
+    mocks.trendRows = [
+      ...series("applicants", { 2025: 1_000 }),
+      ...series("admitted", { 2025: 500 }),
+      ...series("ed_applicants", { 2025: 110 }),
+      ...series("ed_admitted", { 2025: 100 }),
+      ...series("enrolled", { 2025: 200 }),
+    ];
+    mocks.taggedText = "Example College had 3%{sat_submit} SAT submission in fall 2025.";
     const html = await renderHub();
-    const note = html.indexOf('data-testid="old-report"');
-    expect(note).toBeGreaterThan(html.indexOf("</h1>"));
-    expect(note).toBeLessThan(html.indexOf('data-testid="metric-band"'));
-    expect(html).toContain("is for 2019–20.");
-    vi.useRealTimers();
+    const notes = html.slice(html.indexOf('data-testid="school-cautions"'), html.indexOf("</ul>"));
+    expect(notes).toContain("<ul>");
+    expect(notes.match(/<li /g)).toHaveLength(2);
+    // The early decision note keeps its two paragraphs in its one item.
+    expect(notes.split("<li ")[1].match(/<p>/g)).toHaveLength(2);
+    mocks.taggedText = null;
+    const untagged = await renderHub();
+    expect(untagged).toContain('data-caution="early_decision_gap"');
+    expect(untagged).not.toContain('data-caution="small_class"');
   });
 });

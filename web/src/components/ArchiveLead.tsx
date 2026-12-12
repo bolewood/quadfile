@@ -108,13 +108,15 @@ export function ArchiveLead({
       {cautions.length > 0 && (
         <div className="cd-cautions" data-testid="school-cautions">
           <h2 className="cd-archive-lead__heading">Keep in mind</h2>
-          {cautions.map((caution) => (
-            <div key={caution.id} data-caution={caution.id}>
-              {caution.paragraphs.map((text) => (
-                <p key={text}>{text}</p>
-              ))}
-            </div>
-          ))}
+          <ul>
+            {cautions.map((caution) => (
+              <li key={caution.id} data-caution={caution.id}>
+                {caution.paragraphs.map((text) => (
+                  <p key={text}>{text}</p>
+                ))}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {lead?.paragraphs.map((parts, i) => (
