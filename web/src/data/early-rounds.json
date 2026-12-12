@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-11",
+  "last_verified": "2026-12-12",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -2222,19 +2222,19 @@
         "source_url": "https://williamsrecord.com/471370/news/college-admits-25-2-percent-of-early-decision-applicants-to-class-of-2030/"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "By Dec 14, 2026 (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Released Dec 12, 2026",
+        "released_date": "2026-12-12",
         "plan_round": "Early Decision",
-        "applications": null,
-        "admitted": null,
-        "calculated_rate": null,
+        "applications": 1273,
+        "admitted": 273,
+        "calculated_rate": 0.214454,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-09"
+        "footnote": "Excludes 17 QuestBridge National College Match admits on Dec 1; 902 denied, 87 deferred, and 11 withdrew. Admit rate fell from 25.2% last December to the lowest on record since at least 2005 as applications rose 24.4% from 1,023.",
+        "source_name": "Williams Record",
+        "source_type": "Student paper",
+        "source_url": "https://williamsrecord.com/474502/news/college-admits-21-4-percent-of-early-decision-applicants-to-class-of-2031-marking-lowest-recorded-early-decision-admission-rate/",
+        "last_checked": "2026-12-12"
       },
       "watcher": {
         "newsroom_url": null,
