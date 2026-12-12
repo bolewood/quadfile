@@ -52,9 +52,9 @@ Across *(n)* colleges with comparable reports in both years, the typical school 
 
 ## Band 4 — Built by Anthony Showalter *(with portrait)*
 
-A dentist friend of mine was building a college spreadsheet for his eleventh-grade son, copying admissions and aid numbers out of PDFs one school at a time. The numbers were public, just scattered and hard to find, so I put them in one place. Quadfile is open source and paid for by my company, Bolewood Group in Tulsa, Oklahoma. There are no paywalls, no accounts, and we never sell your information to colleges or lenders.
+A dentist friend was building a college spreadsheet for his eleventh-grade son, copying admissions and aid numbers out of PDFs one school at a time. The numbers were public, just scattered and hard to find, so I put them in one place. Quadfile is open source and paid for by my company, Bolewood Group in Tulsa, Oklahoma. There are no paywalls and no accounts, and we never sell your information to colleges or lenders.
 
-The archive currently holds *(live)* original Common Data Set files from *(live)* colleges, alongside federal records for *(live)* U.S. institutions with available cost, debt, and earnings figures.
+The archive currently holds more than *(rounded live, e.g. 6,300)* original Common Data Set files from *(rounded live, e.g. 750+)* colleges, alongside federal records for over *(rounded live, e.g. 6,300)* U.S. institutions with available cost, debt, and earnings figures.
 
 Links: Read the full story (`/about`) · How we check the data (`/methodology`) · Privacy (`/privacy`) · Public API (`/api`)
 

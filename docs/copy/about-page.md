@@ -30,7 +30,7 @@ That is why I built Quadfile. It brings colleges' published reports together wit
 
 ## The three data sources
 
-Today the archive holds more than 6,200 original school reports across 750+ colleges, alongside federal records for over 6,000 U.S. institutions, updated daily:
+Today the archive holds more than *(rounded live, e.g. 6,300)* original school reports across *(rounded live, e.g. 750+)* colleges, alongside federal records for over *(rounded live, e.g. 6,300)* U.S. institutions, updated daily:
 
 - **Common Data Set**: the annual report colleges publish on admissions, enrollment, cost, and financial aid.
 - **College Scorecard**: federal figures on net price, student debt, and post-college earnings.

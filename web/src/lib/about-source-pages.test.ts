@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/queries", () => ({ fetchSiteStats: vi.fn(async () => null) }));
+
 import { metadata as aboutMetadata } from "../app/about/page";
 import { metadata as cdsMetadata } from "../app/about/common-data-set/page";
 import { metadata as scorecardMetadata } from "../app/about/college-scorecard/page";

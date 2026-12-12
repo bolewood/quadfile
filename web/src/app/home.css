@@ -237,6 +237,7 @@
   color: var(--ink);
   margin: 0 0 10px;
   max-inline-size: 42rem;
+  text-wrap: balance;
 }
 
 .qf-feature__body {

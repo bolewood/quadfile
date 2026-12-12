@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => {}, prefetch: () => {} }),
 }));
 vi.mock("@/lib/supabase", () => ({ supabase: {} }));
+vi.mock("@/lib/queries", () => ({ fetchSiteStats: vi.fn(async () => null) }));
 
 // The <a> elements whose href is exactly "/", with their inner HTML.
 function homeLinks(html: string): string[] {
@@ -73,8 +74,8 @@ describe("footer", () => {
 
 describe("former-name notes", () => {
   // Shown until 2027-05-29 (see FORMER_NAME in lib/site.ts). When they are removed, delete this block.
-  it("says the old name in plain text on About and in llms.txt", () => {
-    const html = renderToStaticMarkup(<AboutPage />);
+  it("says the old name in plain text on About and in llms.txt", async () => {
+    const html = renderToStaticMarkup(await AboutPage());
     expect(html).toContain("Quadfile was called collegedata.fyi until November 2026.");
     expect(html).not.toMatch(/<a[^>]*>[^<]*collegedata\.fyi/i);
     expect(LLMS_TXT).toContain("Quadfile was formerly collegedata.fyi.");
