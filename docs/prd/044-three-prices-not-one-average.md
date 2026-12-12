@@ -152,7 +152,7 @@ Live measurement across the 574 rows in `school_merit_profile` found 378 rows wi
 
 - **View 1 — Need-Based Aid:**
   - CDS `H.205 / H.201` (share of first-year full-time students awarded need-based grants), `H.211` (average need-based grant among recipients), `H.209` (average % of need met), and `H.208 / H.204` (share of aided students with need fully met).
-  - College Scorecard 5 income brackets (`net_price_0_30k` through `net_price_110k_plus`, reusing `NetPriceByIncome.tsx`), with no year until PRD 050 (see rev 2.1, Period; `NetPriceByIncome.tsx` must stop printing `scorecard_data_year`) and `"students who got federal aid"` (and for publics: **`"in-state students who got federal aid"`**), with a note on the same block naming first-time, full-time undergraduates.
+  - College Scorecard 5 income brackets (`net_price_0_30k` through `net_price_110k_plus`, reusing `NetPriceByIncome.tsx`), with no year until PRD 050 (see rev 2.1, Period; `NetPriceByIncome.tsx` must stop printing `scorecard_data_year`) and the short caption from `web/src/lib/net-price-copy.ts` (#700): "Students with federal aid, after grants", and for publics **"In-state students with federal aid, after grants"**, with the long wording on the same block naming first-time, full-time undergraduates.
   - Overall Scorecard `avg_net_price`, under the same rules as the brackets: same population label (`"in-state"` for publics), same no-year interim rule.
 - **View 2 — Institutional Merit Grants (No Financial Need):**
   - Display strictly as **share, count, and average among recipients** — **never subtract `H.2A02` from sticker price** (preserving PRD 041's no-subtraction rule and avoiding misleading numbers when recipient share is small, such as Rice's 74 of 1,263 first-years = 5.9%):
@@ -160,7 +160,7 @@ Live measurement across the 574 rows in `school_merit_profile` found 378 rows wi
   - **Three explicit display states:**
     - `Not reported` (field null/omitted in CDS)
     - `None reported (0)` (verified zero in source filing)
-    - `Held for review` (failed sanity check)
+    - `Failed check` (failed sanity check)
   - Always include the H2A caveat: *"CDS H2A excludes mixed-need merit awards and can understate total merit aid."*
 - **View 3 — Sticker Cost of Attendance & No-Grant Share:**
   - **IPEDS `DRVCOST` total on-campus sticker price:** `total_price_in_state_on_campus` and `total_price_out_of_state_on_campus`, labeled with academic year (e.g., `2024–25 IPEDS`, not `"2024 IPEDS"`). **PRD 044 explicitly decides** that public universities display **both in-state and out-of-state sticker prices equally** (resolving the open question in PRD 041), and Scorecard in-state net-price brackets appear **only** alongside in-state sticker price — never adjacent to out-of-state sticker price without an explicit separation.
