@@ -1,5 +1,5 @@
 {
- "about": "Shared cases for the latest valid report (#709). Run by web/src/lib/latest-report.test.ts and tools/common/test_latest_report.py (Python and SQL). page_year, where set, is the newest year the page lists when it differs: low-coverage documents stay listed.",
+ "about": "Shared cases for the latest valid report (#709). Run by web/src/lib/latest-report.test.ts, tools/insights/listed_years.test.ts and tools/common/test_latest_report.py (Python and SQL).",
  "crosswalk": [
   {
    "ipeds_id": "10",
@@ -595,14 +595,14 @@
    "document_id": "00000000-0000-0000-0000-000000000003"
   },
   "flag-low": {
-   "why": "a low-coverage fragment is not a report",
-   "year": "2024-25",
-   "document_id": "00000000-0000-0000-0000-000000000005"
+   "why": "low coverage is about our extraction, not the school's report: it counts",
+   "year": "2025-26",
+   "document_id": "00000000-0000-0000-0000-000000000006"
   },
   "flag-new": {
-   "why": "a flag added later fails closed",
-   "year": "2024-25",
-   "document_id": "00000000-0000-0000-0000-000000000007"
+   "why": "only the flags the page hides exclude a document",
+   "year": "2025-26",
+   "document_id": "00000000-0000-0000-0000-000000000008"
   },
   "detected-fallback": {
    "why": "an unknown filed year takes the detected year",
@@ -664,9 +664,5 @@
    "year": "2025-26",
    "document_id": "00000000-0000-0000-0000-000000000033"
   }
- },
- "page_year": {
-  "flag-low": "2025-26",
-  "flag-new": "2025-26"
  }
 }

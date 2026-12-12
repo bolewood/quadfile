@@ -82,16 +82,16 @@ class BehindCycleTests(unittest.TestCase):
         self.assertTrue(ages["x"].behind_cycle)
 
     def test_flagged_documents_are_not_a_new_year(self):
-        # Same rule as the renewal numerator: a wrong file, blank template or
-        # low-coverage file does not show that the seed produced a new year.
-        for flag in ("wrong_file", "blank_template", "low_coverage"):
+        # Same rule as the renewal numerator: a wrong file or blank template
+        # does not show that the seed produced a new year.
+        for flag in ("wrong_file", "blank_template"):
             rows = [doc("x", "2024-25"), doc("x", "2025-26", data_quality_flag=flag)]
             ages = by_id(sa.compute_seed_ages(schools(x=LISTING), rows, AS_OF))
             self.assertEqual(ages["x"].newest_year, "2024-25", flag)
             self.assertTrue(ages["x"].behind_cycle, flag)
-        # Fails closed: a flag value nobody has seen yet is not a new year either.
-        rows = [doc("x", "2024-25"), doc("x", "2025-26", data_quality_flag="some_other_flag")]
-        self.assertTrue(by_id(sa.compute_seed_ages(schools(x=LISTING), rows, AS_OF))["x"].behind_cycle)
+        # A low-coverage file is the school's new year, however much we read.
+        rows = [doc("x", "2024-25"), doc("x", "2025-26", data_quality_flag="low_coverage")]
+        self.assertFalse(by_id(sa.compute_seed_ages(schools(x=LISTING), rows, AS_OF))["x"].behind_cycle)
         rows = [doc("x", "2024-25"), doc("x", "2025-26", data_quality_flag=None)]
         self.assertFalse(by_id(sa.compute_seed_ages(schools(x=LISTING), rows, AS_OF))["x"].behind_cycle)
 

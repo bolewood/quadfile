@@ -143,18 +143,15 @@ ARRIVALS_MIN_EXPECTED_30 = 6.0
 ARRIVALS_FLOOR_SHARE = 0.4
 
 VALID_PARTICIPATION = "published"
-# A current-year document with one of these flags is not a usable renewal: the
-# file is the wrong school's, an empty template, or mostly unread. It does not
-# count in the numerator (it still counts as having filed that year in a
-# denominator, so a school is not dropped for posting a bad file).
-UNCOUNTED_FLAGS = frozenset({"wrong_file", "blank_template", "low_coverage"})
+# Every flag the pipeline sets today, so the report can point out a new one.
+KNOWN_FLAGS = frozenset({"wrong_file", "blank_template", "low_coverage"})
 
 
 def is_flagged(row: dict[str, Any]) -> bool:
-    """True when the document is not a valid report: it carries any
-    data-quality flag (docs/latest-valid-report.md). This fails closed, so a
-    new flag value also keeps a document from counting as a renewal, and the
-    report lists every flag value with its count so a new one is seen."""
+    """True when the document is not a report (docs/latest-valid-report.md):
+    it is the wrong file or an empty template. It does not count in a numerator,
+    and still counts as having filed that year in a denominator, so a school is
+    not dropped for posting a bad file."""
     return not is_valid_report(row)
 YEAR_RE = re.compile(r"^(\d{4})-(\d{2})$")
 
@@ -1174,8 +1171,7 @@ def _notes_lines(result: Result, schools: dict[str, dict[str, Any]] | None) -> l
             + ", ".join(names) + ".",
             "",
             "Flag values among them: " + ", ".join(
-                f"{flag} {count}" + ("" if flag in UNCOUNTED_FLAGS else " (a new value: any flag "
-                                     "keeps a document from counting)")
+                f"{flag} {count}" + ("" if flag in KNOWN_FLAGS else " (a new value)")
                 for flag, count in sorted(Counter(d["flag"] for d in result.flagged_docs).items())
             ) + ".",
             "",

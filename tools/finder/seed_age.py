@@ -102,7 +102,7 @@ def newest_year_info(
     """Per school: (newest valid start year, earliest discovered_at, all dated).
 
     Only live published documents count, as in the renewal check: a flagged
-    document (`wrong_file`, `blank_template`, `low_coverage`) is not a new
+    document (`wrong_file`, `blank_template`) is not a new
     year, and a sub-institution's document does not date the main campus's
     seed. `first_seen` is the minimum
     `discovered_at` over documents filed under the newest year; `all dated`

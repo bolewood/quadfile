@@ -10,13 +10,18 @@ const doc = (document_id: string, canonical_year: string, over: Record<string, u
   ({ document_id, canonical_year, sub_institutional: null, data_quality_flag: null, extraction_status: "extracted", ...over }) as never;
 
 describe("latestPrimaryDoc (which document a public fact points at)", () => {
-  it("skips a newer low-coverage fragment for the latest valid report", () => {
-    const docs = [doc("thin", "2025-26", { data_quality_flag: "low_coverage" }), doc("full", "2024-25")];
+  it("skips a newer file the site hides for the latest valid report", () => {
+    const docs = [doc("blank", "2025-26", { data_quality_flag: "blank_template" }), doc("full", "2024-25")];
     expect(latestPrimaryDoc(docs)).toMatchObject({ document_id: "full" });
   });
 
+  it("points at a newer low-coverage report: the school published it", () => {
+    const docs = [doc("thin", "2025-26", { data_quality_flag: "low_coverage" }), doc("full", "2024-25")];
+    expect(latestPrimaryDoc(docs)).toMatchObject({ document_id: "thin" });
+  });
+
   it("still points somewhere when no report is valid", () => {
-    expect(latestPrimaryDoc([doc("thin", "2025-26", { data_quality_flag: "low_coverage" })])).toMatchObject({ document_id: "thin" });
+    expect(latestPrimaryDoc([doc("blank", "2025-26", { data_quality_flag: "blank_template" })])).toMatchObject({ document_id: "blank" });
   });
 
   it("prefers the whole institution's filings", () => {

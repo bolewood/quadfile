@@ -14,6 +14,7 @@ from glob import glob
 from pathlib import Path
 
 from tools.common.latest_report import (
+    HIDDEN_QUALITY_FLAGS,
     latest_valid_reports,
     report_documents,
     report_year,
@@ -62,6 +63,15 @@ class PythonMirror(Expectations, unittest.TestCase):
         start = MIGRATION.index("returns table (alias text)")
         block = MIGRATION[start:MIGRATION.index("$$;", start)]
         self.assertEqual(set(re.findall(r"\('([a-z0-9-]+)'\)", block)), retired_aliases())
+
+    def test_excluded_flags_are_the_ones_the_site_hides(self):
+        def flags(path: str, pattern: str) -> set[str]:
+            return set(re.findall(r"[\"']([a-z_]+)[\"']", re.search(pattern, (ROOT / path).read_text()).group(1)))
+
+        site = flags("web/src/lib/public-documents.ts", r"PUBLIC_HIDDEN_QUALITY_FLAGS = \[([^\]]*)\]")
+        sql = set(re.findall(r"'([a-z_]+)'", re.search(r"not in \(([^)]*)\) as is_valid", MIGRATION).group(1)))
+        self.assertEqual(sql, site)
+        self.assertEqual(set(HIDDEN_QUALITY_FLAGS), site)
 
 
 def coverage_ctes() -> str:

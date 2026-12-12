@@ -45,8 +45,7 @@ describe("newestListedYears selects as the school page does", () => {
 });
 
 // The latest-valid-report cases (#709, docs/latest-valid-report.md): the same
-// fixture runs against the SQL view, so the two agree on the year wherever
-// page_year does not record the one difference (low_coverage stays listed).
+// fixture runs against the SQL view.
 describe("newestListedYears agrees with the latest valid report", () => {
   const group = (key: "alias" | "school_id") => {
     const out = new Map<string, typeof cases.crosswalk>();
@@ -58,9 +57,8 @@ describe("newestListedYears agrees with the latest valid report", () => {
     .filter((d) => d.removed_at == null)
     .map((d) => ({ ...d, document_id: d.id, canonical_year: d.detected_year ?? d.cds_year }));
   const newestByCase = newestListedYears(manifest, { byAlias: group("alias"), bySchoolId: group("school_id") }).newest;
-  const pageYear = cases.page_year as Record<string, string>;
 
   it.each(Object.entries(cases.expected))("%s", (school, want) => {
-    expect(newestByCase.get(school) ?? null).toBe(pageYear[school] ?? want.year);
+    expect(newestByCase.get(school) ?? null).toBe(want.year);
   });
 });

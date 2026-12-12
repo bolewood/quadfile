@@ -1,4 +1,5 @@
 import { compareCdsYearDesc, isCanonicalCdsYear } from "./format";
+import { isPubliclyListedDocument } from "./public-documents";
 
 /**
  * A school's latest valid report (#709, docs/latest-valid-report.md). Mirror of
@@ -7,8 +8,8 @@ import { compareCdsYearDesc, isCanonicalCdsYear } from "./format";
  *
  * `docs` are the school's public manifest rows after the alias merge
  * (`mergeAliasDocuments`). `canonical_year` is `coalesce(detected_year,
- * cds_year)`. A document with any quality flag is listed or hidden by
- * public-documents.ts but is never the latest report.
+ * cds_year)`. A report is any listed, dated document: the flags that exclude
+ * one are exactly the flags public-documents.ts hides.
  */
 export function latestValidReport<
   T extends {
@@ -20,7 +21,7 @@ export function latestValidReport<
   },
 >(docs: T[]): T | null {
   const extracted = (doc: T) => (doc.extraction_status === "extracted" ? 0 : 1);
-  const valid = docs.filter((doc) => !doc.data_quality_flag?.trim() && isCanonicalCdsYear(doc.canonical_year));
+  const valid = docs.filter((doc) => isPubliclyListedDocument(doc) && isCanonicalCdsYear(doc.canonical_year));
   valid.sort(
     (a, b) =>
       compareCdsYearDesc(a.canonical_year, b.canonical_year) ||

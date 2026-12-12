@@ -25,6 +25,8 @@ RETIRED_ALIASES_PATH = Path(__file__).resolve().parents[2] / "web/src/data/schoo
 CROSSWALK_COLUMNS = "ipeds_id,school_id,alias,is_primary"
 YEAR_RE = re.compile(r"^\d{4}-\d{2}$")
 HIDDEN_STATUSES = ("withdrawn", "verified_absent")
+# web/src/lib/public-documents.ts PUBLIC_HIDDEN_QUALITY_FLAGS; a test compares them.
+HIDDEN_QUALITY_FLAGS = ("blank_template", "wrong_file")
 
 
 def retired_aliases() -> set[str]:
@@ -45,8 +47,9 @@ def report_year(row: dict[str, Any]) -> str | None:
 
 
 def is_valid_report(row: dict[str, Any]) -> bool:
-    """No quality flag at all, so a flag added later fails closed."""
-    return not str(row.get("data_quality_flag") or "").strip()
+    """A report unless the site hides its flag. low_coverage describes our
+    extraction, not what the school published, so it counts."""
+    return (row.get("data_quality_flag") or "") not in HIDDEN_QUALITY_FLAGS
 
 
 def _doc_id(row: dict[str, Any]) -> str:

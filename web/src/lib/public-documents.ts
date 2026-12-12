@@ -1,8 +1,8 @@
 /** Quality flags omitted from public school, year, and manifest listings.
 
 blank_template and wrong_file rows stay in cds_documents / PostgREST for
-transparency. low_coverage rows stay listed, but are never a school's latest
-valid report (latest-report.ts).
+transparency. low_coverage rows stay listed and count as reports: these two
+flags are also the only ones latest-report.ts excludes.
 To hide a row from the public API as well, set removed_at from main
 after merge (not from a feature branch):
 

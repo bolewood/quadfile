@@ -38,7 +38,6 @@ import { newestCdsYear } from "./cautions";
 import { fetchSchoolDocuments, resetSchoolQueryCachesForTests } from "./queries";
 
 const expected = Object.entries(cases.expected);
-const pageYear = cases.page_year as Record<string, string>;
 
 describe("latest valid report: the school page agrees with the SQL definition", () => {
   beforeEach(() => resetSchoolQueryCachesForTests());
@@ -50,8 +49,7 @@ describe("latest valid report: the school page agrees with the SQL definition", 
       want.year === null ? null : [want.year, want.document_id],
     );
 
-    // The newest year the page lists is the same year, except where a listed
-    // document carries a flag the page does not hide (low_coverage).
-    expect(newestCdsYear(docs.map((d) => d.canonical_year))).toBe(pageYear[school] ?? want.year);
+    // The newest year among everything the page lists is the same year.
+    expect(newestCdsYear(docs.map((d) => d.canonical_year))).toBe(want.year);
   });
 });

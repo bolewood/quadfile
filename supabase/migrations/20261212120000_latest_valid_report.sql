@@ -118,8 +118,9 @@ select
   s.source_format,
   s.data_quality_flag,
   s.discovered_at,
-  -- Valid = no quality flag at all, so a flag added later fails closed.
-  btrim(coalesce(s.data_quality_flag, '')) = '' as is_valid
+  -- The flags the site hides (PUBLIC_HIDDEN_QUALITY_FLAGS). Every other
+  -- document the page lists is a report, low_coverage included.
+  coalesce(s.data_quality_flag, '') not in ('blank_template', 'wrong_file') as is_valid
 from slotted s
 where case
   when s.slot_has_own and (s.own_extracted or not s.alias_extracted) then s.is_own
@@ -127,7 +128,7 @@ where case
 end;
 
 comment on view public.cds_report_documents is
-  'Public CDS documents keyed by the school that serves them, alias slugs merged as the school page merges them. report_year is null for undated documents; is_valid is false for any data_quality_flag. See docs/latest-valid-report.md.';
+  'Public CDS documents keyed by the school that serves them, alias slugs merged as the school page merges them. report_year is null for undated documents; is_valid is false for blank_template and wrong_file. See docs/latest-valid-report.md.';
 
 -- One row per school: its latest valid report. The newest year; within a year
 -- the whole-institution filing wins over a sub-institution's.
@@ -151,7 +152,7 @@ grant execute on function public.cds_retired_school_aliases() to anon, authentic
 grant select on public.cds_report_documents to anon, authenticated, service_role;
 grant select on public.cds_latest_valid_report to anon, authenticated, service_role;
 
--- institution_cds_coverage reads the definition. Body otherwise as 20261209000000.
+-- institution_cds_coverage reads the definition. Body otherwise as 20261210120000.
 create or replace function public.refresh_institution_cds_coverage()
 returns table (rows_written int, duration_ms int)
 language plpgsql
@@ -220,6 +221,14 @@ begin
       from public.institution_slug_crosswalk
       group by ipeds_id
     ),
+    -- Search-only aliases (issue #680). Search reads them; nothing resolves URLs with them.
+    search_aliases as (
+      select
+        ipeds_id,
+        array_agg(distinct alias) as aliases
+      from public.institution_search_alias
+      group by ipeds_id
+    ),
     resolved_raw as (
       select
         d.ipeds_id,
@@ -230,7 +239,14 @@ begin
         d.website_url,
         d.undergraduate_enrollment,
         d.scorecard_data_year,
-        coalesce(ca.aliases, '{}'::text[])              as aliases,
+        array(
+          select distinct u.alias
+          from unnest(
+            coalesce(ca.aliases, '{}'::text[]) || coalesce(sa.aliases, '{}'::text[])
+          ) as u(alias)
+          where u.alias is not null
+          order by u.alias
+        )                                                 as aliases,
         ce.latest_extracted_year,
         ce.latest_document_id,
         ce.latest_extracted_source_url,
@@ -261,6 +277,7 @@ begin
       left join queue_latest q on q.school_id = d.school_id
       left join visible_docs vd on vd.school_id = d.school_id
       left join crosswalk_aliases ca on ca.ipeds_id = d.ipeds_id
+      left join search_aliases sa on sa.ipeds_id = d.ipeds_id
       left join public.institution_cds_coverage_overrides o on o.ipeds_id = d.ipeds_id
     ),
     resolved as (

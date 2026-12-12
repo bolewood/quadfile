@@ -554,11 +554,11 @@ class FlaggedAndSubInstitutionTests(unittest.TestCase):
         self.assertEqual(dr.summary_dict(result)["flagged_current_docs"], 3)
         self.assertIn("s0", result.current.missing)
 
-    def test_each_uncounted_flag_is_uncounted_and_other_flags_are_not(self) -> None:
-        # Fails closed: any flag at all keeps a document from counting, known or not.
+    def test_only_hidden_flags_are_uncounted(self) -> None:
+        # Only the flags the site hides keep a document from counting.
         for flag, counts in (("wrong_file", False), ("blank_template", False),
-                             ("low_coverage", False), ("some_other_flag", False),
-                             ("brand_new_flag_2027", False), ("", True), (None, True)):
+                             ("low_coverage", True), ("some_other_flag", True),
+                             ("brand_new_flag_2027", True), ("", True), (None, True)):
             rows = self.base()
             for r in rows:
                 if r["school_id"] == "s0" and r["canonical_year"] == "2025-26":
@@ -584,7 +584,7 @@ class FlaggedAndSubInstitutionTests(unittest.TestCase):
         rows += [row(f"s{i}", "2026-27") for i in range(30)]
         for r in rows:
             if r["school_id"] in {"s0", "s1"} and r["canonical_year"] == "2026-27":
-                r["data_quality_flag"] = "low_coverage"
+                r["data_quality_flag"] = "blank_template"
         result = dr.compute(rows, date(2027, 4, 30))
         self.assertEqual(len(result.next.renewed), 28)
         self.assertEqual(len(result.next.prev_schools), 400)  # flagged-only still files the year
@@ -601,23 +601,23 @@ class FlaggedAndSubInstitutionTests(unittest.TestCase):
         rows = self.base()
         for r in rows:
             if r["school_id"] == "s350" and r["canonical_year"] == "2024-25":
-                r["data_quality_flag"] = "low_coverage"
+                r["data_quality_flag"] = "blank_template"
         self.assertIn("s350", dr.compute(rows, date(2026, 11, 24)).current.prev_schools)
 
-    def test_an_unknown_flag_does_not_count_and_is_visible_in_the_report(self) -> None:
+    def test_the_report_lists_the_flag_values_it_did_not_count(self) -> None:
         rows = self.base()
         for r in rows:
-            if r["school_id"] in {"s0", "s1"} and r["canonical_year"] == "2025-26":
-                r["data_quality_flag"] = "brand_new_flag_2027"
+            if r["school_id"] == "s0" and r["canonical_year"] == "2025-26":
+                r["data_quality_flag"] = "blank_template"
             if r["school_id"] == "s2" and r["canonical_year"] == "2025-26":
                 r["data_quality_flag"] = "wrong_file"
         result = dr.compute(rows, date(2026, 11, 24))
-        for sid in ("s0", "s1", "s2"):
+        for sid in ("s0", "s2"):
             self.assertNotIn(sid, result.current.renewed)
         text = dr.render_report(result, [], schools={})
-        self.assertIn("brand_new_flag_2027 2 (a new value", text)
+        self.assertIn("blank_template 1", text)
         self.assertIn("wrong_file 1", text)
-        self.assertNotIn("wrong_file 1 (a new value", text)
+        self.assertNotIn("(a new value", text)
 
     def test_the_report_names_flagged_documents(self) -> None:
         rows = self.base()

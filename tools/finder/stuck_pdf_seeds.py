@@ -257,8 +257,8 @@ def fetch_years_by_school(
     opener=urllib.request.urlopen,
 ) -> dict[str, list[str]]:
     """Years with a valid report per school (docs/latest-valid-report.md):
-    ``canonical_year`` of live published documents with no quality flag, alias
-    slugs merged. A flagged file does not make a seed look current.
+    ``canonical_year`` of live published reports, alias slugs merged. A wrong
+    file or blank template does not make a seed look current.
 
 
     Reads ``cds_manifest``, the view the postmortem defines "filed year"
