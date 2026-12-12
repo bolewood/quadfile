@@ -647,7 +647,7 @@ describe("same-fall IPEDS and hand holds (#708)", () => {
     expect(result.stale).toHaveLength(3);
   });
 
-  it("does not call a check stale because the projection is already held (Kentucky State)", async () => {
+  it("judges freshness on the extract, not on a projection that is already held", async () => {
     const result = await fromRecords("kentucky-state-university", "2024-25", { extract: [1419, 1365, 355], projected: [null, null, 355] });
     expect(result.shown.applicants).toEqual(held("held_source_check"));
     expect(result.stale?.filter((check) => check.year_start === 2024)).toEqual([]);
