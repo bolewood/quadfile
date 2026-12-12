@@ -25,6 +25,9 @@ FILLED_NUMBERS = 10
 # layer: the numbers cannot be counted, so the flag cannot be checked.
 UNREADABLE_MIN_PAGES = 3
 UNREADABLE_WORDS_PER_PAGE = 120
+# And at any length, a PDF with almost no text is a scan or a picture: a blank
+# form carries hundreds of words a page.
+TEXTLESS_WORDS_PER_PAGE = 40
 
 # The official workbook's lookup tab numbers its own rows.
 SKIPPED_SHEETS = ("Answer Sheet",)
@@ -41,16 +44,23 @@ def numbers_in_text(text: str) -> set[str]:
 def read_pdf(data: bytes) -> dict[str, Any]:
     from pypdf import PdfReader
 
-    logging.getLogger("pypdf").setLevel(logging.CRITICAL)
-    reader = PdfReader(io.BytesIO(data))
-    text = "\n".join(page.extract_text() or "" for page in reader.pages)
-    # A fillable form keeps its answers in the fields, not in the page text.
-    answers = " ".join(str(field.get("/V", "")) for field in (reader.get_fields() or {}).values())
-    return {
-        "numbers": numbers_in_text(text) | numbers_in_text(answers),
-        "pages": len(reader.pages),
-        "words": len(text.split()),
-    }
+    # Quiet for this read only: the extraction worker calls this, and its own
+    # log filters count some of these warnings.
+    logger = logging.getLogger("pypdf")
+    level = logger.level
+    logger.setLevel(logging.CRITICAL)
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        # A fillable form keeps its answers in the fields, not in the page text.
+        answers = " ".join(str(field.get("/V", "")) for field in (reader.get_fields() or {}).values())
+        return {
+            "numbers": numbers_in_text(text) | numbers_in_text(answers),
+            "pages": len(reader.pages),
+            "words": len(text.split()),
+        }
+    finally:
+        logger.setLevel(level)
 
 
 def read_xlsx(data: bytes) -> dict[str, Any]:
@@ -104,7 +114,10 @@ def judge(measured: dict[str, Any], boilerplate: Iterable[str]) -> dict[str, Any
     pages, words = measured["pages"], measured["words"]
     if score >= FILLED_NUMBERS:
         verdict = "contradicts"
-    elif pages and pages >= UNREADABLE_MIN_PAGES and words / pages < UNREADABLE_WORDS_PER_PAGE:
+    elif pages is not None and (
+        words < TEXTLESS_WORDS_PER_PAGE * max(pages, 1)
+        or (pages >= UNREADABLE_MIN_PAGES and words / pages < UNREADABLE_WORDS_PER_PAGE)
+    ):
         verdict = "unreadable"
     else:
         verdict = "consistent"

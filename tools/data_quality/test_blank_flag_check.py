@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import sys
 import unittest
 from pathlib import Path
@@ -94,6 +95,17 @@ class UncheckableFilesAreReported(unittest.TestCase):
         # A short cover sheet and a full blank form are both readable enough.
         self.assertEqual(check.judge(text(0, words=160, pages=2), ())["verdict"], "consistent")
         self.assertEqual(check.judge(text(0, words=14000, pages=50), ())["verdict"], "consistent")
+
+    def test_a_short_scan_has_no_text_to_count(self):
+        self.assertEqual(check.judge(text(0, words=0, pages=1), ())["verdict"], "unreadable")
+        self.assertEqual(check.judge(text(0, words=79, pages=2), ())["verdict"], "unreadable")
+        self.assertEqual(check.judge(text(0, words=80, pages=2), ())["verdict"], "consistent")
+
+    def test_reading_a_pdf_leaves_the_pypdf_log_level_alone(self):
+        logger = logging.getLogger("pypdf")
+        logger.setLevel(logging.WARNING)
+        check.judge_bytes(TEMPLATES[0].with_suffix(".pdf").read_bytes())
+        self.assertEqual(logger.level, logging.WARNING)
 
     def test_corrupt_and_unsupported_files(self):
         self.assertEqual(check.judge_bytes(b"%PDF-1.7 not really")["verdict"], "unreadable")
