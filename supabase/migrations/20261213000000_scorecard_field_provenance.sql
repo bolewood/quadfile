@@ -2,6 +2,10 @@
 --
 -- Schema only. No backfill and no data changes: scorecard_summary.release_id
 -- stays null until tools/scorecard/refresh_summary.py loads a release.
+--
+-- A school that a later release drops keeps its row. release_id says which
+-- release the values came from and is_current_release says whether that is the
+-- current one, so a retained row is never read as a current record.
 
 -- One row per Scorecard release Quadfile has loaded.
 create table public.scorecard_releases (
@@ -17,11 +21,19 @@ create table public.scorecard_releases (
   dictionary_archive  text not null,             -- storage path of the archived dictionary
   csv_zip_archive     text not null,             -- storage path of the archived CSV zip
   csv_zip_url         text,                      -- where the CSV zip was downloaded from
-  merged_zip_file     text not null,             -- 'College_Scorecard_Raw_Data_06102026.zip'
-  merged_zip_sha256   text not null,
-  merged_zip_url      text not null,             -- too large to archive: URL and hash instead
+  merged_zip_file     text,                      -- 'College_Scorecard_Raw_Data_06102026.zip'
+  merged_zip_sha256   text,
+  merged_zip_url      text,                      -- too large to archive: URL and hash instead
+  -- Null for a validated load. Set for a release registered after the fact,
+  -- only to say where retained rows came from: checks 1-4 did not gate it and
+  -- the load did not compare its values with merged files. The text says so, and
+  -- names any column whose period is unknown.
+  historical_registration text,
   loaded_at           timestamptz not null default now(),
-  is_current          boolean not null default false
+  is_current          boolean not null default false,
+  check (historical_registration is not null
+         or (merged_zip_file is not null and merged_zip_sha256 is not null and merged_zip_url is not null)),
+  check (historical_registration is null or not is_current)
 );
 create unique index on public.scorecard_releases (is_current) where is_current;
 
@@ -49,6 +61,12 @@ create table public.scorecard_field_provenance (
 
 alter table public.scorecard_summary add column release_id text references public.scorecard_releases;
 alter table public.scorecard_summary add column npc_url text;
+alter table public.scorecard_summary add column is_current_release boolean not null default false;
+alter table public.scorecard_summary add constraint scorecard_summary_current_has_release
+  check (not is_current_release or release_id is not null);
+
+comment on column public.scorecard_summary.is_current_release is
+  'True when the row came from the current Scorecard release. False with a release_id means the current release dropped the school and these are older values. All false with a null release_id until the first load.';
 
 comment on column public.scorecard_summary.npc_url is
   'The school''s net price calculator link from NPCURL. Untrusted text: stored only if it parses as an http(s) URL.';

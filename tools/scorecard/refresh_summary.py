@@ -26,12 +26,19 @@ Usage:
 zip) and its dictionary .xlsx. Omit it only for the first load through this
 loader.
 
+``--retained-release`` is a directory of the same shape for the release that the
+existing rows were loaded from before this loader. It is for that first load
+only. Schools in it that this release dropped keep their values from it; it is
+registered as a historical release (not a validated load), in the same
+transaction.
+
 Requirements:
   - --dry-run: Python only, no packages, no network
   - --apply: pip install 'psycopg[binary]' supabase python-dotenv
   - --apply env: SCORECARD_ADMIN_DATABASE_URL (direct or session-mode
-    PostgreSQL URI, so the load is one transaction), SUPABASE_URL and
-    SUPABASE_SERVICE_ROLE_KEY (to archive the dictionary and CSV zip)
+    PostgreSQL URI without a password, so the load is one transaction),
+    PGPASSWORD, SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (to archive the
+    dictionary and CSV zip)
 
 Scorecard downloads:
   https://collegescorecard.ed.gov/data/
@@ -43,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import dataclasses
 import datetime as dt
 import hashlib
 import json
@@ -61,7 +69,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from tools.scorecard import validate  # noqa: E402
 from tools.scorecard.columns import (  # noqa: E402
     BOOL_COLUMNS, COLUMNS, Column, source_variables, to_column_type)
-from tools.scorecard.dictionary import DictionaryError, read_dictionary  # noqa: E402
+from tools.scorecard.dictionary import DictionaryError, Period, read_dictionary  # noqa: E402
 
 ARCHIVE_BUCKET = "scorecard-archive"
 ARCHIVE_MAX_BYTES = 50 * 1024 * 1024  # the bucket's file_size_limit
@@ -149,7 +157,9 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def load_previous(directory: Path) -> tuple[validate.Previous, Path, Path]:
+def load_previous(
+    directory: Path, variables: list[str] | None = None,
+) -> tuple[validate.Previous, Path, Path]:
     dictionaries = [p for p in directory.glob("*.xlsx") if not p.name.startswith("~")]
     files = [p for p in directory.iterdir()
              if p.name.startswith("Most-Recent") and validate.release_stamp(p)]
@@ -160,7 +170,7 @@ def load_previous(directory: Path) -> tuple[validate.Previous, Path, Path]:
         )
     previous = validate.Previous(
         validate.release_stamp(files[0]),
-        validate.read_csv(files[0], source_variables()),
+        validate.read_csv(files[0], variables or source_variables()),
         read_dictionary(dictionaries[0]),
     )
     return previous, files[0], dictionaries[0]
@@ -191,6 +201,122 @@ def provenance_rows(release_id: str, periods: dict[str, validate.ColumnPeriod]) 
             "verified_by": verified_by,
         })
     return rows
+
+
+@dataclasses.dataclass
+class Retained:
+    """The release that existing rows came from, and the schools in it that the
+    release being loaded dropped."""
+    release: dict[str, Any]
+    provenance: list[dict]
+    rows: list[dict[str, Any]]          # dropped schools only
+    expected: dict[str, dict[str, str]]  # their CSV rows
+    all_ids: set[str]                   # every UNITID in that release
+
+
+def historical_provenance(release_id: str, dictionary: Any) -> tuple[list[dict], list[str]]:
+    """Provenance for a release registered after the fact, from that release's
+    own dictionary. A column this loader cannot parse is stored with an unknown
+    period, never with another release's. Values are not compared with merged
+    files, so nothing is 'dictionary+values'. Returns (rows, unknown columns)."""
+    periods, _ = validate.check1(dictionary)
+    for column in COLUMNS:
+        if column.name not in periods:
+            entries = [e for v in column.variables if (e := dictionary.cohort_map.get(v))]
+            files = {e.merged_file for e in entries}
+            periods[column.name] = validate.ColumnPeriod(
+                column, Period("unverified", ""),
+                " | ".join(dict.fromkeys(e.text for e in entries)),
+                files.pop() if len(files) == 1 else None)
+    rows = provenance_rows(release_id, periods)
+    for row in rows:
+        if row["verified_by"] != "unverified":
+            row["verified_by"] = "dictionary"
+    return rows, sorted(r["column_name"] for r in rows if r["verified_by"] == "unverified")
+
+
+def historical_note(unknown: list[str]) -> str:
+    note = ("Registered after the fact to record where retained rows came from. Not a "
+            "validated load: checks 1-4 did not gate it, and the load did not compare its "
+            "values with merged files.")
+    if unknown:
+        note += (" Period unknown, because this loader has no parser for this release's "
+                 f"wording: {', '.join(unknown)}.")
+    return note
+
+
+def inventory(new_ids: set[str], old_ids: set[str]) -> dict[str, int]:
+    """What scorecard_summary holds after loading new_ids over old_ids."""
+    return {
+        "in_both": len(new_ids & old_ids),
+        "added": len(new_ids - old_ids),
+        "retained": len(old_ids - new_ids),
+        "total": len(new_ids | old_ids),
+        "current": len(new_ids),
+    }
+
+
+INVENTORY_LABELS = {
+    "in_both": "In both releases (new values)", "added": "Added in the new release",
+    "retained": "Retained from the older release", "total": "Total stored",
+    "current": "Current records", "null_release_id": "Null release_id",
+}
+
+
+def print_inventory(counts: dict[str, int], file: Any = None) -> None:
+    for key, label in INVENTORY_LABELS.items():
+        if key in counts:
+            print(f"  {label:34} {counts[key]:>7,}", file=file)
+
+
+def check_inventory(
+    stored: list[tuple[str | None, bool]],
+    release_id: str,
+    release_rows: int,
+    registered: set[str],
+    retained: dict[str, int],
+) -> tuple[list[str], dict[str, int]]:
+    """``stored`` is (release_id, is_current_release) for every
+    scorecard_summary row; ``retained`` is {release_id: rows} that this load
+    itself retained."""
+    by_release = collections.Counter(r for r, _ in stored)
+    nulls = by_release.pop(None, 0)
+    new = by_release.pop(release_id, 0)
+    old = sum(by_release.values())
+    current = sum(1 for _, is_current in stored if is_current)
+    counts = {"retained": old, "total": len(stored), "current": current,
+              "null_release_id": nulls}
+    failures = []
+    if len(stored) != release_rows + old:
+        failures.append(f"total {len(stored):,} is not the release's {release_rows:,} rows "
+                        f"plus {old:,} retained")
+    if new != release_rows:
+        failures.append(f"{new:,} rows carry {release_id}, the release has {release_rows:,}")
+    if current != release_rows:
+        failures.append(f"{current:,} rows are marked current, the release has {release_rows:,}")
+    wrong = sum(1 for r, is_current in stored if is_current != (r == release_id))
+    if wrong:
+        failures.append(f"{wrong:,} rows have is_current_release wrong for their release_id")
+    if nulls:
+        failures.append(f"{nulls:,} rows have a null release_id")
+    unregistered = sorted(set(by_release) - registered)
+    if unregistered:
+        failures.append(f"retained rows name unregistered releases: {', '.join(unregistered)}")
+    for old_id, n in retained.items():
+        if by_release[old_id] != n:
+            failures.append(f"{by_release[old_id]:,} rows are retained from {old_id}, expected {n:,}")
+    return [f"inventory: {f}" for f in failures], counts
+
+
+def require_passwordless(url: str) -> None:
+    """The password goes in PGPASSWORD, so it can't end up in a URL, a process
+    list or an error message."""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("postgresql", "postgres"):
+        raise validate.InputError("SCORECARD_ADMIN_DATABASE_URL must be a postgresql:// URI")
+    if parsed.password is not None or "password" in urllib.parse.parse_qs(parsed.query):
+        raise validate.InputError(
+            "SCORECARD_ADMIN_DATABASE_URL must not contain a password; set PGPASSWORD")
 
 
 def _insert(table: str, keys: list[str]) -> str:
@@ -244,6 +370,38 @@ def conversion_changes(rows: dict, expected: dict) -> dict[str, collections.Coun
     return changes
 
 
+def _upsert(cur: Any, rows: list[dict[str, Any]], keep: tuple[str, ...] = (), touch: str = "") -> None:
+    """``keep`` columns are written on insert but left alone on an existing row."""
+    keys = list(rows[0])
+    updates = ", ".join(f"{k} = excluded.{k}" for k in keys if k not in ("ipeds_id", *keep))
+    cur.executemany(
+        f"{_insert('scorecard_summary', keys)} "
+        f"on conflict (ipeds_id) do update set {updates}{touch}",
+        rows,
+    )
+
+
+def _insert_release(cur: Any, release: dict[str, Any], provenance: list[dict]) -> None:
+    record = dict(release)
+    if record.get("restated_columns") is not None:
+        record["restated_columns"] = json.dumps(record["restated_columns"])
+    cur.execute(_insert("scorecard_releases", list(record)), record)
+    cur.executemany(_insert("scorecard_field_provenance", list(provenance[0])), provenance)
+
+
+def _read_back(cur: Any, release_id: str, rows: list[dict], expected: dict) -> list[str]:
+    """Check 5 on the rows as stored."""
+    names = [c.name for c in COLUMNS]
+    cur.execute(f"select ipeds_id, npc_url, {', '.join(names)} "
+                "from public.scorecard_summary where release_id = %s", (release_id,))
+    stored = {r[0]: dict(zip(names, r[2:]), npc_url=r[1]) for r in cur.fetchall()}
+    failures, _ = validate.check5(expected, stored)
+    bad_urls = sum(stored.get(r["ipeds_id"], {}).get("npc_url") != r["npc_url"] for r in rows)
+    if bad_urls:
+        failures.append(f"check 5: NPCURL: {bad_urls:,} stored values differ")
+    return failures
+
+
 def write_release(
     conn: Any,
     release: dict[str, Any],
@@ -251,9 +409,10 @@ def write_release(
     rows: list[dict[str, Any]],
     expected: dict[str, dict[str, str]],
     baseline: dict[str, str] | None,
+    retained: Retained | None = None,
 ) -> None:
-    """Write one release in one transaction. Any failure, check 5 included,
-    rolls the whole release back."""
+    """Write one release in one transaction. Any failure, check 5 and the
+    inventory included, rolls the whole release back."""
     release_id = release["release_id"]
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("lock table public.scorecard_releases in exclusive mode")
@@ -268,43 +427,47 @@ def write_release(
                 "(release id, CSV and dictionary hashes must all match)"
             )
 
-        record = dict(release)
-        if record["restated_columns"] is not None:
-            record["restated_columns"] = json.dumps(record["restated_columns"])
-        cur.execute(_insert("scorecard_releases", list(record)), record)
-        cur.executemany(_insert("scorecard_field_provenance", list(provenance[0])), provenance)
+        if retained:
+            cur.execute("select ipeds_id from public.scorecard_summary")
+            before = {r[0] for r in cur.fetchall()}
+            if before and before != retained.all_ids:
+                raise validate.InputError(
+                    "--retained-release is not what the database holds: "
+                    f"{len(before - retained.all_ids):,} stored schools are not in it and "
+                    f"{len(retained.all_ids - before):,} of its schools are not stored")
+            _insert_release(cur, retained.release, retained.provenance)
+            # Rewritten from that release's file, so they pass check 5 like any
+            # other row. Their load date and legacy year label stay as they were.
+            if retained.rows:
+                _upsert(cur, retained.rows, keep=("scorecard_data_year",))
 
-        keys = list(rows[0])
-        updates = ", ".join(f"{k} = excluded.{k}" for k in keys if k != "ipeds_id")
-        cur.executemany(
-            f"{_insert('scorecard_summary', keys)} "
-            f"on conflict (ipeds_id) do update set {updates}, refreshed_at = now()",
-            rows,
-        )
+        _insert_release(cur, release, provenance)
+        _upsert(cur, rows, touch=", refreshed_at = now()")
 
-        names = [c.name for c in COLUMNS]
-        cur.execute(f"select ipeds_id, npc_url, {', '.join(names)} "
-                    "from public.scorecard_summary where release_id = %s", (release_id,))
-        stored = {r[0]: dict(zip(names, r[2:]), npc_url=r[1]) for r in cur.fetchall()}
-        failures, _ = validate.check5(expected, stored)
-        bad_urls = sum(stored.get(r["ipeds_id"], {}).get("npc_url") != r["npc_url"] for r in rows)
-        if bad_urls:
-            failures.append(f"check 5: NPCURL: {bad_urls:,} stored values differ")
+        failures = _read_back(cur, release_id, rows, expected)
+        if retained:
+            failures += _read_back(cur, retained.release["release_id"],
+                                   retained.rows, retained.expected)
         if failures:
             raise validate.InputError("\n".join(failures))
 
         cur.execute("update public.scorecard_releases set is_current = false where is_current")
         cur.execute("update public.scorecard_releases set is_current = true where release_id = %s",
                     (release_id,))
-        cur.execute("select count(*) from public.scorecard_summary "
-                    "where release_id is distinct from %s", (release_id,))
-        print(f"{cur.fetchone()[0]:,} scorecard_summary rows are not in this release.",
-              file=sys.stderr)
+        cur.execute("update public.scorecard_summary "
+                    "set is_current_release = coalesce(release_id = %s, false)", (release_id,))
 
-
-def cds_ipeds_ids(cur: Any) -> set[str]:
-    cur.execute("select distinct ipeds_id from public.cds_documents where ipeds_id is not null")
-    return {str(r[0]) for r in cur.fetchall()}
+        cur.execute("select release_id from public.scorecard_releases")
+        registered = {r[0] for r in cur.fetchall()}
+        cur.execute("select release_id, is_current_release from public.scorecard_summary")
+        failures, counts = check_inventory(
+            cur.fetchall(), release_id, len(rows), registered,
+            {retained.release["release_id"]: len(retained.rows)} if retained else {})
+        print("Inventory read back:", file=sys.stderr)
+        print_inventory(counts, sys.stderr)
+        if failures:
+            raise validate.InputError("\n".join(failures))
+        print("Inventory assertion passed.", file=sys.stderr)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -323,6 +486,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--csv-zip-url", help="Where the CSV zip was downloaded from")
     parser.add_argument("--previous-release", type=Path,
                         help="Directory with the previous load's CSV and dictionary")
+    parser.add_argument("--retained-release", type=Path,
+                        help="First load only: directory with the CSV and dictionary of the "
+                             "release the existing rows came from")
     parser.add_argument("--data-year", required=True, help="Legacy scorecard_data_year label")
     parser.add_argument("--errata-dictionary", metavar="REASON",
                         help="Load a federal errata dictionary dated after the CSV")
@@ -333,8 +499,6 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--dry-run", action="store_true", help="Run every check, write nothing (default)")
     mode.add_argument("--apply", action="store_true", help="Write the release")
     parser.add_argument("--env", default=str(REPO_ROOT / ".env"), help=".env path")
-    parser.add_argument("--only-cds", action="store_true",
-                        help="Only write rows whose ipeds_id is referenced in cds_documents")
     return parser
 
 
@@ -386,6 +550,23 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
             raw, dictionary, previous, passed, restated, min_rows=min_rows)
         fail2 += more
 
+    old = old_csv = old_dictionary = None
+    if args.retained_release:
+        if previous:
+            raise validate.InputError(
+                "--retained-release is for the first load; it can't be used with "
+                "--previous-release")
+        old, old_csv, old_dictionary = load_previous(
+            args.retained_release, [*source_variables(), "NPCURL"])
+        if old.release_date >= args.release_date:
+            raise validate.InputError("--retained-release must be older than --release-date")
+        if old.dictionary.released != old.release_date:
+            raise validate.InputError(
+                f"--retained-release: the dictionary reads 'Released {old.dictionary.released}', "
+                f"the CSV is dated {old.release_date}")
+        if args.apply and not zipfile.is_zipfile(old_csv):
+            raise validate.InputError("--apply needs the retained release's CSV .zip")
+
     release_id = args.release_date.isoformat()
     rows: dict[str, dict[str, Any]] = {}
     expected: dict[str, dict[str, str]] = {}
@@ -398,8 +579,47 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
     # on the values read back from the database.
     fail5, counts5 = validate.check5(expected, rows)
 
+    old_rows: dict[str, dict[str, Any]] = {}
+    old_expected: dict[str, dict[str, str]] = {}
+    old_ids: set[str] = set()
+    if old:
+        for record in old.rows.values():
+            row = build_row(record, args.data_year, old.release_date.isoformat())
+            if row is None:
+                continue
+            old_ids.add(row["ipeds_id"])
+            if row["ipeds_id"] not in rows:
+                old_rows[row["ipeds_id"]] = row
+                old_expected[row["ipeds_id"]] = record
+        fail5 += validate.check5(old_expected, old_rows)[0]
+
     print_summary(args, dictionary, periods, counts2, counts3, results, counts5,
                   rows, expected, raw, (fail1, fail2, fail3, fail4, fail5))
+    if old:
+        old_provenance, unknown = historical_provenance(
+            old.release_date.isoformat(), old.dictionary)
+        print(f"Retained release {old.release_date} (historical registration, not a validated "
+              f"load): dictionary released {old.dictionary.released}; "
+              f"{len(COLUMNS) - len(unknown)} of {len(COLUMNS)} columns have a period, unknown: "
+              f"{', '.join(unknown) or 'none'}")
+        print(f"  csv_zip_sha256 ({old_csv.name}): "
+              f"{sha256(old_csv) if zipfile.is_zipfile(old_csv) else 'none (not a zip)'}")
+        print(f"  csv_sha256: {validate.csv_sha256(old_csv)}")
+        print(f"  dictionary_sha256: {sha256(old_dictionary)}")
+        changed = conversion_changes(old_rows, old_expected)
+        print("  retained values that differ from the truncating loader: "
+              + (", ".join(f"{name} {sum(d.values()):,}" for name, d in sorted(changed.items()))
+                 or "none"))
+        print("Inventory from the two files:")
+        print_inventory({**inventory(set(rows), old_ids), "null_release_id": 0})
+    elif previous:
+        print("Inventory from the two files (rows retained by earlier loads are only in the "
+              "database):")
+        previous_ids = {i for r in previous.rows.values() if (i := normalize_unitid(r["UNITID"]))}
+        print_inventory(inventory(set(rows), previous_ids))
+    else:
+        print("Inventory: no older release given. Over existing rows, --apply rolls back unless "
+              "every row ends with a release_id (see --retained-release).")
     failures = [*fail1, *fail2, *fail3, *fail4, *fail5]
     for failure in failures:
         print(f"FAIL {failure}", file=sys.stderr)
@@ -418,6 +638,26 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
                            "SUPABASE_SERVICE_ROLE_KEY") if not os.environ.get(k)]
     if missing:
         raise validate.InputError(f"--apply needs {', '.join(missing)}")
+    require_passwordless(os.environ["SCORECARD_ADMIN_DATABASE_URL"])
+
+    retained = None
+    if old:
+        digest = sha256(old_dictionary)
+        zipped = sha256(old_csv)
+        _, unknown = historical_provenance(old.release_date.isoformat(), old.dictionary)
+        retained = Retained(
+            {
+                "release_id": old.release_date.isoformat(),
+                "csv_zip_file": old_csv.name,
+                "csv_zip_sha256": zipped,
+                "csv_sha256": validate.csv_sha256(old_csv),
+                "dictionary_sha256": digest,
+                "dictionary_released": old.dictionary.released,
+                "dictionary_archive": archive_file(old_dictionary, digest, dict(os.environ)),
+                "csv_zip_archive": archive_file(old_csv, zipped, dict(os.environ)),
+                "historical_registration": historical_note(unknown),
+            },
+            old_provenance, list(old_rows.values()), old_expected, old_ids)
 
     baseline = None
     if previous:
@@ -445,14 +685,9 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
     }
     release["csv_zip_archive"] = archive_file(args.csv, release["csv_zip_sha256"], dict(os.environ))
     with psycopg.connect(os.environ["SCORECARD_ADMIN_DATABASE_URL"], autocommit=True) as conn:
-        if args.only_cds:
-            with conn.cursor() as cur:
-                keep = cds_ipeds_ids(cur)
-            rows = {k: v for k, v in rows.items() if k in keep}
-            expected = {k: expected[k] for k in rows}
         try:
             write_release(conn, release, provenance_rows(release_id, periods),
-                          list(rows.values()), expected, baseline)
+                          list(rows.values()), expected, baseline, retained)
         except psycopg.Error as exc:
             raise validate.InputError(f"database write failed and was rolled back: {exc}") from exc
     print(f"Done. Release {release_id}: {len(rows):,} rows.", file=sys.stderr)

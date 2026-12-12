@@ -410,20 +410,39 @@ class _Cursor:
         return False
 
     def execute(self, sql, params=None):
-        self.conn.statements.append(sql)
-        if "where is_current" in sql and sql.startswith("select"):
-            self.result = [self.conn.current] if self.conn.current else []
+        conn = self.conn
+        conn.statements.append(sql)
+        self.result = []
+        if sql.startswith("select") and "where is_current" in sql:
+            self.result = [conn.current] if conn.current else []
+        elif sql.startswith("insert into public.scorecard_releases"):
+            conn.releases[params["release_id"]] = dict(params)
         elif sql.startswith("select ipeds_id, npc_url"):
             names = [c.name for c in COLUMNS]
-            self.result = [(r["ipeds_id"], r["npc_url"], *[self.conn.stored(r, n) for n in names])
-                           for r in self.conn.rows]
-        else:
-            self.result = [(0,)]
+            self.result = [(r["ipeds_id"], r["npc_url"], *[conn.stored(r, n) for n in names])
+                           for r in conn.table.values() if r["release_id"] == params[0]]
+        elif sql.startswith("select ipeds_id from public.scorecard_summary"):
+            self.result = [(i,) for i in conn.table]
+        elif sql.startswith("update public.scorecard_summary set is_current_release"):
+            for row in conn.table.values():
+                row["is_current_release"] = row["release_id"] == params[0]
+            conn.after_marking(conn.table)
+        elif sql.startswith("select release_id from public.scorecard_releases"):
+            self.result = [(r,) for r in conn.releases]
+        elif sql.startswith("select release_id, is_current_release"):
+            self.result = [(r["release_id"], r["is_current_release"]) for r in conn.table.values()]
 
     def executemany(self, sql, params):
         self.conn.statements.append(sql)
-        if "scorecard_summary" in sql:
-            self.conn.rows = list(params)
+        if not sql.startswith("insert into public.scorecard_summary"):
+            return
+        updated = re.findall(r"(\w+) = excluded\.", sql)
+        for row in params:
+            existing = self.conn.table.get(row["ipeds_id"])
+            if existing is None:
+                self.conn.table[row["ipeds_id"]] = {"is_current_release": False, **row}
+            else:
+                existing.update({k: row[k] for k in updated})
 
     def fetchone(self):
         return self.result[0] if self.result else None
@@ -433,11 +452,16 @@ class _Cursor:
 
 
 class _Conn:
-    """Just enough of psycopg to see whether the transaction commits."""
+    """Just enough of psycopg to hold scorecard_summary and see whether the
+    transaction commits. ``after_marking`` stands in for anything that changes
+    rows between the write and the inventory assertion."""
 
-    def __init__(self, current=None, stored=lambda row, name: row[name]):
-        self.current, self.stored = current, stored
-        self.statements, self.rows, self.committed = [], [], False
+    def __init__(self, current=None, stored=lambda row, name: row[name], table=(),
+                 after_marking=lambda table: None):
+        self.current, self.stored, self.after_marking = current, stored, after_marking
+        self.table = {r["ipeds_id"]: dict(r) for r in table}
+        self.releases = {}
+        self.statements, self.committed = [], False
 
     @contextlib.contextmanager
     def transaction(self):
@@ -464,7 +488,10 @@ class WriteReleaseTests(unittest.TestCase):
         conn = _Conn()
         self.write(conn)
         self.assertTrue(conn.committed)
-        self.assertIn("set is_current = true", conn.statements[-2])
+        flip = next(i for i, s in enumerate(conn.statements) if "set is_current = true" in s)
+        read_back = max(i for i, s in enumerate(conn.statements)
+                        if s.startswith("select ipeds_id, npc_url"))
+        self.assertGreater(flip, read_back)
 
     def test_bad_read_back_rolls_back(self):
         conn = _Conn(stored=lambda row, name: 0 if name == "locale" else row[name])
@@ -478,6 +505,160 @@ class WriteReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(validate.InputError, "must be the current load"):
             self.write(conn)
         self.assertFalse(conn.committed)
+
+
+class RetainedRowTests(unittest.TestCase):
+    """The database holds the March rows; the June file drops DROPPED of them and
+    has ADDED that March did not."""
+
+    DROPPED, ADDED = 4, 3
+
+    def setUp(self):
+        everyone = june_rows()
+        old_raw = everyone[: -self.ADDED]
+        new_raw = everyone[self.DROPPED:]
+        old = [loader.build_row(r, "2022-23", "2026-03-23") for r in old_raw]
+        self.new_rows = [loader.build_row(r, "2022-23", "2026-06-10") for r in new_raw]
+        self.new_expected = {row["ipeds_id"]: r for row, r in zip(self.new_rows, new_raw)}
+        self.dropped = [row["ipeds_id"] for row in old[: self.DROPPED]]
+        self.retained = loader.Retained(
+            {"release_id": "2026-03-23"}, [{"release_id": "2026-03-23"}],
+            old[: self.DROPPED],
+            {row["ipeds_id"]: r for row, r in zip(old[: self.DROPPED], old_raw)},
+            {row["ipeds_id"] for row in old})
+        # As production is before the first load: March values, no release_id.
+        self.table = [{**row, "release_id": None, "is_current_release": False,
+                       "refreshed_at": "2026-04-21"} for row in old]
+        self.total = len(everyone)
+
+    def write(self, conn, retained=True):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            loader.write_release(
+                conn, {"release_id": "2026-06-10"}, [{"release_id": "2026-06-10"}],
+                self.new_rows, self.new_expected, None, self.retained if retained else None)
+        return err.getvalue()
+
+    def assert_rolls_back(self, conn, message, **kw):
+        with self.assertRaisesRegex(validate.InputError, message):
+            self.write(conn, **kw)
+        self.assertFalse(conn.committed)
+
+    def test_dropped_rows_are_retained_and_not_current(self):
+        conn = _Conn(table=self.table)
+        out = self.write(conn)
+        self.assertTrue(conn.committed)
+        self.assertIn("Inventory assertion passed.", out)
+        for ipeds_id in self.dropped:
+            row = conn.table[ipeds_id]
+            self.assertEqual((row["release_id"], row["is_current_release"],
+                              row["refreshed_at"]), ("2026-03-23", False, "2026-04-21"))
+        self.assertEqual(sum(r["is_current_release"] for r in conn.table.values()),
+                         len(self.new_rows))
+
+    def test_arithmetic_when_a_release_drops_and_adds_rows(self):
+        new = set(self.new_expected)
+        counts = loader.inventory(new, self.retained.all_ids)
+        self.assertEqual(counts, {
+            "in_both": len(new) - self.ADDED, "added": self.ADDED, "retained": self.DROPPED,
+            "total": self.total, "current": self.total - self.DROPPED})
+        conn = _Conn(table=self.table)
+        self.write(conn)
+        stored = [(r["release_id"], r["is_current_release"]) for r in conn.table.values()]
+        failures, read_back = loader.check_inventory(
+            stored, "2026-06-10", len(new), {"2026-03-23", "2026-06-10"},
+            {"2026-03-23": self.DROPPED})
+        self.assertEqual(failures, [])
+        self.assertEqual({k: read_back[k] for k in ("retained", "total", "current")},
+                         {k: counts[k] for k in ("retained", "total", "current")})
+
+    def test_retained_row_left_without_a_release_rolls_back(self):
+        # No historical registration given: the dropped rows stay null.
+        self.assert_rolls_back(_Conn(table=self.table),
+                               f"inventory: {self.DROPPED} rows have a null release_id",
+                               retained=False)
+
+    def test_one_retained_row_losing_its_release_rolls_back(self):
+        lost = self.dropped[0]
+        conn = _Conn(table=self.table,
+                     after_marking=lambda table: table[lost].update(release_id=None))
+        self.assert_rolls_back(conn, "inventory: 1 rows have a null release_id")
+
+    def test_retained_row_marked_current_rolls_back(self):
+        marked = self.dropped[0]
+        conn = _Conn(table=self.table,
+                     after_marking=lambda table: table[marked].update(is_current_release=True))
+        self.assert_rolls_back(conn, f"inventory: {len(self.new_rows) + 1} rows are marked current")
+
+    def test_swapped_current_marks_roll_back(self):
+        # The count of current rows still matches; the marks are on the wrong rows.
+        def swap(table):
+            table[self.dropped[0]]["is_current_release"] = True
+            table[self.new_rows[0]["ipeds_id"]]["is_current_release"] = False
+        self.assert_rolls_back(_Conn(table=self.table, after_marking=swap),
+                               "inventory: 2 rows have is_current_release wrong")
+
+    def test_retained_row_of_an_unregistered_release_rolls_back(self):
+        stray = self.dropped[0]
+        conn = _Conn(table=self.table,
+                     after_marking=lambda table: table[stray].update(release_id="2025-01-01"))
+        self.assert_rolls_back(conn, "unregistered releases: 2025-01-01")
+
+    def test_database_that_is_not_the_retained_release(self):
+        stranger = {**self.table[0], "ipeds_id": "999999"}
+        self.assert_rolls_back(_Conn(table=[*self.table, stranger]),
+                               "is not what the database holds: 1 stored schools are not in it")
+
+
+class HistoricalReleaseTests(LoaderCase):
+    MARCH = "Most-Recent-Cohorts-Institution_03232026.csv"
+
+    def march_dir(self, cohorts=None, released=dt.date(2026, 3, 23)):
+        directory = self.tmp / "march"
+        directory.mkdir()
+        write_csv(directory / self.MARCH, june_rows()[:-3])
+        write_dictionary(directory / "dictionary.xlsx", cohorts or cohort_map(), released)
+        return directory
+
+    def test_dry_run_prints_the_inventory_and_unknown_periods(self):
+        cohorts = cohort_map()
+        cohorts["LOCALE"] = ("AcadYr 2024-25 if data was provided", "2024_25")
+        rows = june_rows()[4:]
+        out = self.assert_passes(rows=rows, cohorts=cohort_map(),
+                                 extra=["--retained-release", str(self.march_dir(cohorts))])
+        self.assertIn("38 of 39 columns have a period, unknown: locale", out)
+        total = len(june_rows())
+        for label, n in (("Retained from the older release", 4), ("Added in the new release", 3),
+                         ("Total stored", total), ("Current records", total - 4)):
+            self.assertRegex(out, rf"{label}\s+{n:,}\b")
+
+    def test_periods_are_never_borrowed_or_value_verified(self):
+        cohorts = cohort_map()
+        cohorts["LOCALE"] = ("AcadYr 2024-25 if data was provided", "2024_25")
+        path = write_dictionary(self.tmp / "m.xlsx", cohorts, dt.date(2026, 3, 23))
+        rows, unknown = loader.historical_provenance("2026-03-23", loader.read_dictionary(path))
+        self.assertEqual(unknown, ["locale"])
+        by_name = {r["column_name"]: r for r in rows}
+        self.assertEqual(len(by_name), len(COLUMNS))
+        self.assertEqual((by_name["locale"]["period_kind"], by_name["locale"]["period_label"],
+                          by_name["locale"]["cohort_map_text"]),
+                         ("unverified", "", "AcadYr 2024-25 if data was provided"))
+        self.assertEqual({r["verified_by"] for r in rows}, {"dictionary", "unverified"})
+        self.assertIn("locale", loader.historical_note(unknown))
+
+    def test_dictionary_must_be_the_releases_own(self):
+        self.assert_fails("the dictionary reads 'Released 2026-06-10'",
+                          extra=["--retained-release", str(self.march_dir(
+                              released=dt.date(2026, 6, 10)))])
+
+
+class PasswordTests(unittest.TestCase):
+    def test_password_in_the_url_is_refused(self):
+        for url in ("postgresql://u:secret@host:5432/db", "postgresql://u@host/db?password=x",
+                    "host=h user=u password=x"):
+            with self.assertRaises(validate.InputError, msg=url):
+                loader.require_passwordless(url)
+        loader.require_passwordless("postgresql://u@host:5432/db?sslmode=require")
 
 
 if __name__ == "__main__":
