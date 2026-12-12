@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""#712: list every live extracted document whose served extraction read a
-different file than the document holds now.
+"""#712: check that nothing on the site comes from another file than the
+document holds now. Three checks:
+
+* live extracted documents with no extraction of their current file;
+* stored Browse rows and trend values read from such a file;
+* refreshed documents that are still hidden: flagged ones a new file arrived
+  for, and ones pending longer than --aged-days.
 
 Read-only (GET requests only) and throttled, because the database host is
-small: one request at a time, small pages, a pause between them, and no
-artifact JSON beyond three recorded-hash paths of the served extractions.
-
-"Served" is the newest canonical artifact, which the school pages read. The
-projection and the SQL view drop other files' extractions before ranking, so
-they cannot serve one.
+small: one request at a time, a memory check before each, and no artifact JSON
+beyond the recorded-hash fields. The server cancels a long statement itself
+(the API's authenticator role has statement_timeout=8s; anon has 3s), and a
+cancelled read is not retried.
 
     python tools/ops/extraction_source_audit.py --output scratch/source-audit/audit.json
 
 Credentials: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_ANON_KEY),
-from the environment or --env. Exit 1 when a mismatch exists.
+from the environment or --env. Exit 0 clean, 1 something found, 2 the audit
+did not finish.
 """
 from __future__ import annotations
 
@@ -22,9 +26,11 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -32,6 +38,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 from browser_backend.source_match import (  # noqa: E402
+    MATCH_COLUMNS,
+    artifact_order,
     artifact_time,
     canonical_source_sha,
     extraction_matches_source,
@@ -43,26 +51,27 @@ PAGE = 1000
 NOTES_BATCH = 50
 ATTEMPTS = 3
 USER_AGENT = "quadfile-pipeline/extraction-source-audit"
-NOTES_COLUMNS = (
-    "id,source_sha:notes->>source_sha256,"
-    "source_artifact_sha:notes->source_artifact->>sha256,"
-    "selection_latest_sha:notes->source_selection->>latest_sha256"
-)
+NOTES_COLUMNS = f"id,{MATCH_COLUMNS}"
+HIDDEN_FLAGS = ("wrong_file", "blank_template")
 
 Fetch = Callable[[str, dict[str, str]], list[dict[str, Any]]]
 
 
-def rest_fetch(url: str, key: str, delay: float) -> Fetch:
+def rest_fetch(url: str, key: str, delay: float, floor: Optional[MemoryFloor] = None) -> Fetch:
     def fetch(table: str, params: dict[str, str]) -> list[dict[str, Any]]:
         request = urllib.request.Request(
             f"{url.rstrip('/')}/rest/v1/{table}?{urllib.parse.urlencode(params, safe=',():->.*')}",
             headers={"apikey": key, "Authorization": f"Bearer {key}", "User-Agent": USER_AGENT},
         )
+        if floor and floor.wait() != "ok":
+            raise RuntimeError("database memory stayed below the floor; run again later")
         for attempt in range(1, ATTEMPTS + 1):
             try:
                 with urllib.request.urlopen(request, timeout=30) as response:
                     rows = json.load(response)
                 break
+            except urllib.error.HTTPError:  # the server answered; a cancelled statement must not be re-run
+                raise
             except OSError:  # a dropped connection; the read is safe to repeat
                 if attempt == ATTEMPTS:
                     raise
@@ -88,8 +97,14 @@ def pages(fetch: Fetch, table: str, params: dict[str, str]) -> list[dict[str, An
         last = rows[-1]["id"]
 
 
-def _newest(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    return max(rows, key=lambda r: (artifact_time(r["created_at"]), str(r["id"])))
+def offset_pages(fetch: Fetch, table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+    """For tables without an id: every row, in the unique order ``params`` names."""
+    out: list[dict[str, Any]] = []
+    while True:
+        rows = fetch(table, {**params, "limit": str(PAGE), "offset": str(len(out))})
+        out.extend(rows)
+        if len(rows) < PAGE:
+            return out
 
 
 def _plain_hash(value: Optional[str]) -> str:
@@ -113,71 +128,138 @@ def classify(document_sha: Optional[str], read_sha: Optional[str], sources: list
     return out or ["other"]
 
 
-def audit(fetch: Fetch, floor: Optional[MemoryFloor] = None) -> dict[str, Any]:
+def audit(fetch: Fetch, now: Optional[datetime] = None, aged_days: int = 14) -> dict[str, Any]:
+    now = now or datetime.now(timezone.utc)
     documents = pages(fetch, "cds_documents", {
         "select": "id,school_id,school_name,cds_year,detected_year,sub_institutional,source_sha256,"
-                  "source_url,source_format,data_quality_flag,participation_status",
-        "extraction_status": "eq.extracted",
-        "removed_at": "is.null",
+                  "source_url,source_format,data_quality_flag,participation_status,extraction_status,removed_at",
     })
+    by_id = {d["id"]: d for d in documents}
     canonicals: dict[str, list] = defaultdict(list)
     for row in pages(fetch, "cds_artifacts", {
-        "select": "id,document_id,producer,created_at,schema_version", "kind": "eq.canonical",
+        "select": "id,document_id,producer,producer_version,created_at,schema_version", "kind": "eq.canonical",
     }):
         canonicals[row["document_id"]].append(row)
+    for rows in canonicals.values():
+        rows.sort(key=artifact_order, reverse=True)
     sources: dict[str, list] = defaultdict(list)
     for row in pages(fetch, "cds_artifacts", {
         "select": "id,document_id,sha256,created_at,storage_path", "kind": "eq.source",
     }):
         sources[row["document_id"]].append({**row, "kind": "source"})
+    for rows in sources.values():
+        rows.sort(key=artifact_order)
 
-    picks = {d["id"]: _newest(canonicals[d["id"]]) for d in documents if canonicals.get(d["id"])}
-    ids = sorted({c["id"] for c in picks.values()})
+    browser_rows = offset_pages(fetch, "school_browser_rows", {
+        "select": "document_id,producer,producer_version,schema_version", "order": "document_id",
+    })
+    trend_rows = offset_pages(fetch, "school_trend_years", {
+        "select": "source_document_id", "source": "eq.cds", "gate_status": "eq.passed",
+        "order": "school_id,metric_key,source,year_start",
+    })
+
     recorded: dict[str, dict] = {}
-    for start in range(0, len(ids), NOTES_BATCH):
-        if floor and floor.wait() != "ok":
-            raise SystemExit("stopping early; run again later")
-        batch = ids[start:start + NOTES_BATCH]
-        for row in fetch("cds_artifacts", {"select": NOTES_COLUMNS, "id": f"in.({','.join(batch)})"}):
-            recorded[row["id"]] = row
+
+    def read_hashes(rows: list[dict[str, Any]]) -> None:
+        ids = sorted({r["id"] for r in rows} - recorded.keys())
+        for start in range(0, len(ids), NOTES_BATCH):
+            batch = ids[start:start + NOTES_BATCH]
+            for row in fetch("cds_artifacts", {"select": NOTES_COLUMNS, "id": f"in.({','.join(batch)})"}):
+                recorded[row["id"]] = row
+
+    def matches(canonical: dict[str, Any]) -> bool:
+        doc = by_id[canonical["document_id"]]
+        return extraction_matches_source(
+            {**canonical, **recorded[canonical["id"]]}, doc.get("source_sha256"), sources.get(doc["id"], []))
+
+    live = [d for d in documents if d.get("removed_at") is None and d.get("extraction_status") == "extracted"]
+    checked = [d["id"] for d in live]
+    checked += [r["document_id"] for r in browser_rows]
+    checked += [r["source_document_id"] for r in trend_rows]
+    checked = [i for i in dict.fromkeys(checked) if i in by_id and canonicals.get(i)]
+    # The newest extraction of each first: usually it matches, and the older ones are not read at all.
+    read_hashes([canonicals[i][0] for i in checked])
+    suspects = [i for i in checked if not matches(canonicals[i][0])]
+    read_hashes([c for i in suspects for c in canonicals[i]])
+    mismatched = {i for i in suspects if not any(matches(c) for c in canonicals[i])}
 
     mismatches = []
-    for doc in documents:
-        document_sources = sorted(sources.get(doc["id"], []), key=lambda s: artifact_time(s["created_at"]))
-        if doc["id"] in picks:
-            pick = picks[doc["id"]]
-            canonical = {**pick, **recorded[pick["id"]]}
-            if extraction_matches_source(canonical, doc.get("source_sha256"), document_sources):
-                continue
-            read_sha = canonical_source_sha(canonical, document_sources)
-            mismatches.append({
-                **{k: doc.get(k) for k in ("school_id", "school_name", "sub_institutional", "source_url",
-                                           "source_format", "data_quality_flag", "participation_status")},
-                "document_id": doc["id"],
-                "year": doc.get("detected_year") or doc.get("cds_year"),
-                "canonical_id": pick["id"],
-                "producer": pick.get("producer"),
-                "canonical_created_at": pick.get("created_at"),
-                "hash_is": "recorded" if recorded_source_sha(canonical) else "inferred",
-                "extraction_source_sha256": read_sha,
-                "document_source_sha256": doc.get("source_sha256"),
-                "source_artifacts": len(document_sources),
-                "distinct_source_files": len({s.get("sha256") for s in document_sources}),
-                "patterns": classify(doc.get("source_sha256"), read_sha, document_sources),
-                "extraction_source_path": next(
-                    (s["storage_path"] for s in document_sources if s.get("sha256") == read_sha), None),
-                "document_source_path": next(
-                    (s["storage_path"] for s in document_sources
-                     if s.get("sha256") == doc.get("source_sha256")), None),
-            })
+    for doc in live:
+        if doc["id"] not in mismatched:
+            continue
+        pick = canonicals[doc["id"]][0]
+        canonical = {**pick, **recorded[pick["id"]]}
+        document_sources = sources.get(doc["id"], [])
+        read_sha = canonical_source_sha(canonical, document_sources)
+        mismatches.append({
+            **{k: doc.get(k) for k in ("school_id", "school_name", "sub_institutional", "source_url",
+                                       "source_format", "data_quality_flag", "participation_status")},
+            "document_id": doc["id"],
+            "year": doc.get("detected_year") or doc.get("cds_year"),
+            "canonical_id": pick["id"],
+            "producer": pick.get("producer"),
+            "canonical_created_at": pick.get("created_at"),
+            "hash_is": "recorded" if recorded_source_sha(canonical) else "inferred",
+            "extraction_source_sha256": read_sha,
+            "document_source_sha256": doc.get("source_sha256"),
+            "source_artifacts": len(document_sources),
+            "distinct_source_files": len({s.get("sha256") for s in document_sources}),
+            "patterns": classify(doc.get("source_sha256"), read_sha, document_sources),
+            "extraction_source_path": next(
+                (s["storage_path"] for s in document_sources if s.get("sha256") == read_sha), None),
+            "document_source_path": next(
+                (s["storage_path"] for s in document_sources
+                 if s.get("sha256") == doc.get("source_sha256")), None),
+        })
     mismatches.sort(key=lambda m: (m["school_id"], str(m["year"]), m["document_id"]))
+
+    def stored(document_id: str, kind: str) -> dict[str, Any]:
+        doc = by_id[document_id]
+        return {"kind": kind, "document_id": document_id, "school_id": doc.get("school_id"),
+                "year": doc.get("detected_year") or doc.get("cds_year")}
+
+    # A Browse row names the extractor that made it, not the artifact: it is stale when every extraction it
+    # could have come from read another file.
+    stale: list[dict[str, Any]] = []
+    for row in browser_rows:
+        document_id = row["document_id"]
+        if document_id not in by_id or not canonicals.get(document_id):
+            continue
+        made_by = [c for c in canonicals[document_id]
+                   if all(c.get(k) == row.get(k) for k in ("producer", "producer_version", "schema_version"))]
+        if document_id in mismatched:
+            stale.append(stored(document_id, "browser_row"))
+        elif made_by and made_by[0]["id"] != canonicals[document_id][0]["id"]:
+            read_hashes(made_by)
+            if not any(matches(c) for c in made_by):
+                stale.append(stored(document_id, "browser_row"))
+    stale += [stored(i, "trend_years")
+              for i in sorted({r["source_document_id"] for r in trend_rows} & mismatched)]
+
+    waiting = []
+    cutoff = now - timedelta(days=aged_days)
+    for doc in documents:
+        if doc.get("extraction_status") != "extraction_pending" or not canonicals.get(doc["id"]):
+            continue
+        arrived = max((artifact_time(s["created_at"]) for s in sources.get(doc["id"], [])), default=None)
+        if arrived is None or arrived <= artifact_time(canonicals[doc["id"]][0]["created_at"]):
+            continue  # no file newer than the last extraction
+        if doc.get("removed_at") and doc.get("data_quality_flag") in HIDDEN_FLAGS:
+            waiting.append({**stored(doc["id"], "hidden_refreshed"), "flag": doc["data_quality_flag"],
+                            "file_arrived": arrived.date().isoformat()})
+        elif doc.get("removed_at") is None and arrived < cutoff:
+            waiting.append({**stored(doc["id"], "aged_pending"), "flag": doc.get("data_quality_flag"),
+                            "file_arrived": arrived.date().isoformat()})
+
     return {
-        "live_extracted_documents": len(documents),
-        "with_a_canonical": len(picks),
+        "live_extracted_documents": len(live),
+        "with_a_canonical": sum(1 for d in live if canonicals.get(d["id"])),
         "mismatched_documents": len({m["document_id"] for m in mismatches}),
         "schools": len({m["school_id"] for m in mismatches}),
         "by_pattern": dict(Counter("+".join(m["patterns"]) for m in mismatches)),
         "mismatches": mismatches,
+        "stale_stored_rows": stale,
+        "waiting": waiting,
     }
 
 
@@ -185,7 +267,7 @@ def summary(report: dict[str, Any]) -> str:
     """Markdown for a pull request or an alert issue."""
     lines = [
         f"{report['mismatched_documents']} of {report['with_a_canonical']} live extracted documents "
-        f"({report['schools']} schools) serve an extraction of another file.",
+        f"({report['schools']} schools) have no extraction of the file they hold.",
         "",
         "| Pattern | Rows |",
         "|---|---:|",
@@ -200,6 +282,13 @@ def summary(report: dict[str, Any]) -> str:
             for m in report["mismatches"]
         ],
     ]
+    for title, key in (("Stored values read from another file", "stale_stored_rows"),
+                       ("Refreshed documents still hidden", "waiting")):
+        rows = report[key]
+        lines += ["", f"## {title}: {len(rows)}"]
+        if rows:
+            lines += ["", "| School | Year | What | Document |", "|---|---|---|---|",
+                      *[f"| {r['school_id']} | {r['year']} | {r['kind']} | {r['document_id']} |" for r in rows]]
     return "\n".join(lines)
 
 
@@ -210,7 +299,16 @@ def main() -> int:
     parser.add_argument("--summary", type=Path, help="Write the markdown summary here")
     parser.add_argument("--delay", type=float, default=1.0, help="Seconds between requests")
     parser.add_argument("--memory-floor-mb", type=float, default=300)
+    parser.add_argument("--aged-days", type=int, default=14, help="Report documents pending longer than this")
     args = parser.parse_args()
+    try:
+        return run(args)
+    except (Exception, SystemExit) as error:  # not a finding: exit 2 so the alarm is not raised for it
+        print(f"audit did not finish: {type(error).__name__}: {error}", file=sys.stderr)
+        return 2
+
+
+def run(args: argparse.Namespace) -> int:
 
     env = dict(os.environ)
     if args.env:
@@ -227,14 +325,14 @@ def main() -> int:
     floor = None
     if service_key:
         floor = MemoryFloor(args.memory_floor_mb, 600, lambda: read_db_mem_available_mb(url, service_key))
-    report = audit(rest_fetch(url, key, args.delay), floor)
+    report = audit(rest_fetch(url, key, args.delay, floor), aged_days=args.aged_days)
     text = summary(report)
     print(text)
     for path, content in ((args.output, json.dumps(report, indent=1)), (args.summary, text)):
         if path:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content + "\n")
-    return 1 if report["mismatched_documents"] else 0
+    return 1 if report["mismatched_documents"] or report["stale_stored_rows"] or report["waiting"] else 0
 
 
 if __name__ == "__main__":

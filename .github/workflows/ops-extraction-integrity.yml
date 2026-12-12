@@ -1,9 +1,10 @@
 name: Ops extraction integrity
 
-# Daily check (#712): no live document may serve an extraction made from a
-# different file than the one it holds now. Read-only and throttled. When one
-# does, it opens an issue labelled alarm:extraction-integrity (or comments on
-# the open one) and fails.
+# Daily check (#712): nothing on the site may come from another file than the
+# document holds now, and a refreshed document must not stay hidden unnoticed.
+# Read-only and throttled. On a finding (exit 1) it opens an issue labelled
+# alarm:extraction-integrity (or comments on the open one) and fails. An audit
+# that did not finish (exit 2) fails without touching the issue.
 
 on:
   workflow_dispatch:
@@ -38,13 +39,18 @@ jobs:
 
       - name: Audit
         id: audit
-        run: python tools/ops/extraction_source_audit.py --summary summary.md
+        run: |
+          set +e
+          python tools/ops/extraction_source_audit.py --summary summary.md
+          code=$?
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+          exit "$code"
 
       - name: Open or refresh the alarm issue
-        if: failure() && steps.audit.outcome == 'failure'
+        if: failure() && steps.audit.outputs.code == '1'
         run: |
           set -euo pipefail
-          title="Alarm: served extractions of another source file"
+          title="Alarm: extraction source integrity"
           body="The daily audit failed. Run: ${GITHUB_SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}"
           if [ -s summary.md ]; then
             body="$(head -c 60000 summary.md)"$'\n\n'"${body}"
