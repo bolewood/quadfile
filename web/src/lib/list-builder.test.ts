@@ -223,12 +223,19 @@ describe("match list helpers", () => {
   it("exports counselor-friendly CSV rows", () => {
     const csv = rankedSchoolsCsv(rankMatchSchools({ sat: 1350 }, [baseSchool]));
     expect(csv.split("\n")[0]).toBe(
-      "school_name,school_url,academic_fit,admissions_outlook,tier,best_percentile,admit_rate,cds_year,source_pdf_url",
+      "school_name,school_url,academic_fit,admissions_outlook,tier,score_vs_enrolled,admit_rate,cds_year,source_pdf_url",
     );
+    expect(csv).toContain(",approx. 63rd,");
     expect(csv).toContain("Base College");
     expect(csv).toContain("in_range");
     expect(csv).toContain("possible");
     expect(csv).toContain("strong_fit");
+  });
+
+  it("exports an anchor label, not an extrapolated percentile, above the 75th", () => {
+    const csv = rankedSchoolsCsv(rankMatchSchools({ sat: 1500 }, [baseSchool]));
+    expect(csv).toContain(",Above 75th,");
+    expect(csv).not.toContain(",95,");
   });
 
   it("guards CSV string cells against spreadsheet formula injection without altering numbers", () => {

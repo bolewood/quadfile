@@ -5,6 +5,9 @@ import {
   classifyAdmissionsOutlook,
   classifyTier,
   interpolatePercentile,
+  ordinal,
+  formatScorePosition,
+  scorePositionMark,
   scorePosition,
   type AcademicFit,
   type SchoolAcademicProfile,
@@ -27,6 +30,57 @@ const baseSchool: SchoolAcademicProfile = {
   hsGpaSubmitRate: 0.8,
   dataQualityFlag: null,
 };
+
+describe("ordinal", () => {
+  it("uses st, nd, rd and th, with 11 to 13 as th", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 91, 101, 111].map(ordinal)).toEqual([
+      "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "91st", "101st", "111th",
+    ]);
+  });
+});
+
+describe("scorePositionMark and formatScorePosition", () => {
+  const label = (score: number, style: "display" | "ascii" = "display") =>
+    formatScorePosition(scorePositionMark(score, 1200, 1300, 1400), style);
+
+  it("uses the raw score, so one point outside an anchor never rounds onto it", () => {
+    // 1199 interpolates to 24.75, which rounds to 25; it is still below the band.
+    expect(label(1199)).toBe("Below 25th");
+    expect(label(1401)).toBe("Above 75th");
+  });
+
+  it("shows a plain ordinal only on a published anchor", () => {
+    expect(label(1200)).toBe("25th");
+    expect(label(1300)).toBe("50th");
+    expect(label(1400)).toBe("75th");
+  });
+
+  it("marks every value between anchors as an estimate", () => {
+    expect(label(1250)).toBe("≈38th");
+    expect(label(1201)).toBe("≈25th");
+    expect(label(1350)).toBe("≈63rd");
+    expect(label(1350, "ascii")).toBe("approx. 63rd");
+  });
+
+  it("never shows the extrapolated number outside the published band", () => {
+    // Spelman-shaped case: 1350 SAT against 1100/1220/1300 extrapolates to 91.
+    expect(Math.round(interpolatePercentile(1350, 1100, 1220, 1300))).toBe(91);
+    expect(formatScorePosition(scorePositionMark(1350, 1100, 1220, 1300))).toBe("Above 75th");
+  });
+
+  it("returns null without a score or a usable band", () => {
+    expect(scorePositionMark(null, 1200, 1300, 1400)).toBeNull();
+    expect(scorePositionMark(1300, 1400, 1300, 1200)).toBeNull();
+    expect(formatScorePosition(null)).toBeNull();
+  });
+
+  it("feeds the positional sentence from the raw score", () => {
+    const result = scorePosition({ sat: 1199 }, baseSchool);
+    expect(result.satPercentile).toBe(25);
+    expect(result.satPosition).toEqual({ kind: "below", percentile: 25 });
+    expect(result.positionalSentence).toContain("Your SAT is below the 25th percentile");
+  });
+});
 
 describe("interpolatePercentile", () => {
   it("anchors scores at 25/50/75", () => {

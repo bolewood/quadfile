@@ -78,7 +78,7 @@ export const POSITIONING_RULES = {
     ],
   },
   percentile:
-    "p25=25, p50=50, p75=75, linear between; below p25 extends the p25-p50 slope, above p75 the p50-p75 slope (spans >= 1); clamp 5-95, round; the higher of SAT and ACT counts",
+    "p25=25, p50=50, p75=75, linear between; below p25 extends the p25-p50 slope, above p75 the p50-p75 slope (spans >= 1); clamp 5-95, round; the higher of SAT and ACT counts; display from the raw score, not the rounded percentile: below p25 say 'below the 25th', above p75 say 'above the 75th' (never the extrapolated number); exactly p25, p50 or p75 is that percentile; anything between is an estimate, so mark it (e.g. '≈63rd')",
   tier: {
     first_match_wins: [
       `long_shot: acceptance_rate < ${OUTLOOK_ADMIT_RATE.highReachBelow}`,

@@ -1,5 +1,7 @@
 import {
+  formatScorePosition,
   scorePosition,
+  type ScorePositionMark,
   type AcademicFit,
   type AdmissionsOutlook,
   type PositionResult,
@@ -46,6 +48,8 @@ export type MatchFilters = {
 export type RankedMatchSchool = MatchBuilderSchool & {
   result: PositionResult;
   bestPercentile: number | null;
+  /** Position for the test that gave bestPercentile (SAT on a tie). */
+  bestPosition: ScorePositionMark | null;
   rankScore: number;
 };
 
@@ -273,6 +277,12 @@ export function rankMatchSchools(
       const result = scorePosition(profile, school);
       const bestPercentile = Math.max(result.satPercentile ?? -1, result.actPercentile ?? -1);
       const normalizedBestPercentile = bestPercentile < 0 ? null : bestPercentile;
+      const bestPosition =
+        normalizedBestPercentile == null
+          ? null
+          : (result.satPercentile ?? -1) >= (result.actPercentile ?? -1)
+            ? result.satPosition
+            : result.actPosition;
       const admitBonus = (school.acceptanceRate ?? 0) * 25;
       const gpaTiebreaker =
         profile.gpa != null && school.avgHsGpa != null
@@ -282,6 +292,7 @@ export function rankMatchSchools(
         ...school,
         result,
         bestPercentile: normalizedBestPercentile,
+        bestPosition,
         rankScore: (normalizedBestPercentile ?? 0) + admitBonus + gpaTiebreaker,
       };
     })
@@ -336,7 +347,7 @@ export function rankedSchoolsCsv(rows: RankedMatchSchool[]): string {
     "academic_fit",
     "admissions_outlook",
     "tier",
-    "best_percentile",
+    "score_vs_enrolled",
     "admit_rate",
     "cds_year",
     "source_pdf_url",
@@ -347,7 +358,7 @@ export function rankedSchoolsCsv(rows: RankedMatchSchool[]): string {
     row.result.academicFit,
     row.result.admissionsOutlook,
     row.result.tier,
-    row.bestPercentile,
+    formatScorePosition(row.bestPosition, "ascii"),
     row.acceptanceRate == null ? null : Number((row.acceptanceRate * 100).toFixed(1)),
     row.cdsYear,
     row.archiveUrl,
