@@ -62,7 +62,7 @@ DATA_DICTIONARY_XLSX_RE = re.compile(
     re.IGNORECASE,
 )
 
-USER_AGENT = "quadfile-scorecard-release-probe/1.0"
+USER_AGENT = "quadfile-pipeline/scorecard-release-probe"
 
 
 class ProbeError(RuntimeError):
