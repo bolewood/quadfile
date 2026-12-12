@@ -105,6 +105,24 @@ def flagged(n: int, path: str | None, year: str | None = "2025-26") -> dict:
 
 
 class AuditWiringTests(unittest.TestCase):
+    def test_a_file_that_may_be_the_newest_year_is_listed_whatever_it_scores(self):
+        # A section A or F page is filled in with hardly a number, and an
+        # undated file can be the newest without saying so.
+        rows = [
+            {**flagged(1, "a"), "verdict": "consistent", "numbers": 1, "pages": 2},
+            {**flagged(2, "b", "unknown"), "verdict": "consistent", "numbers": 0, "pages": 1},
+            {**flagged(3, "c", "unknown"), "verdict": "contradicts", "numbers": 90, "pages": 4},
+            {**flagged(4, "d", "2019-20"), "verdict": "consistent", "numbers": 0, "pages": 2},
+        ]
+        documents = [
+            {"id": f"d{n}", "school_id": f"s{n}", "cds_year": row["canonical_year"], "data_quality_flag": "blank_template"}
+            for n, row in enumerate(rows, 1)
+        ] + [{"id": "newer", "school_id": "s4", "cds_year": "2024-25", "data_quality_flag": None}]
+        contradicts, unverified = audit.blank_flag_findings(rows, documents, [])
+        self.assertEqual([(f["schools"][0], f["newest"]) for f in contradicts], [("s3", "undated")])
+        self.assertEqual([(f["schools"][0], f["newest"]) for f in unverified], [("s1", "dated"), ("s2", "undated")])
+        self.assertIn("few numbers, but read it once (hides the newest year)", audit._describe(unverified[0]))
+
     def test_every_flagged_file_is_accounted_for(self):
         files = {
             "filled": workbook({"CDS-C": [5000 + i for i in range(50)]}),
@@ -131,9 +149,9 @@ class AuditWiringTests(unittest.TestCase):
                          {"flagged": 6, "contradicts": 2, "consistent": 1, "unsupported": 1, "download_failed": 2})
         by_check = {}
         for f in report["findings"]["new"]:
-            by_check.setdefault(f["check"], []).append((f["key"].split(":")[1], f["hides_newest"]))
-        self.assertEqual(by_check["blank_flag_contradicts_file"], [("d1", True), ("d6", False)])
-        self.assertEqual(sorted(d for d, _ in by_check["blank_flag_unverified"]), ["d3", "d4", "d5"])
+            by_check.setdefault(f["check"], []).append((f["key"].split(":")[1], f["newest"]))
+        self.assertEqual(by_check["blank_flag_contradicts_file"], [("d1", "dated"), ("d6", None)])
+        self.assertEqual(sorted(d for d, _ in by_check["blank_flag_unverified"]), ["d2", "d3", "d4", "d5"])
         markdown = audit.render_markdown(report)
         self.assertIn("6 flagged, 2 contradicts", markdown)
         self.assertIn("s1 2025-26: 50 numbers no blank form has (hides the newest year) `d1`", markdown)

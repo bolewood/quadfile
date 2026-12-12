@@ -20,7 +20,7 @@ from typing import Any, Iterable
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "schemas" / "templates"
 
 # At this many numbers no template has, the file has been filled in.
-FILLED_NUMBERS = 20
+FILLED_NUMBERS = 10
 # A PDF this long with this little readable text has a broken or missing text
 # layer: the numbers cannot be counted, so the flag cannot be checked.
 UNREADABLE_MIN_PAGES = 3

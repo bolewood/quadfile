@@ -79,11 +79,13 @@ worker sets it whenever it reads 0 fields, so a filled file it cannot parse gets
 the same flag as an empty form. The daily corpus audit
 (`tools/data_quality/blank_flag_check.py`) opens every such file:
 
-- **contradicts**: 20 or more distinct numbers of three digits or more (years
+- **contradicts**: 10 or more distinct numbers of three digits or more (years
   left out) that no official blank form holds. PDF text and form answers, or
   workbook cells.
 - **unverified**: the file cannot be judged. A PDF of 3 or more pages with under
-  120 words a page, an unsupported format, or a failed download.
+  120 words a page, an unsupported format, or a failed download. Also any
+  flagged file that would be its school's newest year, or has no year,
+  whatever it scores.
 
 A contradiction says the file is not a blank form. Whoever reviews it chooses
 `low_coverage` (a report we could not read) or `wrong_file`.
@@ -95,7 +97,8 @@ Measured 2026-12-12:
 | every checked-in blank template | 0 |
 | flagged correctly: tracking sheet, definitions document, an essay | 0, 1, 8 |
 | student-debt chart (a `wrong_file`, not blank) | 25 |
-| flagged wrongly, filled reports | 31 to 260 |
+| flagged wrongly, filled reports | 15 to 307 |
+| flagged wrongly, filled but mostly text (section A or F pages) | 0 to 4: **not caught by numbers** |
 | Union College, glyph-garbled PDF: 78 words a page (templates about 290) | unverified |
 
 ## Where it is used

@@ -30,7 +30,8 @@ Checks
                                filled in, so a real report is hidden
   blank_flag_unverified        a blank_template file that could not be checked
                                (unreadable text, unsupported format, download
-                               failed)
+                               failed), or one that would be its school's
+                               newest year whatever it scores
 
 Metrics (already withheld from the public tables; tracked for trend)
   sanity_rules                 values each projection sanity rule flags
@@ -546,18 +547,21 @@ def blank_flag_findings(
     documents: Sequence[Mapping[str, Any]],
     crosswalk_rows: Sequence[Mapping[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(contradicts, unverified). `hides_newest` marks a file dated after the
-    school's latest valid report, or a school that has none."""
+    """(contradicts, unverified). `newest` is "dated" for a file newer than the
+    school's latest valid report (or the school has none) and "undated" for a
+    file that may be. Either is reported even when its numbers look like a
+    blank form: a page of section A or F is filled in without many."""
     public = report_documents(documents, crosswalk_rows)
     latest = {school: report_year(doc) for school, doc in latest_valid_reports(public).items()}
     served = {str(doc["id"]): doc["school_id"] for doc in public}
     contradicts, unverified = [], []
     for row in measured:
-        if row["verdict"] == "consistent":
-            continue
         document_id = str(row["document_id"])
         school = served.get(document_id, row["school_id"])
         year = report_year(row)
+        newest = "undated" if not year else "dated" if year > (latest.get(school) or "") else None
+        if row["verdict"] == "consistent" and not newest:
+            continue
         check = "blank_flag_contradicts_file" if row["verdict"] == "contradicts" else "blank_flag_unverified"
         finding = _finding(
             check,
@@ -568,10 +572,10 @@ def blank_flag_findings(
             numbers=row["numbers"],
             pages=row["pages"],
             error=row.get("error"),
-            hides_newest=bool(year and year > (latest.get(school) or "")),
+            newest=newest,
         )
         (contradicts if check == "blank_flag_contradicts_file" else unverified).append(finding)
-    order = lambda f: (not f["hides_newest"], f["key"])
+    order = lambda f: ({"dated": 0, "undated": 1, None: 2}[f["newest"]], f["key"])
     return sorted(contradicts, key=order), sorted(unverified, key=order)
 
 
@@ -652,12 +656,13 @@ def _describe(finding: Mapping[str, Any]) -> str:
             f"wrong ids {', '.join(finding['wrong_ipeds_ids']) or 'none'}"
         )
     if check in ("blank_flag_contradicts_file", "blank_flag_unverified"):
-        what = (
-            f"{finding['numbers']} numbers no blank form has"
-            if finding["verdict"] == "contradicts"
-            else f"{finding['verdict'].replace('_', ' ')}{', ' + finding['error'] if finding['error'] else ''}"
-        )
-        newest = " (hides the newest year)" if finding["hides_newest"] else ""
+        if finding["verdict"] == "contradicts":
+            what = f"{finding['numbers']} numbers no blank form has"
+        elif finding["verdict"] == "consistent":
+            what = "few numbers, but read it once"
+        else:
+            what = finding["verdict"].replace("_", " ") + (f", {finding['error']}" if finding["error"] else "")
+        newest = {"dated": " (hides the newest year)", "undated": " (undated: may be the newest)", None: ""}[finding["newest"]]
         document_id = finding["key"].split(":", 1)[1]
         return f"{schools} {finding['year'] or 'undated'}: {what}{newest} `{document_id}`"
     return schools
