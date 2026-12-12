@@ -181,7 +181,9 @@ describe("site stats", () => {
         };
         const failure = failureFor(read);
         if (failure?.thrown) throw new DOMException("timed out", "TimeoutError");
-        if (failure) return { data: null, count: null, error: { message: failure.name, code: failure.code ?? undefined } };
+        // A HEAD request's error has no body, so no code.
+        const head = query.calls.some(([m, , options]) => m === "select" && (options as { head?: boolean } | undefined)?.head);
+        if (failure) return { data: null, count: null, error: { message: failure.name, code: head ? undefined : (failure.code ?? undefined) } };
         const answer = read.filtered ? CURRENT_ONLY : EVERY_ROW;
         return kind === "count" ? { data: [], count: answer.count, error: null } : { data: empty ? null : answer.latest, error: null };
       };

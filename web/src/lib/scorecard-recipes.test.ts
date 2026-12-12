@@ -27,3 +27,18 @@ describe("recipe example queries", () => {
     expect(queries.filter((q) => !q.query.includes(FILTER))).toEqual([]);
   });
 });
+
+describe("/api column lists", () => {
+  const page = readFileSync(path.join(root, "web/src/app/api/page.tsx"), "utf8");
+
+  it.each([
+    ["school_merit_profile", ["release_id", "is_current_release", "current_release_id"]],
+    ["cds_scorecard", ["release_id", "is_current_release", "current_release_id"]],
+    ["scorecard_summary", ["release_id", "is_current_release"]],
+  ])("%s documents its release columns", (name, columns) => {
+    const start = page.indexOf(`name="${name}"`);
+    const fields = page.slice(page.indexOf("allFields", start), page.indexOf("]", page.indexOf("allFields", start)));
+    expect(start).toBeGreaterThan(-1);
+    for (const column of columns) expect(fields).toContain(`"${column}"`);
+  });
+});
