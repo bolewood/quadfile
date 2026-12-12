@@ -1141,9 +1141,11 @@ FileIsBlank = Callable[[], bool]
 
 
 def file_is_blank(data: bytes) -> bool:
-    """True only on positive evidence: the file was read and holds no more than
-    a blank CDS form (the corpus audit's test, ``blank_flag_check``). A file
-    that is filled in, unreadable or in a format the check cannot open is not.
+    """True only on positive evidence: the file was read and adds nothing to a
+    blank CDS form (``blank_flag_check``, shared with the audits). A file that
+    holds anything more, is unreadable or is in a format the check cannot open
+    is not, and neither is one the check fails on: all are ``low_coverage``,
+    which the corpus audit lists for review when no field was read.
 
     Pass the archived file, never a PDF rendered from it: a rendered workbook
     prints the lookup tab's row numbers, which the workbook reader skips."""
@@ -1152,7 +1154,8 @@ def file_is_blank(data: bytes) -> bool:
 
         return judge_bytes(data)["verdict"] == "consistent"
     except Exception as e:  # a check that cannot run proves nothing
-        print(f"    blank_check_error: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        print(f"    blank_check_error: {type(e).__name__}: {e} (flagging low_coverage, not blank_template)",
+              file=sys.stderr, flush=True)
         return False
 
 
@@ -2956,7 +2959,8 @@ def _run_tier1(
     dry_run: bool,
     force_reextract: bool = False,
     source_selection: Optional[dict[str, Any]] = None,
-    blank: Optional[FileIsBlank] = None,
+    *,
+    blank: FileIsBlank,
 ) -> ExtractionOutcome:
     """Tier 1 path: template cell map, or workbook-native answer columns.
 
@@ -3027,7 +3031,7 @@ def _run_tier1(
 
     # Tier 1 used to clear the flag unconditionally, so 5-24 field XLSX
     # extractions were served unflagged.
-    quality_flag = served_quality_flag(client, document_id, canonical, blank=blank)
+    quality_flag = served_quality_flag(client, document_id, canonical)
 
     if not dry_run:
         if not force_reextract and artifact_already_extracted(
@@ -3068,7 +3072,6 @@ def _run_tier6(
     source_artifact: dict,
     dry_run: bool,
     force_reextract: bool = False,
-    blank: Optional[FileIsBlank] = None,
 ) -> ExtractionOutcome:
     """Tier 6 path (PRD 008): HTML → markdown → tier4_cleaner.
 
@@ -3130,7 +3133,7 @@ def _run_tier6(
     producer_version = canonical["producer_version"]
     stats = canonical.get("stats", {})
     fields = int(stats.get("schema_fields_populated") or 0)
-    quality_flag = served_quality_flag(client, document_id, canonical, blank=blank)
+    quality_flag = served_quality_flag(client, document_id, canonical)
 
     if not dry_run:
         if not force_reextract and artifact_already_extracted(
@@ -3177,7 +3180,8 @@ def _run_tier4(
     force_reextract: bool = False,
     source_selection: Optional[dict[str, Any]] = None,
     source_conversion: Optional[dict[str, Any]] = None,
-    blank: Optional[FileIsBlank] = None,
+    *,
+    blank: FileIsBlank,
 ) -> ExtractionOutcome:
     """Tier 4 path: Docling baseline → markdown artifact.
 
@@ -3368,6 +3372,13 @@ def mark_status_after_hold(
         mark_extraction_status(client, document_id, "extracted", source_format)
 
 
+# The stored flags each extraction flag may overwrite, besides none.
+REPLACEABLE_FLAGS = {
+    "blank_template": ("blank_template",),
+    "low_coverage": ("blank_template", "low_coverage"),
+}
+
+
 def mark_document_quality_flag(
     client: Client,
     document_id: str,
@@ -3375,13 +3386,15 @@ def mark_document_quality_flag(
 ) -> None:
     """Write an extraction's quality flag without undoing a stronger one.
 
-    ``wrong_file`` is set by a person and stays. ``blank_template`` hides the
-    document, so it never replaces ``low_coverage``. Each filter names NULL
-    because PostgREST's ``neq`` drops NULL rows."""
-    allowed = "eq.blank_template" if flag == "blank_template" else "neq.wrong_file"
+    Only the flags named in ``REPLACEABLE_FLAGS`` (and no flag) give way, so
+    ``wrong_file`` and any flag added later stay as a person set them.
+    ``blank_template`` hides the document, so it never replaces
+    ``low_coverage``. The filter names NULL because PostgREST's ``in`` and
+    ``neq`` drop NULL rows."""
+    replaceable = ",".join(REPLACEABLE_FLAGS[flag])
     client.table("cds_documents").update(
         {"data_quality_flag": flag},
-    ).eq("id", document_id).or_(f"data_quality_flag.is.null,data_quality_flag.{allowed}").execute()
+    ).eq("id", document_id).or_(f"data_quality_flag.is.null,data_quality_flag.in.({replaceable})").execute()
 
 
 def apply_extraction_quality_flag(
@@ -3913,7 +3926,7 @@ def extract_one(
         return _run_tier6(
             client, document_id, school_id, pdf_bytes,
             source_format, resolution, schema_index, source_artifact, dry_run,
-            force_reextract, blank=blank,
+            force_reextract,
         )
 
     # pdf_scanned routes to Tier 4 too — Docling's do_ocr=True lazily runs

@@ -45,7 +45,7 @@ class ForceOcrDocumentTests(unittest.TestCase):
         ):
             outcome = worker._run_tier4(
                 MagicMock(), document_id, "example-university", b"%PDF-1.7",
-                source_format, RESOLUTION, None, {"sha256": "abc"}, dry_run=True,
+                source_format, RESOLUTION, None, {"sha256": "abc"}, dry_run=True, blank=lambda: False,
             )
         self.assertIn("tier4_error", outcome.action)
         return seen["force_ocr"]

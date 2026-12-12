@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
+from pypdf import PdfReader, PdfWriter
 
 import worker
 
@@ -30,17 +32,62 @@ def filled_workbook() -> bytes:
     return out.getvalue()
 
 
+def saved(book) -> bytes:
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def blank_form_with(answers: list) -> bytes:
+    """An official workbook form with something typed into it."""
+    book = load_workbook(TEMPLATES / "cds_2025-26_template.xlsx")
+    for row, answer in enumerate(answers, start=400):
+        book["CDS-C"].cell(row=row, column=2, value=answer)
+    return saved(book)
+
+
+def pdf_form_with(answers: list[str]) -> bytes:
+    logger = logging.getLogger("pypdf")
+    level = logger.level
+    logger.setLevel(logging.ERROR)  # the pages with no fields each warn
+    reader = PdfReader(TEMPLATES / "cds_2025-26_template.pdf")
+    names = [n for n, f in reader.get_fields().items() if f.get("/FT") == "/Tx"]
+    writer = PdfWriter(clone_from=reader)
+    values = dict(zip(names, answers))
+    for page in writer.pages:
+        writer.update_page_form_field_values(page, values, auto_regenerate=False)
+    out = io.BytesIO()
+    writer.write(out)
+    logger.setLevel(level)
+    return out.getvalue()
+
+
+ANSWERS = {
+    "words only": ["Jane Doe", "Director of Institutional Research", "Yes", "X"],
+    "small counts": list(range(1, 51)),
+    "percentages only": ["45%", "12%", "0.5%"],
+    "a few large numbers": [52000 + i for i in range(9)],
+    "one tick": ["X"],
+}
+
+
 def flag_for(data: bytes) -> str | None:
     return worker.served_quality_flag(None, "d1", ZERO, blank=lambda: worker.file_is_blank(data))
 
 
 def _matches(row: dict, clause: str) -> bool:
-    """One PostgREST filter, with SQL's NULL rules: NULL is not `neq` anything."""
+    """One PostgREST filter, with SQL's NULL rules: NULL is in no list."""
     column, op, value = clause.split(".", 2)
     current = row.get(column)
-    if op == "is":
+    if (op, value) == ("is", "null"):
         return current is None
-    return current is not None and ((current == value) == (op == "eq"))
+    assert op == "in", clause
+    return current in value.strip("()").split(",")
+
+
+def _clauses(expression: str) -> list[str]:
+    """Split an `or` expression at the commas outside `in.(...)`."""
+    return re.findall(r"[^,(]+(?:\([^)]*\))?", expression)
 
 
 class _Documents:
@@ -69,7 +116,11 @@ class _Documents:
                 return self
 
             def or_(self, clauses):
-                self.tests.append(lambda row: any(_matches(row, c) for c in clauses.split(",")))
+                self.tests.append(lambda row: any(_matches(row, c) for c in _clauses(clauses)))
+                return self
+
+            def is_(self, column, value):
+                self.tests.append(lambda row: value == "null" and row.get(column) is None)
                 return self
 
             def execute(self):
@@ -96,6 +147,20 @@ class ZeroFieldsFlag(unittest.TestCase):
         for path in forms:
             with self.subTest(path.name):
                 self.assertEqual(flag_for(path.read_bytes()), "blank_template")
+
+    def test_a_form_with_anything_typed_into_it_is_low_coverage(self):
+        for name, answers in ANSWERS.items():
+            with self.subTest(name, form="xlsx"):
+                self.assertEqual(flag_for(blank_form_with(answers)), "low_coverage")
+            with self.subTest(name, form="pdf"):
+                self.assertEqual(flag_for(pdf_form_with([str(a) for a in answers])), "low_coverage")
+
+    def test_a_form_saved_again_is_still_blank(self):
+        self.assertEqual(flag_for(blank_form_with([])), "blank_template")
+        self.assertEqual(flag_for(pdf_form_with([])), "blank_template")
+
+    def test_an_empty_workbook_is_not_evidence_of_a_blank_form(self):
+        self.assertEqual(flag_for(saved(Workbook())), "low_coverage")
 
     def test_a_file_the_check_cannot_read_is_low_coverage(self):
         for data in (b"%PDF-1.7 broken", b"\xd0\xcf\x11\xe0 an old .xls", b"<html></html>"):
@@ -125,9 +190,10 @@ class FlagWrite(unittest.TestCase):
     def test_a_filled_file_is_unhidden(self):
         self.assertEqual(written("blank_template", "low_coverage"), "low_coverage")
 
-    def test_wrong_file_stays(self):
-        self.assertEqual(written("wrong_file", "low_coverage"), "wrong_file")
-        self.assertEqual(written("wrong_file", "blank_template"), "wrong_file")
+    def test_wrong_file_and_flags_added_later_stay(self):
+        for current in ("wrong_file", "operator_hold"):
+            self.assertEqual(written(current, "low_coverage"), current)
+            self.assertEqual(written(current, "blank_template"), current)
 
 
 class LogLevels(unittest.TestCase):
@@ -139,18 +205,26 @@ class LogLevels(unittest.TestCase):
         self.assertEqual(logger.level, logging.WARNING)
 
 
-class ExtractOnePassesTheArchivedFile(unittest.TestCase):
-    """Every tier gets the check, bound to the archived file and not a rendering."""
+class TierPathsAskTheArchivedFile(unittest.TestCase):
+    """The real tier runners, with extraction stubbed to read nothing, and the
+    flag that lands on the row. A runner that lost the check, or judged a
+    rendering, writes a different flag."""
 
-    def check_for(self, source_format: str, data: bytes, runner: str, **patches) -> bool:
+    BLANK_PDF = (TEMPLATES / "cds_2025-26_template.pdf").read_bytes()
+    BLANK_XLSX = (TEMPLATES / "cds_2025-26_template.xlsx").read_bytes()
+    FILLED_PDF = pdf_form_with(["5001"] * 3)
+    RENDERED_BLANK = SimpleNamespace(pdf_bytes=BLANK_PDF, note=lambda: {})
+
+    def run_route(self, source_format: str, data: bytes, *, tier2: dict | None = None) -> str | None:
         artifact = {"storage_path": "s/file", "sha256": "a" * 64}
         selection = SimpleNamespace(source_artifact=artifact, source_bytes=data, selection_note=None, needs_review=False)
-        ran = mock.Mock(return_value=worker.extraction_success("ran"))
         resolution = SimpleNamespace(
             canonical_year="2025-26", schema_version="2025-26", schema_path=Path("x"),
             schema={}, fallback_used=False, fallback_reason=None,
         )
-        names = {
+        documents = _Documents(None)
+        nothing = lambda *args, **kwargs: None
+        stubs = {
             "fetch_latest_source_artifact": mock.Mock(return_value=artifact),
             "download_source": mock.Mock(return_value=data),
             "select_source_for_extraction": mock.Mock(return_value=selection),
@@ -158,26 +232,52 @@ class ExtractOnePassesTheArchivedFile(unittest.TestCase):
             "choose_source_format": mock.Mock(return_value=(source_format, False)),
             "resolve_schema_for_year": mock.Mock(return_value=resolution),
             "resolve_schema_for_form": mock.Mock(return_value=resolution),
-            "write_source_metadata": mock.Mock(),
-            runner: ran,
-            **patches,
+            "write_source_metadata": nothing,
+            "tier1_extract": mock.Mock(return_value=dict(ZERO, producer="tier1_xlsx", producer_version="1")),
+            "run_tier2": mock.Mock(return_value=tier2),
+            "fetch_served_companions": mock.Mock(return_value=[]),
+            "previous_canonical": mock.Mock(return_value=None),
+            "artifact_already_extracted": mock.Mock(return_value=False),
+            "field_collapse_action": nothing,
+            "field_regression_action": nothing,
+            "headline_regression_action": nothing,
+            "table_regression_action": nothing,
+            "insert_canonical_artifact": nothing,
+            "mark_extraction_status": nothing,
         }
+        read = dict(ZERO, producer_version="1", source_sha256="a" * 64)
         doc = {"id": "d1", "school_id": "s", "source_format": source_format, "cds_year": "2025-26"}
-        with mock.patch.multiple(worker, **names), mock.patch("tier4_cleaner.SchemaIndex"):
-            worker.extract_one(None, doc, {}, dry_run=True, cell_maps={"2025-26": {"a": ("b", "c")}})
-        return ran.call_args.kwargs["blank"]()
+        with mock.patch.multiple(worker, **stubs), mock.patch("tier4_cleaner.SchemaIndex"), \
+                mock.patch("tier4_extractor.extract_from_bytes", return_value=read), \
+                mock.patch("docx_to_pdf.convert_docx_to_pdf", return_value=self.RENDERED_BLANK), \
+                mock.patch("docx_to_pdf.convert_xlsx_to_pdf", return_value=self.RENDERED_BLANK), \
+                mock.patch("docx_to_pdf.convert_office_to_pdf", return_value=self.RENDERED_BLANK):
+            worker.extract_one(documents, doc, {}, dry_run=False, cell_maps={})
+        return documents.row["data_quality_flag"]
 
-    def test_pdf_html_and_workbook_routes(self):
-        blank_pdf = (TEMPLATES / "cds_2025-26_template.pdf").read_bytes()
-        self.assertTrue(self.check_for("pdf_flat", blank_pdf, "_run_tier4"))
-        self.assertFalse(self.check_for("xlsx", filled_workbook(), "_run_tier1"))
-        self.assertFalse(self.check_for("html", b"<html></html>", "_run_tier6"))
+    def test_tier4(self):
+        self.assertEqual(self.run_route("pdf_flat", self.BLANK_PDF), "blank_template")
+        self.assertEqual(self.run_route("pdf_flat", self.FILLED_PDF), "low_coverage")
 
-    def test_a_word_file_is_judged_as_archived_not_as_its_rendering(self):
-        blank_pdf = (TEMPLATES / "cds_2025-26_template.pdf").read_bytes()
-        rendered = SimpleNamespace(pdf_bytes=blank_pdf, note=lambda: {})
-        with mock.patch("docx_to_pdf.convert_docx_to_pdf", return_value=rendered):
-            self.assertFalse(self.check_for("docx", b"PK a word file", "_run_tier4"))
+    def test_tier2_direct(self):
+        read = dict(ZERO, producer="tier2_acroform", producer_version="1",
+                    stats={"schema_fields_populated": 0, "acroform_fields_total": 900})
+        with mock.patch.object(worker, "tier2_stats_unusable", return_value=False):
+            self.assertEqual(self.run_route("pdf_fillable", self.BLANK_PDF, tier2=read), "blank_template")
+            self.assertEqual(self.run_route("pdf_fillable", self.FILLED_PDF, tier2=read), "low_coverage")
+
+    def test_tier2_label_fallback(self):
+        read = dict(ZERO, producer="tier2_acroform", producer_version="1")
+        with mock.patch.object(worker, "tier2_stats_unusable", return_value=True):
+            self.assertEqual(self.run_route("pdf_fillable", self.BLANK_PDF, tier2=read), "blank_template")
+
+    def test_a_workbook_rendered_by_libreoffice(self):
+        self.assertEqual(self.run_route("xlsx", self.BLANK_XLSX), "blank_template")
+        self.assertEqual(self.run_route("xlsx", filled_workbook()), "low_coverage")
+
+    def test_word_and_old_excel_files_are_judged_as_archived(self):
+        self.assertEqual(self.run_route("docx", b"PK a word file"), "low_coverage")
+        self.assertEqual(self.run_route("xlsx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 an old .xls"), "low_coverage")
 
 
 if __name__ == "__main__":

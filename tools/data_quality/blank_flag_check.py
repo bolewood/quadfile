@@ -1,11 +1,9 @@
-"""Does a ``blank_template`` flag contradict the file it is on?
+"""Is a CDS file a blank form?
 
-The extraction worker flags a document ``blank_template`` when it reads no
-fields, so a filled file we could not parse looks the same as an empty form and
-drops out of the school's reports. This scores the file itself: how many
-distinct numbers it holds that no official CDS template does.
-
-Evidence and thresholds: docs/latest-valid-report.md.
+``blank_template`` hides a document, so only positive evidence earns it: the
+file adds nothing to an official blank form. No word, number, tick or cell.
+Everything else is a report we may have failed to read. The extraction worker,
+tools/data_quality/audit_manifest.py and the corpus audit all ask here.
 """
 
 from __future__ import annotations
@@ -13,24 +11,27 @@ from __future__ import annotations
 import io
 import logging
 import re
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "schemas" / "templates"
 
-# At this many numbers no template has, the file has been filled in.
-FILLED_NUMBERS = 10
 # A PDF this long with this little readable text has a broken or missing text
-# layer: the numbers cannot be counted, so the flag cannot be checked.
+# layer, so what it holds cannot be compared.
 UNREADABLE_MIN_PAGES = 3
 UNREADABLE_WORDS_PER_PAGE = 120
 # And at any length, a PDF with almost no text is a scan or a picture: a blank
 # form carries hundreds of words a page.
 TEXTLESS_WORDS_PER_PAGE = 40
+# Fewer words or cells than this is not enough of a form to call one blank.
+BLANK_MIN_ITEMS = 50
 
 # The official workbook's lookup tab numbers its own rows.
 SKIPPED_SHEETS = ("Answer Sheet",)
+# An untouched PDF checkbox or choice.
+EMPTY_ANSWERS = ("", "/Off", "Off", "None")
 
 NUMBER = re.compile(r"(?<![\w.,/-])\$?(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?(?![\w/-])")
 
@@ -53,9 +54,11 @@ def read_pdf(data: bytes) -> dict[str, Any]:
         reader = PdfReader(io.BytesIO(data))
         text = "\n".join(page.extract_text() or "" for page in reader.pages)
         # A fillable form keeps its answers in the fields, not in the page text.
-        answers = " ".join(str(field.get("/V", "")) for field in (reader.get_fields() or {}).values())
+        values = (str(field.get("/V", "")) for field in (reader.get_fields() or {}).values())
+        answers = [value for value in values if value not in EMPTY_ANSWERS]
         return {
-            "numbers": numbers_in_text(text) | numbers_in_text(answers),
+            "items": Counter(text.split()) + Counter(f"answer:{value}" for value in answers),
+            "numbers": numbers_in_text(text) | numbers_in_text(" ".join(answers)),
             "pages": len(reader.pages),
             "words": len(text.split()),
         }
@@ -67,19 +70,26 @@ def read_xlsx(data: bytes) -> dict[str, Any]:
     from openpyxl import load_workbook
 
     book = load_workbook(io.BytesIO(data), data_only=True, read_only=True)
-    cells: list[str] = []
-    for sheet in book.worksheets:
-        if sheet.title in SKIPPED_SHEETS:
-            continue
-        for row in sheet.iter_rows(values_only=True):
-            for value in row:
-                if isinstance(value, bool) or value is None:
-                    continue
-                if isinstance(value, (int, float)):
-                    cells.append(str(int(value)))
-                elif NUMBER.fullmatch(str(value).strip()):
-                    cells.append(str(value).strip())
-    return {"numbers": numbers_in_text(" ; ".join(cells)), "pages": None, "words": None}
+    items: Counter = Counter()
+    numbers: list[str] = []
+    try:
+        for sheet in book.worksheets:
+            if sheet.title in SKIPPED_SHEETS:
+                continue
+            for r, row in enumerate(sheet.iter_rows(values_only=True)):
+                for c, value in enumerate(row):
+                    if value is None or str(value).strip() == "":
+                        continue
+                    # Where a cell is matters: a count of 12 typed into an
+                    # answer cell is not the 12 a form prints elsewhere.
+                    items[(sheet.title, r, c, str(value).strip())] += 1
+                    if isinstance(value, (int, float)) and not isinstance(value, bool):
+                        numbers.append(str(int(value)))
+                    elif NUMBER.fullmatch(str(value).strip()):
+                        numbers.append(str(value).strip())
+    finally:
+        book.close()
+    return {"items": items, "numbers": numbers_in_text(" ; ".join(numbers)), "pages": None, "words": None}
 
 
 def read_file(data: bytes) -> dict[str, Any] | None:
@@ -96,40 +106,45 @@ def read_file(data: bytes) -> dict[str, Any] | None:
 
 
 @lru_cache(maxsize=1)
-def template_numbers() -> frozenset[str]:
-    """Numbers printed on any official blank form."""
-    files = sorted(TEMPLATES_DIR.glob("cds_*_template.*"))
-    if not files:
+def blank_forms() -> tuple[dict[str, Any], ...]:
+    """Every official blank form, measured."""
+    measured = [read_file(path.read_bytes()) for path in sorted(TEMPLATES_DIR.glob("cds_*_template.*"))]
+    forms = tuple(form for form in measured if form is not None)
+    if not forms:
         raise RuntimeError(f"no blank templates in {TEMPLATES_DIR}")
-    found: set[str] = set()
-    for path in files:
-        found |= read_file(path.read_bytes())["numbers"]
-    return frozenset(found)
+    return forms
 
 
-def judge(measured: dict[str, Any], boilerplate: Iterable[str]) -> dict[str, Any]:
-    """``verdict``: contradicts (the file is filled in), unreadable (cannot
-    tell) or consistent (it holds no more than a blank form)."""
-    score = len(measured["numbers"] - set(boilerplate))
+def adds_nothing(items: Counter, forms: Iterable[Counter]) -> bool:
+    """Every word or cell of the file is in one blank form, no more often."""
+    return sum(items.values()) >= BLANK_MIN_ITEMS and any(not (items - form) for form in forms)
+
+
+def judge(measured: dict[str, Any], forms: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """``verdict``: consistent (a blank form, the only one that supports
+    ``blank_template``), contradicts (it holds something a blank form does not)
+    or unreadable (cannot tell)."""
+    forms = list(forms)
+    score = len(measured["numbers"] - set().union(*(form["numbers"] for form in forms)))
     pages, words = measured["pages"], measured["words"]
-    if score >= FILLED_NUMBERS:
-        verdict = "contradicts"
-    elif pages is not None and (
-        words < TEXTLESS_WORDS_PER_PAGE * max(pages, 1)
-        or (pages >= UNREADABLE_MIN_PAGES and words / pages < UNREADABLE_WORDS_PER_PAGE)
-    ):
+    if pages is not None and words < TEXTLESS_WORDS_PER_PAGE * max(pages, 1):
+        verdict = "unreadable"
+    elif adds_nothing(measured["items"], (form["items"] for form in forms)):
+        verdict = "consistent"
+    elif pages and pages >= UNREADABLE_MIN_PAGES and words / pages < UNREADABLE_WORDS_PER_PAGE:
         verdict = "unreadable"
     else:
-        verdict = "consistent"
+        verdict = "contradicts"
     return {"verdict": verdict, "numbers": score, "pages": pages}
 
 
 def judge_bytes(data: bytes) -> dict[str, Any]:
-    """Judge one file. Never raises for a bad file: it reports it."""
+    """Judge one file. A bad file is reported, not raised; a check that cannot
+    run at all (no templates) raises."""
     try:
         measured = read_file(data)
     except Exception as exc:  # noqa: BLE001 - a corrupt file is a result
         return {"verdict": "unreadable", "numbers": None, "pages": None, "error": type(exc).__name__}
     if measured is None:
         return {"verdict": "unsupported", "numbers": None, "pages": None}
-    return judge(measured, template_numbers())
+    return judge(measured, blank_forms())
