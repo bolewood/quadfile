@@ -4,17 +4,24 @@
 --
 -- A row is filled only if all of these hold:
 --   * its source_sha256 is NULL and it is not removed;
---   * every canonical extraction names one and the same file (the hash recorded
---     in notes, or else the source artifact current when it was written);
+--   * every canonical extraction is matched to one and the same file: the hash
+--     it records in notes, or, for the many that record none, the source
+--     artifact archived most recently when it was written (an inference from
+--     timestamps, not a recorded provenance);
+--   * nothing is ambiguous: two recorded hashes that disagree, or two different
+--     files archived at the same instant, leave the row unmatched;
 --   * that file is the latest source artifact's;
 --   * the (document, file) pair is one of the 31 reviewed in the dry run.
--- A reviewed document that is still NULL but no longer meets the conditions, or
--- an update count other than the number that qualify, aborts the migration.
--- Running it again, or on a database without these documents, changes nothing.
+-- The only rows skipped are ones already holding the reviewed hash. Anything
+-- else aborts the migration: some but not all of the 31 present, a reviewed row
+-- that holds another hash, was removed, or no longer qualifies, or an update
+-- count other than the number that qualify. A database without any of these
+-- documents (a fresh reset) is left unchanged.
 
 begin;
 
 set local lock_timeout = '5s';
+set local statement_timeout = '60s';
 
 create temporary table reviewed (document_id uuid primary key, sha256 text not null) on commit drop;
 
@@ -53,16 +60,39 @@ insert into reviewed (document_id, sha256) values
 
 do $$
 declare
+  present integer;
+  expected integer;
   qualifying integer;
   updated integer;
+  unexpected text;
   stale text;
-  skipped text;
 begin
   -- Hold the reviewed rows so the check and the update see the same state.
   perform 1
     from public.cds_documents d
     join reviewed r on r.document_id = d.id
+   order by d.id
      for update of d;
+
+  select count(*) into expected from reviewed;
+  select count(*) into present
+    from public.cds_documents d
+    join reviewed r on r.document_id = d.id;
+  if present not in (0, expected) then
+    raise exception 'source_sha256 backfill: % of % reviewed documents exist', present, expected;
+  end if;
+
+  select string_agg(concat_ws(' ', d.school_id, d.cds_year, d.id,
+                    case when d.source_sha256 is null then '(removed)' else '(holds another hash)' end),
+                    ', ' order by d.school_id, d.cds_year, d.id)
+    into unexpected
+    from public.cds_documents d
+    join reviewed r on r.document_id = d.id
+   where d.source_sha256 is distinct from r.sha256
+     and (d.source_sha256 is not null or d.removed_at is not null);
+  if unexpected is not null then
+    raise exception 'source_sha256 backfill: reviewed documents changed since the review: %', unexpected;
+  end if;
 
   create temporary table qualify on commit drop as
   with missing as (
@@ -71,27 +101,44 @@ begin
     join reviewed r on r.document_id = d.id
     where d.source_sha256 is null and d.removed_at is null
   ),
+  -- Every source row tied at the newest instant must name one file.
   latest as (
-    select distinct on (s.document_id) s.document_id, s.sha256
+    select s.document_id, min(s.sha256) as sha256
     from public.cds_artifacts s
     join missing m on m.id = s.document_id
     where s.kind = 'source'
-    order by s.document_id, s.created_at desc, s.id desc
+      and s.created_at = (
+        select max(x.created_at) from public.cds_artifacts x
+        where x.document_id = s.document_id and x.kind = 'source'
+      )
+    group by s.document_id
+    having count(distinct s.sha256) = 1 and count(s.sha256) = count(*)
   ),
   read_by as (
     select a.document_id,
-           coalesce(
-             nullif(a.notes ->> 'source_sha256', ''),
-             nullif(a.notes -> 'source_artifact' ->> 'sha256', ''),
-             (select s.sha256 from public.cds_artifacts s
-               where s.document_id = a.document_id and s.kind = 'source' and s.created_at <= a.created_at
-               order by s.created_at desc, s.id desc limit 1)
-           ) as sha
+           case
+             -- two recorded hashes that disagree prove nothing
+             when recorded.own <> recorded.nested then null
+             when coalesce(recorded.own, recorded.nested) is not null then coalesce(recorded.own, recorded.nested)
+             else (
+               select case when count(distinct s.sha256) = 1 and count(s.sha256) = count(*) then min(s.sha256) end
+               from public.cds_artifacts s
+               where s.document_id = a.document_id and s.kind = 'source'
+                 and s.created_at = (
+                   select max(x.created_at) from public.cds_artifacts x
+                   where x.document_id = a.document_id and x.kind = 'source' and x.created_at <= a.created_at
+                 )
+             )
+           end as sha
     from public.cds_artifacts a
     join missing m on m.id = a.document_id
+    cross join lateral (
+      select nullif(a.notes ->> 'source_sha256', '') as own,
+             nullif(a.notes -> 'source_artifact' ->> 'sha256', '') as nested
+    ) recorded
     where a.kind = 'canonical'
   ),
-  proven as (
+  matched_canonicals as (
     select document_id, min(sha) as sha
     from read_by
     group by document_id
@@ -100,9 +147,9 @@ begin
   select m.id as document_id, m.sha256
     from missing m
     join latest l on l.document_id = m.id and l.sha256 = m.sha256
-    join proven p on p.document_id = m.id and p.sha = m.sha256;
+    join matched_canonicals c on c.document_id = m.id and c.sha = m.sha256;
 
-  select string_agg(d.school_id || ' ' || d.cds_year || ' ' || d.id, ', ' order by d.school_id, d.cds_year)
+  select string_agg(concat_ws(' ', d.school_id, d.cds_year, d.id), ', ' order by d.school_id, d.cds_year, d.id)
     into stale
     from public.cds_documents d
     join reviewed r on r.document_id = d.id
@@ -110,20 +157,6 @@ begin
      and not exists (select 1 from qualify q where q.document_id = d.id);
   if stale is not null then
     raise exception 'source_sha256 backfill: reviewed documents no longer qualify: %', stale;
-  end if;
-
-  -- Say which reviewed documents need no change, so a short count is explained.
-  select string_agg(d.school_id || ' ' || d.cds_year ||
-                    case when d.removed_at is not null then ' (removed)'
-                         when d.source_sha256 = r.sha256 then ' (already set)'
-                         else ' (holds another hash)' end,
-                    ', ' order by d.school_id, d.cds_year)
-    into skipped
-    from public.cds_documents d
-    join reviewed r on r.document_id = d.id
-   where d.source_sha256 is not null or d.removed_at is not null;
-  if skipped is not null then
-    raise notice 'source_sha256 backfill: skipped %', skipped;
   end if;
 
   select count(*) into qualifying from qualify;
