@@ -9,6 +9,7 @@
 // Pure: no I/O. tools/trends/build_school_trend_years.ts fetches the inputs
 // and imports this file; the web tests run it offline.
 
+import { retainedReleaseId } from "./scorecard-release";
 import { gateC1Counts, ipedsAdmissions, type C1Counts, type IpedsAdmissions } from "./c1-hub-gate";
 import {
   academicYearStart,
@@ -146,6 +147,8 @@ export type IpedsHistoryFact = {
 
 export type ScorecardLevels = {
   scorecard_data_year: string | null;
+  release_id?: string | null;
+  is_current_release?: boolean | null;
   avg_net_price: number | null;
   earnings_10yr_median: number | null;
 };
@@ -644,12 +647,14 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
     }
   }
 
-  // Scorecard levels.
-  const release = input.scorecard?.scorecard_data_year ?? null;
+  // Scorecard levels. A retained row (PRD 050) is an older release's value and
+  // is not plotted as this release's.
+  const scorecard = retainedReleaseId(input.scorecard) ? null : input.scorecard;
+  const release = scorecard?.scorecard_data_year ?? null;
   const releaseStart = academicYearStart(release);
-  if (input.scorecard && release && releaseStart != null) {
+  if (scorecard && release && releaseStart != null) {
     for (const metric of ["avg_net_price", "earnings_10yr_median"] as const) {
-      const outcome = gateScorecardLevel(metric, input.scorecard[metric]);
+      const outcome = gateScorecardLevel(metric, scorecard[metric]);
       if (outcome) rows.push(makeRow(ctx, metric, "scorecard", release, releaseStart, outcome, null));
     }
   }

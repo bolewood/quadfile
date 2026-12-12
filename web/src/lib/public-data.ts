@@ -27,6 +27,7 @@ import { loadEarlyIndex } from "./early-index-data";
 import { citableUrl, sanitizeExternalText, sanitizeOptionalText, sanitizeUrl } from "./mcp/sanitize";
 import { fetchBrowserFactsRows, fetchMeritFactsRows } from "./compare/batch";
 import { buildCompactPayload } from "./compare/compact";
+import { retainedNote, retainedReleaseId } from "./scorecard-release";
 import {
   EXTENDED_SCOPES,
   browserEdCountsInconsistent,
@@ -951,6 +952,9 @@ function sourceForDefinition(
       name: "College Scorecard",
       url: "https://collegescorecard.ed.gov/",
       data_year: scorecardYear(context.scorecard),
+      ...(retainedReleaseId(context.scorecard)
+        ? { release_id: retainedReleaseId(context.scorecard), is_current_release: false }
+        : {}),
     };
   }
   if (definition.source_layer === "fsa") {
@@ -1024,7 +1028,9 @@ function qualityForDefinition(
       note: [cellCaveat(definition), limitedMerit ? MERIT_PROFILE_NOTE : null].filter(Boolean).join(" ") || null,
     };
   }
-  return { flag: "reported", note: cellCaveat(definition) };
+  // PRD 050: a retained value says so first, so a length cap cuts the caveat, not this.
+  const retained = definition.source_layer === "scorecard" ? retainedNote(context.scorecard) : null;
+  return { flag: "reported", note: [retained, cellCaveat(definition)].filter(Boolean).join(" ") || null };
 }
 
 /**

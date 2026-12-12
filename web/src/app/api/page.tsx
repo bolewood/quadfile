@@ -956,7 +956,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="school_merit_profile"
-          description={`Latest primary 2024-25+ CDS Section H merit and need-aid facts per school, joined to selected College Scorecard affordability and outcome fields. Used by the school-page merit profile. institutional_aid_academics is deprecated (it ORs the non-need and need-based academics criteria); use merit_criteria_academics (H.1401) and need_criteria_academics (H.1411). Net price columns: ${netPriceLong("unknown")}`}
+          description={`Latest primary 2024-25+ CDS Section H merit and need-aid facts per school, joined to selected College Scorecard affordability and outcome fields. Used by the school-page merit profile. institutional_aid_academics is deprecated (it ORs the non-need and need-based academics criteria); use merit_criteria_academics (H.1401) and need_criteria_academics (H.1411). Where is_current_release is false and release_id is set, the Scorecard columns are from an earlier release. Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "school_id",
             "school_name",
@@ -1023,6 +1023,9 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
             "net_price_48k_75k",
             "net_price_75k_110k",
             "net_price_110k_plus",
+            "release_id",
+            "is_current_release",
+            "current_release_id",
             "graduation_rate_6yr",
             "pell_grant_rate",
             "federal_loan_rate",
@@ -1395,7 +1398,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="cds_scorecard"
-          description={`CDS manifest left-joined with the federal College Scorecard. One row per archived CDS document with post-graduation earnings, debt, net price by income bracket, completion rate, and retention attached. Currently joined to Scorecard ${scorecardVintage}. Net price columns: ${netPriceLong("unknown")}`}
+          description={`CDS manifest left-joined with the federal College Scorecard. One row per archived CDS document with post-graduation earnings, debt, net price by income bracket, completion rate, and retention attached. Currently joined to Scorecard ${scorecardVintage}. A row with a release_id and is_current_release false holds older values for a school the current release no longer includes. Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "school_name",
             "ipeds_id",
@@ -1443,11 +1446,14 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
             "retention_rate_ft",
             "endowment_end",
             "instructional_expenditure_fte",
+            "release_id",
+            "is_current_release",
+            "current_release_id",
           ]}
         />
         <Resource
           name="scorecard_summary"
-          description={`Curated federal College Scorecard subset, one row per IPEDS UNITID (${scale.federalPlus} institutions, not just CDS-archived ones). Refreshed ${formatShortDate(stats.scorecard_refreshed_at)} after the ${scorecardVintage} Scorecard load. Its endowment_end column is a latest-vintage snapshot; use ipeds_facts endowment_value_begin/end for source-variable-labeled fiscal-year history. For per-program earnings, race-stratified completion, or other fields beyond the curated subset, query Scorecard directly. Net price columns: ${netPriceLong("unknown")}`}
+          description={`Curated federal College Scorecard subset, one row per IPEDS UNITID (${scale.federalPlus} institutions, not just CDS-archived ones). Refreshed ${formatShortDate(stats.scorecard_refreshed_at)} after the ${scorecardVintage} Scorecard load. Its endowment_end column is a latest-vintage snapshot; use ipeds_facts endowment_value_begin/end for source-variable-labeled fiscal-year history. For per-program earnings, race-stratified completion, or other fields beyond the curated subset, query Scorecard directly. A row with a release_id and is_current_release false is from an earlier release (release_id names it): the current release no longer includes that school, so leave it out of current figures. Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "ipeds_id",
             "school_name",
@@ -1464,6 +1470,8 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
             "school_name",
             "scorecard_data_year",
             "refreshed_at",
+            "release_id",
+            "is_current_release",
             // Earnings (Treasury/IRS)
             "earnings_6yr_median",
             "earnings_8yr_median",

@@ -35,6 +35,8 @@ import { fetchScholarshipsBySchoolId } from "@/lib/scholarships-data";
 import { WhatChangedCard } from "@/components/WhatChangedCard";
 import { SchoolDocumentsLedger } from "@/components/SchoolDocumentsLedger";
 import { ScorecardVintageNote } from "@/components/ScorecardVintageNote";
+import { RetainedScorecardNote } from "@/components/RetainedScorecardNote";
+import { releaseMonth, retainedReleaseId } from "@/lib/scorecard-release";
 import { Sparkline } from "@/components/Sparkline";
 import { MetricBand } from "@/components/MetricBand";
 import { TrendCharts } from "@/components/TrendCharts";
@@ -343,7 +345,12 @@ export default async function SchoolDetailPage({ params }: {
   const control = schoolControl(federalFacts);
   // Belt and braces: the builder already suppresses CDS rows for an
   // administrative unit. Filter once so the band and charts read the same rows.
-  const shownTrendRows = administrativeUnit ? trendRows.filter((row) => row.source !== "cds") : trendRows;
+  const unitRows = administrativeUnit ? trendRows.filter((row) => row.source !== "cds") : trendRows;
+  // PRD 050: trend rows stored before a release dropped the school still hold its
+  // Scorecard values under that release's label. The next rebuild removes them.
+  const shownTrendRows = retainedReleaseId(scorecard)
+    ? unitRows.filter((row) => row.source !== "scorecard")
+    : unitRows;
   // A system office or administrative unit never shows campus-level trend prose.
   const shownInsight = administrativeUnit ? null : schoolInsight;
   const trendCells =
@@ -380,8 +387,12 @@ export default async function SchoolDetailPage({ params }: {
   // #622: undergraduate enrollment and six-year graduation rate, as one plain
   // sentence in the lead. Same figures as the band; none for an administrative unit.
   const enrollmentGrad = administrativeUnit ? null : enrollmentGradFacts({ federalFacts, scorecard });
+  const retainedRelease = retainedReleaseId(scorecard);
+  const scorecardName = retainedRelease
+    ? `College Scorecard, ${releaseMonth(retainedRelease)} release`
+    : "College Scorecard";
   const sourceName = (source: "ipeds" | "scorecard" | null) =>
-    source === "ipeds" ? "IPEDS" : source === "scorecard" ? "College Scorecard" : null;
+    source === "ipeds" ? "IPEDS" : source === "scorecard" ? scorecardName : null;
 
   const history = archiveHistory(docs);
   const schoolLead = archiveLead({
@@ -599,6 +610,8 @@ export default async function SchoolDetailPage({ params }: {
           headerActions
         )}
       </header>
+
+      <RetainedScorecardNote scorecard={scorecard} />
 
       {bandCells.length > 0 ? (
         <div style={{ marginTop: 22, marginBottom: 8 }}>

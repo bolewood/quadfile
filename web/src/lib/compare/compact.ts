@@ -126,6 +126,10 @@ function refParts(source: PublicFactSource, scorecardVintage: string | null): Re
     case "derived":
       return { family: "cds", vintage: source.canonical_year ?? "undated", detail };
     case "scorecard":
+      if (source.release_id) {
+        detail.release_id = source.release_id;
+        detail.is_current_release = String(source.is_current_release);
+      }
       return { family: "scorecard", vintage: scorecardVintage ?? String(source.data_year ?? "undated"), detail };
     case "ipeds":
       if (source.release_type) detail.release_type = source.release_type;

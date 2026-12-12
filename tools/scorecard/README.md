@@ -69,6 +69,19 @@ the release already current, compares the release rows, provenance, stored value
 and inventory with what it would write, and exits 0 without writing to the
 database. Different files or flags under the same release date are refused.
 
+### After a load
+
+A load can turn a current row into a retained one. Migration
+`20261214000000_scorecard_retained_row_readers.sql` must be applied before the
+first load. After any load:
+
+1. `select public.refresh_site_stats_cache();` (service role).
+2. Rebuild school trend rows (`tools/trends/README.md`): stored rows still carry
+   a dropped school's values until then, in the API's trends block too.
+3. Refresh the browser projection, so a dropped school's Scorecard values leave
+   `school_browser_rows`.
+4. `python tools/ops/revalidate_pages.py --all`.
+
 ### Orphan files in the archive
 
 The dictionary and CSV zip are uploaded to `scorecard-archive` before the

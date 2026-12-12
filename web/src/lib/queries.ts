@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { CURRENT_SCORECARD_ROWS, retainedNote, retainedReleaseId } from "./scorecard-release";
 import {
   OVERLAY_BASE_PRODUCER,
   OVERLAY_PRODUCER,
@@ -516,6 +517,28 @@ async function fetchCachedSiteStats(): Promise<SiteStats | null> {
   }
 }
 
+// Retained rows (PRD 050) count toward neither the institution total nor the
+// vintage and refresh date. The unfiltered read is the fallback for a database
+// without the release columns yet, where every row is current.
+async function currentScorecardCountForStaticBuild(): Promise<number | null> {
+  return (
+    (await staticExactCount("scorecard_summary", { or: `(${CURRENT_SCORECARD_ROWS})` })) ??
+    staticExactCount("scorecard_summary")
+  );
+}
+
+type ScorecardLatest = { scorecard_data_year: string | null; refreshed_at: string | null };
+
+async function currentScorecardLatestForStaticBuild(): Promise<ScorecardLatest | null> {
+  const params = { select: "scorecard_data_year,refreshed_at", order: "scorecard_data_year.desc" };
+  return (
+    (await staticFirstRow<ScorecardLatest>("scorecard_summary", {
+      ...params,
+      or: `(${CURRENT_SCORECARD_ROWS})`,
+    })) ?? staticFirstRow<ScorecardLatest>("scorecard_summary", params)
+  );
+}
+
 async function fetchLiveSiteStatsForStaticBuild(): Promise<SiteStats> {
   const [
     manifest,
@@ -553,14 +576,8 @@ async function fetchLiveSiteStatsForStaticBuild(): Promise<SiteStats> {
       year_start: "gte.2024",
       order: "updated_at.desc",
     }),
-    staticExactCount("scorecard_summary"),
-    staticFirstRow<{
-      scorecard_data_year: string | null;
-      refreshed_at: string | null;
-    }>("scorecard_summary", {
-      select: "scorecard_data_year,refreshed_at",
-      order: "scorecard_data_year.desc",
-    }),
+    currentScorecardCountForStaticBuild(),
+    currentScorecardLatestForStaticBuild(),
   ]);
 
   const browserSchoolCount = new Set(
@@ -677,6 +694,27 @@ async function fetchPagedTableRows<T>(
   }
 
   return out;
+}
+
+// The runtime copies of the two static-build reads above.
+async function currentScorecardCount(): Promise<number | null> {
+  return (
+    (await optionalExactCount("scorecard_summary", (query) => query.or(CURRENT_SCORECARD_ROWS))) ??
+    optionalExactCount("scorecard_summary")
+  );
+}
+
+async function currentScorecardLatest() {
+  const raw = supabase as unknown as UntypedSupabase;
+  const latest = (filter?: string) => {
+    const query = raw.from("scorecard_summary").select("scorecard_data_year,refreshed_at");
+    return (filter ? query.or(filter) : query)
+      .order("scorecard_data_year", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+  };
+  const current = await latest(CURRENT_SCORECARD_ROWS);
+  return current.error ? latest() : current;
 }
 
 async function optionalExactCount(
@@ -836,13 +874,8 @@ export const fetchSiteStats = cache(async function fetchSiteStats(): Promise<Sit
       .order("updated_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    optionalExactCount("scorecard_summary"),
-    raw
-      .from("scorecard_summary")
-      .select("scorecard_data_year,refreshed_at")
-      .order("scorecard_data_year", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+    currentScorecardCount(),
+    currentScorecardLatest(),
   ]);
 
   if (queryableFieldLatest.error) {
@@ -1757,9 +1790,9 @@ export const fetchMeritProfileBySchoolId = cache(
     return cachedSchoolScopedQuery(schoolId, ["fetchMeritProfileBySchoolId", schoolId], async () => {
       const { data, error } = await (supabase as unknown as UntypedSupabase)
         .from("school_merit_profile")
-        .select(
-          "document_id, school_id, school_name, sub_institutional, ipeds_id, canonical_year, year_start, schema_version, source_format, producer, producer_version, data_quality_flag, archive_url, first_year_ft_students, all_ft_undergrads, need_grants_total, non_need_grants_total, aid_recipients_first_year_ft, aid_recipients_all_ft, avg_aid_package_first_year_ft, avg_aid_package_all_ft, avg_need_grant_first_year_ft, avg_need_grant_all_ft, avg_need_self_help_first_year_ft, avg_need_self_help_all_ft, non_need_aid_recipients_first_year_ft, avg_non_need_grant_first_year_ft, non_need_aid_recipients_all_ft, avg_non_need_grant_all_ft, non_need_aid_share_first_year_ft, non_need_aid_share_all_ft, institutional_need_aid_nonresident, institutional_non_need_aid_nonresident, avg_international_aid, institutional_aid_academics, merit_criteria_academics, need_criteria_academics, cds_merit_core_count, cds_merit_field_count, merit_profile_quality, scorecard_data_year, earnings_6yr_median, earnings_8yr_median, earnings_10yr_median, earnings_10yr_p25, earnings_10yr_p75, median_debt_completers, median_debt_monthly_payment, avg_net_price, net_price_0_30k, net_price_30k_48k, net_price_48k_75k, net_price_75k_110k, net_price_110k_plus, graduation_rate_6yr, pell_grant_rate, federal_loan_rate, retention_rate_ft",
-        )
+        // "*": release_id and is_current_release exist only after the PRD 050
+        // reader migration, and naming a missing column fails the whole read.
+        .select("*")
         .eq("school_id", schoolId)
         .limit(1)
         .maybeSingle();
@@ -1809,6 +1842,7 @@ export const fetchMeritProfileBySchoolId = cache(
         cdsMeritFieldCount: numberOrNull(data.cds_merit_field_count) ?? 0,
         meritProfileQuality: (data.merit_profile_quality ?? "missing") as MeritProfileQuality,
         scorecardDataYear: data.scorecard_data_year ?? null,
+        scorecardNote: retainedNote(data),
         earnings6yrMedian: numberOrNull(data.earnings_6yr_median),
         earnings8yrMedian: numberOrNull(data.earnings_8yr_median),
         earnings10yrMedian: numberOrNull(data.earnings_10yr_median),
@@ -2026,6 +2060,21 @@ export const fetchExtract = cache(async function fetchExtract(
   });
 });
 
+// Retained rows carry the current release's id so their note can name it. Only
+// read when there is a retained row, so nothing changes before the first load.
+// A failed read leaves the note saying "the current release".
+async function withCurrentRelease<T extends ScorecardSummary>(rows: T[]): Promise<T[]> {
+  if (!rows.some((row) => retainedReleaseId(row))) return rows;
+  const { data, error } = await (supabase as unknown as UntypedSupabase)
+    .from("scorecard_releases")
+    .select("release_id")
+    .eq("is_current", true)
+    .maybeSingle();
+  if (error) console.warn(`Failed to fetch the current Scorecard release: ${error.message}`);
+  const current: string | null = data?.release_id ?? null;
+  return rows.map((row) => (retainedReleaseId(row) ? { ...row, current_release_id: current } : row));
+}
+
 // One-row lookup into scorecard_summary. Hitting the table directly (not the
 // cds_scorecard view) avoids the per-document row replication — Scorecard
 // data is per-school-per-vintage, one row is all we need. Returns null when
@@ -2042,7 +2091,7 @@ export const fetchScorecardByIpedsId = cache(async function fetchScorecardByIped
       .eq("ipeds_id", ipedsId)
       .maybeSingle();
     throwIfPostgrestError(error, "fetchScorecardByIpedsId");
-    return data ?? null;
+    return data ? (await withCurrentRelease([data]))[0] : null;
   });
 });
 
@@ -2063,7 +2112,7 @@ export const fetchScorecardByIpedsIds = cache(async function fetchScorecardByIpe
     .abortSignal(AbortSignal.timeout(8_000));
   // Throws, never returns an empty Map: callers turn a failure into warnings + no-store.
   if (error) throw new Error(`fetchScorecardByIpedsIds: ${error.message}`);
-  for (const row of data ?? []) {
+  for (const row of await withCurrentRelease<ScorecardSummary>(data ?? [])) {
     if (row.ipeds_id) out.set(row.ipeds_id, row);
   }
   return out;

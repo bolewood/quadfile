@@ -140,3 +140,9 @@ def to_column_type(value: Decimal, sql_type: str) -> Decimal:
 
 def source_variables(columns: tuple[Column, ...] = COLUMNS) -> list[str]:
     return [v for c in columns for v in c.variables]
+
+
+def is_retained(row: dict) -> bool:
+    """A scorecard_summary row the current release dropped (PRD 050). False
+    before the first load, when every release_id is null."""
+    return bool(row.get("release_id")) and row.get("is_current_release") is False

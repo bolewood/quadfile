@@ -1,3 +1,4 @@
+import { retainedReleaseId, type ScorecardReleaseStamp } from "./scorecard-release";
 import { sanitizeBrowserRow, type BrowserRow } from "./browser-search";
 import {
   buildFallbackBrowserRow,
@@ -147,11 +148,13 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
     if (ipedsIds.length > 0) {
       const { data: scData } = await db
         .from("scorecard_summary")
-        .select(
-          "ipeds_id, school_name, scorecard_data_year, enrollment, avg_net_price, pell_grant_rate, retention_rate_ft",
-        )
+        // "*": the release columns do not exist before the PRD 050 migration.
+        .select("*")
         .in("ipeds_id", ipedsIds);
-      for (const row of (scData ?? []) as ScorecardFallbackRow[]) {
+      for (const row of (scData ?? []) as (ScorecardFallbackRow & ScorecardReleaseStamp)[]) {
+        // A browse table cell has no room to say "from an earlier release",
+        // so a retained row (PRD 050) is left out of this current listing.
+        if (retainedReleaseId(row)) continue;
         scorecardByIpeds.set(row.ipeds_id, row);
       }
     }

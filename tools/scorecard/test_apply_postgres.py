@@ -98,10 +98,10 @@ class Cluster:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 
-def migrate(url: str, timeout: float = 60) -> subprocess.CompletedProcess:
+def migrate(url: str, timeout: float = 60, path: Path = MIGRATION) -> subprocess.CompletedProcess:
     return subprocess.run(
         [pg_binary("psql"), url, "-X", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose",
-         "-f", str(MIGRATION)], capture_output=True, text=True, timeout=timeout)
+         "-f", str(path)], capture_output=True, text=True, timeout=timeout)
 
 
 CLUSTER: Cluster | None = None
@@ -138,6 +138,82 @@ class MigrationLockTests(unittest.TestCase):
                 "select to_regclass('public.scorecard_releases')").fetchone()[0])
         again = migrate(url)
         self.assertEqual(again.returncode, 0, again.stderr)
+
+
+READERS = MIGRATIONS / "20261214000000_scorecard_retained_row_readers.sql"
+
+# Only the columns the reader migration touches, as they exist before it.
+READER_STUBS = """
+create table public.cds_manifest (document_id text, school_id text, school_name text,
+  ipeds_id text, canonical_year text, source_format text, extraction_status text,
+  data_quality_flag text, latest_canonical_artifact_id text, source_storage_path text,
+  participation_status text, removed_at timestamptz);
+create table public.cds_fields (year_start int, updated_at timestamptz);
+create table public.school_browser_rows (school_id text, sub_institutional text,
+  year_start int, updated_at timestamptz);
+create table public.cds_field_definitions (field_id text);
+create table public.school_merit_profile_cache (document_id text, school_id text, ipeds_id text);
+create view public.school_merit_profile with (security_invoker = true) as
+  select * from public.school_merit_profile_cache;
+grant select on public.cds_manifest, public.school_merit_profile_cache,
+  public.school_merit_profile to anon;
+"""
+
+
+class ReaderMigrationTests(unittest.TestCase):
+    """Site stats and the public views, before the first load and after it."""
+
+    def setUp(self):
+        self.url = CLUSTER.new_database()
+        self.assertEqual(migrate(self.url).returncode, 0)
+        remap = (MIGRATIONS / "20260420180000_scorecard_pell_remap.sql").read_text()
+        with psycopg.connect(self.url, autocommit=True) as conn:
+            conn.execute(READER_STUBS)
+            # Supabase grants new relations to the public roles by default.
+            conn.execute("alter default privileges in schema public "
+                         "grant all on tables to anon, authenticated")
+            conn.execute(remap[remap.index("CREATE VIEW public.cds_scorecard"):])
+            conn.execute("insert into public.school_merit_profile_cache values ('d', 's', '000002')")
+            conn.execute("insert into public.cds_manifest (document_id, school_id, ipeds_id, "
+                         "participation_status) values ('d', 's', '000002', 'published')")
+            # The retained row is the newest by year label and by load time.
+            conn.execute(
+                "insert into public.scorecard_summary "
+                "(ipeds_id, school_name, scorecard_data_year, refreshed_at) values "
+                "('000001', 'a', '2022-23', '2026-12-13'), ('000002', 'b', '2023-24', '2027-01-01')")
+        result = migrate(self.url, path=READERS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def stats(self, conn):
+        conn.execute("refresh materialized view concurrently public.site_stats_cache")
+        return conn.execute(
+            "select scorecard_institution_count, scorecard_data_year, "
+            "scorecard_refreshed_at::date::text from public.site_stats_cache").fetchone()
+
+    def test_counts_and_vintage_use_current_rows_only(self):
+        with psycopg.connect(self.url, autocommit=True) as conn:
+            self.assertEqual(self.stats(conn), (2, "2023-24", "2027-01-01"))  # nothing loaded yet
+            columns = ("release_id, csv_zip_file, csv_zip_sha256, csv_sha256, dictionary_sha256, "
+                       "dictionary_released, dictionary_archive, csv_zip_archive")
+            conn.execute(f"insert into public.scorecard_releases ({columns}, historical_registration) "
+                         "values ('2026-03-23', 'f', 'h', 'h', 'h', '2026-03-23', 'a', 'a', 'x')")
+            conn.execute(f"insert into public.scorecard_releases ({columns}, merged_zip_file, "
+                         "merged_zip_sha256, merged_zip_url, is_current) "
+                         "values ('2026-06-10', 'f', 'h', 'h', 'h', '2026-06-10', 'a', 'a', 'm', 'h', 'u', true)")
+            conn.execute("update public.scorecard_summary set release_id = '2026-06-10', "
+                         "is_current_release = true where ipeds_id = '000001'")
+            conn.execute("update public.scorecard_summary set release_id = '2026-03-23' "
+                         "where ipeds_id = '000002'")
+            self.assertEqual(self.stats(conn), (1, "2022-23", "2026-12-13"))
+
+            conn.execute("set role anon")
+            for view in ("cds_scorecard", "school_merit_profile"):
+                self.assertEqual(conn.execute(
+                    f"select release_id, is_current_release, current_release_id "
+                    f"from public.{view}").fetchone(), ("2026-03-23", False, "2026-06-10"), view)
+            self.assertEqual(conn.execute(
+                "select has_table_privilege('public.site_stats_cache', 'select'), "
+                "has_table_privilege('public.site_stats_cache', 'delete')").fetchone(), (True, False))
 
 
 class ApplyAgainTests(unittest.TestCase):

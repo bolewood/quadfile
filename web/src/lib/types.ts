@@ -1,4 +1,5 @@
 import type { Database } from "./database.types";
+import type { ScorecardReleaseStamp } from "./scorecard-release";
 
 // DB-derived types from generated schema
 export type ManifestRow =
@@ -8,7 +9,7 @@ export type ArtifactRow =
   Database["public"]["Tables"]["cds_artifacts"]["Row"];
 
 export type ScorecardSummary =
-  Database["public"]["Tables"]["scorecard_summary"]["Row"];
+  Database["public"]["Tables"]["scorecard_summary"]["Row"] & ScorecardReleaseStamp;
 
 export type MeritProfileQuality = "strong" | "partial" | "limited" | "missing";
 
@@ -100,6 +101,8 @@ export interface MeritProfileRow {
   cdsMeritFieldCount: number;
   meritProfileQuality: MeritProfileQuality;
   scorecardDataYear: string | null;
+  /** PRD 050: set when the Scorecard values are from an earlier release. */
+  scorecardNote?: string | null;
   earnings6yrMedian: number | null;
   earnings8yrMedian: number | null;
   earnings10yrMedian: number | null;

@@ -224,5 +224,56 @@ class AlignmentGapRecipeCanonicalSlugTests(unittest.TestCase):
         self.assertNotIn("tulane-university-of-louisiana", school_ids)
 
 
+class RetainedRowTests(unittest.TestCase):
+    """PRD 050: a school the current release dropped is in neither panel."""
+
+    OLD = {"release_id": "2026-03-23", "is_current_release": False}
+    SCHOOL = {
+        "ipeds_id": "160755", "earnings_10yr_median": 75690,
+        "median_debt_monthly_payment": 265.04, "median_debt_completers": 25000,
+        "avg_net_price": 47593, "endowment_end": 1820356000,
+        "instructional_expenditure_fte": 48441, "enrollment": 8151,
+        "scorecard_data_year": "2022-23",
+    }
+
+    def run_panel(self, build, tables, **kwargs):
+        with patch("tools.scorecard.build_alignment_gap_recipe.postgrest_get_all",
+                   side_effect=lambda _u, _k, table, _p: tables[table]):
+            panel = build("https://api.example.test", "key", generated_at="2026-12-12", **kwargs)
+        return {row["schoolId"] for row in panel["schools"]}
+
+    def test_endowment_panel(self) -> None:
+        tables = {
+            "institution_directory": _filler_directory_rows() + [
+                {"ipeds_id": "160755", "school_id": "tulane-university",
+                 "school_name": "Tulane", "undergraduate_enrollment": 8151}],
+            "school_browser_rows": _filler_browser_rows() + [
+                {"school_id": "tulane-university", "canonical_year": "2025-26",
+                 "year_start": 2025, "sat_composite_p50": 1490, "sub_institutional": None}],
+        }
+        for stamp, present in (({}, True), (self.OLD, False)):
+            tables["scorecard_summary"] = _filler_scorecard_rows() + [{**self.SCHOOL, **stamp}]
+            ids = self.run_panel(build_endowment_panel, tables)
+            self.assertEqual("tulane-university" in ids, present, stamp)
+
+    def test_merit_panel(self) -> None:
+        merit = {
+            **self.SCHOOL, "school_id": "tulane-university", "school_name": "Tulane",
+            "canonical_year": "2025-26", "merit_profile_quality": "strong",
+            "non_need_aid_share_first_year_ft": 0.25, "avg_non_need_grant_first_year_ft": 25440,
+        }
+        tables = {
+            "scorecard_summary": _filler_scorecard_rows() + [self.SCHOOL],
+            "school_browser_rows": _filler_browser_rows() + [
+                {"school_id": "tulane-university", "canonical_year": "2025-26", "year_start": 2025,
+                 "undergrad_enrollment_scorecard": 8151, "sub_institutional": None}],
+        }
+        for stamp, present in (({}, True), (self.OLD, False)):
+            tables["school_merit_profile"] = _filler_merit_rows() + [{**merit, **stamp}]
+            ids = self.run_panel(build_merit_panel, tables, canonical_median_burden=0.044,
+                                 canonical_median_endowment=40000.0)
+            self.assertEqual("tulane-university" in ids, present, stamp)
+
+
 if __name__ == "__main__":
     unittest.main()
