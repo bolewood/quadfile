@@ -91,6 +91,49 @@ describe("buildRateTrend", () => {
   });
 });
 
+describe("labels and markers at phone widths", () => {
+  // Lafayette College: in fall 2026 overall (32.5%) crossed above early decision (28.3%),
+  // and the 2025 ED diamond (38.0%) sits just up and to the left of the 2026 overall label.
+  const overall = [0.294, 0.315, 0.356, 0.407, 0.336, 0.315, 0.314, 0.312, 0.325];
+  const ed: [number, number][] = [[2018, 0.516], [2019, 0.508], [2023, 0.436], [2024, 0.424], [2025, 0.38], [2026, 0.283]];
+  const model = buildRateTrend({
+    slots: slots(2018, 2026),
+    series: [
+      { key: "overall", name: "Overall", marker: "circle", tone: "ink", points: overall.map((v, i) => ({ yearStart: 2018 + i, value: v })) },
+      { key: "ed", name: "Early decision", marker: "diamond", tone: "accent", points: ed.map(([y, v]) => ({ yearStart: y, value: v })) },
+    ],
+    format: "pct",
+    domain: "zero",
+  });
+
+  it("centres the latest label over its point instead of letting it cover the previous year's diamond", () => {
+    const latest = model.labels.find((l) => l.series === 0 && l.yearStart === 2026)!;
+    expect(latest.edge).toBe("end");
+    expect(latest.centreNarrow).toBe(true);
+    expect(latest.thinNarrow).toBe(false);
+  });
+
+  it("keeps every visible label at 236px clear of every other series' marker", () => {
+    const w = 236;
+    const h = 180;
+    for (const l of model.labels.filter((x) => x.priority < 3 && !x.thinNarrow)) {
+      const width = l.text.length * 7.5 + 4;
+      const cx = (l.x / 100) * w;
+      const edge = l.centreNarrow ? null : l.edge;
+      const left = l.place === "side" ? cx + 8 : edge === "start" ? cx - 8 : edge === "end" ? cx + 8 - width : cx - width / 2;
+      const cy = (l.y / 100) * h;
+      const top = l.place === "above" ? cy - 22 : l.place === "below" ? cy + 6 : cy - 8;
+      for (const m of model.markers) {
+        if (m.series === l.series && m.yearStart === l.yearStart) continue;
+        const mx = (m.x / 100) * w;
+        const my = (m.y / 100) * h;
+        const hit = left < mx + 5 && mx - 5 < left + width && top < my + 5 && my - 5 < top + 16;
+        expect(hit, `${l.text} (${l.yearStart}) covers ${m.yearStart}`).toBe(false);
+      }
+    }
+  });
+});
+
 function gpaYear(start: number, average: number | null, gpa4 = 20): GpaYear {
   return {
     year: `${start}-${String((start + 1) % 100).padStart(2, "0")}`,

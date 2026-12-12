@@ -18,6 +18,7 @@ function labelClass(label: RtLabel, tone: string): string {
   const cls = ["rt-val", `rt-val--p${label.priority}`, `rt-val--${label.place}`, `rt-val--${tone}`];
   if (label.thinNarrow) cls.push("rt-val--thin-narrow");
   if (label.thinDense) cls.push("rt-val--thin-dense");
+  if (label.centreNarrow) cls.push("rt-val--centre-narrow");
   if (label.edge && label.place !== "side") cls.push(`rt-val--${label.edge}`);
   return cls.join(" ");
 }

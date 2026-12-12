@@ -4042,6 +4042,8 @@ html:not([data-shortlist]) .match-shortlist-link:empty { display: none; }
   .rt-plot__area { height: 180px; }
   .rt-val--p3,
   .rt-val--thin-narrow { display: none; }
+  .rt-val--above.rt-val--centre-narrow { transform: translate(-50%, calc(-100% - 6px)); }
+  .rt-val--below.rt-val--centre-narrow { transform: translate(-50%, 6px); }
   .rt-xtick__long { display: none; }
   .rt-xtick__short { display: inline; }
   .rt-xtick--thin,

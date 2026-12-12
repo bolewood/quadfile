@@ -65,6 +65,8 @@ export type RtLabel = {
   thinDense: boolean;
   /** First or last column: anchor the label inwards so it never runs into the y-axis gutter. */
   edge: "start" | "end" | null;
+  /** At phone widths, centre the label over its point instead, because the inward anchor would cover a marker. */
+  centreNarrow: boolean;
 };
 
 export type RtMarker = {
@@ -186,14 +188,14 @@ function overlaps(a: Box, b: Box): boolean {
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 
-function labelBox(label: RtLabel, size: { width: number; height: number }): Box {
+function labelBox(label: RtLabel, size: { width: number; height: number }, edge = label.edge): Box {
   const cx = (label.x / 100) * size.width;
   const cy = (label.y / 100) * size.height;
   const w = estimateWidth(label.text);
   let left: number;
   if (label.place === "side") left = cx + MARKER_CLEAR + 2;
-  else if (label.edge === "start") left = cx - 8;
-  else if (label.edge === "end") left = cx + 8 - w;
+  else if (edge === "start") left = cx - 8;
+  else if (edge === "end") left = cx + 8 - w;
   else left = cx - w / 2;
   let top: number;
   if (label.place === "above") top = cy - MARKER_CLEAR - LABEL_HEIGHT;
@@ -202,18 +204,53 @@ function labelBox(label: RtLabel, size: { width: number; height: number }): Box 
   return { left, right: left + w, top, bottom: top + LABEL_HEIGHT };
 }
 
-/** Labels that keep their place at a plot size, highest priority first; the rest are marked thin. */
-function thinLabels(labels: RtLabel[], size: { width: number; height: number }, eligible: (l: RtLabel) => boolean): Set<RtLabel> {
+function markerBox(marker: RtMarker, size: { width: number; height: number }): Box {
+  const cx = (marker.x / 100) * size.width;
+  const cy = (marker.y / 100) * size.height;
+  // A 7px square turned 45° is 9.9px across; a circle is 8px plus its 1.5px halo (11px). Half of either, rounded: 5px.
+  return { left: cx - 5, right: cx + 5, top: cy - 5, bottom: cy + 5 };
+}
+
+/**
+ * Labels that keep their place at a plot size, highest priority first; the
+ * rest are marked thin. With markers given (phone widths), a label may not
+ * cover another series' marker either: an edge label first tries sitting
+ * centred over its point, and a lower-priority label that still covers one
+ * is dropped. The latest year's labels are never dropped.
+ */
+function thinLabels(
+  labels: RtLabel[],
+  size: { width: number; height: number },
+  eligible: (l: RtLabel) => boolean,
+  markers: RtMarker[] = [],
+): { dropped: Set<RtLabel>; recentred: Set<RtLabel> } {
   const kept: Box[] = [];
   const dropped = new Set<RtLabel>();
+  const recentred = new Set<RtLabel>();
   const order = [...labels].sort((a, b) => a.priority - b.priority || b.yearStart - a.yearStart);
   for (const label of order) {
     if (!eligible(label)) continue;
+    const foreign = markers
+      .filter((m) => !(m.series === label.series && m.yearStart === label.yearStart))
+      .map((m) => markerBox(m, size));
+    const blocked = (box: Box) => kept.some((k) => overlaps(k, box)) || foreign.some((m) => overlaps(m, box));
     const box = labelBox(label, size);
-    if (kept.some((k) => overlaps(k, box))) dropped.add(label);
-    else kept.push(box);
+    if (!blocked(box)) {
+      kept.push(box);
+      continue;
+    }
+    if (label.edge && label.place !== "side") {
+      const centred = labelBox(label, size, null);
+      if (!blocked(centred)) {
+        kept.push(centred);
+        recentred.add(label);
+        continue;
+      }
+    }
+    if (label.priority === 1 && !kept.some((k) => overlaps(k, box))) kept.push(box);
+    else dropped.add(label);
   }
-  return dropped;
+  return { dropped, recentred };
 }
 
 function readoutPart(series: TrendSeriesInput, yearStart: number, format: TrendFormat, single: boolean): string {
@@ -327,17 +364,19 @@ export function buildRateTrend({
         priority,
         thinNarrow: false,
         thinDense: false,
+        centreNarrow: false,
         edge: i === 0 ? "start" : i === n - 1 && place !== "side" ? "end" : null,
       });
     }
   });
 
   // Phones always drop p3; long desktop charts drop p3 too. Among what is left, drop anything that would collide.
-  const narrowDrop = thinLabels(labels, NARROW, (l) => l.priority < 3);
-  const denseDrop = thinLabels(labels, WIDE, (l) => (dense ? l.priority < 3 : true));
+  const narrow = thinLabels(labels, NARROW, (l) => l.priority < 3, markers);
+  const wide = thinLabels(labels, WIDE, (l) => (dense ? l.priority < 3 : true));
   for (const l of labels) {
-    l.thinNarrow = narrowDrop.has(l);
-    l.thinDense = denseDrop.has(l);
+    l.thinNarrow = narrow.dropped.has(l);
+    l.centreNarrow = narrow.recentred.has(l);
+    l.thinDense = wide.dropped.has(l);
   }
 
   // Year ticks at phone widths: every year up to 8, then every 2nd or 3rd, always the first and last.
