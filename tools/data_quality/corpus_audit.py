@@ -26,6 +26,12 @@ Checks
                                ipeds_id has current IPEDS facts, or claims a
                                federal baseline when it has none (#351)
 
+  blank_flag_contradicts_file  a document flagged blank_template whose file is
+                               filled in, so a real report is hidden
+  blank_flag_unverified        a blank_template file that could not be checked
+                               (unreadable text, unsupported format, download
+                               failed)
+
 Metrics (already withheld from the public tables; tracked for trend)
   sanity_rules                 values each projection sanity rule flags
   parse_errors                 parse_error rows by CDS section and producer
@@ -42,12 +48,15 @@ import argparse
 import json
 import re
 import sys
+import time
 import unicodedata
+import urllib.parse
+import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Optional, Sequence
+from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -56,8 +65,12 @@ for _path in (HERE, REPO_ROOT / "tools" / "browser_backend", REPO_ROOT / "tools"
         sys.path.insert(0, str(_path))
 
 import sanity_rules  # noqa: E402
+from blank_flag_check import judge_bytes  # noqa: E402
 from identity_guard import host_matches_domain, load_school_claims, source_host  # noqa: E402
 from run_data_integrity_audit import ReadOnlyPostgrest, load_env  # noqa: E402
+if str(REPO_ROOT) not in sys.path:
+    sys.path.append(str(REPO_ROOT))
+from tools.common.latest_report import latest_valid_reports, report_documents, report_year  # noqa: E402
 
 DEFAULT_ACCEPTED = HERE / "corpus_audit_accepted.yaml"
 
@@ -76,6 +89,9 @@ MARKDOWN_LIST_CAP = 60
 # GitHub issue (65,536 characters).
 MARKDOWN_SCHOOLS_CAP = 8
 MARKDOWN_MAX_CHARS = 60_000
+
+# Seconds between source file downloads.
+DOWNLOAD_PAUSE = 1.0
 
 # IPEDS release types, best first.
 _RELEASE_RANK = {"final": 0, "revised": 0, "provisional": 1}
@@ -491,6 +507,74 @@ def parse_error_summary(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def download_source(base_url: str, storage_path: str) -> bytes:
+    request = urllib.request.Request(
+        f"{base_url.rstrip('/')}/storage/v1/object/public/sources/{urllib.parse.quote(storage_path)}",
+        headers={"User-Agent": "quadfile-pipeline/corpus-audit"},
+    )
+    with urllib.request.urlopen(request, timeout=90) as response:
+        return response.read()
+
+
+def measure_blank_documents(
+    rows: Iterable[Mapping[str, Any]],
+    download: Callable[[str], bytes],
+    sleep: Callable[[float], None] = time.sleep,
+) -> list[dict[str, Any]]:
+    """Open every blank_template file and judge it. One row out per row in: a
+    file that cannot be fetched or read is reported, never skipped."""
+    measured = []
+    for row in rows:
+        verdict: dict[str, Any] = {"verdict": "download_failed", "numbers": None, "pages": None}
+        path = row.get("source_storage_path")
+        if path:
+            try:
+                data = download(path)
+            except Exception as exc:  # noqa: BLE001 - counted in the report
+                verdict["error"] = type(exc).__name__
+            else:
+                verdict = judge_bytes(data)
+            sleep(DOWNLOAD_PAUSE)
+        else:
+            verdict["error"] = "no archived source"
+        measured.append({**row, **verdict})
+    return measured
+
+
+def blank_flag_findings(
+    measured: Sequence[Mapping[str, Any]],
+    documents: Sequence[Mapping[str, Any]],
+    crosswalk_rows: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(contradicts, unverified). `hides_newest` marks a file dated after the
+    school's latest valid report, or a school that has none."""
+    public = report_documents(documents, crosswalk_rows)
+    latest = {school: report_year(doc) for school, doc in latest_valid_reports(public).items()}
+    served = {str(doc["id"]): doc["school_id"] for doc in public}
+    contradicts, unverified = [], []
+    for row in measured:
+        if row["verdict"] == "consistent":
+            continue
+        document_id = str(row["document_id"])
+        school = served.get(document_id, row["school_id"])
+        year = report_year(row)
+        check = "blank_flag_contradicts_file" if row["verdict"] == "contradicts" else "blank_flag_unverified"
+        finding = _finding(
+            check,
+            [document_id],
+            schools=[school],
+            year=row.get("canonical_year"),
+            verdict=row["verdict"],
+            numbers=row["numbers"],
+            pages=row["pages"],
+            error=row.get("error"),
+            hides_newest=bool(year and year > (latest.get(school) or "")),
+        )
+        (contradicts if check == "blank_flag_contradicts_file" else unverified).append(finding)
+    order = lambda f: (not f["hides_newest"], f["key"])
+    return sorted(contradicts, key=order), sorted(unverified, key=order)
+
+
 def load_accepted(path: Path) -> dict[str, str]:
     """``{finding key: reason}``. A key with no reason is rejected: the point
     of the file is the explanation."""
@@ -567,6 +651,15 @@ def _describe(finding: Mapping[str, Any]) -> str:
             f"{finding['expected_ipeds_id']}; {finding['null_ipeds_id']} NULL, "
             f"wrong ids {', '.join(finding['wrong_ipeds_ids']) or 'none'}"
         )
+    if check in ("blank_flag_contradicts_file", "blank_flag_unverified"):
+        what = (
+            f"{finding['numbers']} numbers no blank form has"
+            if finding["verdict"] == "contradicts"
+            else f"{finding['verdict'].replace('_', ' ')}{', ' + finding['error'] if finding['error'] else ''}"
+        )
+        newest = " (hides the newest year)" if finding["hides_newest"] else ""
+        document_id = finding["key"].split(":", 1)[1]
+        return f"{schools} {finding['year'] or 'undated'}: {what}{newest} `{document_id}`"
     return schools
 
 
@@ -585,6 +678,10 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     lines += [
         "",
         f"Federal comparison covered {summary['federal_rows_compared']} school-years.",
+        "",
+        "`blank_template` files opened: "
+        + ", ".join(f"{count} {name.replace('_', ' ')}" for name, count in summary["blank_files"].items())
+        + ".",
         "",
     ]
     for check in summary["findings"]:
@@ -639,7 +736,9 @@ def build_report(
     crosswalk_rows: Sequence[Mapping[str, Any]] = (),
     shared_slug_claims: Sequence[Mapping[str, Any]] = (),
     ipeds_ids_with_facts: Optional[Iterable[str]] = None,
+    blank_documents: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
+    contradicts, unverified = blank_flag_findings(blank_documents, identity_documents, crosswalk_rows)
     federal_findings, compared = federal_applicants_mismatch(browser_rows, federal_rows)
     by_check = {
         "shared_source_file": shared_source_files(documents),
@@ -655,6 +754,8 @@ def build_report(
         "browser_federal_flag_mismatch": browser_federal_flag_mismatch(
             browser_rows, ipeds_ids_with_facts
         ),
+        "blank_flag_contradicts_file": contradicts,
+        "blank_flag_unverified": unverified,
     }
     all_findings = [f for findings in by_check.values() for f in findings]
     split = split_findings(all_findings, accepted)
@@ -664,6 +765,10 @@ def build_report(
         "summary": {
             "new_findings": len(split["new"]),
             "federal_rows_compared": compared,
+            "blank_files": {
+                "flagged": len(blank_documents),
+                **Counter(row["verdict"] for row in blank_documents),
+            },
             "findings": {
                 check: {
                     "new": sum(1 for f in findings if f["key"] in new_keys),
@@ -749,10 +854,24 @@ def fetch_inputs(client: ReadOnlyPostgrest) -> dict[str, list[dict[str, Any]]]:
         "identity_documents": rows(
             "identity_documents",
             "cds_documents",
-            {"select": "id,school_id,cds_year,ipeds_id,source_url,removed_at", "removed_at": "is.null", "order": "id"},
+            {"select": "id,school_id,cds_year,detected_year,ipeds_id,source_url,removed_at,sub_institutional,"
+             "extraction_status,participation_status,data_quality_flag", "removed_at": "is.null", "order": "id"},
             lambda r: r["id"],
         ),
         "shared_slug_claims": load_school_claims(),
+        # The files themselves are fetched from storage in main(); this read is
+        # one filtered query (about 90 rows).
+        "blank_documents": rows(
+            "blank_documents",
+            "cds_manifest",
+            {
+                "select": "document_id,school_id,canonical_year,source_storage_path",
+                "data_quality_flag": "eq.blank_template",
+                "removed_at": "is.null",
+                "order": "document_id",
+            },
+            lambda r: r["document_id"],
+        ),
         "directory_rows": rows(
             "directory",
             "institution_directory",
@@ -762,7 +881,7 @@ def fetch_inputs(client: ReadOnlyPostgrest) -> dict[str, list[dict[str, Any]]]:
         "crosswalk_rows": rows(
             "crosswalk",
             "institution_slug_crosswalk",
-            {"select": "ipeds_id,school_id,alias,source", "order": "ipeds_id,alias"},
+            {"select": "ipeds_id,school_id,alias,source,is_primary", "order": "ipeds_id,alias"},
             lambda r: (r["ipeds_id"], r["alias"]),
         ),
         # ipeds_facts keeps every loaded year; the serving view keeps only the
@@ -838,10 +957,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required", file=sys.stderr)
         return 2
 
-    report = build_report(
-        **fetch_inputs(ReadOnlyPostgrest(url, key)),
-        accepted=load_accepted(args.accepted),
+    inputs = fetch_inputs(ReadOnlyPostgrest(url, key))
+    inputs["blank_documents"] = measure_blank_documents(
+        inputs["blank_documents"], lambda path: download_source(url, path)
     )
+    report = build_report(**inputs, accepted=load_accepted(args.accepted))
     for path, text in (
         (args.out_json, json.dumps(report, indent=2, sort_keys=True) + "\n"),
         (args.out_md, render_markdown(report)),
