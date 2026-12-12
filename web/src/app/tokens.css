@@ -2799,7 +2799,7 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   border-top: 1px solid var(--rule);
   padding-top: 7px;
 }
-.match-school-row__metrics span {
+.match-school-row__metrics > div > span {
   display: block;
   color: var(--ink-3);
   font-size: 10px;

@@ -48,3 +48,14 @@ describe("SchoolListItem score position", () => {
     expect(out).not.toMatch(/\b9\dth\b|\b9[123](st|nd|rd)\b/);
   });
 });
+
+describe("SchoolListItem metric styles", () => {
+  it("styles only the label span, not spans nested inside the value", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(new URL("../app/tokens.css", import.meta.url), "utf8");
+    // The score value renders <strong><span aria-hidden>≈63rd</span>…</strong>; a descendant
+    // selector would shrink it to the 10px uppercase label style.
+    expect(css).not.toMatch(/\.match-school-row__metrics span\s*\{/);
+    expect(css).toMatch(/\.match-school-row__metrics > div > span\s*\{/);
+  });
+});
