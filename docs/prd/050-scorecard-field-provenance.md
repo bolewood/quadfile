@@ -129,16 +129,26 @@ school.
 -- One row per Scorecard release Quadfile has loaded.
 create table public.scorecard_releases (
   release_id          text primary key,          -- '2026-06-10' (the file's date stamp)
-  csv_file            text not null,             -- 'Most-Recent-Cohorts-Institution_06102026.zip'
-  csv_sha256          text not null,
+  csv_zip_file        text not null,             -- 'Most-Recent-Cohorts-Institution_06102026.zip'
+  csv_zip_sha256      text not null,             -- of the zip as downloaded
+  csv_sha256          text not null,             -- of the CSV inside it
   dictionary_sha256   text not null,
   dictionary_released date not null,             -- README "Released" date (2026-06-10)
   errata_reason       text,                      -- set only when loaded with --errata-dictionary
   baseline_release_id text references public.scorecard_releases,  -- release check 2 compared with; null on the first load
   restated_columns    jsonb,                     -- {column: reason} from --restated-period, normally null
   dictionary_archive  text not null,             -- storage path of the archived dictionary
+  csv_zip_archive     text not null,             -- storage path of the archived CSV zip
+  csv_zip_url         text,                      -- where the CSV zip was downloaded from
+  merged_zip_file     text,                      -- 'College_Scorecard_Raw_Data_06102026.zip'
+  merged_zip_sha256   text,
+  merged_zip_url      text,                      -- too large to archive: URL and hash instead
+  historical_registration text,                  -- null for a validated load (see Retained rows)
   loaded_at           timestamptz not null default now(),
-  is_current          boolean not null default false
+  is_current          boolean not null default false,
+  check (historical_registration is not null
+         or (merged_zip_file is not null and merged_zip_sha256 is not null and merged_zip_url is not null)),
+  check (historical_registration is null or not is_current)
 );
 create unique index on public.scorecard_releases (is_current) where is_current;
 
@@ -165,11 +175,84 @@ create table public.scorecard_field_provenance (
 );
 
 alter table public.scorecard_summary add column release_id text references public.scorecard_releases;
+alter table public.scorecard_summary add column is_current_release boolean not null default false;
+alter table public.scorecard_summary add constraint scorecard_summary_current_has_release
+  check (not is_current_release or release_id is not null);
 ```
 
 `scorecard_data_year` stays during migration for compatibility, then is dropped. There is no
 "current release" view: readers join provenance on the `release_id` stored with each value (see
 Reading and display). `is_current` only tells the loader and the cutover which release is live.
+
+### Retained rows and the historical registration
+
+Owner decision, 2026-12-12: keep all 140 schools that the March 23, 2026 release has and the June
+10, 2026 release dropped, and leave none of them without provenance. After the June load:
+
+| Category | Rows |
+|---|---|
+| In both releases (June values) | 6,182 |
+| Added in June | 91 |
+| Retained from March | 140 |
+| Total stored | 6,413 |
+| Current June records | 6,273 |
+| Null `release_id` | 0 |
+
+- **One marker.** `scorecard_summary.is_current_release` says whether the row came from the current
+  release; `release_id` says which release it came from. A retained row is `false` with a non-null
+  `release_id`. Before the first load every row is `false` with a null `release_id`, so a reader
+  shows "from an earlier release" only when both say so. A school a later release drops becomes
+  retained the same way, and one that returns becomes current again.
+- **March is registered after the fact.** The first load takes `--retained-release`, a directory
+  with the March CSV zip and the March dictionary, and registers March in the same transaction.
+  `historical_registration` is set, which means it is **not a validated load**: checks 1-4 did not
+  gate it. It can never be current. It has no merged-file hashes.
+- **March periods come from March's own dictionary**, the Wayback `id_` capture of 2026-05-05
+  (`https://web.archive.org/web/20260505033859id_/https://collegescorecard.ed.gov/files/CollegeScorecardDataDictionary.xlsx`,
+  SHA-256 `e24c19479917bcf28101271db25d20bb524d481a1b58a1e3b73de91aa36f592c`). The loader refuses
+  it unless its README date equals the CSV's date stamp. 36 columns have a period, marked
+  `verified_by = 'dictionary'`, never `dictionary+values`. `school_name`, `locale` and
+  `carnegie_basic` use wording the loader has no parser for, so they are `unverified` with no
+  period; the verbatim text is kept and the reason is on the release row. Nothing is copied from
+  June. (A one-off run of check 4 on March against `College_Scorecard_Raw_Data_03232026.zip`,
+  SHA-256 `08ea04edaf483f1622e67490c1db7f2b8ec152a0db5fa6fab1ba30b80460ffb2`, compared 39
+  variables with 0 unexplained. That zip is a local copy dated 2026-04-11 whose download URL was not
+  recorded. The loader does not repeat the check or record it.)
+- **Retained rows are rewritten from the March file** with the same column conversion as June and
+  read back by check 5, so they can be reproduced from the archived zip. Against production's
+  truncating loader this moves `median_family_income` on 22 rows and `cumulative_debt_p90` on 1,
+  each by +1. `scorecard_data_year` and `refreshed_at` on those rows are left as they were.
+- **The inventory is asserted inside the `--apply` transaction**, after the write and check 5:
+  total = the release's rows + retained rows; current = the release's rows, and exactly those are
+  marked; no null `release_id`; every retained row names a registered release; the retained count
+  matches the files. Any mismatch rolls back both releases. With `--retained-release`, the rows
+  already stored must be exactly that release's UNITIDs (or the table empty).
+- `--only-cds` is removed: a partial load would mark schools that are in the release as retained.
+
+**Gate for the production load.** The 140 must not be mistakable for current records, so the June
+`--apply` against production waits for, or ships with, the school-page and site-stats changes below.
+
+**Readers of `scorecard_summary`.** No surface is changed in step 1. All 140 retained schools have
+no live CDS document, so readers that start from CDS documents hold no retained row today.
+
+| Reader | Sees retained rows today | Change needed |
+|---|---|---|
+| School page and year page (`lib/queries.ts` `fetchScorecardByIpedsId`, `select *`) | Yes (11 pages) | Say "from the March 2026 release" |
+| API, compare, MCP (`fetchScorecardByIpedsIds` via `lib/public-data.ts`) | Yes | Return the release and current flag per school |
+| Site stats: `lib/queries.ts` (two copies) and `site_stats_cache` | Yes: the count becomes 6,413, and "latest refresh" can pick a retained row | Count and date current rows only |
+| `/api` docs page (`app/api/page.tsx`) and public PostgREST `scorecard_summary` | Yes | Document `is_current_release`; fix the institution count |
+| Browse fallback rows (`lib/browse-schools-server.ts`) | Only if a retained school is listed | Carry the marker |
+| Browser projection (`tools/browser_backend/project_browser_data.py`) | No (CDS documents) | Carry the marker into `school_browser_rows` |
+| `cds_scorecard` view | No (CDS documents) | Expose the column |
+| `school_merit_profile` view and cache | No (CDS documents) | Expose the column |
+| Trend builder (`tools/trends/trend-builder.ts`) | Only for a school with trend rows | Don't plot a retained row as the current release |
+| Recipe builders (`build_alignment_gap_recipe.py`, `ipeds/build_pricing_power_recipe.py`) | Yes, if joined rows include one | Filter to current rows at the next regeneration |
+| Waitlist recipe builder | No (CDS counts) | None |
+| Match context (`lib/queries.ts`, `carnegie_basic`) | No (CDS schools) | None |
+| `tools/insights/run_insights.ts` (`carnegie_basic` for peer groups) | No (CDS schools) | None |
+| Recipe pages' example `curl` commands | Yes | None; the column is documented on `/api` |
+| Spikes (`tools/insights/spike`, `tools/discovery/data_spike.py`), one-time repair migration `20260810140000` | Not in use | None |
+| `lib/database.types.ts`, `lib/types.ts` | Types only | Add the columns with the surface change |
 
 ### Parsing the dictionary
 
@@ -230,9 +313,12 @@ rows fails rather than passing on too little evidence.
      map's merged file also changed from the previous release and check 4 confirms the values
      match that new merged file (a slow-moving metric whose period really did advance). `as_of` identity columns (`INSTNM`, `LOCALE`,
    `CCBASIC`, `HBCU`, `PBI`, `HSI`) are exempt: their label moves every year while most values
-   don't. The first load through the new loader has no previous release to compare with, so check
-   2 records `baseline_release_id = null` on the release row and check 4 carries the load alone. The SHA-256 of both files is stored, and the dictionary is
-   archived to storage, because federal dictionaries are replaced in place.
+   don't. The first load through the new loader has no previous release to compare with (the
+   retained March registration is not a baseline), so check 2 records `baseline_release_id = null` on the release row and check 4 carries the load alone. The release row stores four SHA-256 hashes:
+   `csv_zip_sha256` (the CSV zip as downloaded), `csv_sha256` (the CSV inside it),
+   `dictionary_sha256` and `merged_zip_sha256` (the raw data zip as downloaded). The dictionary and the CSV zip are archived to the private
+   `scorecard-archive` bucket, because federal files are replaced in place. The merged zip is
+   over the 50 MB limit, so its exact download URL and SHA-256 are recorded instead.
 3. **Population check:** for every school with all five brackets and counts, `NPT4_*` equals
    `Σ NPT4i·NUM4i / Σ NUM4i` within $1 for at least 99% of schools. On the June 2026 file it holds
    for all 3,025 schools that report all five brackets and counts (of 5,035 with an average), and
@@ -271,7 +357,9 @@ rows fails rather than passing on too little evidence.
 
    **Run on the June 2026 release** (downloaded as `College_Scorecard_Raw_Data_06102026.zip`; the
    folder inside is dated `06032026`, so a date check must read the download name, not the folder.
-   Its Most-Recent CSV is byte-identical to the file production was loaded from), all 45 loader
+   Production was loaded from the March 23, 2026 release. Its values equal this file on every row
+   both have, apart from 81 school names; the June file drops 140 of March's 6,322 schools and
+   adds 91), all 45 loader
    columns against the merged file the June map names:
 
    | Columns | Numeric exact | Numeric roll-up | `PS` (exact / roll-up) | Unexplained |
@@ -312,7 +400,57 @@ rows fails rather than passing on too little evidence.
 
 5. **Stored-value check:** after the load, every stored value in all 39 columns is read back and
    compared with the source CSV at zero tolerance (missing equals missing; both suppression tokens
-   count as missing). Check 4 compares two federal files with each other, so it can't see a loader
+   count as missing). One conversion per column type turns the CSV number into the expected
+   stored value, because the June file carries more places than the columns hold (20,503 values):
+
+   | Column | DB type | Expected value from the CSV |
+   |---|---|---|
+   | `school_name` | `text` | the string |
+   | `earnings_6yr_median` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_8yr_median` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_10yr_median` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_10yr_p25` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_10yr_p75` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_completers` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_noncompleters` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_monthly_payment` | `numeric(8,2)` | Decimal `ROUND_HALF_UP` to 2 places |
+   | `cumulative_debt_p90` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_pell` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `avg_net_price` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_0_30k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_30k_48k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_48k_75k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_75k_110k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_110k_plus` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `graduation_rate_4yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `graduation_rate_6yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `graduation_rate_8yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `grad_rate_pell` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `transfer_out_rate` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `repayment_rate_3yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `default_rate_3yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `enrollment` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `pell_grant_rate` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `federal_loan_rate` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `first_generation_share` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `median_family_income` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `female_share` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `retention_rate_ft` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `carnegie_basic` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `locale` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `endowment_end` | `bigint` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `instructional_expenditure_fte` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `faculty_salary_avg` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `historically_black` | `boolean` | 1 is true, 0 is false |
+   | `predominantly_black` | `boolean` | 1 is true, 0 is false |
+   | `hispanic_serving` | `boolean` | 1 is true, 0 is false |
+
+   `ROUND_HALF_UP`, not Python `round()`, which rounds half to even.
+
+   A CSV value too large for its column fails the check before the database sees it. The loader
+   converts the same way. Before this it truncated `int` columns, so after the June reload a
+   `.5` value in median family income or 90th-percentile debt shows one dollar higher.
+   Check 4 compares two federal files with each other, so it can't see a loader
    bug; this check does. Example: today's loader turns `PS` into null only because the number cast
    fails, and a change to that path would show up here. A single difference fails the load and
    rolls back the release.
@@ -413,7 +551,10 @@ The November refresh would then change every Scorecard value and repeat the whol
    capture of its dictionary ("Released June 10, 2026"). The new loader also reads `NPCURL`, the
    school's net price calculator link (present for 5,034 of the 5,035 schools with a June net
    price), which the net price info control (#700) then links, per the owner's 9A mockup. It is
-   untrusted text: stored and linked only if it parses as an `https:` or `http:` URL. Then ship
+   untrusted text: stored and linked only if it parses as an `https:` or `http:` URL. A value with no
+   scheme whose first segment is a bare hostname (letters, digits, hyphens and dots, at least
+   one dot) gets `https://` first. The result must have a dotted host, no userinfo and no
+   whitespace or control characters; the normalized URL is stored. Then ship
    the formatter and every non-insight consumer. `school_trend_years` and the insight pipeline stay untouched, so no hash
    moves. Verify on the live site.
 2. **Keep the old text while a new one waits.** Change the write path so a draft that is not
@@ -459,7 +600,10 @@ The November refresh would then change every Scorecard value and repeat the whol
 - Loader tests: every failing fixture above exits non-zero with a message naming the variable or
   dictionary. The June 2026 reload passes checks 2, 4 and 5, and the population check (3) at ≥99%.
 - `select count(*) from scorecard_summary where release_id is null` = 0, and every column the loader
-  writes has a provenance row for the current release.
+  writes has a provenance row for every release a row names. The June load's inventory is the table
+  under Retained rows.
+- Follow-up, not step 1: every surface that shows a row with `is_current_release = false` says which
+  release it came from.
 - `grep -rn scorecard_data_year web/src` matches only the compatibility layer and tests.
 - The school page for Purdue shows net price with "2023–24 school year" (June data) and earnings
   with "students who started in 2009–10 or 2010–11, earnings in 2020 and 2021 (2022 dollars)". The API
