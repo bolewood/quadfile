@@ -352,7 +352,7 @@ export async function refreshDocumentWithNewSha(
   });
   // Functions deploy on merge, before the migration is applied. Until the
   // function exists, write as before, so a refresh in that window does not use
-  // up an archive_queue attempt. Remove once 20261213120200 is applied.
+  // up an archive_queue attempt. Remove once 20261214120100 is applied.
   if (rpcErr?.code === "PGRST202") {
     console.warn("refresh_document_source is not there yet; writing the refresh in three steps");
     await refreshInSteps(client, args);

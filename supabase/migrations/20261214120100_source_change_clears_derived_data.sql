@@ -79,10 +79,75 @@ revoke all on function public.invalidate_on_source_change() from public;
 
 -- The merit view serves a materialized cache that is only refreshed by the projection worker. It now shows a row
 -- only while the Browse row it was built from exists, so clearing a document hides its merit values at once.
-create or replace view public.school_merit_profile with (security_invoker = true) as
-select c.*
-from public.school_merit_profile_cache c
-where exists (select 1 from public.school_browser_rows b where b.document_id = c.document_id);
+-- The definition is 20261214000000's, with the WHERE added.
+create or replace view public.school_merit_profile
+with (security_invoker = true) as
+  select
+    c.document_id,
+    c.school_id,
+    c.school_name,
+    c.sub_institutional,
+    c.ipeds_id,
+    c.canonical_year,
+    c.year_start,
+    c.schema_version,
+    c.source_format,
+    c.producer,
+    c.producer_version,
+    c.data_quality_flag,
+    c.archive_url,
+    c.first_year_ft_students,
+    c.all_ft_undergrads,
+    c.need_grants_total,
+    c.non_need_grants_total,
+    c.aid_recipients_first_year_ft,
+    c.aid_recipients_all_ft,
+    c.avg_aid_package_first_year_ft,
+    c.avg_aid_package_all_ft,
+    c.avg_need_grant_first_year_ft,
+    c.avg_need_grant_all_ft,
+    c.avg_need_self_help_first_year_ft,
+    c.avg_need_self_help_all_ft,
+    c.non_need_aid_recipients_first_year_ft,
+    c.avg_non_need_grant_first_year_ft,
+    c.non_need_aid_recipients_all_ft,
+    c.avg_non_need_grant_all_ft,
+    c.non_need_aid_share_first_year_ft,
+    c.non_need_aid_share_all_ft,
+    c.institutional_need_aid_nonresident,
+    c.institutional_non_need_aid_nonresident,
+    c.avg_international_aid,
+    c.institutional_aid_academics,
+    c.merit_criteria_academics,
+    c.need_criteria_academics,
+    c.cds_merit_core_count,
+    c.cds_merit_field_count,
+    c.merit_profile_quality,
+    sc.scorecard_data_year,
+    sc.earnings_6yr_median,
+    sc.earnings_8yr_median,
+    sc.earnings_10yr_median,
+    sc.earnings_10yr_p25,
+    sc.earnings_10yr_p75,
+    sc.median_debt_completers,
+    sc.median_debt_monthly_payment,
+    sc.avg_net_price,
+    sc.net_price_0_30k,
+    sc.net_price_30k_48k,
+    sc.net_price_48k_75k,
+    sc.net_price_75k_110k,
+    sc.net_price_110k_plus,
+    sc.graduation_rate_6yr,
+    sc.pell_grant_rate,
+    sc.federal_loan_rate,
+    sc.retention_rate_ft,
+    sc.release_id,
+    sc.is_current_release,
+    (select r.release_id from public.scorecard_releases r where r.is_current) as current_release_id
+  from public.school_merit_profile_cache c
+  left join public.scorecard_summary sc
+    on sc.ipeds_id = c.ipeds_id
+  where exists (select 1 from public.school_browser_rows b where b.document_id = c.document_id);
 
 -- A first hash (NULL to a value, the #722 backfill) changes no file, so it clears nothing.
 drop trigger if exists cds_documents_source_change_clears_derived on public.cds_documents;

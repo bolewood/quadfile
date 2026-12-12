@@ -25,6 +25,7 @@ if __package__ is None or __package__ == "":
     sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from tools.common.site import API_ORIGIN
+from tools.scorecard.columns import is_retained
 from tools.finder.identity_guard import (
     resolve_canonical_school_id,
     validated_canonical_alias_slug_map,
@@ -315,9 +316,7 @@ def fetch_recipe_inputs(base_url: str, api_key: str) -> dict[str, list[dict[str,
         api_key,
         "scorecard_summary",
         {
-            "select": ",".join(
-                ("ipeds_id", "scorecard_data_year", *SCORECARD_FIELDS)
-            ),
+            "select": "*",
             "order": "ipeds_id.asc",
         },
     )
@@ -442,7 +441,7 @@ def index_scorecard(
     indexed: dict[str, dict[str, Any]] = {}
     for row in rows:
         ipeds_id = _normalize_ipeds(row.get("ipeds_id"))
-        if not ipeds_id:
+        if not ipeds_id or is_retained(row):  # PRD 050: not a current record
             continue
         indexed[ipeds_id] = row
     return indexed

@@ -19,8 +19,8 @@ CASES = json.loads((ROOT / "tools/browser_backend/fixtures/source_match_cases.js
 MIGRATIONS = [
     "20261204120000_school_trend_years.sql",
     "20261204130000_school_insights.sql",
-    "20261213120100_selected_extraction_source_match.sql",
-    "20261213120200_source_change_clears_derived_data.sql",
+    "20261214120000_selected_extraction_source_match.sql",
+    "20261214120100_source_change_clears_derived_data.sql",
 ]
 
 SCHEMA = """
@@ -36,8 +36,15 @@ create table public.cds_artifacts (
   notes jsonb default '{}', created_at timestamptz default now());
 create table public.cds_fields (document_id uuid, field_id text);
 create table public.school_browser_rows (document_id uuid);
-create materialized view public.school_merit_profile_cache as select document_id from public.school_browser_rows;
-create view public.school_merit_profile with (security_invoker = true) as select document_id from public.school_merit_profile_cache;
+create table public.scorecard_releases (release_id text, is_current boolean);
+create table public.scorecard_summary (ipeds_id text, scorecard_data_year text, earnings_6yr_median text, earnings_8yr_median text, earnings_10yr_median text, earnings_10yr_p25 text, earnings_10yr_p75 text, median_debt_completers text, median_debt_monthly_payment text, avg_net_price text, net_price_0_30k text, net_price_30k_48k text, net_price_48k_75k text, net_price_75k_110k text, net_price_110k_plus text, graduation_rate_6yr text, pell_grant_rate text, federal_loan_rate text, retention_rate_ft text, release_id text, is_current_release text);
+create materialized view public.school_merit_profile_cache as select
+  document_id, null::text as school_id, null::text as school_name, null::text as sub_institutional, null::text as ipeds_id, null::text as canonical_year, null::text as year_start, null::text as schema_version, null::text as source_format, null::text as producer, null::text as producer_version, null::text as data_quality_flag, null::text as archive_url, null::text as first_year_ft_students, null::text as all_ft_undergrads, null::text as need_grants_total, null::text as non_need_grants_total, null::text as aid_recipients_first_year_ft, null::text as aid_recipients_all_ft, null::text as avg_aid_package_first_year_ft, null::text as avg_aid_package_all_ft, null::text as avg_need_grant_first_year_ft, null::text as avg_need_grant_all_ft, null::text as avg_need_self_help_first_year_ft, null::text as avg_need_self_help_all_ft, null::text as non_need_aid_recipients_first_year_ft, null::text as avg_non_need_grant_first_year_ft, null::text as non_need_aid_recipients_all_ft, null::text as avg_non_need_grant_all_ft, null::text as non_need_aid_share_first_year_ft, null::text as non_need_aid_share_all_ft, null::text as institutional_need_aid_nonresident, null::text as institutional_non_need_aid_nonresident, null::text as avg_international_aid, null::text as institutional_aid_academics, null::text as merit_criteria_academics, null::text as need_criteria_academics, null::text as cds_merit_core_count, null::text as cds_merit_field_count, null::text as merit_profile_quality
+from public.school_browser_rows;
+create view public.school_merit_profile with (security_invoker = true) as select
+  c.document_id, c.school_id, c.school_name, c.sub_institutional, c.ipeds_id, c.canonical_year, c.year_start, c.schema_version, c.source_format, c.producer, c.producer_version, c.data_quality_flag, c.archive_url, c.first_year_ft_students, c.all_ft_undergrads, c.need_grants_total, c.non_need_grants_total, c.aid_recipients_first_year_ft, c.aid_recipients_all_ft, c.avg_aid_package_first_year_ft, c.avg_aid_package_all_ft, c.avg_need_grant_first_year_ft, c.avg_need_grant_all_ft, c.avg_need_self_help_first_year_ft, c.avg_need_self_help_all_ft, c.non_need_aid_recipients_first_year_ft, c.avg_non_need_grant_first_year_ft, c.non_need_aid_recipients_all_ft, c.avg_non_need_grant_all_ft, c.non_need_aid_share_first_year_ft, c.non_need_aid_share_all_ft, c.institutional_need_aid_nonresident, c.institutional_non_need_aid_nonresident, c.avg_international_aid, c.institutional_aid_academics, c.merit_criteria_academics, c.need_criteria_academics, c.cds_merit_core_count, c.cds_merit_field_count, c.merit_profile_quality, sc.scorecard_data_year, sc.earnings_6yr_median, sc.earnings_8yr_median, sc.earnings_10yr_median, sc.earnings_10yr_p25, sc.earnings_10yr_p75, sc.median_debt_completers, sc.median_debt_monthly_payment, sc.avg_net_price, sc.net_price_0_30k, sc.net_price_30k_48k, sc.net_price_48k_75k, sc.net_price_75k_110k, sc.net_price_110k_plus, sc.graduation_rate_6yr, sc.pell_grant_rate, sc.federal_loan_rate, sc.retention_rate_ft, sc.release_id, sc.is_current_release,
+  (select r.release_id from public.scorecard_releases r where r.is_current) as current_release_id
+from public.school_merit_profile_cache c left join public.scorecard_summary sc on sc.ipeds_id = c.ipeds_id;
 create function public.cds_overlay_serve_classes() returns text[] language sql as $$ select '{}'::text[] $$;
 """
 

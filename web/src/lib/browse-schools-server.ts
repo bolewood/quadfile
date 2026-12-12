@@ -147,9 +147,8 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
     if (ipedsIds.length > 0) {
       const { data: scData } = await db
         .from("scorecard_summary")
-        .select(
-          "ipeds_id, school_name, scorecard_data_year, enrollment, avg_net_price, pell_grant_rate, retention_rate_ft",
-        )
+        // "*": the release columns do not exist before the PRD 050 migration.
+        .select("*")
         .in("ipeds_id", ipedsIds);
       for (const row of (scData ?? []) as ScorecardFallbackRow[]) {
         scorecardByIpeds.set(row.ipeds_id, row);

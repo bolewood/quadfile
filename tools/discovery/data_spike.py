@@ -41,6 +41,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.scorecard.columns import is_retained  # noqa: E402
+
 SPIKE = ROOT / "scratch" / "discovery-spike"
 
 BACHELOR_AWLEVEL = "5"
@@ -71,7 +76,8 @@ def haversine_miles(lat1, lon1, lat2, lon2):
 
 def load_inputs():
     directory = json.load(open(SPIKE / "directory.json"))
-    scorecard = {r["ipeds_id"]: r for r in json.load(open(SPIKE / "scorecard.json"))}
+    # PRD 050: a retained row is not a current record.
+    scorecard = {r["ipeds_id"]: r for r in json.load(open(SPIKE / "scorecard.json")) if not is_retained(r)}
     ontology = json.load(open(ROOT / "data/discovery/ontology/v1.json"))
     scenarios = json.load(open(ROOT / "data/discovery/scenarios/v1.json"))
     return directory, scorecard, ontology, scenarios

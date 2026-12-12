@@ -6,6 +6,7 @@
 
 import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
 import type { ScorecardSummary, SchoolFactUnifiedRow } from "./types";
+import { releaseMonth, retainedReleaseId } from "./scorecard-release";
 import type { SchoolAcademicProfile } from "./positioning";
 import { acceptanceRateOf, type SchoolYearFacts } from "./school-summary";
 import { pct } from "./acceptance-rate-copy";
@@ -469,7 +470,7 @@ export function enrollmentGradFacts({
   } else if (scorecard?.enrollment != null && Number.isFinite(scorecard.enrollment) && scorecard.enrollment > 0) {
     out.undergradEnrollment = Math.round(scorecard.enrollment);
     out.enrollmentSource = "scorecard";
-    out.enrollmentSourceLabel = `Scorecard ${scorecard.scorecard_data_year}`;
+    out.enrollmentSourceLabel = scorecardSourceLabel(scorecard);
   }
 
   const pctOk = (v: number) => v > 0 && v <= 100;
@@ -484,10 +485,17 @@ export function enrollmentGradFacts({
   } else if (scorecard?.graduation_rate_6yr != null && scorecard.graduation_rate_6yr > 0 && scorecard.graduation_rate_6yr <= 1) {
     out.gradRate6yr = scorecard.graduation_rate_6yr;
     out.gradRateSource = "scorecard";
-    out.gradRateSourceLabel = `Scorecard ${scorecard.scorecard_data_year}`;
+    out.gradRateSourceLabel = scorecardSourceLabel(scorecard);
     out.gradRateMeasure = "scorecard";
   }
   return out;
+}
+
+function scorecardSourceLabel(scorecard: ScorecardSummary | null | undefined): string {
+  const retained = retainedReleaseId(scorecard);
+  return retained
+    ? `Scorecard, ${releaseMonth(retained)} release`
+    : `Scorecard ${scorecard?.scorecard_data_year}`;
 }
 
 const GRAD_RATE_CAPTIONS: Record<NonNullable<EnrollmentGradFacts["gradRateMeasure"]>, string> = {
@@ -661,7 +669,7 @@ export function buildTrendBandCells({
         label: "Average net price",
         value: formatCurrency(net.value),
         // No year beside net price: the stored Scorecard year is wrong for it.
-        sourceLabel: "Scorecard",
+        sourceLabel: retainedReleaseId(scorecard) ? scorecardSourceLabel(scorecard) : "Scorecard",
         sourceHref: "#outcomes",
         caption: netPriceShort(control),
         detail: { control, state },
@@ -688,7 +696,10 @@ export function buildTrendBandCells({
       cell("earnings", {
         label: "Median earnings 10 years after entry",
         value: formatCurrency(earnings.value),
-        sourceLabel: earnings.sourceYearLabel,
+        sourceLabel:
+          earnings.source === "scorecard" && retainedReleaseId(scorecard)
+            ? scorecardSourceLabel(scorecard)
+            : earnings.sourceYearLabel,
         sourceHref: "#outcomes",
         caption: EARNINGS_CAPTION,
       }),
@@ -818,7 +829,7 @@ export function buildFallbackBandCells({
       cell("retention", {
         label: "First-year students who return",
         value: wholePct(scorecard.retention_rate_ft),
-        sourceLabel: `Scorecard ${scorecard.scorecard_data_year}`,
+        sourceLabel: scorecardSourceLabel(scorecard),
         sourceHref: "#outcomes",
         caption: "Full-time, for a second year",
       }),
@@ -864,7 +875,7 @@ export function buildFallbackBandCells({
       cell("net_price", {
         label: "Average net price",
         value: formatCurrency(scorecard.avg_net_price),
-        sourceLabel: "Scorecard",
+        sourceLabel: retainedReleaseId(scorecard) ? scorecardSourceLabel(scorecard) : "Scorecard",
         sourceHref: "#outcomes",
         caption: netPriceShort(control),
         detail: { control, state },
@@ -877,7 +888,7 @@ export function buildFallbackBandCells({
       cell("earnings", {
         label: "Median earnings 10 years after entry",
         value: formatCurrency(scorecard.earnings_10yr_median),
-        sourceLabel: `Scorecard ${scorecard.scorecard_data_year}`,
+        sourceLabel: scorecardSourceLabel(scorecard),
         sourceHref: "#outcomes",
         caption: EARNINGS_CAPTION,
       }),

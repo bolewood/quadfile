@@ -128,8 +128,8 @@ describe("supabase/migrations/20261113042100_school_browser_rows_overlay_produce
 });
 
 // #712: the current definition of the view.
-describe("supabase/migrations/20261213120100_selected_extraction_source_match.sql", () => {
-  const sql = readFileSync(join(root, "supabase/migrations/20261213120100_selected_extraction_source_match.sql"), "utf8");
+describe("supabase/migrations/20261214120000_selected_extraction_source_match.sql", () => {
+  const sql = readFileSync(join(root, "supabase/migrations/20261214120000_selected_extraction_source_match.sql"), "utf8");
 
   it("filters to extractions of the document's current file before ranking them", () => {
     const ranked = sql.slice(sql.indexOf("ranked_base AS ("), sql.indexOf("SELECT\n  b.document_id"));

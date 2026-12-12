@@ -11,6 +11,7 @@ import {
   fetchSchoolDocuments,
   fetchSchoolFederalBaselineIndex,
   fetchSchoolFederalFacts,
+  fetchScorecardByIpedsId,
   fetchScorecardByIpedsIds,
   fetchFsaNonpaymentBySchoolId,
 } from "./queries";
@@ -28,6 +29,7 @@ import { citableUrl, sanitizeExternalText, sanitizeOptionalText, sanitizeUrl } f
 import { fetchBrowserFactsRows, fetchMeritFactsRows } from "./compare/batch";
 import { withoutMismatched } from "./source-mismatch";
 import { buildCompactPayload } from "./compare/compact";
+import { retainedNote, retainedReleaseId, withoutRetainedScorecardTrends } from "./scorecard-release";
 import {
   EXTENDED_SCOPES,
   browserEdCountsInconsistent,
@@ -952,6 +954,9 @@ function sourceForDefinition(
       name: "College Scorecard",
       url: "https://collegescorecard.ed.gov/",
       data_year: scorecardYear(context.scorecard),
+      ...(retainedReleaseId(context.scorecard)
+        ? { release_id: retainedReleaseId(context.scorecard), is_current_release: false }
+        : {}),
     };
   }
   if (definition.source_layer === "fsa") {
@@ -1025,7 +1030,9 @@ function qualityForDefinition(
       note: [cellCaveat(definition), limitedMerit ? MERIT_PROFILE_NOTE : null].filter(Boolean).join(" ") || null,
     };
   }
-  return { flag: "reported", note: cellCaveat(definition) };
+  // PRD 050: a retained value says so first, so a length cap cuts the caveat, not this.
+  const retained = definition.source_layer === "scorecard" ? retainedNote(context.scorecard) : null;
+  return { flag: "reported", note: [retained, cellCaveat(definition)].filter(Boolean).join(" ") || null };
 }
 
 /**
@@ -1118,7 +1125,7 @@ function scorecardYear(scorecard: PublicSchoolContext["scorecard"]): number | nu
 // on any error, so the API and MCP keep working before the
 // school_trend_years / school_insights migrations are applied (PGRST205,
 // 42P01, 404) and when either read times out.
-async function fetchTrendsBlock(schoolId: string): Promise<PublicTrendsBlock | null> {
+async function fetchTrendRows(schoolId: string): Promise<SchoolTrendYearRow[] | null> {
   try {
     const { data, error } = await (supabase as unknown as UntypedSupabase)
       .from("school_trend_years")
@@ -1133,11 +1140,33 @@ async function fetchTrendsBlock(schoolId: string): Promise<PublicTrendsBlock | n
     }
     // #712: values from a file the document no longer holds are left out.
     const rows = (data ?? []) as SchoolTrendYearRow[];
-    return publicTrendsBlock(await withoutMismatched(supabase as unknown as UntypedSupabase, rows, "source_document_id"));
+    return await withoutMismatched(supabase as unknown as UntypedSupabase, rows, "source_document_id");
   } catch (error) {
     console.warn(`fetchTrendsBlock: ${(error as Error).message}`);
     return null;
   }
+}
+
+// PRD 050: the retained-school guard at read time, as on the school page. It
+// reads the stamp itself, because a fields request may not have loaded the
+// Scorecard row. If that read fails, Scorecard points are left out.
+async function buildTrendsBlock(
+  rows: SchoolTrendYearRow[] | null,
+  ipedsId: string | null,
+): Promise<{ trends: PublicTrendsBlock | null; warning: string | null }> {
+  if (!rows) return { trends: null, warning: null };
+  let shown = rows;
+  let warning: string | null = null;
+  if (rows.some((row) => row.source === "scorecard")) {
+    try {
+      shown = withoutRetainedScorecardTrends(rows, await fetchScorecardByIpedsId(ipedsId));
+    } catch (error) {
+      console.warn(`buildTrendsBlock: ${String(error)}`);
+      shown = rows.filter((row) => row.source !== "scorecard");
+      warning = BATCH_WARNINGS.scorecard;
+    }
+  }
+  return { trends: publicTrendsBlock(shown), warning };
 }
 
 async function fetchInsightBlock(schoolId: string): Promise<PublicInsightBlock | null> {
@@ -1451,13 +1480,15 @@ export async function getSchoolFacts(
   const definitions = FRIENDLY_FACT_FIELDS.filter((definition) =>
     fields || categories ? keep(definition.key, definition.category) : LEGACY_FACT_KEYS.has(definition.key),
   );
-  const [{ contexts, warnings }, trends, insight] = await Promise.all([
+  const [{ contexts, warnings }, trendRows, insight] = await Promise.all([
     loadSchoolContexts([schoolId], definitions),
-    includeSummaries ? fetchTrendsBlock(schoolId) : Promise.resolve(null),
+    includeSummaries ? fetchTrendRows(schoolId) : Promise.resolve(null),
     includeSummaries ? fetchInsightBlock(schoolId) : Promise.resolve(null),
   ]);
   const context = contexts.get(schoolId);
   if (!context) return null;
+  const { trends, warning } = await buildTrendsBlock(trendRows, context.ipedsId);
+  if (warning && !warnings.includes(warning)) warnings.push(warning);
 
   const facts: Array<PublicFact & { caveat?: string }> = [
     ...definitions.map((definition) => {
