@@ -6,9 +6,7 @@ import { fullSchool, series } from "@/lib/__fixtures__/trend-row-fixtures";
 import {
   admissionsChartData,
   costAidChartData,
-  indexLine,
   linePaths,
-  logTicks,
   formatValue,
   niceLinearTicks,
   panelGeometry,
@@ -62,7 +60,7 @@ describe("TrendCharts visibility", () => {
   it("uses plain labels and none of the banned analytical terms", () => {
     for (const control of ["public", "private"] as const) {
       const html = render(fullSchool(), control);
-      expect(html).toContain("Applicants, admitted and enrolled");
+      expect(html).toContain("Change since Fall 2022");
       expect(html).not.toMatch(BANNED);
     }
   });
@@ -86,11 +84,11 @@ describe("admissions over time", () => {
     }
     const html = panelHtml(render(rows), "admissions-counts");
     // Three lines, two runs each: six paths, each a single subpath.
-    const paths = html.match(/ d="M[^"]*"/g) ?? [];
+    const paths = html.match(/<path d="M[^"]*" data-series=/g) ?? [];
     expect(paths).toHaveLength(6);
     for (const d of paths) expect((d.match(/M/g) ?? []).length).toBe(1);
     // The empty year still has a slot on the axis and in the table.
-    expect(html).toContain(">2024</text>");
+    expect(html).toContain('<span class="rt-xtick__long">2024</span>');
     expect(render(rows)).toMatch(/Fall 2024<\/th><td class="nums">—/);
 
     // Reinsertion: put fall 2024 back and each line is one path again.
@@ -101,7 +99,7 @@ describe("admissions over time", () => {
       2025: [52_000, 12_480, 3_744],
       2026: [55_000, 12_400, 3_700],
     });
-    expect(panelHtml(render(filled), "admissions-counts").match(/ d="M[^"]*"/g)).toHaveLength(3);
+    expect(panelHtml(render(filled), "admissions-counts").match(/<path d="M[^"]*" data-series=/g)).toHaveLength(3);
   });
 
   it("draws one subpath per segment and never joins across a gap (path builder)", () => {
@@ -122,25 +120,39 @@ describe("admissions over time", () => {
     expect(linePaths([[{ yearStart: 2024, value: 1 }]], { x, y: (v) => v })).toEqual([]);
   });
 
-  it("indexes each count line to its own first year and offers a log scale", () => {
-    const data = admissionsChartData(fullSchool())!;
-    const applicants = data.counts!.lines.find((l) => l.key === "applicants")!;
-    const indexed = indexLine(applicants);
-    expect(indexed.segments[0].map((p) => Math.round(p.value))).toEqual([100, 110, 120, 130]);
-    expect(plotPanel(data.counts!, "indexed").format).toBe("index");
-    const log = plotPanel(data.counts!, "log");
-    expect(log.scale).toBe("log");
-    expect(log.lines[0].segments).toEqual(data.counts!.lines[0].segments);
-    expect(logTicks(3_600, 52_000)).toEqual([2_000, 5_000, 10_000, 20_000, 50_000, 100_000]);
+  it("charts change since the shared base year with signed end labels and no scale toggle", () => {
+    const html = render(fullSchool());
+    const card = html.slice(html.indexOf('data-testid="trend-admissions"'), html.indexOf('data-testid="trend-cost-aid"'));
+    expect(card).toContain("Change since Fall 2022");
+    expect(card).toContain("have changed since Fall 2022, as the school reported in its Common Data Set.");
+    expect(card).toContain("Common Data Set, Fall 2022–2025");
+    expect(card).toContain("Fall 2022 = 0%");
+    // End labels: 40,000 → 52,000 is +30%; 12,400 → 12,480 and 3,720 → 3,744 are both +1%.
+    expect(card.match(/class="ac-end ac-end--[a-z]+"[^>]*>([^<]+)</g)?.map((m) => m.split(">").at(-1)!.slice(0, -1))).toEqual([
+      "+30%",
+      "+1%",
+      "+1%",
+    ]);
+    // Signed y ticks with a true minus sign, and a 0% that is never "+0%".
+    expect(card).toContain(">0%</span>");
+    expect(card).not.toMatch(/[+−-]0%/);
+    // No toggle, no index vocabulary, no width cap on the admissions card.
+    expect(card).not.toMatch(/indexed|log scale|index \d|aria-pressed|max-width:560/i);
+    expect(card).toContain("Exact admissions data");
+    expect(card).toContain("<details");
   });
 
-  it("renders the indexed view by default with a readout of exact values", () => {
+  it("server-renders the latest year in the actual-counts ledger", () => {
     const html = render(fullSchool());
-    expect(html).toContain('aria-pressed="true"');
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Indexed</);
-    expect(html).toContain("Fall 2025: Applicants 52,000 (index 130); Admitted 12,480");
-    expect(html).toContain("Exact admissions data");
-    expect(html).toContain("<details");
+    const ledger = html.slice(html.indexOf('data-testid="trend-admissions-ledger"'));
+    expect(ledger).toContain("Fall 2022 → Fall 2025");
+    expect(ledger).toContain("40,000 → 52,000");
+    expect(ledger).toContain("12,400 → 12,480");
+    expect(ledger).toContain("3,720 → 3,744");
+    expect(ledger).toContain("In Fall 2025, 52,000 students applied for 3,744 enrolled seats.");
+    expect(ledger).toMatch(/<label for="[^"]+">Inspect year<\/label><select[^>]*disabled/);
+    // The ledger is the exact readout: no duplicate readout paragraph under the chart.
+    expect(html).not.toContain("trend-panel__readout\" aria-live=\"polite\">Fall 2025: Applicants");
   });
 });
 
@@ -182,10 +194,13 @@ describe("cost and aid", () => {
     );
   });
 
-  it("defaults to nominal dollars and names CPI-U and its base year on the toggle", () => {
+  it("defaults to amounts as published, with plain toggle labels and the base year", () => {
     const html = render(rows, "public");
-    expect(html).toContain("Nominal dollars: each year as published");
-    expect(html).toContain(`${CPI_U_BASE_YEAR} dollars (CPI-U)`);
+    const card = html.slice(html.indexOf('data-testid="trend-cost-aid"'));
+    expect(card).toMatch(/aria-pressed="true">As published</);
+    expect(card).toMatch(new RegExp(`aria-pressed="false">In ${CPI_U_BASE_YEAR} dollars<`));
+    expect(card).toContain("As published each year, not adjusted for inflation.");
+    expect(card).not.toMatch(/Nominal|\(CPI-U\)</);
     expect(html).toContain("Exact cost and aid data");
     // The table carries both the nominal and the adjusted figure.
     expect(html).toContain(`Average need-based grant, ${CPI_U_BASE_YEAR} dollars`);
@@ -209,7 +224,7 @@ describe("cost and aid", () => {
     expect(html).toContain(CPI_NOTE);
     expect(CPI_NOTE).toContain("CPI-U");
     expect(CPI_NOTE).toContain(`${CPI_U_BASE_YEAR} dollars`);
-    expect(html).toContain("2022–23: Average need-based grant $48,000 ($52,804 adjusted).");
+    expect(html).toContain(`2022–23: Average need-based grant $48,000 ($52,804 in ${CPI_U_BASE_YEAR} dollars).`);
   });
 
   it("leaves years with no published CPI-U off the adjusted line, with a note, instead of extrapolating", () => {
@@ -250,36 +265,32 @@ describe("chart geometry", () => {
 });
 
 describe("edge cases", () => {
-  it("leaves zero and negative counts off a log scale, breaking the line there", () => {
-    const panel: ChartPanel = {
-      id: "p",
-      title: "Counts",
-      sourceLabel: "",
-      axis: "fall",
-      format: "count",
-      transform: "counts",
-      lines: [
-        {
-          key: "applicants",
-          label: "Applicants",
-          style: "ink",
-          segments: [
-            [
-              { yearStart: 2022, value: 100 },
-              { yearStart: 2023, value: 0 },
-              { yearStart: 2024, value: 200 },
-              { yearStart: 2025, value: -5 },
-              { yearStart: 2026, value: 300 },
-            ],
-          ],
-        },
-      ],
-    };
-    const log = plotPanel(panel, "log");
-    expect(log.lines[0].segments.map((s) => s.map((p) => p.yearStart))).toEqual([[2022], [2024], [2026]]);
-    const g = panelGeometry(log, yearSlots(panel));
-    expect(g.ticks.every((t) => t > 0 && Number.isFinite(t))).toBe(true);
-    expect(Number.isFinite(g.y(100))).toBe(true);
+  it("measures every line from the same year when they start in different years", () => {
+    const rows = [
+      ...series("applicants", { 2022: 10_000, 2023: 11_000, 2024: 12_000, 2025: 15_000 }),
+      ...series("admitted", { 2023: 1_000, 2024: 1_050, 2025: 1_100 }),
+      ...series("enrolled", { 2023: 500, 2024: 505, 2025: 510 }),
+    ];
+    const html = render(rows);
+    expect(html).toContain("Change since Fall 2023");
+    expect(html).toContain("Fall 2023 = 0%");
+    // Applicants: 15,000 against 11,000 in 2023, not against its own first year.
+    expect(html).toContain("+36%");
+    expect(html).toContain("11,000 → 15,000");
+    expect(html).not.toContain("+50%");
+  });
+
+  it("leaves a line with no positive count off the chart but keeps it in the ledger and table", () => {
+    const rows = [
+      ...series("applicants", { 2024: 10_000, 2025: 12_000 }),
+      ...series("admitted", { 2024: 1_000, 2025: 1_100 }),
+      ...series("enrolled", { 2024: 0, 2025: 0 }),
+    ];
+    const html = render(rows);
+    const plot = panelHtml(html, "admissions-counts");
+    expect(plot).not.toContain('data-series="enrolled"');
+    expect(plot).toContain("Enrolled is not charted");
+    expect(html).toMatch(/data-series="enrolled".*Not charted/);
   });
 
   it("draws no invented axis when no year of a dollar panel has a CPI-U average", () => {

@@ -4473,6 +4473,168 @@ a.cd-ribbon__source:hover {
 .trend-charts .admission-strategy-data table {
   min-width: 480px;
 }
+/* Admissions over time (AdmissionsTrendPlot): percentage change since one
+   base year on the left, the actual-counts ledger on the right (below on
+   narrow screens). The plot reuses the RateTrendChart grammar (.rt-plot,
+   .rt-line, .rt-mark, .rt-swatch); the right gutter holds the end labels. */
+.trend-admissions-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  margin-top: 18px;
+}
+.ac-chart { min-width: 0; margin: 0; }
+.ac-legend { margin: 0 0 4px; gap: 6px 20px; font-size: 12.5px; }
+.ac-legend li { align-items: center; }
+.ac-legend .rt-swatch { margin-top: 0; }
+.ac-plot { padding-right: 52px; }
+.ac-plot--since { padding-right: 86px; }
+.ac-plot__zero { stroke: var(--chart-axis); stroke-width: 1.25; }
+.ac-ytick--zero { color: var(--ink); }
+.ac-line--enrolled { stroke: var(--ink-2); stroke-dasharray: 2 3; stroke-linecap: butt; }
+.ac-mark--square {
+  width: 8px;
+  height: 8px;
+  background: var(--paper);
+  border: 1.8px solid var(--ink-2);
+}
+.ac-mark--square.is-active { width: 10px; height: 10px; }
+.ac-callout {
+  position: absolute;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 0 2px var(--paper), 0 0 2px var(--paper);
+}
+/* 7px off the 0% rule: clear of a marker sitting on it (keep in step with CALLOUT_CLEAR). */
+.ac-callout--above { transform: translateY(calc(-100% - 7px)); }
+.ac-callout--below { transform: translateY(8px); }
+.ac-callout-outside {
+  margin: 2px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+.ac-end {
+  position: absolute;
+  transform: translateY(-50%);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 0 2px var(--paper), 0 0 2px var(--paper);
+}
+.ac-end__since {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 13px;
+  color: var(--ink-3);
+}
+.ac-end--ink { color: var(--ink); }
+.ac-end--accent { color: var(--forest-ink); }
+.ac-end--dashed { color: var(--ink-2); }
+.trend-admissions-ledger {
+  min-width: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+.ac-ledger__eyebrow {
+  min-height: 1.4em;
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.ac-ledger__rows { margin: 0; }
+/* A fixed change column, so switching years ("Baseline", "+50%") never moves the row. */
+.ac-ledger__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5em;
+  column-gap: 12px;
+  row-gap: 2px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.ac-ledger__row:first-child { padding-top: 0; }
+.ac-ledger__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.ac-ledger__noswatch { flex: none; width: 30px; }
+.ac-ledger__change {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  /* Left-aligned in a fixed column: text that changes length starts at the same x (no layout shift). */
+  text-align: left;
+  white-space: nowrap;
+}
+.ac-ledger__change--base,
+.ac-ledger__change--none { color: var(--ink-3); font-weight: 400; }
+.ac-ledger__note { display: block; font-size: 11.5px; font-weight: 400; color: var(--ink-3); }
+/* Lines with their own base year carry "since 2023" on every year: reserve its line. */
+.ac-ledger--since .ac-ledger__change { min-height: 3em; }
+.ac-ledger__counts {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-left: 38px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.ac-ledger__scale {
+  min-height: 2.9em;
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.ac-pick { flex-wrap: wrap; margin-top: 10px; }
+@media (pointer: coarse) {
+  .ac-pick select { min-height: 44px; }
+}
+@media (min-width: 760px) {
+  .trend-admissions-grid {
+    grid-template-columns: minmax(0, 1.85fr) minmax(240px, 1fr);
+    gap: 24px 28px;
+  }
+  .trend-admissions-ledger {
+    padding: 0 0 0 24px;
+    border-top: 0;
+    border-left: 1px solid var(--rule);
+  }
+}
+@media (max-width: 640px) {
+  .ac-legend { flex-direction: row; }
+  .ac-plot { padding: 26px 52px 0 44px; }
+  .ac-plot--since { padding-right: 86px; }
+  /* Short histories keep full years on phones; long ones use ’18 and thin. */
+  .ac-plot:not(.rt-plot--dense) .rt-xtick__long { display: inline; }
+  .ac-plot:not(.rt-plot--dense) .rt-xtick__short { display: none; }
+}
 @media (max-width: 760px) {
   .trend-charts__card {
     padding: 20px 16px 16px;
