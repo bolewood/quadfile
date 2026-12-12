@@ -393,6 +393,8 @@ describe("school hub with PRD 041 band and charts", () => {
   });
 
   it("puts the old-report note under the school name, from the listed documents", async () => {
+    // Pinned: the note depends on today's freshness floor.
+    vi.setSystemTime(new Date("2026-12-12T12:00:00Z"));
     expect(await renderHub()).not.toContain('data-testid="old-report"');
     mocks.year = "2019-20";
     const html = await renderHub();
@@ -400,5 +402,6 @@ describe("school hub with PRD 041 band and charts", () => {
     expect(note).toBeGreaterThan(html.indexOf("</h1>"));
     expect(note).toBeLessThan(html.indexOf('data-testid="metric-band"'));
     expect(html).toContain("is for 2019–20.");
+    vi.useRealTimers();
   });
 });
