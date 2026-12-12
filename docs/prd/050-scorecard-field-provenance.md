@@ -130,6 +130,7 @@ create table public.scorecard_releases (
   csv_sha256          text not null,
   dictionary_sha256   text not null,
   dictionary_released date not null,             -- README "Released" date (2026-06-10)
+  errata_reason       text,                      -- set only when loaded with --errata-dictionary
   dictionary_archive  text not null,             -- storage path of the archived dictionary
   loaded_at           timestamptz not null default now(),
   is_current          boolean not null default false
@@ -152,14 +153,18 @@ create table public.scorecard_field_provenance (
   dollar_basis        text check (dollar_basis in ('nominal','real','not_dollars')),
   dollar_year         int,                       -- 2022 for real dollars
   verified_by         text not null check (verified_by in ('dictionary','dictionary+values','unverified')),
-  primary key (release_id, column_name)
+  primary key (release_id, column_name),
+  -- unverified only through the reviewed override, and then with no period at all
+  check ((verified_by = 'unverified') = (period_kind = 'unverified')),
+  check (verified_by <> 'unverified' or period_label = '')
 );
 
 alter table public.scorecard_summary add column release_id text references public.scorecard_releases;
 ```
 
-`scorecard_data_year` stays during migration for compatibility, then is dropped. A view
-`scorecard_field_provenance_current` joins the current release for readers.
+`scorecard_data_year` stays during migration for compatibility, then is dropped. There is no
+"current release" view: readers join provenance on the `release_id` stored with each value (see
+Reading and display). `is_current` only tells the loader and the cutover which release is live.
 
 ### Parsing the dictionary
 
@@ -210,10 +215,14 @@ rows fails rather than passing on too little evidence.
    stamp. The dictionary's README "Released" date must be on or before it and no older than the
    previous load's dictionary; a federal errata dictionary dated after the CSV loads only with
    `--errata-dictionary <reason>`, recorded on the release row. Then, for each column, compare the
-   new CSV with the previous load. The load fails for a column when its values changed on more
+   new CSV with the previous load. A metric column is flagged when its values changed on more
    than half the rows but the cohort-map text did not (a new period under an old label: the
    inherited mapping this PRD exists to stop), or when the text changed but 99% or more of values
-   did not (a new label on old data). The SHA-256 of both files is stored, and the dictionary is
+   did not (a new label on old data). A flagged column loads only if check 4 passes for it under
+   the new map; otherwise the load fails naming it. `as_of` identity columns (`INSTNM`, `LOCALE`,
+   `CCBASIC`, `HBCU`, `PBI`, `HSI`) are exempt: their label moves every year while most values
+   don't. The first load through the new loader has no previous release to compare with, so check
+   2 records "no baseline" on the release row and check 4 carries the load alone. The SHA-256 of both files is stored, and the dictionary is
    archived to storage, because federal dictionaries are replaced in place.
 3. **Population check:** for every school with all five brackets and counts, `NPT4_*` equals
    `Σ NPT4i·NUM4i / Σ NUM4i` within $1 for at least 99% of schools. On the June 2026 file it holds
@@ -277,7 +286,7 @@ grouped here by the change each needs:
 
 | Group | Consumers (file:line) | Change |
 |---|---|---|
-| SQL views and matviews exposing the year | `cds_scorecard` (`20260420180000_scorecard_pell_remap.sql:30-76`), `school_merit_profile(_cache)` (`20261108200000_…:164-182`), `site_stats_cache` (`20260627133000_…:260-298`, sorts the text as "latest vintage") | Add `release_id`; expose provenance through the view; drop and recreate the matview; replace the vintage sort with `scorecard_releases.is_current` |
+| SQL views and matviews exposing the year | `cds_scorecard` (`20260420180000_scorecard_pell_remap.sql:30-76`), `school_merit_profile(_cache)` (`20261108200000_…:164-182`), `site_stats_cache` (`20260627133000_…:260-298`, sorts the text as "latest vintage") | Add `release_id`; join provenance on it; drop and recreate the matview; replace the vintage sort with the row's `release_id` |
 | Denormalized browser rows | `school_browser_rows.scorecard_data_year` via `replace_browser_projection_for_document` (`20261113042100_…`), `tools/browser_backend/project_browser_data.py:2250-2262`, Edge `browser-search/browser_search.ts:32-36` | One shared year covers four fields from three periods: replace it with `scorecard_release_id` and per-field periods from the view |
 | School page | `ScorecardVintageNote.tsx:27`, `OutcomesSection.tsx:82, 175`, `NetPriceByIncome.tsx:66`, `SchoolFactRibbon.tsx:576`, `lib/metric-band.ts:470-869` | Per-field labels from the formatter |
 | Browse and compare | `SchoolBrowser.tsx:1509-1511, 1633`, `lib/comparison-insights.ts:216-260, 353-439`, `lib/compare/compact.ts:121-383` (`column.vintage` already supports per-column) | Per-field labels; the compare vintage note lists periods per column |
@@ -324,16 +333,24 @@ The November refresh would then change every Scorecard value and repeat the whol
 4. **Writer and checks name each period.** Code only, no regeneration: each Scorecard fact carries
    its own period (net price "2024–25 school year", earnings with entry years and dollar year),
    checks verify each fact's period, and public colleges' net price carries the in-state qualifier
-   from PRD 044 rev 2.1.
+   from PRD 044 rev 2.1. Until step 5 the live trend rows still carry one shared label, so the
+   writer and checks accept both forms: a fact with its own period names it, and a fact without one
+   gets the step 3 rule (source and caveat, no year). The daily job keeps running on that rule.
 5. **November refresh and the one regeneration, staged.** Load November through the validated
-   loader into a staging copy (`scorecard_summary_staging`, release row with `is_current = false`).
-   Rebuild trend rows and generate the 257 drafts against staging, in a one-time manual run: the
+   loader into staging copies: `scorecard_summary_staging` and the Scorecard rows of
+   `school_trend_years_staging`, with per-metric periods, under a release row with
+   `is_current = false`. Nothing live changes. Generate the 257 drafts against staging, in a
+   one-time manual run: the
    daily job's defaults (`INSIGHT_MAX_USD` $1.50 and `INSIGHT_MAX_CALLS` 120,
    `ops-page-refresh.yml:115-116`) are too small for about 257 writer calls plus judges. The owner
    reviews drafts in batches with `tools/insights/review.py`; the 52 that mention Scorecard come
-   first. When those 52 are approved, one transaction makes the staging release current and
-   publishes every approved draft. A school whose draft is still waiting keeps its old paragraph,
-   which by then has no Scorecard year in it, and no figure that the switch changes.
+   first. When those 52 are approved, one transaction swaps `scorecard_summary` and the Scorecard
+   trend rows for their staging copies, flips `is_current`, and publishes every approved draft.
+   Then the caches rebuild (browser rows, `school_merit_profile_cache`, `site_stats_cache`, the
+   /discover bundle) and pages revalidate (`tools/ops/revalidate_pages.py --all`). A school whose
+   draft is still waiting keeps its old paragraph, which by then has no Scorecard year in it and
+   no figure that the switch changes. During the review window the daily job writes only to
+   `school_insight_drafts` for schools with new CDS documents, against live data, as today.
 
 ## Acceptance criteria
 
