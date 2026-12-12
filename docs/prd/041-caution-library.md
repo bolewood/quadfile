@@ -43,7 +43,7 @@ appears: school page, Browse, compare, Match, briefings, API and MCP.
 | Why the change | Keeps your opening question. The middle sentence is already in the caption. "Considerably higher" is a guess Scorecard can't back, because it has no out-of-state net price; the published-price gap is a fact IPEDS reports. |
 | Source | Scorecard documentation p. 14; IPEDS total price on campus, in-state and out-of-state (`sticker_price_in_state`, `sticker_price_out_of_state`). |
 | Rule | Shown only when both prices exist for the same year and out-of-state is higher. The year is the IPEDS price year, which is usually later than the net price year (net price is 2023–24 in the June 2026 release, per PRD 050), so the sentence names its own year and says "before any aid" so it isn't read as an addition to the net price. |
-| Also proposed (live copy fix) | The live info control says "{State} residents". Scorecard's wording is students "who pay in-state tuition" (documentation p. 14), which isn't quite the same thing (for example, tuition-reciprocity students). Proposed: "…first-time, full-time students paying in-state tuition who received federal aid…". Decision 7. |
+| Also proposed (live copy fix) | The live info control says "{State} residents". Scorecard's wording is students "who pay in-state tuition" (documentation p. 14). The two can differ, and the page should use Scorecard's definition. Proposed: "…first-time, full-time students paying in-state tuition who received federal aid…". Decision 7. |
 
 Examples, 2024–25 published prices (IPEDS; the subtractions were recomputed, the prices were read
 from production, and UCLA, UNC in-state and UF out-of-state also match their published summaries):
@@ -143,7 +143,7 @@ Rendered for Bowdoin:
 |---|---|
 | Applies | The summary cites the share of first-years sending SAT or ACT scores, and the C1 first-year class of the latest fall it cites for that share is under 300. Later: IPEDS retention, once its cohort count is loaded. Never the acceptance rate (its base is applicants) or CDS retention (B22 reports no count). |
 | Severity | **Low**. |
-| Proposed | "The share sending test scores is based on {n} first-year students for fall {year}, so each student is about {pp} of a percentage point." |
+| Proposed | "The share sending test scores is based on {n} first-year students for fall {year}, so each student is about {pp} percentage points." ({pp} is 100 ÷ n to one decimal place: 0.5 at 187 students, 0.4 at 272.) |
 | Why this wording | States the size of one student and stops. "A few students can move it" would undercut real changes: Beloit's fall from 11% to 2% is about 20 of 228 students. |
 | Source | CDS C1, C9. |
 | Fires | 10 of 258 (4%). Evergreen State is the near miss: it cites fall 2022 (class 279) and fall 2025 (358), and the later fall decides. |
@@ -152,7 +152,7 @@ All 10 (first-year class, latest cited fall): Rocky Mountain College 187 (2025),
 College 226 (2024), Beloit College 228 (2025), Harvey Mudd College 231 (2026), Lake Superior State
 University 247 (2024), Hiram College 249 (2025), Goucher College 265 (2025), Immaculata University
 271 (2023), Washington College 271 (2025), Chatham University 272 (2024). At 187 students, one
-student is about half a point.
+student is about 0.5 percentage points.
 
 ### 3.3 Priority when more than two apply
 
