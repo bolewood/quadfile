@@ -749,10 +749,10 @@ curl '${API_ORIGIN}/rest/v1/school_facts_unified?select=school_id,school_name,ip
   -H 'Authorization: Bearer <anon key>'
 
 # Panel B — College Scorecard join fields
-curl '${API_ORIGIN}/rest/v1/scorecard_summary?select=ipeds_id,scorecard_data_year,earnings_10yr_median,median_debt_monthly_payment,median_debt_completers,avg_net_price,instructional_expenditure_fte&order=ipeds_id.asc&limit=1000&offset=0' \\
+curl '${API_ORIGIN}/rest/v1/scorecard_summary?select=ipeds_id,scorecard_data_year,earnings_10yr_median,median_debt_monthly_payment,median_debt_completers,avg_net_price,instructional_expenditure_fte&order=ipeds_id.asc&limit=1000&offset=0&or=(is_current_release.is.true,release_id.is.null)' \\
   -H 'apikey: <anon key>' \\
   -H 'Authorization: Bearer <anon key>'
-curl '${API_ORIGIN}/rest/v1/scorecard_summary?select=ipeds_id,scorecard_data_year,earnings_10yr_median,median_debt_monthly_payment,median_debt_completers,avg_net_price,instructional_expenditure_fte&order=ipeds_id.asc&limit=1000&offset=1000' \\
+curl '${API_ORIGIN}/rest/v1/scorecard_summary?select=ipeds_id,scorecard_data_year,earnings_10yr_median,median_debt_monthly_payment,median_debt_completers,avg_net_price,instructional_expenditure_fte&order=ipeds_id.asc&limit=1000&offset=1000&or=(is_current_release.is.true,release_id.is.null)' \\
   -H 'apikey: <anon key>' \\
   -H 'Authorization: Bearer <anon key>'
 

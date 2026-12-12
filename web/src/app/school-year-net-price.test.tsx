@@ -51,6 +51,7 @@ vi.mock("next/navigation", () => ({
 
 import SchoolYearPage from "./schools/[school_id]/[year]/page";
 import { netPriceLong } from "@/lib/net-price-copy";
+import { fetchScorecardByIpedsId } from "@/lib/queries";
 
 describe("year page net price when the coverage read fails", () => {
   it("renders, logs the school, says in-state students and prints no Scorecard year", async () => {
@@ -71,5 +72,23 @@ describe("year page net price when the coverage read fails", () => {
     expect(block).toContain("College Scorecard");
     expect(block).not.toContain("1999");
     warn.mockRestore();
+  });
+});
+
+describe("year page, a school the current Scorecard release dropped (PRD 050)", () => {
+  it("says so beside the federal outcomes", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(fetchScorecardByIpedsId).mockResolvedValueOnce({
+      avg_net_price: 21_500,
+      release_id: "2026-03-23",
+      is_current_release: false,
+      current_release_id: "2026-06-10",
+    } as never);
+    const page = await SchoolYearPage({ params: Promise.resolve({ school_id: "example-college", year: "2024-25" }) });
+    const stream = await renderToReadableStream(page);
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(html).toContain("From the March 2026 Scorecard release; the June 2026 release no longer includes this school.");
+    vi.restoreAllMocks();
   });
 });

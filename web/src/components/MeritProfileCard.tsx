@@ -128,7 +128,7 @@ export function MeritProfileCard({ profile, sourceHref, control, state }: MeritP
       : {
           label: "Avg net price",
           value: currency(profile.avgNetPrice),
-          note: `Federal Scorecard. ${netPriceShort(control)}`,
+          note: [`Federal Scorecard. ${netPriceShort(control)}`, profile.scorecardNote].filter(Boolean).join(" "),
           muted: true,
           detail: { control, state },
         },

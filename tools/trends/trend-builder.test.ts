@@ -98,6 +98,12 @@ function fakePostgrest(tables: Tables, respond?: (url: URL) => Response | null) 
     }
     const offset = Number(url.searchParams.get("offset") ?? 0);
     const limit = Number(url.searchParams.get("limit") ?? PAGE);
+    // Only the selected columns come back, as from PostgREST.
+    const columns = url.searchParams.get("select");
+    if (columns && columns !== "*") {
+      const keys = columns.split(",");
+      rows = rows.map((r) => Object.fromEntries(keys.filter((k) => k in r).map((k) => [k, r[k]])));
+    }
     return Response.json(rows.slice(offset, offset + Math.min(limit, PAGE)));
   }) as typeof fetch;
   return { rest: makeRest("https://db.test", "key", { fetchImpl, sleepImpl: noSleep }), urls, rpcs };
@@ -116,6 +122,28 @@ function school(schoolId: string, overrides: Partial<Tables> = {}): Tables {
     ...overrides,
   };
 }
+
+// PRD 050: a school the current Scorecard release dropped gets no Scorecard rows.
+describe("retained Scorecard rows", () => {
+  const scorecardRows = async (stamp: object) => {
+    const tables = school("x-college", {
+      scorecard_summary: [{ ipeds_id: "100001", scorecard_data_year: "2022-23", avg_net_price: 21_500, earnings_10yr_median: 81_000, ...stamp }],
+    });
+    const fake = fakePostgrest(tables);
+    const result = await buildSchool(fake.rest, await loadCrosswalk(fake.rest), "x-college");
+    return result.build.rows.filter((r) => r.source === "scorecard").map((r) => r.metric_key).sort();
+  };
+
+  it("builds none for a retained row", async () => {
+    expect(await scorecardRows({ release_id: "2026-03-23", is_current_release: false })).toEqual([]);
+  });
+
+  it("builds them for current and pre-load rows", async () => {
+    for (const stamp of [{ release_id: "2026-06-10", is_current_release: true }, { release_id: null, is_current_release: false }]) {
+      expect(await scorecardRows(stamp)).toEqual(["avg_net_price", "earnings_10yr_median"]);
+    }
+  });
+});
 
 describe("makeRest", () => {
   it("retries rate limiting, timeouts and server errors, and nothing else", () => {
