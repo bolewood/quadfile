@@ -51,6 +51,7 @@ import { loadBrowserRowsForSchools } from "./browse-schools-server";
 import { latestPrimaryDoc } from "./public-data";
 import { aggregateSchools, fetchSchoolDocuments, fetchServedManifest, resetSchoolQueryCachesForTests } from "./queries";
 import sitemap from "@/app/sitemap";
+import SchoolsPage from "@/app/schools/page";
 
 const expected = Object.entries(cases.expected);
 
@@ -97,6 +98,25 @@ describe("latest valid report: the other read paths", () => {
     expect(urls).toContain("own-blank/2024-25");
     expect(urls).not.toContain("own-blank/2025-26");
     expect(urls).not.toContain("flag-future/2025-26");
+    // Alias slugs redirect: their years are listed under the serving school.
+    expect(urls).toContain(`merged/${cases.expected.merged.year}`);
+    const redirected = ["merged-old-name", "own-blank-alias"];
+    expect(urls.filter((url) => redirected.includes(url.split("/")[0]))).toEqual([]);
+  });
+
+  it("the /schools page merges aliases before it hides flagged files", async () => {
+    type Node = { props?: { schools?: { school_id: string; latest_year: string }[]; children?: unknown } };
+    const find = (node: unknown): { school_id: string; latest_year: string }[] | undefined => {
+      if (Array.isArray(node)) return node.map(find).find(Boolean);
+      const props = (node as Node | null)?.props;
+      return props?.schools ?? (props ? find(props.children) : undefined);
+    };
+    const schools = find(await SchoolsPage()) ?? [];
+    const latest = Object.fromEntries(schools.map((s) => [s.school_id, s.latest_year]));
+    for (const [school, want] of expected) {
+      expect([school, latest[school] ?? null]).toEqual([school, want.year]);
+    }
+    expect(latest["own-blank-alias"]).toBeUndefined();
   });
 
   // Browse's fallback row for a school with nothing projected. It is scoped to

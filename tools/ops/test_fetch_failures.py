@@ -160,6 +160,21 @@ class PopulationTests(unittest.TestCase):
         )
         self.assertEqual([c.school_id for c in cases], ["listing", "waf-one-file"])
 
+    def test_only_a_valid_report_under_the_school_or_an_alias_counts(self):
+        current = doc("renamed-old", "2025-26")
+        current.update(ipeds_id="1")
+        bad = [{**doc(sid, "2025-26"), "data_quality_flag": flag}
+               for sid, flag in (("wrong", "wrong_file"), ("blank", "blank_template"), ("new-flag", "brand_new"))]
+        cases = self.build(
+            [school("renamed"), school("wrong"), school("blank"), school("new-flag")],
+            manifest=[current, *bad],
+            crosswalk=[
+                {"ipeds_id": "1", "school_id": "renamed", "alias": "renamed", "is_primary": True},
+                {"ipeds_id": "1", "school_id": "renamed", "alias": "renamed-old", "is_primary": False},
+            ],
+        )
+        self.assertEqual([c.school_id for c in cases], ["blank", "new-flag", "wrong"])
+
     def test_unknown_removed_and_unpublished_documents_do_not_count_as_current(self):
         cases = self.build(
             [school("a"), school("b"), school("c")],
