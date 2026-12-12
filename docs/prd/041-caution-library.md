@@ -1,6 +1,6 @@
 # PRD 041 Amendment A: the caution library (for editorial review)
 
-**Status:** Proposed wording, 2026-12-12. Nothing here is built. Companion to
+**Status:** Approved by the owner 2026-12-12 (decisions 2A–8A, wording edits applied below); ready to build. Companion to
 [PRD 041 Amendment A](041-school-page-trends-and-insights.md#amendment-a-draft-interpretation-and-cautions).
 
 This is where the librarian's voice gets decided. Every entry has exact wording, a trigger computed
@@ -18,7 +18,7 @@ reported them; "{…}" is filled in by code, never by the writer.
   about their own chances.
 - Every figure in a note is reported or computed in code from reported counts, with its year.
 - One idea per note, two sentences at most. (Info controls, which open on request, may run to
-  four.)
+  four. `early_decision_gap` is the one approved three-sentence note.)
 - Plain words for parents and students: "early decision applicants", not "ED"; "first-year
   students", not "C1 enrolled".
 - "We" is allowed when the note is about what Quadfile has or doesn't know ("we can't tell", "we
@@ -38,7 +38,7 @@ appears: school page, Browse, compare, Match, briefings, API and MCP.
 | Applies | Every public college showing a Scorecard net price or income bracket. |
 | Caption (live, #700) | "In-state students with federal aid, after grants" |
 | Info control (live, #700) | "Average for first-time, full-time {State} residents who received federal aid, after grants and scholarships. Students from other states usually pay more; the college's net price calculator gives a personal estimate." |
-| Proposed addition to the info control | "Coming from another state? Before any aid, the college's published {year} price for living on campus was {gap} more for out-of-state students than for in-state students." |
+| **Approved** addition to the info control | "Coming from another state? In {year}, {school}'s published cost for living on campus was {gap} higher for out-of-state students, before financial aid." Example: "Coming from another state? In 2024–25, Purdue's published cost for living on campus was $18,802 higher for out-of-state students, before financial aid." |
 | Owner's draft | "Coming from another state? This average covers students paying in-state tuition. Your cost could be considerably higher." |
 | Why the change | Keeps your opening question. The middle sentence is already in the caption. "Considerably higher" is a guess Scorecard can't back, because it has no out-of-state net price; the published-price gap is a fact IPEDS reports. |
 | Source | Scorecard documentation p. 14; IPEDS total price on campus, in-state and out-of-state (`sticker_price_in_state`, `sticker_price_out_of_state`). |
@@ -61,8 +61,9 @@ from production, and UCLA, UNC in-state and UF out-of-state also match their pub
 |---|---|
 | Applies | Every SAT range shown, with the share from the same fall's CDS C9. |
 | Live today | Metric band: "{pct} of enrolled first-years sent the SAT". |
-| Proposed, under 50% | "Only {pct} of first-year students who enrolled for fall {year} sent SAT scores. The range describes them, not the whole class." |
-| Proposed, 50% or more | "{pct} of first-year students who enrolled for fall {year} sent SAT scores." |
+| **Approved**, under 50% | "Only {pct} of {school}'s incoming students submitted SAT scores in fall {year}. The published range describes those students." Example: "Only 35% of Bowdoin's incoming students submitted SAT scores in fall 2025. The published range describes those students." |
+| **Approved**, 50% or more | "{pct} of {school}'s incoming students submitted SAT scores in fall {year}. The published range describes those students." |
+| ACT | The same two templates with "ACT", the same-fall rule and the zero rule (owner, 2026-12-12). |
 | Owner's draft | "Only 18% of enrolled students submitted SAT scores. That makes this range a little harder to interpret." |
 | Why the change | "Harder to interpret" leaves the reader guessing how. "Describes them, not the whole class" says what to keep in mind. |
 | Source | CDS C9. |
@@ -77,7 +78,8 @@ no second sentence). Pitzer College reports 0% for fall 2024, so no range and no
 | | |
 |---|---|
 | Applies | Every Scorecard 10-year earnings figure. |
-| Proposed | "This is the median for federally aided students who started here in {entry_years} and were working, not in school, in {earn_years}, in {dollar_year} dollars. A lot can change in that time, including the job market." |
+| **Approved** caption | "These earnings reflect students who started college more than a decade ago. A lot can change in that time, including the job market." |
+| **Approved** info control (a small table) | Started college: {entry_years} · Earnings measured: {earn_years} · Dollar basis: {dollar_year} dollars · Who's included: students who received federal aid and were working and no longer enrolled when earnings were measured. |
 | June 2026 data | "…who started here in 2009–10 or 2010–11 and were working, not in school, in 2020 and 2021, in 2022 dollars." |
 | Owner's draft | "These students started college more than a decade ago. A lot can change in that time, including the job market." |
 | Why the change | Your second sentence is kept as written. The first names the years and the group, because "more than a decade" goes stale (entry to today is 15 to 17 years) and Scorecard counts only federally aided students who were employed and not enrolled (documentation, earnings section). |
@@ -89,7 +91,7 @@ no second sentence). Pitzer College reports 0% for fall 2024, so no range and no
 | | |
 |---|---|
 | Applies | Schools whose newest Common Data Set on file is 3 or more years older than `cds_freshness_floor()` (2025–26 today, so 2022–23 or older). The 12 schools with a 2026–27 file don't move the floor. |
-| Proposed | "The newest Common Data Set we could find for {school} is for {year}. We'd check with the college before relying on these figures." |
+| **Approved** as written | "The newest Common Data Set we could find for {school} is for {year}. We'd check with the college before relying on these figures." |
 | Owner's draft | "The latest report we could find is three years old. We'd check with the college before relying on these figures." |
 | Why the change | Names the document and the year instead of an age that goes stale. Your second sentence is kept. |
 | Where | Under the school name, not under the summary. It fires for **124** schools, and **none** of them has a published summary, so in the "Keep in mind" block it would never appear. |
@@ -108,8 +110,8 @@ Under the summary paragraph, heading "Keep in mind". Each caution is true of som
 |---|---|
 | Applies | Use the school's latest C1 fall (the fall the page's acceptance rate comes from), and only if that same fall has C21 counts. The early decision admit rate is at least 1.5 times the overall rate, and early decision admits are at least 20% of all admits. Not shown when the C21 counts look wrong: early decision admitted equals applicants, or early decision admits are over 60% of all admits (that is likely early action). |
 | Severity | **High** when early decision admits are 30% or more of all admits; otherwise **medium**. |
-| Proposed, medium | "Early decision applicants were admitted at {ed_rate} for fall {year}, against {overall_rate} overall. The two groups of applicants can be quite different, so we can't tell how much applying early helped." |
-| Proposed, high | "Early decision applicants were admitted at {ed_rate} for fall {year}, against {overall_rate} overall, and made up {share} of admitted students. The two groups of applicants can be quite different, so we can't tell how much applying early helped." |
+| **Approved** (high and medium alike; severity sets order only) | "For fall {year}, {school} admitted {ed_rate} of early decision applicants and {overall_rate} of applicants overall. Early decision accounted for {share} of all offers of admission. Students who apply early can differ from other applicants, so these figures can't tell us whether applying early improved an individual student's chances." |
+| Why three sentences | Owner, 2026-12-12: the old ending presupposed that applying early helped, and the overall pool includes early decision applicants. Three short sentences beat two overloaded ones; this note is the one exception to the two-sentence rule. |
 | Owner's draft | "Early applicants were admitted at a higher rate. The two groups of applicants can be quite different, so we can't tell how much applying early helped." |
 | Why the change | "Early decision", because C21 is early decision only (early action isn't counted). The rates are named, so "higher" isn't left vague. Your ending is kept. |
 | Source | CDS C1 (applicants, admitted), C21 (early decision applicants, admitted). |
@@ -133,9 +135,11 @@ Rendered for Bowdoin:
 
 > **Keep in mind**
 >
-> Early decision applicants were admitted at 14.9% for fall 2025, against 6.8% overall, and made
-> up 31% of admitted students. The two groups of applicants can be quite different, so we can't
-> tell how much applying early helped.
+> For fall 2025, Bowdoin admitted 14.9% of early decision applicants and 6.8% of applicants
+> overall. Early decision accounted for 31% of all offers of admission.
+>
+> Students who apply early can differ from other applicants, so these figures can't tell us whether
+> applying early improved an individual student's chances.
 
 ### 3.2 `small_class`
 
@@ -143,8 +147,7 @@ Rendered for Bowdoin:
 |---|---|
 | Applies | The summary cites the share of first-years sending SAT or ACT scores, and the C1 first-year class of the latest fall it cites for that share is under 300. Later: IPEDS retention, once its cohort count is loaded. Never the acceptance rate (its base is applicants) or CDS retention (B22 reports no count). |
 | Severity | **Low**. |
-| Proposed | "The share sending test scores is based on {n} first-year students for fall {year}, so each student is about {pp} percentage points." ({pp} is 100 ÷ n to one decimal place: 0.5 at 187 students, 0.4 at 272.) |
-| Why this wording | States the size of one student and stops. "A few students can move it" would undercut real changes: Beloit's fall from 11% to 2% is about 20 of 228 students. |
+| **Approved** | "There were {n} students in the incoming class in fall {year}. With a class that small, just {k_words} students represent about one percentage point." {k} = round(n ÷ 100), written as a word: 187 → "two", 272 → "three". The trigger (under 300) keeps k at two or three today; below 150 the rule needs "one student represents", so the template refuses n < 150 until that case is written. |
 | Source | CDS C1, C9. |
 | Fires | 10 of 258 (4%). Evergreen State is the near miss: it cites fall 2022 (class 279) and fall 2025 (358), and the later fall decides. |
 
@@ -175,20 +178,20 @@ grows.
 | Sticker price is not net price | Every page already shows net price next to the published price. | Nothing. |
 | Low SAT submission as a caution | Fires for 83% of schools with an SAT figure. | Qualification 2.2. |
 
-## 5. Decisions for the owner
+## 5. Owner decisions (2026-12-12)
 
-1. **Wording:** approve or edit each "Proposed" line above.
-2. **"We":** (a) allowed for what Quadfile can or can't tell, plus your "We'd check with the
-   college" in `old_report` [recommended] / (b) what Quadfile can tell only; `old_report` becomes
-   "Check with the college before relying on these figures."
-3. **Out-of-state gap sentence (2.1):** (a) add it to the info control [recommended] / (b) keep the
-   info control as it is.
-4. **`old_report` placement (2.4):** (a) under the school name, on all 124 pages [recommended] /
-   (b) in "Keep in mind" (never shows today).
-5. **Thresholds:** early decision 1.5 times and 20% (high at 30%); small class under 300; old report
-   3 years. (a) As proposed / (b) other values.
-6. **Major-specific note:** (a) the Match-only line as above [recommended] / (b) leave it out.
-7. **Live net price wording (2.1):** (a) change "{State} residents" to "students paying in-state
-   tuition" to match Scorecard [recommended] / (b) keep "{State} residents".
-8. **Code changes for 2.2:** (a) make the share and range come from the same fall, and show no
-   range at 0% [recommended] / (b) keep today's behavior.
+All eight approved: 1 with the wording edits applied above; 2A ("we", including "We'd check with
+the college"); 3A (out-of-state gap); 4A (old report under the school name); 5A (thresholds as
+initial editorial values); 6A (major note on Match only); 7A (Scorecard's in-state tuition wording);
+8A (same fall for share and range, no range at 0%), applied to ACT as well as SAT.
+
+Lead's call, recorded: the early decision note uses the same three sentences at both severities;
+severity only orders it against other cautions.
+
+## 6. Next: "Worth a closer look" (direction, not built)
+
+The owner separates two editorial features. "Keep in mind" prevents a likely misunderstanding and
+stays selective (21 of 258 summaries today; no caution is manufactured). "Worth a closer look"
+rewards curiosity and should eventually be much more common: real discontinuities (for example the
+direct-admission jumps in #708), unusual positions against peers, things a reader would want to
+explore. It needs its own PRD; nothing in this library builds it.
