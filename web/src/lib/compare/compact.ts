@@ -130,12 +130,7 @@ function refParts(source: PublicFactSource, scorecardVintage: string | null): Re
         detail.release_id = source.release_id;
         detail.is_current_release = String(source.is_current_release);
       }
-      // A retained row (PRD 050) is dated by its own row only.
-      return {
-        family: "scorecard",
-        vintage: (source.release_id ? null : scorecardVintage) ?? String(source.data_year ?? "undated"),
-        detail,
-      };
+      return { family: "scorecard", vintage: scorecardVintage ?? String(source.data_year ?? "undated"), detail };
     case "ipeds":
       if (source.release_type) detail.release_type = source.release_type;
       if (source.cohort) return { family: "ipeds_gr", vintage: graduationWindowVintage(), detail };

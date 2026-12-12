@@ -57,6 +57,25 @@ describe("retained Scorecard facts", () => {
     expect(compact).toContain('"is_current_release":"false"');
   });
 
+  it("date a retained ref by its own row, in the same form as a current one", async () => {
+    const own = (ipeds_id: string, stamp: object) => ({ ipeds_id, scorecard_data_year: "2022-23", avg_net_price: 11111, ...stamp });
+    queryMocks.fetchInstitutionCoverage.mockImplementation(async (id: string) => ({
+      school_id: id, school_name: id, ipeds_id: id === "alpha" ? "100001" : "100002",
+    }));
+    queryMocks.fetchScorecardByIpedsIds.mockResolvedValue(
+      new Map([
+        ["100001", own("100001", retained)],
+        ["100002", own("100002", { release_id: "2026-06-10", is_current_release: true })],
+      ]),
+    );
+    const payload = JSON.parse(JSON.stringify(await compareSchoolsCompact(["alpha", "beta"], { fields: ["avg_net_price"] })));
+    // Only the retained school needs its own ref; both keep the same year form.
+    expect(Object.keys(payload.source_refs)).toEqual(["alpha:scorecard:2022-23"]);
+    expect(payload.source_refs["alpha:scorecard:2022-23"]).toEqual({ release_id: "2026-03-23", is_current_release: "false" });
+    expect(payload.source_layers.scorecard.vintage).toBe("2022-23");
+    expect(payload.mixed_vintages).toBe(false);
+  });
+
   it("say nothing for current or pre-load rows", async () => {
     for (const stamp of [{ release_id: "2026-06-10", is_current_release: true }, { release_id: null, is_current_release: false }]) {
       load(stamp);
