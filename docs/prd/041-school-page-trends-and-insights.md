@@ -488,49 +488,25 @@ computes from reported counts; none names a cause, predicts or ranks.
 latest fall with figures that passed the trend gates (`gate_status = 'passed'`). `old_report` was
 counted from the newest year in the trend rows.
 
-#### Essential qualifications (always beside the metric)
+**The library** (exact wording, triggers, severity, priority, sources, and the schools each entry
+fires for today) is in [041-caution-library.md](041-caution-library.md), for the owner's editorial
+review. In short:
 
-| id | Metric | Applies when | Proposed text | Source | Ships with |
-|---|---|---|---|---|---|
-| `net_price_in_state` | average net price, income brackets | public college | short caption: "In-state students with federal aid, after grants". The info control (#700) opens the long wording from `netPriceLong`, which names the state's residents and says "Students from other states usually pay more". Proposed addition: "The published price for out-of-state students living on campus is {out_minus_in} more for {year}." | Scorecard documentation p. 14 body text; IPEDS total price on campus, in-state and out-of-state (trend metrics `sticker_price_in_state`, `sticker_price_out_of_state`) | #700 (short caption and control); the out-of-state sentence in a follow-up |
-| `earnings_cohort` | 10-year earnings | always | "These are earnings in {earn_years} of students who started college in {entry_years}. A lot can change in that time, including the job market." | Scorecard cohort map, stored per field | PRD 050 step 1 (the formatter shows each metric's period on every non-summary surface); no year until then |
-| `sat_submitters` | SAT range | always (202 of the 258 published schools, 78%, are under 50%; 202 of the 242 with an SAT figure, 83%) | today the metric band already says "{pct} of enrolled first-years sent the SAT". Proposed second sentence: "The range describes them, not the whole class." | CDS C9 | metric band (live); the sentence, and the same note on the academic profile card and Match, in a follow-up |
-
-The owner's draft said an out-of-state cost "could be considerably higher". The rewrite states the
-published-price difference IPEDS reports instead, because "considerably" is a prediction that
-Scorecard doesn't make: it has no out-of-state net price. The published-price gap is a fact; what
-an out-of-state family pays after grants is not known. "Usually pay more", already in the long
-wording, stays: it claims less than "considerably", and the gap sentence gives the figure.
-
-#### Editorial cautions ("Keep in mind", at most two)
-
-| id | Severity | Applies when | Proposed text | Source | Fires |
-|---|---|---|---|---|---|
-| `old_report` | high | the newest Common Data Set we hold is 3 or more years older than the current CDS year | "The newest Common Data Set we could find for {school} is for fall {year}, {n} years ago. We'd check with the college before relying on these figures." | `cds_freshness_floor()` | 0 (0%) |
-| `early_decision_gap` | high when early decision admits are 30% or more of all admits; otherwise medium | the school's latest C1 fall also has C21 counts (a school with C21 only for an earlier fall doesn't fire); the early decision admit rate is at least 1.5 times the overall rate; early decision admits are at least 20% of all admits | "Early decision applicants were admitted at {ed_rate} for fall {year}, against {overall_rate} overall. The two groups of applicants can be quite different, so these numbers can't show how much applying early helped." | CDS C1, C21 | 11 (4%); 4 of them high |
-| `small_class` | low | the summary cites the share sending test scores and C1 first-year enrolled is under 300; or it cites IPEDS retention and the IPEDS cohort is under 300. Never the acceptance rate, and never CDS B22 retention, which reports no cohort count (the summary uses B22 when it has two passing years, IPEDS otherwise: `fact_sheet.ts:327-331`) | "This rate is based on {n} students, so a few students can move it by a point or more." | CDS C1, C9; IPEDS retention cohort | test share: 18 (7%) have an entering class under 300, fewer once the cite rule applies. IPEDS retention: its cohort count is not in the trend rows yet, so it is covered only once added |
-
-**Selection.** Sort by severity (high, medium, low). The severity is set per school by the rule in
-the table, so early decision wins only where its share of admits is large. Ties go in table order.
-Show the first two. Bowdoin today: `early_decision_gap` at high (296 of 1,985 early decision
-applicants admitted for fall 2025, 14.9%, against 6.8% overall; 31% of admits came through early
-decision). Nothing else fires, so it shows one.
-
-**Not adopted, and why:**
-- *University-wide admission rate vs a major* ("Some programs have their own admission
-  requirements"). No source tells us which schools admit by program; CDS C1 is institution-wide.
-  Shown everywhere, it is general advice, not a caution. Proposed instead: one fixed line in the
-  admissions section help text and on Match, owner to approve.
-- *Sticker price is not net price* (in the first draft). Every page already shows net price next to
-  the published price, so the note would add nothing.
-- *Low SAT submission* as a caution: it fires for 78% of published schools, so it moved to the
-  qualifications.
+- **Qualifications:** `net_price_in_state`, `sat_submitters` and `earnings_cohort` sit with their
+  metric. `old_report` sits under the school name: it fires for 124 schools, none of which has a
+  summary.
+- **Cautions ("Keep in mind"):** `early_decision_gap` (11 schools, 4 high) and `small_class`
+  (9 schools, low). No school triggers both today.
+- **Priority:** severity per school, then whether the summary cites the figure, then library
+  order. At most two.
+- **Not adopted:** the major-specific note (no per-school source; proposed as help text instead),
+  sticker-is-not-net-price, and low SAT submission as a caution (83% of schools).
 
 **Rules for the library:**
 
 - Adding or rewording an entry is a PR the owner reviews, like any public copy.
-- Every entry's trigger has a positive and a negative test, and its firing count over the published
-  schools is in the PR that adds it. A caution over 40% becomes a qualification or is tightened.
+- Every trigger has a positive and a negative test, and the PR that adds it states its firing
+  count over the published schools. A caution above 40% becomes a qualification or is tightened.
 - Shares, rates and differences in a note are computed in code from reported counts, never back
   from a rounded percentage.
 
@@ -588,7 +564,7 @@ qualifications with the metric they qualify.
   PR before the prompt change reaches every school.
 - Cautions: each trigger has a positive and a negative test. Trigger counts over the published
   schools are in the PR body, and none is above 40%. Tests cover the two-caution cap, the per-school
-  severity (an early decision school under 30% loses to `old_report`), `small_class` with and
+  severity (a medium early decision caution outranks a low `small_class`; ties go to the cited figure), `small_class` with and
   without the cited rate, and `cautions: [{id, severity, text}]` in both the API and MCP `insight`
   object.
 - Qualifications: each appears beside its metric on every surface that shows the metric, with a
