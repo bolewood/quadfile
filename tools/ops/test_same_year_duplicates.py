@@ -315,6 +315,7 @@ class RenewalWiringTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(dr, "fetch_live_manifest", return_value=renewal_rows()), \
                 mock.patch.object(dr, "fetch_sql_floor", return_value="2025-26"), \
+                mock.patch.object(dr, "fetch_crosswalk", return_value=[]), \
                 mock.patch.object(sd, "run", dup_run), \
                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             out = Path(tmp) / "summary.json"

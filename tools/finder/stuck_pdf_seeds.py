@@ -40,6 +40,7 @@ REPO_ROOT = ROOT.parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from tools.common.latest_report import fetch_crosswalk, is_valid_report, report_documents  # noqa: E402
 from tools.common.site import runtime_api_origin  # noqa: E402
 DOCUMENT_EXT_RE = re.compile(r"\.(pdf|xlsx|docx)(\?|#|$)", re.I)
 YEAR_RE = re.compile(r"^\d{4}-\d{2}$")
@@ -255,7 +256,10 @@ def fetch_years_by_school(
     page: int = 1000,
     opener=urllib.request.urlopen,
 ) -> dict[str, list[str]]:
-    """Filed years per school: ``canonical_year`` of live published documents.
+    """Years with a valid report per school (docs/latest-valid-report.md):
+    ``canonical_year`` of live published documents with no quality flag, alias
+    slugs merged. A flagged file does not make a seed look current.
+
 
     Reads ``cds_manifest``, the view the postmortem defines "filed year"
     against (``cds_documents.cds_year`` is the raw detected year, not the
@@ -275,12 +279,14 @@ def fetch_years_by_school(
         "Prefer": "count=exact",
     }
     by_school: dict[str, list[str]] = defaultdict(list)
+    documents: list[dict] = []
     fetched = 0
     total: int | None = None
     while total is None or fetched < total:
         path = (
             "/rest/v1/cds_manifest"
-            "?select=school_id,canonical_year"
+            "?select=document_id,school_id,ipeds_id,sub_institutional,canonical_year,"
+            "extraction_status,participation_status,data_quality_flag"
             "&removed_at=is.null"
             "&participation_status=eq.published"
             "&order=document_id.asc"
@@ -309,13 +315,14 @@ def fetch_years_by_school(
                 f"cds_manifest short read: got {fetched} of {total} rows and an empty page"
             )
         fetched += len(chunk)
-        for row in chunk:
-            sid = row.get("school_id")
-            year = row.get("canonical_year")
-            if sid and year:
-                by_school[sid].append(year)
+        documents.extend(chunk)
     if fetched != total:
         raise SystemExit(f"cds_manifest fetched {fetched} rows, expected {total}")
+    crosswalk = fetch_crosswalk(api_url, anon_key, opener=opener)
+    for row in report_documents(documents, crosswalk):
+        year = row.get("canonical_year")
+        if year and is_valid_report(row):
+            by_school[row["school_id"]].append(year)
     return by_school
 
 

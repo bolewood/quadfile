@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import io
 import json
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1160,6 +1163,36 @@ class YearReportTests(unittest.TestCase):
             self.assertIn("Discovery arrivals for 2026-27", (tmp / "yr" / "arrivals-2026-27.md").read_text())
             # The next year breaches, so the step summary carries it too.
             self.assertIn("Discovery renewal for 2026-27", (tmp / "report.md").read_text())
+
+
+
+class AliasMergeWiringTests(unittest.TestCase):
+    """The job files each document under the school that serves it (#709)."""
+
+    def test_a_current_year_file_under_an_alias_slug_counts(self):
+        rows = [
+            {"document_id": "1", "school_id": "s", "ipeds_id": "1", "canonical_year": "2024-25",
+             "participation_status": "published"},
+            {"document_id": "2", "school_id": "s-old", "ipeds_id": "1", "canonical_year": "2025-26",
+             "participation_status": "published"},
+        ]
+        crosswalk = [
+            {"ipeds_id": "1", "school_id": "s", "alias": "s", "is_primary": True},
+            {"ipeds_id": "1", "school_id": "s", "alias": "s-old", "is_primary": False},
+        ]
+        seen = {}
+
+        def capture(merged, as_of, **kwargs):
+            seen["rows"] = merged
+            raise dr.RenewalError("stop here")
+
+        with mock.patch.object(dr, "fetch_live_manifest", return_value=rows), \
+                mock.patch.object(dr, "fetch_crosswalk", return_value=crosswalk), \
+                mock.patch.object(dr, "fetch_sql_floor", return_value="2025-26"), \
+                mock.patch.object(dr, "compute", capture), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            dr.main(["--anon-key", "k", "--as-of", "2026-11-24"])
+        self.assertEqual(dr.school_years(seen["rows"]), {"s": {2024, 2025}})
 
 
 if __name__ == "__main__":

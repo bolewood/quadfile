@@ -1,0 +1,637 @@
+{
+ "about": "Shared cases for the latest valid report (#709). Run by web/src/lib/latest-report.test.ts and tools/common/test_latest_report.py (Python and SQL). page_year, where set, is the newest year the page lists when it differs: low-coverage documents stay listed.",
+ "crosswalk": [
+  {
+   "ipeds_id": "10",
+   "school_id": "merged",
+   "alias": "merged",
+   "is_primary": true
+  },
+  {
+   "ipeds_id": "10",
+   "school_id": "merged",
+   "alias": "merged-old-name",
+   "is_primary": false
+  },
+  {
+   "ipeds_id": "20",
+   "school_id": "other-ipeds",
+   "alias": "other-ipeds",
+   "is_primary": true
+  },
+  {
+   "ipeds_id": "20",
+   "school_id": "other-ipeds",
+   "alias": "other-ipeds-alias",
+   "is_primary": false
+  },
+  {
+   "ipeds_id": "30",
+   "school_id": "twin-a",
+   "alias": "twin-a",
+   "is_primary": true
+  },
+  {
+   "ipeds_id": "31",
+   "school_id": "twin-b",
+   "alias": "twin-b",
+   "is_primary": true
+  },
+  {
+   "ipeds_id": "30",
+   "school_id": "twin-a",
+   "alias": "twin",
+   "is_primary": false
+  },
+  {
+   "ipeds_id": "31",
+   "school_id": "twin-b",
+   "alias": "twin",
+   "is_primary": false
+  },
+  {
+   "ipeds_id": "40",
+   "school_id": "caltech",
+   "alias": "caltech",
+   "is_primary": true
+  },
+  {
+   "ipeds_id": "40",
+   "school_id": "caltech",
+   "alias": "california-institute-of-technology",
+   "is_primary": false
+  },
+  {
+   "ipeds_id": "50",
+   "school_id": "slot",
+   "alias": "slot",
+   "is_primary": true
+  },
+  {
+   "ipeds_id": "50",
+   "school_id": "slot",
+   "alias": "slot-alias",
+   "is_primary": false
+  },
+  {
+   "ipeds_id": "60",
+   "school_id": "own-blank",
+   "alias": "own-blank",
+   "is_primary": true
+  },
+  {
+   "ipeds_id": "60",
+   "school_id": "own-blank",
+   "alias": "own-blank-alias",
+   "is_primary": false
+  }
+ ],
+ "documents": [
+  {
+   "id": "00000000-0000-0000-0000-000000000001",
+   "school_id": "flag-blank",
+   "school_name": "flag-blank",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2024-25",
+   "detected_year": "2024-25",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000002",
+   "school_id": "flag-blank",
+   "school_name": "flag-blank",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": "blank_template",
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000003",
+   "school_id": "flag-wrong",
+   "school_name": "flag-wrong",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2024-25",
+   "detected_year": "2024-25",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000004",
+   "school_id": "flag-wrong",
+   "school_name": "flag-wrong",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": "wrong_file",
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000005",
+   "school_id": "flag-low",
+   "school_name": "flag-low",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2024-25",
+   "detected_year": "2024-25",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000006",
+   "school_id": "flag-low",
+   "school_name": "flag-low",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": "low_coverage",
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000007",
+   "school_id": "flag-new",
+   "school_name": "flag-new",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2024-25",
+   "detected_year": "2024-25",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000008",
+   "school_id": "flag-new",
+   "school_name": "flag-new",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": "some_future_flag",
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000009",
+   "school_id": "detected-fallback",
+   "school_name": "detected-fallback",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2012-13",
+   "detected_year": "2012-13",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000010",
+   "school_id": "detected-fallback",
+   "school_name": "detected-fallback",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "unknown",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000011",
+   "school_id": "detected-wins",
+   "school_name": "detected-wins",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2023-24",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000012",
+   "school_id": "detected-wins",
+   "school_name": "detected-wins",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2024-25",
+   "detected_year": "2024-25",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000013",
+   "school_id": "undated",
+   "school_name": "undated",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "unknown",
+   "detected_year": null,
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000014",
+   "school_id": "hidden",
+   "school_name": "hidden",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2024-25",
+   "detected_year": "2024-25",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000015",
+   "school_id": "hidden",
+   "school_name": "hidden",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": "2026-01-01T00:00:00Z",
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000016",
+   "school_id": "hidden",
+   "school_name": "hidden",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2026-27",
+   "detected_year": "2026-27",
+   "extraction_status": "extracted",
+   "participation_status": "withdrawn",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000017",
+   "school_id": "merged",
+   "school_name": "merged",
+   "ipeds_id": "10",
+   "sub_institutional": null,
+   "cds_year": "2023-24",
+   "detected_year": "2023-24",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000018",
+   "school_id": "merged-old-name",
+   "school_name": "merged-old-name",
+   "ipeds_id": "10",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000019",
+   "school_id": "other-ipeds",
+   "school_name": "other-ipeds",
+   "ipeds_id": "20",
+   "sub_institutional": null,
+   "cds_year": "2023-24",
+   "detected_year": "2023-24",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000020",
+   "school_id": "other-ipeds-alias",
+   "school_name": "other-ipeds-alias",
+   "ipeds_id": "21",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000021",
+   "school_id": "twin-a",
+   "school_name": "twin-a",
+   "ipeds_id": "30",
+   "sub_institutional": null,
+   "cds_year": "2023-24",
+   "detected_year": "2023-24",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000022",
+   "school_id": "twin",
+   "school_name": "twin",
+   "ipeds_id": null,
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000023",
+   "school_id": "caltech",
+   "school_name": "caltech",
+   "ipeds_id": "40",
+   "sub_institutional": null,
+   "cds_year": "2023-24",
+   "detected_year": "2023-24",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000024",
+   "school_id": "california-institute-of-technology",
+   "school_name": "california-institute-of-technology",
+   "ipeds_id": "40",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000025",
+   "school_id": "slot",
+   "school_name": "slot",
+   "ipeds_id": "50",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "failed",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000026",
+   "school_id": "slot-alias",
+   "school_name": "slot-alias",
+   "ipeds_id": "50",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000027",
+   "school_id": "own-blank",
+   "school_name": "own-blank",
+   "ipeds_id": "60",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": "blank_template",
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000028",
+   "school_id": "own-blank-alias",
+   "school_name": "own-blank-alias",
+   "ipeds_id": "60",
+   "sub_institutional": null,
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000029",
+   "school_id": "own-blank",
+   "school_name": "own-blank",
+   "ipeds_id": "60",
+   "sub_institutional": null,
+   "cds_year": "2024-25",
+   "detected_year": "2024-25",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000030",
+   "school_id": "subunit",
+   "school_name": "subunit",
+   "ipeds_id": "1",
+   "sub_institutional": null,
+   "cds_year": "2023-24",
+   "detected_year": "2023-24",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000031",
+   "school_id": "subunit",
+   "school_name": "subunit",
+   "ipeds_id": "1",
+   "sub_institutional": "Columbia College",
+   "cds_year": "2025-26",
+   "detected_year": "2025-26",
+   "extraction_status": "extracted",
+   "participation_status": "published",
+   "removed_at": null,
+   "data_quality_flag": null,
+   "source_url": "https://x.edu/a.pdf",
+   "source_format": "pdf_flat"
+  }
+ ],
+ "expected": {
+  "flag-blank": {
+   "why": "a blank template is not a report",
+   "year": "2024-25",
+   "document_id": "00000000-0000-0000-0000-000000000001"
+  },
+  "flag-wrong": {
+   "why": "a wrong file is not a report, even when it is live again",
+   "year": "2024-25",
+   "document_id": "00000000-0000-0000-0000-000000000003"
+  },
+  "flag-low": {
+   "why": "a low-coverage fragment is not a report",
+   "year": "2024-25",
+   "document_id": "00000000-0000-0000-0000-000000000005"
+  },
+  "flag-new": {
+   "why": "a flag added later fails closed",
+   "year": "2024-25",
+   "document_id": "00000000-0000-0000-0000-000000000007"
+  },
+  "detected-fallback": {
+   "why": "an unknown filed year takes the detected year",
+   "year": "2025-26",
+   "document_id": "00000000-0000-0000-0000-000000000010"
+  },
+  "detected-wins": {
+   "why": "the detected year wins over a valid filed year, as on the page",
+   "year": "2024-25",
+   "document_id": "00000000-0000-0000-0000-000000000012"
+  },
+  "undated": {
+   "why": "undated only: no latest report",
+   "year": null,
+   "document_id": null
+  },
+  "hidden": {
+   "why": "removed and withdrawn documents do not count",
+   "year": "2024-25",
+   "document_id": "00000000-0000-0000-0000-000000000014"
+  },
+  "merged": {
+   "why": "a same-IPEDS alias supplies the newer year",
+   "year": "2025-26",
+   "document_id": "00000000-0000-0000-0000-000000000018"
+  },
+  "other-ipeds": {
+   "why": "an alias with a different IPEDS id is never merged",
+   "year": "2023-24",
+   "document_id": "00000000-0000-0000-0000-000000000019"
+  },
+  "twin-a": {
+   "why": "an ambiguous alias is not merged",
+   "year": "2023-24",
+   "document_id": "00000000-0000-0000-0000-000000000021"
+  },
+  "caltech": {
+   "why": "a retired alias is never merged",
+   "year": "2023-24",
+   "document_id": "00000000-0000-0000-0000-000000000023"
+  },
+  "slot": {
+   "why": "an extracted alias row fills a slot the school has not extracted",
+   "year": "2025-26",
+   "document_id": "00000000-0000-0000-0000-000000000026"
+  },
+  "own-blank": {
+   "why": "the school's own extracted row wins the slot before flags apply, as on the page",
+   "year": "2024-25",
+   "document_id": "00000000-0000-0000-0000-000000000029"
+  },
+  "subunit": {
+   "why": "the whole institution's filing wins over a sub-institution's",
+   "year": "2023-24",
+   "document_id": "00000000-0000-0000-0000-000000000030"
+  }
+ },
+ "page_year": {
+  "flag-low": "2025-26",
+  "flag-new": "2025-26"
+ }
+}

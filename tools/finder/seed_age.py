@@ -54,6 +54,7 @@ if str(REPO_ROOT) not in sys.path:
 # manifest paging helpers and the seed-kind rule all live in the renewal
 # module (PR #474). This file imports only once that module is on main.
 from tools.common.site import runtime_api_origin  # noqa: E402
+from tools.common.latest_report import fetch_crosswalk, report_documents
 from tools.ops.discovery_renewal import (  # noqa: E402
     DEFAULT_SCHOOLS_YAML,
     VALID_PARTICIPATION,
@@ -277,7 +278,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             if not args.anon_key:
                 raise RenewalError("no anon key: set NEXT_PUBLIC_SUPABASE_ANON_KEY or pass --anon-key")
-            rows = fetch_live_manifest(args.api_url, args.anon_key)
+            rows = report_documents(
+                fetch_live_manifest(args.api_url, args.anon_key),
+                fetch_crosswalk(args.api_url, args.anon_key),
+            )
             check_floor_agrees(
                 cds_freshness_floor(as_of), fetch_sql_floor(args.api_url, args.anon_key, as_of)
             )

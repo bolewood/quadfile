@@ -12,6 +12,8 @@ import {
   type UnifiedFactRow,
 } from "./browse-schools";
 import { isCanonicalCdsYear } from "./format";
+import { latestValidReport } from "./latest-report";
+import { excludeHiddenQualityDocuments } from "./public-documents";
 import { supabase } from "./supabase";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -116,10 +118,15 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
     }
 
     const docBySchool = new Map<string, ManifestFallbackRow>();
-    for (const row of (manifestRes.data ?? []) as ManifestFallbackRow[]) {
-      if (!docBySchool.has(row.school_id) && isCanonicalCdsYear(row.canonical_year)) {
-        docBySchool.set(row.school_id, row);
-      }
+    // The school's latest valid report (#709); with none, the newest dated
+    // document the site still lists.
+    const listed = excludeHiddenQualityDocuments((manifestRes.data ?? []) as ManifestFallbackRow[]).filter(
+      (row) => isCanonicalCdsYear(row.canonical_year),
+    );
+    for (const slug of missingFromBrowser) {
+      const own = listed.filter((row) => row.school_id === slug);
+      const latest = latestValidReport(own.map((row) => ({ ...row, sub_institutional: null }))) ?? own[0];
+      if (latest) docBySchool.set(slug, latest);
     }
 
     const factsBySchool = new Map<string, UnifiedFactRow[]>();

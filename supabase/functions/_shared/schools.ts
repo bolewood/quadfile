@@ -11,7 +11,7 @@
 // be removed in a follow-up cleanup.
 
 import { parse as parseYaml } from "jsr:@std/yaml";
-import { USER_AGENT } from "./resolve.ts";
+import { type CampusRule, USER_AGENT } from "./resolve.ts";
 
 const SCHOOLS_YAML_URL =
   "https://raw.githubusercontent.com/bolewood/quadfile/main/tools/finder/schools.yaml";
@@ -105,7 +105,20 @@ export interface SchoolOverride {
   browse_url?: string;
   direct_archive_urls?: DirectArchiveUrl[];
   pinned_archive_urls?: PinnedArchiveUrl[];
+  campus_tokens?: CampusRule;
   hosting_override?: HostingOverride;
+}
+
+// An override's campus_tokens (see namesOtherCampus). A list that is missing or
+// malformed is empty; without a reject token there is no rule.
+export function campusRule(override: SchoolOverride | undefined): CampusRule | null {
+  const raw = override?.campus_tokens as { accept?: unknown; reject?: unknown } | undefined;
+  const list = (value: unknown) =>
+    Array.isArray(value)
+      ? value.filter((t): t is string => typeof t === "string" && t.length > 0).map((t) => t.toLowerCase())
+      : [];
+  const reject = list(raw?.reject);
+  return reject.length > 0 ? { accept: list(raw?.accept), reject } : null;
 }
 
 // The well-formed entries of an override's pinned_archive_urls. A malformed
@@ -537,6 +550,27 @@ export async function resolveSchoolPinnedUrls(
       error: (e as Error).message,
     }));
     return [];
+  }
+}
+
+// The school's campus guard, or null. Like the pins, a failed lookup must not
+// stop the archive run, so it is logged and the school resolves unguarded.
+export async function resolveSchoolCampusRule(schoolId: string): Promise<CampusRule | null> {
+  try {
+    if (_schoolsYamlCache === null) {
+      _schoolsYamlCache = fetchSchoolsYaml();
+    }
+    return campusRule((await _schoolsYamlCache).overrides.get(schoolId));
+  } catch (e) {
+    _schoolsYamlCache = null;
+    console.log(JSON.stringify({
+      ts: new Date().toISOString(),
+      fn: "schools.ts",
+      event: "school_campus_rule_lookup_failed",
+      school_id: schoolId,
+      error: (e as Error).message,
+    }));
+    return null;
   }
 }
 

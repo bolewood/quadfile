@@ -1947,7 +1947,7 @@ REPORT_CODES = {"m": "matches", "n": "no_value", "s": "differs_2_to_10pct", "l":
 CHECK_NAMES = ("enrollment", "tuition")
 # A school's year page (/schools/<id>/<year>) 404s when it has no publicly listed document that year: web/src/lib/public-documents.ts
 # hides the flags below, and the page's query also leaves out removed documents. A test keeps this list equal to that file's.
-PUBLIC_HIDDEN_QUALITY_FLAGS = ("blank_template",)
+PUBLIC_HIDDEN_QUALITY_FLAGS = ("blank_template", "wrong_file")
 LISTED_STATUSES = ("published", "set_aside", "couldnt_read", "not_read_yet")
 
 

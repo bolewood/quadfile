@@ -1,0 +1,66 @@
+import { assert, assertEquals, assertFalse } from "jsr:@std/assert";
+import { parse as parseYaml } from "jsr:@std/yaml";
+import { namesOtherCampus, resolveCdsForSchool } from "./resolve.ts";
+import { campusRule, parseSchoolOverrides, type SchoolOverride } from "./schools.ts";
+
+const FILES = "https://idr.umn.edu/sites/idr.umn.edu/files";
+const RO = `${FILES}/cds_2025_2026_ro_0.pdf`;
+const TC = `${FILES}/cds_2025_2026_tc_0.pdf`;
+const PAGE = "https://idr.umn.edu/institutional-metrics-compliance-reporting/common-data-set";
+
+// The checked-in entry, not a copy of it.
+async function umnRule() {
+  const yaml = await Deno.readTextFile(new URL("../../../tools/finder/school_overrides.yaml", import.meta.url));
+  const overrides = (parseYaml(yaml) as { overrides: SchoolOverride[] }).overrides;
+  const rule = campusRule(overrides.find((o) => o.school_id === "university-of-minnesota-twin-cities"));
+  assert(rule, "UMN has no campus_tokens rule");
+  return rule;
+}
+
+async function withPages<T>(body: string, run: () => Promise<T>): Promise<T> {
+  const real = globalThis.fetch;
+  globalThis.fetch = (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    return Promise.resolve(
+      url === PAGE
+        ? new Response(body, { headers: { "content-type": "text/html" } })
+        : new Response("", { status: 404 }),
+    );
+  };
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+
+const link = (url: string) => `<a href="${url}">Common Data Set 2025-26</a>`;
+
+Deno.test("campus guard: whole tokens decide, from the URL or the file name", async () => {
+  const rule = await umnRule();
+  assert(namesOtherCampus(RO, "cds_2025_2026_ro_0.pdf", rule));
+  assertFalse(namesOtherCampus(TC, "cds_2025_2026_tc_0.pdf", rule));
+  assert(namesOtherCampus("https://morris.umn.edu/cds.pdf", "cds.pdf", rule));
+  assert(namesOtherCampus(`${FILES}/x`, "CDS%20Duluth%202025.pdf", rule));
+  // "ro" inside a longer word is not the token, and a file naming no campus is kept.
+  assertFalse(namesOtherCampus(`${FILES}/enrollment-profile.pdf`, "enrollment-profile.pdf", rule));
+});
+
+Deno.test("campus guard: the Twin Cities file wins the year the Rochester link came first", async () => {
+  const rule = await umnRule();
+  const page = link(RO) + link(TC);
+  const unguarded = await withPages(page, () => resolveCdsForSchool(PAGE, "x", null));
+  assert(unguarded.kind === "resolved");
+  assertEquals(unguarded.docs.map((d) => d.url), [RO]); // #706
+  const guarded = await withPages(page, () => resolveCdsForSchool(PAGE, "x", rule));
+  assert(guarded.kind === "resolved");
+  assertEquals(guarded.docs.map((d) => d.url), [TC]);
+});
+
+Deno.test("campus guard: a page with only another campus's files resolves nothing", async () => {
+  const rule = await umnRule();
+  const onlyRo = await withPages(link(RO), () => resolveCdsForSchool(PAGE, "x", rule));
+  assertEquals(onlyRo.kind, "no_cds_found");
+  const directRo = await withPages("", () => resolveCdsForSchool(RO, "x", rule));
+  assertEquals(directRo.kind, "no_cds_found");
+});

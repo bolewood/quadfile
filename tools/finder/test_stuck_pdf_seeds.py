@@ -277,8 +277,9 @@ class RealSchoolsTests(unittest.TestCase):
 
 
 class FetchYearsTests(unittest.TestCase):
-    def _opener(self, pages, total_header=None):
+    def _opener(self, pages, total_header=None, crosswalk=None):
         calls = []
+        xw = crosswalk or [{"ipeds_id": "1", "school_id": "x", "alias": "x", "is_primary": True}]
 
         class Resp:
             def __init__(self, rows, header):
@@ -294,6 +295,8 @@ class FetchYearsTests(unittest.TestCase):
                 return False
 
         def opener(req, timeout=0):
+            if "institution_slug_crosswalk" in req.full_url:
+                return Resp(xw, f"0-{len(xw) - 1}/{len(xw)}")
             i = len(calls)
             calls.append(req)
             rows = pages[i] if i < len(pages) else []
@@ -312,6 +315,20 @@ class FetchYearsTests(unittest.TestCase):
         self.assertEqual(sorted(out), ["s0", "s1", "s2"])
         self.assertEqual(len(op.calls), 2)
         self.assertEqual(op.calls[0].get_header("Prefer"), "count=exact")
+
+    def test_flagged_years_do_not_count_and_alias_years_merge(self) -> None:
+        rows = [
+            {"school_id": "s", "canonical_year": "2023-24"},
+            {"school_id": "s", "canonical_year": "2025-26", "data_quality_flag": "wrong_file"},
+            {"school_id": "s-old", "canonical_year": "2024-25"},
+        ]
+        crosswalk = [
+            {"ipeds_id": "1", "school_id": "s", "alias": "s", "is_primary": True},
+            {"ipeds_id": "1", "school_id": "s", "alias": "s-old", "is_primary": False},
+        ]
+        op = self._opener([rows], "0-2/3", crosswalk=crosswalk)
+        out = fetch_years_by_school("https://x", "key", opener=op)
+        self.assertEqual({k: sorted(v) for k, v in out.items()}, {"s": ["2023-24", "2024-25"]})
 
     def test_short_read_raises(self) -> None:
         # Total says 5 rows; the server stops after 2. The old loop broke on a

@@ -1,6 +1,8 @@
 /** Quality flags omitted from public school, year, and manifest listings.
 
-blank_template rows stay in cds_documents / PostgREST for transparency.
+blank_template and wrong_file rows stay in cds_documents / PostgREST for
+transparency. low_coverage rows stay listed, but are never a school's latest
+valid report (latest-report.ts).
 To hide a row from the public API as well, set removed_at from main
 after merge (not from a feature branch):
 
@@ -12,7 +14,7 @@ after merge (not from a feature branch):
 // Documents with these participation_status values are excluded from every
 // public-facing manifest query. 'withdrawn' = takedown per ADR 0008.
 // 'verified_absent' = school is publicly known not to publish CDS.
-// blank_template rows are hidden separately via excludeHiddenQualityDocuments
+// blank_template and wrong_file rows are hidden separately via excludeHiddenQualityDocuments
 // (school, year, and manifest listings). To hide a row from PostgREST as
 // well, set removed_at from main after merge — see the note above.
 // Consumers who need the full manifest (audit, transparency log reconciliation)
@@ -27,7 +29,7 @@ export function isPublicParticipation(doc: {
   return !PUBLIC_EXCLUDED_STATUSES.includes(doc.participation_status ?? "") && doc.removed_at == null;
 }
 
-export const PUBLIC_HIDDEN_QUALITY_FLAGS = ["blank_template"] as const;
+export const PUBLIC_HIDDEN_QUALITY_FLAGS = ["blank_template", "wrong_file"] as const;
 
 export type PublicQualityFlag = (typeof PUBLIC_HIDDEN_QUALITY_FLAGS)[number];
 
