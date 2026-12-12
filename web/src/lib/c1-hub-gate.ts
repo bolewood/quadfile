@@ -17,6 +17,8 @@ export type IpedsAdmissions = {
   year: number | null;
   applied: number | null;
   admitted: number | null;
+  /** First-year enrolled for the same cohort; absent or null when IPEDS has none. */
+  enrolled?: number | null;
   openAdmission: boolean | null;
   /** System / central office, or not degree-granting: reports no students of its own. */
   administrativeUnit: boolean;
@@ -33,12 +35,14 @@ export type GateReason =
   | "ipeds_keep_projection_closer"
   | "ipeds_keep_projection"
   | "ipeds_suppress"
+  | "ipeds_mismatch_unverified"
   | "no_ipeds_projection_broken_accept_resolver"
   | "no_ipeds_keep_projection"
   | "no_ipeds_suppress"
   | "insane_suppress";
 
-export type GateResult = { counts: C1Counts | null; reason: GateReason };
+/** `enrolledMismatch`: applied and admitted stand, but enrolled disagrees with same-fall IPEDS and is withheld. */
+export type GateResult = { counts: C1Counts | null; reason: GateReason; enrolledMismatch?: true };
 
 const ADMIN_IPEDS_IDS = new Set(administrativeUnits.units.map((unit) => unit.ipeds_id));
 
@@ -105,19 +109,45 @@ export function corroborates(counts: Full, yearStart: number, ipeds: IpedsAdmiss
   return null;
 }
 
-export function gateC1Counts({
-  pilot,
-  yearStart,
-  projection,
-  resolver,
-  ipeds,
-}: {
+/**
+ * The gate's decision, then, when the caller asks (the trend builder), a
+ * same-fall check on whatever it chose. Several paths (pilot, no resolver,
+ * resolver equal to the projection, tiny adjustment) pick a number without
+ * reading IPEDS. The CDS is the authority: the check never swaps in another
+ * number. A count more than 10% from same-fall IPEDS is held until someone
+ * reads the file (#708), which is not a verdict that the school is wrong.
+ */
+export function gateC1Counts(input: GateInput): GateResult {
+  const decision = chooseC1Counts(input);
+  const { yearStart, ipeds, checkSameFall } = input;
+  const chosen = full(decision.counts);
+  if (!checkSameFall || ipeds.year !== yearStart || !chosen) return decision;
+  if (corroborates(chosen, yearStart, ipeds) === false) return { counts: null, reason: "ipeds_mismatch_unverified" };
+  // Enrolled is checked on its own: a wrong enrolled cell does not discredit
+  // applied and admitted.
+  if (chosen.enrolled != null && chosen.enrolled > 0 && ipeds.enrolled != null && ipeds.enrolled > 0 &&
+      !within(chosen.enrolled, ipeds.enrolled, 0.1)) {
+    return { counts: { ...chosen, enrolled: null }, reason: decision.reason, enrolledMismatch: true };
+  }
+  return decision;
+}
+
+type GateInput = {
   pilot: boolean;
   yearStart: number;
   projection: C1Counts | null;
   resolver: C1Counts | null;
   ipeds: IpedsAdmissions;
-}): GateResult {
+  checkSameFall?: boolean;
+};
+
+function chooseC1Counts({
+  pilot,
+  yearStart,
+  projection,
+  resolver,
+  ipeds,
+}: GateInput): GateResult {
   if (ipeds.administrativeUnit) return { counts: null, reason: "administrative_unit" };
   const open = ipeds.openAdmission;
   const p = saneCounts(projection, open) ? full(projection) : null;
@@ -157,7 +187,7 @@ export function gateC1Counts({
     }
     if (r && rOk) return { counts: r, reason: "ipeds_accept_resolver" };
     if (p && pOk) return { counts: p, reason: "ipeds_keep_projection" };
-    return { counts: null, reason: "ipeds_suppress" };
+    return { counts: null, reason: ipeds.year === yearStart ? "ipeds_mismatch_unverified" : "ipeds_suppress" };
   }
 
   const broken = !pv || pv.admitted > pv.applied || pv.applied < 0.25 * rv.applied;
