@@ -3,6 +3,7 @@
 // and limitation copy — a reason missing any of those is omitted (fail
 // closed), and a school with zero valid reasons cannot be shown.
 
+import { netPriceControlFromIpeds, netPricePopulation } from "@/lib/net-price-copy";
 import { LIMITATIONS, ONTOLOGY, POLICY } from "./content";
 import { evidenceValue, matcher } from "./matchers";
 import type { Candidate } from "./rounds";
@@ -143,8 +144,11 @@ function preferenceReason(key: string, candidate: Candidate): RoundReason | null
   } else {
     const label = METRIC_LABELS[key];
     if (!label) return null;
-    text = fill(tpl.text, {
-      metric_label: label,
+    // Net price carries its population and no year (the stored year is wrong for it).
+    const isNetPrice = key === "cost.need_aid_strength";
+    const population = netPricePopulation(netPriceControlFromIpeds(candidate.school.control));
+    text = fill(isNetPrice ? tpl.text.replace(" in {data_year}", "") : tpl.text, {
+      metric_label: isNetPrice ? `average net price at family incomes under $30k, for ${population},` : label,
       value: formatValue(key, value),
       data_year: scorecardYear,
     });

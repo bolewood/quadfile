@@ -1,3 +1,4 @@
+import { netPriceShort } from "@/lib/net-price-copy";
 import { describe, expect, it } from "vitest";
 import type { BrowserRow } from "./browser-search";
 import {
@@ -115,7 +116,7 @@ describe("buildMixedYearsNote", () => {
 });
 
 describe("buildHeroHighlights", () => {
-  it("returns up to three concrete headline figures with Scorecard vintage on net price", () => {
+  it("returns up to three concrete headline figures with no year and the covered population on net price", () => {
     const hero = mkRow({
       acceptance_rate: 0.1672,
       retention_rate: 0.9661,
@@ -125,7 +126,7 @@ describe("buildHeroHighlights", () => {
     expect(buildHeroHighlights(hero)).toEqual([
       { sectionCode: "§C1", label: "Acceptance rate", value: "16.7%" },
       { sectionCode: "§B22", label: "First-year retention", value: "97%" },
-      { sectionCode: "Scorecard 2022-23", label: "Avg net price", value: "$11,655" },
+      { sectionCode: "Scorecard", label: "Avg net price", value: "$11,655", note: netPriceShort("unknown") },
     ]);
   });
 
@@ -174,7 +175,7 @@ describe("buildMetricComparisons", () => {
     expect(retentionCard.takeaway).toContain("State College is lowest (84%)");
   });
 
-  it("labels net price with Scorecard vintage in subtitle and never stamps CDS years on federal rows", () => {
+  it("labels net price with the covered population and stamps no year on federal rows", () => {
     const rows = [
       mkRow({
         school_id: "unc",
@@ -193,21 +194,21 @@ describe("buildMetricComparisons", () => {
     ];
 
     const priceCard = buildMetricComparisons(rows).find((c) => c.id === "avg_net_price")!;
-    expect(priceCard.subtitle).toBe("College Scorecard · 2022-23");
-    // Uniform vintage shown in subtitle, so per-row yearLabel is omitted (never 2025-26 / 2024-25)
+    expect(priceCard.subtitle).toBe(`College Scorecard · ${netPriceShort("unknown")}`);
+    // No Scorecard year and no CDS year (never 2025-26 / 2024-25) on a federal row
     expect(priceCard.items.every((i) => i.yearLabel === null)).toBe(true);
     expect(priceCard.items.every((i) => i.isStaleYear === false)).toBe(true);
     expect(priceCard.takeaway).toContain("UNC-Chapel Hill has the lowest average net price ($11,655)");
   });
 
-  it("shows per-row Scorecard vintage when federal vintages differ across schools", () => {
+  it("shows no per-row year even when the stored Scorecard years differ", () => {
     const rows = [
       mkRow({ school_id: "unc", canonical_year: "2025-26", scorecard_data_year: "2022-23", avg_net_price: 11655 }),
       mkRow({ school_id: "uva", canonical_year: "2024-25", scorecard_data_year: "2021-22", avg_net_price: 21565 }),
     ];
     const priceCard = buildMetricComparisons(rows).find((c) => c.id === "avg_net_price")!;
-    expect(priceCard.subtitle).toBe("College Scorecard annual average");
-    expect(priceCard.items.map((i) => i.yearLabel)).toEqual(["2022-23", "2021-22"]);
+    expect(priceCard.subtitle).toBe(`College Scorecard · ${netPriceShort("unknown")}`);
+    expect(priceCard.items.map((i) => i.yearLabel)).toEqual([null, null]);
   });
 
   it("marks first school as hero, handles missing yield honestly, and writes factual takeaways", () => {

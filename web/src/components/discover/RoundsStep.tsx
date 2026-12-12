@@ -30,6 +30,11 @@ import type {
 } from "@/lib/discovery/types";
 import { ProfileStrip } from "./ProfileStrip";
 
+/** Reasons that quote a net price print no year (the stored Scorecard year is wrong for it). */
+function isNetPriceReason(ref: string): boolean {
+  return ref === "scorecard.avg_net_price" || ref === "match:cost.need_aid_strength";
+}
+
 const CONTROL_LABELS: Record<number, string> = {
   1: "public",
   2: "private nonprofit",
@@ -432,7 +437,7 @@ function RoundCard({
                 source & limits
               </summary>
               <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-3)" }}>
-                {r.evidence_class} data, {r.data_year}. {r.limitation}
+                {r.evidence_class} data{isNetPriceReason(r.ref) ? "" : `, ${r.data_year}`}. {r.limitation}
               </p>
             </details>
           </li>

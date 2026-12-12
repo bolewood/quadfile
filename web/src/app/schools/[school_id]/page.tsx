@@ -653,6 +653,7 @@ export default async function SchoolDetailPage({ params }: {
       {meritProfile && (
         <MeritProfileCard
           profile={meritProfile}
+          control={control}
           sourceHref={meritProfileSourceHref}
         />
       )}
@@ -673,6 +674,8 @@ export default async function SchoolDetailPage({ params }: {
           scorecard={scorecard}
           nonpayment={nonpayment}
           omitBandKeys={bandCells.map((cell) => cell.key)}
+          control={control}
+          state={coverage?.state}
         />
       ) : ipedsId ? (
         <p
@@ -896,7 +899,12 @@ async function DirectoryOnlySchoolPage({
 
       {scorecard || nonpayment ? (
         <div style={{ marginTop: 56 }}>
-          <OutcomesSection scorecard={scorecard} nonpayment={nonpayment} />
+          <OutcomesSection
+            scorecard={scorecard}
+            nonpayment={nonpayment}
+            control={schoolControl(federalFacts)}
+            state={coverage.state}
+          />
         </div>
       ) : (
         <p

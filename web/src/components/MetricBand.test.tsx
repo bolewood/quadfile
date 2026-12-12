@@ -1,3 +1,4 @@
+import { netPriceShort } from "@/lib/net-price-copy";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MetricBand } from "./MetricBand";
@@ -316,7 +317,7 @@ describe("values, changes and sparklines", () => {
     }
     const html = render(band(inWindow));
     expect(html).not.toContain("band-spark-");
-    expect(html).toContain("After grants");
+    expect(html).toContain(netPriceShort("private"));
   });
 
   it("breaks the line at a missing year and never joins the years around it", () => {
@@ -388,7 +389,7 @@ describe("values, changes and sparklines", () => {
     ];
     const cells = band(rows);
     expect(keys(cells)).toEqual(["net_price", "earnings"]);
-    expect(cellByKey(cells, "net_price").sourceLabel).toBe("Scorecard 2020-21");
+    expect(cellByKey(cells, "net_price").sourceLabel).toBe("Scorecard");
   });
 
   it("writes the submit-share year with an en dash when it differs from the score year", () => {

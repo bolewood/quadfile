@@ -1,5 +1,6 @@
 "use client";
 
+import { netPriceLong, netPriceShort } from "@/lib/net-price-copy";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { SchoolBrowser } from "@/components/SchoolBrowser";
@@ -129,7 +130,7 @@ function BriefingTable({
       <table className="dsc-table dsc-briefing__table">
         <caption className="dsc-briefing__caption">
           {isShared ? "Figures in the list’s order." : "Figures in your shortlist order."} Graduation rates follow the {COHORT_LABEL}; a dash means fewer than 30 students or no
-          figure.
+          figure. Net price: {netPriceShort("unknown")}.
         </caption>
         <thead>
           <tr>
@@ -673,7 +674,7 @@ export function ShortlistBriefing({
         </h2>
         <ul>
           <li>Graduation rates describe students who started years ago. A program can change since then.</li>
-          <li>Net price is an average for families who got federal aid. Your price comes from each school’s net price calculator.</li>
+          <li>Net price: {netPriceLong("unknown")}</li>
           <li>Federal records do not measure religious life, LGBTQ+ life, or how a campus feels.</li>
           <li>Small groups move a lot from year to year, so a few students can shift a rate several points.</li>
         </ul>

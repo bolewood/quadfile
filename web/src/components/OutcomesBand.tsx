@@ -1,3 +1,4 @@
+import { netPriceShort, type NetPriceControl } from "@/lib/net-price-copy";
 import type { ScorecardSummary } from "@/lib/types";
 import type { FsaNonpaymentCurrent } from "@/lib/types";
 import { formatCurrency, formatPercent } from "@/lib/format";
@@ -69,12 +70,18 @@ type OutcomesBandProps = {
   scorecard?: ScorecardSummary | null;
   nonpayment?: FsaNonpaymentCurrent | null;
   omitBandKeys?: readonly BandCellKey[];
+  control?: NetPriceControl;
 };
 
 type OutcomesBandCard = { label: string; value: string; hint?: string; sourceTag: string };
 
 /** The cards the band would show; OutcomesSection uses it to tell whether the band renders at all. */
-export function outcomesBandCards({ scorecard, nonpayment, omitBandKeys }: OutcomesBandProps): OutcomesBandCard[] {
+export function outcomesBandCards({
+  scorecard,
+  nonpayment,
+  omitBandKeys,
+  control = "unknown",
+}: OutcomesBandProps): OutcomesBandCard[] {
   const inBand = (key: BandCellKey) => omitBandKeys?.includes(key) ?? false;
   const cards: OutcomesBandCard[] = [];
 
@@ -98,7 +105,7 @@ export function outcomesBandCards({ scorecard, nonpayment, omitBandKeys }: Outco
     cards.push({
       label: "Average net price",
       value: formatCurrency(scorecard.avg_net_price),
-      hint: "sticker minus grants",
+      hint: netPriceShort(control),
       sourceTag: "SCORECARD",
     });
   }

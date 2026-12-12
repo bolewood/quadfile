@@ -312,6 +312,9 @@ export function ComparisonDossier({
                   >
                     {stat.value}
                   </div>
+                  {stat.note ? (
+                    <div style={{ fontSize: 11, lineHeight: 1.35, color: "var(--ink-3)", marginTop: 3 }}>{stat.note}</div>
+                  ) : null}
                 </div>
               ))}
             </div>

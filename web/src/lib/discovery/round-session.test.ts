@@ -1,3 +1,4 @@
+import { netPriceControlFromIpeds, netPricePopulation } from "@/lib/net-price-copy";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -242,6 +243,10 @@ describe("composeNextRound", () => {
       ),
     ).toBe(true);
     expect(afford!.reasons.length).toBeLessThanOrEqual(3);
+    // Says who the net price covers, and prints no year beside it.
+    const reason = afford!.reasons.find((r) => r.kind === "affordability_slot")!;
+    expect(reason.text).toContain(netPricePopulation(netPriceControlFromIpeds(afford!.school.control)));
+    expect(reason.text).not.toMatch(/\b(19|20)\d{2}\b/);
   });
 });
 

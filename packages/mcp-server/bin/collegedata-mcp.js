@@ -63,7 +63,7 @@ const VIEW_SUMMARY = COMPARE_VIEWS.map(([name, description]) => `${name} covers 
 
 const NOT_PROVIDED = [
   "major-specific or college-within-university admit rates (CDS C1 is institution-wide)",
-  "individualized Net Price Calculator quotes (Scorecard income brackets are institutional averages for Title IV federal-aid recipients)",
+  "individualized Net Price Calculator quotes (Scorecard income brackets are institutional averages for Title IV federal-aid recipients. At public colleges this covers in-state students only.)",
   'individual admission-probability or "chance me" predictions (CDS C9 reflects enrolled first-years who submitted scores, not admitted applicants)',
   "alumni directories, executive placement counts, or recruiting pipelines",
   "subjective campus vibes, dorm/food ratings, or happiness/review scores",

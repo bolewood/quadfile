@@ -1,3 +1,4 @@
+import { netPriceLong, netPriceShort } from "@/lib/net-price-copy";
 import { describe, expect, it } from "vitest";
 import { buildPromptPacket, PROMPT_STYLES, RESEARCH_LABEL, tierLabel } from "../discovery-prompt";
 import type { DiscoverySchool, GroupOutcome } from "../discovery-types";
@@ -134,7 +135,7 @@ describe("prompt packet", () => {
 
   it("charts the all-aided average, with a table of every income range, when no range is chosen", () => {
     for (const p of [buildPromptPacket(schools, { groups: [] }), buildPromptPacket(schools, { groups: [], incomeBracket: "avg" })]) {
-      expect(p).toContain("`net_price_avg` (the average for all aided families) against `overall_6yr_pct`");
+      expect(p).toContain(`\`net_price_avg\` (the average across incomes: ${netPriceShort("unknown")}) against \`overall_6yr_pct\``);
       expect(p).toMatch(/also include a net price table comparing every school across the \$0–48k, \$48–75k, \$75–110k and \$110k\+ income ranges/);
       expect(p).not.toMatch(/selected income range/);
     }
@@ -161,7 +162,7 @@ describe("prompt packet", () => {
     for (const term of ["**Undergrads:**", "**Locale:**", "**Grants from the college:**", "**Housing:**", "**Students per faculty:**"]) {
       expect(packet).toContain(term);
     }
-    expect(packet).toContain("At public colleges, federal net price figures cover in-state students only; out-of-state families usually pay more.");
+    expect(packet).toContain(`At public colleges: ${netPriceLong("public")} At private colleges: ${netPriceLong("private")}`);
   });
 
   it("joins the chart (b) list in plain English with and without community columns", () => {

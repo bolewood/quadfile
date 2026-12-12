@@ -3,6 +3,7 @@
 // composer. Pure functions — the UI supplies the session, this returns the
 // round.
 
+import { netPriceControlFromIpeds, netPricePopulation } from "@/lib/net-price-copy";
 import { DECK_CARDS, LIMITATIONS, POLICY, resolveZip } from "./content";
 import { haversineMiles } from "./matchers";
 import { renderReasons } from "./reasons";
@@ -86,10 +87,11 @@ function affordabilityReason(school: RoundSchool["school"]): RoundReason | null 
   const np = school.scorecard.avg_net_price;
   if (np === null) return null;
   const year = school.scorecard.scorecard_data_year ?? "recent";
+  // No year beside net price: the stored Scorecard year is wrong for it.
   const text = tpl.text
+    .replace(" in {data_year}", "")
     .replaceAll("{value}", `$${Math.round(np).toLocaleString("en-US")}`)
-    .replaceAll("{population}", "students receiving federal aid")
-    .replaceAll("{data_year}", year);
+    .replaceAll("{population}", netPricePopulation(netPriceControlFromIpeds(school.control)));
   const limitation = LIMITATIONS[tpl.limitation_id];
   if (!limitation || /\{[a-z_]+\}/.test(text)) return null;
   return {

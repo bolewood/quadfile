@@ -1,3 +1,4 @@
+import { netPriceShort, type NetPriceControl } from "@/lib/net-price-copy";
 import Link from "next/link";
 import type { MeritProfileRow } from "@/lib/types";
 import { formatCount, formatCurrency, formatPercent } from "@/lib/format";
@@ -6,6 +7,7 @@ import { externalLinkRel } from "@/lib/client-info";
 type MeritProfileCardProps = {
   profile: MeritProfileRow;
   sourceHref: string | null;
+  control?: NetPriceControl;
 };
 
 function valueOrNa(value: string): string {
@@ -70,7 +72,7 @@ function StatBlock({
   );
 }
 
-export function MeritProfileCard({ profile, sourceHref }: MeritProfileCardProps) {
+export function MeritProfileCard({ profile, sourceHref, control = "unknown" }: MeritProfileCardProps) {
   if (profile.cdsMeritFieldCount === 0) return null;
 
   const qualityLabel =
@@ -108,7 +110,7 @@ export function MeritProfileCard({ profile, sourceHref }: MeritProfileCardProps)
       : {
           label: "Avg net price",
           value: currency(profile.avgNetPrice),
-          note: "Federal Scorecard, all aided students",
+          note: `Federal Scorecard. ${netPriceShort(control)}`,
           muted: true,
         },
   ].filter(

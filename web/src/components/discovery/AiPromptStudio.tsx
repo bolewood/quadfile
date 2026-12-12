@@ -73,7 +73,7 @@ export const AiPromptStudio = forwardRef<
 ) {
   const [style, setStyle] = useState<PromptStyle>("deck");
   // The family's income range carries over only when it is actually ordering
-  // the list (Lower net price on); otherwise charts use the all-aided average.
+  // the list (Lower net price on); otherwise charts use the overall average.
   const [income, setIncome] = useState<NetPriceBracket>(() => (weights.netPrice !== "off" ? weights.netPriceBracket : "avg"));
   const [status, setStatus] = useState<{ text: string; error: boolean }>({ text: "", error: false });
   const timer = useRef<number | null>(null);
@@ -149,7 +149,7 @@ export const AiPromptStudio = forwardRef<
             onChange={setIncome}
             hint={
               income === "avg"
-                ? "Charts use the average for all aided families, and your AI adds a table comparing every income range."
+                ? "Charts use the overall average, not one income range, and your AI adds a table comparing every income range."
                 : "Charts use the net price for this income range."
             }
           />

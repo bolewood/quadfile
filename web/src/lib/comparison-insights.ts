@@ -1,3 +1,4 @@
+import { netPriceShort } from "@/lib/net-price-copy";
 import type { BrowserRow } from "./browser-search";
 import { formatCurrency, formatPercent, isCanonicalCdsYear } from "./format";
 
@@ -57,6 +58,8 @@ export type HeroHighlight = {
   sectionCode: string;
   label: string;
   value: string;
+  /** Who the figure covers, shown under the value. */
+  note?: string;
 };
 
 const SHORT_NAME_OVERRIDES: Record<string, string> = {
@@ -215,11 +218,10 @@ export function buildHeroHighlights(hero: BrowserRow): HeroHighlight[] {
 
   if (hero.avg_net_price != null && Number.isFinite(hero.avg_net_price)) {
     highlights.push({
-      sectionCode: hero.scorecard_data_year
-        ? `Scorecard ${hero.scorecard_data_year}`
-        : "Scorecard",
+      sectionCode: "Scorecard",
       label: "Avg net price",
       value: formatCurrency(hero.avg_net_price),
+      note: netPriceShort("unknown"),
     });
   }
 
@@ -350,16 +352,6 @@ export function buildMetricComparisons(rows: BrowserRow[]): ComparisonMetricCard
   const hasMixedCdsYears = cdsYears.length >= 2;
   const newestCdsYear = cdsYears[0] ?? null;
 
-  const scorecardVintages = Array.from(
-    new Set(
-      rows
-        .map((r) => r.scorecard_data_year)
-        .filter((y): y is string => Boolean(y)),
-    ),
-  );
-  const uniformScorecardVintage =
-    scorecardVintages.length === 1 ? scorecardVintages[0] : null;
-
   const specs: Array<{
     id: ComparisonMetricId;
     sectionCode: string;
@@ -399,9 +391,7 @@ export function buildMetricComparisons(rows: BrowserRow[]): ComparisonMetricCard
       id: "avg_net_price",
       sectionCode: "§ Federal",
       title: "Average net price",
-      subtitle: uniformScorecardVintage
-        ? `College Scorecard · ${uniformScorecardVintage}`
-        : "College Scorecard annual average",
+      subtitle: `College Scorecard · ${netPriceShort("unknown")}`,
       isFederal: true,
       extract: (r) => r.avg_net_price,
       format: (v) => formatCurrency(v),
@@ -433,11 +423,8 @@ export function buildMetricComparisons(rows: BrowserRow[]): ComparisonMetricCard
       spec.fixedMax ?? (maxObserved > 0 ? maxObserved * 1.12 : 1);
 
     const items: ComparisonBarItem[] = rawItems.map(({ row, shortName, value, formatted }) => {
-      const yearLabel = spec.isFederal
-        ? uniformScorecardVintage
-          ? null
-          : (row.scorecard_data_year ?? null)
-        : row.canonical_year;
+      // Federal rows carry no year: the stored Scorecard year is wrong for net price.
+      const yearLabel = spec.isFederal ? null : row.canonical_year;
       const isStaleYear =
         !spec.isFederal &&
         hasMixedCdsYears &&

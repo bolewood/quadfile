@@ -1,3 +1,4 @@
+import { netPriceLong } from "@/lib/net-price-copy";
 import { STORAGE_BASE_URL } from "./supabase";
 import { friendlyApiSupabase as supabase } from "./supabase-friendly-api";
 import { dataLicenseFields } from "./data-license";
@@ -281,7 +282,7 @@ const BASE_FACT_FIELDS: FactDefinitionInput[] = [
     source_layer: "scorecard",
     unit: "USD",
     value_type: "money",
-    definition: "Average annual net price from the federal College Scorecard.",
+    definition: `Average annual net price from the federal College Scorecard. ${netPriceLong("unknown")}`,
     source_fields: ["avg_net_price"],
     path: "scorecard.avg_net_price",
   },
@@ -292,7 +293,7 @@ const BASE_FACT_FIELDS: FactDefinitionInput[] = [
     source_layer: "scorecard",
     unit: "USD",
     value_type: "money",
-    definition: "Average net price for families with $0-30k income from College Scorecard.",
+    definition: `Average net price at $0-30k family income from College Scorecard. ${netPriceLong("unknown")}`,
     source_fields: ["net_price_0_30k"],
     path: "scorecard.net_price_0_30k",
   },
@@ -440,7 +441,7 @@ function scorecardField(
     source_layer: "scorecard",
     unit: valueType === "money" ? "USD" : "percent",
     value_type: valueType,
-    definition: `${definition} from College Scorecard.`,
+    definition: `${definition} from College Scorecard.${key.startsWith("net_price_") ? ` ${netPriceLong("unknown")}` : ""}`,
     source_fields: [key],
     path: `scorecard.${key}`,
     caveat: SCORECARD_COHORT_CAVEAT,
@@ -658,10 +659,10 @@ const SURFACE_A_FACT_FIELDS: FactDefinitionInput[] = [
     definition: `Whether the December 2026 early-round figures are released, partly released or still expected. ${EARLY_SCOPE}`,
     path: "early.latest_early_round_status",
   },
-  scorecardField("net_price_30k_48k", "Net price for $30-48k income", "cost", "money", "Average net price for families with $30-48k income"),
-  scorecardField("net_price_48k_75k", "Net price for $48-75k income", "cost", "money", "Average net price for families with $48-75k income"),
-  scorecardField("net_price_75k_110k", "Net price for $75-110k income", "cost", "money", "Average net price for families with $75-110k income"),
-  scorecardField("net_price_110k_plus", "Net price for $110k+ income", "cost", "money", "Average net price for families with $110k or more income"),
+  scorecardField("net_price_30k_48k", "Net price for $30-48k income", "cost", "money", "Average net price at $30-48k family income"),
+  scorecardField("net_price_48k_75k", "Net price for $48-75k income", "cost", "money", "Average net price at $48-75k family income"),
+  scorecardField("net_price_75k_110k", "Net price for $75-110k income", "cost", "money", "Average net price at $75-110k family income"),
+  scorecardField("net_price_110k_plus", "Net price for $110k+ income", "cost", "money", "Average net price at $110k or more family income"),
   ipedsCostField("tuition_in_state", "In-state tuition", "TUITION2", "Published in-state tuition"),
   ipedsCostField("tuition_out_of_state", "Out-of-state tuition", "TUITION3", "Published out-of-state tuition"),
   ipedsCostField("room_and_board_on_campus", "On-campus room and board", "RMBRDAMT", "Published on-campus room and board"),

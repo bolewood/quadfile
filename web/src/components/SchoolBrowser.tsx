@@ -1,5 +1,6 @@
 "use client";
 
+import { netPriceShort } from "@/lib/net-price-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
@@ -833,6 +834,11 @@ export function SchoolBrowser({
         aria-labelledby="browser-table-caption"
         style={{ overflowX: "auto", opacity: loading ? 0.62 : 1 }}
       >
+        {showNetPrice && (
+          <p style={{ margin: "0 0 6px", fontSize: 12, color: "var(--ink-3)" }}>
+            Net price: {netPriceShort("unknown")}
+          </p>
+        )}
         <table
           className="browser-table"
           data-density={density}
@@ -1506,12 +1512,14 @@ function BrowserInspectionDrawer({
 
       <div className="cd-browser-drawer__section rule-d">
         <div className="meta" style={{ marginBottom: 8 }}>
-          {row.scorecard_data_year
-            ? `§ Federal context · Scorecard ${row.scorecard_data_year}`
-            : "§ Federal context (Scorecard / IPEDS)"}
+          § Federal context (Scorecard / IPEDS)
         </div>
         <div className="cd-browser-drawer__grid">
-          <DrawerStat label="Avg net price" value={formatCurrency(row.avg_net_price) || "—"} />
+          <DrawerStat
+            label="Avg net price"
+            value={formatCurrency(row.avg_net_price) || "—"}
+            sub={netPriceShort("unknown")}
+          />
           <DrawerStat label="Pell share" value={formatPercent(row.pell_rate, 0) || "—"} />
           <DrawerStat
             label="Undergrad enroll"
@@ -1629,11 +1637,11 @@ function BrowserResultCard({
           label="SAT 25–75"
           value={satRange || (row.test_policy === "test_blind" ? "Not used" : "-")}
         />
-        <CardMetric
-          label={row.scorecard_data_year ? `Net price (${row.scorecard_data_year})` : "Net price"}
-          value={formatCurrency(row.avg_net_price) || "-"}
-        />
+        <CardMetric label="Net price" value={formatCurrency(row.avg_net_price) || "-"} />
       </div>
+      <p style={{ margin: "6px 0 0", fontSize: 11.5, lineHeight: 1.4, color: "var(--ink-3)" }}>
+        Net price: {netPriceShort("unknown")}
+      </p>
       <div className="rule" style={{ marginTop: 12, paddingTop: 10, display: "flex", gap: 8, alignItems: "center" }}>
         <a
           href={row.archive_url}

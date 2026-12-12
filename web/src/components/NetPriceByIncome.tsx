@@ -1,3 +1,4 @@
+import { netPriceLong, type NetPriceControl } from "@/lib/net-price-copy";
 import type { ScorecardSummary } from "@/lib/types";
 import { formatCurrency } from "@/lib/format";
 
@@ -28,8 +29,13 @@ export function hasNetPriceByIncome(scorecard: ScorecardSummary): boolean {
 // pricing.
 export function NetPriceByIncome({
   scorecard,
+  control = "unknown",
+  state,
 }: {
   scorecard: ScorecardSummary;
+  control?: NetPriceControl;
+  /** Two-letter state, named in the public-college note. */
+  state?: string | null;
 }) {
   const mfi = scorecard.median_family_income;
   const rows = BRACKETS.map((b) => ({
@@ -59,13 +65,17 @@ export function NetPriceByIncome({
             className="serif"
             style={{ fontSize: 22, margin: 0, letterSpacing: "-0.01em" }}
           >
-            Average cost after grants
+            Average net price
           </h3>
         </div>
         <div className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>
-          Scorecard · {scorecard.scorecard_data_year}
+          Scorecard
         </div>
       </div>
+
+      <p style={{ margin: "8px 0 0", fontSize: 13.5, color: "var(--ink-2)", maxWidth: 640, lineHeight: 1.5 }}>
+        {netPriceLong(control, state)}
+      </p>
 
       <div className="rule-2" style={{ marginTop: 20, paddingTop: 14 }}>
         {rows.map((r, i) => {

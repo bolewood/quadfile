@@ -4,6 +4,7 @@
 // populated, the hub's existing inputs) into at most eight plain cells.
 // MetricBand.tsx only renders what this returns.
 
+import { netPriceShort } from "@/lib/net-price-copy";
 import type { ScorecardSummary, SchoolFactUnifiedRow } from "./types";
 import type { SchoolAcademicProfile } from "./positioning";
 import { acceptanceRateOf, type SchoolYearFacts } from "./school-summary";
@@ -359,7 +360,6 @@ function stickerCell(control: SchoolControl, inState: StickerPrice | null, outOf
 }
 
 const NEED_GRANT_LABEL = "Average need-based grant for students receiving need-based aid";
-const NET_PRICE_CAPTION = "After grants, for students with federal aid";
 const EARNINGS_CAPTION = "Students who received federal aid";
 
 function sourceHref(schoolId: string, source: TrendSource, academicYear: string, section: string): string {
@@ -655,9 +655,10 @@ export function buildTrendBandCells({
       cell("net_price", {
         label: "Average net price",
         value: formatCurrency(net.value),
-        sourceLabel: net.sourceYearLabel,
+        // No year beside net price: the stored Scorecard year is wrong for it.
+        sourceLabel: "Scorecard",
         sourceHref: "#outcomes",
-        caption: NET_PRICE_CAPTION,
+        caption: netPriceShort(control),
       }),
     );
   }
@@ -854,9 +855,9 @@ export function buildFallbackBandCells({
       cell("net_price", {
         label: "Average net price",
         value: formatCurrency(scorecard.avg_net_price),
-        sourceLabel: `Scorecard ${scorecard.scorecard_data_year}`,
+        sourceLabel: "Scorecard",
         sourceHref: "#outcomes",
-        caption: NET_PRICE_CAPTION,
+        caption: netPriceShort(control),
       }),
     );
   }

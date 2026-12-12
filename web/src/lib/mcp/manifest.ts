@@ -6,6 +6,7 @@
 // a bundled copy of this list only as its offline fallback;
 // manifest-parity.test.ts fails when any of them drifts.
 
+import { NET_PRICE_IN_STATE_NOTE } from "@/lib/net-price-copy";
 import { DATA_ATTRIBUTION, DATA_LICENSE_NAME } from "../data-license";
 import { COMPARE_VIEW_NAMES, COMPARE_VIEWS as VIEW_COLUMNS, MAX_SCHOOLS, type CompareView } from "../compare/request";
 import { COMPARE_FACT_CATEGORY_NAMES, PUBLIC_FACT_CATEGORY_NAMES } from "../public-fact-category";
@@ -42,8 +43,8 @@ export const NOT_PROVIDED = [
     llms: "No major-specific or college-within-university admission rates (CDS Section C1 is institution-wide).",
   },
   {
-    mcp: "individualized Net Price Calculator quotes (Scorecard income brackets are institutional averages for Title IV federal-aid recipients)",
-    llms: "No individualized Net Price Calculator quotes (College Scorecard income brackets are institutional averages for Title IV federal-aid recipients).",
+    mcp: `individualized Net Price Calculator quotes (Scorecard income brackets are institutional averages for Title IV federal-aid recipients. ${NET_PRICE_IN_STATE_NOTE})`,
+    llms: `No individualized Net Price Calculator quotes (College Scorecard income brackets are institutional averages for Title IV federal-aid recipients). ${NET_PRICE_IN_STATE_NOTE}`,
   },
   {
     mcp: 'individual admission-probability or "chance me" predictions (CDS C9 reflects enrolled first-years who submitted scores, not admitted applicants)',

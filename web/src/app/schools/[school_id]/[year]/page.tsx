@@ -1,3 +1,5 @@
+import { schoolControl } from "@/lib/metric-band";
+import type { NetPriceControl } from "@/lib/net-price-copy";
 import { OfRecordIrCallout } from "@/components/OfRecordIrCallout";
 import { DATA_ATTRIBUTION, DATA_LICENSE_URL } from "@/lib/data-license";
 import { CommunityLink } from "@/components/CommunityInvitation";
@@ -335,6 +337,7 @@ export default async function SchoolYearPage({ params }: {
           nonpayment={nonpayment}
           showSpreadsheetLinks={i === 0}
           gate={gate}
+          netPriceControl={schoolControl(school.federalFacts)}
           priorFacts={!doc.sub_institutional ? priorFacts : null}
           gatedC1={
             administrativeUnit
@@ -364,6 +367,7 @@ async function DocumentVariant({
   gatedC1,
   gate,
   priorFacts,
+  netPriceControl,
 }: {
   doc: Awaited<ReturnType<typeof fetchDocumentsBySchoolAndYear>>[number];
   schoolId: string;
@@ -375,6 +379,7 @@ async function DocumentVariant({
   /** Gate for documents with no projected row (older years). */
   gate: { pilot: boolean; ipeds: IpedsAdmissions };
   priorFacts?: SchoolYearFacts | null;
+  netPriceControl: NetPriceControl;
 }) {
   const sourceDownloadUrl = storageUrl(doc.source_storage_path);
   const isExtracted = doc.extraction_status === "extracted";
@@ -487,7 +492,7 @@ async function DocumentVariant({
           <div style={{ marginTop: 4 }}><ScorecardVintageNote scorecard={scorecard} /></div>
           )}
           <div style={{ marginTop: 12 }}>
-            <OutcomesBand scorecard={scorecard} nonpayment={nonpayment} />
+            <OutcomesBand scorecard={scorecard} nonpayment={nonpayment} control={netPriceControl} />
           </div>
           {nonpayment?.nonpayment_rate != null && (
             <p
