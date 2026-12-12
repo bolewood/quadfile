@@ -484,9 +484,9 @@ the stored Scorecard provenance. Triggers never read the fact sheet, so they don
 `inputHash`. Every figure in a note is a reported figure, or a share or difference that code
 computes from reported counts; none names a cause, predicts or ranks.
 
-**Firing counts** below are over the 258 published schools on 2026-12-12, using each school's
-latest fall with figures that passed the trend gates (`gate_status = 'passed'`). `old_report` was
-counted from the newest year in the trend rows.
+**Firing counts** (in the library) are over the 258 published schools on 2026-12-12, using each
+school's latest fall with figures that passed the trend gates (`gate_status = 'passed'`);
+`old_report` is counted over all 726 schools with a Common Data Set on file.
 
 **The library** (exact wording, triggers, severity, priority, sources, and the schools each entry
 fires for today) is in [041-caution-library.md](041-caution-library.md), for the owner's editorial
