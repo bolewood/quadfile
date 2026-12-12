@@ -50,10 +50,13 @@ describe("fetchSchoolInsight", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("returns the published row, asking school_insights for public rows only", async () => {
-    const calls = mockTable({ data: published, error: null, status: 200 });
-    await expect(fetchSchoolInsight("example")).resolves.toEqual(published);
+    const calls = mockTable({ data: { ...published, tagged_text: "24%{admit_rate}" }, error: null, status: 200 });
+    await expect(fetchSchoolInsight("example")).resolves.toEqual({ insight: published, taggedText: "24%{admit_rate}" });
     expect(calls.table).toBe("school_insights");
-    expect(calls.select).toBe(PUBLIC_INSIGHT_SELECT);
+    // One read for both, so the paragraph and its tags cannot be cached apart.
+    expect(calls.select).toBe(`${PUBLIC_INSIGHT_SELECT}, tagged_text`);
+    expect(PUBLIC_INSIGHT_SELECT).not.toContain("tagged_text");
+    expect(supabaseMocks.from).toHaveBeenCalledTimes(1);
     expect(calls.eq).toEqual([
       ["school_id", "example"],
       ["public_visible", true],

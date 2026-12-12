@@ -59,6 +59,7 @@ import { acceptanceRatePath } from "@/lib/acceptance-pilot";
 import { EARLY_INDEX_PATH, earlyRoundNavLabel, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPath } from "@/lib/gpa-pilot";
 import { ArchiveLead } from "@/components/ArchiveLead";
+import { newestCdsYear, oldReportNote, schoolCautions } from "@/lib/cautions";
 import { SchemaFallbackNote } from "@/components/SchemaFallbackNote";
 import { SchoolQuadFigure } from "@/components/SchoolQuadFigure";
 import { quadForSchool } from "@/lib/featured-quads";
@@ -350,7 +351,17 @@ export default async function SchoolDetailPage({ params }: {
   // Scorecard values under that release's label. The next rebuild removes them.
   const shownTrendRows = withoutRetainedScorecardTrends(unitRows, scorecard);
   // A system office or administrative unit never shows campus-level trend prose.
-  const shownInsight = administrativeUnit ? null : schoolInsight;
+  const shownInsight = administrativeUnit ? null : (schoolInsight?.insight ?? null);
+  // PRD 041 Amendment A: notes under the summary, and the old-report note
+  // under the school name. Only the finished sentences reach the client.
+  const cautions =
+    shownInsight
+      ? schoolCautions({ schoolName: name, rows: shownTrendRows, taggedText: schoolInsight?.taggedText })
+      : [];
+  // From the listed documents, not coverage.latest_available_cds_year: coverage
+  // misses files whose year was detected after discovery, so it can call a
+  // report old while the ledger below shows a newer one.
+  const oldReport = oldReportNote(name, newestCdsYear(docs.map((doc) => doc.canonical_year)));
   const trendCells =
     shownTrendRows.length > 0
       ? buildTrendBandCells({
@@ -527,6 +538,11 @@ export default async function SchoolDetailPage({ params }: {
               name
             )}
           </h1>
+          {oldReport ? (
+            <div className="cd-archive-lead">
+              <p data-testid="old-report">{oldReport}</p>
+            </div>
+          ) : null}
           {schoolLead || shownInsight ? (
             <ArchiveLead
               lead={schoolLead}
@@ -536,6 +552,7 @@ export default async function SchoolDetailPage({ params }: {
                       paragraph: shownInsight.paragraph_text,
                       sourceSummary: shownInsight.source_summary,
                       acceptanceRateHref,
+                      cautions,
                     }
                   : null
               }

@@ -720,6 +720,29 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   font-size: 12.5px;
   line-height: 1.5;
 }
+/* PRD 041 Amendment A — "Keep in mind", set apart from the summary by
+   hairlines. currentColor so it holds on the school-record header too. */
+.cd-cautions {
+  margin: 16px 0;
+  padding: 12px 0 2px;
+  border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+}
+.cd-cautions h2.cd-archive-lead__heading {
+  font-size: 18px;
+  margin-bottom: 6px;
+}
+.cd-cautions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cd-cautions li:not(:last-child) {
+  margin-bottom: 16px;
+}
+.cd-cautions p:last-child {
+  margin-bottom: 10px;
+}
 /* #631 — trend links, the publisher's page, what a CDS is, file date and
    RSS on one compact line under the prose instead of five paragraphs. Same
    color as the lead's prose (AA-checked on the school header); only the
