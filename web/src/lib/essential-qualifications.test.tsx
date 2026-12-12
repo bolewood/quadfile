@@ -97,6 +97,24 @@ describe("out-of-state price gap", () => {
     expect(both(facts(2023, 26_172, 44_974))).toMatchObject({ year: "2023–24", gap: 10_000 });
   });
 
+  it("never fills a year the trend builder rejected from the current facts", () => {
+    const rejected = { ...trendRow("sticker_price_out_of_state", 2024, null, "ipeds"), gate_status: "suppressed" as const };
+    const read = (rows: SchoolTrendYearRow[]) =>
+      outOfStateGap({ control: "public", school: "Purdue University", trendRows: rows, federalFacts: facts(2024, 26_172, 44_974) });
+    expect(read([rejected])).toBeNull();
+    // The newest valid year takes over.
+    expect(read([rejected, ...prices({ 2023: 20_000 }, { 2023: 30_000 })])).toMatchObject({ year: "2023–24", gap: 10_000 });
+  });
+
+  it("applies the builder's quality gate to the current facts", () => {
+    // Production hides rejected rows from the public key, so only the fact says so.
+    for (const flag of ["suppressed", "missing", "unusable", "not_applicable"]) {
+      const [inState, outOfState] = facts(2024, 26_172, 44_974);
+      const federalFacts = [inState, { ...outOfState, quality_flag: flag } as SchoolFactUnifiedRow];
+      expect(outOfStateGap({ control: "public", school: "Purdue University", federalFacts })).toBeNull();
+    }
+  });
+
   const gap = { school: "Purdue University", year: "2024–25", gap: 18_802 };
   const panel = (control: "public" | "private", outOfState: typeof gap | null) =>
     text(

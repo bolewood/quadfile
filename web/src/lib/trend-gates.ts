@@ -355,7 +355,7 @@ export function latestIpedsFacts(facts: readonly IpedsHistoryFact[]): IpedsHisto
   return Array.from(best.values()).sort((a, b) => a.field_key.localeCompare(b.field_key) || a.data_year - b.data_year);
 }
 
-export function gateIpedsFact(fact: IpedsHistoryFact): GateOutcome {
+export function gateIpedsFact(fact: Pick<IpedsHistoryFact, "field_key" | "value_numeric" | "quality_flag">): GateOutcome {
   if (IPEDS_HIDDEN_QUALITY.has(fact.quality_flag ?? "")) return suppress(R.ipedsQualityFlag);
   const v = fact.value_numeric;
   if (v == null || !Number.isFinite(v)) return suppress(R.ipedsBounds);

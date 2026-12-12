@@ -2,7 +2,7 @@
 // out-of-state students, from IPEDS prices for one and the same year.
 
 import type { OutOfStatePrice } from "./net-price-copy";
-import { STICKER_PRICE_BOUNDS_USD } from "./trend-gates";
+import { gateIpedsFact } from "./trend-gates";
 import { trendSeries, type SchoolTrendYearRow, type TrendMetricKey } from "./trend-years";
 import type { SchoolFactUnifiedRow } from "./types";
 
@@ -25,10 +25,11 @@ function fromTrend(rows: readonly SchoolTrendYearRow[], metric: TrendMetricKey):
 function fromFacts(facts: readonly SchoolFactUnifiedRow[], key: string): Map<number, Price> {
   const out = new Map<number, Price>();
   for (const f of facts) {
-    const v = f.value_numeric;
-    if (f.field_key !== key || v == null) continue;
-    if (v < STICKER_PRICE_BOUNDS_USD.min || v > STICKER_PRICE_BOUNDS_USD.max) continue;
-    out.set(f.data_year, { value: v, academicYear: f.collection_year });
+    if (f.field_key !== key) continue;
+    // The trend builder's own gate. Its rejected rows are hidden from the
+    // public key, so the same rule has to run on the facts here.
+    const { value } = gateIpedsFact(f);
+    if (value != null) out.set(f.data_year, { value, academicYear: f.collection_year });
   }
   return out;
 }
@@ -57,6 +58,10 @@ export function outOfStateGap({
     ),
     ...pairs(fromTrend(trendRows, "sticker_price_in_state"), fromTrend(trendRows, "sticker_price_out_of_state")),
   ]);
+  // A year the builder rejected stays rejected, whatever the facts say.
+  for (const row of trendRows) {
+    if (row.gate_status !== "passed" && /^sticker_price_(in|out_of)_state$/.test(row.metric_key)) byYear.delete(row.year_start);
+  }
   if (byYear.size === 0) return null;
   const { inState, outOfState } = byYear.get(Math.max(...byYear.keys()))!;
   const gap = Math.round(outOfState.value) - Math.round(inState.value);
