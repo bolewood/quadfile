@@ -165,7 +165,11 @@ python tools/browser_backend/project_browser_data.py --document-id <uuid> --appl
 ```
 
 IPEDS-mismatch holds are trend-table only: the projection does not apply them.
-The year and acceptance-rate pages read the extract directly and apply neither.
+The year pages (and their social images), the school hub and `/acceptance-rate`
+read the extract directly. They apply the same record rule from
+`web/src/data/source-checks.json`, a copy of this file (the web build cannot
+read `tools/`), so add every new record to both; a test fails when they differ. A year whose applied or admitted count is held leaves
+`/acceptance-rate` and the early-round pages' history.
 
 **After a re-extraction**, read `stale_verifications`. A new extraction version
 turns a correction into a hold until the file is re-checked and a record is

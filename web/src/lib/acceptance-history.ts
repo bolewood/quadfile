@@ -28,6 +28,8 @@ export type HistoryDocument = Pick<
 >;
 
 export type HistoryExtract = {
+  /** Read for source checks (#708). */
+  producerVersion?: string | null;
   values: Record<string, FieldValue>;
   schemaVersion: string | null;
   producer: string | null;
@@ -51,6 +53,8 @@ export type AcceptanceYear = {
   ed: C21Counts | null;
   /** School-written C21 "significant details" note, when present. */
   edNote: string | null;
+  /** Set when a check of the school's file corrected a count (#708). */
+  sourceNote?: string;
 };
 
 export type ExcludedYear = {

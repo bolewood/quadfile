@@ -33,6 +33,7 @@ import {
   fetchEarlyDecisionPageServed,
   fetchGpaPageServed,
   gatedYearFacts,
+  sourceCheckedCounts,
 } from "@/lib/acceptance-history-data";
 import { gateC1Counts, ipedsAdmissions, type IpedsAdmissions } from "@/lib/c1-hub-gate";
 import { acceptanceRatePath, isAcceptancePilotSchool } from "@/lib/acceptance-pilot";
@@ -402,6 +403,7 @@ async function DocumentVariant({
   let schemaVersion: string | undefined;
   let schemaFallbackCopy: string | null = null;
   let c1: C1HeadlineTotals | undefined;
+  let sourceNote: string | null = null;
 
   if (isExtracted && doc.document_id) {
     const { canonical, mergedValues } = await fetchExtract(doc.document_id, doc.school_id ?? "");
@@ -426,6 +428,7 @@ async function DocumentVariant({
         ? gateC1Counts({ pilot: gate.pilot, yearStart, projection: null, resolver: reading.totals, ipeds: gate.ipeds }).counts
         : null) ??
       { applied: null, admitted: null, enrolled: null };
+    ({ note: sourceNote, ...c1 } = await sourceCheckedCounts(c1, doc.document_id, doc.school_id ?? "", doc.canonical_year ?? ""));
   }
 
   const hasValues = Object.keys(values).length > 0;
@@ -467,6 +470,7 @@ async function DocumentVariant({
       </div>
 
       {schemaFallbackCopy ? <SchemaFallbackNote note={schemaFallbackCopy} /> : null}
+      {sourceNote ? <SchemaFallbackNote note={sourceNote} /> : null}
       {combinedFilingNote(schoolId) ? (
         <SchemaFallbackNote note={combinedFilingNote(schoolId) as string} />
       ) : null}

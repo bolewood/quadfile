@@ -21,6 +21,7 @@ import {
 } from "./acceptance-history";
 import { isAcceptancePilotSchool } from "./acceptance-pilot";
 import { compareCdsYearDesc } from "./format";
+import { checkedValue, resolveSourceChecks } from "./source-checks";
 import { c1TemplateForArtifact } from "./c1-headline-totals";
 import { campusFiling } from "./campus-filings";
 import { isPublicParticipation, isPubliclyListedDocument } from "./public-documents";
@@ -654,9 +655,11 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
     // that no longer matches holds the count: it is never corrected on stale
     // evidence, nor released by the gate.
     const version = extract ? `${extract.producer}-${extract.producerVersion}` : null;
-    const negativeStale = new Set<VerifiableMetric>();
-    for (const check of input.verifications ?? []) {
-      if (check.year_start !== yearStart || check.document_id !== documentId) continue;
+    const ownChecks = (input.verifications ?? []).filter(
+      (check) => check.year_start === yearStart && check.document_id === documentId,
+    );
+    const matched = new Set<(typeof ownChecks)[number]>();
+    for (const check of ownChecks) {
       seen.add(check);
       const shown = c1[check.metric];
       const negative = check.verdict !== "file_matches_stored";
@@ -676,19 +679,17 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
               : null;
       if (why) {
         stale.push({ ...check, why });
-        if (negative) negativeStale.add(check.metric);
         continue;
       }
+      matched.add(check);
+      // A metric with a matching check is not listed as stale.
       applied.add(`${documentId}|${check.metric}`);
-      c1[check.metric] =
-        check.verdict === "file_matches_stored"
-          ? pass(check.stored_value, R.verifiedAgainstSource)
-          : check.verdict === "stored_wrong" && check.file_value_basis === "printed_total" && check.file_value != null
-            ? pass(check.file_value, R.correctedFromSource)
-            : suppress(R.heldSourceCheck);
     }
-    for (const metric of negativeStale) {
-      if (!applied.has(`${documentId}|${metric}`)) c1[metric] = suppress(R.heldSourceCheck);
+    const decided = resolveSourceChecks<VerifiableMetric, (typeof ownChecks)[number]>(ownChecks, (c) => matched.has(c));
+    for (const [metric, check] of decided) {
+      const value = check ? checkedValue(check) : null;
+      const reason = check?.verdict === "file_matches_stored" ? R.verifiedAgainstSource : R.correctedFromSource;
+      c1[metric] = value == null ? suppress(R.heldSourceCheck) : pass(value, reason);
     }
 
     // Rates follow their counts: shown only when both counts are.

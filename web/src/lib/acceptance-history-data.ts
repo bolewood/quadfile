@@ -7,8 +7,10 @@ import {
   SCHOOL_DATA_TAG,
   schoolCacheTag,
 } from "./school-cache-tags";
-import { fetchExtract, fetchSchoolDocuments, fetchSchoolYearFacts } from "./queries";
+import { fetchExtract, fetchSchoolDocuments, fetchSchoolYearFacts, fetchSourceSha256 } from "./queries";
+import { applySourceChecks, sourceChecksFor } from "./source-checks";
 import type { SchoolYearFacts } from "./school-summary";
+import type { C1HeadlineTotals } from "./c1-headline-totals";
 import { gateC1Counts, ipedsAdmissions, type GateReason } from "./c1-hub-gate";
 import {
   buildAcceptanceHistory,
@@ -51,9 +53,27 @@ const fetchHistoryExtract = cache(async function fetchHistoryExtract(
     values: mergedValues,
     schemaVersion: notes?.schema_version ?? null,
     producer: canonical.producer ?? null,
+    producerVersion: canonical.producer_version ?? null,
     markdown: notes?.markdown ?? null,
   };
 });
+
+/** The counts a page may show for one document: corrected or withheld where its file was checked (#708). */
+export async function sourceCheckedCounts<T extends C1HeadlineTotals>(
+  counts: T,
+  documentId: string,
+  schoolId: string,
+  canonicalYear: string,
+): Promise<T & { note: string | null }> {
+  const checks = sourceChecksFor(documentId);
+  if (checks.length === 0) return { ...counts, note: null };
+  const [extract, sha256] = await Promise.all([fetchHistoryExtract(documentId, schoolId), fetchSourceSha256(documentId)]);
+  return applySourceChecks(counts, checks, {
+    stored: printedC1Counts(documentId, canonicalYear, extract, null),
+    sha256,
+    version: `${extract?.producer}-${extract?.producerVersion}`,
+  });
+}
 
 export type SchoolAcceptanceHistory = {
   /** Hub display name: the newest report's name. */
@@ -89,10 +109,31 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
         });
       }
       const pairs = candidates.map((doc, i) => ({ doc, extract: extracts[i] }));
+      const history = buildAcceptanceHistory(pairs, browserByDocument);
+      const years = await Promise.all(
+        history.years.map(async (row) => {
+          const { note, ...counts } = await sourceCheckedCounts(
+            { applied: row.applied as number | null, admitted: row.admitted as number | null, enrolled: row.enrolled },
+            row.documentId, schoolId, row.year,
+          );
+          if (!note) return row;
+          const { applied, admitted, enrolled } = counts;
+          if (applied == null || admitted == null) return { ...row, withheld: note };
+          return { ...row, applied, admitted, enrolled, sourceNote: note,
+            rate: admitted / applied, yieldRate: enrolled != null ? enrolled / admitted : null };
+        }),
+      );
       return {
         schoolName: documents[0]?.school_name ?? null,
         documents,
-        history: buildAcceptanceHistory(pairs, browserByDocument),
+        history: {
+          ...history,
+          years: years.filter((row) => !("withheld" in row)),
+          excluded: [
+            ...history.excluded,
+            ...years.flatMap((row) => ("withheld" in row ? [{ year: row.year, documentId: row.documentId, reason: row.withheld }] : [])),
+          ],
+        },
         gpa: buildGpaHistory(pairs),
       };
     },
@@ -153,12 +194,19 @@ export async function gatedYearFacts(
     resolver,
     ipeds,
   });
-  const counts = decision.counts;
+  const gated = {
+    applied: decision.counts?.applied ?? null,
+    admitted: decision.counts?.admitted ?? null,
+    enrolled: decision.counts?.enrolled ?? null,
+  };
+  const counts = row.document_id
+    ? await sourceCheckedCounts(gated, row.document_id, context.schoolId, row.canonical_year)
+    : gated;
   return {
     ...row,
-    applied: counts?.applied ?? null,
-    admitted: counts?.admitted ?? null,
-    enrolledFirstYear: counts?.enrolled ?? null,
+    applied: counts.applied,
+    admitted: counts.admitted,
+    enrolledFirstYear: counts.enrolled,
     // The rate is always recomputed from the gated counts, never a stored value.
     acceptanceRate: null,
     c1Reason: decision.reason,

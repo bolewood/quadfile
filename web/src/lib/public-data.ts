@@ -1,4 +1,5 @@
 import { netPriceLong, netPriceShort } from "@/lib/net-price-copy";
+import { SOURCE_CORRECTED_NOTE, SOURCE_HELD_NOTE } from "./source-checks";
 import { STORAGE_BASE_URL } from "./supabase";
 import { friendlyApiSupabase as supabase } from "./supabase-friendly-api";
 import { dataLicenseFields } from "./data-license";
@@ -990,10 +991,7 @@ const COLUMNS_BEHIND: Readonly<Record<string, readonly string[]>> = {
   yield_rate: ["admitted", "enrolled_first_year"],
 };
 
-export const SOURCE_CORRECTED_NOTE =
-  "Checked against the school's file: based on the total the file prints.";
-export const SOURCE_HELD_NOTE =
-  "Withheld: the figure read from the school's file did not hold up when checked against it.";
+export { SOURCE_CORRECTED_NOTE, SOURCE_HELD_NOTE };
 
 /** The note for a figure a check of the school's file corrected or withheld (#708), else null. */
 function sourceCheckNote(definition: FactDefinitionInput, value: unknown, context: PublicSchoolContext): string | null {
