@@ -62,6 +62,23 @@ any mismatch. Keep the loaded
 CSV and dictionary together in one directory: the next load passes it as
 `--previous-release`.
 
+### Running the same load again
+
+Repeating a successful `--apply` (same files and flags) is safe: the loader finds
+the release already current, compares the release rows, provenance, stored values
+and inventory with what it would write, and exits 0 without writing to the
+database. Different files or flags under the same release date are refused.
+
+### Orphan files in the archive
+
+The dictionary and CSV zip are uploaded to `scorecard-archive` before the
+database transaction starts, so a committed release never points at a missing
+file. If the database write then fails, the objects stay with nothing
+referencing them. They are named by SHA-256, so a retry uploads the same key
+again, which is harmless. Do not delete them when a load fails. Any later
+cleaner must first check the archive paths committed in `scorecard_releases`,
+and must not run during a load.
+
 ### The first load: registering the March 2026 release
 
 Production's rows came from the March 23, 2026 release. Schools in it that June

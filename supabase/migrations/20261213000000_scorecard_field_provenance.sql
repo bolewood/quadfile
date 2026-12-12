@@ -7,6 +7,13 @@
 -- release the values came from and is_current_release says whether that is the
 -- current one, so a retained row is never read as a current record.
 
+-- The ALTERs below need an exclusive lock on scorecard_summary, which the public
+-- site reads. Waiting for it queues every later read behind this migration, so
+-- give up after 5 seconds and run it again. The explicit transaction makes the
+-- timeout apply and keeps the file all or nothing.
+begin;
+set local lock_timeout = '5s';
+
 -- One row per Scorecard release Quadfile has loaded.
 create table public.scorecard_releases (
   release_id          text primary key,          -- '2026-06-10' (the file's date stamp)
@@ -97,3 +104,5 @@ values (
   array['application/zip', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
 )
 on conflict (id) do nothing;
+
+commit;

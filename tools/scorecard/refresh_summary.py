@@ -402,6 +402,85 @@ def _read_back(cur: Any, release_id: str, rows: list[dict], expected: dict) -> l
     return failures
 
 
+def _stored_record(cur: Any, sql: str, params: tuple) -> list[dict[str, Any]]:
+    cur.execute(sql, params)
+    rows = cur.fetchall()
+    names = [d[0] for d in cur.description] if rows else []
+    return [dict(zip(names, r)) for r in rows]
+
+
+def _registration_differences(cur: Any, release: dict[str, Any],
+                              provenance: list[dict]) -> list[str]:
+    """How a stored release and its provenance differ from what this run would
+    write. ``loaded_at`` and ``is_current`` are the only columns not compared."""
+    release_id = release["release_id"]
+    found = _stored_record(
+        cur, "select * from public.scorecard_releases where release_id = %s", (release_id,))
+    if not found:
+        return [f"{release_id} is not registered"]
+    differences = []
+    for name, value in found[0].items():
+        if name in ("loaded_at", "is_current"):
+            continue
+        given = release.get(name)
+        if name == "release_id" or name == "dictionary_released":
+            value, given = str(value), str(given)
+        if value != given:
+            differences.append(f"{release_id} {name}: stored {value!r}, this run has {given!r}")
+    stored = {r["column_name"]: r for r in _stored_record(
+        cur, "select * from public.scorecard_field_provenance where release_id = %s",
+        (release_id,))}
+    wanted = {r["column_name"]: r for r in provenance}
+    differences += [f"{release_id} provenance for {name} differs"
+                    for name in sorted(set(stored) | set(wanted))
+                    if stored.get(name) != wanted.get(name)]
+    return differences
+
+
+def _inventory_failures(cur: Any, release_id: str, release_rows: int,
+                        retained: Retained | None) -> list[str]:
+    cur.execute("select release_id from public.scorecard_releases")
+    registered = {r[0] for r in cur.fetchall()}
+    cur.execute("select release_id, is_current_release from public.scorecard_summary")
+    failures, counts = check_inventory(
+        cur.fetchall(), release_id, release_rows, registered,
+        {retained.release["release_id"]: len(retained.rows)} if retained else {})
+    print("Inventory read back:", file=sys.stderr)
+    print_inventory(counts, sys.stderr)
+    return failures
+
+
+def _verify_loaded(
+    cur: Any,
+    release: dict[str, Any],
+    provenance: list[dict],
+    rows: list[dict[str, Any]],
+    expected: dict[str, dict[str, str]],
+    retained: Retained | None,
+) -> None:
+    """The release is already registered. Raise unless the database holds
+    exactly what this run would write. Nothing is written either way."""
+    release_id = release["release_id"]
+    differences = _registration_differences(cur, release, provenance)
+    if retained:
+        differences += _registration_differences(cur, retained.release, retained.provenance)
+    differences += _read_back(cur, release_id, rows, expected)
+    if retained:
+        differences += _read_back(cur, retained.release["release_id"],
+                                  retained.rows, retained.expected)
+    cur.execute("select ipeds_id, scorecard_data_year from public.scorecard_summary "
+                "where release_id = %s", (release_id,))
+    years = dict(cur.fetchall())
+    wrong_year = sum(years.get(r["ipeds_id"]) != r["scorecard_data_year"] for r in rows)
+    if wrong_year:
+        differences.append(f"scorecard_data_year: {wrong_year:,} stored values differ")
+    differences += _inventory_failures(cur, release_id, len(rows), retained)
+    if differences:
+        raise validate.InputError("\n".join(
+            [f"release {release_id} is already loaded and does not match this run. "
+             "Nothing written.", *differences]))
+
+
 def write_release(
     conn: Any,
     release: dict[str, Any],
@@ -410,12 +489,23 @@ def write_release(
     expected: dict[str, dict[str, str]],
     baseline: dict[str, str] | None,
     retained: Retained | None = None,
-) -> None:
+) -> bool:
     """Write one release in one transaction. Any failure, check 5 and the
-    inventory included, rolls the whole release back."""
+    inventory included, rolls the whole release back. If the release is already
+    the current one and matches, verify it, write nothing and return False."""
     release_id = release["release_id"]
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("lock table public.scorecard_releases in exclusive mode")
+        cur.execute("select is_current from public.scorecard_releases where release_id = %s",
+                    (release_id,))
+        loaded = cur.fetchone()
+        if loaded:
+            if not loaded[0]:
+                raise validate.InputError(
+                    f"release {release_id} is registered but is not the current release. "
+                    "Nothing written.")
+            _verify_loaded(cur, release, provenance, rows, expected, retained)
+            return False
         cur.execute("select release_id, csv_sha256, dictionary_sha256 "
                     "from public.scorecard_releases where is_current")
         current = cur.fetchone()
@@ -457,17 +547,11 @@ def write_release(
         cur.execute("update public.scorecard_summary "
                     "set is_current_release = coalesce(release_id = %s, false)", (release_id,))
 
-        cur.execute("select release_id from public.scorecard_releases")
-        registered = {r[0] for r in cur.fetchall()}
-        cur.execute("select release_id, is_current_release from public.scorecard_summary")
-        failures, counts = check_inventory(
-            cur.fetchall(), release_id, len(rows), registered,
-            {retained.release["release_id"]: len(retained.rows)} if retained else {})
-        print("Inventory read back:", file=sys.stderr)
-        print_inventory(counts, sys.stderr)
+        failures = _inventory_failures(cur, release_id, len(rows), retained)
         if failures:
             raise validate.InputError("\n".join(failures))
         print("Inventory assertion passed.", file=sys.stderr)
+    return True
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -686,11 +770,15 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
     release["csv_zip_archive"] = archive_file(args.csv, release["csv_zip_sha256"], dict(os.environ))
     with psycopg.connect(os.environ["SCORECARD_ADMIN_DATABASE_URL"], autocommit=True) as conn:
         try:
-            write_release(conn, release, provenance_rows(release_id, periods),
-                          list(rows.values()), expected, baseline, retained)
+            written = write_release(conn, release, provenance_rows(release_id, periods),
+                                    list(rows.values()), expected, baseline, retained)
         except psycopg.Error as exc:
             raise validate.InputError(f"database write failed and was rolled back: {exc}") from exc
-    print(f"Done. Release {release_id}: {len(rows):,} rows.", file=sys.stderr)
+    if written:
+        print(f"Done. Release {release_id}: {len(rows):,} rows.", file=sys.stderr)
+    else:
+        print(f"Release {release_id} is already loaded and matches this run: verified, "
+              "nothing written.", file=sys.stderr)
     return 0
 
 

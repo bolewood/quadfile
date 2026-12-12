@@ -1,0 +1,283 @@
+"""``--apply`` and the PRD 050 migration against a real, throwaway PostgreSQL.
+
+A cluster is created in a temp directory and removed afterwards; nothing else is
+touched. Only the archive upload is stubbed. Without the PostgreSQL binaries the
+tests are skipped, except in CI, where they fail.
+
+Run from repo root:
+    python -m unittest tools.scorecard.test_apply_postgres
+"""
+
+from __future__ import annotations
+
+import contextlib
+import datetime as dt
+import glob
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT))
+
+from tools.scorecard import refresh_summary as loader  # noqa: E402
+from tools.scorecard.scorecard_fixtures import (  # noqa: E402
+    CSV_NAME, FIXTURES, cohort_map, june_rows, write_csv, write_dictionary)
+
+try:
+    import psycopg
+    import dotenv  # noqa: F401  (the loader imports it on --apply)
+except ImportError:
+    psycopg = None
+
+MIGRATIONS = REPO_ROOT / "supabase" / "migrations"
+MIGRATION = MIGRATIONS / "20261213000000_scorecard_field_provenance.sql"
+MARCH = "Most-Recent-Cohorts-Institution_03232026"
+JUNE = "Most-Recent-Cohorts-Institution_06102026"
+TABLES = ("scorecard_summary", "scorecard_releases", "scorecard_field_provenance")
+
+# What Supabase provides that the migrations assume.
+BOOTSTRAP = """
+create role anon nologin; create role authenticated nologin; create role service_role nologin;
+create schema storage;
+create table storage.buckets (id text primary key, name text, public boolean,
+  file_size_limit bigint, allowed_mime_types text[]);
+"""
+
+
+def pg_binary(name: str) -> str | None:
+    found = shutil.which(name)
+    if found:
+        return found
+    candidates = sorted(glob.glob(f"/usr/lib/postgresql/*/bin/{name}"),
+                        key=lambda p: int(p.split("/")[4]))
+    return candidates[-1] if candidates else None
+
+
+class Cluster:
+    """One server per test module, one fresh database per test."""
+
+    def __init__(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="sc-pg-", dir="/tmp")  # socket paths are short
+        self.data = f"{self.tmp}/data"
+        subprocess.run([pg_binary("initdb"), "-D", self.data, "-U", "postgres", "-A", "trust"],
+                       check=True, capture_output=True)
+        subprocess.run([pg_binary("pg_ctl"), "-D", self.data, "-l", f"{self.tmp}/log", "-w",
+                        "-o", f"-k {self.tmp} -c listen_addresses=''", "start"],
+                       check=True, capture_output=True)
+        self.count = 0
+        with psycopg.connect(self.url("postgres"), autocommit=True) as conn:
+            conn.execute(BOOTSTRAP.split(";\ncreate schema")[0])
+
+    def url(self, database: str) -> str:
+        return f"postgresql://postgres@/{database}?host={self.tmp}"
+
+    def new_database(self) -> str:
+        """scorecard_summary as production has it before the PRD 050 migration."""
+        self.count += 1
+        name = f"t{self.count}"
+        with psycopg.connect(self.url("postgres"), autocommit=True) as conn:
+            conn.execute(f"create database {name}")
+        with psycopg.connect(self.url(name), autocommit=True) as conn:
+            conn.execute("create schema storage" + BOOTSTRAP.split("create schema storage")[1])
+            conn.execute((MIGRATIONS / "20260420170100_scorecard_summary.sql").read_text())
+            conn.execute("alter table public.scorecard_summary "
+                         "drop column median_debt_non_pell, drop column grad_rate_non_pell")
+        return self.url(name)
+
+    def stop(self) -> None:
+        subprocess.run([pg_binary("pg_ctl"), "-D", self.data, "-m", "immediate", "stop"],
+                       capture_output=True)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def migrate(url: str, timeout: float = 60) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [pg_binary("psql"), url, "-X", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose",
+         "-f", str(MIGRATION)], capture_output=True, text=True, timeout=timeout)
+
+
+CLUSTER: Cluster | None = None
+
+
+def setUpModule() -> None:
+    global CLUSTER
+    if psycopg is None or not all(pg_binary(n) for n in ("initdb", "pg_ctl", "psql")):
+        message = "needs psycopg, python-dotenv, initdb, pg_ctl and psql"
+        if os.environ.get("CI"):
+            raise RuntimeError(message)
+        raise unittest.SkipTest(message)
+    CLUSTER = Cluster()
+
+
+def tearDownModule() -> None:
+    if CLUSTER:
+        CLUSTER.stop()
+
+
+class MigrationLockTests(unittest.TestCase):
+    def test_migration_gives_up_on_a_busy_table_and_leaves_nothing(self):
+        url = CLUSTER.new_database()
+        with psycopg.connect(url) as reader:
+            reader.execute("select count(*) from public.scorecard_summary")  # holds its lock
+            try:
+                result = migrate(url, timeout=20)
+            except subprocess.TimeoutExpired:
+                self.fail("the migration waited on the table lock for over 20 seconds")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("55P03", result.stderr)  # lock_not_available
+        with psycopg.connect(url) as conn:
+            self.assertIsNone(conn.execute(
+                "select to_regclass('public.scorecard_releases')").fetchone()[0])
+        again = migrate(url)
+        self.assertEqual(again.returncode, 0, again.stderr)
+
+
+class ApplyAgainTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.url = CLUSTER.new_database()
+        result = migrate(self.url)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        everyone = june_rows()
+        self.march_rows, self.june_rows = everyone[:-3], everyone[4:]
+        self.march = self.release_dir("march", MARCH, self.march_rows, dt.date(2026, 3, 23))
+        self.june = self.release_dir("june", JUNE, self.june_rows, dt.date(2026, 6, 10))
+        self.merged = self.tmp / "College_Scorecard_Raw_Data_06102026.zip"
+        with zipfile.ZipFile(self.merged, "w") as z:
+            for path in FIXTURES.glob("MERGED*.csv"):
+                z.write(path, path.name)
+
+        # As production is: March values, no release_id.
+        rows = [loader.build_row(r, "2022-23", "x") for r in self.march_rows]
+        for row in rows:
+            del row["release_id"], row["npc_url"]
+        with psycopg.connect(self.url) as conn, conn.cursor() as cur:
+            cur.executemany(loader._insert("scorecard_summary", list(rows[0])), rows)
+
+    def release_dir(self, name, stem, rows, released):
+        directory = self.tmp / name
+        directory.mkdir()
+        plain = write_csv(self.tmp / f"{name}-{CSV_NAME}", rows)
+        with zipfile.ZipFile(directory / f"{stem}.zip", "w") as z:
+            z.write(plain, f"{stem}.csv")
+        write_dictionary(directory / "dictionary.xlsx", cohort_map(), released)
+        return directory
+
+    def apply(self, *extra, data_year="2022-23"):
+        argv = ["--csv", str(self.june / f"{JUNE}.zip"),
+                "--dictionary", str(self.june / "dictionary.xlsx"),
+                "--release-date", "2026-06-10", "--merged-zip", str(self.merged),
+                "--merged-url", "https://example.test/raw.zip",
+                "--data-year", data_year, "--apply", "--env", str(self.tmp / "no.env"), *extra]
+        env = {"SCORECARD_ADMIN_DATABASE_URL": self.url, "SUPABASE_URL": "https://example.test",
+               "SUPABASE_SERVICE_ROLE_KEY": "unused"}
+        out = io.StringIO()
+        with patch.dict(os.environ, env), \
+                patch.object(loader, "archive_file",
+                             lambda path, digest, env: f"scorecard-archive/{digest}"), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = loader.main(argv, min_rows=5)
+        return code, out.getvalue()
+
+    def first_load(self):
+        code, out = self.apply("--retained-release", str(self.march))
+        self.assertEqual(code, 0, out)
+        self.assertIn("Done. Release 2026-06-10", out)
+
+    def contents(self):
+        """Every column of every row, timestamps included, plus the row version,
+        so an update that rewrites the same values still shows."""
+        with psycopg.connect(self.url) as conn:
+            return {t: sorted(map(str, conn.execute(
+                f"select xmin::text, to_jsonb(t) from public.{t} t").fetchall())) for t in TABLES}
+
+    def assert_refused(self, expected, *extra, **kwargs):
+        before = self.contents()
+        code, out = self.apply(*extra, **kwargs)
+        self.assertEqual(code, 1, out)
+        self.assertIn(expected, out)
+        self.assertEqual(self.contents(), before)
+
+    def test_the_first_load_command_twice_writes_once(self):
+        self.first_load()
+        before = self.contents()
+        code, out = self.apply("--retained-release", str(self.march))
+        self.assertEqual(code, 0, out)
+        self.assertIn("verified, nothing written", out)
+        self.assertEqual(self.contents(), before)
+        with psycopg.connect(self.url) as conn:
+            self.assertEqual(conn.execute(
+                "select count(*) filter (where is_current_release), "
+                "count(*) filter (where not is_current_release) "
+                "from public.scorecard_summary").fetchone(), (len(self.june_rows), 4))
+
+    def test_a_later_load_without_the_retained_flag_is_verified_too(self):
+        self.first_load()
+        before = self.contents()
+        code, out = self.apply()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.contents(), before)
+
+    def test_changed_csv_bytes_under_the_same_release_are_refused(self):
+        self.first_load()
+        csv_zip = self.june / f"{JUNE}.zip"
+        with zipfile.ZipFile(csv_zip) as z:
+            data = z.read(f"{JUNE}.csv")
+        with zipfile.ZipFile(csv_zip, "w") as z:
+            z.writestr(f"{JUNE}.csv", data.replace(b"\r\n", b"\n"))  # same rows, different bytes
+        self.assert_refused("2026-06-10 csv_sha256: stored",
+                            "--retained-release", str(self.march))
+
+    def test_changed_retained_release_is_refused(self):
+        self.first_load()
+        path = self.march / "dictionary.xlsx"
+        with zipfile.ZipFile(path, "a") as z:
+            z.writestr("extra.txt", "x")
+        self.assert_refused("2026-03-23 dictionary_sha256: stored",
+                            "--retained-release", str(self.march))
+
+    def test_different_data_year_is_refused(self):
+        self.first_load()
+        self.assert_refused("scorecard_data_year:", data_year="2023-24")
+
+    def test_a_stored_value_that_drifted_is_refused(self):
+        self.first_load()
+        with psycopg.connect(self.url) as conn:
+            conn.execute("update public.scorecard_summary set locale = 99 "
+                         "where is_current_release and locale is distinct from 99")
+        self.assert_refused("check 5: LOCALE")
+
+    def test_drifted_provenance_is_refused(self):
+        self.first_load()
+        with psycopg.connect(self.url) as conn:
+            conn.execute("update public.scorecard_field_provenance set period_label = 'x' "
+                         "where release_id = '2026-06-10' and column_name = 'enrollment'")
+        self.assert_refused("provenance for enrollment differs")
+
+    def test_a_broken_inventory_is_refused(self):
+        self.first_load()
+        with psycopg.connect(self.url) as conn:
+            conn.execute("update public.scorecard_summary set release_id = null "
+                         "where not is_current_release")
+        self.assert_refused("rows have a null release_id")
+
+    def test_a_superseded_release_is_refused(self):
+        self.first_load()
+        with psycopg.connect(self.url) as conn:
+            conn.execute("update public.scorecard_releases set is_current = false")
+        self.assert_refused("registered but is not the current release")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -187,7 +187,7 @@ class Check2Tests(LoaderCase):
         self.assert_fails("check 2: RET_FT4: cohort map text moved", cohorts=cohorts,
                           extra=["--previous-release", str(previous)], **self.November)
 
-    def test_same_release_again_passes(self):
+    def test_dry_run_against_itself_as_previous_passes(self):
         previous = self.previous_dir()
         out = self.assert_passes(extra=["--previous-release", str(previous)])
         self.assertIn("39 variables compared, 6 identity variables exempt", out)
