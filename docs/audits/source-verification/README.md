@@ -26,3 +26,25 @@ The checks were made by independent reviewers reading the files, not by the extr
 
 A follow-up check found Indiana Bloomington fall 2022 enrolled stored as 6,991 against 9,736 printed. That summary
 was suppressed.
+
+## 2026-12-12-ipeds-gap-cited-18.jsonl
+
+This is the second check. It covers the 18 documents behind published C1 counts that differ from same-fall IPEDS by
+10% or more, where a live summary may cite the count. These records also carry `ipeds` (the IPEDS figures) and
+`verdicts`, one per flagged metric:
+- `stored_wrong`;
+- `file_differs_from_ipeds`: stored equals the file, and the school's own CDS differs from IPEDS;
+- `wrong_document`;
+- `unverifiable`.
+
+**Results**
+
+| Verdict | Schools |
+|---|---|
+| Stored figure wrong | Georgia Tech, Lewis & Clark, St. Lawrence, Montana, Saint Mary's (CA) |
+| File differs from IPEDS | California Baptist, CSU Bakersfield, Colorado Mesa, Georgia State, Lamar, Regent, North Alabama, UW-Parkside, UW-Green Bay |
+| Wrong document | none |
+
+**Actions on the summaries**
+- Suppressed: Georgia Tech, Lewis & Clark, St. Lawrence and Saint Mary's. Each cited a wrong figure.
+- Held for review: UW-Green Bay. Its 2024-25 file repeats fall 2023's applied, admitted and gender rows.
