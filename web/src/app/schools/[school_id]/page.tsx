@@ -37,6 +37,7 @@ import { SchoolDocumentsLedger } from "@/components/SchoolDocumentsLedger";
 import { ScorecardVintageNote } from "@/components/ScorecardVintageNote";
 import { Sparkline } from "@/components/Sparkline";
 import { MetricBand } from "@/components/MetricBand";
+import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { TrendCharts } from "@/components/TrendCharts";
 import {
   buildFallbackBandCells,
@@ -357,13 +358,15 @@ export default async function SchoolDetailPage({ params }: {
   // misses files whose year was detected after discovery, so it can call a
   // report old while the ledger below shows a newer one.
   const oldReport = oldReportNote(name, newestCdsYear(docs.map((doc) => doc.canonical_year)));
+  const outOfState = outOfStateGap({ control, school: name, trendRows: shownTrendRows, federalFacts });
   const trendCells =
     shownTrendRows.length > 0
       ? buildTrendBandCells({
           schoolId: school_id,
+          schoolName: name,
           rows: shownTrendRows,
           control,
-          state: coverage?.state,
+          outOfState,
           administrativeUnit,
           federalFacts,
           scorecard,
@@ -376,12 +379,13 @@ export default async function SchoolDetailPage({ params }: {
       ? trendCells
       : buildFallbackBandCells({
           schoolId: school_id,
+          schoolName: name,
           latestFacts: administrativeUnit ? null : latestFacts,
           positioningSchool,
           scorecard,
           federalFacts,
           control,
-          state: coverage?.state,
+          outOfState,
           administrativeUnit,
         });
   const bandYear =
@@ -673,7 +677,7 @@ export default async function SchoolDetailPage({ params }: {
         <MeritProfileCard
           profile={meritProfile}
           control={control}
-          state={coverage?.state}
+          outOfState={outOfState}
           sourceHref={meritProfileSourceHref}
         />
       )}
@@ -695,7 +699,7 @@ export default async function SchoolDetailPage({ params }: {
           nonpayment={nonpayment}
           omitBandKeys={bandCells.map((cell) => cell.key)}
           control={control}
-          state={coverage?.state}
+          outOfState={outOfState}
         />
       ) : ipedsId ? (
         <p
@@ -923,7 +927,7 @@ async function DirectoryOnlySchoolPage({
             scorecard={scorecard}
             nonpayment={nonpayment}
             control={schoolControl(federalFacts)}
-            state={coverage.state}
+            outOfState={outOfStateGap({ control: schoolControl(federalFacts), school: coverage.school_name, federalFacts })}
           />
         </div>
       ) : (

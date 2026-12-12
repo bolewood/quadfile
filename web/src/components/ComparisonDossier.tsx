@@ -14,6 +14,7 @@ import { externalLinkRel } from "@/lib/client-info";
 import { formatBadgeLabel, isCanonicalCdsYear } from "@/lib/format";
 import { ListLink } from "./ListLink";
 import { NetPriceDetails } from "./NetPriceDetails";
+import { formatSubmitShare, withoutZeroSubmitScores } from "@/lib/submit-share";
 import { SchoolGlyph } from "./SchoolGlyph";
 
 function barFillForSchool(
@@ -36,7 +37,7 @@ function formatTestPolicyTitle(
 
 export function ComparisonDossier({
   selectedSchools,
-  rows,
+  rows: reportedRows,
   missingSchools,
   loading,
   brandColors,
@@ -65,6 +66,7 @@ export function ComparisonDossier({
   /** PRD 049: the Shortlist Briefing has its own copy-link and CSV actions, so the dossier hides its duplicates. */
   hideToolbar?: boolean;
 }) {
+  const rows = reportedRows.map(withoutZeroSubmitScores);
   const hero = rows[0] ?? null;
   // Metric cards sit one level below the dossier title.
   const CardTitle = Title === "h1" ? "h2" : "h3";
@@ -712,12 +714,14 @@ export function ComparisonDossier({
                                     : "var(--ink-3)",
                                 }}
                               >
-                                {`${Math.round(item.submitRate * 100)}% sub`}
+                                {`${formatSubmitShare(item.submitRate)} sub`}
                               </span>
                             )}
                           </>
                         ) : isTestBlind ? (
                           "Not used in admissions"
+                        ) : item.submitRate === 0 ? (
+                          "-"
                         ) : (
                           "Not reported"
                         )}

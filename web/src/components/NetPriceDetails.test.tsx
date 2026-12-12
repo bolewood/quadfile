@@ -60,38 +60,38 @@ describe("NetPriceDetails", () => {
 });
 
 describe("disclosure on each net price surface", () => {
-  const long = netPriceLong("public", "IN");
+  const long = netPriceLong("public");
 
   it.each([
     [
       "trend",
       () =>
         buildTrendBandCells({
+          schoolName: "Example College",
           schoolId: "x",
           rows: [trendRow("avg_net_price", 2022, 21_500, "scorecard")],
           control: "public",
-          state: "IN",
         }),
     ],
     [
       "fallback",
       () =>
         buildFallbackBandCells({
+          schoolName: "Example College",
           schoolId: "x",
           latestFacts: null,
           scorecard: SCORECARD,
           control: "public",
-          state: "IN",
         }),
     ],
   ])("school page metric band cell (%s builder)", (_name, build) => {
     const html = renderToStaticMarkup(<MetricBand cells={build()} ariaLabel="Key figures" />);
     expectDisclosure(between(html, 'data-testid="band-cell-net_price"'), long);
-    expect(long).toContain("Indiana residents");
+    expect(long).toContain("paying in-state tuition");
   });
 
   it("federal outcomes tile", () => {
-    const html = renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} control="public" state="IN" />);
+    const html = renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} control="public" />);
     // The income-bracket block below carries the same sentence without a disclosure.
     expectDisclosure(between(html, "cd-outcomes-band__cell"), long);
   });
@@ -99,7 +99,7 @@ describe("disclosure on each net price surface", () => {
   it("merit profile card", () => {
     const profile = { cdsMeritFieldCount: 1, avgNetPrice: 21_500 } as unknown as MeritProfileRow;
     const html = renderToStaticMarkup(
-      <MeritProfileCard profile={profile} sourceHref={null} control="public" state="IN" />,
+      <MeritProfileCard profile={profile} sourceHref={null} control="public" />,
     );
     expectDisclosure(between(html, "merit-profile-stats"), long);
   });
@@ -137,24 +137,19 @@ describe("disclosure on each net price surface", () => {
   });
 });
 
-// Each panel follows its own figure's control and state. Exact text: the public
+// Each panel follows its own figure's control. Exact text: the public
 // and unknown sentences are not interchangeable with the private one.
-describe("disclosure panel wording per control and state", () => {
-  const CASES: [NetPriceControl, string | null][] = [
-    ["public", "IN"],
-    ["public", null],
-    ["private", "IN"],
-    ["unknown", "IN"],
-  ];
+describe("disclosure panel wording per control", () => {
+  const CASES: NetPriceControl[] = ["public", "private", "unknown"];
 
-  const surfaces: [string, string, (control: NetPriceControl, state: string | null) => string][] = [
+  const surfaces: [string, string, (control: NetPriceControl) => string][] = [
     [
       "metric band",
       'data-testid="band-cell-net_price"',
-      (control, state) =>
+      (control) =>
         renderToStaticMarkup(
           <MetricBand
-            cells={buildFallbackBandCells({ schoolId: "x", latestFacts: null, scorecard: SCORECARD, control, state })}
+            cells={buildFallbackBandCells({ schoolName: "Example College", schoolId: "x", latestFacts: null, scorecard: SCORECARD, control })}
             ariaLabel="Key figures"
           />,
         ),
@@ -162,30 +157,30 @@ describe("disclosure panel wording per control and state", () => {
     [
       "outcomes tile",
       "cd-outcomes-band__cell",
-      (control, state) =>
-        renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} control={control} state={state} />),
+      (control) =>
+        renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} control={control} />),
     ],
     [
       "merit profile card",
       "merit-profile-stats",
-      (control, state) =>
+      (control) =>
         renderToStaticMarkup(
           <MeritProfileCard
             profile={{ cdsMeritFieldCount: 1, avgNetPrice: 21_500 } as unknown as MeritProfileRow}
             sourceHref={null}
             control={control}
-            state={state}
+           
           />,
         ),
     ],
   ];
 
   it.each(surfaces)("%s", (_name, start, render) => {
-    for (const [control, state] of CASES) {
-      const html = render(control, state);
+    for (const control of CASES) {
+      const html = render(control);
       const figure = between(html, start);
       const panel = figure.match(/<div class="cd-npd__panel"><p>(.*?)<\/p>/)![1];
-      expect(panel, `${control} ${state}`).toBe(escaped(netPriceLong(control, state)));
+      expect(panel, control).toBe(escaped(netPriceLong(control)));
       expect(html).toContain(escaped(netPriceShort(control)));
     }
   });

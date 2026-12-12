@@ -2,6 +2,7 @@
 
 import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
 import { NetPriceDetails } from "@/components/NetPriceDetails";
+import { formatSubmitShare, withoutZeroSubmitScores } from "@/lib/submit-share";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
@@ -153,7 +154,7 @@ function formatScoreRange(p25: number | null, p75: number | null): string | null
 
 function formatSubmitTag(rate: number | null): string {
   if (rate == null) return "sub n/a";
-  return `${Math.round(rate * 100)}% sub`;
+  return `${formatSubmitShare(rate)} sub`;
 }
 
 function csvEscape(value: unknown): string {
@@ -948,7 +949,8 @@ export function SchoolBrowser({
             </tr>
           </thead>
           <tbody>
-            {effectiveRows.map((row) => {
+            {effectiveRows.map((reported) => {
+              const row = withoutZeroSubmitScores(reported);
               const isInspected = inspectedDocId === row.document_id;
               const satRange = formatScoreRange(row.sat_composite_p25, row.sat_composite_p75);
               const actRange = formatScoreRange(row.act_composite_p25, row.act_composite_p75);
@@ -1418,7 +1420,7 @@ function SortableTh({
 }
 
 export function BrowserInspectionDrawer({
-  row,
+  row: reported,
   brandColors,
   onClose,
 }: {
@@ -1426,6 +1428,7 @@ export function BrowserInspectionDrawer({
   brandColors?: string[] | null;
   onClose: () => void;
 }) {
+  const row = withoutZeroSubmitScores(reported);
   const satRange = formatScoreRange(row.sat_composite_p25, row.sat_composite_p75);
   const actRange = formatScoreRange(row.act_composite_p25, row.act_composite_p75);
   const ebrwRange = formatScoreRange(row.sat_ebrw_p25, row.sat_ebrw_p75);
@@ -1595,7 +1598,7 @@ function DrawerStat({
 }
 
 export function BrowserResultCard({
-  row,
+  row: reported,
   brandColors,
   onInspect,
 }: {
@@ -1603,6 +1606,7 @@ export function BrowserResultCard({
   brandColors?: string[] | null;
   onInspect: () => void;
 }) {
+  const row = withoutZeroSubmitScores(reported);
   const satRange = formatScoreRange(row.sat_composite_p25, row.sat_composite_p75);
   return (
     <article className="cd-card" style={{ padding: 14, minWidth: 0, maxWidth: "100%" }}>

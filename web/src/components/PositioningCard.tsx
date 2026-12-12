@@ -2,6 +2,7 @@ import Link from "next/link";
 import { PositioningCardProfile } from "./PositioningCardProfile";
 import type { SchoolAcademicProfile } from "@/lib/positioning";
 import { externalLinkRel } from "@/lib/client-info";
+import { fallOfCdsYear, formatSubmitShare, submitShareCaption, type TestName } from "@/lib/submit-share";
 
 type PositioningCardProps = {
   school: SchoolAcademicProfile;
@@ -9,6 +10,10 @@ type PositioningCardProps = {
 };
 
 const HIDDEN_QUALITY_FLAGS = new Set(["wrong_file", "blank_template", "low_coverage"]);
+
+function formatShare(value: number | null): string {
+  return value == null ? "n/a" : formatSubmitShare(value);
+}
 
 function formatPercent(value: number | null): string {
   if (value == null) return "n/a";
@@ -19,32 +24,24 @@ function formatScore(value: number | null): string {
   return value == null ? "-" : value.toLocaleString();
 }
 
-function testNameOf(label: string): string {
-  return label.split(" ")[0] ?? "Test";
-}
-
-function submitRateCaption(label: string, submitRate: number | null): string {
-  const testName = testNameOf(label);
-  return submitRate == null
-    ? "SUBMIT RATE NOT REPORTED"
-    : `${formatPercent(submitRate)} OF ENROLLED FIRST-YEARS SUBMITTED ${testName} SCORES`;
-}
-
 function RangeStrip({
-  label,
+  test,
+  school,
   p25,
   p50,
   p75,
   submitRate,
   year,
 }: {
-  label: string;
+  test: TestName;
+  school: string;
   p25: number | null;
   p50: number | null;
   p75: number | null;
   submitRate: number | null;
   year: string;
 }) {
+  const label = `${test} composite`;
   const hasRange = p25 != null && p50 != null && p75 != null;
   const values = [
     { label: "25th", value: p25 },
@@ -81,26 +78,41 @@ function RangeStrip({
           </div>
         </>
       )}
-      <div className="positioning-range__caption">
-        {hasRange ? (
-          <>
-            § {submitRateCaption(label, submitRate)} · {year} CDS ·{" "}
-            <Link href="/methodology/positioning">METHOD →</Link>
-          </>
-        ) : submitRate != null ? (
-          // A submit rate with no composite range reads as a contradiction
-          // beside "SAT SUBMIT 79%" unless the caption says which part is missing.
-          <>
-            {`§ ${formatPercent(submitRate)} SUBMITTED ${testNameOf(label)} SCORES · COMBINED COMPOSITE NOT REPORTED IN THIS CDS YEAR`}
-          </>
-        ) : (
-          <>§ {label} NOT REPORTED IN THIS CDS YEAR</>
-        )}
-      </div>
+      {hasRange ? (
+        <>
+          {submitRate != null && (
+            <p className="positioning-range__caption positioning-range__caption--sentence">
+              {submitShareCaption({ test, school, share: submitRate, fall: fallOfCdsYear(year) })}
+            </p>
+          )}
+          <div className="positioning-range__caption">
+            § {submitRate == null ? "SUBMIT RATE NOT REPORTED · " : ""}
+            {year} CDS · <Link href="/methodology/positioning">METHOD →</Link>
+          </div>
+        </>
+      ) : (
+        <div className="positioning-range__caption">
+          {submitRate != null ? (
+            // A submit rate with no composite range reads as a contradiction
+            // beside "SAT SUBMIT 79%" unless the caption says which part is missing.
+            <>{`§ ${formatSubmitShare(submitRate)} SUBMITTED ${test} SCORES · COMBINED COMPOSITE NOT REPORTED IN THIS CDS YEAR`}</>
+          ) : (
+            <>§ {label} NOT REPORTED IN THIS CDS YEAR</>
+          )}
+        </div>
+      )}
     </div>
   );
 }
-export function PositioningCard({ school, sourceHref }: PositioningCardProps) {
+export function PositioningCard({ school: reported, sourceHref }: PositioningCardProps) {
+  // A share of 0 means no range: not shown, and not used to place a score.
+  const noSat = reported.satSubmitRate === 0;
+  const noAct = reported.actSubmitRate === 0;
+  const school: SchoolAcademicProfile = {
+    ...reported,
+    ...(noSat ? { satCompositeP25: null, satCompositeP50: null, satCompositeP75: null } : {}),
+    ...(noAct ? { actCompositeP25: null, actCompositeP50: null, actCompositeP75: null } : {}),
+  };
   if (HIDDEN_QUALITY_FLAGS.has(school.dataQualityFlag ?? "")) return null;
   const hasTestData =
     school.satCompositeP50 != null ||
@@ -117,27 +129,33 @@ export function PositioningCard({ school, sourceHref }: PositioningCardProps) {
               Where you'd land in this school's entering class.
             </h2>
             <div className="positioning-card__ranges">
-              <RangeStrip
-                label="SAT composite"
-                p25={school.satCompositeP25}
-                p50={school.satCompositeP50}
-                p75={school.satCompositeP75}
-                submitRate={school.satSubmitRate}
-                year={school.cdsYear}
-              />
-              <RangeStrip
-                label="ACT composite"
-                p25={school.actCompositeP25}
-                p50={school.actCompositeP50}
-                p75={school.actCompositeP75}
-                submitRate={school.actSubmitRate}
-                year={school.cdsYear}
-              />
+              {!noSat && (
+                <RangeStrip
+                  test="SAT"
+                  school={school.schoolName}
+                  p25={school.satCompositeP25}
+                  p50={school.satCompositeP50}
+                  p75={school.satCompositeP75}
+                  submitRate={school.satSubmitRate}
+                  year={school.cdsYear}
+                />
+              )}
+              {!noAct && (
+                <RangeStrip
+                  test="ACT"
+                  school={school.schoolName}
+                  p25={school.actCompositeP25}
+                  p50={school.actCompositeP50}
+                  p75={school.actCompositeP75}
+                  submitRate={school.actSubmitRate}
+                  year={school.cdsYear}
+                />
+              )}
             </div>
             <div className="positioning-card__stats mono">
               <span>ADMIT RATE {formatPercent(school.acceptanceRate)}</span>
-              <span>SAT SUBMIT {formatPercent(school.satSubmitRate)}</span>
-              <span>ACT SUBMIT {formatPercent(school.actSubmitRate)}</span>
+              <span>SAT SUBMIT {formatShare(school.satSubmitRate)}</span>
+              <span>ACT SUBMIT {formatShare(school.actSubmitRate)}</span>
             </div>
           </div>
 

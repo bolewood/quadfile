@@ -1,5 +1,6 @@
 import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
 import type { BrowserRow } from "./browser-search";
+import { formatSubmitShare } from "./submit-share";
 import { formatCurrency, formatPercent, isCanonicalCdsYear } from "./format";
 
 export type ComparisonMetricId =
@@ -526,8 +527,8 @@ export function buildSatComparison(rows: BrowserRow[]): SatComparisonCard | null
       item.submitRate != null && Number.isFinite(item.submitRate),
   );
   let submitClause: {
-    minPct: number;
-    maxPct: number;
+    minShare: string;
+    maxShare: string;
     minNames: string;
     maxNames: string;
   } | null = null;
@@ -549,13 +550,13 @@ export function buildSatComparison(rows: BrowserRow[]): SatComparisonCard | null
           .filter((x) => Math.round(x.submitRate * 100) === maxPct)
           .map((x) => x.shortName),
       );
-      submitClause = { minPct, maxPct, minNames, maxNames };
+      submitClause = { minShare: formatSubmitShare(minSub), maxShare: formatSubmitShare(maxSub), minNames, maxNames };
     }
   }
 
   let takeaway: string;
   if (bandsAreTight && submitClause) {
-    takeaway = `Score bands are close (${Math.round(lowP25)}–${Math.round(topP75)}), but the share submitting SATs ranges from ${submitClause.minPct}% (${submitClause.minNames}) to ${submitClause.maxPct}% (${submitClause.maxNames}).`;
+    takeaway = `Score bands are close (${Math.round(lowP25)}–${Math.round(topP75)}), but the share submitting SATs ranges from ${submitClause.minShare} (${submitClause.minNames}) to ${submitClause.maxShare} (${submitClause.maxNames}).`;
   } else if (p75Spread === 0 && p25Spread === 0) {
     takeaway = `Middle-50% SAT bands match across ${countSubject(populated.length, rows.length).toLowerCase()} (${Math.round(lowP25)}–${Math.round(topP75)}).`;
   } else if (bandsAreTight) {
@@ -563,7 +564,7 @@ export function buildSatComparison(rows: BrowserRow[]): SatComparisonCard | null
   } else {
     const scorePart = `Highest 75th percentile: ${joinNames(topSchools)} (${Math.round(topP75)}); lowest 25th percentile: ${joinNames(lowSchools)} (${Math.round(lowP25)}).`;
     takeaway = submitClause
-      ? `${scorePart} Share submitting ranges from ${submitClause.minPct}% (${submitClause.minNames}) to ${submitClause.maxPct}% (${submitClause.maxNames}).`
+      ? `${scorePart} Share submitting ranges from ${submitClause.minShare} (${submitClause.minNames}) to ${submitClause.maxShare} (${submitClause.maxNames}).`
       : scorePart;
   }
 

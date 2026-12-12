@@ -11,13 +11,24 @@
 // June 2026 file, where program-calendar schools report inside _PUB / _PRIV
 // (PRD 044 rev 2.1).
 
+import { formatCurrency } from "./format";
+
 export type NetPriceControl = "public" | "private" | "unknown";
 
 /** What a disclosure needs to word one school's figure. */
-export type NetPriceDetail = { control: NetPriceControl; state?: string | null };
+export type NetPriceDetail = { control: NetPriceControl; outOfState?: OutOfStatePrice | null };
+
+/** The published on-campus price gap for one year (lib/out-of-state-gap.ts). */
+export type OutOfStatePrice = { school: string; year: string; gap: number };
 
 export const NET_PRICE_ABOUT = "About this figure";
 export const NET_PRICE_SOURCE = "Source: College Scorecard";
+/** When the panel also states published prices. */
+export const NET_PRICE_SOURCE_WITH_PRICES = "Sources: College Scorecard; IPEDS published prices";
+
+export function netPriceOutOfStateSentence({ school, year, gap }: OutOfStatePrice): string {
+  return `Coming from another state? In ${year}, ${school}'s published cost for living on campus was ${formatCurrency(gap)} higher for out-of-state students, before financial aid.`;
+}
 
 /** IPEDS CONTROL code: 1 public; 2 and 3 private (Scorecard's PRIV columns). */
 export function netPriceControlFromIpeds(control: number | null | undefined): NetPriceControl {
@@ -50,27 +61,10 @@ export function netPricePopulation(control: NetPriceControl): string {
 
 export const NET_PRICE_IN_STATE_NOTE = "At public colleges this covers in-state students only.";
 
-const STATE_NAMES: Record<string, string> = {
-  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
-  CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida",
-  GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana",
-  IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine",
-  MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi",
-  MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire",
-  NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota",
-  OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island",
-  SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah",
-  VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin",
-  WY: "Wyoming", AS: "American Samoa", GU: "Guam", MP: "Northern Mariana Islands",
-  PR: "Puerto Rico", VI: "U.S. Virgin Islands",
-};
-
 /** For sections, notes, briefings and AI prompt text. */
-export function netPriceLong(control: NetPriceControl, state?: string | null): string {
+export function netPriceLong(control: NetPriceControl): string {
   if (control === "public") {
-    const name = state ? STATE_NAMES[state.trim().toUpperCase()] : undefined;
-    const who = name ? `${name} residents` : "in-state students";
-    return `Average for first-time, full-time ${who} who received federal aid, after grants and scholarships. Students from other states usually pay more; the college's net price calculator gives a personal estimate.`;
+    return "Average for first-time, full-time students paying in-state tuition who received federal aid, after grants and scholarships. Students from other states usually pay more; the college's net price calculator gives a personal estimate.";
   }
   const base =
     "Average for first-time, full-time students who received federal aid, after grants and scholarships. The college's net price calculator gives a personal estimate.";

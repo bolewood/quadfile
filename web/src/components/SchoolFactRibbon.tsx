@@ -8,6 +8,7 @@ import {
   usableFacts,
   type SchoolYearFacts,
 } from "@/lib/school-summary";
+import { formatSubmitShare } from "@/lib/submit-share";
 import type { SchoolAcademicProfile } from "@/lib/positioning";
 import { formatCurrency } from "@/lib/format";
 import { Sparkline } from "./Sparkline";
@@ -93,7 +94,7 @@ function formatSubmitSubCaption(
   median: number | null,
 ): string {
   const subPart =
-    submitPct != null ? `${Math.round(submitPct)}% SUB` : "SUB % N/A";
+    submitPct != null ? `${formatSubmitShare(submitPct / 100).toUpperCase()} SUB` : "SUB % N/A";
   const medPart = median != null ? `MED ${Math.round(median)}` : null;
   return [subPart, medPart].filter(Boolean).join(" · ");
 }
@@ -244,9 +245,13 @@ export function buildYearPageRibbonBands({
   const satSubPct = parsePercentField(values, "C.901");
   const actSubPct = parsePercentField(values, "C.902");
 
-  const sat25 = validScore(getRawNum(values, "C.905"), 400, 1600);
-  const sat50 = validScore(getRawNum(values, "C.906"), 400, 1600);
-  const sat75 = validScore(getRawNum(values, "C.907"), 400, 1600);
+  // A share of 0 means no range for that test, section scores included.
+  const satScore = (id: string, min: number, max: number) =>
+    satSubPct === 0 ? null : validScore(getRawNum(values, id), min, max);
+  const actScore = (id: string) => (actSubPct === 0 ? null : validScore(getRawNum(values, id), 1, 36));
+  const sat25 = satScore("C.905", 400, 1600);
+  const sat50 = satScore("C.906", 400, 1600);
+  const sat75 = satScore("C.907", 400, 1600);
   if (sat25 != null && sat75 != null && sat25 <= sat75) {
     testingCells.push({
       key: "sat-composite",
@@ -274,9 +279,9 @@ export function buildYearPageRibbonBands({
     });
   }
 
-  const satRead25 = validScore(getRawNum(values, "C.908"), 200, 800);
-  const satRead50 = validScore(getRawNum(values, "C.909"), 200, 800);
-  const satRead75 = validScore(getRawNum(values, "C.910"), 200, 800);
+  const satRead25 = satScore("C.908", 200, 800);
+  const satRead50 = satScore("C.909", 200, 800);
+  const satRead75 = satScore("C.910", 200, 800);
   if (satRead25 != null && satRead75 != null && satRead25 <= satRead75) {
     testingCells.push({
       key: "sat-ebrw",
@@ -298,9 +303,9 @@ export function buildYearPageRibbonBands({
     });
   }
 
-  const satMath25 = validScore(getRawNum(values, "C.911"), 200, 800);
-  const satMath50 = validScore(getRawNum(values, "C.912"), 200, 800);
-  const satMath75 = validScore(getRawNum(values, "C.913"), 200, 800);
+  const satMath25 = satScore("C.911", 200, 800);
+  const satMath50 = satScore("C.912", 200, 800);
+  const satMath75 = satScore("C.913", 200, 800);
   if (satMath25 != null && satMath75 != null && satMath25 <= satMath75) {
     testingCells.push({
       key: "sat-math",
@@ -322,9 +327,9 @@ export function buildYearPageRibbonBands({
     });
   }
 
-  const act25 = validScore(getRawNum(values, "C.914"), 1, 36);
-  const act50 = validScore(getRawNum(values, "C.915"), 1, 36);
-  const act75 = validScore(getRawNum(values, "C.916"), 1, 36);
+  const act25 = actScore("C.914");
+  const act50 = actScore("C.915");
+  const act75 = actScore("C.916");
   if (act25 != null && act75 != null && act25 <= act75) {
     testingCells.push({
       key: "act-composite",

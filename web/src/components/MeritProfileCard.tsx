@@ -1,4 +1,4 @@
-import { netPriceShort, type NetPriceControl, type NetPriceDetail } from "@/lib/net-price-copy";
+import { netPriceShort, type NetPriceControl, type OutOfStatePrice, type NetPriceDetail } from "@/lib/net-price-copy";
 import { NetPriceDetails } from "@/components/NetPriceDetails";
 import Link from "next/link";
 import type { MeritProfileRow } from "@/lib/types";
@@ -17,7 +17,7 @@ type MeritProfileCardProps = {
   profile: MeritProfileRow;
   sourceHref: string | null;
   control: NetPriceControl;
-  state?: string | null;
+  outOfState?: OutOfStatePrice | null;
 };
 
 function valueOrNa(value: string): string {
@@ -90,7 +90,7 @@ function StatBlock({
   );
 }
 
-export function MeritProfileCard({ profile, sourceHref, control, state }: MeritProfileCardProps) {
+export function MeritProfileCard({ profile, sourceHref, control, outOfState }: MeritProfileCardProps) {
   if (profile.cdsMeritFieldCount === 0) return null;
 
   const qualityLabel =
@@ -130,7 +130,7 @@ export function MeritProfileCard({ profile, sourceHref, control, state }: MeritP
           value: currency(profile.avgNetPrice),
           note: `Federal Scorecard. ${netPriceShort(control)}`,
           muted: true,
-          detail: { control, state },
+          detail: { control, outOfState },
         },
   ] as (MeritStat | null)[]).filter(
     (stat): stat is MeritStat => stat != null,

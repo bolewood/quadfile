@@ -31,6 +31,6 @@ describe("MatchListBuilder", () => {
 
     expect(html).toContain('href="/methodology/positioning"');
     expect(html).toContain("enrolled first-years");
-    expect(html).toMatch(/individual programs or colleges.*more selective/i);
+    expect(html).toMatch(/acceptance rates here are for the whole college\./i);
   });
 });

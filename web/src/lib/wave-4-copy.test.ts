@@ -16,7 +16,7 @@ describe("Wave 4 methodology and API copy", () => {
     expect(page).not.toMatch(/turns Common Data Set source documents into/);
 
     const card = src("components/PositioningCard.tsx");
-    expect(card).toContain("OF ENROLLED FIRST-YEARS SUBMITTED");
+    expect(card).toContain("submitShareCaption(");
     expect(card).not.toContain("OF ADMITS SUBMITTED");
     expect(card).not.toMatch(/admitted[- ]class/i);
   });

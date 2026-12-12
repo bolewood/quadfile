@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToReadableStream } from "react-dom/server";
 
-// The year page reads the coverage row only to name the state in the net price
-// panel, and prints no stored Scorecard year beside the figure.
+// The year page's net price panel words the in-state population without any
+// coverage read, and prints no stored Scorecard year beside the figure.
 
 vi.mock("@/lib/queries", () => ({
   fetchCanonicalSchoolId: vi.fn(async () => "example-college"),
@@ -52,9 +52,8 @@ vi.mock("next/navigation", () => ({
 import SchoolYearPage from "./schools/[school_id]/[year]/page";
 import { netPriceLong } from "@/lib/net-price-copy";
 
-describe("year page net price when the coverage read fails", () => {
-  it("renders, logs the school, says in-state students and prints no Scorecard year", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+describe("year page net price", () => {
+  it("says in-state tuition and prints no Scorecard year, even if the coverage row cannot be read", async () => {
     const page = await SchoolYearPage({
       params: Promise.resolve({ school_id: "example-college", year: "2024-25" }),
     });
@@ -62,14 +61,12 @@ describe("year page net price when the coverage read fails", () => {
     await stream.allReady;
     const html = (await new Response(stream).text()).replaceAll("&#x27;", "'");
 
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("example-college"), expect.any(Error));
     const panel = html.match(/<details class="cd-npd">.*?<\/details>/)![0];
     expect(panel).toContain(netPriceLong("public"));
-    expect(panel).toContain("in-state students");
+    expect(panel).toContain("paying in-state tuition");
     // The outcomes block: from its vintage note to the end of the disclosure and figure.
     const block = html.slice(html.indexOf("Federal data from"), html.indexOf("$21,500") + 200);
     expect(block).toContain("College Scorecard");
     expect(block).not.toContain("1999");
-    warn.mockRestore();
   });
 });

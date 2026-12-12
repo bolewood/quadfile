@@ -77,6 +77,9 @@ function downloadCsv(filename: string, contents: string) {
   URL.revokeObjectURL(url);
 }
 
+export const MATCH_WHOLE_COLLEGE_NOTE =
+  "Acceptance rates here are for the whole college. At some colleges, programs such as nursing or engineering admit separately and can be more competitive.";
+
 export function MatchListBuilder({
   schools,
   initialCode,
@@ -382,7 +385,7 @@ export function MatchListBuilder({
           {pinNotice}
         </p>
         <p className="match-scope-note">
-          Schools are grouped using campus-wide admit rates and test-score ranges for enrolled first-years from each school's Common Data Set. Individual programs or colleges within a university may be more selective.{" "}
+          Schools are grouped using campus-wide admit rates and test-score ranges for enrolled first-years from each school's Common Data Set. {MATCH_WHOLE_COLLEGE_NOTE}{" "}
           {ESTIMATED_PERCENTILE_NOTE}{" "}
           <Link href="/methodology/positioning">How academic fit works</Link>
         </p>

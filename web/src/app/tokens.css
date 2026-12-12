@@ -1246,6 +1246,11 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   text-transform: uppercase;
   color: var(--ochre-ink);
 }
+/* The approved sentence keeps its own casing. */
+.positioning-range__caption--sentence {
+  letter-spacing: 0;
+  text-transform: none;
+}
 .positioning-card__stats {
   display: flex;
   flex-wrap: wrap;
@@ -5534,6 +5539,9 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   margin: 0 0 4px;
   font: inherit;
   color: inherit;
+}
+.cd-npd__panel .mono {
+  font-family: var(--mono);
 }
 /* Open: the panel starts below the focus ring, not under it. */
 .cd-npd[open] > summary {
