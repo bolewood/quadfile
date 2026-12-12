@@ -153,7 +153,8 @@ export interface RoundReason {
   ref: string;
   text: string;
   evidence_class: "program" | "directory" | "scorecard";
-  data_year: string;
+  /** Null on net price reasons: the stored Scorecard year is wrong for net price. */
+  data_year: string | null;
   limitation: string;
   // preference key this reason can tune via reactions; null for academic
   // interest matches (nothing to tune).

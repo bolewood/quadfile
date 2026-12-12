@@ -8,6 +8,7 @@
 // directives appear only for the checklist items they ticked, and they tell
 // the assistant to do that research now rather than hand back a link.
 
+import { netPriceLong, netPriceShort } from "@/lib/net-price-copy";
 import { medicalShareLabel } from "./discovery-csv";
 import type { DiscoverySchool, GapStatus, NetPriceBracket, Subgroup } from "./discovery-types";
 import { SUBGROUPS } from "./discovery-types";
@@ -160,7 +161,7 @@ function familyNoteBlock(note: string): string {
 interface TaskContext {
   /** The net price column charts use. */
   priceCol: string;
-  /** True when the family picked one income range (not the all-aided average). */
+  /** True when the family picked one income range (not the overall average). */
   bracketChosen: boolean;
   groups: readonly Subgroup[];
   checklist: readonly ChecklistItem[];
@@ -179,7 +180,7 @@ function joinList(items: readonly string[]): string {
 function priceChart(c: TaskContext): string {
   return c.bracketChosen
     ? `\`${c.priceCol}\` (the family's selected income range)`
-    : `\`${c.priceCol}\` (the average for all aided families)`;
+    : `\`${c.priceCol}\` (the average across incomes: ${netPriceShort("unknown")})`;
 }
 
 const BRACKET_TABLE =
@@ -371,7 +372,7 @@ export function buildPromptPacket(schools: readonly DiscoverySchool[], options: 
       : []),
     "- **Undergrads:** fall 2024 undergraduate headcount from federal records (IPEDS). Use this figure for enrollment; do not replace it with a number from another source.",
     "- **Locale:** the federal setting of the main campus: `city`, `suburb`, `town` or `rural`.",
-    "- **Net price:** average yearly cost after grants for students receiving federal aid, by family income (College Scorecard). A negative figure such as `-$1,336` means average grants exceeded the listed cost for that income group; reproduce it as printed. At public colleges, federal net price figures cover in-state students only; out-of-state families usually pay more.",
+    `- **Net price:** average yearly cost by family income (College Scorecard). At public colleges: ${netPriceLong("public")} At private colleges: ${netPriceLong("private")} A negative figure such as \`-$1,336\` means average grants exceeded the listed cost for that income group; reproduce it as printed.`,
     "- **Grants from the college:** `grants_pct` is the share of first-year students who received a grant from the college itself, and `grants_avg` is their average grant.",
     "- **Median debt and 10-year earnings:** College Scorecard medians for students who received federal aid.",
     "- **Housing:** `housing_beds_pct` is campus beds as a share of undergraduates, from federal records (capped at 100%). At campuses with many graduate students, the beds may include graduate housing.",

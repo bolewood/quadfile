@@ -25,10 +25,20 @@ import {
 import type {
   DiscoverySessionV1,
   EvidenceBundle,
+  RoundReason,
   RoundSchool,
   SchoolReaction,
 } from "@/lib/discovery/types";
 import { ProfileStrip } from "./ProfileStrip";
+
+/** The "source & limits" line. The year shows only when the reason carries one. */
+export function ReasonSource({ reason }: { reason: RoundReason }) {
+  return (
+    <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-3)" }}>
+      {reason.evidence_class} data{reason.data_year ? `, ${reason.data_year}` : ""}. {reason.limitation}
+    </p>
+  );
+}
 
 const CONTROL_LABELS: Record<number, string> = {
   1: "public",
@@ -431,9 +441,7 @@ function RoundCard({
               >
                 source & limits
               </summary>
-              <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-3)" }}>
-                {r.evidence_class} data, {r.data_year}. {r.limitation}
-              </p>
+              <ReasonSource reason={r} />
             </details>
           </li>
           );

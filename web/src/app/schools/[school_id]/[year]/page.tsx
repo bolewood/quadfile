@@ -1,3 +1,5 @@
+import { schoolControl } from "@/lib/metric-band";
+import type { NetPriceControl } from "@/lib/net-price-copy";
 import { OfRecordIrCallout } from "@/components/OfRecordIrCallout";
 import { DATA_ATTRIBUTION, DATA_LICENSE_URL } from "@/lib/data-license";
 import { CommunityLink } from "@/components/CommunityInvitation";
@@ -15,6 +17,7 @@ import {
   fetchFsaNonpaymentBySchoolId,
   fetchSchoolYearFacts,
   fetchSchoolFederalFacts,
+  fetchInstitutionCoverage,
 } from "@/lib/queries";
 import {
   factsForYear,
@@ -146,6 +149,7 @@ export default async function SchoolYearPage({ params }: {
     acceptancePageServed,
     earlyDecisionPageServed,
     gpaPageServed,
+    coverage,
   ] = await Promise.all([
     fetchScorecardByIpedsId(ipedsId),
     fetchSchoolBrandColors(school_id),
@@ -156,6 +160,12 @@ export default async function SchoolYearPage({ params }: {
     fetchAcceptancePageServed(school_id),
     fetchEarlyDecisionPageServed(school_id),
     fetchGpaPageServed(school_id),
+    // Only for the state named in the net price panel, so a failed read must
+    // not fail the page.
+    fetchInstitutionCoverage(school_id).catch((error: unknown) => {
+      console.warn(`year page ${school_id}: coverage read failed, state omitted`, error);
+      return null;
+    }),
   ]);
   const trendLinks = yearTrendLinks({
     acceptanceRate: acceptancePageServed ? acceptanceRatePath(school_id) : null,
@@ -335,6 +345,8 @@ export default async function SchoolYearPage({ params }: {
           nonpayment={nonpayment}
           showSpreadsheetLinks={i === 0}
           gate={gate}
+          netPriceControl={schoolControl(school.federalFacts)}
+          state={coverage?.state}
           priorFacts={!doc.sub_institutional ? priorFacts : null}
           gatedC1={
             administrativeUnit
@@ -364,6 +376,8 @@ async function DocumentVariant({
   gatedC1,
   gate,
   priorFacts,
+  netPriceControl,
+  state,
 }: {
   doc: Awaited<ReturnType<typeof fetchDocumentsBySchoolAndYear>>[number];
   schoolId: string;
@@ -375,6 +389,8 @@ async function DocumentVariant({
   /** Gate for documents with no projected row (older years). */
   gate: { pilot: boolean; ipeds: IpedsAdmissions };
   priorFacts?: SchoolYearFacts | null;
+  netPriceControl: NetPriceControl;
+  state?: string | null;
 }) {
   const sourceDownloadUrl = storageUrl(doc.source_storage_path);
   const isExtracted = doc.extraction_status === "extracted";
@@ -484,10 +500,10 @@ async function DocumentVariant({
             Federal outcomes
           </h2>
           {scorecard && (
-          <div style={{ marginTop: 4 }}><ScorecardVintageNote scorecard={scorecard} /></div>
+          <div style={{ marginTop: 4 }}><ScorecardVintageNote /></div>
           )}
           <div style={{ marginTop: 12 }}>
-            <OutcomesBand scorecard={scorecard} nonpayment={nonpayment} />
+            <OutcomesBand scorecard={scorecard} nonpayment={nonpayment} control={netPriceControl} state={state} />
           </div>
           {nonpayment?.nonpayment_rate != null && (
             <p

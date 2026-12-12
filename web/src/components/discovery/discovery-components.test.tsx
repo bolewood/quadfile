@@ -562,3 +562,44 @@ describe("Discovery privacy contract (source scan)", () => {
     expect(all).not.toMatch(/HeaderSchoolSearch|SchoolSearch"/);
   });
 });
+
+describe("result card net price disclosure", () => {
+  const weights: DiscoveryWeights = { ...DEFAULT_WEIGHTS, netPrice: "high", netPriceBracket: "avg" };
+  const render = (control: 1 | 2) => {
+    const school = makeSchool(7, { control, state: "IN" });
+    const [ranked] = rankSchools([school], DEFAULT_FILTERS, weights, "balanced");
+    return renderToStaticMarkup(
+      <ResultCard
+        ranked={ranked}
+        weights={weights}
+        filters={DEFAULT_FILTERS}
+        concepts={CONCEPTS}
+        ordered
+        referenceCount={1608}
+        pinned={false}
+        pinDisabled={false}
+        onTogglePin={() => {}}
+        onOpenSchool={() => {}}
+      />,
+    );
+  };
+  const panel = (html: string) => {
+    const m = html.match(/<details class="cd-npd">[\s\S]*?<\/details>/);
+    expect(m).not.toBeNull();
+    return m![0];
+  };
+
+  it("opens the full definition beside the net price reason, naming the state at a public college", () => {
+    const p = panel(render(1));
+    expect(p).toContain("Average net price");
+    expect(p).toContain("Indiana residents");
+    expect(p).not.toMatch(/20\d\d/);
+  });
+
+  it("uses the private wording at a private college", () => {
+    const p = panel(render(2));
+    expect(p).not.toContain("Indiana");
+    expect(p).not.toContain("in-state");
+    expect(p).toContain("first-time, full-time students");
+  });
+});

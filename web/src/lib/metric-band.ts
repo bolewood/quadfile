@@ -4,6 +4,7 @@
 // populated, the hub's existing inputs) into at most eight plain cells.
 // MetricBand.tsx only renders what this returns.
 
+import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
 import type { ScorecardSummary, SchoolFactUnifiedRow } from "./types";
 import type { SchoolAcademicProfile } from "./positioning";
 import { acceptanceRateOf, type SchoolYearFacts } from "./school-summary";
@@ -60,6 +61,8 @@ export type MetricBandCell = {
   sourceLabel: string;
   sourceHref: string | null;
   caption: string | null;
+  /** Net price only: the cell's label opens the full population definition. */
+  detail?: NetPriceDetail;
   deltaText: string | null;
   /** Shown when the line breaks on a change of source. */
   note: string | null;
@@ -359,7 +362,6 @@ function stickerCell(control: SchoolControl, inState: StickerPrice | null, outOf
 }
 
 const NEED_GRANT_LABEL = "Average need-based grant for students receiving need-based aid";
-const NET_PRICE_CAPTION = "After grants, for students with federal aid";
 const EARNINGS_CAPTION = "Students who received federal aid";
 
 function sourceHref(schoolId: string, source: TrendSource, academicYear: string, section: string): string {
@@ -538,6 +540,7 @@ export function buildTrendBandCells({
   schoolId,
   rows,
   control,
+  state,
   administrativeUnit = false,
   federalFacts,
   scorecard,
@@ -545,6 +548,8 @@ export function buildTrendBandCells({
   schoolId: string;
   rows: readonly SchoolTrendYearRow[];
   control: SchoolControl;
+  /** Two-letter code, for the net price panel. */
+  state?: string | null;
   /** Belt and braces: the builder already suppresses CDS rows for administrative units. */
   administrativeUnit?: boolean;
   /** For the enrollment and graduation-rate cells, which school_trend_years does not carry. */
@@ -655,9 +660,11 @@ export function buildTrendBandCells({
       cell("net_price", {
         label: "Average net price",
         value: formatCurrency(net.value),
-        sourceLabel: net.sourceYearLabel,
+        // No year beside net price: the stored Scorecard year is wrong for it.
+        sourceLabel: "Scorecard",
         sourceHref: "#outcomes",
-        caption: NET_PRICE_CAPTION,
+        caption: netPriceShort(control),
+        detail: { control, state },
       }),
     );
   }
@@ -714,6 +721,7 @@ export function buildFallbackBandCells({
   scorecard,
   federalFacts,
   control,
+  state,
   administrativeUnit = false,
 }: {
   schoolId: string;
@@ -722,6 +730,8 @@ export function buildFallbackBandCells({
   scorecard?: ScorecardSummary | null;
   federalFacts?: readonly SchoolFactUnifiedRow[];
   control: SchoolControl;
+  /** Two-letter code, for the net price panel. */
+  state?: string | null;
   /** Leaves out the campus-level enrollment and graduation-rate cells. */
   administrativeUnit?: boolean;
 }): MetricBandCell[] {
@@ -854,9 +864,10 @@ export function buildFallbackBandCells({
       cell("net_price", {
         label: "Average net price",
         value: formatCurrency(scorecard.avg_net_price),
-        sourceLabel: `Scorecard ${scorecard.scorecard_data_year}`,
+        sourceLabel: "Scorecard",
         sourceHref: "#outcomes",
-        caption: NET_PRICE_CAPTION,
+        caption: netPriceShort(control),
+        detail: { control, state },
       }),
     );
   }

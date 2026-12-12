@@ -1,5 +1,7 @@
 "use client";
 
+import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
+import { NetPriceDetails } from "@/components/NetPriceDetails";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
@@ -826,6 +828,12 @@ export function SchoolBrowser({
         ))}
       </div>
 
+      {showNetPrice && (
+        <p className="browser-table-note" style={{ margin: "0 0 6px", fontSize: 12, color: "var(--ink-3)" }}>
+          Net price: {netPriceShort("unknown")}
+        </p>
+      )}
+
       <div
         className="browser-table-wrap"
         tabIndex={0}
@@ -1338,6 +1346,7 @@ export function SchoolBrowser({
             grid-template-columns: 1fr !important;
           }
           .browser-table-wrap,
+          .browser-table-note,
           .browser-density-toggle {
             display: none !important;
           }
@@ -1408,7 +1417,7 @@ function SortableTh({
   );
 }
 
-function BrowserInspectionDrawer({
+export function BrowserInspectionDrawer({
   row,
   brandColors,
   onClose,
@@ -1506,12 +1515,15 @@ function BrowserInspectionDrawer({
 
       <div className="cd-browser-drawer__section rule-d">
         <div className="meta" style={{ marginBottom: 8 }}>
-          {row.scorecard_data_year
-            ? `§ Federal context · Scorecard ${row.scorecard_data_year}`
-            : "§ Federal context (Scorecard / IPEDS)"}
+          § Federal context (Scorecard / IPEDS)
         </div>
         <div className="cd-browser-drawer__grid">
-          <DrawerStat label="Avg net price" value={formatCurrency(row.avg_net_price) || "—"} />
+          <DrawerStat
+            label="Avg net price"
+            value={formatCurrency(row.avg_net_price) || "—"}
+            sub={netPriceShort("unknown")}
+            detail={row.avg_net_price == null ? undefined : { control: "unknown" }}
+          />
           <DrawerStat label="Pell share" value={formatPercent(row.pell_rate, 0) || "—"} />
           <DrawerStat
             label="Undergrad enroll"
@@ -1554,14 +1566,22 @@ function DrawerStat({
   label,
   value,
   sub,
+  detail,
 }: {
   label: string;
   value: string;
   sub?: string;
+  detail?: NetPriceDetail;
 }) {
   return (
     <div>
-      <div className="meta" style={{ fontSize: 10, marginBottom: 2 }}>{label}</div>
+      {detail ? (
+        <NetPriceDetails {...detail}>
+          <span className="meta" style={{ fontSize: 10 }}>{label}</span>
+        </NetPriceDetails>
+      ) : (
+        <div className="meta" style={{ fontSize: 10, marginBottom: 2 }}>{label}</div>
+      )}
       <div className="nums" style={{ fontFamily: "var(--mono)", fontSize: 15, fontWeight: 500 }}>
         {value}
       </div>
@@ -1574,7 +1594,7 @@ function DrawerStat({
   );
 }
 
-function BrowserResultCard({
+export function BrowserResultCard({
   row,
   brandColors,
   onInspect,
@@ -1630,10 +1650,16 @@ function BrowserResultCard({
           value={satRange || (row.test_policy === "test_blind" ? "Not used" : "-")}
         />
         <CardMetric
-          label={row.scorecard_data_year ? `Net price (${row.scorecard_data_year})` : "Net price"}
+          label="Net price"
           value={formatCurrency(row.avg_net_price) || "-"}
+          detail={row.avg_net_price == null ? undefined : { control: "unknown" }}
         />
       </div>
+      {row.avg_net_price != null && (
+        <p style={{ margin: "6px 0 0", fontSize: 11.5, lineHeight: 1.4, color: "var(--ink-3)" }}>
+          Net price: {netPriceShort("unknown")}
+        </p>
+      )}
       <div className="rule" style={{ marginTop: 12, paddingTop: 10, display: "flex", gap: 8, alignItems: "center" }}>
         <a
           href={row.archive_url}
@@ -1665,10 +1691,16 @@ function BrowserResultCard({
   );
 }
 
-function CardMetric({ label, value }: { label: string; value: string }) {
+function CardMetric({ label, value, detail }: { label: string; value: string; detail?: NetPriceDetail }) {
   return (
-    <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 7 }}>
-      <div className="meta" style={{ marginBottom: 4 }}>{label}</div>
+    <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 7, minWidth: 0 }}>
+      {detail ? (
+        <NetPriceDetails {...detail}>
+          <span className="meta">{label}</span>
+        </NetPriceDetails>
+      ) : (
+        <div className="meta" style={{ marginBottom: 4 }}>{label}</div>
+      )}
       <div className="nums" style={{ fontFamily: "var(--serif)", fontSize: 20, lineHeight: 1 }}>{value}</div>
     </div>
   );

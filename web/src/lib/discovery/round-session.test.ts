@@ -1,3 +1,5 @@
+import { POLICY } from "./content";
+import { netPriceControlFromIpeds, netPricePopulation } from "@/lib/net-price-copy";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -38,7 +40,9 @@ describe("composeNextRound", () => {
       for (const r of s.reasons) {
         expect(r.text).toBeTruthy();
         expect(r.limitation).toBeTruthy();
-        expect(r.data_year).toBeTruthy();
+        // Net price reasons carry no year; every other reason carries one.
+          if (r.kind === "affordability_slot" || r.kind === "cost.need_aid_strength") expect(r.data_year).toBeNull();
+          else expect(r.data_year).toBeTruthy();
         expect(r.text).not.toMatch(/\{[a-z_]+\}/); // no unresolved placeholders
       }
     }
@@ -242,6 +246,30 @@ describe("composeNextRound", () => {
       ),
     ).toBe(true);
     expect(afford!.reasons.length).toBeLessThanOrEqual(3);
+    // Says who the net price covers, and prints no year beside it.
+    const reason = afford!.reasons.find((r) => r.kind === "affordability_slot")!;
+    expect(reason.text).toContain(netPricePopulation(netPriceControlFromIpeds(afford!.school.control)));
+    expect(reason.text).not.toMatch(/\b(19|20)\d{2}\b/);
+    expect(reason.data_year).toBeNull();
+  });
+
+  it("never lets a reworded affordability template bring the year back", () => {
+    const tpl = POLICY.reason_templates["tpl.affordability_slot.v1"];
+    if (typeof tpl === "string") throw new Error("unexpected template shape");
+    const original = tpl.text;
+    const affordability = () =>
+      composeNextRound(session(), bundle)
+        .schools.flatMap((x) => x.reasons)
+        .filter((r) => r.kind === "affordability_slot");
+    try {
+      tpl.text = "Average net price {value} for {population} ({data_year}).";
+      expect(affordability().length).toBeGreaterThan(0);
+      for (const r of affordability()) expect(r.text).not.toMatch(/\b(19|20)\d{2}\b/);
+      tpl.text = "Average net price {value} for {population} during {data_year}.";
+      expect(affordability()).toEqual([]);
+    } finally {
+      tpl.text = original;
+    }
   });
 });
 

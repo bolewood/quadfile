@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { NetPriceDetails } from "@/components/NetPriceDetails";
+import { netPriceControlFromIpeds } from "@/lib/net-price-copy";
 import { cardSummary } from "@/lib/discovery-ranker";
 import {
   BADGE_LABEL,
@@ -114,7 +116,15 @@ export function ResultCard({
           <dl className="dsc-why__list">
             {reasons.map((r) => (
               <div key={r.key} className="dsc-why__row">
-                <dt>{r.label}</dt>
+                <dt>
+                  {r.key.startsWith("net_price_") ? (
+                    <NetPriceDetails control={netPriceControlFromIpeds(s.control)} state={s.state}>
+                      {r.label}
+                    </NetPriceDetails>
+                  ) : (
+                    r.label
+                  )}
+                </dt>
                 <dd>
                   <span className="nums">{r.value}</span>{" "}
                   {r.notes.map((n) => (

@@ -2,6 +2,7 @@
 // template, a live evidence value with its data year, and limitation copy —
 // and anything short of that is omitted, never approximated.
 
+import { netPricePopulation } from "@/lib/net-price-copy";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -90,6 +91,47 @@ describe("preference reason formatting", () => {
     const [withoutYear] = prefReasons("cost.low_debt", stripped);
     expect(withoutYear.data_year).toBe("recent");
     expect(withoutYear.text).toContain("recent");
+  });
+});
+
+describe("net price reasons", () => {
+  const YEAR = /\b(19|20)\d{2}\b/;
+  const needAid = (control: number) => {
+    const school = bundle.schools.find((x) => x.control === control && matcher("cost.need_aid_strength", x) === 1);
+    if (!school) throw new Error(`no control ${control} school matches`);
+    return school;
+  };
+
+  it.each([
+    [1, "public"],
+    [2, "private"],
+  ] as const)("names the population and no year (IPEDS control %i)", (code, control) => {
+    const [r] = prefReasons("cost.need_aid_strength", needAid(code));
+    expect(r.text).toMatch(/net price at family incomes under \$30k of \$-?[\d,]+, for /);
+    expect(r.text).toContain(`, for ${netPricePopulation(control)} `);
+    expect(r.text).not.toMatch(YEAR);
+    expect(r.data_year).toBeNull();
+  });
+
+  it("keeps the year on a reason that is not net price", () => {
+    const [r] = prefReasons("cost.low_debt", findMatching("cost.low_debt"));
+    expect(r.data_year).toBeTruthy();
+    expect(r.text).toContain(` in ${r.data_year}`);
+  });
+
+  it("never lets a reworded template bring the year back", () => {
+    const tpl = POLICY.reason_templates["tpl.numeric_low_good.v1"];
+    if (typeof tpl === "string") throw new Error("unexpected template shape");
+    const original = tpl.text;
+    const school = needAid(1);
+    try {
+      tpl.text = "Reported {metric_label} of {value} ({data_year}).";
+      expect(prefReasons("cost.need_aid_strength", school)[0].text).not.toMatch(YEAR);
+      tpl.text = "Reported {metric_label} of {value} during {data_year}.";
+      expect(prefReasons("cost.need_aid_strength", school)).toEqual([]);
+    } finally {
+      tpl.text = original;
+    }
   });
 });
 

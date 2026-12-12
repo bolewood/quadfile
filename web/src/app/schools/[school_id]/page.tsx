@@ -352,6 +352,7 @@ export default async function SchoolDetailPage({ params }: {
           schoolId: school_id,
           rows: shownTrendRows,
           control,
+          state: coverage?.state,
           administrativeUnit,
           federalFacts,
           scorecard,
@@ -369,6 +370,7 @@ export default async function SchoolDetailPage({ params }: {
           scorecard,
           federalFacts,
           control,
+          state: coverage?.state,
           administrativeUnit,
         });
   const bandYear =
@@ -653,6 +655,8 @@ export default async function SchoolDetailPage({ params }: {
       {meritProfile && (
         <MeritProfileCard
           profile={meritProfile}
+          control={control}
+          state={coverage?.state}
           sourceHref={meritProfileSourceHref}
         />
       )}
@@ -673,6 +677,8 @@ export default async function SchoolDetailPage({ params }: {
           scorecard={scorecard}
           nonpayment={nonpayment}
           omitBandKeys={bandCells.map((cell) => cell.key)}
+          control={control}
+          state={coverage?.state}
         />
       ) : ipedsId ? (
         <p
@@ -695,7 +701,7 @@ export default async function SchoolDetailPage({ params }: {
       </p>
       {scorecard && (
         <div style={{ marginTop: 24 }}>
-          <ScorecardVintageNote scorecard={scorecard} />
+          <ScorecardVintageNote />
         </div>
       )}
     </div>
@@ -896,7 +902,12 @@ async function DirectoryOnlySchoolPage({
 
       {scorecard || nonpayment ? (
         <div style={{ marginTop: 56 }}>
-          <OutcomesSection scorecard={scorecard} nonpayment={nonpayment} />
+          <OutcomesSection
+            scorecard={scorecard}
+            nonpayment={nonpayment}
+            control={schoolControl(federalFacts)}
+            state={coverage.state}
+          />
         </div>
       ) : (
         <p
@@ -914,7 +925,7 @@ async function DirectoryOnlySchoolPage({
 
       {scorecard && (
         <div style={{ marginTop: 24 }}>
-          <ScorecardVintageNote scorecard={scorecard} />
+          <ScorecardVintageNote />
         </div>
       )}
 

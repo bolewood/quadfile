@@ -1,3 +1,4 @@
+import { netPriceLong } from "@/lib/net-price-copy";
 import { REPO_URL } from "@/lib/repo";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -597,7 +598,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="school_browser_rows"
-          description={`${scale.browserRowsPlus} primary 2024-25+ rows across ${scale.browserSchoolsPlus} schools, refreshed ${formatShortDate(stats.browser_updated_at)}. The curated serving layer behind Compare, CSV export, and the academic-profile and admission-rounds cards.`}
+          description={`${scale.browserRowsPlus} primary 2024-25+ rows across ${scale.browserSchoolsPlus} schools, refreshed ${formatShortDate(stats.browser_updated_at)}. The curated serving layer behind Compare, CSV export, and the academic-profile and admission-rounds cards. Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "school_id",
             "school_name",
@@ -955,7 +956,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="school_merit_profile"
-          description="Latest primary 2024-25+ CDS Section H merit and need-aid facts per school, joined to selected College Scorecard affordability and outcome fields. Used by the school-page merit profile. institutional_aid_academics is deprecated (it ORs the non-need and need-based academics criteria); use merit_criteria_academics (H.1401) and need_criteria_academics (H.1411)."
+          description={`Latest primary 2024-25+ CDS Section H merit and need-aid facts per school, joined to selected College Scorecard affordability and outcome fields. Used by the school-page merit profile. institutional_aid_academics is deprecated (it ORs the non-need and need-based academics criteria); use merit_criteria_academics (H.1401) and need_criteria_academics (H.1411). Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "school_id",
             "school_name",
@@ -1394,7 +1395,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="cds_scorecard"
-          description={`CDS manifest left-joined with the federal College Scorecard. One row per archived CDS document with post-graduation earnings, debt, net price by income bracket, completion rate, and retention attached. Currently joined to Scorecard ${scorecardVintage}.`}
+          description={`CDS manifest left-joined with the federal College Scorecard. One row per archived CDS document with post-graduation earnings, debt, net price by income bracket, completion rate, and retention attached. Currently joined to Scorecard ${scorecardVintage}. Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "school_name",
             "ipeds_id",
@@ -1446,7 +1447,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="scorecard_summary"
-          description={`Curated federal College Scorecard subset, one row per IPEDS UNITID (${scale.federalPlus} institutions, not just CDS-archived ones). Refreshed ${formatShortDate(stats.scorecard_refreshed_at)} after the ${scorecardVintage} Scorecard load. Its endowment_end column is a latest-vintage snapshot; use ipeds_facts endowment_value_begin/end for source-variable-labeled fiscal-year history. For per-program earnings, race-stratified completion, or other fields beyond the curated subset, query Scorecard directly.`}
+          description={`Curated federal College Scorecard subset, one row per IPEDS UNITID (${scale.federalPlus} institutions, not just CDS-archived ones). Refreshed ${formatShortDate(stats.scorecard_refreshed_at)} after the ${scorecardVintage} Scorecard load. Its endowment_end column is a latest-vintage snapshot; use ipeds_facts endowment_value_begin/end for source-variable-labeled fiscal-year history. For per-program earnings, race-stratified completion, or other fields beyond the curated subset, query Scorecard directly. Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "ipeds_id",
             "school_name",

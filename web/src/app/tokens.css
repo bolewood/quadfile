@@ -5462,3 +5462,62 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   .ei-hero p { font-size: 16px; }
   .ei-search { max-width: none; }
 }
+
+/* Net price disclosure (<NetPriceDetails />): the label and ⓘ are the control,
+   the panel flows below. Type is reset so it never takes the label's caps. */
+.cd-npd {
+  min-width: 0;
+  max-width: 100%;
+}
+.cd-npd[open] {
+  flex-basis: 100%;
+}
+.cd-npd > summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  /* Keeps the 24px hit area without pushing the value below its neighbours. */
+  margin-block: -4px;
+  cursor: pointer;
+  list-style: none;
+}
+.cd-npd > summary::-webkit-details-marker {
+  display: none;
+}
+.cd-npd > summary:focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+}
+.cd-npd > summary > .cd-npd__icon {
+  flex-shrink: 0;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--forest);
+}
+.cd-npd__panel {
+  margin: 4px 0 6px;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: left;
+  white-space: normal;
+  color: var(--ink-2);
+}
+.cd-npd__panel p {
+  margin: 0 0 4px;
+  font: inherit;
+  color: inherit;
+}
+/* Open: the panel starts below the focus ring, not under it. */
+.cd-npd[open] > summary {
+  margin-bottom: 4px;
+}
+/* In the metric band the source link sits right under the summary; keep the
+   24px target spacing between them. */
+.cd-band .cd-npd > summary {
+  margin-bottom: 3px;
+}

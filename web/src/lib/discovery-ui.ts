@@ -3,6 +3,7 @@
 // strip, the drawer, the briefing table and the analytics payloads can be unit
 // tested without a browser. Nothing in this file touches the network.
 
+import { netPriceControlFromIpeds, netPriceShort } from "@/lib/net-price-copy";
 import { confidenceTier } from "./discovery-csv";
 import { GROUP_LABEL } from "./discovery-prompt";
 import { DEFAULT_FILTERS, DEFAULT_WEIGHTS, effectiveAdmitRate, windowNote } from "./discovery-ranker";
@@ -517,7 +518,10 @@ export function whySurfaced(
       key: `net_price_${b}`,
       label: b === "avg" ? "Average net price" : `Net price, family income ${BRACKET_LABEL[b]}`,
       value: v ? `${v} a year` : "—",
-      notes: (s.cost.net_price[b] ?? 0) < 0 ? ["Below zero: grants exceed the listed cost of attendance"] : [],
+      notes: [
+        netPriceShort(netPriceControlFromIpeds(s.control)),
+        ...((s.cost.net_price[b] ?? 0) < 0 ? ["Below zero: grants exceed the listed cost of attendance"] : []),
+      ],
     });
   }
   if (weights.instGrant !== "off") {

@@ -10,6 +10,7 @@ import pytest
 from tools.ipeds.build_pricing_power_starter_xlsx import (
     PANEL_A_HEADERS,
     PANEL_B_HEADERS,
+    _readme_rows,
     load_pricing_power_dataset,
     verify_workbook,
     write_workbook,
@@ -138,3 +139,22 @@ def test_headers_stay_in_sync_with_page_contract() -> None:
     assert PANEL_B_HEADERS[: len(PANEL_A_HEADERS)] == PANEL_A_HEADERS
     assert "burden" in PANEL_B_HEADERS
     assert "instruction_net_price_ratio" in PANEL_B_HEADERS
+
+
+def test_readme_words_net_price_like_the_web_module() -> None:
+    rows = _readme_rows(_meta(2, 1), 2, 1, 0)
+    text = dict(rows)
+    module = (
+        Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "net-price-copy.ts"
+    ).read_text(encoding="utf-8")
+    population = text["Net price population"].removesuffix(
+        " Full-pay students are not in the average."
+    )
+    # Each sentence of netPriceLong("unknown") is pinned to the TypeScript source.
+    for sentence in population.split(". "):
+        assert sentence.rstrip(".") in module
+    assert population.startswith("Average for first-time, full-time students")
+    assert population.endswith("At public colleges this covers in-state students only.")
+    # No year dates net price; the other measures keep their file year.
+    assert "2022-23 net price" not in text["Fig. 2 outcomes"]
+    assert "from the 2022-23 file" in text["Fig. 2 outcomes"]

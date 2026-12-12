@@ -1,3 +1,4 @@
+import { type NetPriceControl } from "@/lib/net-price-copy";
 import type { ScorecardSummary, FsaNonpaymentCurrent } from "@/lib/types";
 import { formatPercent } from "@/lib/format";
 import type { BandCellKey } from "@/lib/metric-band";
@@ -36,10 +37,14 @@ export function OutcomesSection({
   scorecard,
   nonpayment,
   omitBandKeys,
+  control,
+  state,
 }: {
   scorecard?: ScorecardSummary | null;
   nonpayment?: FsaNonpaymentCurrent | null;
   omitBandKeys?: readonly BandCellKey[];
+  control: NetPriceControl;
+  state?: string | null;
 }) {
   const completion: Stat[] = [];
   if (scorecard?.graduation_rate_4yr != null)
@@ -79,7 +84,7 @@ export function OutcomesSection({
     scorecard?.earnings_10yr_p75 != null;
 
   const sourceLine = scorecard
-    ? `SRC · U.S. DEPT. OF ED., COLLEGE SCORECARD ${scorecard.scorecard_data_year}.`
+    ? "SRC · U.S. DEPT. OF ED., COLLEGE SCORECARD."
     : nonpayment
       ? `SRC · U.S. DEPT. OF ED., FEDERAL STUDENT AID${nonpayment.as_of_label ? ` ${nonpayment.as_of_label.toUpperCase()}` : ""}.`
       : null;
@@ -88,7 +93,7 @@ export function OutcomesSection({
 
   // With omitBandKeys the band above can carry every populated Scorecard
   // field; then nothing is left here and the heading would stand alone.
-  const hasBandCards = outcomesBandCards({ scorecard, nonpayment, omitBandKeys }).length > 0;
+  const hasBandCards = outcomesBandCards({ scorecard, nonpayment, omitBandKeys, control }).length > 0;
   const hasNetPrice = scorecard != null && hasNetPriceByIncome(scorecard);
   if (!hasBandCards && !hasEarnings && !hasNetPrice && completion.length === 0) return null;
   const hasRetention = completion.some((s) => s.label === "Retention");
@@ -143,6 +148,8 @@ export function OutcomesSection({
           scorecard={scorecard}
           nonpayment={nonpayment}
           omitBandKeys={omitBandKeys}
+          control={control}
+          state={state}
         />
         {nonpayment?.nonpayment_rate != null && (
           <p
@@ -172,8 +179,7 @@ export function OutcomesSection({
             className="serif"
             style={{ fontSize: 22, margin: 0, letterSpacing: "-0.01em" }}
           >
-            Ten years after enrollment, in {scorecard.scorecard_data_year}{" "}
-            dollars
+            Ten years after enrollment
           </h3>
           <EarningsDistribution scorecard={scorecard} />
         </section>
@@ -181,7 +187,7 @@ export function OutcomesSection({
 
       {scorecard && hasNetPrice && (
       <section style={{ marginTop: 48 }}>
-        <NetPriceByIncome scorecard={scorecard} />
+        <NetPriceByIncome scorecard={scorecard} control={control} state={state} />
       </section>
       )}
 

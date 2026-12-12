@@ -1,3 +1,5 @@
+import { netPriceShort } from "@/lib/net-price-copy";
+import { schoolControl } from "@/lib/metric-band";
 import Link from "next/link";
 import type { FieldValue, ScorecardSummary, SchoolFactUnifiedRow } from "@/lib/types";
 import { c1HeadlineTotals, type C1HeadlineTotals } from "@/lib/c1-headline-totals";
@@ -573,9 +575,7 @@ export function buildHubRibbonCells({
       value: formatCurrency(scorecard.avg_net_price),
       sourceLabel: "SCORECARD",
       sourceHref: "#outcomes",
-      subCaption: scorecard.scorecard_data_year
-        ? `After grants · ${scorecard.scorecard_data_year}`
-        : "After grants",
+      subCaption: netPriceShort(schoolControl(federalFacts)),
     });
   }
 

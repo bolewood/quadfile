@@ -207,7 +207,7 @@ describe("FederalBaselineTable collapsible", () => {
 
 describe("OutcomesSection omitBandKeys", () => {
   it("keeps every tile without omitBandKeys", () => {
-    const html = renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} />);
+    const html = renderToStaticMarkup(<OutcomesSection control="unknown" scorecard={SCORECARD} />);
     const band = outcomesBand(html);
     for (const label of ["Median earnings", "Graduation rate", "Average net price", "Median debt at grad."]) {
       expect(band).toContain(label);
@@ -217,7 +217,7 @@ describe("OutcomesSection omitBandKeys", () => {
 
   it("drops only the tiles whose band keys are listed", () => {
     const html = renderToStaticMarkup(
-      <OutcomesSection scorecard={SCORECARD} omitBandKeys={["earnings", "net_price", "retention"]} />,
+      <OutcomesSection control="unknown" scorecard={SCORECARD} omitBandKeys={["earnings", "net_price", "retention"]} />,
     );
     const band = outcomesBand(html);
     expect(band).not.toContain("Median earnings");
@@ -233,7 +233,7 @@ describe("OutcomesSection omitBandKeys", () => {
   });
 
   it("labels the strip Completion when retention is omitted", () => {
-    const html = renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} omitBandKeys={["retention"]} />);
+    const html = renderToStaticMarkup(<OutcomesSection control="unknown" scorecard={SCORECARD} omitBandKeys={["retention"]} />);
     expect(html).toContain("§B · Completion<");
     expect(html).not.toContain("Completion and retention");
   });
@@ -241,7 +241,7 @@ describe("OutcomesSection omitBandKeys", () => {
   it("renders no band markup when every present card is omitted", () => {
     const onlyBandFields = { earnings_10yr_median: 81_000, avg_net_price: 21_500 } as unknown as ScorecardSummary;
     expect(
-      renderToStaticMarkup(<OutcomesBand scorecard={onlyBandFields} omitBandKeys={["earnings", "net_price"]} />),
+      renderToStaticMarkup(<OutcomesBand control="unknown" scorecard={onlyBandFields} omitBandKeys={["earnings", "net_price"]} />),
     ).toBe("");
   });
 
@@ -253,18 +253,18 @@ describe("OutcomesSection omitBandKeys", () => {
       retention_rate_ft: 0.97,
     } as unknown as ScorecardSummary;
     const omit = ["earnings", "net_price", "retention"] as const;
-    expect(renderToStaticMarkup(<OutcomesSection scorecard={onlyBandFields} omitBandKeys={omit} />)).toBe("");
+    expect(renderToStaticMarkup(<OutcomesSection control="unknown" scorecard={onlyBandFields} omitBandKeys={omit} />)).toBe("");
     // Without omitBandKeys the same row still renders its tiles.
-    expect(renderToStaticMarkup(<OutcomesSection scorecard={onlyBandFields} />)).toContain("Median earnings");
+    expect(renderToStaticMarkup(<OutcomesSection control="unknown" scorecard={onlyBandFields} />)).toContain("Median earnings");
   });
 
   it("renders no empty net-price section when every income bracket is null", () => {
-    const html = renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} />);
+    const html = renderToStaticMarkup(<OutcomesSection control="unknown" scorecard={SCORECARD} />);
     expect(html).not.toMatch(/<section style="margin-top:48px"><\/section>/);
   });
 
   it("keeps median earnings when the band shows net price but not earnings", () => {
-    const band = outcomesBand(renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} omitBandKeys={["net_price"]} />));
+    const band = outcomesBand(renderToStaticMarkup(<OutcomesSection control="unknown" scorecard={SCORECARD} omitBandKeys={["net_price"]} />));
     expect(band).toContain("Median earnings");
     expect(band).not.toContain("Average net price");
   });
@@ -445,7 +445,7 @@ describe("school hub consolidation", () => {
     mocks.directoryOnly = true;
     const html = await renderHub();
     expect(html).not.toContain('data-testid="metric-band"');
-    expect(html).not.toContain("<details");
+    expect(html).not.toContain('data-testid="federal-baseline-details"');
     expect(html).toContain("Source-labeled federal facts");
     expect(html).toContain("<table");
     const outcomes = outcomesBand(html);

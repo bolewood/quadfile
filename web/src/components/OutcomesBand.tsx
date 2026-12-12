@@ -1,3 +1,5 @@
+import { netPriceShort, type NetPriceControl, type NetPriceDetail } from "@/lib/net-price-copy";
+import { NetPriceDetails } from "@/components/NetPriceDetails";
 import type { ScorecardSummary } from "@/lib/types";
 import type { FsaNonpaymentCurrent } from "@/lib/types";
 import { formatCurrency, formatPercent } from "@/lib/format";
@@ -8,11 +10,13 @@ function Kpi({
   value,
   hint,
   sourceTag,
+  detail,
 }: {
   label: string;
   value: string;
   hint?: string;
   sourceTag: string;
+  detail?: NetPriceDetail;
 }) {
   return (
     <div className="cd-outcomes-band__cell">
@@ -21,11 +25,18 @@ function Kpi({
           display: "flex",
           alignItems: "baseline",
           justifyContent: "space-between",
+          flexWrap: "wrap",
           gap: 8,
           marginBottom: 6,
         }}
       >
-        <div className="meta">{label}</div>
+        {detail ? (
+          <NetPriceDetails {...detail}>
+            <span className="meta">{label}</span>
+          </NetPriceDetails>
+        ) : (
+          <div className="meta">{label}</div>
+        )}
         <span
           className="mono"
           style={{
@@ -69,12 +80,26 @@ type OutcomesBandProps = {
   scorecard?: ScorecardSummary | null;
   nonpayment?: FsaNonpaymentCurrent | null;
   omitBandKeys?: readonly BandCellKey[];
+  control: NetPriceControl;
+  state?: string | null;
 };
 
-type OutcomesBandCard = { label: string; value: string; hint?: string; sourceTag: string };
+type OutcomesBandCard = {
+  label: string;
+  value: string;
+  hint?: string;
+  sourceTag: string;
+  detail?: NetPriceDetail;
+};
 
 /** The cards the band would show; OutcomesSection uses it to tell whether the band renders at all. */
-export function outcomesBandCards({ scorecard, nonpayment, omitBandKeys }: OutcomesBandProps): OutcomesBandCard[] {
+export function outcomesBandCards({
+  scorecard,
+  nonpayment,
+  omitBandKeys,
+  control,
+  state,
+}: OutcomesBandProps): OutcomesBandCard[] {
   const inBand = (key: BandCellKey) => omitBandKeys?.includes(key) ?? false;
   const cards: OutcomesBandCard[] = [];
 
@@ -98,7 +123,8 @@ export function outcomesBandCards({ scorecard, nonpayment, omitBandKeys }: Outco
     cards.push({
       label: "Average net price",
       value: formatCurrency(scorecard.avg_net_price),
-      hint: "sticker minus grants",
+      hint: netPriceShort(control),
+      detail: { control, state },
       sourceTag: "SCORECARD",
     });
   }

@@ -1,11 +1,23 @@
+import { netPriceShort, type NetPriceControl, type NetPriceDetail } from "@/lib/net-price-copy";
+import { NetPriceDetails } from "@/components/NetPriceDetails";
 import Link from "next/link";
 import type { MeritProfileRow } from "@/lib/types";
 import { formatCount, formatCurrency, formatPercent } from "@/lib/format";
 import { externalLinkRel } from "@/lib/client-info";
 
+type MeritStat = {
+  label: string;
+  value: string;
+  note: string;
+  muted?: boolean;
+  detail?: NetPriceDetail;
+};
+
 type MeritProfileCardProps = {
   profile: MeritProfileRow;
   sourceHref: string | null;
+  control: NetPriceControl;
+  state?: string | null;
 };
 
 function valueOrNa(value: string): string {
@@ -55,22 +67,30 @@ function StatBlock({
   value,
   note,
   muted = false,
+  detail,
 }: {
   label: string;
   value: string;
   note: string;
   muted?: boolean;
+  detail?: NetPriceDetail;
 }) {
   return (
     <div className={muted ? "merit-profile-stat merit-profile-stat--muted" : "merit-profile-stat"}>
-      <span>{label}</span>
+      {detail ? (
+        <NetPriceDetails {...detail}>
+          <span>{label}</span>
+        </NetPriceDetails>
+      ) : (
+        <span>{label}</span>
+      )}
       <strong className="serif stat-num">{value}</strong>
       <small>{note}</small>
     </div>
   );
 }
 
-export function MeritProfileCard({ profile, sourceHref }: MeritProfileCardProps) {
+export function MeritProfileCard({ profile, sourceHref, control, state }: MeritProfileCardProps) {
   if (profile.cdsMeritFieldCount === 0) return null;
 
   const qualityLabel =
@@ -81,7 +101,7 @@ export function MeritProfileCard({ profile, sourceHref }: MeritProfileCardProps)
         : profile.meritProfileQuality === "limited"
           ? "Limited merit profile"
           : "Merit profile unavailable";
-  const meritStats = [
+  const meritStats = ([
     profile.avgNonNeedGrantFirstYearFt == null
       ? null
       : {
@@ -108,12 +128,12 @@ export function MeritProfileCard({ profile, sourceHref }: MeritProfileCardProps)
       : {
           label: "Avg net price",
           value: currency(profile.avgNetPrice),
-          note: "Federal Scorecard, all aided students",
+          note: `Federal Scorecard. ${netPriceShort(control)}`,
           muted: true,
+          detail: { control, state },
         },
-  ].filter(
-    (stat): stat is { label: string; value: string; note: string; muted?: boolean } =>
-      stat != null,
+  ] as (MeritStat | null)[]).filter(
+    (stat): stat is MeritStat => stat != null,
   );
 
   return (

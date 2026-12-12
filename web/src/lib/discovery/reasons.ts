@@ -3,6 +3,7 @@
 // and limitation copy — a reason missing any of those is omitted (fail
 // closed), and a school with zero valid reasons cannot be shown.
 
+import { netPriceControlFromIpeds, netPricePopulation } from "@/lib/net-price-copy";
 import { LIMITATIONS, ONTOLOGY, POLICY } from "./content";
 import { evidenceValue, matcher } from "./matchers";
 import type { Candidate } from "./rounds";
@@ -21,7 +22,7 @@ const METRIC_LABELS: Record<string, string> = {
   "out.four_year_grad": "four-year graduation rate",
   "out.career_track_record": "median earnings ten years after entry",
   "cost.low_debt": "median borrower debt",
-  "cost.need_aid_strength": "average net price for families earning under $30k",
+  "cost.need_aid_strength": "average net price at family incomes under $30k",
   "people.first_gen_common": "share of students with Pell grants",
 };
 
@@ -51,6 +52,15 @@ function fill(text: string, vars: Record<string, string>): string | null {
   }
   // Fail closed on unresolved placeholders.
   return /\{[a-z_]+\}/.test(out) ? null : out;
+}
+
+/**
+ * Net price prints no year. This drops the template's year phrase, and callers
+ * pass no data_year to fill, so a {data_year} left in any other wording stays
+ * unresolved and the reason is dropped.
+ */
+export function netPriceTemplate(text: string): string {
+  return text.replace(/\s*(?:\(\{data_year\}\)|\b(?:in|for|from) \{data_year\})/g, "");
 }
 
 function formatValue(key: string, value: number | string): string {
@@ -127,6 +137,7 @@ function preferenceReason(key: string, candidate: Candidate): RoundReason | null
   const scorecardYear = isProgram
     ? COMPLETIONS_DISPLAY_YEAR
     : candidate.school.scorecard.scorecard_data_year ?? "recent";
+  const isNetPrice = spec.evidence_keys.some((k) => k.includes("net_price"));
   let text: string | null;
   if (spec.kind === "category_set") {
     const label =
@@ -143,11 +154,20 @@ function preferenceReason(key: string, candidate: Candidate): RoundReason | null
   } else {
     const label = METRIC_LABELS[key];
     if (!label) return null;
-    text = fill(tpl.text, {
-      metric_label: label,
-      value: formatValue(key, value),
-      data_year: scorecardYear,
-    });
+    if (isNetPrice) {
+      // The population follows the figure, so it reads "of $8,400, for ...".
+      const population = netPricePopulation(netPriceControlFromIpeds(candidate.school.control));
+      text = fill(netPriceTemplate(tpl.text), {
+        metric_label: label,
+        value: `${formatValue(key, value)}, for ${population}`,
+      });
+    } else {
+      text = fill(tpl.text, {
+        metric_label: label,
+        value: formatValue(key, value),
+        data_year: scorecardYear,
+      });
+    }
   }
   // The matcher's own limitation overrides the template default (policy note).
   const limitation = LIMITATIONS[spec.limitation_id] ?? LIMITATIONS[tpl.limitation_id];
@@ -162,7 +182,7 @@ function preferenceReason(key: string, candidate: Candidate): RoundReason | null
     ref: `match:${key}`,
     text,
     evidence_class: evidenceClass,
-    data_year: scorecardYear,
+    data_year: isNetPrice ? null : scorecardYear,
     limitation,
     tunable_key: key,
   };

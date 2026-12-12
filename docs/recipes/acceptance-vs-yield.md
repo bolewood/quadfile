@@ -61,13 +61,11 @@ population.
 
 **Instruction / net-price** is instructional expenditure per FTE divided by
 average net price. It is not the share of a college’s budget spent on teaching.
-The denominator is College Scorecard average net price for Title IV aid
-recipients, not total spending. The ratio lives in tooltips only; it is not a
+The denominator is College Scorecard average net price, not total spending. The ratio lives in tooltips only; it is not a
 plotted channel.
 
-Average net price tells us what undergraduates who received Title IV federal
-aid paid, on average, after grant and scholarship aid. It is not the bill for a
-full-pay family, and full-pay students are not in the average.
+<!-- The next paragraph is netPriceLong("unknown") from web/src/lib/net-price-copy.ts, verbatim. -->
+**Average net price.** Average for first-time, full-time students who received federal aid, after grants and scholarships. The college's net price calculator gives a personal estimate. At public colleges this covers in-state students only. It is not the bill for a full-pay family, and full-pay students are not in the average.
 
 ## Join
 

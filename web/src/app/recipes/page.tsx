@@ -27,7 +27,7 @@ const RECIPES: Recipe[] = [
     slug: "acceptance-vs-yield",
     title: "College Pricing Power",
     tagline:
-      "Acceptance rate and yield from IPEDS ADM2024 (fall 2024), joined to College Scorecard federal-loan burden and Title IV net price. Two scatters divided at this sample's medians — not an estimate of how enrollment would respond to a price change.",
+      "Acceptance rate and yield from IPEDS ADM2024 (fall 2024), joined to College Scorecard federal-loan burden and average net price. Two scatters divided at this sample's medians — not an estimate of how enrollment would respond to a price change.",
     audience:
       "IR and enrollment managers comparing peer yield and federal-loan burden; analysts joining IPEDS ADM counts to College Scorecard.",
     demoPath: "/recipes/acceptance-vs-yield",

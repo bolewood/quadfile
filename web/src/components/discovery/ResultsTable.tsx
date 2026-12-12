@@ -1,5 +1,6 @@
 "use client";
 
+import { netPriceShort } from "@/lib/net-price-copy";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { formatAdmitRate } from "@/lib/discovery-ranker";
@@ -142,6 +143,7 @@ export function ResultsTable({
       <p className="dsc-scrollcue" aria-hidden={!moreRight} data-show={moreRight ? "true" : "false"}>
         Scroll sideways for more columns →
       </p>
+      <p className="dsc-hint">Net price: {netPriceShort("unknown")}</p>
       <div
         ref={wrapRef}
         className={`dsc-table-wrap dsc-results-table${ordered ? " dsc-results-table--ranked" : ""}`}
