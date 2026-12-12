@@ -76,8 +76,9 @@ A load can turn a current row into a retained one. Migration
 first load. After any load:
 
 1. `select public.refresh_site_stats_cache();` (service role).
-2. Rebuild school trend rows (`tools/trends/README.md`): stored rows still carry
-   a dropped school's values until then, in the API's trends block too.
+2. Rebuild school trend rows (`tools/trends/README.md`). The school page and the
+   API's trends block already leave a dropped school's Scorecard points out as
+   they read; only the stored `school_trend_years` rows wait for this.
 3. Refresh the browser projection, so a dropped school's Scorecard values leave
    `school_browser_rows`.
 4. `python tools/ops/revalidate_pages.py --all`.
