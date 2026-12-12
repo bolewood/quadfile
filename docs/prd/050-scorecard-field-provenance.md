@@ -41,8 +41,9 @@ prices and 5,035 of 5,035 earnings, so production has not taken the November rel
 **What those values measure.** The federal data dictionary (`CollegeScorecardDataDictionary.xlsx`,
 sheet `Most_Recent_Inst_Cohort_Map`) for both releases survives as Wayback Machine `id_` captures:
 the 2026-05-05 capture reads "Released March 23, 2026" and the 2026-08-30 capture reads "Released
-June 10, 2026". The two differ on 276 of 3,309 variables (mostly identity and classification
-fields moving to 2025-26), but give the same text for every field in this table:
+June 10, 2026". Of the sheet's 3,308 variables, 276 differ between the two (268 in their period text; 228 of the
+276 are field-of-study program variables moving from AY2023-24 to AY2024-25), but both give the
+same text for every field in this table:
 
 | Field | Federal cohort map (verbatim) | Label shown today |
 |---|---|---|
@@ -53,14 +54,16 @@ fields moving to 2025-26), but give the same text for every field in this table:
 | Retention, full-time | Fall 2023 bachelor's-seeking cohort, reported in IPEDS DCY2024-25 | 2022-23 |
 | 90th-percentile cumulative debt | NSLDS FY2016, FY2017 pooled cohorts | 2022-23 |
 
-These periods come from the dictionary alone. No value-level match against the raw merged files
-has been run yet; check 4 below adds one.
+These periods come from the dictionary. Check 4 below also matches every value against the raw
+merged file the dictionary names, on the June 2026 archive; all are explained.
 
 **Population and dollars, from the federal documentation** (*Technical Documentation: College
 Scorecard Institution-Level Data*, June 2024): net price covers full-time, first-time Title IV
-recipients, in-state only at public colleges (p. 14, footnote 15; see PRD 044 rev 2.1). Earnings
-"included in the XXXX_YY data file are adjusted to XXXX+2 dollars" (earnings section). Income
-brackets are nominal (p. 14, footnote 16).
+recipients, in-state only at public colleges (p. 14, body text; footnote 15 adds that the derivation
+differs from College Navigator; see PRD 044 rev 2.1). Earnings
+"included in the XXXX_YY data file are adjusted to XXXX+2 dollars" (earnings section). The income
+bracket boundaries are in nominal dollars (p. 14, footnote 16). The documentation states no
+inflation adjustment for net price itself.
 
 **Already wrong today, independent of the redesign:**
 
@@ -139,7 +142,7 @@ create table public.scorecard_releases (
 );
 create unique index on public.scorecard_releases (is_current) where is_current;
 
--- One row per (release, Quadfile column): 42 columns from 45 source variables today.
+-- One row per (release, Quadfile column): 39 columns (36 numeric, 3 flags) from 45 source variables today.
 create table public.scorecard_field_provenance (
   release_id          text not null references public.scorecard_releases,
   column_name         text not null,             -- 'avg_net_price'
@@ -173,7 +176,7 @@ Reading and display). `is_current` only tells the loader and the cutover which r
 The loader maps each Quadfile column to its source variables (it already has this map,
 `refresh_summary.py:47-99`) and reads `Most_Recent_Inst_Cohort_Map` for them. A small table of
 parsers turns the verbatim text into `period_kind` and `period_label`. The June 10, 2026 dictionary
-uses 13 phrasings for the loader's 45 variables; each needs a parser and a test before step 1:
+uses 18 distinct strings for the loader's 45 variables, in the 14 patterns below; each needs a parser and a test before step 1:
 
 | Pattern in cohort map (June 2026, verbatim) | Variables | period_kind | Label |
 |---|---|---|---|
@@ -240,13 +243,16 @@ rows fails rather than passing on too little evidence.
    threshold.** Given the raw-data archive the Scorecard publishes with each release, every
    non-missing Most-Recent value in a metric column must be explained by one of these, in order:
    1. **exact:** it equals the same UNITID's value in the merged file the map names;
-   2. **OPEID roll-up:** for NSLDS and Treasury measures (earnings, debt, repayment, family
-      income, first-generation and gender shares), it equals the value of another row in that
+   2. **OPEID roll-up:** for NSLDS, FSA and Treasury measures (earnings, debt, repayment, cohort
+      default rate, family income, first-generation and gender shares), it equals the value of another row in that
       merged file with the same 6-digit OPEID. The technical documentation (p. 3) says these
       measures are "rolled up to the institution level (6-digit OPE ID)" and that "IPEDS
-      institutions sharing a common 6-digit OPEID are all assigned the same ... outcome". Other
-      columns don't get this rule;
-   3. **suppressed:** both files hold `PrivacySuppressed`.
+      institutions sharing a common 6-digit OPEID are all assigned the same ... outcome"; p. 41
+      says the same for the cohort default rate. Other columns don't get this rule;
+   3. **suppressed:** both hold the privacy token, matched by the same two rules. The files write
+      it `PS`; the documentation (p. 3) and today's loader (`refresh_summary.py:134,192`) spell it
+      `PrivacySuppressed`. The loader stores `PS` as null only because the number cast fails;
+      step 1 names both tokens explicitly.
 
    Any value left over fails the load, naming the column, the count, and a breakdown by control
    and predominant degree with examples. One unexplained value is enough. Numbers compare
@@ -255,27 +261,29 @@ rows fails rather than passing on too little evidence.
    `verified_by = 'dictionary+values'`. Check 2 remains as a fast first failure that needs no
    archive.
 
-   **Run on the June 2026 release** (archive `College_Scorecard_Raw_Data_06102026.zip`, whose
-   Most-Recent CSV is byte-identical to the file production was loaded from), all 45 loader
+   **Run on the June 2026 release** (downloaded as `College_Scorecard_Raw_Data_06102026.zip`; the
+   folder inside is dated `06032026`, so a date check must read the download name, not the folder.
+   Its Most-Recent CSV is byte-identical to the file production was loaded from), all 45 loader
    columns against the merged file the June map names:
 
-   | Columns | Exact | OPEID roll-up | Unexplained |
-   |---|---|---|---|
-   | 24 IPEDS columns from `2024_25` (net price and all ten brackets, graduation, retention, transfer, `UGDS`, `PCTPELL`, `PCTFLOAN`, faculty salary, spending, endowment) | 100% | 0 | 0 |
-   | `CDR3` (default rate, NSLDS) from `2024_25` | 99.1% | 51 | 0 |
-   | 9 debt and earnings columns from `2020_21` | 95.3–95.5% | 232–271 per column | 0 |
-   | 5 family, gender and repayment columns from `2016_17` | 91.7–92.0% | 426–470 per column | 0 |
-   | 6 `as_of` columns from `2025_26` | 100% | 0 | 0 |
+   | Columns | Numeric exact | Numeric roll-up | `PS` (exact / roll-up) | Unexplained |
+   |---|---|---|---|---|
+   | 24 IPEDS columns from `2024_25` (net price and all ten brackets, graduation, retention, transfer, `UGDS`, `PCTPELL`, `PCTFLOAN`, faculty salary, spending, endowment) | 100% | 0 | 0 | 0 |
+   | `CDR3` (default rate, FSA) from `2024_25` | 99.08% | 51 | 0 | 0 |
+   | 5 earnings columns from `2020_21` | 95.32–95.47% | 232–248 per column | 0 | 0 |
+   | 4 debt columns from `2020_21` | 94.75–94.93% | 231–242 per column | 1,199–1,568 / 29–40 | 0 |
+   | 5 family, gender and repayment columns from `2016_17` | 91.18–91.91% | 397–451 per column | 101–1,269 / 8–73 | 0 |
+   | 6 `as_of` columns from `2025_26` | 100% | 0 | 0 | 0 |
 
-   So the real data meets the zero-unexplained rule with no tolerance. A 99% exact-match rule
-   would have failed 14 correct columns, because the roll-ups are documented, not errors. Of the
-   4,592 roll-up values, most are at for-profit schools and at campuses with no predominant
-   degree.
+   (Columns here count source variables: net price is 12 of the 45, stored in 39 columns.) So the
+   real data meets the zero-unexplained rule with no tolerance. A 99% exact-match rule would have
+   failed 14 correct columns, because the roll-ups are documented, not errors. There are 4,277
+   numeric roll-ups and 315 suppressed ones; 63% of them are at for-profit schools.
 
    **What it catches** (fixtures for the step 1 PR):
    - *Wrong merged file.* Comparing June net price with `2022_23`, the period production labels it
      today, leaves 100% of values unexplained (1,796 public, 3,239 private); earnings and debt
-     against `2022_23` also 100%; graduation and retention 97–98%.
+     against `2022_23` also 100%; graduation and retention 98.4–98.7%.
    - *A small systematic error.* Adding $1,000 to the net price of one small group, against the
      right file:
 
@@ -305,8 +313,8 @@ false failures. (June to November, not October to November: the October file isn
 
 **Where the other attributes come from.** `period_kind`, `period_label` and `dollar_year` are parsed
 from the cohort map. `cohort_label`, `population_label` and `dollar_basis` come from the same
-reviewed per-column config, versioned in the repo and cited to the documentation (net price: p. 14,
-footnotes 15 and 16). A field can be stored `unverified` only through an entry in that config with
+reviewed per-column config, versioned in the repo and cited to the documentation (net price: p. 14
+body text and footnote 15; bracket boundaries: footnote 16). A field can be stored `unverified` only through an entry in that config with
 a reason, reviewed like code; database checks tie `verified_by = 'unverified'` to
 `period_kind = 'unverified'` (both ways) and require an empty `period_label` for it.
 
@@ -382,7 +390,7 @@ The November refresh would then change every Scorecard value and repeat the whol
 
 **Proposed sequence** (one regeneration, not two; each step separately verifiable):
 
-1. **Display and API layer first, on June data.** Before anything else, diff all 42 loaded columns
+1. **Display and API layer first, on June data.** Before anything else, diff all 39 loaded columns
    between production and the June 10, 2026 file, and list every column that moves. Ship the tables
    and loader validation, then reload the June 10 file through the new loader with the 2026-08-30
    capture of its dictionary ("Released June 10, 2026"). Then ship the formatter and every
@@ -396,9 +404,11 @@ The November refresh would then change every Scorecard value and repeat the whol
 3. **Interim text patch.** Change `checks.ts:378-381` first: until step 4 it requires the source and
    the federal-aid caveat and forbids a Scorecard year. Then make one reviewed mechanical edit,
    through `review.py edit` with the checks on: drop the wrong year from the 49 paragraphs
-   ("College Scorecard shows ...") and from the 257 `source_summary` lines, stored as
+   ("College Scorecard shows ..."), plus any other year in a sentence that cites a Scorecard fact
+   (8 of the 49 have a second one, such as Bowdoin's "for 2022–23"), and from the 257 `source_summary` lines, stored as
    `review_status = 'edited'` with the diff listed for the owner. The 3 other paragraphs that
-   mention Scorecard are listed for hand review. No regeneration, and nothing disappears.
+   mention Scorecard word the year differently (San Jose State: "in the 2022–23 College Scorecard
+   release") and are edited by hand, under the same checks. No regeneration, and nothing disappears.
 4. **Writer and checks name each period.** Code only, no regeneration: each Scorecard fact carries
    its own period (net price "2023–24 school year" on June data, "2024–25" once November loads; earnings with entry years and dollar year),
    checks verify each fact's period, and public colleges' net price carries the in-state qualifier
@@ -408,10 +418,13 @@ The November refresh would then change every Scorecard value and repeat the whol
 5. **November refresh and the one regeneration, staged.** Load November through the validated
    loader into staging copies: `scorecard_summary_staging` and the Scorecard rows of
    `school_trend_years_staging`, with per-metric periods, under a release row with
-   `is_current = false`. Nothing live changes. Generate the 257 drafts against staging, in a
+   `is_current = false`. Nothing live changes. If PRD 041 Amendment A's derived facts ship in the
+   same regeneration, every school's `inputHash` moves, so drafts cover all 258 public summaries and
+   every paragraph changes, not only the 52 that mention Scorecard; the review order below still
+   starts with those 52. Generate the drafts against staging, in a
    one-time manual run: the
    daily job's defaults (`INSIGHT_MAX_USD` $1.50 and `INSIGHT_MAX_CALLS` 120,
-   `ops-page-refresh.yml:115-116`) are too small for about 257 writer calls plus judges. The owner
+   `ops-page-refresh.yml:115-116`) are too small for about 258 writer calls plus judges. The owner
    reviews drafts in batches with `tools/insights/review.py`; the 52 that mention Scorecard come
    first. When those 52 are approved, one transaction swaps `scorecard_summary` and the Scorecard
    trend rows for their staging copies, flips `is_current`, and publishes every approved draft.
@@ -437,8 +450,10 @@ The November refresh would then change every Scorecard value and repeat the whol
   A field stored `unverified` renders "period not verified" with no year (fixture page).
 - Summaries, step 2: a fixture school with a draft that is not auto-published keeps its public
   paragraph.
-- Summaries, step 3: among public rows, `paragraph_text ~ 'Scorecard.{0,40}2022[–-]23'` and
-  `source_summary ~ 'Scorecard 2022[–-]23'` both count 0, and the set of public `school_id`s is
+- Summaries, step 3: in public rows, no sentence whose tagged copy cites a Scorecard fact contains an
+  academic year (`20\d\d[–-]\d\d`), checked per sentence from the tagged copy, not by a text
+  pattern over the whole paragraph: 44 of the 52 paragraphs correctly use "2022–23" for IPEDS and
+  CDS figures. `source_summary ~ 'Scorecard 2022[–-]23'` counts 0, and the set of public `school_id`s is
   unchanged (compared as a set, not a count).
 - Summaries, step 5: every school public before the switch is still public after it, and each of
   the 52 that mention Scorecard shows an approved draft naming each Scorecard fact's own period.
