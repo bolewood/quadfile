@@ -125,7 +125,7 @@ class PipelineWriterLintTests(unittest.TestCase):
         self.assertIn("--out-heartbeat", text)
 
     def test_scheduled_workflows_keep_on_schedule(self) -> None:
-        for path in (FINDER, EXTRACTION, HEADLESS, IPEDS, SCORECARD_PROBE, API_USAGE, CORPUS_AUDIT):
+        for path in (FINDER, EXTRACTION, HEADLESS, IPEDS, API_USAGE, CORPUS_AUDIT):
             text = path.read_text(encoding="utf-8")
             self.assertRegex(text, r"(?m)^  schedule:\s*$", msg=f"{path.name} lost on.schedule")
             self.assertRegex(text, r"- cron:")
@@ -167,6 +167,11 @@ class PipelineWriterLintTests(unittest.TestCase):
         self.assertIn("scorecard_release_probe", REGISTRY_STATIONS)
         self.assertNotIn("--status running", text)
         self.assertIn('"update_status":"check_failed"', text)
+        # Weekly schedule lives on the owned extraction host systemd timer so GHA
+        # does not produce recurring HTTP 403 false failures from Azure IPs.
+        self.assertNotRegex(text, r"(?m)^  schedule:\s*$")
+        timer = (ROOT / "tools/scorecard/host/quadfile-scorecard-probe.timer").read_text(encoding="utf-8")
+        self.assertIn("OnCalendar=", timer)
         job_env = text.split("    env:\n", 1)[1].split("    steps:")[0]
         self.assertNotIn("SERVICE_ROLE", job_env)
         finish = text.split("Heartbeat scorecard_release_probe finish")[1]

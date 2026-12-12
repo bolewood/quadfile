@@ -1,0 +1,21 @@
+# Weekly College Scorecard upstream release probe on the owned extraction host.
+# Started by quadfile-scorecard-probe.timer; nothing stays running between runs.
+# Reuses /srv/quadfile/repo, /srv/quadfile/etc/worker.env, and
+# /srv/quadfile/etc/scorecard-probe.env (mode 0600, owned by quadfile).
+[Unit]
+Description=Quadfile College Scorecard upstream release probe
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=quadfile
+Group=quadfile
+Environment=HOME=/srv/quadfile
+Environment=QUADFILE_ROOT=/srv/quadfile
+ExecStart=/usr/bin/python3 /srv/quadfile/repo/tools/scorecard/host/quadfile_scorecard_probe.py scheduled
+TimeoutStartSec=10min
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
