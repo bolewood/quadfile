@@ -1352,6 +1352,28 @@ export const fetchSchoolInsight = cache(
   },
 );
 
+/**
+ * The published summary's tagged copy ("35%{sat_submit}"), which the hub's
+ * "Keep in mind" notes read to see what the paragraph cites. A separate read
+ * so PUBLIC_INSIGHT_COLUMNS, which the API serves, never carries it.
+ */
+export const fetchSchoolInsightTaggedText = cache(
+  async function fetchSchoolInsightTaggedText(schoolId: string): Promise<string | null> {
+    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolInsightTaggedText", schoolId], async () => {
+      const { data, error, status } = await (supabase as unknown as UntypedSupabase)
+        .from("school_insights")
+        .select("tagged_text")
+        .eq("school_id", schoolId)
+        .eq("public_visible", true)
+        .limit(1)
+        .maybeSingle();
+      if (isMissingRelationError(error, status)) return null;
+      throwIfPostgrestError(error, "fetchSchoolInsightTaggedText");
+      return (data as { tagged_text: string | null } | null)?.tagged_text ?? null;
+    });
+  },
+);
+
 export const fetchFsaNonpaymentBySchoolId = cache(
   async function fetchFsaNonpaymentBySchoolId(
     schoolId: string,
