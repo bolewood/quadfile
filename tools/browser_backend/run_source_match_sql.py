@@ -19,8 +19,8 @@ CASES = json.loads((ROOT / "tools/browser_backend/fixtures/source_match_cases.js
 MIGRATIONS = [
     "20261204120000_school_trend_years.sql",
     "20261204130000_school_insights.sql",
-    "20261214120000_selected_extraction_source_match.sql",
-    "20261214120100_source_change_clears_derived_data.sql",
+    "20261214130000_selected_extraction_source_match.sql",
+    "20261214130100_source_change_clears_derived_data.sql",
 ]
 
 SCHEMA = """

@@ -437,7 +437,7 @@ def upload_and_record(sb, school_id: str, year: str, body: bytes,
     except Exception as error:
         # The scheduled archive can run after the merge and before the
         # migration is applied. Until the function exists, write as before.
-        # Remove once 20261214120100 is applied.
+        # Remove once 20261214130100 is applied.
         if getattr(error, "code", None) != "PGRST202":
             raise
         sb.table("cds_documents").update({"source_sha256": sha}).eq("id", document_id).execute()
