@@ -27,9 +27,10 @@ async function withOutage<T>(broken: string, status: number, run: () => Promise<
   }
 }
 
-for (const broken of ["/schools.yaml", "school_overrides.yaml"]) {
-  Deno.test(`school rules: nothing is accepted while ${broken} cannot be fetched`, async () => {
-    await withOutage(broken, 503, async () => {
+// 404 too: the file is checked in, so its absence means the guard cannot run.
+for (const [broken, status] of [["/schools.yaml", 503], ["school_overrides.yaml", 503], ["school_overrides.yaml", 404]] as const) {
+  Deno.test(`school rules: nothing is accepted while ${broken} answers ${status}`, async () => {
+    await withOutage(broken, status, async () => {
       const result = await resolveCdsForSchool(FILE, SCHOOL);
       assertEquals(result.kind, "transient");
       await assertRejects(() => resolveSchoolPinnedUrls(SCHOOL), Error, "school rules unavailable");
@@ -38,8 +39,11 @@ for (const broken of ["/schools.yaml", "school_overrides.yaml"]) {
   });
 }
 
-Deno.test("school rules: a failed read is not cached, and a missing overrides file is no rule", async () => {
-  await withOutage("school_overrides.yaml", 404, async () => {
+Deno.test("school rules: a failed read is not cached", async () => {
+  await withOutage("school_overrides.yaml", 503, async () => {
+    await assertRejects(() => resolveSchoolCampusRule(SCHOOL));
+  });
+  await withOutage("nothing-is-broken", 503, async () => {
     assertEquals(await resolveSchoolCampusRule(SCHOOL), null);
     assertEquals(await resolveSchoolPinnedUrls(SCHOOL), []);
     assert((await resolveCdsForSchool(FILE, SCHOOL)).kind !== "transient");

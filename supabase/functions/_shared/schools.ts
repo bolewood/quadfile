@@ -227,8 +227,6 @@ async function fetchSchoolOverrides(): Promise<{
     return { ...empty, error: `fetch failed: ${(e as Error).message}` };
   }
   if (!resp.ok) {
-    // 404 is a normal state if the file hasn't been added yet.
-    if (resp.status === 404) return empty;
     console.log(JSON.stringify({
       ts: new Date().toISOString(),
       fn: "schools.ts",
