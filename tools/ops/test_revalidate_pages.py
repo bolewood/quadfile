@@ -235,6 +235,28 @@ class CdsSchoolsFileTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / "nested" / "changed-cds-schools.txt"
 
+    def test_insight_and_trend_changes_refresh_pages_but_are_not_cds_changes(self):
+        tables = dict(self.TABLES)
+        tables["school_insights"] = [{"school_id": "lincoln"}]
+        tables["school_trend_years"] = [{"school_id": "indiana"}, {"school_id": "indiana"}]
+        found = rp.find_changed_schools(FakeDb(tables), NOW)
+        self.assertIn("lincoln", found["schools"])
+        self.assertIn("indiana", found["schools"])
+        self.assertNotIn("lincoln", found["cds_schools"])
+        self.assertNotIn("indiana", found["cds_schools"])
+        self.assertEqual(found["sources"]["insights"], 1)
+        self.assertEqual(found["sources"]["trends"], 1)
+
+    def test_insight_and_trend_windows_reach_the_database(self):
+        db = FakeDb({})
+        rp.find_changed_schools(db, NOW)
+        by_table = {t: p for t, p in db.calls}
+        self.assertEqual(by_table["school_insights"]["updated_at"], "gt.2026-11-17T13:35:00Z")
+        self.assertEqual(by_table["school_trend_years"]["refreshed_at"], "gt.2026-11-17T13:35:00Z")
+        self.assertEqual(by_table["school_insights"]["select"], "school_id")
+        self.assertEqual(by_table["school_trend_years"]["select"], "school_id")
+        self.assertEqual(by_table["school_trend_years"]["order"], "school_id,metric_key,source,year_start")
+
     def test_cds_schools_leave_out_scholarship_only_changes(self):
         found = rp.find_changed_schools(FakeDb(self.TABLES), NOW)
         self.assertEqual(found["cds_schools"], {"brown", "duke", "mit", "yale"})

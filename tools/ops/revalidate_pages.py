@@ -31,6 +31,15 @@ What the sweep looks at (all read with the service role):
   school_browser_rows.updated_at    projection refreshes
   cds_field_change_events.updated_at  new events only: nothing maintains the
                                     column on re-projection or delete
+  school_insights.updated_at        summary approvals, suppressions and new
+                                    drafts (tools/insights/review.py stamps it)
+  school_trend_years.refreshed_at   trend rebuilds and hand-held rows. A
+                                    hand edit to either table must stamp
+                                    the timestamp, and a deleted row leaves
+                                    none: use --school-id after either. A
+                                    full trend rebuild changes more rows than
+                                    the sweep reads (MAX_PAGES) and fails the
+                                    run loudly: follow it with --all
   scholarship_programs.loaded_at    a newly added program only; the loader
                                     workflow refreshes edited programs itself
   scholarship_version_checks        only checks that change what the page
@@ -51,7 +60,8 @@ Feeding the trend and insight refresh (ops-page-refresh.yml):
 
   --write-cds-schools-file PATH   with --changed-since-hours, write the schools
                                   whose CDS data changed (every source but
-                                  scholarships) to PATH, one id per line; an
+                                  scholarships, insights and trends) to PATH,
+                                  one id per line; an
                                   empty file when none did. The ids go to the
                                   file only, never to the log.
   --no-revalidate                 find and report, but send no refresh request
@@ -145,7 +155,9 @@ def find_changed_schools(fetch: Fetch, since: datetime) -> dict:
 
     Returns {"schools": set, "cds_schools": set, "scholarships": bool,
     "sources": {name: count}}. cds_schools leaves out scholarship-only
-    changes: those do not move a school's trend rows or insight paragraph.
+    changes, which do not move a school's trend rows or insight paragraph,
+    and summary or trend changes, which the trend and insight rebuild for
+    cds_schools would otherwise undo.
     """
     stamp = since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     after = f"gt.{stamp}"
@@ -196,6 +208,22 @@ def find_changed_schools(fetch: Fetch, since: datetime) -> dict:
         )
     schools |= add("artifacts", artifact_schools)
     cds_schools = set(schools)
+
+    # Derived reads the page shows: the summary paragraph and the trend rows.
+    # They refresh the page but are left out of cds_schools on purpose: the
+    # daily workflow rebuilds trends and summaries for cds_schools, and a
+    # summary suppression or a hand-held trend row must not trigger the
+    # rebuild that would undo it.
+    schools |= add(
+        "insights", _school_ids(fetch("school_insights", {"select": "school_id", "updated_at": after, "order": "school_id"}))
+    )
+    schools |= add(
+        "trends",
+        _school_ids(fetch(
+                "school_trend_years",
+                {"select": "school_id", "refreshed_at": after, "order": "school_id,metric_key,source,year_start"},
+            )),
+    )
 
     # Scholarships: a load, or a monitor check that changes what the page says.
     program_ids = {
