@@ -53,9 +53,9 @@ select json_build_object(
   'cds', (select json_object_agg(ipeds_id, json_build_object(
              'canonical_year', canonical_year,
              'f112_all_housing_pct', case when housing <= 1 then housing * 100 else housing end,
-             -- A partly reported pair counts what was reported; null only when neither was.
-             'small_class_lt20_pct', case when sections > 0 and coalesce(size_2_9, size_10_19) is not null
-                                          then 100.0 * (coalesce(size_2_9, 0) + coalesce(size_10_19, 0)) / sections end))
+             -- Null when either band is missing: a missing band is unknown, not zero,
+             -- so adding only the reported one would understate the share.
+             'small_class_lt20_pct', case when sections > 0 then 100.0 * (size_2_9 + size_10_19) / sections end))
           from campus)
 );
 commit;

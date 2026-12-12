@@ -1,6 +1,8 @@
 """Record-building rules in build_discovery_dataset.py, on synthetic rows."""
 
 import json
+import re
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -213,3 +215,20 @@ def test_a_cache_without_submit_shares_stops_the_build():
     b.require_submit_rates({"browser": {"1": {"sat_submit_rate": None}}})
     with pytest.raises(b.st.BuildGuardError):
         b.require_submit_rates({"browser": {"1": {"acceptance_rate": 0.5}}})
+
+
+def test_export_class_size_share_is_unknown_when_either_band_is_missing():
+    """Runs the export's own CASE expression, so an edit to it is what gets tested."""
+    sql = (Path(b.__file__).parent / "export_cds_cache.sql").read_text()
+    case = re.search(r"'small_class_lt20_pct', (case .*? end)\)\)", sql, re.S).group(1)
+
+    def share(size_2_9, size_10_19):
+        return sqlite3.connect(":memory:").execute(
+            f"select {case} from (select ? as size_2_9, ? as size_10_19, 200 as sections)", (size_2_9, size_10_19)
+        ).fetchone()[0]
+
+    assert share(30, 70) == 50.0
+    assert share(0, 70) == 35.0
+    assert share(None, 70) is None
+    assert share(30, None) is None
+    assert share(None, None) is None

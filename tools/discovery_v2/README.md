@@ -42,9 +42,7 @@ made-up `null` publishes SAT ranges for filings that report a 0% share.
 
 The script that made the 2026-12-10 snapshot was not committed, so this query
 was rebuilt from the builder and checked against the shipped bundle on
-2026-12-12. A class-size share with only one of the
-2-9 and 10-19 bands reported counts that band, where the snapshot left it
-blank. Some merit and class-size values differ from that snapshot: read
+2026-12-12. Some merit and class-size values differ from that snapshot: read
 the audit report and the bundle diff before committing a rebuild.
 
 ## Run
