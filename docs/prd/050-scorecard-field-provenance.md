@@ -194,18 +194,26 @@ and a test before it reaches a page.
 `refresh_summary.py --apply` requires `--release-date`, `--csv` and `--dictionary`. It refuses to
 write unless all of these hold. Dates alone can't prove a dictionary belongs to a file: the
 November 2, 2026 file ships with a dictionary that reads "Released October 15, 2026", so one
-dictionary can serve two data files. Checks 2 and 4 therefore look at the values.
+dictionary can serve two data files. Checks 2 and 4 therefore look at the values. Every
+comparison counts only rows where both sides are non-null, and a column with fewer than 100 such
+rows fails rather than passing on too little evidence.
 
 1. **Every loaded column has a parsed mapping** from this dictionary. Provenance rows are keyed by
    `release_id`. There is no code path that copies or falls back to an earlier release's rows. A
-   reader that finds no provenance row for `scorecard_summary.release_id` shows "period not
-   verified", never the previous label.
-2. **Values moved, so the period must be re-proven.** The dictionary's README "Released" date must
-   be on or before the CSV's date stamp and no older than the previous load's dictionary. Then,
-   for each column, compare the new CSV with the previous load. If the values changed on more than
-   half the rows but the cohort-map text did not change, the load fails for that column unless
-   check 4 passes for it. A new data period under an old period label is exactly the inherited
-   mapping this PRD exists to stop. The SHA-256 of both files is stored, and the dictionary is
+   reader that finds no provenance row for its row's `release_id` shows "period not verified",
+   never the previous label. Two more rules close gaps in the parser:
+   - Each source variable has an expected `period_kind` in a reviewed per-column config, so an
+     identity field's "AcadYr 2025-26" (`as_of`) can't be read as a metric's academic year.
+   - All source variables of one column must parse to the same period (`NPT4_PUB` and
+     `NPT4_PRIV`; the five brackets), or the column fails.
+2. **Values and labels must move together.** `--release-date` must equal the CSV file name's date
+   stamp. The dictionary's README "Released" date must be on or before it and no older than the
+   previous load's dictionary; a federal errata dictionary dated after the CSV loads only with
+   `--errata-dictionary <reason>`, recorded on the release row. Then, for each column, compare the
+   new CSV with the previous load. The load fails for a column when its values changed on more
+   than half the rows but the cohort-map text did not (a new period under an old label: the
+   inherited mapping this PRD exists to stop), or when the text changed but 99% or more of values
+   did not (a new label on old data). The SHA-256 of both files is stored, and the dictionary is
    archived to storage, because federal dictionaries are replaced in place.
 3. **Population check:** for every school with all five brackets and counts, `NPT4_*` equals
    `Σ NPT4i·NUM4i / Σ NUM4i` within $1 for at least 99% of schools. On the June 2026 file it holds
@@ -213,19 +221,32 @@ dictionary can serve two data files. Checks 2 and 4 therefore look at the values
    reproduces Bowdoin ($14,398.18), Purdue ($14,600.13) and Rice ($13,370.10). On the November
    file it holds for 99.83%. If a future release redefines the average, the load stops. Schools
    without all five brackets are not tested by this check.
-4. **Value check (`--merged-zip`):** given the raw-data archive, for each column the Most-Recent
-   value must equal the value in the merged file the map names, for at least 99% of rows. Passing
-   sets `verified_by = 'dictionary+values'`. It is required for any column flagged by check 2, and
-   optional otherwise.
+4. **Value check (`--merged-zip`, required):** given the raw-data archive the Scorecard publishes
+   with each release, for each metric column the Most-Recent value must equal the value in the
+   merged file the map names, for at least 99% of rows. It runs on every load, not only when
+   check 2 flags a column; `as_of` identity columns are exempt. Passing sets
+   `verified_by = 'dictionary+values'`. Check 2 remains as a fast first failure that needs no
+   archive.
+
+**Where the other attributes come from.** `period_kind`, `period_label` and `dollar_year` are parsed
+from the cohort map. `cohort_label`, `population_label` and `dollar_basis` come from the same
+reviewed per-column config, versioned in the repo and cited to the documentation (net price: p. 14,
+footnotes 15 and 16). A field can be stored `unverified` only through an entry in that config with
+a reason, reviewed like code; a database check requires `period_kind = 'unverified'` and an empty
+`period_label` whenever `verified_by = 'unverified'`, and the reverse.
 
 **Failing example (test fixture):** load the November CSV (`_11022026`) with the June 10, 2026
 dictionary, the one that labels production today. Dates pass check 2 (June 10 is before November
 2 and is the previous load's dictionary). But net price differs from the previous load on 4,930 of
 4,936 rows and earnings on 5,035 of 5,035, while the June map's text for both is unchanged, so
-check 2 fails both columns unless check 4 proves them. Under the right (October 15) dictionary,
+check 2 fails both columns. Check 4 should fail them too, since the June map names the `2024_25`
+merged file and November's values differ from the June values on almost every row; the fixture
+must show it. Under the right (October 15) dictionary,
 the map text moves (net price "AcadYr 2024-25", earnings "AY2011-12, AY2012-13 ... 2024 dollars"),
-and the columns pass. A second fixture drops `MD_EARN_WNE_P10` from the map, and the load must
-exit non-zero naming that variable.
+and the columns pass. Further fixtures, each of which must exit non-zero naming the variable: a
+map with `MD_EARN_WNE_P10` removed; an unknown phrasing; `NA` text over non-null values;
+`NPT4_PUB` and `NPT4_PRIV` mapped to different years; a column with under 100 comparable rows; and
+map text that moved while the values did not.
 
 ### Reading and display
 
@@ -243,6 +264,11 @@ exit non-zero naming that variable.
   not `YYYY-YY`. Each metric gets its own period, and an unparseable period fails loudly.
 - **Unverified state.** Where `verified_by = 'unverified'` (only reachable through a reviewed
   override), surfaces show the source with "period not verified" and no year.
+- **Join on the row's release.** Readers join provenance on the `release_id` stored with the value
+  (in `scorecard_summary`, `school_browser_rows` and each cache), never on "the current release",
+  so a cache built before a refresh can't pick up the new release's labels.
+- **Fallback values keep their own source.** Where Browse falls back to IPEDS for retention or Pell
+  (`browse-schools.ts:356`), the cell carries IPEDS provenance, never Scorecard's.
 
 ### Consumer audit
 
@@ -260,7 +286,9 @@ grouped here by the change each needs:
 | Trends and insights | `tools/trends/trend-builder.ts:322-348`, `web/src/lib/trend-gates.ts:378-409, 648-654`, `tools/insights/fact_sheet.ts:253-262, 301-313`, `writer.ts:266-274`, `checks.ts:378-384` | Per-metric periods; writer names each fact's own period; checks verify each |
 | Recipes and static data | `lib/pricing-power-recipe-data.ts`, `lib/alignment-gap-recipe-data.ts` (`scorecardYears: ["2022-23"]`), builders in `tools/ipeds/` and `tools/scorecard/` | Regenerate with per-field periods |
 | Directory | `institution_directory.scorecard_data_year` from `load_directory.py --data-year` | Same hand-typed pattern: point it at `scorecard_releases` |
-| /match discovery data | `tools/discovery_v2/build_discovery_dataset.py` (raw CSV, no period at all) | Out of scope here; record the release it was built from |
+| Exports | Browse "Download CSV" (`SchoolBrowser.tsx:163-204`) writes a `scorecard_data_year` column (`browser-search.ts:161`); the /discover CSV (`lib/discovery-csv.ts:60` and nearby) writes `net_price_avg_usd`, debt and earnings with no period column; Match CSV (`lib/list-builder.ts`) has no Scorecard fields | Browse CSV: per-field period columns in place of `scorecard_data_year`; /discover CSV: add period columns from the dataset's release |
+| Shortlist Briefings | `components/discovery/ShortlistBriefing.tsx` (table, notes, AI prompt via `lib/discovery-prompt.ts`) reads the /discover dataset: net price, debt and earnings with no period | Print each figure's period from the dataset's release |
+| /match and /discover dataset | `tools/discovery_v2/build_discovery_dataset.py` (raw Scorecard CSV, no period at all) | Record the release it was built from, and carry per-field periods for the two rows above |
 
 ### Summary paragraphs: migration without disappearance
 
@@ -272,57 +300,67 @@ only when the judge passes it at high confidence with no flags; otherwise it is 
 `public_visible = false`, and the school's published paragraph disappears until someone reviews it.
 The November refresh would then change every Scorecard value and repeat the whole cycle.
 
+**Count.** 257 of the 258 public rows also store a `source_summary` that says "College Scorecard
+2022–23", and 49 paragraphs say "College Scorecard's 2022–23 release" (52 mention Scorecard).
+
 **Proposed sequence** (one regeneration, not two; each step separately verifiable):
 
-1. **Display and API layer first, on June data.** Ship the tables and loader validation, then
-   reload the June 10, 2026 file through the new loader with the 2026-08-30 capture of its
-   dictionary ("Released June 10, 2026"). For the five fields compared above the values do not
-   change; the PR lists any other field that does. Columns get `verified_by = 'dictionary'`, or
-   `'dictionary+values'` where check 4 is run. Then ship the formatter and every non-insight
-   consumer. Leave
-   `school_trend_years` and the insight pipeline untouched, so no hash moves. Verify on the live
-   site.
-2. **Interim text patch for summaries.** The 49 public paragraphs with the exact phrase "College
-   Scorecard's 2022–23 release" get one reviewed mechanical edit: drop the wrong year
-   ("College Scorecard shows ..."), stored as `review_status = 'edited'` with the diff listed for
-   the owner. The stored `source_summary` line ("College Scorecard 2022–23") gets the same edit.
-   Today `checks.ts:378-381` fails any Scorecard paragraph that doesn't name the release, and
-   `review.py edit` runs the checks, so that check changes first: until step 5 it requires the
-   source and the federal-aid caveat and forbids a year. The 3 other public paragraphs that mention
-   Scorecard are listed for hand review. No regeneration, and nothing disappears.
-3. **Keep the old text while a new one waits.** Before any regeneration, change the write path so a
-   new draft that is not auto-published goes to a pending slot and the last approved paragraph
-   stays public until the new one is approved. This needs a second row or a
-   `school_insight_drafts` table; schema to be settled in the implementation PR.
-4. **November refresh plus trend-row provenance together.** Load November through the validated
-   loader, rebuild `school_trend_years` with per-metric periods, and regenerate the 257 affected
-   summaries in one run. Cost is bounded by `--max-usd`. The daily job's defaults
-   (`INSIGHT_MAX_USD` $1.50 and `INSIGHT_MAX_CALLS` 120, `ops-page-refresh.yml:115-116`) are too
-   small, so this is a one-time manual run of about 257 writer calls plus judges. The owner
-   reviews drafts in batches with `tools/insights/review.py` while the old text stays public
-   (step 3).
-5. **Then** extend the writer and checks so each Scorecard fact names its own period (net price
-   "2024–25 school year", earnings with cohort and dollar year), and add the in-state qualifier for
-   public colleges' net price that PRD 044 rev 2.1 calls for.
+1. **Display and API layer first, on June data.** Before anything else, diff all 42 loaded columns
+   between production and the June 10, 2026 file, and list every column that moves. Ship the tables
+   and loader validation, then reload the June 10 file through the new loader with the 2026-08-30
+   capture of its dictionary ("Released June 10, 2026"). Then ship the formatter and every
+   non-insight consumer. `school_trend_years` and the insight pipeline stay untouched, so no hash
+   moves. Verify on the live site.
+2. **Keep the old text while a new one waits.** Change the write path so a draft that is not
+   auto-published goes to a pending slot (`school_insight_drafts`, per decision 3) and the last approved paragraph
+   stays public until the new one is approved. This ships before any check or text changes, so the
+   daily job can't hide a paragraph from here on.
+3. **Interim text patch.** Change `checks.ts:378-381` first: until step 4 it requires the source and
+   the federal-aid caveat and forbids a Scorecard year. Then make one reviewed mechanical edit,
+   through `review.py edit` with the checks on: drop the wrong year from the 49 paragraphs
+   ("College Scorecard shows ...") and from the 257 `source_summary` lines, stored as
+   `review_status = 'edited'` with the diff listed for the owner. The 3 other paragraphs that
+   mention Scorecard are listed for hand review. No regeneration, and nothing disappears.
+4. **Writer and checks name each period.** Code only, no regeneration: each Scorecard fact carries
+   its own period (net price "2024–25 school year", earnings with entry years and dollar year),
+   checks verify each fact's period, and public colleges' net price carries the in-state qualifier
+   from PRD 044 rev 2.1.
+5. **November refresh and the one regeneration, staged.** Load November through the validated
+   loader into a staging copy (`scorecard_summary_staging`, release row with `is_current = false`).
+   Rebuild trend rows and generate the 257 drafts against staging, in a one-time manual run: the
+   daily job's defaults (`INSIGHT_MAX_USD` $1.50 and `INSIGHT_MAX_CALLS` 120,
+   `ops-page-refresh.yml:115-116`) are too small for about 257 writer calls plus judges. The owner
+   reviews drafts in batches with `tools/insights/review.py`; the 52 that mention Scorecard come
+   first. When those 52 are approved, one transaction makes the staging release current and
+   publishes every approved draft. A school whose draft is still waiting keeps its old paragraph,
+   which by then has no Scorecard year in it, and no figure that the switch changes.
 
 ## Acceptance criteria
 
-- Loader tests: the two failing fixtures above exit non-zero with a message naming the variable or
-  dictionary. The June 2026 backfill passes the population check at ≥99%.
+- Loader tests: every failing fixture above exits non-zero with a message naming the variable or
+  dictionary. The June 2026 reload passes checks 2 to 4, and the population check at ≥99%.
 - `select count(*) from scorecard_summary where release_id is null` = 0, and every column the loader
   writes has a provenance row for the current release.
 - `grep -rn scorecard_data_year web/src` matches only the compatibility layer and tests.
 - The school page for Purdue shows net price with "2023–24 school year" (June data) and earnings
   with "students who started in 2009–10 or 2010–11, earnings in 2020 and 2021 (2022 dollars)". The API
   `/api/schools/purdue/facts` returns the same in `provenance`.
-- Summaries: after step 2, `count(*) where paragraph_text like '%2022–23 release%' and public_visible`
-  = 0, and the set of public `school_id`s is unchanged (compared as a set, not a count). After
-  step 4, every school public before the regeneration is still public.
+- Other consumers: Browse and compare show per-field periods; /discover reasons and the Shortlist
+  Briefing print each figure's period; the Browse CSV has per-field period columns; MCP and
+  `llms.txt` carry `provenance`. An IPEDS fallback cell in Browse shows IPEDS, not Scorecard.
+  A field stored `unverified` renders "period not verified" with no year (fixture page).
+- Summaries, step 2: a fixture school with a draft that is not auto-published keeps its public
+  paragraph.
+- Summaries, step 3: among public rows, `paragraph_text ~ 'Scorecard.{0,40}2022[–-]23'` and
+  `source_summary ~ 'Scorecard 2022[–-]23'` both count 0, and the set of public `school_id`s is
+  unchanged (compared as a set, not a count).
+- Summaries, step 5: every school public before the switch is still public after it, and each of
+  the 52 that mention Scorecard shows an approved draft naming each Scorecard fact's own period.
 
 ## Owner decisions
 
-1. **Sequence.** (a) Display layer on June data, interim text patch, then November plus summary
-   regeneration together [recommended]; (b) load November first, then build provenance on November
+1. **Sequence.** (a) Display layer on June data, pending-draft slot, interim text patch, writer
+   periods, then November plus one staged summary regeneration [recommended]; (b) load November first, then build provenance on November
    data only (one less backfill, but a week or more of November values under the wrong label).
 2. **Interim patch for the 49 paragraphs.** (a) Mechanical edit that drops the wrong year, listed
    for review [recommended]; (b) hide Scorecard sentences until regeneration; (c) leave them until
@@ -335,7 +373,10 @@ The November refresh would then change every Scorecard value and repeat the whol
 - **Dictionary replaced in place.** Federal files are overwritten without version numbers. The loader
   archives the dictionary and records hashes; the archived copies used here are Wayback Machine
   `id_` captures from 2026-05-05 and 2026-08-30.
+- **Directory loader.** `load_directory.py` reads its own copy of the CSV; before it links
+  `institution_directory` to a `release_id`, it checks the file's SHA-256 against
+  `scorecard_releases.csv_sha256`.
 - **New cohort-map phrasing.** Unknown text fails the load. That is a safe failure, but it can delay
   a refresh until a parser is added.
-- **Plain labels lose detail.** "Students who entered in 2009–11" hides the pooled-cohort and
-  measurement-year detail. The API and source link carry the verbatim cohort text.
+- **Plain labels lose detail.** "Students who started in 2009–10 or 2010–11" hides that the cohort
+  counts only federally aided students, employed and not enrolled. The API and source link carry the verbatim cohort text.
