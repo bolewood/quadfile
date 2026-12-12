@@ -1,3 +1,4 @@
+import { releaseMonth, retainedReleaseId, type ScorecardReleaseStamp } from "./scorecard-release";
 import {
   sanitizeBrowserRow,
   type BrowserFilter,
@@ -36,7 +37,7 @@ export type UnifiedFactRow = {
   data_year: number | null;
 };
 
-export type ScorecardFallbackRow = {
+export type ScorecardFallbackRow = ScorecardReleaseStamp & {
   ipeds_id: string;
   school_name: string | null;
   scorecard_data_year?: string | null;
@@ -339,13 +340,20 @@ export function buildFallbackBrowserRow(input: {
   );
 
   const latestCdsYear = isCanonicalCdsYear(latestDoc?.canonical_year) ? latestDoc.canonical_year : null;
+  // PRD 050: a school the current release dropped keeps its values, and the
+  // row's provenance label (also in the CSV export) says which release.
+  const retained = retainedReleaseId(scorecard);
+  const baseline = latestCdsYear ? `Latest CDS ${latestCdsYear} · IPEDS baseline` : "IPEDS / Scorecard baseline";
+  const provenance = retained
+    ? `${baseline} · Scorecard values from the ${releaseMonth(retained)} release`
+    : baseline;
   const archivedDocUrl = latestDoc?.source_storage_path ? storageUrl(latestDoc.source_storage_path) : null;
 
   return sanitizeBrowserRow({
     document_id: `ipeds-fallback:${schoolId}`,
     school_id: schoolId,
     school_name: schoolName,
-    sub_institutional: latestCdsYear ? `Latest CDS ${latestCdsYear} · IPEDS baseline` : "IPEDS / Scorecard baseline",
+    sub_institutional: provenance,
     canonical_year: ipedsYear ? `IPEDS ${ipedsYear}` : latestCdsYear ?? "IPEDS",
     applied,
     admitted,
@@ -353,7 +361,7 @@ export function buildFallbackBrowserRow(input: {
     acceptance_rate: acceptanceRate,
     yield_rate: yieldRate,
     undergrad_enrollment_scorecard: undergradEnrollment,
-    scorecard_data_year: scorecard?.scorecard_data_year ?? null,
+    scorecard_data_year: retained ? null : (scorecard?.scorecard_data_year ?? null),
     retention_rate: retentionRate,
     avg_net_price: toFiniteNumber(scorecard?.avg_net_price),
     pell_rate: pellRate,

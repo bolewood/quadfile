@@ -55,6 +55,7 @@ SCHEMA_DIR = REPO_ROOT / "schemas"
 if str(REPO_ROOT) not in sys.path:  # run as a script, `tools` is not importable yet
     sys.path.insert(0, str(REPO_ROOT))
 from tools.common.site import SITE_ORIGIN as SITE_BASE_URL  # noqa: E402
+from tools.scorecard.columns import is_retained  # noqa: E402
 DEFAULT_SCHEMA_VERSION = "2025-26"
 MIN_YEAR_START = 2024
 
@@ -2252,13 +2253,15 @@ def fetch_scorecard(client: Any, ipeds_id: Optional[str]) -> Optional[dict[str, 
         return None
     result = (
         client.table("scorecard_summary")
-        .select("ipeds_id,scorecard_data_year,enrollment,retention_rate_ft,avg_net_price,pell_grant_rate")
+        .select("*")
         .eq("ipeds_id", ipeds_id)
         .limit(1)
         .execute()
     )
     rows = result.data or []
-    return rows[0] if rows else None
+    # PRD 050: browser rows are filtered and compared as current figures and
+    # cannot carry a marker, so a retained row projects no Scorecard values.
+    return rows[0] if rows and not is_retained(rows[0]) else None
 
 
 def fetch_documents(client: Any, document_id: Optional[str] = None) -> list[dict[str, Any]]:

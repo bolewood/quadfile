@@ -59,6 +59,7 @@ if __package__ is None or __package__ == "":
     sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from tools.common.site import API_ORIGIN, runtime_api_origin
+from tools.scorecard.columns import is_retained
 from tools.finder.identity_guard import (
     canonicalize_school_url,
     resolve_canonical_school_id,
@@ -659,7 +660,7 @@ def fetch_inputs(base_url: str, api_key: str) -> dict[str, list[dict[str, Any]]]
             base_url,
             api_key,
             "scorecard_summary",
-            {"select": "ipeds_id,carnegie_basic,enrollment", "order": "ipeds_id.asc"},
+            {"select": "*", "order": "ipeds_id.asc"},
         ),
     }
 
@@ -683,7 +684,7 @@ def build_artifact(
     rows, report = select_rows(
         inputs["browser"],
         _index_by_ipeds(inputs["directory"]),
-        _index_by_ipeds(inputs["scorecard"]),
+        _index_by_ipeds(r for r in inputs["scorecard"] if not is_retained(r)),
         canonical_by_ipeds=canonical_school_ids,
         canonical_by_alias=alias_school_ids,
     )

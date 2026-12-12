@@ -46,6 +46,7 @@ import { FieldsView } from "@/components/FieldsView";
 import { MarkdownView } from "@/components/MarkdownView";
 import { OutcomesBand } from "@/components/OutcomesBand";
 import { ScorecardVintageNote } from "@/components/ScorecardVintageNote";
+import { RetainedScorecardNote } from "@/components/RetainedScorecardNote";
 import { AdmissionStrategyCard } from "@/components/AdmissionStrategyCard";
 import { SpreadsheetDownloadLinks } from "@/components/SpreadsheetDownloadLinks";
 import { ArchiveLead } from "@/components/ArchiveLead";
@@ -502,6 +503,7 @@ async function DocumentVariant({
           {scorecard && (
           <div style={{ marginTop: 4 }}><ScorecardVintageNote /></div>
           )}
+          <RetainedScorecardNote scorecard={scorecard} />
           <div style={{ marginTop: 12 }}>
             <OutcomesBand scorecard={scorecard} nonpayment={nonpayment} control={netPriceControl} state={state} />
           </div>

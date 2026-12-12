@@ -230,29 +230,26 @@ Owner decision, 2026-12-12: keep all 140 schools that the March 23, 2026 release
 - `--only-cds` is removed: a partial load would mark schools that are in the release as retained.
 
 **Gate for the production load.** The 140 must not be mistakable for current records, so the June
-`--apply` against production waits for, or ships with, the school-page and site-stats changes below.
+`--apply` against production waits for the reader changes below to be deployed and migration
+`20261214000000_scorecard_retained_row_readers.sql` to be applied.
 
-**Readers of `scorecard_summary`.** No surface is changed in step 1. All 140 retained schools have
-no live CDS document, so readers that start from CDS documents hold no retained row today.
+**Readers of `scorecard_summary`.** A retained row has a non-null `release_id` and
+`is_current_release = false`. Before the first load no row does, so nothing changes until then.
 
-| Reader | Sees retained rows today | Change needed |
-|---|---|---|
-| School page and year page (`lib/queries.ts` `fetchScorecardByIpedsId`, `select *`) | Yes (11 pages) | Say "from the March 2026 release" |
-| API, compare, MCP (`fetchScorecardByIpedsIds` via `lib/public-data.ts`) | Yes | Return the release and current flag per school |
-| Site stats: `lib/queries.ts` (two copies) and `site_stats_cache` | Yes: the count becomes 6,413, and "latest refresh" can pick a retained row | Count and date current rows only |
-| `/api` docs page (`app/api/page.tsx`) and public PostgREST `scorecard_summary` | Yes | Document `is_current_release`; fix the institution count |
-| Browse fallback rows (`lib/browse-schools-server.ts`) | Only if a retained school is listed | Carry the marker |
-| Browser projection (`tools/browser_backend/project_browser_data.py`) | No (CDS documents) | Carry the marker into `school_browser_rows` |
-| `cds_scorecard` view | No (CDS documents) | Expose the column |
-| `school_merit_profile` view and cache | No (CDS documents) | Expose the column |
-| Trend builder (`tools/trends/trend-builder.ts`) | Only for a school with trend rows | Don't plot a retained row as the current release |
-| Recipe builders (`build_alignment_gap_recipe.py`, `ipeds/build_pricing_power_recipe.py`) | Yes, if joined rows include one | Filter to current rows at the next regeneration |
-| Waitlist recipe builder | No (CDS counts) | None |
-| Match context (`lib/queries.ts`, `carnegie_basic`) | No (CDS schools) | None |
-| `tools/insights/run_insights.ts` (`carnegie_basic` for peer groups) | No (CDS schools) | None |
-| Recipe pages' example `curl` commands | Yes | None; the column is documented on `/api` |
-| Spikes (`tools/insights/spike`, `tools/discovery/data_spike.py`), one-time repair migration `20260810140000` | Not in use | None |
-| `lib/database.types.ts`, `lib/types.ts` | Types only | Add the columns with the surface change |
+| Reader | What it does with a retained row |
+|---|---|
+| School page, directory-only page, year page | Shows the values with "From the March 2026 Scorecard release; the June 2026 release no longer includes this school."; band cells, tiles and the lead name the March 2026 release |
+| Stored Scorecard trend rows, on the hub and in the API/MCP trends block | Hidden for a retained school, as they are read, until the next trend rebuild |
+| Merit profile card (net price) | Same sentence in the card |
+| API facts, compare, MCP (`lib/public-data.ts`, `lib/compare/compact.ts`) | Sentence in the quality note; `release_id` and `is_current_release: false` on the source |
+| Site stats (`lib/queries.ts`, `site_stats_cache`) | Not counted; vintage and refresh date come from current rows |
+| `scorecard_summary`, `cds_scorecard`, `school_merit_profile` over PostgREST | `release_id`, `is_current_release` (and `current_release_id` on the two views); documented on `/api`. `school_merit_profile_cache` holds CDS fields only, so its view reads Scorecard values and their marker together from the live summary |
+| Browse fallback rows (`lib/browse-schools.ts`) | Values kept; the row label reads "Scorecard values from the March 2026 release" |
+| Browser projection (`school_browser_rows`) | Scorecard values left out: the table has no column for a marker |
+| Trend builder | No Scorecard trend rows |
+| Recipe pages' example queries | Ask for current-release rows only |
+| Recipe builders (alignment gap, pricing power, waitlist), discovery dataset input | Left out at the next regeneration |
+| Match and insight peer grouping (`carnegie_basic` only) | Unchanged: a classification, not a shown figure, and only for schools with a CDS |
 
 ### Parsing the dictionary
 

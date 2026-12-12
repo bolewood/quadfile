@@ -45,6 +45,9 @@ export type PublicFactSource = {
   definition_alignment?: string | null;
   /** Pooled cohort window, e.g. "2016–18 entering classes" (IPEDS graduation rates). */
   cohort?: string | null;
+  /** Scorecard only, and only for a school the current release dropped (PRD 050). */
+  release_id?: string | null;
+  is_current_release?: boolean;
 };
 
 export type PublicFact = {
