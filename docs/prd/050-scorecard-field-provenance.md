@@ -412,7 +412,8 @@ The November refresh would then change every Scorecard value and repeat the whol
    and loader validation, then reload the June 10 file through the new loader with the 2026-08-30
    capture of its dictionary ("Released June 10, 2026"). The new loader also reads `NPCURL`, the
    school's net price calculator link (present for 5,034 of the 5,035 schools with a June net
-   price), which the net price info control (#700) then links, per the owner's 9A mockup. Then ship
+   price), which the net price info control (#700) then links, per the owner's 9A mockup. It is
+   untrusted text: stored and linked only if it parses as an `https:` or `http:` URL. Then ship
    the formatter and every non-insight consumer. `school_trend_years` and the insight pipeline stay untouched, so no hash
    moves. Verify on the live site.
 2. **Keep the old text while a new one waits.** Change the write path so a draft that is not
