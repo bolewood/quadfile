@@ -22,7 +22,7 @@ const METRIC_LABELS: Record<string, string> = {
   "out.four_year_grad": "four-year graduation rate",
   "out.career_track_record": "median earnings ten years after entry",
   "cost.low_debt": "median borrower debt",
-  "cost.need_aid_strength": "average net price for families earning under $30k",
+  "cost.need_aid_strength": "average net price at family incomes under $30k",
   "people.first_gen_common": "share of students with Pell grants",
 };
 
