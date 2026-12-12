@@ -108,7 +108,7 @@ school.
    release's own dictionary. A missing or unverified mapping fails the load, or is stored as an
    explicit `unverified` state that surfaces show as "period not verified" and never as a year.
 4. Families see one plain label per number ("2023–24 school year", "students who started in
-   2009–10 or 2010–11, earnings in 2020 and 2021, in 2022 dollars"). The full record sits behind the source link and
+   2009–10 or 2010–11, earnings in 2020 and 2021 (2022 dollars)"). The full record sits behind the source link and
    in the API.
 
 **Non-goals**
@@ -131,6 +131,8 @@ create table public.scorecard_releases (
   dictionary_sha256   text not null,
   dictionary_released date not null,             -- README "Released" date (2026-06-10)
   errata_reason       text,                      -- set only when loaded with --errata-dictionary
+  baseline_release_id text references public.scorecard_releases,  -- release check 2 compared with; null on the first load
+  restated_columns    jsonb,                     -- {column: reason} from --restated-period, normally null
   dictionary_archive  text not null,             -- storage path of the archived dictionary
   loaded_at           timestamptz not null default now(),
   is_current          boolean not null default false
@@ -215,14 +217,18 @@ rows fails rather than passing on too little evidence.
    stamp. The dictionary's README "Released" date must be on or before it and no older than the
    previous load's dictionary; a federal errata dictionary dated after the CSV loads only with
    `--errata-dictionary <reason>`, recorded on the release row. Then, for each column, compare the
-   new CSV with the previous load. A metric column is flagged when its values changed on more
-   than half the rows but the cohort-map text did not (a new period under an old label: the
-   inherited mapping this PRD exists to stop), or when the text changed but 99% or more of values
-   did not (a new label on old data). A flagged column loads only if check 4 passes for it under
-   the new map; otherwise the load fails naming it. `as_of` identity columns (`INSTNM`, `LOCALE`,
+   new CSV with the previous load, per metric column:
+   - **Values changed on more than half the rows, cohort-map text unchanged:** the load fails
+     naming the column (a new period under an old label: the inherited mapping this PRD exists to
+     stop). Check 4 does not waive this, because check 4 reads the merged-file pointer, not the
+     period text. If the Department ever restates the same period in place, the column loads only
+     with `--restated-period <column> <reason>`, recorded on the release row and reviewed like code.
+   - **Cohort-map text changed, 99% or more of values unchanged:** the load fails unless the
+     map's merged file also changed from the previous release and check 4 confirms the values
+     match that new merged file (a slow-moving metric whose period really did advance). `as_of` identity columns (`INSTNM`, `LOCALE`,
    `CCBASIC`, `HBCU`, `PBI`, `HSI`) are exempt: their label moves every year while most values
    don't. The first load through the new loader has no previous release to compare with, so check
-   2 records "no baseline" on the release row and check 4 carries the load alone. The SHA-256 of both files is stored, and the dictionary is
+   2 records `baseline_release_id = null` on the release row and check 4 carries the load alone. The SHA-256 of both files is stored, and the dictionary is
    archived to storage, because federal dictionaries are replaced in place.
 3. **Population check:** for every school with all five brackets and counts, `NPT4_*` equals
    `Σ NPT4i·NUM4i / Σ NUM4i` within $1 for at least 99% of schools. On the June 2026 file it holds
@@ -241,8 +247,8 @@ rows fails rather than passing on too little evidence.
 from the cohort map. `cohort_label`, `population_label` and `dollar_basis` come from the same
 reviewed per-column config, versioned in the repo and cited to the documentation (net price: p. 14,
 footnotes 15 and 16). A field can be stored `unverified` only through an entry in that config with
-a reason, reviewed like code; a database check requires `period_kind = 'unverified'` and an empty
-`period_label` whenever `verified_by = 'unverified'`, and the reverse.
+a reason, reviewed like code; database checks tie `verified_by = 'unverified'` to
+`period_kind = 'unverified'` (both ways) and require an empty `period_label` for it.
 
 **Failing example (test fixture):** load the November CSV (`_11022026`) with the June 10, 2026
 dictionary, the one that labels production today. Dates pass check 2 (June 10 is before November
@@ -253,7 +259,7 @@ merged file and November's values differ from the June values on almost every ro
 must show it. Under the right (October 15) dictionary,
 the map text moves (net price "AcadYr 2024-25", earnings "AY2011-12, AY2012-13 ... 2024 dollars"),
 and the columns pass. Further fixtures, each of which must exit non-zero naming the variable: a
-map with `MD_EARN_WNE_P10` removed; an unknown phrasing; `NA` text over non-null values;
+map with `MD_EARN_WNE_P10` removed; values moved under unchanged text (no override); an unknown phrasing; `NA` text over non-null values;
 `NPT4_PUB` and `NPT4_PRIV` mapped to different years; a column with under 100 comparable rows; and
 map text that moved while the values did not.
 
@@ -287,7 +293,7 @@ grouped here by the change each needs:
 | Group | Consumers (file:line) | Change |
 |---|---|---|
 | SQL views and matviews exposing the year | `cds_scorecard` (`20260420180000_scorecard_pell_remap.sql:30-76`), `school_merit_profile(_cache)` (`20261108200000_…:164-182`), `site_stats_cache` (`20260627133000_…:260-298`, sorts the text as "latest vintage") | Add `release_id`; join provenance on it; drop and recreate the matview; replace the vintage sort with the row's `release_id` |
-| Denormalized browser rows | `school_browser_rows.scorecard_data_year` via `replace_browser_projection_for_document` (`20261113042100_…`), `tools/browser_backend/project_browser_data.py:2250-2262`, Edge `browser-search/browser_search.ts:32-36` | One shared year covers four fields from three periods: replace it with `scorecard_release_id` and per-field periods from the view |
+| Denormalized browser rows | `school_browser_rows.scorecard_data_year` via `replace_browser_projection_for_document` (`20261113042100_…`), `tools/browser_backend/project_browser_data.py:2250-2262`, Edge `browser-search/browser_search.ts:32-36` | One shared year covers four fields from three periods: replace it with `scorecard_release_id` and per-field periods from `scorecard_field_provenance`, joined on it |
 | School page | `ScorecardVintageNote.tsx:27`, `OutcomesSection.tsx:82, 175`, `NetPriceByIncome.tsx:66`, `SchoolFactRibbon.tsx:576`, `lib/metric-band.ts:470-869` | Per-field labels from the formatter |
 | Browse and compare | `SchoolBrowser.tsx:1509-1511, 1633`, `lib/comparison-insights.ts:216-260, 353-439`, `lib/compare/compact.ts:121-383` (`column.vintage` already supports per-column) | Per-field labels; the compare vintage note lists periods per column |
 | Public API and MCP | `lib/public-data.ts:945-951, 1107-1111`, `lib/school-insights.ts:155`, `app/openapi.json`, `lib/llms-txt.ts:42`, `lib/mcp/manifest.ts:70, 85`, `app/api/page.tsx:62, 1397, 1449` | `provenance` object; rewritten notes |
@@ -323,7 +329,8 @@ The November refresh would then change every Scorecard value and repeat the whol
 2. **Keep the old text while a new one waits.** Change the write path so a draft that is not
    auto-published goes to a pending slot (`school_insight_drafts`, per decision 3) and the last approved paragraph
    stays public until the new one is approved. This ships before any check or text changes, so the
-   daily job can't hide a paragraph from here on.
+   daily job can't hide a paragraph from here on. Drafts are keyed by school and target release,
+   so a daily-job draft against live data can't overwrite a staged November draft (step 5).
 3. **Interim text patch.** Change `checks.ts:378-381` first: until step 4 it requires the source and
    the federal-aid caveat and forbids a Scorecard year. Then make one reviewed mechanical edit,
    through `review.py edit` with the checks on: drop the wrong year from the 49 paragraphs
@@ -393,6 +400,11 @@ The November refresh would then change every Scorecard value and repeat the whol
 - **Directory loader.** `load_directory.py` reads its own copy of the CSV; before it links
   `institution_directory` to a `release_id`, it checks the file's SHA-256 against
   `scorecard_releases.csv_sha256`.
+- **Correction releases trip check 2.** Two data files can share one dictionary (the October 15
+  and November 2, 2026 files both ship the "Released October 15, 2026" dictionary). If the later
+  file changes most values of a column under the same text, check 2 stops the load until someone
+  records `--restated-period` with a reason. That is deliberate: a person decides whether it is a
+  correction or a new period. Whether October to November does this hasn't been measured yet.
 - **New cohort-map phrasing.** Unknown text fails the load. That is a safe failure, but it can delay
   a refresh until a parser is added.
 - **Plain labels lose detail.** "Students who started in 2009–10 or 2010–11" hides that the cohort
