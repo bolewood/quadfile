@@ -445,8 +445,8 @@ admitted, so the subtraction overstates it, and it mixes early action with regul
   one identity, over its year window, before "so", and that identity's rate after it. Anything
   else with "so" fails. The added cause verbs fail in code wherever they appear.
 - **Judge:** split `causal_or_motive` into `arithmetic_link` (passes when the stated link is an
-  input-to-rate identity in the stated direction) and `outside_cause` (fails any reason, motive,
-  strategy or verdict, unchanged from today).
+  input-to-rate identity in the stated direction) and `outside_cause` (fails any reason, motive or
+  strategy, unchanged from today). Verdicts stay with `prediction_or_verdict` (`judge.ts:76-82`).
 
 ### 2. What to be careful about: a fixed caution catalog
 
@@ -523,9 +523,10 @@ picks (decision 3). They're also exposed in the API and MCP `insight` object as
   reversed link ("the acceptance rate fell, so applications rose"), a one-input link ("it admitted
   11% more students, so the rate fell"), inputs from different year windows, a cause verb ("more
   applicants pushed the rate down"), and "so" between two unrelated facts.
-- Judge: a valid two-input link passes `arithmetic_link`; a valid link followed by an outside cause
-  ("so the rate fell as the college grew more popular") fails `outside_cause`; a verdict ("became
-  more selective") fails `outside_cause`. The fixtures that fail `causal_or_motive` today must still
+- Judge: a valid two-input link passes `arithmetic_link`, and a reversed link phrased without "so"
+  ("the falling acceptance rate meant more applications") fails it; a valid link followed by an
+  outside cause ("so the rate fell as the college grew more popular") fails `outside_cause`; a
+  verdict ("became more selective") fails `prediction_or_verdict`. The fixtures that fail `causal_or_motive` today must still
   fail `outside_cause`.
 - Spike: the 20 spike schools' paragraphs, old and new, are read side by side and attached to the
   PR before the prompt change reaches every school.
