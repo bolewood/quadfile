@@ -133,14 +133,14 @@ test.describe("whole pages have no automated WCAG violations", () => {
 });
 
 // The rate trend chart: sparse early decision with a gap (Boston College),
-// paired early decision (Bowdoin), the early-decision page and a GPA page.
+// paired early decision (Bowdoin), an early-action page and a GPA page.
 // Scanned at the default width and again after choosing a year, so the
 // guide, active marks and readout are checked too.
 test.describe("rate trend charts have no automated WCAG violations", () => {
   for (const path of [
     "/schools/boston-college/acceptance-rate",
     "/schools/bowdoin/acceptance-rate",
-    "/schools/bowdoin/early-decision",
+    "/schools/georgia-tech/early-action",
     "/schools/princeton/gpa",
   ]) {
     test(path, async ({ page }) => {
@@ -157,4 +157,22 @@ test.describe("rate trend charts have no automated WCAG violations", () => {
       expect(chosen.violations).toEqual([]);
     });
   }
+});
+
+test.describe("early decision stacked chart has no automated WCAG violations", () => {
+  test("/schools/bowdoin/early-decision", async ({ page }) => {
+    await page.goto("/schools/bowdoin/early-decision");
+    const chart = page.getByTestId("early-decision-chart");
+    await expect(chart).toBeVisible();
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+
+    const firstCol = chart.locator(".ed-col-btn").first();
+    await expect(firstCol).toBeVisible();
+    await firstCol.click();
+    await expect(firstCol).toHaveAttribute("aria-pressed", "true");
+    const chosen = await wcagScan(page)
+      .include('[data-testid="early-decision-chart"]')
+      .analyze();
+    expect(chosen.violations).toEqual([]);
+  });
 });
