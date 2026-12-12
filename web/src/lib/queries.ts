@@ -1306,7 +1306,9 @@ export function isMissingRelationError(
  * #712: the school's documents whose extractions all read another file. Worked
  * out once per school and shared by every reader of its stored rows.
  */
-const fetchSchoolMismatchedIds = cache(async function fetchSchoolMismatchedIds(schoolId: string): Promise<string[]> {
+const fetchSchoolSourceCheck = cache(async function fetchSchoolSourceCheck(
+  schoolId: string,
+): Promise<{ judged: string[]; mismatched: string[] }> {
   return cachedSchoolScopedQuery(schoolId, ["mismatchedDocuments", "source-match", schoolId], async () => {
     const { aliases } = await fetchLiveAliasContext(schoolId);
     const { data, error } = await (supabase as unknown as UntypedSupabase)
@@ -1315,7 +1317,7 @@ const fetchSchoolMismatchedIds = cache(async function fetchSchoolMismatchedIds(s
       .in("school_id", [schoolId, ...aliases]);
     throwIfPostgrestError(error, "fetchSchoolMismatchedIds");
     const ids = ((data as { id: string }[] | null) ?? []).map((d) => d.id);
-    return [...(await mismatchedDocumentIds(supabase as unknown as UntypedSupabase, ids))];
+    return { judged: ids, mismatched: [...(await mismatchedDocumentIds(supabase as unknown as UntypedSupabase, ids))] };
   });
 });
 
@@ -1325,8 +1327,15 @@ async function withoutSchoolMismatched<T>(
   rows: T[],
   key: keyof T & string = "document_id" as keyof T & string,
 ): Promise<T[]> {
-  if (!rows.some((row) => row[key] != null)) return rows;
-  const mismatched = new Set(await fetchSchoolMismatchedIds(schoolId));
+  const ids = rows.flatMap((row) => (row[key] == null ? [] : [String(row[key])]));
+  if (ids.length === 0) return rows;
+  const school = await fetchSchoolSourceCheck(schoolId);
+  const mismatched = new Set(school.mismatched);
+  // A row can quote a document filed under another slug (an alias merge): judge it too.
+  const others = ids.filter((id) => !school.judged.includes(id));
+  if (others.length > 0) {
+    for (const id of await mismatchedDocumentIds(supabase as unknown as UntypedSupabase, others)) mismatched.add(id);
+  }
   return rows.filter((row) => !mismatched.has(String(row[key])));
 }
 
@@ -1750,7 +1759,7 @@ export const fetchAdmissionStrategyByDocumentId = cache(
           .maybeSingle();
 
         throwIfPostgrestError(error, "fetchAdmissionStrategyByDocumentId");
-        if (!data || (await fetchSchoolMismatchedIds(schoolId)).includes(documentId)) return null;
+        if (!data || (await withoutSchoolMismatched(schoolId, [{ document_id: documentId }])).length === 0) return null;
         return mapAdmissionStrategyRow(data);
       },
     );
@@ -1812,7 +1821,7 @@ export const fetchMeritProfileBySchoolId = cache(
         .maybeSingle();
 
       throwIfPostgrestError(error, "fetchMeritProfileBySchoolId");
-      if (!data || (await fetchSchoolMismatchedIds(schoolId)).includes(String(data.document_id))) return null;
+      if (!data || (await withoutSchoolMismatched(schoolId, [data as { document_id: string }])).length === 0) return null;
 
       return {
         documentId: String(data.document_id),
@@ -2059,6 +2068,7 @@ export const fetchExtract = cache(async function fetchExtract(
         .eq("document_id", documentId)
         .eq("producer", "tier4_llm_fallback")
         .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(1)
         .maybeSingle(),
     ]);

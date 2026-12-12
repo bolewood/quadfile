@@ -421,7 +421,7 @@ def upload_and_record(sb, school_id: str, year: str, body: bytes,
     # #712: the hash and the source row are written in one transaction, and a
     # trigger on the hash clears what was derived from a replaced file. Rows
     # taken down or flagged stay as they are (p_relist false).
-    sb.rpc("refresh_document_source", {
+    refresh = {
         "p_document_id": document_id,
         "p_source_url": source_url,
         "p_sha256": sha,
@@ -431,7 +431,24 @@ def upload_and_record(sb, school_id: str, year: str, body: bytes,
         "p_notes": {"fetched_via": "playwright",
                     "content_type": content_type,
                     "byte_count": len(body)},
-    }).execute()
+    }
+    try:
+        sb.rpc("refresh_document_source", refresh).execute()
+    except Exception as error:
+        # The scheduled archive can run after the merge and before the
+        # migration is applied. Until the function exists, write as before.
+        # Remove once 20261213120200 is applied.
+        if getattr(error, "code", None) != "PGRST202":
+            raise
+        sb.table("cds_documents").update({"source_sha256": sha}).eq("id", document_id).execute()
+        sb.rpc("replace_browser_projection_for_document", {
+            "p_document_id": document_id, "p_field_rows": [], "p_browser_row": None,
+        }).execute()
+        sb.table("cds_artifacts").insert({
+            "document_id": document_id, "kind": "source", "producer": "headless_download",
+            "producer_version": "0.1.0", "storage_path": storage_path, "sha256": sha,
+            "notes": refresh["p_notes"],
+        }).execute()
 
     return {"action": "inserted", "sha256": sha, "document_id": document_id,
             "storage_path": storage_path, "size": len(body)}

@@ -250,7 +250,7 @@ export async function readExtract(rest: Rest, documentId: string): Promise<Histo
   const canonical = await currentCanonical(rest, documentId);
   if (!canonical || canonical === OTHER_FILE) return canonical;
   const [fallback] = await rest.get<MergeableArtifact[]>(
-    `cds_artifacts?document_id=eq.${documentId}&producer=eq.tier4_llm_fallback&order=created_at.desc&limit=1&select=${cols}`,
+    `cds_artifacts?document_id=eq.${documentId}&producer=eq.tier4_llm_fallback&order=created_at.desc,id.desc&limit=1&select=${cols}`,
   );
   const notes = (canonical.notes ?? {}) as { schema_version?: string | null; markdown?: string | null };
   return {

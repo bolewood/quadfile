@@ -114,6 +114,12 @@ describe("a mismatched canonical with a populated projection", () => {
     expect(reads.filter((t) => t === "cds_artifacts")).toHaveLength(1);
   });
 
+  it("judges a row of a document the school's list does not hold (an alias merge)", async () => {
+    tables.cds_documents = [{ id: "bad", source_sha256: "new", school_id: "old-slug" }, { id: "good", source_sha256: "new", school_id: "s" }];
+    const q = await import("./queries");
+    expect((await q.fetchSchoolTrendYears("s")).map((r) => r.source_document_id)).toEqual(["good"]);
+  });
+
   it("reads canonicals and sources once per batch, not once per document", async () => {
     for (const row of tables.cds_artifacts) delete (row.notes as Row).source_sha256;
     tables.cds_artifacts.push(

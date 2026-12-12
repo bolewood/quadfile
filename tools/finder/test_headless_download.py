@@ -7,8 +7,13 @@ from unittest.mock import patch
 from tools.finder import headless_download as hd
 
 
+class MissingFunction(Exception):
+    code = "PGRST202"
+
+
 class FakeSupabase:
-    def __init__(self) -> None:
+    def __init__(self, rpc_error: Exception | None = None) -> None:
+        self.rpc_error = rpc_error
         self.writes: list[tuple[str, str, dict]] = []
         self.rpcs: list[tuple[str, dict]] = []
         self.storage = self
@@ -21,6 +26,8 @@ class FakeSupabase:
 
     def rpc(self, name: str, args: dict):
         self.rpcs.append((name, args))
+        if name == "refresh_document_source" and self.rpc_error:
+            raise self.rpc_error
         return _Query([])
 
     def table(self, name: str):
@@ -30,6 +37,10 @@ class FakeSupabase:
             def upsert(self, row, **_kwargs):
                 fake.writes.append((name, "upsert", row))
                 return _Query([{"id": "d1"}])
+
+            def update(self, row):
+                fake.writes.append((name, "update", row))
+                return _Query([row])
 
             def insert(self, row):
                 fake.writes.append((name, "insert", row))
@@ -59,8 +70,8 @@ class _Query:
 
 
 class UploadAndRecordTests(unittest.TestCase):
-    def upload(self) -> FakeSupabase:
-        fake = FakeSupabase()
+    def upload(self, rpc_error: Exception | None = None) -> FakeSupabase:
+        fake = FakeSupabase(rpc_error)
         identity = {"school_id": "s", "school_name": "S College", "ipeds_id": "1"}
         with patch.object(hd, "resolve_archive_identity", return_value=identity):
             out = hd.upload_and_record(fake, "s", "2025-26", b"%PDF-new", "pdf", "application/pdf", "https://x/a.pdf")
@@ -83,6 +94,14 @@ class UploadAndRecordTests(unittest.TestCase):
         row = fake.writes[0][2]
         for column in ("removed_at", "data_quality_flag", "source_gone_at"):
             self.assertNotIn(column, row)
+
+    def test_before_the_migration_is_applied_the_old_writes_run(self) -> None:
+        fake = self.upload(MissingFunction())
+        self.assertEqual([(t, op) for t, op, _ in fake.writes],
+                         [("cds_documents", "upsert"), ("cds_documents", "update"), ("cds_artifacts", "insert")])
+        self.assertEqual(fake.rpcs[-1][0], "replace_browser_projection_for_document")
+        with self.assertRaises(RuntimeError):
+            self.upload(RuntimeError("boom"))
 
 
 if __name__ == "__main__":
