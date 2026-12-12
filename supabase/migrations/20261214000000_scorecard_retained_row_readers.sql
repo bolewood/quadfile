@@ -8,12 +8,19 @@
 --    tell an older release's values apart.
 --
 -- Depends on 20261213000000. Changes no data.
+--
+-- Lock-safe: both caches are built under temporary names first, which locks
+-- none of the relations the site reads. Only the swap at the end takes
+-- ACCESS EXCLUSIVE locks. It waits at most 5 s for them; if a reader is in the
+-- way, the whole file rolls back and can simply be run again. Apply after
+-- 20261213000000. Backward-compatible with code that predates PRD 050 readers:
+-- columns are only appended.
+
 begin;
-set local lock_timeout = '5s';
 
-drop materialized view if exists public.site_stats_cache;
+drop materialized view if exists public.site_stats_cache_new;
 
-create materialized view public.site_stats_cache as
+create materialized view public.site_stats_cache_new as
 with manifest as (
   select *
   from public.cds_manifest
@@ -96,68 +103,23 @@ cross join browser_stats
 cross join scorecard_stats
 left join scorecard_latest on true;
 
-comment on materialized view public.site_stats_cache is
+comment on materialized view public.site_stats_cache_new is
   'One-row public serving cache for homepage/API/browse stats. Refreshed by refresh_site_stats_cache(). Scorecard figures count current-release rows only.';
 
-create unique index site_stats_cache_id_uidx
-  on public.site_stats_cache (id);
+create unique index site_stats_cache_new_id_uidx
+  on public.site_stats_cache_new (id);
 
 -- A new relation picks up Supabase's default grants, writes included.
-revoke all on table public.site_stats_cache from public, anon, authenticated;
-grant select on public.site_stats_cache to anon, authenticated;
-
--- Columns are only appended, so create or replace keeps the existing grants.
-create or replace view public.cds_scorecard
-with (security_invoker = true) as
-  select
-    m.document_id,
-    m.school_id,
-    m.school_name,
-    m.ipeds_id,
-    m.canonical_year                    as cds_year,
-    m.source_format,
-    m.extraction_status,
-    m.data_quality_flag,
-    m.latest_canonical_artifact_id,
-    m.source_storage_path,
-    sc.scorecard_data_year,
-    sc.earnings_10yr_median,
-    sc.earnings_10yr_p25,
-    sc.earnings_10yr_p75,
-    sc.median_debt_completers,
-    sc.median_debt_monthly_payment,
-    sc.avg_net_price,
-    sc.net_price_0_30k,
-    sc.net_price_30k_48k,
-    sc.net_price_48k_75k,
-    sc.net_price_75k_110k,
-    sc.net_price_110k_plus,
-    sc.graduation_rate_6yr,
-    sc.grad_rate_pell,
-    sc.repayment_rate_3yr,
-    sc.default_rate_3yr,
-    sc.pell_grant_rate,
-    sc.federal_loan_rate,
-    sc.first_generation_share,
-    sc.median_family_income,
-    sc.retention_rate_ft,
-    sc.endowment_end,
-    sc.instructional_expenditure_fte,
-    sc.release_id,
-    sc.is_current_release,
-    (select r.release_id from public.scorecard_releases r where r.is_current) as current_release_id
-  from public.cds_manifest m
-  left join public.scorecard_summary sc
-    on sc.ipeds_id = m.ipeds_id;
+revoke all on table public.site_stats_cache_new from public, anon, authenticated;
+grant select on public.site_stats_cache_new to anon, authenticated;
 
 -- The merit cache keeps CDS fields only. The view reads the Scorecard values and
 -- their release marker together from the live summary, so a load can't leave a
 -- cached value beside a newer marker. The view keeps its columns and their
 -- order. The cache definition is 20261108200000's without the Scorecard join.
-drop view if exists public.school_merit_profile;
-drop materialized view if exists public.school_merit_profile_cache;
+drop materialized view if exists public.school_merit_profile_cache_new;
 
-create materialized view public.school_merit_profile_cache as
+create materialized view public.school_merit_profile_cache_new as
 with latest_primary as (
   select distinct on (sbr.school_id)
     sbr.*
@@ -305,17 +267,30 @@ from latest_primary lp
 left join section_h h
   on h.document_id = lp.document_id;
 
-comment on materialized view public.school_merit_profile_cache is
+comment on materialized view public.school_merit_profile_cache_new is
   'Materialized latest primary 2024-25+ CDS Section H merit/need-aid facts per school. CDS fields only; read Scorecard fields from school_merit_profile.';
 
-create unique index school_merit_profile_cache_school_uidx
-  on public.school_merit_profile_cache (school_id);
+create unique index school_merit_profile_cache_new_school_uidx
+  on public.school_merit_profile_cache_new (school_id);
 
-create unique index school_merit_profile_cache_document_uidx
-  on public.school_merit_profile_cache (document_id);
+create unique index school_merit_profile_cache_new_document_uidx
+  on public.school_merit_profile_cache_new (document_id);
 
-revoke all on table public.school_merit_profile_cache from public, anon, authenticated;
-grant select on public.school_merit_profile_cache to anon, authenticated;
+revoke all on table public.school_merit_profile_cache_new from public, anon, authenticated;
+grant select on public.school_merit_profile_cache_new to anon, authenticated;
+
+-- The swap. Nothing above locks a relation that is being served.
+set local lock_timeout = '5s';
+
+drop materialized view public.site_stats_cache;
+alter materialized view public.site_stats_cache_new rename to site_stats_cache;
+alter index public.site_stats_cache_new_id_uidx rename to site_stats_cache_id_uidx;
+
+drop view if exists public.school_merit_profile;
+drop materialized view if exists public.school_merit_profile_cache;
+alter materialized view public.school_merit_profile_cache_new rename to school_merit_profile_cache;
+alter index public.school_merit_profile_cache_new_school_uidx rename to school_merit_profile_cache_school_uidx;
+alter index public.school_merit_profile_cache_new_document_uidx rename to school_merit_profile_cache_document_uidx;
 
 create view public.school_merit_profile
 with (security_invoker = true) as
@@ -390,5 +365,49 @@ comment on view public.school_merit_profile is
 
 revoke all on table public.school_merit_profile from public, anon, authenticated;
 grant select on public.school_merit_profile to anon, authenticated;
+
+-- Columns are only appended, so create or replace keeps the existing grants.
+create or replace view public.cds_scorecard
+with (security_invoker = true) as
+  select
+    m.document_id,
+    m.school_id,
+    m.school_name,
+    m.ipeds_id,
+    m.canonical_year                    as cds_year,
+    m.source_format,
+    m.extraction_status,
+    m.data_quality_flag,
+    m.latest_canonical_artifact_id,
+    m.source_storage_path,
+    sc.scorecard_data_year,
+    sc.earnings_10yr_median,
+    sc.earnings_10yr_p25,
+    sc.earnings_10yr_p75,
+    sc.median_debt_completers,
+    sc.median_debt_monthly_payment,
+    sc.avg_net_price,
+    sc.net_price_0_30k,
+    sc.net_price_30k_48k,
+    sc.net_price_48k_75k,
+    sc.net_price_75k_110k,
+    sc.net_price_110k_plus,
+    sc.graduation_rate_6yr,
+    sc.grad_rate_pell,
+    sc.repayment_rate_3yr,
+    sc.default_rate_3yr,
+    sc.pell_grant_rate,
+    sc.federal_loan_rate,
+    sc.first_generation_share,
+    sc.median_family_income,
+    sc.retention_rate_ft,
+    sc.endowment_end,
+    sc.instructional_expenditure_fte,
+    sc.release_id,
+    sc.is_current_release,
+    (select r.release_id from public.scorecard_releases r where r.is_current) as current_release_id
+  from public.cds_manifest m
+  left join public.scorecard_summary sc
+    on sc.ipeds_id = m.ipeds_id;
 
 commit;
