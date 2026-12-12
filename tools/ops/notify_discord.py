@@ -53,6 +53,7 @@ WATCHED_WORKFLOWS = {
     "CI": "ci.yml",
     "Deploy Edge Functions": "deploy-edge-functions.yml",
     "IPEDS release probe": "ipeds-release-probe.yml",
+    "Scorecard release probe": "scorecard-release-probe.yml",
     "Ops finder probe": "ops-finder-probe.yml",
     "Ops IR hub backfill": "ops-ir-hub-backfill.yml",
     "API usage ingest": "ops-api-usage-ingest.yml",
@@ -86,6 +87,7 @@ STATION_SLA: dict[str, tuple[str, int]] = {
     "coverage_refresh": ("3h", 3 * 3600),
     "serving_cache_refresh": ("3h", 3 * 3600),
     "ipeds_release_probe": ("40d", 40 * 24 * 3600),
+    "scorecard_release_probe": ("10d", 10 * 24 * 3600),
     "schema_build": ("18mo", 18 * 30 * 24 * 3600),
     "scorecard_load": ("18mo", 18 * 30 * 24 * 3600),
     "api_usage_ingest": ("8h", 8 * 3600),
@@ -105,6 +107,11 @@ RESULT_STATION_TITLES: dict[str, tuple[str, str, str]] = {
         "Stuck PDFs mostly still stuck",
         "Stuck PDFs recovered",
         "Stuck PDF re-probe failed",
+    ),
+    "scorecard_release_probe": (
+        "College Scorecard release overdue (>30d)",
+        "College Scorecard dataset current",
+        "College Scorecard release probe failed",
     ),
 }
 STUCK_SHARE_FAILURE = 0.9
@@ -761,6 +768,13 @@ def station_failure(station: dict[str, Any]) -> str | None:
         stuck, still = _num(summary.get("stuck")), _num(summary.get("still_stuck"))
         if stuck is not None and still is not None and stuck > 0 and still / stuck >= STUCK_SHARE_FAILURE:
             return f"{int(still)} of {int(stuck)} still stuck"
+    if station_id == "scorecard_release_probe":
+        if summary.get("update_status") == "update_overdue":
+            latest = str(summary.get("latest_release_date") or "").strip()
+            loaded = str(summary.get("loaded_release_date") or "").strip()
+            if latest and loaded:
+                return f"upstream {latest} vs loaded {loaded} (>30d)"
+            return "newer College Scorecard release overdue (>30d)"
     return None
 
 

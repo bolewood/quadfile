@@ -241,6 +241,108 @@
   font-family: var(--mono);
 }
 
+.po-scorecard {
+  margin-top: 56px;
+}
+
+.po-scorecard h2 {
+  font-size: 22px;
+  line-height: 1.2;
+  margin: 8px 0 16px;
+}
+
+.po-scorecard-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.po-scorecard-card {
+  border: 1px solid var(--rule-strong);
+  background: var(--paper);
+  padding: 18px 20px;
+}
+
+.po-scorecard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.po-scorecard-head h3 {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 19px;
+  line-height: 1.2;
+  margin: 0;
+  color: var(--ink);
+}
+
+.po-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+.po-pill--ok {
+  background: var(--lamp-ok);
+}
+
+.po-pill--late {
+  background: var(--lamp-late);
+  color: var(--late-ink);
+}
+
+.po-pill--down {
+  background: var(--lamp-down);
+}
+
+.po-pill--slate {
+  background: var(--lamp-slate);
+}
+
+.po-scorecard-dl {
+  margin: 14px 0 0;
+  display: grid;
+  gap: 10px;
+}
+
+.po-scorecard-dl dt {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.po-scorecard-dl dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.po-scorecard-dl dd strong {
+  color: var(--ink);
+  font-family: var(--mono);
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .po-scorecard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .po-activity {
   margin-top: 64px;
 }
