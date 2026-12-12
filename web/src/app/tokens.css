@@ -5214,3 +5214,8 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   font: inherit;
   color: inherit;
 }
+/* In the metric band the source link sits right under the summary; keep the
+   24px target spacing between them. */
+.cd-band .cd-npd > summary {
+  margin-bottom: 3px;
+}
