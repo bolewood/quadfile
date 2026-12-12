@@ -398,24 +398,27 @@ wrong; see [PRD 050](050-scorecard-field-provenance.md).)
 | Job | What it says | Made by | Checked by |
 |---|---|---|---|
 | What changed | the ranked signals (as now) | writer | code checks + judge (as now) |
-| What it means | the counts behind a rate, stated next to it | **code** adds derived facts; writer may phrase them | code checks (numbers, direction) + judge (split rule below) |
+| What it means | the counts behind a rate, stated next to it | **code** adds ratio identities; writer may phrase them | code checks (numbers, both inputs, direction) + judge (split rule below) |
 | What to be careful about | limits on reading a figure the paragraph cites | **code** selects from a fixed caution catalog; text is owner-approved, not generated | trigger tests; no judge needed |
 
 ### 1. What it means: derived facts
 
-The fact sheet gains a small set of derived facts. Each is exact arithmetic on CDS C1 or C21
-figures the school reports, with no estimate in it:
+The fact sheet gains count facts and the two ratio identities that link them to rates it already
+carries. Each is exact arithmetic on CDS C1 figures the school reports, with no estimate in it:
 
-| Derived fact | Definition (exact CDS figures only) | Bowdoin, fall 2022 → fall 2025 |
+| Fact | Definition (exact CDS figures only) | Bowdoin, fall 2022 → fall 2025 |
 |---|---|---|
-| `admitted_change` | C1 admitted, first and last year of the window | 862 → 957 (+95, +11%) |
-| `class_size_change` | C1 first-year enrolled, first and last year | 508 → 515 (+7) |
-| `rate_inputs` | acceptance rate = admitted ÷ applications, with the % change of each side | applications +50%, admitted +11% |
+| `admitted` (count) | C1 admitted, first and last year of the window | 862 → 957 (+95, +11%) |
+| `enrolled` (count) | C1 first-year enrolled, first and last year | 508 → 515 (+7) |
+| identity `admit_rate` | `{ rate: admit_rate, numerator: admitted, denominator: applicants }`, same years | applications +50%, admitted +11%, rate 9.2% → 6.8% |
+| identity `enrolled_share` | `{ rate: enrolled_share, numerator: enrolled, denominator: admitted }`, same years | admitted +11%, enrolled +1%, share 59% → 54% |
 
-A rate fact can name its inputs and their direction: "applications rose 50% and admissions 11%, so
-the acceptance rate fell". The link runs only from inputs to the rate, never back, and never to
-anything outside the identity. Why applications rose, why the college admitted more, and what the
-college intended stay banned.
+A sentence may link a rate to its identity: both inputs, with their changes over the same years,
+then "so", then the rate. "Applications rose 50% while admissions rose 11%, so the acceptance rate
+fell" is allowed. A one-input link ("it admitted 11% more students, so the rate fell") is not,
+because one input alone can point the wrong way, as it does here. The link runs only from inputs to
+the rate, never back, and never to anything outside the identity. Why applications rose, why the
+college admitted more, and what the college intended stay banned.
 
 No derived fact uses a figure CDS can't give exactly. For example, a rate "outside early decision"
 from (C1 − C21) is left out: deferred early decision applicants admitted later count in C1
@@ -423,23 +426,24 @@ admitted, so the subtraction overstates it, and it mixes early action with regul
 
 **Proposed Bowdoin paragraph** (illustrative; every number has a year, per rule 12):
 
-> Bowdoin College's applications rose 50%, from 9,376 for fall 2022 to 14,045 for fall 2025. It
-> admitted 11% more students, 957 for fall 2025 against 862 for fall 2022, so its acceptance rate
-> fell from 9.2% for fall 2022 to 6.8% for fall 2025. The share of admitted students who enrolled went from 59% for fall
-> 2022 to 54% for fall 2025, and the entering class was 515 students for fall 2025, against 508 for
-> fall 2022.
+> Bowdoin College's applications rose 50%, from 9,376 for fall 2022 to 14,045 for fall 2025, while
+> admissions rose 11%, from 862 for fall 2022 to 957 for fall 2025, so its acceptance rate fell from
+> 9.2% for fall 2022 to 6.8% for fall 2025. The share of admitted students who enrolled went from
+> 59% for fall 2022 to 54% for fall 2025, and the entering class was 515 students for fall 2025,
+> against 508 for fall 2022.
 
 **Changes to the existing stages:**
 
-- **Fact sheet:** add the derived facts with ids, units and `inputs_of` (the rate fact they feed).
-  They're ranked with the other signals, so a paragraph cites one only when it matters.
+- **Fact sheet:** add the count facts and the identities (`rate`, `numerator`, `denominator`, one
+  year window). Counts are ranked with the other signals, so a paragraph cites one only when it
+  matters. `enrolled` can also stand alone, with no "so".
 - **Writer prompt, rule 10:** keep the ban on "because", "in response to", "due to" and "as a
-  result". Add one permission: "so" may join a rate's inputs to the rate, using the derived facts'
-  numbers. "So" is not in the banned list today; the new rule limits it to this use.
-- **Code checks:** a sentence containing "so" must cite an input fact before "so" and its rate fact
-  after it (direction checked by `inputs_of`). A sentence that says "so" without that pair fails.
-  Verbs that imply a cause ("drove", "pushed", "led to", "made") stay banned and are added to the
-  banned list.
+  result", and add "drove", "pushed", "led to", "caused" and "causing". Add one permission: "so"
+  may join a rate's two inputs to the rate. "So" is not in the banned list today; the new rule
+  limits it to this use.
+- **Code checks:** a sentence containing "so" must cite both the numerator and the denominator of
+  one identity, over its year window, before "so", and that identity's rate after it. Anything
+  else with "so" fails. The added cause verbs fail in code wherever they appear.
 - **Judge:** split `causal_or_motive` into `arithmetic_link` (passes when the stated link is an
   input-to-rate identity in the stated direction) and `outside_cause` (fails any reason, motive,
   strategy or verdict, unchanged from today).
@@ -451,14 +455,14 @@ and reviewed by the owner, with figures filled from the fact sheet. A caution ap
 the paragraph cites the figure it is about. Triggers read two inputs: the fact sheet, and the
 fact ids the paragraph cites (which the code checks already parse). Score-range cautions are out
 of scope here, because rule 10 keeps score ranges out of the paragraph; they belong beside the
-academic-profile card, and are listed as a follow-up.
+academic-profile card (follow-up on #698).
 
 Proposed starting catalog (wording for review):
 
 | id | Trigger (cited fact + data) | Text |
 |---|---|---|
-| `early_round_share` | paragraph cites the acceptance rate; early decision admits are 30% or more of C1 admits | "{share} of admitted students for fall {year} came through early decision, where the college admitted {ed_rate} of early decision applicants. The overall acceptance rate counts both." |
-| `small_class` | paragraph cites a rate built on first-year counts; C1 first-year enrolled under 300 | "With an entering class of {n} for fall {year}, a few students can move these rates by several points." |
+| `early_round_share` | paragraph cites the acceptance rate; early decision admits are at least 30% and under 100% of C1 admits | "{share} of admitted students for fall {year} came through early decision, where the college admitted {ed_rate} of early decision applicants. The overall acceptance rate combines early decision with all other applicants." |
+| `small_class` | paragraph cites a rate whose denominator is the entering class (retention, the share sending test scores); C1 first-year enrolled under 300. Never the acceptance rate, whose denominator is applicants | "With an entering class of {n} for fall {year}, a few students can move a rate like this by several points." |
 | `sticker_not_price` | paragraph cites the published price and no net price | "The published price is before grants. The college's net price calculator gives a personal estimate of what a family would pay." |
 
 `net_price_population` is dropped from the catalog: rule 9 already puts the federal-aid caveat in
@@ -486,8 +490,9 @@ picks (decision 3). They're also exposed in the API and MCP `insight` object as
 
 ### 4. How it lands without hiding published text
 
-- **Cautions first, alone.** They render outside the paragraph and don't enter `inputHash`, so they
-  ship without rewriting any published summary. They read the paragraph's cited fact ids from the
+- **Cautions first, alone.** They are computed at read time from the fact sheet and the stored
+  paragraph, never written into `school_insights`, and don't enter `inputHash`, so they ship
+  without rewriting any published summary. They read the paragraph's cited fact ids from the
   tagged copy of each paragraph that `school_insights` already stores.
 - **Derived facts with the PRD 050 regeneration.** Adding facts changes `inputHash` for every school.
   So they ride along with the single regeneration PRD 050 already plans (its step 4, with old text
@@ -508,20 +513,25 @@ picks (decision 3). They're also exposed in the API and MCP `insight` object as
 4. **Linking word.** (a) Allow "so" only between a rate's inputs and the rate, enforced in code
    [recommended]; (b) no linking word: state the counts next to the rate and let readers connect
    them.
-5. **Caution cap and order.** (a) At most two, ordered by a priority the owner sets per caution
-   [recommended]; (b) no cap.
+5. **Caution cap and order.** (a) At most two, in the order `early_round_share`, `small_class`,
+   `sticker_not_price` [recommended]; (b) no cap.
 
 ### Acceptance criteria (for the implementation PRs)
 
 - Derived facts: each has a unit test on fixture schools, including one where admits fell.
-- Code checks: a fixture set of bad sentences must each fail, including a reversed link ("the
-  acceptance rate fell, so applications rose"), a cause verb ("more applicants pushed the rate
-  down"), a verdict ("became more selective"), and "so" between two unrelated facts. The fixtures
-  that fail `causal_or_motive` today must still fail `outside_cause`.
+- Code checks: the Bowdoin sentence above passes. A fixture set of bad sentences must each fail: a
+  reversed link ("the acceptance rate fell, so applications rose"), a one-input link ("it admitted
+  11% more students, so the rate fell"), inputs from different year windows, a cause verb ("more
+  applicants pushed the rate down"), and "so" between two unrelated facts.
+- Judge: a valid two-input link passes `arithmetic_link`; a valid link followed by an outside cause
+  ("so the rate fell as the college grew more popular") fails `outside_cause`; a verdict ("became
+  more selective") fails `outside_cause`. The fixtures that fail `causal_or_motive` today must still
+  fail `outside_cause`.
 - Spike: the 20 spike schools' paragraphs, old and new, are read side by side and attached to the
   PR before the prompt change reaches every school.
 - Cautions: each trigger has a positive and a negative test. Trigger counts over the 258 published
-  schools are in the PR body, and none is above 40%. An API test asserts `cautions` in the
-  `insight` object.
+  schools are in the PR body, and none is above 40%. Tests cover the two-caution cap and order, a
+  school that meets a data threshold but whose paragraph doesn't cite the figure (no caution), and
+  `cautions: [{id, text}]` in both the API and MCP `insight` object.
 - No published paragraph is hidden: the set of public `school_id`s before and after is identical
   (compared as a set, not a count).
