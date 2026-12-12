@@ -352,7 +352,7 @@ The November refresh would then change every Scorecard value and repeat the whol
    `review_status = 'edited'` with the diff listed for the owner. The 3 other paragraphs that
    mention Scorecard are listed for hand review. No regeneration, and nothing disappears.
 4. **Writer and checks name each period.** Code only, no regeneration: each Scorecard fact carries
-   its own period (net price "2024–25 school year", earnings with entry years and dollar year),
+   its own period (net price "2023–24 school year" on June data, "2024–25" once November loads; earnings with entry years and dollar year),
    checks verify each fact's period, and public colleges' net price carries the in-state qualifier
    from PRD 044 rev 2.1. Until step 5 the live trend rows still carry one shared label, so the
    writer and checks accept both forms: a fact with its own period names it, and a fact without one
