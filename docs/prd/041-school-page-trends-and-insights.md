@@ -479,7 +479,7 @@ qualification of the metric, not a caution.
 
 Every entry has an id, a severity, an applicability rule on exact reported figures, an approved
 text template, and a source. Text is fixed and owner-approved; code fills the figures from the
-school's `school_trend_years` rows (which hold the C1, C21 and C9 figures the fact sheet lacks, and IPEDS retention and prices) and
+school's `school_trend_years` rows (which hold the C1 and C21 counts and C9 score ranges the fact sheet lacks, and IPEDS retention and prices) and
 the stored Scorecard provenance. Triggers never read the fact sheet, so they don't touch
 `inputHash`. Every figure in a note is a reported figure, or a share or difference that code
 computes from reported counts; none names a cause, predicts or ranks.
@@ -492,22 +492,23 @@ counted from the newest year in the trend rows.
 
 | id | Metric | Applies when | Proposed text | Source | Ships with |
 |---|---|---|---|---|---|
-| `net_price_in_state` | average net price, income brackets | public college | short caption: "In-state students with federal aid, after grants". Full text in the info control: "Coming from another state? This average covers students paying in-state tuition. The published price for out-of-state students living on campus is {out_minus_in} more for {year}." | Scorecard documentation p. 14 fn 15; IPEDS total price on campus, in-state and out-of-state (trend metrics `sticker_price_in_state`, `sticker_price_out_of_state`) | #700 (short caption and control); the out-of-state sentence in a follow-up |
-| `earnings_cohort` | 10-year earnings | always | "These are earnings in {earn_years} of students who started college in {entry_years}. A lot can change in that time, including the job market." | Scorecard cohort map, stored per field | PRD 050 step 4 (the periods); no year until then |
-| `sat_submitters` | SAT range | always (78% of published schools are under 50%) | "{pct} of first-year students who enrolled for fall {year} sent SAT scores. The range describes them, not the whole class." Under 50%, start "Only {pct}". | CDS C9 | the academic profile card; follow-up PR |
+| `net_price_in_state` | average net price, income brackets | public college | short caption: "In-state students with federal aid, after grants". The info control (#700) opens the long wording from `netPriceLong`, which names the state's residents and says "Students from other states usually pay more". Proposed addition: "The published price for out-of-state students living on campus is {out_minus_in} more for {year}." | Scorecard documentation p. 14 body text; IPEDS total price on campus, in-state and out-of-state (trend metrics `sticker_price_in_state`, `sticker_price_out_of_state`) | #700 (short caption and control); the out-of-state sentence in a follow-up |
+| `earnings_cohort` | 10-year earnings | always | "These are earnings in {earn_years} of students who started college in {entry_years}. A lot can change in that time, including the job market." | Scorecard cohort map, stored per field | PRD 050 step 1 (the formatter shows each metric's period on every non-summary surface); no year until then |
+| `sat_submitters` | SAT range | always (202 of the 258 published schools, 78%, are under 50%; 202 of the 242 with an SAT figure, 83%) | today the metric band already says "{pct} of enrolled first-years sent the SAT". Proposed second sentence: "The range describes them, not the whole class." | CDS C9 | metric band (live); the sentence, and the same note on the academic profile card and Match, in a follow-up |
 
 The owner's draft said an out-of-state cost "could be considerably higher". The rewrite states the
 published-price difference IPEDS reports instead, because "considerably" is a prediction that
 Scorecard doesn't make: it has no out-of-state net price. The published-price gap is a fact; what
-an out-of-state family pays after grants is not known.
+an out-of-state family pays after grants is not known. "Usually pay more", already in the long
+wording, stays: it claims less than "considerably", and the gap sentence gives the figure.
 
 #### Editorial cautions ("Keep in mind", at most two)
 
 | id | Severity | Applies when | Proposed text | Source | Fires |
 |---|---|---|---|---|---|
 | `old_report` | high | the newest Common Data Set we hold is 3 or more years older than the current CDS year | "The newest Common Data Set we could find for {school} is for fall {year}, {n} years ago. We'd check with the college before relying on these figures." | `cds_freshness_floor()` | 0 (0%) |
-| `early_decision_gap` | high when early decision admits are 30% or more of all admits; otherwise medium | latest fall has C1 and C21 counts; the early decision admit rate is at least 1.5 times the overall rate; early decision admits are at least 20% of all admits | "Early decision applicants were admitted at {ed_rate} for fall {year}, against {overall_rate} overall. The two groups of applicants can be quite different, so these numbers can't show how much applying early helped." | CDS C1, C21 | 11 (4%); 4 of them high |
-| `small_class` | low | the summary cites retention or the share sending test scores, and that rate's own denominator (retention: the prior fall's cohort; test share: C1 first-year enrolled) is under 300. Never the acceptance rate | "This rate is based on {n} students, so a few students can move it by a point or more." | IPEDS retention cohort; CDS C1, C9 | test share: 18 (7%) have an entering class under 300, fewer once the cite rule applies. Retention: the IPEDS cohort count is not in the trend rows yet, so retention is covered only once it is added |
+| `early_decision_gap` | high when early decision admits are 30% or more of all admits; otherwise medium | the school's latest C1 fall also has C21 counts (a school with C21 only for an earlier fall doesn't fire); the early decision admit rate is at least 1.5 times the overall rate; early decision admits are at least 20% of all admits | "Early decision applicants were admitted at {ed_rate} for fall {year}, against {overall_rate} overall. The two groups of applicants can be quite different, so these numbers can't show how much applying early helped." | CDS C1, C21 | 11 (4%); 4 of them high |
+| `small_class` | low | the summary cites the share sending test scores and C1 first-year enrolled is under 300; or it cites IPEDS retention and the IPEDS cohort is under 300. Never the acceptance rate, and never CDS B22 retention, which reports no cohort count (the summary uses B22 when it has two passing years, IPEDS otherwise: `fact_sheet.ts:327-331`) | "This rate is based on {n} students, so a few students can move it by a point or more." | CDS C1, C9; IPEDS retention cohort | test share: 18 (7%) have an entering class under 300, fewer once the cite rule applies. IPEDS retention: its cohort count is not in the trend rows yet, so it is covered only once added |
 
 **Selection.** Sort by severity (high, medium, low). The severity is set per school by the rule in
 the table, so early decision wins only where its share of admits is large. Ties go in table order.
