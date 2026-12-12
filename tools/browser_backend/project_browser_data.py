@@ -1825,19 +1825,23 @@ def build_projection_rows(
     if year_start is None or year_start < MIN_YEAR_START:
         return [], None
 
+    # #712: only extractions of the document's current file are candidates, so
+    # an older one of another file cannot outrank them; with none, nothing is
+    # published, which also clears rows written from another file.
+    # document["source_sha256"] is required: a caller that does not read it
+    # must fail loudly, not clear every projection.
+    document_sha = document["source_sha256"]
+    matching = [
+        a for a in artifacts
+        if a.get("kind") != "canonical" or extraction_matches_source(a, document_sha, artifacts)
+    ]
     selected = select_extraction_result(
         str(document["document_id"]),
-        artifacts,
+        matching,
         DEFAULT_SCHEMA_VERSION,
         expected_schema_version=str(canonical_year) if canonical_year else None,
     )
     if selected is None:
-        return [], None
-    # #712: an extraction of another file publishes nothing, which also clears
-    # rows written from it. document["source_sha256"] is required: a caller
-    # that does not read it must fail loudly, not clear every projection.
-    base = next(a for a in artifacts if str(a.get("id")) == selected.base_artifact_id)
-    if not extraction_matches_source(base, document["source_sha256"], artifacts):
         return [], None
 
     schema_defs = definitions.get(selected.schema_version) or definitions.get(DEFAULT_SCHEMA_VERSION) or {}

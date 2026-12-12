@@ -1688,7 +1688,8 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         <code>producer=tier2_template_overlay</code> are template-overlay
         extractions. They include classes we do not serve and values nobody has
         audited. The selected-result view,{" "}
-        <code>cds_selected_extraction_result</code>, is the data we serve.
+        <code>cds_selected_extraction_result</code>, is the data we serve. When a school replaces a file,
+        artifacts read from the old one stay here. The view leaves them out.
       </p>
       <CodeBlock>{`curl '${BASE}/rest/v1/cds_artifacts?document_id=eq.<uuid>&kind=eq.canonical&select=notes' \\
   -H 'apikey: <anon key>' \\

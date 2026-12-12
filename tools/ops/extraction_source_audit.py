@@ -6,9 +6,9 @@ Read-only (GET requests only) and throttled, because the database host is
 small: one request at a time, small pages, a pause between them, and no
 artifact JSON beyond three recorded-hash paths of the served extractions.
 
-"Served" is the newest canonical artifact, which the school pages read. A
-second pick by producer precedence (the projection and the SQL view) is
-checked where it differs.
+"Served" is the newest canonical artifact, which the school pages read. The
+projection and the SQL view drop other files' extractions before ranking, so
+they cannot serve one.
 
     python tools/ops/extraction_source_audit.py --output scratch/source-audit/audit.json
 
@@ -39,7 +39,6 @@ from browser_backend.source_match import (  # noqa: E402
 )
 from extraction_worker.db_guards import MemoryFloor, read_db_mem_available_mb  # noqa: E402
 
-PRODUCER_RANK = {"tier1_xlsx": 1, "tier2_acroform": 2, "tier6_html": 3, "tier4_docling": 4}
 PAGE = 1000
 NOTES_BATCH = 50
 ATTEMPTS = 3
@@ -93,18 +92,6 @@ def _newest(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return max(rows, key=lambda r: (artifact_time(r["created_at"]), str(r["id"])))
 
 
-def served_picks(canonicals: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
-    newest = _newest(canonicals)
-    picks = [("site", newest)]
-    ranked = [c for c in canonicals if c.get("producer") in PRODUCER_RANK]
-    if ranked:
-        best = min(PRODUCER_RANK[c["producer"]] for c in ranked)
-        by_rank = _newest([c for c in ranked if PRODUCER_RANK[c["producer"]] == best])
-        if by_rank["id"] != newest["id"]:
-            picks.append(("projection", by_rank))
-    return picks
-
-
 def _plain_hash(value: Optional[str]) -> str:
     return str(value or "").strip().lower().removeprefix("sha256:").removeprefix("\\x")
 
@@ -144,8 +131,8 @@ def audit(fetch: Fetch, floor: Optional[MemoryFloor] = None) -> dict[str, Any]:
     }):
         sources[row["document_id"]].append({**row, "kind": "source"})
 
-    picks = {d["id"]: served_picks(canonicals[d["id"]]) for d in documents if canonicals.get(d["id"])}
-    ids = sorted({c["id"] for chosen in picks.values() for _, c in chosen})
+    picks = {d["id"]: _newest(canonicals[d["id"]]) for d in documents if canonicals.get(d["id"])}
+    ids = sorted({c["id"] for c in picks.values()})
     recorded: dict[str, dict] = {}
     for start in range(0, len(ids), NOTES_BATCH):
         if floor and floor.wait() != "ok":
@@ -157,7 +144,8 @@ def audit(fetch: Fetch, floor: Optional[MemoryFloor] = None) -> dict[str, Any]:
     mismatches = []
     for doc in documents:
         document_sources = sorted(sources.get(doc["id"], []), key=lambda s: artifact_time(s["created_at"]))
-        for surface, pick in picks.get(doc["id"], []):
+        if doc["id"] in picks:
+            pick = picks[doc["id"]]
             canonical = {**pick, **recorded[pick["id"]]}
             if extraction_matches_source(canonical, doc.get("source_sha256"), document_sources):
                 continue
@@ -167,7 +155,6 @@ def audit(fetch: Fetch, floor: Optional[MemoryFloor] = None) -> dict[str, Any]:
                                            "source_format", "data_quality_flag", "participation_status")},
                 "document_id": doc["id"],
                 "year": doc.get("detected_year") or doc.get("cds_year"),
-                "surface": surface,
                 "canonical_id": pick["id"],
                 "producer": pick.get("producer"),
                 "canonical_created_at": pick.get("created_at"),
@@ -183,7 +170,7 @@ def audit(fetch: Fetch, floor: Optional[MemoryFloor] = None) -> dict[str, Any]:
                     (s["storage_path"] for s in document_sources
                      if s.get("sha256") == doc.get("source_sha256")), None),
             })
-    mismatches.sort(key=lambda m: (m["school_id"], str(m["year"]), m["document_id"], m["surface"]))
+    mismatches.sort(key=lambda m: (m["school_id"], str(m["year"]), m["document_id"]))
     return {
         "live_extracted_documents": len(documents),
         "with_a_canonical": len(picks),
@@ -204,10 +191,10 @@ def summary(report: dict[str, Any]) -> str:
         "|---|---:|",
         *[f"| {k} | {v} |" for k, v in sorted(report["by_pattern"].items())],
         "",
-        "| School | Year | Surface | Read | Document holds | Hash | Source rows (distinct) |",
-        "|---|---|---|---|---|---|---:|",
+        "| School | Year | Read | Document holds | Hash | Source rows (distinct) |",
+        "|---|---|---|---|---|---:|",
         *[
-            f"| {m['school_id']} | {m['year']} | {m['surface']} | `{str(m['extraction_source_sha256'])[:10]}` "
+            f"| {m['school_id']} | {m['year']} | `{str(m['extraction_source_sha256'])[:10]}` "
             f"| `{str(m['document_source_sha256'])[:10]}` | {m['hash_is']} "
             f"| {m['source_artifacts']} ({m['distinct_source_files']}) |"
             for m in report["mismatches"]

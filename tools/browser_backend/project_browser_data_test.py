@@ -2424,6 +2424,13 @@ class SourceVersionTests(unittest.TestCase):
         later = [source("sha-B", "2026-01-01T00:00:00Z"), source("sha-A", "2026-03-01T00:00:00Z"), old]
         self.assertEqual(self._project(doc(), later), ([], None))
 
+    def test_a_higher_ranked_read_of_another_file_does_not_hide_the_current_one(self):
+        old = artifact(producer="tier2_acroform", values={"B.101": {"value": "1"}})
+        old["notes"]["source_sha256"] = "sha-old"
+        new = artifact(producer="tier4_docling", values=self.VALUES, created_at="2026-06-01T00:00:00Z")
+        fields, _browser = self._project(doc(), [old, new])
+        self.assertEqual({r["producer"] for r in fields}, {"tier4_docling"})
+
     def test_a_caller_that_does_not_read_the_document_hash_fails_loudly(self):
         document = doc()
         del document["source_sha256"]

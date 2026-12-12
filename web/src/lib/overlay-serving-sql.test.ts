@@ -126,3 +126,21 @@ describe("supabase/migrations/20261113042100_school_browser_rows_overlay_produce
     expect(fn.slice(0, fn.indexOf("INSERT INTO public.school_browser_rows"))).not.toContain("overlay_producer_version");
   });
 });
+
+// #712: the current definition of the view.
+describe("supabase/migrations/20261212120100_selected_extraction_source_match.sql", () => {
+  const sql = readFileSync(join(root, "supabase/migrations/20261212120100_selected_extraction_source_match.sql"), "utf8");
+
+  it("filters to extractions of the document's current file before ranking them", () => {
+    const ranked = sql.slice(sql.indexOf("ranked_base AS ("), sql.indexOf("SELECT\n  b.document_id"));
+    expect(ranked).toContain("d.source_sha256 = COALESCE(");
+    expect(ranked).toContain("s.kind = 'source' AND s.created_at <= a.created_at");
+    expect(ranked).toContain("a.notes -> 'source_selection' ->> 'latest_sha256' = d.source_sha256");
+  });
+
+  it("keeps the columns, and otherwise the body, of the view it replaces", () => {
+    expect(selectColumns(sql)).toEqual(selectColumns(pending));
+    const tail = (s: string) => s.slice(s.indexOf("SELECT\n  b.document_id"), s.indexOf("WHERE b.rn = 1;"));
+    expect(tail(sql)).toBe(tail(pending));
+  });
+});
