@@ -1,11 +1,15 @@
 import { CHART_MIN_YEARS } from "./AcceptanceRateChart";
 import type { GpaTableRow } from "./GpaTable";
+import { RateTrendChart } from "./RateTrendChart";
 import { bandShare, gpa, gpaChartCaption, gpaChartKind } from "@/lib/gpa-copy";
-import { shortFall } from "@/lib/acceptance-rate-copy";
 import type { GpaHistory } from "@/lib/c11-gpa";
+import { slotsFromRows, type TrendSeriesInput } from "@/lib/rate-trend";
 
-const BAR_MAX_PX = 136;
-
+/**
+ * Enrolled first-year GPA by entering class: the average when the school
+ * prints one for at least four years (an axis that hugs the data, since an
+ * average never sits near zero), otherwise the share at 4.0 on a 0% axis.
+ */
 export function GpaChart({
   schoolName,
   history,
@@ -16,15 +20,21 @@ export function GpaChart({
   rows: GpaTableRow[];
 }) {
   const kind = gpaChartKind(history);
-  const slots = [...rows].reverse();
-  const values = slots.flatMap((slot) => {
-    if (slot.kind !== "year") return [];
-    if (kind === "average") return slot.row.average != null ? [slot.row.average] : [];
-    return [slot.row.bands.percents.gpa4];
-  });
-  if (values.length < CHART_MIN_YEARS) return null;
-  const ceiling = kind === "average" ? Math.max(4, ...values) : Math.max(...values);
-  const label = `${schoolName} enrolled first-year GPA by entering class, oldest first: ${slots
+  const years = rows.flatMap((slot) => (slot.kind === "year" ? [slot.row] : []));
+  const points =
+    kind === "average"
+      ? years.flatMap((row) => (row.average != null ? [{ yearStart: row.yearStart, value: row.average }] : []))
+      : years.map((row) => ({ yearStart: row.yearStart, value: row.bands.percents.gpa4 / 100 }));
+  if (points.length < CHART_MIN_YEARS) return null;
+  const series: TrendSeriesInput = {
+    key: "gpa",
+    name: kind === "average" ? "Average GPA" : "Share at 4.0",
+    marker: "circle",
+    tone: "ink",
+    points,
+  };
+  const ariaLabel = `${schoolName} enrolled first-year GPA by entering class, oldest first: ${[...rows]
+    .reverse()
     .map((slot) => {
       if (slot.kind !== "year") return `fall ${slot.yearStart}, not available`;
       if (kind === "average") {
@@ -37,47 +47,13 @@ export function GpaChart({
     .join("; ")}.`;
 
   return (
-    <figure className="acc-chart">
-      <div className="acc-chart__plot" role="img" aria-label={label}>
-        {slots.map((slot) => {
-          const yearStart = slot.kind === "year" ? slot.row.yearStart : slot.yearStart;
-          const gap = slot.kind === "gap";
-          const value =
-            slot.kind === "year"
-              ? kind === "average"
-                ? slot.row.average
-                : slot.row.bands.percents.gpa4
-              : null;
-          const height = value != null ? Math.max(2, Math.round((value / ceiling) * BAR_MAX_PX)) : 0;
-          const shown =
-            slot.kind !== "year"
-              ? "—"
-              : kind === "average"
-                ? slot.row.average != null
-                  ? gpa(slot.row.average)
-                  : "—"
-                : bandShare(slot.row.bands.percents.gpa4);
-          return (
-            <div
-              key={yearStart}
-              className={gap ? "acc-chart__col acc-chart__col--gap" : "acc-chart__col"}
-              aria-hidden="true"
-            >
-              <div className="acc-chart__track">
-                <div className="acc-chart__series">
-                  <span className="acc-chart__value">{shown}</span>
-                  <span
-                    className={value != null ? "acc-chart__bar" : "acc-chart__bar acc-chart__bar--empty"}
-                    style={{ height }}
-                  />
-                </div>
-              </div>
-              <span className="acc-chart__year">{shortFall(yearStart)}</span>
-            </div>
-          );
-        })}
-      </div>
-      <figcaption className="acc-chart__caption">{gpaChartCaption(history)}</figcaption>
-    </figure>
+    <RateTrendChart
+      dek={gpaChartCaption(history)}
+      slots={slotsFromRows(rows)}
+      series={[series]}
+      format={kind === "average" ? "gpa" : "pct"}
+      domain={kind === "average" ? "fit" : "zero"}
+      ariaLabel={ariaLabel}
+    />
   );
 }
