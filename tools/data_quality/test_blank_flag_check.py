@@ -39,7 +39,8 @@ class BlankFormsAreConsistent(unittest.TestCase):
         self.assertGreaterEqual(len(TEMPLATES), 11)
         for path in TEMPLATES:
             with self.subTest(path.name):
-                self.assertEqual(check.judge_bytes(path.read_bytes())["verdict"], "consistent")
+                # Nothing left once the forms' own numbers are taken out.
+                self.assertEqual(check.judge_bytes(path.read_bytes())["numbers"], 0)
 
     def test_the_lookup_tab_numbers_do_not_count(self):
         data = workbook({"Answer Sheet": list(range(100, 1100))})
@@ -50,6 +51,12 @@ class FilledFilesContradictTheFlag(unittest.TestCase):
     def test_a_filled_workbook(self):
         result = check.judge_bytes(workbook({"CDS-C": [5000 + i for i in range(50)]}))
         self.assertEqual((result["verdict"], result["numbers"]), ("contradicts", 50))
+
+    def test_small_counts_are_not_mistaken_for_the_lookup_tab_row_numbers(self):
+        # The forms' Answer Sheet numbers rows from 1 past 1,000. Subtracting
+        # those would erase most of a school's real counts.
+        result = check.judge_bytes(workbook({"CDS-C": [101 + 7 * i for i in range(40)]}))
+        self.assertEqual(result["verdict"], "contradicts")
 
     def test_an_official_workbook_once_filled_in(self):
         path = check.TEMPLATES_DIR / "cds_2025-26_template.xlsx"
