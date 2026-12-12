@@ -250,7 +250,7 @@ variables, comparing only rows non-null in both:
 
 | Dictionary used for November | Metric columns that fail | Metric columns that pass | Identity columns |
 |---|---|---|---|
-| June 10, 2026 (stale) | 33: every column whose values moved (net price and all ten brackets 99.8–100% changed; earnings 100%; graduation 95–99%; debt 79–100%; `PCTPELL` 99%; `PCTFLOAN` 90%; `TRANS_4` 72%) | 12, all with 0% of values changed (`RET_FT4`, `UGDS`, `CDR3`, `RPY_3YR_RT`, `MD_FAMINC`, `FEMALE`, `PAR_ED_PCT_1STGEN`, `CUML_DEBT_P90`, `ENDOWEND`, `INEXPFTE`, `AVGFACSAL`) | 6 exempt |
+| June 10, 2026 (stale) | 28: every column whose values moved (net price and all ten brackets 99.8–100% changed; earnings 100%; graduation 95–99%; debt 79–100%; `PCTPELL` 99%; `PCTFLOAN` 90%; `TRANS_4` 72%) | 11, all with 0% of values changed (`RET_FT4`, `UGDS`, `CDR3`, `RPY_3YR_RT`, `MD_FAMINC`, `FEMALE`, `PAR_ED_PCT_1STGEN`, `CUML_DEBT_P90`, `ENDOWEND`, `INEXPFTE`, `AVGFACSAL`) | 6 exempt |
 | October 15, 2026 (correct) | 0 | all 39: every column that moved also has new map text and a new merged file | 6 exempt |
 
 So the rule catches the stale dictionary on every moved column and passes the right one with no
