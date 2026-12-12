@@ -94,7 +94,9 @@ python tools/scorecard/refresh_summary.py \
   --merged-zip ~/Downloads/College_Scorecard_Raw_Data_MMDDYYYY.zip \
   --previous-release scratch/scorecard/previous \
   --data-year 2022-23 --dry-run
-# Then run the same command with --apply instead of --dry-run.
+# Then run the same command with --apply instead of --dry-run, adding
+# --merged-url <where the raw data zip was downloaded from> (and --csv-url).
+# --apply needs the CSV release .zip, not the unzipped file.
 # Omit --previous-release only for the first load through this loader.
 # The directory must hold the exact CSV file (.zip) and dictionary that were
 # loaded: --apply compares their hashes with the current release.

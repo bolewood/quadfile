@@ -14,6 +14,11 @@ create table public.scorecard_releases (
   baseline_release_id text references public.scorecard_releases,  -- release check 2 compared with; null on the first load
   restated_columns    jsonb,                     -- {column: reason} from --restated-period, normally null
   dictionary_archive  text not null,             -- storage path of the archived dictionary
+  csv_archive         text not null,             -- storage path of the archived CSV zip
+  csv_url             text,                      -- where the CSV zip was downloaded from
+  merged_zip_file     text not null,             -- 'College_Scorecard_Raw_Data_06102026.zip'
+  merged_zip_sha256   text not null,
+  merged_zip_url      text not null,             -- too large to archive: URL and hash instead
   loaded_at           timestamptz not null default now(),
   is_current          boolean not null default false
 );
@@ -61,3 +66,15 @@ revoke all on table public.scorecard_releases, public.scorecard_field_provenance
 grant select on table public.scorecard_releases, public.scorecard_field_provenance
   to anon, authenticated;
 grant all on table public.scorecard_releases, public.scorecard_field_provenance to service_role;
+
+-- The federal source files, kept for reproducibility: they are replaced in
+-- place upstream. Private; the loader writes with the service-role key.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'scorecard-archive',
+  'scorecard-archive',
+  false,
+  52428800,  -- 50 MB; the CSV zip is about 24 MB, the raw data zip does not fit
+  array['application/zip', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+)
+on conflict (id) do nothing;

@@ -137,6 +137,11 @@ create table public.scorecard_releases (
   baseline_release_id text references public.scorecard_releases,  -- release check 2 compared with; null on the first load
   restated_columns    jsonb,                     -- {column: reason} from --restated-period, normally null
   dictionary_archive  text not null,             -- storage path of the archived dictionary
+  csv_archive         text not null,             -- storage path of the archived CSV zip
+  csv_url             text,                      -- where the CSV zip was downloaded from
+  merged_zip_file     text not null,             -- 'College_Scorecard_Raw_Data_06102026.zip'
+  merged_zip_sha256   text not null,
+  merged_zip_url      text not null,             -- too large to archive: URL and hash instead
   loaded_at           timestamptz not null default now(),
   is_current          boolean not null default false
 );
@@ -231,8 +236,10 @@ rows fails rather than passing on too little evidence.
      match that new merged file (a slow-moving metric whose period really did advance). `as_of` identity columns (`INSTNM`, `LOCALE`,
    `CCBASIC`, `HBCU`, `PBI`, `HSI`) are exempt: their label moves every year while most values
    don't. The first load through the new loader has no previous release to compare with, so check
-   2 records `baseline_release_id = null` on the release row and check 4 carries the load alone. The SHA-256 of both files is stored, and the dictionary is
-   archived to storage, because federal dictionaries are replaced in place.
+   2 records `baseline_release_id = null` on the release row and check 4 carries the load alone. The release row stores the SHA-256 of the CSV, the
+   dictionary and the merged zip. The dictionary and the CSV zip are archived to the private
+   `scorecard-archive` bucket, because federal files are replaced in place. The merged zip is
+   over the 50 MB limit, so its exact download URL and SHA-256 are recorded instead.
 3. **Population check:** for every school with all five brackets and counts, `NPT4_*` equals
    `Σ NPT4i·NUM4i / Σ NUM4i` within $1 for at least 99% of schools. On the June 2026 file it holds
    for all 3,025 schools that report all five brackets and counts (of 5,035 with an average), and
@@ -315,14 +322,49 @@ rows fails rather than passing on too little evidence.
    count as missing). One conversion per column type turns the CSV number into the expected
    stored value, because the June file carries more places than the columns hold (20,503 values):
 
-   | Columns | Type | Expected value |
+   | Column | DB type | Expected value from the CSV |
    |---|---|---|
-   | `graduation_rate_4yr`, `_6yr`, `_8yr`, `grad_rate_pell`, `transfer_out_rate`, `repayment_rate_3yr`, `default_rate_3yr`, `pell_grant_rate`, `federal_loan_rate`, `first_generation_share`, `female_share`, `retention_rate_ft` | `numeric(5,4)` | Decimal quantize to 4 places, `ROUND_HALF_UP` |
-   | `median_debt_monthly_payment` | `numeric(8,2)` | Decimal quantize to 2 places, `ROUND_HALF_UP` |
-   | `endowment_end` | `bigint` | Decimal to 0 places, `ROUND_HALF_UP` |
-   | the other 22 number columns (earnings, debt, net price, enrollment, family income, Carnegie, locale, spending, salary) | `int` | Decimal to 0 places, `ROUND_HALF_UP` (not Python `round()`, which rounds half to even) |
-   | `historically_black`, `predominantly_black`, `hispanic_serving` | `boolean` | 1 is true, 0 is false |
    | `school_name` | `text` | the string |
+   | `earnings_6yr_median` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_8yr_median` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_10yr_median` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_10yr_p25` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `earnings_10yr_p75` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_completers` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_noncompleters` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_monthly_payment` | `numeric(8,2)` | Decimal `ROUND_HALF_UP` to 2 places |
+   | `cumulative_debt_p90` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `median_debt_pell` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `avg_net_price` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_0_30k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_30k_48k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_48k_75k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_75k_110k` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `net_price_110k_plus` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `graduation_rate_4yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `graduation_rate_6yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `graduation_rate_8yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `grad_rate_pell` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `transfer_out_rate` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `repayment_rate_3yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `default_rate_3yr` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `enrollment` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `pell_grant_rate` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `federal_loan_rate` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `first_generation_share` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `median_family_income` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `female_share` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `retention_rate_ft` | `numeric(5,4)` | Decimal `ROUND_HALF_UP` to 4 places |
+   | `carnegie_basic` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `locale` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `endowment_end` | `bigint` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `instructional_expenditure_fte` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `faculty_salary_avg` | `int` | Decimal `ROUND_HALF_UP` to 0 places |
+   | `historically_black` | `boolean` | 1 is true, 0 is false |
+   | `predominantly_black` | `boolean` | 1 is true, 0 is false |
+   | `hispanic_serving` | `boolean` | 1 is true, 0 is false |
+
+   `ROUND_HALF_UP`, not Python `round()`, which rounds half to even.
 
    A CSV value too large for its column fails the check before the database sees it. The loader
    converts the same way. Before this it truncated `int` columns, so after the June reload a

@@ -308,6 +308,38 @@ class Check5Tests(LoaderCase):
         self.assertIn("1 rows were not stored", failures[0])
 
 
+class ConversionChangeTests(unittest.TestCase):
+    def test_only_half_values_in_int_columns_change_and_by_one(self):
+        raw = {r["UNITID"]: r for r in june_rows()}
+        rows = {u: loader.build_row(r, "2022-23", "2026-06-10") for u, r in raw.items()}
+        changes = loader.conversion_changes(rows, raw)
+        self.assertLessEqual(set(changes), {"median_family_income", "cumulative_debt_p90"})
+        self.assertTrue(changes)
+        for deltas in changes.values():
+            self.assertEqual(set(deltas), {1})
+
+
+class ApplyInputTests(LoaderCase):
+    def test_apply_refuses_files_it_cannot_archive_or_cite(self):
+        dictionary = write_dictionary(self.tmp / "d.xlsx", cohort_map())
+        csv_zip = self.tmp / "Most-Recent-Cohorts-Institution_06102026.zip"
+        raw_zip = self.tmp / "raw.zip"
+        for path, member in ((csv_zip, CSV_NAME), (raw_zip, "MERGED2024_25_PP.csv")):
+            with zipfile.ZipFile(path, "w") as z:
+                z.write(FIXTURES / member, member)
+        base = ["--dictionary", str(dictionary), "--release-date", "2026-06-10",
+                "--data-year", "2022-23", "--apply", "--merged-zip", str(raw_zip)]
+        for extra, message in (
+            (["--csv", str(FIXTURES / CSV_NAME), "--merged-url", "https://x.gov/a.zip"],
+             "needs the CSV release .zip"),
+            (["--csv", str(csv_zip)], "https:// URL for --merged-url"),
+        ):
+            out = io.StringIO()
+            with contextlib.redirect_stderr(out):
+                self.assertEqual(loader.main(base + extra), 1)
+            self.assertIn(message, out.getvalue())
+
+
 class ColumnTypeTests(unittest.TestCase):
     def test_types_match_the_table_definition(self):
         sql = (loader.REPO_ROOT / "supabase/migrations/20260420170100_scorecard_summary.sql").read_text()

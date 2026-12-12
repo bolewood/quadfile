@@ -18,7 +18,9 @@ Usage:
       --previous-release scratch/scorecard/previous \\
       --data-year 2022-23 --dry-run
 
-    # Apply: the same command with --apply instead of --dry-run.
+    # Apply: the same command with --apply instead of --dry-run, the .zip for
+    # --csv and --merged-zip, and --merged-url (and --csv-url) naming where the
+    # files were downloaded from.
 
 ``--previous-release`` is a directory holding the previous load's dated CSV (or
 zip) and its dictionary .xlsx. Omit it only for the first load through this
@@ -29,7 +31,7 @@ Requirements:
   - --apply: pip install 'psycopg[binary]' supabase python-dotenv
   - --apply env: SCORECARD_ADMIN_DATABASE_URL (direct or session-mode
     PostgreSQL URI, so the load is one transaction), SUPABASE_URL and
-    SUPABASE_SERVICE_ROLE_KEY (to archive the dictionary)
+    SUPABASE_SERVICE_ROLE_KEY (to archive the dictionary and CSV zip)
 
 Scorecard downloads:
   https://collegescorecard.ed.gov/data/
@@ -61,7 +63,8 @@ from tools.scorecard.columns import (  # noqa: E402
     BOOL_COLUMNS, COLUMNS, Column, source_variables, to_column_type)
 from tools.scorecard.dictionary import DictionaryError, read_dictionary  # noqa: E402
 
-DICTIONARY_BUCKET = "sources"
+ARCHIVE_BUCKET = "scorecard-archive"
+ARCHIVE_MAX_BYTES = 50 * 1024 * 1024  # the bucket's file_size_limit
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -195,16 +198,50 @@ def _insert(table: str, keys: list[str]) -> str:
             f"values ({', '.join(f'%({k})s' for k in keys)})")
 
 
-def upload_dictionary(path: Path, digest: str, env: dict[str, str]) -> str:
-    """Archive the dictionary: federal files are replaced in place. The path is
-    named by content, so re-uploading the same file is harmless."""
+def archive_file(path: Path, digest: str, env: dict[str, str]) -> str:
+    """Keep a federal source file: they are replaced in place upstream. The path
+    is named by content, so re-uploading the same file is harmless."""
     from supabase import create_client
 
     client = create_client(env["SUPABASE_URL"], env["SUPABASE_SERVICE_ROLE_KEY"])
-    key = f"scorecard/dictionaries/{digest}.xlsx"
-    client.storage.from_(DICTIONARY_BUCKET).upload(
-        key, path.read_bytes(), {"content-type": XLSX_TYPE, "upsert": "true"})
-    return f"{DICTIONARY_BUCKET}/{key}"
+    suffix = path.suffix.lower()
+    key = f"{digest}{suffix}"
+    content_type = XLSX_TYPE if suffix == ".xlsx" else "application/zip"
+    client.storage.from_(ARCHIVE_BUCKET).upload(
+        key, path.read_bytes(), {"content-type": content_type, "upsert": "true"})
+    return f"{ARCHIVE_BUCKET}/{key}"
+
+
+def previous_conversion(column: Column, raw: dict[str, str]) -> Any:
+    """What the loader before PRD 050 would have left in the column: it truncated
+    int columns, and only '', 'NULL', 'NA' and 'PrivacySuppressed' made it fall
+    back from the public variable to the private one."""
+    value = raw[column.variables[0]].strip()
+    if value in ("", "NULL", "NA", "PrivacySuppressed"):
+        value = raw[column.variables[-1]].strip()
+    if column.name == "school_name":
+        return value
+    try:
+        if column.name in BOOL_COLUMNS:
+            return bool(int(value))
+        if column.sql_type.startswith("numeric"):
+            return to_column_type(Decimal(repr(float(value))), column.sql_type)
+        return int(float(value))
+    except (ValueError, InvalidOperation):
+        return None
+
+
+def conversion_changes(rows: dict, expected: dict) -> dict[str, collections.Counter]:
+    """column -> {new minus old: count} for every value the new conversion changes."""
+    changes: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    for ipeds_id, row in rows.items():
+        for column in COLUMNS:
+            old = previous_conversion(column, expected[ipeds_id])
+            new = row[column.name]
+            if old != new:
+                numbers = old is not None and new is not None and not isinstance(new, str)
+                changes[column.name][new - old if numbers else f"{old!r} -> {new!r}"] += 1
+    return changes
 
 
 def write_release(
@@ -281,6 +318,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="YYYY-MM-DD; must equal the CSV file name's date stamp")
     parser.add_argument("--merged-zip", required=True, type=Path,
                         help="Raw data zip with the MERGED files (a directory works for --dry-run)")
+    parser.add_argument("--merged-url",
+                        help="Where --merged-zip was downloaded from (required with --apply)")
+    parser.add_argument("--csv-url", help="Where the CSV zip was downloaded from")
     parser.add_argument("--previous-release", type=Path,
                         help="Directory with the previous load's CSV and dictionary")
     parser.add_argument("--data-year", required=True, help="Legacy scorecard_data_year label")
@@ -312,8 +352,16 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
     unknown = sorted({c for c, _ in args.restated_period} - {c.name for c in COLUMNS})
     if unknown:
         raise validate.InputError(f"--restated-period: unknown column {', '.join(unknown)}")
-    if args.apply and not zipfile.is_zipfile(args.merged_zip):
-        raise validate.InputError("--apply needs the raw data .zip for --merged-zip")
+    if args.apply:
+        if not zipfile.is_zipfile(args.merged_zip):
+            raise validate.InputError("--apply needs the raw data .zip for --merged-zip")
+        if not zipfile.is_zipfile(args.csv) or args.csv.stat().st_size > ARCHIVE_MAX_BYTES:
+            raise validate.InputError(
+                "--apply needs the CSV release .zip for --csv: it is archived, and the "
+                "unzipped file is over the 50 MB limit")
+        for flag, url in (("--merged-url", args.merged_url), ("--csv-url", args.csv_url)):
+            if (url or flag == "--merged-url") and not str(url).startswith("https://"):
+                raise validate.InputError(f"--apply needs an https:// URL for {flag}")
 
     needed = [*source_variables(), *validate.population_variables(),
               *validate.check4_variables(), "NPCURL"]
@@ -351,7 +399,7 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
     fail5, counts5 = validate.check5(expected, rows)
 
     print_summary(args, dictionary, periods, counts2, counts3, results, counts5,
-                  rows, raw, (fail1, fail2, fail3, fail4, fail5))
+                  rows, expected, raw, (fail1, fail2, fail3, fail4, fail5))
     failures = [*fail1, *fail2, *fail3, *fail4, *fail5]
     for failure in failures:
         print(f"FAIL {failure}", file=sys.stderr)
@@ -388,8 +436,13 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
         "errata_reason": args.errata_dictionary if dictionary.released > args.release_date else None,
         "baseline_release_id": baseline["release_id"] if baseline else None,
         "restated_columns": restated or None,
-        "dictionary_archive": upload_dictionary(args.dictionary, digest, dict(os.environ)),
+        "dictionary_archive": archive_file(args.dictionary, digest, dict(os.environ)),
+        "csv_url": args.csv_url,
+        "merged_zip_file": args.merged_zip.name,
+        "merged_zip_sha256": sha256(args.merged_zip),
+        "merged_zip_url": args.merged_url,
     }
+    release["csv_archive"] = archive_file(args.csv, release["csv_sha256"], dict(os.environ))
     with psycopg.connect(os.environ["SCORECARD_ADMIN_DATABASE_URL"], autocommit=True) as conn:
         if args.only_cds:
             with conn.cursor() as cur:
@@ -406,7 +459,7 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
 
 
 def print_summary(args, dictionary, periods, counts2, counts3, results, counts5,
-                  rows, raw, failures) -> None:
+                  rows, expected, raw, failures) -> None:
     def verdict(i: int) -> str:
         return "PASS" if not failures[i] else f"FAIL ({len(failures[i])})"
 
@@ -439,6 +492,18 @@ def print_summary(args, dictionary, periods, counts2, counts3, results, counts5,
           f"{counts5['rows']:,} rows, "
           f"{counts5['values_differ']:,} values differ from the CSV, "
           f"{counts5['overflows']:,} overflow their column")
+    changes = conversion_changes(rows, expected)
+    print("changed by the new column conversion (against the truncating loader): "
+          + ("; ".join(
+              f"{name} " + ", ".join(
+                  f"{n:,} values by {d:+}" if isinstance(d, int) else f"{n:,} values {d}"
+                  for d, n in deltas.items())
+              for name, deltas in sorted(changes.items())) or "none")
+          + f"; the other {len(COLUMNS) - len(changes)} columns are unchanged")
+    for label, path in (("CSV", args.csv), ("dictionary", args.dictionary),
+                        ("merged zip", args.merged_zip)):
+        digest = sha256(path) if path.is_file() else "not a file (directory)"
+        print(f"sha256 {label}: {digest}")
     links = collections.Counter()
     rejected = []
     for record in raw.values():
