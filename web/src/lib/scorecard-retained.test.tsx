@@ -183,16 +183,18 @@ describe("browse fallback rows", () => {
     return (await loadBrowserRowsForSchools(["example"])).rows[0];
   }
 
-  it("leaves a retained row's values out", async () => {
+  it("keeps a retained row's values and labels the release", async () => {
     const old = await fallbackFor(OLD);
-    expect(old.avg_net_price).toBeNull();
+    expect(old.avg_net_price).toBe(21_500);
+    expect(old.sub_institutional).toBe("IPEDS / Scorecard baseline · Scorecard values from the March 2026 release");
     expect(old.scorecard_data_year).toBeNull();
-    expect(old.undergrad_enrollment_scorecard).toBe(700);
   });
 
-  it("keeps current and pre-load values", async () => {
+  it("adds no label for current and pre-load rows", async () => {
     for (const stamp of [CURRENT, BEFORE_LOAD]) {
-      expect((await fallbackFor(stamp)).avg_net_price).toBe(21_500);
+      const fallback = await fallbackFor(stamp);
+      expect(fallback.sub_institutional).toBe("IPEDS / Scorecard baseline");
+      expect(fallback.scorecard_data_year).toBe("2022-23");
     }
   });
 });

@@ -244,7 +244,8 @@ Owner decision, 2026-12-12: keep all 140 schools that the March 23, 2026 release
 | API facts, compare, MCP (`lib/public-data.ts`, `lib/compare/compact.ts`) | Sentence in the quality note; `release_id` and `is_current_release: false` on the source |
 | Site stats (`lib/queries.ts`, `site_stats_cache`) | Not counted; vintage and refresh date come from current rows |
 | `scorecard_summary`, `cds_scorecard`, `school_merit_profile` over PostgREST | `release_id`, `is_current_release` (and `current_release_id` on the two views); documented on `/api` |
-| Browse fallback rows, browser projection (`school_browser_rows`) | Scorecard values left out: table cells, filters and sorts have no room for the sentence |
+| Browse fallback rows (`lib/browse-schools.ts`) | Values kept; the row label reads "Scorecard values from the March 2026 release" |
+| Browser projection (`school_browser_rows`) | Scorecard values left out: the table has no column for a marker |
 | Trend builder | No Scorecard trend rows |
 | Recipe builders (alignment gap, pricing power, waitlist), discovery dataset input | Left out at the next regeneration |
 | Match and insight peer grouping (`carnegie_basic` only) | Unchanged: a classification, not a shown figure, and only for schools with a CDS |
