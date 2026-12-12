@@ -279,7 +279,9 @@ export function rankMatchSchools(
       const bestPercentile = Math.max(result.satPercentile ?? -1, result.actPercentile ?? -1);
       const normalizedBestPercentile = bestPercentile < 0 ? null : bestPercentile;
       // Chosen from the raw-score marks, not the rounded percentiles, so a
-      // rounded tie never shows the weaker test (SAT 1199 vs ACT at the 25th).
+      // score below the band never wins a rounded tie (SAT 1199 vs ACT at the
+      // 25th). An exact published anchor beats an estimate that rounds to the
+      // same number, by design.
       const bestPosition = bestScorePosition(result.satPosition, result.actPosition);
       const admitBonus = (school.acceptanceRate ?? 0) * 25;
       const gpaTiebreaker =

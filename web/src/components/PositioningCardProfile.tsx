@@ -32,7 +32,12 @@ function formatGpa(value: number | null | undefined): string {
 function PositionNote({ mark }: { mark: ReturnType<typeof scorePosition>["satPosition"] }) {
   const label = formatScorePosition(mark);
   if (label == null) return <small>n/a</small>;
-  return <small aria-label={scorePositionAccessibleLabel(mark) ?? undefined}>{label} percentile</small>;
+  return (
+    <small>
+      <span aria-hidden="true">{label} percentile</span>
+      <span className="sr-only">{scorePositionAccessibleLabel(mark)}</span>
+    </small>
+  );
 }
 
 function tierBasis(result: ReturnType<typeof scorePosition>, school: SchoolAcademicProfile): string {
@@ -44,9 +49,9 @@ function tierBasis(result: ReturnType<typeof scorePosition>, school: SchoolAcade
   }
   const basis =
     result.satPosition != null
-      ? `SAT ${formatScorePosition(result.satPosition)!.toUpperCase()} PCTL`
+      ? `SAT ${formatScorePosition(result.satPosition, "ascii")!.toUpperCase()} PCTL`
       : result.actPosition != null
-        ? `ACT ${formatScorePosition(result.actPosition)!.toUpperCase()} PCTL`
+        ? `ACT ${formatScorePosition(result.actPosition, "ascii")!.toUpperCase()} PCTL`
         : "TEST POSITION UNKNOWN";
   const admit =
     school.acceptanceRate == null

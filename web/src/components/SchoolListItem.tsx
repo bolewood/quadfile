@@ -104,8 +104,15 @@ export function SchoolListItem({
         </div>
         <div>
           <span className="mono">Vs. enrolled</span>
-          <strong aria-label={scorePositionAccessibleLabel(school.bestPosition) ?? undefined}>
-            {formatScorePosition(school.bestPosition) ?? "n/a"}
+          <strong>
+            {school.bestPosition ? (
+              <>
+                <span aria-hidden="true">{formatScorePosition(school.bestPosition)}</span>
+                <span className="sr-only">{scorePositionAccessibleLabel(school.bestPosition)}</span>
+              </>
+            ) : (
+              "n/a"
+            )}
           </strong>
         </div>
         <div>
