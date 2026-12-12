@@ -2076,7 +2076,9 @@ def project_document(
     definitions: dict[str, dict[str, FieldDefinition]],
     apply: bool,
     baseline_cache: Optional[dict[str, bool]] = None,
-) -> tuple[int, bool]:
+    hold: Optional[Any] = None,
+) -> Optional[tuple[int, bool]]:
+    """``hold(field_rows, browser_row)`` true means write nothing and return None."""
     document_id = document["document_id"]
     artifacts = fetch_artifacts(client, str(document_id))
     scorecard = fetch_scorecard(client, document.get("ipeds_id"))
@@ -2094,6 +2096,9 @@ def project_document(
 
     if not apply:
         return len(field_rows), bool(browser_row)
+    if hold and hold(field_rows, browser_row):
+        print(f"{document_id}: held, the new projection drops stored values")
+        return None
 
     replace_projection_rows(client, str(document_id), field_rows, browser_row)
     return len(field_rows), bool(browser_row)
