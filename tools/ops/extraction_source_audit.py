@@ -136,7 +136,7 @@ def audit(fetch: Fetch, floor: Optional[MemoryFloor] = None) -> dict[str, Any]:
     recorded: dict[str, dict] = {}
     for start in range(0, len(ids), NOTES_BATCH):
         if floor and floor.wait() != "ok":
-            raise SystemExit("database host is short of memory; stopping")
+            raise SystemExit("stopping early; run again later")
         batch = ids[start:start + NOTES_BATCH]
         for row in fetch("cds_artifacts", {"select": NOTES_COLUMNS, "id": f"in.({','.join(batch)})"}):
             recorded[row["id"]] = row
