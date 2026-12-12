@@ -1,6 +1,7 @@
 # PRD 041: School page trends and multi-year insights
 
-**Status:** Draft rev 3 (2026-12-04), revised after two red-team passes against the repo. Nothing built.
+**Status:** Rev 3 (2026-12-04), built; 258 summaries public on 2026-12-12.
+**Amendment A (draft, 2026-12-12):** interpretation and cautions in the summary. Editorial direction for owner review; implementation held. See [Amendment A](#amendment-a-draft-interpretation-and-cautions).
 **Created:** 2026-12-04
 **Author:** Anthony Showalter (with Claude)
 **Related:** [PRD 019](019-cds-change-intelligence.md) (change intelligence), [PRD 023](023-admission-visualization-upgrades.md) (admission visuals; Phase 3 trend strip not built), [PRD 027](027-endowment-financial-health.md) (endowment health; Phase 2 view not built), [PRD 031](031-school-stat-pages.md) (gated acceptance history), [PRD 035](035-calibrated-information-density.md) (hub ribbon), [PRD 040](040-data-quality-page.md) (data-quality snapshot), [ADR 0008](../decisions/0008-takedown-process.md) (takedowns), [ADR 0009](../decisions/0009-derived-dataset-cc-by.md) (data license), [design system](../../web/DESIGN_SYSTEM.md), [voice](../../web/VOICE.md)
@@ -362,3 +363,150 @@ school (hub pages otherwise revalidate every 7 days).
 - [ ] No pre-publish preview for IR offices (proposed); confirm.
 - [ ] Allow a pre-2020 anchor year when a school has one, or keep v1 strictly
   fall 2022 onward?
+
+---
+
+## Amendment A (draft): interpretation and cautions
+
+**Status:** Draft for editorial review, 2026-12-12. Nothing in this amendment is built. It extends
+the pipeline above (fact sheet, signals, writer, checks, judge, review); it does not add a second
+rules engine. Prompted by an external UX critique (tracking issue #698).
+
+### Why
+
+Today the summary says *what changed*. Families also need *what it means* and *what to be careful
+about*, and the current rules forbid both: the writer prompt bans "because", "due to" and "as a
+result" (`tools/insights/writer.ts:36`), and the judge fails any sentence that explains a change
+(`tools/insights/judge.ts:67-74`). Those bans are right for causes and motives that no data shows.
+They also block arithmetic that the data proves.
+
+Bowdoin's published paragraph today (live API, 2026-12-12):
+
+> Bowdoin College's applications rose 50% from 9,376 in fall 2022 to 14,045 in fall 2025, while its
+> acceptance rate fell 2.4 points, from 9.2% in fall 2022 to 6.8% in fall 2025. The share of admitted
+> students who enrolled went from 59% in fall 2022 to 54% in fall 2025. College Scorecard's 2022–23
+> release puts the average net price at $14,398 for 2022–23, counting only students who received
+> federal aid.
+
+A reader can't tell from it that Bowdoin admitted *more* students (862 → 957), or that the entering
+class stayed the same size (508 → 515). The falling rate and falling enrolled share come from the
+counts, and the counts are in the fact sheet already. (The Scorecard sentence's "2022–23" is wrong;
+see [PRD 050](050-scorecard-field-provenance.md).)
+
+### Three jobs, three mechanisms
+
+| Job | What it says | Made by | Checked by |
+|---|---|---|---|
+| What changed | the ranked signals (as now) | writer | code checks + judge (as now) |
+| What it means | arithmetic between linked figures: the counts behind a rate, a rate split by round | **code** computes derived facts; writer may phrase them | code checks (numbers) + judge (new rule below) |
+| What to be careful about | limits on reading a figure | **code** selects from a fixed caution catalog; text is owner-approved, not generated | trigger tests; no judge needed |
+
+### 1. What it means: derived facts
+
+The fact sheet gains derived facts. Each one is an identity between figures the CDS reports, so it
+can be checked as arithmetic:
+
+| Derived fact | Identity | Bowdoin, fall 2022 → fall 2025 |
+|---|---|---|
+| `admitted_change` | admits behind the acceptance rate (C1) | 862 → 957 (+95, +11%) while applications rose 50% |
+| `class_size_change` | first-year enrolled (C1) | 508 → 515 |
+| `rate_driver` | acceptance rate = admitted ÷ applications; which side moved more | applications +50%, admits +11% |
+| `early_round_split` | rate inside and outside early decision (C21 against C1) | fall 2025: 14.9% of early decision applicants admitted (296 of 1,985); 5.5% of everyone else (661 of 12,060); 31% of admits came through early decision |
+| `enrolled_from_admits` | enrolled share = enrolled ÷ admitted | 59% → 54%, with 95 more admits and 7 more enrolled |
+
+Allowed wording joins only figures linked by an identity in this table, and only the way the
+identity runs: "admitted 95 more students, but applications grew much faster, so the acceptance
+rate fell". Causes outside the arithmetic stay banned: why applications rose, why the college
+admitted more, what the college intended.
+
+**Proposed Bowdoin paragraph** (illustrative; every number is in the fact sheet or table above):
+
+> Bowdoin College's applications rose 50%, from 9,376 for fall 2022 to 14,045 for fall 2025. It
+> admitted 957 students for fall 2025, 95 more than for fall 2022, but applications grew much
+> faster, so the acceptance rate fell from 9.2% to 6.8%. A smaller share of admitted students
+> enrolled (54%, down from 59%), and the entering class stayed about the same size: 515 students,
+> against 508.
+
+**Changes to the existing stages:**
+
+- **Fact sheet:** add the derived facts with ids, units and the identity they come from; they get
+  ranked with the other signals, so a paragraph cites one only when it matters.
+- **Writer prompt:** replace the blanket ban on "because / as a result / so" with: use them only
+  between figures whose derived fact names the identity; never for anything else.
+- **Code checks:** a sentence that uses a linking word must cite two fact ids that share an identity
+  (an `identity_id` on the derived fact); otherwise fail.
+- **Judge:** split `causal_or_motive` into two rules: `arithmetic_link` (passes when the stated link
+  is the identity) and `outside_cause` (fails any reason, motive or strategy not in the facts,
+  unchanged from today).
+
+### 2. What to be careful about: a fixed caution catalog
+
+Cautions are not generated. Each is a fixed sentence with a deterministic trigger, written once
+and reviewed by the owner, with figures filled from the fact sheet. At most two show per school,
+in catalog order. Proposed starting catalog (wording for review):
+
+| id | Trigger | Text |
+|---|---|---|
+| `test_scores_minority` | latest SAT submit rate under 50% (checked per test; students can send both, so the rates are never added) | "{share} of enrolled students sent SAT scores, so the published SAT range describes only those students." |
+| `test_share_moved` | SAT or ACT submit rate moved 20+ points in the window | "The share of students sending test scores changed a lot over these years (SAT: {from} to {to}), so score ranges from different years don't compare directly." |
+| `early_round_heavy` | early decision admits are 30%+ of admits | "{share} of admitted students came through early decision. Outside early decision the college admitted {rate} of applicants, below its overall rate." |
+| `small_class` | first-year class under 300 | "With an entering class of {n}, a few students can move these rates by several points." |
+| `net_price_population` | a Scorecard net price is cited | "Net price is an average for first-time, full-time students who received federal aid{, paying in-state tuition}. Your price depends on your family's finances; the college's net price calculator gives a personal estimate." |
+| `sticker_not_price` | a sticker price is cited and no net price is | "The published price is before grants. Many families pay less; the college's net price calculator gives a personal estimate." |
+
+Bowdoin today triggers three: `test_scores_minority` (35% sent SAT scores), `test_share_moved`
+(SAT 58% → 35%) and `early_round_heavy` (31% of admits; 5.5% outside early decision against 6.8%
+overall). With a two-caution cap in catalog order it would show the two test cautions and drop the
+early decision one, which is arguably the more useful. Order and cap are owner decision 5. `net_price_population` reuses the strings from the net
+price captions PR, so the two never drift apart.
+
+**Rules for the catalog:**
+
+- Every trigger is a pure function of the fact sheet, with a test per trigger.
+- A caution never names a cause, never predicts, and never ranks.
+- Adding or rewording a caution is a PR that the owner reviews, like any public copy.
+- Before building, count how often each trigger fires across the 258 published schools. Cut or
+  tighten any caution that fires on most schools: a warning everyone sees, nobody reads.
+
+### 3. Placement
+
+The paragraph stays where the layout above puts it (after the lead). Cautions sit directly under
+it, set apart from the prose, as a short list in `--ink-2` at body size, with a heading the owner
+picks (options below). They're also exposed in the API and MCP `insight` object as
+`cautions: [{id, text}]`, so agents quote them with the paragraph.
+
+### 4. How it lands without hiding published text
+
+- **Cautions first, alone.** They render outside the paragraph and don't enter `inputHash`, so they
+  ship without rewriting any published summary.
+- **Derived facts with the PRD 050 regeneration.** Adding facts changes `inputHash` for every school.
+  So they ride along with the single regeneration PRD 050 already plans (its step 4, with old text
+  kept public until the new one is approved). That way summaries are regenerated once, not twice.
+- **Spike before the change.** Rerun the writer on the PRD's 20 spike schools with derived facts
+  on, and read them side by side with today's paragraphs before the prompt change goes to all
+  schools.
+
+### Owner decisions (editorial direction)
+
+1. **Scope of "what it means".** (a) Arithmetic between linked CDS figures only, as above
+   [recommended]; (b) also peer context from the existing peer buckets ("a larger rise than most
+   similar colleges"); (c) also outside context such as policy changes, cited from school sources.
+2. **Who writes cautions.** (a) A fixed catalog with owner-approved text [recommended]; (b) the
+   writer phrases cautions from catalog ids, checked by the judge.
+3. **Caution heading.** (a) "Keep in mind" [recommended]; (b) "Reading these numbers"; (c) no
+   heading, a muted list only.
+4. **Linking words.** (a) Allow "so" and "but ... so" for identity-linked facts only, enforced in
+   code [recommended]; (b) keep the full ban and put interpretation only in cautions.
+5. **Caution cap and order.** (a) At most two, ordered by a priority the owner sets per caution,
+   with the two test cautions merged into one sentence when both fire [recommended]; (b) at most
+   two in fixed catalog order; (c) no cap.
+
+### Acceptance criteria (for the implementation PRs)
+
+- Derived facts: each has a unit test showing its identity holds on the fixture schools, and the
+  code check fails a sentence that links two facts with no shared identity.
+- Cautions: each trigger has a positive and a negative test. Trigger counts over the 258 published
+  schools are in the PR body.
+- Bowdoin's regenerated paragraph states the admit count, and its cautions follow the order and cap from decision 5.
+- No published paragraph is hidden by this change. Public count before and after, from
+  `school_insights where public_visible`, is in the PR body.
