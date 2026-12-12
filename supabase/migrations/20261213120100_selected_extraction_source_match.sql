@@ -7,6 +7,59 @@
 
 begin;
 
+set local lock_timeout = '5s';
+set local statement_timeout = '60s';
+
+-- The rule itself, the same as tools/browser_backend/source_match.py and web/src/lib/source-match.ts, which run
+-- the same cases (tools/browser_backend/fixtures/source_match_cases.json).
+create or replace function public.cds_extraction_matches_source(
+  p_document_id uuid,
+  p_document_sha text,
+  p_notes jsonb,
+  p_created_at timestamptz
+) returns boolean
+language sql
+stable
+set search_path = public
+as $$
+  select coalesce(
+    case
+      when nullif(p_document_sha, '') is null then false
+      -- two recorded hashes that disagree prove nothing
+      when r.own <> r.nested then false
+      -- nothing recorded: the source archived most recently at or before the extraction; every row tied at that
+      -- instant must be the current file
+      when coalesce(r.own, r.nested) is null then (
+        select bool_and(coalesce(s.sha256 = p_document_sha, false))
+        from public.cds_artifacts s
+        where s.document_id = p_document_id
+          and s.kind = 'source'
+          and s.created_at = (
+            select max(m.created_at) from public.cds_artifacts m
+            where m.document_id = p_document_id and m.kind = 'source' and m.created_at <= p_created_at
+          )
+      )
+      when coalesce(r.own, r.nested) = p_document_sha then true
+      -- the worker's verified equivalence, naming both files
+      else r.selection ->> 'reason' = 'flattened_reprint_same_data'
+        and r.selection -> 'needs_review' = 'false'::jsonb
+        and r.selection ->> 'chosen_sha256' = coalesce(r.own, r.nested)
+        and r.selection ->> 'latest_sha256' = p_document_sha
+    end,
+    false
+  )
+  from (
+    select
+      nullif(p_notes ->> 'source_sha256', '') as own,
+      nullif(p_notes -> 'source_artifact' ->> 'sha256', '') as nested,
+      p_notes -> 'source_selection' as selection
+  ) r
+$$;
+
+revoke all on function public.cds_extraction_matches_source(uuid, text, jsonb, timestamptz) from public;
+grant execute on function public.cds_extraction_matches_source(uuid, text, jsonb, timestamptz)
+  to anon, authenticated, service_role;
+
 CREATE OR REPLACE VIEW public.cds_selected_extraction_result
 WITH (security_invoker = true) AS
 WITH serve AS (
@@ -45,24 +98,12 @@ ranked_base AS (
   WHERE a.kind = 'canonical'
     AND a.producer IN ('tier1_xlsx', 'tier2_acroform', 'tier6_html', 'tier4_docling')
     -- #712: only extractions of the document's current file are candidates. Filtered before ranking, so an older
-    -- read of another file cannot outrank them. The same rule as tools/browser_backend/source_match.py and
-    -- web/src/lib/source-match.ts.
+    -- read of another file cannot outrank them.
     AND EXISTS (
       SELECT 1
       FROM public.cds_documents d
-      CROSS JOIN LATERAL (
-        SELECT COALESCE(NULLIF(a.notes ->> 'source_sha256', ''), NULLIF(a.notes -> 'source_artifact' ->> 'sha256', '')) AS sha
-      ) recorded
       WHERE d.id = a.document_id
-        AND (
-          d.source_sha256 = COALESCE(
-            recorded.sha,
-            (SELECT s.sha256 FROM public.cds_artifacts s
-              WHERE s.document_id = a.document_id AND s.kind = 'source' AND s.created_at <= a.created_at
-              ORDER BY s.created_at DESC, s.id DESC LIMIT 1)
-          )
-          OR (recorded.sha IS NOT NULL AND a.notes -> 'source_selection' ->> 'latest_sha256' = d.source_sha256)
-        )
+        AND public.cds_extraction_matches_source(a.document_id, d.source_sha256, a.notes, a.created_at)
     )
 )
 SELECT
@@ -207,7 +248,7 @@ COMMENT ON VIEW public.cds_selected_extraction_result IS
 
 do $$
 begin
-  if position('source_selection' in pg_get_viewdef('public.cds_selected_extraction_result'::regclass)) = 0 then
+  if position('cds_extraction_matches_source' in pg_get_viewdef('public.cds_selected_extraction_result'::regclass)) = 0 then
     raise exception 'cds_selected_extraction_result does not check the source file';
   end if;
 end

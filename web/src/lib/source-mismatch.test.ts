@@ -87,7 +87,7 @@ describe("a mismatched canonical with a populated projection", () => {
     expect(ids(await q.fetchSchoolYearFacts("s"))).toEqual(["good"]);
     expect((await q.fetchBrowserRowBySchoolId("s"))?.documentId).toBe("good");
     expect((await q.fetchAdmissionStrategyBySchoolId("s"))?.documentId).toBe("good");
-    expect(await q.fetchAdmissionStrategyByDocumentId("bad")).toBeNull();
+    expect(await q.fetchAdmissionStrategyByDocumentId("bad", "s")).toBeNull();
     expect((await q.fetchAvgGpaBySchoolId("s")).avgHsGpa).toBe(3.3);
     expect(await q.fetchMeritProfileBySchoolId("s")).toBeNull();
     expect((await q.fetchSchoolTrendYears("s")).map((r) => r.source_document_id)).toEqual(["good"]);

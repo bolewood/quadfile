@@ -403,7 +403,6 @@ def upload_and_record(sb, school_id: str, year: str, body: bytes,
         "ipeds_id": identity["ipeds_id"],
         "cds_year": year,
         "source_url": source_url,
-        "source_sha256": sha,
         "source_format": "pdf_flat" if ext == "pdf" else
                          ("html" if ext == "html" else
                           ("xlsx" if ext in ("xlsx", "xls", "xlsm") else "docx")),
@@ -419,24 +418,20 @@ def upload_and_record(sb, school_id: str, year: str, body: bytes,
         raise RuntimeError(f"cds_documents upsert returned no data: {doc_res}")
     document_id = doc_res.data[0]["id"]
 
-    # #712: a replaced file leaves stored rows read from the old one.
-    sb.rpc("replace_browser_projection_for_document", {
-        "p_document_id": document_id, "p_field_rows": [], "p_browser_row": None,
+    # #712: the hash and the source row are written in one transaction, and a
+    # trigger on the hash clears what was derived from a replaced file. Rows
+    # taken down or flagged stay as they are (p_relist false).
+    sb.rpc("refresh_document_source", {
+        "p_document_id": document_id,
+        "p_source_url": source_url,
+        "p_sha256": sha,
+        "p_storage_path": storage_path,
+        "p_producer": "headless_download",
+        "p_producer_version": "0.1.0",
+        "p_notes": {"fetched_via": "playwright",
+                    "content_type": content_type,
+                    "byte_count": len(body)},
     }).execute()
-
-    # Insert cds_artifacts row for the source file.
-    art_row = {
-        "document_id": document_id,
-        "kind": "source",
-        "producer": "headless_download",
-        "producer_version": "0.1.0",
-        "storage_path": storage_path,
-        "sha256": sha,
-        "notes": {"fetched_via": "playwright",
-                  "content_type": content_type,
-                  "byte_count": len(body)},
-    }
-    sb.table("cds_artifacts").insert(art_row).execute()
 
     return {"action": "inserted", "sha256": sha, "document_id": document_id,
             "storage_path": storage_path, "size": len(body)}

@@ -133,9 +133,8 @@ describe("supabase/migrations/20261213120100_selected_extraction_source_match.sq
 
   it("filters to extractions of the document's current file before ranking them", () => {
     const ranked = sql.slice(sql.indexOf("ranked_base AS ("), sql.indexOf("SELECT\n  b.document_id"));
-    expect(ranked).toContain("d.source_sha256 = COALESCE(");
-    expect(ranked).toContain("s.kind = 'source' AND s.created_at <= a.created_at");
-    expect(ranked).toContain("a.notes -> 'source_selection' ->> 'latest_sha256' = d.source_sha256");
+    // What the rule decides is run on Postgres by tools/browser_backend/run_source_match_sql.py.
+    expect(ranked).toContain("public.cds_extraction_matches_source(a.document_id, d.source_sha256, a.notes, a.created_at)");
   });
 
   it("keeps the columns, and otherwise the body, of the view it replaces", () => {

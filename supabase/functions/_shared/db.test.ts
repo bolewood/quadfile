@@ -194,49 +194,46 @@ Deno.test("pickMostRecentDocument: malformed years are ignored", () => {
   assertEquals(pickMostRecentDocument(rows)?.id, "c");
 });
 
-// #712 / #709: a refresh with a new file sets the document pending, drops the
-// stored rows read from the old one, and leaves a hidden flagged document hidden.
-async function refresh(flag: string | null) {
-  const updates: Record<string, unknown>[] = [];
-  const rpcs: [string, unknown][] = [];
+// #712: a refresh writes the hash and the source row in one SQL function, so
+// no failure can leave one without the other. What the function and its trigger
+// do is tested in Postgres (tools/browser_backend/run_source_match_sql.py).
+async function refresh(rpcError: string | null) {
+  const writes: string[] = [];
+  const rpcs: [string, Record<string, unknown>][] = [];
   const client = {
     from: (table: string) => {
       const q = {
         select: () => q,
         eq: () => q,
-        is: () => q,
-        single: () => Promise.resolve({ data: { school_id: "s", cds_year: "2025-26", data_quality_flag: flag }, error: null }),
-        update: (values: Record<string, unknown>) => {
-          if (table === "cds_documents") updates.push(values);
-          return { eq: () => Promise.resolve({ error: null }) };
-        },
-        insert: () => Promise.resolve({ error: null }),
+        single: () => Promise.resolve({ data: { school_id: "s", cds_year: "2025-26" }, error: null }),
+        update: () => (writes.push(`update ${table}`), { eq: () => Promise.resolve({ error: null }) }),
+        insert: () => (writes.push(`insert ${table}`), Promise.resolve({ error: null })),
       };
       return q;
     },
-    rpc: (fn: string, args: unknown) => {
+    rpc: (fn: string, args: Record<string, unknown>) => {
       rpcs.push([fn, args]);
-      return Promise.resolve({ error: null });
+      return Promise.resolve({ error: rpcError ? { message: rpcError } : null });
     },
   } as unknown as SupabaseClient;
-  await refreshDocumentWithNewSha(client, { document_id: "d", source_url: "u", source_sha256: "new", storage_path: "p" });
-  return { update: updates[0], rpcs };
+  const run = refreshDocumentWithNewSha(client, { document_id: "d", source_url: "u", source_sha256: "new", storage_path: "p" });
+  const error = await run.then(() => null, (e: Error) => e.message);
+  return { writes, rpcs, error };
 }
 
-Deno.test("refresh: a new file sets the document pending and drops its stored rows", async () => {
-  const { update, rpcs } = await refresh(null);
-  assertEquals(update.extraction_status, "extraction_pending");
-  assertEquals(update.source_sha256, "new");
-  assertEquals(update.removed_at, null);
-  assertEquals(rpcs, [["replace_browser_projection_for_document", { p_document_id: "d", p_field_rows: [], p_browser_row: null }]]);
+Deno.test("refresh: one refresh_document_source call writes the hash and the source row, and relists", async () => {
+  const { writes, rpcs, error } = await refresh(null);
+  assertEquals(error, null);
+  assertEquals(rpcs.map(([fn]) => fn), ["refresh_document_source"]);
+  assertEquals(
+    [rpcs[0][1].p_document_id, rpcs[0][1].p_sha256, rpcs[0][1].p_storage_path, rpcs[0][1].p_relist],
+    ["d", "new", "p", true],
+  );
+  assertEquals(writes.filter((w) => w.endsWith("cds_documents") || w.endsWith("cds_artifacts")), []);
 });
 
-Deno.test("refresh: a document flagged wrong_file or blank_template stays hidden", async () => {
-  for (const flag of ["wrong_file", "blank_template"]) {
-    const { update } = await refresh(flag);
-    assertEquals("removed_at" in update, false, flag);
-    assertEquals("data_quality_flag" in update, false, flag);
-    assertEquals(update.extraction_status, "extraction_pending", flag);
-  }
-  assertEquals((await refresh("low_coverage")).update.removed_at, null);
+Deno.test("refresh: a failed transaction fails the refresh and records nothing", async () => {
+  const { writes, error } = await refresh("boom");
+  assertEquals(error, "refreshDocumentWithNewSha: boom");
+  assertEquals(writes, []);
 });
