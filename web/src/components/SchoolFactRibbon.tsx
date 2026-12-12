@@ -476,7 +476,7 @@ export function buildHubRibbonCells({
     validScore(positioningSchool?.satCompositeP75 ?? null, 400, 1600);
   const sat50 = validScore(positioningSchool?.satCompositeP50 ?? null, 400, 1600);
   const satSubRate = positioningSchool?.satSubmitRate ?? null;
-  if (sat25 != null && sat75 != null && sat25 <= sat75) {
+  if (satSubRate !== 0 && latestFacts?.satSubmitRate !== 0 && sat25 != null && sat75 != null && sat25 <= sat75) {
     cells.push({
       key: "hub-sat",
       label: "SAT 25–75",
@@ -506,7 +506,7 @@ export function buildHubRibbonCells({
     validScore(positioningSchool?.actCompositeP75 ?? null, 1, 36);
   const act50 = validScore(positioningSchool?.actCompositeP50 ?? null, 1, 36);
   const actSubRate = positioningSchool?.actSubmitRate ?? null;
-  if (act25 != null && act75 != null && act25 <= act75) {
+  if (actSubRate !== 0 && latestFacts?.actSubmitRate !== 0 && act25 != null && act75 != null && act25 <= act75) {
     cells.push({
       key: "hub-act",
       label: "ACT 25–75",

@@ -788,6 +788,7 @@ export function buildFallbackBandCells({
       lows: [latestFacts?.satCompositeP25, positioningSchool?.satCompositeP25],
       highs: [latestFacts?.satCompositeP75, positioningSchool?.satCompositeP75],
       median: positioningSchool?.satCompositeP50,
+      factsSubmit: latestFacts?.satSubmitRate ?? null,
       submit: positioningSchool?.satSubmitRate ?? null,
       bounds: { min: 400, max: 1600 },
     },
@@ -797,6 +798,7 @@ export function buildFallbackBandCells({
       lows: [latestFacts?.actCompositeP25, positioningSchool?.actCompositeP25],
       highs: [latestFacts?.actCompositeP75, positioningSchool?.actCompositeP75],
       median: positioningSchool?.actCompositeP50,
+      factsSubmit: latestFacts?.actSubmitRate ?? null,
       submit: positioningSchool?.actSubmitRate ?? null,
       bounds: { min: 1, max: 36 },
     },
@@ -814,7 +816,9 @@ export function buildFallbackBandCells({
     const high = pick(test.highs);
     if (low.score == null || high.score == null || low.score > high.score) continue;
     const rangeYear = low.year === high.year ? low.year : null;
-    const share = rangeYear != null && positioningSchool?.cdsYear === rangeYear ? test.submit : null;
+    const fromProfile = rangeYear != null && positioningSchool?.cdsYear === rangeYear ? test.submit : null;
+    const fromFacts = rangeYear != null && latestFacts?.canonical_year === rangeYear ? test.factsSubmit : null;
+    const share = fromFacts ?? fromProfile;
     if (share === 0) continue;
     const mid = validScore(test.median, min, max);
     const median = mid != null && mid >= low.score && mid <= high.score ? mid : null;

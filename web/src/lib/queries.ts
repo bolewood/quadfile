@@ -1488,6 +1488,8 @@ export const fetchSchoolYearFacts = cache(async function fetchSchoolYearFacts(
     satCompositeP75: numberOrNull(row.sat_composite_p75),
     actCompositeP25: numberOrNull(row.act_composite_p25),
     actCompositeP75: numberOrNull(row.act_composite_p75),
+    satSubmitRate: normalizeRate(row.sat_submit_rate),
+    actSubmitRate: normalizeRate(row.act_submit_rate),
     edApplicants: numberOrNull(row.ed_applicants),
     edAdmitted: numberOrNull(row.ed_admitted),
     waitListOffered: numberOrNull(row.wait_list_offered),

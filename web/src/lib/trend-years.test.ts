@@ -193,6 +193,8 @@ function yearFacts(schoolId: string, y: Year): SchoolYearFacts {
     satCompositeP75: null,
     actCompositeP25: null,
     actCompositeP75: null,
+    satSubmitRate: null,
+    actSubmitRate: null,
     edApplicants: null,
     edAdmitted: null,
     waitListOffered: null,

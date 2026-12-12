@@ -194,3 +194,22 @@ def test_cds_campus_percents_are_bounded_and_rounded(raw, expected):
 def test_top_level_inputs_name_their_release():
     assert set(b.TOP_LEVEL_RELEASES) == {"C2024_A", "scorecard-institution"}
     assert all("top-level" not in v for v in b.TOP_LEVEL_RELEASES.values())
+
+
+def test_no_sat_range_when_the_filing_reports_a_zero_share():
+    row = {"canonical_year": "2025-26", "sat_composite_p25": 1050, "sat_composite_p75": 1280}
+
+    def sat(share):
+        out = b.cds_blocks(1, cache(browser={**row, "sat_submit_rate": share}))["admissions"]
+        return out["sat25"], out["sat75"]
+
+    assert sat("0.0000") == (None, None)
+    assert sat(0) == (None, None)
+    assert sat(0.004) == (1050, 1280)
+    assert sat(None) == (1050, 1280)
+
+
+def test_a_cache_without_submit_shares_stops_the_build():
+    b.require_submit_rates({"browser": {"1": {"sat_submit_rate": None}}})
+    with pytest.raises(b.st.BuildGuardError):
+        b.require_submit_rates({"browser": {"1": {"acceptance_rate": 0.5}}})

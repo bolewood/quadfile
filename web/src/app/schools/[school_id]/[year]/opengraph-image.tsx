@@ -8,6 +8,7 @@ import { c1HeadlineTotals, fieldNumber } from "@/lib/c1-headline-totals";
 import type { FieldValue } from "@/lib/types";
 import { cachedSchoolInks, schoolOgColors } from "@/lib/school-inks";
 import { SITE_NAME } from "@/lib/site";
+import { testRangeStats } from "@/lib/og-test-ranges";
 
 export const alt = "Common Data Set year detail";
 export const size = { width: 1200, height: 630 };
@@ -84,17 +85,7 @@ export default async function Image({
       });
     }
 
-    const sat25 = getNum(values, "C.905");
-    const sat75 = getNum(values, "C.907");
-    if (sat25 && sat75) {
-      stats.push({ label: "SAT Composite", value: `${sat25}-${sat75}` });
-    }
-
-    const act25 = getNum(values, "C.914");
-    const act75 = getNum(values, "C.916");
-    if (act25 && act75) {
-      stats.push({ label: "ACT Composite", value: `${act25}-${act75}` });
-    }
+    stats.push(...testRangeStats(values));
   }
 
   return new ImageResponse(

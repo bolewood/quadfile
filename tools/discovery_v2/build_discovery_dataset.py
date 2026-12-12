@@ -354,17 +354,26 @@ def pct_of(n: Optional[int], d: Optional[int]) -> Optional[float]:
     return r1(100.0 * n / d) if n is not None and d else None
 
 
+def require_submit_rates(cache: dict[str, Any]) -> None:
+    """Without the share, a 0% filing's SAT range would be published unnoticed."""
+    missing = sum(1 for row in cache["browser"].values() if "sat_submit_rate" not in row)
+    if missing:
+        raise st.BuildGuardError(f"CDS cache: {missing} browser rows lack sat_submit_rate")
+
+
 def cds_blocks(uid: int, cache: dict[str, Any]) -> dict[str, Any]:
     key = str(uid)
     out: dict[str, Any] = {"admissions": None, "merit": None, "campus": None}
     b = cache["browser"].get(key)
     if b:
         rate = st.parse_float(b.get("acceptance_rate"))
+        # PRD 041 Amendment A: no SAT range when this filing says nobody sent scores.
+        no_sat = st.parse_float(b.get("sat_submit_rate")) == 0
         out["admissions"] = {
             "year": b.get("canonical_year"),
             "admit_rate_pct": r1(100.0 * rate) if rate is not None and 0 < rate <= 1 else None,
-            "sat25": st.parse_int(b.get("sat_composite_p25")),
-            "sat75": st.parse_int(b.get("sat_composite_p75")),
+            "sat25": None if no_sat else st.parse_int(b.get("sat_composite_p25")),
+            "sat75": None if no_sat else st.parse_int(b.get("sat_composite_p75")),
             "yield_pct": pct_from_unit(b.get("yield_rate")),
             "retention_pct": pct_from_unit(b.get("retention_rate")),
         }
@@ -476,6 +485,7 @@ class Builder:
     def __init__(self, ipeds_dir: Path, cds_cache: Path, acronyms: Path = ACRONYMS_PATH):
         self.src = Sources(ipeds_dir)
         self.cache = json.loads(cds_cache.read_text())
+        require_submit_rates(self.cache)
         self.cds_cache_path = cds_cache
         self.concepts = json.loads(CONCEPTS_PATH.read_text())["concepts"]
         self.nicknames = load_nicknames(NICKNAMES_PATH)

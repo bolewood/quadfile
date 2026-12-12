@@ -421,6 +421,8 @@ describe("fallback band", () => {
     satCompositeP75: 1520,
     actCompositeP25: 31,
     actCompositeP75: 34,
+    satSubmitRate: null,
+    actSubmitRate: null,
     edApplicants: null,
     edAdmitted: null,
     waitListOffered: null,

@@ -3,10 +3,10 @@
   "built_at": "2026-12-10T04:13:20Z",
   "files": {
     "core": {
-      "file": "schools-core.a25608368f4f.json",
-      "sha256": "a25608368f4fff6117753131e84abe1d30bf0e7155ef429891bc0a19a549abdd",
-      "bytes": 3655796,
-      "gzip_bytes": 587716
+      "file": "schools-core.d855b944fd7c.json",
+      "sha256": "d855b944fd7c56a864149e43ced7e19fe3313e22dc3c9639505287af63763e88",
+      "bytes": 3655798,
+      "gzip_bytes": 587700
     },
     "extended": {
       "file": "schools-extended.76efc985e009.json",

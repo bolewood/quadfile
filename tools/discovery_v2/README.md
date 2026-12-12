@@ -16,7 +16,7 @@ scratch/ipeds/
   2024-25-datacenter/      EF2024D.zip
   C2024_A.zip              completions (first + second majors)
   scorecard-institution.zip
-scratch/discovery_v2/cds-cache.json   CDS admissions / merit / campus fields
+scratch/discovery_v2/cds-cache.json   CDS admissions (incl. sat_submit_rate) / merit / campus fields
 ```
 
 ## Run
