@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BOARD_STATION_IDS,
   isResultFailure,
+  scorecardReleaseAssessment,
   stationLamp,
   stripLamp,
   type HeartbeatStatus,
@@ -315,10 +316,11 @@ describe("stripLamp", () => {
     expect(stripLamp(["ok", "down", "late"])).toBe("down");
   });
 
-  it("board has twelve stations", () => {
-    expect(BOARD_STATION_IDS).toHaveLength(14);
+  it("board has fifteen stations including scorecard_release_probe", () => {
+    expect(BOARD_STATION_IDS).toHaveLength(15);
     expect(BOARD_STATION_IDS).toContain("corpus_audit");
     expect(BOARD_STATION_IDS).toContain("headless_archive");
+    expect(BOARD_STATION_IDS).toContain("scorecard_release_probe");
     expect(BOARD_STATION_IDS).not.toContain("directory_enqueue");
   });
 
@@ -685,6 +687,113 @@ describe("stripLamp", () => {
       expect(
         stationLamp(stuck({ stuck: 78, still_stuck: 1 }, { lastScheduledFinishedAt: daysAgo(41) })),
       ).toBe("down");
+    });
+  });
+
+  describe("scorecard_release_probe", () => {
+    const probe = (
+      summary: Record<string, unknown>,
+      o: Partial<StationLampInput> = {},
+    ) => {
+      const now = o.now ?? new Date("2026-12-12T18:00:00.000Z");
+      const twoDaysAgo = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString();
+      return base({
+        stationId: "scorecard_release_probe",
+        class: "weekly_sla",
+        lastStatus: "ok",
+        lastFinishedAt: twoDaysAgo,
+        lastScheduledStatus: "ok",
+        lastScheduledFinishedAt: twoDaysAgo,
+        lastSummary: summary,
+        lastScheduledSummary: summary,
+        registered: true,
+        now,
+        ...o,
+      });
+    };
+
+    it("is green when loaded release matches latest upstream release", () => {
+      const input = probe({
+        new_release: false,
+        update_status: "up_to_date",
+        latest_release_date: "2026-11-02",
+        loaded_release_date: "2026-11-02",
+      });
+      const assessment = scorecardReleaseAssessment(input);
+      expect(assessment.monitorStatus).toBe("healthy");
+      expect(assessment.datasetStatus).toBe("current");
+      expect(stationLamp(input)).toBe("ok");
+    });
+
+    it("is amber when a newer release is available within 30 days", () => {
+      const input = probe(
+        {
+          new_release: true,
+          update_status: "update_available",
+          latest_release_date: "2026-11-02",
+          loaded_release_date: "2026-06-10",
+        },
+        { now: new Date("2026-11-20T18:00:00.000Z") },
+      );
+      const assessment = scorecardReleaseAssessment(input);
+      expect(assessment.monitorStatus).toBe("healthy");
+      expect(assessment.datasetStatus).toBe("update_available");
+      expect(assessment.datasetLamp).toBe("late");
+      expect(stationLamp(input)).toBe("late");
+    });
+
+    it("is red when a newer release is more than 30 days old", () => {
+      const input = probe({
+        new_release: true,
+        update_status: "update_overdue",
+        latest_release_date: "2026-11-02",
+        loaded_release_date: "2026-06-10",
+      });
+      const assessment = scorecardReleaseAssessment(input);
+      expect(assessment.monitorStatus).toBe("healthy");
+      expect(assessment.datasetStatus).toBe("update_overdue");
+      expect(assessment.datasetLamp).toBe("down");
+      expect(stationLamp(input)).toBe("down");
+    });
+
+    it("is red when monitor has not succeeded in more than 10 days and never claims current", () => {
+      const input = probe(
+        {
+          new_release: false,
+          update_status: "up_to_date",
+          latest_release_date: "2026-11-02",
+          loaded_release_date: "2026-11-02",
+        },
+        {
+          lastFinishedAt: new Date("2026-12-01T12:00:00.000Z").toISOString(),
+          lastScheduledFinishedAt: new Date("2026-12-01T12:00:00.000Z").toISOString(),
+        },
+      );
+      const assessment = scorecardReleaseAssessment(input);
+      expect(assessment.monitorStatus).toBe("unhealthy");
+      expect(assessment.datasetStatus).toBe("unknown");
+      expect(stationLamp(input)).toBe("down");
+    });
+
+    it("is unknown (slate) when loaded release baseline has not yet been established", () => {
+      const input = probe({
+        new_release: false,
+        update_status: "baseline_unknown",
+        latest_release_date: "2026-11-02",
+        loaded_release_date: null,
+      });
+      const assessment = scorecardReleaseAssessment(input);
+      expect(assessment.monitorStatus).toBe("healthy");
+      expect(assessment.datasetStatus).toBe("unknown");
+      expect(assessment.datasetLamp).toBe("slate");
+      expect(stationLamp(input)).toBe("slate");
+    });
+
+    it("fails closed when probe check_failed or latest_release_date is missing", () => {
+      const failed = probe({ new_release: false, update_status: "check_failed" });
+      expect(scorecardReleaseAssessment(failed).monitorStatus).toBe("unhealthy");
+      expect(scorecardReleaseAssessment(failed).datasetStatus).toBe("unknown");
+      expect(stationLamp(failed)).toBe("down");
     });
   });
 });

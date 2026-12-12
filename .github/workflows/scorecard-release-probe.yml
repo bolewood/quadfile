@@ -1,0 +1,144 @@
+name: Scorecard release probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      as_of:
+        description: "Optional probe date override, YYYY-MM-DD."
+        required: false
+        default: ""
+      dry_run:
+        description: "Check upstream and print summary without opening issues, posting to Discord, or writing heartbeats."
+        type: boolean
+        required: false
+        default: false
+  schedule:
+    # Weekly read-only check against collegescorecard.ed.gov/data/.
+    - cron: "17 15 * * 1"
+
+concurrency:
+  group: scorecard-release-probe
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  probe:
+    name: Probe College Scorecard upstream releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      INPUT_AS_OF: ${{ github.event_name == 'workflow_dispatch' && inputs.as_of || '' }}
+      DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || (inputs.dry_run && 'true' || 'false') }}
+      PIPELINE_TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || 'dispatch' }}
+      PIPELINE_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/ci-requirements.txt
+
+      - name: Install probe dependencies
+        run: python -m pip install -r tools/ci-requirements.txt
+
+      - id: run_probe
+        name: Run College Scorecard release probe
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SUPABASE_URL}" || -z "${SUPABASE_SERVICE_ROLE_KEY}" ]]; then
+            echo "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY secrets are required." >&2
+            exit 2
+          fi
+          mkdir -p scorecard-release-probe
+          args=(
+            --out-json scorecard-release-probe/summary.json
+            --out-heartbeat scorecard-release-probe/heartbeat.json
+            --run-url "${PIPELINE_RUN_URL}"
+          )
+          if [[ -n "${INPUT_AS_OF}" ]]; then
+            args+=(--as-of "${INPUT_AS_OF}")
+          fi
+          python tools/scorecard/probe_releases.py "${args[@]}" | tee scorecard-release-probe/probe.log
+
+      - id: notify_release
+        name: Sync release issue and Discord alert
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DISCORD_ALERTS_WEBHOOK_URL: ${{ secrets.DISCORD_ALERTS_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          args=(
+            --notify-from-summary scorecard-release-probe/summary.json
+            --out-heartbeat scorecard-release-probe/heartbeat.json
+            --repo "${REPO}"
+            --run-url "${PIPELINE_RUN_URL}"
+          )
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python tools/scorecard/probe_releases.py "${args[@]}"
+
+      - name: Add run summary
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f scorecard-release-probe/summary.json ]]; then
+            {
+              echo "## College Scorecard release probe"
+              echo
+              jq -r '"As of: \(.as_of)\nUpdate status: \(.update_status)\nLatest upstream release: \(.latest_release_date // "unknown") (\(.latest_release_file // "—"))\nLoaded release: \(.loaded_release_date // "not yet established")\nDays since upstream release: \(.days_since_release // "—")\nInstitution ZIP: \(.institution_zip_url // "—")\nRaw data archive: \(.raw_data_zip_url // "not found")\nData dictionary: \(.data_dictionary_url // "not found")"' scorecard-release-probe/summary.json
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No summary.json was produced." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Heartbeat scorecard_release_probe finish
+        if: always()
+        env:
+          STEP_OUTCOME: ${{ steps.run_probe.outcome }}
+          NOTIFY_OUTCOME: ${{ steps.notify_release.outcome }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            echo "dry run: heartbeat not sent"
+            exit 0
+          fi
+          mkdir -p scorecard-release-probe
+          status=ok
+          error=none
+          if [[ "${STEP_OUTCOME}" != "success" ]]; then
+            status=error
+            error=job_failed
+            printf '{"new_release":false,"update_status":"check_failed","issue_opened":false}\n' > scorecard-release-probe/heartbeat.json
+          elif [[ "${NOTIFY_OUTCOME}" == "failure" ]]; then
+            status=error
+            error=job_failed
+          fi
+          python tools/ops/record_heartbeat.py \
+            --station scorecard_release_probe \
+            --status "${status}" \
+            --trigger "${PIPELINE_TRIGGER}" \
+            --summary-json scorecard-release-probe/heartbeat.json \
+            --error-code "${error}" \
+            --run-url "${PIPELINE_RUN_URL}"
+
+      - name: Upload probe artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scorecard-release-probe
+          path: scorecard-release-probe/
+          if-no-files-found: warn

@@ -1,5 +1,6 @@
 export type StationClass =
   | "monthly_sla"
+  | "weekly_sla"
   | "daily_sla"
   | "hourly_sla"
   | "continuous_sla"
@@ -38,6 +39,7 @@ export const BOARD_STATION_IDS = [
   "serving_cache_refresh",
   "corpus_audit",
   "ipeds_release_probe",
+  "scorecard_release_probe",
   "schema_build",
   "scorecard_load",
 ] as const;
@@ -62,8 +64,30 @@ const THIRTY_SIX_HOURS_MS = 36 * 60 * 60 * 1000;
 // finished, so a long batch before them can stretch that to three).
 const ELEVEN_HOURS_MS = 11 * 60 * 60 * 1000;
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
+const TEN_DAYS_MS = 10 * 24 * 60 * 60 * 1000;
 const FORTY_DAYS_MS = 40 * 24 * 60 * 60 * 1000;
 const EIGHTEEN_MONTHS_MS = 18 * 30 * 24 * 60 * 60 * 1000;
+
+export const SCORECARD_MONITOR_STALE_DAYS = 10;
+export const SCORECARD_RELEASE_OVERDUE_DAYS = 30;
+
+export type ScorecardMonitorStatus = "healthy" | "unhealthy" | "unregistered";
+export type ScorecardDatasetStatus =
+  | "current"
+  | "update_available"
+  | "update_overdue"
+  | "unknown";
+
+export type ScorecardReleaseAssessment = {
+  monitorStatus: ScorecardMonitorStatus;
+  monitorLamp: Lamp;
+  datasetStatus: ScorecardDatasetStatus;
+  datasetLamp: Lamp;
+  latestReleaseDate: string | null;
+  latestReleaseFile: string | null;
+  loadedReleaseDate: string | null;
+  daysSinceRelease: number | null;
+};
 
 export type StationLampInput = {
   stationId: string;
@@ -79,6 +103,8 @@ export type StationLampInput = {
   registered?: boolean;
   queueUnfinished?: number | null;
   extractionPending?: number | null;
+  /** Authoritative loaded release from public.scorecard_releases (YYYY-MM-DD or null). */
+  scorecardLoadedReleaseDate?: string | null;
   now: Date;
 };
 
@@ -235,6 +261,137 @@ function renewalLamp(input: StationLampInput): Lamp {
   return renewalOutcomeHealthy(renewalOutcomeSummary(input)) ? "ok" : "down";
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function validIsoDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!ISO_DATE_RE.test(trimmed)) return null;
+  const ms = Date.parse(`${trimmed}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return null;
+  const [y, m, d] = trimmed.split("-").map(Number);
+  const check = new Date(ms);
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() + 1 !== m ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function scorecardProbeOutcomeSummary(
+  input: Pick<
+    StationLampInput,
+    "lastStatus" | "lastFinishedAt" | "lastScheduledFinishedAt" | "lastSummary" | "lastScheduledSummary"
+  >,
+): Record<string, unknown> {
+  const any = input.lastFinishedAt ? new Date(input.lastFinishedAt).getTime() : NaN;
+  const sched = input.lastScheduledFinishedAt
+    ? new Date(input.lastScheduledFinishedAt).getTime()
+    : NaN;
+  const dispatchWins =
+    input.lastStatus === "ok" &&
+    Number.isFinite(any) &&
+    (!Number.isFinite(sched) || any > sched);
+  if (dispatchWins) {
+    return input.lastSummary ?? {};
+  }
+  return input.lastScheduledSummary ?? {};
+}
+
+export function scorecardReleaseAssessment(
+  input: StationLampInput,
+): ScorecardReleaseAssessment {
+  const summary = scorecardProbeOutcomeSummary(input);
+  const latestReleaseDate =
+    summary.update_status === "check_failed"
+      ? null
+      : validIsoDate(summary.latest_release_date);
+  const latestReleaseFile =
+    latestReleaseDate && typeof summary.latest_release_file === "string" && summary.latest_release_file.trim()
+      ? summary.latest_release_file.trim()
+      : null;
+
+  const loadedReleaseDate =
+    input.scorecardLoadedReleaseDate !== undefined
+      ? validIsoDate(input.scorecardLoadedReleaseDate)
+      : validIsoDate(summary.loaded_release_date);
+
+  const daysSinceRelease = latestReleaseDate
+    ? Math.floor(
+        (Date.UTC(
+          input.now.getUTCFullYear(),
+          input.now.getUTCMonth(),
+          input.now.getUTCDate(),
+        ) -
+          Date.parse(`${latestReleaseDate}T00:00:00Z`)) /
+          (24 * 60 * 60 * 1000),
+      )
+    : null;
+
+  let monitorStatus: ScorecardMonitorStatus;
+  let monitorLamp: Lamp;
+  if (input.registered === false) {
+    monitorStatus = "unregistered";
+    monitorLamp = "slate";
+  } else if (
+    runningState(input) === "stale" ||
+    slaLamp(input, TEN_DAYS_MS) !== "ok" ||
+    latestReleaseDate === null
+  ) {
+    monitorStatus = "unhealthy";
+    monitorLamp = "down";
+  } else {
+    monitorStatus = "healthy";
+    monitorLamp = "ok";
+  }
+
+  let datasetStatus: ScorecardDatasetStatus;
+  let datasetLamp: Lamp;
+  if (loadedReleaseDate === null || latestReleaseDate === null) {
+    datasetStatus = "unknown";
+    datasetLamp = "slate";
+  } else if (latestReleaseDate < loadedReleaseDate) {
+    datasetStatus = "unknown";
+    datasetLamp = "down";
+  } else if (latestReleaseDate > loadedReleaseDate) {
+    if ((daysSinceRelease ?? 0) > SCORECARD_RELEASE_OVERDUE_DAYS) {
+      datasetStatus = "update_overdue";
+      datasetLamp = "down";
+    } else {
+      datasetStatus = "update_available";
+      datasetLamp = "late";
+    }
+  } else if (monitorStatus === "healthy") {
+    datasetStatus = "current";
+    datasetLamp = "ok";
+  } else {
+    // Never claim the dataset is current when the monitor itself is unhealthy or stale.
+    datasetStatus = "unknown";
+    datasetLamp = "slate";
+  }
+
+  return {
+    monitorStatus,
+    monitorLamp,
+    datasetStatus,
+    datasetLamp,
+    latestReleaseDate,
+    latestReleaseFile,
+    loadedReleaseDate,
+    daysSinceRelease,
+  };
+}
+
+function scorecardReleaseProbeLamp(input: StationLampInput): Lamp {
+  const assessment = scorecardReleaseAssessment(input);
+  if (assessment.monitorStatus === "unregistered") return "slate";
+  if (assessment.monitorStatus === "unhealthy") return "down";
+  return assessment.datasetLamp;
+}
+
 /** Down for a failed result while the clock is fresh (not an overdue clock). */
 export function isResultFailure(input: StationLampInput, lamp: Lamp): boolean {
   if (lamp !== "down" && lamp !== "late") return false;
@@ -245,16 +402,31 @@ export function isResultFailure(input: StationLampInput, lamp: Lamp): boolean {
   if (input.stationId === "finder_stuck_pdf") {
     return scheduledOkWithin(input, FORTY_DAYS_MS);
   }
+  if (input.stationId === "scorecard_release_probe") {
+    const assessment = scorecardReleaseAssessment(input);
+    return (
+      assessment.monitorStatus === "healthy" &&
+      (assessment.datasetStatus === "update_overdue" ||
+        assessment.datasetStatus === "update_available")
+    );
+  }
   return false;
 }
 
 export function stationLamp(input: StationLampInput): Lamp {
-  if (input.stationId === "discovery_renewal" && input.registered === false) return "slate";
+  if (
+    (input.stationId === "discovery_renewal" ||
+      input.stationId === "scorecard_release_probe") &&
+    input.registered === false
+  ) {
+    return "slate";
+  }
   const running = runningState(input);
   if (running === "stale") return "down";
   if (running === "fresh" && RUN_STATION_IDS.has(input.stationId)) return "run";
   if (input.stationId === "discovery_renewal") return renewalLamp(input);
   if (input.stationId === "finder_stuck_pdf") return stuckPdfLamp(input);
+  if (input.stationId === "scorecard_release_probe") return scorecardReleaseProbeLamp(input);
 
   switch (input.class) {
     case "yearly":
@@ -265,6 +437,8 @@ export function stationLamp(input: StationLampInput): Lamp {
       return archiveProcessLamp(input);
     case "monthly_sla":
       return slaLamp(input, FORTY_DAYS_MS);
+    case "weekly_sla":
+      return slaLamp(input, TEN_DAYS_MS);
     case "hourly_sla":
       return slaLamp(input, THREE_HOURS_MS);
     case "daily_sla":
