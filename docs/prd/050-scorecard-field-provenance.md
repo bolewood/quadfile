@@ -241,7 +241,20 @@ rows fails rather than passing on too little evidence.
    merged file the map names, for at least 99% of rows. It runs on every load, not only when
    check 2 flags a column; `as_of` identity columns are exempt. Passing sets
    `verified_by = 'dictionary+values'`. Check 2 remains as a fast first failure that needs no
-   archive.
+   archive. **Unproven:** this check has not been run against any release yet, so the 99%
+   threshold is a starting guess; the step 1 PR runs it on the June file and sets the threshold
+   from what it finds.
+
+**Check 2 against real data.** Run on the June 10 and November 2, 2026 files for all 45 loader
+variables, comparing only rows non-null in both:
+
+| Dictionary used for November | Metric columns that fail | Metric columns that pass | Identity columns |
+|---|---|---|---|
+| June 10, 2026 (stale) | 33: every column whose values moved (net price and all ten brackets 99.8–100% changed; earnings 100%; graduation 95–99%; debt 79–100%; `PCTPELL` 99%; `PCTFLOAN` 90%; `TRANS_4` 72%) | 12, all with 0% of values changed (`RET_FT4`, `UGDS`, `CDR3`, `RPY_3YR_RT`, `MD_FAMINC`, `FEMALE`, `PAR_ED_PCT_1STGEN`, `CUML_DEBT_P90`, `ENDOWEND`, `INEXPFTE`, `AVGFACSAL`) | 6 exempt |
+| October 15, 2026 (correct) | 0 | all 39: every column that moved also has new map text and a new merged file | 6 exempt |
+
+So the rule catches the stale dictionary on every moved column and passes the right one with no
+false failures. (June to November, not October to November: the October file isn't on hand.)
 
 **Where the other attributes come from.** `period_kind`, `period_label` and `dollar_year` are parsed
 from the cohort map. `cohort_label`, `population_label` and `dollar_basis` come from the same
@@ -287,8 +300,9 @@ map text that moved while the values did not.
 
 ### Consumer audit
 
-A read-only sweep on 2026-12-12 found about 45 consumers. The full table is in the tracking issue;
-grouped here by the change each needs:
+A read-only sweep on 2026-12-12 found 69 consumers: 63 code files and 6 database objects. The full
+list, with how each was found, is in [Appendix: consumer list](#appendix-consumer-list). Grouped
+here by the change each needs:
 
 | Group | Consumers (file:line) | Change |
 |---|---|---|
@@ -409,3 +423,85 @@ The November refresh would then change every Scorecard value and repeat the whol
   a refresh until a parser is added.
 - **Plain labels lose detail.** "Students who started in 2009–10 or 2010–11" hides that the cohort
   counts only federally aided students, employed and not enrolled. The API and source link carry the verbatim cohort text.
+
+## Appendix: consumer list
+
+Found 2026-12-12 on this branch (based on `main`). Tests, fixtures and generated types are excluded.
+
+**Database objects (6):**
+
+- `cds_scorecard` view (`20260420180000_scorecard_pell_remap.sql`)
+- `school_merit_profile` view and `school_merit_profile_cache` (`20261108200000_merit_profile_split_academic_criteria.sql`)
+- `site_stats_cache` (`20260627133000_materialize_public_serving_paths.sql`)
+- `school_browser_rows.scorecard_data_year` and RPC `replace_browser_projection_for_document` (`20261113042100_school_browser_rows_overlay_producer_version.sql`)
+- `school_trend_years` (Scorecard level rows; `year_start` from the label)
+- `institution_directory.scorecard_data_year` (from `load_directory.py --data-year`)
+
+**Code files found by search (49).** Each file names `scorecard_data_year`, `scorecard_summary`, `cds_scorecard`, `scorecardYear(s)`, a `SCORECARD_` constant, or a `scorecard.<metric>` path. Two of them are one-off spike tools (`tools/discovery/data_spike.py`, `tools/insights/spike/*`):
+
+- `supabase/functions/_shared/archive.ts`
+- `supabase/functions/_shared/schools.ts`
+- `supabase/functions/browser-search/browser_search.ts`
+- `tools/browser_backend/project_browser_data.py`
+- `tools/discovery_v2/build_discovery_dataset.py`
+- `tools/discovery/build_evidence_bundle.py`
+- `tools/discovery/data_spike.py`
+- `tools/insights/run_insights.ts`
+- `tools/insights/spike/corpus.ts`
+- `tools/insights/spike/factsheet.ts`
+- `tools/ipeds/build_pricing_power_recipe.py`
+- `tools/ipeds/build_pricing_power_starter_xlsx.py`
+- `tools/scorecard/build_alignment_gap_recipe.py`
+- `tools/scorecard/build_waitlist_recipe.py`
+- `tools/scorecard/load_directory.py`
+- `tools/scorecard/refresh_summary.py`
+- `tools/trends/trend-builder.ts`
+- `web/src/app/api/page.tsx`
+- `web/src/app/recipes/acceptance-vs-yield/page.tsx`
+- `web/src/app/recipes/alignment-gap/page.tsx`
+- `web/src/components/EarningsDistribution.tsx`
+- `web/src/components/NetPriceByIncome.tsx`
+- `web/src/components/OutcomesBand.tsx`
+- `web/src/components/OutcomesSection.tsx`
+- `web/src/components/SchoolBrowser.tsx`
+- `web/src/components/SchoolFactRibbon.tsx`
+- `web/src/components/ScorecardVintageNote.tsx`
+- `web/src/components/YieldDebtBurdenChart.tsx`
+- `web/src/lib/alignment-gap-recipe-data.ts`
+- `web/src/lib/browse-schools-server.ts`
+- `web/src/lib/browse-schools.ts`
+- `web/src/lib/browser-search.ts`
+- `web/src/lib/compare/batch.ts`
+- `web/src/lib/comparison-insights.ts`
+- `web/src/lib/discovery/content/cards.v1.json`
+- `web/src/lib/discovery/content/policy.v1.json`
+- `web/src/lib/discovery/matchers.ts`
+- `web/src/lib/discovery/reasons.ts`
+- `web/src/lib/discovery/round-session.ts`
+- `web/src/lib/discovery/rounds.ts`
+- `web/src/lib/discovery/types.ts`
+- `web/src/lib/metric-band.ts`
+- `web/src/lib/pricing-power-recipe-analysis.ts`
+- `web/src/lib/pricing-power-recipe-data.ts`
+- `web/src/lib/public-data.ts`
+- `web/src/lib/queries.ts`
+- `web/src/lib/trend-gates.ts`
+- `web/src/lib/types.ts`
+- `web/src/lib/waitlist-recipe-data.ts`
+
+**Code files found by reading (14).** These carry Scorecard figures or their wording without any of those names: the insight writer and checks, the API and agent documentation, compare payloads, and the /discover dataset, CSV and Shortlist Briefing:
+
+- `web/src/lib/compare/compact.ts`
+- `web/src/lib/school-insights.ts`
+- `web/src/lib/llms-txt.ts`
+- `web/src/lib/mcp/manifest.ts`
+- `web/src/app/openapi.json/route.ts`
+- `tools/insights/fact_sheet.ts`
+- `tools/insights/writer.ts`
+- `tools/insights/checks.ts`
+- `web/src/lib/discovery-csv.ts`
+- `web/src/components/discovery/ShortlistBriefing.tsx`
+- `web/src/lib/discovery-prompt.ts`
+- `web/src/components/MeritProfileCard.tsx`
+- `web/src/components/discover/RoundsStep.tsx`
+- `web/public/discovery/evidence-v1.json`
