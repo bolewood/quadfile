@@ -254,6 +254,14 @@ rows fails rather than passing on too little evidence.
       `PrivacySuppressed`. The loader stores `PS` as null only because the number cast fails;
       step 1 names both tokens explicitly.
 
+   4. **missing in Most-Recent, present in the merged file:** checked too, so a blanked value
+      can't hide. For the roll-up columns of rule 2 only, it is explained when the school's current
+      6-digit OPEID has no row in that
+      merged file: the campus took its own OPEID after that year, and its outcome was reported
+      under the former parent. On June data this covers all 6 cases (5 per `2016_17` column, such
+      as Compton College and Los Angeles Pacific University; 1 per `2020_21` column, Southeast New
+      Mexico College).
+
    Any value left over fails the load, naming the column, the count, and a breakdown by control
    and predominant degree with examples. One unexplained value is enough. Numbers compare
    exactly, with no rounding tolerance: they are copied, not computed. It runs on every load, not
@@ -284,6 +292,8 @@ rows fails rather than passing on too little evidence.
    - *Wrong merged file.* Comparing June net price with `2022_23`, the period production labels it
      today, leaves 100% of values unexplained (1,796 public, 3,239 private); earnings and debt
      against `2022_23` also 100%; graduation and retention 98.4–98.7%.
+   - *Blanked values.* Emptying `NPT4_PUB` for the 15 public colleges in Alaska and Hawaii
+     passes a rule that reads only non-missing values; rule 4 fails all 15.
    - *A small systematic error.* Adding $1,000 to the net price of one small group, against the
      right file:
 
@@ -299,6 +309,13 @@ rows fails rather than passing on too little evidence.
 
    Not yet run: the November 2, 2026 archive. The step 1 PR runs it there before November is
    loaded, and any new kind of difference needs a documented rule here first, never a tolerance.
+
+5. **Stored-value check:** after the load, every stored value in all 39 columns is read back and
+   compared with the source CSV at zero tolerance (missing equals missing; both suppression tokens
+   count as missing). Check 4 compares two federal files with each other, so it can't see a loader
+   bug; this check does. Example: today's loader turns `PS` into null only because the number cast
+   fails, and a change to that path would show up here. A single difference fails the load and
+   rolls back the release.
 
 **Check 2 against real data.** Run on the June 10 and November 2, 2026 files for all 45 loader
 variables, comparing only rows non-null in both:
@@ -437,7 +454,7 @@ The November refresh would then change every Scorecard value and repeat the whol
 ## Acceptance criteria
 
 - Loader tests: every failing fixture above exits non-zero with a message naming the variable or
-  dictionary. The June 2026 reload passes checks 2 to 4, and the population check at ≥99%.
+  dictionary. The June 2026 reload passes checks 2, 4 and 5, and the population check (3) at ≥99%.
 - `select count(*) from scorecard_summary where release_id is null` = 0, and every column the loader
   writes has a provenance row for the current release.
 - `grep -rn scorecard_data_year web/src` matches only the compatibility layer and tests.
