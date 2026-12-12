@@ -5191,7 +5191,7 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   outline: 2px solid var(--forest);
   outline-offset: 2px;
 }
-.cd-npd__icon {
+.cd-npd > summary > .cd-npd__icon {
   flex-shrink: 0;
   font-size: 13px;
   line-height: 1;
