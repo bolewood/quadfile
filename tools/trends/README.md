@@ -81,8 +81,16 @@ each school costs one artifact read per CDS year.
 - **C1** (`applicants`, `admitted`, `enrolled`, `admit_rate`,
   `enrolled_share`): the hub gate's decision for every CDS year, with its
   `GateReason` verbatim. An enrolled count of zero or less is not reported
-  (as on `/acceptance-rate` and the year page). IPEDS corroboration uses the current IPEDS year, as
-  the hub does, so older years pass on the printed counts.
+  (as on `/acceptance-rate` and the year page).
+- **C1 against IPEDS** (#708): each year is compared with IPEDS for its own
+  fall (`ipeds_facts`, `data_year` = fall). The CDS is the authority and IPEDS
+  only a cross-check: an IPEDS number is never shown in place of a CDS one.
+  Applied or admitted more than 10% off holds the year
+  (`ipeds_mismatch_unverified`); enrolled more than 10% off holds only
+  `enrolled` and `enrolled_share`. A hold is not a verdict that the school is
+  wrong. A year with no same-fall IPEDS keeps the earlier behaviour (the
+  current IPEDS year). The year page calls the same gate with the current IPEDS
+  year only and does not read the source checks below.
 - **C9**: SAT 400–1600 and ACT 1–36 whole numbers, 25th ≤ 75th, both ends
   present; submit shares 0–100% stored as fractions, SAT and ACT separate.
   Years before fall 2022 are suppressed (`c9_template_unverified`): the
@@ -115,6 +123,34 @@ each school costs one artifact read per CDS year.
   `combined_filing = true` so peer buckets can leave it out. IPEDS
   administrative units get every CDS row suppressed (`administrative_unit`).
 
+## Source checks: `verified_values.jsonl`
+
+One line per count (`applicants`, `admitted`, `enrolled`) that a person checked
+against the school's file. The human record of each check stays in
+`docs/audits/source-verification/`; this file is what the builder reads, and it
+adds the extraction version the audit records lack.
+
+| Key | Meaning |
+| --- | --- |
+| `school_id`, `year_start`, `metric` | The count checked |
+| `document_id`, `source_sha256` | The file that was read (`cds_documents`) |
+| `extraction_version` | `<producer>-<producer_version>` of the newest canonical artifact behind the value |
+| `stored_value`, `file_value` | What we held, and what the file prints |
+| `verdict` | `file_matches_stored`, `stored_wrong` or `wrong_document` |
+| `date`, `issue` | When and where |
+
+A check applies only while the file, the extraction version and the value are
+all unchanged. `file_matches_stored` shows the value
+(`verified_against_source`) even where IPEDS differs; `stored_wrong` and
+`wrong_document` hold it (`held_source_check`) whatever IPEDS says. Rates
+follow their counts: `admit_rate` and `enrolled_share` show only when both
+counts do. A check that no longer applies is ignored, the normal gate decides,
+and the run report lists it under `stale_verifications`.
+
+**After a re-extraction**, read that list. A new extraction version releases a
+`stored_wrong` hold even if the value did not change; re-check the file and add
+a record for the new version.
+
 ## Tests
 
 ```sh
@@ -125,7 +161,7 @@ node_modules/.bin/tsc -p ../tools/trends/tsconfig.json
 ```
 
 `trend-years.test.ts` runs the real `gatedYearFacts` (queries mocked) and
-`buildAcceptanceHistory` against the builder across all 14 `GateReason`
+`buildAcceptanceHistory` against the builder across all 15 `GateReason`
 branches, and pins the migration's columns, CHECK lists, grants, policy,
 indexes and RPCs to `trend-years.ts`. `tools/trends/trend-builder.test.ts`
 drives the I/O half against a fake PostgREST (pagination order, 429 retry,
