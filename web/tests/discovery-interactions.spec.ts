@@ -274,7 +274,7 @@ test("the AI Prompt Studio switches styles and asks for the Hillel research now"
   await studio.getByText("Preview prompt before copying").click();
   const preview = page.getByTestId("dsc-prompt-preview");
   await expect(preview).toContainText("What to make: a visual decision deck");
-  await expect(preview).toContainText("`net_price_avg` (the average for all aided families)");
+  await expect(preview).toContainText("`net_price_avg` (the average across incomes: Students with federal aid, after grants (in-state only at public colleges))");
   await expect(preview).not.toContainText("Hillel");
   await studio.getByRole("radio", { name: "$48–75k" }).check();
   await expect(preview).toContainText("`net_price_48_75k` (the family's selected income range)");
