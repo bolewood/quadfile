@@ -141,6 +141,7 @@ class MigrationLockTests(unittest.TestCase):
 
 
 READERS = MIGRATIONS / "20261214000000_scorecard_retained_row_readers.sql"
+MERIT = MIGRATIONS / "20261108200000_merit_profile_split_academic_criteria.sql"
 
 # Only the columns the reader migration touches, as they exist before it.
 READER_STUBS = """
@@ -148,15 +149,14 @@ create table public.cds_manifest (document_id text, school_id text, school_name 
   ipeds_id text, canonical_year text, source_format text, extraction_status text,
   data_quality_flag text, latest_canonical_artifact_id text, source_storage_path text,
   participation_status text, removed_at timestamptz);
-create table public.cds_fields (year_start int, updated_at timestamptz);
-create table public.school_browser_rows (school_id text, sub_institutional text,
-  year_start int, updated_at timestamptz);
+create table public.cds_fields (document_id text, field_id text, value_num numeric,
+  value_bool boolean, value_text text, value_status text, year_start int, updated_at timestamptz);
+create table public.school_browser_rows (document_id text, school_id text, school_name text,
+  sub_institutional text, ipeds_id text, canonical_year text, year_start int,
+  schema_version text, source_format text, producer text, producer_version text,
+  data_quality_flag text, archive_url text, updated_at timestamptz);
 create table public.cds_field_definitions (field_id text);
-create table public.school_merit_profile_cache (document_id text, school_id text, ipeds_id text);
-create view public.school_merit_profile with (security_invoker = true) as
-  select * from public.school_merit_profile_cache;
-grant select on public.cds_manifest, public.school_merit_profile_cache,
-  public.school_merit_profile to anon;
+grant select on public.cds_manifest to anon;
 """
 
 
@@ -173,7 +173,8 @@ class ReaderMigrationTests(unittest.TestCase):
             conn.execute("alter default privileges in schema public "
                          "grant all on tables to anon, authenticated")
             conn.execute(remap[remap.index("CREATE VIEW public.cds_scorecard"):])
-            conn.execute("insert into public.school_merit_profile_cache values ('d', 's', '000002')")
+            conn.execute("insert into public.school_browser_rows (document_id, school_id, ipeds_id, "
+                         "year_start) values ('d', 's', '000002', 2025)")
             conn.execute("insert into public.cds_manifest (document_id, school_id, ipeds_id, "
                          "participation_status) values ('d', 's', '000002', 'published')")
             # The retained row is the newest by year label and by load time.
@@ -181,8 +182,51 @@ class ReaderMigrationTests(unittest.TestCase):
                 "insert into public.scorecard_summary "
                 "(ipeds_id, school_name, scorecard_data_year, refreshed_at) values "
                 "('000001', 'a', '2022-23', '2026-12-13'), ('000002', 'b', '2023-24', '2027-01-01')")
+            conn.execute("update public.scorecard_summary set avg_net_price = 100 "
+                         "where ipeds_id = '000002'")
+        self.assertEqual(migrate(self.url, path=MERIT).returncode, 0)
+        with psycopg.connect(self.url) as conn:
+            self.columns_before = self.columns(conn, "school_merit_profile")
         result = migrate(self.url, path=READERS)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def columns(self, conn, relation):
+        return [c.name for c in conn.execute(f"select * from public.{relation} limit 0").description]
+
+    def test_merit_cache_holds_no_scorecard_value_to_go_stale(self):
+        with psycopg.connect(self.url, autocommit=True) as conn:
+            added = ["release_id", "is_current_release", "current_release_id"]
+            self.assertEqual(self.columns(conn, "school_merit_profile"), self.columns_before + added)
+            cache = self.columns(conn, "school_merit_profile_cache")
+            self.assertNotIn("avg_net_price", cache)
+            self.assertNotIn("earnings_10yr_median", cache)
+            self.load(conn)
+            read = ("select avg_net_price, release_id, is_current_release "
+                    "from public.school_merit_profile")
+            conn.execute("select public.refresh_school_merit_profile_cache()")
+            # Dropped by the current release, then back in it, with no refresh in between.
+            conn.execute("update public.scorecard_summary set release_id = '2026-03-23' "
+                         "where ipeds_id = '000002'")
+            self.assertEqual(conn.execute(read).fetchone(), (100, "2026-03-23", False))
+            conn.execute("update public.scorecard_summary set release_id = '2026-06-10', "
+                         "is_current_release = true, avg_net_price = 200 where ipeds_id = '000002'")
+            self.assertEqual(conn.execute(read).fetchone(), (200, "2026-06-10", True))
+            conn.execute("set role anon")
+            self.assertEqual(conn.execute(read).fetchone(), (200, "2026-06-10", True))
+            self.assertEqual(conn.execute(
+                "select has_table_privilege('public.school_merit_profile_cache', 'select'), "
+                "has_table_privilege('public.school_merit_profile_cache', 'delete'), "
+                "has_table_privilege('public.school_merit_profile', 'update')").fetchone(),
+                (True, False, False))
+
+    def load(self, conn):
+        columns = ("release_id, csv_zip_file, csv_zip_sha256, csv_sha256, dictionary_sha256, "
+                   "dictionary_released, dictionary_archive, csv_zip_archive")
+        conn.execute(f"insert into public.scorecard_releases ({columns}, historical_registration) "
+                     "values ('2026-03-23', 'f', 'h', 'h', 'h', '2026-03-23', 'a', 'a', 'x')")
+        conn.execute(f"insert into public.scorecard_releases ({columns}, merged_zip_file, "
+                     "merged_zip_sha256, merged_zip_url, is_current) "
+                     "values ('2026-06-10', 'f', 'h', 'h', 'h', '2026-06-10', 'a', 'a', 'm', 'h', 'u', true)")
 
     def stats(self, conn):
         conn.execute("refresh materialized view concurrently public.site_stats_cache")
@@ -193,13 +237,7 @@ class ReaderMigrationTests(unittest.TestCase):
     def test_counts_and_vintage_use_current_rows_only(self):
         with psycopg.connect(self.url, autocommit=True) as conn:
             self.assertEqual(self.stats(conn), (2, "2023-24", "2027-01-01"))  # nothing loaded yet
-            columns = ("release_id, csv_zip_file, csv_zip_sha256, csv_sha256, dictionary_sha256, "
-                       "dictionary_released, dictionary_archive, csv_zip_archive")
-            conn.execute(f"insert into public.scorecard_releases ({columns}, historical_registration) "
-                         "values ('2026-03-23', 'f', 'h', 'h', 'h', '2026-03-23', 'a', 'a', 'x')")
-            conn.execute(f"insert into public.scorecard_releases ({columns}, merged_zip_file, "
-                         "merged_zip_sha256, merged_zip_url, is_current) "
-                         "values ('2026-06-10', 'f', 'h', 'h', 'h', '2026-06-10', 'a', 'a', 'm', 'h', 'u', true)")
+            self.load(conn)
             conn.execute("update public.scorecard_summary set release_id = '2026-06-10', "
                          "is_current_release = true where ipeds_id = '000001'")
             conn.execute("update public.scorecard_summary set release_id = '2026-03-23' "

@@ -36,7 +36,7 @@ import { WhatChangedCard } from "@/components/WhatChangedCard";
 import { SchoolDocumentsLedger } from "@/components/SchoolDocumentsLedger";
 import { ScorecardVintageNote } from "@/components/ScorecardVintageNote";
 import { RetainedScorecardNote } from "@/components/RetainedScorecardNote";
-import { releaseMonth, retainedReleaseId } from "@/lib/scorecard-release";
+import { releaseMonth, retainedReleaseId, withoutRetainedScorecardTrends } from "@/lib/scorecard-release";
 import { Sparkline } from "@/components/Sparkline";
 import { MetricBand } from "@/components/MetricBand";
 import { TrendCharts } from "@/components/TrendCharts";
@@ -348,9 +348,7 @@ export default async function SchoolDetailPage({ params }: {
   const unitRows = administrativeUnit ? trendRows.filter((row) => row.source !== "cds") : trendRows;
   // PRD 050: trend rows stored before a release dropped the school still hold its
   // Scorecard values under that release's label. The next rebuild removes them.
-  const shownTrendRows = retainedReleaseId(scorecard)
-    ? unitRows.filter((row) => row.source !== "scorecard")
-    : unitRows;
+  const shownTrendRows = withoutRetainedScorecardTrends(unitRows, scorecard);
   // A system office or administrative unit never shows campus-level trend prose.
   const shownInsight = administrativeUnit ? null : schoolInsight;
   const trendCells =

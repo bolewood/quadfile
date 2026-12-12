@@ -518,24 +518,81 @@ async function fetchCachedSiteStats(): Promise<SiteStats | null> {
 }
 
 // Retained rows (PRD 050) count toward neither the institution total nor the
-// vintage and refresh date. The unfiltered read is the fallback for a database
-// without the release columns yet, where every row is current.
-async function currentScorecardCountForStaticBuild(): Promise<number | null> {
-  return (
-    (await staticExactCount("scorecard_summary", { or: `(${CURRENT_SCORECARD_ROWS})` })) ??
-    staticExactCount("scorecard_summary")
-  );
+// vintage and refresh date.
+type ScorecardRead<T> = { failed: false; value: T | null } | { failed: true; code: string | null };
+
+// PostgreSQL "undefined column", and PostgREST's schema-cache version of it.
+const MISSING_COLUMN_CODES = new Set(["42703", "PGRST204"]);
+const isMissingColumn = (read: ScorecardRead<unknown>) =>
+  read.failed && read.code != null && MISSING_COLUMN_CODES.has(read.code);
+
+// The unfiltered read is only for a database without the release columns yet,
+// where every row is current. Any other failure retries the filtered read once
+// and then reports unavailable: it never counts unfiltered.
+async function readCurrentScorecard<T>(
+  read: (filtered: boolean) => PromiseLike<ScorecardRead<T>>,
+): Promise<T | null> {
+  let result = await read(true);
+  if (result.failed && !isMissingColumn(result)) result = await read(true);
+  if (isMissingColumn(result)) result = await read(false);
+  if (!result.failed) return result.value;
+  console.warn(`Failed to read current scorecard_summary rows (code ${result.code ?? "none"}).`);
+  return null;
 }
 
 type ScorecardLatest = { scorecard_data_year: string | null; refreshed_at: string | null };
+const SCORECARD_LATEST_COLUMNS = "scorecard_data_year,refreshed_at";
 
-async function currentScorecardLatestForStaticBuild(): Promise<ScorecardLatest | null> {
-  const params = { select: "scorecard_data_year,refreshed_at", order: "scorecard_data_year.desc" };
-  return (
-    (await staticFirstRow<ScorecardLatest>("scorecard_summary", {
-      ...params,
-      or: `(${CURRENT_SCORECARD_ROWS})`,
-    })) ?? staticFirstRow<ScorecardLatest>("scorecard_summary", params)
+async function staticScorecardRead<T>(
+  params: Record<string, string>,
+  value: (response: Response) => Promise<T | null>,
+): Promise<ScorecardRead<T>> {
+  const config = staticRestConfig();
+  if (!config) return { failed: false, value: null };
+  try {
+    const response = await fetch(staticRestUrl(config, "scorecard_summary", params), {
+      headers: {
+        apikey: config.supabaseAnonKey,
+        Authorization: `Bearer ${config.supabaseAnonKey}`,
+        ...clientInfoHeaders(),
+        Prefer: "count=exact",
+      },
+      signal: AbortSignal.timeout(STATIC_BUILD_QUERY_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { code?: string } | null;
+      return { failed: true, code: body?.code ?? null };
+    }
+    return { failed: false, value: await value(response) };
+  } catch {
+    return { failed: true, code: null };
+  }
+}
+
+const currentOnly = (filtered: boolean): Record<string, string> =>
+  filtered ? { or: `(${CURRENT_SCORECARD_ROWS})` } : {};
+
+function currentScorecardCountForStaticBuild(): Promise<number | null> {
+  return readCurrentScorecard((filtered) =>
+    staticScorecardRead(
+      { select: "ipeds_id", limit: "1", ...currentOnly(filtered) },
+      async (response) => parseContentRangeTotal(response.headers.get("content-range")),
+    ),
+  );
+}
+
+// Same order as site_stats_cache.
+function currentScorecardLatestForStaticBuild(): Promise<ScorecardLatest | null> {
+  return readCurrentScorecard((filtered) =>
+    staticScorecardRead(
+      {
+        select: SCORECARD_LATEST_COLUMNS,
+        order: "scorecard_data_year.desc.nullslast,refreshed_at.desc",
+        limit: "1",
+        ...currentOnly(filtered),
+      },
+      async (response) => ((await response.json()) as ScorecardLatest[])[0] ?? null,
+    ),
   );
 }
 
@@ -697,24 +754,48 @@ async function fetchPagedTableRows<T>(
 }
 
 // The runtime copies of the two static-build reads above.
-async function currentScorecardCount(): Promise<number | null> {
-  return (
-    (await optionalExactCount("scorecard_summary", (query) => query.or(CURRENT_SCORECARD_ROWS))) ??
-    optionalExactCount("scorecard_summary")
+async function runtimeScorecardRead<T>(
+  run: () => PromiseLike<{ error: { code?: string } | null }>,
+  value: (result: any) => T | null,
+): Promise<ScorecardRead<T>> {
+  try {
+    const result = await run();
+    if (result.error) return { failed: true, code: result.error.code ?? null };
+    return { failed: false, value: value(result) };
+  } catch {
+    return { failed: true, code: null };
+  }
+}
+
+function currentScorecardCount(): Promise<number | null> {
+  const raw = supabase as unknown as UntypedSupabase;
+  // Not a HEAD request: a HEAD error has no body, so no code to read.
+  return readCurrentScorecard((filtered) =>
+    runtimeScorecardRead<number>(
+      () => {
+        const query = raw.from("scorecard_summary").select("ipeds_id", { count: "exact" });
+        return (filtered ? query.or(CURRENT_SCORECARD_ROWS) : query).limit(1);
+      },
+      (result) => result.count ?? 0,
+    ),
   );
 }
 
-async function currentScorecardLatest() {
+function currentScorecardLatest(): Promise<ScorecardLatest | null> {
   const raw = supabase as unknown as UntypedSupabase;
-  const latest = (filter?: string) => {
-    const query = raw.from("scorecard_summary").select("scorecard_data_year,refreshed_at");
-    return (filter ? query.or(filter) : query)
-      .order("scorecard_data_year", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-  };
-  const current = await latest(CURRENT_SCORECARD_ROWS);
-  return current.error ? latest() : current;
+  return readCurrentScorecard((filtered) =>
+    runtimeScorecardRead<ScorecardLatest>(
+      () => {
+        const query = raw.from("scorecard_summary").select(SCORECARD_LATEST_COLUMNS);
+        return (filtered ? query.or(CURRENT_SCORECARD_ROWS) : query)
+          .order("scorecard_data_year", { ascending: false, nullsFirst: false })
+          .order("refreshed_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+      },
+      (result) => result.data ?? null,
+    ),
+  );
 }
 
 async function optionalExactCount(
@@ -887,9 +968,6 @@ export const fetchSiteStats = cache(async function fetchSiteStats(): Promise<Sit
   if (browserLatest.error) {
     console.warn(`Failed to fetch browser refresh time: ${browserLatest.error.message}`);
   }
-  if (scorecardLatest.error) {
-    console.warn(`Failed to fetch scorecard refresh time: ${scorecardLatest.error.message}`);
-  }
 
   const browserSchoolCount = browserRowsForSchools.error
     ? null
@@ -907,8 +985,8 @@ export const fetchSiteStats = cache(async function fetchSiteStats(): Promise<Sit
     browser_school_count: browserSchoolCount,
     browser_updated_at: browserLatest.error ? null : browserLatest.data?.updated_at ?? null,
     scorecard_institution_count: scorecardInstitutionCount,
-    scorecard_data_year: scorecardLatest.error ? null : scorecardLatest.data?.scorecard_data_year ?? null,
-    scorecard_refreshed_at: scorecardLatest.error ? null : scorecardLatest.data?.refreshed_at ?? null,
+    scorecard_data_year: scorecardLatest?.scorecard_data_year ?? null,
+    scorecard_refreshed_at: scorecardLatest?.refreshed_at ?? null,
   };
 });
 

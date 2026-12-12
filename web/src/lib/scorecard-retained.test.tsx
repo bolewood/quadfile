@@ -12,6 +12,16 @@ const db = vi.hoisted(() => ({
   answer: (_query: { table: string; calls: [string, ...unknown[]][] }): unknown => ({ data: null, error: null }),
 }));
 
+function projected(query: { calls: [string, ...unknown[]][] }, result: unknown) {
+  const columns = String(query.calls.find(([method]) => method === "select")?.[1] ?? "*");
+  const answer = result as { data?: unknown };
+  if (columns === "*" || !answer?.data) return result;
+  const keys = columns.split(",").map((key) => key.trim());
+  const pick = (r: Record<string, unknown>) => Object.fromEntries(keys.filter((k) => k in r).map((k) => [k, r[k]]));
+  const data = answer.data;
+  return { ...answer, data: Array.isArray(data) ? data.map(pick) : pick(data as Record<string, unknown>) };
+}
+
 vi.mock("./supabase", () => ({
   STORAGE_BASE_URL: "https://example.test/storage/v1/object/public/sources",
   supabase: {
@@ -26,7 +36,9 @@ vi.mock("./supabase", () => ({
         };
       }
       builder.then = (resolve: (r: unknown) => unknown, reject: (e: unknown) => unknown) =>
-        Promise.resolve(db.answer(query)).then(resolve, reject);
+        Promise.resolve(db.answer(query))
+          .then((result) => projected(query, result))
+          .then(resolve, reject);
       return builder;
     },
   },
@@ -41,7 +53,8 @@ import {
 } from "./queries";
 import { loadBrowserRowsForSchools } from "./browse-schools-server";
 import { releaseMonth, retainedNote } from "./scorecard-release";
-import { buildFallbackBandCells, enrollmentGradFacts } from "./metric-band";
+import { buildFallbackBandCells, buildTrendBandCells, enrollmentGradFacts } from "./metric-band";
+import type { SchoolTrendYearRow } from "./trend-years";
 import { OutcomesSection } from "@/components/OutcomesSection";
 import { MeritProfileCard } from "@/components/MeritProfileCard";
 import type { MeritProfileRow, ScorecardSummary } from "./types";
@@ -126,49 +139,113 @@ describe("site stats", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it("count and date current rows only when the cache is missing", async () => {
-    db.answer = (query) => {
-      if (query.table === "cds_manifest") return { data: [], error: null };
-      if (query.table !== "scorecard_summary") return { data: null, count: 0, error: null };
-      return { data: { scorecard_data_year: "2022-23", refreshed_at: "x" }, count: has(query, "or", filtered) ? 6273 : 6413, error: null };
+  type Kind = "count" | "latest";
+  type Failure = { name: string; code: string | null; status: number; thrown?: boolean };
+  const TIMEOUT: Failure = { name: "statement timeout", code: "57014", status: 500 };
+  const transient: Failure[] = [
+    TIMEOUT,
+    { name: "502", code: null, status: 502 },
+    { name: "request timeout", code: null, status: 0, thrown: true },
+  ];
+  const missing: Failure[] = [
+    { name: "undefined column", code: "42703", status: 400 },
+    { name: "schema cache", code: "PGRST204", status: 400 },
+  ];
+  // Unfiltered answers include the retained rows; filtered ones do not.
+  const CURRENT_ONLY = { count: 6273, latest: { scorecard_data_year: "2022-23", refreshed_at: "current" } };
+  const EVERY_ROW = { count: 6413, latest: { scorecard_data_year: "2030-31", refreshed_at: "retained" } };
+
+  type Read = { kind: Kind; filtered: boolean; order: string };
+  const reads: Read[] = [];
+
+  /** `fail(read, attempt)` names the failure for that attempt, or null. */
+  async function stats(mode: "runtime" | "static", fail: (read: Read, attempt: number) => Failure | null, empty = false) {
+    reads.length = 0;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failureFor = (read: Read) => {
+      reads.push(read);
+      return fail(read, reads.filter((r) => r.kind === read.kind).length);
     };
-    const stats = await fetchSiteStats();
-    expect(stats.scorecard_institution_count).toBe(6273);
-    const reads = db.queries.filter((q) => q.table === "scorecard_summary");
-    expect(reads.length).toBe(2);
-    expect(reads.every((q) => has(q, "or", filtered))).toBe(true);
-  });
+    if (mode === "runtime") {
+      db.answer = (query) => {
+        if (query.table === "cds_manifest") return { data: [], error: null };
+        if (query.table !== "scorecard_summary") return { data: null, count: 0, error: null };
+        const kind: Kind = has(query, "maybeSingle") ? "latest" : "count";
+        const read = {
+          kind,
+          filtered: has(query, "or", filtered),
+          order: query.calls.filter(([m]) => m === "order").map(([, column, options]) => `${column} ${JSON.stringify(options)}`).join("; "),
+        };
+        const failure = failureFor(read);
+        if (failure?.thrown) throw new DOMException("timed out", "TimeoutError");
+        if (failure) return { data: null, count: null, error: { message: failure.name, code: failure.code ?? undefined } };
+        const answer = read.filtered ? CURRENT_ONLY : EVERY_ROW;
+        return kind === "count" ? { data: [], count: answer.count, error: null } : { data: empty ? null : answer.latest, error: null };
+      };
+    } else {
+      vi.stubEnv("npm_lifecycle_event", "build");
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.example.test");
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
+      vi.stubGlobal("fetch", async (input: unknown) => {
+        const url = new URL(String(input));
+        if (!url.pathname.endsWith("/scorecard_summary")) return new Response("[]", { headers: { "content-range": "0-0/0" } });
+        const kind: Kind = url.searchParams.get("select") === "ipeds_id" ? "count" : "latest";
+        const read = { kind, filtered: url.searchParams.get("or") === `(${filtered})`, order: url.searchParams.get("order") ?? "" };
+        const failure = failureFor(read);
+        if (failure?.thrown) throw new DOMException("timed out", "TimeoutError");
+        if (failure) return new Response(JSON.stringify(failure.code ? { code: failure.code } : {}), { status: failure.status });
+        const answer = read.filtered ? CURRENT_ONLY : EVERY_ROW;
+        return new Response(JSON.stringify(empty ? [] : [answer.latest]), { headers: { "content-range": `0-0/${answer.count}` } });
+      });
+    }
+    return fetchSiteStats();
+  }
 
-  it("fall back to every row before the release columns exist", async () => {
-    db.answer = (query) => {
-      if (query.table === "cds_manifest") return { data: [], error: null };
-      if (query.table !== "scorecard_summary") return { data: null, count: 0, error: null };
-      return has(query, "or")
-        ? { data: null, count: null, error: { message: "column does not exist" } }
-        : { data: { scorecard_data_year: "2022-23", refreshed_at: "x" }, count: 6322, error: null };
-    };
-    const stats = await fetchSiteStats();
-    expect(stats.scorecard_institution_count).toBe(6322);
-    expect(stats.scorecard_data_year).toBe("2022-23");
-  });
+  const value = (result: Awaited<ReturnType<typeof fetchSiteStats>>, kind: Kind) =>
+    kind === "count" ? result.scorecard_institution_count : result.scorecard_refreshed_at;
+  const current = (kind: Kind) => (kind === "count" ? 6273 : "current");
+  const every = (kind: Kind) => (kind === "count" ? 6413 : "retained");
 
-  it("filter the static build reads too", async () => {
-    vi.stubEnv("npm_lifecycle_event", "build");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://db.example.test");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
-    const urls: string[] = [];
-    vi.stubGlobal("fetch", async (input: unknown) => {
-      const url = decodeURIComponent(String(input));
-      if (url.includes("/scorecard_summary")) urls.push(url);
-      return new Response("[]", { headers: { "content-range": "0-0/5" } });
+  describe.each(["runtime", "static"] as const)("%s reads", (mode) => {
+    describe.each(["count", "latest"] as const)("%s", (kind) => {
+      const of = () => reads.filter((r) => r.kind === kind);
+
+      it.each(transient)("retries the filtered read once after a $name", async (failure) => {
+        const result = await stats(mode, (read, attempt) => (read.kind === kind && attempt === 1 ? failure : null));
+        expect(value(result, kind)).toBe(current(kind));
+        expect(of().map((r) => r.filtered)).toEqual([true, true]);
+      });
+
+      it.each(transient)("reports unavailable after two $name failures, never unfiltered", async (failure) => {
+        const result = await stats(mode, (read) => (read.kind === kind ? failure : null));
+        expect(value(result, kind)).toBeNull();
+        expect(of().map((r) => r.filtered)).toEqual([true, true]);
+      });
+
+      it.each(missing)("reads every row only for $name", async (failure) => {
+        const result = await stats(mode, (read) => (read.kind === kind && read.filtered ? failure : null));
+        expect(value(result, kind)).toBe(every(kind));
+        expect(of().map((r) => r.filtered)).toEqual([true, false]);
+      });
     });
-    await fetchSiteStats();
-    expect(urls.length).toBeGreaterThanOrEqual(2);
-    // The count and the latest-row read both ask for current rows first.
-    expect(urls.filter((u) => u.includes("select=*") && u.includes(`or=(${filtered})`)).length).toBe(1);
-    expect(urls.filter((u) => u.includes("select=scorecard_data_year") && u.includes(`or=(${filtered})`)).length).toBe(1);
+
+    it("orders the latest row as site_stats_cache does", async () => {
+      await stats(mode, () => null);
+      expect(reads.find((r) => r.kind === "latest")!.order).toBe(
+        mode === "static"
+          ? "scorecard_data_year.desc.nullslast,refreshed_at.desc"
+          : 'scorecard_data_year {"ascending":false,"nullsFirst":false}; refreshed_at {"ascending":false}',
+      );
+    });
+
+    it("takes an empty filtered result as the answer", async () => {
+      const result = await stats(mode, () => null, true);
+      expect(result.scorecard_refreshed_at).toBeNull();
+      expect(reads.filter((r) => r.kind === "latest").map((r) => r.filtered)).toEqual([true]);
+    });
   });
 });
 
@@ -221,6 +298,23 @@ describe("school page parts", () => {
       "Scorecard, March 2026 release",
       "Scorecard, March 2026 release",
     ]);
+  });
+
+  it("label stored trend cells of a retained school", () => {
+    const stored = (metric_key: string, value_numeric: number) =>
+      ({
+        school_id: "s", ipeds_id: "100001", metric_key, academic_year: "2022-23", year_start: 2022, value_numeric,
+        unit: "usd", source: "scorecard", source_year_label: "Scorecard", gate_status: "passed", gate_reason: "unchanged",
+        is_level_only: true, combined_filing: false, source_document_id: null,
+      }) as unknown as SchoolTrendYearRow;
+    const rows = [stored("avg_net_price", 21_500), stored("earnings_10yr_median", 81_000)];
+    const labels = (scorecard: ScorecardSummary) =>
+      Object.fromEntries(
+        buildTrendBandCells({ schoolId: "s", rows, control: "unknown", federalFacts: [], scorecard }).map((c) => [c.key, c.sourceLabel]),
+      );
+    const marked = "Scorecard, March 2026 release";
+    expect(labels(retained)).toMatchObject({ net_price: marked, earnings: marked, enrollment: marked, grad_rate_6yr: marked });
+    expect(Object.values(labels(row(CURRENT)))).not.toContain(marked);
   });
 
   it("note the net price in the merit card", () => {

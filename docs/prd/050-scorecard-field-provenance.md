@@ -239,14 +239,15 @@ Owner decision, 2026-12-12: keep all 140 schools that the March 23, 2026 release
 | Reader | What it does with a retained row |
 |---|---|
 | School page, directory-only page, year page | Shows the values with "From the March 2026 Scorecard release; the June 2026 release no longer includes this school."; band cells, tiles and the lead name the March 2026 release |
-| Stored Scorecard trend rows on the hub | Hidden for a retained school until the next trend rebuild |
+| Stored Scorecard trend rows, on the hub and in the API/MCP trends block | Hidden for a retained school, as they are read, until the next trend rebuild |
 | Merit profile card (net price) | Same sentence in the card |
 | API facts, compare, MCP (`lib/public-data.ts`, `lib/compare/compact.ts`) | Sentence in the quality note; `release_id` and `is_current_release: false` on the source |
 | Site stats (`lib/queries.ts`, `site_stats_cache`) | Not counted; vintage and refresh date come from current rows |
-| `scorecard_summary`, `cds_scorecard`, `school_merit_profile` over PostgREST | `release_id`, `is_current_release` (and `current_release_id` on the two views); documented on `/api` |
+| `scorecard_summary`, `cds_scorecard`, `school_merit_profile` over PostgREST | `release_id`, `is_current_release` (and `current_release_id` on the two views); documented on `/api`. `school_merit_profile_cache` holds CDS fields only, so its view reads Scorecard values and their marker together from the live summary |
 | Browse fallback rows (`lib/browse-schools.ts`) | Values kept; the row label reads "Scorecard values from the March 2026 release" |
 | Browser projection (`school_browser_rows`) | Scorecard values left out: the table has no column for a marker |
 | Trend builder | No Scorecard trend rows |
+| Recipe pages' example queries | Ask for current-release rows only |
 | Recipe builders (alignment gap, pricing power, waitlist), discovery dataset input | Left out at the next regeneration |
 | Match and insight peer grouping (`carnegie_basic` only) | Unchanged: a classification, not a shown figure, and only for schools with a CDS |
 

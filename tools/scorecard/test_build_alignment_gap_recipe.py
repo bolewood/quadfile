@@ -5,6 +5,8 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from tools.scorecard.postgrest_fake import get_all
+
 from tools.scorecard.build_alignment_gap_recipe import (
     build_endowment_panel,
     build_merit_panel,
@@ -238,7 +240,7 @@ class RetainedRowTests(unittest.TestCase):
 
     def run_panel(self, build, tables, **kwargs):
         with patch("tools.scorecard.build_alignment_gap_recipe.postgrest_get_all",
-                   side_effect=lambda _u, _k, table, _p: tables[table]):
+                   side_effect=get_all(tables)):
             panel = build("https://api.example.test", "key", generated_at="2026-12-12", **kwargs)
         return {row["schoolId"] for row in panel["schools"]}
 
@@ -270,6 +272,25 @@ class RetainedRowTests(unittest.TestCase):
         }
         for stamp, present in (({}, True), (self.OLD, False)):
             tables["school_merit_profile"] = _filler_merit_rows() + [{**merit, **stamp}]
+            ids = self.run_panel(build_merit_panel, tables, canonical_median_burden=0.044,
+                                 canonical_median_endowment=40000.0)
+            self.assertEqual("tulane-university" in ids, present, stamp)
+
+
+    def test_merit_panel_takes_no_endowment_from_a_retained_summary_row(self) -> None:
+        merit = {
+            **self.SCHOOL, "school_id": "tulane-university", "school_name": "Tulane",
+            "canonical_year": "2025-26", "merit_profile_quality": "strong",
+            "non_need_aid_share_first_year_ft": 0.25, "avg_non_need_grant_first_year_ft": 25440,
+        }
+        tables = {
+            "school_merit_profile": _filler_merit_rows() + [merit],
+            "school_browser_rows": _filler_browser_rows() + [
+                {"school_id": "tulane-university", "canonical_year": "2025-26", "year_start": 2025,
+                 "undergrad_enrollment_scorecard": 8151, "sub_institutional": None}],
+        }
+        for stamp, present in (({}, True), (self.OLD, False)):
+            tables["scorecard_summary"] = _filler_scorecard_rows() + [{**self.SCHOOL, **stamp}]
             ids = self.run_panel(build_merit_panel, tables, canonical_median_burden=0.044,
                                  canonical_median_endowment=40000.0)
             self.assertEqual("tulane-university" in ids, present, stamp)

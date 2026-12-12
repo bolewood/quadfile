@@ -211,3 +211,30 @@ describe("notes, caveats and vintages", () => {
     expect(perSchool.mixed_vintages).toBe(true);
   });
 });
+
+// PRD 050: a retained row is dated by its own row, not by a vintage passed in.
+describe("retained Scorecard ref", () => {
+  it("keeps its own year and release marker beside a current school", () => {
+    const definition = { key: "avg_net_price", label: "Average net price", category: "cost", value_type: "money", unit: "usd", source_layer: "scorecard" } as never as Parameters<typeof buildCompactPayload>[0][number];
+    const input = (schoolId: string, vintage: string, source: PublicFactSource) => ({
+      schoolId,
+      scorecardVintage: vintage,
+      facts: new Map([
+        [definition.key, { key: definition.key, label: definition.label, value: 100, display_value: "$100", unit: "usd", category: definition.category, source, quality: { flag: "reported", note: null } } as never],
+      ]),
+    });
+    const payload = buildCompactPayload(
+      [definition],
+      [
+        input("old-school", "2025-26", { layer: "scorecard", data_year: 2022, release_id: "2026-03-23", is_current_release: false }),
+        input("new-school", "2023-24", { layer: "scorecard", data_year: 2023 }),
+      ],
+    );
+    const refs = JSON.stringify(payload);
+    expect(refs).toContain("old-school:scorecard:2022");
+    expect(refs).not.toContain("old-school:scorecard:2025-26");
+    expect(refs).toContain('"release_id":"2026-03-23"');
+    expect(refs).toContain('"is_current_release":"false"');
+    expect(refs).toContain("new-school:scorecard:2023-24");
+  });
+});

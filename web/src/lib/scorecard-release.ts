@@ -36,6 +36,14 @@ export function retainedNote(row: ScorecardReleaseStamp | null | undefined): str
   return `From the ${releaseMonth(old)} Scorecard release; ${newer} no longer includes this school.`;
 }
 
+/** Stored trend rows of a retained school still hold Scorecard values as current. */
+export function withoutRetainedScorecardTrends<T extends { source?: string | null }>(
+  rows: T[],
+  scorecard: ScorecardReleaseStamp | null | undefined,
+): T[] {
+  return retainedReleaseId(scorecard) ? rows.filter((row) => row.source !== "scorecard") : rows;
+}
+
 /**
  * The filter for counts and site stats: current rows, plus every row before the
  * first load (null release_id). PostgREST `or` syntax.

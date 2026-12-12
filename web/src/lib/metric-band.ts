@@ -696,7 +696,10 @@ export function buildTrendBandCells({
       cell("earnings", {
         label: "Median earnings 10 years after entry",
         value: formatCurrency(earnings.value),
-        sourceLabel: earnings.sourceYearLabel,
+        sourceLabel:
+          earnings.source === "scorecard" && retainedReleaseId(scorecard)
+            ? scorecardSourceLabel(scorecard)
+            : earnings.sourceYearLabel,
         sourceHref: "#outcomes",
         caption: EARNINGS_CAPTION,
       }),
