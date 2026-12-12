@@ -300,6 +300,7 @@ class NotifyDiscordTests(unittest.TestCase):
                 "ci.yml",
                 "deploy-edge-functions.yml",
                 "ipeds-release-probe.yml",
+                "scorecard-release-probe.yml",
             }:
                 self.assertIn(path.name, nd.WATCHED_WORKFLOWS.values(), path.name)
 

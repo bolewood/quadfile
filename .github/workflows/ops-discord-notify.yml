@@ -10,6 +10,7 @@ on:
       - CI
       - Deploy Edge Functions
       - IPEDS release probe
+      - Scorecard release probe
       - Ops finder probe
       - Ops IR hub backfill
       - API usage ingest
