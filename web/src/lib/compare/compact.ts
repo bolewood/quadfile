@@ -191,7 +191,7 @@ type CellDraft = {
   v: CompactCell["v"];
   note: string | null;
   /** Null when the fact has no source. */
-  ref: { family: Family; vintage: string; key: string } | null;
+  ref: { family: Family; vintage: string; key: string; retained: boolean } | null;
 };
 
 export function buildCompactPayload(definitions: FactDefinitionInput[], schools: CompactSchoolInput[]) {
@@ -214,18 +214,28 @@ export function buildCompactPayload(definitions: FactDefinitionInput[], schools:
         let index = known.details.indexOf(detail);
         if (index < 0) index = known.details.push(detail) - 1;
         variants.set(base, known);
-        ref = { family: parts.family, vintage: parts.vintage, key: index === 0 ? base : `${base}:${index + 1}` };
+        ref = {
+          family: parts.family,
+          vintage: parts.vintage,
+          key: index === 0 ? base : `${base}:${index + 1}`,
+          retained: fact.source.release_id != null,
+        };
       }
       cells.set(definition.key, { fact, v: roundValue(fact.value), note, ref });
     }
     return { schoolId, cells };
   });
 
-  // Each family's usual vintage, weighted by the cells that cite it.
+  // Each family's usual vintage, weighted by the cells that cite it. A retained
+  // Scorecard row (PRD 050) sets it only when every cited row is retained.
   const allRefs = drafts.flatMap(({ cells }) => [...cells.values()].flatMap((cell) => (cell.ref ? [cell.ref] : [])));
   const families = [...new Set(allRefs.map((ref) => ref.family))];
   const layerVintage = new Map(
-    families.map((family) => [family, mostCommon(allRefs.filter((ref) => ref.family === family).map((ref) => ref.vintage))!]),
+    families.map((family) => {
+      const refs = allRefs.filter((ref) => ref.family === family);
+      const current = refs.filter((ref) => !ref.retained);
+      return [family, mostCommon((current.length ? current : refs).map((ref) => ref.vintage))!];
+    }),
   );
   const layerKey = (schoolId: string, family: Family) => `${schoolId}:${family}:${layerVintage.get(family)}`;
   const impliedRef = (column: CompactColumn, refs: CompactRow["refs"], schoolId: string) => {

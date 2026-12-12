@@ -57,21 +57,39 @@ describe("retained Scorecard facts", () => {
     expect(compact).toContain('"is_current_release":"false"');
   });
 
-  it("date a retained ref by its own row, in the same form as a current one", async () => {
-    const own = (ipeds_id: string, stamp: object) => ({ ipeds_id, scorecard_data_year: "2022-23", avg_net_price: 11111, ...stamp });
-    queryMocks.fetchInstitutionCoverage.mockImplementation(async (id: string) => ({
-      school_id: id, school_name: id, ipeds_id: id === "alpha" ? "100001" : "100002",
-    }));
-    queryMocks.fetchScorecardByIpedsIds.mockResolvedValue(
-      new Map([
-        ["100001", own("100001", retained)],
-        ["100002", own("100002", { release_id: "2026-06-10", is_current_release: true })],
-      ]),
-    );
-    const payload = JSON.parse(JSON.stringify(await compareSchoolsCompact(["alpha", "beta"], { fields: ["avg_net_price"] })));
-    // Only the retained school needs its own ref; both keep the same year form.
-    expect(Object.keys(payload.source_refs)).toEqual(["alpha:scorecard:2022-23"]);
-    expect(payload.source_refs["alpha:scorecard:2022-23"]).toEqual({ release_id: "2026-03-23", is_current_release: "false" });
+  // Retained schools on the 2022-23 data year beside a current one on 2023-24.
+  // The layer's year is the current one, whatever the order or the majority.
+  const IPEDS: Record<string, string> = { alpha: "100001", beta: "100002", gamma: "100003" };
+  async function mixedCompare(ids: string[]) {
+    const own = (id: string) => {
+      const old = id !== "beta";
+      return [IPEDS[id], {
+        ipeds_id: IPEDS[id], scorecard_data_year: old ? "2022-23" : "2023-24", avg_net_price: 11111,
+        ...(old ? retained : { release_id: "2026-06-10", is_current_release: true }),
+      }] as const;
+    };
+    queryMocks.fetchInstitutionCoverage.mockImplementation(async (id: string) => ({ school_id: id, school_name: id, ipeds_id: IPEDS[id] }));
+    queryMocks.fetchScorecardByIpedsIds.mockResolvedValue(new Map(ids.map(own)));
+    return JSON.parse(JSON.stringify(await compareSchoolsCompact(ids, { fields: ["avg_net_price"] })));
+  }
+
+  it.each([["alpha", "beta"], ["beta", "alpha"], ["alpha", "gamma", "beta"]])(
+    "keep a retained ref on its own year, asked as %o",
+    async (...order) => {
+      const ids = order.filter((id) => id in IPEDS);
+      const payload = await mixedCompare(ids);
+      expect(payload.source_refs["alpha:scorecard:2022-23"]).toEqual({ release_id: "2026-03-23", is_current_release: "false" });
+      expect(payload.source_layers.scorecard.vintage).toBe("2023-24");
+      expect(payload.mixed_vintages).toBe(true);
+      // Each retained row names its own key, since the layer's year is not its year.
+      for (const id of ids.filter((i) => i !== "beta")) {
+        expect(payload.rows.find((row: { school_id: string }) => row.school_id === id).refs).toEqual({ scorecard: `${id}:scorecard:2022-23` });
+      }
+    },
+  );
+
+  it("take the layer year from retained rows when every row is retained", async () => {
+    const payload = await mixedCompare(["alpha", "gamma"]);
     expect(payload.source_layers.scorecard.vintage).toBe("2022-23");
     expect(payload.mixed_vintages).toBe(false);
   });
