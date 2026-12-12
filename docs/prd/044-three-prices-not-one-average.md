@@ -36,6 +36,10 @@ The rules for every Scorecard net-price field in this PRD:
 - **Population:** first-time, full-time undergraduates who received Title IV federal aid. The
   average and the five brackets cover the same students. Labels may shorten this to "students who
   got federal aid" only where a longer note on the same surface names first-time, full-time.
+  This rule governs the views this PRD adds. Elsewhere on the site, captions come from
+  `web/src/lib/net-price-copy.ts` (#700): its short wording ("Students with federal aid, after
+  grants") does not name first-time, full-time, and its long wording, used in section notes,
+  briefings and the API, does.
 - **Public colleges:** in-state tuition payers only, for the average and the brackets alike.
 - **Not College Navigator's figure.** Footnote 15 says Scorecard's average is derived differently.
   Never relabel one as the other.
