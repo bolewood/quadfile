@@ -34,9 +34,7 @@ export function NetPriceDetails({
         <p>{netPriceLong(control)}</p>
         {gap ? (
           <p>
-            {before}
-            <span className="mono nums">{amount}</span>
-            {after}
+            {before}<span className="mono nums">{amount}</span>{after}
           </p>
         ) : null}
         <p>{gap ? NET_PRICE_SOURCE_WITH_PRICES : NET_PRICE_SOURCE}</p>
