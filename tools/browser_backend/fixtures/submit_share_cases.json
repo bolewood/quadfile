@@ -42,10 +42,10 @@
     {"name": "unsettled bare 1 from a text reader is 1%: tier4_llm_fallback", "raw": "1", "count": null, "enrolled": 500, "producer": "tier4_llm_fallback", "percent": 1},
     {"name": "unsettled bare 1 from a text reader is 1%: tier2_template_overlay", "raw": "1", "count": null, "enrolled": 500, "producer": "tier2_template_overlay", "percent": 1},
     {"name": "unsettled bare 1 from a text reader is 1%: None", "raw": "1", "count": null, "enrolled": 500, "producer": null, "percent": 1},
-    {"name": "unsettled bare 1 from a both-scale producer is withheld: tier2_acroform", "raw": "1", "count": null, "enrolled": 500, "producer": "tier2_acroform", "percent": null},
-    {"name": "unsettled bare 1 from a both-scale producer is withheld: tier1_xlsx", "raw": "1", "count": null, "enrolled": 500, "producer": "tier1_xlsx", "percent": null},
+    {"name": "unsettled bare 1 from AcroForm is withheld", "raw": "1", "count": null, "enrolled": 500, "producer": "tier2_acroform", "percent": null},
+    {"name": "unsettled bare 1 from XLSX stays the fraction, 100%", "raw": "1", "count": null, "enrolled": 500, "producer": "tier1_xlsx", "percent": 100},
     {"name": "a text reader's bare 1 that matches neither reading is 1%", "raw": "1", "count": "50", "enrolled": 500, "producer": "tier4_docling", "percent": 1},
-    {"name": "counts beat the producer: an XLSX 1 that is the whole class is 100%", "raw": "1", "count": "500", "enrolled": 500, "producer": "tier1_xlsx", "percent": 100},
+    {"name": "counts beat the producer: an XLSX 1 the count reads as 1% is 1%", "raw": "1", "count": "5", "enrolled": 500, "producer": "tier1_xlsx", "percent": 1},
     {"name": "counts beat the producer: a tier 4 1 that is the whole class is 100%", "raw": "1.00", "count": "500", "enrolled": 500, "producer": "tier4_docling", "percent": 100},
     {"name": "counts beat the producer: an AcroForm 1 that is 1% is 1%", "raw": "1", "count": "5", "enrolled": 500, "producer": "tier2_acroform", "percent": 1}
   ]
