@@ -145,7 +145,7 @@ describe("buildCdsCsv", () => {
     const lines = csv.slice(1).trimEnd().split("\r\n");
     expect(lines).toHaveLength(1 + 3);
     expect(lines[0]).toBe(
-      "school_id,school_name,cds_year,variant,section,section_name,table,subsection,field_id,field_label,value,value_type,source",
+      "school_id,school_name,cds_year,variant,section,section_name,table,subsection,field_id,field_label,value,value_type,source,withheld,withheld_reason",
     );
   });
 

@@ -1,4 +1,5 @@
 import { outOfStateGap } from "@/lib/out-of-state-gap";
+import { applySourceChecks } from "@/lib/source-checks";
 import { schoolControl } from "@/lib/metric-band";
 import type { NetPriceControl, OutOfStatePrice } from "@/lib/net-price-copy";
 import { OfRecordIrCallout } from "@/components/OfRecordIrCallout";
@@ -32,8 +33,9 @@ import {
   fetchAcceptancePageServed,
   fetchEarlyDecisionPageServed,
   fetchGpaPageServed,
+  checkDocument,
+  withheldCells,
   gatedYearFacts,
-  sourceCheckedCounts,
 } from "@/lib/acceptance-history-data";
 import { gateC1Counts, ipedsAdmissions, type IpedsAdmissions } from "@/lib/c1-hub-gate";
 import { acceptanceRatePath, isAcceptancePilotSchool } from "@/lib/acceptance-pilot";
@@ -41,6 +43,7 @@ import { earlyRoundNavLabel, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPath } from "@/lib/gpa-pilot";
 import { readC1Totals, type C1HeadlineTotals } from "@/lib/c1-headline-totals";
 import { academicYearStart } from "@/lib/acceptance-history";
+import type { Withheld } from "@/lib/source-check-cells";
 import { isCanonicalCdsYear, storageUrl, formatBadgeLabel, sourceDownloadLabel } from "@/lib/format";
 import { KeyStats } from "@/components/KeyStats";
 import { FieldsView } from "@/components/FieldsView";
@@ -336,6 +339,7 @@ export default async function SchoolYearPage({ params }: {
         <DocumentVariant
           key={doc.document_id}
           doc={doc}
+          year={year}
           schoolId={school_id}
           scorecard={scorecard}
           nonpayment={nonpayment}
@@ -365,6 +369,7 @@ export default async function SchoolYearPage({ params }: {
 
 async function DocumentVariant({
   doc,
+  year,
   schoolId,
   scorecard,
   nonpayment,
@@ -376,6 +381,7 @@ async function DocumentVariant({
   outOfState,
 }: {
   doc: Awaited<ReturnType<typeof fetchDocumentsBySchoolAndYear>>[number];
+  year: string;
   schoolId: string;
   scorecard: Awaited<ReturnType<typeof fetchScorecardByIpedsId>>;
   nonpayment: Awaited<ReturnType<typeof fetchFsaNonpaymentBySchoolId>>;
@@ -401,6 +407,7 @@ async function DocumentVariant({
   // #712: the extraction read another file than the one archived now. Shown
   // like a pending document: no values, projected ones included.
   let sourceMismatch = false;
+  let withheld: Withheld | undefined;
 
   if (isExtracted && doc.document_id) {
     const extract = await fetchExtract(doc.document_id, doc.school_id ?? "");
@@ -427,9 +434,10 @@ async function DocumentVariant({
         ? gateC1Counts({ pilot: gate.pilot, yearStart, projection: null, resolver: reading.totals, ipeds: gate.ipeds }).counts
         : null) ??
       { applied: null, admitted: null, enrolled: null };
-    c1 = await sourceCheckedCounts(
-      c1, doc.document_id, doc.school_id ?? "", doc.canonical_year ?? "", !gate.ipeds.administrativeUnit,
-    );
+    const canonicalYear = doc.canonical_year ?? year;
+    const checked = await checkDocument(doc.document_id, doc.school_id ?? "", canonicalYear);
+    if (checked) c1 = applySourceChecks(c1, checked.decided, !gate.ipeds.administrativeUnit);
+    withheld = withheldCells(checked, canonicalYear, values, schemaVersion ?? doc.cds_year);
   }
 
   const hasValues = Object.keys(values).length > 0;
@@ -539,6 +547,7 @@ async function DocumentVariant({
             schemaVersion={schemaVersion ?? doc.cds_year}
             values={values}
             totalFields={totalFields}
+            withheld={withheld}
           />
         </div>
       ) : (
