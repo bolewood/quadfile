@@ -182,9 +182,9 @@ def plausible(field: str, value: Optional[float]) -> Optional[float]:
     return value if low <= value <= high else None
 
 
-def submit_percent(raw: Any, count: Any, enrolled: Any) -> Optional[float]:
+def submit_percent(raw: Any, count: Any, enrolled: Any, producer: Optional[str]) -> Optional[float]:
     """A C9 submit share on 0 to 100, by the projection's rule (submit_share.py)."""
-    share = projection.submit_share(raw, count, enrolled)
+    share = projection.submit_share(raw, count, enrolled, producer)
     return None if share is None else float(share * 100)
 
 
@@ -195,7 +195,7 @@ def cell_values(cells: dict[str, Any], schema_version: Optional[str], producer: 
     if year_start >= C9_VERIFIED_FROM:
         for field, cell in C9_CELLS.items():
             if field in SUBMIT_COUNT_CELLS:
-                out[field] = submit_percent(cells.get(cell), cells.get(SUBMIT_COUNT_CELLS[field]), enrolled)
+                out[field] = submit_percent(cells.get(cell), cells.get(SUBMIT_COUNT_CELLS[field]), enrolled, producer)
             else:
                 out[field] = number(cells.get(cell))
     if schema_version in B1_CELL:

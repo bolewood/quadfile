@@ -3,6 +3,12 @@
 
 export type TestName = "SAT" | "ACT";
 
+/**
+ * These store a percent cell as a fraction or as a percent, so a 1 can be
+ * 100%. Exact names: tier2_template_overlay reads printed text.
+ */
+export const BOTH_SCALE_PRODUCERS: ReadonlySet<string> = new Set(["tier1_xlsx", "tier2_acroform"]);
+
 const NUMBER = /^(\d+(\.\d+)?|\.\d+)$/;
 
 function parseCell(raw: string | number | null | undefined): number | null {
@@ -16,7 +22,8 @@ function parseCell(raw: string | number | null | undefined): number | null {
  *
  * A cell holding "1" can mean 1% or 100%, so the count submitting (C.903/C.904)
  * over the first-year class says which. A bare 1 the counts do not settle is
- * null. NaN when present but unreadable or above 100. The Python copy is
+ * 1% from a text reader (or no recorded producer) and null from
+ * BOTH_SCALE_PRODUCERS. NaN when present but unreadable or above 100. The Python copy is
  * tools/browser_backend/submit_share.py; both run
  * fixtures/submit_share_cases.json.
  */
@@ -24,6 +31,7 @@ export function readSubmitPercent(
   raw: string | null | undefined,
   count: string | number | null | undefined,
   enrolled: number | null | undefined,
+  producer: string | null,
 ): number | null {
   if (raw == null || raw.trim() === "") return null;
   const value = parseCell(raw);
@@ -40,7 +48,8 @@ export function readSubmitPercent(
     if (fraction !== percent) return fraction ? value * 100 : value;
   }
 
-  return value === 1 ? null : value * 100;
+  if (value !== 1) return value * 100;
+  return producer != null && BOTH_SCALE_PRODUCERS.has(producer) ? null : 1;
 }
 
 /** "35%", or "under 1%" for a share above zero and below 0.01. `share` is on [0, 1]. */

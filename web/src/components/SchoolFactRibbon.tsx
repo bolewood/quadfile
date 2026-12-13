@@ -113,7 +113,10 @@ export function buildYearPageRibbonBands({
   c1,
   priorFacts,
   currentYearStart,
+  producer,
 }: {
+  /** What read `values`: it decides a bare "1" submit share (#736). */
+  producer: string | null;
   values: Record<string, FieldValue>;
   schemaVersion?: string;
   c1?: C1HeadlineTotals;
@@ -245,7 +248,7 @@ export function buildYearPageRibbonBands({
   const testingCells: FactRibbonCell[] = [];
   const submitPct = (shareId: string, countId: string) => {
     const raw = (id: string) => values[id]?.value_decoded ?? values[id]?.value;
-    const pct = readSubmitPercent(raw(shareId), raw(countId), enrolled);
+    const pct = readSubmitPercent(raw(shareId), raw(countId), enrolled, producer);
     return pct != null && pct <= 100 ? pct : null;
   };
   const satSubPct = submitPct("C.901", "C.903");

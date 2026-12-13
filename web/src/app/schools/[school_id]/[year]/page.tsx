@@ -398,6 +398,7 @@ async function DocumentVariant({
   let schemaVersion: string | undefined;
   let schemaFallbackCopy: string | null = null;
   let c1: C1HeadlineTotals | undefined;
+  let producer: string | null = null;
   // #712: the extraction read another file than the one archived now. Shown
   // like a pending document: no values, projected ones included.
   let sourceMismatch = false;
@@ -408,6 +409,7 @@ async function DocumentVariant({
     sourceMismatch = extract.sourceMismatch === true;
     const notes = canonical?.notes as ArtifactNotes | null;
     values = mergedValues;
+    producer = canonical?.producer ?? null;
     totalFields = notes?.stats?.total_fields;
     markdown = notes?.markdown ?? undefined;
     schemaVersion = notes?.schema_version ?? doc.cds_year ?? undefined;
@@ -480,6 +482,7 @@ async function DocumentVariant({
           <KeyStats
             schemaVersion={schemaVersion ?? doc.cds_year ?? undefined}
             values={values}
+            producer={producer}
             c1={c1}
             priorFacts={priorFacts}
             currentYearStart={yearStart}

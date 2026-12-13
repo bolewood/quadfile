@@ -25,7 +25,7 @@ import { compareCdsYearDesc } from "./format";
 import { decideSourceChecks } from "./source-checks";
 import { c1TemplateForArtifact } from "./c1-headline-totals";
 import { campusFiling } from "./campus-filings";
-import { readSubmitPercent } from "./submit-share";
+import { BOTH_SCALE_PRODUCERS, readSubmitPercent } from "./submit-share";
 import { isPublicParticipation, isPubliclyListedDocument } from "./public-documents";
 import type { FieldValue, SchoolFactUnifiedRow } from "./types";
 import {
@@ -254,7 +254,7 @@ export function readNumber(values: Record<string, FieldValue>, id: string): numb
  * Producers whose percentage cells can hold a fraction of one: a percent-formatted
  * spreadsheet or form cell stores 54% as 0.54, and 100% as 1.
  */
-const FRACTION_PRODUCERS: ReadonlySet<string> = new Set(["tier1_xlsx", "tier2_acroform"]);
+const FRACTION_PRODUCERS = BOTH_SCALE_PRODUCERS;
 
 /**
  * A percentage cell as a percent on [0, 100]. "68%" and "68" read as 68.
@@ -756,11 +756,11 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
         cds("act_75", act.p75);
       }
       const satSubmit = gateSubmitRate(
-        readSubmitPercent(rawText(values, "C.901"), rawText(values, "C.903"), enrolled),
+        readSubmitPercent(rawText(values, "C.901"), rawText(values, "C.903"), enrolled, extract.producer),
       );
       if (satSubmit) cds("sat_submit_rate", satSubmit);
       const actSubmit = gateSubmitRate(
-        readSubmitPercent(rawText(values, "C.902"), rawText(values, "C.904"), enrolled),
+        readSubmitPercent(rawText(values, "C.902"), rawText(values, "C.904"), enrolled, extract.producer),
       );
       if (actSubmit) cds("act_submit_rate", actSubmit);
     }

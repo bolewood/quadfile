@@ -1965,7 +1965,7 @@ def _settle_submit_shares(
             continue
         count_id = SUBMIT_SHARE_COUNTS[column]
         count = None if count_id in implausible else by_id.get(count_id, {}).get("value_text")
-        share = submit_share(row["value_text"], count, enrolled)
+        share = submit_share(row["value_text"], count, enrolled, row["producer"])
         if share is None:
             row.update(value_num=None, value_status="parse_error")
         else:

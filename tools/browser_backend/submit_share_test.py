@@ -17,9 +17,9 @@ import cds_ipeds_crosscheck as crosscheck  # noqa: E402
 CASES = json.loads((Path(__file__).with_name("fixtures") / "submit_share_cases.json").read_text())["cases"]
 
 
-def project(values):
+def project(values, producer="tier4_docling"):
     fields, browser = build_projection_rows(
-        doc(), [artifact(producer="tier4_docling", values={k: {"value": v} for k, v in values.items()})], defs()
+        doc(), [artifact(producer=producer, values={k: {"value": v} for k, v in values.items()})], defs()
     )
     return {row["field_id"]: row for row in fields}, browser
 
@@ -28,7 +28,7 @@ class SharedCaseTests(unittest.TestCase):
     def test_shared_cases(self):
         for case in CASES:
             with self.subTest(case["name"]):
-                share = submit_share(case["raw"], case["count"], case["enrolled"])
+                share = submit_share(case["raw"], case["count"], case["enrolled"], case["producer"])
                 if case["percent"] is None:
                     self.assertIsNone(share)
                 else:
@@ -46,29 +46,37 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(browser["act_submit_rate"], "0.01")
 
     def test_unsettled_bare_one_is_withheld_from_both_tables(self):
-        fields, browser = project({"C.118": "3686", "C.901": "1", "C.902": "43.3"})
+        fields, browser = project({"C.118": "3686", "C.901": "1", "C.902": "43.3"}, "tier2_acroform")
         self.assertIsNone(fields["C.901"]["value_num"])
         self.assertEqual(fields["C.901"]["value_status"], "parse_error")
         self.assertEqual(fields["C.901"]["value_text"], "1")
         self.assertIsNone(browser["sat_submit_rate"])
         self.assertEqual(browser["act_submit_rate"], "0.433")
 
+    def test_unsettled_bare_one_from_a_text_reader_is_one_percent(self):
+        fields, browser = project({"C.118": "3686", "C.901": "1"})
+        self.assertEqual(fields["C.901"]["value_num"], "0.01")
+        self.assertEqual(browser["sat_submit_rate"], "0.01")
+
     def test_a_class_that_fails_the_funnel_check_settles_nothing(self):
         # Enrolled above admitted is withheld from the browser row, so it cannot be the divisor.
         fields, browser = project({"C.117": "100", "C.118": "3686", "C.902": "1", "C.904": "37"})
         self.assertIsNone(browser["enrolled_first_year"])
-        self.assertIsNone(browser["act_submit_rate"])
+        self.assertEqual(browser["act_submit_rate"], "0.01")  # unsettled, so the text reader's 1%
+        _fields, acroform = project({"C.117": "100", "C.118": "3686", "C.902": "1", "C.904": "37"}, "tier2_acroform")
+        self.assertIsNone(acroform["act_submit_rate"])
 
 
 class CrosscheckTests(unittest.TestCase):
-    def values(self, cells):
+    def values(self, cells, producer="tier2_acroform"):
         notes = {"schema_version": "2025-26", "values": {k: {"value": v} for k, v in cells.items()}}
-        out, _schema = crosscheck.artifact_values(notes, "tier2_acroform", 2025, load_schema_definitions())
+        out, _schema = crosscheck.artifact_values(notes, producer, 2025, load_schema_definitions())
         return out
 
     def test_older_year_artifact_uses_the_same_rule(self):
         self.assertEqual(self.values({"C.118": "3686", "C.902": "1", "C.904": "37"})["act_submit"], 1.0)
         self.assertNotIn("act_submit", self.values({"C.118": "3686", "C.902": "1"}))
+        self.assertEqual(self.values({"C.118": "3686", "C.902": "1"}, "tier4_docling")["act_submit"], 1.0)
 
 
 if __name__ == "__main__":
