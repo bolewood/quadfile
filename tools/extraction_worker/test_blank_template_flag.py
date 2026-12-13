@@ -10,16 +10,38 @@ import io
 import logging
 import re
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from openpyxl import Workbook, load_workbook
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 import worker
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "schemas" / "templates"
+def pdf_of_words(pages: list[list[str]]) -> bytes:
+    """A PDF with these words as its text, one list a page."""
+    writer = PdfWriter()
+    font = writer._add_object(DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    }))
+    for words in pages:
+        page = writer.add_blank_page(612, 792)
+        page[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
+        stream = DecodedStreamObject()
+        lines = "".join(f"({' '.join(words[i:i + 8])}) Tj T* " for i in range(0, len(words), 8))
+        stream.set_data(f"BT /F1 10 Tf 14 TL 40 760 Td {lines}ET".encode())
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
 ZERO = {"producer": "tier4_docling", "stats": {"schema_fields_populated": 0}, "values": {}, "markdown": ""}
 
 
@@ -167,8 +189,20 @@ class ZeroFieldsFlag(unittest.TestCase):
             self.assertEqual(flag_for(data), "low_coverage")
 
     def test_a_check_that_crashes_proves_nothing(self):
-        with mock.patch("data_quality.blank_flag_check.judge_bytes", side_effect=RuntimeError("no templates")):
+        log = io.StringIO()
+        with mock.patch("data_quality.blank_flag_check.judge_bytes", side_effect=RuntimeError("no templates")), \
+                redirect_stderr(log):
             self.assertFalse(worker.file_is_blank(b"%PDF-"))
+        self.assertIn("blank_check_error: RuntimeError: no templates", log.getvalue())
+
+    def test_a_long_pdf_that_yields_only_a_few_form_words_a_page_is_not_blank(self):
+        # A broken text layer: the form's labels come out, the answers do not.
+        text = " ".join(page.extract_text() for page in PdfReader(TEMPLATES / "cds_2025-26_template.pdf").pages[:2])
+        words = [w for w in text.split() if re.fullmatch(r"[A-Za-z]{3,}", w)][:180]
+        self.assertEqual(len(words), 180)
+        # The same words on two pages add nothing to the form.
+        self.assertTrue(worker.file_is_blank(pdf_of_words([words[:90], words[90:]])))
+        self.assertFalse(worker.file_is_blank(pdf_of_words([words[:60], words[60:120], words[120:]])))
 
     def test_the_file_is_not_opened_when_fields_were_read(self):
         looked = mock.Mock()
@@ -215,7 +249,7 @@ class TierPathsAskTheArchivedFile(unittest.TestCase):
     FILLED_PDF = pdf_form_with(["5001"] * 3)
     RENDERED_BLANK = SimpleNamespace(pdf_bytes=BLANK_PDF, note=lambda: {})
 
-    def run_route(self, source_format: str, data: bytes, *, tier2: dict | None = None) -> str | None:
+    def run_route(self, source_format: str, data: bytes, *, tier2: dict | None = None, **spies) -> str | None:
         artifact = {"storage_path": "s/file", "sha256": "a" * 64}
         selection = SimpleNamespace(source_artifact=artifact, source_bytes=data, selection_note=None, needs_review=False)
         resolution = SimpleNamespace(
@@ -245,6 +279,7 @@ class TierPathsAskTheArchivedFile(unittest.TestCase):
             "insert_canonical_artifact": nothing,
             "mark_extraction_status": nothing,
         }
+        stubs.update(spies)
         read = dict(ZERO, producer_version="1", source_sha256="a" * 64)
         doc = {"id": "d1", "school_id": "s", "source_format": source_format, "cds_year": "2025-26"}
         with mock.patch.multiple(worker, **stubs), mock.patch("tier4_cleaner.SchemaIndex"), \
@@ -274,6 +309,16 @@ class TierPathsAskTheArchivedFile(unittest.TestCase):
     def test_a_workbook_rendered_by_libreoffice(self):
         self.assertEqual(self.run_route("xlsx", self.BLANK_XLSX), "blank_template")
         self.assertEqual(self.run_route("xlsx", filled_workbook()), "low_coverage")
+
+    def test_a_web_page_that_reads_nothing_fails_without_a_flag(self):
+        # Tier 6 stops under 5 fields, before any flag or artifact is written.
+        inserted, status = mock.Mock(), mock.Mock()
+        with mock.patch("tier4_cleaner.clean", return_value={}):
+            flag = self.run_route("html", b"<html><body>Sign in</body></html>",
+                                  insert_canonical_artifact=inserted, mark_extraction_status=status)
+        self.assertIsNone(flag)
+        inserted.assert_not_called()
+        self.assertEqual(status.call_args.args[2], "failed")
 
     def test_word_and_old_excel_files_are_judged_as_archived(self):
         self.assertEqual(self.run_route("docx", b"PK a word file"), "low_coverage")

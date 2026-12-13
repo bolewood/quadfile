@@ -118,7 +118,7 @@ def main():
 
     # Fetch document metadata
     doc_query = sb.table("cds_documents").select(
-        "id, school_id, school_name, cds_year, extraction_status, detected_year"
+        "id, school_id, school_name, cds_year, extraction_status, detected_year, data_quality_flag"
     )
     if args.school:
         doc_query = doc_query.eq("school_id", args.school)
@@ -139,6 +139,8 @@ def main():
             fields_populated = served_field_count(sb, artifact)
 
         reason = None
+        if fields_populated == 0 and args.write and doc.get("data_quality_flag"):
+            continue  # nothing would be written, so the file is not fetched
         if fields_populated == 0:
             # Zero fields says nothing about the file: ask the file.
             reason = zero_field_flag(sb, doc_id)

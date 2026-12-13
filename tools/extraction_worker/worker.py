@@ -3028,6 +3028,7 @@ def _run_tier1(
         if not dry_run:
             mark_extraction_status(client, document_id, "failed", source_format)
         return extraction_no_project(f"tier1_low_fields ({fields} fields)")
+    # A 0-field read never gets past here, so the flag below needs no ``blank``.
 
     # Tier 1 used to clear the flag unconditionally, so 5-24 field XLSX
     # extractions were served unflagged.
@@ -3102,6 +3103,7 @@ def _run_tier6(
             mark_extraction_status(client, document_id, "failed", source_format)
         return extraction_no_project(f"tier6_clean_error: {e}")
 
+    # A 0-field page stops here, unflagged, so this runner needs no ``blank``.
     if len(values) < MIN_HTML_FIELDS:
         if not dry_run:
             mark_extraction_status(client, document_id, "failed", source_format)

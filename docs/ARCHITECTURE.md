@@ -454,7 +454,7 @@ Not anon-readable: `api_usage_events`, the `api_gateway_*` tables, the `pipeline
 
 | Component | Role |
 |---|---|
-| [`tools/data_quality/audit_manifest.py`](../tools/data_quality/audit_manifest.py) | Post-ingest audit. Queries canonical artifacts, flags documents with <5 fields populated as `low_coverage`. Writes `data_quality_flag` to `cds_documents`. |
+| [`tools/data_quality/audit_manifest.py`](../tools/data_quality/audit_manifest.py) | Post-ingest audit. Queries canonical artifacts, flags documents with <5 fields populated. A document with no field is `blank_template` only when its archived file is shown to be a blank form; every other case is `low_coverage`. With `--write`, sets `data_quality_flag` on unflagged `cds_documents` rows. |
 | [`tools/data_quality/completeness_report.py`](../tools/data_quality/completeness_report.py) | Top-to-bottom funnel pivot — corpus → discovered → archived → extracted → high_quality, per `cds_year`. Default window = past 5 CDS years. Output: terminal table + JSON. Used to size the coverage picture. |
 | [`tools/data_quality/active_schools_missing_recent.py`](../tools/data_quality/active_schools_missing_recent.py) | Per-school CSV of which active schools lack docs for which recent years. Feeds the kids-worklist pipeline below. |
 | [`tools/data_quality/kids_worklist.py`](../tools/data_quality/kids_worklist.py) | Kid-friendly batched CSVs (50/batch) of active schools missing recent years. Queries `latest_school_hosting` to skip auth-walled schools, prefers `browse_url` over `discovery_seed_url` for the link column, surfaces a `hosting_note` so contributors know what to expect (Box folder, JS-rendered, "needs landing page", etc.). Applies `school_overrides.yaml` on top of DB observations. |

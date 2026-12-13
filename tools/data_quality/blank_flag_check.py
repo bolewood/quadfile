@@ -129,10 +129,12 @@ def judge(measured: dict[str, Any], forms: Iterable[dict[str, Any]]) -> dict[str
     pages, words = measured["pages"], measured["words"]
     if pages is not None and words < TEXTLESS_WORDS_PER_PAGE * max(pages, 1):
         verdict = "unreadable"
-    elif adds_nothing(measured["items"], (form["items"] for form in forms)):
-        verdict = "consistent"
+    # Before the comparison: a broken text layer can leave only the form's own
+    # labels, which adds nothing to a blank form.
     elif pages and pages >= UNREADABLE_MIN_PAGES and words / pages < UNREADABLE_WORDS_PER_PAGE:
         verdict = "unreadable"
+    elif adds_nothing(measured["items"], (form["items"] for form in forms)):
+        verdict = "consistent"
     else:
         verdict = "contradicts"
     return {"verdict": verdict, "numbers": score, "pages": pages}

@@ -134,7 +134,10 @@ class Write(unittest.TestCase):
     def test_a_flag_already_set_is_never_changed(self):
         flags = {"a": "blank_template", "b": "wrong_file", "c": "low_coverage", "d": "operator_hold"}
         files = {"a": self.BLANK, "b": self.BLANK, "c": self.BLANK, "d": b"%PDF broken"}
-        self.assertEqual(self.run_write(_Database(dict(flags), files)), flags)
+        database = _Database(dict(flags), files)
+        database.files = mock.MagicMock()
+        self.assertEqual(self.run_write(database), flags)
+        database.files.__getitem__.assert_not_called()
 
     def test_an_unflagged_document_is_judged_from_its_file(self):
         database = _Database({"blank": None, "other": None, "gone": None},
