@@ -95,7 +95,7 @@ export default async function GpaPage({ params }: { params: Promise<Params> }) {
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8">
+    <div className="mx-auto max-w-5xl px-4 sm:px-6 qf-school-page-wrap">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}

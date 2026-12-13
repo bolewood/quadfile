@@ -30,6 +30,8 @@ export const metadata: Metadata = {
     title: HOME_TITLE,
     description: HOME_DESCRIPTION,
     url: "/",
+    siteName: SITE_NAME,
+    type: "website",
   },
 };
 

@@ -62,6 +62,13 @@ import { gpaPath } from "@/lib/gpa-pilot";
 import { ArchiveLead } from "@/components/ArchiveLead";
 import { oldReportNote, schoolCautions } from "@/lib/cautions";
 import { latestValidReport } from "@/lib/latest-report";
+import {
+  earlyDecisionSpotlightData,
+  latestOriginalReportAction,
+  researcherIdentifiers,
+  schoolCharacteristics,
+} from "@/lib/school-profile-meta";
+import { SchoolOriginalReportLink } from "@/components/SchoolOriginalReportLink";
 import { SchemaFallbackNote } from "@/components/SchemaFallbackNote";
 import { SchoolQuadFigure } from "@/components/SchoolQuadFigure";
 import { quadForSchool } from "@/lib/featured-quads";
@@ -364,6 +371,21 @@ export default async function SchoolDetailPage({ params }: {
   // year: a newer file still awaiting extraction is not an old report.
   const oldReport = oldReportNote(name, latestValidReport(docs)?.canonical_year);
   const outOfState = outOfStateGap({ control, school: name, trendRows: shownTrendRows, federalFacts });
+  const characteristics = schoolCharacteristics({
+    location,
+    control,
+    federalFacts,
+    coverage,
+    scorecard,
+    administrativeUnit,
+  });
+  const latestOriginalReport = latestOriginalReportAction(docs);
+  const earlyDecisionSpotlight = administrativeUnit
+    ? null
+    : earlyDecisionSpotlightData({
+        rows: shownTrendRows,
+        earlyDecisionHref: earlyDecisionPageServed ? earlyRoundPath(school_id) : null,
+      });
   const trendCells =
     shownTrendRows.length > 0
       ? buildTrendBandCells({
@@ -395,6 +417,11 @@ export default async function SchoolDetailPage({ params }: {
         });
   const bandYear =
     (!administrativeUnit && latestFacts?.canonical_year) || positioningSchool?.cdsYear || null;
+  const admitCell = bandCells.find((cell) => cell.key === "admit_rate") ?? null;
+  const researcherIds = researcherIdentifiers({
+    ipedsId,
+    carnegieCode: scorecard?.carnegie_basic,
+  });
 
   const acceptanceRateHref = acceptancePageServed ? acceptanceRatePath(school_id) : null;
   // #622: undergraduate enrollment and six-year graduation rate, as one plain
@@ -467,7 +494,9 @@ export default async function SchoolDetailPage({ params }: {
         )}
       </div>
       {history.length > 1 && (
-        <Sparkline data={history} w={120} h={26} color="currentColor" />
+        <span className="cd-school-header__sparkwrap">
+          <Sparkline data={history} w={120} h={26} color="currentColor" />
+        </span>
       )}
       <ShareButton
         surface="school"
@@ -483,7 +512,7 @@ export default async function SchoolDetailPage({ params }: {
   );
 
   return (
-    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8">
+    <div className="mx-auto max-w-5xl px-4 sm:px-6 qf-school-page-wrap">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -491,10 +520,7 @@ export default async function SchoolDetailPage({ params }: {
         }}
       />
 
-      {/* Header. With a campus photo: title on the left; the photo, its
-          credit and the actions on the right (grid areas), so the actions
-          stay above the fold however long the lead is. Phones: title,
-          actions, then the photo. */}
+      {/* Header. Paper-first Library folio with institutional ink accent stripe. */}
       <header
         className={
           quad
@@ -503,15 +529,7 @@ export default async function SchoolDetailPage({ params }: {
         }
       >
         <div className={quad ? "cd-school-header__main" : undefined}>
-          <div
-            className="mono"
-            style={{
-              fontSize: 11,
-              letterSpacing: "0.08em",
-              marginBottom: 12,
-              textTransform: "uppercase",
-            }}
-          >
+          <div className="qf-folio__kicker mono">
             <Link href="/schools" style={{ textDecoration: "none" }}>
               SCHOOLS
             </Link>{" "}
@@ -520,18 +538,17 @@ export default async function SchoolDetailPage({ params }: {
               <SchoolGlyph size="lg" brandColors={brandColors} />
               <span>{name.toUpperCase()}</span>
             </span>
-          </div>
-          <div className="meta" style={{ marginBottom: 12 }}>
-            Common Data Set
+            <span aria-hidden="true" className="qf-folio__sep">·</span>
+            <span className="meta">Common Data Set</span>
           </div>
           <h1
             className="serif"
             style={{
-              fontWeight: 400,
-              fontSize: "clamp(40px, 6vw, 58px)",
+              fontWeight: 430,
+              fontSize: "clamp(32px, 5vw, 54px)",
               margin: 0,
-              letterSpacing: "-0.02em",
-              lineHeight: 1,
+              letterSpacing: "-0.025em",
+              lineHeight: 1.03,
             }}
           >
             {tail ? (
@@ -542,8 +559,40 @@ export default async function SchoolDetailPage({ params }: {
               name
             )}
           </h1>
+          {characteristics.length > 0 ? (
+            <p className="qf-folio__characteristics" data-testid="school-characteristics">
+              {characteristics.join(" · ")}
+            </p>
+          ) : null}
+          {admitCell || latestOriginalReport ? (
+            <div className="qf-folio__glance" data-testid="masthead-quick-read">
+              {admitCell ? (
+                <div className="qf-folio__admit" data-testid="masthead-admit-rate">
+                  <div className="qf-folio__admit-top">
+                    <span className="mono qf-folio__admit-label">Acceptance rate</span>
+                    {admitCell.sourceHref ? (
+                      <Link href={admitCell.sourceHref} className="mono qf-folio__admit-source">
+                        {admitCell.sourceLabel}
+                      </Link>
+                    ) : (
+                      <span className="mono qf-folio__admit-source">{admitCell.sourceLabel}</span>
+                    )}
+                  </div>
+                  <div className="qf-folio__admit-row">
+                    <span className="serif nums qf-folio__admit-value">{admitCell.value}</span>
+                    {admitCell.caption ? (
+                      <span className="qf-folio__admit-caption">{admitCell.caption}</span>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              {latestOriginalReport ? (
+                <SchoolOriginalReportLink report={latestOriginalReport} />
+              ) : null}
+            </div>
+          ) : null}
           {oldReport ? (
-            <div className="cd-archive-lead">
+            <div className="qf-old-report-note">
               <p data-testid="old-report">{oldReport}</p>
             </div>
           ) : null}
@@ -564,7 +613,7 @@ export default async function SchoolDetailPage({ params }: {
             />
           ) : null}
           {earlyDecisionPageServed ? (
-            <nav aria-label="Early rounds" className="mono" style={{ fontSize: 13, marginTop: 12 }}>
+            <nav aria-label="Early rounds" className="mono qf-folio__early-nav">
               <span className="meta">Early rounds:</span>{" "}
               <Link href={earlyRoundPath(school_id)}>{earlyRoundNavLabel(school_id)}, Class of 2031</Link>
               {" · "}
@@ -573,51 +622,6 @@ export default async function SchoolDetailPage({ params }: {
           ) : null}
           {schemaFallbackCopy ? <SchemaFallbackNote note={schemaFallbackCopy} /> : null}
           {combinedCampusCopy ? <SchemaFallbackNote note={combinedCampusCopy} /> : null}
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 22,
-              marginTop: 16,
-              alignItems: "baseline",
-              fontSize: 14,
-            }}
-          >
-            {location && (
-              <span
-                className="mono"
-                style={{
-                  fontSize: 11.5,
-                  letterSpacing: "0.05em",
-                }}
-              >
-                {location.toUpperCase()}
-              </span>
-            )}
-            {ipedsId && (
-              <span
-                className="mono"
-                style={{
-                  fontSize: 11.5,
-                  letterSpacing: "0.05em",
-                }}
-              >
-                IPEDS {ipedsId}
-              </span>
-            )}
-            {carnegieCode != null && (
-              <span
-                className="mono"
-                title="Federal College Scorecard Carnegie basic classification code"
-                style={{
-                  fontSize: 11.5,
-                  letterSpacing: "0.05em",
-                }}
-              >
-                CARNEGIE CLASS {carnegieCode}
-              </span>
-            )}
-          </div>
         </div>
 
         {quad ? (
@@ -633,13 +637,14 @@ export default async function SchoolDetailPage({ params }: {
       <RetainedScorecardNote scorecard={scorecard} />
 
       {bandCells.length > 0 ? (
-        <div style={{ marginTop: 22, marginBottom: 8 }}>
+        <div style={{ marginTop: 8, marginBottom: 8 }}>
           <MetricBand
             cells={bandCells}
             ariaLabel={`${name} key figures`}
             reportHref={bandYear ? `/schools/${school_id}/${bandYear}` : null}
             reportYear={bandYear}
             acceptanceRateHref={acceptanceRateHref}
+            earlyDecision={earlyDecisionSpotlight}
           />
         </div>
       ) : null}
@@ -703,6 +708,17 @@ export default async function SchoolDetailPage({ params }: {
       <WhatChangedCard events={changeEvents} />
 
       <FederalBaselineTable facts={federalFacts} collapsible />
+
+      {researcherIds.length > 0 ? (
+        <aside className="qf-researcher-ids mono" aria-label="Researcher institutional identifiers">
+          <span className="qf-researcher-ids__label">Federal identifiers:</span>
+          {researcherIds.map((item) => (
+            <span key={item.label} className="qf-researcher-ids__item">
+              {item.label}: {item.value}
+            </span>
+          ))}
+        </aside>
+      ) : null}
 
       {scorecard || nonpayment ? (
         <OutcomesSection
@@ -778,13 +794,26 @@ async function DirectoryOnlySchoolPage({
   const lead = directoryOnlyLead(hasFederal);
   // A branch whose main campus files a report that does not cover it.
   const campusLead = notIncludedLead(school_id, hasFederal);
+  const control = schoolControl(federalFacts);
+  const characteristics = schoolCharacteristics({
+    location,
+    control,
+    federalFacts,
+    coverage,
+    scorecard,
+    administrativeUnit: false,
+  });
+  const researcherIds = researcherIdentifiers({
+    ipedsId: coverage.ipeds_id,
+    carnegieCode: scorecard?.carnegie_basic,
+  });
   const quad = quadForSchool(school_id);
   const headerActions = (
     <div className={quad ? "cd-school-header__aside cd-school-header__actions" : "cd-school-header__aside"}>
       <ShareButton
         surface="school"
-        title={`${coverage.school_name} Common Data Set archive`}
-        text={`Source-linked admissions, enrollment, aid, and CDS documents from ${SITE_NAME}.`}
+        title={`${coverage.school_name} profile`}
+        text={`Source-linked federal admissions, enrollment, cost, and outcome records from ${SITE_NAME}.`}
         path={`/schools/${school_id}`}
       />
     </div>
@@ -799,7 +828,7 @@ async function DirectoryOnlySchoolPage({
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8">
+    <div className="mx-auto max-w-5xl px-4 sm:px-6 qf-school-page-wrap">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -809,17 +838,23 @@ async function DirectoryOnlySchoolPage({
 
       <header className={quad ? "cd-school-header cd-school-header--with-quad" : "cd-school-header"}>
         <div>
-        <div className="meta" style={{ marginBottom: 16 }}>
-          Common Data Set
+        <div className="qf-folio__kicker mono">
+          <Link href="/schools" style={{ textDecoration: "none" }}>
+            SCHOOLS
+          </Link>{" "}
+          /{" "}
+          <span>{coverage.school_name.toUpperCase()}</span>
+          <span aria-hidden="true" className="qf-folio__sep">·</span>
+          <span className="meta">Institution profile</span>
         </div>
         <h1
           className="serif"
           style={{
-            fontWeight: 400,
-            fontSize: "clamp(36px, 5.5vw, 56px)",
-            lineHeight: 1.05,
+            fontWeight: 430,
+            fontSize: "clamp(32px, 5vw, 54px)",
+            lineHeight: 1.04,
             margin: 0,
-            letterSpacing: "-0.02em",
+            letterSpacing: "-0.025em",
           }}
         >
           {head}
@@ -830,18 +865,10 @@ async function DirectoryOnlySchoolPage({
             </>
           )}
         </h1>
-        {location && (
-          <div
-            className="mono"
-            style={{ marginTop: 12, fontSize: 13 }}
-          >
-            {location}
-            {coverage.undergraduate_enrollment != null && (
-              <span style={{ marginLeft: 16 }}>
-                {coverage.undergraduate_enrollment.toLocaleString()} undergraduates
-              </span>
-            )}
-          </div>
+        {characteristics.length > 0 && (
+          <p className="qf-folio__characteristics" data-testid="school-characteristics">
+            {characteristics.join(" · ")}
+          </p>
         )}
         {quad ? headerActions : null}
         </div>
@@ -931,6 +958,17 @@ async function DirectoryOnlySchoolPage({
       />
 
       <FederalBaselineTable facts={federalFacts} compact />
+
+      {researcherIds.length > 0 ? (
+        <aside className="qf-researcher-ids mono" aria-label="Researcher institutional identifiers">
+          <span className="qf-researcher-ids__label">Federal identifiers:</span>
+          {researcherIds.map((item) => (
+            <span key={item.label} className="qf-researcher-ids__item">
+              {item.label}: {item.value}
+            </span>
+          ))}
+        </aside>
+      ) : null}
 
       {scorecard || nonpayment ? (
         <div style={{ marginTop: 56 }}>

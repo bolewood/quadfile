@@ -85,7 +85,7 @@ test("coverage page renders filterable accountability data", async ({ page }) =>
     page.getByRole("heading", { name: /Archive coverage/i }),
   ).toBeVisible();
   await expect(page.getByText("No public CDS found").first()).toBeVisible();
-  await expect(page.getByText("Methodology")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Methodology" })).toBeVisible();
 });
 
 // PRD 040 launch gate, decided once per build in next.config.ts and inlined as

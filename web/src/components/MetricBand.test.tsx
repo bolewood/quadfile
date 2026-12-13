@@ -537,4 +537,34 @@ describe("admit-rate deep link (#622)", () => {
   it("renders no link without an href", () => {
     expect(renderToStaticMarkup(<MetricBand cells={cells} ariaLabel="Example" />)).not.toContain("band-deep-link-");
   });
+
+  it("renders the Early Decision editorial spotlight only when verified binding ED exists (and omits empty ED boxes otherwise)", () => {
+    const withoutEd = renderToStaticMarkup(<MetricBand cells={cells} ariaLabel="Example" />);
+    expect(withoutEd).not.toContain('data-testid="early-decision-spotlight"');
+    expect(withoutEd).not.toMatch(/No binding ED/i);
+
+    const withEd = renderToStaticMarkup(
+      <MetricBand
+        cells={cells}
+        ariaLabel="Example"
+        earlyDecision={{
+          fall: 2025,
+          academicYear: "2025–26",
+          edRateText: "14.9%",
+          edCountsText: "296 of 1,985 early decision applicants",
+          edAdmitShareText: "31%",
+          edAdmitShareDetail: "296 of 957 total offers",
+          overallRateText: "6.8%",
+          overallCountsText: "957 of 14,045 total applicants",
+          planLabel: "Binding Early Decision",
+          earlyDecisionHref: "/schools/bowdoin/early-decision",
+        }}
+      />,
+    );
+    expect(withEd).toContain('data-testid="early-decision-spotlight"');
+    expect(withEd).toContain("14.9%");
+    expect(withEd).toContain("31%");
+    expect(withEd).toContain("/schools/bowdoin/early-decision");
+    expect(withEd).not.toMatch(BANNED);
+  });
 });

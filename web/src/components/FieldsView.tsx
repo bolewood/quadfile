@@ -249,7 +249,8 @@ function SubsectionBlock({
       ))}
       {hasHeld && (
         <p
-          style={{ margin: "0 0 14px", maxWidth: "calc(100vw - 32px)", color: "var(--ink-2)", fontSize: 13, lineHeight: 1.45 }}
+          className="qf-withheld-banner"
+          style={{ margin: "0 0 14px", maxWidth: "calc(100vw - 32px)", fontSize: 13, lineHeight: 1.5 }}
         >
           {WITHHELD_NOTE}
         </p>

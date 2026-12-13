@@ -1,11 +1,85 @@
 import Link from "next/link";
-import type { BandRangeBar, BandSparkline, MetricBandCell } from "@/lib/metric-band";
+import {
+  cellsTouch,
+  type BandCellKey,
+  type BandRangeBar,
+  type BandSparkline,
+  type MetricBandCell,
+} from "@/lib/metric-band";
+import type { EarlyDecisionSpotlight } from "@/lib/school-profile-meta";
 import { NetPriceDetails } from "./NetPriceDetails";
 import { Sparkline } from "./Sparkline";
 
-// PRD 041 metric band: one cell per metric, at most eight, above the
-// documents ledger on /schools/[school_id]. Cells come from metric-band.ts;
-// this file only draws them. The year page keeps SchoolFactRibbon.
+// PRD 041 + PRD 051 two-tier Library metric band:
+//   Tier 1: up to 4 high-decision lead metrics in Newsreader serif
+//   Conditional Early Decision Editorial Spotlight (ONLY when binding ED exists)
+//   Tier 2: supporting archival ledger (up to 4 remaining metrics)
+// Preserves all production test selectors (`metric-band`, `band-cell-*`,
+// `data-band-key`, `band-line-*`, `band-spark-*`, `band-deep-link-*`),
+// anti-subtraction spacing between sticker price and need-based grant,
+// equal-weight dual sticker lines (`<span className="nums cd-ribbon__value">`),
+// and source provenance links.
+
+const LEAD_PRIORITY: readonly BandCellKey[] = [
+  "admit_rate",
+  "sticker",
+  "net_price",
+  "grad_rate_6yr",
+  "enrolled_share",
+  "enrollment",
+  "sat",
+  "act",
+  "retention",
+  "need_grant",
+  "earnings",
+];
+
+function partitionLibraryMetrics(cells: readonly MetricBandCell[]): {
+  lead: MetricBandCell[];
+  supporting: MetricBandCell[];
+} {
+  if (cells.length === 0) return { lead: [], supporting: [] };
+
+  const byKey = new Map(cells.map((c) => [c.key, c]));
+  const leadCount = Math.min(4, cells.length);
+  const pickedKeys: BandCellKey[] = [];
+
+  for (const key of LEAD_PRIORITY) {
+    if (pickedKeys.length >= leadCount) break;
+    if (byKey.has(key)) pickedKeys.push(key);
+  }
+
+  const pickedSet = new Set(pickedKeys);
+  const lead = pickedKeys.map((k) => byKey.get(k)!);
+  const supporting = cells.filter((c) => !pickedSet.has(c.key));
+
+  // Enforce anti-subtraction guard when need_grant and sticker share a tier.
+  for (const tier of [lead, supporting]) {
+    const sIdx = tier.findIndex((c) => c.key === "sticker");
+    const gIdx = tier.findIndex((c) => c.key === "need_grant");
+    if (sIdx !== -1 && gIdx !== -1 && cellsTouch(sIdx, gIdx, tier.length)) {
+      const rest = tier.filter((_, idx) => idx !== gIdx);
+      const grant = tier[gIdx];
+      let placed = false;
+      for (let pos = tier.length - 1; pos >= 0; pos--) {
+        const candidate = [...rest.slice(0, pos), grant, ...rest.slice(pos)];
+        const cs = candidate.findIndex((c) => c.key === "sticker");
+        const cg = candidate.findIndex((c) => c.key === "need_grant");
+        if (!cellsTouch(cs, cg, candidate.length)) {
+          tier.splice(0, tier.length, ...candidate);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed && tier.length === 4) {
+        const swap = [tier[sIdx], ...tier.filter((c) => c.key !== "sticker" && c.key !== "need_grant"), grant];
+        tier.splice(0, tier.length, ...swap);
+      }
+    }
+  }
+
+  return { lead, supporting };
+}
 
 function RangeTickBar({ bar }: { bar: BandRangeBar }) {
   const span = bar.max - bar.min;
@@ -36,35 +110,47 @@ function Spark({ sparkline, testId }: { sparkline: BandSparkline; testId: string
 /** A "Full history" link under one cell; `context` is read only by screen readers ("of the acceptance rate"). */
 type BandDeepLink = { href: string; context: string };
 
-function BandCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDeepLink | null }) {
+function CellLabel({ cell, className }: { cell: MetricBandCell; className: string }) {
+  if (cell.detail) {
+    return (
+      <NetPriceDetails {...cell.detail}>
+        <span className={className}>{cell.label}</span>
+      </NetPriceDetails>
+    );
+  }
+  return <span className={className}>{cell.label}</span>;
+}
+
+function CellSource({ cell, className }: { cell: MetricBandCell; className: string }) {
+  if (cell.sourceHref) {
+    return (
+      <Link href={cell.sourceHref} className={className}>
+        {cell.sourceLabel}
+      </Link>
+    );
+  }
+  return <span className={className}>{cell.sourceLabel}</span>;
+}
+
+function LeadCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDeepLink | null }) {
   return (
-    <div className="cd-ribbon__cell" data-testid={`band-cell-${cell.key}`} data-band-key={cell.key}>
-      <div className="cd-ribbon__cell-head">
-        {cell.detail ? (
-          <NetPriceDetails {...cell.detail}>
-            <span className="meta cd-ribbon__label">{cell.label}</span>
-          </NetPriceDetails>
-        ) : (
-          <span className="meta cd-ribbon__label">{cell.label}</span>
-        )}
-        {cell.sourceHref ? (
-          <Link href={cell.sourceHref} className="mono cd-ribbon__source">
-            {cell.sourceLabel}
-          </Link>
-        ) : (
-          <span className="mono cd-ribbon__source">{cell.sourceLabel}</span>
-        )}
+    <div className="qf-lib-stat" data-testid={`band-cell-${cell.key}`} data-band-key={cell.key}>
+      <div className="qf-lib-stat__top">
+        <CellLabel cell={cell} className="qf-lib-stat__label" />
+        <CellSource cell={cell} className="mono cd-ribbon__source qf-lib-stat__source" />
       </div>
+
       {cell.lines ? (
         // Equal-weight values (in-state and out-of-state sticker price, decision D3: B).
-        <dl className="cd-band__lines">
+        <dl className="qf-lib-stat__lines">
           {cell.lines.map((line) => (
-            <div key={line.label} className="cd-band__line" data-testid={`band-line-${cell.key}`}>
-              <dt className="mono cd-band__line-label">{line.label}</dt>
-              <dd className="cd-ribbon__value-row">
-                <span className="nums cd-ribbon__value">{line.value}</span>{line.sparkline ? (
-                  <Spark sparkline={line.sparkline} testId={`band-spark-${cell.key}`} />
-                ) : null}
+            <div key={line.label} className="qf-lib-stat__line" data-testid={`band-line-${cell.key}`}>
+              <dt className="mono">{line.label}</dt>
+              <dd>
+                <div className="cd-ribbon__value-row">
+                  <span className="nums cd-ribbon__value">{line.value}</span>
+                  {line.sparkline ? <Spark sparkline={line.sparkline} testId={`band-spark-${cell.key}`} /> : null}
+                </div>
               </dd>
               {line.deltaText ? <dd className="mono cd-ribbon__delta cd-band__line-delta">{line.deltaText}</dd> : null}
             </div>
@@ -72,7 +158,58 @@ function BandCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDee
         </dl>
       ) : (
         <div className="cd-ribbon__value-row">
-          <span className="nums cd-ribbon__value">{cell.value}</span>
+          <span className="nums cd-ribbon__value qf-lib-stat__value">{cell.value}</span>
+          {cell.sparkline ? <Spark sparkline={cell.sparkline} testId={`band-spark-${cell.key}`} /> : null}
+        </div>
+      )}
+
+      {cell.rangeBar ? <RangeTickBar bar={cell.rangeBar} /> : null}
+
+      {cell.caption || cell.deltaText || cell.note || deepLink ? (
+        <div className="qf-lib-stat__meta">
+          {cell.caption ? <div className="cd-ribbon__sub-text">{cell.caption}</div> : null}
+          {cell.deltaText ? <div className="mono cd-ribbon__delta">{cell.deltaText}</div> : null}
+          {cell.note ? <div className="cd-band__note">{cell.note}</div> : null}
+          {deepLink ? (
+            <Link
+              href={deepLink.href}
+              className="mono qf-lib-stat__deeplink"
+              data-testid={`band-deep-link-${cell.key}`}
+            >
+              Full history<span className="sr-only"> {deepLink.context}</span> →
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SupportingCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDeepLink | null }) {
+  return (
+    <div className="qf-lib-support__cell" data-testid={`band-cell-${cell.key}`} data-band-key={cell.key}>
+      <div className="cd-ribbon__cell-head">
+        <CellLabel cell={cell} className="meta cd-ribbon__label" />
+        <CellSource cell={cell} className="mono cd-ribbon__source" />
+      </div>
+      {cell.lines ? (
+        <dl className="cd-band__lines">
+          {cell.lines.map((line) => (
+            <div key={line.label} className="cd-band__line" data-testid={`band-line-${cell.key}`}>
+              <dt className="mono cd-band__line-label">{line.label}</dt>
+              <dd>
+                <div className="cd-ribbon__value-row">
+                  <span className="nums cd-ribbon__value">{line.value}</span>
+                  {line.sparkline ? <Spark sparkline={line.sparkline} testId={`band-spark-${cell.key}`} /> : null}
+                </div>
+              </dd>
+              {line.deltaText ? <dd className="mono cd-ribbon__delta cd-band__line-delta">{line.deltaText}</dd> : null}
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <div className="cd-ribbon__value-row">
+          <span className="nums cd-ribbon__value qf-lib-support__value">{cell.value}</span>
           {cell.sparkline ? <Spark sparkline={cell.sparkline} testId={`band-spark-${cell.key}`} /> : null}
         </div>
       )}
@@ -98,12 +235,65 @@ function BandCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDee
   );
 }
 
+function EarlyDecisionEditorialBlock({ spotlight }: { spotlight: EarlyDecisionSpotlight }) {
+  return (
+    <div className="qf-lib-ed-spotlight" data-testid="early-decision-spotlight">
+      <div className="qf-lib-ed-spotlight__head">
+        <div className="qf-lib-ed-spotlight__title-row">
+          <svg
+            width="28"
+            height="13"
+            viewBox="0 0 46 22"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.7" />
+            <circle cx="34" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.7" />
+            <path d="M19.5 11.5C21 9.5 25 9.5 26.5 11.5" stroke="currentColor" strokeWidth="1.7" />
+            <path d="M4.5 11L1 5M41.5 11L45 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+          <span className="mono qf-lib-ed-spotlight__kicker">
+            {spotlight.planLabel} · Fall {spotlight.fall}
+          </span>
+        </div>
+        <Link href={spotlight.earlyDecisionHref} className="mono qf-lib-ed-spotlight__link">
+          Full Early Decision history →
+        </Link>
+      </div>
+
+      <div className="qf-lib-ed-spotlight__grid">
+        <div className="qf-lib-ed-spotlight__item">
+          <span className="qf-lib-ed-spotlight__label">Early Decision admit rate</span>
+          <strong className="serif nums qf-lib-ed-spotlight__value">{spotlight.edRateText}</strong>
+          <span className="mono qf-lib-ed-spotlight__sub">{spotlight.edCountsText}</span>
+        </div>
+        <div className="qf-lib-ed-spotlight__item">
+          <span className="qf-lib-ed-spotlight__label">Share of all offers</span>
+          <strong className="serif nums qf-lib-ed-spotlight__value">{spotlight.edAdmitShareText}</strong>
+          <span className="mono qf-lib-ed-spotlight__sub">{spotlight.edAdmitShareDetail}</span>
+        </div>
+        <div className="qf-lib-ed-spotlight__item">
+          <span className="qf-lib-ed-spotlight__label">Overall admit rate ({spotlight.academicYear} CDS)</span>
+          <strong className="serif nums qf-lib-ed-spotlight__value">{spotlight.overallRateText}</strong>
+          <span className="mono qf-lib-ed-spotlight__sub">{spotlight.overallCountsText}</span>
+        </div>
+      </div>
+
+      <p className="qf-lib-ed-spotlight__note">
+        Students applying Early Decision can differ from the overall applicant pool (including recruited athletes and institutional priorities), so a higher early rate does not tell us whether applying early improves an individual student’s chances.{" "}
+        <Link href="/early-index">Read the Quadfile Early Index</Link>.
+      </p>
+    </div>
+  );
+}
+
 export function MetricBand({
   cells,
   ariaLabel,
   reportHref,
   reportYear,
   acceptanceRateHref,
+  earlyDecision = null,
 }: {
   cells: MetricBandCell[];
   ariaLabel: string;
@@ -112,25 +302,29 @@ export function MetricBand({
   reportYear?: string | null;
   /** The school's multi-year acceptance-rate page, linked from the admit-rate cell when it is served. */
   acceptanceRateHref?: string | null;
+  /** Optional verified binding Early Decision spotlight (omitted entirely when absent). */
+  earlyDecision?: EarlyDecisionSpotlight | null;
 }) {
   if (cells.length === 0) return null;
-  const columns = Math.min(4, cells.length);
+  const { lead, supporting } = partitionLibraryMetrics(cells);
+
   return (
-    <section className="cd-ribbon cd-band" aria-label={ariaLabel} data-testid="metric-band">
-      <div className="cd-ribbon__band-head">
-        <span className="meta">Key figures, each with its own source and year</span>
+    <section className="qf-lib-band" aria-label={ariaLabel} data-testid="metric-band">
+      <div className="qf-lib-band__head">
+        <span className="qf-lib-band__eyebrow">Admissions, cost, and outcomes</span>
         {reportHref && reportYear ? (
           <Link href={reportHref} className="mono cd-ribbon__band-link">
-            § {reportYear} report →
+            § {reportYear.replace("-", "–")} report →
           </Link>
         ) : null}
       </div>
+
       <div
-        className="cd-band__grid"
-        style={{ ["--band-cols" as string]: String(columns), ["--band-cols-narrow" as string]: String(Math.min(2, cells.length)) }}
+        className="qf-lib-lead-strip"
+        style={{ ["--lib-lead-cols" as string]: String(Math.max(1, lead.length)) }}
       >
-        {cells.map((cell) => (
-          <BandCell
+        {lead.map((cell) => (
+          <LeadCell
             key={cell.key}
             cell={cell}
             deepLink={
@@ -141,6 +335,32 @@ export function MetricBand({
           />
         ))}
       </div>
+
+      {earlyDecision ? <EarlyDecisionEditorialBlock spotlight={earlyDecision} /> : null}
+
+      {supporting.length > 0 ? (
+        <div className="qf-lib-support">
+          <div className="qf-lib-support__head">
+            <span className="meta">Class profile and test scores</span>
+          </div>
+          <div
+            className="qf-lib-support__grid"
+            style={{ ["--lib-support-cols" as string]: String(Math.min(4, supporting.length)) }}
+          >
+            {supporting.map((cell) => (
+              <SupportingCell
+                key={cell.key}
+                cell={cell}
+                deepLink={
+                  cell.key === "admit_rate" && acceptanceRateHref
+                    ? { href: acceptanceRateHref, context: "of the acceptance rate" }
+                    : null
+                }
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

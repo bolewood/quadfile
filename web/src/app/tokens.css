@@ -831,7 +831,7 @@ html[data-shortlist] .cd-theme .cd-nav-links .cd-nav-shortlist[aria-current="pag
     "main quad"
     "main actions";
   grid-template-rows: auto 1fr;
-  row-gap: 18px;
+  row-gap: 12px;
 }
 .cd-school-header--quad-actions > .cd-school-header__main { grid-area: main; min-inline-size: 0; }
 .cd-school-header--quad-actions > .cd-school-quad { grid-area: quad; }
@@ -933,14 +933,14 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   .cd-shortlist-pin--row { flex-direction: column; align-items: flex-start; gap: 6px; }
 }
 
-/* PRD 028 — crawlable archive lead. Typesetting, not a marketing card. */
+/* PRD 028 — crawlable archive lead & archival amber cautions with glasses motif. */
 .cd-archive-lead {
-  max-width: 42rem;
-  margin-top: 18px;
+  max-width: 44rem;
+  margin-top: 10px;
 }
 .cd-archive-lead__heading {
   font-family: var(--serif);
-  font-weight: 400;
+  font-weight: 430;
   font-size: 22px;
   line-height: 1.25;
   letter-spacing: -0.015em;
@@ -948,31 +948,48 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   margin: 0 0 10px;
 }
 .cd-archive-lead p {
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   font-size: 15px;
-  line-height: 1.6;
+  line-height: 1.55;
   color: var(--ink-2);
 }
 .cd-archive-lead p:last-child {
   margin-bottom: 0;
 }
-/* PRD 041 — the summary paragraph's source line. Smaller type only: the
-   color stays the lead's own (AA-checked on the school header). */
 .cd-archive-lead p.cd-archive-lead__meta {
   font-size: 12.5px;
   line-height: 1.5;
+  color: var(--ink-3);
 }
-/* PRD 041 Amendment A — "Keep in mind", set apart from the summary by
-   hairlines. currentColor so it holds on the school-record header too. */
+/* Warm archival amber caution box + glasses motif (P1-M approved) */
 .cd-cautions {
-  margin: 16px 0;
-  padding: 12px 0 2px;
-  border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  margin: 8px 0 10px;
+  padding: 11px 15px;
+  background: var(--caution-bg);
+  border-top: 0;
+  border-bottom: 0;
+  border-left: 3px solid var(--ochre);
+  border-radius: 0 3px 3px 0;
+  color: var(--ink);
+}
+.cd-cautions__head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 6px;
+}
+.cd-cautions__glasses {
+  flex-shrink: 0;
+  color: var(--ochre-ink);
 }
 .cd-cautions h2.cd-archive-lead__heading {
-  font-size: 18px;
-  margin-bottom: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ochre-ink);
+  margin: 0;
 }
 .cd-cautions ul {
   list-style: none;
@@ -980,18 +997,21 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   padding: 0;
 }
 .cd-cautions li:not(:last-child) {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
+}
+.cd-cautions p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+  margin: 0 0 6px;
 }
 .cd-cautions p:last-child {
-  margin-bottom: 10px;
+  margin-bottom: 0;
 }
-/* #631 — trend links, the publisher's page, what a CDS is, file date and
-   RSS on one compact line under the prose instead of five paragraphs. Same
-   color as the lead's prose (AA-checked on the school header); only the
-   size changes, and links keep the header's underline. */
 .cd-archive-lead p.cd-archive-lead__utility {
   font-size: 12.5px;
   line-height: 1.6;
+  color: var(--ink-3);
 }
 .cd-archive-lead__sep {
   white-space: pre;
@@ -1275,9 +1295,14 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
 /* FieldsView textbook layout — sticky section/subsection index in the
    left gutter, KV groups in the right body. Gutter collapses to a stacked
    block on narrow viewports so the page still scans at phone widths. */
+.cd-fields,
+.cd-fields__body {
+  min-width: 0;
+  max-width: 100%;
+}
 .cd-fields__layout {
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 220px minmax(0, 1fr);
   gap: 36px;
   margin-top: 20px;
 }
@@ -1324,7 +1349,7 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
 }
 .cd-fields__gutter-sub:hover { color: var(--ink); }
 @media (max-width: 800px) {
-  .cd-fields__layout { grid-template-columns: 1fr; gap: 18px; }
+  .cd-fields__layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .cd-fields__gutter-sticky {
     position: static;
     max-height: 280px;
@@ -3719,115 +3744,126 @@ html:not([data-shortlist]) .match-shortlist-link:empty { display: none; }
   }
 }
 
-/* School record inks. Wrapper sets --ink-a / --ink-b / --onb. Nav stays house. */
+/* Paper-First Library School Record Folio (PRD 051 Phase 3). Nav stays house. */
 .school-record {
   --ink-a: var(--forest);
   --ink-b: var(--ochre);
   --onb: var(--paper);
 }
+.qf-school-page-wrap {
+  padding-top: 10px;
+  padding-bottom: 48px;
+}
 .school-record .cd-school-header {
-  background: var(--ink-a);
-  color: var(--paper);
-  padding: 26px 28px 28px;
-  margin: 0 0 12px;
+  background: var(--paper-card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--ink-a);
+  border-radius: 0 0 3px 3px;
+  padding: 14px 22px 12px;
+  margin: 0;
 }
 .school-record .cd-school-header a {
-  color: var(--paper);
-  text-decoration-color: color-mix(in srgb, var(--paper) 40%, transparent);
+  color: var(--ink);
+  text-decoration-color: rgba(37, 79, 57, 0.42);
+}
+.school-record .cd-school-header a:hover {
+  color: var(--forest);
+  text-decoration-color: var(--forest);
+}
+.school-record .cd-school-header a.cd-btn {
+  color: var(--paper-card);
+  text-decoration: none;
+}
+.school-record .cd-school-header a.cd-btn:hover {
+  color: var(--paper-card);
+  text-decoration: none;
 }
 .school-record .cd-school-header h1 {
-  color: var(--paper);
+  color: var(--ink);
 }
-.school-record .cd-school-header h1 span {
-  color: inherit;
-}
+.school-record .cd-school-header h1 span,
 .school-record[data-ink-b-on-a="true"] .cd-school-header h1 span {
-  color: var(--ink-b);
+  color: var(--forest);
 }
 .school-record .cd-school-header .meta,
 .school-record .cd-school-header .mono,
 .school-record .cd-school-header__count,
 .school-record .cd-school-header__glyph,
 .school-record .cd-school-header__aside {
-  color: var(--paper);
+  color: var(--ink-3);
 }
-/* The share popover is a light card inside the inked header: put its
-   text back on the house inks. */
 .school-record .cd-school-header .cd-card { color: var(--ink); }
 .school-record .cd-school-header .cd-card .meta { color: var(--ink-3); }
 .school-record .cd-school-header .cd-card .mono { color: var(--ink); }
-.school-record .cd-school-header .cd-card :focus-visible { outline-color: var(--forest); }
 .school-record .cd-school-header__years::before {
-  color: color-mix(in srgb, var(--paper) 55%, var(--ink-a));
+  color: var(--ink-4);
 }
-.school-record .cd-school-header :focus-visible {
-  outline-color: var(--paper);
-  box-shadow: none;
-}
-.school-record .cd-school-header a:hover {
-  color: var(--paper);
-  text-decoration-color: var(--paper);
-}
-/* Ghost buttons (Share) on the inked header: paper text, a border that
-   clears 3:1 on --ink-a, and a paper fill on hover. Explicitly keep
-   background transparent so --paper-card from global ghost button never bleeds in. */
 .school-record .cd-school-header .cd-btn--ghost {
-  background: transparent;
-  color: var(--paper);
-  border-color: color-mix(in srgb, var(--paper) 70%, var(--ink-a));
+  background: var(--paper-card);
+  color: var(--forest);
+  border-color: var(--forest);
 }
 .school-record .cd-school-header .cd-btn--ghost:hover:not(:disabled) {
-  background: var(--paper);
-  color: var(--ink-a);
-  border-color: var(--paper);
+  background: var(--paper-note);
+  color: var(--forest-ink);
+  border-color: var(--forest-ink);
 }
 .school-record .cd-school-header .cd-btn--ghost:disabled {
   background: transparent;
-  color: color-mix(in srgb, var(--paper) 60%, var(--ink-a));
-  border-color: color-mix(in srgb, var(--paper) 35%, var(--ink-a));
+  color: var(--ink-3);
+  border-color: var(--rule-strong);
 }
-/* Shortlisted on the inked header: a paper fill (forest on a forest header
-   would vanish). */
 .school-record .cd-school-header .cd-shortlist-pin__btn[aria-pressed="true"],
 .school-record .cd-school-header .cd-shortlist-pin__btn[aria-pressed="true"]:hover {
-  background: var(--paper);
-  border-color: var(--paper);
-  color: var(--ink-a);
+  background: var(--forest);
+  border-color: var(--forest);
+  color: var(--paper-card);
 }
-/* Unpinned hover: a faint paper wash, clearly not the solid paper of Shortlisted. */
 .school-record .cd-school-header .cd-shortlist-pin__btn.cd-btn--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: color-mix(in srgb, var(--paper) 18%, var(--ink-a));
-  color: var(--paper);
-  border-color: var(--paper);
+  background: var(--paper-note);
+  color: var(--forest-ink);
+  border-color: var(--forest-ink);
 }
 .school-record .cd-school-header .cd-shortlist-pin__btn[aria-disabled="true"],
 .school-record .cd-school-header .cd-shortlist-pin__btn[aria-disabled="true"]:hover {
   background: transparent;
-  color: color-mix(in srgb, var(--paper) 78%, var(--ink-a));
-  border-color: color-mix(in srgb, var(--paper) 35%, var(--ink-a));
+  color: var(--ink-3);
+  border-color: var(--rule-strong);
 }
-.school-record .cd-school-header .cd-shortlist-pin__added { color: var(--paper); }
-/* Campus photo on the inked header: a quiet paper-tint frame and rule, and a
-   credit in the same paper mix as the lead text (house inks fail on --ink-a). */
+.school-record .cd-school-header .cd-shortlist-pin__added {
+  color: var(--forest-ink);
+}
 .school-record .cd-school-header__actions {
-  border-top-color: color-mix(in srgb, var(--paper) 35%, var(--ink-a));
+  border-top-color: var(--rule);
 }
 .school-record .cd-school-quad__frame {
-  border-color: color-mix(in srgb, var(--paper) 35%, var(--ink-a));
-  background: color-mix(in srgb, var(--paper) 12%, var(--ink-a));
+  border-color: var(--line);
+  background: var(--paper-note);
 }
 .school-record .cd-school-quad figcaption,
 .school-record .cd-school-quad__credit a {
-  color: color-mix(in srgb, var(--paper) 88%, var(--ink-a));
+  color: var(--ink-3);
 }
-.school-record .cd-school-quad__place { color: var(--paper); }
+.school-record .cd-school-quad__place {
+  color: var(--ink-2);
+}
 .school-record .cd-school-header .cd-shortlist-pin__year {
-  color: color-mix(in srgb, var(--paper) 80%, var(--ink-a));
+  color: var(--ink-3);
 }
-.school-record .cd-school-header h2,
-.school-record .cd-school-header .cd-archive-lead__heading,
 .school-record .cd-school-header .cd-archive-lead p {
-  color: color-mix(in srgb, var(--paper) 88%, var(--ink-a));
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.school-record .cd-school-header .cd-cautions {
+  background: var(--caution-bg);
+  color: var(--ink);
+}
+.school-record .cd-school-header .cd-cautions h2.cd-archive-lead__heading {
+  color: var(--ochre-ink);
+}
+.school-record .cd-school-header .cd-cautions p {
+  color: var(--ink);
 }
 .school-record .school-documents-ledger__head .meta {
   color: var(--ink-a);
@@ -3936,10 +3972,10 @@ html:not([data-shortlist]) .match-shortlist-link:empty { display: none; }
 
 /* PRD 031 — per-school acceptance-rate page. Ledger table + a
    zero-baseline column chart in one ink colour. */
-.school-record .cd-school-header[data-accent="paper"] h1 span { color: var(--paper); }
+.school-record .cd-school-header[data-accent="paper"] h1 span { color: var(--forest); }
 .acc-title { text-wrap: balance; }
-/* The accent rule colours every span in a plate H1; the name stays paper. */
-.school-record .cd-school-header h1.acc-title span.acc-title__name { color: var(--paper); }
+/* Keep the school name in high-contrast ink on the Paper-First folio; italic suffix takes forest ink. */
+.school-record .cd-school-header h1.acc-title span.acc-title__name { color: var(--ink); }
 /* Keep the school name on one line when the plate is wide enough; the
    italic "acceptance rate" wraps instead. Phones may still break names. */
 @media (min-width: 641px) {
@@ -5219,14 +5255,12 @@ a.cd-ribbon__source:hover {
   text-transform: uppercase;
   color: var(--ink-3);
 }
-/* Every early-round header is inked in the school's brand color (dark by
-   construction), so the stamp and the plan chip take paper like .meta does,
-   whatever data-accent says about the H1's second ink. */
-.school-record .cd-school-header .er-stamp { color: var(--paper); }
+/* Paper-first early-round header tokens (high contrast on --paper-card) */
+.school-record .cd-school-header .er-stamp { color: var(--ink-3); }
 .school-record .cd-school-header .cd-chip--solid {
-  background: transparent;
-  color: var(--paper);
-  border-color: color-mix(in srgb, var(--paper) 70%, var(--ink-a));
+  background: var(--ink-a);
+  color: var(--paper-card);
+  border-color: var(--ink-a);
 }
 .er-holdout {
   margin: 16px 0 0;
@@ -6100,4 +6134,525 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   .ed-gap-note__short { display: inline; }
   .ed-val--desktop:not(.ed-val--mobile):not(.is-active) { display: none; }
   .ed-readout { font-size: 11.5px; }
+}
+
+/* ==========================================================================
+   PRD 051 Phase 3 — Library School Profile Family & Subpages
+   ========================================================================== */
+.qf-folio__kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 5px;
+}
+.qf-folio__sep {
+  color: var(--ink-4);
+}
+.qf-folio__characteristics {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.qf-folio__glance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: var(--paper-note);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.qf-folio__admit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.qf-folio__admit-top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.qf-folio__admit-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--forest-ink);
+}
+.school-record .cd-school-header .qf-folio__admit-source {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+.qf-folio__admit-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.qf-folio__admit-value {
+  font-size: clamp(24px, 3vw, 30px);
+  font-weight: 480;
+  line-height: 1.05;
+  color: var(--ink);
+}
+.qf-folio__admit-caption {
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+.qf-folio-report-btn {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-weight: 500;
+}
+.qf-folio-report-btn__meta {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.school-record .cd-school-header .qf-folio-report-btn .qf-folio-report-btn__meta {
+  color: var(--paper-card);
+}
+.qf-folio__early-nav {
+  font-size: 13px;
+  margin-top: 6px;
+}
+.qf-old-report-note,
+.qf-withheld-banner {
+  margin-top: 12px;
+  padding: 11px 14px;
+  background: var(--caution-bg);
+  border-left: 3px solid var(--ochre);
+  border-radius: 0 3px 3px 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.qf-old-report-note p {
+  margin: 0;
+}
+.qf-researcher-ids {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  background: var(--paper-card);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.qf-researcher-ids__label {
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+/* Two-Tier Library Metric Band + Conditional ED Spotlight */
+.qf-lib-band {
+  margin-top: 20px;
+}
+.qf-lib-band__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid var(--forest);
+}
+.qf-lib-band__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--forest);
+}
+.qf-lib-band__eyebrow::before {
+  content: "";
+  width: 22px;
+  height: 1px;
+  background: currentColor;
+}
+.qf-lib-lead-strip {
+  display: grid;
+  grid-template-columns: repeat(var(--lib-lead-cols, 4), minmax(0, 1fr));
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.qf-lib-stat {
+  padding: 0 18px;
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.qf-lib-stat:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.qf-lib-stat:last-child {
+  padding-right: 0;
+}
+.qf-lib-stat__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+.qf-lib-stat__label {
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--forest);
+  line-height: 1.3;
+}
+.qf-lib-stat__source {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+  text-decoration: none;
+  white-space: nowrap;
+}
+a.qf-lib-stat__source:hover {
+  color: var(--forest-ink);
+  text-decoration: underline;
+}
+.qf-lib-stat__value {
+  font-family: var(--serif);
+  font-weight: 480;
+  font-size: clamp(28px, 3vw, 38px);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.qf-lib-stat__lines {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+}
+.qf-lib-stat__line {
+  display: grid;
+  gap: 1px;
+}
+.qf-lib-stat__line dt {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-3);
+}
+.qf-lib-stat__line dd {
+  margin: 0;
+}
+.qf-lib-stat__line .cd-ribbon__value {
+  font-family: var(--serif);
+  font-size: 23px;
+  font-weight: 480;
+  color: var(--ink);
+}
+.qf-lib-stat__meta {
+  display: grid;
+  gap: 3px;
+  margin-top: auto;
+  padding-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.qf-lib-stat__deeplink {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.qf-lib-ed-spotlight {
+  margin-top: 14px;
+  padding: 16px 20px;
+  background: var(--paper-note);
+  border-left: 3px solid var(--forest);
+  border-radius: 0 3px 3px 0;
+}
+.qf-lib-ed-spotlight__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.qf-lib-ed-spotlight__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--forest-ink);
+}
+.qf-lib-ed-spotlight__kicker {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--forest-ink);
+}
+.qf-lib-ed-spotlight__link {
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+}
+.qf-lib-ed-spotlight__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 22px;
+  margin-top: 12px;
+}
+.qf-lib-ed-spotlight__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.qf-lib-ed-spotlight__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.qf-lib-ed-spotlight__value {
+  font-size: clamp(24px, 2.6vw, 32px);
+  font-weight: 480;
+  line-height: 1.08;
+  color: var(--ink);
+}
+.qf-lib-ed-spotlight__sub {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.qf-lib-ed-spotlight__note {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid rgba(30, 40, 34, 0.14);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.qf-lib-support {
+  margin-top: 14px;
+  background: var(--paper-card);
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.qf-lib-support__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  background: var(--paper-note);
+  border-bottom: 1px solid var(--rule);
+}
+.qf-lib-support__head .meta {
+  color: var(--ink);
+}
+.qf-lib-support__note {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.qf-lib-support__grid {
+  display: grid;
+  grid-template-columns: repeat(var(--lib-support-cols, 4), minmax(0, 1fr));
+}
+.qf-lib-support__cell {
+  padding: 13px 14px;
+  border-right: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.qf-lib-support__cell:last-child {
+  border-right: 0;
+}
+.qf-lib-support__value {
+  font-family: var(--mono);
+  font-size: clamp(18px, 1.8vw, 22px);
+  font-weight: 500;
+  color: var(--ink);
+}
+.qf-lib-band .cd-ribbon__label,
+.qf-lib-band .cd-ribbon__sub-text,
+.qf-lib-band .cd-ribbon__delta,
+.qf-lib-band .cd-band__note {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.qf-lib-support__cell .cd-ribbon__cell-head {
+  align-items: flex-start;
+  gap: 6px;
+}
+.qf-lib-support__cell .cd-ribbon__label {
+  line-height: 1.3;
+}
+.qf-lib-support__cell .cd-ribbon__sub {
+  display: grid;
+  gap: 3px;
+  white-space: normal;
+  line-height: 1.45;
+}
+
+/* Charts, Archive Ledger & Analytical Cards in Library System */
+.school-record .trend-charts__card,
+.school-record .school-documents-ledger,
+.school-record .positioning-card__body,
+.school-record .admission-strategy-card__body,
+.school-record .merit-profile-card__body,
+.school-record .what-changed-card__body,
+.school-record .er-card {
+  background: var(--paper-card);
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+}
+.school-record .school-documents-ledger {
+  padding: 16px 20px;
+}
+.school-record .document-card-row:hover {
+  background: rgba(233, 237, 223, 0.35);
+}
+.school-record .trend-panel__title {
+  font-family: var(--serif);
+  font-size: 20px;
+  letter-spacing: -0.015em;
+  font-weight: 450;
+  text-transform: none;
+  color: var(--ink);
+}
+.school-record .ac-mark--square {
+  background: var(--paper-card);
+}
+.school-record .ac-callout,
+.school-record .ac-end {
+  text-shadow: 0 0 3px var(--paper-card), 0 0 3px var(--paper-card);
+}
+.school-record .trend-admissions-ledger {
+  background: var(--paper-note);
+  padding: 16px 18px;
+  border-radius: 3px;
+  border-top: 0;
+}
+.school-record .ac-pick select,
+.school-record .rt-pick select {
+  background: var(--paper-card);
+  border: 1px solid var(--forest);
+  border-radius: 4px;
+  padding: 7px 10px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.school-record .er-strip {
+  background: var(--paper-note);
+  padding-inline: 16px;
+  border-radius: 3px;
+}
+.school-record .admission-strategy-data__wrap,
+.school-record .acc-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+@media (max-width: 900px) {
+  .qf-lib-lead-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 14px;
+  }
+  .qf-lib-stat {
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+    padding: 12px 0 0;
+  }
+  .qf-lib-stat:nth-child(-n + 2) {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .qf-lib-support__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .qf-lib-support__cell {
+    border-bottom: 1px solid var(--rule);
+  }
+  .qf-lib-support__cell:nth-child(2n) {
+    border-right: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .qf-school-page-wrap {
+    padding-top: 12px;
+    padding-bottom: 36px;
+  }
+  .school-record .cd-school-header {
+    padding: 14px 16px 16px;
+  }
+  .cd-school-header__sparkwrap {
+    display: none;
+  }
+  .cd-school-quad__frame img {
+    aspect-ratio: 16 / 9;
+    max-height: 155px;
+  }
+  .qf-folio__glance {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .qf-folio-report-btn {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .qf-lib-lead-strip {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 14px 0;
+  }
+  .qf-lib-stat:nth-child(2) {
+    border-top: 1px solid var(--rule);
+    padding-top: 12px;
+  }
+  .qf-lib-ed-spotlight {
+    padding: 14px 14px;
+  }
+  .qf-lib-ed-spotlight__grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .qf-lib-support__grid {
+    grid-template-columns: 1fr;
+  }
+  .qf-lib-support__cell {
+    border-right: 0;
+  }
+  .school-record .school-documents-ledger,
+  .school-record .trend-charts__card {
+    padding: 14px;
+  }
 }

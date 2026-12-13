@@ -69,12 +69,30 @@ function Parts({ parts }: { parts: LeadPart[] }) {
   );
 }
 
+/** Reading-glasses signature mark for editorial notes & cautions (option A Library motif). */
+function GlassesMark() {
+  return (
+    <svg
+      className="cd-cautions__glasses"
+      width="32"
+      height="15"
+      viewBox="0 0 46 22"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.7" />
+      <circle cx="34" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M19.5 11.5C21 9.5 25 9.5 26.5 11.5" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M4.5 11L1 5M41.5 11L45 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /**
  * The school header's prose block (#631). An approved summary paragraph and
- * its source line come first; then the archive's own sentences; then every
- * utility link (trend pages, the publisher's page, what a CDS is, file date,
- * RSS) on one compact line, so the documents ledger sits close below.
- * Renders nothing when there is neither a lead nor a paragraph.
+ * its source line come first; then visible archival amber cautions with the
+ * reading-glasses motif; then the archive's own sentences and compact utility
+ * line so key figures stay close on mobile and desktop.
  */
 export function ArchiveLead({
   lead,
@@ -107,7 +125,10 @@ export function ArchiveLead({
       )}
       {cautions.length > 0 && (
         <div className="cd-cautions" data-testid="school-cautions">
-          <h2 className="cd-archive-lead__heading">Keep in mind</h2>
+          <div className="cd-cautions__head">
+            <GlassesMark />
+            <h2 className="cd-archive-lead__heading">Keep in mind</h2>
+          </div>
           <ul>
             {cautions.map((caution) => (
               <li key={caution.id} data-caution={caution.id}>

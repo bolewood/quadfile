@@ -50,7 +50,11 @@ export function Nav() {
   const browseView = useSyncExternalStore(subscribeBrowseView, browseViewSnapshot, browseViewServerSnapshot);
   const onOwnBriefing = pathname === "/browse" && browseView === "shortlist";
   const secondaryLinks = secondaryNavLinks(dataQualityLaunched());
-  const secondaryActive = secondaryLinks.some((l) => isActive(pathname, l.href, l.alsoActiveOn));
+  const primaryActive = PRIMARY_NAV_LINKS.some(
+    (l) => isActive(pathname, l.href, l.alsoActiveOn) && !onOwnBriefing,
+  );
+  const secondaryActive =
+    !primaryActive && secondaryLinks.some((l) => isActive(pathname, l.href, l.alsoActiveOn));
 
   const moreMenuId = useId();
   const moreRef = useRef<HTMLDivElement>(null);
