@@ -21,6 +21,7 @@ MIGRATIONS = [
     "20261204130000_school_insights.sql",
     "20261214130000_selected_extraction_source_match.sql",
     "20261214130100_source_change_clears_derived_data.sql",
+    "20261216000000_source_change_keeps_summaries.sql",
 ]
 
 SCHEMA = """
@@ -163,6 +164,9 @@ select public_visible::text || ' ' || review_status || ' ' || array_to_string(fl
 
 
 KEPT = ["1", "1", "2022-23,2023-24 CDS,2025-26 CDS", "1", "true approved"]
+# A source change (the trigger) clears the document's rows but leaves the paragraph and its fact sheet (#715).
+FLAGGED = ["0", "0", "2022-23,2023-24 CDS", "1", "true approved source_file_changed"]
+# The operator's hold hides the paragraph and drops the fact sheet.
 CLEARED = ["0", "0", "2022-23,2023-24 CDS", "0", "false pending source_file_changed"]
 
 
@@ -179,7 +183,7 @@ def invalidation(db: Db) -> None:
     db.run("alter table school_trend_years alter column gate_reason drop not null;")
     db.run(f"update school_trend_years set gate_reason = null where source_document_id = '{unreasoned}' and year_start = 2025;")
     db.run(f"update cds_documents set source_sha256 = 'b' where id = '{unreasoned}';")
-    check("a trend row with no gate reason is cleared too", derived(db, unreasoned, "no-reason"), CLEARED)
+    check("a trend row with no gate reason is cleared too", derived(db, unreasoned, "no-reason"), FLAGGED)
 
     first = seed_school(db, 10, "first-hash", None)
     db.run(f"update cds_documents set source_sha256 = 'a' where id = '{first}';")
@@ -192,7 +196,13 @@ def invalidation(db: Db) -> None:
     db.run(f"update cds_documents set source_sha256 = 'a', source_url = 'u' where id = '{changed}';")
     check("the same hash again clears nothing", derived(db, changed, "changed"), KEPT)
     db.run(f"update cds_documents set source_sha256 = 'b' where id = '{changed}';")
-    check("A to B clears the derived data and holds the paragraph", derived(db, changed, "changed"), CLEARED)
+    check("A to B clears the derived data and keeps the published paragraph", derived(db, changed, "changed"), FLAGGED)
+    db.run(f"update cds_documents set source_sha256 = 'c' where id = '{changed}';")
+    check("a second change does not repeat the flag", derived(db, changed, "changed"), FLAGGED)
+
+    held = seed_school(db, 14, "held", "a")
+    db.run(f"select public.invalidate_document_derived_data('{held}');")
+    check("the operator's call still holds the paragraph", derived(db, held, "held"), CLEARED)
     check("and the merit view drops it before the cache is refreshed", db.run(merit), "0")
 
     failed = seed_school(db, 13, "failed", "a")
