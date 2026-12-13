@@ -30,12 +30,9 @@ export function hasNetPriceByIncome(scorecard: ScorecardSummary): boolean {
 export function NetPriceByIncome({
   scorecard,
   control,
-  state,
 }: {
   scorecard: ScorecardSummary;
   control: NetPriceControl;
-  /** Two-letter state, named in the public-college note. */
-  state?: string | null;
 }) {
   const mfi = scorecard.median_family_income;
   const rows = BRACKETS.map((b) => ({
@@ -74,7 +71,7 @@ export function NetPriceByIncome({
       </div>
 
       <p style={{ margin: "8px 0 0", fontSize: 13.5, color: "var(--ink-2)", maxWidth: 640, lineHeight: 1.5 }}>
-        {netPriceLong(control, state)}
+        {netPriceLong(control)}
       </p>
 
       <div className="rule-2" style={{ marginTop: 20, paddingTop: 14 }}>

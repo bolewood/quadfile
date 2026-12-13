@@ -1,4 +1,4 @@
-import { netPriceShort, type NetPriceControl, type NetPriceDetail } from "@/lib/net-price-copy";
+import { netPriceShort, type NetPriceControl, type NetPriceDetail, type OutOfStatePrice } from "@/lib/net-price-copy";
 import { NetPriceDetails } from "@/components/NetPriceDetails";
 import type { ScorecardSummary } from "@/lib/types";
 import type { FsaNonpaymentCurrent } from "@/lib/types";
@@ -82,7 +82,7 @@ type OutcomesBandProps = {
   nonpayment?: FsaNonpaymentCurrent | null;
   omitBandKeys?: readonly BandCellKey[];
   control: NetPriceControl;
-  state?: string | null;
+  outOfState?: OutOfStatePrice | null;
 };
 
 type OutcomesBandCard = {
@@ -99,7 +99,7 @@ export function outcomesBandCards({
   nonpayment,
   omitBandKeys,
   control,
-  state,
+  outOfState,
 }: OutcomesBandProps): OutcomesBandCard[] {
   const inBand = (key: BandCellKey) => omitBandKeys?.includes(key) ?? false;
   const cards: OutcomesBandCard[] = [];
@@ -127,7 +127,7 @@ export function outcomesBandCards({
       label: "Average net price",
       value: formatCurrency(scorecard.avg_net_price),
       hint: netPriceShort(control),
-      detail: { control, state },
+      detail: { control, outOfState },
       sourceTag: scorecardTag,
     });
   }

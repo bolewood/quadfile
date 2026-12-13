@@ -160,7 +160,16 @@ export const TRENDS_NOTE =
  * trendSeries(). Passing rows only; null when there is nothing to show.
  */
 export function publicTrendsBlock(rows: readonly SchoolTrendYearRow[]): PublicTrendsBlock | null {
-  const passed = rows.filter((r) => r.gate_status === "passed" && r.value_numeric != null);
+  const gated = rows.filter((r) => r.gate_status === "passed" && r.value_numeric != null);
+  // No score in a year and source whose share for that test is 0.
+  const zero = new Set(
+    gated
+      .filter((r) => r.metric_key.endsWith("_submit_rate") && Number(r.value_numeric) === 0)
+      .map((r) => `${r.metric_key.slice(0, 3)}|${r.year_start}|${r.source}`),
+  );
+  const passed = gated.filter(
+    (r) => r.metric_key.endsWith("_submit_rate") || !zero.has(`${r.metric_key.slice(0, 3)}|${r.year_start}|${r.source}`),
+  );
   const metrics: PublicTrendsBlock["metrics"] = [];
   for (const metric of TREND_METRIC_KEYS) {
     if (!passed.some((r) => r.metric_key === metric)) continue;

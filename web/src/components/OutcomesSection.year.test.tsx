@@ -8,7 +8,7 @@ import type { ScorecardSummary } from "@/lib/types";
 describe("no stored Scorecard year above net price", () => {
   it("prints none anywhere in a net-price-only outcomes section", () => {
     const scorecard = { scorecard_data_year: "1999-00", avg_net_price: 21_500 } as unknown as ScorecardSummary;
-    const html = renderToStaticMarkup(<OutcomesSection scorecard={scorecard} control="public" state="OH" />);
+    const html = renderToStaticMarkup(<OutcomesSection scorecard={scorecard} control="public" />);
     expect(html).toContain("$21,500");
     expect(html).toContain("COLLEGE SCORECARD.");
     expect(html).not.toContain("1999");

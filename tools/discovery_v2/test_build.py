@@ -1,6 +1,8 @@
 """Record-building rules in build_discovery_dataset.py, on synthetic rows."""
 
 import json
+import re
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -194,3 +196,39 @@ def test_cds_campus_percents_are_bounded_and_rounded(raw, expected):
 def test_top_level_inputs_name_their_release():
     assert set(b.TOP_LEVEL_RELEASES) == {"C2024_A", "scorecard-institution"}
     assert all("top-level" not in v for v in b.TOP_LEVEL_RELEASES.values())
+
+
+def test_no_sat_range_when_the_filing_reports_a_zero_share():
+    row = {"canonical_year": "2025-26", "sat_composite_p25": 1050, "sat_composite_p75": 1280}
+
+    def sat(share):
+        out = b.cds_blocks(1, cache(browser={**row, "sat_submit_rate": share}))["admissions"]
+        return out["sat25"], out["sat75"]
+
+    assert sat("0.0000") == (None, None)
+    assert sat(0) == (None, None)
+    assert sat(0.004) == (1050, 1280)
+    assert sat(None) == (1050, 1280)
+
+
+def test_a_cache_without_submit_shares_stops_the_build():
+    b.require_submit_rates({"browser": {"1": {"sat_submit_rate": None}}})
+    with pytest.raises(b.st.BuildGuardError):
+        b.require_submit_rates({"browser": {"1": {"acceptance_rate": 0.5}}})
+
+
+def test_export_class_size_share_is_unknown_when_either_band_is_missing():
+    """Runs the export's own CASE expression, so an edit to it is what gets tested."""
+    sql = (Path(b.__file__).parent / "export_cds_cache.sql").read_text()
+    case = re.search(r"'small_class_lt20_pct', (case .*? end)\)\)", sql, re.S).group(1)
+
+    def share(size_2_9, size_10_19):
+        return sqlite3.connect(":memory:").execute(
+            f"select {case} from (select ? as size_2_9, ? as size_10_19, 200 as sections)", (size_2_9, size_10_19)
+        ).fetchone()[0]
+
+    assert share(30, 70) == 50.0
+    assert share(0, 70) == 35.0
+    assert share(None, 70) is None
+    assert share(30, None) is None
+    assert share(None, None) is None

@@ -714,3 +714,64 @@ describe("MCP and HTTP surfaces", () => {
     }
   });
 });
+
+describe("a 0% submit share gives no score (PRD 041 Amendment A)", () => {
+  const withShares = (sat: number, act: number) => {
+    db.rows = {
+      ...db.rows,
+      school_browser_rows: (fixture.browser_rows as Row[]).map((row) =>
+        row.school_id === "mit"
+          ? {
+              ...row,
+              sat_submit_rate: sat,
+              act_submit_rate: act,
+              sat_composite_p25: 1500,
+              sat_composite_p50: 1540,
+              sat_composite_p75: 1580,
+              act_composite_p25: 34,
+              act_composite_p50: 35,
+              act_composite_p75: 36,
+            }
+          : row,
+      ),
+    };
+  };
+  const SAT = ["sat_composite_p25", "sat_composite_p50", "sat_composite_p75"];
+  const ACT = ["act_composite_p25", "act_composite_p50", "act_composite_p75"];
+  const values = async (sat: number, act: number) => {
+    withShares(sat, act);
+    const compared = await compareSchools(["mit"], { fields: [...SAT, ...ACT, "sat_submit_rate", "act_submit_rate"] });
+    const facts = (await getSchoolFacts("mit", { categories: ["admissions"] }))!;
+    return [...SAT, ...ACT].map((key) => {
+      const cell = compared.rows[0].values[key];
+      const fact = facts.facts.find((f) => f.key === key)!;
+      expect([key, fact.value]).toEqual([key, cell.value]);
+      return cell.value;
+    });
+  };
+
+  it.each([
+    [0, 0.4, [null, null, null, 34, 35, 36]],
+    [0.4, 0, [1500, 1540, 1580, null, null, null]],
+    [0.004, 0.004, [1500, 1540, 1580, 34, 35, 36]],
+  ])("SAT share %s, ACT share %s", async (sat, act, expected) => {
+    expect(await values(sat, act)).toEqual(expected);
+  });
+
+  it("marks the withheld score as suppressed, not missing", async () => {
+    withShares(0, 0.4);
+    const facts = (await getSchoolFacts("mit", { categories: ["admissions"] }))!;
+    expect(facts.facts.find((f) => f.key === "sat_composite_p25")!.quality.flag).toBe("suppressed");
+  });
+
+  it("publishes no positioning band through MCP, and says why", async () => {
+    withShares(0, 0.4);
+    const result = (await callMcpTool("get_positioning_bands", { school_ids: ["mit"] })) as {
+      schools: Array<{ sat: unknown; caveats: string[]; flags: Record<string, string> }>;
+    };
+    const [school] = result.schools;
+    expect(school.sat).toEqual({ p25: null, p50: null, p75: null, submit_rate: 0 });
+    expect(school.caveats).toContain("no_sat_data");
+    expect(school.flags.sat).toBe("suppressed");
+  });
+});

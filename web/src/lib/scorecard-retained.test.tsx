@@ -294,7 +294,7 @@ describe("school page parts", () => {
   });
 
   it("label every Scorecard band cell with its release", () => {
-    const cells = buildFallbackBandCells({ schoolId: "s", latestFacts: null, positioningSchool: null, scorecard: retained, federalFacts: [], control: "unknown" });
+    const cells = buildFallbackBandCells({ schoolId: "s", schoolName: "S", latestFacts: null, positioningSchool: null, scorecard: retained, federalFacts: [], control: "unknown" });
     const scorecardCells = cells.filter((c) => c.sourceHref === "#outcomes");
     expect(scorecardCells.map((c) => c.key).sort()).toEqual(["earnings", "enrollment", "grad_rate_6yr", "net_price", "retention"]);
     for (const cell of scorecardCells) expect(cell.sourceLabel).toBe("Scorecard, March 2026 release");
@@ -315,7 +315,7 @@ describe("school page parts", () => {
     const rows = [stored("avg_net_price", 21_500), stored("earnings_10yr_median", 81_000)];
     const labels = (scorecard: ScorecardSummary) =>
       Object.fromEntries(
-        buildTrendBandCells({ schoolId: "s", rows, control: "unknown", federalFacts: [], scorecard }).map((c) => [c.key, c.sourceLabel]),
+        buildTrendBandCells({ schoolId: "s", schoolName: "S", rows, control: "unknown", federalFacts: [], scorecard }).map((c) => [c.key, c.sourceLabel]),
       );
     const marked = "Scorecard, March 2026 release";
     expect(labels(retained)).toMatchObject({ net_price: marked, earnings: marked, enrollment: marked, grad_rate_6yr: marked });

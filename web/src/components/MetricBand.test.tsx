@@ -28,7 +28,7 @@ function keys(cells: MetricBandCell[]): BandCellKey[] {
 }
 
 function band(rows: SchoolTrendYearRow[], control: SchoolControl = "private", administrativeUnit = false) {
-  return buildTrendBandCells({ schoolId: "example", rows, control, administrativeUnit });
+  return buildTrendBandCells({ schoolName: "Example College", schoolId: "example", rows, control, administrativeUnit });
 }
 
 function render(cells: MetricBandCell[]): string {
@@ -87,8 +87,12 @@ describe("MetricBand cap and tie-breaker", () => {
 
   it("captions each test with its own submit share and never sums SAT and ACT", () => {
     const cells = band(fullSchool());
-    expect(cellByKey(cells, "sat").caption).toMatch(/^34% .*SAT/);
-    expect(cellByKey(cells, "act").caption).toMatch(/^40% .*ACT/);
+    expect(cellByKey(cells, "sat").caption).toBe(
+      "Only 34% of Example College's incoming students submitted SAT scores in fall 2025. The published range describes those students.",
+    );
+    expect(cellByKey(cells, "act").caption).toBe(
+      "Only 40% of Example College's incoming students submitted ACT scores in fall 2025. The published range describes those students.",
+    );
     const html = render(cells);
     expect(html).not.toContain("74%");
     // The sparkline under a test range is the submit share, in points.
@@ -392,15 +396,6 @@ describe("values, changes and sparklines", () => {
     expect(cellByKey(cells, "net_price").sourceLabel).toBe("Scorecard");
   });
 
-  it("writes the submit-share year with an en dash when it differs from the score year", () => {
-    const rows = [
-      ...series("sat_25", { 2025: 1350 }),
-      ...series("sat_75", { 2025: 1520 }),
-      ...series("sat_submit_rate", { 2024: 0.35 }),
-    ];
-    expect(cellByKey(band(rows), "sat").caption).toBe("35% of enrolled first-years sent the SAT (2024\u201325)");
-  });
-
   it("drops CDS cells for an administrative unit", () => {
     const cells = band(fullSchool(), "private", true);
     expect(keys(cells).sort()).toEqual(["earnings", "net_price", "sticker"].sort());
@@ -426,6 +421,8 @@ describe("fallback band", () => {
     satCompositeP75: 1520,
     actCompositeP25: 31,
     actCompositeP75: 34,
+    satSubmitRate: null,
+    actSubmitRate: null,
     edApplicants: null,
     edAdmitted: null,
     waitListOffered: null,
@@ -445,6 +442,7 @@ describe("fallback band", () => {
 
   it("shows the hub's existing gated latest values with no line or change", () => {
     const cells = buildFallbackBandCells({
+      schoolName: "Example College",
       schoolId: "example",
       latestFacts,
       scorecard,
@@ -470,7 +468,7 @@ describe("fallback band", () => {
 
   it("shows the same values as the old hub ribbon for the metrics both show", () => {
     const inputs = { schoolId: "example", latestFacts, scorecard, federalFacts };
-    const band = buildFallbackBandCells({ ...inputs, control: schoolControl(federalFacts) });
+    const band = buildFallbackBandCells({ schoolName: "Example College", ...inputs, control: schoolControl(federalFacts) });
     const ribbon = buildHubRibbonCells({ ...inputs, shownFacts: [latestFacts] });
     const old = (key: string) => ribbon.find((cell) => cell.key === key)?.value;
     expect(cellByKey(band, "admit_rate").value).toBe(old("hub-acceptance"));
@@ -488,6 +486,7 @@ describe("fallback band", () => {
       { field_key: "total_price_out_of_state_on_campus", value_label: null, value_numeric: 60_505, data_year: 2024, collection_year: "2024-25" },
     ] as SchoolFactUnifiedRow[];
     const cells = buildFallbackBandCells({
+      schoolName: "Example College",
       schoolId: "example",
       latestFacts,
       scorecard,
@@ -503,12 +502,12 @@ describe("fallback band", () => {
     ]);
     expect(cells.length).toBeLessThanOrEqual(MAX_BAND_CELLS);
     // The private fallback above still shows one published price.
-    const privateCells = buildFallbackBandCells({ schoolId: "example", latestFacts, scorecard, federalFacts, control: "private" });
+    const privateCells = buildFallbackBandCells({ schoolName: "Example College", schoolId: "example", latestFacts, scorecard, federalFacts, control: "private" });
     expect(cellByKey(privateCells, "sticker").lines).toBeNull();
   });
 
   it("renders nothing when there is nothing to show", () => {
-    const cells = buildFallbackBandCells({ schoolId: "example", latestFacts: null, control: "unknown" });
+    const cells = buildFallbackBandCells({ schoolName: "Example College", schoolId: "example", latestFacts: null, control: "unknown" });
     expect(cells).toEqual([]);
     expect(render(cells)).toBe("");
   });
@@ -516,6 +515,7 @@ describe("fallback band", () => {
 
 describe("admit-rate deep link (#622)", () => {
   const cells = buildFallbackBandCells({
+    schoolName: "Example College",
     schoolId: "example",
     latestFacts: { canonical_year: "2025-26", applied: 1000, admitted: 240, enrolledFirstYear: 60 } as SchoolYearFacts,
     control: "private",

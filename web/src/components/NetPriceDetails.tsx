@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import {
   NET_PRICE_ABOUT,
   NET_PRICE_SOURCE,
+  NET_PRICE_SOURCE_WITH_PRICES,
   netPriceLong,
+  netPriceOutOfStateParts,
   type NetPriceDetail,
 } from "@/lib/net-price-copy";
 
@@ -11,9 +13,12 @@ import {
 // surface's own label; the panel opens below it, inside the same cell.
 export function NetPriceDetails({
   control,
-  state,
+  outOfState,
   children,
 }: NetPriceDetail & { children: ReactNode }) {
+  const gap = control === "public" ? outOfState : null;
+  // The gap is a figure, so it is set in mono like every other number.
+  const [before, amount, after] = gap ? netPriceOutOfStateParts(gap) : [];
   return (
     <details className="cd-npd">
       <summary className="cd-npd__summary">
@@ -24,8 +29,13 @@ export function NetPriceDetails({
         <span className="sr-only">{NET_PRICE_ABOUT}</span>
       </summary>
       <div className="cd-npd__panel">
-        <p>{netPriceLong(control, state)}</p>
-        <p>{NET_PRICE_SOURCE}</p>
+        <p>{netPriceLong(control)}</p>
+        {gap ? (
+          <p>
+            {before}<span className="mono nums">{amount}</span>{after}
+          </p>
+        ) : null}
+        <p>{gap ? NET_PRICE_SOURCE_WITH_PRICES : NET_PRICE_SOURCE}</p>
       </div>
     </details>
   );

@@ -1,4 +1,5 @@
 import { netPriceShort } from "@/lib/net-price-copy";
+import { pickTestRange } from "@/lib/metric-band";
 import { schoolControl } from "@/lib/metric-band";
 import Link from "next/link";
 import type { FieldValue, ScorecardSummary, SchoolFactUnifiedRow } from "@/lib/types";
@@ -8,6 +9,7 @@ import {
   usableFacts,
   type SchoolYearFacts,
 } from "@/lib/school-summary";
+import { formatSubmitShare } from "@/lib/submit-share";
 import type { SchoolAcademicProfile } from "@/lib/positioning";
 import { formatCurrency } from "@/lib/format";
 import { Sparkline } from "./Sparkline";
@@ -93,7 +95,7 @@ function formatSubmitSubCaption(
   median: number | null,
 ): string {
   const subPart =
-    submitPct != null ? `${Math.round(submitPct)}% SUB` : "SUB % N/A";
+    submitPct != null ? `${formatSubmitShare(submitPct / 100).toUpperCase()} SUB` : "SUB % N/A";
   const medPart = median != null ? `MED ${Math.round(median)}` : null;
   return [subPart, medPart].filter(Boolean).join(" · ");
 }
@@ -244,9 +246,13 @@ export function buildYearPageRibbonBands({
   const satSubPct = parsePercentField(values, "C.901");
   const actSubPct = parsePercentField(values, "C.902");
 
-  const sat25 = validScore(getRawNum(values, "C.905"), 400, 1600);
-  const sat50 = validScore(getRawNum(values, "C.906"), 400, 1600);
-  const sat75 = validScore(getRawNum(values, "C.907"), 400, 1600);
+  // A share of 0 means no range for that test, section scores included.
+  const satScore = (id: string, min: number, max: number) =>
+    satSubPct === 0 ? null : validScore(getRawNum(values, id), min, max);
+  const actScore = (id: string) => (actSubPct === 0 ? null : validScore(getRawNum(values, id), 1, 36));
+  const sat25 = satScore("C.905", 400, 1600);
+  const sat50 = satScore("C.906", 400, 1600);
+  const sat75 = satScore("C.907", 400, 1600);
   if (sat25 != null && sat75 != null && sat25 <= sat75) {
     testingCells.push({
       key: "sat-composite",
@@ -274,9 +280,9 @@ export function buildYearPageRibbonBands({
     });
   }
 
-  const satRead25 = validScore(getRawNum(values, "C.908"), 200, 800);
-  const satRead50 = validScore(getRawNum(values, "C.909"), 200, 800);
-  const satRead75 = validScore(getRawNum(values, "C.910"), 200, 800);
+  const satRead25 = satScore("C.908", 200, 800);
+  const satRead50 = satScore("C.909", 200, 800);
+  const satRead75 = satScore("C.910", 200, 800);
   if (satRead25 != null && satRead75 != null && satRead25 <= satRead75) {
     testingCells.push({
       key: "sat-ebrw",
@@ -298,9 +304,9 @@ export function buildYearPageRibbonBands({
     });
   }
 
-  const satMath25 = validScore(getRawNum(values, "C.911"), 200, 800);
-  const satMath50 = validScore(getRawNum(values, "C.912"), 200, 800);
-  const satMath75 = validScore(getRawNum(values, "C.913"), 200, 800);
+  const satMath25 = satScore("C.911", 200, 800);
+  const satMath50 = satScore("C.912", 200, 800);
+  const satMath75 = satScore("C.913", 200, 800);
   if (satMath25 != null && satMath75 != null && satMath25 <= satMath75) {
     testingCells.push({
       key: "sat-math",
@@ -322,9 +328,9 @@ export function buildYearPageRibbonBands({
     });
   }
 
-  const act25 = validScore(getRawNum(values, "C.914"), 1, 36);
-  const act50 = validScore(getRawNum(values, "C.915"), 1, 36);
-  const act75 = validScore(getRawNum(values, "C.916"), 1, 36);
+  const act25 = actScore("C.914");
+  const act50 = actScore("C.915");
+  const act75 = actScore("C.916");
   if (act25 != null && act75 != null && act25 <= act75) {
     testingCells.push({
       key: "act-composite",
@@ -462,63 +468,19 @@ export function buildHubRibbonCells({
     });
   }
 
-  // 3. SAT 25th-75th
-  const sat25 =
-    validScore(latestFacts?.satCompositeP25 ?? null, 400, 1600) ??
-    validScore(positioningSchool?.satCompositeP25 ?? null, 400, 1600);
-  const sat75 =
-    validScore(latestFacts?.satCompositeP75 ?? null, 400, 1600) ??
-    validScore(positioningSchool?.satCompositeP75 ?? null, 400, 1600);
-  const sat50 = validScore(positioningSchool?.satCompositeP50 ?? null, 400, 1600);
-  const satSubRate = positioningSchool?.satSubmitRate ?? null;
-  if (sat25 != null && sat75 != null && sat25 <= sat75) {
+  // 3 and 4. SAT and ACT 25th-75th, each from one filing with that filing's share.
+  for (const [test, name] of [["sat", "SAT"], ["act", "ACT"]] as const) {
+    const range = pickTestRange(test, latestFacts, positioningSchool);
+    if (!range || range.share === 0) continue;
+    const { low, high, median, share, year } = range;
     cells.push({
-      key: "hub-sat",
-      label: "SAT 25–75",
-      value: `${sat25}–${sat75}`,
+      key: `hub-${test}`,
+      label: `${name} 25–75`,
+      value: `${low}–${high}`,
       sourceLabel: "§C9",
-      sourceHref: yearBaseHref ? `${yearBaseHref}#testing` : null,
-      subCaption: formatSubmitSubCaption(
-        satSubRate != null ? satSubRate * 100 : null,
-        sat50,
-      ),
-      rangeBar: {
-        low: sat25,
-        high: sat75,
-        min: 400,
-        max: 1600,
-        median: sat50 && sat50 >= sat25 && sat50 <= sat75 ? sat50 : null,
-      },
-    });
-  }
-
-  // 4. ACT 25th-75th
-  const act25 =
-    validScore(latestFacts?.actCompositeP25 ?? null, 1, 36) ??
-    validScore(positioningSchool?.actCompositeP25 ?? null, 1, 36);
-  const act75 =
-    validScore(latestFacts?.actCompositeP75 ?? null, 1, 36) ??
-    validScore(positioningSchool?.actCompositeP75 ?? null, 1, 36);
-  const act50 = validScore(positioningSchool?.actCompositeP50 ?? null, 1, 36);
-  const actSubRate = positioningSchool?.actSubmitRate ?? null;
-  if (act25 != null && act75 != null && act25 <= act75) {
-    cells.push({
-      key: "hub-act",
-      label: "ACT 25–75",
-      value: `${act25}–${act75}`,
-      sourceLabel: "§C9",
-      sourceHref: yearBaseHref ? `${yearBaseHref}#testing` : null,
-      subCaption: formatSubmitSubCaption(
-        actSubRate != null ? actSubRate * 100 : null,
-        act50,
-      ),
-      rangeBar: {
-        low: act25,
-        high: act75,
-        min: 1,
-        max: 36,
-        median: act50 && act50 >= act25 && act50 <= act75 ? act50 : null,
-      },
+      sourceHref: `/schools/${schoolId}/${year}#testing`,
+      subCaption: formatSubmitSubCaption(share != null ? share * 100 : null, median),
+      rangeBar: { low, high, ...(test === "sat" ? { min: 400, max: 1600 } : { min: 1, max: 36 }), median },
     });
   }
 

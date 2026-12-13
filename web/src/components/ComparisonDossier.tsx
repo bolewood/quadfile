@@ -14,6 +14,7 @@ import { externalLinkRel } from "@/lib/client-info";
 import { formatBadgeLabel, isCanonicalCdsYear } from "@/lib/format";
 import { ListLink } from "./ListLink";
 import { NetPriceDetails } from "./NetPriceDetails";
+import { formatSubmitShare } from "@/lib/submit-share";
 import { SchoolGlyph } from "./SchoolGlyph";
 
 function barFillForSchool(
@@ -712,12 +713,14 @@ export function ComparisonDossier({
                                     : "var(--ink-3)",
                                 }}
                               >
-                                {`${Math.round(item.submitRate * 100)}% sub`}
+                                {`${formatSubmitShare(item.submitRate)} sub`}
                               </span>
                             )}
                           </>
                         ) : isTestBlind ? (
                           "Not used in admissions"
+                        ) : item.submitRate === 0 ? (
+                          "-"
                         ) : (
                           "Not reported"
                         )}

@@ -343,6 +343,18 @@ export function sanitizeBrowserRowC1(row: BrowserRow): BrowserRow {
   };
 }
 
+/**
+ * No SAT or ACT score from a filing whose share for that test is 0: none to
+ * filter, sort or return (PRD 041 Amendment A).
+ */
+export function withoutZeroShareScores(row: BrowserRow): BrowserRow {
+  const zero = Object.entries(ACADEMIC_PROFILE_COMPANIONS).filter(([, share]) => {
+    const value = row[share as keyof BrowserRow];
+    return value !== null && value !== "" && Number(value) === 0;
+  });
+  return zero.length === 0 ? row : { ...row, ...Object.fromEntries(zero.map(([score]) => [score, null])) };
+}
+
 export function searchBrowserRows(rows: BrowserRow[], input: BrowserSearchRequest): BrowserSearchResponse {
   const request = normalizeRequest(input);
   const filters = request.filters ?? [];
@@ -353,7 +365,8 @@ export function searchBrowserRows(rows: BrowserRow[], input: BrowserSearchReques
       if (request.variant_scope === "primary_only" && row.sub_institutional !== null) return false;
       return true;
     })
-    .map(sanitizeBrowserRowC1);
+    .map(sanitizeBrowserRowC1)
+    .map(withoutZeroShareScores);
 
   const evaluated = request.mode === "latest_per_school"
     ? pickLatestRows(candidates, required, request.variant_scope!)

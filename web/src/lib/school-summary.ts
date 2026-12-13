@@ -18,6 +18,9 @@ export type SchoolYearFacts = {
   satCompositeP75: number | null;
   actCompositeP25: number | null;
   actCompositeP75: number | null;
+  /** C9 shares for this same filing, on [0, 1]. A share of 0 means no range. */
+  satSubmitRate: number | null;
+  actSubmitRate: number | null;
   edApplicants: number | null;
   edAdmitted: number | null;
   waitListOffered: number | null;
@@ -74,11 +77,11 @@ export function acceptanceRateOf(row: SchoolYearFacts): number | null {
 }
 
 export function satRangeOf(row: SchoolYearFacts): string | null {
-  return range(row.satCompositeP25, row.satCompositeP75, 400, 1600);
+  return row.satSubmitRate === 0 ? null : range(row.satCompositeP25, row.satCompositeP75, 400, 1600);
 }
 
 export function actRangeOf(row: SchoolYearFacts): string | null {
-  return range(row.actCompositeP25, row.actCompositeP75, 1, 36);
+  return row.actSubmitRate === 0 ? null : range(row.actCompositeP25, row.actCompositeP75, 1, 36);
 }
 
 export function edRateOf(row: SchoolYearFacts): number | null {

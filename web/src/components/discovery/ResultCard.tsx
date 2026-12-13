@@ -118,7 +118,7 @@ export function ResultCard({
               <div key={r.key} className="dsc-why__row">
                 <dt>
                   {r.key.startsWith("net_price_") ? (
-                    <NetPriceDetails control={netPriceControlFromIpeds(s.control)} state={s.state}>
+                    <NetPriceDetails control={netPriceControlFromIpeds(s.control)}>
                       {r.label}
                     </NetPriceDetails>
                   ) : (

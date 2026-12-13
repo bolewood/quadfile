@@ -1,3 +1,4 @@
+import { withoutZeroSubmitScores } from "./submit-share";
 import { clientInfoHeaders } from "./client-info";
 
 export type BrowserMode = "latest_per_school" | "all_school_years";
@@ -294,8 +295,9 @@ export function sanitizeBrowserRow(row: BrowserRow): BrowserRow {
     (adm == null || adm > 0) &&
     (enr == null || enr > 0);
 
+  // Every Browse row passes here before it is filtered, sorted, shown or exported.
   return {
-    ...row,
+    ...withoutZeroSubmitScores(row),
     applied: app != null && app <= 0 ? null : app,
     admitted: adm != null && adm <= 0 ? null : adm,
     enrolled_first_year: enr != null && enr <= 0 ? null : enr,

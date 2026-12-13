@@ -16,8 +16,34 @@ scratch/ipeds/
   2024-25-datacenter/      EF2024D.zip
   C2024_A.zip              completions (first + second majors)
   scorecard-institution.zip
-scratch/discovery_v2/cds-cache.json   CDS admissions / merit / campus fields
+scratch/discovery_v2/cds-cache.json   CDS admissions (incl. sat_submit_rate) / merit / campus fields
 ```
+
+## Export the CDS cache
+
+`export_cds_cache.sql` writes `cds-cache.json` from production with one
+read-only query. It needs the database password, so run it from a machine that
+has `~/Projects/quadfile/.env`. The direct database host is IPv6 only; use the
+session pooler, and pass the password in the environment, not in a URL.
+
+```
+cd <repo root>
+mkdir -p scratch/discovery_v2
+(set -a; . ~/Projects/quadfile/.env; set +a
+ PGPASSWORD="$SUPABASE_DB_PASSWORD" PGHOST=aws-1-us-west-2.pooler.supabase.com \
+ PGPORT=5432 PGDATABASE=postgres PGUSER="postgres.$SUPABASE_PROJECT_REF" \
+ /opt/homebrew/opt/libpq/bin/psql -X -q -At -v ON_ERROR_STOP=1 \
+   -f tools/discovery_v2/export_cds_cache.sql -o scratch/discovery_v2/cds-cache.json)
+```
+
+Every key is always present, and an unreported `sat_submit_rate` is `null`.
+The build stops if a `browser` row lacks that key. Do not add it by hand: a
+made-up `null` publishes SAT ranges for filings that report a 0% share.
+
+The script that made the 2026-12-10 snapshot was not committed, so this query
+was rebuilt from the builder and checked against the shipped bundle on
+2026-12-12. Some merit and class-size values differ from that snapshot: read
+the audit report and the bundle diff before committing a rebuild.
 
 ## Run
 

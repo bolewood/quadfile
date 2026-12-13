@@ -40,6 +40,7 @@ const CONTROLS = [
 describe.each(CONTROLS)("net price on a %s school page", (control, label) => {
   it("captions the live hub band from the fallback builder", () => {
     const cell = buildFallbackBandCells({
+      schoolName: "Example College",
       schoolId: "x",
       latestFacts: null,
       scorecard: SCORECARD,
@@ -51,7 +52,7 @@ describe.each(CONTROLS)("net price on a %s school page", (control, label) => {
 
   it("captions the live hub band from the trend builder", () => {
     const rows = [trendRow("avg_net_price", 2022, 21_500, "scorecard", { source_year_label: `Scorecard ${YEAR}` })];
-    const cell = buildTrendBandCells({ schoolId: "x", rows, control }).find((c) => c.key === "net_price")!;
+    const cell = buildTrendBandCells({ schoolName: "Example College", schoolId: "x", rows, control }).find((c) => c.key === "net_price")!;
     expect(cell.caption).toBe(netPriceShort(control));
     expect(JSON.stringify(cell)).not.toContain(YEAR);
   });
@@ -69,15 +70,15 @@ describe.each(CONTROLS)("net price on a %s school page", (control, label) => {
   });
 
   it("explains the income brackets", () => {
-    const html = renderToStaticMarkup(<NetPriceByIncome scorecard={SCORECARD} control={control} state="OH" />);
-    expect(html).toContain(escaped(netPriceLong(control, "OH")));
+    const html = renderToStaticMarkup(<NetPriceByIncome scorecard={SCORECARD} control={control} />);
+    expect(html).toContain(escaped(netPriceLong(control)));
     expect(html).not.toContain(YEAR);
   });
 
-  it("threads control and state through the federal outcomes section", () => {
-    const html = renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} control={control} state="OH" />);
+  it("threads control through the federal outcomes section", () => {
+    const html = renderToStaticMarkup(<OutcomesSection scorecard={SCORECARD} control={control} />);
     expect(html).toContain(escaped(netPriceShort(control)));
-    expect(html).toContain(escaped(netPriceLong(control, "OH")));
+    expect(html).toContain(escaped(netPriceLong(control)));
   });
 
   it("captions the merit profile card", () => {

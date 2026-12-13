@@ -15,23 +15,16 @@ describe("net price copy", () => {
     expect(netPriceShort("unknown")).toBe("Students with federal aid, after grants (in-state only at public colleges)");
   });
 
-  it("pins the long public wording with the state known", () => {
-    expect(netPriceLong("public", "OH")).toBe(
-      `Average for first-time, full-time Ohio residents who received federal aid, after grants and scholarships. ${TAIL}`,
+  it("pins the long public wording: Scorecard's in-state tuition definition, no state name", () => {
+    expect(netPriceLong("public")).toBe(
+      `Average for first-time, full-time students paying in-state tuition who received federal aid, after grants and scholarships. ${TAIL}`,
     );
-    expect(netPriceLong("public", "dc")).toContain("District of Columbia residents");
+    expect(netPriceLong("public")).not.toContain("residents");
   });
 
-  it("falls back to in-state students when the state is unknown", () => {
-    const expected = `Average for first-time, full-time in-state students who received federal aid, after grants and scholarships. ${TAIL}`;
-    expect(netPriceLong("public")).toBe(expected);
-    expect(netPriceLong("public", null)).toBe(expected);
-    expect(netPriceLong("public", "ZZ")).toBe(expected);
-  });
-
-  it("pins the long private and unknown wording, ignoring any state", () => {
-    expect(netPriceLong("private", "OH")).toBe(PRIVATE_LONG);
-    expect(netPriceLong("unknown", "OH")).toBe(`${PRIVATE_LONG} At public colleges this covers in-state students only.`);
+  it("pins the long private and unknown wording", () => {
+    expect(netPriceLong("private")).toBe(PRIVATE_LONG);
+    expect(netPriceLong("unknown")).toBe(`${PRIVATE_LONG} At public colleges this covers in-state students only.`);
   });
 
   it("pins the noun phrases", () => {
@@ -95,9 +88,13 @@ describe("school pages pass the college's control to the net price surfaces", ()
 
   it("hub, directory-only hub and merit card", () => {
     const hub = page("page.tsx");
-    expect(hub).toMatch(/control=\{control\}\s+state=\{coverage\?\.state\}/);
-    expect(hub).toMatch(/control=\{schoolControl\(federalFacts\)\}\s+state=\{coverage\.state\}/);
+    expect(hub).toMatch(/control=\{control\}\s+outOfState=\{outOfState\}/);
+    expect(hub).toMatch(/control=\{schoolControl\(federalFacts\)\}\s+outOfState=\{outOfStateGap\(/);
     expect(hub).toMatch(/<MeritProfileCard[^>]*control=\{control\}/);
+  });
+
+  it("year page passes the out-of-state gap", () => {
+    expect(page("[year]/page.tsx")).toMatch(/outOfState=\{outOfStateGap\(/);
   });
 
   it("year page", () => {

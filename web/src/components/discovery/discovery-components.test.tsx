@@ -589,10 +589,10 @@ describe("result card net price disclosure", () => {
     return m![0];
   };
 
-  it("opens the full definition beside the net price reason, naming the state at a public college", () => {
+  it("opens the full definition beside the net price reason, with the in-state tuition definition at a public college", () => {
     const p = panel(render(1));
     expect(p).toContain("Average net price");
-    expect(p).toContain("Indiana residents");
+    expect(p).toContain("paying in-state tuition");
     expect(p).not.toMatch(/20\d\d/);
   });
 

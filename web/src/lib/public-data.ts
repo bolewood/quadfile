@@ -994,6 +994,16 @@ function sourceForDefinition(
 const MERIT_PROFILE_NOTE =
   "This school's CDS Section H aid table is only partly reported; check the source file before relying on it.";
 
+const ZERO_SHARE_NOTE =
+  "The school reports that 0% of incoming students submitted this test, so no score range is given.";
+
+/** An SAT or ACT score from a filing whose share for that test is 0. */
+function zeroShareScore(definition: FactDefinitionInput, context: PublicSchoolContext): boolean {
+  const test = definition.path?.match(/^browser\.(sat|act)_composite_p\d+$/)?.[1];
+  const share = test ? context.browserRow?.[`${test}_submit_rate`] : null;
+  return share != null && share !== "" && Number(share) === 0;
+}
+
 /** Why a projected CDS count is withheld, or null when it passes every gate. */
 function gatedNote(definition: FactDefinitionInput, context: PublicSchoolContext): string | null {
   const [scope, key] = definition.path?.split(".") ?? [];
@@ -1017,6 +1027,7 @@ function qualityForDefinition(
 ): PublicFact["quality"] {
   const gated = gatedNote(definition, context);
   if (gated) return { flag: "low_confidence_extract", note: gated };
+  if (zeroShareScore(definition, context)) return { flag: "suppressed", note: ZERO_SHARE_NOTE };
   if (value == null) {
     const note =
       definition.source_layer === "cds" || definition.source_layer === "derived"
@@ -1089,7 +1100,7 @@ function sanitizeFact(fact: PublicFact): PublicFact {
 }
 
 function getByPath(context: PublicSchoolContext, definition: FactDefinitionInput): unknown {
-  if (!definition.path || gatedNote(definition, context)) return null;
+  if (!definition.path || gatedNote(definition, context) || zeroShareScore(definition, context)) return null;
   const [scope, key] = definition.path.split(".");
   if (scope === "coverage") return context.coverage?.[key as keyof InstitutionCoverage] ?? null;
   if (scope === "browser") return context.browserRow?.[key] ?? null;

@@ -29,6 +29,8 @@ function facts(overrides: Partial<SchoolYearFacts> = {}): SchoolYearFacts {
     satCompositeP75: 1410,
     actCompositeP25: 27,
     actCompositeP75: 32,
+    satSubmitRate: null,
+    actSubmitRate: null,
     edApplicants: null,
     edAdmitted: null,
     waitListOffered: null,

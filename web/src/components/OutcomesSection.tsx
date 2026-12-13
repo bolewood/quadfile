@@ -1,4 +1,4 @@
-import { type NetPriceControl } from "@/lib/net-price-copy";
+import type { NetPriceControl, OutOfStatePrice } from "@/lib/net-price-copy";
 import type { ScorecardSummary, FsaNonpaymentCurrent } from "@/lib/types";
 import { formatPercent } from "@/lib/format";
 import type { BandCellKey } from "@/lib/metric-band";
@@ -39,13 +39,13 @@ export function OutcomesSection({
   nonpayment,
   omitBandKeys,
   control,
-  state,
+  outOfState,
 }: {
   scorecard?: ScorecardSummary | null;
   nonpayment?: FsaNonpaymentCurrent | null;
   omitBandKeys?: readonly BandCellKey[];
   control: NetPriceControl;
-  state?: string | null;
+  outOfState?: OutOfStatePrice | null;
 }) {
   const completion: Stat[] = [];
   if (scorecard?.graduation_rate_4yr != null)
@@ -152,7 +152,7 @@ export function OutcomesSection({
           nonpayment={nonpayment}
           omitBandKeys={omitBandKeys}
           control={control}
-          state={state}
+          outOfState={outOfState}
         />
         {nonpayment?.nonpayment_rate != null && (
           <p
@@ -190,7 +190,7 @@ export function OutcomesSection({
 
       {scorecard && hasNetPrice && (
       <section style={{ marginTop: 48 }}>
-        <NetPriceByIncome scorecard={scorecard} control={control} state={state} />
+        <NetPriceByIncome scorecard={scorecard} control={control} />
       </section>
       )}
 

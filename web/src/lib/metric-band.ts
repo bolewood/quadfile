@@ -4,7 +4,8 @@
 // populated, the hub's existing inputs) into at most eight plain cells.
 // MetricBand.tsx only renders what this returns.
 
-import { netPriceShort, type NetPriceDetail } from "@/lib/net-price-copy";
+import { netPriceShort, type NetPriceDetail, type OutOfStatePrice } from "@/lib/net-price-copy";
+import { fallOfCdsYear, submitShareCaption } from "@/lib/submit-share";
 import type { ScorecardSummary, SchoolFactUnifiedRow } from "./types";
 import { releaseMonth, retainedReleaseId } from "./scorecard-release";
 import type { SchoolAcademicProfile } from "./positioning";
@@ -546,18 +547,21 @@ export function enrollmentGradCells({
 
 export function buildTrendBandCells({
   schoolId,
+  schoolName,
   rows,
   control,
-  state,
+  outOfState,
   administrativeUnit = false,
   federalFacts,
   scorecard,
 }: {
   schoolId: string;
+  /** Named in the SAT and ACT captions. */
+  schoolName: string;
   rows: readonly SchoolTrendYearRow[];
   control: SchoolControl;
-  /** Two-letter code, for the net price panel. */
-  state?: string | null;
+  /** For the net price panel. */
+  outOfState?: OutOfStatePrice | null;
   /** Belt and braces: the builder already suppresses CDS rows for administrative units. */
   administrativeUnit?: boolean;
   /** For the enrollment and graduation-rate cells, which school_trend_years does not carry. */
@@ -609,18 +613,20 @@ export function buildTrendBandCells({
     const low = series(`${test}_25`).latest;
     const high = series(`${test}_75`).latest;
     if (!low || !high || low.yearStart !== high.yearStart || low.value > high.value) continue;
-    const name = test.toUpperCase();
+    const name = test === "sat" ? "SAT" : "ACT";
     const submit = series(`${test}_submit_rate`);
-    const submitLatest = submit.latest;
-    const submitYear = submitLatest && submitLatest.yearStart !== low.yearStart ? ` (${academic(submitLatest.academicYear)})` : "";
-    const parts = trendParts(submit, "pctWhole");
+    // The share for the range's own fall, or none.
+    const share = submit.segments.flatMap((segment) => segment.points).find((p) => p.yearStart === low.yearStart)?.value;
+    if (share === 0) continue;
+    // The share's line and change only when they end in that same fall.
+    const parts = submit.latest?.yearStart === low.yearStart ? trendParts(submit, "pctWhole") : { sparkline: null, deltaText: null, note: null };
     cells.push(
       cell(test, {
         label: `${name} 25th–75th`,
         value: `${low.value}–${high.value}`,
         sourceLabel: low.sourceYearLabel,
         sourceHref: sourceHref(schoolId, low.source, low.academicYear, "C"),
-        caption: submitLatest ? `${wholePct(submitLatest.value)} of enrolled first-years sent the ${name}${submitYear}` : null,
+        caption: submitShareCaption({ test: name, school: schoolName, share, fall: low.yearStart }),
         rangeBar: test === "sat" ? { low: low.value, high: high.value, min: 400, max: 1600 } : { low: low.value, high: high.value, min: 1, max: 36 },
         sparkline: parts.sparkline ? { ...parts.sparkline, label: `Share sending the ${name}` } : null,
         // The line and change describe the share sending the test, not the scores.
@@ -672,7 +678,7 @@ export function buildTrendBandCells({
         sourceLabel: retainedReleaseId(scorecard) ? scorecardSourceLabel(scorecard) : "Scorecard",
         sourceHref: "#outcomes",
         caption: netPriceShort(control),
-        detail: { control, state },
+        detail: { control, outOfState },
       }),
     );
   }
@@ -720,6 +726,38 @@ function validScore(n: number | null | undefined, min: number, max: number): num
   return Math.round(n);
 }
 
+const SCORE_RANGE = { sat: { min: 400, max: 1600 }, act: { min: 1, max: 36 } };
+
+/**
+ * One test's 25th–75th from a single filing: the facts year when it has both
+ * bounds, else the academic profile's. Bounds from different falls are never
+ * joined, and the share and median are that same fall's.
+ */
+export function pickTestRange(
+  test: "sat" | "act",
+  facts: SchoolYearFacts | null | undefined,
+  profile: SchoolAcademicProfile | null | undefined,
+): { low: number; high: number; median: number | null; share: number | null; year: string } | null {
+  const { min, max } = SCORE_RANGE[test];
+  for (const year of [facts?.canonical_year, profile?.cdsYear]) {
+    if (!year) continue;
+    const own = facts?.canonical_year === year ? facts : null;
+    const other = profile?.cdsYear === year ? profile : null;
+    const low = validScore(own?.[`${test}CompositeP25`], min, max) ?? validScore(other?.[`${test}CompositeP25`], min, max);
+    const high = validScore(own?.[`${test}CompositeP75`], min, max) ?? validScore(other?.[`${test}CompositeP75`], min, max);
+    if (low == null || high == null || low > high) continue;
+    const mid = validScore(other?.[`${test}CompositeP50`], min, max);
+    return {
+      low,
+      high,
+      median: mid != null && mid >= low && mid <= high ? mid : null,
+      share: own?.[`${test}SubmitRate`] ?? other?.[`${test}SubmitRate`] ?? null,
+      year,
+    };
+  }
+  return null;
+}
+
 /**
  * Latest values only, from the inputs the hub already loads. Only the latest
  * CDS year is gated in that data, so there is no sparkline or change here:
@@ -727,22 +765,25 @@ function validScore(n: number | null | undefined, min: number, max: number): num
  */
 export function buildFallbackBandCells({
   schoolId,
+  schoolName,
   latestFacts,
   positioningSchool,
   scorecard,
   federalFacts,
   control,
-  state,
+  outOfState,
   administrativeUnit = false,
 }: {
   schoolId: string;
+  /** Named in the SAT and ACT captions. */
+  schoolName: string;
   latestFacts: SchoolYearFacts | null;
   positioningSchool?: SchoolAcademicProfile | null;
   scorecard?: ScorecardSummary | null;
   federalFacts?: readonly SchoolFactUnifiedRow[];
   control: SchoolControl;
-  /** Two-letter code, for the net price panel. */
-  state?: string | null;
+  /** For the net price panel. */
+  outOfState?: OutOfStatePrice | null;
   /** Leaves out the campus-level enrollment and graduation-rate cells. */
   administrativeUnit?: boolean;
 }): MetricBandCell[] {
@@ -783,39 +824,18 @@ export function buildFallbackBandCells({
 
   cells.push(...enrollmentGradCells({ federalFacts, scorecard, administrativeUnit }));
 
-  const tests = [
-    {
-      key: "sat" as const,
-      low: validScore(latestFacts?.satCompositeP25, 400, 1600) ?? validScore(positioningSchool?.satCompositeP25, 400, 1600),
-      high: validScore(latestFacts?.satCompositeP75, 400, 1600) ?? validScore(positioningSchool?.satCompositeP75, 400, 1600),
-      median: validScore(positioningSchool?.satCompositeP50, 400, 1600),
-      submit: positioningSchool?.satSubmitRate ?? null,
-      bounds: { min: 400, max: 1600 },
-    },
-    {
-      key: "act" as const,
-      low: validScore(latestFacts?.actCompositeP25, 1, 36) ?? validScore(positioningSchool?.actCompositeP25, 1, 36),
-      high: validScore(latestFacts?.actCompositeP75, 1, 36) ?? validScore(positioningSchool?.actCompositeP75, 1, 36),
-      median: validScore(positioningSchool?.actCompositeP50, 1, 36),
-      submit: positioningSchool?.actSubmitRate ?? null,
-      bounds: { min: 1, max: 36 },
-    },
-  ];
-  for (const test of tests) {
-    if (test.low == null || test.high == null || test.low > test.high) continue;
-    const name = test.key.toUpperCase();
-    const median = test.median != null && test.median >= test.low && test.median <= test.high ? test.median : null;
+  for (const [key, name] of [["sat", "SAT"], ["act", "ACT"]] as const) {
+    const range = pickTestRange(key, latestFacts, positioningSchool);
+    if (!range || range.share === 0) continue;
+    const { low, high, median, share, year } = range;
     cells.push(
-      cell(test.key, {
+      cell(key, {
         label: `${name} 25th–75th`,
-        value: `${test.low}–${test.high}`,
-        sourceLabel: cdsLabel,
-        sourceHref: cdsHref("C"),
-        caption:
-          test.submit != null && test.submit >= 0 && test.submit <= 1
-            ? `${wholePct(test.submit)} of enrolled first-years sent the ${name}`
-            : null,
-        rangeBar: { low: test.low, high: test.high, ...test.bounds, median },
+        value: `${low}–${high}`,
+        sourceLabel: `${year} CDS`,
+        sourceHref: `/schools/${schoolId}/${year}#sec-C`,
+        caption: submitShareCaption({ test: name, school: schoolName, share, fall: fallOfCdsYear(year) }),
+        rangeBar: { low, high, ...SCORE_RANGE[key], median },
       }),
     );
   }
@@ -878,7 +898,7 @@ export function buildFallbackBandCells({
         sourceLabel: retainedReleaseId(scorecard) ? scorecardSourceLabel(scorecard) : "Scorecard",
         sourceHref: "#outcomes",
         caption: netPriceShort(control),
-        detail: { control, state },
+        detail: { control, outOfState },
       }),
     );
   }

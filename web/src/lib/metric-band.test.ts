@@ -16,7 +16,7 @@ import { series } from "./__fixtures__/trend-row-fixtures";
 import type { SchoolTrendYearRow } from "./trend-years";
 
 function grantCell(rows: SchoolTrendYearRow[]): MetricBandCell {
-  const cell = buildTrendBandCells({ schoolId: "example", rows, control: "private" }).find((c) => c.key === "need_grant");
+  const cell = buildTrendBandCells({ schoolName: "Example College", schoolId: "example", rows, control: "private" }).find((c) => c.key === "need_grant");
   if (!cell) throw new Error("no need_grant cell");
   return cell;
 }
@@ -163,6 +163,7 @@ describe("enrollment and six-year graduation rate (#622)", () => {
   it("leaves both cells out for an administrative unit", () => {
     expect(enrollmentGradCells({ federalFacts: TOWSON, scorecard: SC, administrativeUnit: true })).toEqual([]);
     const fallback = buildFallbackBandCells({
+      schoolName: "Example College",
       schoolId: "x",
       latestFacts: null,
       federalFacts: TOWSON,
@@ -175,16 +176,16 @@ describe("enrollment and six-year graduation rate (#622)", () => {
   });
 
   it("adds both cells on the fallback path", () => {
-    const fallback = buildFallbackBandCells({ schoolId: "x", latestFacts: null, federalFacts: TOWSON, control: "public" });
+    const fallback = buildFallbackBandCells({ schoolName: "Example College", schoolId: "x", latestFacts: null, federalFacts: TOWSON, control: "public" });
     expect(fallback.map((c) => c.key)).toEqual(["enrollment", "grad_rate_6yr"]);
   });
 
   it("adds both cells on the trend path, but returns [] when the trend rows give nothing so the page falls back", () => {
     const rows = series("avg_need_grant", { 2023: 70_000, 2024: 71_000 });
-    const withTrend = buildTrendBandCells({ schoolId: "x", rows, control: "public", federalFacts: TOWSON, scorecard: SC });
+    const withTrend = buildTrendBandCells({ schoolName: "Example College", schoolId: "x", rows, control: "public", federalFacts: TOWSON, scorecard: SC });
     expect(withTrend.map((c) => c.key)).toEqual(["enrollment", "grad_rate_6yr", "need_grant"]);
     // Rows that all predate fall 2022 give the band nothing from the table.
     const old = series("avg_need_grant", { 2015: 50_000, 2016: 51_000 });
-    expect(buildTrendBandCells({ schoolId: "x", rows: old, control: "public", federalFacts: TOWSON, scorecard: SC })).toEqual([]);
+    expect(buildTrendBandCells({ schoolName: "Example College", schoolId: "x", rows: old, control: "public", federalFacts: TOWSON, scorecard: SC })).toEqual([]);
   });
 });
