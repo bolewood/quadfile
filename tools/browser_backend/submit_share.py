@@ -3,11 +3,11 @@
 A cell holding "1" can mean 1% or 100%: a school prints "1%" and the cleaner
 drops the sign, or a form field stores a fraction. The count submitting
 (C.903/C.904) over the first-year class says which. When it cannot, the
-producer does: AcroForm files store both scales, so their bare 1 is withheld;
-XLSX percent cells are fractions, so theirs is 100%; text readers get a printed
-percent, so theirs is 1%. The TypeScript copy is
-``readSubmitPercent`` in web/src/lib/submit-share.ts; both run
-fixtures/submit_share_cases.json.
+producer does: XLSX percent cells are fractions, so their bare 1 is 100%; text
+readers get a printed percent, so theirs is 1%; anything else, AcroForm (which
+stores both scales) and unknown producers included, is withheld. The
+TypeScript copy is ``readSubmitPercent`` in web/src/lib/submit-share.ts; both
+run fixtures/submit_share_cases.json.
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ import re
 from decimal import Decimal
 from typing import Any, Optional
 
-# Exact names: tier2_template_overlay reads printed text.
-BOTH_SCALE_PRODUCERS = frozenset({"tier2_acroform"})  # a 1 can be either
+# Exact names. These read the page's printed text, where "1" was "1%".
+TEXT_PRODUCERS = frozenset({"tier4_docling", "tier4_llm_fallback", "tier2_template_overlay", "tier6_html"})
 FRACTION_CELL_PRODUCERS = frozenset({"tier1_xlsx"})  # Excel stores 100% as 1
 
 _NUMBER = re.compile(r"\d+(\.\d*)?|\.\d+")  # "7." is 7
@@ -25,11 +25,12 @@ _NUMBER = re.compile(r"\d+(\.\d*)?|\.\d+")  # "7." is 7
 _LEADING_PERCENT = re.compile(r"\s*(\d+(?:\.\d*)?|\.\d+)\s*%[^\d%]*")
 
 
-def _number(raw: Any) -> Optional[str]:
+def _number(raw: Any, drop: str) -> Optional[str]:
+    """``raw`` as digits once ``drop`` is removed: "%" for a share, "," for a headcount."""
     if raw is None or isinstance(raw, bool):
         return None
     # Spaces inside stay, so "7% 9%" is not read as 79.
-    text = re.sub(r"[,%$]", "", str(raw)).strip()
+    text = str(raw).replace(drop, "").strip()
     return text if _NUMBER.fullmatch(text) else None
 
 
@@ -38,10 +39,10 @@ def submit_share(raw: Any, count: Any, enrolled: Any, producer: Optional[str]) -
 
     ``raw`` is the stored cell, ``count`` the number submitting, ``enrolled``
     the first-year class, ``producer`` what read the cell. A bare 1 that the
-    counts do not settle is None from AcroForm, 100% from XLSX, and 1% from a
-    text reader (or no recorded producer).
+    counts do not settle is 100% from XLSX, 1% from a text reader, and None
+    from any other producer.
     """
-    text = _number(raw)
+    text = _number(raw, "%")
     if text is None:
         leading = _LEADING_PERCENT.fullmatch(str(raw)) if raw is not None else None
         if leading is None:
@@ -53,10 +54,12 @@ def submit_share(raw: Any, count: Any, enrolled: Any, producer: Optional[str]) -
     if value == 0:
         return Decimal(text)
 
-    submitted = _number(count)
-    enrolled_text = _number(enrolled)
-    # A count that is not a whole number is not a headcount.
-    if submitted is not None and float(submitted).is_integer() and enrolled_text and float(enrolled_text) > 0:
+    submitted = _number(count, ",")
+    enrolled_text = _number(enrolled, ",")
+    # A headcount is a whole number above 0: an unfilled form field stores 0,
+    # and no one submitting cannot explain a share above 0.
+    if (submitted is not None and float(submitted).is_integer() and float(submitted) > 0
+            and enrolled_text and float(enrolled_text) > 0):
         share = float(submitted) / float(enrolled_text)
         fraction = abs(share - value) <= max(0.03, 0.15 * value)
         percent = abs(share - value / 100) <= max(0.006, 0.3 * value / 100)
@@ -65,6 +68,6 @@ def submit_share(raw: Any, count: Any, enrolled: Any, producer: Optional[str]) -
 
     if value != 1:
         return Decimal(text)
-    if producer in BOTH_SCALE_PRODUCERS:
-        return None
-    return Decimal(text) if producer in FRACTION_CELL_PRODUCERS else Decimal(text) / 100
+    if producer in FRACTION_CELL_PRODUCERS:
+        return Decimal(text)
+    return Decimal(text) / 100 if producer in TEXT_PRODUCERS else None

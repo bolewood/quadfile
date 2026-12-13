@@ -1961,7 +1961,9 @@ def _settle_submit_shares(
     enrolled = browser_row.get("enrolled_first_year") if browser_row else None
     for row in field_rows:
         column = row["canonical_metric"]
-        if column not in SUBMIT_SHARE_COUNTS or row["value_num"] is None:
+        # parse_error too: "7% First-Time," is one to the generic parser and 7% here.
+        if (column not in SUBMIT_SHARE_COUNTS or row["field_id"] in implausible
+                or row["value_status"] not in ("reported", "parse_error")):
             continue
         count_id = SUBMIT_SHARE_COUNTS[column]
         count = None if count_id in implausible else by_id.get(count_id, {}).get("value_text")
@@ -1969,7 +1971,7 @@ def _settle_submit_shares(
         if share is None:
             row.update(value_num=None, value_status="parse_error")
         else:
-            row["value_num"] = decimal_to_json(share)
+            row.update(value_num=decimal_to_json(share), value_status="reported")
         if browser_row is not None:
             browser_row[column] = row["value_num"]
 

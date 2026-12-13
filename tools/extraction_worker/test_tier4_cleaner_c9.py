@@ -297,12 +297,15 @@ Submitting ACT Scores
 |                                                               |         |        |     |     |     |     |
 |---------------------------------------------------------------|---------|--------|-----|-----|-----|-----|
 | SAT Composite: 800-999 C950 SAT Composite: 600-799 C951       | 100.00% | Scores | All |     | All | All |
+| ACT Composite: 30-36 ACT Composite: 24-29                     | 100.00% | 40     | All |     | All | All |
 """
 
         values = clean(markdown)
 
         self.assertNotIn("C.901", values)
         self.assertNotIn("C.903", values)
+        self.assertNotIn("C.902", values)
+        self.assertNotIn("C.904", values)
 
     def test_c9_percentile_table_uses_header_order(self):
         markdown = """

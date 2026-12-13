@@ -41,7 +41,7 @@
     {"name": "unsettled bare 1 from a text reader is 1%: tier6_html", "raw": "1", "count": null, "enrolled": 500, "producer": "tier6_html", "percent": 1},
     {"name": "unsettled bare 1 from a text reader is 1%: tier4_llm_fallback", "raw": "1", "count": null, "enrolled": 500, "producer": "tier4_llm_fallback", "percent": 1},
     {"name": "unsettled bare 1 from a text reader is 1%: tier2_template_overlay", "raw": "1", "count": null, "enrolled": 500, "producer": "tier2_template_overlay", "percent": 1},
-    {"name": "unsettled bare 1 from a text reader is 1%: None", "raw": "1", "count": null, "enrolled": 500, "producer": null, "percent": 1},
+    {"name": "no recorded producer is not on the text list: withheld", "raw": "1", "count": null, "enrolled": 500, "producer": null, "percent": null},
     {"name": "unsettled bare 1 from AcroForm is withheld", "raw": "1", "count": null, "enrolled": 500, "producer": "tier2_acroform", "percent": null},
     {"name": "unsettled bare 1 from XLSX stays the fraction, 100%", "raw": "1", "count": null, "enrolled": 500, "producer": "tier1_xlsx", "percent": 100},
     {"name": "a text reader's bare 1 that matches neither reading is 1%", "raw": "1", "count": "50", "enrolled": 500, "producer": "tier4_docling", "percent": 1},
@@ -55,6 +55,14 @@
     {"name": "a percent followed by another number is ambiguous", "raw": "7% of 250", "count": null, "enrolled": null, "producer": "tier4_docling", "percent": null},
     {"name": "two percents are ambiguous", "raw": "7% 9%", "count": null, "enrolled": null, "producer": "tier4_docling", "percent": null},
     {"name": "a number before text without a percent sign is unreadable", "raw": "7 First-Time", "count": null, "enrolled": null, "producer": "tier4_docling", "percent": null},
-    {"name": "a space before the percent sign", "raw": "43 %", "count": null, "enrolled": null, "producer": "tier4_docling", "percent": 43}
+    {"name": "a space before the percent sign", "raw": "43 %", "count": null, "enrolled": null, "producer": "tier4_docling", "percent": 43},
+    {"name": "a count of 0 settles nothing: the fraction stays", "raw": "0.5", "count": "0", "enrolled": 500, "producer": "tier2_acroform", "percent": 50},
+    {"name": "a count of 0 settles nothing: Lawrence-style fraction", "raw": "0.2108", "count": "0", "enrolled": 351, "producer": "tier2_acroform", "percent": 21.08},
+    {"name": "a count with a percent sign is not a headcount", "raw": "1", "count": "100%", "enrolled": 100, "producer": "tier2_acroform", "percent": null},
+    {"name": "a count with a dollar sign is not a headcount", "raw": "1", "count": "$5", "enrolled": 500, "producer": "tier2_acroform", "percent": null},
+    {"name": "a share with a dollar sign is unreadable", "raw": "$50", "count": null, "enrolled": null, "producer": "tier4_docling", "percent": null},
+    {"name": "a share with a comma is unreadable", "raw": "4,3", "count": null, "enrolled": null, "producer": "tier4_docling", "percent": null},
+    {"name": "an unlisted producer is withheld: a new AcroForm version", "raw": "1", "count": null, "enrolled": 500, "producer": "tier2_acroform_v2", "percent": null},
+    {"name": "an unlisted producer is withheld: a new spreadsheet version", "raw": "1", "count": null, "enrolled": 500, "producer": "tier1_xlsx_v2", "percent": null}
   ]
 }
