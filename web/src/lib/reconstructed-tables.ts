@@ -1,4 +1,4 @@
-import { readSubmitPercent } from "./submit-share";
+import { readSubmitPercent, submitCountOverClass } from "./submit-share";
 import { c1HeadlineTotals, fieldNumber } from "./c1-headline-totals";
 import { formatFieldValue } from "./format";
 import { isSchema2024_25 } from "./schema-labels";
@@ -679,6 +679,7 @@ function buildC9Tables(values: Record<string, FieldValue>, submit?: SubmitContex
 /**
  * #736: the Percent column reads a share by the same rule as the ribbon. An
  * unreadable cell stays as printed; one the rule cannot settle shows no figure.
+ * A count over the class is withheld with its share.
  */
 function settleSubmitShares(
   table: ReconstructedTable,
@@ -697,6 +698,9 @@ function settleSubmitShares(
     if (Number.isNaN(pct)) continue;
     if (pct != null) shareCell.display = `${Number(pct.toFixed(2))}%`;
     else if (!shareCell.missing) shareCell.display = "Withheld";
+    if (submitCountOverClass(raw(shareCell.fieldId!), raw(countCell.fieldId!), submit?.enrolled)) {
+      countCell.display = "Withheld";
+    }
   }
   return table;
 }

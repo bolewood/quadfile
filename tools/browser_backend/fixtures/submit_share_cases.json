@@ -65,9 +65,12 @@
     {"name": "a count in non-ASCII digits settles nothing", "raw": "1", "count": "٥", "enrolled": 500, "producer": "tier2_acroform", "percent": null},
     {"name": "a count over the class: Saint Mary's 2024 SAT (87d0709c)", "raw": "100.00", "count": "680", "enrolled": 396, "producer": "tier4_docling", "percent": null},
     {"name": "a count inside the class: Saint Mary's printed 52%", "raw": "52", "count": "206", "enrolled": 396, "producer": "tier4_docling", "percent": 52},
-    {"name": "a count 5% over the class is allowed", "raw": "99%", "count": "420", "enrolled": 400, "producer": "tier4_docling", "percent": 99},
-    {"name": "a count just more than 5% over the class", "raw": "99%", "count": "421", "enrolled": 400, "producer": "tier4_docling", "percent": null},
+    {"name": "a printed % keeps its value beside a corrupted count", "raw": "52%", "count": "2060", "enrolled": 396, "producer": "tier4_docling", "percent": 52},
+    {"name": "a count 5% over the class is allowed", "raw": "99", "count": "420", "enrolled": 400, "producer": "tier4_docling", "percent": 99},
+    {"name": "a count just more than 5% over the class", "raw": "99", "count": "421", "enrolled": 400, "producer": "tier4_docling", "percent": null},
     {"name": "a count over the class withholds a share of 0 too", "raw": "0", "count": "680", "enrolled": 396, "producer": "tier4_docling", "percent": null},
+    {"name": "a fraction of a student is not a count", "raw": "100.00", "count": "680.5", "enrolled": 396, "producer": "tier4_docling", "percent": 100},
+    {"name": "a fraction of a student is not a class", "raw": "100.00", "count": "680", "enrolled": 396.5, "producer": "tier4_docling", "percent": 100},
     {"name": "an unlisted producer is withheld: a new AcroForm version", "raw": "1", "count": null, "enrolled": 500, "producer": "tier2_acroform_v2", "percent": null},
     {"name": "an unlisted producer is withheld: a new spreadsheet version", "raw": "1", "count": null, "enrolled": 500, "producer": "tier1_xlsx_v2", "percent": null}
   ]
