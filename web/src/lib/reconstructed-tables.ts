@@ -1,6 +1,8 @@
 import { c1HeadlineTotals, fieldNumber } from "./c1-headline-totals";
 import { formatFieldValue } from "./format";
 import { isSchema2024_25 } from "./schema-labels";
+import type { Withheld } from "./source-check-cells";
+import type { CheckedMetric } from "./source-checks";
 import type { FieldValue } from "./types";
 
 export type ReconstructedCell = {
@@ -28,6 +30,7 @@ export type ReconstructedTable = {
 export function buildReconstructedTables(
   values: Record<string, FieldValue>,
   schemaVersion?: string | null,
+  withheld?: Withheld,
 ): ReconstructedTable[] {
   return [
     ...buildB1Tables(values, schemaVersion),
@@ -35,7 +38,7 @@ export function buildReconstructedTables(
     ...buildB3Tables(values),
     ...buildB4B5Tables(values),
     ...buildB22Tables(values),
-    ...buildC1Tables(values, schemaVersion),
+    ...buildC1Tables(values, schemaVersion).map((table) => withholdC1(table, values, withheld)),
     ...buildC7Tables(values),
     ...buildC9Tables(values),
     ...buildD2Tables(values, schemaVersion),
@@ -439,10 +442,48 @@ function buildC1Tables(
   }
 
   return [
-    isSchema2024_25(schemaVersion) || isC12024Layout(values)
+    usesC1Numbering2024(values, schemaVersion)
       ? c1Table2024(values)
       : c1Table2025(values),
   ];
+}
+
+export function usesC1Numbering2024(
+  values: Record<string, FieldValue>,
+  schemaVersion?: string | null,
+): boolean {
+  return isSchema2024_25(schemaVersion) || isC12024Layout(values);
+}
+
+const C1_ROW_STAGE: Record<string, CheckedMetric> = {
+  applied: "applicants",
+  admitted: "admitted",
+  enrolled: "enrolled",
+  "enrolled-ft": "enrolled",
+  "enrolled-pt": "enrolled",
+  "enrolled-total": "enrolled",
+};
+
+/** #729: a held row shows no figure, and its Total is never recomputed from the parts. */
+function withholdC1(
+  table: ReconstructedTable,
+  values: Record<string, FieldValue>,
+  withheld: Withheld | undefined,
+): ReconstructedTable {
+  if (!withheld) return table;
+  for (const row of table.rows) {
+    const held = withheld.stages.has(C1_ROW_STAGE[row.key]);
+    row.cells.forEach((cell, i) => {
+      const populated = cell.fieldId != null && cell.fieldId in values;
+      // The full-time and part-time rows have no Total cell to withhold.
+      const rowTotal = i === row.cells.length - 1 && !/-(ft|pt)$/.test(row.key);
+      if ((held && (populated || rowTotal)) || (populated && withheld.cells.has(cell.fieldId!))) {
+        cell.display = "Withheld";
+        cell.missing = false;
+      }
+    });
+  }
+  return table;
 }
 
 function isC12024Layout(values: Record<string, FieldValue>): boolean {

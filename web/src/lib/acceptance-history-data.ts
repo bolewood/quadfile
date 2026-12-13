@@ -8,12 +8,14 @@ import {
   schoolCacheTag,
 } from "./school-cache-tags";
 import { fetchExtract, fetchSchoolDocuments, fetchSchoolYearFactsUnchecked, fetchSourceSha256 } from "./queries";
-import { applySourceChecks, decideSourceChecks } from "./source-checks";
+import { applySourceChecks, decideSourceChecks, type CheckedMetric } from "./source-checks";
+import { withheldC1Cells, type Withheld, type WithheldReason } from "./source-check-cells";
 import sourceCheckRecords from "../data/source-checks.json";
 import type { SchoolYearFacts } from "./school-summary";
 import type { C1HeadlineTotals } from "./c1-headline-totals";
 import { gateC1Counts, ipedsAdmissions, type GateReason } from "./c1-hub-gate";
 import {
+  academicYearStart,
   buildAcceptanceHistory,
   isHistoryCandidate,
   printedC1Counts,
@@ -41,7 +43,7 @@ import {
   isGpaSchool,
 } from "./gpa-pilot";
 import { buildGpaHistory, type GpaHistory } from "./c11-gpa";
-import type { ArtifactNotes, ManifestRow, SchoolFactUnifiedRow } from "./types";
+import type { ArtifactNotes, FieldValue, ManifestRow, SchoolFactUnifiedRow } from "./types";
 
 function toHistoryExtract({
   canonical,
@@ -73,11 +75,51 @@ export async function sourceCheckedCounts<T extends C1HeadlineTotals>(
   canonicalYear: string,
   release = true,
 ): Promise<T> {
+  const checked = await checkDocument(documentId, schoolId, canonicalYear);
+  return checked ? applySourceChecks(counts, checked.decided, release) : counts;
+}
+
+/** The record rule run for one document; null, with no read, when nothing was checked. */
+async function checkDocument(documentId: string, schoolId: string, canonicalYear: string) {
   const checks = sourceCheckRecords.filter((check) => check.document_id === documentId);
-  if (checks.length === 0) return counts;
+  if (checks.length === 0) return null;
   const [extract, sha256] = await Promise.all([fetchHistoryExtract(documentId, schoolId), fetchSourceSha256(documentId)]);
   const { decided } = decideSourceChecks(checks, { documentId, canonicalYear, extract, sha256 });
-  return applySourceChecks(counts, decided, release);
+  return { checks, decided, extract };
+}
+
+/**
+ * The C1 cells the year page's table and the downloads blank for one document
+ * (#729). Raw cells are only ever withheld, never replaced. Undefined when
+ * nothing is held; a failed read throws, so no surface serves the stored cell.
+ */
+export async function fetchWithheldCells(
+  documentId: string,
+  schoolId: string,
+  canonicalYear: string,
+  values: Record<string, FieldValue>,
+  layoutSchemaVersion: string | null | undefined,
+): Promise<Withheld | undefined> {
+  const checked = await checkDocument(documentId, schoolId, canonicalYear);
+  if (!checked) return undefined;
+  const { checks, decided, extract } = checked;
+  const stages = new Map<CheckedMetric, WithheldReason>();
+  for (const [metric, value] of decided) {
+    if (value != null) continue;
+    const wrongDocument = checks.some((c) => c.metric === metric && c.verdict === "wrong_document");
+    stages.set(metric, wrongDocument ? "source_check_wrong_document" : "source_check_stored_wrong");
+  }
+  if (stages.size === 0) return undefined;
+  return withheldC1Cells(
+    stages,
+    values,
+    {
+      schemaVersion: extract?.schemaVersion ?? null,
+      producer: extract?.producer ?? null,
+      yearStart: academicYearStart(canonicalYear),
+    },
+    layoutSchemaVersion,
+  );
 }
 
 export type SchoolAcceptanceHistory = {

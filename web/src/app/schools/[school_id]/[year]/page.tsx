@@ -32,6 +32,7 @@ import {
   fetchAcceptancePageServed,
   fetchEarlyDecisionPageServed,
   fetchGpaPageServed,
+  fetchWithheldCells,
   gatedYearFacts,
   sourceCheckedCounts,
 } from "@/lib/acceptance-history-data";
@@ -41,6 +42,7 @@ import { earlyRoundNavLabel, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPath } from "@/lib/gpa-pilot";
 import { readC1Totals, type C1HeadlineTotals } from "@/lib/c1-headline-totals";
 import { academicYearStart } from "@/lib/acceptance-history";
+import type { Withheld } from "@/lib/source-check-cells";
 import { isCanonicalCdsYear, storageUrl, formatBadgeLabel, sourceDownloadLabel } from "@/lib/format";
 import { KeyStats } from "@/components/KeyStats";
 import { FieldsView } from "@/components/FieldsView";
@@ -401,6 +403,7 @@ async function DocumentVariant({
   // #712: the extraction read another file than the one archived now. Shown
   // like a pending document: no values, projected ones included.
   let sourceMismatch = false;
+  let withheld: Withheld | undefined;
 
   if (isExtracted && doc.document_id) {
     const extract = await fetchExtract(doc.document_id, doc.school_id ?? "");
@@ -429,6 +432,9 @@ async function DocumentVariant({
       { applied: null, admitted: null, enrolled: null };
     c1 = await sourceCheckedCounts(
       c1, doc.document_id, doc.school_id ?? "", doc.canonical_year ?? "", !gate.ipeds.administrativeUnit,
+    );
+    withheld = await fetchWithheldCells(
+      doc.document_id, doc.school_id ?? "", doc.canonical_year ?? "", values, schemaVersion ?? doc.cds_year,
     );
   }
 
@@ -539,6 +545,7 @@ async function DocumentVariant({
             schemaVersion={schemaVersion ?? doc.cds_year}
             values={values}
             totalFields={totalFields}
+            withheld={withheld}
           />
         </div>
       ) : (

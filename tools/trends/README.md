@@ -169,7 +169,9 @@ python tools/browser_backend/project_browser_data.py --document-id <uuid> --appl
 ```
 
 IPEDS-mismatch holds are trend-table only. The year page's raw C1 table and the
-per-school downloads still show extracted cells (#729).
+per-school downloads blank every C1 cell of a held count (#729,
+`web/src/lib/source-check-cells.ts`); the page's extracted markdown and its
+`.md` download still carry the extracted figures.
 
 ## Tests
 
