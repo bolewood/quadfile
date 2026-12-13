@@ -102,14 +102,15 @@ jobs:
           node --import ./tools/trends/register-ts.mjs tools/trends/build_school_trend_years.ts \
             --schools-file "${RUNNER_TEMP}/changed-cds-schools.txt" --quiet "${TRENDS_MODE}"
 
-      # Repository variable PAUSE_INSIGHTS=true stops every run, scheduled or
-      # manual, from regenerating paragraphs, until staged publication (#715)
-      # keeps an approved paragraph live while its replacement waits for
-      # review. Trends and pages still refresh. Unset it, or set it to false,
-      # to resume.
+      # Paragraphs regenerate only when the repository variable
+      # ENABLE_INSIGHTS is exactly 'true'. Unset, misspelled or any other
+      # value keeps them paused (fail closed), so no run, scheduled or manual,
+      # can replace an approved paragraph with a hidden draft before staged
+      # publication (#715) lands. Trends and pages refresh either way.
       - name: Summary regeneration paused
-        if: ${{ !cancelled() && vars.PAUSE_INSIGHTS == 'true' }}
-        run: echo "insights refresh skipped: repository variable PAUSE_INSIGHTS is true"
+        if: ${{ !cancelled() && steps.discover.outcome == 'success' && steps.discover.outputs.has_cds_changes == 'true' && vars.ENABLE_INSIGHTS != 'true' }}
+        run: |
+          echo "insights refresh skipped: repository variable ENABLE_INSIGHTS is not 'true'"
 
       # Runs even when the trends step failed or timed out (the run still
       # shows red): schools whose rows rebuilt get fresh paragraphs, and a
@@ -117,7 +118,7 @@ jobs:
       # skipped with no model call.
       - name: Refresh school_insights
         id: insights
-        if: ${{ !cancelled() && steps.discover.outcome == 'success' && steps.discover.outputs.has_cds_changes == 'true' && inputs.skip_insights != true && vars.PAUSE_INSIGHTS != 'true' }}
+        if: ${{ !cancelled() && steps.discover.outcome == 'success' && steps.discover.outputs.has_cds_changes == 'true' && inputs.skip_insights != true && vars.ENABLE_INSIGHTS == 'true' }}
         timeout-minutes: 10
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

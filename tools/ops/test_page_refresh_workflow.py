@@ -1,38 +1,74 @@
-"""The daily refresh must not regenerate summary paragraphs while PAUSE_INSIGHTS is set."""
+"""Summary paragraphs regenerate only when ENABLE_INSIGHTS is exactly 'true' (fail closed)."""
 
-import re
 import unittest
 from pathlib import Path
 
+import yaml
+
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ops-page-refresh.yml"
+GATE = "vars.ENABLE_INSIGHTS == 'true'"
 
 
-def step_block(text: str, name: str) -> str:
-    match = re.search(rf"^      - name: {re.escape(name)}\n(.*?)(?=^      - name: |\Z)", text, re.M | re.S)
-    if not match:
-        raise AssertionError(f"step {name!r} not found")
-    # Comments above the next step belong to it, not to this one.
-    return "\n".join(line for line in match.group(1).splitlines() if not line.lstrip().startswith("#"))
+def steps() -> list:
+    doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    return [step for job in doc["jobs"].values() for step in job["steps"]]
 
 
-class PauseInsightsTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.text = WORKFLOW.read_text(encoding="utf-8")
+def by_name(name: str) -> dict:
+    found = [s for s in steps() if s.get("name") == name]
+    if len(found) != 1:
+        raise AssertionError(f"expected one step named {name!r}, found {len(found)}")
+    return found[0]
 
-    def test_insight_step_is_gated_by_the_pause_variable(self) -> None:
-        block = step_block(self.text, "Refresh school_insights")
-        condition = re.search(r"^        if: \$\{\{(.*)\}\}$", block, re.M).group(1)
-        self.assertIn("vars.PAUSE_INSIGHTS != 'true'", condition)
-        # Joined with && so the pause wins over every other condition.
+
+def top_level_and_terms(condition: str) -> list:
+    """Split a ${{ }} expression on && outside parentheses."""
+    body = condition.strip()
+    if body.startswith("${{") and body.endswith("}}"):
+        body = body[3:-2]
+    terms, depth, current = [], 0, ""
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        depth += ch == "("
+        depth -= ch == ")"
+        if depth == 0 and body.startswith("&&", i):
+            terms.append(current.strip())
+            current, i = "", i + 2
+            continue
+        current += ch
+        i += 1
+    terms.append(current.strip())
+    return terms
+
+
+class EnableInsightsGateTest(unittest.TestCase):
+    def test_insight_step_requires_the_opt_in(self) -> None:
+        condition = by_name("Refresh school_insights")["if"]
+        # A top-level && term, so it cannot be bypassed by any other input.
+        self.assertIn(GATE, top_level_and_terms(condition))
         self.assertNotIn("||", condition)
 
-    def test_a_paused_run_says_so(self) -> None:
-        block = step_block(self.text, "Summary regeneration paused")
-        self.assertIn("vars.PAUSE_INSIGHTS == 'true'", block)
+    def test_unset_variable_keeps_it_paused(self) -> None:
+        # GitHub evaluates an unset variable to ''. Only an equality test
+        # against 'true' is closed by default; a != 'false' style check is not.
+        condition = by_name("Refresh school_insights")["if"]
+        self.assertNotIn("ENABLE_INSIGHTS !=", condition)
 
-    def test_trends_and_pages_do_not_read_the_pause(self) -> None:
+    def test_no_other_step_runs_the_insight_tool_ungated(self) -> None:
+        for step in steps():
+            if "run_insights" in str(step.get("run", "")):
+                self.assertIn(GATE, top_level_and_terms(step.get("if", "")), step.get("name"))
+
+    def test_a_paused_run_says_so_only_when_paragraphs_were_due(self) -> None:
+        terms = top_level_and_terms(by_name("Summary regeneration paused")["if"])
+        self.assertIn("vars.ENABLE_INSIGHTS != 'true'", terms)
+        self.assertIn("steps.discover.outputs.has_cds_changes == 'true'", terms)
+
+    def test_trends_and_pages_do_not_read_the_gate(self) -> None:
         for name in ("Refresh school_trend_years", "Refresh cached school pages", "Refresh every school page"):
-            self.assertNotIn("PAUSE_INSIGHTS", step_block(self.text, name), name)
+            step = by_name(name)
+            self.assertNotIn("ENABLE_INSIGHTS", str(step.get("if", "")) + str(step.get("env", "")), name)
 
 
 if __name__ == "__main__":
