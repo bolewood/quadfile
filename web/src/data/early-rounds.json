@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-12",
+  "last_verified": "2026-12-13",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -3402,19 +3402,19 @@
         "source_url": "https://admission.richmond.edu/studentprofile/"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "Dec 12, 2026 (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 12, 2026",
+        "released_date": "2026-12-12",
         "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-09"
+        "footnote": "Early Decision I decisions were released on December 12, 2026 around 7 p.m., but admissions figures were not published.",
+        "source_name": "University of Richmond Undergraduate Admission",
+        "source_type": "Admissions office",
+        "source_url": "https://admission.richmond.edu/",
+        "last_checked": "2026-12-13"
       },
       "watcher": {
         "newsroom_url": "https://news.richmond.edu/",
