@@ -213,6 +213,7 @@ def _seed_publish_repo(tmp_path: Path) -> tuple[Path, Path]:
     (seed / "tools" / "common").mkdir(parents=True)
 
     for rel in (
+        ".gitignore",
         "tools/__init__.py",
         "tools/common/__init__.py",
         "tools/common/site.py",

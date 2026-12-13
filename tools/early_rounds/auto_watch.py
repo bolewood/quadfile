@@ -768,16 +768,19 @@ def publish_updates(
 
         branch_store_path.write_text(json.dumps(branch_store, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
+        check_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
         val_proc = subprocess.run(
             [sys.executable, str(repo / "tools" / "early_rounds" / "validate.py"), "--sync"],
             cwd=str(repo),
+            env=check_env,
             check=True,
             capture_output=True,
             text=True,
         )
         pytest_proc = subprocess.run(
-            [sys.executable, "-m", "pytest", str(repo / "tools" / "early_rounds"), "-q"],
+            [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", str(repo / "tools" / "early_rounds"), "-q"],
             cwd=str(repo),
+            env=check_env,
             check=True,
             capture_output=True,
             text=True,
