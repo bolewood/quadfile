@@ -181,8 +181,6 @@ back to the live sheet's hash, the run deletes the stale draft.
 beside it no longer show, including when the new data supports no paragraph at
 all. Nothing removes it automatically: check `review.py list` (`failed` and
 `pending` drafts) and use `suppress` when a kept paragraph is materially wrong.
-A draft that failed because the writer was unreachable is not retried until the
-data changes or `--force`.
 
 **Costs and caps.** Each school costs one writer call and one judge call when
 the first draft passes, up to six calls (three writer, three judge) when it
