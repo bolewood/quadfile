@@ -1,0 +1,26 @@
+# Isolated Quadfile Early Index announcement watcher on the owned host.
+# Runs zero shell LLMs under dedicated unprivileged user `quadfile-watcher` with
+# LAN/tailnet traffic blocked by `quadfile-watcher-net-guard.service`.
+[Unit]
+Description=Quadfile Early Index announcement watcher (isolated)
+Wants=network-online.target
+After=network-online.target quadfile-watcher-net-guard.service
+Requires=quadfile-watcher-net-guard.service
+
+[Service]
+Type=oneshot
+User=quadfile-watcher
+Group=quadfile-watcher
+Environment=HOME=/srv/quadfile-early-watcher
+Environment=QUADFILE_WATCHER_ROOT=/srv/quadfile-early-watcher
+ExecStart=/usr/bin/python3 /srv/quadfile-early-watcher/repo/tools/early_rounds/host/quadfile_early_watcher.py scheduled
+TimeoutStartSec=15min
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/quadfile-early-watcher
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+LockPersonality=yes
