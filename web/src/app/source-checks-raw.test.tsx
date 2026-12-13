@@ -166,7 +166,7 @@ describe("Georgia Tech 2022: enrolled held", () => {
     expect(row(html, "Applied")).toEqual(["33820", "16790", "Not reported", "50,610"]);
     expect(row(html, "Admitted")).toEqual(["4847", "3825", "Not reported", "8,672"]);
     expect(kv(html, "C.121")).toBe("Withheld");
-    expect(kv(html, "C.119")).toBe("5000");
+    expect(kv(html, "C.119")).toBe("5,000");
     expect(text(html)).toContain(WRONG_STORED);
     expect(text(html)).not.toContain(WRONG_DOCUMENT);
     expect(text(html)).not.toMatch(/2,?099|2,?105|2,?122|3,?647/);
