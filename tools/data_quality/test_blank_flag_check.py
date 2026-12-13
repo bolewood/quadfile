@@ -49,7 +49,8 @@ class BlankFormsAreConsistent(unittest.TestCase):
         for path in TEMPLATES:
             with self.subTest(path.name):
                 # Nothing left once the forms' own numbers are taken out.
-                self.assertEqual(check.judge_bytes(path.read_bytes())["numbers"], 0)
+                result = check.judge_bytes(path.read_bytes())
+                self.assertEqual((result["verdict"], result["numbers"]), ("consistent", 0))
 
     def test_the_lookup_tab_numbers_do_not_count(self):
         data = workbook({"Answer Sheet": list(range(100, 1100))})
@@ -111,6 +112,9 @@ class UncheckableFilesAreReported(unittest.TestCase):
     def test_a_long_pdf_with_a_broken_text_layer(self):
         garbled = {**text(), "items": Counter({"/0/1": 2899}), "pages": 37, "words": 2899}
         self.assertEqual(check.judge(garbled, [FORM])["verdict"], "unreadable")
+        # Nothing but the form's own words, and too few of them: not a blank form.
+        thin = {**text(), "items": Counter(f"w{i}" for i in range(300)), "pages": 5, "words": 300}
+        self.assertEqual(check.judge(thin, [FORM])["verdict"], "unreadable")
         # A full blank form is readable enough.
         self.assertEqual(check.judge(text(), [FORM])["verdict"], "consistent")
 
@@ -156,6 +160,24 @@ class ZeroFieldReviewList(unittest.TestCase):
             parse_error_rows=[], accepted={}, zero_field_documents=found,
         )
         self.assertIn("zero 2025-26: listed, but no field was read", audit.render_markdown(report))
+
+
+class FetchInputsReadsZeroFieldDocuments(unittest.TestCase):
+    def test_a_zero_field_document_reaches_the_report(self):
+        document = {"id": "d1", "school_id": "s1", "cds_year": "2025-26", "data_quality_flag": "low_coverage"}
+        served = {
+            "identity_documents": [document],
+            "zero_field_artifacts": [{"id": "a1", "document_id": "d1", "created_at": "2026-01-01", "fields": "0"}],
+        }
+
+        class Client:
+            def paginate(self, identifier, table, params, **kwargs):
+                return served.get(identifier, []), {}
+
+        with unittest.mock.patch.object(audit, "ZERO_FIELD_PAUSE", 0):
+            inputs = audit.fetch_inputs(Client())
+        report = audit.build_report(**inputs, accepted={})
+        self.assertIn("zero_field_document:d1", [f["key"] for f in report["findings"]["new"]])
 
 
 class AuditWiringTests(unittest.TestCase):

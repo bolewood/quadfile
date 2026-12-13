@@ -133,8 +133,9 @@ class Sql(Expectations, unittest.TestCase):
                 sql += "with " + coverage_ctes() + "\n" + pairs.format(
                     "latest_extracted_year", "latest_document_id", "cds_extracted")
                 sql += ("select json_object_agg(school_id, (freshness_at::date - date '2000-01-01')) "
-                        "from public.publish_alert_freshness_anchors(array(select distinct school_id "
-                        "from public.cds_documents));\n")
+                        "from public.publish_alert_freshness_anchors(array(select school_id "
+                        "from public.cds_documents union select school_id "
+                        "from public.institution_slug_crosswalk));\n")
                 out = run(str(bin_dir / "psql"), "-h", tmp, "-U", "postgres", "-d", "postgres",
                           "-v", "ON_ERROR_STOP=1", "-qAt", input=sql)
                 view, coverage, clocks = (json.loads(line) for line in out.strip().splitlines()[-3:])

@@ -877,170 +877,7 @@ def fetch_inputs(client: ReadOnlyPostgrest) -> dict[str, list[dict[str, Any]]]:
             lambda r: (r["ipeds_id"], r["field_key"]),
         ):
             fact_ids.add(str(fact["ipeds_id"]))
-
-    inputs["zero_field_documents"] = zero_field_documents(
-        inputs["identity_documents"],
-        lambda ids: rows(
-            "zero_field_artifacts",
-            "cds_artifacts",
-            {
-                "select": "id,document_id,created_at,fields:notes->stats->>schema_fields_populated",
-                "kind": "eq.canonical",
-                "document_id": "in.(" + ",".join(ids) + ")",
-                "order": "id",
-            },
-            lambda r: r["id"],
-        ),
-    )
-    return inputs
-
-
-def build_report(
-    *,
-    documents: Sequence[Mapping[str, Any]],
-    browser_rows: Sequence[Mapping[str, Any]],
-    federal_rows: Sequence[Mapping[str, Any]],
-    rule_field_rows: Sequence[Mapping[str, Any]],
-    name_rows: Sequence[Mapping[str, Any]],
-    parse_error_rows: Sequence[Mapping[str, Any]],
-    accepted: Mapping[str, str],
-    identity_documents: Sequence[Mapping[str, Any]] = (),
-    directory_rows: Sequence[Mapping[str, Any]] = (),
-    crosswalk_rows: Sequence[Mapping[str, Any]] = (),
-    shared_slug_claims: Sequence[Mapping[str, Any]] = (),
-    ipeds_ids_with_facts: Optional[Iterable[str]] = None,
-    blank_documents: Sequence[Mapping[str, Any]] = (),
-    zero_field_documents: Sequence[Mapping[str, Any]] = (),
-) -> dict[str, Any]:
-    contradicts, unverified = blank_flag_findings(blank_documents, identity_documents, crosswalk_rows)
-    federal_findings, compared = federal_applicants_mismatch(browser_rows, federal_rows)
-    by_check = {
-        "shared_source_file": shared_source_files(documents),
-        "shared_admissions_numbers": shared_admissions_numbers(browser_rows),
-        "federal_applicants_mismatch": federal_findings,
-        "name_in_file_mismatch": name_in_file_mismatch(name_rows),
-        "shared_slug_domain_mismatch": shared_slug_domain_mismatch(
-            identity_documents, shared_slug_claims
-        ),
-        "document_ipeds_id_mismatch": document_ipeds_id_mismatch(
-            identity_documents, directory_rows, crosswalk_rows
-        ),
-        "browser_federal_flag_mismatch": browser_federal_flag_mismatch(
-            browser_rows, ipeds_ids_with_facts
-        ),
-        "blank_flag_contradicts_file": contradicts,
-        "blank_flag_unverified": unverified,
-        "zero_field_document": [
-            _finding("zero_field_document", [str(d["id"])], schools=[str(d["school_id"])],
-                     year=d.get("detected_year") or d.get("cds_year"))
-            for d in zero_field_documents
-        ],
-    }
-    all_findings = [f for findings in by_check.values() for f in findings]
-    split = split_findings(all_findings, accepted)
-    new_keys = {f["key"] for f in split["new"]}
-    return {
-        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "summary": {
-            "new_findings": len(split["new"]),
-            "federal_rows_compared": compared,
-            "blank_files": {
-                "flagged": len(blank_documents),
-                **Counter(row["verdict"] for row in blank_documents),
-            },
-            "findings": {
-                check: {
-                    "new": sum(1 for f in findings if f["key"] in new_keys),
-                    "accepted": sum(1 for f in findings if f["key"] not in new_keys),
-                }
-                for check, findings in by_check.items()
-            },
-        },
-        "findings": split,
-        "metrics": {
-            "sanity_rules": sanity_rule_hits(rule_field_rows),
-            "parse_errors": parse_error_summary(parse_error_rows),
-        },
-    }
-
-
-def heartbeat_summary(report: Mapping[str, Any]) -> dict[str, int]:
-    """The numbers the pipeline board shows for the corpus_audit station.
-    Keys must stay within the station's allowed_keys (see the migration)."""
-    return {
-        "new_findings": report["summary"]["new_findings"],
-        "accepted_findings": len(report["findings"]["accepted"]),
-        "federal_rows_compared": report["summary"]["federal_rows_compared"],
-        "values_withheld": sum(report["metrics"]["sanity_rules"]["values_flagged"].values()),
-        "parse_errors": report["metrics"]["parse_errors"]["total"],
-    }
-
-
-ZERO_FIELD_CHUNK = 10
-ZERO_FIELD_PAUSE = 3.0
-
-
-def zero_field_documents(
-    documents: Sequence[Mapping[str, Any]],
-    fetch: Callable[[list[str]], list[dict[str, Any]]],
-    sleep: Callable[[float], None] = time.sleep,
-) -> list[dict[str, Any]]:
-    """low_coverage documents whose newest extraction read no field. The worker
-    gives that flag to any zero-field file that is not a blank form, wrong files
-    among them, so each needs a person once. Small, spaced reads: the database
-    is small and artifacts are its largest rows."""
-    flagged = {str(d["id"]): d for d in documents
-               if d.get("data_quality_flag") == "low_coverage" and not d.get("removed_at")}
-    ids = sorted(flagged)
-    newest: dict[str, dict[str, Any]] = {}
-    for start in range(0, len(ids), ZERO_FIELD_CHUNK):
-        for row in fetch(ids[start : start + ZERO_FIELD_CHUNK]):
-            held = newest.get(row["document_id"])
-            if held is None or str(row["created_at"]) > str(held["created_at"]):
-                newest[row["document_id"]] = row
-        sleep(ZERO_FIELD_PAUSE)
-    return [flagged[i] for i, row in sorted(newest.items()) if str(row.get("fields")) == "0"]
-
-
-def fetch_inputs(client: ReadOnlyPostgrest) -> dict[str, list[dict[str, Any]]]:
-    def rows(identifier, table, params, key, page_size=1000):
-        fetched, _evidence = client.paginate(
-            identifier, table, params, unique_key=key, page_size=page_size, timeout=120
-        )
-        return fetched
-
-    rule_fields = ",".join(sorted(sanity_rules.FIELD_IDS))
-    browser_rows = rows(
-        "browser_rows",
-        "school_browser_rows",
-        {
-            "select": "document_id,school_id,sub_institutional,ipeds_id,canonical_year,"
-            "year_start,applied,admitted,enrolled_first_year,"
-            "federal_baseline_available,federal_source_mode",
-            "order": "document_id",
-        },
-        lambda r: r["document_id"],
-    )
-    first_year = min((int(r["year_start"]) for r in browser_rows if r.get("year_start")), default=0)
-    # UNITIDs that have any current IPEDS fact, for the browser-flag check. The
-    # view has about 60 rows per school, so ask only about the ids the browser
-    # rows carry, in chunks that keep the URL short.
-    browser_ids = sorted({str(r["ipeds_id"]) for r in browser_rows if r.get("ipeds_id")})
-    fact_ids: set[str] = set()
-    for start in range(0, len(browser_ids), 100):
-        chunk = browser_ids[start : start + 100]
-        for fact in rows(
-            "ipeds_current_facts",
-            "ipeds_current_facts",
-            {
-                "select": "ipeds_id,field_key",
-                "ipeds_id": "in.(" + ",".join(chunk) + ")",
-                "order": "ipeds_id,field_key",
-            },
-            lambda r: (r["ipeds_id"], r["field_key"]),
-        ):
-            fact_ids.add(str(fact["ipeds_id"]))
-    return {
+    inputs = {
         "ipeds_ids_with_facts": sorted(fact_ids),
         "documents": rows(
             "documents",
@@ -1136,6 +973,21 @@ def fetch_inputs(client: ReadOnlyPostgrest) -> dict[str, list[dict[str, Any]]]:
             lambda r: (r["document_id"], r["schema_version"], r["field_id"]),
         ),
     }
+    inputs["zero_field_documents"] = zero_field_documents(
+        inputs["identity_documents"],
+        lambda ids: rows(
+            "zero_field_artifacts",
+            "cds_artifacts",
+            {
+                "select": "id,document_id,created_at,fields:notes->stats->>schema_fields_populated",
+                "kind": "eq.canonical",
+                "document_id": "in.(" + ",".join(ids) + ")",
+                "order": "id",
+            },
+            lambda r: r["id"],
+        ),
+    )
+    return inputs
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
