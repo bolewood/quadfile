@@ -1,7 +1,7 @@
 import { inflateRawSync } from "node:zlib";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // #729: the year page's raw tables and the per-school downloads blank the C1
 // cells of a count a source check holds.
@@ -10,7 +10,18 @@ const mocks = vi.hoisted(() => ({
   fetchDocumentsBySchoolAndYear: vi.fn(),
   fetchExtract: vi.fn(),
   fetchSourceSha256: vi.fn(),
+  /** Set to stand in for a template the cell maps do not know. */
+  template: undefined as string | undefined,
 }));
+
+vi.mock("@/lib/c1-headline-totals", async (original) => {
+  const actual = await original<typeof import("@/lib/c1-headline-totals")>();
+  return {
+    ...actual,
+    c1TemplateForArtifact: (artifact: Parameters<typeof actual.c1TemplateForArtifact>[0]) =>
+      mocks.template ? { template: mocks.template } : actual.c1TemplateForArtifact(artifact),
+  };
+});
 
 vi.mock("@/lib/queries", () => ({
   fetchCanonicalSchoolId: vi.fn(async (id: string) => id),
@@ -261,6 +272,20 @@ describe("when the template is unknown, both numberings", () => {
     serveUnknown();
     const cells = await csvCells("2027-28");
     expect(["C.105", "C.107", "C.108"].map((id) => cells.get(id)!.withheld)).toEqual(["true", "true", "true"]);
+  });
+});
+
+describe("a template that has no cell map", () => {
+  afterEach(() => (mocks.template = undefined));
+
+  it("gets both numberings, not the 2025-26 one", () => {
+    mocks.template = "2027-28";
+    const withheld = withheldC1Cells(
+      new Map([["enrolled", "source_check_stored_wrong"]]), {},
+      { schemaVersion: "2027-28", producer: "tier4_docling", yearStart: 2027 }, "2027-28",
+    );
+    // C.119 is enrolled only under the 2024 numbering, C.107 only under 2025's.
+    expect([withheld.cells.has("C.119"), withheld.cells.has("C.107")]).toEqual([true, true]);
   });
 });
 

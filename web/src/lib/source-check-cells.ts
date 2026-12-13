@@ -37,13 +37,15 @@ export function withheldC1Cells(
   layoutSchemaVersion: string | null | undefined,
 ): Withheld {
   const { template } = c1TemplateForArtifact(artifact);
-  const is2024 = template === "2023-24" || template === "2024-25";
-  // With no template, or one the table's layout disagrees with, the same id
-  // can be a different stage: blank the held stage under both numberings.
+  // Only a template with a known cell map picks one numbering. With any other,
+  // or one the table's layout disagrees with, the same id can be a different
+  // stage: blank the held stage under both.
+  const known =
+    template === "2023-24" || template === "2024-25" ? NUMBERING_2024 : template === "2025-26" ? NUMBERING_2025 : null;
   const numberings =
-    template == null || is2024 !== usesC1Numbering2024(values, layoutSchemaVersion)
+    known == null || (known === NUMBERING_2024) !== usesC1Numbering2024(values, layoutSchemaVersion)
       ? [NUMBERING_2024, NUMBERING_2025]
-      : [is2024 ? NUMBERING_2024 : NUMBERING_2025];
+      : [known];
   const cells = new Map<string, WithheldReason>();
   for (const [metric, reason] of stages) {
     for (const numbering of numberings) {
