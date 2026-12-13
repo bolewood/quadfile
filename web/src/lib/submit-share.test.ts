@@ -22,22 +22,23 @@ describe("readSubmitPercent: the cases the Python copy runs too", () => {
 });
 
 // Ball State 2024-25: "1" and 37 ACT submitters in a class of 3,686.
+// Lincoln (PA) 2024-25: "1" and 5 SAT submitters in a class of 424.
 describe("the consumers", () => {
   const SCHOOL = "example-college";
-  const trend = (extra: Record<string, string>) => {
+  const trend = (extra: Record<string, string>, test: "sat" | "act" = "act", enrolled = 3686) => {
     const d = doc(SCHOOL, "2025-26");
     const { rows } = buildSchoolTrendRows(schoolInput(SCHOOL, {
       documents: [d],
-      extracts: new Map([[d.document_id as string, extract2526([20_000, 4_000, 3686], extra)]]),
+      extracts: new Map([[d.document_id as string, extract2526([20_000, 4_000, enrolled], extra)]]),
     }));
-    return rows.find((r) => r.metric_key === "act_submit_rate" && r.source === "cds");
+    return rows.find((r) => r.metric_key === `${test}_submit_rate` && r.source === "cds");
   };
 
-  const ribbon = (extra: Record<string, string>) =>
+  const ribbon = (extra: Record<string, string>, enrolled = 3686) =>
     buildYearPageRibbonBands({
-      values: vals({ "C.914": "20", "C.915": "23", "C.916": "24", ...extra }),
+      values: vals({ "C.905": "850", "C.906": "910", "C.907": "960", "C.914": "20", "C.915": "23", "C.916": "24", ...extra }),
       schemaVersion: "2025-26",
-      c1: { applied: 20_000, admitted: 4_000, enrolled: 3686 },
+      c1: { applied: 20_000, admitted: 4_000, enrolled },
     })
       .flatMap((band) => band.cells)
       .map((cell) => cell.subCaption ?? "")
@@ -46,6 +47,18 @@ describe("the consumers", () => {
   it("trends read the share by the class size, for a tier 4 extract", () => {
     expect(trend({ "C.902": "1", "C.904": "37" })?.value_numeric).toBeCloseTo(0.01);
     expect(trend({ "C.902": "1" })).toBeUndefined();
+  });
+
+  it("trends read the SAT share by the same rule", () => {
+    expect(trend({ "C.901": "1", "C.903": "5" }, "sat", 424)?.value_numeric).toBeCloseTo(0.01);
+    expect(trend({ "C.901": "1" }, "sat", 424)).toBeUndefined();
+  });
+
+  it("the year page reads the SAT share by the same rule", () => {
+    expect(ribbon({ "C.901": "1", "C.903": "5" }, 424).join("|")).toContain("1% SUB");
+    expect(ribbon({ "C.901": "1", "C.903": "5" }, 424).join("|")).not.toContain("100%");
+    expect(ribbon({ "C.901": "1" }, 424).join("|")).not.toContain("1% SUB");
+    expect(ribbon({ "C.901": "1" }, 424).join("|")).not.toContain("100%");
   });
 
   it("the year page reads it the same way", () => {
