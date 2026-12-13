@@ -9,7 +9,7 @@ import {
   usableFacts,
   type SchoolYearFacts,
 } from "@/lib/school-summary";
-import { formatSubmitShare } from "@/lib/submit-share";
+import { formatSubmitShare, readSubmitPercent } from "@/lib/submit-share";
 import type { SchoolAcademicProfile } from "@/lib/positioning";
 import { formatCurrency } from "@/lib/format";
 import { Sparkline } from "./Sparkline";
@@ -243,8 +243,13 @@ export function buildYearPageRibbonBands({
 
   // Band 2: C9 Testing
   const testingCells: FactRibbonCell[] = [];
-  const satSubPct = parsePercentField(values, "C.901");
-  const actSubPct = parsePercentField(values, "C.902");
+  const submitPct = (shareId: string, countId: string) => {
+    const raw = (id: string) => values[id]?.value_decoded ?? values[id]?.value;
+    const pct = readSubmitPercent(raw(shareId), raw(countId), enrolled);
+    return pct != null && pct <= 100 ? pct : null;
+  };
+  const satSubPct = submitPct("C.901", "C.903");
+  const actSubPct = submitPct("C.902", "C.904");
 
   // A share of 0 means no range for that test, section scores included.
   const satScore = (id: string, min: number, max: number) =>

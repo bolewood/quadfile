@@ -113,6 +113,7 @@ C9_CELLS = {
     "sat_math_p25": "C.911", "sat_math_p75": "C.913",
     "act_p25": "C.914", "act_p75": "C.916",
 }
+SUBMIT_COUNT_CELLS = {"sat_submit": "C.903", "act_submit": "C.904"}
 # Forms whose B1, B22, B4 and I2 cell ids were checked against schemas/.
 B1_CELL = {"2023-24": "B.193", "2024-25": "B.193", "2025-26": "B.176", "2026-27": "B.176"}
 B22_CELL = {"2023-24": "B.2201", "2024-25": "B.2201", "2025-26": "B.2203", "2026-27": "B.2203"}
@@ -181,14 +182,22 @@ def plausible(field: str, value: Optional[float]) -> Optional[float]:
     return value if low <= value <= high else None
 
 
+def submit_percent(raw: Any, count: Any, enrolled: Any) -> Optional[float]:
+    """A C9 submit share on 0 to 100, by the projection's rule (submit_share.py)."""
+    share = projection.submit_share(raw, count, enrolled)
+    return None if share is None else float(share * 100)
+
+
 def cell_values(cells: dict[str, Any], schema_version: Optional[str], producer: Optional[str],
-                year_start: int) -> dict[str, float]:
+                year_start: int, enrolled: Optional[int] = None) -> dict[str, float]:
     """B1, B22, B4, I2 and C9 from raw cells keyed by question number."""
     out: dict[str, Optional[float]] = {}
     if year_start >= C9_VERIFIED_FROM:
         for field, cell in C9_CELLS.items():
-            read = percent if FIELDS[field][1] == "rate" else lambda raw, _p: number(raw)
-            out[field] = read(cells.get(cell), producer)
+            if field in SUBMIT_COUNT_CELLS:
+                out[field] = submit_percent(cells.get(cell), cells.get(SUBMIT_COUNT_CELLS[field]), enrolled)
+            else:
+                out[field] = number(cells.get(cell))
     if schema_version in B1_CELL:
         out["undergraduates"] = number(cells.get(B1_CELL[schema_version]))
         out["retention"] = percent(cells.get(B22_CELL[schema_version]), producer)
@@ -205,9 +214,10 @@ def artifact_values(notes: dict[str, Any], producer: Optional[str], year_start: 
     schema = projection.artifact_schema_version(row) or projection.DEFAULT_SCHEMA_VERSION
     raw = {key: (cell.get("value_decoded") or cell.get("value"))
            for key, cell in values.items() if isinstance(cell, dict)}
-    out = cell_values(raw, schema, producer, year_start)
     numbers = scoreboard.numbers_from_values(values, definitions.get(schema) or {}, schema)
-    for metric, value in scoreboard.printed_admissions(schema, numbers).items():
+    admissions = scoreboard.printed_admissions(schema, numbers)
+    out = cell_values(raw, schema, producer, year_start, admissions.get("enrolled"))
+    for metric, value in admissions.items():
         field = RECORD_METRICS[metric]
         if value is not None and plausible(field, float(value)) is not None:
             out[field] = float(value)

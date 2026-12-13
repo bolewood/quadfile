@@ -3,6 +3,46 @@
 
 export type TestName = "SAT" | "ACT";
 
+const NUMBER = /^(\d+(\.\d+)?|\.\d+)$/;
+
+function parseCell(raw: string | number | null | undefined): number | null {
+  if (raw == null) return null;
+  const text = String(raw).replace(/[,%$\s]/g, "");
+  return NUMBER.test(text) ? Number(text) : null;
+}
+
+/**
+ * A C9 submit share (C.901 SAT, C.902 ACT) as a percent on [0, 100], issue #736.
+ *
+ * A cell holding "1" can mean 1% or 100%, so the count submitting (C.903/C.904)
+ * over the first-year class says which. A bare 1 the counts do not settle is
+ * null. NaN when present but unreadable or above 100. The Python copy is
+ * tools/browser_backend/submit_share.py; both run
+ * fixtures/submit_share_cases.json.
+ */
+export function readSubmitPercent(
+  raw: string | null | undefined,
+  count: string | number | null | undefined,
+  enrolled: number | null | undefined,
+): number | null {
+  if (raw == null || raw.trim() === "") return null;
+  const value = parseCell(raw);
+  if (value == null) return Number.NaN;
+  if (raw.includes("%") || value > 1) return value <= 100 ? value : Number.NaN;
+  if (value === 0) return 0;
+
+  const submitted = parseCell(count);
+  // A count that is not a whole number is not a headcount.
+  if (submitted != null && Number.isInteger(submitted) && enrolled != null && enrolled > 0) {
+    const share = submitted / enrolled;
+    const fraction = Math.abs(share - value) <= Math.max(0.03, 0.15 * value);
+    const percent = Math.abs(share - value / 100) <= Math.max(0.006, (0.3 * value) / 100);
+    if (fraction !== percent) return fraction ? value * 100 : value;
+  }
+
+  return value === 1 ? null : value * 100;
+}
+
 /** "35%", or "under 1%" for a share above zero and below 0.01. `share` is on [0, 1]. */
 export function formatSubmitShare(share: number): string {
   return share > 0 && share < 0.01 ? "under 1%" : `${Math.round(share * 100)}%`;

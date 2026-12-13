@@ -106,7 +106,8 @@ describe("readPercent and the producer (MUST 3)", () => {
     const d = doc(SCHOOL, "2025-26");
     const { rows } = buildSchoolTrendRows(schoolInput(SCHOOL, {
       documents: [d],
-      extracts: new Map([[d.document_id as string, extract2526([20_000, 4_000, 1_000], { "C.902": "1" })]]),
+      // The count submitting is what says this 1 is 1% (#736); without it the share is withheld.
+      extracts: new Map([[d.document_id as string, extract2526([20_000, 4_000, 1_000], { "C.902": "1", "C.904": "10" })]]),
     }));
     expect(find(rows, "act_submit_rate", "cds", "2025-26")?.value_numeric).toBeCloseTo(0.01);
   });

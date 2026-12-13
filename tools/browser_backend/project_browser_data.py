@@ -44,18 +44,21 @@ try:
     from . import overlay_serving as _overlay  # type: ignore[no-redef]
     from . import sanity_rules as _sanity  # type: ignore[no-redef]
     from .source_match import extraction_matches_source, fetch_artifact_rows
+    from .submit_share import submit_share
     from . import source_checks as _checks  # type: ignore[no-redef]
 except ImportError:  # pragma: no cover - script / sys.path layouts
     try:
         from browser_backend import overlay_serving as _overlay  # type: ignore[no-redef]
         from browser_backend import sanity_rules as _sanity  # type: ignore[no-redef]
         from browser_backend.source_match import extraction_matches_source, fetch_artifact_rows
+        from browser_backend.submit_share import submit_share
         from browser_backend import source_checks as _checks  # type: ignore[no-redef]
     except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import overlay_serving as _overlay  # type: ignore[no-redef]
         import sanity_rules as _sanity  # type: ignore[no-redef]
         from source_match import extraction_matches_source, fetch_artifact_rows
+        from submit_share import submit_share
         import source_checks as _checks  # type: ignore[no-redef]
 SCHEMA_DIR = REPO_ROOT / "schemas"
 if str(REPO_ROOT) not in sys.path:  # run as a script, `tools` is not importable yet
@@ -1939,7 +1942,36 @@ def build_projection_rows(
     _withhold(held, field_rows, metric_values)
 
     browser_row = build_browser_row(document, selected, metric_values, schema_defs, scorecard)
+    _settle_submit_shares(field_rows, browser_row, implausible)
     return field_rows, browser_row
+
+
+SUBMIT_SHARE_COUNTS = {"sat_submit_rate": "C.903", "act_submit_rate": "C.904"}
+
+
+def _settle_submit_shares(
+    field_rows: list[dict[str, Any]], browser_row: Optional[dict[str, Any]], implausible: Any,
+) -> None:
+    """Put each C9 submit share on the scale its count and the class support (#736).
+
+    Runs after the browser row is built, so the class size is the one that
+    passed the funnel check. A share that cannot be settled loses its number.
+    """
+    by_id = {row["field_id"]: row for row in field_rows}
+    enrolled = browser_row.get("enrolled_first_year") if browser_row else None
+    for row in field_rows:
+        column = row["canonical_metric"]
+        if column not in SUBMIT_SHARE_COUNTS or row["value_num"] is None:
+            continue
+        count_id = SUBMIT_SHARE_COUNTS[column]
+        count = None if count_id in implausible else by_id.get(count_id, {}).get("value_text")
+        share = submit_share(row["value_text"], count, enrolled)
+        if share is None:
+            row.update(value_num=None, value_status="parse_error")
+        else:
+            row["value_num"] = decimal_to_json(share)
+        if browser_row is not None:
+            browser_row[column] = row["value_num"]
 
 
 def _withhold(held: set[str], field_rows: list[dict[str, Any]], metric_values: dict[str, Decimal]) -> None:

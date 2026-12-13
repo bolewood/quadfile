@@ -25,6 +25,7 @@ import { compareCdsYearDesc } from "./format";
 import { decideSourceChecks } from "./source-checks";
 import { c1TemplateForArtifact } from "./c1-headline-totals";
 import { campusFiling } from "./campus-filings";
+import { readSubmitPercent } from "./submit-share";
 import { isPublicParticipation, isPubliclyListedDocument } from "./public-documents";
 import type { FieldValue, SchoolFactUnifiedRow } from "./types";
 import {
@@ -262,7 +263,8 @@ const FRACTION_PRODUCERS: ReadonlySet<string> = new Set(["tier1_xlsx", "tier2_ac
  * (FRACTION_PRODUCERS), where it is 100%: the PDF and HTML cleaners strip the
  * "%" sign, so a test-optional school's 1% submit share arrives as "1".
  * (parsePercentField in SchoolFactRibbon.tsx reads every bare value in (0, 1]
- * as a fraction; this is the stricter rule.)
+ * as a fraction; this is the stricter rule.) C9 submit shares do not use this:
+ * see readSubmitPercent.
  * Null when absent; NaN when present but invalid (negative, over 100, text).
  */
 export function readPercent(
@@ -310,7 +312,7 @@ export function gateScoreRange(
   return { p25: pass(p25, R.c9Reported), p75: pass(p75, R.c9Reported) };
 }
 
-/** Submit share, as a fraction. Input is readPercent's output. SAT and ACT shares are gated separately and never summed. */
+/** Submit share, as a fraction. Input is readSubmitPercent's output. SAT and ACT shares are gated separately and never summed. */
 export function gateSubmitRate(percent: number | null): GateOutcome | null {
   if (percent == null) return null;
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) return suppress(R.c9SubmitBounds);
@@ -753,9 +755,13 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
         cds("act_25", act.p25);
         cds("act_75", act.p75);
       }
-      const satSubmit = gateSubmitRate(readPercent(values, "C.901", extract.producer));
+      const satSubmit = gateSubmitRate(
+        readSubmitPercent(rawText(values, "C.901"), rawText(values, "C.903"), enrolled),
+      );
       if (satSubmit) cds("sat_submit_rate", satSubmit);
-      const actSubmit = gateSubmitRate(readPercent(values, "C.902", extract.producer));
+      const actSubmit = gateSubmitRate(
+        readSubmitPercent(rawText(values, "C.902"), rawText(values, "C.904"), enrolled),
+      );
       if (actSubmit) cds("act_submit_rate", actSubmit);
     }
 
