@@ -6198,6 +6198,9 @@ def resolve_c9_submission_rates(
     return out
 
 
+_C9_SAT_SUBMISSION_LABELS = frozenset({"sat", "sat i", "sat 1", "sat scores", "submitting sat scores"})
+
+
 def resolve_c9_combined_submission_percentile_table(
     tables: list[dict], markdown: str, schema: SchemaIndex
 ) -> dict[str, dict]:
@@ -6209,7 +6212,9 @@ def resolve_c9_combined_submission_percentile_table(
                 continue
             label_norm = _normalize_label(row.get("label") or "")
 
-            if label_norm.startswith("sat"):
+            # Only the submission row's own label: "SAT Math" or "SAT
+            # Composite: 800-999" rows hold scores and distribution shares.
+            if label_norm in _C9_SAT_SUBMISSION_LABELS:
                 pct = _extract_number(values[0])
                 num = _extract_number(values[1])
                 if pct is not None:

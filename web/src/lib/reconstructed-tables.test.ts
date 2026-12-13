@@ -7,6 +7,20 @@ function field(value: string, question = "Question", value_type = "Number"): Fie
 }
 
 describe("buildReconstructedTables", () => {
+  it.each([
+    ["the count settles a fraction", "0.2108", "74", 351, "tier4_docling", "21.08%"],
+    ["the count settles 7%, with no float tail", "0.07", "25", 351, "tier4_docling", "7%"],
+    ["a text reader's bare 1", "1", "", 351, "tier4_docling", "1%"],
+    ["an AcroForm bare 1 nothing settles", "1", "", 351, "tier2_acroform", "Withheld"],
+    ["an unreadable cell stays as printed", "about half", "", 351, "tier4_docling", "about half"],
+  ])("C9 Percent column (#736): %s", (_, share, count, enrolled, producer, shown) => {
+    const values = { "C.901": field(share, "SAT percent", "Text"), "C.903": field(count, "SAT number") };
+    const tables = buildReconstructedTables(values, "2024-25", undefined, { producer, enrolled });
+    const cell = tables.find((table) => table.key === "c9-submission")!.rows[0].cells[0];
+    expect(cell.display).toBe(shown);
+    expect(values["C.901"].value).toBe(share);
+  });
+
   it("builds 2025-style B1 undergraduate, graduate, and overall enrollment tables", () => {
     const tables = buildReconstructedTables({
       "B.101": field("100", "Degree-seeking, first-time first-year students: males"),
@@ -298,7 +312,7 @@ describe("buildReconstructedTables", () => {
     const percentiles = tables.find((table) => table.key === "c9-percentiles");
 
     expect(submission?.rows[0].cells.map((cell) => cell.display)).toEqual([
-      "60.5",
+      "60.5%",
       "600",
     ]);
     expect(percentiles?.rows[0].cells.map((cell) => cell.display)).toEqual([

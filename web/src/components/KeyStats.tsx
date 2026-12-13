@@ -12,7 +12,9 @@ export function KeyStats({
   c1,
   priorFacts,
   currentYearStart,
+  producer,
 }: {
+  producer: string | null;
   schemaVersion?: string;
   values: Record<string, FieldValue>;
   /** Pre-read C1 totals (see readC1Totals); computed from values when omitted. */
@@ -27,6 +29,7 @@ export function KeyStats({
     c1,
     priorFacts,
     currentYearStart,
+    producer,
   });
 
   if (bands.length === 0) return null;
