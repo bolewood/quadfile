@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 export interface RecipePill {
   id: string;
   label: string;
+  kind?: "filter" | "priority" | "research";
 }
 
 /**
@@ -72,29 +73,37 @@ export function RecipeBar({
         </div>
       </div>
       {pills.length || notes.length ? (
-        <ul className="dsc-recipe__list" ref={listRef} aria-label="Active priorities and filters">
-          {pills.map((p, i) => (
-            <li key={p.id}>
-              <button
-                type="button"
-                className="dsc-recipe__pill"
-                onClick={() => {
-                  pending.current = { index: i, count: pills.length };
-                  setRemoved(`Removed ${p.label}.`);
-                  onRemove(p.id, p.label);
-                }}
-              >
-                {p.label}
-                <span className="sr-only">, remove</span> <span aria-hidden="true">×</span>
-              </button>
-            </li>
-          ))}
-          {notes.map((n) => (
-            <li key={n} className="dsc-recipe__note">
-              {n}
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="dsc-recipe__list" ref={listRef} aria-label="Active priorities and filters">
+            {pills.map((p, i) => (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  className={`dsc-recipe__pill${p.kind ? ` dsc-recipe__pill--${p.kind}` : ""}`}
+                  onClick={() => {
+                    pending.current = { index: i, count: pills.length };
+                    setRemoved(`Removed ${p.label}.`);
+                    onRemove(p.id, p.label);
+                  }}
+                >
+                  {p.kind ? <span className="dsc-recipe__kind mono">{p.kind === "filter" ? "Filter" : p.kind === "priority" ? "Order" : "AI"}</span> : null}
+                  <span>{p.label}</span>
+                  <span className="sr-only">, remove</span> <span aria-hidden="true">×</span>
+                </button>
+              </li>
+            ))}
+            {notes.map((n) => (
+              <li key={n} className="dsc-recipe__note">
+                {n}
+              </li>
+            ))}
+          </ul>
+          {pills.some((p) => p.kind === "filter" || p.kind === "priority") ? (
+            <p className="dsc-recipe__legend">
+              <strong>Filter</strong> narrows which colleges qualify · <strong>Order</strong> sets how matching colleges are ordered.
+            </p>
+          ) : null}
+        </>
       ) : (
         <p className="dsc-hint dsc-recipe__empty">
           Nothing is on yet, so colleges are listed A–Z. Pick a goal above or start the guided setup.

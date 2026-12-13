@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useId, useMemo, useState } from "react";
+import { forwardRef, useId, useMemo, useRef, useState } from "react";
 import { searchCatalog } from "@/lib/discovery-ranker";
 import { shortlistKey } from "@/lib/discovery-ui";
 import type { DiscoverySchool } from "@/lib/discovery-types";
@@ -20,6 +20,7 @@ export const QuickAdd = forwardRef<
   }
 >(function QuickAdd({ schools, pins, full, onToggle }, ref) {
   const [query, setQuery] = useState("");
+  const localInputRef = useRef<HTMLInputElement | null>(null);
   const inputId = useId();
   const listId = useId();
   const hits = useMemo(() => (schools && query.trim() ? searchCatalog(schools, query, 8) : []), [schools, query]);
@@ -35,18 +36,37 @@ export const QuickAdd = forwardRef<
       <label htmlFor={inputId} className="dsc-legend">
         Add a school you already have in mind
       </label>
-      <input
-        ref={ref}
-        id={inputId}
-        type="search"
-        className="dsc-input"
-        placeholder={schools ? "Name, city or state" : "Loading schools…"}
-        disabled={!schools}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        aria-controls={listId}
-        autoComplete="off"
-      />
+      <div className="dsc-quickadd__inputwrap">
+        <input
+          ref={(node) => {
+            localInputRef.current = node;
+            if (typeof ref === "function") ref(node);
+            else if (ref) ref.current = node;
+          }}
+          id={inputId}
+          type="search"
+          className="dsc-input"
+          placeholder={schools ? "Name, city or state" : "Loading schools…"}
+          disabled={!schools}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-controls={listId}
+          autoComplete="off"
+        />
+        {query ? (
+          <button
+            type="button"
+            className="dsc-quickadd__clear mono"
+            aria-label="Clear school search"
+            onClick={() => {
+              setQuery("");
+              localInputRef.current?.focus();
+            }}
+          >
+            Clear
+          </button>
+        ) : null}
+      </div>
       <p className="dsc-hint dsc-quickadd__status" role="status" aria-live="polite">
         {status}
       </p>

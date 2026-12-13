@@ -639,9 +639,13 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       ? "Couldn’t load the college data."
       : "Loading colleges…";
   const recipePills: RecipePill[] = [
-    ...activeRecipe(settings, concepts).map(({ id, label }) => ({ id, label })),
-    ...(excludeSpecialty ? [] : [{ id: "universe", label: "Including specialty & online campuses" }]),
-    ...checklist.map((c) => ({ id: `ai:${c}`, label: `AI research: ${RESEARCH_TOPICS.find((t) => t.id === c)?.label ?? c}` })),
+    ...activeRecipe(settings, concepts).map(({ id, label, kind }) => ({ id, label, kind })),
+    ...(excludeSpecialty ? [] : [{ id: "universe", label: "Including specialty & online campuses", kind: "filter" as const }]),
+    ...checklist.map((c) => ({
+      id: `ai:${c}`,
+      label: `AI research: ${RESEARCH_TOPICS.find((t) => t.id === c)?.label ?? c}`,
+      kind: "research" as const,
+    })),
   ];
   const recipeNotes = ordered && selectivity === "balanced" && !customSort ? ["Balanced selectivity"] : [];
   const full = pins.length >= MAX_PINS;

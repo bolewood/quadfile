@@ -6604,16 +6604,25 @@ a.qf-lib-stat__source:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
+  gap: 6px 8px;
 }
 .qf-section-jump__links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 3px 9px;
+  background: var(--paper-card);
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
   color: var(--forest);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
   white-space: nowrap;
 }
 .qf-section-jump__links a:hover {
+  border-color: var(--forest);
   color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 #early-decision,
 #original-reports,

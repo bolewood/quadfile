@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   ADMIT_BAND_PRESETS,
@@ -184,9 +185,12 @@ export function FilterPanel({
 
   return (
     <section className="dsc-panel" aria-labelledby={headingId}>
-      <h2 id={headingId} className="dsc-panel__title">
-        Filters
-      </h2>
+      <div className="dsc-panel__head">
+        <h2 id={headingId} className="dsc-panel__title">
+          Filters
+        </h2>
+        <span className="dsc-role-tag dsc-role-tag--filter mono">Narrows eligibility</span>
+      </div>
       <p className="dsc-hint">Filters include or exclude schools. They never change the order.</p>
 
       <Section title="Major" open active={filters.majors.length}>
@@ -311,6 +315,7 @@ export function FilterPanel({
             </Toggle>
           </div>
           <p className="dsc-hint">Many schools don’t publish one, so these narrow the list a lot.</p>
+          <p className="dsc-hint">Looking for named scholarship programs? <Link href="/scholarships">Browse scholarships →</Link></p>
         </fieldset>
       </Section>
 

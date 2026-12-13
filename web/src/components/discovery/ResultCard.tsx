@@ -86,22 +86,24 @@ export function ResultCard({
             </p>
           ) : null}
         </div>
-        <div className="dsc-card__admit">
-          <span className="meta">Admit rate</span>
-          <span className="dsc-card__admit-value nums">{card.admitRate ?? "—"}</span>
-          {card.admitSource ? <span className="dsc-card__src">{sourceLabel(card.admitSource)}</span> : null}
+        <div className="dsc-card__aside">
+          <div className="dsc-card__admit">
+            <span className="meta">Admit rate</span>
+            <span className="dsc-card__admit-value nums">{card.admitRate ?? "—"}</span>
+            {card.admitSource ? <span className="dsc-card__src">{sourceLabel(card.admitSource)}</span> : null}
+          </div>
+          <button
+            type="button"
+            className={`dsc-pin dsc-pin--card${invite ? " dsc-pin--invite" : ""}`}
+            aria-pressed={pinned}
+            disabled={pinDisabled && !pinned}
+            onClick={onTogglePin}
+          >
+            <span aria-hidden="true">{pinned ? "✓ " : "+ "}</span>
+            {pinned ? "Shortlisted" : "Add to shortlist"}
+            <span className="sr-only">: {card.name}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          className={`dsc-pin dsc-pin--card${invite ? " dsc-pin--invite" : ""}`}
-          aria-pressed={pinned}
-          disabled={pinDisabled && !pinned}
-          onClick={onTogglePin}
-        >
-          <span aria-hidden="true">{pinned ? "✓ " : "+ "}</span>
-          {pinned ? "Shortlisted" : "Add to shortlist"}
-          <span className="sr-only">: {card.name}</span>
-        </button>
       </div>
 
       {card.missingKeyData ? (
@@ -112,7 +114,10 @@ export function ResultCard({
 
       {ordered && reasons.length ? (
         <div className="dsc-why">
-          <h4 className="meta">Why it surfaced</h4>
+          <div className="dsc-why__head">
+            <h4 className="meta">Why it surfaced</h4>
+            <span className="dsc-why__sub">Matching figures from your active choices</span>
+          </div>
           <dl className="dsc-why__list">
             {reasons.map((r) => (
               <div key={r.key} className="dsc-why__row">

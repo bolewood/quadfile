@@ -1,6 +1,6 @@
-/* PRD 049 /browse Discovery Studio. Paper / ink / forest only (no blue). Card
-   surfaces are #faf6ec, so --ochre-ink is not used here at all. Interactive
-   controls are native inputs; selected state is an inverted fill plus weight,
+/* PRD 049 /browse Discovery Studio. Canonical Library tokens: --paper,
+   --paper-card, --paper-note, --forest, --ochre, --caution-bg. Interactive
+   controls are native inputs; selected state uses fill plus weight contrast,
    never hue alone. */
 
 
@@ -98,19 +98,20 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 10px 12px;
-  background: #faf6ec;
+  padding: 12px 13px;
+  background: var(--paper-card);
   border: 1px solid var(--rule-strong);
-  border-radius: 2px;
+  border-radius: 3px;
   color: var(--ink);
   font: inherit;
   cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
-.dsc-starter:hover { border-color: var(--forest); }
-.dsc-starter[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.dsc-starter:hover { border-color: var(--forest); box-shadow: 0 2px 8px rgba(30, 40, 34, 0.08); }
+.dsc-starter[aria-pressed="true"] { background: var(--forest); border-color: var(--forest); color: var(--paper-card); }
 .dsc-starter__label { font-family: var(--serif); font-size: 16px; line-height: 1.2; }
 .dsc-starter__blurb { font-size: 12.5px; line-height: 1.38; color: var(--ink-3); }
-.dsc-starter[aria-pressed="true"] .dsc-starter__blurb { color: var(--paper-2); }
+.dsc-starter[aria-pressed="true"] .dsc-starter__blurb { color: var(--paper); }
 
 /* Guided setup: a full-width card under the goals. Only the current step is
    mounted, laid out in up to three columns so each step stays short. */
@@ -160,8 +161,8 @@
   border-radius: 2px;
   cursor: pointer;
 }
-.dsc-wizard__stepbtn:hover { border-color: var(--ink); color: var(--ink); }
-.dsc-wizard__stepbtn[aria-current="step"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.dsc-wizard__stepbtn:hover { border-color: var(--forest); color: var(--ink); }
+.dsc-wizard__stepbtn[aria-current="step"] { background: var(--forest); border-color: var(--forest); color: var(--paper-card); }
 .dsc-wizard__stepnum {
   display: inline-flex;
   align-items: center;
@@ -212,10 +213,11 @@
 /* Active recipe */
 .dsc-recipe-wrap { scroll-margin-top: 16px; }
 .dsc-recipe {
-  padding: 12px 14px;
-  background: var(--paper-2);
+  padding: 14px 16px;
+  background: var(--paper-card);
+  border: 1px solid var(--rule-strong);
   border-left: 3px solid var(--forest);
-  border-radius: 2px;
+  border-radius: 3px;
 }
 .dsc-recipe__head { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; }
 .dsc-recipe__title { margin: 0; color: var(--ink-2); }
@@ -230,15 +232,60 @@
   font: inherit;
   font-size: 13px;
   color: var(--ink);
-  background: #faf6ec;
-  border: 1px solid var(--forest);
-  border-radius: 2px;
+  background: var(--paper-card);
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
   cursor: pointer;
+}
+.dsc-recipe__kind {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-size: 10px;
+  line-height: 1.3;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink-2);
+}
+.dsc-recipe__pill--filter {
+  background: var(--paper-card);
+  border-color: var(--ink-3);
+}
+.dsc-recipe__pill--priority {
+  background: var(--paper-note);
+  border-color: var(--forest);
+}
+.dsc-recipe__pill--priority .dsc-recipe__kind {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: var(--paper-card);
+}
+.dsc-recipe__pill--research {
+  background: var(--caution-bg);
+  border-color: var(--ochre);
+}
+.dsc-recipe__pill--research .dsc-recipe__kind {
+  background: var(--paper-card);
+  border-color: var(--ochre);
+  color: var(--ochre-ink);
+}
+.dsc-recipe__legend {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
 }
 /* Hover fill only where a pointer can hover, so a tapped pill on a phone
    never stays filled; keyboard focus gets a ring instead of the fill. */
 @media (hover: hover) {
-  .dsc-recipe__pill:hover { background: var(--forest); color: var(--paper); }
+  .dsc-recipe__pill:hover { background: var(--forest); border-color: var(--forest); color: var(--paper-card); }
+  .dsc-recipe__pill:hover .dsc-recipe__kind {
+    background: rgba(255, 254, 248, 0.16);
+    border-color: rgba(255, 254, 248, 0.45);
+    color: var(--paper-card);
+  }
 }
 .dsc-recipe__pill:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
 .dsc-recipe__note {
@@ -271,10 +318,10 @@
   align-items: center;
   gap: 10px;
   margin: 12px 0 0;
-  padding: 7px 12px;
-  border: 1px dashed var(--forest);
-  border-radius: 2px;
-  background: #faf6ec;
+  padding: 9px 12px;
+  border: 1px dashed var(--forest-2);
+  border-radius: 3px;
+  background: var(--paper-note);
   font-size: 14px;
   color: var(--ink);
 }
@@ -294,7 +341,19 @@
 
 /* Panels and controls */
 .dsc-panel { border-top: 1px solid var(--rule-strong); padding-top: 12px; }
+.dsc-panel__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
 .dsc-panel__title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 24px; }
+.dsc-role-tag {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1px solid var(--rule-strong);
+}
+.dsc-role-tag--filter { background: var(--paper-card); color: var(--ink-2); }
+.dsc-role-tag--priority { background: var(--paper-note); color: var(--forest-ink); border-color: var(--forest-2); }
+.dsc-wizard__rolehint { margin-top: 4px; color: var(--ink-2); }
 .dsc-h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 24px; line-height: 1.2; }
 .dsc-h3 { margin: 18px 0 6px; font-family: var(--serif); font-weight: 400; font-size: 19px; }
 .dsc-hint { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink-3); }
@@ -331,8 +390,8 @@
   flex-wrap: wrap;
   max-inline-size: 100%;
   border: 1px solid var(--rule-strong);
-  border-radius: 2px;
-  background: #faf6ec;
+  border-radius: 3px;
+  background: var(--paper-card);
 }
 .dsc-seg__opt { position: relative; display: inline-flex; }
 .dsc-seg__opt input {
@@ -352,7 +411,7 @@
   border-right: 1px solid var(--rule);
 }
 .dsc-seg__opt:last-child span { border-right: 0; }
-.dsc-seg__opt input:checked + span { background: var(--ink); color: var(--paper); font-weight: 600; }
+.dsc-seg__opt input:checked + span { background: var(--forest); color: var(--paper-card); font-weight: 600; }
 .dsc-seg__opt input:focus-visible + span { outline: 2px solid var(--forest); outline-offset: 2px; }
 .dsc-seg__opt:hover input:not(:checked):not(:disabled) + span { background: var(--paper-2); color: var(--ink); }
 /* Equal cells across the full width: three long choices sit on one row,
@@ -386,7 +445,7 @@
   border-radius: 2px;
   white-space: nowrap;
 }
-.dsc-seg--wrap .dsc-seg__opt input:checked + span { background: var(--ink); border-color: var(--ink); }
+.dsc-seg--wrap .dsc-seg__opt input:checked + span { background: var(--forest); border-color: var(--forest); color: var(--paper-card); }
 
 .dsc-checks { display: flex; flex-direction: column; gap: 6px; }
 .dsc-check { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 1.35; cursor: pointer; }
@@ -422,9 +481,9 @@
   padding: 4px 9px;
   font: inherit;
   font-size: 13px;
-  color: var(--paper);
-  background: var(--ink);
-  border: 1px solid var(--ink);
+  color: var(--paper-card);
+  background: var(--forest);
+  border: 1px solid var(--forest);
   border-radius: 2px;
   cursor: pointer;
 }
@@ -483,7 +542,36 @@
 
 /* Quick add (beside the results heading) */
 .dsc-quickadd { margin: 0; }
-.dsc-quickadd__list { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--rule); }
+.dsc-quickadd__inputwrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.dsc-quickadd__inputwrap .dsc-input {
+  padding-right: 64px;
+}
+.dsc-quickadd__inputwrap .dsc-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.dsc-quickadd__clear {
+  position: absolute;
+  right: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-2);
+  background: var(--paper-2);
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.dsc-quickadd__clear:hover {
+  color: var(--forest-ink);
+  border-color: var(--forest);
+}
+.dsc-quickadd__list { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--rule); background: var(--paper-card); }
 .dsc-quickadd__list li {
   display: flex;
   align-items: center;
@@ -519,22 +607,25 @@
 .dsc-more { margin-top: 16px; }
 .dsc-caveat {
   margin: 12px 0 0;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border-left: 3px solid var(--ochre);
-  background: var(--paper-2);
+  background: var(--caution-bg);
+  border-radius: 2px;
   font-size: 13.5px;
   line-height: 1.5;
-  color: var(--ink-2);
+  color: var(--ink);
 }
 .dsc-caveat p { margin: 0; }
 .dsc-caveat p + p { margin-top: 4px; }
 .dsc-empty {
   margin: 16px 0 0;
   padding: 16px 18px;
-  border: 1px dashed var(--rule-strong);
-  background: #faf6ec;
+  border: 1px solid var(--ochre);
+  border-left: 4px solid var(--ochre);
+  border-radius: 3px;
+  background: var(--caution-bg);
   font-size: 14.5px;
-  color: var(--ink-2);
+  color: var(--ink);
 }
 .dsc-empty p { margin: 0 0 12px; }
 .dsc-why__foot { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-3); }
@@ -553,6 +644,9 @@
   grid-template-columns: 40px minmax(0, 1fr) auto auto;
   gap: 14px;
   align-items: start;
+}
+.dsc-card__aside {
+  display: contents;
 }
 .dsc-card__rank { font-family: var(--mono); font-size: 20px; color: var(--ink-3); padding-top: 2px; }
 .dsc-card__name { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 21px; line-height: 1.15; }
@@ -586,18 +680,43 @@
 .dsc-pin--card { padding: 7px 13px; border-color: var(--forest); color: var(--forest-ink); font-weight: 500; }
 .dsc-pin--card:hover { background: var(--paper-2); }
 /* The first card's button while the shortlist is empty: a quiet outline. */
-.dsc-pin--invite { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 4px var(--forest-2); }
+.dsc-pin--invite { box-shadow: 0 0 0 2px var(--paper-card), 0 0 0 4px var(--forest-2); }
 .dsc-pin[aria-pressed="true"] { background: var(--forest); border-color: var(--forest); color: var(--paper); font-weight: 600; }
 .dsc-pin[aria-pressed="true"]:hover { background: var(--forest-ink); border-color: var(--forest-ink); color: var(--paper); }
 .dsc-pin:disabled { color: var(--ink-3); border-color: var(--rule); cursor: not-allowed; }
 
-.dsc-why { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--rule); }
-.dsc-why h4 { margin: 0 0 6px; }
-.dsc-why__list { margin: 0; display: grid; gap: 6px; }
-.dsc-why__row { display: grid; grid-template-columns: minmax(150px, 0.9fr) minmax(0, 1.6fr); gap: 12px; font-size: 14px; }
+.dsc-why {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--paper-note);
+  border-left: 3px solid var(--forest-2);
+  border-radius: 2px;
+}
+.dsc-why__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.dsc-why__head h4 { margin: 0; color: var(--forest-ink); }
+.dsc-why__sub { font-size: 12px; color: var(--ink-3); }
+.dsc-why__list { margin: 0; display: grid; gap: 7px; }
+.dsc-why__row {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.9fr) minmax(0, 1.6fr);
+  gap: 12px;
+  font-size: 14px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(30, 40, 34, 0.08);
+}
+.dsc-why__row:last-child { padding-bottom: 0; border-bottom: 0; }
 .dsc-why__row dt { color: var(--ink-2); }
-.dsc-why__row dd { margin: 0; color: var(--ink); }
-.dsc-why__note { display: block; font-size: 12.5px; color: var(--ink-3); }
+.dsc-why__row dd { margin: 0; color: var(--ink); font-weight: 500; }
+.dsc-why__note { display: block; font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
 
 .dsc-stamps { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .dsc-stamp {
@@ -774,7 +893,7 @@
 }
 /* Opaque, so the pinned cells of the anchor row stay solid while scrolling. */
 .dsc-briefing__anchor > td,
-.dsc-briefing__anchor > th { background: color-mix(in srgb, var(--forest) 7%, #faf6ec); }
+.dsc-briefing__anchor > th { background: color-mix(in srgb, var(--forest) 7%, var(--paper-card)); }
 .dsc-anchornote {
   margin: 0 0 10px;
   padding: 9px 12px;
@@ -793,10 +912,10 @@
 .dsc-ai {
   margin: 18px 0 8px;
   padding: 18px 20px;
-  background: #faf6ec;
+  background: var(--paper-card);
   border: 1px solid var(--rule-strong);
   border-top: 3px solid var(--forest);
-  border-radius: 2px;
+  border-radius: 3px;
   scroll-margin-top: 16px;
 }
 .dsc-ai[hidden] { display: none; }
@@ -942,12 +1061,12 @@
     gap: 10px 14px;
     margin-bottom: 10px;
     padding: 12px;
-    background: #faf6ec;
+    background: var(--paper-card);
     border: 1px solid var(--rule-strong);
-    border-radius: 2px;
+    border-radius: 3px;
   }
   .dsc-briefing__fed .dsc-briefing__table tbody tr.dsc-briefing__anchor {
-    background: color-mix(in srgb, var(--forest) 7%, #faf6ec);
+    background: color-mix(in srgb, var(--forest) 7%, var(--paper-card));
     border-left: 3px solid var(--forest);
   }
   .dsc-briefing__fed .dsc-briefing__table tbody th,
@@ -968,7 +1087,19 @@
   .dsc-briefing__fed .dsc-briefing__table .dsc-cell--wide { grid-column: 1 / -1; }
   .dsc-briefing__fed .dsc-briefing__table td.dsc-order { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .dsc-briefing__fed .dsc-briefing__table tbody th { font-size: 15px; }
-  .dsc-briefing__fed .dsc-briefing__table tbody th .dsc-table__place { margin-top: 2px; }
+  .dsc-briefing__fed .dsc-briefing__table tbody th a {
+    display: inline-block;
+    min-block-size: 24px;
+    padding-block: 3px;
+    line-height: 1.3;
+  }
+  .dsc-briefing__fed .dsc-briefing__table tbody th .dsc-table__place { margin-top: 6px; }
+  .dsc-briefing__fed .dsc-remove {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 24px;
+    padding-block: 2px;
+  }
   .dsc-briefing__fed .dsc-briefing__table td[data-label]::before {
     content: attr(data-label);
     display: block;
@@ -1000,13 +1131,70 @@
   .dsc-seg__opt span { inline-size: 100%; justify-content: center; text-align: center; padding: 4px 6px; line-height: 1.25; }
   .dsc-wizard__headbtns .cd-btn { flex: 1 1 auto; justify-content: center; }
   .dsc-tray__head .cd-btn { margin-left: 0; inline-size: 100%; justify-content: center; }
-  .dsc-card__top { grid-template-columns: 30px minmax(0, 1fr); }
-  .dsc-card__admit { grid-column: 2; align-items: flex-start; text-align: left; }
-  .dsc-card__top .dsc-pin { grid-column: 2; justify-self: start; }
-  .dsc-why__row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .dsc-hero__deck { font-size: 16.5px; }
-  /* Narrow phones: a slimmer pinned School column leaves room to scroll. */
-  .dsc-table tbody th { min-inline-size: 135px; }
+}
+@media (max-width: 640px) {
+  .dsc-card { padding: 14px; }
+  .dsc-card--plain { padding: 12px 14px; }
+  .dsc-card__top {
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 10px 10px;
+  }
+  .dsc-card__aside {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 12px;
+    flex-wrap: wrap;
+    padding-top: 10px;
+    border-top: 1px solid var(--rule);
+  }
+  .dsc-card__admit {
+    align-items: flex-start;
+    text-align: left;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
+  .dsc-card__admit-value { font-size: 16px; }
+  .dsc-card__src { flex-basis: 100%; }
+  .dsc-why__head { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .dsc-why__row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+
+  /* Mobile ResultsTable: unstick Rank (#) so only a compact ~114px School
+     column remains pinned, leaving >=195px of scrollable columns at 375px. */
+  .dsc-results-table .dsc-stick--rank {
+    position: static;
+    left: auto;
+    z-index: auto;
+    inline-size: 28px;
+    min-inline-size: 28px;
+    max-inline-size: 28px;
+    padding-inline: 4px;
+  }
+  .dsc-results-table .dsc-stick--school,
+  .dsc-results-table--ranked .dsc-stick--school {
+    left: 0;
+    inline-size: 114px;
+    min-inline-size: 110px;
+    max-inline-size: 116px;
+    padding-inline: 7px;
+    white-space: normal;
+  }
+  .dsc-results-table tbody .dsc-stick--school {
+    font-size: 13.5px;
+    line-height: 1.25;
+  }
+  .dsc-results-table .dsc-table__place {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+  .dsc-results-table td .dsc-pin {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
 }
 
 /* Named page: landscape applies only to the briefing, even after client-side

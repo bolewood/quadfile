@@ -77,10 +77,13 @@ export function PriorityPanel({
 
   return (
     <section className="dsc-panel" aria-labelledby="dsc-priorities-heading">
-      <h2 id="dsc-priorities-heading" className="dsc-panel__title">
-        Priorities
-      </h2>
-      <p className="dsc-hint">Each one you switch on helps order the list. Off leaves it out.</p>
+      <div className="dsc-panel__head">
+        <h2 id="dsc-priorities-heading" className="dsc-panel__title">
+          Priorities
+        </h2>
+        <span className="dsc-role-tag dsc-role-tag--priority mono">Sets result order</span>
+      </div>
+      <p className="dsc-hint">Each priority you switch on reorders qualified colleges (Off leaves it out without hiding any school).</p>
 
       <Section title="Community & outcomes" open active={noGroups ? 0 : on(weights.outcomes, weights.community)}>
         <GroupControls weights={weights} onChange={onChange} askForGroups={askForGroups} />

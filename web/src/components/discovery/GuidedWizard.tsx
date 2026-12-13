@@ -21,6 +21,12 @@ import { BRACKET_OPTIONS, GroupControls } from "./PriorityPanel";
 
 export const WIZARD_STEPS = ["Major & community", "Cost & campus", "Selectivity & filters"] as const;
 
+const WIZARD_STEP_ROLE_HINTS = [
+  "Major narrows who qualifies; group outcomes and major depth set result order.",
+  "Setting, size, and public/private narrow who qualifies; cost and graduation set result order.",
+  "Every option here narrows eligibility and published data requirements — none change result order.",
+] as const;
+
 /**
  * PRD 049 guided setup: three short steps, full width, with each priority
  * beside the filter it depends on (Major depth under the major; group weights
@@ -143,6 +149,7 @@ export function GuidedWizard({
             <h3 className="dsc-wizard__steptitle" tabIndex={-1}>
               Step {step + 1} of 3: {WIZARD_STEPS[step]}
             </h3>
+            <p className="dsc-hint dsc-wizard__rolehint">{WIZARD_STEP_ROLE_HINTS[step]}</p>
 
             {step === 0 ? (
               <div className="dsc-wizard__grid">

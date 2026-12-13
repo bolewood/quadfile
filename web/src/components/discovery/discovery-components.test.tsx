@@ -19,6 +19,7 @@ const { ShortlistBriefing } = await import("./ShortlistBriefing");
 const { AdoptedStatus, SharedListBanner } = await import("./SharedListBanner");
 const { FilterPanel } = await import("./FilterPanel");
 const { PriorityPanel } = await import("./PriorityPanel");
+const { RecipeBar } = await import("./RecipeBar");
 const { GuidedWizard } = await import("./GuidedWizard");
 const { blankSettings, moveAnnouncement } = await import("@/lib/discovery-ui");
 
@@ -601,5 +602,52 @@ describe("result card net price disclosure", () => {
     expect(p).not.toContain("Indiana");
     expect(p).not.toContain("in-state");
     expect(p).toContain("first-time, full-time students");
+  });
+});
+
+describe("Library Browse filter vs order clarity & scholarship bridge (Phase 4)", () => {
+  it("distinguishes filter pills from priority order pills in RecipeBar", () => {
+    const html = renderToStaticMarkup(
+      <RecipeBar
+        pills={[
+          { id: "f:majors:nursing", label: "Nursing (BSN)", kind: "filter" },
+          { id: "w:netPrice", label: "Lower net price (Under $48k): High", kind: "priority" },
+        ]}
+        notes={[]}
+        matchLine="Showing 20 of 120 matching colleges"
+        pulse={0}
+        onRemove={() => {}}
+        onEdit={() => {}}
+        onBlank={() => {}}
+      />,
+    );
+    expect(html).toContain("dsc-recipe__pill--filter");
+    expect(html).toContain("dsc-recipe__pill--priority");
+    expect(html).toContain(">Filter<");
+    expect(html).toContain(">Order<");
+    expect(html).toContain("narrows which colleges qualify");
+  });
+
+  it("labels Filters (Narrows eligibility + /scholarships link) vs Priorities (Sets result order)", () => {
+    const filtersHtml = renderToStaticMarkup(
+      <FilterPanel
+        filters={DEFAULT_FILTERS}
+        onChange={() => {}}
+        selectivity="balanced"
+        onSelectivity={() => {}}
+        excludeSpecialty={true}
+        onExcludeSpecialty={() => {}}
+        concepts={CONCEPTS}
+        extendedStatus="idle"
+        majorDepth="off"
+        onMajorDepth={() => {}}
+      />,
+    );
+    const prioritiesHtml = renderToStaticMarkup(
+      <PriorityPanel weights={DEFAULT_WEIGHTS} onChange={() => {}} askForGroups={false} />,
+    );
+    expect(filtersHtml).toContain("Narrows eligibility");
+    expect(filtersHtml).toContain('href="/scholarships"');
+    expect(prioritiesHtml).toContain("Sets result order");
   });
 });
