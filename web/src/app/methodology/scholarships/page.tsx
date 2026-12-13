@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 function CodeBlock({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto border border-[var(--rule)] bg-[#faf6ec] px-4 py-3 text-xs leading-relaxed">
+    <pre className="overflow-x-auto border border-[var(--rule)] bg-[var(--paper-card)] px-4 py-3 text-xs leading-relaxed">
       <code>{children}</code>
     </pre>
   );

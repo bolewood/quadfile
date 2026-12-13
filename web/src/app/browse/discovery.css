@@ -381,7 +381,7 @@
   align-items: center;
   inline-size: auto;
   padding: 6px 11px;
-  background: #faf6ec;
+  background: var(--paper-card);
   border: 1px solid var(--rule-strong);
   border-radius: 2px;
   white-space: nowrap;
@@ -398,7 +398,7 @@
   font: inherit;
   font-size: 14px;
   color: var(--ink);
-  background: #faf6ec;
+  background: var(--paper-card);
   border: 1px solid var(--rule-strong);
   border-radius: 2px;
 }
@@ -626,7 +626,7 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   border: 1px solid var(--rule-strong);
-  background: #faf6ec;
+  background: var(--paper-card);
 }
 .dsc-table { border-collapse: separate; border-spacing: 0; inline-size: 100%; font-size: 13.5px; }
 .dsc-table th,
@@ -646,7 +646,7 @@
   white-space: nowrap;
 }
 .dsc-table tbody th { font-weight: 400; min-inline-size: 190px; }
-.dsc-stick { position: sticky; z-index: 1; background: #faf6ec; }
+.dsc-stick { position: sticky; z-index: 1; background: var(--paper-card); }
 .dsc-table thead .dsc-stick { background: var(--paper-2); z-index: 2; }
 /* 52px fits a four-digit rank (1,608 when the order is reversed). */
 .dsc-stick--rank { left: 0; inline-size: 52px; min-inline-size: 52px; max-inline-size: 52px; box-sizing: border-box; }
@@ -1120,8 +1120,8 @@
     to { transform: none; opacity: 1; }
   }
   @keyframes dsc-invite {
-    0%, 100% { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 4px var(--forest-2); }
-    50% { box-shadow: 0 0 0 2px #faf6ec, 0 0 0 7px rgba(90, 122, 82, 0.35); }
+    0%, 100% { box-shadow: 0 0 0 2px var(--paper-card), 0 0 0 4px var(--forest-2); }
+    50% { box-shadow: 0 0 0 2px var(--paper-card), 0 0 0 7px rgba(90, 122, 82, 0.35); }
   }
   .dsc-recipe.dsc-pulse-a { animation: dsc-pulse-a 300ms ease-out; }
   .dsc-recipe.dsc-pulse-b { animation: dsc-pulse-b 300ms ease-out; }

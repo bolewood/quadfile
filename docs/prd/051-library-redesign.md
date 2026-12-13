@@ -1,6 +1,6 @@
 # PRD 051 · Library Redesign (Student & Family Research Experience with Full Source Parity)
 
-**Status:** **Phase 1 Authorized** (`P1 A`, `N1 B`, `V1 B` · 2026-12-13). `origin/main` reconciled at `2335325c19da8b1c0c4df814ef61fee7036fd622` (`0` new commits since Phase 0).  
+**Status:** **Phase 2 Authorized** (`D1 A`, `P1-H A`, `P1-M A` with amendments · 2026-12-13). Reconciled `origin/main` through `2fde0c8` (`Fix C9 submit shares`, `#750` — touches year/ribbon/FieldsView/trend-gates only; does not conflict with Phase 2 Foundation or Homepage files, carried into Phase 3).  
 **Owner:** Anthony (product decisions) · Orca (worktree, implementation, QA verification)  
 **Dedicated Sprint Branch / Worktree:** `library-redesign` at `/home/santhonys/orca/workspaces/quadfile/library-redesign`  
 **Base SHA (`origin/main`):** `2335325c19da8b1c0c4df814ef61fee7036fd622`  
@@ -14,6 +14,8 @@
 - [Independent Challenge Appendix](../plans/prd-051-library-redesign/05-independent-challenge-appendix.md)
 - [Phase 1 Foundation Proposal](../plans/prd-051-library-redesign/06-phase1-foundation-proposal.md)
 - [Phase 1 Return Memo](../plans/prd-051-library-redesign/07-phase1-return-memo.md)
+- [Phase 2 Return Memo](../plans/prd-051-library-redesign/08-phase2-return-memo.md)
+- [Phase 2 QA & Mobile Skip Audit](../plans/prd-051-library-redesign/09-phase2-qa-and-skip-audit.md)
 
 ---
 
@@ -23,10 +25,14 @@ A high school student can start with a plain question, see what a number measure
 
 **North star & redesign mandate:** We are undertaking a **meaningful visual and experiential redesign** modeled on the **Option A Library prototype** (warmth, editorial character, typography, generous whitespace, and hierarchy) rather than a conservative reskin of existing widgets. Existing visual presentation is *not* treated as an immutable constraint. Production remains strictly authoritative for shipped capabilities, factual definitions, data behavior, privacy, licensing, source access, accessibility, and URL/API contracts.
 
-### Explicit Decisions & Permissions (`P1 A`, `N1 B`, `V1 B`)
+### Explicit Decisions & Permissions (`P1 A`, `N1 B`, `V1 B`, `D1 A`, `P1-H A`, `P1-M A`)
 - **`P1 A` (School Profiles):** Preserve all 8 metrics, institutional metadata, SEO intent, rich multi-series charts, historical data, chart controls, exact tables, original-source access, and 1-click latest valid original file in the header. **Explicit permission to evolve the visual presentation, grouping, and prominence of the 8 metrics** (preserving all 8 without requiring the old uniform 8-cell box) with **zero empty ED real estate** on colleges without ED. Phase 3 must demonstrate Bowdoin, Purdue, and a genuinely sparse college.
 - **`N1 B` (Navigation & Homepage):** Preserve Browse, Match, conditional Shortlist, More, cross-school search, `/schools` A–Z, Early Index, `/scholarships`, and existing research destinations, plus the capabilities of Homepage Bands 3–5. **Redesign Bands 3–5 layout, density, and visual hierarchy cleanly** so students and parents get the prototype's welcoming front door without equal-weight element stacking; counselors/journalists/developers still find secondary destinations easily.
 - **`V1 B` (Voice & Design System):** Hybrid editorial voice (expressive invitation on Home, plain task-oriented utility H1s, precise analytical wording, restrained italics, universal `tabular-nums`, accessible contrast). **Deliver Phase 1 side-by-side real-component comparison (`/ink-lab/library`)** before broad rollout across templates or rewriting `web/DESIGN_SYSTEM.md` / `web/VOICE.md` / global `:root` tokens.
+- **`D1 A` (Global Foundation Graduation — Phase 2):** Graduate canonical Library tokens into `web/src/app/tokens.css`, update `web/DESIGN_SYSTEM.md` and `web/VOICE.md`, test representative existing public templates before/after activation for unintended contrast/chart/table/focus/layout regressions, keep operator surfaces (`/pipeline-observation`, `/data-quality`, `/usage`) strictly isolated, and never shrink already-small supporting typography to fix layout issues.
+- **`P1-H A` (School Masthead — Carry Forward to Phase 3):** Approve paper-first folio + institutional ink stripe. Move technical identifiers (IPEDS ID, Carnegie codes) out of primary family-facing metadata while keeping them available to researchers; foreground meaningful institutional characteristics; prefer `"View original report"` with year and accurate file type adjacent; never imply a federal directory record is an original institutional CDS; preserve existing SEO terminology (`{name} Common Data Set`) in natural prose; recompose mobile (`375×812` including global nav) so school name and acceptance rate (when available) appear without scrolling, without shrinking text or hiding essential qualifications.
+- **`P1-M A` (Metrics & Cautions — Carry Forward to Phase 3):** Approve 4 primary + supporting metrics; elevate Early Decision visually when binding ED is available (`0` empty ED real estate when absent, retain no-causal-inference & no-subtraction rules); preserve the reading-glasses + amber caution motif; keep a concise, meaningful caution visible and fold only explanatory detail (never fold essential warnings into generic `"Read methodology & cohort notes"` or nest duplicate `Keep in mind` headings); replace interface-description labels (`"8 metrics"`, `"every cell carries its own source & year"`) with family-facing language.
+- **Data, Copy & Return-Packet Discipline (All Phases):** Strictly separate illustrative comparison fixtures from production copy; review Purdue/Goshen descriptions, Goshen CTA, population qualifications, and Bowdoin admit-rate explanation before any Phase 3 reuse; never describe enrollment as `"available seats"` or use enrolled counts to explain a change in acceptance rate. Deliver a portable ZIP (full-resolution PNGs, contact sheet PDF/HTML, README, decision memo) automatically with Phase 2 and every subsequent visual checkpoint; audit and explain skipped mobile Playwright tests before release QA without counting skipped workflows as verified.
 
 **Explicitly out of scope for PRD 051:**
 - Rebuilding document ingestion, tier extractors, or upstream Supabase tables.

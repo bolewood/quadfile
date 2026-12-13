@@ -6,7 +6,10 @@ for *what we say*; the design system wins for *how it looks*.
 
 Originally locked 2026-08-26 (Waves 1–4). Updated 2026-11-19 to add
 natural-prose rules, separate invariant tests from prose, and retire
-hedged front-door phrasing.
+hedged front-door phrasing. Updated 2026-12-13 (PRD 051 Phase 2 `V1 B`)
+to adopt the hybrid editorial voice (welcoming reference-librarian
+invitation on the homepage, plain task-oriented utility headings,
+and strict factual truthfulness guardrails).
 
 ---
 
@@ -20,9 +23,9 @@ archive is built.
   College Scorecard records, linked to the original files, free with no
   account.
 - **Homepage form (plain English first):**
-  Admissions, test scores, financial aid, and graduate outcomes for U.S.
-  colleges, pulled from published school reports and federal records.
-  Every school report links directly to the original file.
+  Admissions, scholarships, and what college costs, straight from annual
+  college reports and federal data. Every archived school report links to
+  the original file.
 
 Do not open the homepage with three proper nouns (`Common Data Set`,
 `IPEDS`, `College Scorecard`). Say what the reader actually gets in
@@ -66,19 +69,30 @@ parent or counselor across a table.
      page. We’re building this index by hand, so a missing school simply
      hasn’t been added yet."
 
-3. **Don’t repeat one headline gimmick across the site.** Save split
-   italic turns (`College data,` *`straight from the source.`*) for the
-   homepage and brand moments. Utility pages (`/match`, `/browse`,
-   `/coverage`, `/scholarships`, `/methodology`) should use plain,
-   direct headings.
+3. **Adopt the hybrid editorial voice (`V1 B`).** Reserve the welcoming
+   reference-librarian voice and split forest italic accent (`Let’s look`
+   *`it up.`*) for the homepage and rare brand moments. Utility pages
+   (`/match`, `/browse`, `/coverage`, `/scholarships`, `/methodology`)
+   keep plain, direct, task-oriented headings.
 
-4. **No internal spec or SEO talk in public prose.** Never publish
+4. **Be strictly truthful about data, causality, privacy, and verification.**
+   - Never describe enrollment counts as *"available seats"* or use enrolled
+     counts to explain a change in acceptance rate.
+   - Never imply that a federal directory record is an original
+     institutional Common Data Set; keep `"View original report"` accurate
+     to the underlying file type.
+   - Never use unsubstantiated badges like *"Independent & audited"*, or
+     overstate client privacy (`localStorage` persists Match, Positioning,
+     and Shortlist on this browser; shared shortlist URLs still request
+     school pages from the server).
+
+5. **No internal spec or SEO talk in public prose.** Never publish
    phrases written for PRDs, architecture docs, or search-engine strategy:
    *"navigational query"*, *"non-goals"*, *"coverage layer"*, *"that
    pairing is the product"*, *"start there, not on this page"*, *"this
    page is not trying to replace…"*.
 
-5. **Cut throat-clearing and essay filler.** On recipes and methodology
+6. **Cut throat-clearing and essay filler.** On recipes and methodology
    pages, lead with the finding or question rather than *"College
    affordability data lives in several different places."* Cut transitions
    like *"That is an important distinction"*, *"In other words"*, and
@@ -139,8 +153,11 @@ door.
   (1) opens Browse with the school in the tray; two or more open the
   Shortlist Briefing. On your own briefing, Shortlist (N) is the current
   page, not Browse.
-- **Homepage hero:** "Browse schools" (`/browse`) and "All schools A–Z"
-  (`/schools`), so the buttons use the nav's names.
+- **Homepage hero & start strip:** Starter school links plus
+  `"All schools A–Z"` (`/schools`) directly below the search bar, followed
+  by four clear entry paths (`Browse schools`, `Check my scores`,
+  `Find scholarships`, and `Read college reports`). Keep `"Browse"` and
+  `"Match"` aligned with the top nav.
 - **More menu:** API, Early Index, Archive status, Recipes, About, GitHub.
   API stays one click from every page (for researchers, and for families
   pointing LLMs at a public endpoint). Do not put Pipeline in More.

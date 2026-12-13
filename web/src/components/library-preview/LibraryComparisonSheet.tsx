@@ -168,6 +168,9 @@ export function LibraryComparisonSheet({
       <header className="lab-header">
         <span className="meta">§ Internal Phase 1 reference sheet · noindex, nofollow · PRD 051</span>
         <h1>Library Design Foundation — Side-by-Side Real Components</h1>
+        <p className="lab-section__note" style={{ marginTop: 6, marginBottom: 10 }}>
+          Internal Phase 1 component preview — illustrative comparison fixtures only, separated from production copy.
+        </p>
         <div className="lab-meta-bar">
           <span>Base: #f1ece1 / #faf6ec / #3f5b3a</span>
           <span>Library: #f7f5eb / #fffef8 / #e9eddf / #254f39</span>

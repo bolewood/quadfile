@@ -93,6 +93,9 @@ Phase `1` (Shared Visual Foundation, Skip Link & Real-Component Comparison) · b
 | `P1` | School hub parity, 1-click original, no empty ED | **Decided (`P1 A`)** | Anthony | `P1 A` · 2026-12-13 |
 | `N1` | Navigation, conditional Shortlist, Homepage Bands 3–5 | **Decided (`N1 B`)** | Anthony | `N1 B` · 2026-12-13 |
 | `V1` | Hybrid editorial voice + Library visual evolution | **Decided (`V1 B`)** | Anthony | `V1 B` · 2026-12-13 |
-| **`D1`** | Global `:root` token graduation vs per-route `.qf-library` scope | Proposed (`Rec: A`) | Anthony | Pending |
-| **`P1-H`** | Paper-first folio masthead (`4px` accent) vs dark `.school-record` slab | Proposed (`Rec: A`) | Anthony | Pending |
-| **`P1-M`** | 2-tier `LibraryMetricBand` + compact folded mobile cautions | Proposed (`Rec: A`) | Anthony | Pending |
+| **`D1`** | Global `:root` token graduation vs per-route `.qf-library` scope | **Decided (`D1 A`)** | Anthony | `D1 A` · 2026-12-13 (graduate globally with operator isolation, public template tests, no smaller type) |
+| **`P1-H`** | Paper-first folio masthead (`4px` accent) vs dark `.school-record` slab | **Decided (`P1-H A`)** | Anthony | `P1-H A` · 2026-12-13 (with Phase 3 amendments: demote IPEDS/Carnegie, `"View original report"`, mobile above-fold admit rate) |
+| **`P1-M`** | 2-tier `LibraryMetricBand` + compact folded mobile cautions | **Decided (`P1-M A`)** | Anthony | `P1-M A` · 2026-12-13 (with Phase 3 amendments: elevate ED, visible concise caution + folded detail, no nested headings, family copy) |
+
+### Decision Record (2026-12-13)
+Anthony reviewed the 42-file portable Phase 1 packet and authorized **Phase 2 (`D1 A`, `P1-H A`, `P1-M A` with amendments)**. Phase 3 school-profile amendments (`P1-H A`, `P1-M A`, and data/copy guardrails against describing enrollment as available seats or using enrolled counts to explain acceptance-rate changes) are recorded in [PRD 051](../../prd/051-library-redesign.md) and carried forward to Phase 3 without expanding Phase 2 scope.

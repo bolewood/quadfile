@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type FocusEvent,
 } from "react";
 import { REPO_URL } from "@/lib/repo";
@@ -25,13 +24,6 @@ import { useShortlist } from "@/lib/use-shortlist";
 
 /** Click counts per nav link; the href is the only property. */
 const navClicked = (href: string) => trackEvent("nav_link_clicked", { href });
-
-const navLinkStyle = (active: boolean): CSSProperties => ({
-  textDecoration: "none",
-  color: active ? "var(--ink)" : "var(--ink-3)",
-  paddingBottom: 2,
-  borderBottom: active ? "1px solid var(--ink)" : "1px solid transparent",
-});
 
 // <html data-browse-view="shortlist"> is set by /browse while your own
 // Shortlist Briefing is on screen. Server and hydration render: not set.
@@ -161,7 +153,7 @@ export function Nav() {
   return (
     <nav
       style={{
-        borderBottom: "1px solid var(--rule)",
+        borderBottom: "1px solid var(--line)",
         background: "var(--paper)",
       }}
     >
@@ -185,7 +177,6 @@ export function Nav() {
                 key={l.href}
                 href={l.href}
                 aria-current={active ? "page" : undefined}
-                style={navLinkStyle(active)}
                 className="nav-link"
                 onClick={() => navClicked(l.href)}
               >
@@ -201,7 +192,6 @@ export function Nav() {
             className="nav-link cd-nav-shortlist"
             data-testid="nav-shortlist"
             aria-current={onOwnBriefing ? "page" : undefined}
-            style={navLinkStyle(onOwnBriefing)}
             onClick={() => {
               trackShortlistOpen("nav", shortlistCount);
               navClicked(shortlistHref(shortlistCount));

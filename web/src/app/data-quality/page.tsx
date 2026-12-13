@@ -38,7 +38,7 @@ export default function DataQualityPage() {
   const otherYears = yearsNewestFirst(snapshot).map((y) => y.cds_year).filter((y) => y !== defaultYear);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8">
+    <div className="dq-page mx-auto max-w-6xl px-4 sm:px-6 py-8">
       <ArchiveStatusHeader active="quality" />
       <header style={{ paddingTop: 28, paddingBottom: 8 }}>
         <h1

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import type { InstitutionSearchResult } from "@/lib/types";
@@ -40,10 +41,33 @@ export function SchoolSearch({
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Generation counter so a slow network response can never overwrite
   // a fresher one. Each new query increments; only the latest gen
   // commits to state.
   const genRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    };
+  }, []);
+
+  function openDropdown() {
+    if (blurTimerRef.current) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+    setIsOpen(true);
+  }
+
+  function scheduleCloseDropdown() {
+    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    blurTimerRef.current = setTimeout(() => {
+      setIsOpen(false);
+      blurTimerRef.current = null;
+    }, 200);
+  }
 
   const trimmedQuery = query.trim();
   const [hasSearched, setHasSearched] = useState(false);
@@ -132,19 +156,32 @@ export function SchoolSearch({
       </label>
       {variant === "library" ? (
         <div className="qf-hero__search-frame">
+          <svg
+            className="qf-hero__search-icon"
+            width="19"
+            height="19"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            aria-hidden="true"
+          >
+            <circle cx="10.5" cy="10.5" r="7" />
+            <path d="M16 16l5.5 5.5" strokeLinecap="round" />
+          </svg>
           <input
             id={inputId}
             ref={inputRef}
-            type="text"
+            type="search"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setIsOpen(true);
+              openDropdown();
             }}
-            onFocus={() => setIsOpen(true)}
-            onBlur={() => setTimeout(() => setIsOpen(false), 200)}
+            onFocus={openDropdown}
+            onBlur={scheduleCloseDropdown}
             onKeyDown={handleKeyDown}
-            placeholder="Search any U.S. college by name or city…"
+            placeholder="College name or city"
             aria-autocomplete="list"
             className="qf-hero__search-input"
           />
@@ -159,7 +196,7 @@ export function SchoolSearch({
               }
             }}
           >
-            Look up <span aria-hidden="true">→</span>
+            Search <span aria-hidden="true">→</span>
           </button>
         </div>
       ) : (
@@ -170,21 +207,21 @@ export function SchoolSearch({
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
-            setIsOpen(true);
+            openDropdown();
           }}
-          onFocus={() => setIsOpen(true)}
-          onBlur={() => setTimeout(() => setIsOpen(false), 200)}
+          onFocus={openDropdown}
+          onBlur={scheduleCloseDropdown}
           onKeyDown={handleKeyDown}
-          placeholder="Search any U.S. college by name or city…"
+          placeholder="College name or city"
           aria-autocomplete="list"
           className="w-full px-4 py-3"
           style={{
             border: "1px solid var(--rule-strong)",
-            background: "#faf6ec",
+            background: "var(--paper-card)",
             color: "var(--ink)",
             fontFamily: "var(--sans)",
             fontSize: 16,
-            borderRadius: 2,
+            borderRadius: 3,
             outline: "none",
           }}
           onFocusCapture={(e) => {
@@ -198,18 +235,12 @@ export function SchoolSearch({
       {showDropdown && (
         <ul
           ref={listRef}
-          className="absolute z-10 mt-1 w-full overflow-auto"
-          style={{
-            background: "#faf6ec",
-            border: "1px solid var(--rule-strong)",
-            borderRadius: 2,
-            maxHeight: 360,
-          }}
+          className="qf-search-results"
         >
           {results.length === 0 && isLoading && (
             <li
               className="px-4 py-3 mono"
-              style={{ color: "var(--ink-3)", fontSize: 12 }}
+              style={{ color: "var(--ink-3)", fontSize: 13 }}
             >
               Searching…
             </li>
@@ -217,9 +248,17 @@ export function SchoolSearch({
           {results.length === 0 && !isLoading && hasSearched && (
             <li
               className="px-4 py-3"
-              style={{ color: "var(--ink-3)", fontSize: 13 }}
+              style={{ color: "var(--ink-2)", fontSize: 13.5, lineHeight: 1.5 }}
             >
-              No colleges matched “{trimmedQuery}”. Try a full school name, acronym, or city.
+              No colleges matched “{trimmedQuery}”. Try a full school name, acronym, or city, or{" "}
+              <Link
+                href="/schools"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setIsOpen(false)}
+              >
+                browse all schools A–Z
+              </Link>
+              .
             </li>
           )}
           {results.map((r, i) => (

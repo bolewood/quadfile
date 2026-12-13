@@ -7,7 +7,7 @@
 **Live reference page:** [`/design-system/`](https://www.quadfile.org/design-system/) (also in repo at [`web/public/design-system/index.html`](public/design-system/index.html)). It is a static file in `public/`, so it is exempt from the no-Google-fonts rule below: it loads IBM Plex from Google Fonts for its own preview. Do not copy that into app code.
 **Source handoff archive:** [`docs/design/`](../docs/design/) — original HTML/JSX prototypes from the Claude Design session
 
-This system was hand-built in April 2026 from a Claude Design handoff. The short name for it is "paper, ink, and one quiet green."
+This system was hand-built in April 2026 from a Claude Design handoff and evolved in December 2026 (PRD 051 Option A "Library" foundation graduation `D1 A`). The short name for it is "daylight paper, deep ink, and quiet forest."
 
 ---
 
@@ -27,31 +27,36 @@ Five principles, verbatim from the handoff:
 
 ## Palette
 
-Warm cream paper, near-black ink, one muted forest green. No blue. Ochre and brick are held back for rare emphasis — don't use them casually.
+Daylight cream paper, deep ink, and quiet forest green. No blue. Archival ochre and brick are held back for caution boxes and alarms — don't use them casually.
 
 | Variable | Hex | Role |
 |---|---|---|
-| `--paper` | `#f1ece1` | page background (warm cream) |
-| `--paper-2` | `#e9e3d4` | card tint / rule fill |
-| `--paper-3` | `#ded6c3` | strong separator |
-| `--ink` | `#1c1e1b` | primary text |
-| `--ink-2` | `#3a3b37` | secondary text |
-| `--ink-3` | `#65645d` | tertiary / meta |
-| `--ink-4` | `#a8a59a` | borders, dividers, decorative marks — never text |
-| `--forest` | `#3f5b3a` | **sole accent** |
-| `--forest-2` | `#5a7a52` | lighter forest |
-| `--forest-ink` | `#27321f` | button-hover, link-hover |
-| `--ochre` | `#8a6a2b` | rare emphasis |
-| `--ochre-ink` | `#765a24` | ochre for small text |
+| `--paper` | `#f7f5eb` | page background (daylight cream paper) |
+| `--paper-card` | `#fffef8` | crisp reading plate / index cards |
+| `--paper-note` / `--paper-2` | `#e9eddf` | warm sage note tint & table header fill |
+| `--paper-3` | `#d6dccb` | strong separator / disabled fill |
+| `--ink` | `#1e2822` | primary text (`13.91:1` on `--paper`) |
+| `--ink-2` | `#414d43` | secondary text (`8.12:1` on `--paper`) |
+| `--ink-3` | `#4b594c` | tertiary / meta (`6.78:1` on `--paper`, `6.23:1` on `--paper-2`) |
+| `--ink-4` | `#9ea69c` | borders, dividers, decorative marks — never text |
+| `--forest` | `#254f39` | primary Library accent (`8.52:1` on `--paper`, `9.21:1` on `--paper-card`) |
+| `--forest-2` | `#3c6b52` | supporting sage forest |
+| `--forest-ink` | `#183626` | button-hover, link-hover |
+| `--ochre` | `#96501c` | archival caution border accent (`5.09:1` on `--caution-bg`) |
+| `--ochre-ink` | `#7a3e12` | caution heading / small ochre text (`6.97:1` on `--caution-bg`) |
+| `--caution-bg` | `#f6ead1` | amber archival caution box fill |
 | `--brick` | `#8c2a1f` | alarm/destructive only |
-| `--rule` | `rgba(28,30,27,.12)` | hairline between list items |
-| `--rule-strong` | `rgba(28,30,27,.28)` | above section bands |
+| `--line` | `#c9c9b9` | crisp Library hairline |
+| `--rule` | `rgba(30,40,34,.14)` | hairline between list items |
+| `--rule-strong` | `rgba(30,40,34,.28)` | above section bands |
 
-Text never goes lighter than `--ink-3`, which is the faintest ink that clears 4.5:1 on `--paper` and `--paper-2` (not on `--paper-3`; use `--ink-2` there). `--ink-4` is for rules and marks only. Ochre text at caption size uses `--ochre-ink`; `--ochre` itself is for borders, fills and large type.
+Text never goes lighter than `--ink-3` (`#4b594c`), which clears WCAG AA cleanly on both `--paper` (`6.78:1`) and `--paper-2` / `--paper-note` (`6.23:1`). `--ink-4` is for rules and marks only. Caution boxes use `--caution-bg` (`#f6ead1`), `--ochre` left border (`#96501c`), and `--ochre-ink` headings (`#7a3e12`).
 
-Card tint for index-card–style panels: `#faf6ec` (pale cream, slightly lighter than `--paper`). Apply via the `.cd-card` class, not raw hex.
+Card tint for index-card–style panels and inputs: `var(--paper-card)` (`#fffef8`). Apply via `.cd-card` or `var(--paper-card)`, never hardcoded hexes.
 
-**Chart palette** (`--chart-ink`, `--chart-accent`, `--chart-grid`, `--chart-axis`, `--chart-faint`): primary series is always ink; callouts are forest; grid is near-transparent ink. `--chart-axis` is for axis lines and tick marks only (about 3:1 on paper); axis and tick labels are text, so they use `--ink-3`. See [`docs/design/reference/recipe.jsx`](../docs/design/reference/recipe.jsx) for the reference scatter implementation.
+**Focus indicator & `forced-colors` (`D2`):** Interactive focus uses a high-contrast `3px solid var(--forest)` ring with `outline-offset: 2px` and `box-shadow: 0 0 0 2px var(--paper)`, plus `@media (forced-colors: active) { outline: 3px solid Highlight; }`. Dark inked school headers (`.school-record .cd-school-header`) override `outline-color: var(--paper); box-shadow: none;`.
+
+**Chart palette** (`--chart-ink`, `--chart-accent`, `--chart-grid`, `--chart-axis`, `--chart-faint`): primary series is `#1e2822` (`--chart-ink`); callouts and accent series are `#254f39` (`--chart-accent`); grid is `rgba(30,40,34,0.08)`. `--chart-axis` is for axis lines and tick marks only; axis and tick labels are text, so they use `--ink-3`. See [`docs/design/reference/recipe.jsx`](../docs/design/reference/recipe.jsx) for the reference scatter implementation.
 
 **No blue anywhere.** Any blue that appears in current code is a palette bug and should migrate to forest + ink. The remaining instances are listed under "Known deltas" below.
 
@@ -83,7 +88,7 @@ Libre Caslon Text is the logo's typeface. Pages never load it: the logo is an ou
 | Body | sans | 15–16 / 1.6 |
 | Meta / caption | mono, uppercase | 11 / 0.08em tracking |
 
-Numbers always use `font-variant-numeric: tabular-nums` — apply via `.nums`, `.stat-num`, or the `.cd-theme table` selector.
+Numbers always use `font-variant-numeric: tabular-nums lining-nums` (`font-feature-settings: "tnum", "lnum"`) — apply via `.nums`, `.stat-num`, or `.cd-theme table` (`serif` headings use `lnum` rather than old-style numerals).
 
 ---
 
@@ -125,7 +130,7 @@ There is no stacked lockup. In a square slot, use the mark alone.
 
 ### Buttons — `.cd-btn`, `.cd-btn--ghost`
 
-Ink-filled rectangle, 2 px border radius (never more). Hover: background swaps to `--forest-ink`. The ghost variant is transparent with a `--rule-strong` border.
+Forest-filled rectangle (`var(--forest)` fill, `var(--paper-card)` text), 3 px border radius, swapping to `--forest-ink` on hover. The ghost variant uses `--paper-card` fill, `--forest` ink, and a `--forest` border (shifting to `--paper-note` on hover; inside dark `.school-record` headers, explicit `background: transparent` + `var(--paper)` border/ink preserves contrast).
 
 ```html
 <a class="cd-btn">Primary</a>
@@ -138,7 +143,7 @@ Small mono-cased pills. Default is outline-only. Use `--forest` to stamp "Extrac
 
 ### Cards — `.cd-card`, `.cd-card--cut`
 
-Index-card panel on `#faf6ec` with `--rule-strong` border. Add `.cd-card--cut` for the corner-cut affect that mimics catalog-drawer stacking. Used for recipe cards.
+Index-card panel on `var(--paper-card)` (`#fffef8`) with `--rule-strong` border and 3 px radius. Add `.cd-card--cut` for the corner-cut affect that mimics catalog-drawer stacking. Used for recipe cards.
 
 ### Rules — `.rule`, `.rule-2`, `.rule-d`
 
@@ -150,7 +155,7 @@ Inline typographic sparkline, baseline-aligned with prose numbers. Intended usag
 
 ### Nav row — `.cd-nav-row`, `.cd-nav-links`
 
-Lockup on the left, links on the right. Wraps under the lockup at ≤ 820 px so it doesn't collide on mobile.
+Lockup on the left, links on the right (`Browse`, `Match`, conditional pill `Shortlist (N)` when saved in browser, and `More` popover). Wraps under the lockup at ≤ 820 px and switches to the compact lockup cleanly so links never collide on mobile.
 
 ---
 
@@ -159,13 +164,13 @@ Lockup on the left, links on the right. Wraps under the lockup at ≤ 820 px so 
 **What we say** is in [`VOICE.md`](VOICE.md) (personas, site promise, glossary).
 This section is **how it looks**.
 
-Marginalia, ledger entries, catalog cards, editorial serif headlines with an italic accent word. Literally:
+Marginalia, ledger entries, catalog cards, editorial serif headlines with restrained forest-green italics on brand/home invitations (`V1 B`):
 
-- **"College data, *straight from the source.*"** (home hero, italic on the second clause)
-- **"Worked *examples*."** (recipes hero)
+- **"Let’s look *it up.*"** (home hero invitation, restrained italic accent on the second clause in `--forest`)
+- **"Real pricing, *before admission*."** or plain task headings (`/match`, `/browse`, `/coverage`, `/scholarships` stay unitalicized)
 - **"The *Uncommon* Data Set"** (about hero)
 
-Mono captions may lead with `§` and use uppercase tracking (0.08em). Numbers and IDs are mono; names are serif. Do not use operator words (`drain`, `extracted`, `browser rows`) in public captions — see `VOICE.md`.
+Mono captions may lead with `§` and use uppercase tracking (0.08em). Numbers and IDs use tabular lining numerals (`tabular-nums lining-nums`); names are serif. Do not use operator words (`drain`, `extracted`, `browser rows`) in public captions — see `VOICE.md`.
 
 ---
 
@@ -181,9 +186,9 @@ None of these break functionality; they are palette-consistency debt. Re-run the
 
 ---
 
-## Pipeline observation exception
+## Operator surface isolation (`/pipeline-observation`, `/data-quality`, `/usage`)
 
-[`/pipeline-observation`](https://www.quadfile.org/pipeline-observation) is allowed to use page-local lamp colors. Site chrome (nav, footer, other routes) stays paper/ink/forest. The exception lives in [`web/src/app/pipeline-observation/pipeline-observation.css`](src/app/pipeline-observation/pipeline-observation.css) and must not leak teal or blue.
+[`/pipeline-observation`](https://www.quadfile.org/pipeline-observation) (`.po-page`), [`/data-quality`](https://www.quadfile.org/data-quality) (`.dq-page`), and [`/usage`](https://www.quadfile.org/usage) (`.usage-page`) remain isolated in `tokens.css` using the legacy warm-cream operator palette (`#f1ece1` paper, `#1c1e1b` ink, `#3f5b3a` forest, 2 px button radius, 2 px focus ring) so operator status screens do not shift unintentionally when public Library surfaces evolve. On [`/pipeline-observation`](https://www.quadfile.org/pipeline-observation), page-local lamp colors in [`web/src/app/pipeline-observation/pipeline-observation.css`](src/app/pipeline-observation/pipeline-observation.css) must not leak teal or blue.
 
 | Token | Hex | Role |
 |---|---|---|

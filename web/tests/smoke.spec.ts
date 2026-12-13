@@ -52,11 +52,11 @@ async function expectNoBodyOverflow(page: Page) {
 test("homepage search opens an institution page", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: /college data/i }),
+    page.getByRole("heading", { level: 1, name: /Let’s look it up/i }),
   ).toBeVisible();
 
   await page
-    .getByPlaceholder(/Search any U\.S\. college by name or city/i)
+    .getByLabel("Find a college")
     .fill("Rice");
   const result = page.getByText("Rice University").first();
   await expect(result).toBeVisible();

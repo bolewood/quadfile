@@ -94,3 +94,44 @@ describe("partitionLibraryMetrics (2-tier 8-metric grouping)", () => {
     expect(adjacent(lead, "sticker", "need_grant")).toBe(false);
   });
 });
+
+describe("tokens.css graduated Library foundation & operator isolation (PRD 051 D1 A)", () => {
+  const tokensCss = readFileSync(resolve(process.cwd(), "src/app/tokens.css"), "utf8");
+  const isolationStart = tokensCss.indexOf("html:has(.po-page)");
+  const rootSection = tokensCss.slice(0, isolationStart);
+  const afterIsolation = tokensCss.slice(tokensCss.indexOf(".cd-theme {", isolationStart));
+
+  it("defines canonical Library palette tokens in :root", () => {
+    expect(rootSection).toContain("--paper:      #f7f5eb;");
+    expect(rootSection).toContain("--paper-card: #fffef8;");
+    expect(rootSection).toContain("--paper-note: #e9eddf;");
+    expect(rootSection).toContain("--ink:        #1e2822;");
+    expect(rootSection).toContain("--ink-3:      #4b594c;");
+    expect(rootSection).toContain("--forest:     #254f39;");
+    expect(rootSection).toContain("--caution-bg: #f6ead1;");
+    expect(rootSection).toContain("--ochre:      #96501c;");
+    expect(rootSection).toContain("--ochre-ink:  #7a3e12;");
+    expect(rootSection).toContain("--line:       #c9c9b9;");
+  });
+
+  it("keeps zero prototype blue/orange focus leaks across tokens.css", () => {
+    expect(tokensCss.toLowerCase()).not.toContain("#104aa6");
+    expect(tokensCss.toLowerCase()).not.toContain("#bd6a24");
+  });
+
+  it("enforces tabular lining nums, 3px forest focus rings, and forced-colors Highlight", () => {
+    expect(tokensCss).toContain("tabular-nums lining-nums");
+    expect(tokensCss).toContain("outline: 3px solid var(--forest);");
+    expect(tokensCss).toContain("@media (forced-colors: active)");
+  });
+
+  it("isolates .po-page, .dq-page, and .usage-page to legacy warm cream and removes public #faf6ec", () => {
+    const isolationBlock = tokensCss.slice(isolationStart, tokensCss.indexOf(".cd-theme {", isolationStart));
+    expect(isolationBlock).toContain(".po-page");
+    expect(isolationBlock).toContain(".dq-page");
+    expect(isolationBlock).toContain(".usage-page");
+    expect(isolationBlock).toContain("--paper:      #f1ece1;");
+    expect(isolationBlock).toContain("--forest:     #3f5b3a;");
+    expect(afterIsolation).not.toMatch(/#faf6ec/i);
+  });
+});
