@@ -391,6 +391,21 @@ describe("processSchool", () => {
     expect(r.bundle.insight).toMatchObject({ public_visible: false, review_status: "pending" });
   });
 
+  it("#712: keeps a paragraph held for a changed source file off the site until reviewed", async () => {
+    const held = (review_status: "pending" | "approved") => ({
+      fact_sheet_hash: null,
+      insight: { ...PUBLISHED_BEFORE.insight!, review_status, public_visible: false, flag_reasons: ["source_file_changed"] },
+    });
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.99)) });
+    const r = await processSchool(sheet, held("pending"), opts(client(f.impl), { mode: "steady-state" }));
+    if (r.action !== "write" || !r.bundle.insight) throw new Error("expected a draft");
+    expect(r.bundle.insight).toMatchObject({ public_visible: false, review_status: "pending", flag_reasons: ["source_file_changed"] });
+    // Once a person has reviewed it, the old flag no longer holds a redraft.
+    const after = await processSchool(sheet, held("approved"), opts(client(f.impl), { mode: "steady-state" }));
+    if (after.action !== "write" || !after.bundle.insight) throw new Error("expected a draft");
+    expect(after.bundle.insight.flag_reasons).toEqual([]);
+  });
+
   it("steady-state publishes only an unflagged, high-confidence LLM pass", async () => {
     const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.99)) });
     const pub = await processSchool(sheet, PUBLISHED_BEFORE, opts(client(f.impl), { mode: "steady-state" }));

@@ -22,6 +22,7 @@ vi.mock("@/lib/queries", () => ({
   fetchDocumentsBySchoolAndYear: mocks.fetchDocumentsBySchoolAndYear,
   fetchSchoolDocuments: mocks.fetchSchoolDocuments,
   fetchSchoolYearFacts: mocks.fetchSchoolYearFacts,
+  fetchSchoolYearFactsUnchecked: mocks.fetchSchoolYearFacts,
   fetchSchoolFederalFacts: mocks.fetchSchoolFederalFacts,
   fetchScorecardByIpedsId: vi.fn(async () => null),
   fetchSchoolBrandColors: vi.fn(async () => null),

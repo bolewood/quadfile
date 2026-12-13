@@ -66,6 +66,7 @@ WATCHED_WORKFLOWS = {
     "Page refresh sweep": "ops-page-refresh.yml",
     "Ops discovery renewal": "ops-discovery-renewal.yml",
     "Ops monthly hand check": "ops-hand-check.yml",
+    "Ops extraction integrity": "ops-extraction-integrity.yml",
 }
 DEPLOY_SUCCESS_WORKFLOWS = frozenset({"CI", "Deploy Edge Functions"})
 EARLY_ROUNDS_BRANCH_PREFIX = "early-rounds/update-"

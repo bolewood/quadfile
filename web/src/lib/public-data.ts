@@ -27,6 +27,7 @@ import { discoverySchoolFor, suggestSchools, type SchoolSuggestion } from "./dis
 import { loadEarlyIndex } from "./early-index-data";
 import { citableUrl, sanitizeExternalText, sanitizeOptionalText, sanitizeUrl } from "./mcp/sanitize";
 import { fetchBrowserFactsRows, fetchMeritFactsRows } from "./compare/batch";
+import { withoutMismatched } from "./source-mismatch";
 import { buildCompactPayload } from "./compare/compact";
 import { retainedNote, retainedReleaseId, withoutRetainedScorecardTrends } from "./scorecard-release";
 import {
@@ -1137,7 +1138,9 @@ async function fetchTrendRows(schoolId: string): Promise<SchoolTrendYearRow[] | 
       if (!isMissingRelationError(error)) console.warn(`fetchTrendsBlock: ${error.message}`);
       return null;
     }
-    return (data ?? []) as SchoolTrendYearRow[];
+    // #712: values from a file the document no longer holds are left out.
+    const rows = (data ?? []) as SchoolTrendYearRow[];
+    return await withoutMismatched(supabase as unknown as UntypedSupabase, rows, "source_document_id");
   } catch (error) {
     console.warn(`fetchTrendsBlock: ${(error as Error).message}`);
     return null;

@@ -43,16 +43,19 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 try:
     from . import overlay_serving as _overlay  # type: ignore[no-redef]
     from . import sanity_rules as _sanity  # type: ignore[no-redef]
+    from .source_match import extraction_matches_source, fetch_artifact_rows
     from . import source_checks as _checks  # type: ignore[no-redef]
 except ImportError:  # pragma: no cover - script / sys.path layouts
     try:
         from browser_backend import overlay_serving as _overlay  # type: ignore[no-redef]
         from browser_backend import sanity_rules as _sanity  # type: ignore[no-redef]
+        from browser_backend.source_match import extraction_matches_source, fetch_artifact_rows
         from browser_backend import source_checks as _checks  # type: ignore[no-redef]
     except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import overlay_serving as _overlay  # type: ignore[no-redef]
         import sanity_rules as _sanity  # type: ignore[no-redef]
+        from source_match import extraction_matches_source, fetch_artifact_rows
         import source_checks as _checks  # type: ignore[no-redef]
 SCHEMA_DIR = REPO_ROOT / "schemas"
 if str(REPO_ROOT) not in sys.path:  # run as a script, `tools` is not importable yet
@@ -1826,9 +1829,19 @@ def build_projection_rows(
     if year_start is None or year_start < MIN_YEAR_START:
         return [], None
 
+    # #712: only extractions of the document's current file are candidates, so
+    # an older one of another file cannot outrank them; with none, nothing is
+    # published, which also clears rows written from another file.
+    # document["source_sha256"] is required: a caller that does not read it
+    # must fail loudly, not clear every projection.
+    document_sha = document["source_sha256"]
+    matching = [
+        a for a in artifacts
+        if a.get("kind") != "canonical" or extraction_matches_source(a, document_sha, artifacts)
+    ]
     selected = select_extraction_result(
         str(document["document_id"]),
-        artifacts,
+        matching,
         DEFAULT_SCHEMA_VERSION,
         expected_schema_version=str(canonical_year) if canonical_year else None,
     )
@@ -2082,22 +2095,17 @@ def seed_metadata(client: Any, definitions: dict[str, dict[str, FieldDefinition]
     )
 
 
-def fetch_source_sha256(client: Any, document_id: str) -> Optional[str]:
-    result = client.table("cds_documents").select("source_sha256").eq("id", document_id).limit(1).execute()
-    return result.data[0]["source_sha256"] if result.data else None
-
-
 def project_document(
     client: Any,
     document: dict[str, Any],
     definitions: dict[str, dict[str, FieldDefinition]],
     apply: bool,
     baseline_cache: Optional[dict[str, bool]] = None,
-) -> tuple[int, bool]:
+    hold: Optional[Any] = None,
+) -> Optional[tuple[int, bool]]:
+    """``hold(field_rows, browser_row)`` true means write nothing and return None."""
     document_id = document["document_id"]
     artifacts = fetch_artifacts(client, str(document_id))
-    if str(document_id) in _checks.load_checks():
-        document = {**document, "source_sha256": fetch_source_sha256(client, str(document_id))}
     scorecard = fetch_scorecard(client, document.get("ipeds_id"))
     field_rows, browser_row = build_projection_rows(document, artifacts, definitions, scorecard)
     if browser_row is not None:
@@ -2113,6 +2121,9 @@ def project_document(
 
     if not apply:
         return len(field_rows), bool(browser_row)
+    if hold and hold(field_rows, browser_row):
+        print(f"{document_id}: held, the new projection drops stored values")
+        return None
 
     replace_projection_rows(client, str(document_id), field_rows, browser_row)
     return len(field_rows), bool(browser_row)
@@ -2267,16 +2278,12 @@ def clear_orphaned_projection_rows(client: Any, keep_document_ids: set[str], all
 
 
 def fetch_artifacts(client: Any, document_id: str) -> list[dict[str, Any]]:
-    query = (
-        client.table("cds_artifacts")
-        .select("*")
-        .eq("document_id", document_id)
-        .in_("kind", ["canonical", "cleaned"])
+    # PRD 038: with the served set empty (the default) overlay artifacts are not fetched or carried at all.
+    excluded = None if _overlay.served_classes() else _overlay.OVERLAY_PRODUCER
+    # #712: the source rows are only compared by hash and time.
+    return fetch_artifact_rows(client, document_id, "*", ["canonical", "cleaned"], excluded) + fetch_artifact_rows(
+        client, document_id, "id,document_id,kind,sha256,created_at", ["source"]
     )
-    if not _overlay.served_classes():
-        # PRD 038: with the served set empty (the default) overlay artifacts are not fetched or carried at all.
-        query = query.neq("producer", _overlay.OVERLAY_PRODUCER)
-    return query.execute().data or []
 
 
 def fetch_scorecard(client: Any, ipeds_id: Optional[str]) -> Optional[dict[str, Any]]:
@@ -2310,7 +2317,7 @@ def fetch_documents(client: Any, document_id: Optional[str] = None) -> list[dict
             .limit(1)
             .execute()
         )
-        return result.data or []
+        return attach_source_shas(client, result.data or [])
 
     page_size = 1000
     offset = 0
@@ -2330,7 +2337,24 @@ def fetch_documents(client: Any, document_id: Optional[str] = None) -> list[dict
         if len(batch) < page_size:
             break
         offset += page_size
-    return rows
+    return attach_source_shas(client, rows)
+
+
+def attach_source_shas(client: Any, documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add cds_documents.source_sha256 (#712), which cds_manifest lacks."""
+    ids = [str(d["document_id"]) for d in documents]
+    shas: dict[str, Optional[str]] = {}
+    for start in range(0, len(ids), 100):
+        rows = (
+            client.table("cds_documents")
+            .select("id,source_sha256")
+            .in_("id", ids[start:start + 100])
+            .execute()
+            .data
+            or []
+        )
+        shas.update({str(r["id"]): r.get("source_sha256") for r in rows})
+    return [{**d, "source_sha256": shas.get(str(d["document_id"]))} for d in documents]
 
 
 def _upsert_chunks(client: Any, table: str, rows: list[dict[str, Any]], on_conflict: str, size: int = 500) -> None:

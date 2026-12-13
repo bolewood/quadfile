@@ -6,6 +6,7 @@ from tools.browser_backend.project_browser_data import (
     build_projection_rows,
     load_schema_definitions,
     project_document,
+    project_document_id,
 )
 
 DEFINITIONS = load_schema_definitions()
@@ -40,7 +41,11 @@ def project(school_id, extracted, *, version=None, sha=None, ipeds_id="1"):
         "producer_version": version or producer_version,
         "schema_version": schema,
         "created_at": "2026-01-01T00:00:00Z",
-        "notes": {"values": {field: {"value": str(n)} for field, n in zip(ids, extracted)}},
+        # The extraction read the file the document holds now (#712).
+        "notes": {
+            "source_sha256": document["source_sha256"],
+            "values": {field: {"value": str(n)} for field, n in zip(ids, extracted)},
+        },
     }
     fields, row = build_projection_rows(document, [artifact], DEFINITIONS)
     by_metric = {f["canonical_metric"]: f for f in fields if f["canonical_metric"]}
@@ -57,6 +62,11 @@ class SourceCheckProjectionTests(unittest.TestCase):
                     self.assertIsNone(row[column])
                 self.assertIsNone(fields["applied"]["value_num"])
                 self.assertIsNone(fields["applied"]["value_text"])
+
+    def test_an_extraction_of_another_file_projects_nothing_for_a_checked_document(self):
+        _, _, document, artifact = project("weber-state-university", (9371, 9371, 3554))
+        changed = {**document, "source_sha256": "0" * 64}
+        self.assertEqual(build_projection_rows(changed, [artifact], DEFINITIONS), ([], None))
 
     def test_saint_marys_withholds_applied_and_the_rate_over_it(self):
         _, row, _, _ = project("saint-marys-college-of-california", (4309, 3816, 424))
@@ -82,22 +92,38 @@ class SourceCheckProjectionTests(unittest.TestCase):
     def test_the_document_refresh_reads_the_sha_from_cds_documents(self):
         _, _, document, artifact = project("weber-state-university", (9371, 9371, 3554))
         sha = document.pop("source_sha256")
+        tables = {
+            "cds_manifest": [document],
+            "cds_documents": [{"id": document["document_id"], "source_sha256": sha}],
+        }
+        client = mock.MagicMock()
+
+        def table(name):
+            query = mock.MagicMock()
+            for method in ("select", "eq", "in_", "limit"):
+                getattr(query, method).return_value = query
+            query.execute.return_value.data = tables[name]
+            return query
+
+        client.table.side_effect = table
         sent = []
         with mock.patch(
             "tools.browser_backend.project_browser_data.fetch_artifacts", return_value=[artifact]
         ), mock.patch(
             "tools.browser_backend.project_browser_data.fetch_scorecard", return_value=None
         ), mock.patch(
-            "tools.browser_backend.project_browser_data.fetch_source_sha256", return_value=sha
-        ), mock.patch(
             "tools.browser_backend.project_browser_data.ipeds_id_has_current_facts", return_value=False
         ), mock.patch(
             "tools.browser_backend.project_browser_data.replace_projection_rows",
             side_effect=lambda _c, _d, _f, row: sent.append(row),
         ):
-            project_document(object(), document, DEFINITIONS, apply=True)
+            project_document_id(client, document["document_id"], DEFINITIONS)
+            # Without the hash a checked document is refused, not projected.
+            with self.assertRaises(KeyError):
+                project_document(client, document, DEFINITIONS, apply=True)
+        self.assertEqual(len(sent), 1)
         self.assertIsNone(sent[0]["applied"])
-
+        self.assertEqual(sent[0]["document_id"], document["document_id"])
 
 if __name__ == "__main__":
     unittest.main()

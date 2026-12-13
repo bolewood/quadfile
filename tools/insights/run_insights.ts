@@ -257,7 +257,7 @@ async function readExisting(rest: Rest, schoolIds: readonly string[], delayMs: n
     for (const s of await byIds<{ school_id: string; input_hash: string }>(rest, "school_fact_sheets", "school_id", schoolIds, "select=school_id,input_hash&order=school_id", delayMs)) {
       out.get(s.school_id)!.fact_sheet_hash = s.input_hash;
     }
-    for (const i of await byIds<NonNullable<ExistingState["insight"]> & { school_id: string }>(rest, "school_insights", "school_id", schoolIds, "select=school_id,input_hash,review_status,public_visible,published_at&order=school_id", delayMs)) {
+    for (const i of await byIds<NonNullable<ExistingState["insight"]> & { school_id: string }>(rest, "school_insights", "school_id", schoolIds, "select=school_id,input_hash,review_status,public_visible,published_at,flag_reasons&order=school_id", delayMs)) {
       out.get(i.school_id)!.insight = i;
     }
   } catch (error) {

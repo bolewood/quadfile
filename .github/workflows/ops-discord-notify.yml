@@ -21,6 +21,7 @@ on:
       - Ops discovery renewal
       - Page refresh sweep
       - Ops monthly hand check
+      - Ops extraction integrity
     types:
       - completed
   deployment_status:

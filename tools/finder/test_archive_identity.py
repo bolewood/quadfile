@@ -200,7 +200,7 @@ class UploadIdentityTests(unittest.TestCase):
         self.assertEqual(stored["doc"]["school_id"], "uf")
         self.assertEqual(stored["doc"]["school_name"], "University of Florida")
         self.assertEqual(stored["doc"]["ipeds_id"], "134130")
-        self.assertEqual(stored["doc"]["source_sha256"], result["sha256"])
+        self.assertEqual(sb.rpc.call_args.args[1]["p_sha256"], result["sha256"])
 
 
 if __name__ == "__main__":

@@ -21,6 +21,14 @@ import {
 } from "../../web/src/lib/trend-gates.ts";
 import { isHistoryCandidate, type BrowserCounts, type HistoryExtract } from "../../web/src/lib/acceptance-history.ts";
 import { mergeFallbackValues, type MergeableArtifact } from "../../web/src/lib/extract-merge.ts";
+import {
+  CANONICAL_MATCH_SELECT,
+  newestSources,
+  extractionMatchesSource,
+  fromMatchRow,
+  type SourceRow,
+  type SourcedArtifact,
+} from "../../web/src/lib/source-match.ts";
 import { excludeHiddenQualityDocuments, isPublicParticipation } from "../../web/src/lib/public-documents.ts";
 import {
   liveAliasSlugsFor,
@@ -240,15 +248,56 @@ const num = (v: unknown): number | null => (v == null || v === "" ? null : Numbe
 
 type Extract = HistoryExtract & { producerVersion: string | null };
 
-/** The extract fetchHistoryExtract (acceptance-history-data.ts) builds: merged values, notes.schema_version, producer, markdown. */
-export async function readExtract(rest: Rest, documentId: string): Promise<Extract | null> {
-  const cols = "id,producer,producer_version,notes";
-  const [canonical] = await rest.get<MergeableArtifact[]>(
-    `cds_artifacts?document_id=eq.${documentId}&kind=eq.canonical&order=created_at.desc&limit=1&select=${cols}`,
+/** Every canonical read another file than the document holds now (#712). */
+export const OTHER_FILE = "other_file";
+
+const OLDER_CANONICAL_PAGE = 100;
+
+/**
+ * The newest canonical that read the document's current file (#712), as the
+ * site picks it (queries.ts currentCanonical).
+ */
+async function currentCanonical(rest: Rest, documentId: string): Promise<MergeableArtifact | typeof OTHER_FILE | null> {
+  const cols = "id,producer,producer_version,notes,created_at";
+  const order = "order=created_at.desc,id.desc";
+  const [newest] = await rest.get<(MergeableArtifact & { created_at: string })[]>(
+    `cds_artifacts?document_id=eq.${documentId}&kind=eq.canonical&${order}&limit=1&select=${cols}`,
   );
-  if (!canonical) return null;
+  if (!newest) return null;
+  const [doc] = await rest.get<{ source_sha256: string | null }[]>(
+    `cds_documents?id=eq.${documentId}&select=source_sha256`,
+  );
+  const matches = (canonical: SourcedArtifact) =>
+    extractionMatchesSource(canonical, doc?.source_sha256, (createdAt) =>
+      newestSources((from, to) =>
+        rest.get<SourceRow[]>(
+          `cds_artifacts?document_id=eq.${documentId}&kind=eq.source&created_at=lte.${encodeURIComponent(createdAt)}` +
+            `&${order}&offset=${from}&limit=${to - from + 1}&select=sha256,created_at`,
+        ),
+      ),
+    );
+  if (await matches(newest)) return newest;
+  for (let offset = 0; ; offset += OLDER_CANONICAL_PAGE) {
+    const rows = await rest.get<(Record<string, unknown> & { id: string })[]>(
+      `cds_artifacts?document_id=eq.${documentId}&kind=eq.canonical&${order}&limit=${OLDER_CANONICAL_PAGE}` +
+        `&offset=${offset}&select=${CANONICAL_MATCH_SELECT}`,
+    );
+    for (const row of rows) {
+      if (row.id === (newest as { id?: string }).id || !(await matches(fromMatchRow(row)))) continue;
+      const [full] = await rest.get<MergeableArtifact[]>(`cds_artifacts?id=eq.${row.id}&select=${cols}`);
+      return full ?? null;
+    }
+    if (rows.length < OLDER_CANONICAL_PAGE) return OTHER_FILE;
+  }
+}
+
+/** The extract fetchHistoryExtract (acceptance-history-data.ts) builds: merged values, notes.schema_version, producer, markdown. */
+export async function readExtract(rest: Rest, documentId: string): Promise<Extract | typeof OTHER_FILE | null> {
+  const cols = "id,producer,producer_version,notes,created_at";
+  const canonical = await currentCanonical(rest, documentId);
+  if (!canonical || canonical === OTHER_FILE) return canonical;
   const [fallback] = await rest.get<MergeableArtifact[]>(
-    `cds_artifacts?document_id=eq.${documentId}&producer=eq.tier4_llm_fallback&order=created_at.desc&limit=1&select=${cols}`,
+    `cds_artifacts?document_id=eq.${documentId}&producer=eq.tier4_llm_fallback&order=created_at.desc,id.desc&limit=1&select=${cols}`,
   );
   const notes = (canonical.notes ?? {}) as { schema_version?: string | null; markdown?: string | null };
   return {
@@ -379,7 +428,15 @@ export async function buildSchool(
   // database is small and back-to-back artifact reads have taken it down.
   const extracts = new Map<string, Extract | null>();
   for (const doc of documents.filter(isHistoryCandidate)) {
-    extracts.set(doc.document_id as string, await readExtract(rest, doc.document_id as string));
+    const id = doc.document_id as string;
+    const extract = await readExtract(rest, id);
+    if (extract === OTHER_FILE) {
+      // #712: counts as pending, and its projected counts came from that read.
+      doc.extraction_status = "extraction_pending";
+      browserByDocument.delete(id);
+    } else {
+      extracts.set(id, extract);
+    }
     if (delayMs > 0) await sleepImpl(delayMs);
   }
 

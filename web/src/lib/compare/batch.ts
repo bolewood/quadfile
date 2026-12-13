@@ -4,6 +4,7 @@
 // break single-school `school:<id>` revalidation. The per-school cached reads
 // (documents, coverage, federal facts, FSA) are untouched.
 
+import { withoutMismatched } from "../source-mismatch";
 import { friendlyApiSupabase as supabase } from "../supabase-friendly-api";
 
 type UntypedSupabase = { from: (table: string) => any };
@@ -26,7 +27,7 @@ const BROWSER_SELECT =
   "document_id, school_id, school_name, canonical_year, year_start, source_format, data_quality_flag, archive_url, applied, admitted, enrolled_first_year, acceptance_rate, yield_rate, undergrad_enrollment_scorecard, scorecard_data_year, retention_rate, avg_net_price, pell_rate, sat_submit_rate, act_submit_rate, sat_composite_p25, sat_composite_p50, sat_composite_p75, act_composite_p25, act_composite_p50, act_composite_p75, ed_offered, ed_applicants, ed_admitted, ed_has_second_deadline, ea_offered, ea_restrictive, wait_list_policy, wait_list_offered, wait_list_accepted, wait_list_admitted, app_fee_amount, app_fee_waiver_offered, admission_strategy_card_quality";
 
 const MERIT_SELECT =
-  "school_id, school_name, canonical_year, archive_url, non_need_aid_share_first_year_ft, avg_non_need_grant_first_year_ft, non_need_aid_share_all_ft, avg_non_need_grant_all_ft, avg_need_grant_first_year_ft, avg_aid_package_first_year_ft, institutional_need_aid_nonresident, institutional_non_need_aid_nonresident, merit_profile_quality";
+  "document_id, school_id, school_name, canonical_year, archive_url, non_need_aid_share_first_year_ft, avg_non_need_grant_first_year_ft, non_need_aid_share_all_ft, avg_non_need_grant_all_ft, avg_need_grant_first_year_ft, avg_aid_package_first_year_ft, institutional_need_aid_nonresident, institutional_non_need_aid_nonresident, merit_profile_quality";
 
 function db(): UntypedSupabase {
   return supabase as unknown as UntypedSupabase;
@@ -50,7 +51,12 @@ async function readBrowserRows(schoolIds: readonly string[]): Promise<{ data: Br
       console.warn(`fetchBrowserFactsRows: ${error.message}`);
       return null;
     }
-    return { data: (data ?? []) as BrowserRow[], limit };
+    // #712: rows read from another file than the document holds are dropped
+    // before the newest one per school is picked. A full read still counts as
+    // one, so the second read for schools it cut off still happens.
+    const all = (data ?? []) as BrowserRow[];
+    const current = await withoutMismatched(db(), all);
+    return { data: current, limit: limit - (all.length - current.length) };
   } catch (error) {
     console.warn(`fetchBrowserFactsRows: ${String(error)}`);
     return null;
@@ -211,7 +217,7 @@ export async function fetchMeritFactsRows(schoolIds: readonly string[]): Promise
       console.warn(`fetchMeritFactsRows: ${error.message}`);
       return { rows, failed: true };
     }
-    for (const row of (data ?? []) as MeritRow[]) {
+    for (const row of await withoutMismatched(db(), (data ?? []) as (MeritRow & { document_id?: string })[])) {
       if (row.school_id && !rows.has(row.school_id)) rows.set(row.school_id, row);
     }
     return { rows, failed: false };
