@@ -409,6 +409,8 @@ def test_host_systemd_units_and_net_guard_hardening():
     assert "OnCalendar=2026-12-* 08,11,14,17,20,23:15:00" in timer
     assert "Persistent=true" in timer
     assert "ExecStart=/usr/local/sbin/quadfile-watcher-net-guard.sh" in net_guard_svc
-    for blocked in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fd7a:115c:a1e0::/48"):
+    for blocked in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "::1/128", "fd7a:115c:a1e0::/48"):
         assert blocked in net_guard_sh
-    assert "-o lo -j RETURN" in net_guard_sh
+    assert "127.0.0.53 -p udp --dport 53 -j RETURN" in net_guard_sh
+    assert "127.0.0.53 -p tcp --dport 53 -j RETURN" in net_guard_sh
+    assert "-o lo -j RETURN" not in net_guard_sh
