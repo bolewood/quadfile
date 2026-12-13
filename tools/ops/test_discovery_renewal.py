@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import io
 import json
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -551,10 +554,10 @@ class FlaggedAndSubInstitutionTests(unittest.TestCase):
         self.assertEqual(dr.summary_dict(result)["flagged_current_docs"], 3)
         self.assertIn("s0", result.current.missing)
 
-    def test_each_uncounted_flag_is_uncounted_and_other_flags_are_not(self) -> None:
-        # Fails closed: any flag at all keeps a document from counting, known or not.
+    def test_only_listed_flags_count(self) -> None:
+        # Only no flag or a listed one counts; an unknown flag fails closed.
         for flag, counts in (("wrong_file", False), ("blank_template", False),
-                             ("low_coverage", False), ("some_other_flag", False),
+                             ("low_coverage", True), ("some_other_flag", False),
                              ("brand_new_flag_2027", False), ("", True), (None, True)):
             rows = self.base()
             for r in rows:
@@ -581,7 +584,7 @@ class FlaggedAndSubInstitutionTests(unittest.TestCase):
         rows += [row(f"s{i}", "2026-27") for i in range(30)]
         for r in rows:
             if r["school_id"] in {"s0", "s1"} and r["canonical_year"] == "2026-27":
-                r["data_quality_flag"] = "low_coverage"
+                r["data_quality_flag"] = "blank_template"
         result = dr.compute(rows, date(2027, 4, 30))
         self.assertEqual(len(result.next.renewed), 28)
         self.assertEqual(len(result.next.prev_schools), 400)  # flagged-only still files the year
@@ -598,23 +601,23 @@ class FlaggedAndSubInstitutionTests(unittest.TestCase):
         rows = self.base()
         for r in rows:
             if r["school_id"] == "s350" and r["canonical_year"] == "2024-25":
-                r["data_quality_flag"] = "low_coverage"
+                r["data_quality_flag"] = "blank_template"
         self.assertIn("s350", dr.compute(rows, date(2026, 11, 24)).current.prev_schools)
 
-    def test_an_unknown_flag_does_not_count_and_is_visible_in_the_report(self) -> None:
+    def test_the_report_lists_the_flag_values_it_did_not_count(self) -> None:
         rows = self.base()
         for r in rows:
-            if r["school_id"] in {"s0", "s1"} and r["canonical_year"] == "2025-26":
-                r["data_quality_flag"] = "brand_new_flag_2027"
+            if r["school_id"] == "s0" and r["canonical_year"] == "2025-26":
+                r["data_quality_flag"] = "blank_template"
             if r["school_id"] == "s2" and r["canonical_year"] == "2025-26":
                 r["data_quality_flag"] = "wrong_file"
         result = dr.compute(rows, date(2026, 11, 24))
-        for sid in ("s0", "s1", "s2"):
+        for sid in ("s0", "s2"):
             self.assertNotIn(sid, result.current.renewed)
         text = dr.render_report(result, [], schools={})
-        self.assertIn("brand_new_flag_2027 2 (a new value", text)
+        self.assertIn("blank_template 1", text)
         self.assertIn("wrong_file 1", text)
-        self.assertNotIn("wrong_file 1 (a new value", text)
+        self.assertNotIn("(a new value", text)
 
     def test_the_report_names_flagged_documents(self) -> None:
         rows = self.base()
@@ -1160,6 +1163,36 @@ class YearReportTests(unittest.TestCase):
             self.assertIn("Discovery arrivals for 2026-27", (tmp / "yr" / "arrivals-2026-27.md").read_text())
             # The next year breaches, so the step summary carries it too.
             self.assertIn("Discovery renewal for 2026-27", (tmp / "report.md").read_text())
+
+
+
+class AliasMergeWiringTests(unittest.TestCase):
+    """The job files each document under the school that serves it (#709)."""
+
+    def test_a_current_year_file_under_an_alias_slug_counts(self):
+        rows = [
+            {"document_id": "1", "school_id": "s", "ipeds_id": "1", "canonical_year": "2024-25",
+             "participation_status": "published"},
+            {"document_id": "2", "school_id": "s-old", "ipeds_id": "1", "canonical_year": "2025-26",
+             "participation_status": "published"},
+        ]
+        crosswalk = [
+            {"ipeds_id": "1", "school_id": "s", "alias": "s", "is_primary": True},
+            {"ipeds_id": "1", "school_id": "s", "alias": "s-old", "is_primary": False},
+        ]
+        seen = {}
+
+        def capture(merged, as_of, **kwargs):
+            seen["rows"] = merged
+            raise dr.RenewalError("stop here")
+
+        with mock.patch.object(dr, "fetch_live_manifest", return_value=rows), \
+                mock.patch.object(dr, "fetch_crosswalk", return_value=crosswalk), \
+                mock.patch.object(dr, "fetch_sql_floor", return_value="2025-26"), \
+                mock.patch.object(dr, "compute", capture), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            dr.main(["--anon-key", "k", "--as-of", "2026-11-24"])
+        self.assertEqual(dr.school_years(seen["rows"]), {"s": {2024, 2025}})
 
 
 if __name__ == "__main__":

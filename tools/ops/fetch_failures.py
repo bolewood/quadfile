@@ -55,6 +55,7 @@ import yaml  # noqa: E402
 
 # One copy of the mechanism: these come from the renewal module (PR #474).
 # This module imports only after #474 is on main.
+from tools.common.latest_report import fetch_crosswalk, report_documents  # noqa: E402
 from tools.common.site import runtime_api_origin  # noqa: E402
 from tools.ops.discovery_renewal import (  # noqa: E402
     DEFAULT_SCHOOLS_YAML,
@@ -302,14 +303,17 @@ def build_cases(
     waf: dict[str, str],
     manifest_rows: list[dict[str, Any]],
     queue_rows: list[dict[str, Any]],
+    crosswalk_rows: list[dict[str, Any]],
     as_of: date,
 ) -> tuple[list[Case], int]:
-    """Classified cases and the current CDS year (start year)."""
+    """Classified cases and the current CDS year (start year).
+
+    A school has this year's report only if a valid one is filed under it or an
+    alias (docs/latest-valid-report.md): a wrong or blank file is still missing."""
     current = parse_year(cds_freshness_floor(as_of))
     assert current is not None
-    cases = population(
-        schools=schools, waf=waf, years_by_school=school_years(manifest_rows), current_year=current
-    )
+    years = school_years(report_documents(manifest_rows, crosswalk_rows), exclude_flagged=True)
+    cases = population(schools=schools, waf=waf, years_by_school=years, current_year=current)
     newest = newest_attempts(queue_rows)
     for case in cases:
         case.attempt = newest.get(case.school_id)
@@ -516,6 +520,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="project URL for the archive_queue read (service role); default $SUPABASE_URL",
     )
     parser.add_argument("--as-of", help="YYYY-MM-DD; default today (UTC)")
+    parser.add_argument("--crosswalk-json", type=Path, help="slug crosswalk rows, for an offline run")
     parser.add_argument("--manifest-json", type=Path, help="local manifest snapshot, no network")
     parser.add_argument("--queue-json", type=Path, help="local archive_queue rows, no network")
     parser.add_argument("--schools-yaml", type=Path, default=DEFAULT_SCHOOLS_YAML)
@@ -569,10 +574,18 @@ def run(args: argparse.Namespace) -> int:
             raise RenewalError("no anon key: set SUPABASE_ANON_KEY or pass --anon-key")
         manifest = fetch_live_manifest(args.api_url, args.anon_key)
 
+    if args.crosswalk_json:
+        crosswalk = json.loads(args.crosswalk_json.read_text(encoding="utf-8"))
+    elif args.manifest_json:
+        crosswalk = []  # an offline run with no crosswalk merges no aliases
+    else:
+        crosswalk = fetch_crosswalk(args.api_url, args.anon_key)
+
     schools = load_schools(args.schools_yaml)
     waf = load_waf_ids(args.waf_yaml)
     cases, current = build_cases(
-        schools=schools, waf=waf, manifest_rows=manifest, queue_rows=queue_rows, as_of=as_of
+        schools=schools, waf=waf, manifest_rows=manifest, queue_rows=queue_rows,
+        crosswalk_rows=crosswalk, as_of=as_of
     )
     if not cases:
         raise RenewalError("no schools matched the population; the inputs do not look right")

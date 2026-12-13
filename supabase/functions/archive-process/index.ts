@@ -384,7 +384,7 @@ async function runQueueClaimInner(
       // cache from schools.yaml); SchoolInput uses the post-PR-5
       // discovery_seed_url terminology. Map at the boundary.
       discovery_seed_url: row.cds_url_hint,
-      pinned_urls: await resolveSchoolPinnedUrls(queuedSchoolId),
+      pinned_urls: await pinnedUrlsFor(queuedSchoolId),
     });
     finalStatus = "done";
   } catch (e) {
@@ -559,7 +559,7 @@ async function runForceSchool(
       ipeds_id: school.ipeds_id,
       discovery_seed_url: school.discovery_seed_url,
       ...(school.browse_url ? { browse_url: school.browse_url } : {}),
-      pinned_urls: await resolveSchoolPinnedUrls(school.id),
+      pinned_urls: await pinnedUrlsFor(school.id),
     });
     logEvent({
       event: "force_school_completed",
@@ -600,6 +600,15 @@ async function runForceSchool(
 // Structured log line. Supabase's edge function dashboard captures stdout
 // so operators can grep event names ("claim", "completed", "force_school_*",
 // "queue_drained", "terminal_update_failed") when inspecting a cron run.
+// A school whose pins cannot be read is retried, not archived without them.
+async function pinnedUrlsFor(schoolId: string) {
+  try {
+    return await resolveSchoolPinnedUrls(schoolId);
+  } catch (e) {
+    throw new TransientError((e as Error).message, "transient");
+  }
+}
+
 function logEvent(payload: Record<string, unknown>): void {
   console.log(JSON.stringify({
     ts: new Date().toISOString(),

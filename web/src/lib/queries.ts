@@ -45,6 +45,7 @@ import {
 } from "./list-builder";
 import {
   liveAliasSlugsFor,
+  canonicalizeSchoolRows,
   mergeAliasDocuments,
   resolveCanonicalSchoolId,
   resolveRetiredSchoolAlias,
@@ -303,7 +304,7 @@ async function fetchManifestForStaticBuild(): Promise<ManifestRow[]> {
         throw new Error(`HTTP ${response.status}: ${body.slice(0, 200)}`);
       }
       const page = (await response.json()) as ManifestRow[];
-      allRows.push(...excludeHiddenQualityDocuments(page));
+      allRows.push(...page);
       if (page.length < PAGE_SIZE) break;
     } catch (error) {
       console.warn(
@@ -820,7 +821,8 @@ async function optionalExactCount(
   return count ?? 0;
 }
 
-export const fetchManifest = cache(async function fetchManifest(): Promise<ManifestRow[]> {
+// Every public manifest row, hidden quality flags included.
+const fetchPublicManifest = cache(async function fetchPublicManifest(): Promise<ManifestRow[]> {
   if (isStaticBuild()) return fetchManifestForStaticBuild();
 
   const PAGE_SIZE = 1000;
@@ -845,12 +847,27 @@ export const fetchManifest = cache(async function fetchManifest(): Promise<Manif
     }
     if (!data || data.length === 0) break;
 
-    allRows.push(...excludeHiddenQualityDocuments(data));
+    allRows.push(...data);
     if (data.length < PAGE_SIZE) break;
     from += PAGE_SIZE;
   }
 
   return allRows;
+});
+
+export const fetchManifest = cache(async function fetchManifest(): Promise<ManifestRow[]> {
+  return excludeHiddenQualityDocuments(await fetchPublicManifest());
+});
+
+/**
+ * The manifest keyed by the school that serves each row. Alias slots are merged
+ * before the quality filter, in the school page's order (#709): a school's own
+ * hidden row wins its slot and is then dropped, and no alias row replaces it.
+ */
+export const fetchServedManifest = cache(async function fetchServedManifest(): Promise<ManifestRow[]> {
+  const rows = await fetchPublicManifest();
+  const resolve = await fetchSchoolSlugResolver(rows.map((row) => row.school_id ?? ""));
+  return excludeHiddenQualityDocuments(canonicalizeSchoolRows(rows, resolve));
 });
 
 export function aggregateSchools(rows: ManifestRow[]): SchoolSummary[] {

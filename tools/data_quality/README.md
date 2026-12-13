@@ -63,3 +63,10 @@ These tools emit JSON/JSONL/CSV point-in-time snapshots. Write them to `scratch/
 - `kids-worklist/` — output of `kids_worklist.py`
 
 Add a new line to `.gitignore` if a new tool starts emitting something noisy.
+
+## blank_template check
+
+`corpus_audit.py` downloads each live `blank_template` file (about 90, one a
+second) and reports the ones that are not a blank form or cannot be checked. It
+also lists `low_coverage` documents whose newest extraction read no field. Rules
+and evidence: [docs/latest-valid-report.md](../../docs/latest-valid-report.md).

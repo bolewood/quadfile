@@ -40,6 +40,7 @@ if str(REPO_ROOT) not in sys.path:
 
 import yaml  # noqa: E402
 
+from tools.common.latest_report import fetch_crosswalk, is_valid_report, report_documents  # noqa: E402
 from tools.finder.stuck_pdf_seeds import is_direct_doc_seed  # noqa: E402
 from tools.common.site import SITE_ORIGIN, runtime_api_origin  # noqa: E402
 
@@ -50,7 +51,7 @@ SCHOOL_PAGE_URL = SITE_ORIGIN + "/schools/{school_id}"
 PAGE_SIZE = 1000
 HTTP_TIMEOUT_SEC = 60
 MANIFEST_QUERY = (
-    "select=school_id,canonical_year,discovered_at,removed_at,participation_status,"
+    "select=document_id,school_id,ipeds_id,canonical_year,discovered_at,removed_at,participation_status,"
     "data_quality_flag,sub_institutional,extraction_status"
     "&removed_at=is.null&order=document_id.asc"
 )
@@ -142,20 +143,16 @@ ARRIVALS_MIN_EXPECTED_30 = 6.0
 ARRIVALS_FLOOR_SHARE = 0.4
 
 VALID_PARTICIPATION = "published"
-# A current-year document with one of these flags is not a usable renewal: the
-# file is the wrong school's, an empty template, or mostly unread. It does not
-# count in the numerator (it still counts as having filed that year in a
-# denominator, so a school is not dropped for posting a bad file).
-UNCOUNTED_FLAGS = frozenset({"wrong_file", "blank_template", "low_coverage"})
+# Every flag the pipeline sets today, so the report can point out a new one.
+KNOWN_FLAGS = frozenset({"wrong_file", "blank_template", "low_coverage"})
 
 
 def is_flagged(row: dict[str, Any]) -> bool:
-    """True when the document carries any data-quality flag. This fails
-    closed: UNCOUNTED_FLAGS lists the values known today, but a new value (a
-    flag added later) also keeps a document from counting as a renewal, and the
-    report lists every flag value with its count so a new one is seen."""
-    flag = row.get("data_quality_flag")
-    return flag is not None and str(flag).strip() != ""
+    """True when the document is not a report (docs/latest-valid-report.md):
+    it is the wrong file or an empty template. It does not count in a numerator,
+    and still counts as having filed that year in a denominator, so a school is
+    not dropped for posting a bad file."""
+    return not is_valid_report(row)
 YEAR_RE = re.compile(r"^(\d{4})-(\d{2})$")
 
 
@@ -1174,8 +1171,7 @@ def _notes_lines(result: Result, schools: dict[str, dict[str, Any]] | None) -> l
             + ", ".join(names) + ".",
             "",
             "Flag values among them: " + ", ".join(
-                f"{flag} {count}" + ("" if flag in UNCOUNTED_FLAGS else " (a new value: any flag "
-                                     "keeps a document from counting)")
+                f"{flag} {count}" + ("" if flag in KNOWN_FLAGS else " (a new value)")
                 for flag, count in sorted(Counter(d["flag"] for d in result.flagged_docs).items())
             ) + ".",
             "",
@@ -1666,10 +1662,13 @@ def run(args: argparse.Namespace) -> int:
         if not args.anon_key:
             raise RenewalError("no anon key: set SUPABASE_ANON_KEY or pass --anon-key")
         rows = fetch_live_manifest(args.api_url, args.anon_key)
+        # File each document under the school that serves it (#709), so a
+        # current-year file under an alias slug counts as a renewal.
+        rows = report_documents(rows, fetch_crosswalk(args.api_url, args.anon_key))
         check_floor_agrees(
             cds_freshness_floor(as_of), fetch_sql_floor(args.api_url, args.anon_key, as_of)
         )
-        print(f"fetched {len(rows)} live manifest rows; floor {cds_freshness_floor(as_of)} agrees with SQL")
+        print(f"{len(rows)} live documents after the alias merge; floor {cds_freshness_floor(as_of)} agrees with SQL")
 
     result = compute(rows, as_of, floor_override_pct=args.floor_override_pct)
     schools = load_schools(args.schools_yaml)

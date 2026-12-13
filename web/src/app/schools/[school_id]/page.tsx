@@ -59,7 +59,8 @@ import { acceptanceRatePath } from "@/lib/acceptance-pilot";
 import { EARLY_INDEX_PATH, earlyRoundNavLabel, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPath } from "@/lib/gpa-pilot";
 import { ArchiveLead } from "@/components/ArchiveLead";
-import { newestCdsYear, oldReportNote, schoolCautions } from "@/lib/cautions";
+import { oldReportNote, schoolCautions } from "@/lib/cautions";
+import { latestValidReport } from "@/lib/latest-report";
 import { SchemaFallbackNote } from "@/components/SchemaFallbackNote";
 import { SchoolQuadFigure } from "@/components/SchoolQuadFigure";
 import { quadForSchool } from "@/lib/featured-quads";
@@ -358,10 +359,9 @@ export default async function SchoolDetailPage({ params }: {
     shownInsight
       ? schoolCautions({ schoolName: name, rows: shownTrendRows, taggedText: schoolInsight?.taggedText })
       : [];
-  // From the listed documents, not coverage.latest_available_cds_year: coverage
-  // misses files whose year was detected after discovery, so it can call a
-  // report old while the ledger below shows a newer one.
-  const oldReport = oldReportNote(name, newestCdsYear(docs.map((doc) => doc.canonical_year)));
+  // The shared definition over the listed documents, not coverage's extracted
+  // year: a newer file still awaiting extraction is not an old report.
+  const oldReport = oldReportNote(name, latestValidReport(docs)?.canonical_year);
   const trendCells =
     shownTrendRows.length > 0
       ? buildTrendBandCells({

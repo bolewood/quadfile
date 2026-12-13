@@ -84,9 +84,9 @@ jobs:
           python_re='^(tools/|ops/|schemas/|data/|tests/|\.github/workflows/|\.python-version$|docs/prd/036-|supabase/migrations/|supabase/functions/_shared/retired_aliases\.ts$|web/src/data/|web/public/data/|web/public/discovery/evidence-v1\.json$|web/src/lib/discovery/__fixtures__/|web/src/lib/__fixtures__/discovery-parity\.json$|web/src/lib/(site|queries|pipeline-lamps|public-documents)\.ts$)'
           tier2_re='^(tools/tier2_extractor/|tools/extraction_worker/b1_derive_totals\.py$|tools/browser_backend/overlay_serving\.py$|tools/browser_backend/__init__\.py$|schemas/|tools/ci-requirements\.txt$|\.github/workflows/ci\.yml$)'
           migrations_re='^(supabase/migrations/|\.github/workflows/ci\.yml$)'
-          deno_re='^(supabase/functions/|tools/data_quality/reprobe_resolver_cohort(\.test)?\.ts$|\.github/workflows/ci\.yml$)'
+          deno_re='^(supabase/functions/|tools/data_quality/reprobe_resolver_cohort(\.test)?\.ts$|tools/finder/school_overrides\.yaml$|\.github/workflows/ci\.yml$)'
           mcp_re='^(packages/|tools/snapshots/|server\.json$|\.github/workflows/ci\.yml$)'
-          web_re='^(web/|tools/insights/|tools/trends/|docs/copy/|docs/recipes/|DATA_LICENSE\.md$|packages/cli/bin/collegedata\.js$|tools/snapshots/build_public_snapshots\.mjs$|tools/extraction-validator/scoreboard\.py$|tools/browser_backend/fixtures/(overlay_parity|source_match_cases)\.json$|schemas/|data/discovery/|data/scholarships/LICENSE$|data/search-acronym-fixture\.json$|tests/fixtures/freshness_floor_cases\.json$|supabase/migrations/|supabase/pending/|supabase/functions/archive-enqueue/|\.github/workflows/ci\.yml$)'
+          web_re='^(web/|tools/insights/|tools/trends/|docs/copy/|docs/recipes/|DATA_LICENSE\.md$|packages/cli/bin/collegedata\.js$|tools/snapshots/build_public_snapshots\.mjs$|tools/extraction-validator/scoreboard\.py$|tools/browser_backend/fixtures/(overlay_parity|source_match_cases)\.json$|schemas/|data/discovery/|data/scholarships/LICENSE$|data/search-acronym-fixture\.json$|tests/fixtures/freshness_floor_cases\.json$|tests/fixtures/latest_report_cases\.json$|supabase/migrations/|supabase/pending/|supabase/functions/archive-enqueue/|\.github/workflows/ci\.yml$)'
           web_build_re='^(web/|\.github/workflows/ci\.yml$)'
 
           base=""
@@ -240,13 +240,13 @@ jobs:
       - name: Lint GHA run-script heredocs
         run: python tools/ops/lint_gha_heredocs.py
       - name: Run ops tests
-        run: python -m unittest tools.ops.test_automation_health tools.ops.test_record_heartbeat tools.ops.test_pipeline_writers tools.ops.test_collegedata_ops_bundle tools.ops.test_directory_enqueue_autopilot tools.ops.test_directory_enqueue_batches tools.ops.test_extraction_backlog_audit tools.ops.test_enqueue_changed_seeds tools.ops.test_upsert_pipeline_alert_issue tools.ops.test_notify_discord tools.ops.test_top100_coverage tools.ops.test_lint_gha_heredocs tools.ops.test_tier2_ci_dependencies tools.ops.test_revalidate_pages tools.ops.test_discovery_renewal tools.ops.test_renewal_alarm tools.ops.test_fetch_failures tools.ops.test_same_year_duplicates tools.ops.test_hand_check_sample tools.ops.test_consecutive_failures tools.ops.test_heartbeat_key_registry tools.ops.test_extraction_source_audit tools.ops.test_reproject_changed_sources tools.ops.test_cds_ipeds_crosscheck
+        run: python -m unittest tools.ops.test_automation_health tools.ops.test_record_heartbeat tools.ops.test_pipeline_writers tools.ops.test_collegedata_ops_bundle tools.ops.test_directory_enqueue_autopilot tools.ops.test_directory_enqueue_batches tools.ops.test_extraction_backlog_audit tools.ops.test_enqueue_changed_seeds tools.ops.test_upsert_pipeline_alert_issue tools.ops.test_notify_discord tools.ops.test_top100_coverage tools.ops.test_lint_gha_heredocs tools.ops.test_tier2_ci_dependencies tools.ops.test_revalidate_pages tools.ops.test_discovery_renewal tools.ops.test_renewal_alarm tools.ops.test_fetch_failures tools.ops.test_same_year_duplicates tools.ops.test_hand_check_sample tools.ops.test_consecutive_failures tools.ops.test_heartbeat_key_registry tools.ops.test_extraction_source_audit tools.ops.test_reproject_changed_sources tools.ops.test_cds_ipeds_crosscheck tools.ops.test_rewrite_archive_urls
       - name: Run community usage exclusion tests
         run: python -m unittest tools.community.test_usage_exclusion
       - name: Run API usage ingest tests
         run: python -m unittest tools.api_usage.test_classify tools.api_usage.test_ingest_gateway_logs tools.api_usage.test_pipeline_identity tools.api_usage.test_publish
       - name: Run data-integrity audit support tests
-        run: python -m unittest tools.data_quality.test_audit_support tools.data_quality.test_corpus_audit tools.data_quality.test_published_years tools.data_quality.test_audit_manifest
+        run: python -m unittest tools.data_quality.test_audit_support tools.data_quality.test_corpus_audit tools.data_quality.test_published_years tools.data_quality.test_audit_manifest tools.data_quality.test_blank_flag_check
 
   tier2:
     name: Tier 2 field map tests (shard ${{ matrix.shard }}/4)
