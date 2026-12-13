@@ -1,5 +1,5 @@
 import { fetchDocumentsBySchoolAndYear, fetchExtract } from "./queries";
-import { fetchWithheldCells } from "./acceptance-history-data";
+import { checkDocument, withheldCells } from "./acceptance-history-data";
 import { storageUrl } from "./format";
 import type { ArtifactNotes } from "./types";
 import type { SpreadsheetInput } from "./spreadsheet";
@@ -23,12 +23,12 @@ export async function fetchSpreadsheetInput(
         const { canonical, mergedValues } = await fetchExtract(doc.document_id!, schoolId);
         const notes = canonical?.notes as ArtifactNotes | null;
         const schemaVersion = notes?.schema_version ?? doc.cds_year ?? null;
+        const canonicalYear = doc.canonical_year ?? year;
+        const checked = await checkDocument(doc.document_id!, schoolId, canonicalYear);
         return {
           variant: doc.sub_institutional,
           schemaVersion,
-          withheld: await fetchWithheldCells(
-            doc.document_id!, schoolId, doc.canonical_year ?? year, mergedValues, schemaVersion,
-          ),
+          withheld: withheldCells(checked, canonicalYear, mergedValues, schemaVersion),
           sourceUrl: storageUrl(doc.source_storage_path),
           values: mergedValues,
         };

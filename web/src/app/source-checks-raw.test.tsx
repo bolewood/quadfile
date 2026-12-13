@@ -30,6 +30,7 @@ vi.mock("next/navigation", () => ({ permanentRedirect: vi.fn(), notFound: vi.fn(
 
 import checks from "@/data/source-checks.json";
 import { withheldC1Cells } from "@/lib/source-check-cells";
+import { decideSourceChecks } from "@/lib/source-checks";
 import { GET as getCsv } from "./schools/[school_id]/[year]/cds.csv/route";
 import { GET as getXlsx } from "./schools/[school_id]/[year]/cds.xlsx/route";
 import SchoolYearPage from "./schools/[school_id]/[year]/page";
@@ -114,11 +115,14 @@ async function csv(year: string): Promise<string[]> {
   return body.trimEnd().split("\r\n");
 }
 
+const splitCsv = (line: string) =>
+  line.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g)!.map((c) => c.replace(/,$/, ""));
+
 /** field_id -> [value, value_type ... withheld, reason] for simple (unquoted) tails. */
 async function csvCells(year: string) {
   const lines = await csv(year);
   return new Map(lines.slice(1).map((line) => {
-    const cells = line.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g)!.map((c) => c.replace(/,$/, ""));
+    const cells = splitCsv(line);
     return [cells[8], { value: cells[10], withheld: cells[13], reason: cells[14] }];
   }));
 }
@@ -127,6 +131,7 @@ async function csvCells(year: string) {
 async function xlsxRows(year: string) {
   const buffer = Buffer.from(await (await getXlsx(new Request("https://x.test/cds.xlsx"), params(year))).arrayBuffer());
   const rows = new Map<string, Record<string, string>>();
+  const all: { cells: Record<string, string>; types: Record<string, string | undefined> }[] = [];
   let readme = "";
   let offset = 0;
   while (buffer.readUInt32LE(offset) === 0x04034b50) {
@@ -140,13 +145,17 @@ async function xlsxRows(year: string) {
     if (!/sheet([2-9]|\d\d)\.xml$/.test(name)) continue;
     for (const [, body] of xml.matchAll(/<row [^>]*>(.*?)<\/row>/g)) {
       const cells: Record<string, string> = {};
-      for (const [, column, inner] of body.matchAll(/<c r="([A-Z]+)\d+"[^>]*?(?:\/>|>(.*?)<\/c>)/g)) {
+      const types: Record<string, string | undefined> = {};
+      // An absent column key means the sheet has no <c> at all: a truly empty cell.
+      for (const [, column, attrs, inner] of body.matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>(.*?)<\/c>)/g)) {
         cells[column] = (inner ?? "").replace(/<[^>]+>/g, "");
+        types[column] = attrs.match(/\bt="([^"]*)"/)?.[1];
       }
+      all.push({ cells, types });
       rows.set(cells.B, cells);
     }
   }
-  return { rows, readme };
+  return { rows, all, readme };
 }
 
 const NOTE = "Withheld after a check against the school's original file. The file is linked above.";
@@ -182,12 +191,15 @@ describe("Georgia Tech 2022: enrolled held", () => {
   });
 
   it("leaves both XLSX value columns empty, never a string in the numeric one", async () => {
-    const { rows, readme } = await xlsxRows("2022-23");
+    const { rows, all, readme } = await xlsxRows("2022-23");
     // A Table, B Field ID, C Field, D Value, E As published, F type, G Source, H Withheld, I reason
     for (const id of GT_ENROLLED_CELLS) {
       const cells = rows.get(id)!;
-      expect([cells.D ?? "", cells.E ?? "", cells.H, cells.I], id).toEqual(["", "", "true", "source_check_stored_wrong"]);
+      expect([cells.D, cells.E, cells.H, cells.I], id).toEqual([undefined, undefined, "true", "source_check_stored_wrong"]);
     }
+    // The parser does see a number cell (no t) and a string cell (t="inlineStr").
+    const unheld = all.find((r) => r.cells.B === "C.101")!;
+    expect([unheld.types.D, unheld.types.E]).toEqual([undefined, "inlineStr"]);
     expect([rows.get("C.101")!.D, rows.get("C.101")!.E, rows.get("C.101")!.H]).toEqual(["33820", "33820", "false"]);
     expect(readme).toContain("Some values are withheld");
   });
@@ -197,6 +209,11 @@ describe("Georgia Tech 2022: enrolled held", () => {
     const html = await fieldsHtml("2022-23");
     expect(row(html, "Enrolled")).toEqual(["Withheld", "Withheld", "Withheld", "Withheld"]);
     expect(text(html)).toContain(NOTE);
+  });
+
+  it("reads the check once per page", async () => {
+    await fieldsHtml("2022-23");
+    expect(mocks.fetchSourceSha256).toHaveBeenCalledTimes(1);
   });
 
   it("fails rather than serve the stored cells when the check cannot be read", async () => {
@@ -222,6 +239,75 @@ describe("other holds", () => {
     expect(text(html)).not.toMatch(/7,?000|6,?000|11,?478|10,?665|1,?188/);
     const cells = await csvCells("2024-25");
     expect([...cells.values()].map((c) => c.reason)).toEqual(Array(5).fill("source_check_wrong_document"));
+  });
+});
+
+const INDIANA_2020 = "50ba0482-054f-427a-a146-ce5068a00861"; // only admitted is held
+
+describe("when the template is unknown, both numberings", () => {
+  // A future template with no cell map, in a 2025 layout. No stored C.118.
+  const serveUnknown = () =>
+    serve(INDIANA_2020, "2027-28", { "C.105": "3825", "C.107": "2099", "C.108": "2000" }, { schemaVersion: "2027-28" });
+
+  it("never shows a Total recomputed next to its withheld parts", async () => {
+    serveUnknown();
+    const html = await fieldsHtml("2027-28");
+    // C.105 is admitted under 2025 numbering; C.107 and C.108 are admitted under 2024's.
+    expect(row(html, "Enrolled")).toEqual(["Withheld", "Withheld", "Not reported", "Withheld"]);
+    expect(text(html)).not.toMatch(/4,?099/);
+  });
+
+  it("withholds the held stage's ids of both numberings from the download", async () => {
+    serveUnknown();
+    const cells = await csvCells("2027-28");
+    expect(["C.105", "C.107", "C.108"].map((id) => cells.get(id)!.withheld)).toEqual(["true", "true", "true"]);
+  });
+});
+
+describe("two variants, one held", () => {
+  beforeEach(() => {
+    serve(GT, "2022-23", GT_VALUES);
+    const base = { school_id: "school", school_name: "School", canonical_year: "2022-23", cds_year: "2022-23",
+      extraction_status: "extracted", data_quality_flag: null, source_storage_path: "school/file.pdf", source_format: "pdf_flat" };
+    mocks.fetchDocumentsBySchoolAndYear.mockResolvedValue([
+      { ...base, document_id: GT, sub_institutional: null },
+      { ...base, document_id: "unchecked", sub_institutional: "Evening" },
+    ]);
+    const gtExtract = mocks.fetchExtract();
+    mocks.fetchExtract.mockImplementation(async (id: string) =>
+      id === "unchecked"
+        ? { canonical: null, fallback: null, mergedValues: { "C.107": { value: "20" } } }
+        : gtExtract);
+  });
+
+  it("withholds only the held variant in the CSV", async () => {
+    const c107 = (await csv("2022-23")).map(splitCsv).filter((c) => c[8] === "C.107");
+    expect(c107.map((c) => [c[3], c[10], c[13], c[14]])).toEqual([
+      ["", "", "true", "source_check_stored_wrong"],
+      ["Evening", "20", "false", ""],
+    ]);
+  });
+
+  it("does the same in the XLSX, one column over", async () => {
+    const { all } = await xlsxRows("2022-23");
+    // A Variant, B Table, C Field ID, D Field, E Value, F As published, G type, H Source, I Withheld, J reason
+    const c107 = all.filter((r) => r.cells.C === "C.107").map((r) => r.cells);
+    expect(c107.map((c) => [c.A, c.E, c.F, c.I, c.J])).toEqual([
+      ["Main", undefined, undefined, "true", "source_check_stored_wrong"],
+      ["Evening", "20", "20", "false", undefined],
+    ]);
+  });
+});
+
+describe("the reason comes from the deciding record", () => {
+  const record = (verdict: string, sha: string) =>
+    ({ metric: "enrolled", verdict, stored_value: 1, source_sha256: sha, extraction_version: "p-1" });
+  const decide = (...records: ReturnType<typeof record>[]) =>
+    decideSourceChecks(records, { documentId: "d", canonicalYear: "2024-25", extract: null, sha256: "now" }).verdicts.get("enrolled");
+
+  it("is the newest negative record, not any earlier one", () => {
+    expect(decide(record("wrong_document", "old"), record("stored_wrong", "older"))).toBe("stored_wrong");
+    expect(decide(record("stored_wrong", "old"), record("wrong_document", "older"))).toBe("wrong_document");
   });
 });
 

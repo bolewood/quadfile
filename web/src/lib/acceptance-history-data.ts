@@ -80,34 +80,31 @@ export async function sourceCheckedCounts<T extends C1HeadlineTotals>(
 }
 
 /** The record rule run for one document; null, with no read, when nothing was checked. */
-async function checkDocument(documentId: string, schoolId: string, canonicalYear: string) {
+export async function checkDocument(documentId: string, schoolId: string, canonicalYear: string) {
   const checks = sourceCheckRecords.filter((check) => check.document_id === documentId);
   if (checks.length === 0) return null;
   const [extract, sha256] = await Promise.all([fetchHistoryExtract(documentId, schoolId), fetchSourceSha256(documentId)]);
-  const { decided } = decideSourceChecks(checks, { documentId, canonicalYear, extract, sha256 });
-  return { checks, decided, extract };
+  const { decided, verdicts } = decideSourceChecks(checks, { documentId, canonicalYear, extract, sha256 });
+  return { decided, verdicts, extract };
 }
 
 /**
  * The C1 cells the year page's table and the downloads blank for one document
- * (#729). Raw cells are only ever withheld, never replaced. Undefined when
- * nothing is held; a failed read throws, so no surface serves the stored cell.
+ * (#729), from its `checkDocument` result. Raw cells are only ever withheld,
+ * never replaced. Undefined when nothing is held.
  */
-export async function fetchWithheldCells(
-  documentId: string,
-  schoolId: string,
+export function withheldCells(
+  checked: Awaited<ReturnType<typeof checkDocument>>,
   canonicalYear: string,
   values: Record<string, FieldValue>,
   layoutSchemaVersion: string | null | undefined,
-): Promise<Withheld | undefined> {
-  const checked = await checkDocument(documentId, schoolId, canonicalYear);
+): Withheld | undefined {
   if (!checked) return undefined;
-  const { checks, decided, extract } = checked;
+  const { decided, verdicts, extract } = checked;
   const stages = new Map<CheckedMetric, WithheldReason>();
   for (const [metric, value] of decided) {
     if (value != null) continue;
-    const wrongDocument = checks.some((c) => c.metric === metric && c.verdict === "wrong_document");
-    stages.set(metric, wrongDocument ? "source_check_wrong_document" : "source_check_stored_wrong");
+    stages.set(metric, verdicts.get(metric) === "wrong_document" ? "source_check_wrong_document" : "source_check_stored_wrong");
   }
   if (stages.size === 0) return undefined;
   return withheldC1Cells(

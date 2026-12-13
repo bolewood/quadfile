@@ -17,7 +17,10 @@ type Check = {
   extraction_version: string;
 };
 
-/** Per metric: the figure to show, or null to withhold it. `stale` lists checks no fresh one covers. */
+/**
+ * Per metric: the figure to show, or null to withhold it. `verdicts` is the
+ * verdict of the record that decided it; `stale` lists checks no fresh one covers.
+ */
 export function decideSourceChecks<C extends Check>(
   documentChecks: readonly C[],
   {
@@ -26,10 +29,11 @@ export function decideSourceChecks<C extends Check>(
     extract,
     sha256,
   }: { documentId: string; canonicalYear: string; extract: HistoryExtract | null | undefined; sha256: string | null | undefined },
-): { decided: Map<CheckedMetric, number | null>; stale: (C & { why: string })[] } {
+) {
   const stored: C1HeadlineTotals | null = printedC1Counts(documentId, canonicalYear, extract ?? null, null);
   const version = extract ? `${extract.producer}-${extract.producerVersion}` : null;
   const decided = new Map<CheckedMetric, number | null>();
+  const verdicts = new Map<CheckedMetric, string>();
   const fresh = new Set<string>();
   const stale: (C & { why: string })[] = [];
   for (const check of documentChecks) {
@@ -46,13 +50,17 @@ export function decideSourceChecks<C extends Check>(
     const matchesFile = check.verdict === "file_matches_stored";
     if (why) {
       stale.push({ ...check, why });
-      if (!matchesFile && !fresh.has(metric)) decided.set(metric, null);
+      if (!matchesFile && !fresh.has(metric)) {
+        decided.set(metric, null);
+        verdicts.set(metric, check.verdict);
+      }
     } else {
       fresh.add(metric);
       decided.set(metric, matchesFile ? check.stored_value : null);
+      verdicts.set(metric, check.verdict);
     }
   }
-  return { decided, stale: stale.filter((check) => !fresh.has(check.metric)) };
+  return { decided, verdicts, stale: stale.filter((check) => !fresh.has(check.metric)) };
 }
 
 /** `counts` with the decisions in place. `release: false` only withholds. */

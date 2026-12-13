@@ -476,9 +476,10 @@ function withholdC1(
     row.cells.forEach((cell) => {
       const populated = cell.fieldId != null && cell.fieldId in values;
       // Every cell of a held row, blank ones too: "Not reported" would say the
-      // school left it empty. That includes the Total, recomputed or not. Only
-      // the full-time and part-time Totals have no cell id, and hold nothing.
-      if ((held && cell.fieldId != null) || (populated && withheld.cells.has(cell.fieldId!))) {
+      // school left it empty. Only the full-time and part-time Totals have no
+      // cell id, and hold nothing. In any row, a held cell shows no figure,
+      // including a Total recomputed here from the parts.
+      if (cell.fieldId != null && (held || ((populated || !cell.missing) && withheld.cells.has(cell.fieldId)))) {
         cell.display = "Withheld";
         cell.missing = false;
       }
