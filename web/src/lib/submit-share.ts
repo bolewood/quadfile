@@ -12,9 +12,9 @@ const TEXT_PRODUCERS: ReadonlySet<string> = new Set([
 ]);
 const FRACTION_CELL_PRODUCERS: ReadonlySet<string> = new Set(["tier1_xlsx"]); // Excel stores 100% as 1
 
-const NUMBER = /^(\d+(\.\d*)?|\.\d+)$/; // "7." is 7
+const NUMBER = /^([0-9]+(\.[0-9]*)?|\.[0-9]+)$/; // "7." is 7
 // "7% First-Time," is 7%: a leading percent, with no other number after it.
-const LEADING_PERCENT = /^\s*(\d+(?:\.\d*)?|\.\d+)\s*%[^\d%]*$/;
+const LEADING_PERCENT = /^\s*([0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*%[^0-9%]*$/;
 
 /** `raw` as a number once `drop` is removed: "%" for a share, "," for a headcount. */
 function parseCell(raw: string | number | null | undefined, drop: "%" | ","): number | null {

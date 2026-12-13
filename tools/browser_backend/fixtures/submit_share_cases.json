@@ -62,6 +62,8 @@
     {"name": "a count with a dollar sign is not a headcount", "raw": "1", "count": "$5", "enrolled": 500, "producer": "tier2_acroform", "percent": null},
     {"name": "a share with a dollar sign is unreadable", "raw": "$50", "count": null, "enrolled": null, "producer": "tier4_docling", "percent": null},
     {"name": "a share with a comma is unreadable", "raw": "4,3", "count": null, "enrolled": null, "producer": "tier4_docling", "percent": null},
+    {"name": "a share in non-ASCII digits is unreadable", "raw": "٠.٥", "count": null, "enrolled": null, "producer": "tier4_docling", "percent": null},
+    {"name": "a count in non-ASCII digits settles nothing", "raw": "1", "count": "٥", "enrolled": 500, "producer": "tier2_acroform", "percent": null},
     {"name": "an unlisted producer is withheld: a new AcroForm version", "raw": "1", "count": null, "enrolled": 500, "producer": "tier2_acroform_v2", "percent": null},
     {"name": "an unlisted producer is withheld: a new spreadsheet version", "raw": "1", "count": null, "enrolled": 500, "producer": "tier1_xlsx_v2", "percent": null}
   ]

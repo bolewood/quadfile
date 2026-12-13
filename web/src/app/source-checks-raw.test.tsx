@@ -376,3 +376,15 @@ describe("withheldC1Cells", () => {
     }
   });
 });
+
+describe("C9 Percent column (#736)", () => {
+  it("is settled by the page's producer and class size, as the ribbon is", async () => {
+    // 2 submitters in a class of 351: "0.5" is 0.5%. Without the class it would read 50%.
+    serve("00000000-0000-0000-0000-000000000736", "2024-25", {
+      "C.101": "500", "C.102": "500", "C.105": "300", "C.106": "300", "C.109": "200", "C.111": "151",
+      "C.117": "1000", "C.118": "600", "C.119": "351",
+      "C.901": "0.5", "C.903": "2",
+    }, { schemaVersion: "2024-25" });
+    expect(row(await fieldsHtml("2024-25"), "SAT")).toEqual(["0.5%", "2"]);
+  });
+});

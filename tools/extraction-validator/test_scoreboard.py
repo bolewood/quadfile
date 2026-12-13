@@ -2180,11 +2180,34 @@ class GatherOnAFakeApi(unittest.TestCase):
             # H.401 fails a sanity rule (parse_error), H.511 has no borrowers (not_applicable), H.501 is a real 0.
             "H": {"not_applicable": 1, "parse_error": 1, "reported": 1}})
 
+    def test_c9_shares_have_the_statuses_the_projection_gives_them(self) -> None:
+        from tools.browser_backend.project_browser_data_test import artifact, doc
+
+        defs = scoreboard.projection.load_schema_definitions()["2024-25"]
+        cases = [
+            ("tier2_acroform", {"C.901": "1"}, "parse_error"),
+            ("tier4_docling", {"C.901": "1"}, "reported"),
+            ("tier4_docling", {"C.901": "7% First-Time,"}, "reported"),
+            ("tier2_acroform", {"C.901": "1", "C.903": "500", "C.119": "500"}, "reported"),
+            # A class that fails the funnel check settles nothing.
+            ("tier2_acroform", {"C.901": "1", "C.903": "5", "C.105": "600", "C.106": "600",
+                                "C.109": "3", "C.111": "2"}, "parse_error"),
+        ]
+        for producer, raw, expected in cases:
+            with self.subTest(producer=producer, raw=raw):
+                values = {key: {"value": value} for key, value in raw.items()}
+                got = scoreboard.effective_statuses(values, defs, "2024-25", producer=producer)
+                self.assertEqual(got["C.901"], expected)
+                rows, _ = scoreboard.projection.build_projection_rows(
+                    doc(), [artifact(producer=producer, values=values, schema_version="2024-25")],
+                    {"2024-25": defs})
+                self.assertEqual(got["C.901"], {r["field_id"]: r for r in rows}["C.901"]["value_status"])
+
     def test_a_2023_24_artifact_gets_the_projections_downgrades_not_the_raw_parse(self) -> None:
         # Without them H.401 and H.511 would both be counted as usable.
         self.assertEqual(self.by_id["O"]["sections"]["H"].get("reported"), 1)
         defs = scoreboard.projection.load_schema_definitions()["2023-24"]
-        down = lambda values, version="2023-24": scoreboard.effective_statuses(values, defs, version)  # noqa: E731
+        down = lambda values, version="2023-24": scoreboard.effective_statuses(values, defs, version, producer=None)  # noqa: E731
         # A year given as the graduating class fails a rule: parse_error, not a usable number.
         self.assertEqual(down({"H.401": {"value": "2023"}, "G.108": {"value": "9000"}}),
                          {"H.401": "parse_error", "G.108": "reported"})

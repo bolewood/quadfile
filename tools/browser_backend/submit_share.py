@@ -20,9 +20,9 @@ from typing import Any, Optional
 TEXT_PRODUCERS = frozenset({"tier4_docling", "tier4_llm_fallback", "tier2_template_overlay", "tier6_html"})
 FRACTION_CELL_PRODUCERS = frozenset({"tier1_xlsx"})  # Excel stores 100% as 1
 
-_NUMBER = re.compile(r"\d+(\.\d*)?|\.\d+")  # "7." is 7
+_NUMBER = re.compile(r"[0-9]+(\.[0-9]*)?|\.[0-9]+")  # "7." is 7
 # "7% First-Time," is 7%: a leading percent, with no other number after it.
-_LEADING_PERCENT = re.compile(r"\s*(\d+(?:\.\d*)?|\.\d+)\s*%[^\d%]*")
+_LEADING_PERCENT = re.compile(r"\s*([0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*%[^0-9%]*")
 
 
 def _number(raw: Any, drop: str) -> Optional[str]:

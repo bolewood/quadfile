@@ -620,7 +620,7 @@ def numbers_from_values(values: dict[str, Any], schema_defs: dict[str, Any],
 
 
 def effective_statuses(values: dict[str, Any], schema_defs: dict[str, Any],
-                       schema_version: Optional[str]) -> dict[str, str]:
+                       schema_version: Optional[str], *, producer: Optional[str]) -> dict[str, str]:
     """{field id: value_status} of an artifact's values as `cds_fields` would hold them: the projection
     (`project_browser_data`, where it applies the cross-field sanity rules) publishes a value that fails a rule as
     `parse_error` and a loan average of 0 with no borrowers as `not_applicable`. A year that is not projected
@@ -636,9 +636,22 @@ def effective_statuses(values: dict[str, Any], schema_defs: dict[str, Any],
     implausible = projection._sanity.implausible_fields(schema_version or "", reported)
     no_borrowers = set(projection._sanity.averages_without_borrowers(
         schema_version or "", {k: v for k, v in reported.items() if k not in implausible}))
-    return {field_id: ("parse_error" if field_id in implausible
-                       else "not_applicable" if field_id in no_borrowers else p.value_status)
-            for field_id, p in parsed.items()}
+    statuses = {field_id: ("parse_error" if field_id in implausible
+                           else "not_applicable" if field_id in no_borrowers else p.value_status)
+                for field_id, p in parsed.items()}
+    # C9 submit shares, as `_settle_submit_shares` has them: the class size must pass the funnel check.
+    admissions = printed_admissions(schema_version, {k: v for k, v in reported.items() if k not in implausible})
+    enrolled = admissions["enrolled"]
+    if "enrolled_first_year" in projection._sanity.implausible_funnel(
+            admissions["applied"], admissions["admitted"], enrolled):
+        enrolled = None
+    for share_id, count_id in (("C.901", "C.903"), ("C.902", "C.904")):
+        if share_id in implausible or statuses.get(share_id) not in ("reported", "parse_error"):
+            continue
+        count = None if count_id in implausible or count_id not in parsed else parsed[count_id].value_text
+        share = projection.submit_share(parsed[share_id].value_text, count, enrolled, producer)
+        statuses[share_id] = "parse_error" if share is None else "reported"
+    return statuses
 
 
 def section_counts(statuses: Iterable[tuple[str, str]]) -> dict[str, dict[str, int]]:
@@ -1085,7 +1098,8 @@ def gather(api: Api, years: tuple[str, ...], out_dir: Path, artifact_interval: f
                 numbers = numbers_from_values(values, schema_defs, schema_version)
                 entry.update(producer=picked.get("producer"), version=picked.get("producer_version"),
                              schema_version=schema_version, fields=len(values))
-                entry["sections"] = section_counts(effective_statuses(values, schema_defs, schema_version).items())
+                entry["sections"] = section_counts(effective_statuses(
+                    values, schema_defs, schema_version, producer=picked.get("producer")).items())
                 entry["gap_fill_not_read"] = picked.get("producer") == TIER4 and any(
                     a["producer"] == projection.FALLBACK_PRODUCER for a in artifacts)
             entry["admissions"] = printed_admissions(entry["schema_version"], numbers)

@@ -551,6 +551,7 @@ async function DocumentVariant({
             values={values}
             totalFields={totalFields}
             withheld={withheld}
+            submit={{ producer, enrolled: c1?.enrolled ?? null }}
           />
         </div>
       ) : (

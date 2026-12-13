@@ -9,6 +9,7 @@ import {
 import {
   buildReconstructedTables,
   type ReconstructedTable,
+  type SubmitContext,
 } from "@/lib/reconstructed-tables";
 
 const WITHHELD_NOTE =
@@ -24,11 +25,13 @@ export function FieldsView({
   values,
   totalFields,
   withheld,
+  submit,
 }: {
   schemaVersion?: string | null;
   values: Record<string, FieldValue>;
   totalFields?: number;
   withheld?: Withheld;
+  submit?: SubmitContext;
 }) {
   const sections = groupBySection(values, schemaVersion);
   const totalExtracted = Object.keys(values).length;
@@ -77,7 +80,7 @@ export function FieldsView({
 
         <div className="cd-fields__body">
           {sections.map((sec) => (
-            <SectionBlock key={sec.letter} sec={sec} withheld={withheld} />
+            <SectionBlock key={sec.letter} sec={sec} withheld={withheld} submit={submit} />
           ))}
         </div>
       </div>
@@ -103,15 +106,17 @@ const CODE_FRAGMENTS: Record<string, string> = {
 function SectionBlock({
   sec,
   withheld,
+  submit,
 }: {
   sec: ReturnType<typeof groupBySection>[number];
   withheld?: Withheld;
+  submit?: SubmitContext;
 }) {
   const sectionValues = Object.fromEntries(
     sec.subsections.flatMap((sub) => sub.fields.map(({ id, field }) => [id, field])),
   );
   const schemaVersion = sec.schemaVersion;
-  const reconstructedTables = buildReconstructedTables(sectionValues, schemaVersion, withheld);
+  const reconstructedTables = buildReconstructedTables(sectionValues, schemaVersion, withheld, submit);
   const reconstructedIds = new Set(
     reconstructedTables.flatMap((table) => table.usedFieldIds),
   );

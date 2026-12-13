@@ -49,8 +49,8 @@ METRIC_ASSERTIONS = {
     "c1_admitted_total": ("admitted", "number"),
     "c1_total_enrolled": ("first_year_enrolled", "number"),
     "c1_enrolled_total": ("first_year_enrolled", "number"),
-    "c9_sat_submit_pct": ("sat_submit_rate", "percent_rate"),
-    "c9_act_submit_pct": ("act_submit_rate", "percent_rate"),
+    "c9_sat_submit_pct": ("sat_submit_rate", "percent"),
+    "c9_act_submit_pct": ("act_submit_rate", "percent"),
     "c9_sat_composite_25": ("sat_composite_p25", "number"),
     "c9_sat_composite_50": ("sat_composite_p50", "number"),
     "c9_sat_composite_75": ("sat_composite_p75", "number"),
@@ -195,6 +195,8 @@ def normalize_expected(value: str, kind: str) -> Decimal | None:
     decimal = decimal_value(value)
     if decimal is None:
         return None
+    if kind == "percent":  # ground truth is always a percent: "1" is 1%
+        return decimal / Decimal("100")
     if kind == "percent_rate" and decimal > 1:
         return decimal / Decimal("100")
     return decimal
@@ -205,7 +207,7 @@ def assertion_passes(actual: Any, expected: str, kind: str) -> bool:
     expected_decimal = normalize_expected(expected, kind)
     if actual_decimal is None or expected_decimal is None:
         return str(actual).strip() == str(expected).strip()
-    if kind == "percent_rate":
+    if kind in ("percent", "percent_rate"):
         return abs(actual_decimal - expected_decimal) < Decimal("0.000001")
     return actual_decimal == expected_decimal
 
