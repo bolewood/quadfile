@@ -149,8 +149,7 @@ async function xlsxRows(year: string) {
   return { rows, readme };
 }
 
-const WRONG_STORED = "Withheld: a check against the school's file found these figures were extracted incorrectly. The original file is linked above.";
-const WRONG_DOCUMENT = "Withheld: these figures came from a different document. The original file is linked above.";
+const NOTE = "Withheld after a check against the school's original file. The file is linked above.";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -167,8 +166,7 @@ describe("Georgia Tech 2022: enrolled held", () => {
     expect(row(html, "Admitted")).toEqual(["4847", "3825", "Not reported", "8,672"]);
     expect(kv(html, "C.121")).toBe("Withheld");
     expect(kv(html, "C.119")).toBe("5,000");
-    expect(text(html)).toContain(WRONG_STORED);
-    expect(text(html)).not.toContain(WRONG_DOCUMENT);
+    expect(text(html)).toContain(NOTE);
     expect(text(html)).not.toMatch(/2,?099|2,?105|2,?122|3,?647/);
   });
 
@@ -198,7 +196,7 @@ describe("Georgia Tech 2022: enrolled held", () => {
     serve(GT, "2022-23", { "C.101": "33820", "C.102": "16790" });
     const html = await fieldsHtml("2022-23");
     expect(row(html, "Enrolled")).toEqual(["Withheld", "Withheld", "Withheld", "Withheld"]);
-    expect(text(html)).toContain(WRONG_STORED);
+    expect(text(html)).toContain(NOTE);
   });
 
   it("fails rather than serve the stored cells when the check cannot be read", async () => {
@@ -216,12 +214,11 @@ describe("other holds", () => {
     expect(["C.101", "C.117", "C.118", "C.119"].map((id) => cells.get(id)!.withheld)).toEqual(["true", "true", "false", "false"]);
   });
 
-  it("names a different document for every stage of Fairleigh Dickinson 2024", async () => {
+  it("withholds every stage of Fairleigh Dickinson 2024", async () => {
     serve(FDU, "2024-25", { "C.101": "7000", "C.105": "6000", "C.117": "11478", "C.118": "10665", "C.119": "1188" }, { schemaVersion: "2024-25" });
     const html = await fieldsHtml("2024-25");
     for (const label of ["Applied", "Admitted", "Enrolled total"]) expect(row(html, label)).toContain("Withheld");
-    expect(text(html)).toContain(WRONG_DOCUMENT);
-    expect(text(html)).not.toContain(WRONG_STORED);
+    expect(text(html)).toContain(NOTE);
     expect(text(html)).not.toMatch(/7,?000|6,?000|11,?478|10,?665|1,?188/);
     const cells = await csvCells("2024-25");
     expect([...cells.values()].map((c) => c.reason)).toEqual(Array(5).fill("source_check_wrong_document"));

@@ -1,5 +1,5 @@
 import type { FieldValue } from "@/lib/types";
-import type { Withheld, WithheldReason } from "@/lib/source-check-cells";
+import type { Withheld } from "@/lib/source-check-cells";
 import { groupBySection, type SubsectionGroup } from "@/lib/sections";
 import { formatFieldValue } from "@/lib/format";
 import {
@@ -11,12 +11,8 @@ import {
   type ReconstructedTable,
 } from "@/lib/reconstructed-tables";
 
-const WITHHELD_NOTES: Record<WithheldReason, string> = {
-  source_check_stored_wrong:
-    "Withheld: a check against the school's file found these figures were extracted incorrectly. The original file is linked above.",
-  source_check_wrong_document:
-    "Withheld: these figures came from a different document. The original file is linked above.",
-};
+const WITHHELD_NOTE =
+  "Withheld after a check against the school's original file. The file is linked above.";
 
 // FieldsView — textbook-gutter layout. Sticky section/subsection index on
 // the left, KV groups on the right. Each subsection renders the extracted
@@ -211,13 +207,10 @@ function SubsectionBlock({
     (sub.code ? CODE_FRAGMENTS[sub.code.toUpperCase()] : undefined);
   const codeAnchorId = sub.code ? `sec-${sub.code.toLowerCase()}` : undefined;
   // The C1 table can withhold a Total that has no cell of its own.
-  const tableReasons = reconstructedTables.some((table) => table.key === "c1-admissions")
-    ? [...(withheld?.stages.values() ?? [])]
-    : [];
-  const heldReasons = new Set([
-    ...sub.fields.flatMap(({ id }) => withheld?.cells.get(id) ?? []),
-    ...tableReasons,
-  ]);
+  const hasHeld =
+    sub.fields.some(({ id }) => withheld?.cells.has(id)) ||
+    ((withheld?.stages.size ?? 0) > 0 &&
+      reconstructedTables.some((table) => table.key === "c1-admissions"));
   const heading = (
     <>
       {sub.code ? `${sub.code} · ` : ""}
@@ -249,14 +242,13 @@ function SubsectionBlock({
       {reconstructedTables.map((table) => (
         <ReconstructedTableView key={table.key} table={table} />
       ))}
-      {[...heldReasons].map((reason) => (
+      {hasHeld && (
         <p
-          key={reason}
           style={{ margin: "0 0 14px", maxWidth: "calc(100vw - 32px)", color: "var(--ink-2)", fontSize: 13, lineHeight: 1.45 }}
         >
-          {WITHHELD_NOTES[reason]}
+          {WITHHELD_NOTE}
         </p>
-      ))}
+      )}
       {fallbackFields.length > 0 && (
         <div style={{ marginTop: reconstructedTables.length > 0 ? 14 : 0 }}>
           {reconstructedTables.length > 0 && (
