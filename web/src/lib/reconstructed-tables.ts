@@ -473,12 +473,12 @@ function withholdC1(
   if (!withheld) return table;
   for (const row of table.rows) {
     const held = withheld.stages.has(C1_ROW_STAGE[row.key]);
-    row.cells.forEach((cell, i) => {
+    row.cells.forEach((cell) => {
       const populated = cell.fieldId != null && cell.fieldId in values;
       // Every cell of a held row, blank ones too: "Not reported" would say the
-      // school left it empty. The full-time and part-time rows have no Total cell.
-      const rowTotal = i === row.cells.length - 1 && row.key !== "enrolled-ft" && row.key !== "enrolled-pt";
-      if ((held && (cell.fieldId != null || rowTotal)) || (populated && withheld.cells.has(cell.fieldId!))) {
+      // school left it empty. That includes the Total, recomputed or not. Only
+      // the full-time and part-time Totals have no cell id, and hold nothing.
+      if ((held && cell.fieldId != null) || (populated && withheld.cells.has(cell.fieldId!))) {
         cell.display = "Withheld";
         cell.missing = false;
       }
