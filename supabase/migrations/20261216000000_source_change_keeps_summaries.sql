@@ -2,10 +2,16 @@
 --
 -- 20261214130100 hid the school's paragraph and deleted its fact sheet whenever a document's file hash
 -- changed. Some schools serve files whose bytes change on every fetch (MIT: new hashes on 2026-12-09 and
--- 2026-12-13 for the same reports), so each archive pass hid the paragraph again. The trigger now passes
--- 'flag': the document's derived rows are still cleared, so no value from the old file is served, but the
--- paragraph stays as it is and is only marked source_file_changed. The operator call keeps 'pending'
--- (hold) and 'suppressed' (known wrong), which hide the paragraph and drop the fact sheet as before.
+-- 2026-12-13 for the same reports), so each archive pass hid the paragraph again.
+--
+-- The trigger now passes 'flag'. The document's cds_fields, Browse row and CDS trend rows are still cleared,
+-- so no structured value from the old file is served. The published paragraph and its fact sheet stay until
+-- the next insights run, which compares a fresh fact sheet with the kept one (pipeline.ts: skip_unchanged):
+-- a file whose values did not change keeps its paragraph, a real change gets a redraft under the usual rules.
+-- 'flag' marks the paragraph source_refreshed, not source_file_changed: pipeline.ts treats
+-- source_file_changed on a pending draft as an operator hold, and a routine refresh must not create one.
+-- The operator call keeps 'pending' (hold) and 'suppressed' (known wrong), which hide the paragraph, mark it
+-- source_file_changed and drop the fact sheet, as before.
 
 begin;
 
@@ -23,7 +29,7 @@ as $$
 declare
   v_school_ids text[];
 begin
-  if p_review_status not in ('pending', 'suppressed', 'flag') then
+  if p_review_status is null or p_review_status not in ('pending', 'suppressed', 'flag') then
     raise exception 'p_review_status must be pending, suppressed or flag';
   end if;
 
@@ -44,14 +50,20 @@ begin
   ) s
   where s.school_id is not null;
 
-  -- 'flag' marks the paragraph and leaves it, and its fact sheet, as they are.
-  -- 'pending' and 'suppressed' hide it (not deleted); an already suppressed paragraph stays suppressed.
+  if p_review_status = 'flag' then
+    -- Mark it once; a repeat refresh changes nothing (no updated_at churn).
+    update public.school_insights
+    set flag_reasons = flag_reasons || array['source_refreshed'],
+        updated_at = now()
+    where school_id = any (v_school_ids)
+      and not ('source_refreshed' = any (flag_reasons));
+    return;
+  end if;
+
+  -- Hidden, not deleted. An already suppressed paragraph stays suppressed.
   update public.school_insights
-  set public_visible = case when p_review_status = 'flag' then public_visible else false end,
-      review_status = case
-        when p_review_status = 'flag' or review_status in ('suppressed', 'failed') then review_status
-        else p_review_status
-      end,
+  set public_visible = false,
+      review_status = case when review_status in ('suppressed', 'failed') then review_status else p_review_status end,
       flag_reasons = case
         when 'source_file_changed' = any (flag_reasons) then flag_reasons
         else flag_reasons || array['source_file_changed']
@@ -59,9 +71,7 @@ begin
       updated_at = now()
   where school_id = any (v_school_ids);
 
-  if p_review_status <> 'flag' then
-    delete from public.school_fact_sheets where school_id = any (v_school_ids);
-  end if;
+  delete from public.school_fact_sheets where school_id = any (v_school_ids);
 end;
 $$;
 
