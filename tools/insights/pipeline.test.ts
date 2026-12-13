@@ -15,6 +15,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Rest } from "../trends/trend-builder";
+import type { SchoolTrendYearRow } from "../../web/src/lib/trend-years.ts";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { adaptSpikeEntry, ARMS, blindOrder, formatAnswerKey, formatBlindRead, parseCompareArgs, pipelineOptionsFor, runComparison, seededRandom, selectSchools, shuffle, type CompareOptions, type SpikeEntry } from "./compare_arms";
@@ -605,7 +606,9 @@ describe("#634 style prompt", () => {
 
 // ---------------------------------------------------------------- worker
 
-function fakeRest(extra: { existingHash?: string } = {}) {
+const DRAFT_AT = "2026-12-13T01:02:03.456789+00:00";
+
+function fakeRest(extra: { existingHash?: string; draftHash?: string } = {}) {
   const rpcs: { fn: string; body: any }[] = [];
   const gets: string[] = [];
   const rest: Rest = {
@@ -618,6 +621,10 @@ function fakeRest(extra: { existingHash?: string } = {}) {
       if (table === "scorecard_summary") return page([{ ipeds_id: "999001", carnegie_basic: 21 }]);
       if (table === "ipeds_facts") return page([{ ipeds_id: "999001", data_year: 2024, value_label: "No" }]);
       if (table === "school_fact_sheets") return page(extra.existingHash ? [{ school_id: "example-college", input_hash: extra.existingHash }] : []);
+      if (table === "school_insight_drafts") {
+        if (path.includes("paragraph_text")) return page([]);
+        return page(extra.draftHash ? [{ school_id: "example-college", input_hash: extra.draftHash, updated_at: DRAFT_AT }] : []);
+      }
       if (table === "school_insights") {
         if (path.includes("paragraph_text")) return page([]);
         return page(extra.existingHash ? [{ school_id: "example-college", ...PUBLISHED_BEFORE.insight }] : []);
@@ -687,6 +694,7 @@ function worldTables(opts: { oldParagraphs?: number; publishedBefore?: string[];
     ],
     scorecard_summary: [{ ipeds_id: "999001", carnegie_basic: 21 }],
     ipeds_facts: [{ ipeds_id: "999001", data_year: 2024, field_key: "open_admissions_policy", value_label: "No" }],
+    school_insight_drafts: [] as Record<string, unknown>[],
     school_fact_sheets: (opts.publishedBefore ?? []).map((id) => ({ school_id: id, input_hash: OLD })),
     school_insights: [
       ...(opts.publishedBefore ?? []).map((id) => ({ school_id: id, input_hash: OLD, review_status: "approved", public_visible: true, published_at: "2026-11-01T00:00:00Z", paragraph_text: "Old." })),
@@ -1128,5 +1136,257 @@ describe("compare_arms (#634 blind A/B/C harness, offline)", () => {
     expect(r.schools.flatMap((s) => Object.values(s.drafts)).some((d) => d.status === "not_run" && d.calls > 0)).toBe(true);
     // School 2 starts with arm B (the run order rotates), so the stop does not always starve the same arm.
     expect(Object.keys(r.schools[1].drafts)[0]).toBe("b");
+  });
+});
+
+// ---------------------------------------------------------------- #715 staged publication
+// The RPC's side (what stays public) is tools/insights/run_drafts_sql.py; this is what the worker sends and skips.
+
+describe("#715 staged publication: the worker", () => {
+  const STEADY = { mode: "steady-state" as const };
+  const HASH = inputHash(sheet, signals);
+  const LIVE = "1".repeat(64);
+  const live = (over: Partial<NonNullable<ExistingState["insight"]>> = {}) => ({ ...PUBLISHED_BEFORE.insight!, input_hash: LIVE, ...over });
+  const none = () => fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+
+  it("a draft with this hash skips with no model call, though the live sheet's hash differs", async () => {
+    const f = none();
+    const r = await processSchool(sheet, { fact_sheet_hash: LIVE, insight: live(), draft_hash: HASH }, opts(client(f.impl), STEADY));
+    expect(r).toEqual({ action: "skip_unchanged", school_id: "example-college", input_hash: HASH });
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it("run twice over changed facts: the first drafts beside the public paragraph, the second calls no model", async () => {
+    // A tiny stand-in for the RPC: a result that is not public, for a public row, is kept as a draft.
+    const tables = worldTables({ publishedBefore: ["example-college"] });
+    const { rest, rpcs } = tableRest(tables, (_fn, body) => {
+      tables.school_insight_drafts.push({ school_id: body.p_school_id, input_hash: body.p_fact_sheet.input_hash, status: "pending", paragraph_text: "d" });
+      return "draft";
+    });
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.5)) });
+    const options = baseOptions({ apply: true, delayMs: 0, mode: "steady-state", noPeers: true, schools: ["example-college"] });
+    let revalidated = 0;
+    const deps = { rest, client: client(f.impl), budget: null, env: { QUADFILE_REVALIDATE_URL: "https://x.test/r", REVALIDATE_SECRET: "s" }, fetchImpl: (async () => { revalidated++; return json({}); }) as unknown as typeof fetch };
+    const first = await runInsights(options, deps);
+    expect(rpcs[0].body.p_insight).toMatchObject({ public_visible: false, review_status: "pending" });
+    // The public paragraph did not change: nothing to revalidate, nothing "unpublished".
+    expect(first.summary).toMatchObject({ kept_live: 1, published: 0, unpublished: 0 });
+    expect(revalidated).toBe(0);
+    const calls = f.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    const second = await runInsights(options, deps);
+    expect(f.calls).toHaveLength(calls);
+    expect(rpcs).toHaveLength(1);
+    expect(second.summary).toMatchObject({ skipped_unchanged: 1, kept_live: 0 });
+  });
+
+  it("data back to the live sheet's hash drops the stale draft, with no model call", async () => {
+    const probe = fakeRest();
+    await runInsights(baseOptions({ apply: true, delayMs: 0, noLlm: true }), { rest: probe.rest, client: null, budget: null });
+    const own = probe.rpcs[0].body.p_fact_sheet.input_hash;
+    const f = none();
+    const world = fakeRest({ existingHash: own, draftHash: LIVE });
+    await runInsights(baseOptions({ apply: true, delayMs: 0 }), { rest: world.rest, client: client(f.impl), budget: null });
+    expect(world.rpcs).toEqual([{ fn: "drop_stale_school_insight_draft", body: { p_school_id: "example-college", p_current_hash: own, p_draft_hash: LIVE, p_draft_updated_at: DRAFT_AT } }]);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it("a failed generation tells the RPC there is no paragraph, and why", async () => {
+    const f = fakeFetch({ writer: () => chatReply(BAD), jev: () => jevReply() });
+    const r = await processSchool(sheet, { fact_sheet_hash: LIVE, insight: live() }, opts(client(f.impl), STEADY));
+    if (r.action !== "fact_sheet_only") throw new Error(r.action);
+    expect(r.bundle.insight).toBeNull();
+    expect(r.bundle.fact_sheet.no_paragraph_reason).toBe("writer_failed");
+  });
+
+  it("an operator hold survives a failed run, so the next pass cannot publish without review", async () => {
+    const held = live({ review_status: "pending", public_visible: false, flag_reasons: ["source_file_changed"] });
+    const bad = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("fail", 0.99)) });
+    const first = await processSchool(sheet, { fact_sheet_hash: null, insight: held }, opts(client(bad.impl), { ...STEADY, fallbackToClauseComposer: true }));
+    if (first.action !== "write") throw new Error(first.action);
+    expect(first.bundle.insight.review_status).toBe("failed");
+    expect(first.bundle.insight.flag_reasons).toContain("source_file_changed");
+
+    // The next pass reads that failed row. published_at is kept set so only the hold can block publishing.
+    const row = first.bundle.insight;
+    const second = await processSchool(sheet, {
+      fact_sheet_hash: null,
+      insight: { ...held, input_hash: row.input_hash, review_status: row.review_status, flag_reasons: row.flag_reasons },
+    }, opts(client(none().impl), STEADY));
+    if (second.action !== "write") throw new Error(second.action);
+    expect(second.bundle.insight.flag_reasons).toContain("source_file_changed");
+    expect(second.bundle.insight.review_status).toBe("pending");
+    expect(second.bundle.insight.public_visible).toBe(false);
+  });
+
+  it("a row approved after a hold is public and no longer held", async () => {
+    const r = await processSchool(sheet, { fact_sheet_hash: LIVE, insight: live({ flag_reasons: ["source_file_changed"] }) }, opts(client(none().impl), STEADY));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.insight.public_visible).toBe(true);
+  });
+});
+
+describe("#715 staged publication: the worker's other reads and labels", () => {
+  const twin = stripTags(GOOD).replace(/Example College/g, "Old School 0");
+  const one = () => baseOptions({ apply: true, delayMs: 0, noPeers: true, mode: "steady-state", schools: ["example-college"] });
+
+  it("a waiting draft counts for distinctness", async () => {
+    const tables = worldTables();
+    tables.school_insight_drafts.push({ school_id: "old-0000", status: "pending", paragraph_text: twin });
+    tables.institution_directory.push({ school_id: "old-0000", school_name: "Old School 0", ipeds_id: "800000", control: 2 });
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    const report = await runInsights(one(), { rest: tableRest(tables).rest, client: client(f.impl), budget: null });
+    expect((report.results[0] as any).reason).toMatch(/not distinct from old-0000/);
+  });
+
+  it("the public paragraph that stays beside a draft is still compared with later schools", async () => {
+    const tables = worldTables({ publishedBefore: ["example-college"] });
+    (tables.school_insights[0] as Record<string, unknown>).paragraph_text = stripTags(GOOD);
+    let n = 0;
+    const beta = GOOD.replace(/Example College/g, "Beta College");
+    const f = fakeFetch({ writer: () => chatReply(++n === 1 ? ALT : beta), jev: () => jevReply(jevAnswers("pass", 0.5)) });
+    const report = await runInsights({ ...one(), schools: ["example-college", "beta-college"] }, { rest: tableRest(tables, () => "draft").rest, client: client(f.impl), budget: null });
+    expect((report.results[1] as any).reason).toMatch(/not distinct from example-college/);
+  });
+
+  it("before the drafts table exists the run still works, and says a redraft still replaces the paragraph", async () => {
+    const { school_insight_drafts: _, ...tables } = worldTables();
+    const rest = tableRest(tables).rest;
+    const get = rest.get.bind(rest);
+    rest.get = async <T>(path: string) => {
+      if (path.startsWith("school_insight_drafts")) throw new Error("HTTP 404 PGRST205");
+      return get<T>(path);
+    };
+    const report = await runInsights(baseOptions({ delayMs: 0, noLlm: true, noPeers: true, schools: ["example-college"] }), { rest, client: null, budget: null });
+    expect(report.summary.written_drafts).toBe(1);
+    expect(report.notes.join(" ")).toMatch(/20261217120000 not applied/);
+    // Any other error is not "no drafts": the run stops.
+    rest.get = async <T>(path: string) => {
+      if (path.startsWith("school_insight_drafts")) throw new Error("HTTP 500");
+      return get<T>(path);
+    };
+    await expect(runInsights(baseOptions({ delayMs: 0, noLlm: true, noPeers: true, schools: ["example-college"] }), { rest, client: null, budget: null })).rejects.toThrow(/500/);
+  });
+
+  it("a sheet with no trend fact names that reason", async () => {
+    const flat = { ...sheet, facts: sheet.facts.map((fact) => ({ ...fact, change: null })) };
+    const r = await processSchool(flat, NEW, opts(null));
+    if (r.action !== "fact_sheet_only") throw new Error(r.action);
+    expect(r.bundle.fact_sheet.no_paragraph_reason).toBe("no_narratable_trend");
+  });
+});
+
+describe("#715 staged publication: outages, races and the distinctness pool", () => {
+  const two = () => baseOptions({ apply: true, delayMs: 0, noPeers: true, mode: "steady-state", schools: ["example-college", "beta-college"] });
+  const env = { QUADFILE_REVALIDATE_URL: "https://x.test/r", REVALIDATE_SECRET: "s" };
+  const beta = GOOD.replace(/Example College/g, "Beta College");
+  const down = () => new Response("bad request", { status: 400 });
+
+  it("a writer outage writes nothing, counts as a failed school, and the next run tries again", async () => {
+    const tables = worldTables({ publishedBefore: ["example-college"] });
+    const { rest, rpcs } = tableRest(tables);
+    const f = fakeFetch({ writer: down, jev: () => jevReply() });
+    const options = baseOptions({ apply: true, delayMs: 0, noPeers: true, mode: "steady-state", schools: ["example-college"] });
+    for (const run of [1, 2]) {
+      const calls = f.calls.length;
+      const report = await runInsights(options, { rest, client: client(f.impl), budget: null });
+      expect(f.calls.length, `run ${run}`).toBeGreaterThan(calls);
+      expect(report.summary).toMatchObject({ failed_schools: 1, fact_sheet_only: 0, kept_live: 0, writer_errors: 3 });
+      expect(report.failures[0].error).toMatch(/^writer outage: /);
+    }
+    expect(rpcs).toEqual([]);
+  });
+
+  it("errors mixed with a real check failure are a result, and are recorded", async () => {
+    let n = 0;
+    const f = fakeFetch({ writer: () => (++n === 1 ? chatReply(BAD) : down()), jev: () => jevReply() });
+    const r = await processSchool(sheet, { fact_sheet_hash: null, insight: null }, opts(client(f.impl), { mode: "steady-state" }));
+    if (r.action !== "fact_sheet_only") throw new Error(r.action);
+    expect(r.outage).toBeUndefined();
+  });
+
+  it("kept_live counts a public paragraph only, and says how many drafts are large_change_review", async () => {
+    const run = async (status: string, big: boolean) => {
+      const tables = worldTables({ publishedBefore: ["example-college"] });
+      if (big) {
+        const rate = (tables.school_trend_years as unknown as SchoolTrendYearRow[]).filter((r) => r.school_id === "example-college" && r.metric_key === "admit_rate" && r.gate_status === "passed");
+        const last = rate.reduce((a, b) => (Number(b.year_start) > Number(a.year_start) ? b : a));
+        tables.school_trend_years = tables.school_trend_years.map((r) => (r === (last as unknown) ? { ...r, value_numeric: 0.9 } : r));
+      }
+      const { rest, rpcs } = tableRest(tables, () => status);
+      const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.5)) });
+      const report = await runInsights(baseOptions({ apply: true, delayMs: 0, noPeers: true, mode: "steady-state", noLlm: true, schools: ["example-college"] }), { rest, client: null, budget: null });
+      return { report, flags: rpcs[0].body.p_insight.flag_reasons as string[] };
+    };
+    const plain = await run("draft", false);
+    expect(plain.report.summary).toMatchObject({ kept_live: 1, kept_live_large_change: 0 });
+    const big = await run("draft", true);
+    expect(big.flags).toContain("large_change_review");
+    expect(big.report.summary).toMatchObject({ kept_live: 1, kept_live_large_change: 1 });
+    expect((await run("held_draft", true)).report.summary).toMatchObject({ kept_live: 0, kept_live_large_change: 0, unpublished: 0, published: 0 });
+  });
+
+  it("a public result the database turned into a draft, or dropped, is not counted or revalidated as published", async () => {
+    for (const status of ["held_draft", "draft", "blocked"]) {
+      const tables = worldTables({ publishedBefore: ["example-college"] });
+      const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+      let revalidated = 0;
+      const report = await runInsights(baseOptions({ apply: true, delayMs: 0, noPeers: true, mode: "steady-state", schools: ["example-college"] }), {
+        rest: tableRest(tables, () => status).rest, client: client(f.impl), budget: null, env, fetchImpl: (async () => { revalidated++; return json({}); }) as unknown as typeof fetch,
+      });
+      expect((report.results[0] as any).public_visible, status).toBe(true);
+      expect(report.summary, status).toMatchObject({ published: 0, unpublished: 0 });
+      expect(revalidated, status).toBe(0);
+    }
+  });
+
+  it("a replaced draft leaves the distinctness pool", async () => {
+    const tables = worldTables({ publishedBefore: ["example-college"] });
+    tables.school_insight_drafts.push({ school_id: "example-college", status: "pending", paragraph_text: stripTags(GOOD), input_hash: "9".repeat(64), updated_at: DRAFT_AT });
+    let n = 0;
+    const f = fakeFetch({ writer: () => chatReply(++n === 1 ? ALT : beta), jev: () => jevReply(jevAnswers("pass", 0.5)) });
+    const report = await runInsights(two(), { rest: tableRest(tables, () => "draft").rest, client: client(f.impl), budget: null });
+    expect((report.results[1] as any).action).toBe("write");
+  });
+
+  it("a stale draft that was dropped leaves the pool; one left in place stays in it", async () => {
+    const probe = fakeRest();
+    await runInsights(baseOptions({ apply: true, delayMs: 0, noLlm: true, noPeers: true, schools: ["example-college"] }), { rest: probe.rest, client: null, budget: null });
+    const own = probe.rpcs[0].body.p_fact_sheet.input_hash;
+    for (const [dropped, action] of [[1, "write"], [0, "fact_sheet_only"]] as const) {
+      const tables = worldTables({ publishedBefore: ["example-college"] });
+      tables.school_fact_sheets[0].input_hash = own;
+      tables.school_insight_drafts.push({ school_id: "example-college", status: "pending", paragraph_text: stripTags(GOOD), input_hash: "9".repeat(64), updated_at: DRAFT_AT });
+      const f = fakeFetch({ writer: () => chatReply(beta), jev: () => jevReply(jevAnswers("pass", 0.5)) });
+      const report = await runInsights(two(), { rest: tableRest(tables, (fn) => (fn === "drop_stale_school_insight_draft" ? dropped : "hidden")).rest, client: client(f.impl), budget: null });
+      expect((report.results[1] as any).action, `dropped ${dropped}`).toBe(action);
+    }
+  });
+
+  it("the fact sheet the worker sends carries updated_with_cds_year, which an edit of an empty draft reads", async () => {
+    const r = await processSchool(sheet, { fact_sheet_hash: null, insight: null }, opts(null));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.fact_sheet.fact_sheet_json.updated_with_cds_year).toMatch(/^\d{4}/);
+  });
+});
+
+describe("#715 staged publication: routine refreshes", () => {
+  it("a source_refreshed flag over unchanged facts, run twice: no model call, no write, the live row untouched", async () => {
+    const probe = fakeRest();
+    await runInsights(baseOptions({ apply: true, delayMs: 0, noLlm: true, noPeers: true, schools: ["example-college"] }), { rest: probe.rest, client: null, budget: null });
+    const own = probe.rpcs[0].body.p_fact_sheet.input_hash;
+    const tables = worldTables({ publishedBefore: ["example-college"] });
+    Object.assign(tables.school_insights[0], { flag_reasons: ["source_refreshed"], input_hash: own });
+    tables.school_fact_sheets[0].input_hash = own;
+    const before = structuredClone(tables.school_insights);
+    const { rest, rpcs } = tableRest(tables);
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    for (const run of [1, 2]) {
+      const report = await runInsights(baseOptions({ apply: true, delayMs: 0, mode: "steady-state", noPeers: true, schools: ["example-college"] }), { rest, client: client(f.impl), budget: null });
+      expect(report.summary, `run ${run}`).toMatchObject({ skipped_unchanged: 1, kept_live: 0, published: 0, unpublished: 0 });
+    }
+    expect(f.calls).toHaveLength(0);
+    expect(rpcs).toEqual([]);
+    expect(tables.school_insights).toEqual(before);
   });
 });

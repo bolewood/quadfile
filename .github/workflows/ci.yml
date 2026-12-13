@@ -212,6 +212,8 @@ jobs:
         run: python -m pytest tools/early_rounds -q
       - name: Run the source-file rule on a throwaway Postgres (#712)
         run: python tools/browser_backend/run_source_match_sql.py
+      - name: Run staged summary publication on a throwaway Postgres (#715)
+        run: python tools/insights/run_drafts_sql.py
       - name: Run PRD 041 insight review CLI tests
         run: python -m pytest tools/insights/test_review.py -q
       - name: Validate scholarship records
