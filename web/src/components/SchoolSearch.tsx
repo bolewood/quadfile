@@ -6,22 +6,13 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import type { InstitutionSearchResult } from "@/lib/types";
 import { trackSchoolSearchSelected } from "@/lib/analytics";
-import { CoverageBadge } from "./CoverageBadge";
+import { searchAvailabilityLabel } from "@/lib/search-availability";
 import { SchoolGlyph } from "./SchoolGlyph";
 import { withGlyph, type GlyphInks } from "@/lib/derive-inks";
-import { isCanonicalCdsYear } from "@/lib/format";
 
 type SearchHit = InstitutionSearchResult & { glyph: GlyphInks };
 
 // PRD 015 M4 — server-backed autocomplete over institution_cds_coverage.
-// Calls the search_institutions RPC with a debounced query so missing-
-// CDS and not-yet-checked schools surface as first-class results. The
-// RPC ranks exact school_id/alias, then prefix, then name token, with
-// CDS year and enrollment as tie-breaks.
-//
-// Replaces the prior in-memory ILIKE that only knew about CDS-backed
-// schools (see git blame for the swap).
-
 const DEBOUNCE_MS = 220;
 
 export function SchoolSearch({
@@ -42,9 +33,6 @@ export function SchoolSearch({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Generation counter so a slow network response can never overwrite
-  // a fresher one. Each new query increments; only the latest gen
-  // commits to state.
   const genRef = useRef(0);
 
   useEffect(() => {
@@ -69,6 +57,16 @@ export function SchoolSearch({
     }, 200);
   }
 
+  function clearQuery() {
+    genRef.current += 1;
+    setQuery("");
+    setResults([]);
+    setIsLoading(false);
+    setHasSearched(false);
+    setIsOpen(false);
+    inputRef.current?.focus();
+  }
+
   const trimmedQuery = query.trim();
   const [hasSearched, setHasSearched] = useState(false);
 
@@ -84,9 +82,6 @@ export function SchoolSearch({
     setIsLoading(true);
     setHasSearched(false);
     const timer = setTimeout(async () => {
-      // database.types.ts lags new RPCs until regenerated; cast to a
-      // permissive shape so the call typechecks. Same pattern queries.ts
-      // uses for tables that aren't in the generated type yet.
       const rpcClient = supabase as unknown as {
         rpc: (
           fn: string,
@@ -100,7 +95,7 @@ export function SchoolSearch({
         p_query: trimmed,
         p_limit: 10,
       });
-      if (gen !== genRef.current) return; // a newer query has fired
+      if (gen !== genRef.current) return;
       setIsLoading(false);
       setHasSearched(true);
       if (error) {
@@ -185,6 +180,17 @@ export function SchoolSearch({
             aria-autocomplete="list"
             className="qf-hero__search-input"
           />
+          {query.length > 0 ? (
+            <button
+              type="button"
+              className="qf-hero__search-clear"
+              aria-label="Clear search"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={clearQuery}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="qf-hero__search-submit"
@@ -261,57 +267,66 @@ export function SchoolSearch({
               .
             </li>
           )}
-          {results.map((r, i) => (
-            <li
-              key={r.school_id}
-              onMouseDown={() => handleSelect(r.school_id, "mouse")}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "17px minmax(0, 1fr) auto",
-                columnGap: 14,
-                alignItems: "center",
-                padding: "10px 14px",
-                cursor: "pointer",
-                background: i === selectedIndex ? "var(--paper-2)" : "transparent",
-                borderTop: i === 0 ? "none" : "1px solid var(--rule)",
-              }}
-            >
-              <SchoolGlyph inks={r.glyph} />
-              <div style={{ minWidth: 0 }}>
-                <div
-                  style={{
-                    fontFamily: "var(--serif)",
-                    fontSize: 17,
-                    color: "var(--ink)",
-                    lineHeight: 1.2,
-                  }}
-                >
-                  {r.school_name}
-                </div>
-                {(r.city || r.state) && (
+          {results.map((r, i) => {
+            const avail = searchAvailabilityLabel(r.coverage_status, r.latest_available_cds_year);
+            return (
+              <li
+                key={r.school_id}
+                onMouseDown={() => handleSelect(r.school_id, "mouse")}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "17px minmax(0, 1fr) auto",
+                  columnGap: 14,
+                  alignItems: "center",
+                  padding: "10px 14px",
+                  cursor: "pointer",
+                  background: i === selectedIndex ? "var(--paper-2)" : "transparent",
+                  borderTop: i === 0 ? "none" : "1px solid var(--rule)",
+                }}
+              >
+                <SchoolGlyph inks={r.glyph} />
+                <div style={{ minWidth: 0 }}>
                   <div
-                    className="mono"
                     style={{
-                      display: "flex",
-                      gap: 8,
-                      flexWrap: "wrap",
-                      fontSize: 11,
-                      color: "var(--ink-3)",
-                      marginTop: 2,
+                      fontFamily: "var(--serif)",
+                      fontSize: 17,
+                      color: "var(--ink)",
+                      lineHeight: 1.2,
                     }}
                   >
-                    <span>{[r.city, r.state].filter(Boolean).join(", ")}</span>
-                    {isCanonicalCdsYear(r.latest_available_cds_year) && (
-                      <span>
-                        CDS {r.latest_available_cds_year}
-                      </span>
-                    )}
+                    {r.school_name}
                   </div>
-                )}
-              </div>
-              <CoverageBadge status={r.coverage_status} label={r.coverage_label} />
-            </li>
-          ))}
+                  {(r.city || r.state || avail.detail) && (
+                    <div
+                      className="mono"
+                      style={{
+                        display: "flex",
+                        gap: 8,
+                        flexWrap: "wrap",
+                        fontSize: 11,
+                        color: "var(--ink-3)",
+                        marginTop: 2,
+                      }}
+                    >
+                      {r.city || r.state ? (
+                        <span>{[r.city, r.state].filter(Boolean).join(", ")}</span>
+                      ) : null}
+                      {avail.detail ? <span>{avail.detail}</span> : null}
+                    </div>
+                  )}
+                </div>
+                <span
+                  className={
+                    r.coverage_status === "cds_available_current"
+                      ? "cd-chip cd-chip--forest"
+                      : "cd-chip"
+                  }
+                >
+                  {avail.badge}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

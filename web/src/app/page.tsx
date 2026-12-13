@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { fetchManifest, fetchSiteStats } from "@/lib/queries";
 import { formatShortDate } from "@/lib/format";
@@ -13,18 +14,34 @@ import "./home.css";
 
 export const revalidate = 3600; // ISR: revalidate every hour
 
+const HOME_TITLE = `${SITE_NAME} — College Admissions, Costs & Common Data Sets`;
 const HOME_DESCRIPTION =
   "Admissions, test scores, financial aid, and graduate outcomes for U.S. colleges, from published school reports and federal records, with original files linked.";
+
+export const metadata: Metadata = {
+  title: {
+    absolute: HOME_TITLE,
+  },
+  description: HOME_DESCRIPTION,
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    url: "/",
+  },
+};
 
 const homeJsonLd = buildHomeJsonLd(HOME_DESCRIPTION);
 
 // Verified canonical slugs across diverse school types for one-click exploration.
-const STARTER_SCHOOLS: ReadonlyArray<{ slug: string; label: string }> = [
+const STARTER_SCHOOLS: ReadonlyArray<{ slug: string; label: string; extraOnNarrow?: boolean }> = [
   { slug: "umich", label: "Michigan" },
   { slug: "purdue", label: "Purdue" },
   { slug: "unc", label: "UNC" },
-  { slug: "howard-university", label: "Howard" },
-  { slug: "bowdoin", label: "Bowdoin" },
+  { slug: "howard-university", label: "Howard", extraOnNarrow: true },
+  { slug: "bowdoin", label: "Bowdoin", extraOnNarrow: true },
 ];
 
 type RecentSchool = {
@@ -95,25 +112,25 @@ const START_PATHS: ReadonlyArray<{
     href: "/browse",
     kind: "browse",
     title: "Browse schools",
-    body: "Filter about 1,600 four-year colleges by major, net price for your family’s income, and campus size, then save a shortlist to compare side by side.",
+    body: "Filter about 1,600 four-year colleges by major, net price, and size, then compare a shortlist side by side.",
   },
   {
     href: "/match",
     kind: "match",
     title: "Check my scores",
-    body: "Compare your SAT or ACT score with the ranges colleges report for enrolled first-year students, with optional GPA. Your scores stay in this browser.",
+    body: "Compare your SAT or ACT against ranges colleges report for enrolled first-year students. Stays in this browser.",
   },
   {
     href: "/scholarships",
     kind: "scholarships",
     title: "Find scholarships",
-    body: "Check named merit scholarships, award amounts, eligibility rules, and deadlines, each linked directly to the college’s own page.",
+    body: "Search named merit scholarships, award amounts, and deadlines, each linked to the college’s own page.",
   },
   {
     href: "/schools",
     kind: "schools",
     title: "Read college reports",
-    body: "View multi-year admissions, cost, and financial aid figures alongside federal data, and open the original PDF or spreadsheet where available.",
+    body: "Inspect multi-year admissions, cost, and aid with federal data, plus the original PDF or spreadsheet where available.",
   },
 ];
 
@@ -132,10 +149,13 @@ export default async function HomePage() {
   const quadAuthor = creditedAuthor(quad);
 
   const scale = archiveScaleFromStats(stats);
-  const coverageSentence =
-    stats.scorecard_institution_count != null
-      ? `The archive currently holds more than ${scale.documents} original Common Data Set files from ${scale.schoolsPlus} colleges, alongside federal records for over ${scale.federal} U.S. institutions with available cost, debt, and earnings figures.`
-      : `The archive currently holds more than ${scale.documents} original Common Data Set files from ${scale.schoolsPlus} colleges.`;
+  const hasFederalCount = stats?.scorecard_institution_count != null;
+  const heroScaleLine = hasFederalCount
+    ? `Our shelves hold ${scale.documentsPlus} original college reports from ${scale.schoolsPlus} schools, alongside federal data for ${scale.federalPlus} institutions.`
+    : `Our shelves hold ${scale.documentsPlus} original college reports from ${scale.schoolsPlus} schools.`;
+  const coverageSentence = hasFederalCount
+    ? `The archive currently holds more than ${scale.documents} original Common Data Set files from ${scale.schoolsPlus} colleges, alongside federal records for over ${scale.federal} U.S. institutions with available cost, debt, and earnings figures.`
+    : `The archive currently holds more than ${scale.documents} original Common Data Set files from ${scale.schoolsPlus} colleges.`;
 
   return (
     <div className="qf-home">
@@ -149,14 +169,13 @@ export default async function HomePage() {
       {/* Band 1: Welcoming reference front door + Quad of the Day */}
       <section className="qf-hero" aria-labelledby="home-heading">
         <div className="qf-hero__main">
-          <p className="qf-home-eyebrow">Open college reference</p>
+          <p className="qf-home-eyebrow">The reference desk</p>
           <h1 id="home-heading" className="serif">
             Let’s look <em>it up.</em>
           </h1>
           <p className="qf-hero__lead">
-            Admissions, scholarships, and what college costs, straight from
-            annual college reports and federal data. Every archived school report
-            links back to the original file.
+            Explore admissions, scholarships and what college costs, straight from
+            the reports colleges publish and the federal data behind them.
           </p>
 
           <div className="qf-hero__search">
@@ -166,7 +185,10 @@ export default async function HomePage() {
           <p className="qf-hero__examples">
             Try:{" "}
             {STARTER_SCHOOLS.map((s, idx) => (
-              <span key={s.slug}>
+              <span
+                key={s.slug}
+                className={s.extraOnNarrow ? "qf-hero__example-extra" : undefined}
+              >
                 {idx > 0 ? " · " : null}
                 <Link href={`/schools/${s.slug}`}>{s.label}</Link>
               </span>
@@ -174,6 +196,8 @@ export default async function HomePage() {
             {" · "}
             <Link href="/schools">All schools A–Z</Link>
           </p>
+
+          <p className="qf-hero__scale nums">{heroScaleLine}</p>
 
           <p className="qf-hero__trust">
             <svg
@@ -187,7 +211,7 @@ export default async function HomePage() {
             >
               <path d="M8 1L15 4Q15 13 8 17Q1 13 1 4Z M4.5 8l2.5 3 5-5" />
             </svg>
-            <span>Free to use, with no account required. We never sell your information.</span>
+            <span>Free to use. No account required. No paid placement.</span>
           </p>
         </div>
 
@@ -280,8 +304,8 @@ export default async function HomePage() {
             </h2>
             <p className="qf-feature__body">
               {earlyFacts.shareUp * 2 > earlyFacts.n
-                ? `Across ${earlyFacts.n} colleges with comparable reports in both years, ${earlyFacts.shareUp} filled a larger share of their first-year class through early decision in 2025–26 than in 2019–20. Early applicants and regular applicants are different pools, so a higher early rate does not measure an individual odds boost.`
-                : `Across ${earlyFacts.n} colleges with comparable reports in both years, the typical school filled an estimated ${formatWholePct(earlyFacts.medianShare[0])} of its first-year class through early decision in 2019–20 and ${formatWholePct(earlyFacts.medianShare[1])} in 2025–26. Early applicants and regular applicants are different pools, so a higher early rate does not measure an individual odds boost.`}
+                ? `Across ${earlyFacts.n} colleges with comparable reports in both years, ${earlyFacts.shareUp} filled a larger share of their entering class through Early Decision in 2025–26 than in 2019–20. Early applicants are a different group of students—often including recruited athletes and other institutional priorities—so a higher early admission rate does not mean applying early improves an individual student’s chances.`
+                : `Across ${earlyFacts.n} colleges with comparable reports in both years, the typical school filled an estimated ${formatWholePct(earlyFacts.medianShare[0])} of its entering class through Early Decision in 2019–20 and ${formatWholePct(earlyFacts.medianShare[1])} in 2025–26. Early applicants are a different group of students—often including recruited athletes and other institutional priorities—so a higher early admission rate does not mean applying early improves an individual student’s chances.`}
             </p>
             <Link href="/early-index" className="qf-feature__cta">
               Explore the {SITE_NAME} Early Index <span aria-hidden="true">→</span>
@@ -292,27 +316,22 @@ export default async function HomePage() {
             <table className="qf-feature__table nums">
               <thead>
                 <tr>
-                  <th scope="col">Typical school ({earlyFacts.n} colleges)</th>
+                  <th scope="col">Median across {earlyFacts.n} colleges</th>
                   <th scope="col">2019–20</th>
                   <th scope="col">2025–26</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <th scope="row">Est. class share from ED</th>
+                  <th scope="row">Estimated Early Decision share of entering class</th>
                   <td>{formatWholePct(earlyFacts.medianShare[0])}</td>
                   <td>{formatWholePct(earlyFacts.medianShare[1])}</td>
-                </tr>
-                <tr>
-                  <th scope="row">ED vs. other admit rate</th>
-                  <td>{earlyFacts.medianMultiple[0].toFixed(1)}×</td>
-                  <td>{earlyFacts.medianMultiple[1].toFixed(1)}×</td>
                 </tr>
               </tbody>
             </table>
             <p className="qf-feature__fine">
-              Source: Medians across {earlyFacts.n} comparable Common Data Set reports.{" "}
-              <Link href="/early-index">Compare all colleges</Link>
+              Source: Estimated medians across {earlyFacts.n} comparable Common Data Set reports.{" "}
+              <Link href="/early-index">Compare all colleges (including admit-rate ratios)</Link>
             </p>
           </div>
         </section>
@@ -359,7 +378,7 @@ export default async function HomePage() {
             {" · "}
             <Link href="/methodology">How we check the data</Link>
             {" · "}
-            <Link href="/recipes">Worked examples</Link>
+            <Link href="/recipes">Research examples</Link>
             {" · "}
             <Link href="/privacy">Privacy</Link>
             {" · "}
@@ -384,7 +403,9 @@ export default async function HomePage() {
               </Link>
             </span>
           ))}
-          . Data updated {formatShortDate(stats.browser_updated_at)}
+          {stats?.browser_updated_at
+            ? `. Browse index updated ${formatShortDate(stats.browser_updated_at)}`
+            : "."}
           {" · "}
           <Link href="/coverage">Archive status</Link>
         </p>

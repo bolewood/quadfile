@@ -16,13 +16,16 @@ export const PRIMARY_NAV_LINKS: NavLink[] = [
 
 export function secondaryNavLinks(launched: boolean): NavLink[] {
   return [
-    { href: "/api", label: "API" },
+    { href: "/scholarships", label: "Scholarships" },
     { href: "/early-index", label: "Early Index" },
+    { href: "/schools", label: "All schools A–Z" },
+    { href: "/methodology", label: "Methodology" },
+    { href: "/recipes", label: "Research examples" },
     launched
       ? { href: "/coverage", label: "Archive status", alsoActiveOn: ["/data-quality"] }
       : { href: "/coverage", label: "Coverage" },
-    { href: "/recipes", label: "Recipes" },
     { href: "/about", label: "About" },
+    { href: "/api", label: "API" },
   ];
 }
 

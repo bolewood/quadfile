@@ -39,11 +39,18 @@ describe("Nav More popover", () => {
     expect(idMatch?.[1]).toBe(targetMatch?.[1]);
     expect(listAttrs).toContain('popover="auto"');
 
-    // /browse is the primary Browse link; API moved into More.
+    // /browse is the primary Browse link; family destinations come before API/GitHub inside More.
     expect(listInner).not.toContain('href="/browse"');
-    expect(listInner).toContain('href="/api"');
-    expect(listInner.indexOf('href="/api"')).toBeLessThan(listInner.indexOf('href="/early-index"'));
+    expect(listInner).toContain('href="/scholarships"');
     expect(listInner).toContain('href="/early-index"');
+    expect(listInner).toContain('href="/schools"');
+    expect(listInner).toContain('href="/methodology"');
+    expect(listInner).toContain('href="/api"');
+    expect(listInner.indexOf('href="/scholarships"')).toBeLessThan(listInner.indexOf('href="/api"'));
+    expect(listInner.indexOf('href="/early-index"')).toBeLessThan(listInner.indexOf('href="/api"'));
+    expect(listInner.indexOf('href="/schools"')).toBeLessThan(listInner.indexOf('href="/api"'));
+    expect(listInner.indexOf('href="/methodology"')).toBeLessThan(listInner.indexOf('href="/api"'));
+    expect(listInner.indexOf('href="/api"')).toBeLessThan(listInner.indexOf("GitHub"));
     expect(listInner).toContain('href="/coverage"');
     expect(listInner).toContain('href="/recipes"');
     expect(listInner).toContain('href="/about"');

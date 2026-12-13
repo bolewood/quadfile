@@ -5,10 +5,9 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import type { InstitutionSearchResult } from "@/lib/types";
 import { trackSchoolSearchSelected } from "@/lib/analytics";
-import { CoverageBadge } from "./CoverageBadge";
+import { searchAvailabilityLabel } from "@/lib/search-availability";
 import { SchoolGlyph } from "./SchoolGlyph";
 import { withGlyph, type GlyphInks } from "@/lib/derive-inks";
-import { isCanonicalCdsYear } from "@/lib/format";
 
 const DEBOUNCE_MS = 180;
 
@@ -21,7 +20,40 @@ export function HeaderSchoolSearch() {
   const [isLoading, setIsLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const genRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    };
+  }, []);
+
+  function openDropdown() {
+    if (blurTimerRef.current) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+    setIsOpen(true);
+  }
+
+  function scheduleClose() {
+    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    blurTimerRef.current = setTimeout(() => {
+      setIsOpen(false);
+      blurTimerRef.current = null;
+    }, 160);
+  }
+
+  function clearQuery() {
+    genRef.current += 1;
+    setQuery("");
+    setResults([]);
+    setIsLoading(false);
+    setIsOpen(false);
+    inputRef.current?.focus();
+  }
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -101,48 +133,71 @@ export function HeaderSchoolSearch() {
       <label className="sr-only" htmlFor="header-school-search">
         Search for a school
       </label>
-      <input
-        id="header-school-search"
-        type="search"
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setIsOpen(true);
-        }}
-        onFocus={() => setIsOpen(true)}
-        onBlur={() => setTimeout(() => setIsOpen(false), 160)}
-        onKeyDown={handleKeyDown}
-        placeholder="Jump to a school"
-        autoComplete="off"
-      />
+      <div className="cd-header-search__box">
+        <input
+          id="header-school-search"
+          ref={inputRef}
+          type="search"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            openDropdown();
+          }}
+          onFocus={openDropdown}
+          onBlur={scheduleClose}
+          onKeyDown={handleKeyDown}
+          placeholder="Jump to a school"
+          autoComplete="off"
+        />
+        {query.length > 0 ? (
+          <button
+            type="button"
+            className="cd-header-search__clear"
+            aria-label="Clear search"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={clearQuery}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        ) : null}
+      </div>
       {showDropdown && (
         <ul className="cd-header-search__results">
           {results.length === 0 && isLoading && (
             <li className="cd-header-search__empty">Searching...</li>
           )}
-          {results.map((result, index) => (
-            <li
-              key={result.school_id}
-              className="cd-header-search__result"
-              data-active={index === selectedIndex ? "true" : "false"}
-              onMouseDown={() => handleSelect(result.school_id, "mouse")}
-            >
-              <SchoolGlyph inks={result.glyph} />
-              <span className="cd-header-search__school">
-                <span className="cd-header-search__name">{result.school_name}</span>
-                <span className="cd-header-search__meta">
-                  {[result.city, result.state].filter(Boolean).join(", ") || "Institution profile"}
-                  {isCanonicalCdsYear(result.latest_available_cds_year)
-                    ? ` - CDS ${result.latest_available_cds_year}`
-                    : ""}
+          {results.map((result, index) => {
+            const avail = searchAvailabilityLabel(
+              result.coverage_status,
+              result.latest_available_cds_year,
+            );
+            return (
+              <li
+                key={result.school_id}
+                className="cd-header-search__result"
+                data-active={index === selectedIndex ? "true" : "false"}
+                onMouseDown={() => handleSelect(result.school_id, "mouse")}
+              >
+                <SchoolGlyph inks={result.glyph} />
+                <span className="cd-header-search__school">
+                  <span className="cd-header-search__name">{result.school_name}</span>
+                  <span className="cd-header-search__meta">
+                    {[result.city, result.state].filter(Boolean).join(", ") || "Institution profile"}
+                    {avail.detail ? ` · ${avail.detail}` : ""}
+                  </span>
                 </span>
-              </span>
-              <CoverageBadge
-                status={result.coverage_status}
-                label={result.coverage_label}
-              />
-            </li>
-          ))}
+                <span
+                  className={
+                    result.coverage_status === "cds_available_current"
+                      ? "cd-chip cd-chip--forest"
+                      : "cd-chip"
+                  }
+                >
+                  {avail.badge}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

@@ -47,7 +47,10 @@ describe("PRD 049 routes", () => {
     for (const launched of [true, false]) {
       const more = secondaryNavLinks(launched).map((l) => l.href);
       expect(more).not.toContain("/browse");
-      expect(more[0]).toBe("/api");
+      expect(more).toContain("/api");
+      expect(more.indexOf("/scholarships")).toBeLessThan(more.indexOf("/api"));
+      expect(more.indexOf("/early-index")).toBeLessThan(more.indexOf("/api"));
+      expect(more.indexOf("/methodology")).toBeLessThan(more.indexOf("/api"));
     }
   });
 
