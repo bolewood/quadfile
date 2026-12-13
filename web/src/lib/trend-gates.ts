@@ -25,7 +25,7 @@ import { compareCdsYearDesc } from "./format";
 import { decideSourceChecks } from "./source-checks";
 import { c1TemplateForArtifact } from "./c1-headline-totals";
 import { campusFiling } from "./campus-filings";
-import { readSubmitPercent } from "./submit-share";
+import { readSubmitPercent, submitCountOverClass } from "./submit-share";
 import { isPublicParticipation, isPubliclyListedDocument } from "./public-documents";
 import type { FieldValue, SchoolFactUnifiedRow } from "./types";
 import {
@@ -54,6 +54,8 @@ export const TREND_GATE_REASONS = {
   c9Incomplete: "c9_incomplete",
   /** Submit share negative, above 100%, or unreadable. */
   c9SubmitBounds: "c9_submit_bounds",
+  /** A share with no "%" whose submit count is over the class (#736). */
+  c9SubmitCountOverClass: "submit_count_over_class",
   /**
    * Year before the 2022-23 template, or an extract with no verified
    * template (c1TemplateForArtifact returns none, e.g. a pre-2024 XLSX read
@@ -755,13 +757,16 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
         cds("act_25", act.p25);
         cds("act_75", act.p75);
       }
-      const satSubmit = gateSubmitRate(
-        readSubmitPercent(rawText(values, "C.901"), rawText(values, "C.903"), enrolled, extract.producer),
-      );
+      const submitRate = (shareId: string, countId: string) => {
+        const share = rawText(values, shareId);
+        const count = rawText(values, countId);
+        return submitCountOverClass(share, count, enrolled)
+          ? suppress(R.c9SubmitCountOverClass)
+          : gateSubmitRate(readSubmitPercent(share, count, enrolled, extract.producer));
+      };
+      const satSubmit = submitRate("C.901", "C.903");
       if (satSubmit) cds("sat_submit_rate", satSubmit);
-      const actSubmit = gateSubmitRate(
-        readSubmitPercent(rawText(values, "C.902"), rawText(values, "C.904"), enrolled, extract.producer),
-      );
+      const actSubmit = submitRate("C.902", "C.904");
       if (actSubmit) cds("act_submit_rate", actSubmit);
     }
 

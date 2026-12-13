@@ -1,8 +1,11 @@
 """The scale of a C9 submit share (C.901 SAT, C.902 ACT), issue #736.
 
-A cell holding "1" can mean 1% or 100%: a school prints "1%" and the cleaner
-drops the sign, or a form field stores a fraction. The count submitting
-(C.903/C.904) over the first-year class says which. When it cannot, the
+A share with no "%" beside a count above the class (by more than 5%, for
+rounding) is withheld: the cells contradict each other and nothing shows which
+is wrong. A printed "%" keeps its value, the count being the suspect cell. A
+cell holding "1" with no sign can mean 1% or 100%: a school prints "1%" and the cleaner drops the sign, or a
+form field stores a fraction. The count submitting (C.903/C.904) over the
+first-year class says which. When it cannot, the
 producer does: XLSX percent cells are fractions, so their bare 1 is 100%; text
 readers get a printed percent, so theirs is 1%; anything else, AcroForm (which
 stores both scales) and unknown producers included, is withheld. The
@@ -40,8 +43,16 @@ def submit_share(raw: Any, count: Any, enrolled: Any, producer: Optional[str]) -
     ``raw`` is the stored cell, ``count`` the number submitting, ``enrolled``
     the first-year class, ``producer`` what read the cell. A bare 1 that the
     counts do not settle is 100% from XLSX, 1% from a text reader, and None
-    from any other producer.
+    from any other producer. Without a "%", a count more than 5% over the class
+    is None.
     """
+    submitted_text = _number(count, ",")
+    enrolled_text = _number(enrolled, ",")
+    # A headcount is a whole number above 0; an unfilled form field stores 0,
+    # and a fraction of a student is a misread cell.
+    submitted = float(submitted_text) if submitted_text else 0.0
+    size = float(enrolled_text) if enrolled_text else 0.0
+    counted = submitted > 0 and submitted.is_integer() and size > 0
     text = _number(raw, "%")
     if text is None:
         leading = _LEADING_PERCENT.fullmatch(str(raw)) if raw is not None else None
@@ -49,18 +60,19 @@ def submit_share(raw: Any, count: Any, enrolled: Any, producer: Optional[str]) -
             return None
         text = leading.group(1)
     value = float(text)
-    if "%" in str(raw) or value > 1:
-        return Decimal(text) / 100 if value <= 100 else None
+    if value > 100:
+        return None
+    if "%" in str(raw):
+        return Decimal(text) / 100
+    if counted and size.is_integer() and submitted * 100 > size * 105:
+        return None
+    if value > 1:
+        return Decimal(text) / 100
     if value == 0:
         return Decimal(text)
 
-    submitted = _number(count, ",")
-    enrolled_text = _number(enrolled, ",")
-    # A headcount is a whole number above 0: an unfilled form field stores 0,
-    # and no one submitting cannot explain a share above 0.
-    if (submitted is not None and float(submitted).is_integer() and float(submitted) > 0
-            and enrolled_text and float(enrolled_text) > 0):
-        share = float(submitted) / float(enrolled_text)
+    if counted:
+        share = submitted / size
         fraction = abs(share - value) <= max(0.03, 0.15 * value)
         percent = abs(share - value / 100) <= max(0.006, 0.3 * value / 100)
         if fraction != percent:

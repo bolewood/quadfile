@@ -7,6 +7,19 @@ function field(value: string, question = "Question", value_type = "Number"): Fie
 }
 
 describe("buildReconstructedTables", () => {
+  it("C9 (#736): a count over the class is withheld with its share, ACT and SAT alike", () => {
+    const values = {
+      "C.901": field("100.00", "SAT percent"),
+      "C.903": field("680", "SAT number"),
+      "C.902": field("52%", "ACT percent", "Text"),
+      "C.904": field("2060", "ACT number"),
+    };
+    const tables = buildReconstructedTables(values, "2024-25", undefined, { producer: "tier4_docling", enrolled: 396 });
+    const rows = tables.find((table) => table.key === "c9-submission")!.rows;
+    expect(rows.map((row) => row.cells.map((cell) => cell.display))).toEqual([["Withheld", "Withheld"], ["52%", "2,060"]]);
+    expect(values["C.903"].value).toBe("680");
+  });
+
   it.each([
     ["the count settles a fraction", "0.2108", "74", 351, "tier4_docling", "21.08%"],
     ["the count settles 7%, with no float tail", "0.07", "25", 351, "tier4_docling", "7%"],
