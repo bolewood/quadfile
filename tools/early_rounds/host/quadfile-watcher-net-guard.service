@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep the quadfile-watcher user off the home LAN and the tailnet (internet only)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/quadfile-watcher-net-guard.sh
+
+[Install]
+WantedBy=multi-user.target

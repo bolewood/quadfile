@@ -1,0 +1,11 @@
+# 6x/day December 2026 schedule for the isolated Quadfile Early Index watcher.
+[Unit]
+Description=Quadfile Early Index announcement watcher (6x/day through Dec 31, 2026)
+
+[Timer]
+OnCalendar=2026-12-* 08,11,14,17,20,23:15:00
+RandomizedDelaySec=180
+Persistent=true
+
+[Install]
+WantedBy=timers.target
