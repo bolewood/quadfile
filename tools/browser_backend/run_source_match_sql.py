@@ -21,6 +21,7 @@ MIGRATIONS = [
     "20261204130000_school_insights.sql",
     "20261214130000_selected_extraction_source_match.sql",
     "20261214130100_source_change_clears_derived_data.sql",
+    "20261216000000_source_change_keeps_summaries.sql",
 ]
 
 SCHEMA = """
@@ -163,6 +164,9 @@ select public_visible::text || ' ' || review_status || ' ' || array_to_string(fl
 
 
 KEPT = ["1", "1", "2022-23,2023-24 CDS,2025-26 CDS", "1", "true approved"]
+# A source change (the trigger) clears the document's rows but leaves the paragraph and its fact sheet (#715).
+FLAGGED = ["0", "0", "2022-23,2023-24 CDS", "1", "true approved source_refreshed"]
+# The operator's hold hides the paragraph and drops the fact sheet.
 CLEARED = ["0", "0", "2022-23,2023-24 CDS", "0", "false pending source_file_changed"]
 
 
@@ -179,7 +183,7 @@ def invalidation(db: Db) -> None:
     db.run("alter table school_trend_years alter column gate_reason drop not null;")
     db.run(f"update school_trend_years set gate_reason = null where source_document_id = '{unreasoned}' and year_start = 2025;")
     db.run(f"update cds_documents set source_sha256 = 'b' where id = '{unreasoned}';")
-    check("a trend row with no gate reason is cleared too", derived(db, unreasoned, "no-reason"), CLEARED)
+    check("a trend row with no gate reason is cleared too", derived(db, unreasoned, "no-reason"), FLAGGED)
 
     first = seed_school(db, 10, "first-hash", None)
     db.run(f"update cds_documents set source_sha256 = 'a' where id = '{first}';")
@@ -192,19 +196,34 @@ def invalidation(db: Db) -> None:
     db.run(f"update cds_documents set source_sha256 = 'a', source_url = 'u' where id = '{changed}';")
     check("the same hash again clears nothing", derived(db, changed, "changed"), KEPT)
     db.run(f"update cds_documents set source_sha256 = 'b' where id = '{changed}';")
-    check("A to B clears the derived data and holds the paragraph", derived(db, changed, "changed"), CLEARED)
+    check("A to B clears the derived data and keeps the published paragraph", derived(db, changed, "changed"), FLAGGED)
     check("and the merit view drops it before the cache is refreshed", db.run(merit), "0")
+    stamp = "select updated_at from school_insights where school_id = 'changed';"
+    before = db.run(stamp)
+    db.run(f"update cds_documents set source_sha256 = 'c' where id = '{changed}';")
+    check("a second change does not repeat the flag", derived(db, changed, "changed"), FLAGGED)
+    check("or touch the paragraph again", db.run(stamp), before)
+
+    draft = seed_school(db, 17, "draft", "a")
+    db.run("update school_insights set review_status = 'pending', public_visible = false where school_id = 'draft';")
+    db.run(f"update cds_documents set source_sha256 = 'b' where id = '{draft}';")
+    check("a refresh never turns a pending draft into an operator hold", derived(db, draft, "draft")[-1], "false pending source_refreshed")
+
+    held = seed_school(db, 14, "held", "a")
+    db.run(f"select public.invalidate_document_derived_data('{held}');")
+    check("the operator's call still holds the paragraph", derived(db, held, "held"), CLEARED)
 
     failed = seed_school(db, 13, "failed", "a")
     db.run("update school_insights set review_status = 'failed', public_visible = false where school_id = 'failed';")
     db.run(f"update cds_documents set source_sha256 = 'b' where id = '{failed}';")
-    check("a failed draft stays failed", derived(db, failed, "failed")[-1], "false failed source_file_changed")
+    check("a failed draft stays failed", derived(db, failed, "failed")[-1], "false failed source_refreshed")
 
     wrong = seed_school(db, 12, "known-wrong", "a")
     db.run(f"select public.invalidate_document_derived_data('{wrong}', 'suppressed');")
     check("a known-wrong document suppresses", derived(db, wrong, "known-wrong")[-1], "false suppressed source_file_changed")
     db.run(f"update cds_documents set source_sha256 = 'b' where id = '{wrong}';")
-    check("a later change does not downgrade a suppression", derived(db, wrong, "known-wrong")[-1], "false suppressed source_file_changed")
+    check("a later change does not downgrade a suppression", derived(db, wrong, "known-wrong")[-1], "false suppressed source_file_changed,source_refreshed")
+    check("a null mode is refused", db.run(f"select public.invalidate_document_derived_data('{wrong}', null);", ok=False)[:5], "ERROR")
 
     check("anon cannot invalidate", db.run(f"set role anon; select public.invalidate_document_derived_data('{wrong}');", ok=False)[:5], "ERROR")
 
