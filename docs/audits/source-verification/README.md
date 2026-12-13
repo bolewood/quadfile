@@ -48,3 +48,50 @@ This is the second check. It covers the 18 documents behind published C1 counts 
 **Actions on the summaries**
 - Suppressed: Georgia Tech, Lewis & Clark, St. Lawrence and Saint Mary's. Each cited a wrong figure.
 - Held for review: UW-Green Bay. Its 2024-25 file repeats fall 2023's applied, admitted and gender rows.
+
+## 2026-12-12-cds-ipeds-crosscheck.tsv
+
+A comparison of stored values with IPEDS for the same fall, made by `tools/ops/cds_ipeds_crosscheck.py`. It is
+**not** a source-file check: no file was opened, so a line says only that the school's CDS, as Quadfile stores it,
+differs from IPEDS. It can be the school's figure or our extraction. Nothing was changed, held or suppressed.
+
+One line per stored value over tolerance, ranked (1,348 lines). `status` is `open` (1,257), `campus_scope` (51:
+shared IPEDS id or combined campus filing), `held` (6) or `verified` (34). `exposure_rank` is 1 quoted in a public
+summary, 2 newest fall, 3 year page only, 4 trend chart only. Tolerances: counts 10%, rates 5 points, SAT 30
+points, ACT 2 points, student-faculty ratio 2.
+
+**Material findings** (open lines, 371 schools)
+
+| exposure | open | what stands out |
+|---|---|---|
+| 1 public summary | 9 | all SAT or ACT submit shares; the widest is Western Kentucky fall 2023 ACT, 83.8% stored against 3% |
+| 2 newest fall | 119 | C1 counts 39, submit shares 22, graduation rate 12, undergraduates 11 (7 differ by more than half) |
+| 3 year page only | 1,061 | C1 counts 425, submit shares 243, undergraduates 100 |
+| 4 trend chart only | 68 | C1 counts 63 |
+
+The nine in summaries (fall, stored, IPEDS): Western Kentucky 2023 ACT 83.8 / 3; Howard 2024 SAT 47 / 23;
+Bryn Mawr 2022 SAT 56 / 34; San Francisco 2022 SAT 3 / 17; East Carolina 2024 ACT 23 / 13; Bates 2022 SAT 25 / 17;
+Southern Mississippi 2022 ACT 92 / 100; SUNY Oneonta 2022 SAT 31 / 25; Sewanee 2022 ACT 41 / 35.
+
+Of the 119 newest-fall lines, 33 are on Browse. The other 86 show on school pages only; 72 of the 119 are schools
+whose newest fall is 2023 or earlier.
+
+**Against the earlier source check.** No line has the status "a source check found it wrong", for these reasons.
+Of the five schools the second check found wrong, Montana 2024 admitted and Saint Mary's 2024 applicants are `held`.
+Georgia Tech (2,122 then, 2,105 now) and Lewis & Clark (416, then 415) store a different enrolled figure than the one
+checked, so the record no longer applies and the line is `open`. St. Lawrence 2022 enrolled now equals IPEDS (533).
+The Saint Mary's hold does not reach Browse, which still shows 4,309.
+
+**Year alignment.** A CDS year Y-(Y+1) pairs with IPEDS `data_year` Y for every field (retention: students who
+entered in fall Y-1; graduation: the cohort that entered in fall Y-6, against the bachelor's six-year rate). For
+example, Yale fall 2023 stored applicants 51,803, admitted 2,332 and enrolled 1,641 equal IPEDS 2023 exactly, and
+differ from 2022 and 2024. The run measures this over all paired values and stops if another offset fits better.
+
+**Limits**
+- IPEDS is loaded through fall 2024. 469 of 733 schools have a newest fall of 2025 or 2026, so that figure could
+  not be checked.
+- 25,849 values were paired; 7,788 had no IPEDS fact. Published documents before fall 2019 (2,691) were not read.
+- Scholarship and merit figures have no IPEDS counterpart.
+- The run also used 204 C1 source-check records from unmerged work on #708 (`tools/trends/verified_values.jsonl`,
+  local commit d2ee2ffc). Without them a rerun can list some values as open that this file marks `held` or
+  `verified`.
