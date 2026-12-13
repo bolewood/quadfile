@@ -39,7 +39,8 @@ class SharedCaseTests(unittest.TestCase):
 class ProjectionTests(unittest.TestCase):
     # Ball State 2024-25: "1" and 37 ACT submitters in a class of 3,686.
     def test_bare_one_the_counts_read_as_one_percent(self):
-        fields, browser = project({"C.118": "3686", "C.902": "1", "C.904": "37"})
+        # AcroForm: without the count it would be withheld, so 1% comes from the count.
+        fields, browser = project({"C.118": "3686", "C.902": "1", "C.904": "37"}, "tier2_acroform")
         self.assertEqual(browser["enrolled_first_year"], 3686)
         self.assertEqual(fields["C.902"]["value_num"], "0.01")
         self.assertEqual(fields["C.902"]["value_status"], "reported")
