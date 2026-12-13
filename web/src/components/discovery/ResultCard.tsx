@@ -9,6 +9,7 @@ import {
   cardBadges,
   cdsStamps,
   drawerContent,
+  evidenceRoleTag,
   sourceLabel,
   twoOrMoreNote,
   whySurfaced,
@@ -100,46 +101,49 @@ export function ResultCard({
             onClick={onTogglePin}
           >
             <span aria-hidden="true">{pinned ? "✓ " : "+ "}</span>
-            {pinned ? "Shortlisted" : "Add to shortlist"}
+            {pinned ? "Saved" : "Save"}
             <span className="sr-only">: {card.name}</span>
           </button>
         </div>
       </div>
 
       {card.missingKeyData ? (
-        <p className="dsc-card__missing">
-          Missing data for some of your priorities, so this school sits below schools with complete data.
+        <p className="dsc-card__missing" role="note">
+          <strong>Missing or suppressed data for some of what you prioritized</strong> — shown below colleges with complete records for your choices.
         </p>
       ) : null}
 
       {ordered && reasons.length ? (
         <div className="dsc-why">
           <div className="dsc-why__head">
-            <h4 className="meta">Why it surfaced</h4>
-            <span className="dsc-why__sub">Matching figures from your active choices</span>
+            <h4 className="meta">Why it’s on your list</h4>
           </div>
           <dl className="dsc-why__list">
-            {reasons.map((r) => (
-              <div key={r.key} className="dsc-why__row">
-                <dt>
-                  {r.key.startsWith("net_price_") ? (
-                    <NetPriceDetails control={netPriceControlFromIpeds(s.control)}>
-                      {r.label}
-                    </NetPriceDetails>
-                  ) : (
-                    r.label
-                  )}
-                </dt>
-                <dd>
-                  <span className="nums">{r.value}</span>{" "}
-                  {r.notes.map((n) => (
-                    <span key={n} className="dsc-why__note">
-                      {n}
-                    </span>
-                  ))}
-                </dd>
-              </div>
-            ))}
+            {reasons.map((r) => {
+              const role = evidenceRoleTag(r.key, weights);
+              return (
+                <div key={r.key} className="dsc-why__row">
+                  <dt>
+                    <span className={`dsc-role-pill dsc-role-pill--${role.kind}`}>{role.text}</span>{" "}
+                    {r.key.startsWith("net_price_") ? (
+                      <NetPriceDetails control={netPriceControlFromIpeds(s.control)}>
+                        {r.label}
+                      </NetPriceDetails>
+                    ) : (
+                      r.label
+                    )}
+                  </dt>
+                  <dd>
+                    <span className="nums">{r.value}</span>{" "}
+                    {r.notes.map((n) => (
+                      <span key={n} className="dsc-why__note">
+                        {n}
+                      </span>
+                    ))}
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
           {multiracial ? <p className="dsc-why__foot">{multiracial}</p> : null}
         </div>

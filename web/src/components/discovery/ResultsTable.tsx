@@ -79,12 +79,21 @@ function pct(v: number | null | undefined): string {
   return v === null || v === undefined ? "—" : `${Math.round(v)}%`;
 }
 
+function BookmarkSvg({ filled }: { filled: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M4 2.5h8v11l-4-2.8-4 2.8z" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /**
  * The Table view. Rows arrive already sorted across the whole matching list
  * and cut to what is shown (the studio owns the sort, so sorting by net price
- * finds the lowest-priced college of all 1,600, not of the first 20). Rank and
- * School stay pinned on the left while the other columns scroll, with Pin right
- * beside them.
+ * finds the lowest-priced college of all 1,600, not of the first 20). On phones
+ * (<= 640px), the dedicated Save column hides and a 36x36px bookmark ribbon
+ * sits inside the pinned School column while Rank (#) unsticks to preserve
+ * horizontal scroll space.
  */
 export function ResultsTable({
   rows,
@@ -161,7 +170,7 @@ export function ResultsTable({
             <tr>
               {ordered ? head("#", "rank", "dsc-stick dsc-stick--rank") : null}
               {head("School", "name", "dsc-stick dsc-stick--school")}
-              <th scope="col">Shortlist</th>
+              <th scope="col" className="dsc-col-save">Save</th>
               {head("Admit", "admit")}
               {head("Undergrads", "ug")}
               {head("Overall 6-yr grad", "overall")}
@@ -186,18 +195,32 @@ export function ResultsTable({
                 <tr key={s.unitid}>
                   {ordered ? <td className="nums dsc-stick dsc-stick--rank">{r.rank}</td> : null}
                   <th scope="row" className="dsc-stick dsc-stick--school">
-                    {s.slug ? (
-                      <Link href={`/schools/${s.slug}`} onClick={() => onOpenSchool(s)}>
-                        {s.name}
-                      </Link>
-                    ) : (
-                      s.name
-                    )}{" "}
-                    <span className="dsc-table__place">
-                      {s.city}, {s.state}
-                    </span>
+                    <div className="dsc-table-school-inner">
+                      <div className="dsc-table-school-text">
+                        {s.slug ? (
+                          <Link href={`/schools/${s.slug}`} onClick={() => onOpenSchool(s)}>
+                            {s.name}
+                          </Link>
+                        ) : (
+                          s.name
+                        )}{" "}
+                        <span className="dsc-table__place">
+                          {s.city}, {s.state}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="dsc-table-bookmark"
+                        aria-pressed={pinned}
+                        disabled={pinsFull && !pinned}
+                        aria-label={`${pinned ? "Remove saved college" : "Save college"}: ${s.name}`}
+                        onClick={() => onTogglePin(s)}
+                      >
+                        <BookmarkSvg filled={pinned} />
+                      </button>
+                    </div>
                   </th>
-                  <td>
+                  <td className="dsc-col-save">
                     <button
                       type="button"
                       className="dsc-pin"
@@ -206,7 +229,7 @@ export function ResultsTable({
                       onClick={() => onTogglePin(s)}
                     >
                       <span aria-hidden="true">{pinned ? "✓ " : "+ "}</span>
-                      {pinned ? "Shortlisted" : "Shortlist"}
+                      {pinned ? "Saved" : "Save"}
                       <span className="sr-only">: {s.name}</span>
                     </button>
                   </td>

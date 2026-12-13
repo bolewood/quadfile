@@ -127,7 +127,7 @@ export function MajorPicker({
         })}
       </div>
       <p id={hintId} className="dsc-hint">
-        A school qualifies if it awarded a bachelor’s degree in any chosen major.
+        A school qualifies if federal records report bachelor’s degrees awarded in any chosen major — confirm current first-year program entry directly.
       </p>
     </div>
   );
@@ -187,11 +187,10 @@ export function FilterPanel({
     <section className="dsc-panel" aria-labelledby={headingId}>
       <div className="dsc-panel__head">
         <h2 id={headingId} className="dsc-panel__title">
-          Filters
+          Must have
         </h2>
-        <span className="dsc-role-tag dsc-role-tag--filter mono">Narrows eligibility</span>
       </div>
-      <p className="dsc-hint">Filters include or exclude schools. They never change the order.</p>
+      <p className="dsc-hint">Only colleges meeting these stay in the list. They never change result order.</p>
 
       <Section title="Major" open active={filters.majors.length}>
         <MajorPicker concepts={concepts} selected={filters.majors} onChange={(m) => set("majors", m)} />
@@ -264,7 +263,7 @@ export function FilterPanel({
         active={count(filters.locales.length, filters.sizes.length, filters.controls.length, filters.regions.length)}
       >
         <CheckList<LocaleBucket>
-          legend="Setting"
+          legend="Campus setting"
           options={(Object.keys(LOCALE_LABEL) as LocaleBucket[]).map((id) => ({ id, label: LOCALE_LABEL[id] }))}
           selected={filters.locales}
           onChange={(v) => set("locales", v)}

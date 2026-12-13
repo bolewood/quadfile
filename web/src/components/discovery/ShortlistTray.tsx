@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MAX_PINS } from "@/lib/discovery-ui";
 
 export interface PinnedItem {
@@ -9,10 +9,10 @@ export interface PinnedItem {
 }
 
 /**
- * The sticky shortlist bar. The studio renders it only once a school is
- * pinned, so an empty bar never sits over the first results. Removing a pill
- * moves focus to the pill now in its place (or the one before); when the last
- * one goes the bar unmounts and the studio moves focus to the quick-add box.
+ * Sticky saved-colleges bar, collapsed by default on both desktop and phones
+ * so continuing research stays unobstructed even with 10+ saved colleges.
+ * Removing a pill moves focus to the next pill (or Show list toggle when none
+ * remain), and emptying the tray returns focus to QuickAdd via the studio.
  */
 export function ShortlistTray({
   items,
@@ -27,6 +27,8 @@ export function ShortlistTray({
   onClear?: () => void;
 }) {
   const n = items.length;
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const pendingFocus = useRef<number | null>(null);
 
@@ -39,42 +41,63 @@ export function ShortlistTray({
   }, [items]);
 
   return (
-    <section className="dsc-tray" aria-labelledby="dsc-tray-heading">
+    <section className="dsc-tray" aria-labelledby="dsc-tray-heading" data-expanded={expanded ? "true" : "false"}>
       <div className="dsc-tray__head">
-        <h2 id="dsc-tray-heading" className="dsc-tray__title">
-          My Shortlist <span className="nums">({n})</span>
-        </h2>
-        {n < 3 ? <p className="dsc-tray__nudge">Add {3 - n} more for the most useful side-by-side briefing.</p> : null}
-        <button type="button" className="cd-btn dsc-btn-forest" onClick={onOpen}>
-          Compare & build AI briefing <span className="nums">({n})</span> <span aria-hidden="true">→</span>
+        <div className="dsc-tray__left">
+          <h2 id="dsc-tray-heading" className="dsc-tray__title">
+            Saved <span className="nums">({n})</span>
+          </h2>
+          <button
+            type="button"
+            className="dsc-tray__toggle"
+            aria-expanded={expanded}
+            aria-controls={panelId}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? "Hide list ▲" : "Show list ▾"}
+          </button>
+          <p className="dsc-tray__nudge">
+            Compare Common Data Sets side by side, export CSV or PDF, or build an AI prompt.
+          </p>
+        </div>
+        <button type="button" className="cd-btn dsc-btn-forest dsc-tray__cta" onClick={onOpen}>
+          <span className="dsc-tray__cta-wide">
+            Compare saved colleges <span className="nums">({n})</span> <span aria-hidden="true">→</span>
+          </span>
+          <span className="dsc-tray__cta-narrow">
+            Compare <span className="nums">({n})</span> <span aria-hidden="true">→</span>
+          </span>
         </button>
       </div>
-      <ul className="dsc-tray__list" ref={listRef} aria-label="Shortlisted schools">
-        {items.map((it, i) => (
-          <li key={it.key}>
-            <button
-              type="button"
-              className="dsc-pill"
-              aria-label={`Remove ${it.name} from your shortlist`}
-              onClick={() => {
-                pendingFocus.current = i;
-                onUnpin(it.key);
-              }}
-            >
-              {it.name} <span aria-hidden="true">×</span>
+
+      <div id={panelId} className="dsc-tray__panel" hidden={!expanded}>
+        <ul className="dsc-tray__list" ref={listRef} aria-label="Saved colleges">
+          {items.map((it, i) => (
+            <li key={it.key}>
+              <button
+                type="button"
+                className="dsc-pill"
+                aria-label={`Remove ${it.name} from saved colleges`}
+                onClick={() => {
+                  pendingFocus.current = i;
+                  onUnpin(it.key);
+                }}
+              >
+                {it.name} <span aria-hidden="true">×</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {n >= MAX_PINS ? <p className="dsc-hint">Saved list holds up to {MAX_PINS} colleges. Remove one to add another.</p> : null}
+        {onClear ? (
+          <p className="dsc-tray__clear">
+            Saved in this browser only.{" "}
+            <button type="button" className="dsc-linkbtn" onClick={onClear}>
+              Clear shortlist on this device
             </button>
-          </li>
-        ))}
-      </ul>
-      {n >= MAX_PINS ? <p className="dsc-hint">The shortlist holds {MAX_PINS} schools. Remove one to add another.</p> : null}
-      {onClear ? (
-        <p className="dsc-tray__clear">
-          Saved in this browser only.{" "}
-          <button type="button" className="dsc-linkbtn" onClick={onClear}>
-            Clear shortlist on this device
-          </button>
-        </p>
-      ) : null}
+          </p>
+        ) : null}
+      </div>
     </section>
   );
 }

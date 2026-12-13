@@ -196,10 +196,11 @@ test.describe("Data quality gate (matches the build)", () => {
 });
 
 test("browse discovery loads and the shortlist briefing source links resolve", async ({ page, request }) => {
-  // PRD 049: /browse opens Discovery; a ?schools= link opens the briefing,
-  // which still hosts the Compare dossier and its source links.
+  // PRD 049 / Phase 4B Hybrid: /browse opens the welcoming doorway; Explore on my own reveals results;
+  // a ?schools= link opens the briefing, which still hosts the Compare dossier and its source links.
   await page.goto("/browse");
-  await expect(page.getByRole("heading", { level: 1, name: /Find colleges/i })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /What matters/i })).toBeVisible();
+  await page.getByRole("button", { name: "Explore on my own" }).click();
   await expect(page.locator(".dsc-card").first()).toBeVisible();
 
   await page.goto("/browse?schools=unc,umich,uva");

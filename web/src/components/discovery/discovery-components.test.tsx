@@ -21,6 +21,8 @@ const { FilterPanel } = await import("./FilterPanel");
 const { PriorityPanel } = await import("./PriorityPanel");
 const { RecipeBar } = await import("./RecipeBar");
 const { GuidedWizard } = await import("./GuidedWizard");
+const { ShortlistTray } = await import("./ShortlistTray");
+const { ResearchWorkbench } = await import("./ResearchWorkbench");
 const { blankSettings, moveAnnouncement } = await import("@/lib/discovery-ui");
 
 const CONCEPTS: MajorConcept[] = [
@@ -37,57 +39,45 @@ function studioHtml() {
 describe("/browse Discovery studio (server render)", () => {
   const html = studioHtml();
 
-  it("renders the hero, the A–Z and methodology links, and one h1", () => {
+  it("renders the Hybrid welcome doorway, A–Z and methodology links, and one h1", () => {
     expect(html.match(/<h1/g)).toHaveLength(1);
+    expect(html).toContain("What matters <em>to you</em>?");
+    expect(html).toContain("Help me get started");
+    expect(html).toContain("Explore on my own");
     expect(html).toContain('href="/schools"');
     expect(html).toContain("Open the A–Z directory →");
     expect(html).toContain('href="/methodology/discovery"');
   });
 
-  it("offers five goal presets plus Start blank and I already have a list", () => {
+  it("offers five illustrated first-person example searches plus I already have a list without stacking results", () => {
     expect(html.match(/class="dsc-starter"/g)).toHaveLength(5);
-    expect(html).toContain("Start blank");
+    expect(html.match(/class="dsc-starter__art"/g)).toHaveLength(5);
     expect(html).toContain("I already have a list");
     expect(html).not.toMatch(/aria-pressed="true"[^>]*class="dsc-starter"|class="dsc-starter"[^>]*aria-pressed="true"/);
-  });
-
-  it("is one full-width column: a journey strip, goals, guided setup and results, with no sidebar", () => {
-    expect(html).not.toMatch(/dsc-layout|dsc-controls/);
-    expect(html).toMatch(/<ol class="dsc-journey" aria-label="How it works">/);
-    expect(html.match(/class="dsc-journey__step"/g)).toHaveLength(3);
-    expect(html).toContain('id="dsc-wizard-heading"');
-    expect(html).toContain("All filters (Pro view)");
-    expect(html).toContain('id="dsc-recipe-heading"');
-    // The drawer is mounted only while open.
+    // Welcome renders cleanly without stacking the live workbench, Your search strip, or results below it.
+    expect(html).not.toContain('id="dsc-workbench"');
+    expect(html).not.toContain('id="dsc-results-heading"');
     expect(html).not.toContain('class="dsc-pro"');
-  });
-
-  it("renders the guided setup folded on every screen, so hydration never moves the page", () => {
-    expect(html).toMatch(/<div id="dsc-wizard-body" class="dsc-wizard__body" hidden="">/);
-    expect(html).toMatch(/aria-expanded="false" aria-controls="dsc-wizard-body">Start guided setup <span aria-hidden="true">→<\/span>/);
-    // The folded bar previews the three steps.
-    for (const step of ["Major &amp; community", "Cost &amp; campus", "Selectivity &amp; filters"]) expect(html).toContain(step);
-    expect(html).not.toContain("aria-current=\"step\"");
-  });
-
-  it("says the A–Z state once (in the recipe) and shows no empty ordering disclosure", () => {
-    expect(html.match(/listed A–Z/g)).toHaveLength(1);
-    expect(html).not.toContain("No priorities are on, so colleges are listed A–Z");
+    expect(html).toContain("Your requirements, preferences, optional community selections, and notes stay in this browser tab.");
   });
 });
 
-describe("guided setup (open)", () => {
-  const wizard = (step: number) =>
+describe("guided setup (standalone 3 steps)", () => {
+  const wizard = (step: number, customWeights?: Partial<DiscoveryWeights>) =>
     renderToStaticMarkup(
       <GuidedWizard
-        open
-        onToggle={() => {}}
         step={step}
         onStep={() => {}}
         onDone={() => {}}
+        onBackToWelcome={() => {}}
         onOpenPro={() => {}}
         proButtonRef={{ current: null }}
-        settings={blankSettings()}
+        matchCount={1608}
+        loading={false}
+        settings={{
+          ...blankSettings(),
+          weights: { ...DEFAULT_WEIGHTS, ...(customWeights ?? {}) },
+        }}
         update={() => {}}
         concepts={CONCEPTS}
         askForGroups={false}
@@ -98,50 +88,42 @@ describe("guided setup (open)", () => {
       />,
     );
 
-  it("opens on step 1 with the major, communities and AI topics together", () => {
+  it("opens Step 1 (What do you already know?) with live match count, Skip ahead, and major requirement", () => {
     const html = wizard(0);
-    expect(html).toMatch(/aria-current="step"[^>]*>.*Major &amp; community/);
-    // One label for the major search, with the example as its placeholder; no idle box.
+    expect(html).toMatch(/aria-current="step"[^>]*>.*What do you already know\?/);
+    expect(html).toContain("1,608 matching colleges");
+    expect(html).toContain("All search options");
     expect(html).toMatch(/<label for="[^"]+" class="dsc-legend">Intended major<\/label>/);
     expect(html).toContain('placeholder="Search majors, e.g. nursing"');
-    // One visible label: "Search majors" survives only as placeholder text.
-    expect(html).not.toMatch(/>Search majors</);
     expect(html.match(/Search majors/g)).toHaveLength(1);
-    expect(html).toContain(
-      "Federal records report groups separately, not combined, and do not track religious or LGBTQ+ identity.",
-    );
-    expect(html).toContain("Outside topics for your AI research");
-    expect(html).toContain("Jewish campus life");
-    // Group weights appear only once a group is picked: never a disabled orphan.
-    expect(html).not.toContain("Graduation rate for these groups");
-    expect(html).not.toMatch(/<fieldset[^>]*disabled/);
-    // A visible step heading, not a screen-reader-only one.
-    expect(html).toMatch(/<h3 class="dsc-wizard__steptitle" tabindex="-1">Step 1 of 3: Major &amp; community<\/h3>/);
+    expect(html).toContain("Skip ahead");
+    expect(html).toContain("Next: What matters most to you?");
+    expect(html).toMatch(/<h2 class="dsc-wizard__steptitle" tabindex="-1">Step 1 of 3: What do you already know\?<\/h2>/);
   });
 
-  it("wraps the five income ranges as pills and fills one even row for the selectivity choices", () => {
-    const seg = (html: string, legend: string) => {
-      const at = html.indexOf(`<legend class="dsc-legend">${legend}</legend>`);
-      expect(at).toBeGreaterThan(-1);
-      return html.slice(at).match(/<div class="(dsc-seg[^"]*)">/)?.[1];
-    };
-    expect(seg(wizard(1), "Family income")).toBe("dsc-seg dsc-seg--wrap");
-    expect(seg(wizard(2), "Very selective schools")).toBe("dsc-seg dsc-seg--fill");
-    expect(seg(wizard(2), "Admit rate")).toBe("dsc-seg dsc-seg--fill");
-    // Off / Nice / High carry no variant class; the guided setup's CSS fills them across the column too.
-    expect(seg(wizard(1), "Lower net price")).toBe("dsc-seg");
-  });
+  it("keeps family income optional and contextual in Step 2, and isolates privacy/AI in Step 3", () => {
+    const step2Default = wizard(1);
+    expect(step2Default).toContain("Using overall average net price.");
+    expect(step2Default).toContain("Choose a family income range (optional)");
+    expect(step2Default).not.toContain("$0–48k");
 
-  it("has one filled button per step: Next on steps 1–2, Done on step 3", () => {
-    const filled = (html: string) => html.match(/class="cd-btn(?: dsc-btn-forest)?"[^>]*>(Next|Done)/g) ?? [];
-    expect(filled(wizard(0))).toEqual([expect.stringContaining("Next")]);
-    expect(filled(wizard(1))).toEqual([expect.stringContaining("Next")]);
-    expect(filled(wizard(2))).toEqual([expect.stringContaining("Done")]);
-    expect(wizard(0)).toMatch(/class="cd-btn cd-btn--ghost"[^>]*>Done, view results/);
+    const step2NetPrice = wizard(1, { netPrice: "high" });
+    expect(step2NetPrice).toContain("$0–48k");
+    expect(step2NetPrice).toContain("Family income range (optional — stays in this browser tab)");
+    expect(step2NetPrice).toContain("Remove the selectivity limit");
+
+    const step3 = wizard(2);
+    expect(step3).toContain("Stays strictly in this browser tab.");
+    expect(step3).toContain("Federal records report groups separately, not combined, and do not track religious or LGBTQ+ identity.");
+    expect(step3).toContain("Outside topics for a later AI prompt (optional · does not filter or reorder)");
+    expect(step3).toContain("Jewish campus life");
+    expect(step3).not.toContain("Graduation rate for these groups");
+    expect(step3).not.toMatch(/<fieldset[^>]*disabled/);
+    expect(step3).toContain("See 1,608 matching colleges");
   });
 });
 
-describe("Pro drawer panels", () => {
+describe("ResearchWorkbench and All search options panels", () => {
   const filtersHtml = renderToStaticMarkup(
     <FilterPanel
       filters={{ ...DEFAULT_FILTERS, majors: ["nursing"] }}
@@ -157,42 +139,53 @@ describe("Pro drawer panels", () => {
     />,
   );
   const prioritiesHtml = renderToStaticMarkup(<PriorityPanel weights={DEFAULT_WEIGHTS} askForGroups={false} onChange={() => {}} />);
+  const wbHtml = renderToStaticMarkup(
+    <ResearchWorkbench
+      mobileOpen={false}
+      settings={blankSettings()}
+      update={() => {}}
+      concepts={CONCEPTS}
+      askForGroups={false}
+      excludeSpecialty
+      onOpenAll={() => {}}
+      proButtonRef={{ current: null }}
+    />,
+  );
 
-  it("uses native fieldset/legend radios for Off/Nice/High", () => {
+  it("renders two clear lanes (Must have | What matters most) with contextual income in ResearchWorkbench", () => {
+    expect(wbHtml).toContain("Must have");
+    expect(wbHtml).toContain("What matters most");
+    expect(wbHtml).toContain("Cost uses overall average net price.");
+    expect(wbHtml).toContain("Optional student community outcomes (private in tab)");
+    expect(wbHtml).not.toContain("$0–48k");
+  });
+
+  it("uses native fieldset/legend radios for Off / Nice to have / Very important", () => {
+    expect(prioritiesHtml).toContain("What matters most");
     expect(prioritiesHtml).toMatch(/<fieldset[^>]*class="dsc-fieldset"/);
     expect(prioritiesHtml).toMatch(/<legend class="dsc-legend">Overall graduation rate<\/legend>/);
     expect(prioritiesHtml).toMatch(/type="radio"[^>]*value="high"/);
+    expect(prioritiesHtml).toContain("Very important");
+    expect(prioritiesHtml).toContain("Nice to have");
     expect(prioritiesHtml).not.toMatch(/Major depth/);
   });
 
   it("puts Major depth right under the chosen major, and defaults the universe toggle on", () => {
+    expect(filtersHtml).toContain("Must have");
     const major = filtersHtml.indexOf("Intended major");
     const depth = filtersHtml.indexOf("Major depth: many degrees in my major");
     expect(major).toBeGreaterThan(0);
     expect(depth).toBeGreaterThan(major);
     expect(depth).toBeLessThan(filtersHtml.indexOf("Very selective schools"));
-    expect(filtersHtml).toContain("They never change the order.");
+    expect(filtersHtml).toContain("Only colleges meeting these stay in the list.");
     expect(filtersHtml).toMatch(/<input type="checkbox" checked=""\/><span>Exclude specialty, online-only &amp; tiny/);
     expect(filtersHtml).toContain("Small city or town");
+    expect(filtersHtml).toContain('href="/scholarships"');
     expect(filtersHtml).not.toMatch(/\(Census\)|\(NCES\)/);
   });
-
 });
 
-describe("/browse Discovery studio (server render), results", () => {
-  const html = studioHtml();
-
-  it("has a single polite live summary, a privacy note, and no lowest-acceptance default", () => {
-    expect(html.match(/class="dsc-summary nums" aria-live="polite"/g)).toHaveLength(1);
-    expect(html).toContain("Your priorities, groups and notes stay in this tab.");
-    expect(html).toContain("Quadfile doesn’t store it, and you can clear it anytime.");
-    expect(html).not.toMatch(/never receives/);
-    expect(html).not.toMatch(/Lowest acceptance/i);
-    expect(html).not.toMatch(/\b(LOCALE|STUFACR|C21BASIC|GRTYPE|SISCAT)\b/);
-  });
-});
-
-describe("result card", () => {
+describe("ResultCard and ShortlistTray", () => {
   const weights: DiscoveryWeights = { ...DEFAULT_WEIGHTS, overallGrad: "high", earnings: "nice" };
   const school = makeSchool(42, {
     name: "Example College",
@@ -221,15 +214,17 @@ describe("result card", () => {
     expect(html).toContain("14.8%");
     expect(html).toContain("Common Data Set 2025-26");
     expect(html).not.toMatch(/score/i);
-    // The weighted average (912*2 + 455) / 3 = 759.67 must not leak anywhere.
     expect(html).not.toMatch(/759|76\.0|75\.9/);
   });
 
-  it("links the school page and offers + Add to shortlist, naming the school for screen readers", () => {
+  it("renders Save button naming the school and 'Why it’s on your list' with role badges", () => {
     expect(html).toContain('href="/schools/school-42"');
     expect(html).toMatch(/<button type="button" class="dsc-pin dsc-pin--card" aria-pressed="false">/);
-    expect(html).toContain('<span aria-hidden="true">+ </span>Add to shortlist<span class="sr-only">: Example College</span>');
-    expect(html).not.toMatch(/>Pin</);
+    expect(html).toContain('<span aria-hidden="true">+ </span>Save<span class="sr-only">: Example College</span>');
+    expect(html).toContain("Why it’s on your list");
+    expect(html).toContain("Very important");
+    expect(html).toContain("Nice to have");
+    expect(html).not.toContain("Why it surfaced");
   });
 
   it("keeps faculty share inside the ordering drawer only", () => {
@@ -241,6 +236,26 @@ describe("result card", () => {
     expect(drawer).toContain("91st percentile");
     expect(drawer).toContain("Includes medical school faculty (37% of the federal total)");
   });
+
+  it("defaults ShortlistTray collapsed without claiming 3–10 makes a balanced list", () => {
+    const trayHtml = renderToStaticMarkup(
+      <ShortlistTray
+        items={[
+          { key: "duke", name: "Duke University" },
+          { key: "emory", name: "Emory University" },
+        ]}
+        onUnpin={() => {}}
+        onOpen={() => {}}
+        onClear={() => {}}
+      />,
+    );
+    expect(trayHtml).toContain('data-expanded="false"');
+    expect(trayHtml).toContain("Saved");
+    expect(trayHtml).toContain("Show list ▾");
+    expect(trayHtml).toContain("Compare saved colleges");
+    expect(trayHtml).not.toContain("balanced list");
+    expect(trayHtml).not.toMatch(/3–10/);
+  });
 });
 
 describe("table view", () => {
@@ -248,14 +263,28 @@ describe("table view", () => {
   const weights = { ...DEFAULT_WEIGHTS, overallGrad: "high" as const };
   const rows = rankSchools(schools, DEFAULT_FILTERS, weights, "balanced");
 
-  it("is a semantic table with aria-sort on one column, in priority order", () => {
+  it("is a semantic table with aria-sort and an accessible in-cell mobile bookmark", () => {
     const html = renderToStaticMarkup(
-      <ResultsTable rows={rows} weights={weights} filters={DEFAULT_FILTERS} concepts={CONCEPTS} ordered sort={{ key: "rank", dir: "asc" }} onSort={() => {}} bracket="avg" pins={[]} pinsFull={false} onTogglePin={() => {}} onOpenSchool={() => {}} />,
+      <ResultsTable
+        rows={rows}
+        weights={weights}
+        filters={DEFAULT_FILTERS}
+        concepts={CONCEPTS}
+        ordered
+        sort={{ key: "rank", dir: "asc" }}
+        onSort={() => {}}
+        bracket="avg"
+        pins={[]}
+        pinsFull={false}
+        onTogglePin={() => {}}
+        onOpenSchool={() => {}}
+      />,
     );
     expect(html.match(/aria-sort=/g)).toHaveLength(1);
     expect(html).toMatch(/<th scope="col" class="dsc-stick dsc-stick--rank" aria-sort="ascending"><button[^>]*>#/);
     expect(html).toContain("SAT 25–75 (CDS)");
-    // Overall graduation is a fixed column, so the priority does not add a duplicate.
+    expect(html).toContain('class="dsc-table-bookmark"');
+    expect(html).toContain('aria-label="Save college: School 1"');
     expect(html.match(/Overall 6-yr grad/g)).toHaveLength(1);
     expect(html).not.toContain("Overall 6-year graduation rate");
     expect(html.indexOf("School 1")).toBeLessThan(html.indexOf("School 3"));
@@ -264,7 +293,20 @@ describe("table view", () => {
   it("falls back to A–Z, not admit rate, when no priority is on", () => {
     const az = rankSchools(schools, DEFAULT_FILTERS, DEFAULT_WEIGHTS, "balanced");
     const html = renderToStaticMarkup(
-      <ResultsTable rows={az} weights={DEFAULT_WEIGHTS} filters={DEFAULT_FILTERS} concepts={CONCEPTS} ordered={false} sort={{ key: "name", dir: "asc" }} onSort={() => {}} bracket="avg" pins={[]} pinsFull={false} onTogglePin={() => {}} onOpenSchool={() => {}} />,
+      <ResultsTable
+        rows={az}
+        weights={DEFAULT_WEIGHTS}
+        filters={DEFAULT_FILTERS}
+        concepts={CONCEPTS}
+        ordered={false}
+        sort={{ key: "name", dir: "asc" }}
+        onSort={() => {}}
+        bracket="avg"
+        pins={[]}
+        pinsFull={false}
+        onTogglePin={() => {}}
+        onOpenSchool={() => {}}
+      />,
     );
     expect(html).toMatch(/aria-sort="ascending"><button[^>]*>School/);
   });
@@ -605,49 +647,39 @@ describe("result card net price disclosure", () => {
   });
 });
 
-describe("Library Browse filter vs order clarity & scholarship bridge (Phase 4)", () => {
-  it("distinguishes filter pills from priority order pills in RecipeBar", () => {
+describe("Library Browse plain vocabulary & role clarity (Phase 4 Hybrid)", () => {
+  it("labels Your search pills clearly with Must have and What matters most", () => {
     const html = renderToStaticMarkup(
       <RecipeBar
         pills={[
           { id: "f:majors:nursing", label: "Nursing (BSN)", kind: "filter" },
-          { id: "w:netPrice", label: "Lower net price (Under $48k): High", kind: "priority" },
+          { id: "w:netPrice", label: "Lower net price (Under $48k): Very important", kind: "priority" },
+          { id: "ai:jewish_life", label: "Jewish campus life", kind: "research" },
         ]}
         notes={[]}
-        matchLine="Showing 20 of 120 matching colleges"
         pulse={0}
+        onOpenAll={() => {}}
         onRemove={() => {}}
-        onEdit={() => {}}
         onBlank={() => {}}
       />,
     );
+    expect(html).toContain("Your search");
+    expect(html).toContain("All search options");
+    expect(html).toContain("Start over");
     expect(html).toContain("dsc-recipe__pill--filter");
     expect(html).toContain("dsc-recipe__pill--priority");
-    expect(html).toContain(">Filter<");
-    expect(html).toContain(">Order<");
-    expect(html).toContain("narrows which colleges qualify");
+    expect(html).toContain("Must have:");
+    expect(html).toContain("What matters most:");
+    expect(html).toContain("AI export topics:");
+    expect(html).not.toContain("Active recipe");
   });
 
-  it("labels Filters (Narrows eligibility + /scholarships link) vs Priorities (Sets result order)", () => {
-    const filtersHtml = renderToStaticMarkup(
-      <FilterPanel
-        filters={DEFAULT_FILTERS}
-        onChange={() => {}}
-        selectivity="balanced"
-        onSelectivity={() => {}}
-        excludeSpecialty={true}
-        onExcludeSpecialty={() => {}}
-        concepts={CONCEPTS}
-        extendedStatus="idle"
-        majorDepth="off"
-        onMajorDepth={() => {}}
-      />,
-    );
-    const prioritiesHtml = renderToStaticMarkup(
-      <PriorityPanel weights={DEFAULT_WEIGHTS} onChange={() => {}} askForGroups={false} />,
-    );
-    expect(filtersHtml).toContain("Narrows eligibility");
-    expect(filtersHtml).toContain('href="/scholarships"');
-    expect(prioritiesHtml).toContain("Sets result order");
+  it("avoids retired UI jargon anywhere in src/components/discovery", () => {
+    const dir = join(process.cwd(), "src/components/discovery");
+    const files = readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"));
+    for (const f of files) {
+      const text = readFileSync(join(dir, f), "utf8");
+      expect(text, f).not.toMatch(/Active recipe|All filters \(Pro view\)|Why it surfaced|Unconstrained|balanced list/);
+    }
   });
 });

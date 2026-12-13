@@ -9,33 +9,32 @@ export interface RecipePill {
 }
 
 /**
- * "Active recipe": every priority and filter that is on, as a removable pill,
- * with the count it produces. Removing a pill moves focus to the pill now in
- * its place (or the one before, or Edit when none are left), never to <body>.
+ * "Your search": active requirements (Must have), preferences (What matters most),
+ * and optional AI notes grouped plainly without repetitive pill badges.
+ * Removing a pill moves focus to the next pill (or All search options when none
+ * remain), never to <body>.
  */
 export function RecipeBar({
   pills,
   notes,
-  matchLine,
   pulse,
+  mobileEditOpen,
+  onToggleMobileEdit,
+  onOpenAll,
   onRemove,
-  onEdit,
   onBlank,
 }: {
   pills: readonly RecipePill[];
-  /** Plain context chips that are not removable (e.g. Balanced selectivity). */
   notes: readonly string[];
-  /** "896 of 1,608 four-year colleges match", or a loading line. */
-  matchLine: string;
-  /** Changes on each starter goal or guided Done: replays the highlight. */
   pulse: number;
+  mobileEditOpen?: boolean;
+  onToggleMobileEdit?: () => void;
+  onOpenAll: () => void;
   onRemove: (id: string, label: string) => void;
-  onEdit: () => void;
   onBlank: () => void;
 }) {
-  const listRef = useRef<HTMLUListElement>(null);
-  const editRef = useRef<HTMLButtonElement>(null);
-  // The index of the pill just removed, and how many pills there were then.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const allBtnRef = useRef<HTMLButtonElement>(null);
   const pending = useRef<{ index: number; count: number } | null>(null);
   const [removed, setRemoved] = useState("");
   const ids = pills.map((p) => p.id).join("|");
@@ -44,69 +43,101 @@ export function RecipeBar({
     const p = pending.current;
     if (p === null) return;
     pending.current = null;
-    // Restore focus only when the list really shrank; a removal the studio
-    // ignored (or a list that changed for another reason) leaves focus alone.
     if (pills.length >= p.count) return;
-    const btns = listRef.current?.querySelectorAll<HTMLButtonElement>("button.dsc-recipe__pill") ?? [];
-    (btns[Math.min(p.index, btns.length - 1)] ?? editRef.current)?.focus();
+    const btns = wrapRef.current?.querySelectorAll<HTMLButtonElement>("button.dsc-recipe__pill") ?? [];
+    (btns[Math.min(p.index, btns.length - 1)] ?? allBtnRef.current)?.focus();
   }, [ids, pills.length]);
 
-  // Two identical animations, alternated, replay the highlight in place.
   const pulseClass = pulse > 0 ? (pulse % 2 ? " dsc-pulse-a" : " dsc-pulse-b") : "";
+  const reqPills = pills.filter((p) => p.kind === "filter");
+  const prefPills = pills.filter((p) => p.kind === "priority");
+  const aiPills = pills.filter((p) => p.kind === "research");
+  const orderedAll = [...reqPills, ...prefPills, ...aiPills];
+  const indexOfId = (id: string) => orderedAll.findIndex((p) => p.id === id);
+
+  const renderPill = (p: RecipePill, rolePrefix: string) => {
+    const idx = indexOfId(p.id);
+    return (
+      <li key={p.id}>
+        <button
+          type="button"
+          className={`dsc-recipe__pill${p.kind ? ` dsc-recipe__pill--${p.kind}` : ""}`}
+          onClick={() => {
+            pending.current = { index: idx, count: pills.length };
+            setRemoved(`Removed ${p.label}.`);
+            onRemove(p.id, p.label);
+          }}
+        >
+          <span className="sr-only">{rolePrefix}: </span>
+          <span>{p.label}</span>
+          <span className="sr-only">, remove</span> <span aria-hidden="true">×</span>
+        </button>
+      </li>
+    );
+  };
 
   return (
     <section className={`dsc-recipe${pulseClass}`} aria-labelledby="dsc-recipe-heading">
       <div className="dsc-recipe__head">
         <h2 id="dsc-recipe-heading" className="dsc-recipe__title meta">
-          Active recipe
+          Your search
         </h2>
-        <p className="dsc-recipe__count nums" data-testid="dsc-recipe-count">
-          {matchLine}
-        </p>
         <div className="dsc-recipe__btns">
-          <button type="button" className="dsc-linkbtn" onClick={onEdit} ref={editRef}>
-            Edit priorities & filters
+          {onToggleMobileEdit ? (
+            <button
+              type="button"
+              className="cd-btn cd-btn--ghost dsc-recipe__edit-mobile"
+              aria-expanded={Boolean(mobileEditOpen)}
+              aria-controls="dsc-workbench"
+              onClick={onToggleMobileEdit}
+            >
+              {mobileEditOpen ? "Hide editor" : "Edit search"}
+            </button>
+          ) : null}
+          <button type="button" className="dsc-linkbtn" onClick={onOpenAll} ref={allBtnRef} aria-haspopup="dialog">
+            All search options
           </button>
           <button type="button" className="dsc-linkbtn" onClick={onBlank}>
-            Start blank
+            Start over
           </button>
         </div>
       </div>
+
       {pills.length || notes.length ? (
-        <>
-          <ul className="dsc-recipe__list" ref={listRef} aria-label="Active priorities and filters">
-            {pills.map((p, i) => (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  className={`dsc-recipe__pill${p.kind ? ` dsc-recipe__pill--${p.kind}` : ""}`}
-                  onClick={() => {
-                    pending.current = { index: i, count: pills.length };
-                    setRemoved(`Removed ${p.label}.`);
-                    onRemove(p.id, p.label);
-                  }}
-                >
-                  {p.kind ? <span className="dsc-recipe__kind mono">{p.kind === "filter" ? "Filter" : p.kind === "priority" ? "Order" : "AI"}</span> : null}
-                  <span>{p.label}</span>
-                  <span className="sr-only">, remove</span> <span aria-hidden="true">×</span>
-                </button>
-              </li>
-            ))}
-            {notes.map((n) => (
-              <li key={n} className="dsc-recipe__note">
-                {n}
-              </li>
-            ))}
-          </ul>
-          {pills.some((p) => p.kind === "filter" || p.kind === "priority") ? (
-            <p className="dsc-recipe__legend">
-              <strong>Filter</strong> narrows which colleges qualify · <strong>Order</strong> sets how matching colleges are ordered.
-            </p>
+        <div ref={wrapRef} className="dsc-recipe__groups">
+          {reqPills.length ? (
+            <div className="dsc-recipe__group">
+              <span className="dsc-recipe__grouplabel">Must have:</span>
+              <ul className="dsc-recipe__list" aria-label="Must-have requirements">
+                {reqPills.map((p) => renderPill(p, "Must have"))}
+              </ul>
+            </div>
           ) : null}
-        </>
+          {prefPills.length || notes.length ? (
+            <div className="dsc-recipe__group">
+              <span className="dsc-recipe__grouplabel">What matters most:</span>
+              <ul className="dsc-recipe__list" aria-label="What matters most">
+                {prefPills.map((p) => renderPill(p, "What matters most"))}
+                {notes.map((n) => (
+                  <li key={n} className="dsc-recipe__note">
+                    {n}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {aiPills.length ? (
+            <div className="dsc-recipe__group">
+              <span className="dsc-recipe__grouplabel">AI export topics:</span>
+              <ul className="dsc-recipe__list" aria-label="Optional AI export topics">
+                {aiPills.map((p) => renderPill(p, "AI export topic"))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
       ) : (
         <p className="dsc-hint dsc-recipe__empty">
-          Nothing is on yet, so colleges are listed A–Z. Pick a goal above or start the guided setup.
+          No filters or preferences on yet — colleges are listed A–Z.
         </p>
       )}
       <p className="sr-only" role="status">

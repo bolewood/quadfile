@@ -6,7 +6,7 @@
 import { netPriceControlFromIpeds, netPriceShort } from "@/lib/net-price-copy";
 import { confidenceTier } from "./discovery-csv";
 import { GROUP_LABEL } from "./discovery-prompt";
-import { DEFAULT_FILTERS, DEFAULT_WEIGHTS, effectiveAdmitRate, windowNote } from "./discovery-ranker";
+import { DEFAULT_FILTERS, DEFAULT_WEIGHTS, effectiveAdmitRate, rankSchools, windowNote } from "./discovery-ranker";
 import type {
   AxisId,
   DiscoveryFilters,
@@ -109,14 +109,14 @@ export const REGION_OPTIONS: { id: number; label: string }[] = [
 
 export const SELECTIVITY_OPTIONS: { id: SelectivityMode; label: string }[] = [
   { id: "balanced", label: "Balanced" },
-  { id: "exclude_under_15", label: "Exclude under 15% admit" },
-  { id: "unconstrained", label: "Unconstrained" },
+  { id: "exclude_under_15", label: "15%+ admit rate only" },
+  { id: "unconstrained", label: "Remove the selectivity limit" },
 ];
 
 export const SELECTIVITY_PHRASE: Record<SelectivityMode, string> = {
   balanced: "Balanced",
-  exclude_under_15: "Exclude under 15% admit",
-  unconstrained: "Unconstrained",
+  exclude_under_15: "15%+ admit rate only",
+  unconstrained: "Remove the selectivity limit",
 };
 
 export const ADMIT_BAND_PRESETS: { id: "any" | "25_75" | "50_plus"; label: string; band: DiscoveryFilters["admitBand"] }[] = [
@@ -186,8 +186,8 @@ function base(): StudioSettings {
 export const STARTER_PRESETS: readonly StarterPreset[] = [
   {
     id: "outcomes_for_me",
-    label: "Strong outcomes for students like me",
-    blurb: "Pick the groups that describe you; graduation rates lead.",
+    label: "Where do students like me thrive and graduate?",
+    blurb: "Pick optional student groups in this tab. Starts ordered by overall graduation rate.",
     asksForGroups: true,
     settings: () => {
       const s = base();
@@ -199,8 +199,8 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
   },
   {
     id: "affordable_nursing",
-    label: "An affordable nursing degree",
-    blurb: "Nursing programs, low net price for families under $48k, low debt.",
+    label: "Where can I study nursing without heavy debt?",
+    blurb: "Requires Nursing (BSN) degrees; assumes $0–48k income for net price (change anytime) and prioritizes graduation and lower debt.",
     asksForGroups: false,
     settings: () => {
       const s = base();
@@ -217,8 +217,8 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
   },
   {
     id: "cs_engineering",
-    label: "High-earning computer science & engineering",
-    blurb: "Computer science or engineering, strong earnings and graduation, average net price.",
+    label: "Which CS and engineering schools lead to strong earnings?",
+    blurb: "Requires CS or engineering degrees; prioritizes 10-year earnings, graduation, and overall average net price.",
     asksForGroups: false,
     settings: () => {
       const s = base();
@@ -232,8 +232,8 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
   },
   {
     id: "intl_support",
-    label: "Aid & support for international students",
-    blurb: "International graduation rates, community, and published aid.",
+    label: "Which colleges publish aid for international students?",
+    blurb: "Requires published Common Data Set aid for international students; prioritizes their graduation rate and campus community.",
     asksForGroups: false,
     settings: () => {
       const s = base();
@@ -244,8 +244,8 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
   },
   {
     id: "grants_residential",
-    label: "Generous grants & small-city residential campuses",
-    blurb: "Grants from the college, housing for most students, 25–75% admit.",
+    label: "Where can I find generous grants on a residential campus?",
+    blurb: "Requires small-city or town campuses (25–75% admit rate); prioritizes grants, housing, and $75–110k net price (change anytime).",
     asksForGroups: false,
     settings: () => {
       const s = base();
@@ -359,7 +359,7 @@ export function vintageText(o: OverallOutcome | null | undefined): string {
 export function outcomeGapReason(o: OverallOutcome | null | undefined): string | null {
   if (!o) return "No cohort in the federal data, or fewer than 30 students";
   if (o.rate !== null) return null;
-  if (o.n < 30) return "Fewer than 30 students in the window";
+  if (o.n < 30) return "Fewer than 30 students in the reporting period";
   return "Rate not available in the federal data";
 }
 
@@ -446,7 +446,7 @@ export function tableReasonColumns(
 }
 
 /** Short per-card note for a major with an entry caveat; the full caveat shows once above the results. */
-export const MAJOR_ENTRY_NOTE = "Confirm first-year direct entry";
+export const MAJOR_ENTRY_NOTE = "Based on recent bachelor’s degrees awarded — confirm current first-year program entry.";
 
 export function whySurfaced(
   s: DiscoverySchool,
@@ -548,7 +548,7 @@ export function whySurfaced(
   return lines;
 }
 
-export const MAJOR_CAVEAT = "Counts bachelor’s degrees awarded in a year, from federal data.";
+export const MAJOR_CAVEAT = "Counts recent bachelor’s degrees awarded (reported in federal data), not guaranteed current first-year direct entry.";
 
 /** A concept's caveat in plain words (no federal agency acronyms on /browse). */
 export function plainCaveat(caveat: string): string {
@@ -618,7 +618,7 @@ export function axisLabel(axis: AxisId, concepts: readonly ConceptInfo[], majors
 
 export interface DrawerRow {
   label: string;
-  level: "Nice" | "High";
+  level: "Nice to have" | "Very important";
   percentile: string;
 }
 
@@ -646,7 +646,7 @@ export function drawerContent(r: RankedSchool, concepts: readonly ConceptInfo[],
   return {
     rows: r.breakdown.axes.map((a) => ({
       label: axisLabel(a.axis, concepts, majors),
-      level: a.level === "high" ? "High" : "Nice",
+      level: a.level === "high" ? "Very important" : "Nice to have",
       percentile: percentileText(a.pct),
     })),
     overallGrad: cohortRateText(s.grad.overall),
@@ -683,7 +683,13 @@ export function resultsSummary(
   if (total === 0) return `${head}`;
   const showing = total <= n && total > 1 ? `showing all ${n.toLocaleString("en-US")}` : `showing ${n.toLocaleString("en-US")}`;
   if (sort && !isDefaultSort(sort, ordered)) return `${head}; ${showing} sorted by ${sortPhrase(sort.key, sort.dir, sort.bracket ?? "avg")}`;
-  const order = ordered ? `${SELECTIVITY_PHRASE[mode]} order` : "A–Z order";
+  const order = ordered
+    ? mode === "unconstrained"
+      ? "preference order (no selectivity limit)"
+      : mode === "exclude_under_15"
+        ? "15%+ admit rate order"
+        : `${SELECTIVITY_PHRASE[mode]} order`
+    : "A–Z order";
   return `${head}; ${showing} in ${order}`;
 }
 
@@ -879,7 +885,7 @@ export interface RecipeItem {
   remove: (s: StudioSettings) => StudioSettings;
 }
 
-const LEVEL_WORD: Record<Level, string> = { off: "Off", nice: "Nice", high: "High" };
+const LEVEL_WORD: Record<Level, string> = { off: "Off", nice: "Nice to have", high: "Very important" };
 
 /** The weights that are Off / Nice / High switches (not the groups list or the income range). */
 export type LevelWeightKey = {
@@ -988,7 +994,72 @@ export function activeRecipe(settings: StudioSettings, concepts: readonly Concep
   toggle("requireCdsMerit", "Merit aid published");
   toggle("requireCdsIntlAid", "International aid published");
   toggle("requireSmallClasses", "Classes under 20");
-  return out;
+  return out.toSorted((a, b) => (a.kind === b.kind ? 0 : a.kind === "filter" ? -1 : 1));
+}
+
+export interface EvidenceRoleTag {
+  text: string;
+  kind: "requirement" | "priority";
+}
+
+/**
+ * Links each card evidence row explicitly back to what the family set:
+ * "Must have" for required majors (or combines depth weight if active),
+ * "Very important", or "Nice to have".
+ */
+export function evidenceRoleTag(reasonKey: string, weights: DiscoveryWeights): EvidenceRoleTag {
+  if (reasonKey.startsWith("major_")) {
+    return weights.majorDepth !== "off"
+      ? { text: `${LEVEL_WORD[weights.majorDepth]} · Must have`, kind: "priority" }
+      : { text: "Must have", kind: "requirement" };
+  }
+  const levelFor = (): Level => {
+    if (reasonKey.startsWith("outcome_")) return weights.outcomes;
+    if (reasonKey.startsWith("community_")) return weights.community;
+    if (reasonKey === "overall_grad") return weights.overallGrad;
+    if (reasonKey === "residential") return weights.residential;
+    if (reasonKey === "faculty_access") return weights.smallClasses;
+    if (reasonKey.startsWith("net_price_")) return weights.netPrice;
+    if (reasonKey === "inst_grant") return weights.instGrant;
+    if (reasonKey === "low_debt") return weights.lowDebt;
+    if (reasonKey === "earnings") return weights.earnings;
+    return "nice";
+  };
+  const lvl = levelFor();
+  return {
+    text: lvl === "high" ? "Very important" : lvl === "nice" ? "Nice to have" : "Preference",
+    kind: "priority",
+  };
+}
+
+export interface RecoveryOption {
+  id: string;
+  label: string;
+  matchCount: number;
+  nextSettings: StudioSettings;
+}
+
+/**
+ * When no college satisfies all requirements simultaneously, compute which
+ * single requirement removals restore qualifying matches so families can
+ * adjust cleanly without losing their preferences.
+ */
+export function computeRecoverySuggestions(
+  universe: readonly DiscoverySchool[] | null,
+  settings: StudioSettings,
+  concepts: readonly ConceptInfo[],
+): RecoveryOption[] {
+  if (!universe) return [];
+  const items = activeRecipe(settings, concepts).filter((item) => item.kind === "filter");
+  const out: RecoveryOption[] = [];
+  for (const item of items) {
+    const candidate = item.remove(settings);
+    const matchCount = rankSchools(universe, candidate.filters, candidate.weights, candidate.selectivity).length;
+    if (matchCount > 0) {
+      out.push({ id: item.id, label: item.label, matchCount, nextSettings: candidate });
+    }
+  }
+  return out.toSorted((a, b) => b.matchCount - a.matchCount).slice(0, 4);
 }
 
 export function sortedConcepts<C extends ConceptInfo>(concepts: readonly C[]): C[] {

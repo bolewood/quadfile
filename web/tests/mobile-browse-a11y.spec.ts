@@ -12,33 +12,43 @@ function mobileWcagScan(page: Page) {
 async function expectCleanAxe(page: Page) {
   const results = await mobileWcagScan(page).analyze();
   expect(
-    results.violations.map(
-      (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`,
-    ),
+    results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`),
   ).toEqual([]);
 }
 
 async function expectNoPageOverflow(page: Page) {
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-test.describe("mobile Browse (375x812) meets WCAG 2.2 AA and first-class layout goals", () => {
+test.describe("mobile Browse (375x812) Hybrid experience, WCAG 2.2 AA & compact tray", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
-  test("initial A-Z load, QuickAdd accessible clear control, and zero page overflow", async ({
+  test("Welcome fits primary/secondary actions above fold; Explore on my own shows compact summary + Edit search", async ({
     page,
   }) => {
     const res = await page.goto("/browse");
     expect(res?.status()).toBe(200);
-    await expect(page.locator(".dsc-card").first()).toBeVisible();
-    await expectNoPageOverflow(page);
+    await expect(page.getByRole("heading", { level: 1, name: /What matters/i })).toBeVisible();
+    await expect(page.locator("#dsc-results-heading")).toHaveCount(0);
 
-    const search = page.getByRole("searchbox", {
-      name: "Add a school you already have in mind",
-    });
+    const primaryBox = await page.getByRole("button", { name: /Help me get started/ }).boundingBox();
+    const secondaryBox = await page.getByRole("button", { name: "Explore on my own" }).boundingBox();
+    expect(primaryBox!.y + primaryBox!.height).toBeLessThanOrEqual(812);
+    expect(secondaryBox!.y + secondaryBox!.height).toBeLessThanOrEqual(812);
+    await expectNoPageOverflow(page);
+    await expectCleanAxe(page);
+
+    await page.getByRole("button", { name: "Explore on my own" }).click();
+    await expect(page.locator(".dsc-welcome")).toHaveCount(0);
+    await expect(page.locator("#dsc-workbench")).toBeHidden();
+    await expect(page.locator(".dsc-card").first()).toBeVisible();
+
+    const firstCardBox = await page.locator(".dsc-card").first().boundingBox();
+    expect(firstCardBox!.y).toBeLessThan(812);
+
+    // QuickAdd clear control restores focus cleanly.
+    const search = page.getByRole("searchbox", { name: "Add a school you already have in mind" });
     await search.fill("Bowdoin");
     const clearBtn = page.getByRole("button", { name: "Clear school search" });
     await expect(clearBtn).toBeVisible();
@@ -46,16 +56,21 @@ test.describe("mobile Browse (375x812) meets WCAG 2.2 AA and first-class layout 
     await expect(search).toHaveValue("");
     await expect(search).toBeFocused();
 
+    // Edit search toggles mobile workbench open.
+    await page.getByRole("button", { name: "Edit search" }).click();
+    await expect(page.locator("#dsc-workbench")).toBeVisible();
+    await expectNoPageOverflow(page);
     await expectCleanAxe(page);
   });
 
-  test("preset Table view unsticks rank, narrows sticky School <= 145px, leaving >= 195px to scroll", async ({
-    page,
-  }) => {
+  test("preset lands directly on #1 college and Table uses in-cell bookmark + unsticky rank", async ({ page }) => {
     await page.goto("/browse");
-    await expect(page.locator(".dsc-card").first()).toBeVisible();
+    await page.getByRole("button", { name: /Where can I study nursing without heavy debt/ }).click();
 
-    await page.getByRole("button", { name: /An affordable nursing degree/ }).click();
+    await expect(page.locator(".dsc-welcome")).toHaveCount(0);
+    await expect(page.locator(".dsc-card").first()).toBeVisible();
+    const firstCard = await page.locator(".dsc-card").first().boundingBox();
+    expect(firstCard!.y).toBeLessThan(700);
     await expect(page.locator(".dsc-recipe__pill--filter").first()).toBeVisible();
     await expect(page.locator(".dsc-recipe__pill--priority").first()).toBeVisible();
 
@@ -66,10 +81,17 @@ test.describe("mobile Browse (375x812) meets WCAG 2.2 AA and first-class layout 
       const wrap = document.querySelector(".dsc-table-wrap")!;
       const rank = document.querySelector(".dsc-results-table .dsc-stick--rank")!;
       const school = document.querySelector(".dsc-results-table .dsc-stick--school")!;
+      const saveCol = document.querySelector(".dsc-results-table .dsc-col-save")!;
+      const bookmark = document.querySelector(".dsc-results-table .dsc-table-bookmark")!;
       const wrapRect = wrap.getBoundingClientRect();
       const schoolRect = school.getBoundingClientRect();
+      const bmRect = bookmark.getBoundingClientRect();
       return {
         rankPosition: getComputedStyle(rank).position,
+        saveColDisplay: getComputedStyle(saveCol).display,
+        bookmarkDisplay: getComputedStyle(bookmark).display,
+        bookmarkWidth: bmRect.width,
+        bookmarkHeight: bmRect.height,
         schoolWidth: schoolRect.width,
         wrapClientWidth: wrap.clientWidth,
         wrapScrollWidth: wrap.scrollWidth,
@@ -78,69 +100,75 @@ test.describe("mobile Browse (375x812) meets WCAG 2.2 AA and first-class layout 
     });
 
     expect(geom.rankPosition).toBe("static");
-    expect(geom.schoolWidth).toBeLessThanOrEqual(145);
-    expect(geom.remainingScrollAreaWidth).toBeGreaterThanOrEqual(195);
+    expect(geom.saveColDisplay).toBe("none");
+    expect(geom.bookmarkDisplay).not.toBe("none");
+    expect(geom.bookmarkWidth).toBeGreaterThanOrEqual(34);
+    expect(geom.bookmarkHeight).toBeGreaterThanOrEqual(34);
+    expect(geom.schoolWidth).toBeLessThanOrEqual(156);
+    expect(geom.remainingScrollAreaWidth).toBeGreaterThanOrEqual(155);
     expect(geom.wrapScrollWidth).toBeGreaterThan(geom.wrapClientWidth);
     await expectNoPageOverflow(page);
     await expectCleanAxe(page);
   });
 
-  test("Guided Setup steps 1-3 clarify filtering vs priority ordering cleanly on mobile", async ({
+  test("Guided setup 3 short steps stay focused without stacking results and transition to Research", async ({
     page,
   }) => {
     await page.goto("/browse");
-    await expect(page.locator(".dsc-card").first()).toBeVisible();
+    await page.getByRole("button", { name: /Help me get started/ }).click();
+    await expect(page.locator(".dsc-welcome")).toHaveCount(0);
+    await expect(page.locator("#dsc-results-heading")).toHaveCount(0);
+    await expect(page.getByTestId("dsc-guided-count")).toContainText("1,608 matching colleges");
 
-    const toggle = page.locator('button[aria-controls="dsc-wizard-body"]');
-    await toggle.click();
     const body = page.locator("#dsc-wizard-body");
-    await expect(body).toBeVisible();
-    await expect(body.locator(".dsc-wizard__rolehint")).toContainText("narrows who qualifies");
-
-    await body.getByLabel("Pell Grant recipients").check();
-    await expect(page.locator(".dsc-recipe__pill--priority").first()).toBeVisible();
-
-    await body.getByRole("button", { name: /Next: Cost & campus/ }).click();
-    await expect(body.locator(".dsc-wizard__rolehint")).toContainText("set result order");
-    await body.getByRole("button", { name: /Next: Selectivity & filters/ }).click();
-    await expect(body.locator(".dsc-wizard__rolehint")).toContainText("none change result order");
-
+    await expect(body).toContainText("Step 1 of 3: What do you already know?");
+    await body.getByRole("button", { name: /Next: What matters most to you\?/ }).click();
+    await expect(body).toContainText("Step 2 of 3: What matters most to you?");
+    await expect(body).toContainText("Choose a family income range (optional)");
+    await body.getByRole("button", { name: /Next: Anything else you’d like to explore\?/ }).click();
+    await expect(body).toContainText("Step 3 of 3: Anything else you’d like to explore?");
+    await expect(body).toContainText("Stays strictly in this browser tab.");
+    await body.getByLabel("Black students").check();
     await expectNoPageOverflow(page);
     await expectCleanAxe(page);
+
+    await body.getByRole("button", { name: /See 1,608 matching colleges/ }).click();
+    await expect(page.locator("#dsc-wizard-body")).toHaveCount(0);
+    await expect(page.locator("#dsc-workbench")).toBeHidden();
+    await expect(page.locator(".dsc-card").first()).toBeVisible();
+    await expectNoPageOverflow(page);
   });
 
-  test("Pro Drawer distinguishes Filter vs Priority panels, exposes /scholarships link, and restores focus", async ({
+  test("All search options dialog exposes Must have / What matters most / scholarships link and restores focus", async ({
     page,
   }) => {
     await page.goto("/browse");
+    await page.getByRole("button", { name: "Explore on my own" }).click();
     await expect(page.locator(".dsc-card").first()).toBeVisible();
 
-    await page.getByRole("button", { name: "All filters (Pro view)" }).click();
-    const dialog = page.getByRole("dialog", { name: "All filters (Pro view)" });
+    const trigger = page.locator(".dsc-recipe").getByRole("button", { name: "All search options" });
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: "All search options" });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("Narrows eligibility");
-    await expect(dialog).toContainText("Sets result order");
+    await expect(dialog).toContainText("Must have");
+    await expect(dialog).toContainText("What matters most");
 
     await dialog.locator("summary", { hasText: /From the school’s own report/ }).click();
-    await expect(dialog.getByRole("link", { name: /Browse scholarships/ })).toHaveAttribute(
-      "href",
-      "/scholarships",
-    );
+    await expect(dialog.getByRole("link", { name: /Browse scholarships/ })).toHaveAttribute("href", "/scholarships");
 
     await expectCleanAxe(page);
     await dialog.getByRole("button", { name: "Done", exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "All filters (Pro view)" })).toBeFocused();
+    await expect(trigger).toBeFocused();
   });
 
-  test("zero results empty state explains constraints clearly and Reset filters recovers", async ({
-    page,
-  }) => {
+  test("zero results recovery offers live match counts while keeping preferences", async ({ page }) => {
     await page.goto("/browse");
+    await page.getByRole("button", { name: "Explore on my own" }).click();
     await expect(page.locator(".dsc-card").first()).toBeVisible();
 
-    await page.getByRole("button", { name: "All filters (Pro view)" }).click();
-    const dialog = page.getByRole("dialog", { name: "All filters (Pro view)" });
+    await page.locator(".dsc-recipe").getByRole("button", { name: "All search options" }).click();
+    const dialog = page.getByRole("dialog", { name: "All search options" });
     await dialog.locator("summary", { hasText: "Mission" }).click();
     await dialog.getByLabel("HBCU").check();
     await dialog.locator("summary", { hasText: "Setting & size" }).click();
@@ -148,16 +176,53 @@ test.describe("mobile Browse (375x812) meets WCAG 2.2 AA and first-class layout 
     await dialog.getByRole("button", { name: "Done", exact: true }).click();
 
     await expect(page.locator(".dsc-empty")).toBeVisible();
+    await expect(page.locator(".dsc-recovery-btn").first()).toContainText(/Remove “Rocky Mountains”/);
     await expectNoPageOverflow(page);
     await expectCleanAxe(page);
 
-    await page.getByRole("button", { name: "Reset filters" }).click();
+    await page.locator(".dsc-recovery-btn", { hasText: "Rocky Mountains" }).click();
     await expect(page.locator(".dsc-card").first()).toBeVisible();
+    await expect(page.locator(".dsc-empty")).toHaveCount(0);
   });
 
-  test("Shortlist Briefing (/browse?schools=...) renders cleanly on mobile with zero overflow", async ({
+  test("compact mobile shortlist bar stays <= 64px across 2, 5, and 10 schools and expands safely at 200% zoom", async ({
     page,
   }) => {
+    await page.goto("/browse");
+    await page.getByRole("button", { name: "Explore on my own" }).click();
+    await expect(page.locator(".dsc-card").first()).toBeVisible();
+
+    const saveButtons = page.locator(".dsc-card .dsc-pin");
+    for (let i = 0; i < 2; i++) await saveButtons.nth(i).click();
+    await expect(page.locator(".dsc-tray")).toHaveAttribute("data-expanded", "false");
+    const h2 = (await page.locator(".dsc-tray").boundingBox())!.height;
+    expect(h2).toBeLessThanOrEqual(64);
+
+    for (let i = 2; i < 5; i++) await saveButtons.nth(i).click();
+    const h5 = (await page.locator(".dsc-tray").boundingBox())!.height;
+    expect(h5).toBeLessThanOrEqual(64);
+
+    for (let i = 5; i < 10; i++) await saveButtons.nth(i).click();
+    const h10 = (await page.locator(".dsc-tray").boundingBox())!.height;
+    expect(h10).toBeLessThanOrEqual(64);
+
+    await page.getByRole("button", { name: /Show list/ }).click();
+    await expect(page.locator(".dsc-tray")).toHaveAttribute("data-expanded", "true");
+    await expect(page.locator(".dsc-tray__list .dsc-pill")).toHaveCount(10);
+    await expectNoPageOverflow(page);
+    await expectCleanAxe(page);
+
+    // Simulated 200% text-size zoom inside 375px mobile viewport.
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await expectNoPageOverflow(page);
+    const zoomedTray = await page.locator(".dsc-tray").boundingBox();
+    expect(zoomedTray!.height).toBeLessThan(812);
+    await expect(page.locator(".dsc-tray__cta")).toBeVisible();
+  });
+
+  test("Shortlist Briefing (/browse?schools=...) renders cleanly on mobile with zero overflow", async ({ page }) => {
     const res = await page.goto("/browse?schools=unc,umich,duke");
     expect(res?.status()).toBe(200);
     await expect(page.getByTestId("dsc-briefing-main")).toBeVisible();

@@ -11,6 +11,7 @@ import {
   shortlistPinPayload,
   trackDiscovery,
 } from "@/lib/discovery-analytics";
+import { readTabDiscoveryState, writeTabDiscoveryState, type DiscoverStage } from "@/lib/discovery-tab-memory";
 import {
   SHORTLIST_VIEW_PATH,
   BROWSE_VIEW_ATTR,
@@ -37,6 +38,7 @@ import {
   admitBucket,
   blankSettings,
   briefingPath,
+  computeRecoverySuggestions,
   defaultTableSort,
   dropOrphanWeights,
   isDefaultSort,
@@ -61,6 +63,7 @@ import { PriorityPanel } from "./PriorityPanel";
 import { ProDrawer } from "./ProDrawer";
 import { QuickAdd } from "./QuickAdd";
 import { RecipeBar, type RecipePill } from "./RecipeBar";
+import { ResearchWorkbench } from "./ResearchWorkbench";
 import { ResultCard } from "./ResultCard";
 import { DEFAULT_SORT_DIR, ResultsTable, type SortDir } from "./ResultsTable";
 import { AdoptedStatus, SharedListBanner } from "./SharedListBanner";
@@ -79,19 +82,6 @@ export interface DiscoveryStudioProps {
 
 type Mode = "discover" | "briefing";
 
-const JOURNEY = [
-  { title: "Pick a goal or answer 3 quick questions", body: "Your choices reorder every four-year college right away." },
-  { title: "Add 3–10 favorites to your shortlist", body: "Use + Add to shortlist on any college you like." },
-  { title: "Export a briefing or a custom AI deck", body: "A printable briefing and a prompt for your own AI." },
-];
-
-/**
- * Replays the short "gears turning" highlight without remounting anything:
- * each goal or guided Done flips between two identical animations, so the
- * browser starts the animation again on the same elements.
- */
-const pulseClass = (pulse: number) => (pulse > 0 ? (pulse % 2 ? " dsc-pulse-a" : " dsc-pulse-b") : "");
-
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** Only the group picks differ: the one manual edit that keeps "students like me" selected. */
@@ -101,72 +91,61 @@ function onlyGroupsChanged(a: StudioSettings, b: StudioSettings): boolean {
   return JSON.stringify(wa) === JSON.stringify(wb) && JSON.stringify(a.filters) === JSON.stringify(b.filters) && a.selectivity === b.selectivity;
 }
 
+function PrivacyFootnote() {
+  return (
+    <p className="dsc-privacy">
+      <strong>Your requirements, preferences, optional community selections, and notes stay in this browser tab.</strong> Your
+      shortlist (just the school names) is saved in this browser so it follows you across pages: Quadfile doesn’t store it,
+      and you can clear it anytime. We load one public file of college data and do all the ordering in your browser, so we
+      never learn what criteria or groups you pick. Opening a school page or a shared shortlist link is an ordinary page visit,
+      and Compare saved colleges asks Quadfile for those schools’ Common Data Set reports.
+    </p>
+  );
+}
+
 /**
- * PRD 049 /browse. Mode 1 (Discover) orders the static federal dataset by the
- * family’s priorities, entirely in this tab. Mode 2 (Shortlist Briefing) shows
- * pinned schools or a `?schools=` link side by side. Priorities, groups and
- * notes live only in React state: the URL carries school slugs and nothing else.
+ * PRD 049 / Phase 4B Hybrid /browse.
+ * Mode 1 (Discover) has three distinct stages:
+ *   1. "welcome" — welcoming doorway + 5 illustrated example questions
+ *   2. "guided"  — 3 focused progressive steps with live count & skip-ahead
+ *   3. "research"— compact two-lane live workbench (mobile collapsible),
+ *                  Your search pills, and Matching colleges cards/table
+ * Mode 2 (Shortlist Briefing) shows pinned or `?schools=` colleges side by side.
  */
 export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, brandColors }: DiscoveryStudioProps) {
-  // The server renders Discovery (so /browse has its heading and controls in
-  // the HTML); a `?schools=` link switches to the briefing before first paint.
   const [mode, setMode] = useState<Mode>("discover");
+  const [stage, setStage] = useState<DiscoverStage>("welcome");
   const [settings, setSettings] = useState<StudioSettings>(blankSettings);
   const [preset, setPreset] = useState<PresetId | null>(null);
   const [panelKey, setPanelKey] = useState(0);
   const [excludeSpecialty, setExcludeSpecialty] = useState(true);
   const [view, setView] = useState<"cards" | "table">("cards");
-  // The Table sort, remembered with the ordering it was chosen under: when the
-  // list flips between priority order and A–Z, the table falls back to that
-  // view's default instead of keeping a stale "#" sort.
   const [tableSort, setTableSort] = useState<{ key: TableSortKey; dir: SortDir; ordered: boolean }>({
     ...defaultTableSort(false),
     ordered: false,
   });
   const [shown, setShown] = useState<number>(SHOW_MORE_STEPS[0]);
-  // The saved shortlist (quadfile.shortlist.v1): school keys only, shared with
-  // school pages and /match. A `?schools=` link that isn't the saved list is
-  // a shared view: it lives in `shared` (this tab's memory) and never touches
-  // storage until the family adopts it from the banner.
   const stored = useShortlist();
   const [shared, setShared] = useState<string[] | null>(null);
   const pins: readonly string[] = shared ?? stored;
-  // After a shared list is adopted: one visible line saying what changed, with
-  // Undo (restore the saved list and return to the shared view) when it
-  // changed a list the family already had.
   const [adopted, setAdopted] = useState<{ text: string; undo: { saved: string[]; shared: string[] } | null } | null>(null);
   const briefingHeadingRef = useRef<HTMLHeadingElement>(null);
-  // Set when a banner action removes the focused button: focus the briefing
-  // heading once the new view has rendered (WCAG 2.4.3).
   const [focusHeading, setFocusHeading] = useState(false);
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
-  // Personal notes: in-tab memory only (never stored, never in the URL, never
-  // sent). Held here so going back to Discovery to pin one more school keeps them.
   const [notes, setNotes] = useState("");
   const [pinNotice, setPinNotice] = useState("");
   const [coreWanted, setCoreWanted] = useState(false);
-  // Guided setup starts folded on every screen (a slim bar under the goals),
-  // so the server HTML and the hydrated page match and nothing jumps; the
-  // family opens it with Start guided setup.
-  const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(0);
+  const [mobileEditOpen, setMobileEditOpen] = useState(false);
+  const [examplesOpen, setExamplesOpen] = useState(false);
   const [proOpen, setProOpen] = useState(false);
-  // Bumped by a starter goal or guided Done: replays the results highlight.
   const [pulse, setPulse] = useState(0);
   const proButtonRef = useRef<HTMLButtonElement>(null);
-  const wizardRef = useRef<HTMLDivElement>(null);
-  const recipeRef = useRef<HTMLDivElement>(null);
-  // Set by "I already have a list" and by removing the last pinned school:
-  // focus the quick-add box once it exists and is enabled.
+  const lastProTriggerRef = useRef<HTMLElement | null>(null);
+  const tabSyncedRef = useRef(false);
   const [focusQuickAdd, setFocusQuickAdd] = useState(false);
   const quickAddRef = useRef<HTMLInputElement>(null);
 
-  // One decision from the URL, used on load, on Back/Forward, after a banner
-  // action and for header links to this page:
-  //   ?schools=…           the saved list (same schools) → your briefing;
-  //                        anything else → a shared view, storage untouched
-  //   ?view=shortlist      your briefing, or Discover when nothing is saved
-  //   (nothing)            Discover, with the saved schools in the tray
   const applyUrl = useCallback(() => {
     const search = window.location.search;
     const linked = normalizeShortlistKeys(readSchoolsFromSearch(search));
@@ -185,26 +164,52 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       }
       window.history.replaceState(null, "", "/browse");
     }
-    // Back from a briefing can land here before the idle load has run, so
-    // Discovery asks for its data itself.
     setMode("discover");
     setCoreWanted(true);
+    const savedTab = readTabDiscoveryState();
+    if (savedTab) {
+      setStage(savedTab.stage);
+      setWizardStep(savedTab.guidedStep);
+      setSettings(savedTab.settings);
+      setPreset(savedTab.preset);
+      setExcludeSpecialty(savedTab.excludeSpecialty);
+      setChecklist(savedTab.checklist);
+      setNotes(savedTab.notes);
+      setView(savedTab.view);
+      setTableSort(savedTab.tableSort);
+      setShown(savedTab.shown);
+    }
   }, []);
 
-  // Decide the mode from the URL once, after hydration and before paint (the
-  // page is ISR, so the server never sees the query). The core file is not
-  // requested until this has run, so a briefing link never waits on it.
   useLayoutEffect(() => {
     applyUrl();
-    // The page's pre-paint script hid the studio for briefing links; the mode
-    // is now decided, so hand rendering back to React.
     document.getElementById("dsc-deeplink-style")?.remove();
     window.addEventListener("popstate", applyUrl);
     return () => window.removeEventListener("popstate", applyUrl);
   }, [applyUrl]);
 
+  useEffect(() => {
+    if (!tabSyncedRef.current) {
+      tabSyncedRef.current = true;
+      return;
+    }
+    if (mode !== "discover") return;
+    writeTabDiscoveryState({
+      stage,
+      guidedStep: wizardStep,
+      settings,
+      preset,
+      excludeSpecialty,
+      checklist,
+      notes,
+      view,
+      tableSort,
+      shown,
+    });
+  }, [mode, stage, wizardStep, settings, preset, excludeSpecialty, checklist, notes, view, tableSort, shown]);
+
   // Fast path: in the briefing, the Common Data Set comparison renders first
-  // and the 580 KB federal file loads once the browser is idle.
+  // and the federal file loads once the browser is idle.
   useEffect(() => {
     if (mode !== "briefing" || coreWanted) return;
     const w = window as Window & {
@@ -236,13 +241,13 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
   }, [core.schools, extended.schools]);
 
   useEffect(() => {
-    if (!focusQuickAdd || mode !== "discover" || !universe) return;
+    if (!focusQuickAdd || mode !== "discover" || stage !== "research" || !universe) return;
     const el = quickAddRef.current;
     if (!el || el.disabled) return;
     el.scrollIntoView({ block: "center" });
     el.focus();
     setFocusQuickAdd(false);
-  }, [focusQuickAdd, mode, universe]);
+  }, [focusQuickAdd, mode, stage, universe]);
 
   const { filters, weights, selectivity } = settings;
   const ordered = activeAxes(weights, filters).length > 0;
@@ -250,9 +255,12 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     () => (universe ? rankSchools(universe, filters, weights, selectivity) : []),
     [universe, filters, weights, selectivity],
   );
+  const recoveryOptions = useMemo(
+    () => (universe && ranked.length === 0 ? computeRecoverySuggestions(universe, settings, concepts) : []),
+    [universe, ranked.length, settings, concepts],
+  );
   const bracket = weights.netPriceBracket;
   const sort = tableSort.ordered === ordered ? { key: tableSort.key, dir: tableSort.dir } : defaultTableSort(ordered);
-  // A custom Table sort reorders the whole matching list before the cut.
   const customSort = view === "table" && !isDefaultSort(sort, ordered) ? sort : null;
   const visible = visibleRows(ranked, shown, customSort, bracket);
   const selectiveInTop = ranked.slice(0, TOP_N).filter((r) => isSelective(r.school)).length;
@@ -264,18 +272,15 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       : "Loading colleges…";
   const caveats = majorCaveats(filters.majors, concepts);
 
-  // Manual control edits only. Presets and Start blank never send the counter:
+  // Manual control edits only. Presets and startBlank never send the counter:
   // each preset switches on a distinctive number of priorities, so a count
-  // sent right after one would identify the starter (and the international
-  // preset is a community group).
+  // sent right after one would identify the starter.
   const update = (patch: Partial<StudioSettings>) => {
     const next = dropOrphanWeights(settings, { ...settings, ...patch });
     const before = activePriorityCount(settings.weights, settings.filters);
     const after = activePriorityCount(next.weights, next.filters);
     setSettings(next);
     setShown(SHOW_MORE_STEPS[0]);
-    // A manual edit leaves the starter goal behind, except picking the groups
-    // that "Strong outcomes for students like me" asks for.
     if (preset !== null && !(preset === "outcomes_for_me" && onlyGroupsChanged(settings, next))) setPreset(null);
     if (after !== before) trackDiscovery("discovery_priority_changed", priorityChangedPayload(after));
   };
@@ -284,19 +289,18 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     const p = presetById(id);
     const next = p.settings();
     setSettings(next);
-    // A fresh start drops any earlier Table sort, so an old Net price sort
-    // never resurfaces when the ordering flips back.
     const nextOrdered = activeAxes(next.weights, next.filters).length > 0;
     setTableSort({ ...defaultTableSort(nextOrdered), ordered: nextOrdered });
     setPreset(id);
-    // A goal is a fresh start: no AI research topics or wider school list
-    // carried over from before, so no stale pill survives it.
     setChecklist([]);
     setExcludeSpecialty(true);
     setPanelKey((k) => k + 1);
     setShown(SHOW_MORE_STEPS[0]);
-    setWizardOpen(false);
+    setStage("research");
+    setMobileEditOpen(false);
+    setExamplesOpen(false);
     setPulse((n) => n + 1);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0 });
   }
 
   function startBlank() {
@@ -309,39 +313,31 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     setShown(SHOW_MORE_STEPS[0]);
   }
 
-  // "Gears turning": after a starter goal or guided Done, bring the recipe and
-  // count into view when they are off screen (smoothly unless motion is reduced).
-  useEffect(() => {
-    if (pulse === 0) return;
-    const el = recipeRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    if (r.top < 0 || r.top > window.innerHeight * 0.6) {
-      el.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
-    }
-  }, [pulse]);
-
-  function wizardDone() {
-    setWizardOpen(false);
+  function enterResearchFromGuided() {
+    setStage("research");
+    setMobileEditOpen(false);
     setPulse((n) => n + 1);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0 });
   }
 
-  function editControls() {
+  function openGuided(fromStep = 0) {
     setProOpen(false);
-    setWizardOpen(true);
-    window.requestAnimationFrame(() => {
-      wizardRef.current?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
-      wizardRef.current?.querySelector<HTMLButtonElement>(".dsc-wizard__stepbtn[aria-current='step']")?.focus({ preventScroll: true });
-    });
+    setWizardStep(fromStep);
+    setStage("guided");
+    if (typeof window !== "undefined") window.scrollTo({ top: 0 });
+  }
+
+  function openProModal() {
+    lastProTriggerRef.current =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : proButtonRef.current;
+    setProOpen(true);
   }
 
   function closePro() {
     setProOpen(false);
-    window.requestAnimationFrame(() => proButtonRef.current?.focus());
+    window.requestAnimationFrame(() => (lastProTriggerRef.current ?? proButtonRef.current)?.focus());
   }
 
-  // A pill in the Active recipe: priorities and filters go through update()
-  // (a manual edit); research topics and the specialty toggle are tab state.
   function removeRecipe(id: string) {
     if (id.startsWith("ai:")) {
       setChecklist((cur) => cur.filter((c) => `ai:${c}` !== id));
@@ -356,8 +352,6 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     if (item) update(item.remove(settings));
   }
 
-  // Empty results: clear the filters (and the custom admit-band text inside
-  // FilterPanel, hence the remount) but keep the priorities.
   function resetFilters() {
     const blank = blankSettings();
     setSettings((cur) => ({ ...cur, filters: { ...blank.filters }, selectivity: blank.selectivity }));
@@ -375,7 +369,6 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     });
   }
 
-  // Discover always edits the saved list (a shared view is only ever a briefing).
   function onTogglePin(s: DiscoverySchool) {
     const res = toggleShortlistKey(shortlistKey(s));
     trackDiscovery("shortlist_pin", shortlistPinPayload("browse", res.action, res.keys.length));
@@ -384,32 +377,27 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       return;
     }
     setPinNotice(
-      res.action === "pin" ? `Added ${s.name}. ${res.keys.length} on your shortlist.` : `Removed ${s.name} from your shortlist.`,
+      res.action === "pin" ? `Added ${s.name}. ${res.keys.length} saved.` : `Removed ${s.name} from saved colleges.`,
     );
   }
 
-  // From the shortlist bar: announce it, and when the bar is about to vanish
-  // move focus to the quick-add box rather than letting it fall to <body>.
   function unpinKey(key: string) {
     const next = removeFromShortlist(key);
     const label = byKey.get(key)?.name ?? key;
-    setPinNotice(`Removed ${label}. ${next.length} on your shortlist.`);
+    setPinNotice(`Removed ${label}. ${next.length} saved.`);
     if (next.length === 0) setFocusQuickAdd(true);
     trackDiscovery("shortlist_pin", shortlistPinPayload("browse", "unpin", next.length));
   }
 
-  // "Clear shortlist on this device": forget the saved list in this browser.
   function clearDevice() {
     clearShortlist();
-    setPinNotice("Cleared your shortlist on this device.");
+    setPinNotice("Cleared your saved colleges on this device.");
     setFocusQuickAdd(true);
     if (mode === "briefing") backToDiscovery();
   }
 
   const slugPins = pins.filter(isSlugKey);
 
-  // Your own list opens as ?view=shortlist, so Back from a school page (where
-  // the list may have grown) still reads as yours, not as a shared link.
   function openBriefing() {
     if (!pins.length) return;
     trackDiscovery("shortlist_open", shortlistOpenPayload("browse", pins.length));
@@ -427,11 +415,6 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     window.scrollTo({ top: 0 });
   }
 
-  // Next's router state for this prerendered page does not change on our own
-  // history writes, so a header link to /browse or /browse?view=shortlist
-  // (Browse, Shortlist (N)) can be a no-op and leave the wrong view on screen.
-  // A plain click on either does it here instead. Window capture runs before
-  // React's Link handler.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -441,16 +424,10 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       if (url.origin !== window.location.origin || url.pathname !== "/browse" || url.hash) return;
       const toView = url.search === "?view=shortlist";
       if (url.search && !toView) return;
-      // Already showing what the link asks for: plain /browse on Discover, or
-      // Shortlist (N) on your own briefing. Prevent the router's no-op push so
-      // History gets no duplicate entry; the link's own click handlers
-      // (analytics) still run.
       const already = toView ? mode === "briefing" && shared === null : mode === "discover";
       if (!toView && already) return;
       e.preventDefault();
       if (already) return;
-      // No stopPropagation: Next's <Link> skips navigation when the event is
-      // defaultPrevented, and the nav's onClick analytics must still fire.
       window.history.pushState(null, "", toView ? SHORTLIST_VIEW_PATH : "/browse");
       applyUrl();
       window.scrollTo({ top: 0 });
@@ -459,9 +436,6 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     return () => window.removeEventListener("click", onClick, true);
   }, [mode, shared, applyUrl]);
 
-  // Your own briefing is the nav's "Shortlist (N)" page: mark it on <html> so
-  // the header underlines Shortlist, not Browse. Cleared on Discover, on a
-  // shared view and when /browse unmounts.
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (mode === "briefing" && shared === null) root.setAttribute(BROWSE_VIEW_ATTR, "shortlist");
@@ -469,9 +443,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     return () => root.removeAttribute(BROWSE_VIEW_ATTR);
   }, [mode, shared]);
 
-  // Your briefing emptied from another tab or page: return to Discover.
   useEffect(() => {
-    // The live store, not the rendered list (the hydration render is empty).
     if (mode === "briefing" && shared === null && getShortlistSnapshot().length === 0) {
       window.history.replaceState(null, "", "/browse");
       setMode("discover");
@@ -479,8 +451,6 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     }
   }, [mode, shared, stored.length]);
 
-  // Edits in the briefing: a shared view changes only this tab's copy (and its
-  // link); your own list writes through to the saved shortlist.
   function setBriefingPins(next: string[]) {
     if (!next.length) {
       if (shared === null) writeShortlist([]);
@@ -496,25 +466,21 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     if (window.location.search !== "?view=shortlist") window.history.replaceState(null, "", SHORTLIST_VIEW_PATH);
   }
 
-  // Removing a school inside the Common Data Set comparison removes its pin.
   function onBriefingSchoolsChange(nextSlugs: string[]) {
     setBriefingPins(pins.filter((k) => !isSlugKey(k) || nextSlugs.includes(k)));
   }
 
-  // Removing a row from the federal table works for every school, including
-  // those without a Quadfile page (which the comparison below can't show).
   function onBriefingRemove(key: string, label: string) {
     const next = pins.filter((k) => k !== key);
     setPinNotice(`Removed ${label}. ${next.length} on ${shared !== null ? "this list" : "your shortlist"}.`);
     if (shared === null) trackDiscovery("shortlist_pin", shortlistPinPayload("browse", "unpin", next.length));
-    // The last removal returns to Discovery: focus the quick-add box there,
-    // as unpinning the last school from the bar does.
-    if (!next.length) setFocusQuickAdd(true);
+    if (!next.length) {
+      setStage("research");
+      setFocusQuickAdd(true);
+    }
     setBriefingPins(next);
   }
 
-  // The shared-list banner. Adopting a shared list switches to your own
-  // briefing; "Open my shortlist" leaves the shared view.
   function adoptShared(action: "merge" | "replace" | "save") {
     if (shared === null) return;
     const prior = readShortlist();
@@ -544,8 +510,6 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     setFocusHeading(true);
   }
 
-  // Undo an adoption: the saved list goes back as it was, and the shared list
-  // is on screen again with its banner.
   function undoAdopt() {
     const undo = adopted?.undo;
     if (!undo) return;
@@ -559,14 +523,16 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
 
   function openSaved() {
     const savedCount = stored.length;
-    trackDiscovery("shortlist_shared_view", sharedViewPayload("back"));
+    trackDiscovery("shortlist_open", shortlistOpenPayload("browse", savedCount));
     window.history.pushState(null, "", shortlistHref(savedCount));
     applyUrl();
     window.scrollTo({ top: 0 });
-    // One saved school opens Discover (a briefing needs two): focus the
-    // quick-add box there; otherwise the briefing heading.
-    if (savedCount < 2) setFocusQuickAdd(true);
-    else setFocusHeading(true);
+    if (savedCount < 2) {
+      setStage("research");
+      setFocusQuickAdd(true);
+    } else {
+      setFocusHeading(true);
+    }
   }
 
   useEffect(() => {
@@ -575,15 +541,12 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     briefingHeadingRef.current?.focus({ preventScroll: true });
   }, [focusHeading, mode, shared, adopted]);
 
-  // Reorder from the briefing table: pins, the URL (replaceState), the
-  // comparison's #1 anchor, the CSV and the prompt all follow `pins`.
   function onBriefingMove(key: string, action: MoveAction) {
-    const visible = pins.filter((k) => byKey.has(k));
-    setBriefingPins(moveKey(pins, visible, key, action));
+    const visibleItems = pins.filter((k) => byKey.has(k));
+    setBriefingPins(moveKey(pins, visibleItems, key, action));
   }
 
   const openSchool = (s: DiscoverySchool) => trackDiscovery("discovery_school_opened", schoolOpenedPayload(admitBucket(s)));
-
   const pinnedItems = pins.map((k) => ({ key: k, name: byKey.get(k)?.name ?? k }));
 
   if (mode === "briefing") {
@@ -638,64 +601,131 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     : core.status === "error"
       ? "Couldn’t load the college data."
       : "Loading colleges…";
+
   const recipePills: RecipePill[] = [
     ...activeRecipe(settings, concepts).map(({ id, label, kind }) => ({ id, label, kind })),
     ...(excludeSpecialty ? [] : [{ id: "universe", label: "Including specialty & online campuses", kind: "filter" as const }]),
     ...checklist.map((c) => ({
       id: `ai:${c}`,
-      label: `AI research: ${RESEARCH_TOPICS.find((t) => t.id === c)?.label ?? c}`,
+      label: RESEARCH_TOPICS.find((t) => t.id === c)?.label ?? c,
       kind: "research" as const,
     })),
   ];
   const recipeNotes = ordered && selectivity === "balanced" && !customSort ? ["Balanced selectivity"] : [];
   const full = pins.length >= MAX_PINS;
 
-  return (
-    <div className="dsc-studio">
-      <header className="dsc-hero">
-        <div className="dsc-hero__main">
-          <p className="meta">Schools · Discovery</p>
-          <h1 className="dsc-hero__title serif">Find colleges that fit what matters to you</h1>
-          <p className="dsc-hero__deck">
-            Choose what matters to your family and we order {coreCount.toLocaleString("en-US")} four-year colleges by federal
-            graduation, cost and campus data, then build a side-by-side briefing from the ones you like.
-          </p>
-          <p className="dsc-hero__links">
-            Looking for an alphabetical list? <Link href="/schools">Open the A–Z directory →</Link>
-            <span aria-hidden="true"> · </span>
-            <Link href="/methodology/discovery">How this works & data sources</Link>
-          </p>
+  const renderProModal = () =>
+    proOpen ? (
+      <ProDrawer matchLine={matchLine} onClose={closePro}>
+        <div className="dsc-pro__cols" key={panelKey}>
+          <div className="dsc-pro__col">
+            <FilterPanel
+              filters={filters}
+              onChange={(f) => update({ filters: f })}
+              selectivity={selectivity}
+              onSelectivity={(m) => update({ selectivity: m })}
+              excludeSpecialty={excludeSpecialty}
+              onExcludeSpecialty={(v) => {
+                setExcludeSpecialty(v);
+                setShown(SHOW_MORE_STEPS[0]);
+              }}
+              concepts={concepts}
+              extendedStatus={extended.status}
+              majorDepth={weights.majorDepth}
+              onMajorDepth={(v) => update({ weights: { ...weights, majorDepth: v } })}
+            />
+          </div>
+          <div className="dsc-pro__col">
+            <PriorityPanel weights={weights} askForGroups={groupsPrompt} onChange={(w) => update({ weights: w })} />
+            <AlsoAskPanel selected={checklist} onChange={setChecklist} />
+          </div>
         </div>
-        <ol className="dsc-journey" aria-label="How it works">
-          {JOURNEY.map((j, i) => (
-            <li key={j.title} className="dsc-journey__step">
-              <span className="dsc-journey__num nums" aria-hidden="true">
-                {i + 1}
-              </span>
-              <span className="dsc-journey__text">
-                <strong>{j.title}</strong>
-                <span>{j.body}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      </header>
+      </ProDrawer>
+    ) : null;
 
-      <StarterPresets
-        active={preset}
-        onPreset={applyPreset}
-        onHaveList={() => setFocusQuickAdd(true)}
-      />
+  if (stage === "welcome") {
+    return (
+      <div className="dsc-studio dsc-studio--welcome">
+        <header className="dsc-hero dsc-welcome cd-card">
+          <div className="dsc-welcome__main">
+            <p className="meta">Schools · Discovery · {coreCount.toLocaleString("en-US")} four-year colleges</p>
+            <h1 className="dsc-hero__title serif">
+              What matters <em>to you</em>?
+            </h1>
+            <p className="dsc-hero__deck">
+              Maybe you know exactly what you want in a college. Maybe you’re just starting to figure it out. Either way,
+              we can help you find schools worth exploring.
+            </p>
+            <div className="dsc-welcome__actions">
+              <button
+                type="button"
+                className="cd-btn dsc-btn-forest dsc-welcome__primary"
+                onClick={() => openGuided(0)}
+              >
+                Help me get started <span aria-hidden="true">→</span>
+              </button>
+              <button
+                type="button"
+                className="cd-btn cd-btn--ghost"
+                onClick={() => {
+                  setStage("research");
+                  setMobileEditOpen(false);
+                }}
+              >
+                Explore on my own
+              </button>
+            </div>
+            <p className="dsc-hero__links">
+              <button
+                type="button"
+                className="dsc-linkbtn"
+                onClick={() => {
+                  setStage("research");
+                  setMobileEditOpen(false);
+                  setFocusQuickAdd(true);
+                }}
+              >
+                I already have a list
+              </button>
+              <span aria-hidden="true"> · </span>
+              <Link href="/schools">Open the A–Z directory →</Link>
+              <span aria-hidden="true"> · </span>
+              <Link href="/methodology/discovery">How this works & data sources</Link>
+            </p>
+          </div>
 
-      <div ref={wizardRef} className="dsc-wizard-wrap" key={`w${panelKey}`}>
+          <aside className="dsc-welcome__how" aria-label="How requirements and priorities work">
+            <div className="dsc-welcome__how-row">
+              <strong className="dsc-welcome__how-term">Must have</strong>
+              <span>Requirements decide which colleges appear (majors, region, size, admit rate).</span>
+            </div>
+            <div className="dsc-welcome__how-row">
+              <strong className="dsc-welcome__how-term dsc-welcome__how-term--forest">What matters most</strong>
+              <span>Preferences lift qualifying colleges higher without hiding any school.</span>
+            </div>
+          </aside>
+        </header>
+
+        <StarterPresets active={preset} onPreset={applyPreset} variant="welcome" />
+
+        {pins.length ? <ShortlistTray items={pinnedItems} onUnpin={unpinKey} onOpen={openBriefing} onClear={clearDevice} /> : null}
+        <PrivacyFootnote />
+      </div>
+    );
+  }
+
+  if (stage === "guided") {
+    return (
+      <div className="dsc-studio dsc-studio--guided" key={`w${panelKey}`}>
         <GuidedWizard
-          open={wizardOpen}
-          onToggle={() => setWizardOpen((v) => !v)}
           step={wizardStep}
           onStep={setWizardStep}
-          onDone={wizardDone}
-          onOpenPro={() => setProOpen(true)}
+          onDone={enterResearchFromGuided}
+          onBackToWelcome={() => setStage("welcome")}
+          onOpenPro={openProModal}
           proButtonRef={proButtonRef}
+          matchCount={universe ? ranked.length : null}
+          loading={core.status === "loading"}
           settings={settings}
           update={update}
           concepts={concepts}
@@ -708,52 +738,74 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
             setShown(SHOW_MORE_STEPS[0]);
           }}
         />
+        {renderProModal()}
+        {pins.length ? <ShortlistTray items={pinnedItems} onUnpin={unpinKey} onOpen={openBriefing} onClear={clearDevice} /> : null}
+        <PrivacyFootnote />
+      </div>
+    );
+  }
+
+  return (
+    <div className="dsc-studio dsc-studio--research">
+      <header className="dsc-research-head">
+        <div>
+          <p className="meta">Schools · Discovery</p>
+          <h1 className="dsc-research-head__title serif">Explore four-year colleges</h1>
+        </div>
+        <p className="dsc-hero__links dsc-research-head__links">
+          <button type="button" className="dsc-linkbtn" onClick={() => openGuided(0)}>
+            3-step guided setup
+          </button>
+          <span aria-hidden="true"> · </span>
+          <button
+            type="button"
+            className="dsc-linkbtn"
+            aria-expanded={examplesOpen}
+            onClick={() => setExamplesOpen((v) => !v)}
+          >
+            {examplesOpen ? "Hide examples" : "Example searches"}
+          </button>
+          <span aria-hidden="true"> · </span>
+          <Link href="/schools">A–Z directory →</Link>
+          <span aria-hidden="true"> · </span>
+          <Link href="/methodology/discovery">How ordering works</Link>
+        </p>
+      </header>
+
+      {examplesOpen ? <StarterPresets active={preset} onPreset={applyPreset} variant="compact" /> : null}
+
+      <div key={`r${panelKey}`}>
+        <ResearchWorkbench
+          mobileOpen={mobileEditOpen}
+          settings={settings}
+          update={update}
+          concepts={concepts}
+          askForGroups={groupsPrompt}
+          excludeSpecialty={excludeSpecialty}
+          onOpenAll={openProModal}
+          proButtonRef={proButtonRef}
+        />
       </div>
 
-      {proOpen ? (
-        <ProDrawer matchLine={matchLine} onClose={closePro}>
-          <div className="dsc-pro__cols" key={panelKey}>
-            <div className="dsc-pro__col">
-              <FilterPanel
-                filters={filters}
-                onChange={(f) => update({ filters: f })}
-                selectivity={selectivity}
-                onSelectivity={(m) => update({ selectivity: m })}
-                excludeSpecialty={excludeSpecialty}
-                onExcludeSpecialty={(v) => {
-                  setExcludeSpecialty(v);
-                  setShown(SHOW_MORE_STEPS[0]);
-                }}
-                concepts={concepts}
-                extendedStatus={extended.status}
-                majorDepth={weights.majorDepth}
-                onMajorDepth={(v) => update({ weights: { ...weights, majorDepth: v } })}
-              />
-            </div>
-            <div className="dsc-pro__col">
-              <PriorityPanel weights={weights} askForGroups={groupsPrompt} onChange={(w) => update({ weights: w })} />
-              <AlsoAskPanel selected={checklist} onChange={setChecklist} />
-            </div>
-          </div>
-        </ProDrawer>
-      ) : null}
+      {renderProModal()}
 
       <div className={`dsc-results${pins.length ? " dsc-results--tray" : ""}`}>
-        <div ref={recipeRef} className="dsc-recipe-wrap">
+        <div className="dsc-recipe-wrap">
           <RecipeBar
             pills={recipePills}
             notes={recipeNotes}
-            matchLine={matchLine}
             pulse={pulse}
+            mobileEditOpen={mobileEditOpen}
+            onToggleMobileEdit={() => setMobileEditOpen((v) => !v)}
+            onOpenAll={openProModal}
             onRemove={removeRecipe}
-            onEdit={editControls}
             onBlank={startBlank}
           />
         </div>
 
         <div className="dsc-results__top">
           <div className="dsc-results__lead">
-            <div className={`dsc-results__head${pulseClass(pulse)}`}>
+            <div className={`dsc-results__head${pulse > 0 ? (pulse % 2 ? " dsc-pulse-a" : " dsc-pulse-b") : ""}`}>
               <h2 className="dsc-h2" id="dsc-results-heading">
                 Matching colleges
               </h2>
@@ -778,9 +830,6 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
                 </button>
               </div>
             </div>
-            {/* One meta line under the heading: the count, then (only when they
-                apply) the selectivity cap and what the order means. The A–Z
-                state is explained once, in the Active recipe. */}
             <p className="dsc-meta">
               <span className="dsc-summary nums" aria-live="polite" data-testid="dsc-summary">
                 {summary}
@@ -789,12 +838,16 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
                   {" "}
                   · Up to {BALANCED_MAX_SELECTIVE} under-15% admit schools in the top {TOP_N} (
                   <button type="button" className="dsc-linkbtn" onClick={() => update({ selectivity: "unconstrained" })}>
-                    switch to Unconstrained
+                    Remove the selectivity limit
                   </button>
                   )
                 </span>
+              ) : null}{ordered && !customSort ? (
+                <span className="dsc-meta__order">
+                  {" "}
+                  · Ordered by what matters most to you — not a Quadfile grade or personal admission odds.
+                </span>
               ) : null}
-              {ordered && !customSort ? <span className="dsc-meta__order"> · Ordered by your priorities, not a Quadfile grade.</span> : null}
             </p>
           </div>
           <QuickAdd ref={quickAddRef} schools={universe} pins={pins} full={full} onToggle={onTogglePin} />
@@ -821,29 +874,38 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
           </p>
         ) : null}
         {universe && ranked.length === 0 ? (
-          <div className="dsc-empty" role="note">
+          <div className="dsc-empty" role="region" aria-label="No colleges match all requirements">
+            <h3 className="dsc-empty__title">No colleges match every requirement together</h3>
             <p>
-              No colleges match all of these filters. Remove a filter, widen the admit-rate range, or start over with the filters
-              cleared (your priorities stay).
+              One requirement rules out every college remaining from the others. Remove a single requirement to restore
+              matches while keeping your other preferences:
             </p>
-            <button type="button" className="cd-btn" onClick={resetFilters}>
-              Reset filters
-            </button>
+            {recoveryOptions.length > 0 ? (
+              <ul className="dsc-recovery-list">
+                {recoveryOptions.map((opt) => (
+                  <li key={opt.id}>
+                    <button
+                      type="button"
+                      className="dsc-recovery-btn"
+                      onClick={() => update(opt.nextSettings)}
+                    >
+                      <span>Remove “{opt.label}”</span>
+                      <span className="dsc-recovery-count nums">{opt.matchCount.toLocaleString("en-US")} match</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div style={{ marginTop: 12 }}>
+              <button type="button" className="cd-btn" onClick={resetFilters}>
+                Clear all requirements (keep preferences)
+              </button>
+            </div>
           </div>
         ) : null}
 
-        {pins.length === 0 && ranked.length ? (
-          <p className="dsc-invite" data-testid="dsc-invite">
-            <span className="dsc-invite__mark" aria-hidden="true">
-              +
-            </span>{" "}
-            Add 3–10 colleges you like to unlock a printable side-by-side briefing and a custom AI prompt (charts, slide deck and
-            campus research).
-          </p>
-        ) : null}
-
         {view === "cards" ? (
-          <ol className={`dsc-cards${pulseClass(pulse)}`} aria-labelledby="dsc-results-heading">
+          <ol className={`dsc-cards${reducedMotion() || pulse === 0 ? "" : pulse % 2 ? " dsc-pulse-a" : " dsc-pulse-b"}`} aria-labelledby="dsc-results-heading">
             {visible.map((r, i) => {
               const key = shortlistKey(r.school);
               return (
@@ -892,19 +954,10 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
             {ranked.length.toLocaleString("en-US")})
           </button>
         ) : null}
-        {pins.length ? (
-          <ShortlistTray items={pinnedItems} onUnpin={unpinKey} onOpen={openBriefing} onClear={clearDevice} />
-        ) : null}
+        {pins.length ? <ShortlistTray items={pinnedItems} onUnpin={unpinKey} onOpen={openBriefing} onClear={clearDevice} /> : null}
       </div>
 
-      <p className="dsc-privacy">
-        <strong>Your priorities, groups and notes stay in this tab.</strong> Your shortlist (just the school names) is saved in
-        this browser so it follows you across pages: Quadfile doesn’t store it, and you can clear it anytime. We load one
-        public file of college data and do all the ordering in your browser, so we never learn which priorities or groups you
-        pick. Opening a school page or a shared shortlist link is an
-        ordinary page visit, and opening the Shortlist Briefing asks Quadfile for those schools’ Common Data Set reports. If you
-        paste the copied prompt into an AI assistant, that company receives it under its own terms.
-      </p>
+      <PrivacyFootnote />
     </div>
   );
 }

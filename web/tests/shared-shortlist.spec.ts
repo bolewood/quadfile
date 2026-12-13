@@ -328,8 +328,10 @@ test.describe("shared shortlist journey", () => {
     await seed(page, ["duke", "emory", "unc"]);
     await page.goto("/browse");
     await expect(page.locator(".dsc-tray")).toBeVisible();
+    await expect(page.locator(".dsc-tray")).toHaveAttribute("data-expanded", "false");
+    await page.getByRole("button", { name: /Show list/ }).click();
     await expect(page.locator(".dsc-tray__list .dsc-pill")).toHaveCount(3);
-    await page.getByRole("button", { name: /Compare & build AI briefing \(3\)/ }).click();
+    await page.getByRole("button", { name: /Compare.*\(3\)/ }).click();
     await expect(page).toHaveURL(/\/browse\?view=shortlist$/);
     await page.getByRole("button", { name: /Make #1 for side-by-side comparison: University of North Carolina/ }).click();
     expect((await saved(page))!.keys).toEqual(["unc", "duke", "emory"]);

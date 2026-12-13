@@ -17,7 +17,9 @@ import {
   cdsStamps,
   cohortRateText,
   communityText,
+  computeRecoverySuggestions,
   drawerContent,
+  evidenceRoleTag,
   gapText,
   isSlugKey,
   majorCaveats,
@@ -185,7 +187,9 @@ describe("why it surfaced", () => {
     // The multiracial headcount is a footnote on the card, not a reason line.
     expect(byKey.two_or_more).toBeUndefined();
     expect(byKey.overall_grad.notes[0]).toBe("2016–18 entering classes (2 of 3 yrs)");
-    expect(byKey.major_nursing.notes).toEqual(["Confirm first-year direct entry"]);
+    expect(byKey.major_nursing.notes).toEqual([
+      "Based on recent bachelor’s degrees awarded — confirm current first-year program entry.",
+    ]);
     expect(byKey.residential.notes.join(" ")).toMatch(/41% of campus is graduate students, so beds may include graduate housing/);
     expect(byKey.residential.notes.join(" ")).toMatch(/own Common Data Set reports 40%/);
     expect(byKey.net_price_avg.value).toBe("-$1,336 a year");
@@ -226,7 +230,7 @@ describe("why it surfaced", () => {
 
   it("never calls a cohort of 30+ with a blank rate 'fewer than 30'", () => {
     expect(outcomeGapReason(null)).toBe("No cohort in the federal data, or fewer than 30 students");
-    expect(outcomeGapReason({ n: 12, rate: null, years: 3 } as never)).toBe("Fewer than 30 students in the window");
+    expect(outcomeGapReason({ n: 12, rate: null, years: 3 } as never)).toBe("Fewer than 30 students in the reporting period");
     expect(outcomeGapReason({ n: 140, rate: null, years: 3 } as never)).toBe("Rate not available in the federal data");
     expect(outcomeGapReason({ n: 140, rate: 81, years: 3 } as never)).toBeNull();
     // Any published rate means no gap, whatever the cohort size.
@@ -290,6 +294,12 @@ describe("table columns and full-list sort", () => {
     );
     expect(resultsSummary(50, 20, "balanced", false, { key: "name", dir: "asc" })).toBe(
       "50 colleges match your filters; showing 20 in A–Z order",
+    );
+    expect(resultsSummary(50, 20, "exclude_under_15", true, { key: "rank", dir: "asc" })).toBe(
+      "50 colleges match your filters; showing 20 in 15%+ admit rate order",
+    );
+    expect(resultsSummary(50, 20, "unconstrained", true, { key: "rank", dir: "asc" })).toBe(
+      "50 colleges match your filters; showing 20 in preference order (no selectivity limit)",
     );
   });
 
@@ -379,7 +389,7 @@ describe("ordering drawer", () => {
     });
     const [ranked] = rankSchools([s], DEFAULT_FILTERS, { ...DEFAULT_WEIGHTS, overallGrad: "high" }, "balanced");
     const d = drawerContent(ranked, CONCEPTS, []);
-    expect(d.rows).toEqual([{ label: "Overall graduation rate", level: "High", percentile: "83rd percentile" }]);
+    expect(d.rows).toEqual([{ label: "Overall graduation rate", level: "Very important", percentile: "83rd percentile" }]);
     expect(d.facultyShare.find((f) => f.label === "Hispanic / Latino faculty")?.value).toBe("—");
     expect(d.medical).toBe("The medical school reports separately, so its faculty are not included");
     const card = whySurfaced(s, { ...DEFAULT_WEIGHTS, overallGrad: "high" }, DEFAULT_FILTERS, CONCEPTS);
@@ -496,10 +506,10 @@ describe("activeRecipe (removable pills)", () => {
     const s = presetById("affordable_nursing").settings();
     s.weights.majorDepth = "nice";
     const labels = activeRecipe(s, concepts).map((r) => r.label);
-    expect(labels.slice(0, 2)).toEqual(["Nursing (BSN)", "Major depth: Nice"]);
-    expect(labels).toContain("Lower net price ($0–48k): High");
-    expect(labels).toContain("Overall graduation: High");
-    expect(labels).toContain("Lower debt: Nice");
+    expect(labels.slice(0, 2)).toEqual(["Nursing (BSN)", "Major depth: Nice to have"]);
+    expect(labels).toContain("Lower net price ($0–48k): Very important");
+    expect(labels).toContain("Overall graduation: Very important");
+    expect(labels).toContain("Lower debt: Nice to have");
     expect(labels.join(" ")).not.toMatch(/Balanced/);
   });
 
@@ -553,5 +563,41 @@ describe("dropOrphanWeights (dependent priorities)", () => {
 describe("moveKey guard", () => {
   it("returns the pins unchanged when the visible neighbour is not pinned", () => {
     expect(moveKey(["a", "b"], ["a", "x", "b"], "b", "up")).toEqual(["a", "b"]);
+  });
+});
+
+describe("evidenceRoleTag and computeRecoverySuggestions", () => {
+  it("tags evidence rows back to student inputs", () => {
+    expect(evidenceRoleTag("major_nursing", DEFAULT_WEIGHTS)).toEqual({ text: "Must have", kind: "requirement" });
+    expect(evidenceRoleTag("net_price_avg", { ...DEFAULT_WEIGHTS, netPrice: "high" })).toEqual({
+      text: "Very important",
+      kind: "priority",
+    });
+    expect(evidenceRoleTag("overall_grad", { ...DEFAULT_WEIGHTS, overallGrad: "nice" })).toEqual({
+      text: "Nice to have",
+      kind: "priority",
+    });
+  });
+
+  it("computes real single-requirement recovery options when combined filters match nothing", () => {
+    const schools = [
+      makeSchool(1, { region: 1, badges: ["hbcu"], pct: { overall_grad: 800 } }),
+      makeSchool(2, { region: 1, badges: ["hbcu"], pct: { overall_grad: 700 } }),
+      makeSchool(3, { region: 7, badges: [], pct: { overall_grad: 900 } }),
+    ];
+    const conflict = {
+      ...blankSettings(),
+      filters: { ...DEFAULT_FILTERS, regions: [7], missions: ["hbcu" as const] },
+      weights: { ...DEFAULT_WEIGHTS, overallGrad: "high" as const },
+    };
+    expect(rankSchools(schools, conflict.filters, conflict.weights, conflict.selectivity)).toHaveLength(0);
+    const options = computeRecoverySuggestions(schools, conflict, CONCEPTS);
+    expect(options.map((o) => ({ id: o.id, matchCount: o.matchCount }))).toEqual([
+      { id: "f:regions:7", matchCount: 2 },
+      { id: "f:missions:hbcu", matchCount: 1 },
+    ]);
+    // Preferences remain intact in recovery suggestions.
+    expect(options[0].nextSettings.weights.overallGrad).toBe("high");
+    expect(computeRecoverySuggestions(null, conflict, CONCEPTS)).toEqual([]);
   });
 });

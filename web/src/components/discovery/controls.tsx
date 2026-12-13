@@ -10,8 +10,8 @@ import type { Level } from "@/lib/discovery-types";
 
 const LEVELS: { id: Level; label: string }[] = [
   { id: "off", label: "Off" },
-  { id: "nice", label: "Nice" },
-  { id: "high", label: "High" },
+  { id: "nice", label: "Nice to have" },
+  { id: "high", label: "Very important" },
 ];
 
 export function RadioSegment<T extends string>({

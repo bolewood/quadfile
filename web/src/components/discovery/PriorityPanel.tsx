@@ -33,17 +33,21 @@ export function GroupControls({
   const [woke, setWoke] = useState("");
   return (
     <>
+      <div className="dsc-community-privacy">
+        <p className="dsc-hint dsc-community-privacy__note">
+          <strong>Optional · Stays strictly in this browser tab.</strong> Never sent to Quadfile or stored. Federal records report groups separately, not combined, and do not track religious or LGBTQ+ identity.
+        </p>
+      </div>
       <CheckList
-        legend="Groups that describe the student"
+        legend="Student groups to highlight (optional)"
         options={SUBGROUPS.map((g) => ({ id: g, label: GROUP_CHIP_LABEL[g] }))}
         selected={weights.groups}
         onChange={(picked) => {
           const groups = SUBGROUPS.filter((g) => picked.includes(g));
           const wake = noGroups && groups.length > 0 && weights.outcomes === "off" && weights.community === "off";
-          setWoke(wake ? "Graduation rate for these groups is now on at Nice." : "");
+          setWoke(wake ? "Graduation rate for these groups is now set to Nice to have." : "");
           onChange({ ...weights, groups, ...(wake ? { outcomes: "nice" as Level } : {}) });
         }}
-        hint="Federal records report groups separately, not combined, and do not track religious or LGBTQ+ identity."
       />
       <p className="dsc-hint dsc-woke" role="status">
         {noGroups ? "" : woke}
@@ -79,11 +83,10 @@ export function PriorityPanel({
     <section className="dsc-panel" aria-labelledby="dsc-priorities-heading">
       <div className="dsc-panel__head">
         <h2 id="dsc-priorities-heading" className="dsc-panel__title">
-          Priorities
+          What matters most
         </h2>
-        <span className="dsc-role-tag dsc-role-tag--priority mono">Sets result order</span>
       </div>
-      <p className="dsc-hint">Each priority you switch on reorders qualified colleges (Off leaves it out without hiding any school).</p>
+      <p className="dsc-hint">Lifts stronger matches higher without hiding any school or estimating personal admission chances (Off leaves it out).</p>
 
       <Section title="Community & outcomes" open active={noGroups ? 0 : on(weights.outcomes, weights.community)}>
         <GroupControls weights={weights} onChange={onChange} askForGroups={askForGroups} />
@@ -110,12 +113,12 @@ export function PriorityPanel({
 
       <Section title="Cost" active={on(weights.netPrice, weights.instGrant, weights.lowDebt, weights.earnings)}>
         <RadioSegment
-          legend="Family income for net price"
+          legend="Family income for net price (optional)"
           value={weights.netPriceBracket}
           options={BRACKET_OPTIONS}
           layout="wrap"
           onChange={(v) => set("netPriceBracket", NET_PRICE_BRACKETS.includes(v) ? v : "avg")}
-          hint="The Table view’s net price column shows this income range right away. It orders the list when Lower net price is on."
+          hint="Defaults to the overall average net price. Selecting an income range stays in this browser tab and updates the cost column and Lower net price ordering."
         />
         <LevelControl legend="Lower net price" value={weights.netPrice} onChange={(v) => set("netPrice", v)} />
         <LevelControl legend="Grants from the college" value={weights.instGrant} onChange={(v) => set("instGrant", v)} />

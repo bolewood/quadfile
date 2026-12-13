@@ -68,13 +68,16 @@ test.describe("whole pages have no automated WCAG violations", () => {
 
   test("browse discovery", async ({ page }) => {
     await page.goto("/browse");
+    await expect(page.getByRole("heading", { level: 1, name: /What matters/i })).toBeVisible();
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+    await page.getByRole("button", { name: "Explore on my own" }).click();
     await expect(page.locator(".dsc-card").first()).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 
   test("browse discovery table and shortlist bar", async ({ page }) => {
     await page.goto("/browse");
-    await page.getByRole("button", { name: /An affordable nursing degree/ }).click();
+    await page.getByRole("button", { name: /Where can I study nursing without heavy debt/ }).click();
     await page.locator(".dsc-card .dsc-pin").first().click();
     await page.getByRole("button", { name: "Table", exact: true }).click();
     await expect(page.locator(".dsc-table").first()).toBeVisible();
@@ -82,22 +85,22 @@ test.describe("whole pages have no automated WCAG violations", () => {
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 
-  test("browse guided setup steps and the Pro drawer", async ({ page }) => {
+  test("browse guided setup steps and All search options drawer", async ({ page }) => {
     await page.goto("/browse");
-    await expect(page.locator(".dsc-card").first()).toBeVisible();
+    await page.getByRole("button", { name: /Help me get started/ }).click();
     const body = page.locator("#dsc-wizard-body");
-    await page.getByRole("button", { name: /Start guided setup/ }).click();
+    await expect(body).toBeVisible();
     await body.getByLabel("Intended major").fill("nurs");
     await body.locator(".dsc-majors").getByLabel("Nursing (BSN)").check();
-    await body.getByLabel("Black students").check();
     await expect(body.getByRole("group", { name: /Major depth/ })).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
-    await body.getByRole("button", { name: /Next: Cost & campus/ }).click();
+    await body.getByRole("button", { name: /Next: What matters most to you\?/ }).click();
     expect((await wcagScan(page).include("#dsc-wizard-body").analyze()).violations).toEqual([]);
-    await body.getByRole("button", { name: /Next: Selectivity & filters/ }).click();
+    await body.getByRole("button", { name: /Next: Anything else you’d like to explore\?/ }).click();
+    await body.getByLabel("Black students").check();
     expect((await wcagScan(page).include("#dsc-wizard-body").analyze()).violations).toEqual([]);
-    await page.getByRole("button", { name: "All filters (Pro view)" }).click();
-    await expect(page.getByRole("dialog", { name: "All filters (Pro view)" })).toBeVisible();
+    await page.getByRole("button", { name: "All search options" }).first().click();
+    await expect(page.getByRole("dialog", { name: "All search options" })).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 
