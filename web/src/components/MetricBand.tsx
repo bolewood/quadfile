@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatCurrency } from "@/lib/format";
 import {
   cellsTouch,
   type BandCellKey,
@@ -132,7 +133,14 @@ function CellSource({ cell, className }: { cell: MetricBandCell; className: stri
   return <span className={className}>{cell.sourceLabel}</span>;
 }
 
+function outOfStateNoteText(cell: MetricBandCell): string | null {
+  if (cell.key !== "net_price" || cell.detail?.control !== "public" || !cell.detail.outOfState) return null;
+  const { gap, year } = cell.detail.outOfState;
+  return `Out-of-state published cost is ${formatCurrency(gap)} higher (${year} IPEDS, before aid)`;
+}
+
 function LeadCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDeepLink | null }) {
+  const oosNote = outOfStateNoteText(cell);
   return (
     <div className="qf-lib-stat" data-testid={`band-cell-${cell.key}`} data-band-key={cell.key}>
       <div className="qf-lib-stat__top">
@@ -165,9 +173,10 @@ function LeadCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDee
 
       {cell.rangeBar ? <RangeTickBar bar={cell.rangeBar} /> : null}
 
-      {cell.caption || cell.deltaText || cell.note || deepLink ? (
+      {cell.caption || cell.deltaText || cell.note || oosNote || deepLink ? (
         <div className="qf-lib-stat__meta">
           {cell.caption ? <div className="cd-ribbon__sub-text">{cell.caption}</div> : null}
+          {oosNote ? <div className="cd-band__note">{oosNote}</div> : null}
           {cell.deltaText ? <div className="mono cd-ribbon__delta">{cell.deltaText}</div> : null}
           {cell.note ? <div className="cd-band__note">{cell.note}</div> : null}
           {deepLink ? (
@@ -186,6 +195,7 @@ function LeadCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDee
 }
 
 function SupportingCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDeepLink | null }) {
+  const oosNote = outOfStateNoteText(cell);
   return (
     <div className="qf-lib-support__cell" data-testid={`band-cell-${cell.key}`} data-band-key={cell.key}>
       <div className="cd-ribbon__cell-head">
@@ -214,9 +224,10 @@ function SupportingCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: B
         </div>
       )}
       {cell.rangeBar ? <RangeTickBar bar={cell.rangeBar} /> : null}
-      {cell.caption || cell.deltaText || cell.note ? (
+      {cell.caption || cell.deltaText || cell.note || oosNote ? (
         <div className="mono cd-ribbon__sub">
           {cell.caption ? <span className="cd-ribbon__sub-text">{cell.caption}</span> : null}
+          {oosNote ? <span className="cd-band__note">{oosNote}</span> : null}
           {cell.deltaText ? <span className="cd-ribbon__delta">{cell.deltaText}</span> : null}
           {cell.note ? <span className="cd-band__note">{cell.note}</span> : null}
         </div>
@@ -236,8 +247,11 @@ function SupportingCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: B
 }
 
 function EarlyDecisionEditorialBlock({ spotlight }: { spotlight: EarlyDecisionSpotlight }) {
+  const qualification = spotlight.hasEdCaution
+    ? "Binding commitment if admitted. Early and overall applicant pools differ (including recruited athletes and institutional priorities); see Keep in mind above or read the"
+    : "Binding commitment if admitted. Students applying Early Decision can differ from the overall applicant pool (including recruited athletes and institutional priorities), so a higher early rate does not tell us whether applying early improves an individual student’s chances. Read the";
   return (
-    <div className="qf-lib-ed-spotlight" data-testid="early-decision-spotlight">
+    <div id="early-decision" className="qf-lib-ed-spotlight" data-testid="early-decision-spotlight">
       <div className="qf-lib-ed-spotlight__head">
         <div className="qf-lib-ed-spotlight__title-row">
           <svg
@@ -268,7 +282,7 @@ function EarlyDecisionEditorialBlock({ spotlight }: { spotlight: EarlyDecisionSp
           <span className="mono qf-lib-ed-spotlight__sub">{spotlight.edCountsText}</span>
         </div>
         <div className="qf-lib-ed-spotlight__item">
-          <span className="qf-lib-ed-spotlight__label">Share of all offers</span>
+          <span className="qf-lib-ed-spotlight__label">Share of admission offers made through ED</span>
           <strong className="serif nums qf-lib-ed-spotlight__value">{spotlight.edAdmitShareText}</strong>
           <span className="mono qf-lib-ed-spotlight__sub">{spotlight.edAdmitShareDetail}</span>
         </div>
@@ -280,12 +294,13 @@ function EarlyDecisionEditorialBlock({ spotlight }: { spotlight: EarlyDecisionSp
       </div>
 
       <p className="qf-lib-ed-spotlight__note">
-        Students applying Early Decision can differ from the overall applicant pool (including recruited athletes and institutional priorities), so a higher early rate does not tell us whether applying early improves an individual student’s chances.{" "}
-        <Link href="/early-index">Read the Quadfile Early Index</Link>.
+        {qualification}{" "}<Link href="/early-index">Quadfile Early Index</Link>.
       </p>
     </div>
   );
 }
+
+export type SectionJumpLink = { href: string; label: string };
 
 export function MetricBand({
   cells,
@@ -294,6 +309,9 @@ export function MetricBand({
   reportYear,
   acceptanceRateHref,
   earlyDecision = null,
+  sectionLinks,
+  eyebrow = "Admissions, cost, and outcomes",
+  testId = "metric-band",
 }: {
   cells: MetricBandCell[];
   ariaLabel: string;
@@ -304,14 +322,33 @@ export function MetricBand({
   acceptanceRateHref?: string | null;
   /** Optional verified binding Early Decision spotlight (omitted entirely when absent). */
   earlyDecision?: EarlyDecisionSpotlight | null;
+  /** Optional compact on-page anchor navigation for long school profiles. */
+  sectionLinks?: readonly SectionJumpLink[];
+  /** Override section eyebrow (used on directory-only pages to keep Federal vs CDS distinct). */
+  eyebrow?: string;
+  /** Test identifier override (used on directory-only federal baseline band). */
+  testId?: string;
 }) {
   if (cells.length === 0) return null;
   const { lead, supporting } = partitionLibraryMetrics(cells);
 
   return (
-    <section className="qf-lib-band" aria-label={ariaLabel} data-testid="metric-band">
+    <section className="qf-lib-band" aria-label={ariaLabel} data-testid={testId}>
+      {sectionLinks && sectionLinks.length >= 2 ? (
+        <nav aria-label="On this page" className="qf-section-jump mono" data-testid="on-this-page-nav">
+          <span className="qf-section-jump__label">On this page:</span>
+          <div className="qf-section-jump__links">
+            {sectionLinks.map((item) => (
+              <a key={item.href} href={item.href}>
+                {item.label}
+              </a>
+            ))}
+          </div>
+        </nav>
+      ) : null}
+
       <div className="qf-lib-band__head">
-        <span className="qf-lib-band__eyebrow">Admissions, cost, and outcomes</span>
+        <span className="qf-lib-band__eyebrow">{eyebrow}</span>
         {reportHref && reportYear ? (
           <Link href={reportHref} className="mono cd-ribbon__band-link">
             § {reportYear.replace("-", "–")} report →

@@ -178,6 +178,7 @@ export type EarlyDecisionSpotlight = {
   overallCountsText: string;
   planLabel: string;
   earlyDecisionHref: string;
+  hasEdCaution?: boolean;
 };
 
 function cdsMap(rows: readonly SchoolTrendYearRow[], metric: TrendMetricKey): Map<number, number> {
@@ -198,9 +199,11 @@ function cdsMap(rows: readonly SchoolTrendYearRow[], metric: TrendMetricKey): Ma
 export function earlyDecisionSpotlightData({
   rows,
   earlyDecisionHref,
+  hasEdCaution = false,
 }: {
   rows: readonly SchoolTrendYearRow[];
   earlyDecisionHref?: string | null;
+  hasEdCaution?: boolean;
 }): EarlyDecisionSpotlight | null {
   if (!earlyDecisionHref) return null;
   const applicants = cdsMap(rows, "applicants");
@@ -226,6 +229,8 @@ export function earlyDecisionSpotlightData({
     !Number.isFinite(edApps) || edApps <= 0 ||
     !Number.isFinite(edAdm) || edAdm <= 0 ||
     adm > apps ||
+    edApps > apps ||
+    edAdm > adm ||
     edAdm >= edApps ||
     5 * edAdm > 3 * adm
   ) {
@@ -243,5 +248,6 @@ export function earlyDecisionSpotlightData({
     overallCountsText: `${adm.toLocaleString("en-US")} of ${apps.toLocaleString("en-US")} total applicants`,
     planLabel: "Binding Early Decision",
     earlyDecisionHref,
+    hasEdCaution,
   };
 }

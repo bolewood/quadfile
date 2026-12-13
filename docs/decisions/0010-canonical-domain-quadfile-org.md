@@ -38,3 +38,7 @@
   new origin; no page head carries the old name.
 - Historical PRDs, postmortems, plans, the changelog and applied migrations keep
   the old name as written.
+
+## Amendments
+
+- **2026-12-13 (Decision 7 — Shared footer cleanup):** During the Quadfile Library redesign (PRD 051, Phase 3 review), the project owner retired `"Formerly collegedata.fyi."` from the shared global footer (`web/src/components/Footer.tsx`), retaining `"Quadfile is a project of Bolewood Group, LLC."`. Historical Decision 7 above is preserved verbatim for the architectural record. Redirects, legacy API/client compatibility, domain retirement schedules, About, `/api`, and `llms.txt` remain governed separately under Decisions 4–5 and their scheduled sunset dates.

@@ -32,6 +32,8 @@ export type ArchiveLeadFacts = {
   earlyRoundLabel?: string | null;
   /** When the GPA page is served, the summary's "GPA" links to it. */
   gpaHref?: string | null;
+  /** Compact archive prose when an approved multi-year summary is shown (#P3-2). */
+  hasApprovedInsight?: boolean;
   /** Undergraduate enrollment and six-year graduation rate, for one plain sentence (#622). */
   enrollmentGrad?: EnrollmentGradLeadFacts | null;
 };
@@ -216,7 +218,23 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
   const utility: LeadPart[][] = [];
 
   const first: LeadPart[] = [];
-  if (years.length >= 2 && range && latest) {
+  if (facts.hasApprovedInsight && years.length >= 2 && range && latest) {
+    first.push(
+      {
+        type: "text",
+        text: `The ${facts.schoolName} Common Data Set archive collects ${countLabel} (${range}), through the `,
+      },
+      {
+        type: "link",
+        href: `/schools/${facts.schoolId}/${latest}`,
+        text: `${latest} report`,
+      },
+      {
+        type: "text",
+        text: ".",
+      },
+    );
+  } else if (years.length >= 2 && range && latest) {
     first.push(
       {
         type: "text",
@@ -245,13 +263,17 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
       },
       {
         type: "text",
-        text: " on file alongside federal enrollment, cost, and post-college outcome records.",
+        text: facts.hasApprovedInsight
+          ? " on file."
+          : " on file alongside federal enrollment, cost, and post-college outcome records.",
       },
     );
   } else {
     first.push({
       type: "text",
-      text: `The ${facts.schoolName} Common Data Set archive has ${countLabel} on file alongside federal enrollment, cost, and outcome records.`,
+      text: facts.hasApprovedInsight
+        ? `The ${facts.schoolName} Common Data Set archive has ${countLabel} on file.`
+        : `The ${facts.schoolName} Common Data Set archive has ${countLabel} on file alongside federal enrollment, cost, and outcome records.`,
     });
   }
   const formats = formatLabels(facts.documents);
@@ -263,8 +285,10 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
   }
   paragraphs.push(first);
 
-  const enrollmentGrad = enrollmentGradSentence(facts.schoolName, facts.enrollmentGrad);
-  if (enrollmentGrad) paragraphs.push([{ type: "text", text: enrollmentGrad }]);
+  if (!facts.hasApprovedInsight) {
+    const enrollmentGrad = enrollmentGradSentence(facts.schoolName, facts.enrollmentGrad);
+    if (enrollmentGrad) paragraphs.push([{ type: "text", text: enrollmentGrad }]);
+  }
 
   if (facts.summary && facts.summary.length > 0) {
     const joined = facts.summary.join(" ");

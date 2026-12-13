@@ -129,7 +129,7 @@ export function TrendCharts({
       </h2>
 
       {admissions && admissionsModel ? (
-        <div className="trend-charts__card cd-card" data-testid="trend-admissions">
+        <div id="admissions-trends" className="trend-charts__card cd-card" data-testid="trend-admissions">
           <div className="trend-charts__card-head">
             <h3 className="serif trend-charts__card-title">Admissions over time</h3>
             {acceptanceRateHref ? (
@@ -152,7 +152,7 @@ export function TrendCharts({
       ) : null}
 
       {cost && costPanels.length > 0 ? (
-        <div className="trend-charts__card cd-card" data-testid="trend-cost-aid">
+        <div id="cost-aid-trends" className="trend-charts__card cd-card" data-testid="trend-cost-aid">
           <div className="trend-charts__card-head">
             <h3 className="serif trend-charts__card-title">Cost and aid</h3>
           </div>

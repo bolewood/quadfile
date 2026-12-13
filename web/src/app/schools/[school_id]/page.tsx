@@ -38,10 +38,12 @@ import { ScorecardVintageNote } from "@/components/ScorecardVintageNote";
 import { RetainedScorecardNote } from "@/components/RetainedScorecardNote";
 import { releaseMonth, retainedReleaseId, withoutRetainedScorecardTrends } from "@/lib/scorecard-release";
 import { Sparkline } from "@/components/Sparkline";
-import { MetricBand } from "@/components/MetricBand";
+import { MetricBand, type SectionJumpLink } from "@/components/MetricBand";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { TrendCharts } from "@/components/TrendCharts";
+import { admissionsChartData, costAidChartData } from "@/lib/trend-charts";
 import {
+  buildDirectoryFederalBandCells,
   buildFallbackBandCells,
   buildTrendBandCells,
   enrollmentGradFacts,
@@ -385,6 +387,7 @@ export default async function SchoolDetailPage({ params }: {
     : earlyDecisionSpotlightData({
         rows: shownTrendRows,
         earlyDecisionHref: earlyDecisionPageServed ? earlyRoundPath(school_id) : null,
+        hasEdCaution: cautions.some((c) => c.id === "early_decision_gap"),
       });
   const trendCells =
     shownTrendRows.length > 0
@@ -444,6 +447,7 @@ export default async function SchoolDetailPage({ params }: {
     earlyDecisionHref: earlyDecisionPageServed ? earlyRoundPath(school_id) : null,
     earlyRoundLabel: earlyRoundNavLabel(school_id).toLowerCase(),
     gpaHref: gpaPageServed ? gpaPath(school_id) : null,
+    hasApprovedInsight: Boolean(shownInsight),
     enrollmentGrad: enrollmentGrad
       ? {
           undergradEnrollment: enrollmentGrad.undergradEnrollment,
@@ -455,6 +459,28 @@ export default async function SchoolDetailPage({ params }: {
         }
       : null,
   });
+  const sectionLinks: SectionJumpLink[] = [];
+  if (earlyDecisionSpotlight) {
+    sectionLinks.push({ href: "#early-decision", label: "Early Decision" });
+  }
+  if (groups.length > 0) {
+    sectionLinks.push({ href: "#original-reports", label: "Original reports" });
+  }
+  if (shownTrendRows.length > 0 && admissionsChartData(shownTrendRows)) {
+    sectionLinks.push({ href: "#admissions-trends", label: "Admissions" });
+  }
+  if (shownTrendRows.length > 0 && costAidChartData(shownTrendRows, control)) {
+    sectionLinks.push({ href: "#cost-aid-trends", label: "Cost & aid" });
+  }
+  if (positioningSchool) {
+    sectionLinks.push({ href: "#positioning-title", label: "Test scores" });
+  }
+  if (scholarships.programs.length > 0) {
+    sectionLinks.push({ href: "#scholarships", label: "Scholarships" });
+  }
+  if (scorecard || nonpayment) {
+    sectionLinks.push({ href: "#outcomes", label: "Outcomes" });
+  }
   const carnegieCode = scorecard?.carnegie_basic;
   const positioningSourceDoc = positioningSchool
     ? docs.find((doc) => doc.canonical_year === positioningSchool.cdsYear) ?? docs[0]
@@ -645,6 +671,7 @@ export default async function SchoolDetailPage({ params }: {
             reportYear={bandYear}
             acceptanceRateHref={acceptanceRateHref}
             earlyDecision={earlyDecisionSpotlight}
+            sectionLinks={sectionLinks}
           />
         </div>
       ) : null}
@@ -795,6 +822,18 @@ async function DirectoryOnlySchoolPage({
   // A branch whose main campus files a report that does not cover it.
   const campusLead = notIncludedLead(school_id, hasFederal);
   const control = schoolControl(federalFacts);
+  const outOfState = outOfStateGap({
+    control,
+    school: coverage.school_name,
+    federalFacts,
+  });
+  const federalBandCells = buildDirectoryFederalBandCells({
+    control,
+    federalFacts,
+    scorecard,
+    outOfState,
+  });
+  const federalAdmitCell = federalBandCells.find((cell) => cell.key === "admit_rate") ?? null;
   const characteristics = schoolCharacteristics({
     location,
     control,
@@ -870,10 +909,43 @@ async function DirectoryOnlySchoolPage({
             {characteristics.join(" · ")}
           </p>
         )}
+        {federalAdmitCell ? (
+          <div className="qf-folio__glance" data-testid="masthead-quick-read">
+            <div className="qf-folio__admit" data-testid="masthead-admit-rate">
+              <div className="qf-folio__admit-top">
+                <span className="mono qf-folio__admit-label">Acceptance rate</span>
+                {federalAdmitCell.sourceHref ? (
+                  <a href={federalAdmitCell.sourceHref} className="mono qf-folio__admit-source">
+                    {federalAdmitCell.sourceLabel}
+                  </a>
+                ) : (
+                  <span className="mono qf-folio__admit-source">{federalAdmitCell.sourceLabel}</span>
+                )}
+              </div>
+              <div className="qf-folio__admit-row">
+                <span className="serif nums qf-folio__admit-value">{federalAdmitCell.value}</span>
+                {federalAdmitCell.caption ? (
+                  <span className="qf-folio__admit-caption">{federalAdmitCell.caption}</span>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
         {quad ? headerActions : null}
         </div>
         {quad ? <SchoolQuadFigure quad={quad} /> : headerActions}
       </header>
+
+      {federalBandCells.length > 0 ? (
+        <div style={{ marginTop: 8, marginBottom: 14 }}>
+          <MetricBand
+            cells={federalBandCells}
+            ariaLabel={`${coverage.school_name} federal baseline figures`}
+            eyebrow="Federal baseline figures · IPEDS & College Scorecard"
+            testId="federal-snapshot-band"
+          />
+        </div>
+      ) : null}
 
       <section
         className="cd-card"

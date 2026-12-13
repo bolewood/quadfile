@@ -55,12 +55,10 @@ describe("header lockup", () => {
 });
 
 describe("footer", () => {
-  it("names the owner of record and the former name in plain text", () => {
+  it("names the owner of record without the retired former-domain note", () => {
     const html = renderToStaticMarkup(<Footer />);
     expect(html).toContain("Quadfile is a project of Bolewood Group, LLC.");
-    expect(html).toContain("Formerly collegedata.fyi.");
-    // The former name is not a link or a logo.
-    expect(html).not.toMatch(/<a[^>]*>[^<]*collegedata\.fyi/i);
+    expect(html).not.toMatch(/collegedata\.fyi/i);
   });
 
   // Guards the former name being set next to the mark: the lockup sits alone in its own element.
@@ -81,8 +79,8 @@ describe("former-name notes", () => {
     expect(LLMS_TXT).toContain("Quadfile was formerly collegedata.fyi.");
   });
 
-  it("reads the old name from FORMER_NAME in the footer and API docs", () => {
-    for (const file of ["components/Footer.tsx", "app/api/page.tsx"]) {
+  it("reads the old name from FORMER_NAME in the API docs", () => {
+    for (const file of ["app/api/page.tsx"]) {
       const text = readFileSync(join(SRC, file), "utf8");
       expect(text, file).toMatch(/Formerly \{FORMER_NAME\}/);
     }

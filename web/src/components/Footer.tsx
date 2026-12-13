@@ -3,7 +3,7 @@ import { REPO_URL } from "@/lib/repo";
 import { isUsageLaunched } from "@/lib/usage";
 import { dataQualityLaunched } from "@/lib/data-quality";
 import { CommunityLink } from "./CommunityInvitation";
-import { FORMER_NAME, SITE_NAME } from "@/lib/site";
+import { SITE_NAME } from "@/lib/site";
 import { Lockup } from "./Lockup";
 
 export function Footer() {
@@ -36,7 +36,7 @@ export function Footer() {
             remain with their publishers).
           </div>
           <div style={{ marginTop: 8 }}>
-            {SITE_NAME} is a project of Bolewood Group, LLC. Formerly {FORMER_NAME}.
+            {SITE_NAME} is a project of Bolewood Group, LLC.
           </div>
         </div>
 

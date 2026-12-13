@@ -270,4 +270,20 @@ describe("enrollment and graduation-rate sentence (#622)", () => {
     const without = archiveLead({ schoolId: "t", schoolName: "T", documents: vtDocs })!;
     expect(without.paragraphs).toHaveLength(1);
   });
+
+  it("shortens archive prose and omits separate enrollment paragraph when approved editorial insight exists", () => {
+    const lead = archiveLead({
+      schoolId: "bowdoin-college",
+      schoolName: "Bowdoin College",
+      documents: vtDocs,
+      enrollmentGrad: both,
+      hasApprovedInsight: true,
+    })!;
+    const text = (parts: { text: string }[]) => parts.map((p) => p.text).join("");
+    expect(lead.paragraphs).toHaveLength(1);
+    expect(text(lead.paragraphs[0])).toContain("The Bowdoin College Common Data Set archive collects 3 reports");
+    expect(text(lead.paragraphs[0])).toContain("Downloads include PDF, XLSX, and CSV.");
+    expect(text(lead.paragraphs[0])).not.toMatch(/enrolled 16,264/i);
+    expect(leadContainsBannedCopy(leadPlainText(lead))).toBe(false);
+  });
 });

@@ -6581,6 +6581,52 @@ a.qf-lib-stat__source:hover {
   max-width: 100%;
 }
 
+/* Compact accessible section-jump navigation on long school profiles */
+.qf-section-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: var(--paper-note);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.qf-section-jump__label {
+  color: var(--ink-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.qf-section-jump__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.qf-section-jump__links a {
+  color: var(--forest);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.qf-section-jump__links a:hover {
+  color: var(--ink);
+}
+#early-decision,
+#original-reports,
+#admissions-trends,
+#cost-aid-trends,
+#positioning-title,
+#merit-profile-title,
+#scholarships,
+#outcomes,
+#federal-baseline-heading {
+  scroll-margin-top: 20px;
+}
+
 @media (max-width: 900px) {
   .qf-lib-lead-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6654,5 +6700,12 @@ a.qf-lib-stat__source:hover {
   .school-record .school-documents-ledger,
   .school-record .trend-charts__card {
     padding: 14px;
+  }
+  .qf-section-jump {
+    padding: 10px 12px;
+    gap: 6px 10px;
+  }
+  .qf-section-jump__links {
+    gap: 6px 12px;
   }
 }

@@ -18,7 +18,6 @@ export function SchoolQuadFigure({ quad }: { quad: FeaturedQuad }) {
             width={quad.width}
             height={quad.height}
             fetchPriority="high"
-            decoding="async"
           />
         </picture>
       </div>

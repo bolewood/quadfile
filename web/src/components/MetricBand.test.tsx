@@ -7,6 +7,7 @@ import {
   BAND_PRIORITY,
   MAX_BAND_CELLS,
   arrangeBandCells,
+  buildDirectoryFederalBandCells,
   buildFallbackBandCells,
   buildTrendBandCells,
   cellsTouch,
@@ -562,9 +563,120 @@ describe("admit-rate deep link (#622)", () => {
       />,
     );
     expect(withEd).toContain('data-testid="early-decision-spotlight"');
+    expect(withEd).toContain("Share of admission offers made through ED");
     expect(withEd).toContain("14.9%");
     expect(withEd).toContain("31%");
     expect(withEd).toContain("/schools/bowdoin/early-decision");
     expect(withEd).not.toMatch(BANNED);
+
+    const dedupedEd = renderToStaticMarkup(
+      <MetricBand
+        cells={cells}
+        ariaLabel="Example"
+        earlyDecision={{
+          fall: 2025,
+          academicYear: "2025–26",
+          edRateText: "14.9%",
+          edCountsText: "296 of 1,985 early decision applicants",
+          edAdmitShareText: "31%",
+          edAdmitShareDetail: "296 of 957 total offers",
+          overallRateText: "6.8%",
+          overallCountsText: "957 of 14,045 total applicants",
+          planLabel: "Binding Early Decision",
+          earlyDecisionHref: "/schools/bowdoin/early-decision",
+          hasEdCaution: true,
+        }}
+      />,
+    );
+    expect(dedupedEd).toContain("see Keep in mind above");
+    expect(dedupedEd).not.toContain("does not tell us whether applying early improves");
+  });
+
+  it("renders accessible On this page jump nav only when 2+ destinations exist", () => {
+    const withOne = renderToStaticMarkup(
+      <MetricBand cells={cells} ariaLabel="Example" sectionLinks={[{ href: "#outcomes", label: "Outcomes" }]} />,
+    );
+    expect(withOne).not.toContain('data-testid="on-this-page-nav"');
+
+    const withLinks = renderToStaticMarkup(
+      <MetricBand
+        cells={cells}
+        ariaLabel="Example"
+        sectionLinks={[
+          { href: "#early-decision", label: "Early Decision" },
+          { href: "#original-reports", label: "Original reports" },
+          { href: "#outcomes", label: "Outcomes" },
+        ]}
+      />,
+    );
+    expect(withLinks).toContain('aria-label="On this page"');
+    expect(withLinks).toContain('href="#early-decision"');
+    expect(withLinks).toContain('href="#original-reports"');
+  });
+
+  it("uses Average in-state net price for public colleges and surfaces the out-of-state gap visibly", () => {
+    const publicCells = buildTrendBandCells({
+      schoolId: "purdue-university",
+      schoolName: "Purdue University",
+      rows: fullSchool(),
+      control: "public",
+      outOfState: { school: "Purdue University", gap: 18802, year: "2024–25" },
+      scorecard: { avg_net_price: 12119 } as unknown as ScorecardSummary,
+    });
+    const html = renderToStaticMarkup(<MetricBand cells={publicCells} ariaLabel="Purdue key figures" />);
+    expect(html).toContain("Average in-state net price");
+    expect(html).toContain("Out-of-state published cost is $18,802 higher (2024–25 IPEDS, before aid)");
+  });
+
+  it("builds verified IPEDS + Scorecard baseline cells for directory-only profiles without claiming CDS", () => {
+    const federalFacts = [
+      {
+        field_key: "applicants_total",
+        data_year: 2024,
+        collection_year: "2024–25",
+        value_label: null,
+        value_numeric: 1576,
+      },
+      {
+        field_key: "admissions_total",
+        data_year: 2024,
+        collection_year: "2024–25",
+        value_label: null,
+        value_numeric: 1325,
+      },
+      {
+        field_key: "total_price_in_state_on_campus",
+        data_year: 2024,
+        collection_year: "2024–25",
+        value_label: null,
+        value_numeric: 54470,
+      },
+    ] as SchoolFactUnifiedRow[];
+    const scorecard = {
+      avg_net_price: 18420,
+      graduation_rate_6yr: 0.65,
+      scorecard_data_year: "2022–23",
+    } as unknown as ScorecardSummary;
+
+    const dirCells = buildDirectoryFederalBandCells({
+      control: "private",
+      federalFacts,
+      scorecard,
+      outOfState: null,
+    });
+    expect(dirCells.map((c) => c.key)).toEqual(["admit_rate", "grad_rate_6yr", "sticker", "net_price"]);
+    expect(dirCells[0]?.value).toBe("84.1%");
+    expect(dirCells[0]?.sourceLabel).toBe("2024–25 IPEDS");
+    const html = renderToStaticMarkup(
+      <MetricBand
+        cells={dirCells}
+        ariaLabel="Goshen federal baseline"
+        eyebrow="Federal baseline figures · IPEDS & College Scorecard"
+      />,
+    );
+    expect(html).toContain("84.1%");
+    expect(html).toContain("$54,470");
+    expect(html).toContain("Federal baseline figures");
+    expect(html).not.toMatch(/Common Data Set|\bCDS\b/);
   });
 });

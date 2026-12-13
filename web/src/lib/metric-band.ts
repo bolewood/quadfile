@@ -12,7 +12,7 @@ import type { SchoolAcademicProfile } from "./positioning";
 import { acceptanceRateOf, type SchoolYearFacts } from "./school-summary";
 import { pct } from "./acceptance-rate-copy";
 import { formatCurrency } from "./format";
-import { STICKER_PRICE_BOUNDS_USD } from "./trend-gates";
+import { gateIpedsFact, IPEDS_HIDDEN_QUALITY, STICKER_PRICE_BOUNDS_USD } from "./trend-gates";
 import {
   TREND_SPARKLINE_MIN_YEARS,
   segmentChange,
@@ -366,6 +366,10 @@ function stickerCell(control: SchoolControl, inState: StickerPrice | null, outOf
 const NEED_GRANT_LABEL = "Average need-based grant for students receiving need-based aid";
 const EARNINGS_CAPTION = "Students who received federal aid";
 
+export function netPriceHeading(control: SchoolControl): string {
+  return control === "public" ? "Average in-state net price" : "Average net price";
+}
+
 function sourceHref(schoolId: string, source: TrendSource, academicYear: string, section: string): string {
   if (source === "cds") return `/schools/${schoolId}/${academicYear}#sec-${section}`;
   if (source === "ipeds") return "#federal-baseline-heading";
@@ -672,7 +676,7 @@ export function buildTrendBandCells({
   if (net) {
     cells.push(
       cell("net_price", {
-        label: "Average net price",
+        label: netPriceHeading(control),
         value: formatCurrency(net.value),
         // No year beside net price: the stored Scorecard year is wrong for it.
         sourceLabel: retainedReleaseId(scorecard) ? scorecardSourceLabel(scorecard) : "Scorecard",
@@ -893,7 +897,7 @@ export function buildFallbackBandCells({
   if (scorecard?.avg_net_price != null && scorecard.avg_net_price > 0) {
     cells.push(
       cell("net_price", {
-        label: "Average net price",
+        label: netPriceHeading(control),
         value: formatCurrency(scorecard.avg_net_price),
         sourceLabel: retainedReleaseId(scorecard) ? scorecardSourceLabel(scorecard) : "Scorecard",
         sourceHref: "#outcomes",
@@ -916,4 +920,132 @@ export function buildFallbackBandCells({
   }
 
   return arrangeBandCells(cells);
+}
+
+// ── Lightweight federal baseline strip for directory-only school pages ───────
+
+function newestSharedIpedsAdmissions(
+  federalFacts: readonly SchoolFactUnifiedRow[] | null | undefined,
+): { rate: number; applied: number | null; admitted: number | null; yearLabel: string } | null {
+  const usable = (facts: readonly SchoolFactUnifiedRow[], key: string) =>
+    facts
+      .filter(
+        (f) =>
+          f.field_key === key &&
+          !IPEDS_HIDDEN_QUALITY.has(f.quality_flag ?? "") &&
+          f.value_numeric != null &&
+          Number.isFinite(f.value_numeric),
+      )
+      .sort((a, b) => a.data_year - b.data_year);
+
+  const facts = federalFacts ?? [];
+  const appsByYear = new Map(usable(facts, "applicants_total").map((f) => [f.data_year, f]));
+  const admByYear = new Map(usable(facts, "admissions_total").map((f) => [f.data_year, f]));
+  const sharedYears = [...appsByYear.keys()]
+    .filter((y) => admByYear.has(y))
+    .sort((a, b) => b - a);
+  for (const year of sharedYears) {
+    const aRow = appsByYear.get(year)!;
+    const dRow = admByYear.get(year)!;
+    const applied = aRow.value_numeric!;
+    const admitted = dRow.value_numeric!;
+    if (applied > 0 && admitted >= 0 && admitted <= applied) {
+      return {
+        rate: admitted / applied,
+        applied: Math.round(applied),
+        admitted: Math.round(admitted),
+        yearLabel: `${aRow.collection_year} IPEDS`,
+      };
+    }
+  }
+  const directRate = usable(facts, "admit_rate_total")
+    .filter((f) => f.value_numeric! > 0 && f.value_numeric! <= 100)
+    .at(-1);
+  if (directRate && directRate.value_numeric != null) {
+    return {
+      rate: directRate.value_numeric / 100,
+      applied: null,
+      admitted: null,
+      yearLabel: `${directRate.collection_year} IPEDS`,
+    };
+  }
+  return null;
+}
+
+/**
+ * Up to four verified federal snapshot cells (IPEDS + College Scorecard) for
+ * directory-only profiles that do not yet have a Common Data Set on file.
+ * Never prints CDS terminology or unverified institutional claims.
+ */
+export function buildDirectoryFederalBandCells({
+  control,
+  federalFacts,
+  scorecard,
+  outOfState,
+}: {
+  control: SchoolControl;
+  federalFacts?: readonly SchoolFactUnifiedRow[] | null;
+  scorecard?: ScorecardSummary | null;
+  outOfState?: OutOfStatePrice | null;
+}): MetricBandCell[] {
+  const cells: MetricBandCell[] = [];
+  const adm = newestSharedIpedsAdmissions(federalFacts);
+  if (adm) {
+    cells.push(
+      cell("admit_rate", {
+        label: "Share of applicants admitted",
+        value: pct(adm.rate),
+        sourceLabel: adm.yearLabel,
+        sourceHref: "#federal-baseline-heading",
+        caption:
+          adm.applied != null && adm.admitted != null
+            ? `${adm.admitted.toLocaleString("en-US")} of ${adm.applied.toLocaleString("en-US")} applicants`
+            : "Federal IPEDS admissions count",
+      }),
+    );
+  }
+
+  const gatedIpedsPrice = (key: string): StickerPrice | null => {
+    const fact = (federalFacts ?? [])
+      .filter((f) => f.field_key === key && f.value_numeric != null)
+      .sort((a, b) => a.data_year - b.data_year)
+      .at(-1);
+    if (!fact) return null;
+    const outcome = gateIpedsFact(fact);
+    if (outcome.value == null) return null;
+    return {
+      value: outcome.value,
+      yearStart: fact.data_year,
+      academicYear: fact.collection_year,
+      sourceYearLabel: `${fact.collection_year} IPEDS`,
+      sourceHref: "#federal-baseline-heading",
+      trend: null,
+    };
+  };
+  const sticker = stickerCell(
+    control,
+    gatedIpedsPrice("total_price_in_state_on_campus"),
+    gatedIpedsPrice("total_price_out_of_state_on_campus"),
+  );
+  if (sticker) cells.push(sticker);
+
+  if (scorecard?.avg_net_price != null && scorecard.avg_net_price > 0) {
+    cells.push(
+      cell("net_price", {
+        label: netPriceHeading(control),
+        value: formatCurrency(scorecard.avg_net_price),
+        sourceLabel: retainedReleaseId(scorecard) ? scorecardSourceLabel(scorecard) : "Scorecard",
+        sourceHref: "#outcomes",
+        caption: netPriceShort(control),
+        detail: { control, outOfState },
+      }),
+    );
+  }
+
+  const fedGrad = enrollmentGradCells({ federalFacts, scorecard, administrativeUnit: false }).find(
+    (c) => c.key === "grad_rate_6yr",
+  );
+  if (fedGrad) cells.push(fedGrad);
+
+  return arrangeBandCells(cells).slice(0, 4);
 }

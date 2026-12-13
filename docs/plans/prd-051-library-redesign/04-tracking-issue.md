@@ -54,6 +54,9 @@
 - **Data Integrity (Lead 2 · `T3`, `X4`):** Populate `purdue` entries in `verified_values.jsonl` (`a076a17` year/download withholding) and fix static `pricing-power-recipe-data.ts:871` (`0.3638` / `0.3788` from suspect `30,272`).
 - **Data Integrity (Lead 3 · `T2`, `X4`):** Consume extracted `H.101` aid-period metadata in `trend-gates.ts:778-779` and enforce `H.204`/`H.205` & `J >= K` checks on `school_merit_profile`.
 - **PRD 050 Completion (`F2`, `P11`):** Build per-field `scorecard-provenance.ts` + `NPCURL` ingestion pipeline.
+- **PRD 050 Attribution Sync (`F2`):** Reconcile Bowdoin's approved summary & attribution citing College Scorecard's 2022–23 release and period against PRD 050 before public release.
+- **Early Rounds Status State (`E1`):** Add an expected-date-passed / awaiting-confirmation state on EarlyRoundPage (e.g., Bowdoin Dec 11 expected release date paired with a Dec 12 verification date).
+- **Admissions Chart Copy (`T1`):** Replace `"enrolled seats"` wording (`AdmissionsTrendPlot.tsx` / `TrendCharts.test.tsx`) with factual language describing applicants, admitted students, and enrollment.
 - **Repo Maintenance (`X4`):** Remove 404 `/changes` entry in `llms-txt.ts:78`; add CWE-1236 formula guard in `SchoolBrowser.tsx:160-164`; clean up unlisted Tailwind `gray` in `format.ts:83,88` and `privacy/page.tsx:65`; sync `DESIGN_SYSTEM.md:164` & `VOICE.md` after `V1`.
 
 ### Acceptance Rule

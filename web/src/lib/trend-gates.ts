@@ -127,7 +127,7 @@ export const SCORECARD_BOUNDS_USD: Readonly<Record<"avg_net_price" | "earnings_1
   earnings_10yr_median: 500_000,
 };
 /** IPEDS quality flags whose values must not be shown. */
-const IPEDS_HIDDEN_QUALITY = new Set(["suppressed", "missing", "unusable", "not_applicable"]);
+export const IPEDS_HIDDEN_QUALITY = new Set(["suppressed", "missing", "unusable", "not_applicable"]);
 
 export const IPEDS_TREND_FIELDS = {
   retention_rate_full_time: "retention_rate",

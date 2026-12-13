@@ -130,10 +130,11 @@ describe("earlyDecisionSpotlightData", () => {
       overallCountsText: "957 of 14,045 total applicants",
       planLabel: "Binding Early Decision",
       earlyDecisionHref: "/schools/bowdoin/early-decision",
+      hasEdCaution: false,
     });
   });
 
-  it("returns null when there is no served /early-decision route or ED exceeds 60% EA mixup threshold", () => {
+  it("returns null when there is no served /early-decision route, ED exceeds 60% EA mixup threshold, or ED applicants exceed total applicants", () => {
     const rows = [
       ...series("applicants", { 2025: 1000 }),
       ...series("admitted", { 2025: 500 }),
@@ -142,5 +143,18 @@ describe("earlyDecisionSpotlightData", () => {
     ];
     expect(earlyDecisionSpotlightData({ rows, earlyDecisionHref: null })).toBeNull();
     expect(earlyDecisionSpotlightData({ rows, earlyDecisionHref: "/schools/x/early-decision" })).toBeNull();
+
+    const impossibleEdApplicants = [
+      ...series("applicants", { 2025: 1000 }),
+      ...series("admitted", { 2025: 500 }),
+      ...series("ed_applicants", { 2025: 1100 }),
+      ...series("ed_admitted", { 2025: 200 }),
+    ];
+    expect(
+      earlyDecisionSpotlightData({
+        rows: impossibleEdApplicants,
+        earlyDecisionHref: "/schools/x/early-decision",
+      }),
+    ).toBeNull();
   });
 });

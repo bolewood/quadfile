@@ -35,7 +35,7 @@ export function SchoolDocumentsLedger({ groups }: { groups: SchoolDocumentGroup[
       : [{ label: null, docs: collapsedDocs }];
 
   return (
-    <div className="school-documents-ledger rule-2">
+    <div id="original-reports" className="school-documents-ledger rule-2">
       <div className="school-documents-ledger__head">
         <div className="meta">
           § CDS archive{" "}
