@@ -1,9 +1,10 @@
 """The scale of a C9 submit share (C.901 SAT, C.902 ACT), issue #736.
 
 A count above the class (by more than 5%, for rounding) means one of the two
-cells is wrong, so no share is read at all. Otherwise a cell holding "1" can mean 1% or 100%: a school prints "1%" and the cleaner
-drops the sign, or a form field stores a fraction. The count submitting
-(C.903/C.904) over the first-year class says which. When it cannot, the
+cells is wrong, so no share is read at all. Otherwise a cell holding "1" can
+mean 1% or 100%: a school prints "1%" and the cleaner drops the sign, or a
+form field stores a fraction. The count submitting (C.903/C.904) over the
+first-year class says which. When it cannot, the
 producer does: XLSX percent cells are fractions, so their bare 1 is 100%; text
 readers get a printed percent, so theirs is 1%; anything else, AcroForm (which
 stores both scales) and unknown producers included, is withheld. The
