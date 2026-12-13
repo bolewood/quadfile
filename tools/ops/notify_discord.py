@@ -35,15 +35,17 @@ COLOR_SUCCESS = 0x1F7A4D
 COLOR_COMMUNITY = 0x2563EB
 
 # GitHub community events that can post an "external activity" embed to #alerts.
+# External PRs are polled on the hourly schedule instead of pull_request_target.
 COMMUNITY_EVENTS = frozenset(
     {
         "issues",
         "issue_comment",
-        "pull_request_target",
         "pull_request_review",
         "pull_request_review_comment",
     }
 )
+EXTERNAL_PR_LOOKBACK_HOURS = 48
+EXTERNAL_PR_STATE_LIMIT = 200
 MAINTAINER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 FIRST_TIME_ASSOCIATIONS = frozenset({"FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR"})
 EXCERPT_CHARS = 280
@@ -53,6 +55,7 @@ WATCHED_WORKFLOWS = {
     "CI": "ci.yml",
     "Deploy Edge Functions": "deploy-edge-functions.yml",
     "IPEDS release probe": "ipeds-release-probe.yml",
+    "Scorecard release probe": "scorecard-release-probe.yml",
     "Ops finder probe": "ops-finder-probe.yml",
     "Ops IR hub backfill": "ops-ir-hub-backfill.yml",
     "API usage ingest": "ops-api-usage-ingest.yml",
@@ -87,6 +90,7 @@ STATION_SLA: dict[str, tuple[str, int]] = {
     "coverage_refresh": ("3h", 3 * 3600),
     "serving_cache_refresh": ("3h", 3 * 3600),
     "ipeds_release_probe": ("40d", 40 * 24 * 3600),
+    "scorecard_release_probe": ("10d", 10 * 24 * 3600),
     "schema_build": ("18mo", 18 * 30 * 24 * 3600),
     "scorecard_load": ("18mo", 18 * 30 * 24 * 3600),
     "api_usage_ingest": ("8h", 8 * 3600),
@@ -106,6 +110,11 @@ RESULT_STATION_TITLES: dict[str, tuple[str, str, str]] = {
         "Stuck PDFs mostly still stuck",
         "Stuck PDFs recovered",
         "Stuck PDF re-probe failed",
+    ),
+    "scorecard_release_probe": (
+        "College Scorecard release overdue (>30d)",
+        "College Scorecard dataset current",
+        "College Scorecard release probe failed",
     ),
 }
 STUCK_SHARE_FAILURE = 0.9
@@ -248,6 +257,12 @@ def load_state(path: Path) -> dict[str, Any]:
             out["board_unhealthy_streak"] = int(data["board_unhealthy_streak"])
         except (TypeError, ValueError):
             out["board_unhealthy_streak"] = 0
+    if isinstance(data.get("notified_external_prs"), list):
+        seen_prs: list[int] = []
+        for item in data["notified_external_prs"]:
+            if isinstance(item, int) and not isinstance(item, bool) and item > 0:
+                seen_prs.append(item)
+        out["notified_external_prs"] = seen_prs[-EXTERNAL_PR_STATE_LIMIT:]
     return out
 
 
@@ -762,6 +777,13 @@ def station_failure(station: dict[str, Any]) -> str | None:
         stuck, still = _num(summary.get("stuck")), _num(summary.get("still_stuck"))
         if stuck is not None and still is not None and stuck > 0 and still / stuck >= STUCK_SHARE_FAILURE:
             return f"{int(still)} of {int(stuck)} still stuck"
+    if station_id == "scorecard_release_probe":
+        if summary.get("update_status") == "update_overdue":
+            latest = str(summary.get("latest_release_date") or "").strip()
+            loaded = str(summary.get("loaded_release_date") or "").strip()
+            if latest and loaded:
+                return f"upstream {latest} vs loaded {loaded} (>30d)"
+            return "newer College Scorecard release overdue (>30d)"
     return None
 
 
@@ -1129,9 +1151,6 @@ def community_event_messages(
         subject, thread = comment, issue
         where = "PR" if bool(issue.get("pull_request")) else "issue"
         title = f"External comment on {where} #{issue.get('number')}"
-    elif event_name == "pull_request_target" and action == "opened":
-        subject, thread = pull, pull
-        title = f"External pull request #{pull.get('number')}"
     elif event_name == "pull_request_review" and action == "submitted":
         subject, thread = review, pull
         state = str(review.get("state") or "").lower()
@@ -1171,6 +1190,93 @@ def community_event_messages(
             ),
         )
     ]
+
+
+def list_open_pull_requests(
+    *,
+    repo: str,
+    token: str | None,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = run_gh,
+) -> list[dict[str, Any]] | None:
+    """List recently opened PRs for hourly external-PR polling. Returns None on error."""
+    listed = runner(
+        [
+            "api",
+            f"repos/{repo}/pulls?state=open&sort=created&direction=desc&per_page=30",
+        ],
+        token,
+    )
+    if listed.returncode != 0:
+        print("::warning::could not list open pull requests", file=sys.stderr)
+        return None
+    try:
+        rows = json.loads(listed.stdout or "[]")
+    except json.JSONDecodeError:
+        print("::warning::could not parse open pull requests response", file=sys.stderr)
+        return None
+    if not isinstance(rows, list):
+        return None
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def external_pr_poll_messages(
+    pulls: list[dict[str, Any]] | None,
+    state: dict[str, Any],
+    now: datetime,
+    *,
+    repo: str,
+) -> list[tuple[str, dict[str, Any]]]:
+    """Emit one blue #alerts embed per unseen open external PR.
+
+    On a cold state (first run or cache eviction), only external PRs created
+    within EXTERNAL_PR_LOOKBACK_HOURS post, while all open external PR numbers
+    are recorded so older standing PRs are not spammed.
+    """
+    if pulls is None:
+        return []
+
+    cold_start = "notified_external_prs" not in state
+    seen_list: list[int] = list(state.get("notified_external_prs") or [])
+    seen_set = set(seen_list)
+    messages: list[tuple[str, dict[str, Any]]] = []
+    lookback_sec = EXTERNAL_PR_LOOKBACK_HOURS * 3600
+
+    # Process oldest-first so Discord shows multiple new PRs in chronological order.
+    for pr in reversed(pulls):
+        number = pr.get("number")
+        if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
+            continue
+        user = pr.get("user") or {}
+        association = pr.get("author_association")
+        if not is_external_actor(user, association, repo=repo):
+            continue
+        if number in seen_set:
+            continue
+        seen_set.add(number)
+        seen_list.append(number)
+        if cold_start:
+            created = parse_time(str(pr.get("created_at") or "") or None)
+            if created is None or (now - created).total_seconds() > lookback_sec:
+                continue
+        fields = [
+            ("Author", author_label(str(user.get("login") or ""), association)),
+            ("Thread", clean_excerpt(pr.get("title"), THREAD_TITLE_CHARS)),
+        ]
+        messages.append(
+            (
+                "alerts",
+                embed(
+                    title=f"External pull request #{number}",
+                    color=COLOR_COMMUNITY,
+                    url=pr.get("html_url") or None,
+                    fields=fields,
+                    description=clean_excerpt(pr.get("body")) or None,
+                ),
+            )
+        )
+
+    state["notified_external_prs"] = seen_list[-EXTERNAL_PR_STATE_LIMIT:]
+    return messages
 
 
 def deliver(
@@ -1314,6 +1420,8 @@ def main(
                         max_age_hours=max_hours,
                     )
                 )
+            open_prs = list_open_pull_requests(repo=args.repo, token=token, runner=runner)
+            messages.extend(external_pr_poll_messages(open_prs, state, clock, repo=args.repo))
             save_state(args.state_path, state)
         else:
             print(f"discord notify skipped: unsupported event {args.event_name}")

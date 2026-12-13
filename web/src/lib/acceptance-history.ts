@@ -28,6 +28,8 @@ export type HistoryDocument = Pick<
 >;
 
 export type HistoryExtract = {
+  /** Read for source checks (#708). */
+  producerVersion?: string | null;
   values: Record<string, FieldValue>;
   schemaVersion: string | null;
   producer: string | null;

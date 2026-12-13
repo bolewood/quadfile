@@ -9,6 +9,8 @@ import {
   catalogSchoolIds,
   getUnpaged,
   loadCrosswalk,
+  loadVerifications,
+  parseVerifications,
   makeRest,
   parseSchoolList,
   publicSchoolDocuments,
@@ -19,8 +21,9 @@ import {
   servedBrowserCounts,
   type Rest,
 } from "./trend-builder.ts";
-import type { TrendManifestDocument } from "../../web/src/lib/trend-gates.ts";
+import type { TrendManifestDocument, Verification } from "../../web/src/lib/trend-gates.ts";
 import { parseOptions as parseBuildOptions } from "./build_school_trend_years.ts";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,7 +51,7 @@ function manifestRow(schoolId: string, year: string, overrides: Row = {}): Row {
   };
 }
 
-function artifact(documentId: string, values: Record<string, string>): Row {
+function artifact(documentId: string, values: Record<string, string>, sha = "sha"): Row {
   return {
     id: `art-${documentId}`,
     document_id: documentId,
@@ -56,7 +59,7 @@ function artifact(documentId: string, values: Record<string, string>): Row {
     producer: "tier4_docling",
     producer_version: "1",
     created_at: "2026-01-01T00:00:00Z",
-    notes: { source_sha256: "sha", schema_version: "2025-26", markdown: null, values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { value: v }])) },
+    notes: { source_sha256: sha, schema_version: "2025-26", markdown: null, values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { value: v }])) },
   };
 }
 
@@ -499,5 +502,276 @@ describe("daily refresh inputs (ops-page-refresh.yml)", () => {
     expect(redactError(http)).toBe("HTTP 500 https://db.test/rest/v1/cds_manifest");
     expect(redactError(new Error("rows from x?school_id=eq.yale cut"))).toBe("Error: rows from x?… cut");
     expect(redactError(new Error("read x?updated_at=gt.2026-12-05T11:35:00Z&school_id=eq.yale failed"))).toBe("Error: read x?… failed");
+  });
+});
+
+describe("same-fall IPEDS and hand holds (#708)", () => {
+  /** A filing whose printed C1 totals are these, with no projected browser row. */
+  const filing = (applied: number, admitted: number, enrolled: number) => ({
+    "C.116": String(applied),
+    "C.117": String(admitted),
+    "C.118": String(enrolled),
+  });
+  const fall = (year: number, applied: number, admitted: number, enrolled: number) =>
+    (
+      [
+        ["applicants_total", applied],
+        ["admissions_total", admitted],
+        ["enrolled_total", enrolled],
+      ] as const
+    ).map(([field_key, value_numeric]) => ({
+      ipeds_id: "100001", field_key, data_year: year, collection_year: `${year}-${(year + 1) % 100}`,
+      value_numeric, release_type: "final", quality_flag: "reported", public_visible: true, created_at: "2026-01-01",
+    }));
+  /** The hub's current federal facts: the latest fall only, as school_facts_unified holds them. */
+  const latest = [
+    { school_id: "iu", field_key: "applicants_total", value_numeric: 67658, value_label: null, data_year: 2024 },
+    { school_id: "iu", field_key: "admissions_total", value_numeric: 52918, value_label: null, data_year: 2024 },
+  ];
+  const tables = (values: Record<string, string>, ipeds: Row[], year = "2019-20"): Tables => {
+    const doc = manifestRow("iu", year);
+    return school("iu", {
+      cds_manifest: [doc],
+      cds_artifacts: [artifact(String(doc.document_id), values, "sha-1")],
+      school_facts_unified: latest,
+      ipeds_facts: ipeds,
+    });
+  };
+  const check = (metric: Verification["metric"], stored: number, file: number, overrides: Partial<Verification> = {}): Verification => ({
+    school_id: "iu", document_id: "iu-2019-20", source_sha256: "sha-1", extraction_version: "tier4_docling-1",
+    metric, year_start: 2019, stored_value: stored, file_value: file,
+    verdict: stored === file ? "file_matches_stored" : "stored_wrong", date: "2026-12-12", issue: 708, ...overrides,
+  });
+  const withSha = (t: Tables): Tables => ({ ...t, cds_documents: [{ id: "iu-2019-20", source_sha256: "sha-1" }] });
+  const build = async (t: Tables, verifications: Verification[] = []) => {
+    const fake = fakePostgrest(withSha(t));
+    return (await buildSchool(fake.rest, await loadCrosswalk(fake.rest), "iu", { verifications })).build;
+  };
+  const C1_KEYS = ["applicants", "admitted", "enrolled", "admit_rate", "enrolled_share"];
+  type Shown = { metric_key: string; gate_status: string; gate_reason: string; value_numeric: number | null };
+  const byMetric = (rows: Shown[]) =>
+    Object.fromEntries(rows.filter((r) => C1_KEYS.includes(r.metric_key)).map((r) => [r.metric_key, [r.gate_status, r.gate_reason]]));
+  const all = (status: string, reason: string) => Object.fromEntries(C1_KEYS.map((k) => [k, [status, reason]]));
+  const passed = (reason: string) => ["passed", reason];
+  const held = (reason: string) => ["suppressed", reason];
+
+  it("holds an old year that disagrees with IPEDS for that fall (Indiana fall 2019)", async () => {
+    const result = await build(tables(filing(15050, 12150, 4295), fall(2019, 42902, 33425, 8291)));
+    expect(byMetric(result.rows)).toEqual(all("suppressed", "ipeds_mismatch_unverified"));
+  });
+
+  it("keeps an old year that agrees with IPEDS for that fall", async () => {
+    const result = await build(tables(filing(42902, 33425, 8291), fall(2019, 42902, 33425, 8291)));
+    expect(byMetric(result.rows)).toEqual(all("passed", "ipeds_accept_resolver"));
+  });
+
+  it("checks a year whose two readers agree with each other but not with IPEDS", async () => {
+    const t = tables(filing(15050, 12150, 4295), fall(2019, 42902, 33425, 8291));
+    t.school_browser_rows = [
+      { document_id: "iu-2019-20", school_id: "iu", ipeds_id: "100001", canonical_year: "2019-20", sub_institutional: null,
+        applied: 15050, admitted: 12150, enrolled_first_year: 4295, ed_applicants: null, ed_admitted: null },
+    ];
+    expect((await build(t)).years[0].c1Reason).toBe("ipeds_mismatch_unverified");
+  });
+
+  it("holds only enrolled and its share when enrolled alone is over 10% off", async () => {
+    const result = await build(tables(filing(42902, 33425, 4295), fall(2019, 42902, 33425, 8291)));
+    expect(byMetric(result.rows)).toEqual({
+      ...all("passed", "ipeds_accept_resolver"),
+      enrolled: held("ipeds_mismatch_unverified"),
+      enrolled_share: held("ipeds_mismatch_unverified"),
+    });
+  });
+
+  // The school's own file differs from IPEDS: the CDS is the authority once someone has read it.
+  const differs = () => tables(filing(15050, 12150, 4295), fall(2019, 42902, 33425, 8291));
+  const matching = [check("applicants", 15050, 15050), check("admitted", 12150, 12150), check("enrolled", 4295, 4295)];
+
+  it("releases a value the source file prints, even where IPEDS differs", async () => {
+    const result = await build(differs(), matching);
+    expect(byMetric(result.rows)).toEqual(all("passed", "verified_against_source"));
+    expect(result.rows.find((r) => r.metric_key === "applicants")?.value_numeric).toBe(15050);
+    expect(result.staleVerifications).toEqual([]);
+  });
+
+  it.each([
+    ["source file", { source_sha256: "sha-0" }, "source file changed"],
+    ["extraction version", { extraction_version: "tier4_docling-0" }, "extraction version changed to tier4_docling-1"],
+    ["value", { stored_value: 15000, file_value: 15000 }, "value changed to 15050"],
+    ["document", { document_id: "iu-old" }, "document not used for its year"],
+  ])("ignores and lists a check once the %s has changed", async (_what, change, why) => {
+    const result = await build(differs(), [check("applicants", 15050, 15050, change)]);
+    expect(byMetric(result.rows)).toEqual(all("suppressed", "ipeds_mismatch_unverified"));
+    expect(result.staleVerifications?.map((v) => v.why)).toEqual([why]);
+  });
+
+  it.each(["stored_wrong", "wrong_document"] as const)("holds a %s value through a rebuild, whatever IPEDS says", async (verdict) => {
+    const t = withSha(tables(filing(42902, 33425, 8291), fall(2019, 42902, 33425, 8291)));
+    for (let rebuild = 0; rebuild < 2; rebuild++) {
+      const fake = fakePostgrest(t);
+      await runBuild(fake.rest, {
+        schools: ["iu"], apply: true, delayMs: 0, limit: null, log: () => {}, warn: () => {},
+        verifications: [check("enrolled", 8291, 1, { verdict })],
+      });
+      const rows = (fake.rpcs[0].body as { p_rows: Shown[] }).p_rows;
+      expect(byMetric(rows)).toEqual({
+        ...all("passed", "ipeds_accept_resolver"),
+        enrolled: held("held_source_check"),
+        enrolled_share: held("held_source_check"),
+      });
+      expect(rows.filter((r) => r.gate_status === "suppressed").every((r) => r.value_numeric === null)).toBe(true);
+    }
+  });
+
+  it.each([
+    ["applicants", 42902, ["applicants", "admit_rate"]],
+    ["admitted", 33425, ["admitted", "admit_rate", "enrolled_share"]],
+  ] as const)("holding %s suppresses exactly its own rates", async (metric, value, gone) => {
+    const result = await build(tables(filing(42902, 33425, 8291), fall(2019, 42902, 33425, 8291)), [check(metric, value, 1)]);
+    expect(result.rows.filter((r) => r.gate_status === "suppressed").map((r) => r.metric_key).sort()).toEqual([...gone].sort());
+  });
+
+  it("shows a verified count beside an unverified one, but no rate from the pair", async () => {
+    const result = await build(differs(), [matching[0]]);
+    expect(byMetric(result.rows)).toEqual({
+      ...all("suppressed", "ipeds_mismatch_unverified"),
+      applicants: passed("verified_against_source"),
+    });
+  });
+
+  it("applies the checked-in records by default", async () => {
+    const records = loadVerifications().filter((v) => v.school_id === "indiana-bloomington" && v.year_start === 2019);
+    expect(records.map((v) => v.verdict)).toEqual(["stored_wrong", "stored_wrong", "stored_wrong"]);
+    const stored = Object.fromEntries(records.map((v) => [v.metric, v.stored_value]));
+    const doc = manifestRow("indiana-bloomington", "2019-20", { document_id: records[0].document_id });
+    const art = artifact(records[0].document_id, filing(stored.applicants, stored.admitted, stored.enrolled), records[0].source_sha256);
+    const [producer, producerVersion] = records[0].extraction_version.split(/-(?=[^-]*$)/);
+    const fake = fakePostgrest(school("indiana-bloomington", {
+      cds_manifest: [doc],
+      cds_artifacts: [{ ...art, producer, producer_version: producerVersion }],
+      cds_documents: [{ id: records[0].document_id, source_sha256: records[0].source_sha256 }],
+    }));
+    await runBuild(fake.rest, { schools: ["indiana-bloomington"], apply: true, delayMs: 0, limit: null, log: () => {}, warn: () => {} });
+    expect(byMetric((fake.rpcs[0].body as { p_rows: Shown[] }).p_rows)).toEqual(all("suppressed", "held_source_check"));
+  });
+
+  // The checked-in records for one school and fall, against a fake database
+  // whose extract reads what was stored.
+  async function fromRecords(
+    schoolId: string,
+    year: string,
+    { extract, projected, ipeds, version }: { extract?: number[]; projected?: (number | null)[]; ipeds?: number[]; version?: string } = {},
+  ) {
+    const records = loadVerifications().filter((v) => v.school_id === schoolId && v.year_start === Number(year.slice(0, 4)));
+    const stored = Object.fromEntries(records.map((v) => [v.metric, v.stored_value]));
+    const id = records[0].document_id;
+    const [producer, producerVersion] = records[0].extraction_version.split(/-(?=[^-]*$)/);
+    const [applied, admitted, enrolled] = extract ?? [stored.applicants, stored.admitted, stored.enrolled ?? 100];
+    const t = school(schoolId, {
+      cds_manifest: [manifestRow(schoolId, year, { document_id: id })],
+      cds_artifacts: [{ ...artifact(id, filing(applied, admitted, enrolled), records[0].source_sha256), producer, producer_version: version ?? producerVersion }],
+      cds_documents: [{ id, source_sha256: records[0].source_sha256 }],
+    });
+    t.ipeds_facts = ipeds ? fall(Number(year.slice(0, 4)), ipeds[0], ipeds[1], ipeds[2]) : [];
+    if (projected) {
+      t.school_browser_rows = [
+        { document_id: id, school_id: schoolId, ipeds_id: "100001", canonical_year: year, sub_institutional: null,
+          applied: projected[0], admitted: projected[1], enrolled_first_year: projected[2], ed_applicants: null, ed_admitted: null },
+      ];
+    }
+    const fake = fakePostgrest(t);
+    const { build } = await buildSchool(fake.rest, await loadCrosswalk(fake.rest), schoolId, {});
+    const rows = build.rows.filter((r) => C1_KEYS.includes(r.metric_key));
+    return {
+      shown: byMetric(rows),
+      values: Object.fromEntries(rows.map((r) => [r.metric_key, r.value_numeric])),
+      stale: build.staleVerifications,
+    };
+  }
+
+  it.each([
+    ["before", [9371, 9371, 3554]],
+    ["after", [null, null, null]],
+  ])("holds Weber State 2025, never serving the printed totals, %s the projection is held", async (_when, projected) => {
+    const result = await fromRecords("weber-state-university", "2025-26", { extract: [9371, 9371, 3554], projected });
+    expect(result.shown).toEqual(all("suppressed", "held_source_check"));
+    expect(Object.values(result.values).every((value) => value == null)).toBe(true);
+    expect(result.stale).toEqual([]);
+  });
+
+  it("holds Saint Mary's 2024 applicants and the rate over them, keeping the verified counts", async () => {
+    const result = await fromRecords("saint-marys-college-of-california", "2024-25", { ipeds: [5175, 4478, 424] });
+    expect(result.values).toMatchObject({ applicants: null, admitted: 3816, admit_rate: null });
+    expect(result.shown.applicants).toEqual(held("held_source_check"));
+    expect(result.shown.admitted).toEqual(passed("verified_against_source"));
+    expect(result.shown.admit_rate).toEqual(held("held_source_check"));
+  });
+
+  it.each([
+    ["extraction version", { version: "9.9.9" }],
+    ["value", { extract: [9400, 9400, 3560] }],
+    ["value, with the old projection still in place", { extract: [9400, 9400, 3560], projected: [9371, 9371, 3554] }],
+  ])("keeps the hold once the %s has changed", async (_what, change) => {
+    const result = await fromRecords("weber-state-university", "2025-26", change);
+    expect(result.shown).toEqual(all("suppressed", "held_source_check"));
+    expect(result.stale).toHaveLength(3);
+  });
+
+  it("judges freshness on the extract, not on a projection that is already held", async () => {
+    const result = await fromRecords("kentucky-state-university", "2024-25", { extract: [1419, 1365, 355], projected: [null, null, 355] });
+    expect(result.shown.applicants).toEqual(held("held_source_check"));
+    expect(result.stale?.filter((check) => check.year_start === 2024)).toEqual([]);
+  });
+
+  it("keeps a count held when the file only gives a sum of detail rows (Kentucky State 2024)", async () => {
+    const result = await fromRecords("kentucky-state-university", "2024-25", { extract: [1419, 1365, 355] });
+    expect(result.shown.applicants).toEqual(held("held_source_check"));
+    expect(result.shown.admitted).toEqual(held("held_source_check"));
+    expect(result.shown.admit_rate).toEqual(held("held_source_check"));
+    expect(result.values.applicants).toBeNull();
+  });
+
+  it("holds Fairleigh Dickinson's two-campus total whatever IPEDS says", async () => {
+    for (const campus of ["florham", "metropolitan"]) {
+      const result = await fromRecords(`fairleigh-dickinson-university-${campus}-campus`, "2024-25", { ipeds: [11478, 10665, 1188] });
+      expect(result.shown).toEqual(all("suppressed", "held_source_check"));
+    }
+  });
+
+  // #712 with #708: after the file changes, the old extraction is not read, so
+  // a rebuild cannot write its figures back for a checked document.
+  it("publishes no C1 figure for a checked document whose extraction read another file", async () => {
+    const t = tables(filing(42902, 33425, 8291), fall(2019, 42902, 33425, 8291));
+    t.cds_documents = [{ id: "iu-2019-20", source_sha256: "sha-2" }];
+    for (const verdict of ["stored_wrong", "file_matches_stored"] as const) {
+      const fake = fakePostgrest(t);
+      const { build: result } = await buildSchool(fake.rest, await loadCrosswalk(fake.rest), "iu", {
+        verifications: [check("enrolled", 8291, verdict === "stored_wrong" ? 1 : 8291, { verdict })],
+      });
+      const c1 = result.rows.filter((r) => r.source === "cds" && C1_KEYS.includes(r.metric_key));
+      expect(c1.filter((r) => r.value_numeric !== null || r.gate_status === "passed")).toEqual([]);
+    }
+  });
+
+  it("the checked-in file parses, and a malformed line stops the build", () => {
+    expect(loadVerifications().filter((v) => v.verdict === "stored_wrong")).toHaveLength(20);
+    expect(() => parseVerifications(JSON.stringify(check("applicants", 1, 2)))).toThrow(/file_value_basis/);
+    expect(() => parseVerifications("- nope")).toThrow(/line 1: not JSON/);
+    expect(() => parseVerifications(JSON.stringify({ ...check("applicants", 1, 2), verdict: "file_matches_stored" }))).toThrow(/file_value/);
+    expect(() => parseVerifications(JSON.stringify({ ...check("applicants", 1, 1), metric: "admit_rate" }))).toThrow(/metric/);
+  });
+});
+
+// Vitest compiles TypeScript itself; the daily workflow runs plain Node, whose
+// type stripping rejects syntax Vitest accepts.
+describe("the CLI under plain Node", () => {
+  it("loads", () => {
+    const root = join(__dirname, "../..");
+    const out = execFileSync(
+      process.execPath,
+      ["--import", "./tools/trends/register-ts.mjs", "tools/trends/build_school_trend_years.ts", "--help"],
+      { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    );
+    expect(out).toContain("Usage:");
   });
 });

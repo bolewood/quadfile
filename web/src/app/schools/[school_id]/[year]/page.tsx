@@ -33,6 +33,7 @@ import {
   fetchEarlyDecisionPageServed,
   fetchGpaPageServed,
   gatedYearFacts,
+  sourceCheckedCounts,
 } from "@/lib/acceptance-history-data";
 import { gateC1Counts, ipedsAdmissions, type IpedsAdmissions } from "@/lib/c1-hub-gate";
 import { acceptanceRatePath, isAcceptancePilotSchool } from "@/lib/acceptance-pilot";
@@ -176,12 +177,13 @@ export default async function SchoolYearPage({ params }: {
   });
 
   const schoolName = school.name;
-  const { current: projectedCurrent, prior: priorFacts } = factsForYear(school.facts, year);
-  const currentFacts = await gatedYearFacts(projectedCurrent, school.docs, {
-    schoolId: school_id,
-    ipedsId,
-    federalFacts: school.federalFacts,
-  });
+  const { current: projectedCurrent, prior: projectedPrior } = factsForYear(school.facts, year);
+  // Both years are gated: the prior one feeds the year-over-year sentence and deltas.
+  const gateContext = { schoolId: school_id, ipedsId, federalFacts: school.federalFacts };
+  const [currentFacts, priorFacts] = await Promise.all([
+    gatedYearFacts(projectedCurrent, school.docs, gateContext),
+    gatedYearFacts(projectedPrior, school.docs, gateContext),
+  ]);
   const ipeds = ipedsAdmissions(school.federalFacts, ipedsId);
   const administrativeUnit = ipeds.administrativeUnit;
   // The shortlist pins the school, not this year: only for a college someone
@@ -432,6 +434,9 @@ async function DocumentVariant({
         ? gateC1Counts({ pilot: gate.pilot, yearStart, projection: null, resolver: reading.totals, ipeds: gate.ipeds }).counts
         : null) ??
       { applied: null, admitted: null, enrolled: null };
+    c1 = await sourceCheckedCounts(
+      c1, doc.document_id, doc.school_id ?? "", doc.canonical_year ?? "", !gate.ipeds.administrativeUnit,
+    );
   }
 
   const hasValues = Object.keys(values).length > 0;

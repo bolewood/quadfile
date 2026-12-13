@@ -28,6 +28,19 @@ const LAMP_WORD: Record<Lamp, string> = {
   slate: "SLATE",
 };
 
+const MONITOR_STATUS_LABEL = {
+  healthy: "Healthy",
+  unhealthy: "Unhealthy",
+  unregistered: "Pending setup",
+} as const;
+
+const DATASET_STATUS_LABEL = {
+  current: "Current",
+  update_available: "Newer release available",
+  update_overdue: "Update overdue (>30d)",
+  unknown: "Unknown",
+} as const;
+
 const TIER_LABEL: Record<ExtractionActivityItem["extraction_tier"], string> = {
   tier1: "Tier 1",
   tier2: "Tier 2",
@@ -195,6 +208,100 @@ export default async function PipelineObservationPage() {
             .map((source) => `${source.display_name} — ${source.ago_label}`)
             .join(" · ")}
         </p>
+      </section>
+
+      <section className="po-scorecard" aria-labelledby="scorecard-release-heading">
+        <div className="meta">§ Federal release freshness</div>
+        <h2 id="scorecard-release-heading" className="serif">
+          College Scorecard release monitor
+        </h2>
+        <div className="po-scorecard-grid">
+          <article className="po-scorecard-card">
+            <div className="po-scorecard-head">
+              <h3>Release monitor health</h3>
+              <span
+                className={`po-pill po-pill--${snapshot.scorecard_release_monitor.monitor.lamp}`}
+              >
+                {MONITOR_STATUS_LABEL[snapshot.scorecard_release_monitor.monitor.status]}
+              </span>
+            </div>
+            <dl className="po-scorecard-dl">
+              <div>
+                <dt>Last successful check</dt>
+                <dd>
+                  {snapshot.scorecard_release_monitor.monitor.last_successful_check_at
+                    ? `${snapshot.scorecard_release_monitor.monitor.last_successful_check_ago} ago (${snapshot.scorecard_release_monitor.monitor.last_successful_check_at.slice(0, 10)})`
+                    : "No successful check recorded"}
+                </dd>
+              </div>
+              <div>
+                <dt>Latest upstream release</dt>
+                <dd>
+                  {snapshot.scorecard_release_monitor.dataset.latest_upstream_release_date ? (
+                    <>
+                      <strong>
+                        {snapshot.scorecard_release_monitor.dataset.latest_upstream_release_date}
+                      </strong>
+                      {snapshot.scorecard_release_monitor.dataset.latest_upstream_release_file
+                        ? ` · ${snapshot.scorecard_release_monitor.dataset.latest_upstream_release_file}`
+                        : ""}
+                    </>
+                  ) : (
+                    "Not yet detected"
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Monitor SLA</dt>
+                <dd>
+                  Weekly check · turns red if no successful check in{" "}
+                  {snapshot.scorecard_release_monitor.monitor.stale_after_days} days
+                </dd>
+              </div>
+            </dl>
+          </article>
+
+          <article className="po-scorecard-card">
+            <div className="po-scorecard-head">
+              <h3>Published dataset currency</h3>
+              <span
+                className={`po-pill po-pill--${snapshot.scorecard_release_monitor.dataset.lamp}`}
+              >
+                {DATASET_STATUS_LABEL[snapshot.scorecard_release_monitor.dataset.status]}
+              </span>
+            </div>
+            <dl className="po-scorecard-dl">
+              <div>
+                <dt>Currently loaded release</dt>
+                <dd>
+                  {snapshot.scorecard_release_monitor.dataset.loaded_release_date ? (
+                    <>
+                      <strong>
+                        {snapshot.scorecard_release_monitor.dataset.loaded_release_date}
+                      </strong>
+                      {snapshot.scorecard_release_monitor.dataset.loaded_release_file
+                        ? ` · ${snapshot.scorecard_release_monitor.dataset.loaded_release_file}`
+                        : ""}
+                    </>
+                  ) : (
+                    "Not yet established"
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Update status</dt>
+                <dd>{snapshot.scorecard_release_monitor.dataset.summary_text}</dd>
+              </div>
+              <div>
+                <dt>Thresholds</dt>
+                <dd>
+                  Green when current · amber when a newer release is available · red after{" "}
+                  {snapshot.scorecard_release_monitor.dataset.overdue_after_days} days
+                </dd>
+              </div>
+            </dl>
+          </article>
+        </div>
       </section>
 
       <section className="po-activity">

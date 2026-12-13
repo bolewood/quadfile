@@ -44,16 +44,19 @@ try:
     from . import overlay_serving as _overlay  # type: ignore[no-redef]
     from . import sanity_rules as _sanity  # type: ignore[no-redef]
     from .source_match import extraction_matches_source, fetch_artifact_rows
+    from . import source_checks as _checks  # type: ignore[no-redef]
 except ImportError:  # pragma: no cover - script / sys.path layouts
     try:
         from browser_backend import overlay_serving as _overlay  # type: ignore[no-redef]
         from browser_backend import sanity_rules as _sanity  # type: ignore[no-redef]
         from browser_backend.source_match import extraction_matches_source, fetch_artifact_rows
+        from browser_backend import source_checks as _checks  # type: ignore[no-redef]
     except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import overlay_serving as _overlay  # type: ignore[no-redef]
         import sanity_rules as _sanity  # type: ignore[no-redef]
         from source_match import extraction_matches_source, fetch_artifact_rows
+        import source_checks as _checks  # type: ignore[no-redef]
 SCHEMA_DIR = REPO_ROOT / "schemas"
 if str(REPO_ROOT) not in sys.path:  # run as a script, `tools` is not importable yet
     sys.path.insert(0, str(REPO_ROOT))
@@ -1924,8 +1927,29 @@ def build_projection_rows(
         if value is not None:
             metric_values[metric.canonical_metric] = value
 
+    held = _checks.held_metrics(
+        _checks.load_checks().get(str(document["document_id"]), ()),
+        document.get("source_sha256"),
+        f"{selected.base_producer}-{selected.base_producer_version}",
+        {
+            metric: int_from_decimal(metric_values.get(canonical))
+            for metric, (canonical, _column) in _checks.METRICS.items()
+        },
+    )
+    _withhold(held, field_rows, metric_values)
+
     browser_row = build_browser_row(document, selected, metric_values, schema_defs, scorecard)
     return field_rows, browser_row
+
+
+def _withhold(held: set[str], field_rows: list[dict[str, Any]], metric_values: dict[str, Decimal]) -> None:
+    """Drop the counts a source check withholds; rates built from them follow."""
+    canonical = {_checks.METRICS[metric][0] for metric in held}
+    for name in canonical:
+        metric_values.pop(name, None)
+    for row in field_rows:
+        if row["canonical_metric"] in canonical:
+            row.update(value_num=None, value_text=None, value_status="parse_error")
 
 
 def build_browser_row(

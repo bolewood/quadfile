@@ -7,8 +7,11 @@ import {
   SCHOOL_DATA_TAG,
   schoolCacheTag,
 } from "./school-cache-tags";
-import { fetchExtract, fetchSchoolDocuments, fetchSchoolYearFactsUnchecked } from "./queries";
+import { fetchExtract, fetchSchoolDocuments, fetchSchoolYearFactsUnchecked, fetchSourceSha256 } from "./queries";
+import { applySourceChecks, decideSourceChecks } from "./source-checks";
+import sourceCheckRecords from "../data/source-checks.json";
 import type { SchoolYearFacts } from "./school-summary";
+import type { C1HeadlineTotals } from "./c1-headline-totals";
 import { gateC1Counts, ipedsAdmissions, type GateReason } from "./c1-hub-gate";
 import {
   buildAcceptanceHistory,
@@ -50,6 +53,7 @@ function toHistoryExtract({
     values: mergedValues,
     schemaVersion: notes?.schema_version ?? null,
     producer: canonical.producer ?? null,
+    producerVersion: canonical.producer_version ?? null,
     markdown: notes?.markdown ?? null,
   };
 }
@@ -60,6 +64,21 @@ const fetchHistoryExtract = cache(async function fetchHistoryExtract(
 ): Promise<HistoryExtract | null> {
   return toHistoryExtract(await fetchExtract(documentId, schoolId));
 });
+
+/** The counts a page may show for one document, after any check of its file (#708). */
+export async function sourceCheckedCounts<T extends C1HeadlineTotals>(
+  counts: T,
+  documentId: string,
+  schoolId: string,
+  canonicalYear: string,
+  release = true,
+): Promise<T> {
+  const checks = sourceCheckRecords.filter((check) => check.document_id === documentId);
+  if (checks.length === 0) return counts;
+  const [extract, sha256] = await Promise.all([fetchHistoryExtract(documentId, schoolId), fetchSourceSha256(documentId)]);
+  const { decided } = decideSourceChecks(checks, { documentId, canonicalYear, extract, sha256 });
+  return applySourceChecks(counts, decided, release);
+}
 
 export type SchoolAcceptanceHistory = {
   /** Hub display name: the newest report's name. */
@@ -99,10 +118,28 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
         });
       }
       const pairs = candidates.map((doc, i) => ({ doc, extract: extracts[i] }));
+      const history = buildAcceptanceHistory(pairs, browserByDocument);
+      const years = await Promise.all(
+        history.years.map(async (row) => {
+          const stored = { applied: row.applied as number | null, admitted: row.admitted as number | null, enrolled: row.enrolled };
+          const counts = await sourceCheckedCounts(stored, row.documentId, schoolId, row.year);
+          const { applied, admitted, enrolled } = counts;
+          if (applied === stored.applied && admitted === stored.admitted && enrolled === stored.enrolled) return row;
+          if (applied == null || admitted == null) {
+            return { year: row.year, documentId: row.documentId, reason: "withheld after a check of the school's file" };
+          }
+          return { ...row, applied, admitted, enrolled, rate: admitted / applied,
+            yieldRate: enrolled != null ? enrolled / admitted : null };
+        }),
+      );
       return {
         schoolName: documents[0]?.school_name ?? null,
         documents,
-        history: buildAcceptanceHistory(pairs, browserByDocument),
+        history: {
+          ...history,
+          years: years.flatMap((row) => ("reason" in row ? [] : [row])),
+          excluded: [...history.excluded, ...years.flatMap((row) => ("reason" in row ? [row] : []))],
+        },
         gpa: buildGpaHistory(pairs),
       };
     },
@@ -163,12 +200,19 @@ export async function gatedYearFacts(
     resolver,
     ipeds,
   });
-  const counts = decision.counts;
+  const gated = {
+    applied: decision.counts?.applied ?? null,
+    admitted: decision.counts?.admitted ?? null,
+    enrolled: decision.counts?.enrolled ?? null,
+  };
+  const counts = row.document_id
+    ? await sourceCheckedCounts(gated, row.document_id, context.schoolId, row.canonical_year, !ipeds.administrativeUnit)
+    : gated;
   return {
     ...row,
-    applied: counts?.applied ?? null,
-    admitted: counts?.admitted ?? null,
-    enrolledFirstYear: counts?.enrolled ?? null,
+    applied: counts.applied,
+    admitted: counts.admitted,
+    enrolledFirstYear: counts.enrolled,
     // The rate is always recomputed from the gated counts, never a stored value.
     acceptanceRate: null,
     c1Reason: decision.reason,

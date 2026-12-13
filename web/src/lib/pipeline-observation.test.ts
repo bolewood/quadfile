@@ -890,4 +890,61 @@ describe("pipeline observation freshness", () => {
     );
     expect(snapshot.strip.text).toBe("Renewal: next year (2026-27) still below floor");
   });
+
+  it("exposes Scorecard monitor health and dataset currency separately in JSON and uses live scorecard_releases", () => {
+    const probeTime = new Date("2026-12-12T18:00:00.000Z");
+    const probeSummary = {
+      new_release: true,
+      update_status: "update_overdue",
+      latest_release_date: "2026-11-02",
+      latest_release_file: "Most-Recent-Cohorts-Institution_11022026.zip",
+      loaded_release_date: "2026-06-10",
+      days_since_release: 40,
+      issue_opened: false,
+    };
+    const probeFact = fact({
+      station_id: "scorecard_release_probe",
+      display_name: "Scorecard probe",
+      cadence_label: "weekly · scheduled SLA 10d",
+      class: "weekly_sla",
+      last_status: "ok",
+      last_finished_at: "2026-12-10T15:17:00.000Z",
+      last_scheduled_status: "ok",
+      last_scheduled_finished_at: "2026-12-10T15:17:00.000Z",
+      last_summary: probeSummary,
+      last_scheduled_summary: probeSummary,
+    });
+
+    // When loaded release is June 2026 and upstream is Nov 2, 2026 (>30d), monitor is healthy and dataset is update_overdue.
+    const behind = snapshotFromFacts([probeFact], probeTime, {
+      scorecardRelease: {
+        release_id: "2026-06-10",
+        csv_zip_file: "Most-Recent-Cohorts-Institution_06102026.zip",
+        loaded_at: "2026-06-15T12:00:00.000Z",
+      },
+    });
+    const behindJson = toPublicJson(behind);
+    expect(behindJson.scorecard_release_monitor.monitor.status).toBe("healthy");
+    expect(behindJson.scorecard_release_monitor.dataset.status).toBe("update_overdue");
+    expect(behindJson.scorecard_release_monitor.dataset.loaded_release_date).toBe("2026-06-10");
+    expect(behindJson.scorecard_release_monitor.dataset.latest_upstream_release_date).toBe("2026-11-02");
+
+    // Once scorecard_releases advances to 2026-11-02, dataset immediately turns current even before the next weekly probe.
+    const current = snapshotFromFacts([probeFact], probeTime, {
+      scorecardRelease: {
+        release_id: "2026-11-02",
+        csv_zip_file: "Most-Recent-Cohorts-Institution_11022026.zip",
+        loaded_at: "2026-12-12T17:00:00.000Z",
+      },
+    });
+    const currentJson = toPublicJson(current);
+    expect(currentJson.scorecard_release_monitor.monitor.status).toBe("healthy");
+    expect(currentJson.scorecard_release_monitor.dataset.status).toBe("current");
+    expect(currentJson.stations.find((s) => s.station_id === "scorecard_release_probe")?.lamp).toBe("ok");
+
+    // When scorecard_releases has no current row, dataset status is unknown.
+    const unknown = snapshotFromFacts([probeFact], probeTime, { scorecardRelease: null });
+    expect(toPublicJson(unknown).scorecard_release_monitor.dataset.status).toBe("unknown");
+    expect(toPublicJson(unknown).scorecard_release_monitor.monitor.status).toBe("healthy");
+  });
 });
