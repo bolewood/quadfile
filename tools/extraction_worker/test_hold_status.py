@@ -76,7 +76,7 @@ class Tier1HoldPath(unittest.TestCase):
                 mock.patch.object(worker, "artifact_already_extracted", return_value=False), \
                 mock.patch.object(worker, "field_collapse_action", return_value=held):
             outcome = worker._run_tier1(client, "doc", "umw", b"PK", "xlsx", self.RESOLUTION, {},
-                                        {"sha256": source_sha, "storage_path": "umw/2023-24/x.xlsx"}, dry_run=False)
+                                        {"sha256": source_sha, "storage_path": "umw/2023-24/x.xlsx"}, dry_run=False, blank=lambda: False)
         return outcome, client
 
     def test_mary_washington_shape_stays_pending(self):
@@ -111,7 +111,7 @@ class Tier4HoldPath(unittest.TestCase):
                                  previous_canonical=mock.Mock(return_value=None), **guards), \
                 mock.patch.multiple(tier4_extractor, extract_from_bytes=mock.Mock(return_value=new)):
             outcome = worker._run_tier4(client, "doc", "umw", b"%PDF", "pdf_flat", self.RESOLUTION, None,
-                                        {"sha256": source_sha, "storage_path": "umw/2023-24/a.pdf"}, dry_run=False)
+                                        {"sha256": source_sha, "storage_path": "umw/2023-24/a.pdf"}, dry_run=False, blank=lambda: False)
         return outcome, client
 
     def test_both_tier4_hold_paths_leave_a_new_file_pending(self):

@@ -2,7 +2,8 @@
 """Flag documents with data-quality issues that aren't extraction bugs.
 
 Queries cds_artifacts for canonical artifacts and flags documents where:
-  - schema_fields_populated < 5 (blank template or wrong file)
+  - schema_fields_populated < 5 (low_coverage; blank_template when no field was read
+    and the archived file is an empty form)
   - All field values are empty/zero (boilerplate document)
 
 A Tier 4 document is judged on its served set: the base plus the LLM
@@ -21,6 +22,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from supabase import ClientOptions, create_client
@@ -51,6 +53,24 @@ def served_field_count(sb, artifact: dict) -> int:
     served = served_canonical(artifact["document_id"], canonical, companions, artifact.get("id"))
     stats = served.get("stats") or {}
     return int(stats.get("schema_fields_populated", len(served.get("values") or {})) or 0)
+
+
+def zero_field_flag(sb, document_id: str, pause=time.sleep) -> str | None:
+    """``blank_template`` or ``low_coverage`` from the document's newest archived
+    file, or None (write nothing) when it cannot be fetched."""
+    _served_helpers()  # puts the worker on sys.path
+    from worker import download_source, fetch_latest_source_artifact, file_is_blank
+
+    try:
+        source = fetch_latest_source_artifact(sb, document_id)
+        if not source:
+            return None
+        data = download_source(sb, source["storage_path"])
+    except Exception as e:
+        print(f"  {document_id}: source not read ({type(e).__name__}); left unflagged", file=sys.stderr)
+        return None
+    pause(1.0)  # the database and storage are small
+    return "blank_template" if file_is_blank(data) else "low_coverage"
 
 
 def main():
@@ -98,7 +118,7 @@ def main():
 
     # Fetch document metadata
     doc_query = sb.table("cds_documents").select(
-        "id, school_id, school_name, cds_year, extraction_status, detected_year"
+        "id, school_id, school_name, cds_year, extraction_status, detected_year, data_quality_flag"
     )
     if args.school:
         doc_query = doc_query.eq("school_id", args.school)
@@ -119,12 +139,13 @@ def main():
             fields_populated = served_field_count(sb, artifact)
 
         reason = None
-        if fields_populated < LOW_FIELD_THRESHOLD:
-            # Check if it's a blank template vs wrong file
-            if fields_populated == 0:
-                reason = "blank_template"
-            else:
-                reason = "low_coverage"
+        if fields_populated == 0 and args.write and doc.get("data_quality_flag"):
+            continue  # nothing would be written, so the file is not fetched
+        if fields_populated == 0:
+            # Zero fields says nothing about the file: ask the file.
+            reason = zero_field_flag(sb, doc_id)
+        elif fields_populated < LOW_FIELD_THRESHOLD:
+            reason = "low_coverage"
 
         if reason:
             flagged.append({
@@ -150,11 +171,14 @@ def main():
 
     # Persist flags
     if args.write and flagged:
+
         print(f"\nWriting data_quality_flag to {len(flagged)} documents...")
         for f in flagged:
+            # Unflagged rows only: a flag already there was set by the worker
+            # with the file in hand, or by a person.
             sb.table("cds_documents").update(
                 {"data_quality_flag": f["reason"]}
-            ).eq("id", f["document_id"]).execute()
+            ).eq("id", f["document_id"]).is_("data_quality_flag", "null").execute()
         print("Done.")
     elif args.write and not flagged:
         print("\nNo documents to flag.")

@@ -97,6 +97,7 @@ from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
 from datetime import datetime, timedelta, timezone
+from functools import cache
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -1128,10 +1129,39 @@ def sanitize_pipeline_run_url(value: str | None) -> str | None:
     return None
 
 
-def low_field_quality_flag(fields: int, threshold: int = MIN_TIER4_FIELDS) -> str | None:
+# Says whether the archived file itself is an empty form. Called only when an
+# extraction read no fields.
+FileIsBlank = Callable[[], bool]
+
+
+def file_is_blank(data: bytes) -> bool:
+    """True only on positive evidence: the file was read and adds nothing to a
+    blank CDS form (``blank_flag_check``, shared with the audits). A file that
+    holds anything more, is unreadable or is in a format the check cannot open
+    is not, and neither is one the check fails on: all are ``low_coverage``,
+    which the corpus audit lists for review when no field was read.
+
+    Pass the archived file, never a PDF rendered from it: a rendered workbook
+    prints the lookup tab's row numbers, which the workbook reader skips."""
+    try:
+        from data_quality.blank_flag_check import judge_bytes
+
+        return judge_bytes(data)["verdict"] == "consistent"
+    except Exception as e:  # a check that cannot run proves nothing
+        print(f"    blank_check_error: {type(e).__name__}: {e} (flagging low_coverage, not blank_template)",
+              file=sys.stderr, flush=True)
+        return False
+
+
+def low_field_quality_flag(
+    fields: int, threshold: int = MIN_TIER4_FIELDS, blank: Optional[FileIsBlank] = None,
+) -> str | None:
+    """Zero fields says nothing about the file: it is ``blank_template`` only
+    when ``blank`` finds the file itself empty. With no file to look at, the
+    extraction is all we can judge, and that is ``low_coverage``."""
     if fields >= threshold:
         return None
-    return "blank_template" if fields == 0 else "low_coverage"
+    return "blank_template" if fields == 0 and blank is not None and blank() else "low_coverage"
 
 
 def is_single_section_source(values: dict, fields: int) -> bool:
@@ -1147,11 +1177,13 @@ def is_single_section_source(values: dict, fields: int) -> bool:
     return bool(sections) and "C" not in sections and len(sections) <= 2
 
 
-def extraction_quality_flag(canonical: dict, threshold: int = MIN_TIER4_FIELDS) -> str | None:
+def extraction_quality_flag(
+    canonical: dict, threshold: int = MIN_TIER4_FIELDS, blank: Optional[FileIsBlank] = None,
+) -> str | None:
     """Return a recoverable extraction quality flag for weak canonical artifacts."""
     stats = canonical.get("stats") or {}
     fields = int(stats.get("schema_fields_populated") or 0)
-    flag = low_field_quality_flag(fields, threshold)
+    flag = low_field_quality_flag(fields, threshold, blank)
     if flag:
         return flag
     page_count = int(stats.get("page_count") or 0)
@@ -1291,6 +1323,7 @@ def served_quality_flag(
     document_id: str,
     canonical: dict[str, Any],
     artifact_id: Optional[str] = None,
+    blank: Optional[FileIsBlank] = None,
 ) -> str | None:
     """``extraction_quality_flag`` judged on the served set (#437).
 
@@ -1307,13 +1340,13 @@ def served_quality_flag(
     canonical the projection ranks higher (a Tier 2 read beside a new Tier 4
     one), the projection serves that one and this flag does not describe it.
     """
-    flag = extraction_quality_flag(canonical)
+    flag = extraction_quality_flag(canonical, blank=blank)
     if not flag:
         return None
     companions = fetch_served_companions(client, document_id, canonical)
     if not companions:
         return flag
-    return extraction_quality_flag(served_canonical(document_id, canonical, companions, artifact_id))
+    return extraction_quality_flag(served_canonical(document_id, canonical, companions, artifact_id), blank=blank)
 
 
 def mean_or_none(values: list[int]) -> float | None:
@@ -2920,6 +2953,8 @@ def _run_tier1(
     dry_run: bool,
     force_reextract: bool = False,
     source_selection: Optional[dict[str, Any]] = None,
+    *,
+    blank: FileIsBlank,
 ) -> ExtractionOutcome:
     """Tier 1 path: template cell map, or workbook-native answer columns.
 
@@ -2975,7 +3010,7 @@ def _run_tier1(
                 source_format, resolution, SchemaIndex(resolution.schema_path),
                 source_artifact, dry_run, force_reextract,
                 source_selection=source_selection,
-                source_conversion=rendered.note(),
+                source_conversion=rendered.note(), blank=blank,
             )
             return ExtractionOutcome(
                 action=f"tier1_xlsx_libreoffice_fallback_{outcome.action}",
@@ -2987,6 +3022,7 @@ def _run_tier1(
         if not dry_run:
             mark_extraction_status(client, document_id, "failed", source_format)
         return extraction_no_project(f"tier1_low_fields ({fields} fields)")
+    # A 0-field read never gets past here, so the flag below needs no ``blank``.
 
     # Tier 1 used to clear the flag unconditionally, so 5-24 field XLSX
     # extractions were served unflagged.
@@ -3061,6 +3097,7 @@ def _run_tier6(
             mark_extraction_status(client, document_id, "failed", source_format)
         return extraction_no_project(f"tier6_clean_error: {e}")
 
+    # A 0-field page stops here, unflagged, so this runner needs no ``blank``.
     if len(values) < MIN_HTML_FIELDS:
         if not dry_run:
             mark_extraction_status(client, document_id, "failed", source_format)
@@ -3139,6 +3176,8 @@ def _run_tier4(
     force_reextract: bool = False,
     source_selection: Optional[dict[str, Any]] = None,
     source_conversion: Optional[dict[str, Any]] = None,
+    *,
+    blank: FileIsBlank,
 ) -> ExtractionOutcome:
     """Tier 4 path: Docling baseline → markdown artifact.
 
@@ -3199,7 +3238,7 @@ def _run_tier4(
     producer_version = canonical["producer_version"]
     stats = canonical.get("stats", {})
     fields = int(stats.get("schema_fields_populated") or 0)
-    quality_flag = served_quality_flag(client, document_id, canonical)
+    quality_flag = served_quality_flag(client, document_id, canonical, blank=blank)
 
     # One read of the previous extraction serves the unchanged check of a
     # re-clean, the count guard when it needs it, and both guards after it.
@@ -3329,14 +3368,29 @@ def mark_status_after_hold(
         mark_extraction_status(client, document_id, "extracted", source_format)
 
 
+# The stored flags each extraction flag may overwrite, besides none.
+REPLACEABLE_FLAGS = {
+    "blank_template": ("blank_template",),
+    "low_coverage": ("blank_template", "low_coverage"),
+}
+
+
 def mark_document_quality_flag(
     client: Client,
     document_id: str,
-    flag: str | None,
+    flag: str,
 ) -> None:
+    """Write an extraction's quality flag without undoing a stronger one.
+
+    Only the flags named in ``REPLACEABLE_FLAGS`` (and no flag) give way, so
+    ``wrong_file`` and any flag added later stay as a person set them.
+    ``blank_template`` hides the document, so it never replaces
+    ``low_coverage``. The filter names NULL because PostgREST's ``in`` and
+    ``neq`` drop NULL rows."""
+    replaceable = ",".join(REPLACEABLE_FLAGS[flag])
     client.table("cds_documents").update(
         {"data_quality_flag": flag},
-    ).eq("id", document_id).execute()
+    ).eq("id", document_id).or_(f"data_quality_flag.is.null,data_quality_flag.in.({replaceable})").execute()
 
 
 def apply_extraction_quality_flag(
@@ -3640,6 +3694,8 @@ def extract_one(
     )
     source_artifact = selection.source_artifact
     pdf_bytes = selection.source_bytes
+    # For a zero-field result: the archived file, never a rendering of it.
+    blank = cache(lambda data=pdf_bytes: file_is_blank(data))
     selection_note = selection.selection_note
     needs_review = selection.needs_review
     if selection_note:
@@ -3785,7 +3841,7 @@ def extract_one(
                 source_format, resolution, SchemaIndex(resolution.schema_path),
                 source_artifact, dry_run, force_reextract,
                 source_selection=selection_note,
-                source_conversion=rendered.note(),
+                source_conversion=rendered.note(), blank=blank,
             )
         schema_is_workbook_form = not resolution.fallback_used or str(
             resolution.fallback_reason or ""
@@ -3805,7 +3861,7 @@ def extract_one(
         return _run_tier1(
             client, document_id, school_id, pdf_bytes,
             source_format, resolution, cell_map, source_artifact, dry_run,
-            force_reextract, source_selection=selection_note,
+            force_reextract, source_selection=selection_note, blank=blank,
         )
 
     # Tier 6 (PRD 008): HTML → markdown → tier4_cleaner. Must run before
@@ -3830,7 +3886,7 @@ def extract_one(
         return _run_tier4(
             client, document_id, school_id, pdf_bytes,
             source_format, resolution, schema_index, source_artifact, dry_run,
-            force_reextract, source_selection=selection_note,
+            force_reextract, source_selection=selection_note, blank=blank,
         )
 
     # Word files: LibreOffice renders a working PDF, which Tier 4 reads as
@@ -3851,7 +3907,7 @@ def extract_one(
                 client, document_id, school_id, rendered.pdf_bytes,
                 source_format, resolution, schema_index, source_artifact, dry_run,
                 force_reextract, source_selection=selection_note,
-                source_conversion=rendered.note(),
+                source_conversion=rendered.note(), blank=blank,
             )
 
     if source_format != "pdf_fillable":
@@ -3894,7 +3950,7 @@ def extract_one(
             outcome = _run_tier4(
                 client, document_id, school_id, pdf_bytes,
                 source_format, resolution, schema_index, source_artifact, dry_run,
-                force_reextract, source_selection=selection_note,
+                force_reextract, source_selection=selection_note, blank=blank,
             )
             return ExtractionOutcome(
                 action=f"tier2_label_acroform_fallback_{outcome.action}",
@@ -3910,7 +3966,7 @@ def extract_one(
     producer_version = canonical["producer_version"]
     # Tier 2 never evaluated quality before; a fillable PDF of one section
     # was served as a full CDS.
-    quality_flag = served_quality_flag(client, document_id, canonical)
+    quality_flag = served_quality_flag(client, document_id, canonical, blank=blank)
     latest_sha256 = (
         selection_note.get("latest_sha256")
         if isinstance(selection_note, dict)

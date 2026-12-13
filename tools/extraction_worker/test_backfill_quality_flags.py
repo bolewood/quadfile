@@ -62,10 +62,10 @@ class PlanBackfillTests(unittest.TestCase):
         sparse["stats"]["page_count"] = 40
         self.assertEqual(plan_backfill(docs, {"swallow": swallow, "sparse-long": sparse}), [])
 
-    def test_zero_fields_is_blank_template(self):
+    def test_zero_fields_with_no_file_to_look_at_is_low_coverage(self):
         docs = [{"id": "empty", "data_quality_flag": None}]
         planned = plan_backfill(docs, {"empty": _canonical([])})
-        self.assertEqual(planned[0]["flag"], "blank_template")
+        self.assertEqual(planned[0]["flag"], "low_coverage")
 
 
     def test_judges_the_served_set_when_companions_are_given(self):
