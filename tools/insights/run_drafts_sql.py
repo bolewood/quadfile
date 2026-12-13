@@ -122,9 +122,11 @@ class Response(io.BytesIO):
 
 def cli(db: Db, argv: list[str]) -> tuple[int, str]:
     """review.py's real commands over the database: GET reads rows, PATCH and rpc run as SQL."""
-    def value(v: object) -> str:
+    def value(column_name: str, v: object) -> str:
+        if column_name == "flag_reasons":  # text[]; every other list is jsonb
+            return "array[" + ",".join(lit(x) for x in v) + "]::text[]"
         if isinstance(v, list):
-            return "array[" + ",".join(lit(x) for x in v) + "]::text[]" if all(isinstance(x, str) for x in v) else lit(v)
+            return lit(v)
         return str(v).lower() if isinstance(v, bool) else lit(v)
 
     def opener(req, timeout=None):
@@ -140,9 +142,11 @@ def cli(db: Db, argv: list[str]) -> tuple[int, str]:
                 raise review.ReviewError(got)
             return Response(json.dumps(got).encode())
         if body is not None:
-            sets = ", ".join(f"{k} = {value(v)}" for k, v in body.items())
+            sets = ", ".join(f"{k} = {value(k, v)}" for k, v in body.items())
             got = db.run(f"with u as (update {table} set {sets} where {where} returning *) "
-                         "select coalesce(jsonb_agg(to_jsonb(u)), '[]') from u;")
+                         "select coalesce(jsonb_agg(to_jsonb(u)), '[]') from u;", ok=False)
+            if got.startswith("ERROR"):
+                raise review.ReviewError(got)
         else:
             got = db.run(f"select coalesce(jsonb_agg(to_jsonb(t)), '[]') from {table} t where {where};")
         return Response(got.encode())
@@ -344,7 +348,8 @@ def staged(db: Db) -> None:
     publish(db, 15, "revert")
     bundle(db, "revert", H1)
     def drop(current: str, read: Fields) -> str:
-        return db.run(f"select drop_stale_school_insight_draft('revert', '{current}', '{read['input_hash']}', '{read['updated_at']}');")
+        return db.run(f"select drop_stale_school_insight_draft('revert', '{current}', '{read['input_hash']}', "
+                      f"{lit(read['updated_at']) if read['updated_at'] else 'null'});", ok=False)
 
     read = column(db, "revert")
     check("a draft is not stale against a hash the live sheet does not hold", drop(H2, read), "0")
