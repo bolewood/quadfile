@@ -279,3 +279,37 @@ export const API_ENDPOINTS: ReadonlyArray<{ title: string; path: string; url: st
     description: "Bulk files (schools, school_facts, sources, field dictionary), usually regenerated within the hour from live data; check generated_at",
   },
 ];
+
+/**
+ * Machine-readable MCP discovery document served at /.well-known/mcp.json and
+ * /.well-known/mcp/server-card.json, generated from the canonical manifest.
+ */
+export function buildMcpDiscoveryDocument() {
+  const endpoint = `${SITE_URL}/api/mcp`;
+  return {
+    name: MCP_SERVER_NAME,
+    title: SITE_NAME,
+    version: MCP_SERVER_VERSION,
+    description: `Read-only ${SITE_NAME} MCP server for U.S. college Common Data Set, IPEDS, and College Scorecard data.`,
+    transport: "streamable-http",
+    endpoint,
+    url: endpoint,
+    documentation: `${SITE_URL}/api`,
+    openapi: `${SITE_URL}/openapi.json`,
+    llms_txt: `${SITE_URL}/llms.txt`,
+    authentication: {
+      required: false,
+      type: "none",
+    },
+    capabilities: {
+      tools: true,
+      resources: false,
+      prompts: false,
+    },
+    tools: MCP_TOOLS.map((tool) => ({
+      name: tool.name,
+      title: tool.annotations.title,
+      description: tool.description,
+    })),
+  };
+}
