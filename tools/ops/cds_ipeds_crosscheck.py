@@ -705,7 +705,8 @@ def stored_values(inputs: dict[str, Any], artifacts: dict[str, dict[str, Any]],
             continue
         values, schema = artifact_values(row["notes"], row["producer"], docs[document_id]["fall"], definitions)
         for field, value in values.items():
-            page(document_id, field, value, field in BROWSER_COLUMNS, schema_version=schema,
+            # Browse serves school_browser_rows only, which has no fall this old.
+            page(document_id, field, value, False, schema_version=schema,
                  extraction=extraction(row["producer"], row.get("producer_version")))
 
     trend_rows: dict[tuple[str, str, int], dict[str, Any]] = {}
@@ -814,9 +815,12 @@ def render(result: dict[str, Any], alignment: dict, meta: dict[str, Any], top: i
     gates = Counter(r.get("trend_gate") or "no trend row" for r in open_rows)
     parts += ["", "Open differences by trend gate reason (what the trend chart does with the value):", ""]
     parts.append(table(["gate reason", "open"], [[k, v] for k, v in gates.most_common()]))
-    still = sum(1 for r in worklist if r["status"] == "held"
-                and set(r["consumers"]) & {"browse", "school_page", "year_page"})
-    parts += ["", f"Held values that Browse or a school page still shows: {still}."]
+    held_rows = [r for r in worklist if r["status"] == "held"]
+    on_browse = sum("browse" in r["consumers"] for r in held_rows)
+    on_pages = sum("browse" not in r["consumers"] and bool(set(r["consumers"]) & {"school_page", "year_page"})
+                   for r in held_rows)
+    parts += ["", f"Held values still shown outside the trend chart: {on_browse} on Browse, "
+              f"{on_pages} only on a school or year page."]
     if result["suspects"]:
         parts += ["", "Groups set aside as likely wrong cells (field, fall, form): "
                   + ", ".join(f"{f} {y} {s}" for f, y, s in sorted(result["suspects"])) + "."]
