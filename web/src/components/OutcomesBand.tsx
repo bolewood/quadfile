@@ -3,6 +3,7 @@ import { NetPriceDetails } from "@/components/NetPriceDetails";
 import type { ScorecardSummary } from "@/lib/types";
 import type { FsaNonpaymentCurrent } from "@/lib/types";
 import { formatCurrency, formatPercent } from "@/lib/format";
+import { releaseMonth, retainedReleaseId } from "@/lib/scorecard-release";
 import type { BandCellKey } from "@/lib/metric-band";
 
 function Kpi({
@@ -102,13 +103,15 @@ export function outcomesBandCards({
 }: OutcomesBandProps): OutcomesBandCard[] {
   const inBand = (key: BandCellKey) => omitBandKeys?.includes(key) ?? false;
   const cards: OutcomesBandCard[] = [];
+  const retained = retainedReleaseId(scorecard);
+  const scorecardTag = retained ? `SCORECARD · ${releaseMonth(retained).toUpperCase()}` : "SCORECARD";
 
   if (scorecard?.earnings_10yr_median != null && !inBand("earnings")) {
     cards.push({
       label: "Median earnings",
       value: formatCurrency(scorecard.earnings_10yr_median),
       hint: "10 yrs after enrollment",
-      sourceTag: "SCORECARD",
+      sourceTag: scorecardTag,
     });
   }
   if (scorecard?.graduation_rate_6yr != null && !inBand("grad_rate_6yr")) {
@@ -116,7 +119,7 @@ export function outcomesBandCards({
       label: "Graduation rate",
       value: formatPercent(scorecard.graduation_rate_6yr, 0),
       hint: "6-year completion",
-      sourceTag: "SCORECARD",
+      sourceTag: scorecardTag,
     });
   }
   if (scorecard?.avg_net_price != null && !inBand("net_price")) {
@@ -125,7 +128,7 @@ export function outcomesBandCards({
       value: formatCurrency(scorecard.avg_net_price),
       hint: netPriceShort(control),
       detail: { control, outOfState },
-      sourceTag: "SCORECARD",
+      sourceTag: scorecardTag,
     });
   }
   if (scorecard?.median_debt_completers != null) {
@@ -133,7 +136,7 @@ export function outcomesBandCards({
       label: "Median debt at grad.",
       value: formatCurrency(scorecard.median_debt_completers),
       hint: "federal loans only",
-      sourceTag: "SCORECARD",
+      sourceTag: scorecardTag,
     });
   }
   if (nonpayment?.nonpayment_rate != null) {

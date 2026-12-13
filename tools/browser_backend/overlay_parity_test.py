@@ -183,13 +183,13 @@ class ParityFixtureTests(unittest.TestCase):
         old = os.environ.pop("OVERLAY_SERVE_CLASSES", None)
         try:
             os.environ["OVERLAY_SERVE_CLASSES"] = "none"
-            off_a = pbd.build_projection_rows(doc(), artifacts, defs())
-            off_b = pbd.build_projection_rows(doc(), base_only, defs())
+            off_a = pbd.build_projection_rows(doc(source_sha256="sha-A"), artifacts, defs())
+            off_b = pbd.build_projection_rows(doc(source_sha256="sha-A"), base_only, defs())
             self.assertEqual(json.dumps(off_a, sort_keys=True, default=str), json.dumps(off_b, sort_keys=True, default=str))
             self.assertEqual(off_a[1]["producer_version"], "0.6.0")
             self.assertIsNone(off_a[1]["overlay_producer_version"])
             os.environ["OVERLAY_SERVE_CLASSES"] = "numeric,choice,checkbox_box"
-            on_fields, on_row = pbd.build_projection_rows(doc(), artifacts, defs())
+            on_fields, on_row = pbd.build_projection_rows(doc(source_sha256="sha-A"), artifacts, defs())
             self.assertEqual(on_row["producer_version"], "0.6.0")                       # the plain Tier 4 version (A15)
             self.assertEqual(on_row["overlay_producer_version"], "0.6.0/checkbox_box,choice,numeric")
             producers = {r["field_id"]: r["producer"] for r in on_fields}

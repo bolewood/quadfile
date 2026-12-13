@@ -2,14 +2,20 @@ import { cache } from "react";
 import {
   BOARD_STATION_IDS,
   LAMP_HEX,
+  SCORECARD_MONITOR_STALE_DAYS,
+  SCORECARD_RELEASE_OVERDUE_DAYS,
   isResultFailure,
   renewalOutcomeSummary,
+  scorecardProbeOutcomeSummary,
+  scorecardReleaseAssessment,
   stuckShare,
   MANUAL_STATION_IDS,
   stationLamp,
   stripLamp,
   type HeartbeatStatus,
   type Lamp,
+  type ScorecardDatasetStatus,
+  type ScorecardMonitorStatus,
   type StationClass,
   type StationLampInput,
   type StripLamp,
@@ -135,11 +141,42 @@ export type PipelineStationView = {
   extraction_pending: number | null;
 };
 
+export type ScorecardLoadedRelease = {
+  release_id: string;
+  csv_zip_file: string | null;
+  loaded_at: string | null;
+};
+
+export type ScorecardReleaseMonitorView = {
+  monitor: {
+    status: ScorecardMonitorStatus;
+    lamp: Lamp;
+    last_successful_check_at: string | null;
+    last_successful_check_ago: string;
+    stale_after_days: number;
+    error_code: string;
+    run_url: string | null;
+  };
+  dataset: {
+    status: ScorecardDatasetStatus;
+    lamp: Lamp;
+    loaded_release_date: string | null;
+    loaded_release_file: string | null;
+    loaded_at: string | null;
+    latest_upstream_release_date: string | null;
+    latest_upstream_release_file: string | null;
+    days_since_upstream_release: number | null;
+    overdue_after_days: number;
+    summary_text: string;
+  };
+};
+
 export type PipelineSnapshot = {
   as_of: string;
   load_error: boolean;
   strip: { lamp: StripLamp; text: string };
   stations: PipelineStationView[];
+  scorecard_release_monitor: ScorecardReleaseMonitorView;
   extraction_activity: ExtractionActivityItem[];
   activity_load_error: boolean;
   locked_doors: [];
@@ -257,6 +294,14 @@ const SEED_META: Array<{
     help: "Once a month we check whether NCES has posted a new IPEDS Access database. A quiet \"no new release\" is still a healthy tick.",
   },
   {
+    station_id: "scorecard_release_probe",
+    display_name: "Scorecard probe",
+    cadence_label: "weekly · scheduled SLA 10d",
+    class: "weekly_sla",
+    on_board: true,
+    help: "Once a week we check the Department of Education's College Scorecard download page for a newer institution-level release and compare it with our loaded release. Green means current, amber means a newer release is available, red means it is more than 30 days behind or the monitor has not succeeded in 10 days, and gray means no baseline release is recorded yet.",
+  },
+  {
     station_id: "schema_build",
     display_name: "Schema",
     cadence_label: "yearly · slate until a heartbeat",
@@ -308,8 +353,17 @@ type PipelineRpcRequest = PromiseLike<PipelineRpcResponse> & {
   abortSignal?: (signal: AbortSignal) => PromiseLike<PipelineRpcResponse>;
 };
 
+type ScorecardReleaseQuery = {
+  select: (columns: string) => {
+    eq: (column: string, value: boolean) => {
+      limit: (count: number) => PipelineRpcRequest;
+    };
+  };
+};
+
 export type PipelineRpcClient = {
   rpc: (fn: string) => PipelineRpcRequest;
+  from?: (table: string) => ScorecardReleaseQuery;
 };
 
 function withTimeout<T>(
@@ -680,13 +734,105 @@ function failureText(row: PipelineFactRow): string {
     }
     return "Renewal figures missing from the last run";
   }
+  if (row.station_id === "scorecard_release_probe") {
+    const summary = scorecardProbeOutcomeSummary({
+      lastStatus: asStatus(row.last_status),
+      lastFinishedAt: row.last_finished_at,
+      lastScheduledFinishedAt: row.last_scheduled_finished_at,
+      lastSummary: asRecord(row.last_summary),
+      lastScheduledSummary: asRecord(row.last_scheduled_summary),
+    });
+    const latest = typeof summary.latest_release_date === "string" ? summary.latest_release_date : "";
+    return latest
+      ? `Scorecard release ${latest} available`
+      : "Scorecard release update available";
+  }
   const summary = asRecord(row.last_scheduled_summary);
   const share = stuckShare(summary);
   if (share === "malformed" || share === null) return "Stuck PDFs: no counts reported";
   return `Stuck PDFs: ${num(summary.still_stuck)} of ${num(summary.stuck)} still stuck`;
 }
 
-function resultLine(row: PipelineFactRow, lamp: Lamp, registered = true): string {
+function scorecardDatasetSummaryText(
+  assessment: ReturnType<typeof scorecardReleaseAssessment>,
+): string {
+  if (assessment.monitorStatus === "unregistered") {
+    return "Waiting for its registry row.";
+  }
+  if (assessment.datasetStatus === "current") {
+    return `Matches latest upstream release (${assessment.latestReleaseDate}).`;
+  }
+  if (assessment.datasetStatus === "update_overdue") {
+    const days = assessment.daysSinceRelease;
+    return `Newer release ${assessment.latestReleaseDate} available${days !== null ? ` (${days} days old; >${SCORECARD_RELEASE_OVERDUE_DAYS}d threshold)` : ""}.`;
+  }
+  if (assessment.datasetStatus === "update_available") {
+    const days = assessment.daysSinceRelease;
+    return `Newer release ${assessment.latestReleaseDate} available${days !== null ? ` (${days} days old)` : ""}.`;
+  }
+  if (assessment.monitorStatus === "unhealthy") {
+    return "Monitor stale or failing — currency cannot be confirmed.";
+  }
+  if (assessment.loadedReleaseDate === null) {
+    return assessment.latestReleaseDate
+      ? `Loaded release not yet established in scorecard_releases (upstream ${assessment.latestReleaseDate}).`
+      : "Loaded release not yet established in scorecard_releases.";
+  }
+  return "Release currency unknown.";
+}
+
+function buildScorecardReleaseMonitor(
+  probeRow: PipelineFactRow,
+  probeLampInput: StationLampInput,
+  liveRelease: ScorecardLoadedRelease | null | undefined,
+  now: Date,
+): ScorecardReleaseMonitorView {
+  const assessment = scorecardReleaseAssessment(probeLampInput);
+  const lastSuccessIso =
+    probeRow.last_status === "ok" &&
+    probeRow.last_finished_at &&
+    (!probeRow.last_scheduled_finished_at ||
+      new Date(probeRow.last_finished_at).getTime() >
+        new Date(probeRow.last_scheduled_finished_at).getTime())
+      ? probeRow.last_finished_at
+      : probeRow.last_scheduled_status === "ok"
+        ? probeRow.last_scheduled_finished_at
+        : null;
+
+  return {
+    monitor: {
+      status: assessment.monitorStatus,
+      lamp: assessment.monitorLamp,
+      last_successful_check_at: lastSuccessIso,
+      last_successful_check_ago: formatAgo(lastSuccessIso, now),
+      stale_after_days: SCORECARD_MONITOR_STALE_DAYS,
+      error_code:
+        probeRow.last_scheduled_status === "error"
+          ? (probeRow.last_scheduled_error_code ?? "job_failed")
+          : (probeRow.last_error_code ?? "none"),
+      run_url: probeRow.source_url,
+    },
+    dataset: {
+      status: assessment.datasetStatus,
+      lamp: assessment.datasetLamp,
+      loaded_release_date: assessment.loadedReleaseDate,
+      loaded_release_file: liveRelease?.csv_zip_file ?? null,
+      loaded_at: liveRelease?.loaded_at ?? null,
+      latest_upstream_release_date: assessment.latestReleaseDate,
+      latest_upstream_release_file: assessment.latestReleaseFile,
+      days_since_upstream_release: assessment.daysSinceRelease,
+      overdue_after_days: SCORECARD_RELEASE_OVERDUE_DAYS,
+      summary_text: scorecardDatasetSummaryText(assessment),
+    },
+  };
+}
+
+function resultLine(
+  row: PipelineFactRow,
+  lamp: Lamp,
+  registered = true,
+  lampInput?: StationLampInput,
+): string {
   const summary = asRecord(row.last_scheduled_summary);
   if (row.station_id === "discovery_renewal") {
     if (!registered) return "Waiting for its registry row";
@@ -696,6 +842,33 @@ function resultLine(row: PipelineFactRow, lamp: Lamp, registered = true): string
         : "";
     if (lamp === "down" && errorCopy) return errorCopy;
     return renewalResultLine(renewalSummary(row), lamp);
+  }
+  if (row.station_id === "scorecard_release_probe") {
+    if (!registered) return "Waiting for its registry row";
+    const errorCopy =
+      row.last_scheduled_status === "error"
+        ? (ERROR_COPY[row.last_scheduled_error_code ?? "none"] ?? "")
+        : "";
+    if (lamp === "down" && errorCopy) return errorCopy;
+    if (lampInput) {
+      const a = scorecardReleaseAssessment(lampInput);
+      if (a.monitorStatus === "unhealthy") {
+        return "No successful check within 10 days.";
+      }
+      if (a.datasetStatus === "current") {
+        return `current · ${a.latestReleaseDate}`;
+      }
+      if (a.datasetStatus === "update_overdue") {
+        return `overdue · ${a.latestReleaseDate}${a.daysSinceRelease !== null ? ` (${a.daysSinceRelease}d)` : ""}`;
+      }
+      if (a.datasetStatus === "update_available") {
+        return `newer release · ${a.latestReleaseDate}${a.daysSinceRelease !== null ? ` (${a.daysSinceRelease}d)` : ""}`;
+      }
+      return a.latestReleaseDate
+        ? `upstream ${a.latestReleaseDate} · baseline unknown`
+        : "baseline unknown";
+    }
+    return "No scheduled heartbeat.";
   }
   const errorCode =
     row.station_id === "finder_stuck_pdf"
@@ -736,8 +909,13 @@ function resultLine(row: PipelineFactRow, lamp: Lamp, registered = true): string
       return summary.new_release === true ? "new release listed" : "no new release";
     case "schema_build":
       return Array.isArray(summary.years) ? `years ${summary.years.join(", ")}` : "Do not infer vintage from git.";
-    case "scorecard_load":
-      return summary.vintage ? `vintage ${String(summary.vintage)}` : "Do not infer vintage from git.";
+    case "scorecard_load": {
+      const loadSummary = asRecord(row.last_summary);
+      const releaseId = loadSummary.release_id ?? summary.release_id;
+      const vintage = loadSummary.vintage ?? summary.vintage;
+      if (releaseId) return `release ${String(releaseId)}`;
+      return vintage ? `vintage ${String(vintage)}` : "Do not infer vintage from git.";
+    }
     default:
       return lamp === "down" ? "No scheduled heartbeat." : "";
   }
@@ -805,10 +983,12 @@ export function snapshotFromFacts(
     loadError?: boolean;
     activityRows?: ExtractionActivityRow[];
     activityLoadError?: boolean;
+    scorecardRelease?: ScorecardLoadedRelease | null;
   } = {},
 ): PipelineSnapshot {
   const byId = new Map(facts.map((row) => [row.station_id, row]));
   const merged = SEED_META.map((meta) => byId.get(meta.station_id) ?? seedFacts().find((row) => row.station_id === meta.station_id)!);
+  let scorecardMonitorView: ScorecardReleaseMonitorView | null = null;
   const stations = merged.map((row) => {
     const registered = byId.has(row.station_id);
     const lampInput: StationLampInput = {
@@ -824,12 +1004,28 @@ export function snapshotFromFacts(
       registered,
       queueUnfinished: row.queue_unfinished,
       extractionPending: row.extraction_pending,
+      ...(row.station_id === "scorecard_release_probe" &&
+      options.scorecardRelease !== undefined
+        ? { scorecardLoadedReleaseDate: options.scorecardRelease?.release_id ?? null }
+        : {}),
       now,
     };
     const lamp = stationLamp(lampInput);
     const resultFailure = isResultFailure(lampInput, lamp);
+    if (row.station_id === "scorecard_release_probe") {
+      scorecardMonitorView = buildScorecardReleaseMonitor(
+        row,
+        lampInput,
+        options.scorecardRelease,
+        now,
+      );
+    }
     const clockIso =
       row.class === "yearly" ? row.last_finished_at : row.last_scheduled_finished_at;
+    const scorecardAssessment =
+      row.station_id === "scorecard_release_probe"
+        ? scorecardReleaseAssessment(lampInput)
+        : null;
     return {
       station_id: row.station_id,
       display_name: row.display_name,
@@ -846,15 +1042,27 @@ export function snapshotFromFacts(
       summary:
         row.station_id === "discovery_renewal"
           ? renewalSummary(row)
-          : asRecord(row.last_scheduled_summary),
+          : row.station_id === "scorecard_release_probe"
+            ? scorecardProbeOutcomeSummary({
+                lastStatus: asStatus(row.last_status),
+                lastFinishedAt: row.last_finished_at,
+                lastScheduledFinishedAt: row.last_scheduled_finished_at,
+                lastSummary: asRecord(row.last_summary),
+                lastScheduledSummary: asRecord(row.last_scheduled_summary),
+              })
+            : asRecord(row.last_scheduled_summary),
       error_code: row.last_scheduled_error_code ?? "none",
       source_url: row.source_url,
-      result_line: resultLine(row, lamp, registered),
+      result_line: resultLine(row, lamp, registered, lampInput),
       failure_text: resultFailure ? failureText(row) : null,
       detail_line:
         row.station_id === "discovery_renewal" && registered
           ? renewalDetailLine(renewalSummary(row))
-          : "",
+          : row.station_id === "scorecard_release_probe" && registered && scorecardAssessment
+            ? scorecardAssessment.loadedReleaseDate
+              ? `loaded ${scorecardAssessment.loadedReleaseDate}`
+              : ""
+            : "",
       ago_label: formatAgo(clockIso, now),
       help: SEED_META.find((meta) => meta.station_id === row.station_id)?.help ?? "",
       queue_unfinished: row.queue_unfinished,
@@ -871,11 +1079,30 @@ export function snapshotFromFacts(
     extractionActivity = [];
     activityLoadError = true;
   }
+  const fallbackMonitor =
+    scorecardMonitorView ??
+    buildScorecardReleaseMonitor(
+      seedFacts().find((row) => row.station_id === "scorecard_release_probe")!,
+      {
+        stationId: "scorecard_release_probe",
+        class: "weekly_sla",
+        lastStatus: "never",
+        lastStartedAt: null,
+        lastFinishedAt: null,
+        lastScheduledStatus: "never",
+        lastScheduledFinishedAt: null,
+        registered: false,
+        now,
+      },
+      options.scorecardRelease,
+      now,
+    );
   return {
     as_of: now.toISOString(),
     load_error: Boolean(options.loadError),
     strip: { lamp, text: stripText(lamp, stations, Boolean(options.loadError)) },
     stations: board,
+    scorecard_release_monitor: fallbackMonitor,
     extraction_activity: extractionActivity,
     activity_load_error: activityLoadError,
     locked_doors: [],
@@ -915,6 +1142,7 @@ export function toPublicJson(snapshot: PipelineSnapshot) {
       result_line: station.result_line,
       failure_text: station.failure_text,
     })),
+    scorecard_release_monitor: snapshot.scorecard_release_monitor,
     extraction_activity: snapshot.extraction_activity.map((item) => ({
       activity_at: item.activity_at,
       school_id: item.school_id,
@@ -940,19 +1168,43 @@ export function toPublicJson(snapshot: PipelineSnapshot) {
 
 export { LAMP_HEX };
 
+async function fetchCurrentScorecardRelease(
+  rpc: PipelineRpcClient,
+  milliseconds: number,
+): Promise<ScorecardLoadedRelease | null | undefined> {
+  if (!rpc.from) return undefined;
+  const controller = new AbortController();
+  const req = rpc
+    .from("scorecard_releases")
+    .select("release_id,csv_zip_file,loaded_at")
+    .eq("is_current", true)
+    .limit(1);
+  const bounded = req.abortSignal ? req.abortSignal(controller.signal) : req;
+  const res = await withTimeout(bounded, milliseconds, () => controller.abort());
+  if (res.error) return undefined;
+  const row = (res.data?.[0] as Record<string, unknown> | undefined) ?? null;
+  if (!row || typeof row.release_id !== "string") return null;
+  return {
+    release_id: row.release_id,
+    csv_zip_file: typeof row.csv_zip_file === "string" ? row.csv_zip_file : null,
+    loaded_at: typeof row.loaded_at === "string" ? row.loaded_at : null,
+  };
+}
+
 export async function snapshotFromRpc(
   rpc: PipelineRpcClient,
   now: Date,
   activityTimeoutMs = 2_000,
   factsTimeoutMs = 5_000,
 ): Promise<PipelineSnapshot> {
-  const [factsResult, activityResult] = await Promise.allSettled([
+  const [factsResult, activityResult, scorecardResult] = await Promise.allSettled([
     rpcWithTimeout(rpc, "pipeline_station_facts", factsTimeoutMs),
     rpcWithTimeout(
       rpc,
       "pipeline_recent_extraction_activity",
       activityTimeoutMs,
     ),
+    fetchCurrentScorecardRelease(rpc, activityTimeoutMs),
   ]);
   const activityLoadError =
     activityResult.status === "rejected" || Boolean(activityResult.value.error);
@@ -969,10 +1221,13 @@ export async function snapshotFromRpc(
     : factsResult.status === "fulfilled"
       ? (factsResult.value.data as PipelineFactRow[])
       : seedFacts();
+  const scorecardRelease =
+    scorecardResult.status === "fulfilled" ? scorecardResult.value : undefined;
   return snapshotFromFacts(facts, now, {
     loadError: factsFailed,
     activityRows,
     activityLoadError,
+    scorecardRelease,
   });
 }
 

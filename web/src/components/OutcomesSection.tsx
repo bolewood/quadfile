@@ -5,6 +5,7 @@ import type { BandCellKey } from "@/lib/metric-band";
 import { OutcomesBand, outcomesBandCards } from "./OutcomesBand";
 import { NetPriceByIncome, hasNetPriceByIncome } from "./NetPriceByIncome";
 import { EarningsDistribution } from "./EarningsDistribution";
+import { RetainedScorecardNote } from "./RetainedScorecardNote";
 
 function SmallKpi({ label, value }: { label: string; value: string }) {
   return (
@@ -143,6 +144,8 @@ export function OutcomesSection({
             </div>
           )}
         </div>
+
+        <RetainedScorecardNote scorecard={scorecard} />
 
         <OutcomesBand
           scorecard={scorecard}

@@ -1,7 +1,6 @@
 import type { MetadataRoute } from "next";
-import { fetchManifest, aggregateSchools, fetchSchoolSlugResolver } from "@/lib/queries";
+import { fetchServedManifest, aggregateSchools } from "@/lib/queries";
 import { SITE_URL, staticSitemapEntries } from "@/lib/sitemap-static";
-import { canonicalizeSchoolRows } from "@/lib/school-alias";
 import { isUsageLaunched } from "@/lib/usage";
 import { dataQualityLaunched } from "@/lib/data-quality";
 import type { ManifestRow } from "@/lib/types";
@@ -26,13 +25,9 @@ function latest(dates: (string | null)[]): Date | undefined {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const rawManifest = await fetchManifest();
-  const resolve = await fetchSchoolSlugResolver(
-    rawManifest.map((row) => row.school_id ?? ""),
-  );
   // Only list URLs that serve a 200: alias slugs redirect, so their rows are
   // listed under the canonical slug that now serves them.
-  const manifest = canonicalizeSchoolRows(rawManifest, resolve);
+  const manifest = await fetchServedManifest();
   const schools = aggregateSchools(manifest);
   const updatedBySchool = new Map<string, (string | null)[]>();
   const updatedByYear = new Map<string, (string | null)[]>();

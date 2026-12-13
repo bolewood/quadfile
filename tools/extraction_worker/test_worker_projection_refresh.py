@@ -348,6 +348,15 @@ class WorkerProjectionRefreshTests(unittest.TestCase):
         def limit(self, _count):
             return self
 
+        def in_(self, _column, _kinds):
+            return self
+
+        def order(self, _column):
+            return self
+
+        def range(self, _start, _end):
+            return self
+
         def execute(self):
             if self.columns.startswith("notes->values"):
                 values = self.values_by_id.get(self.filters.get("id"))
@@ -593,7 +602,8 @@ class WorkerProjectionRefreshTests(unittest.TestCase):
         self.assertIsNone(mean_or_none([]))
 
     def test_low_field_quality_flag(self):
-        self.assertEqual(low_field_quality_flag(0), "blank_template")
+        self.assertEqual(low_field_quality_flag(0), "low_coverage")
+        self.assertEqual(low_field_quality_flag(0, blank=lambda: True), "blank_template")
         self.assertEqual(low_field_quality_flag(24), "low_coverage")
         self.assertIsNone(low_field_quality_flag(25))
 

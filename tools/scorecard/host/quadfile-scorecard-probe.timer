@@ -1,0 +1,13 @@
+# Weekly College Scorecard upstream release check on the owned extraction host:
+# Mondays at 15:17 UTC. Persistent=true runs a missed check after boot.
+# The station's monitor lamp goes red after 10 days with no scheduled ok run
+# (web/src/lib/pipeline-lamps.ts).
+[Unit]
+Description=Quadfile College Scorecard upstream release probe (weekly)
+
+[Timer]
+OnCalendar=Mon *-*-* 15:17:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -128,7 +128,7 @@ class Tier1FallbackTests(unittest.TestCase):
             outcome = worker._run_tier1(
                 MagicMock(), "doc", "william-mary", b"PK\x03\x04xlsx", "xlsx", self.RESOLUTION,
                 cell_map, {"sha256": "abc", "storage_path": "wm/2023-24/x.xlsx"}, dry_run,
-                force_reextract, source_selection=SELECTION,
+                force_reextract, source_selection=SELECTION, blank=lambda: False,
             )
         return outcome, dict(convert=converter, tier4=tier4, insert=insert, mark_status=mark_status)
 
@@ -163,7 +163,7 @@ class Tier1FallbackTests(unittest.TestCase):
         ):
             outcome = worker._run_tier1(
                 MagicMock(), "doc", "william-mary", b"PK", "xlsx", self.RESOLUTION, {},
-                {"sha256": "abc"}, False,
+                {"sha256": "abc"}, False, blank=lambda: False,
             )
         self.assertEqual(outcome.action, "tier1_error: not a zip file")
         converter.assert_not_called()

@@ -74,7 +74,7 @@ from tools.fsa.opeid import normalize_opeid8  # noqa: E402
 
 # Scorecard CSV column → directory field. Source-of-truth list comes
 # straight from PRD 015's directory data model. Keep this set distinct
-# from refresh_summary.py's COLUMN_MAP — those columns are curated
+# from columns.py (the summary loader) — those columns are curated
 # outcome metrics, not directory identity.
 DIRECTORY_COLUMN_MAP: dict[str, str] = {
     "school_name":               "INSTNM",

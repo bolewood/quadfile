@@ -140,6 +140,13 @@ const SCENARIOS: Scenario[] = [
     federal: [],
     years: [{ year: "2025-26", printed: [40, 30, 10], browser: [40, 30, 10] }],
   },
+  {
+    // IPEDS one fall older than the report: a different rate is still ipeds_suppress.
+    name: "neither reading agrees with last fall's IPEDS",
+    schoolId: "test-older-fall",
+    federal: federalAdmissions(2024, 1_000, 500),
+    years: [{ year: "2025-26", printed: [1_000, 100, 50], browser: [900, 90, 45] }],
+  },
 ];
 
 /** Every GateReason in c1-hub-gate.ts. */
@@ -149,6 +156,7 @@ const ALL_GATE_REASONS = [
   "ipeds_accept_resolver",
   "ipeds_keep_projection",
   "ipeds_keep_projection_closer",
+  "ipeds_mismatch_unverified",
   "ipeds_suppress",
   "no_ipeds_keep_projection",
   "no_ipeds_projection_broken_accept_resolver",
@@ -300,7 +308,7 @@ describe("C1 parity with /acceptance-rate (buildAcceptanceHistory)", () => {
     });
   }
 
-  it("the scenarios exercise all 14 GateReason branches", () => {
+  it("the scenarios exercise all 15 GateReason branches", () => {
     const reasons = new Set(
       SCENARIOS.flatMap((s) => buildSchoolTrendRows(scenarioInput(s).input).years.map((y) => y.c1Reason)),
     );

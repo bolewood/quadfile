@@ -9,6 +9,9 @@
 
 import { DOMParser, type Element as DomElement } from "jsr:@b-fuze/deno-dom";
 import { normalizeYear } from "./year.ts";
+// A cycle (schools.ts imports USER_AGENT from here), safe because neither module
+// reads the other's exports until a function runs.
+import { resolveSchoolCampusRule } from "./schools.ts";
 
 // Mozilla-compatible UA. A plain "<name>/0.1" UA was getting
 // 403'd by Bepress-hosted Digital Commons sites (Fairfield, others) and
@@ -1532,7 +1535,10 @@ export function findBestSourceAnchor(
 export function pickCandidates(
   docs: CdsAnchor[],
   discoveredVia: "landing" | "subpage",
+  campus: CampusRule | null = null,
 ): ResolvedCandidate[] | null {
+  // Before the one-per-year choice, so this campus's file can still win its year.
+  if (campus) docs = docs.filter((d) => !namesOtherCampus(d.url, d.filename, campus));
   if (docs.length === 0) return [];
 
   // Dedupe by URL (minus fragment). extractCdsAnchors does this on
@@ -1793,6 +1799,7 @@ export function parentLandingCandidates(hint: string): string[] {
 // page hints already get the full Case C treatment and don't need this.
 async function findSiblingDocsFromParents(
   hint: string,
+  campus: CampusRule | null,
 ): Promise<ResolvedCandidate[]> {
   const candidates = parentLandingCandidates(hint);
   for (const ancestorUrl of candidates) {
@@ -1805,7 +1812,7 @@ async function findSiblingDocsFromParents(
     const docs = anchors.filter((a) => a.kind === "document");
     if (docs.length === 0) continue;
 
-    const picked = pickCandidates(docs, "landing");
+    const picked = pickCandidates(docs, "landing", campus);
     if (picked && picked.length > 0) {
       return picked;
     }
@@ -1876,6 +1883,7 @@ export function wellKnownPathUrls(hint: string): string[] {
 
 async function findDocsViaWellKnownPaths(
   hint: string,
+  campus: CampusRule | null,
 ): Promise<ResolvedCandidate[]> {
   for (const url of wellKnownPathUrls(hint)) {
     const resp = await fetchText(url, SUBPAGE_TIMEOUT_MS);
@@ -1887,7 +1895,7 @@ async function findDocsViaWellKnownPaths(
     const docs = anchors.filter((a) => a.kind === "document");
     if (docs.length === 0) continue;
 
-    const picked = pickCandidates(docs, "landing");
+    const picked = pickCandidates(docs, "landing", campus);
     if (picked && picked.length > 0) {
       return picked;
     }
@@ -2094,16 +2102,18 @@ function collectIrHubCandidates(
 async function docsFromHtmlLanding(
   html: string,
   finalUrl: string,
+  campus: CampusRule | null,
 ): Promise<ResolvedCandidate[]> {
   const anchors = extractCdsAnchors(html, finalUrl);
   const docs = anchors.filter((a) => a.kind === "document");
   if (docs.length === 0) return [];
-  return pickCandidates(docs, "landing") ?? [];
+  return pickCandidates(docs, "landing", campus) ?? [];
 }
 
 async function findDocsViaIrHubs(
   html: string,
   pageUrl: string,
+  campus: CampusRule | null,
 ): Promise<ResolvedCandidate[]> {
   const aboutLinks = extractAboutLinks(html, pageUrl).filter((url) => isSafeUrl(url));
   const aboutPages: Array<{ url: string; html: string }> = [];
@@ -2111,7 +2121,7 @@ async function findDocsViaIrHubs(
     const resp = await fetchText(aboutUrl, SUBPAGE_TIMEOUT_MS);
     if (!resp.ok || !resp.contentType.toLowerCase().includes("text/html")) continue;
     aboutPages.push({ url: resp.finalUrl, html: resp.text });
-    const direct = await docsFromHtmlLanding(resp.text, resp.finalUrl);
+    const direct = await docsFromHtmlLanding(resp.text, resp.finalUrl, campus);
     if (direct.length > 0) return direct;
   }
 
@@ -2119,7 +2129,7 @@ async function findDocsViaIrHubs(
     if (!isSafeUrl(url)) continue;
     const resp = await fetchText(url, SUBPAGE_TIMEOUT_MS);
     if (!resp.ok || !resp.contentType.toLowerCase().includes("text/html")) continue;
-    const picked = await docsFromHtmlLanding(resp.text, resp.finalUrl);
+    const picked = await docsFromHtmlLanding(resp.text, resp.finalUrl, campus);
     if (picked.length > 0) return picked;
   }
   return [];
@@ -2130,8 +2140,9 @@ async function resolvedOrNoCds(
   hintUrl: string,
   reason: string,
   probe: ResolveProbeData,
+  campus: CampusRule | null,
 ): Promise<ResolveResult> {
-  const docs = await findDocsViaIrHubs(hintHtml, hintUrl);
+  const docs = await findDocsViaIrHubs(hintHtml, hintUrl, campus);
   if (docs.length > 0) {
     return { kind: "resolved", docs, probe };
   }
@@ -2198,9 +2209,72 @@ export function mergeHintWithPageDocs(
   ];
 }
 
+// Campus guard. A multi-campus system lists one file per campus for the same
+// year, and the resolver keeps one per year: on 2026-11-24 it filed UMN
+// Rochester's `_ro_` PDF as Twin Cities (#706). school_overrides.yaml names, per
+// school, the campus tokens in file names that are and are not this campus.
+export type CampusRule = { accept: string[]; reject: string[] };
+
+// Whole tokens only ("ro" must not match "rochester"). A file name carrying an
+// accept token is this campus's whatever its folder says; otherwise a reject
+// token anywhere in the URL or file name rejects it. A file that names no
+// campus is kept.
+export function namesOtherCampus(url: string, filename: string, rule: CampusRule): boolean {
+  const tokens = (text: string) =>
+    decodeUrlComponentRepeatedly(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const name = tokens(filename);
+  if (rule.accept.some((t) => name.includes(t))) return false;
+  const all = [...tokens(url), ...name];
+  return rule.reject.some((t) => all.includes(t));
+}
+
+// Drops what pickCandidates never saw (the hint itself, inline HTML, section
+// packages), so no path out of the resolver can return another campus's file.
+function withoutOtherCampuses(
+  result: ResolveResult,
+  rule: CampusRule,
+  schoolId: string | undefined,
+): ResolveResult {
+  if (result.kind !== "resolved") return result;
+  const rejected: string[] = [];
+  const docs = result.docs.filter((doc) => {
+    const files = doc.candidate_kind === "section_package" ? doc.parts : [doc];
+    const bad = files.filter((f) => namesOtherCampus(f.url, f.filename, rule));
+    rejected.push(...bad.map((f) => f.url));
+    return bad.length === 0;
+  });
+  if (rejected.length === 0) return result;
+  console.log(JSON.stringify({ event: "other_campus_rejected", school_id: schoolId ?? null, urls: rejected }));
+  if (docs.length > 0) return { ...result, docs };
+  return {
+    kind: "no_cds_found",
+    reason: "every candidate names another campus (campus_tokens)",
+    probe: result.probe,
+  };
+}
+
 export async function resolveCdsForSchool(
   hint: string,
-  schoolId?: string, // only used to label the subpages_capped log line
+  schoolId?: string,
+  campusRule?: CampusRule | null, // default: the school's school_overrides.yaml entry
+): Promise<ResolveResult> {
+  let campus = campusRule ?? null;
+  if (campusRule === undefined && schoolId) {
+    try {
+      campus = await resolveSchoolCampusRule(schoolId);
+    } catch (e) {
+      // Nothing is accepted that the campus guard could not check.
+      return { kind: "transient", reason: (e as Error).message };
+    }
+  }
+  const result = await resolveHint(hint, schoolId, campus);
+  return campus ? withoutOtherCampuses(result, campus, schoolId) : result;
+}
+
+async function resolveHint(
+  hint: string,
+  schoolId: string | undefined, // only used to label the subpages_capped log line
+  campus: CampusRule | null,
 ): Promise<ResolveResult> {
   if (!isSafeUrl(hint)) {
     return { kind: "blocked_url", reason: "hint URL failed safety check" };
@@ -2232,7 +2306,7 @@ export async function resolveCdsForSchool(
       discovered_via: "direct",
     };
 
-    const siblings = await findSiblingDocsFromParents(hint);
+    const siblings = await findSiblingDocsFromParents(hint, campus);
 
     // Well-known-paths fallback. Fires only when the parent walk yielded
     // no siblings, which happens when the hint lives under /wp-content/
@@ -2243,12 +2317,16 @@ export async function resolveCdsForSchool(
     // hints are stale but whose IR landing pages are alive at conventional
     // URLs.
     const fallback = siblings.length === 0
-      ? await findDocsViaWellKnownPaths(hint)
+      ? await findDocsViaWellKnownPaths(hint, campus)
       : [];
 
+    // A hint that names another campus must not take its year from the siblings.
+    const pageDocs = [...siblings, ...fallback];
     return {
       kind: "resolved",
-      docs: mergeHintWithPageDocs(directDoc, [...siblings, ...fallback]),
+      docs: campus && namesOtherCampus(directDoc.url, filename, campus) && pageDocs.length > 0
+        ? pageDocs
+        : mergeHintWithPageDocs(directDoc, pageDocs),
     };
   }
 
@@ -2352,7 +2430,7 @@ export async function resolveCdsForSchool(
   const inlineLandingDoc = inlineHtmlCandidate(landing.text, landing.finalUrl, "landing");
 
   if (landingDocs.length > 0) {
-    const candidates = pickCandidates(landingDocs, "landing");
+    const candidates = pickCandidates(landingDocs, "landing", campus);
     if (candidates === null) {
       if (inlineLandingDoc) {
         return {
@@ -2507,6 +2585,7 @@ export async function resolveCdsForSchool(
       landing.finalUrl,
       "landing parsed, no CDS-ish document anchors and no subpages",
       buildProbe(landingDocs.length),
+      campus,
     );
   }
 
@@ -2672,10 +2751,11 @@ export async function resolveCdsForSchool(
       landing.finalUrl,
       "two-hop walk found no document anchors",
       buildProbe(landingDocs.length),
+      campus,
     );
   }
 
-  const subCandidates = pickCandidates(allSubDocs, "subpage");
+  const subCandidates = pickCandidates(allSubDocs, "subpage", campus);
   if (subCandidates === null) {
     const mergedInline = mergeInlineDocs(inlineLandingDoc, subInlineDocs);
     if (mergedInline.length > 0) {
@@ -2697,6 +2777,7 @@ export async function resolveCdsForSchool(
       landing.finalUrl,
       "two-hop walk found no qualifying document candidates",
       buildProbe(landingDocs.length),
+      campus,
     );
   }
   for (const subInline of subInlineDocs) {

@@ -563,7 +563,7 @@ def test_no_newest_canonical_reader_sees_an_overlay_artifact():
                 "tools/data_quality/audit_reclean_candidates.py", "tools/data_quality/audit_visual_ocr_candidates.py"):
         assert '"kind", "canonical"' in (ROOT / rel).read_text(), rel
     queries = (ROOT / "web/src/lib/queries.ts").read_text()
-    assert queries.count('.eq("kind", "canonical")') >= 2
+    assert '.eq("kind", "canonical")' in queries
     manifest = "\n".join(p.read_text() for p in sorted((ROOT / "supabase/migrations").glob("*.sql")) if "latest_canonical_artifact_id" in p.read_text())
     assert "a.kind = 'canonical'" in manifest
 

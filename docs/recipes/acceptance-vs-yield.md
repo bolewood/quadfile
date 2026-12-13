@@ -363,13 +363,13 @@ curl 'https://api.quadfile.org/rest/v1/institution_directory?select=ipeds_id,sch
   -H 'Authorization: Bearer <anon key>'
 
 # Scorecard 2022-23 join fields
-curl 'https://api.quadfile.org/rest/v1/scorecard_summary?select=ipeds_id,scorecard_data_year,earnings_10yr_median,median_debt_monthly_payment,median_debt_completers,avg_net_price,instructional_expenditure_fte&order=ipeds_id.asc&limit=1000&offset=0' \
+curl 'https://api.quadfile.org/rest/v1/scorecard_summary?select=ipeds_id,scorecard_data_year,earnings_10yr_median,median_debt_monthly_payment,median_debt_completers,avg_net_price,instructional_expenditure_fte&order=ipeds_id.asc&limit=1000&offset=0&or=(is_current_release.is.true,release_id.is.null)' \
   -H 'apikey: <anon key>' \
   -H 'Authorization: Bearer <anon key>'
-curl 'https://api.quadfile.org/rest/v1/scorecard_summary?select=ipeds_id,scorecard_data_year,earnings_10yr_median,median_debt_monthly_payment,median_debt_completers,avg_net_price,instructional_expenditure_fte&order=ipeds_id.asc&limit=1000&offset=1000' \
+curl 'https://api.quadfile.org/rest/v1/scorecard_summary?select=ipeds_id,scorecard_data_year,earnings_10yr_median,median_debt_monthly_payment,median_debt_completers,avg_net_price,instructional_expenditure_fte&order=ipeds_id.asc&limit=1000&offset=1000&or=(is_current_release.is.true,release_id.is.null)' \
   -H 'apikey: <anon key>' \
   -H 'Authorization: Bearer <anon key>'
-curl 'https://api.quadfile.org/rest/v1/scorecard_summary?select=ipeds_id,scorecard_data_year,earnings_10yr_median,median_debt_monthly_payment,median_debt_completers,avg_net_price,instructional_expenditure_fte&order=ipeds_id.asc&limit=1000&offset=2000' \
+curl 'https://api.quadfile.org/rest/v1/scorecard_summary?select=ipeds_id,scorecard_data_year,earnings_10yr_median,median_debt_monthly_payment,median_debt_completers,avg_net_price,instructional_expenditure_fte&order=ipeds_id.asc&limit=1000&offset=2000&or=(is_current_release.is.true,release_id.is.null)' \
   -H 'apikey: <anon key>' \
   -H 'Authorization: Bearer <anon key>'
 

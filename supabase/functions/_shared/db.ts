@@ -266,6 +266,48 @@ export interface RefreshArgs {
   source_artifact_notes?: Record<string, unknown>;
 }
 
+// The pre-#712 write order, used only while refresh_document_source is missing.
+async function refreshInSteps(client: SupabaseClient, args: RefreshArgs): Promise<void> {
+  const { data, error: readErr } = await client
+    .from("cds_documents")
+    .select("data_quality_flag")
+    .eq("id", args.document_id)
+    .single();
+  if (readErr) throw new Error(`refreshDocumentWithNewSha (lookup): ${readErr.message}`);
+  const keepHidden = ["wrong_file", "blank_template"].includes(data.data_quality_flag as string);
+  const { error: updErr } = await client
+    .from("cds_documents")
+    .update({
+      source_url: args.source_url,
+      source_sha256: args.source_sha256,
+      last_verified_at: new Date().toISOString(),
+      extraction_status: "extraction_pending",
+      participation_status: "published",
+      ...(keepHidden ? {} : { removed_at: null }),
+      source_gone_at: null,
+      source_provenance: args.source_provenance ?? "school_direct",
+      source_http_last_modified: args.source_http_last_modified ?? null,
+    })
+    .eq("id", args.document_id);
+  if (updErr) throw new Error(`refreshDocumentWithNewSha (document): ${updErr.message}`);
+  const { error: rowsErr } = await client.rpc("replace_browser_projection_for_document", {
+    p_document_id: args.document_id,
+    p_field_rows: [],
+    p_browser_row: null,
+  });
+  if (rowsErr) throw new Error(`refreshDocumentWithNewSha (projection): ${rowsErr.message}`);
+  const { error: artErr } = await client.from("cds_artifacts").insert({
+    document_id: args.document_id,
+    kind: "source",
+    producer: ARCHIVER_PRODUCER,
+    producer_version: ARCHIVER_VERSION,
+    storage_path: args.storage_path,
+    sha256: args.source_sha256,
+    notes: args.source_artifact_notes ?? {},
+  });
+  if (artErr) throw new Error(`refreshDocumentWithNewSha (artifact): ${artErr.message}`);
+}
+
 // Used when a new SHA is seen for an existing (school, year) row.
 // Update cds_documents FIRST (points at the new canonical version and flips
 // extraction_status back to extraction_pending), then insert the new
@@ -283,46 +325,39 @@ export async function refreshDocumentWithNewSha(
   client: SupabaseClient,
   args: RefreshArgs,
 ): Promise<void> {
-  const { error: updErr } = await client
-    .from("cds_documents")
-    .update({
-      source_url: args.source_url,
-      source_sha256: args.source_sha256,
-      last_verified_at: new Date().toISOString(),
-      extraction_status: "extraction_pending",
-      participation_status: "published",
-      // New bytes arrived: relist the row (unchanged behaviour) and clear
-      // the source-gone observation.
-      removed_at: null,
-      source_gone_at: null,
-      source_provenance: args.source_provenance ?? "school_direct",
-      source_http_last_modified: args.source_http_last_modified ?? null,
-    })
-    .eq("id", args.document_id);
-  if (updErr) {
-    throw new Error(`refreshDocumentWithNewSha (document): ${updErr.message}`);
-  }
-
-  const { error: artErr } = await client.from("cds_artifacts").insert({
-    document_id: args.document_id,
-    kind: "source",
-    producer: ARCHIVER_PRODUCER,
-    producer_version: ARCHIVER_VERSION,
-    storage_path: args.storage_path,
-    sha256: args.source_sha256,
-    notes: args.source_artifact_notes ?? {},
-  });
-  if (artErr) {
-    throw new Error(`refreshDocumentWithNewSha (artifact): ${artErr.message}`);
-  }
-
   const { data: existing, error: readErr } = await client
     .from("cds_documents")
     .select("school_id, cds_year")
     .eq("id", args.document_id)
     .single();
   if (readErr) {
-    throw new Error(`refreshDocumentWithNewSha (event lookup): ${readErr.message}`);
+    throw new Error(`refreshDocumentWithNewSha (lookup): ${readErr.message}`);
+  }
+
+  // #712: the document's hash and its source row are written in one
+  // transaction, and a trigger on the hash clears what was derived from the old
+  // file. A failure writes nothing, so the next run retries the whole refresh.
+  // #709: a row hidden as the wrong file or a blank template stays hidden.
+  const { error: rpcErr } = await client.rpc("refresh_document_source", {
+    p_document_id: args.document_id,
+    p_source_url: args.source_url,
+    p_sha256: args.source_sha256,
+    p_storage_path: args.storage_path,
+    p_producer: ARCHIVER_PRODUCER,
+    p_producer_version: ARCHIVER_VERSION,
+    p_notes: args.source_artifact_notes ?? {},
+    p_source_provenance: args.source_provenance ?? "school_direct",
+    p_http_last_modified: args.source_http_last_modified ?? null,
+    p_relist: true,
+  });
+  // Functions deploy on merge, before the migration is applied. Until the
+  // function exists, write as before, so a refresh in that window does not use
+  // up an archive_queue attempt. Remove once 20261214130100 is applied.
+  if (rpcErr?.code === "PGRST202") {
+    console.warn("refresh_document_source is not there yet; writing the refresh in three steps");
+    await refreshInSteps(client, args);
+  } else if (rpcErr) {
+    throw new Error(`refreshDocumentWithNewSha: ${rpcErr.message}`);
   }
 
   await recordPublishEvent(client, {

@@ -21,7 +21,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 MIGRATIONS = sorted((REPO / "supabase" / "migrations").glob("*.sql"))
 
-STATIONS = ("discovery_renewal", "finder_stuck_pdf", "finder_brave", "headless_archive")
+STATIONS = (
+    "discovery_renewal",
+    "finder_stuck_pdf",
+    "finder_brave",
+    "headless_archive",
+    "scorecard_release_probe",
+    "scorecard_load",
+)
 
 _STR = re.compile(r"'([^']*)'")
 _INSERT = re.compile(
@@ -109,6 +116,28 @@ class HeartbeatKeyRegistry(unittest.TestCase):
         emitted = set(ro.summarize([], {"flagged": 0}, reprobed=0))
         self.assertEqual(self.missing("finder_stuck_pdf", emitted), [],
                          "producer emits keys the migration registry does not allow")
+
+    def test_scorecard_release_probe_keys_are_registered(self) -> None:
+        sp = importlib.import_module("tools.scorecard.probe_releases")
+        emitted = set(
+            sp.heartbeat_summary(
+                {
+                    "new_release": True,
+                    "update_status": "update_available",
+                    "latest_release_date": "2026-11-02",
+                    "latest_release_file": "Most-Recent-Cohorts-Institution_11022026.zip",
+                    "loaded_release_date": "2026-06-10",
+                    "days_since_release": 12,
+                },
+                issue_opened=True,
+                issue_number=999,
+                run_url="https://github.com/bolewood/quadfile/actions/runs/1",
+            )
+        )
+        self.assertEqual(self.missing("scorecard_release_probe", emitted), [],
+                         "scorecard_release_probe emits keys the migration registry does not allow")
+        self.assertEqual(self.missing("scorecard_load", {"vintage", "release_id", "rows"}), [],
+                         "scorecard_load emits keys the migration registry does not allow")
 
     def test_a_missing_key_is_reported_by_name(self) -> None:
         self.assertEqual(self.missing("finder_stuck_pdf", {"stuck", "not_a_real_key"}),

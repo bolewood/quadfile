@@ -329,6 +329,15 @@ describe("buildSchoolTrendRows", () => {
     });
   }
 
+  it("plots current and pre-load Scorecard rows, never an older release's (PRD 050)", () => {
+    const rows = (extra: object) =>
+      buildSchoolTrendRows(school({ scorecard: { ...scorecard, ...extra } })).rows.filter((row) => row.source === "scorecard");
+    expect(rows({}).length).toBe(2);
+    expect(rows({ release_id: null, is_current_release: false }).length).toBe(2);
+    expect(rows({ release_id: "2026-06-10", is_current_release: true }).length).toBe(2);
+    expect(rows({ release_id: "2026-03-23", is_current_release: false })).toEqual([]);
+  });
+
   it("builds rows that satisfy every table constraint, one per key", () => {
     const { rows } = buildSchoolTrendRows(school());
     const keys = rows.map((r) => `${r.school_id}|${r.metric_key}|${r.source}|${r.year_start}`);

@@ -125,7 +125,16 @@ class _Query:
     def in_(self, column, values):
         return self
 
+    def order(self, _column):
+        return self
+
+    def range(self, _start, _end):
+        return self
+
     def is_(self, column, value):
+        return self
+
+    def or_(self, _):
         return self
 
     def limit(self, _):
@@ -244,7 +253,7 @@ class RunTier4WithReclean(unittest.TestCase):
         with mock.patch.multiple(tier4_extractor, **patches):
             outcome = worker._run_tier4(
                 client, "doc", "example", b"%PDF", source_format, self.RESOLUTION, None,
-                {"sha256": SHA, "storage_path": "example/2024-25/a.pdf"}, dry_run=dry_run,
+                {"sha256": SHA, "storage_path": "example/2024-25/a.pdf"}, dry_run=dry_run, blank=lambda: False,
             )
         return outcome
 
@@ -433,7 +442,7 @@ class RecleanUnchanged(unittest.TestCase):
             outcome = worker._run_tier4(
                 client, "doc", "example", b"%PDF", "pdf_flat", self.RESOLUTION, None,
                 {"sha256": SHA, "storage_path": "example/2024-25/a.pdf"}, dry_run=dry_run,
-                force_reextract=True,
+                force_reextract=True, blank=lambda: False,
             )
         return outcome, client, guards
 
@@ -517,7 +526,7 @@ class RecleanUnchanged(unittest.TestCase):
                 outcome = worker._run_tier4(
                     client, "doc", "example", b"%PDF", "pdf_flat", self.RESOLUTION, None,
                     {"sha256": SHA, "storage_path": "example/2024-25/a.pdf"}, dry_run=False,
-                    force_reextract=True,
+                    force_reextract=True, blank=lambda: False,
                 )
         self.assertTrue(outcome.action.startswith("tier4_extracted ("), outcome.action)
         self.assertEqual(len([w for w in client.writes if w[1] == "insert"]), 1)

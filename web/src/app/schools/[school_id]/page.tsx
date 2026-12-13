@@ -35,6 +35,8 @@ import { fetchScholarshipsBySchoolId } from "@/lib/scholarships-data";
 import { WhatChangedCard } from "@/components/WhatChangedCard";
 import { SchoolDocumentsLedger } from "@/components/SchoolDocumentsLedger";
 import { ScorecardVintageNote } from "@/components/ScorecardVintageNote";
+import { RetainedScorecardNote } from "@/components/RetainedScorecardNote";
+import { releaseMonth, retainedReleaseId, withoutRetainedScorecardTrends } from "@/lib/scorecard-release";
 import { Sparkline } from "@/components/Sparkline";
 import { MetricBand } from "@/components/MetricBand";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
@@ -58,7 +60,8 @@ import { acceptanceRatePath } from "@/lib/acceptance-pilot";
 import { EARLY_INDEX_PATH, earlyRoundNavLabel, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPath } from "@/lib/gpa-pilot";
 import { ArchiveLead } from "@/components/ArchiveLead";
-import { newestCdsYear, oldReportNote, schoolCautions } from "@/lib/cautions";
+import { oldReportNote, schoolCautions } from "@/lib/cautions";
+import { latestValidReport } from "@/lib/latest-report";
 import { SchemaFallbackNote } from "@/components/SchemaFallbackNote";
 import { SchoolQuadFigure } from "@/components/SchoolQuadFigure";
 import { quadForSchool } from "@/lib/featured-quads";
@@ -345,7 +348,10 @@ export default async function SchoolDetailPage({ params }: {
   const control = schoolControl(federalFacts);
   // Belt and braces: the builder already suppresses CDS rows for an
   // administrative unit. Filter once so the band and charts read the same rows.
-  const shownTrendRows = administrativeUnit ? trendRows.filter((row) => row.source !== "cds") : trendRows;
+  const unitRows = administrativeUnit ? trendRows.filter((row) => row.source !== "cds") : trendRows;
+  // PRD 050: trend rows stored before a release dropped the school still hold its
+  // Scorecard values under that release's label. The next rebuild removes them.
+  const shownTrendRows = withoutRetainedScorecardTrends(unitRows, scorecard);
   // A system office or administrative unit never shows campus-level trend prose.
   const shownInsight = administrativeUnit ? null : (schoolInsight?.insight ?? null);
   // PRD 041 Amendment A: notes under the summary, and the old-report note
@@ -354,10 +360,9 @@ export default async function SchoolDetailPage({ params }: {
     shownInsight
       ? schoolCautions({ schoolName: name, rows: shownTrendRows, taggedText: schoolInsight?.taggedText })
       : [];
-  // From the listed documents, not coverage.latest_available_cds_year: coverage
-  // misses files whose year was detected after discovery, so it can call a
-  // report old while the ledger below shows a newer one.
-  const oldReport = oldReportNote(name, newestCdsYear(docs.map((doc) => doc.canonical_year)));
+  // The shared definition over the listed documents, not coverage's extracted
+  // year: a newer file still awaiting extraction is not an old report.
+  const oldReport = oldReportNote(name, latestValidReport(docs)?.canonical_year);
   const outOfState = outOfStateGap({ control, school: name, trendRows: shownTrendRows, federalFacts });
   const trendCells =
     shownTrendRows.length > 0
@@ -395,8 +400,12 @@ export default async function SchoolDetailPage({ params }: {
   // #622: undergraduate enrollment and six-year graduation rate, as one plain
   // sentence in the lead. Same figures as the band; none for an administrative unit.
   const enrollmentGrad = administrativeUnit ? null : enrollmentGradFacts({ federalFacts, scorecard });
+  const retainedRelease = retainedReleaseId(scorecard);
+  const scorecardName = retainedRelease
+    ? `College Scorecard, ${releaseMonth(retainedRelease)} release`
+    : "College Scorecard";
   const sourceName = (source: "ipeds" | "scorecard" | null) =>
-    source === "ipeds" ? "IPEDS" : source === "scorecard" ? "College Scorecard" : null;
+    source === "ipeds" ? "IPEDS" : source === "scorecard" ? scorecardName : null;
 
   const history = archiveHistory(docs);
   const schoolLead = archiveLead({
@@ -620,6 +629,8 @@ export default async function SchoolDetailPage({ params }: {
           headerActions
         )}
       </header>
+
+      <RetainedScorecardNote scorecard={scorecard} />
 
       {bandCells.length > 0 ? (
         <div style={{ marginTop: 22, marginBottom: 8 }}>
