@@ -36,6 +36,8 @@ describe("domain security headers (#754)", () => {
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("img-src 'self' data: https://*.supabase.co");
     expect(csp).toContain("font-src 'self'");
+    expect(csp).toContain("form-action 'self' https://formspree.io");
+    expect(csp).toContain("https://formspree.io");
     expect(csp).not.toContain("'unsafe-eval'");
   });
 

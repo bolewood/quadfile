@@ -4,7 +4,8 @@ export type HeaderEntry = { key: string; value: string };
  * Baseline Content-Security-Policy for Quadfile's static/ISR Next.js site.
  *
  * - Fonts are self-hosted (next/font/local), Sentry tunnels through
- *   /sentry-tunnel, and Vercel Analytics loads same-origin from /_vercel/insights.
+ *   /sentry-tunnel, Vercel Analytics loads same-origin from /_vercel/insights,
+ *   and optional feedback/source-submission forms post directly to Formspree.
  * - 'unsafe-inline' stays on script-src and style-src so Next.js RSC/hydration
  *   and the returning-visitor shortlist pre-paint script work without forcing
  *   per-request dynamic nonces across cached ISR routes.
@@ -20,14 +21,14 @@ export function buildContentSecurityPolicy(
   const directives = [
     "default-src 'self'",
     "base-uri 'self'",
-    "form-action 'self'",
+    "form-action 'self' https://formspree.io",
     "frame-ancestors 'none'",
     "object-src 'none'",
     scriptSrc,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https://*.supabase.co",
     "font-src 'self'",
-    "connect-src 'self' https://*.supabase.co https://vitals.vercel-insights.com",
+    "connect-src 'self' https://*.supabase.co https://vitals.vercel-insights.com https://formspree.io",
   ];
   if (options.upgradeInsecureRequests) {
     directives.push("upgrade-insecure-requests");
