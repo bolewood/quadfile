@@ -252,7 +252,7 @@ function SubsectionBlock({
       {[...heldReasons].map((reason) => (
         <p
           key={reason}
-          style={{ margin: "0 0 14px", color: "var(--ink-2)", fontSize: 13, lineHeight: 1.45 }}
+          style={{ margin: "0 0 14px", maxWidth: "calc(100vw - 32px)", color: "var(--ink-2)", fontSize: 13, lineHeight: 1.45 }}
         >
           {WITHHELD_NOTES[reason]}
         </p>
