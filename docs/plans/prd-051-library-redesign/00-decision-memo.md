@@ -77,9 +77,9 @@ Links: [01-parity-ledger.csv](01-parity-ledger.csv) · [02-routes-inventory.csv]
 
 | ID | Decision | Status | Owner | Answer / Date | Evidence | Affected Checks |
 |---|---|---|---|---|---|---|
-| `P1` | School hub fold, `.school-record`, `MetricBand`, & 1-click source access | Proposed (`Rec: A`) | Anthony | Pending | `01-parity-ledger.csv` (`P1,P3,F1,P9,P11`); `school-bowdoin/purdue` PNGs | School SEO, original PDF, actions, aid guards |
-| `N1` | Top nav labels, `More`/`HeaderSchoolSearch`, `Shortlist` 0/1/2+, Home Bands 3–5 | Proposed (`Rec: B`) | Anthony | Pending | `01-parity-ledger.csv` (`N1–N3,H1,H3–H5,S1,N4`); `home`/`browse`/`shortlist` PNGs | Catalog, shared/saved list, routes |
-| `V1` | Scope of conversational voice, italics, & Library token validation | Proposed (`Rec: B`) | Anthony | Pending | `01-parity-ledger.csv` (`V1,V2,D1,V3`); `palette-debt-grep.log`, CSS contrast | Home comprehension, utility H1s, `tokens.css` |
+| `P1` | School hub fold, `.school-record`, `MetricBand`, & 1-click source access | Decided (`P1 A`) | Anthony | `P1 A` · 2026-12-13 (reconsider 8-metric grouping; zero empty ED space; demo Bowdoin/Purdue/sparse) | `01-parity-ledger.csv` (`P1,P3,F1,P9,P11`); `school-bowdoin/purdue` PNGs | School SEO, original PDF, actions, aid guards |
+| `N1` | Top nav labels, `More`/`HeaderSchoolSearch`, `Shortlist` 0/1/2+, Home Bands 3–5 | Decided (`N1 B`) | Anthony | `N1 B` · 2026-12-13 (preserve capabilities; redesign Bands 3–5 sequence/weight cleanly for families) | `01-parity-ledger.csv` (`N1–N3,H1,H3–H5,S1,N4`); `home`/`browse`/`shortlist` PNGs | Catalog, shared/saved list, routes |
+| `V1` | Scope of conversational voice, italics, & Library token validation | Decided (`V1 B`) | Anthony | `V1 B` · 2026-12-13 (hybrid voice; Library visual evolution; Phase 1 side-by-side comparison first) | `01-parity-ledger.csv` (`V1,V2,D1,V3`); `palette-debt-grep.log`, CSS contrast | Home comprehension, utility H1s, `tokens.css` |
 
 ---
 

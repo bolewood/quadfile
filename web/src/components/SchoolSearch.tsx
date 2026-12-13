@@ -23,7 +23,15 @@ type SearchHit = InstitutionSearchResult & { glyph: GlyphInks };
 
 const DEBOUNCE_MS = 220;
 
-export function SchoolSearch({ align = "center" }: { align?: "center" | "left" } = {}) {
+export function SchoolSearch({
+  align = "center",
+  inputId = "home-school-search",
+  variant = "default",
+}: {
+  align?: "center" | "left";
+  inputId?: string;
+  variant?: "default" | "library";
+} = {}) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchHit[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -119,40 +127,74 @@ export function SchoolSearch({ align = "center" }: { align?: "center" | "left" }
 
   return (
     <div className={align === "left" ? "relative w-full max-w-xl" : "relative w-full max-w-lg mx-auto"}>
-      <label htmlFor="home-school-search" className="sr-only">
+      <label htmlFor={inputId} className="sr-only">
         Find a college
       </label>
-      <input
-        id="home-school-search"
-        ref={inputRef}
-        type="text"
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setIsOpen(true);
-        }}
-        onFocus={() => setIsOpen(true)}
-        onBlur={() => setTimeout(() => setIsOpen(false), 200)}
-        onKeyDown={handleKeyDown}
-        placeholder="Search any U.S. college by name or city…"
-        aria-autocomplete="list"
-        className="w-full px-4 py-3"
-        style={{
-          border: "1px solid var(--rule-strong)",
-          background: "#faf6ec",
-          color: "var(--ink)",
-          fontFamily: "var(--sans)",
-          fontSize: 16,
-          borderRadius: 2,
-          outline: "none",
-        }}
-        onFocusCapture={(e) => {
-          e.currentTarget.style.borderColor = "var(--forest)";
-        }}
-        onBlurCapture={(e) => {
-          e.currentTarget.style.borderColor = "var(--rule-strong)";
-        }}
-      />
+      {variant === "library" ? (
+        <div className="qf-hero__search-frame">
+          <input
+            id={inputId}
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setIsOpen(true);
+            }}
+            onFocus={() => setIsOpen(true)}
+            onBlur={() => setTimeout(() => setIsOpen(false), 200)}
+            onKeyDown={handleKeyDown}
+            placeholder="Search any U.S. college by name or city…"
+            aria-autocomplete="list"
+            className="qf-hero__search-input"
+          />
+          <button
+            type="button"
+            className="qf-hero__search-submit"
+            onClick={() => {
+              if (results.length > 0) {
+                handleSelect(results[selectedIndex]?.school_id ?? results[0].school_id, "mouse");
+              } else {
+                inputRef.current?.focus();
+              }
+            }}
+          >
+            Look up <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      ) : (
+        <input
+          id={inputId}
+          ref={inputRef}
+          type="text"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setIsOpen(true);
+          }}
+          onFocus={() => setIsOpen(true)}
+          onBlur={() => setTimeout(() => setIsOpen(false), 200)}
+          onKeyDown={handleKeyDown}
+          placeholder="Search any U.S. college by name or city…"
+          aria-autocomplete="list"
+          className="w-full px-4 py-3"
+          style={{
+            border: "1px solid var(--rule-strong)",
+            background: "#faf6ec",
+            color: "var(--ink)",
+            fontFamily: "var(--sans)",
+            fontSize: 16,
+            borderRadius: 2,
+            outline: "none",
+          }}
+          onFocusCapture={(e) => {
+            e.currentTarget.style.borderColor = "var(--forest)";
+          }}
+          onBlurCapture={(e) => {
+            e.currentTarget.style.borderColor = "var(--rule-strong)";
+          }}
+        />
+      )}
       {showDropdown && (
         <ul
           ref={listRef}

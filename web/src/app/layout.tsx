@@ -72,8 +72,13 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: SHORTLIST_PREPAINT_SCRIPT }} />
       </head>
       <body className="cd-theme min-h-full flex flex-col">
+        <a href="#main-content" className="cd-skip-link">
+          Skip to main content
+        </a>
         <Nav />
-        <main className="flex-1">{children}</main>
+        <main id="main-content" tabIndex={-1} className="flex-1">
+          {children}
+        </main>
         <Footer />
         <PrivateAnalytics />
       </body>

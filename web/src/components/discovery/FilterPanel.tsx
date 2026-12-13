@@ -149,6 +149,7 @@ export function FilterPanel({
   extendedStatus,
   majorDepth,
   onMajorDepth,
+  headingId = "dsc-filters-heading",
 }: {
   filters: DiscoveryFilters;
   onChange: (next: DiscoveryFilters) => void;
@@ -161,6 +162,7 @@ export function FilterPanel({
   /** The Major depth priority, shown right under the major it depends on. */
   majorDepth: Level;
   onMajorDepth: (v: Level) => void;
+  headingId?: string;
 }) {
   const set = <K extends keyof DiscoveryFilters>(key: K, value: DiscoveryFilters[K]) => onChange({ ...filters, [key]: value });
   // Lazily from the active band: the drawer unmounts on close, and reopening
@@ -181,8 +183,8 @@ export function FilterPanel({
   const count = (...xs: (boolean | number)[]) => xs.reduce<number>((n, x) => n + (typeof x === "number" ? x : x ? 1 : 0), 0);
 
   return (
-    <section className="dsc-panel" aria-labelledby="dsc-filters-heading">
-      <h2 id="dsc-filters-heading" className="dsc-panel__title">
+    <section className="dsc-panel" aria-labelledby={headingId}>
+      <h2 id={headingId} className="dsc-panel__title">
         Filters
       </h2>
       <p className="dsc-hint">Filters include or exclude schools. They never change the order.</p>

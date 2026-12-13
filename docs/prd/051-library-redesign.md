@@ -1,25 +1,32 @@
 # PRD 051 · Library Redesign (Student & Family Research Experience with Full Source Parity)
 
-**Status:** Proposed after Phase 0 audit (awaiting product decisions `P1`, `N1`, `V1` before authorizing Phase 1).  
+**Status:** **Phase 1 Authorized** (`P1 A`, `N1 B`, `V1 B` · 2026-12-13). `origin/main` reconciled at `2335325c19da8b1c0c4df814ef61fee7036fd622` (`0` new commits since Phase 0).  
 **Owner:** Anthony (product decisions) · Orca (worktree, implementation, QA verification)  
 **Dedicated Sprint Branch / Worktree:** `library-redesign` at `/home/santhonys/orca/workspaces/quadfile/library-redesign`  
 **Base SHA (`origin/main`):** `2335325c19da8b1c0c4df814ef61fee7036fd622`  
 **Design Handoff Baseline / Prototype Commit:** `d7fc7a3bd657051a260d73bf11f1a86aa881f7ed` / `3303e30e5d9d0b8e8c91fc22b2fa4ab3af632a8`  
-**Supporting Phase 0 Packet:**  
+**Supporting Phase 0 & Phase 1 Packet:**  
 - [Decision Memo](../plans/prd-051-library-redesign/00-decision-memo.md)  
 - [Parity Ledger (62 rows)](../plans/prd-051-library-redesign/01-parity-ledger.csv)  
 - [Routes & Assets Inventory (97 entries)](../plans/prd-051-library-redesign/02-routes-inventory.csv)  
 - [QA Baseline](../plans/prd-051-library-redesign/03-qa-baseline.md)  
 - [Proposed Tracking Issue (Unpublished Draft)](../plans/prd-051-library-redesign/04-tracking-issue.md)  
 - [Independent Challenge Appendix](../plans/prd-051-library-redesign/05-independent-challenge-appendix.md)
+- [Phase 1 Foundation Proposal](../plans/prd-051-library-redesign/06-phase1-foundation-proposal.md)
+- [Phase 1 Return Memo](../plans/prd-051-library-redesign/07-phase1-return-memo.md)
 
 ---
 
-## 1. Outcome & North Star
+## 1. Outcome, North Star & Authorized Design Direction (2026-12-13)
 
 A high school student can start with a plain question, see what a number measures, and open the school's original report. A parent can follow real prices and compare colleges side by side without falling into false precision or marketing spin. A high school counselor, journalist, or institutional researcher can still retrieve exact CDS vintages, share lists, export audit-safe spreadsheets, and query open API/MCP/snapshot contracts.
 
-**North star:** Adopt the warmth, typography, and scannable clarity of the Library ("Reference Desk") visual direction without sacrificing Quadfile's live data integrity, SSR/SEO footprint, privacy accuracy, or existing analytical and operator surfaces.
+**North star & redesign mandate:** We are undertaking a **meaningful visual and experiential redesign** modeled on the **Option A Library prototype** (warmth, editorial character, typography, generous whitespace, and hierarchy) rather than a conservative reskin of existing widgets. Existing visual presentation is *not* treated as an immutable constraint. Production remains strictly authoritative for shipped capabilities, factual definitions, data behavior, privacy, licensing, source access, accessibility, and URL/API contracts.
+
+### Explicit Decisions & Permissions (`P1 A`, `N1 B`, `V1 B`)
+- **`P1 A` (School Profiles):** Preserve all 8 metrics, institutional metadata, SEO intent, rich multi-series charts, historical data, chart controls, exact tables, original-source access, and 1-click latest valid original file in the header. **Explicit permission to evolve the visual presentation, grouping, and prominence of the 8 metrics** (preserving all 8 without requiring the old uniform 8-cell box) with **zero empty ED real estate** on colleges without ED. Phase 3 must demonstrate Bowdoin, Purdue, and a genuinely sparse college.
+- **`N1 B` (Navigation & Homepage):** Preserve Browse, Match, conditional Shortlist, More, cross-school search, `/schools` A–Z, Early Index, `/scholarships`, and existing research destinations, plus the capabilities of Homepage Bands 3–5. **Redesign Bands 3–5 layout, density, and visual hierarchy cleanly** so students and parents get the prototype's welcoming front door without equal-weight element stacking; counselors/journalists/developers still find secondary destinations easily.
+- **`V1 B` (Voice & Design System):** Hybrid editorial voice (expressive invitation on Home, plain task-oriented utility H1s, precise analytical wording, restrained italics, universal `tabular-nums`, accessible contrast). **Deliver Phase 1 side-by-side real-component comparison (`/ink-lab/library`)** before broad rollout across templates or rewriting `web/DESIGN_SYSTEM.md` / `web/VOICE.md` / global `:root` tokens.
 
 **Explicitly out of scope for PRD 051:**
 - Rebuilding document ingestion, tier extractors, or upstream Supabase tables.

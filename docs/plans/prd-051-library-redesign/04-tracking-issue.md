@@ -23,16 +23,16 @@
 
 | ID | Decision | Status | Owner | Answer / Date | Covered Ledger IDs |
 |---|---|---|---|---|---|
-| `P1` | School hub hierarchy, `.school-record` header, `MetricBand`, & 1-click source access | Pending | Anthony | — | `P1`, `P3`, `F1`, `P9`, `P11` |
-| `N1` | Top navigation labels, `More` / `HeaderSchoolSearch`, `Shortlist` 0/1/2+, & Home Bands 3–5 | Pending | Anthony | — | `N1`, `N2`, `N3`, `H1`, `H3`, `S1`, `H4`, `H5`, `N4` |
-| `V1` | Scope of conversational voice, split italics, & Library token sheet validation | Pending | Anthony | — | `V1`, `V2`, `D1` (+ `V3`) |
+| `P1` | School hub hierarchy, `.school-record` header, `MetricBand`, & 1-click source access | Decided | Anthony | `P1 A` · 2026-12-13 (evolve 8-metric grouping/presentation; zero empty ED space) | `P1`, `P3`, `F1`, `P9`, `P11` |
+| `N1` | Top navigation labels, `More` / `HeaderSchoolSearch`, `Shortlist` 0/1/2+, & Home Bands 3–5 | Decided | Anthony | `N1 B` · 2026-12-13 (preserve capabilities; redesign Bands 3–5 density/sequence) | `N1`, `N2`, `N3`, `H1`, `H3`, `S1`, `H4`, `H5`, `N4` |
+| `V1` | Scope of conversational voice, split italics, & Library token sheet validation | Decided | Anthony | `V1 B` · 2026-12-13 (hybrid voice; Option A Library visual evolution) | `V1`, `V2`, `D1` (+ `V3`) |
 
 ### Milestones & Exit Gates
 *Milestone completion requires: reviewed preview commit SHA, desktop (`1280x800`) + mobile (`375x812`) screenshots at matched states, ledger row IDs verified, full applicable checks from `03-qa-baseline.md`, honest exceptions, and reversible commit range.*
 
-- [x] **Phase 0 · Phase 0 Audit & Decision Packet** (Base `2335325`; 62 ledger rows, 97 routes, 495 Playwright smoke passed, 3,307 Vitest passed, 24+ raw curl checks, 28 matched screenshot pairs, `CLS=0` on base vs `0.114` prototype). **Stopped before implementation.**
-- [ ] **Phase 1 · Shared Visual Tokens, Skip Link & Reference Sheet** (`V1`, `D1`–`D3`, `A3`)
-  - Side-by-side token comparison (`#f1ece1`/`#3f5b3a` vs `#f7f5eb`/`#254f39`), `--forest` 3px focus ring (`D2`), universal `tabular-nums` (`D3`), `<a href="#main-content">Skip to content</a>` (`A3`), scoped `/pipeline-observation` guard (`R2`).
+- [x] **Phase 0 · Phase 0 Audit & Decision Packet** (Base `2335325`; 62 ledger rows, 97 routes, 495 Playwright smoke passed, 3,307 Vitest passed, 24+ raw curl checks, 28 matched screenshot pairs, `CLS=0` on base vs `0.114` prototype). **Accepted 2026-12-13 (`P1 A`, `N1 B`, `V1 B`).**
+- [/] **Phase 1 · Shared Visual Tokens, Skip Link & Reference Sheet** (`V1`, `D1`–`D3`, `A3`) — **Built & QA Verified on `/ink-lab/library` (`2026-12-13`); awaiting decisions `D1`, `P1-H`, `P1-M` before Phase 2+**
+  - Side-by-side real-component comparison (`/ink-lab/library`: Home Hero & Nav, School Profile Heading, 8-Metric Presentation, Admissions Chart, Browse Table & Filters, Caution, Source Citation, Buttons/Inputs/Focus), `--forest` 3px focus ring (`D2`), universal `tabular-nums` (`D3`), `<a href="#main-content">Skip to main content</a>` (`A3`), scoped `/pipeline-observation` guard (`R2`). `origin/main` reconciled at `2335325`.
 - [ ] **Phase 2 · Homepage** (`H1`–`H8`, `V1`, `N1`)
   - Preserve `SchoolSearch` RPC (`6,322` schools), `/schools` A–Z, deterministic `QuadOfTheDay` (`380` photos, `creditedAuthor`), live Early Index Band 3, Band 4 trust/scale/founder, Band 5 freshness line. Zero handcrafted copy (`P10`).
 - [ ] **Phase 3 · School Family (`/schools/[school_id]`, Year & Stat Pages)** (`P1`–`P11`, `T1`–`T3`, `F1`–`F3`)
