@@ -2057,6 +2057,13 @@ async function fetchOverlayCandidates(documentId: string, canonical: ArtifactRow
   }
 }
 
+/** cds_documents.source_sha256, for documents with a source check (#708). Throws, so a failed read is never cached as a hold. */
+export const fetchSourceSha256 = cache(async function fetchSourceSha256(documentId: string): Promise<string | null> {
+  const { data, error } = await supabase.from("cds_documents").select("source_sha256").eq("id", documentId).limit(1);
+  if (error) throw new Error(`fetchSourceSha256 failed: ${error.message}`);
+  return (data as { source_sha256: string | null }[] | null)?.[0]?.source_sha256 ?? null;
+});
+
 /**
  * Fetch the canonical (deterministic) artifact and, if present, the
  * tier4_llm_fallback artifact, and return merged values per PRD 006 Mode B

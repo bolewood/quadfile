@@ -43,14 +43,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 try:
     from . import overlay_serving as _overlay  # type: ignore[no-redef]
     from . import sanity_rules as _sanity  # type: ignore[no-redef]
+    from . import source_checks as _checks  # type: ignore[no-redef]
 except ImportError:  # pragma: no cover - script / sys.path layouts
     try:
         from browser_backend import overlay_serving as _overlay  # type: ignore[no-redef]
         from browser_backend import sanity_rules as _sanity  # type: ignore[no-redef]
+        from browser_backend import source_checks as _checks  # type: ignore[no-redef]
     except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import overlay_serving as _overlay  # type: ignore[no-redef]
         import sanity_rules as _sanity  # type: ignore[no-redef]
+        import source_checks as _checks  # type: ignore[no-redef]
 SCHEMA_DIR = REPO_ROOT / "schemas"
 if str(REPO_ROOT) not in sys.path:  # run as a script, `tools` is not importable yet
     sys.path.insert(0, str(REPO_ROOT))
@@ -1911,8 +1914,29 @@ def build_projection_rows(
         if value is not None:
             metric_values[metric.canonical_metric] = value
 
+    held = _checks.held_metrics(
+        _checks.load_checks().get(str(document["document_id"]), ()),
+        document.get("source_sha256"),
+        f"{selected.base_producer}-{selected.base_producer_version}",
+        {
+            metric: int_from_decimal(metric_values.get(canonical))
+            for metric, (canonical, _column) in _checks.METRICS.items()
+        },
+    )
+    _withhold(held, field_rows, metric_values)
+
     browser_row = build_browser_row(document, selected, metric_values, schema_defs, scorecard)
     return field_rows, browser_row
+
+
+def _withhold(held: set[str], field_rows: list[dict[str, Any]], metric_values: dict[str, Decimal]) -> None:
+    """Drop the counts a source check withholds; rates built from them follow."""
+    canonical = {_checks.METRICS[metric][0] for metric in held}
+    for name in canonical:
+        metric_values.pop(name, None)
+    for row in field_rows:
+        if row["canonical_metric"] in canonical:
+            row.update(value_num=None, value_text=None, value_status="parse_error")
 
 
 def build_browser_row(
@@ -2058,6 +2082,11 @@ def seed_metadata(client: Any, definitions: dict[str, dict[str, FieldDefinition]
     )
 
 
+def fetch_source_sha256(client: Any, document_id: str) -> Optional[str]:
+    result = client.table("cds_documents").select("source_sha256").eq("id", document_id).limit(1).execute()
+    return result.data[0]["source_sha256"] if result.data else None
+
+
 def project_document(
     client: Any,
     document: dict[str, Any],
@@ -2067,6 +2096,8 @@ def project_document(
 ) -> tuple[int, bool]:
     document_id = document["document_id"]
     artifacts = fetch_artifacts(client, str(document_id))
+    if str(document_id) in _checks.load_checks():
+        document = {**document, "source_sha256": fetch_source_sha256(client, str(document_id))}
     scorecard = fetch_scorecard(client, document.get("ipeds_id"))
     field_rows, browser_row = build_projection_rows(document, artifacts, definitions, scorecard)
     if browser_row is not None:

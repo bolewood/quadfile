@@ -1,6 +1,7 @@
 export type PricingPowerCdsFields = {
-  cdsAcceptanceRate: number;
-  cdsYieldRate: number;
+  /** Absent when the CDS counts are withheld. */
+  cdsAcceptanceRate?: number;
+  cdsYieldRate?: number;
   cdsYear: string;
 };
 

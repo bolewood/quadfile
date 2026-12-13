@@ -4,6 +4,7 @@ import {
   fetchDocumentsBySchoolAndYear,
   fetchExtract,
 } from "@/lib/queries";
+import { sourceCheckedCounts } from "@/lib/acceptance-history-data";
 import { c1HeadlineTotals, fieldNumber } from "@/lib/c1-headline-totals";
 import type { FieldValue } from "@/lib/types";
 import { cachedSchoolInks, schoolOgColors } from "@/lib/school-inks";
@@ -65,9 +66,11 @@ export default async function Image({
   if (doc.extraction_status === "extracted" && doc.document_id) {
     const { mergedValues: values } = await fetchExtract(doc.document_id, doc.school_id ?? "");
     const schemaVersion = doc.canonical_year ?? doc.cds_year;
-    const { applied: totalApplied, admitted: totalAdmitted } = c1HeadlineTotals(
-      values,
-      schemaVersion,
+    const { applied: totalApplied, admitted: totalAdmitted } = await sourceCheckedCounts(
+      c1HeadlineTotals(values, schemaVersion),
+      doc.document_id,
+      doc.school_id ?? "",
+      doc.canonical_year ?? "",
     );
 
     if (totalApplied && totalAdmitted && totalApplied > 0) {
