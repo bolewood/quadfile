@@ -15,6 +15,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Rest } from "../trends/trend-builder";
+import type { SchoolTrendYearRow } from "../../web/src/lib/trend-years.ts";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { adaptSpikeEntry, ARMS, blindOrder, formatAnswerKey, formatBlindRead, parseCompareArgs, pipelineOptionsFor, runComparison, seededRandom, selectSchools, shuffle, type CompareOptions, type SpikeEntry } from "./compare_arms";
@@ -605,6 +606,8 @@ describe("#634 style prompt", () => {
 
 // ---------------------------------------------------------------- worker
 
+const DRAFT_AT = "2026-12-13T01:02:03.456789+00:00";
+
 function fakeRest(extra: { existingHash?: string; draftHash?: string } = {}) {
   const rpcs: { fn: string; body: any }[] = [];
   const gets: string[] = [];
@@ -620,7 +623,7 @@ function fakeRest(extra: { existingHash?: string; draftHash?: string } = {}) {
       if (table === "school_fact_sheets") return page(extra.existingHash ? [{ school_id: "example-college", input_hash: extra.existingHash }] : []);
       if (table === "school_insight_drafts") {
         if (path.includes("paragraph_text")) return page([]);
-        return page(extra.draftHash ? [{ school_id: "example-college", input_hash: extra.draftHash }] : []);
+        return page(extra.draftHash ? [{ school_id: "example-college", input_hash: extra.draftHash, updated_at: DRAFT_AT }] : []);
       }
       if (table === "school_insights") {
         if (path.includes("paragraph_text")) return page([]);
@@ -1184,7 +1187,7 @@ describe("#715 staged publication: the worker", () => {
     const f = none();
     const world = fakeRest({ existingHash: own, draftHash: LIVE });
     await runInsights(baseOptions({ apply: true, delayMs: 0 }), { rest: world.rest, client: client(f.impl), budget: null });
-    expect(world.rpcs).toEqual([{ fn: "drop_stale_school_insight_draft", body: { p_school_id: "example-college", p_current_hash: own } }]);
+    expect(world.rpcs).toEqual([{ fn: "drop_stale_school_insight_draft", body: { p_school_id: "example-college", p_current_hash: own, p_draft_hash: LIVE, p_draft_updated_at: DRAFT_AT } }]);
     expect(f.calls).toHaveLength(0);
   });
 
@@ -1270,6 +1273,100 @@ describe("#715 staged publication: the worker's other reads and labels", () => {
     const r = await processSchool(flat, NEW, opts(null));
     if (r.action !== "fact_sheet_only") throw new Error(r.action);
     expect(r.bundle.fact_sheet.no_paragraph_reason).toBe("no_narratable_trend");
+  });
+});
+
+describe("#715 staged publication: outages, races and the distinctness pool", () => {
+  const two = () => baseOptions({ apply: true, delayMs: 0, noPeers: true, mode: "steady-state", schools: ["example-college", "beta-college"] });
+  const env = { QUADFILE_REVALIDATE_URL: "https://x.test/r", REVALIDATE_SECRET: "s" };
+  const beta = GOOD.replace(/Example College/g, "Beta College");
+  const down = () => new Response("bad request", { status: 400 });
+
+  it("a writer outage writes nothing, counts as a failed school, and the next run tries again", async () => {
+    const tables = worldTables({ publishedBefore: ["example-college"] });
+    const { rest, rpcs } = tableRest(tables);
+    const f = fakeFetch({ writer: down, jev: () => jevReply() });
+    const options = baseOptions({ apply: true, delayMs: 0, noPeers: true, mode: "steady-state", schools: ["example-college"] });
+    for (const run of [1, 2]) {
+      const calls = f.calls.length;
+      const report = await runInsights(options, { rest, client: client(f.impl), budget: null });
+      expect(f.calls.length, `run ${run}`).toBeGreaterThan(calls);
+      expect(report.summary).toMatchObject({ failed_schools: 1, fact_sheet_only: 0, kept_live: 0, writer_errors: 3 });
+      expect(report.failures[0].error).toMatch(/^writer outage: /);
+    }
+    expect(rpcs).toEqual([]);
+  });
+
+  it("errors mixed with a real check failure are a result, and are recorded", async () => {
+    let n = 0;
+    const f = fakeFetch({ writer: () => (++n === 1 ? chatReply(BAD) : down()), jev: () => jevReply() });
+    const r = await processSchool(sheet, { fact_sheet_hash: null, insight: null }, opts(client(f.impl), { mode: "steady-state" }));
+    if (r.action !== "fact_sheet_only") throw new Error(r.action);
+    expect(r.outage).toBeUndefined();
+  });
+
+  it("kept_live counts a public paragraph only, and says how many drafts are large_change_review", async () => {
+    const run = async (status: string, big: boolean) => {
+      const tables = worldTables({ publishedBefore: ["example-college"] });
+      if (big) {
+        const rate = (tables.school_trend_years as unknown as SchoolTrendYearRow[]).filter((r) => r.school_id === "example-college" && r.metric_key === "admit_rate" && r.gate_status === "passed");
+        const last = rate.reduce((a, b) => (Number(b.year_start) > Number(a.year_start) ? b : a));
+        tables.school_trend_years = tables.school_trend_years.map((r) => (r === (last as unknown) ? { ...r, value_numeric: 0.9 } : r));
+      }
+      const { rest, rpcs } = tableRest(tables, () => status);
+      const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply(jevAnswers("pass", 0.5)) });
+      const report = await runInsights(baseOptions({ apply: true, delayMs: 0, noPeers: true, mode: "steady-state", noLlm: true, schools: ["example-college"] }), { rest, client: null, budget: null });
+      return { report, flags: rpcs[0].body.p_insight.flag_reasons as string[] };
+    };
+    const plain = await run("draft", false);
+    expect(plain.report.summary).toMatchObject({ kept_live: 1, kept_live_large_change: 0 });
+    const big = await run("draft", true);
+    expect(big.flags).toContain("large_change_review");
+    expect(big.report.summary).toMatchObject({ kept_live: 1, kept_live_large_change: 1 });
+    expect((await run("held_draft", true)).report.summary).toMatchObject({ kept_live: 0, kept_live_large_change: 0, unpublished: 0, published: 0 });
+  });
+
+  it("a public result the database turned into a draft, or dropped, is not counted or revalidated as published", async () => {
+    for (const status of ["held_draft", "draft", "blocked"]) {
+      const tables = worldTables({ publishedBefore: ["example-college"] });
+      const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+      let revalidated = 0;
+      const report = await runInsights(baseOptions({ apply: true, delayMs: 0, noPeers: true, mode: "steady-state", schools: ["example-college"] }), {
+        rest: tableRest(tables, () => status).rest, client: client(f.impl), budget: null, env, fetchImpl: (async () => { revalidated++; return json({}); }) as unknown as typeof fetch,
+      });
+      expect((report.results[0] as any).public_visible, status).toBe(true);
+      expect(report.summary, status).toMatchObject({ published: 0, unpublished: 0 });
+      expect(revalidated, status).toBe(0);
+    }
+  });
+
+  it("a replaced draft leaves the distinctness pool", async () => {
+    const tables = worldTables({ publishedBefore: ["example-college"] });
+    tables.school_insight_drafts.push({ school_id: "example-college", status: "pending", paragraph_text: stripTags(GOOD), input_hash: "9".repeat(64), updated_at: DRAFT_AT });
+    let n = 0;
+    const f = fakeFetch({ writer: () => chatReply(++n === 1 ? ALT : beta), jev: () => jevReply(jevAnswers("pass", 0.5)) });
+    const report = await runInsights(two(), { rest: tableRest(tables, () => "draft").rest, client: client(f.impl), budget: null });
+    expect((report.results[1] as any).action).toBe("write");
+  });
+
+  it("a stale draft that was dropped leaves the pool; one left in place stays in it", async () => {
+    const probe = fakeRest();
+    await runInsights(baseOptions({ apply: true, delayMs: 0, noLlm: true, noPeers: true, schools: ["example-college"] }), { rest: probe.rest, client: null, budget: null });
+    const own = probe.rpcs[0].body.p_fact_sheet.input_hash;
+    for (const [dropped, action] of [[1, "write"], [0, "fact_sheet_only"]] as const) {
+      const tables = worldTables({ publishedBefore: ["example-college"] });
+      tables.school_fact_sheets[0].input_hash = own;
+      tables.school_insight_drafts.push({ school_id: "example-college", status: "pending", paragraph_text: stripTags(GOOD), input_hash: "9".repeat(64), updated_at: DRAFT_AT });
+      const f = fakeFetch({ writer: () => chatReply(beta), jev: () => jevReply(jevAnswers("pass", 0.5)) });
+      const report = await runInsights(two(), { rest: tableRest(tables, (fn) => (fn === "drop_stale_school_insight_draft" ? dropped : "hidden")).rest, client: client(f.impl), budget: null });
+      expect((report.results[1] as any).action, `dropped ${dropped}`).toBe(action);
+    }
+  });
+
+  it("the fact sheet the worker sends carries updated_with_cds_year, which an edit of an empty draft reads", async () => {
+    const r = await processSchool(sheet, { fact_sheet_hash: null, insight: null }, opts(null));
+    if (r.action !== "write") throw new Error(r.action);
+    expect(r.bundle.fact_sheet.fact_sheet_json.updated_with_cds_year).toMatch(/^\d{4}/);
   });
 });
 

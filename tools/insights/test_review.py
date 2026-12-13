@@ -385,11 +385,46 @@ def test_approve_refuses_a_failed_draft_without_force():
     assert code == 1 and opener.rpcs() == [] and opener.patches() == []
 
 
-def test_approve_leaves_a_rejected_draft_alone():
-    opener = FakeOpener(row=LIVE, draft={**DRAFT, "status": "rejected"})
-    code, out = run(["approve", "example-college", "--apply"], opener)
-    assert code == 0 and opener.rpcs() == [] and "rejected draft exists" in out
+@pytest.mark.parametrize("draft", [{**DRAFT, "status": "rejected"}, EMPTY_DRAFT])
+def test_approve_never_falls_through_a_draft_it_cannot_use(draft, capsys):
+    opener = FakeOpener(row=LIVE, draft=draft)
+    code, _ = run(["approve", "example-college", "--apply", "--force"], opener)
+    assert code == 1 and opener.rpcs() == [] and opener.patches() == []
+    assert "--live" in capsys.readouterr().err
+    code, out = run(["approve", "example-college", "--apply", "--live"], opener)
+    assert code == 0 and opener.rpcs() == [] and "left alone" in out
     assert opener.patches()[0]["url"].split("/rest/v1/")[1].startswith("school_insights?")
+
+
+def test_edit_never_falls_through_a_rejected_draft(tmp_path):
+    text = tmp_path / "p.txt"
+    text.write_text("Plain words.", encoding="utf-8")
+    opener = FakeOpener(row=LIVE, draft={**DRAFT, "status": "rejected"})
+    argv = ["edit", "example-college", "--text-file", str(text), "--apply", "--skip-checks"]
+    code, _ = run(argv + ["--force"], opener)
+    assert code == 1 and opener.rpcs() == [] and opener.patches() == []
+    code, _ = run(argv + ["--live"], opener)
+    assert code == 0 and opener.rpcs() == [] and len(opener.patches()) == 1
+
+
+@pytest.mark.parametrize("draft", [None, DRAFT, EMPTY_DRAFT])
+def test_a_suppressed_row_needs_force(draft, tmp_path):
+    text = tmp_path / "p.txt"
+    text.write_text("Plain words.", encoding="utf-8")
+    row = {**ROW, "review_status": "suppressed", "flag_reasons": ["operator_suppressed: wrong"]}
+    opener = FakeOpener(row=row, draft=draft)
+    for argv in (["approve", "example-college", "--apply"], ["edit", "example-college", "--text-file", str(text), "--apply", "--skip-checks"]):
+        code, _ = run(argv, opener)
+        assert code == 1 and opener.rpcs() == [] and opener.patches() == []
+
+
+def test_nothing_is_published_without_a_fact_sheet(tmp_path):
+    text = tmp_path / "p.txt"
+    text.write_text("Plain words.", encoding="utf-8")
+    opener = FakeOpener(sheet=None)
+    for argv in (["approve", "example-college", "--apply", "--force"], ["edit", "example-college", "--text-file", str(text), "--apply", "--skip-checks", "--force"]):
+        code, _ = run(argv, opener)
+        assert code == 1 and opener.patches() == []
 
 
 def test_edit_of_a_draft_is_checked_against_the_drafts_fact_sheet(tmp_path):

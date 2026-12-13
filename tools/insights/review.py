@@ -14,10 +14,12 @@ change it would make. Only an approval or an edit makes a paragraph public.
   python tools/insights/review.py reject harvard --apply
   python tools/insights/review.py suppress harvard --reason "IPEDS price looks wrong" --apply --revalidate
 
-When a school has a draft with a paragraph, `approve` and `edit` act on it: it
-replaces the live paragraph and fact sheet together. `reject` marks the draft
-rejected and leaves the live paragraph alone. `suppress` takes the live
-paragraph down at once and rejects the draft.
+When a school has a draft, `approve` and `edit` act on it: it replaces the live
+paragraph and fact sheet together. They refuse a rejected draft, and `approve`
+refuses a draft with no paragraph (`edit` writes one); --live acts on the live
+paragraph instead and leaves the draft alone. A suppressed paragraph needs
+--force. `reject` marks the draft rejected and leaves the live paragraph alone.
+`suppress` takes the live paragraph down at once and rejects the draft.
 
 `edit` takes the paragraph with its fact tags ("24%{admit_rate}") and runs the
 worker's own checks.ts on it (tools/insights/check_text.ts, through node), so
@@ -291,17 +293,38 @@ def revalidate(args: argparse.Namespace, env: Mapping[str, str], out, opener: Op
         print(f"revalidated: sent={result['sent']} errors={result['errors']}", file=out)
 
 
-def target_draft(draft: Optional[dict], need_paragraph: bool, out) -> Optional[dict]:
-    """The draft approve or edit acts on; None means the live row."""
+def target_draft(api: Api, args: argparse.Namespace, need_paragraph: bool, out) -> Optional[dict]:
+    """The draft approve or edit acts on; None means the live row. Only --live skips a draft that cannot be used."""
+    draft = fetch_draft(api, args.school_id)
     if draft is None:
         return None
+    if args.live:
+        print("note: --live: acting on the live row; the draft is left alone", file=out)
+        return None
     if draft["status"] == "rejected":
-        print("note: a rejected draft exists and is left alone; this acts on the live row", file=out)
-        return None
+        raise ReviewError(f"{args.school_id}: the waiting draft was rejected; to act on the live paragraph pass --live")
     if need_paragraph and not draft.get("paragraph_text"):
-        print("note: the draft has no paragraph; this acts on the live row (use `edit` to write one for the new facts)", file=out)
-        return None
+        raise ReviewError(
+            f"{args.school_id}: the draft has no paragraph; write one with `edit`, `reject` it, or pass --live for the live paragraph"
+        )
     return draft
+
+
+def guard_suppressed(row: dict, force: bool) -> None:
+    """approve and edit publish, so neither brings back a suppressed paragraph by accident."""
+    if row["review_status"] != "suppressed" or force:
+        return
+    if "takedown" in (row.get("flag_reasons") or []):
+        raise ReviewError(f"{row['school_id']} was hidden by an ADR 0008 takedown; wait for the next worker run")
+    raise ReviewError(f"{row['school_id']} is suppressed; to publish it again pass --force")
+
+
+def live_fact_sheet(api: Api, school_id: str) -> dict:
+    """The sheet behind the live paragraph; a hold deletes it, and nothing is published without one."""
+    sheet = fetch_fact_sheet(api, school_id)
+    if not sheet:
+        raise ReviewError(f"no fact sheet for {school_id}; the live paragraph cannot be published (run the worker again)")
+    return sheet
 
 
 def promote(api: Api, school_id: str, draft: dict, patch: dict, apply: bool, out) -> None:
@@ -318,15 +341,15 @@ def promote(api: Api, school_id: str, draft: dict, patch: dict, apply: bool, out
 
 def cmd_approve(api: Api, args: argparse.Namespace, out=sys.stdout) -> int:
     row = fetch_insight(api, args.school_id)
-    draft = target_draft(fetch_draft(api, args.school_id), True, out)
+    guard_suppressed(row, args.force)
+    draft = target_draft(api, args, True, out)
     status = draft["status"] if draft else row["review_status"]
     if status == "failed" and not args.force:
         raise ReviewError(f"{args.school_id} failed its checks or the judge; fix it with `edit`, or pass --force")
-    if row["review_status"] == "suppressed" and "takedown" in (row.get("flag_reasons") or []) and not args.force:
-        raise ReviewError(f"{args.school_id} was hidden by an ADR 0008 takedown; wait for the next worker run")
     if draft:
         promote(api, args.school_id, draft, {"review_status": "approved", "flag_reasons": draft.get("flag_reasons") or []}, args.apply, out)
         return 0
+    live_fact_sheet(api, args.school_id)
     stamp = now_iso()
     patch = {"review_status": "approved", "public_visible": True, "published_at": stamp, "updated_at": stamp}
     write(api, args.school_id, row["input_hash"], patch, args.apply, out)
@@ -335,10 +358,10 @@ def cmd_approve(api: Api, args: argparse.Namespace, out=sys.stdout) -> int:
 
 def cmd_edit(api: Api, args: argparse.Namespace, out=sys.stdout, runner: Runner = subprocess.run) -> int:
     row = fetch_insight(api, args.school_id)
-    # Same ADR 0008 guard as approve: an edit publishes, so it must not bring back a takedown.
-    if row["review_status"] == "suppressed" and "takedown" in (row.get("flag_reasons") or []) and not args.force:
-        raise ReviewError(f"{args.school_id} was hidden by an ADR 0008 takedown; wait for the next worker run")
-    draft = target_draft(fetch_draft(api, args.school_id), False, out)
+    guard_suppressed(row, args.force)
+    draft = target_draft(api, args, False, out)
+    # A draft carries its own fact sheet columns.
+    sheet = draft or live_fact_sheet(api, args.school_id)
     tagged = re.sub(r"\s+", " ", Path(args.text_file).read_text(encoding="utf-8")).strip()
     if not tagged:
         raise ReviewError("the text file is empty")
@@ -349,9 +372,6 @@ def cmd_edit(api: Api, args: argparse.Namespace, out=sys.stdout, runner: Runner 
     else:
         if not TAG.search(tagged):
             raise ReviewError("the edit has no fact tags; write numbers as 24%{admit_rate} (see `show`), or pass --skip-checks")
-        sheet = draft or fetch_fact_sheet(api, args.school_id)
-        if not sheet:
-            raise ReviewError(f"no fact sheet for {args.school_id}; cannot check the edit")
         result = run_checks(tagged, sheet["fact_sheet_json"], runner)
         violations = result.get("violations", [])
         for v in violations:
@@ -423,7 +443,8 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         if name != "reject":  # a rejection changes nothing the site shows
             c.add_argument("--revalidate", action="store_true", help="expire the school page after writing")
         if name in ("approve", "edit"):
-            c.add_argument("--force", action="store_true", help="approve a failed draft / keep an edit that fails checks / override the takedown guard (ADR 0008: only after the source is back)")
+            c.add_argument("--force", action="store_true", help="approve a failed draft / keep an edit that fails checks / publish a suppressed paragraph (a takedown, ADR 0008: only after the source is back)")
+            c.add_argument("--live", action="store_true", help="act on the live paragraph and leave the waiting draft alone")
         if name == "edit":
             c.add_argument("--text-file", required=True, help="the new paragraph, with fact tags")
             c.add_argument("--skip-checks", action="store_true", help="store untagged text without running the checks")

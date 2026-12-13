@@ -266,8 +266,9 @@ async function readExisting(rest: Rest, schoolIds: readonly string[], delayMs: n
     notes.push("school_fact_sheets / school_insights not found: migration 20261204130000 not applied; every school is treated as new");
   }
   try {
-    for (const d of await byIds<{ school_id: string; input_hash: string }>(rest, "school_insight_drafts", "school_id", schoolIds, "select=school_id,input_hash&order=school_id", delayMs)) {
+    for (const d of await byIds<{ school_id: string; input_hash: string; updated_at: string }>(rest, "school_insight_drafts", "school_id", schoolIds, "select=school_id,input_hash,updated_at&order=school_id", delayMs)) {
       out.get(d.school_id)!.draft_hash = d.input_hash;
+      out.get(d.school_id)!.draft_updated_at = d.updated_at;
     }
   } catch (error) {
     if (!isMissingTable(error)) throw error;
@@ -276,12 +277,20 @@ async function readExisting(rest: Rest, schoolIds: readonly string[], delayMs: n
   return out;
 }
 
-async function readParagraphs(rest: Rest, names: Map<string, string>, delayMs: number, notes: string[]): Promise<ExistingParagraph[]> {
+/** draft: the paragraph waits beside the school's live one, so a replaced or dropped draft leaves the pool. */
+type PoolParagraph = ExistingParagraph & { draft?: boolean };
+
+function dropFromPool(pool: PoolParagraph[], schoolId: string, draftsOnly: boolean): void {
+  for (let i = pool.length - 1; i >= 0; i--) if (pool[i].school_id === schoolId && (!draftsOnly || pool[i].draft)) pool.splice(i, 1);
+}
+
+async function readParagraphs(rest: Rest, names: Map<string, string>, delayMs: number, notes: string[]): Promise<PoolParagraph[]> {
   try {
-    const rows = await paged<{ school_id: string; paragraph_text: string }>(rest, "school_insights?select=school_id,paragraph_text&review_status=in.(pending,approved,edited)&order=school_id", delayMs);
+    const rows = await paged<{ school_id: string; paragraph_text: string; draft?: boolean }>(rest, "school_insights?select=school_id,paragraph_text&review_status=in.(pending,approved,edited)&order=school_id", delayMs);
     try {
       // Waiting drafts count too, or two near-copies could both be approved.
-      rows.push(...(await paged<{ school_id: string; paragraph_text: string }>(rest, "school_insight_drafts?select=school_id,paragraph_text&status=eq.pending&order=school_id", delayMs)));
+      const drafts = await paged<{ school_id: string; paragraph_text: string }>(rest, "school_insight_drafts?select=school_id,paragraph_text&status=eq.pending&order=school_id", delayMs);
+      rows.push(...drafts.map((d) => ({ ...d, draft: true })));
     } catch (error) {
       if (!isMissingTable(error)) throw error; // readExisting already noted it
     }
@@ -293,7 +302,7 @@ async function readParagraphs(rest: Rest, names: Map<string, string>, delayMs: n
         known.set(d.school_id, d.school_name);
       }
     }
-    return rows.map((r) => ({ school_id: r.school_id, school_name: known.get(r.school_id) ?? "", text: r.paragraph_text }));
+    return rows.map((r) => ({ school_id: r.school_id, school_name: known.get(r.school_id) ?? "", text: r.paragraph_text, ...(r.draft ? { draft: true } : {}) }));
   } catch (error) {
     if (!isMissingTable(error)) throw error;
     notes.push("school_insights not found: distinctness compares only within this run");
@@ -372,7 +381,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       generated_at: new Date().toISOString(),
       options: { ...options },
       summary: {
-        targets: 0, processed: 0, skipped_unchanged: 0, fact_sheet_only: 0, written_drafts: 0, published: 0, unpublished: 0, kept_live: 0,
+        targets: 0, processed: 0, skipped_unchanged: 0, fact_sheet_only: 0, written_drafts: 0, published: 0, unpublished: 0, kept_live: 0, kept_live_large_change: 0,
         failed_schools: 0, skipped_inputs: 0, skipped_min_cds_years: 0, stopped_by_budget: null as string | null, not_processed_due_to_budget: 0,
         budget: deps.budget?.summary() ?? null, revalidation: null as Awaited<ReturnType<typeof revalidateSchools>> | null,
         ...emptyQuality(), llm_first_try_pass_rate: null as number | null,
@@ -380,7 +389,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       notes,
       skipped: [] as Inputs["skipped"],
       failures: [] as { school_id: string; error: string }[],
-      results: [] as (Omit<SchoolResult, "bundle"> & { written?: string; review_status?: string; public_visible?: boolean; flags?: string[] })[],
+      results: [] as (Omit<SchoolResult, "bundle"> & { written?: string; review_status?: string; public_visible?: boolean; flags?: string[]; outage?: boolean })[],
     };
   }
 
@@ -418,13 +427,15 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
   const names = new Map([...peerInputs.values()].map((i) => [i.schoolId, i.name]));
   const paragraphs = await readParagraphs(rest, names, options.delayMs, notes);
 
-  const results: (Omit<SchoolResult, "bundle"> & { written?: string; review_status?: string; public_visible?: boolean; flags?: string[] })[] = [];
+  const results: (Omit<SchoolResult, "bundle"> & { written?: string; review_status?: string; public_visible?: boolean; flags?: string[]; outage?: boolean })[] = [];
   const failures: { school_id: string; error: string }[] = [];
   const published: string[] = [];
   // Published now, or public before this run and now hidden or removed: the hub page must drop the old paragraph.
   const toRevalidate: string[] = [];
   // Results stored as a draft beside a public paragraph, which stays as it was (#715).
   let keptLive = 0;
+  // Of those, drafts held for a very large move: the kept paragraph may quote figures that have since moved a lot.
+  let keptLiveLargeChange = 0;
   let stoppedBy: string | null = null;
   let processed = 0;
   let attempted = 0;
@@ -460,7 +471,11 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
     const summary: (typeof results)[number] = { action: result.action, school_id: result.school_id, input_hash: result.input_hash } as never;
     if (result.action === "skip_unchanged" && result.stale_draft && options.apply) {
       try {
-        await rest.rpc<number>("drop_stale_school_insight_draft", { p_school_id: id, p_current_hash: result.input_hash });
+        const read = existing.get(id)!;
+        const dropped = await rest.rpc<number>("drop_stale_school_insight_draft", {
+          p_school_id: id, p_current_hash: result.input_hash, p_draft_hash: read.draft_hash, p_draft_updated_at: read.draft_updated_at,
+        });
+        if (dropped) dropFromPool(paragraphs, id, true);
       } catch (error) {
         failures.push({ school_id: id, error: (error as Error).message.slice(0, 500) });
       }
@@ -477,20 +492,38 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
         summary.public_visible = insight.public_visible;
         summary.flags = insight.flag_reasons;
       }
-      // Later schools compare against this school's current paragraphs: drop its old ones (unless the public one
-      // stays beside a draft), add the new one unless it failed.
-      const liveStays = Boolean(existing.get(id)?.insight?.public_visible) && !insight?.public_visible;
-      if (!liveStays) for (let i = paragraphs.length - 1; i >= 0; i--) if (paragraphs[i].school_id === id) paragraphs.splice(i, 1);
-      if (insight && insight.review_status !== "failed") paragraphs.push({ school_id: id, school_name: input.name, text: insight.paragraph_text });
-      if (options.apply) {
+      // #715: a writer or provider outage is not a result. Nothing is stored, so the next run tries again.
+      const outage = result.action === "fact_sheet_only" && Boolean(result.outage);
+      if (outage) summary.outage = true;
+      if (outage) failures.push({ school_id: id, error: `writer outage: ${(result as { reason: string }).reason}`.slice(0, 500) });
+      let written: string | null = null;
+      if (options.apply && !outage) {
         try {
-          summary.written = await rest.rpc<string>("replace_school_insight_bundle", { p_school_id: id, p_fact_sheet: result.bundle.fact_sheet, p_insight: insight });
-          if (insight?.public_visible) published.push(id);
-          if (summary.written === "draft") keptLive++;
-          else if (insight?.public_visible || existing.get(id)?.insight?.public_visible) toRevalidate.push(id);
+          written = await rest.rpc<string>("replace_school_insight_bundle", { p_school_id: id, p_fact_sheet: result.bundle.fact_sheet, p_insight: insight });
+          summary.written = written;
         } catch (error) {
           failures.push({ school_id: id, error: (error as Error).message.slice(0, 500) });
         }
+      }
+      if (written != null) {
+        // What the database did decides, not insight.public_visible: an operator may have acted during the run.
+        const beside = written === "draft" || written === "held_draft";
+        if (written === "published") published.push(id);
+        if (written === "published" || (!beside && written !== "blocked" && existing.get(id)?.insight?.public_visible)) toRevalidate.push(id);
+        if (written === "draft") {
+          keptLive++;
+          if (insight?.flag_reasons.includes("large_change_review")) keptLiveLargeChange++;
+        }
+      }
+      // Later schools compare against what is stored for this one. A dry run works out what would be; a failed or
+      // blocked write and an outage change nothing.
+      if (!outage && written !== "blocked" && (!options.apply || written != null)) {
+        const beside = options.apply
+          ? written === "draft" || written === "held_draft"
+          : Boolean(existing.get(id)?.insight?.public_visible) && !insight?.public_visible;
+        // Beside: the live paragraph stays and only the earlier draft is replaced.
+        dropFromPool(paragraphs, id, beside);
+        if (insight && insight.review_status !== "failed") paragraphs.push({ school_id: id, school_name: input.name, text: insight.paragraph_text, draft: beside });
       }
       if (!options.apply) (summary as Record<string, unknown>).bundle = result.bundle;
       if (result.action === "write") {
@@ -532,11 +565,12 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       targets: targets.length,
       processed,
       skipped_unchanged: count("skip_unchanged"),
-      fact_sheet_only: count("fact_sheet_only"),
+      fact_sheet_only: results.filter((r) => r.action === "fact_sheet_only" && !r.outage).length,
       written_drafts: count("write"),
       published: published.length,
       unpublished: toRevalidate.length - published.length,
       kept_live: keptLive,
+      kept_live_large_change: keptLiveLargeChange,
       failed_schools: failures.length,
       skipped_inputs: skipped.filter((s) => targets.includes(s.school_id)).length,
       skipped_min_cds_years: minCdsSkipped,
@@ -575,7 +609,7 @@ async function main() {
   const s = report.summary;
   console.log(
     `${options.apply ? "APPLY" : "DRY RUN"} ${options.mode}: ${s.processed}/${s.targets} schools; drafts ${s.written_drafts}, unchanged ${s.skipped_unchanged}, ` +
-      `sheet only ${s.fact_sheet_only}, published ${s.published}, public paragraph kept with a draft beside it ${s.kept_live}, failed ${s.failed_schools}, ` +
+      `sheet only ${s.fact_sheet_only}, published ${s.published}, public paragraph kept with a draft beside it ${s.kept_live} (${s.kept_live_large_change} of them large_change_review), failed ${s.failed_schools}, ` +
       `skipped ${s.skipped_inputs} (${s.skipped_min_cds_years} under --min-cds-years)` +
       (s.budget ? `; calls ${s.budget.calls}/${s.budget.max_calls}, $${s.budget.spent_usd.toFixed(4)}/$${s.budget.max_usd} (${s.budget.calls_with_estimated_cost} estimated)` : "; no model calls (--no-llm)"),
   );

@@ -151,7 +151,8 @@ check, the judge passed it with confidence at or above
 `not_distinct`, `previously_suppressed`. Published schools are then sent to
 `/api/revalidate` (`QUADFILE_REVALIDATE_URL`, `REVALIDATE_SECRET`). A run
 that stores a draft beside a public paragraph changes nothing on the site
-(summary `kept_live`).
+(summary `kept_live`; `kept_live_large_change` counts those whose draft is
+flagged `large_change_review`).
 
 ### Staged publication (#715)
 
@@ -165,6 +166,13 @@ school, with its own fact sheet. `replace_school_insight_bundle` decides:
 | Auto-published | replaces it, clears the draft | written, public |
 | Pending or failed paragraph | draft; live row untouched | written hidden, as before |
 | No paragraph | `failed` draft with no text; live row untouched | hidden row removed, unless suppressed or held (then: draft) |
+
+A writer or provider outage (every attempt errored) writes nothing: the school
+counts in `failed_schools` and the next run tries again.
+
+An operator can act while a run is in progress. If the run then tries to
+publish over a suppressed row or a hidden `source_file_changed` hold, the result
+becomes a draft instead (`failed` for a hold); over a takedown it is dropped.
 
 A run whose input hash equals the draft's hash calls no model. If the data goes
 back to the live sheet's hash, the run deletes the stale draft.
@@ -254,13 +262,16 @@ python tools/insights/review.py edit harvard --text-file /tmp/harvard.txt --appl
 python tools/insights/review.py suppress harvard --reason "IPEDS price looks wrong" --apply --revalidate
 ```
 
-- When the school has a draft with a paragraph, `approve` and `edit` act on the
-  draft: it replaces the live paragraph and fact sheet in one transaction
+- When the school has a draft, `approve` and `edit` act on it: it replaces the
+  live paragraph and fact sheet in one transaction
   (`promote_school_insight_draft`). A `failed` draft needs `--force` to
-  approve. A rejected draft is left alone, and they act on the live row.
+  approve. They refuse a rejected draft, and `approve` refuses one with no
+  paragraph (`edit` writes it). `--live` acts on the live paragraph instead and
+  leaves the draft alone.
 - `reject` marks the draft `rejected` and leaves the live paragraph alone.
 - `approve` publishes (`approved`, `public_visible = true`, `published_at = now()`).
-  It refuses a `failed` draft without `--force`, and a takedown.
+  It refuses a `failed` draft, or a suppressed or taken-down paragraph, without
+  `--force`, and a live paragraph whose fact sheet is gone (after a hold).
 - `edit` takes the paragraph **with fact tags** (`24%{admit_rate}`, copy the
   tagged text from `show`), runs the worker's own `checks.ts` on it through
   `check_text.ts`, and refuses an edit that fails unless `--force`. It stores

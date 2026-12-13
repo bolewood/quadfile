@@ -35,6 +35,8 @@ export type ExistingState = {
   insight: Pick<SchoolInsightRow, "input_hash" | "review_status" | "public_visible" | "published_at"> & { flag_reasons?: string[] | null } | null;
   /** input_hash of the unpublished draft beside the live row (#715). */
   draft_hash?: string | null;
+  /** The draft's updated_at, so a stale-draft cleanup deletes only what was read. */
+  draft_updated_at?: string | null;
 };
 
 export type PipelineOptions = {
@@ -86,7 +88,7 @@ export type Bundle = {
 
 export type SchoolResult =
   | { action: "skip_unchanged"; school_id: string; input_hash: string; stale_draft?: boolean }
-  | { action: "fact_sheet_only"; school_id: string; input_hash: string; reason: string; bundle: Bundle; attempts?: Attempt[] }
+  | { action: "fact_sheet_only"; school_id: string; input_hash: string; reason: string; bundle: Bundle; attempts?: Attempt[]; outage?: boolean }
   | { action: "write"; school_id: string; input_hash: string; bundle: Bundle & { insight: InsightPayload }; attempts: Attempt[]; distinctness: DistinctnessResult };
 
 /** A draft is usable when the checks pass and the judge did not fail it (flagged means "review", not "wrong"). */
@@ -189,6 +191,8 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
       reason: `writer failed checks, judge or distinctness after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"} (last: ${last ? attemptFailure(last) : "no attempt"})`,
       bundle: noParagraph("writer_failed"),
       attempts,
+      // Every call errored: nothing was judged, so the worker records nothing and the next run tries again.
+      ...(attempts.length && attempts.every((a) => a.error) ? { outage: true } : {}),
     };
   }
   if (!chosen) {

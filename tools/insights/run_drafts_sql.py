@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -69,16 +70,46 @@ def state(db: Db, school: str) -> str:
 def bundle(db: Db, school: str, hash_: str, text: str | None = "new", public: bool = False, status: str | None = None,
            flags: list[str] | None = None, docs: list[str] | None = None, reason: str | None = None) -> str:
     sheet = {"school_id": school, "input_hash": hash_, "ranked_signals_json": [],
-             "fact_sheet_json": {"source_document_ids": docs or [], "source_summary": "s", "facts": [], "marker": hash_}}
+             "fact_sheet_json": {"source_document_ids": docs or [], "source_summary": "s", "facts": [], "marker": hash_,
+                                 "updated_with_cds_year": "2026–27"}}
     if reason:
         sheet["no_paragraph_reason"] = reason
+    return db.run(f"select replace_school_insight_bundle('{school}', {lit(sheet)}::jsonb, "
+                  f"{payload(school, hash_, text, public, status, flags)});", ok=False)
+
+
+def payload(school: str, hash_: str, text: str | None, public: bool = False, status: str | None = None,
+            flags: list[str] | None = None) -> str:
     insight = None if text is None else {
         "school_id": school, "input_hash": hash_, "paragraph_text": text, "tagged_text": text, "writer_kind": "llm",
         "writer_model": "m", "judge_kind": "jev_decisions", "judge_verdict": "pass", "judge_confidence": 0.99,
         "flag_reasons": flags or [], "review_status": status or ("approved" if public else "pending"),
         "public_visible": public, "source_summary": "s2"}
-    return db.run(f"select replace_school_insight_bundle('{school}', {lit(sheet)}::jsonb, "
-                  f"{lit(insight) + '::jsonb' if insight else 'null'});", ok=False)
+    return lit(insight) + "::jsonb" if insight else "null"
+
+
+def race(db: Db, school: str, operator_sql: str) -> tuple[str, str]:
+    """A public result written while an operator's change is still uncommitted: it waits for the row, then sees it."""
+    sheet = {"school_id": school, "input_hash": H2, "ranked_signals_json": [], "fact_sheet_json": {"source_document_ids": []}}
+    call = f"select replace_school_insight_bundle('{school}', {lit(sheet)}::jsonb, {payload(school, H2, 'fresh', public=True)});"
+    psql = db.args
+    operator = subprocess.Popen(psql, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    operator.stdin.write(f"begin; {operator_sql};\nselect 'held';\n")
+    operator.stdin.flush()
+    while operator.stdout.readline().strip() != "held":
+        pass
+    worker = subprocess.Popen(psql + ["-c", call], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    waited = "no"
+    for _ in range(100):
+        if worker.poll() is not None:
+            break
+        if db.run("select count(*) from pg_stat_activity where wait_event_type = 'Lock';") != "0":
+            waited = "yes"
+            break
+        time.sleep(0.05)
+    operator.communicate("commit;\n", timeout=30)
+    out, err = worker.communicate(timeout=30)
+    return waited, (out or err).strip()
 
 
 class Response(io.BytesIO):
@@ -154,9 +185,15 @@ def staged(db: Db) -> None:
     check("the draft is pending with its own sheet", [column(db, "pend")["status"], (column(db, "pend")["fact_sheet_json"] or {}).get("marker")], ["pending", H1])
     check("anon cannot read drafts", db.run("set role anon; select count(*) from school_insight_drafts;", ok=False)[:5], "ERROR")
     check("anon still reads the live paragraph", db.run("set role anon; select count(*) from school_insights where school_id = 'pend';"), "1")
+    check("authenticated still reads the live paragraph",
+          db.run("set role authenticated; select count(*) from school_insights where school_id = 'pend';"), "1")
+    check("authenticated cannot read drafts",
+          "permission denied" in db.run("set role authenticated; select count(*) from school_insight_drafts;", ok=False), True)
     for call in (f"replace_school_insight_bundle('pend', '{{}}')", f"promote_school_insight_draft('pend', '{H1}', now(), '{{}}')",
-                 f"drop_stale_school_insight_draft('pend', '{H1}')"):
-        check(f"anon cannot call {call.split('(')[0]}", "permission denied" in db.run(f"set role anon; select {call};", ok=False), True)
+                 f"drop_stale_school_insight_draft('pend', '{H1}', '{H1}', now())"):
+        for role in ("anon", "authenticated"):
+            check(f"{role} cannot call {call.split('(')[0]}",
+                  "permission denied for function" in db.run(f"set role {role}; select {call};", ok=False), True)
 
     # 2. rejected draft (review.py reject)
     code, _ = cli(db, ["reject", "pend"])
@@ -210,6 +247,8 @@ def staged(db: Db) -> None:
         code, out = cli(db, ["edit", "gen", "--text-file", text.name, "--skip-checks", "--apply"])
     check(f"edit of an empty draft publishes the operator's text with the new sheet ({out[-300:]})",
           [code, state(db, "gen"), H1 in live(db, "gen")[1], draft(db, "gen")], [0, "true edited Rewritten by the operator.", True, None])
+    check("with the year from the draft's fact sheet",
+          db.run("select updated_with_cds_year from school_insights where school_id = 'gen';"), "2026–27")
 
     # 5. suppression is immediate, by either route, and takes the draft with it
     wrong = publish(db, 7, "wrong")
@@ -224,8 +263,42 @@ def staged(db: Db) -> None:
     code, out = cli(db, ["suppress", "cli", "--reason", "wrong price", "--apply"])
     check(f"5 review.py suppress hides ({out[-300:]})", [code, state(db, "cli")], [0, "false suppressed p"])
     check("5 and rejects the draft", column(db, "cli")["status"], "rejected")
-    code, _ = cli(db, ["approve", "cli", "--apply"])
-    check("5 approving afterwards does not publish the rejected draft", column(db, "cli")["paragraph_text"], "new")
+    with tempfile.NamedTemporaryFile("w", suffix=".txt") as text:
+        text.write("Rewritten by the operator.")
+        text.flush()
+        edit = ["edit", "cli", "--text-file", text.name, "--skip-checks", "--apply"]
+        for argv in (["approve", "cli", "--apply"], ["approve", "cli", "--apply", "--force"], edit, edit + ["--force"],
+                     ["approve", "cli", "--apply", "--live"]):
+            code, _ = cli(db, argv)
+            check(f"5 {' '.join(a for a in argv if a != text.name)} publishes nothing",
+                  [code, state(db, "cli"), column(db, "cli")["status"]], [1, "false suppressed p", "rejected"])
+        # A later run with no paragraph leaves an empty draft beside the suppressed row.
+        bundle(db, "cli", H2, text=None)
+        for argv in (["approve", "cli", "--apply"], edit):
+            code, _ = cli(db, argv)
+            check(f"5 {argv[0]} over a suppressed row with an empty draft needs --force", [code, state(db, "cli")], [1, "false suppressed p"])
+        code, _ = cli(db, ["approve", "cli", "--apply", "--force"])
+        check("5 and approve never falls through the empty draft", [code, state(db, "cli")], [1, "false suppressed p"])
+        code, out = cli(db, ["approve", "cli", "--apply", "--force", "--live"])
+        check(f"5 --force --live is the way back ({out[-300:]})", [code, state(db, "cli")], [0, "true approved p"])
+
+    # an empty or rejected draft beside a public or pending row is never skipped over
+    publish(db, 20, "empty")
+    db.run("update school_insights set review_status = 'pending', public_visible = false, flag_reasons = '{source_file_changed}' where school_id = 'empty';")
+    bundle(db, "empty", H1, text=None)
+    code, _ = cli(db, ["approve", "empty", "--apply", "--force"])
+    check("approve refuses an empty draft", [code, state(db, "empty")], [1, "false pending p"])
+    db.run("update school_insight_drafts set status = 'rejected' where school_id = 'empty';")
+    code, _ = cli(db, ["approve", "empty", "--apply", "--force"])
+    check("approve refuses a rejected draft", [code, state(db, "empty")], [1, "false pending p"])
+    db.run("delete from school_insight_drafts where school_id = 'empty'; delete from school_fact_sheets where school_id = 'empty';")
+    code, _ = cli(db, ["approve", "empty", "--apply", "--force"])
+    check("approve refuses a live row with no fact sheet", [code, state(db, "empty")], [1, "false pending p"])
+    with tempfile.NamedTemporaryFile("w", suffix=".txt") as text:
+        text.write("Rewritten by the operator.")
+        text.flush()
+        code, _ = cli(db, ["edit", "empty", "--text-file", text.name, "--skip-checks", "--apply", "--force"])
+    check("and so does edit", [code, state(db, "empty")], [1, "false pending p"])
 
     held = publish(db, 9, "hold-call")
     bundle(db, "hold-call", H1, docs=[held])
@@ -246,7 +319,7 @@ def staged(db: Db) -> None:
     kept = publish(db, 12, "held")
     db.run(f"select invalidate_document_derived_data('{kept}');")
     before = live(db, "held")
-    check("7 a run with no paragraph on a held row", bundle(db, "held", H1, text=None), "draft")
+    check("7 a run with no paragraph on a held row", bundle(db, "held", H1, text=None), "held_draft")
     unchanged("7 held", "held", before)
     check("7 the hold is still there", "source_file_changed" in before[0], True)
     publish(db, 13, "supp")
@@ -270,9 +343,54 @@ def staged(db: Db) -> None:
     # the stale draft
     publish(db, 15, "revert")
     bundle(db, "revert", H1)
-    check("a draft is not stale against a hash the live sheet does not hold", db.run(f"select drop_stale_school_insight_draft('revert', '{H2}');"), "0")
-    check("it is once the data is back to the live sheet's", db.run(f"select drop_stale_school_insight_draft('revert', '{H0}');"), "1")
+    def drop(current: str, read: Fields) -> str:
+        return db.run(f"select drop_stale_school_insight_draft('revert', '{current}', '{read['input_hash']}', '{read['updated_at']}');")
+
+    read = column(db, "revert")
+    check("a draft is not stale against a hash the live sheet does not hold", drop(H2, read), "0")
+    # Another run replaces the draft between this run's read and its cleanup.
+    bundle(db, "revert", H2)
+    check("a newer draft from another run is not deleted", [drop(H0, read), column(db, "revert")["input_hash"]], ["0", H2])
+    read = column(db, "revert")
+    bundle(db, "revert", H2, text="same data, newer")
+    check("nor a rewrite of the same hash", [drop(H0, read), column(db, "revert")["paragraph_text"]], ["0", "same data, newer"])
+    check("the draft that was read is, once the data is back to the live sheet's", drop(H0, column(db, "revert")), "1")
     check("the draft is gone", draft(db, "revert"), None)
+
+    # A public result that arrives after the operator acted.
+    def overtaken(school: str, n: int, sql: str) -> list:
+        doc = publish(db, n, school)
+        db.run(sql.format(school=school, doc=doc))
+        return live(db, school)
+
+    cases = (
+        ("late-supp", 30, "update school_insights set review_status = 'suppressed', public_visible = false where school_id = '{school}'",
+         "held_draft", "pending", "previously_suppressed"),
+        ("late-hold", 31, "select invalidate_document_derived_data('{doc}')", "held_draft", "failed", "source_file_changed"),
+        ("late-take", 32, "update cds_documents set participation_status = 'withdrawn' where id = '{doc}'", "blocked", None, None),
+    )
+    for school, n, sql, result, status, flag in cases:
+        before = overtaken(school, n, sql)
+        check(f"a late public result, {school}", bundle(db, school, H2, text="fresh", public=True, flags=[]), result)
+        check(f"leaves the live row and its sheet, {school}", live(db, school), before)
+        d = column(db, school)
+        check(f"and is at most a non-public draft, {school}", [d["status"], d["flag_reasons"]], [status, [flag] if flag else None])
+    code, _ = cli(db, ["approve", "late-hold", "--apply"])
+    check("a plain approve does not publish a result that raced a hold", [code, state(db, "late-hold")], [1, "false pending p"])
+
+    publish(db, 33, "live-race")
+    waited, got = race(db, "live-race", "update school_insights set review_status = 'suppressed', public_visible = false where school_id = 'live-race'")
+    check("race: the worker waits for the suppression, then stands aside",
+          [waited, got, state(db, "live-race")], ["yes", "held_draft", "false suppressed p"])
+
+    # A draft never outlives its live row.
+    publish(db, 34, "orphan")
+    bundle(db, "orphan", H1)
+    db.run("delete from school_insights where school_id = 'orphan';")
+    check("deleting the live row deletes its draft", draft(db, "orphan"), None)
+    got = db.run(f"insert into school_insight_drafts (school_id, input_hash, status, fact_sheet_json, ranked_signals_json) "
+                 f"values ('nobody', '{H1}', 'failed', '{{}}', '[]');", ok=False)
+    check("a draft needs a live row", "foreign key" in got, True)
 
 
 def migration_keeps_rows(db: Db, sql: str) -> None:
@@ -301,7 +419,8 @@ def main() -> int:
             db.run(SCHEMA)
             # As on Supabase: new tables are granted to anon unless a migration revokes it.
             db.run("alter default privileges in schema public grant select on tables to anon, authenticated;"
-                   "alter role service_role bypassrls; grant usage on schema public to anon, service_role;")
+                   "alter role service_role bypassrls; grant usage on schema public to anon, authenticated, service_role;"
+                   "alter default privileges in schema public grant execute on functions to anon, authenticated;")
             for name in BEFORE:
                 db.run((ROOT / "supabase/migrations" / name).read_text())
             migration_keeps_rows(db, (ROOT / "supabase/migrations" / NEW_MIGRATION).read_text())

@@ -16,7 +16,7 @@ set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 
 create table public.school_insight_drafts (
-  school_id              text primary key,
+  school_id              text primary key references public.school_insights (school_id) on delete cascade,
   input_hash             text not null,
   status                 text not null default 'pending',
   -- Null when the run produced no paragraph at all (status 'failed'): the row then records input_hash, so the
@@ -63,7 +63,11 @@ grant all on table public.school_insight_drafts to service_role;
 
 -- Same name and signature as 20261204130000's, so the worker runs against either.
 -- p_fact_sheet may carry no_paragraph_reason when p_insight is null; it is kept on the draft's flags.
--- Returns 'published' or 'hidden' (live row written), 'fact_sheet_only', or 'draft' (live row left as it was).
+-- Returns 'published' or 'hidden' (live row written), 'fact_sheet_only', 'draft' (stored beside a public row),
+-- 'held_draft' (stored beside a hidden row an operator holds) or 'blocked' (nothing written).
+--
+-- A public result for a suppressed or held row was built before the operator acted (pipeline.ts never publishes
+-- over either): it becomes a non-public draft. After a takedown it is dropped, as it may quote the document.
 create or replace function public.replace_school_insight_bundle(
   p_school_id text,
   p_fact_sheet jsonb,
@@ -80,6 +84,8 @@ declare
   v_public boolean;
   v_live public.school_insights%rowtype;
   v_keep_live boolean;
+  v_overtaken boolean := false;
+  v_added text[] := '{}';
 begin
   if p_school_id is null or length(p_school_id) = 0 then
     raise exception 'p_school_id is required';
@@ -107,10 +113,33 @@ begin
 
   -- Locked, so a suppression cannot land between this read and the write below.
   select * into v_live from public.school_insights where school_id = p_school_id for update;
+  if v_public and (
+    v_live.review_status = 'suppressed'
+    or (not v_live.public_visible and 'source_file_changed' = any (v_live.flag_reasons))
+  ) then
+    if 'takedown' = any (v_live.flag_reasons) then
+      return 'blocked';
+    end if;
+    if v_live.review_status = 'suppressed' then
+      v_added := v_added || 'previously_suppressed'::text;
+    end if;
+    if 'source_file_changed' = any (v_live.flag_reasons) then
+      v_added := v_added || 'source_file_changed'::text;
+    end if;
+    v_overtaken := true;
+    v_public := false;
+    -- Held: the text may predate the new source file, so approving it takes --force.
+    v_insight := v_insight || jsonb_build_object(
+      'public_visible', false,
+      'review_status', case when 'source_file_changed' = any (v_added) then 'failed' else 'pending' end,
+      'flag_reasons', coalesce(v_insight -> 'flag_reasons', '[]'::jsonb) || to_jsonb(v_added)
+    );
+  end if;
   -- Keep the live row when it is public and this result is not. A run with no paragraph would delete the row, so it
   -- also keeps a hidden row that an operator holds (source_file_changed) or has suppressed.
   v_keep_live := v_live.school_id is not null and not v_public and (
     v_live.public_visible
+    or v_overtaken
     or (v_insight is null and (v_live.review_status = 'suppressed' or 'source_file_changed' = any (v_live.flag_reasons)))
   );
 
@@ -166,7 +195,7 @@ begin
       ranked_signals_json = excluded.ranked_signals_json,
       generated_at = excluded.generated_at,
       updated_at = excluded.updated_at;
-    return 'draft';
+    return case when v_live.public_visible then 'draft' else 'held_draft' end;
   end if;
 
   -- The live row is written (or removed) below, so any earlier draft is out of date.
@@ -335,7 +364,13 @@ revoke all on function public.promote_school_insight_draft(text, text, timestamp
 grant execute on function public.promote_school_insight_draft(text, text, timestamptz, jsonb) to service_role;
 
 -- The data went back to what the live fact sheet holds: a draft written from other data must not be approvable.
-create or replace function public.drop_stale_school_insight_draft(p_school_id text, p_current_hash text)
+-- p_draft_hash and p_draft_updated_at are the draft the caller read; a newer one from another run is left alone.
+create or replace function public.drop_stale_school_insight_draft(
+  p_school_id text,
+  p_current_hash text,
+  p_draft_hash text,
+  p_draft_updated_at timestamptz
+)
 returns integer
 language plpgsql
 security invoker
@@ -346,6 +381,8 @@ declare
 begin
   delete from public.school_insight_drafts d
   where d.school_id = p_school_id
+    and d.input_hash = p_draft_hash
+    and d.updated_at = p_draft_updated_at
     and d.input_hash <> p_current_hash
     and exists (select 1 from public.school_fact_sheets f
                 where f.school_id = p_school_id and f.input_hash = p_current_hash);
@@ -354,8 +391,8 @@ begin
 end;
 $$;
 
-revoke all on function public.drop_stale_school_insight_draft(text, text) from public, anon, authenticated;
-grant execute on function public.drop_stale_school_insight_draft(text, text) to service_role;
+revoke all on function public.drop_stale_school_insight_draft(text, text, text, timestamptz) from public, anon, authenticated;
+grant execute on function public.drop_stale_school_insight_draft(text, text, text, timestamptz) to service_role;
 
 -- A suppression (review.py suppress, or the operator's invalidation) also rejects the waiting draft, in the same
 -- transaction, so approving cannot bring the paragraph back by accident.
