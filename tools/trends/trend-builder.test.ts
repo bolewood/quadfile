@@ -754,7 +754,7 @@ describe("same-fall IPEDS and hand holds (#708)", () => {
   });
 
   it("the checked-in file parses, and a malformed line stops the build", () => {
-    expect(loadVerifications().filter((v) => v.verdict === "stored_wrong")).toHaveLength(20);
+    expect(loadVerifications().filter((v) => v.verdict === "stored_wrong")).toHaveLength(21);
     expect(() => parseVerifications(JSON.stringify(check("applicants", 1, 2)))).toThrow(/file_value_basis/);
     expect(() => parseVerifications("- nope")).toThrow(/line 1: not JSON/);
     expect(() => parseVerifications(JSON.stringify({ ...check("applicants", 1, 2), verdict: "file_matches_stored" }))).toThrow(/file_value/);

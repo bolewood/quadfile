@@ -12,6 +12,9 @@
 //     (clause composer) → code checks → judge
 //   → flags → hidden row (launch-hidden), or published row (steady-state, only
 //     an LLM draft that passed everything with no flag)
+//
+// #715: a result that is not public never replaces a public paragraph. The
+// RPC stores it as a draft beside the live row (school_insight_drafts).
 
 import { checkDraft, stripTags, type CheckResult, type WordBounds } from "./checks.ts";
 import { checkDistinctness, distinctnessNotes, type DistinctnessResult, type ExistingParagraph } from "./distinctness.ts";
@@ -30,6 +33,10 @@ export type RunMode = "launch-hidden" | "steady-state";
 export type ExistingState = {
   fact_sheet_hash: string | null;
   insight: Pick<SchoolInsightRow, "input_hash" | "review_status" | "public_visible" | "published_at"> & { flag_reasons?: string[] | null } | null;
+  /** input_hash of the unpublished draft beside the live row (#715). */
+  draft_hash?: string | null;
+  /** The draft's updated_at, so a stale-draft cleanup deletes only what was read. */
+  draft_updated_at?: string | null;
 };
 
 export type PipelineOptions = {
@@ -75,13 +82,13 @@ export type Attempt = {
 export type InsightPayload = Omit<SchoolInsightRow, "generated_at" | "updated_at" | "published_at">;
 
 export type Bundle = {
-  fact_sheet: { school_id: string; input_hash: string; fact_sheet_json: FactSheet; ranked_signals_json: Signal[] };
+  fact_sheet: { school_id: string; input_hash: string; fact_sheet_json: FactSheet; ranked_signals_json: Signal[]; no_paragraph_reason?: "no_narratable_trend" | "writer_failed" };
   insight: InsightPayload | null;
 };
 
 export type SchoolResult =
-  | { action: "skip_unchanged"; school_id: string; input_hash: string }
-  | { action: "fact_sheet_only"; school_id: string; input_hash: string; reason: string; bundle: Bundle; attempts?: Attempt[] }
+  | { action: "skip_unchanged"; school_id: string; input_hash: string; stale_draft?: boolean }
+  | { action: "fact_sheet_only"; school_id: string; input_hash: string; reason: string; bundle: Bundle; attempts?: Attempt[]; outage?: boolean }
   | { action: "write"; school_id: string; input_hash: string; bundle: Bundle & { insight: InsightPayload }; attempts: Attempt[]; distinctness: DistinctnessResult };
 
 /** A draft is usable when the checks pass and the judge did not fail it (flagged means "review", not "wrong"). */
@@ -141,11 +148,17 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
   const signals = rankSignals(sheet);
   const hash = inputHash(sheet, signals);
   const school_id = sheet.school_id;
-  if (!opts.force && existing.fact_sheet_hash === hash) return { action: "skip_unchanged", school_id, input_hash: hash };
+  // #715: the draft's hash skips too, or every refresh would redraft beside the live row.
+  if (!opts.force && existing.draft_hash === hash) return { action: "skip_unchanged", school_id, input_hash: hash };
+  if (!opts.force && existing.fact_sheet_hash === hash) {
+    // The data is back to the live sheet's; a draft from other data must not stay approvable.
+    return { action: "skip_unchanged", school_id, input_hash: hash, ...(existing.draft_hash ? { stale_draft: true } : {}) };
+  }
 
   const factSheet = { school_id, input_hash: hash, fact_sheet_json: sheet, ranked_signals_json: signals };
+  const noParagraph = (no_paragraph_reason: "no_narratable_trend" | "writer_failed"): Bundle => ({ fact_sheet: { ...factSheet, no_paragraph_reason }, insight: null });
   if (!hasNarratableTrend(sheet)) {
-    return { action: "fact_sheet_only", school_id, input_hash: hash, reason: "no trend fact with a change from fall 2022 on", bundle: { fact_sheet: factSheet, insight: null } };
+    return { action: "fact_sheet_only", school_id, input_hash: hash, reason: "no trend fact with a change from fall 2022 on", bundle: noParagraph("no_narratable_trend") };
   }
 
   const attempts: Attempt[] = [];
@@ -176,8 +189,10 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
     return {
       action: "fact_sheet_only", school_id, input_hash: hash,
       reason: `writer failed checks, judge or distinctness after ${attempts.length} attempt${attempts.length === 1 ? "" : "s"} (last: ${last ? attemptFailure(last) : "no attempt"})`,
-      bundle: { fact_sheet: factSheet, insight: null },
+      bundle: noParagraph("writer_failed"),
       attempts,
+      // Every call errored: nothing was judged, so the worker records nothing and the next run tries again.
+      ...(attempts.length && attempts.every((a) => a.error) ? { outage: true } : {}),
     };
   }
   if (!chosen) {
@@ -193,7 +208,7 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
 
   // Belt and braces: never store an empty paragraph (the table's text CHECK would reject it anyway).
   if (!stripTags(chosen.tagged ?? "").trim()) {
-    return { action: "fact_sheet_only", school_id, input_hash: hash, reason: "no writer produced a paragraph", bundle: { fact_sheet: factSheet, insight: null }, attempts };
+    return { action: "fact_sheet_only", school_id, input_hash: hash, reason: "no writer produced a paragraph", bundle: noParagraph("writer_failed"), attempts };
   }
 
   const judge = chosen.judge;
@@ -205,8 +220,10 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
   else if (judge.verdict === "flagged" || judge.confidence == null || judge.confidence < opts.judge.minConfidence) flags.push("judge_low_confidence");
   if (existing.insight?.review_status === "suppressed") flags.push("previously_suppressed");
   // #712: a paragraph held because a source file changed stays held until
-  // someone reviews it; the flag also blocks auto-publish on a redraft.
-  if (existing.insight?.review_status === "pending" && existing.insight.flag_reasons?.includes("source_file_changed")) {
+  // someone reviews it; the flag also blocks auto-publish on a redraft. #715:
+  // a failed or suppressed row keeps it too, so a failed run does not drop it.
+  const unreviewed: readonly ReviewStatus[] = ["pending", "failed", "suppressed"];
+  if (existing.insight && unreviewed.includes(existing.insight.review_status) && existing.insight.flag_reasons?.includes("source_file_changed")) {
     flags.push("source_file_changed");
   }
   const distinctness = chosen.distinctness ?? checkDistinctness(chosen.tagged ?? "", sheet.name, opts.existingParagraphs, school_id);

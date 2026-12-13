@@ -1,4 +1,5 @@
 import type { FieldValue } from "@/lib/types";
+import type { Withheld } from "@/lib/source-check-cells";
 import { groupBySection, type SubsectionGroup } from "@/lib/sections";
 import { formatFieldValue } from "@/lib/format";
 import {
@@ -10,6 +11,9 @@ import {
   type ReconstructedTable,
 } from "@/lib/reconstructed-tables";
 
+const WITHHELD_NOTE =
+  "Withheld after a check against the school's original file. The file is linked above.";
+
 // FieldsView — textbook-gutter layout. Sticky section/subsection index on
 // the left, KV groups on the right. Each subsection renders the extracted
 // fields as a label/value list with dashed rules between rows. High-value
@@ -19,10 +23,12 @@ export function FieldsView({
   schemaVersion,
   values,
   totalFields,
+  withheld,
 }: {
   schemaVersion?: string | null;
   values: Record<string, FieldValue>;
   totalFields?: number;
+  withheld?: Withheld;
 }) {
   const sections = groupBySection(values, schemaVersion);
   const totalExtracted = Object.keys(values).length;
@@ -71,7 +77,7 @@ export function FieldsView({
 
         <div className="cd-fields__body">
           {sections.map((sec) => (
-            <SectionBlock key={sec.letter} sec={sec} />
+            <SectionBlock key={sec.letter} sec={sec} withheld={withheld} />
           ))}
         </div>
       </div>
@@ -94,12 +100,18 @@ const CODE_FRAGMENTS: Record<string, string> = {
   C9: "testing",
 };
 
-function SectionBlock({ sec }: { sec: ReturnType<typeof groupBySection>[number] }) {
+function SectionBlock({
+  sec,
+  withheld,
+}: {
+  sec: ReturnType<typeof groupBySection>[number];
+  withheld?: Withheld;
+}) {
   const sectionValues = Object.fromEntries(
     sec.subsections.flatMap((sub) => sub.fields.map(({ id, field }) => [id, field])),
   );
   const schemaVersion = sec.schemaVersion;
-  const reconstructedTables = buildReconstructedTables(sectionValues, schemaVersion);
+  const reconstructedTables = buildReconstructedTables(sectionValues, schemaVersion, withheld);
   const reconstructedIds = new Set(
     reconstructedTables.flatMap((table) => table.usedFieldIds),
   );
@@ -169,6 +181,7 @@ function SectionBlock({ sec }: { sec: ReturnType<typeof groupBySection>[number] 
           reconstructedTables={tablesBySubsection.get(sub.slug) ?? []}
           schemaVersion={schemaVersion}
           sub={sub}
+          withheld={withheld}
         />
       ))}
     </section>
@@ -180,17 +193,24 @@ function SubsectionBlock({
   reconstructedTables,
   schemaVersion,
   sub,
+  withheld,
 }: {
   hiddenFieldIds: Set<string>;
   reconstructedTables: ReconstructedTable[];
   schemaVersion?: string | null;
   sub: SubsectionGroup;
+  withheld?: Withheld;
 }) {
   const fallbackFields = sub.fields.filter(({ id }) => !hiddenFieldIds.has(id));
   const fragment =
     SUBSECTION_FRAGMENTS[sub.name] ??
     (sub.code ? CODE_FRAGMENTS[sub.code.toUpperCase()] : undefined);
   const codeAnchorId = sub.code ? `sec-${sub.code.toLowerCase()}` : undefined;
+  // The C1 table can withhold a Total that has no cell of its own.
+  const hasHeld =
+    sub.fields.some(({ id }) => withheld?.cells.has(id)) ||
+    ((withheld?.stages.size ?? 0) > 0 &&
+      reconstructedTables.some((table) => table.key === "c1-admissions"));
   const heading = (
     <>
       {sub.code ? `${sub.code} · ` : ""}
@@ -222,6 +242,13 @@ function SubsectionBlock({
       {reconstructedTables.map((table) => (
         <ReconstructedTableView key={table.key} table={table} />
       ))}
+      {hasHeld && (
+        <p
+          style={{ margin: "0 0 14px", maxWidth: "calc(100vw - 32px)", color: "var(--ink-2)", fontSize: 13, lineHeight: 1.45 }}
+        >
+          {WITHHELD_NOTE}
+        </p>
+      )}
       {fallbackFields.length > 0 && (
         <div style={{ marginTop: reconstructedTables.length > 0 ? 14 : 0 }}>
           {reconstructedTables.length > 0 && (
@@ -229,7 +256,7 @@ function SubsectionBlock({
               Other fields
             </div>
           )}
-          <KVRows fields={fallbackFields} schemaVersion={schemaVersion} />
+          <KVRows fields={fallbackFields} schemaVersion={schemaVersion} withheld={withheld} />
         </div>
       )}
     </div>
@@ -400,9 +427,11 @@ function ReconstructedTableView({ table }: { table: ReconstructedTable }) {
 function KVRows({
   fields,
   schemaVersion,
+  withheld,
 }: {
   fields: SubsectionGroup["fields"];
   schemaVersion?: string | null;
+  withheld?: Withheld;
 }) {
   return (
     <div>
@@ -410,7 +439,7 @@ function KVRows({
         const label = getFieldDisplayLabel(id, field, schemaVersion);
         const valueType = getFieldValueType(id, field, schemaVersion);
         const raw = field.value_decoded ?? field.value;
-        const display = formatFieldValue(raw, valueType);
+        const display = withheld?.cells.has(id) ? "Withheld" : formatFieldValue(raw, valueType);
         const missing =
           display === "" ||
           display === "—" ||

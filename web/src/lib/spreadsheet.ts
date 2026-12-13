@@ -1,4 +1,5 @@
 import { DATA_ATTRIBUTION, DATA_LICENSE_NAME } from "./data-license";
+import type { Withheld, WithheldReason } from "./source-check-cells";
 import type { FieldValue } from "./types";
 import { groupBySection } from "./sections";
 import { getFieldDisplayLabel, getFieldValueType } from "./schema-labels";
@@ -16,6 +17,8 @@ export interface SpreadsheetDocument {
   schemaVersion: string | null;
   sourceUrl: string | null;
   values: Record<string, FieldValue>;
+  /** #729: cells a source check holds. Their rows carry no value, only the reason. */
+  withheld?: Withheld;
 }
 
 export interface SpreadsheetInput {
@@ -38,6 +41,7 @@ export interface SpreadsheetFieldRow {
   numeric: number | null;
   valueType: string | null;
   source: string;
+  withheld: WithheldReason | null;
 }
 
 // value_type buckets that describe numbers. Mirrors formatFieldValue's
@@ -81,7 +85,8 @@ export function buildFieldRows(input: SpreadsheetInput): SpreadsheetFieldRow[] {
     for (const sec of sections) {
       for (const sub of sec.subsections) {
         for (const { id, field } of sub.fields) {
-          const raw = (field.value_decoded ?? field.value ?? "").trim();
+          const withheld = doc.withheld?.cells.get(id) ?? null;
+          const raw = withheld ? "" : (field.value_decoded ?? field.value ?? "").trim();
           const valueType = getFieldValueType(id, field, doc.schemaVersion) ?? null;
           rows.push({
             variant: doc.variant,
@@ -95,6 +100,7 @@ export function buildFieldRows(input: SpreadsheetInput): SpreadsheetFieldRow[] {
             numeric: toSpreadsheetNumber(raw, valueType),
             valueType,
             source: field.source ?? "parser",
+            withheld,
           });
         }
       }
@@ -136,6 +142,8 @@ export function buildCdsWorkbook(input: SpreadsheetInput): Buffer {
       "As published",
       "Value type",
       "Source",
+      "Withheld",
+      "Withheld reason",
     ];
     const body: CellValue[][] = sectionRows.map((r) => [
       ...(multiVariant ? [r.variant ?? "Main"] : []),
@@ -146,6 +154,8 @@ export function buildCdsWorkbook(input: SpreadsheetInput): Buffer {
       r.raw,
       r.valueType,
       r.source,
+      String(r.withheld != null),
+      r.withheld,
     ]);
     sheets.push({
       name: `${letter} ${sectionName}`,
@@ -153,7 +163,7 @@ export function buildCdsWorkbook(input: SpreadsheetInput): Buffer {
       headerRows: 1,
       colWidths: [
         ...(multiVariant ? [18] : []),
-        8, 10, 64, 18, 18, 26, 16,
+        8, 10, 64, 18, 18, 26, 16, 10, 30,
       ],
     });
   }
@@ -200,6 +210,11 @@ function readmeSheet(
       "Percent-type values are written as published (98.5 for “98.5%”), not rescaled to fractions.",
     ],
   );
+  if (rows.some((r) => r.withheld)) {
+    lines.push([
+      "Some values are withheld after a check of the school's file. Their Value and As published cells are empty, and the Withheld reason column says why.",
+    ]);
+  }
   if (hasFallback) {
     lines.push([
       "Rows whose Source column mentions “llm” were filled by the LLM fallback pipeline (gap-fill mode) — the deterministic parser always wins on conflicts.",
@@ -241,6 +256,8 @@ const CSV_COLUMNS = [
   "value",
   "value_type",
   "source",
+  "withheld",
+  "withheld_reason",
 ] as const;
 
 export function csvEscape(value: string | null): string {
@@ -280,6 +297,8 @@ export function buildCdsCsv(input: SpreadsheetInput): string {
         r.raw,
         r.valueType,
         r.source,
+        String(r.withheld != null),
+        r.withheld,
       ]
         .map((v) => csvEscape(v ?? null))
         .join(","),
