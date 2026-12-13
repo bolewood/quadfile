@@ -160,9 +160,9 @@ describe("Georgia Tech 2022: enrolled held", () => {
   it("withholds the enrolled rows, the recomputed Total and the residency cell on the page", async () => {
     const html = await fieldsHtml("2022-23");
     // Males, Females, Unknown sex, Total
-    expect(row(html, "Enrolled")).toEqual(["Withheld", "Withheld", "Not reported", "Withheld"]);
-    expect(row(html, "Enrolled full-time")).toEqual(["Withheld", "Not reported", "Not reported", "Not reported"]);
-    expect(row(html, "Enrolled part-time")).toEqual(["Withheld", "Withheld", "Not reported", "Not reported"]);
+    expect(row(html, "Enrolled")).toEqual(["Withheld", "Withheld", "Withheld", "Withheld"]);
+    expect(row(html, "Enrolled full-time")).toEqual(["Withheld", "Withheld", "Withheld", "Not reported"]);
+    expect(row(html, "Enrolled part-time")).toEqual(["Withheld", "Withheld", "Withheld", "Not reported"]);
     expect(row(html, "Applied")).toEqual(["33820", "16790", "Not reported", "50,610"]);
     expect(row(html, "Admitted")).toEqual(["4847", "3825", "Not reported", "8,672"]);
     expect(kv(html, "C.121")).toBe("Withheld");
