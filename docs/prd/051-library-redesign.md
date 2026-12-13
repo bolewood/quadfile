@@ -1,0 +1,130 @@
+# PRD 051 · Library Redesign (Student & Family Research Experience with Full Source Parity)
+
+**Status:** Proposed after Phase 0 audit (awaiting product decisions `P1`, `N1`, `V1` before authorizing Phase 1).  
+**Owner:** Anthony (product decisions) · Orca (worktree, implementation, QA verification)  
+**Dedicated Sprint Branch / Worktree:** `library-redesign` at `/home/santhonys/orca/workspaces/quadfile/library-redesign`  
+**Base SHA (`origin/main`):** `2335325c19da8b1c0c4df814ef61fee7036fd622`  
+**Design Handoff Baseline / Prototype Commit:** `d7fc7a3bd657051a260d73bf11f1a86aa881f7ed` / `3303e30e5d9d0b8e8c91fc22b2fa4ab3af632a8`  
+**Supporting Phase 0 Packet:**  
+- [Decision Memo](../plans/prd-051-library-redesign/00-decision-memo.md)  
+- [Parity Ledger (62 rows)](../plans/prd-051-library-redesign/01-parity-ledger.csv)  
+- [Routes & Assets Inventory (97 entries)](../plans/prd-051-library-redesign/02-routes-inventory.csv)  
+- [QA Baseline](../plans/prd-051-library-redesign/03-qa-baseline.md)  
+- [Proposed Tracking Issue (Unpublished Draft)](../plans/prd-051-library-redesign/04-tracking-issue.md)  
+- [Independent Challenge Appendix](../plans/prd-051-library-redesign/05-independent-challenge-appendix.md)
+
+---
+
+## 1. Outcome & North Star
+
+A high school student can start with a plain question, see what a number measures, and open the school's original report. A parent can follow real prices and compare colleges side by side without falling into false precision or marketing spin. A high school counselor, journalist, or institutional researcher can still retrieve exact CDS vintages, share lists, export audit-safe spreadsheets, and query open API/MCP/snapshot contracts.
+
+**North star:** Adopt the warmth, typography, and scannable clarity of the Library ("Reference Desk") visual direction without sacrificing Quadfile's live data integrity, SSR/SEO footprint, privacy accuracy, or existing analytical and operator surfaces.
+
+**Explicitly out of scope for PRD 051:**
+- Rebuilding document ingestion, tier extractors, or upstream Supabase tables.
+- Importing prototype static code (`prototype/engine.js`, `prototype/catalog.js`, `prototype/records.js`, `prototype/plots.js`, `prototype/library.js`, `prototype/research.js`, `prototype/app.js`).
+- Rewriting ranking, net-price, positioning, early-round, or insight verification pipelines.
+- Replacing or rebranding operator surfaces (`/pipeline-observation`, `/data-quality`, `/usage`).
+- Adding user tracking, telemetry, or analytics events to validate the redesign.
+- Implementing separate unbuilt scope (PRDs `043`, `044`, `045`, `048 PR 2`, and `050` ingestion step 1) inside UI styling passes.
+
+---
+
+## 2. Shipped vs Partial vs Draft/Unbuilt PRD Reality Table (Verified at `2335325`)
+
+The design brief (`d7fc7a3`) cited several unbuilt draft PRDs as if they were production behavior while omitting shipped capabilities and post-`d7fc7a3` commits (`6965ed5`–`2335325`). Every slice in this sprint builds strictly against verified code in `2335325`:
+
+| PRD Range / ID | Title / Area | Real Status at `2335325` | Phase 0 Audit Guardrail |
+|---|---|---|---|
+| `015` | Institution Directory & CDS Coverage (`/schools`, `/coverage`) | **Shipped** | Preserve crawlable `/schools` A–Z index and `/coverage` portal |
+| `016`, `016B` | `PositioningCard` & `AdmissionStrategyCard` | **Shipped** | Preserve both cards, sub-15% suppression, waitlist/demonstrated-interest details (dropped by prototype) |
+| `017` | `MatchListBuilder` (`/match`) | **Shipped** | Preserve full SAT+ACT+GPA builder, savecodes, CSV, no-PII guarantees (`M1`, `M2`) |
+| `018`, `020`, `021` | Open Fit Data, Accessible CDS Tables, IPEDS Layer | **Shipped** | Preserve `SchoolYear` `/[school_id]/[year]` reconstructed tables, `#sec-*` anchors, `FederalBaselineTable` |
+| `019`, `024`, `025` | YoY Changes (`WhatChangedCard`), `ShareButton`, Spreadsheet Export | **Shipped** | Preserve all three on school hubs and compare views |
+| `030`, `032`, `033`, `040` | Operator & API Telemetry Surfaces (`/pipeline-observation`, `/usage`, `/data-quality`) | **Shipped** | Preserve strict CSS/cache isolation (`R2`, `.po-page`) and telemetry safety flags |
+| `031`, `036` | School Stat Pages (`51` schools) & Named Scholarships (`95` awards / `74` schools) | **Shipped** | Preserve `/acceptance-rate`, `/gpa`, `/scholarships`, `ScholarshipProgramsCard`, methodology pages (`S1`, `S2`) |
+| `041` + `6965ed5` + `99231b3` + `9ca6884` + `a076a17` | Trends, Insights Gate, Zero-Share SAT, Net-Price Details, C1 Withholding, Notre Dame `2335325` | **Shipped** | Prototype missed `6965ed5`–`2335325`. Preserve fail-closed `ENABLE_INSIGHTS`, deterministic cautions, `NetPriceDetails`, `outOfStateGap`, zero-share SAT gating, and repo holds |
+| `042` | Early Round Pages (`66` schools) & `/early-index` Dec 2026 Live Watch | **Shipped** | Preserve `/early-decision`, `/early-action`, `/early-index`, 3 CSV endpoints, `check_c21_cohort.py` (`E1`, `E2`) |
+| `046` | Shortlist Dossier (`ComparisonDossier`, `SchoolBrowser`, MCP v0.3.0) | **Shipped** | Preserve full comparison synthesis and MCP contract (`L1`, `X2`) |
+| `048 PR 1` | Match List Builder baseline (`/match`) | **Shipped** | Preserve shipped `/match` (`M1`); **PR 2 (CIP major-aware Match shards)** remains **Draft / Unbuilt** |
+| `049` | Personalized Discovery & Browse Unification (`1,608` core + `514` extended) | **Shipped** | Preserve `DiscoveryStudio`, `GuidedWizard`, `ProDrawer`, `ShortlistBriefing`, `AiPromptStudio`, `discovery-csv` (`B1`–`B5`, `L1`–`L4`) |
+| **`050`** | **Scorecard Field Provenance** | **Partial** | Migrations + Python + `RetainedScorecardNote` + interim no-year `ScorecardVintageNote` shipped; **per-field `scorecard-provenance.ts` and `NPCURL` remain unbuilt** (`F2`, `P11`) |
+| **`043`** | **School Page Action Row & `school-peers.json`** | **Draft / Unbuilt** | Reject prototype's hardcoded Swarthmore/Bowdoin link (`P3`); keep shipped `ShareButton` + `ShortlistPinControl` |
+| **`044`** | **Three Prices (`/prices`, `/prices/local`)** | **Draft / Unbuilt** | Do not mimic `/prices` in UI copy; protect shipped `6965ed5` `NetPriceDetails` & `outOfStateGap` (`F1`) |
+| **`045`** | **Student Experience (`school_campus_life`)** | **Draft / Unbuilt** | No schema backing in `2335325`; keep out of PRD 051 UI sprint |
+
+---
+
+## 3. Non-Negotiable Architecture & Safety Guardrails
+
+1. **Production engines and datasets are invariant:** `discovery-ranker.ts`, `schools-core.d855b944fd7c.json`, `schools-extended.76efc985e009.json`, `positioning.ts`, `list-builder.ts`, `admissions-change.ts`, `trend-gates.ts`, `shortlist-storage.ts`, and `c1-hub-gate.ts` remain authoritative.
+2. **Server HTML & SEO contract parity (`X1`, `P2`):** Keep App Router SSR/ISR pages, `generateMetadata`, canonical tags, JSON-LD graphs (`CollegeOrUniversity`, `BreadcrumbList`, `DataCatalog`, `Dataset`), RSS/JSON `<link rel="alternate">`, `/robots.txt`, `/sitemap.xml` (`7,204` URLs), and `301`/`308` redirects (`discover -> browse`, `pipeline -> pipeline-observation`, retired school aliases).
+3. **API, MCP & Snapshot contract parity (`X2`):** Preserve all 11 API/snapshot routes, `/openapi.json`, `/llms.txt`, and `manifest-parity.test.ts` (including zero-PII parameter rejection and `outputFileTracingIncludes`).
+4. **Source integrity & privacy truthfulness (`P10`, `F1`, `F2`, `PR1`):** Never ship unverified handcrafted school anecdotes (`app.js:27-33`). Never assert false client privacy (`"Your score stays in this tab"` contradicts `localStorage` on `/match` and `PositioningCard`) or misrepresent federal IPEDS/Scorecard Browse data under `CC BY 4.0`.
+5. **Operator & style isolation (`R2`, `D2`, `D3`):** Maintain `.po-page` token isolation on `/pipeline-observation` (`ALLOWED_HEX`), keep `--forest` accessible focus indicators (reject prototype's contradictory `#bd6a24` orange / `#104aa6 !important` blue overrides), and enforce `tabular-nums` across all tables and numeric cards.
+6. **Performance & local fonts (`X3`):** Keep `next/font/local` (`swap`), lazy `/browse` data loading, `CLS <= 0.05` (target `0`), and decoded JS budgets within `+5%` of base `2335325`.
+
+---
+
+## 4. Phased Implementation Plan (0–7)
+
+> Implementation is **blocked until Anthony returns answers to `P1`, `N1`, and `V1`** in [00-decision-memo.md](../plans/prd-051-library-redesign/00-decision-memo.md).
+
+### Phase 0 · Audit & Baseline (Current Phase — Complete)
+- Establish clean sprint worktree `library-redesign` from `2335325`.
+- Run offline checks, build, Playwright smoke suite (`495 passed | 215 skipped`), raw no-JS curl audit (`24` checks + `/design-system`), axe-core + 3-run cold-load performance metrics, and `56` paired desktop/mobile screenshots.
+- Produce `00-decision-memo.md`, `01-parity-ledger.csv` (`62` rows), `02-routes-inventory.csv` (`97` entries), `03-qa-baseline.md`, `04-tracking-issue.md`, `05-independent-challenge-appendix.md`, and PRD 051.
+- **Stop rule:** No code, test, CSS, or governing doc changes until decisions are recorded.
+
+### Phase 1 · Shared Visual Tokens, Skip Link & Component Reference Sheet (`V1`, `D1`–`D3`, `A3`)
+- **Scope:** Implement approved token deltas (`#f1ece1`/`#3f5b3a` vs Library `#f7f5eb`/`#254f39` side-by-side comparison per `V1` first), add accessible Skip-to-content link + `#main-content` target in `web/src/app/layout.tsx` (`A3`), enforce `--forest` 3px focus indicators (`D2`) and `tabular-nums` (`D3`), build a local side-by-side reference sheet (`web/src/app/ink-lab` or dev/reference state consistent with `robots.txt` + `/design-system`), and update `DESIGN_SYSTEM.md` / `VOICE.md` only after token sign-off.
+- **Keep scoped:** `/pipeline-observation` `.po-page` styles untouched (`R2`).
+- **Exit gate:** Side-by-side token comparison signed off; `typecheck`, `npm test`, `accessibility.spec.ts`, and `pipeline-observation.test.ts` pass; `CLS = 0`.
+
+### Phase 2 · Homepage (`H1`–`H8`, `V1`, `N1`)
+- **Scope:** Apply approved Library hero framing & search bar chrome around **live `SchoolSearch` RPC** (`6,322` institutions, `CoverageBadge`, `SchoolGlyph`, `H7`), keep **starter schools + A–Z `/schools` link** (`H1`), keep deterministic **`QuadOfTheDay`** (`380` photos, WebP+JPEG, `width`/`height`, nullable `license_url` `creditedAuthor`, `H2`, `H8`), preserve **Band 3 live Early Index** (`H3`, `H4`), **Band 4 founder/scale/trust links** (`H5`), and **Band 5 freshness line** (`H6`, `smoke.spec.ts:71`). Remove/avoid any handcrafted unverified anecdotes (`P10`).
+- **Exit gate:** Desktop `1280x800` & mobile `375x812` fold verification; `CLS = 0`; decoded JS <= `+5%`; `smoke.spec.ts:52,71` pass.
+
+### Phase 3 · School Family (`/schools/[school_id]`, Year & Stat Pages) (`P1`–`P11`, `T1`–`T3`, `F1`–`F3`)
+- **Scope:** Apply approved `P1` layout decisions on Bowdoin, Swarthmore, Purdue, and a directory-only college (`P8`):
+  - Keep `.school-record` WCAG institutional ink header + `SchoolGlyph` or approved evolution, plus 1-click latest original report link in header (`P1`) without inventing `#page=N` or `NPCURL` links (`P11`).
+  - Keep `ShareButton`, `ShortlistPinControl` (`P3`), governed `ArchiveLead` (`P10`), qualified `MetricBand` (`P9`), `PositioningCard` (`P4`), `AdmissionStrategyCard` (`P5`), `ScholarshipProgramsCard`, `WhatChangedCard` (`P6`), `OutcomesSection`, `FederalBaselineTable` (`P7`), `MeritProfileCard` (`F3`), and `6965ed5` / PRD 050 aid guards (`F1`, `F2`).
+  - Keep SSR SVG `AdmissionsTrendPlot` (`T1`) and `$0`-axis `TrendPanelGroup` + `cpi-u.ts` (`T2`), optional leader-line ticks only if additive and accessible (`A2`).
+  - Keep `SchoolYear` `/[school_id]/[year]` (`#sec-*`, reconstructed tables, CSV/XLSX downloads, RSS, JSON-LD, SEO titles) intact (`P2`, `T3`).
+- **Exit gate:** Bowdoin, Swarthmore, Purdue, Goshen (directory-only), plus `/acceptance-rate`, `/early-decision`, `/gpa`, `/[year]` desktop/mobile screenshots, `school-seo.test.ts`, `essential-qualifications.test.tsx`, and keyboard/SR chart tests pass.
+
+### Phase 4 · Browse (`DiscoveryStudio`) (`B1`–`B5`, `N1`, `V1`)
+- **Scope:** Style `DiscoveryStudio`, 5 intent cards, folded `GuidedWizard`, `ProDrawer`, `FilterPanel` (`MajorPicker`, `AlsoAskPanel`, custom admit inputs), `ResultCard`, and 9-column sortable `ResultsTable` without replacing React state/ranker (`B1`–`B5`).
+- **Verify:** Identical ordered school IDs against fixed golden presets (`discovery-ranker.test.ts`), zero-results recovery, lazy loading preserved (`schools-core.d855b944fd7c.json`), and `discovery-interactions.spec.ts` green.
+
+### Phase 5 · Shortlist Briefing, Compare & Match (`L1`–`L4`, `M1`–`M2`, `N2`, `PR1`)
+- **Scope:** Apply Library styling to `ShortlistBriefing` (`#1 Anchor`, `Make #1`, `SnapshotTable`), `ComparisonDossier`, `SchoolBrowser`, `AiPromptStudio` (optionally add `Save text` `.txt` export, keep 2,000-char notes & income selector, `L2`), `SharedListBanner` (`Add`/`Replace`/`Undo`, `L4`), and full `MatchListBuilder` (`M1`, `M2`). Fix privacy wording accurately everywhere (`PR1`). Preserve `quadfile-shortlist.csv` scope and federal vs `CC BY 4.0` license split (`L3`).
+- **Exit gate:** `shared-shortlist.spec.ts`, `positioning-card.spec.ts`, `discovery-csv.test.ts`, `discovery-prompt.test.ts`, and `queries-match-builder.test.ts` pass.
+
+### Phase 6 · Scholarships, Early Index, Methodology & Recipes (`S1`–`S2`, `E1`–`E2`, `R1`)
+- **Scope:** Style `/scholarships`, `/early-index` (polish `"Changes the Odds"` wording gently toward non-causal framing if approved while preserving WatchStrip, 66-school explorer, 3 CSV endpoints, and `cautions.ts`), `/methodology/*`, and `/recipes/*`. Keep `EarlyRoundPage` (`66` schools) intact (`E1`).
+- **Exit gate:** Review 1 named award (`Purdue Presidential`), 1 unlisted school, and 1 ED comparison end-to-end; `early-index.spec.ts` and `scholarships-render.test.tsx` pass.
+
+### Phase 7 · Remaining Long-Tail Routes, Chrome & Release Verification (`N1`–`N6`, `R1`–`R2`, `A1`–`A2`, `X1`–`X3`)
+- **Scope:** Apply approved nav/footer rules (`Footer.tsx`, `Lockup.tsx`, `HeaderSchoolSearch`, `More` menu, `CmdKCatalog`, `N1`–`N6`), polish `/schools`, `/about`, `/privacy`, `/feedback`, `/coverage`, `/api`, `not-found.tsx`, print rules, and verify `/pipeline-observation` + `/data-quality` remain visually scoped and untouched functionally.
+- **Full QA sign-off:** Run full `typecheck`, `npm test`, `npm run build`, `npm run test:smoke`, Python guards, `raw-audit` SSR diff, 3-run perf/CLS comparison, plus manual VoiceOver/Safari, NVDA, 200%/400% zoom, `forced-colors`, and `320/768/1440` verification before any merge/deployment request.
+
+---
+
+## 5. Single-Worktree Workflow & Rollback Contract
+
+- Work sequentially in `/home/santhonys/orca/workspaces/quadfile/library-redesign` (`library-redesign`); open at most **one draft PR** against `main` when authorized.
+- Record `base_sha`, `start_sha..end_sha`, touched ledger IDs, QA logs, and `git revert <range>` rollback instructions at every phase boundary.
+- ISR routes (`/` `3600s`, `/schools/[id]` `604800s`, `/schools/[id]/early-decision` `3600s`) invalidate automatically via normal Vercel deploy asset/build hashes; revert requires zero database migrations.
+
+---
+
+## 6. Parked Separate Backlog (Out of Scope for PRD 051 UI Redesign)
+
+Tracked independently from PRD 051 so UI changes never block on or mask data/infra fixes:
+1. **Lead 1 (`E1`, `X4`):** Backfill Bowdoin `verified_date`/`verified_cds_year` in `data/early-rounds/schools.json:2313-2369` and audit Howard `2024–25` vs `2025–26` C21 in originals.
+2. **Lead 2 (`T3`, `X4`):** Add `purdue` `verified_values.jsonl` records so `a076a17` withholding propagates to `/schools/purdue/2024-25` & downloads; update stale static `pricing-power-recipe-data.ts:871` (`0.3638`/`0.3788`).
+3. **Lead 3 (`T2`, `X4`):** Wire extracted `H.101` aid-period metadata into `web/src/lib/trend-gates.ts:778-779` and enforce `H.204`/`H.205` & `J >= K` invariant on `school_merit_profile`.
+4. **PRD 050 step 1 (`F2`, `P11`):** Ship `scorecard-provenance.ts` + `NPCURL` ingestion (and clean up older `school_insights` 2022–23 references while `ENABLE_INSIGHTS` is gated).
+5. **Inherited repo debt (`X4`):** Remove stale `/changes` entry in `llms-txt.ts:78`; add CWE-1236 formula guard to `SchoolBrowser.tsx:160-164`; resolve unlisted `gray` classes in `format.ts:83,88` and `privacy/page.tsx:65`; align `DESIGN_SYSTEM.md:164` & `VOICE.md:70,151-153` with shipped H1s (or after `V1`).

@@ -1,0 +1,57 @@
+> **UNPUBLISHED DRAFT (Phase 0 Only)** — Proposed tracking issue title and body per `02-IMPLEMENTATION-PRD.md`. **Do NOT publish to GitHub** or open PRs until Anthony authorizes Phase 1+.
+
+# Proposed Title
+
+`Library redesign for students and families, with research and source parity`
+
+---
+
+# Proposed Body
+
+### Pinned References
+- **PRD:** [051-library-redesign.md](../../prd/051-library-redesign.md)
+- **Integration Branch / Worktree:** `library-redesign` (`/home/santhonys/orca/workspaces/quadfile/library-redesign`)
+- **Base `origin/main` SHA:** `2335325c19da8b1c0c4df814ef61fee7036fd622`
+- **Designer Brief Baseline / Prototype SHA:** `d7fc7a3bd657051a260d73bf11f1a86aa881f7ed` / `3303e30e5d9d0b8e8c91fc22b2fa4ab3af632a8`
+- **Decision Memo:** [00-decision-memo.md](00-decision-memo.md)
+- **Parity Ledger (`62` rows):** [01-parity-ledger.csv](01-parity-ledger.csv)
+- **Routes & Assets Inventory (`97` entries):** [02-routes-inventory.csv](02-routes-inventory.csv)
+- **QA Baseline:** [03-qa-baseline.md](03-qa-baseline.md)
+- **Independent Challenge Appendix:** [05-independent-challenge-appendix.md](05-independent-challenge-appendix.md)
+
+### Decision Log (Blocking Phase 1 Entry)
+
+| ID | Decision | Status | Owner | Answer / Date | Covered Ledger IDs |
+|---|---|---|---|---|---|
+| `P1` | School hub hierarchy, `.school-record` header, `MetricBand`, & 1-click source access | Pending | Anthony | — | `P1`, `P3`, `F1`, `P9`, `P11` |
+| `N1` | Top navigation labels, `More` / `HeaderSchoolSearch`, `Shortlist` 0/1/2+, & Home Bands 3–5 | Pending | Anthony | — | `N1`, `N2`, `N3`, `H1`, `H3`, `S1`, `H4`, `H5`, `N4` |
+| `V1` | Scope of conversational voice, split italics, & Library token sheet validation | Pending | Anthony | — | `V1`, `V2`, `D1` (+ `V3`) |
+
+### Milestones & Exit Gates
+*Milestone completion requires: reviewed preview commit SHA, desktop (`1280x800`) + mobile (`375x812`) screenshots at matched states, ledger row IDs verified, full applicable checks from `03-qa-baseline.md`, honest exceptions, and reversible commit range.*
+
+- [x] **Phase 0 · Phase 0 Audit & Decision Packet** (Base `2335325`; 62 ledger rows, 97 routes, 495 Playwright smoke passed, 3,307 Vitest passed, 24+ raw curl checks, 28 matched screenshot pairs, `CLS=0` on base vs `0.114` prototype). **Stopped before implementation.**
+- [ ] **Phase 1 · Shared Visual Tokens, Skip Link & Reference Sheet** (`V1`, `D1`–`D3`, `A3`)
+  - Side-by-side token comparison (`#f1ece1`/`#3f5b3a` vs `#f7f5eb`/`#254f39`), `--forest` 3px focus ring (`D2`), universal `tabular-nums` (`D3`), `<a href="#main-content">Skip to content</a>` (`A3`), scoped `/pipeline-observation` guard (`R2`).
+- [ ] **Phase 2 · Homepage** (`H1`–`H8`, `V1`, `N1`)
+  - Preserve `SchoolSearch` RPC (`6,322` schools), `/schools` A–Z, deterministic `QuadOfTheDay` (`380` photos, `creditedAuthor`), live Early Index Band 3, Band 4 trust/scale/founder, Band 5 freshness line. Zero handcrafted copy (`P10`).
+- [ ] **Phase 3 · School Family (`/schools/[school_id]`, Year & Stat Pages)** (`P1`–`P11`, `T1`–`T3`, `F1`–`F3`)
+  - Apply `P1` decision; preserve SEO/JSON-LD/RSS (`P2`), `AdmissionsTrendPlot` (`T1`), `$0`-axis `TrendPanelGroup` + `cpi-u.ts` (`T2`), repo holds (`T3`), `6965ed5`/PRD 050 aid guards (`F1`, `F2`), `MeritProfileCard` (`F3`), `PositioningCard` (`P4`), `AdmissionStrategyCard` (`P5`), `ScholarshipProgramsCard`/`WhatChangedCard` (`P6`), `OutcomesSection`/`FederalBaselineTable` (`P7`), `DirectoryOnlySchoolPage` (`P8`).
+- [ ] **Phase 4 · Browse (`DiscoveryStudio`)** (`B1`–`B5`, `N1`, `V1`)
+  - Keep PRD 049 `DiscoveryStudio`, `GuidedWizard`, `ProDrawer`, `FilterPanel`, `ResultCard`, 9-col `ResultsTable`, live ranker, and lazy `schools-core.d855b944fd7c.json`.
+- [ ] **Phase 5 · Shortlist Briefing, Compare & Match** (`L1`–`L4`, `M1`–`M2`, `N2`, `PR1`)
+  - Keep `ShortlistBriefing`, `ComparisonDossier`, `SchoolBrowser`, `AiPromptStudio` (+ optional `.txt` export), `SharedListBanner`, `quadfile.shortlist.v1`, federal vs CC BY 4.0 split (`L3`), full `MatchListBuilder`, and accurate `/privacy` wording (`PR1`).
+- [ ] **Phase 6 · Scholarships, Early Index, Methodology & Recipes** (`S1`–`S2`, `E1`–`E2`, `R1`)
+  - Keep 95-award `/scholarships`, `66`-school `EarlyRoundPage`, `/early-index` + 3 CSVs, `/methodology/*`, and `/recipes/*`.
+- [ ] **Phase 7 · Long-Tail Routes, Chrome & Full Release Sign-off** (`N1`–`N6`, `R1`–`R2`, `A1`–`A2`, `X1`–`X3`)
+  - Polish `/schools`, `/about`, `/privacy`, `/feedback`, `/coverage`, `/api`, print & error states; complete manual VoiceOver/NVDA, 200%/400% zoom, `forced-colors`, `320/768/1440` verification before release approval.
+
+### Separate Parked Follow-Up Backlog (Do Not Mix Into UI Redesign PRs)
+- **Data Integrity (Lead 1 · `E1`):** Backfill Bowdoin `verified_date` / `verified_cds_year` in `data/early-rounds/schools.json`; independently audit Howard `2024–25` vs `2025–26` C21.
+- **Data Integrity (Lead 2 · `T3`, `X4`):** Populate `purdue` entries in `verified_values.jsonl` (`a076a17` year/download withholding) and fix static `pricing-power-recipe-data.ts:871` (`0.3638` / `0.3788` from suspect `30,272`).
+- **Data Integrity (Lead 3 · `T2`, `X4`):** Consume extracted `H.101` aid-period metadata in `trend-gates.ts:778-779` and enforce `H.204`/`H.205` & `J >= K` checks on `school_merit_profile`.
+- **PRD 050 Completion (`F2`, `P11`):** Build per-field `scorecard-provenance.ts` + `NPCURL` ingestion pipeline.
+- **Repo Maintenance (`X4`):** Remove 404 `/changes` entry in `llms-txt.ts:78`; add CWE-1236 formula guard in `SchoolBrowser.tsx:160-164`; clean up unlisted Tailwind `gray` in `format.ts:83,88` and `privacy/page.tsx:65`; sync `DESIGN_SYSTEM.md:164` & `VOICE.md` after `V1`.
+
+### Acceptance Rule
+Zero silent feature retirements. Close only when all checks in `03-qa-baseline.md` and `04-QA.md` (including manual screen-reader/zoom gates owned by Anthony / Release QA) pass on the final candidate commit or carry signed-off exceptions.
