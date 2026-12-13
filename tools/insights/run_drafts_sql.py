@@ -96,8 +96,12 @@ def race(db: Db, school: str, operator_sql: str) -> tuple[str, str]:
     operator = subprocess.Popen(psql, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     operator.stdin.write(f"begin; {operator_sql};\nselect 'held';\n")
     operator.stdin.flush()
-    while operator.stdout.readline().strip() != "held":
-        pass
+    line = ""
+    while line.strip() != "held":
+        line = operator.stdout.readline()
+        if not line:  # psql stopped on an error
+            operator.wait()
+            return "no", "the operator's statement failed"
     worker = subprocess.Popen(psql + ["-c", call], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     waited = "no"
     for _ in range(100):

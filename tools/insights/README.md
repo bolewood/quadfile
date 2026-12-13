@@ -271,7 +271,8 @@ python tools/insights/review.py suppress harvard --reason "IPEDS price looks wro
 - `reject` marks the draft `rejected` and leaves the live paragraph alone.
 - `approve` publishes (`approved`, `public_visible = true`, `published_at = now()`).
   It refuses a `failed` draft, or a suppressed or taken-down paragraph, without
-  `--force`, and a live paragraph whose fact sheet is gone (after a hold).
+  `--force`, and a live paragraph whose fact sheet is gone (after a hold or a
+  takedown: `--force` does not override that, wait for the next worker run).
 - `edit` takes the paragraph **with fact tags** (`24%{admit_rate}`, copy the
   tagged text from `show`), runs the worker's own `checks.ts` on it through
   `check_text.ts`, and refuses an edit that fails unless `--force`. It stores

@@ -443,7 +443,7 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         if name != "reject":  # a rejection changes nothing the site shows
             c.add_argument("--revalidate", action="store_true", help="expire the school page after writing")
         if name in ("approve", "edit"):
-            c.add_argument("--force", action="store_true", help="approve a failed draft / keep an edit that fails checks / publish a suppressed paragraph (a takedown, ADR 0008: only after the source is back)")
+            c.add_argument("--force", action="store_true", help="approve a failed draft / keep an edit that fails checks / publish a suppressed paragraph (after a takedown, ADR 0008, the fact sheet is gone: wait for the next worker run)")
             c.add_argument("--live", action="store_true", help="act on the live paragraph and leave the waiting draft alone")
         if name == "edit":
             c.add_argument("--text-file", required=True, help="the new paragraph, with fact tags")
