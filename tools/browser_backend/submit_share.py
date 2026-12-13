@@ -20,13 +20,16 @@ from typing import Any, Optional
 BOTH_SCALE_PRODUCERS = frozenset({"tier2_acroform"})  # a 1 can be either
 FRACTION_CELL_PRODUCERS = frozenset({"tier1_xlsx"})  # Excel stores 100% as 1
 
-_NUMBER = re.compile(r"\d+(\.\d+)?|\.\d+")
+_NUMBER = re.compile(r"\d+(\.\d*)?|\.\d+")  # "7." is 7
+# "7% First-Time," is 7%: a leading percent, with no other number after it.
+_LEADING_PERCENT = re.compile(r"\s*(\d+(?:\.\d*)?|\.\d+)\s*%[^\d%]*")
 
 
 def _number(raw: Any) -> Optional[str]:
     if raw is None or isinstance(raw, bool):
         return None
-    text = re.sub(r"[,%$\s]", "", str(raw))
+    # Spaces inside stay, so "7% 9%" is not read as 79.
+    text = re.sub(r"[,%$]", "", str(raw)).strip()
     return text if _NUMBER.fullmatch(text) else None
 
 
@@ -40,7 +43,10 @@ def submit_share(raw: Any, count: Any, enrolled: Any, producer: Optional[str]) -
     """
     text = _number(raw)
     if text is None:
-        return None
+        leading = _LEADING_PERCENT.fullmatch(str(raw)) if raw is not None else None
+        if leading is None:
+            return None
+        text = leading.group(1)
     value = float(text)
     if "%" in str(raw) or value > 1:
         return Decimal(text) / 100 if value <= 100 else None

@@ -7,11 +7,14 @@ export type TestName = "SAT" | "ACT";
 const BOTH_SCALE_PRODUCERS: ReadonlySet<string> = new Set(["tier2_acroform"]); // a 1 can be either
 const FRACTION_CELL_PRODUCERS: ReadonlySet<string> = new Set(["tier1_xlsx"]); // Excel stores 100% as 1
 
-const NUMBER = /^(\d+(\.\d+)?|\.\d+)$/;
+const NUMBER = /^(\d+(\.\d*)?|\.\d+)$/; // "7." is 7
+// "7% First-Time," is 7%: a leading percent, with no other number after it.
+const LEADING_PERCENT = /^\s*(\d+(?:\.\d*)?|\.\d+)\s*%[^\d%]*$/;
 
 function parseCell(raw: string | number | null | undefined): number | null {
   if (raw == null) return null;
-  const text = String(raw).replace(/[,%$\s]/g, "");
+  // Spaces inside stay, so "7% 9%" is not read as 79.
+  const text = String(raw).replace(/[,%$]/g, "").trim();
   return NUMBER.test(text) ? Number(text) : null;
 }
 
@@ -32,7 +35,8 @@ export function readSubmitPercent(
   producer: string | null,
 ): number | null {
   if (raw == null || raw.trim() === "") return null;
-  const value = parseCell(raw);
+  const leading = LEADING_PERCENT.exec(raw)?.[1];
+  const value = parseCell(raw) ?? (leading != null ? Number(leading) : null);
   if (value == null) return Number.NaN;
   if (raw.includes("%") || value > 1) return value <= 100 ? value : Number.NaN;
   if (value === 0) return 0;
