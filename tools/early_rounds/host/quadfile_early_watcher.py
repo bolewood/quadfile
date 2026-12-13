@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the isolated early-rounds watcher under the ``quadfile-watcher`` user.
+"""Run the isolated early-rounds watcher under its dedicated system user.
 
 Installed under systemd on ``bolewood-gpu-1`` via
 ``tools/early_rounds/host/quadfile-early-watcher.service`` and ``.timer``:
@@ -10,7 +10,7 @@ Installed under systemd on ``bolewood-gpu-1`` via
 Conventions matching ``tools/scorecard/host/quadfile_scorecard_probe.py``:
 - ``QUADFILE_WATCHER_ROOT`` defaults to ``/srv/quadfile-early-watcher``.
 - Reads single-token KEY=VALUE secrets from ``<root>/etc/watcher.env``
-  (mode 0600, owned by ``quadfile-watcher``), requiring ``OPENROUTER_API_KEY``
+  (mode 0600, owned by the watcher service user), requiring ``OPENROUTER_API_KEY``
   always and ``GH_TOKEN`` for non-dry runs.
 - Takes ``<root>/out/.lock`` so scheduled and manual runs never overlap.
 - Resets ``<root>/repo`` cleanly to ``origin/main`` before running, executes
@@ -179,7 +179,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     trigger = "schedule" if args.mode == "scheduled" else "operator"
 
     if not force and dt.date.today() >= CUTOFF_DATE:
-        print(f"quadfile-early-watcher: past {CUTOFF_DATE.isoformat()} cutoff; exiting")
+        print(f"early-watcher: past {CUTOFF_DATE.isoformat()} cutoff; exiting")
         return 0
 
     root = Path(os.environ.get("QUADFILE_WATCHER_ROOT") or DEFAULT_ROOT)
@@ -209,7 +209,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         try:
             fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            print("ERROR: another quadfile-early-watcher run holds .lock", file=sys.stderr)
+            print("ERROR: another early-watcher run holds .lock", file=sys.stderr)
             return 2
 
         now = dt.datetime.now(dt.timezone.utc)
