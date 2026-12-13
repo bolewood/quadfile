@@ -824,6 +824,8 @@ overrides:
     pinned_archive_urls:
       - { url: "https://idr.umn.edu/sites/idr.umn.edu/files/cds_2025_2026_tc_0.pdf", year: "2025-26" }
       - { url: "https://idr.umn.edu/sites/idr.umn.edu/files/cds_2024_2025_tc_2.pdf", year: "2024-25" }
+    # The resolver rejects a file whose URL or name carries another campus's token.
+    campus_tokens: { accept: [tc], reject: [ro, rochester, duluth, umd, morris, umm, crookston, umc] }
     hosting_override:
       file_storage: same_origin
       cms: drupal
@@ -831,9 +833,8 @@ overrides:
         UMN's page lists Rochester (`_ro_`) and Twin Cities (`_tc`) files for
         the same year. For this slug, use only Twin Cities files. On
         2026-11-24 the resolver took cds_2025_2026_ro_0.pdf (Rochester) for
-        2025-26 and it was published as Twin Cities (#706); the pins hold
-        each year to the Twin Cities file until the resolver enforces the
-        campus rule itself. Add a pin for each new year until then.
+        2025-26 and it was published as Twin Cities (#706). campus_tokens
+        makes the resolver reject the other campuses' files; the pins stay.
 
   - school_id: university-of-arizona
     browse_url: https://uair.arizona.edu/content/common-data-set

@@ -26,6 +26,7 @@ vi.mock("@/components/HeaderSchoolSearch", () => ({ HeaderSchoolSearch: () => nu
 vi.mock("@/components/CmdKCatalog", () => ({ CmdKCatalog: () => null }));
 vi.mock("@/lib/queries", () => ({
   fetchManifest: async () => [],
+  fetchServedManifest: async () => [],
   fetchCoverageRows: async () => [],
   fetchBrandColorIndex: async () => ({}),
   aggregateSchools: () => [],

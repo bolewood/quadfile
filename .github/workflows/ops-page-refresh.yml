@@ -40,6 +40,11 @@ on:
         type: boolean
         required: false
         default: false
+      all_pages:
+        description: "Expire every school page (after a Scorecard load or identity change). Rebuilds no trends or paragraphs; ignores hours."
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: page-refresh-sweep
@@ -67,6 +72,8 @@ jobs:
 
       - name: Find schools whose CDS data changed
         id: discover
+        # all_pages is manual-only: the schedule passes no inputs, so it stays false.
+        if: ${{ inputs.all_pages != true }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -141,3 +148,19 @@ jobs:
           set -euo pipefail
           # shellcheck disable=SC2086
           python tools/ops/revalidate_pages.py --changed-since-hours "${SWEEP_HOURS}" ${SWEEP_DRY_RUN}
+
+      # Manual only (all_pages). The discover step is skipped, so the trend,
+      # insight and changed-page steps above do not run: this expires cached
+      # pages and rebuilds nothing.
+      - name: Refresh every school page
+        if: ${{ inputs.all_pages == true }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          QUADFILE_REVALIDATE_URL: ${{ vars.QUADFILE_REVALIDATE_URL || vars.COLLEGEDATA_REVALIDATE_URL }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+          SWEEP_DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          python tools/ops/revalidate_pages.py --all ${SWEEP_DRY_RUN}

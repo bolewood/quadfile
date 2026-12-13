@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { CURRENT_SCORECARD_ROWS, retainedNote, retainedReleaseId } from "./scorecard-release";
 import {
   OVERLAY_BASE_PRODUCER,
   OVERLAY_PRODUCER,
@@ -44,6 +45,7 @@ import {
 } from "./list-builder";
 import {
   liveAliasSlugsFor,
+  canonicalizeSchoolRows,
   mergeAliasDocuments,
   resolveCanonicalSchoolId,
   resolveRetiredSchoolAlias,
@@ -58,6 +60,13 @@ import {
 } from "./school-cache-tags";
 import { PUBLIC_EXCLUDED_STATUSES, excludeHiddenQualityDocuments } from "./public-documents";
 import { fallbackMatchesCanonical, mergeFallbackValues } from "./extract-merge";
+import { mismatchedDocumentIds, sourcesAtOrBefore } from "./source-mismatch";
+import {
+  CANONICAL_MATCH_SELECT,
+  extractionMatchesSource,
+  fromMatchRow,
+  type SourcedArtifact,
+} from "./source-match";
 import { SCHOOL_TREND_YEARS_SELECT, type SchoolTrendYearRow } from "./trend-years";
 import { PUBLIC_INSIGHT_SELECT, type PublicInsightRow } from "./school-insights";
 
@@ -295,7 +304,7 @@ async function fetchManifestForStaticBuild(): Promise<ManifestRow[]> {
         throw new Error(`HTTP ${response.status}: ${body.slice(0, 200)}`);
       }
       const page = (await response.json()) as ManifestRow[];
-      allRows.push(...excludeHiddenQualityDocuments(page));
+      allRows.push(...page);
       if (page.length < PAGE_SIZE) break;
     } catch (error) {
       console.warn(
@@ -516,6 +525,85 @@ async function fetchCachedSiteStats(): Promise<SiteStats | null> {
   }
 }
 
+// Retained rows (PRD 050) count toward neither the institution total nor the
+// vintage and refresh date.
+type ScorecardRead<T> = { failed: false; value: T | null } | { failed: true; code: string | null };
+
+// PostgreSQL "undefined column", and PostgREST's schema-cache version of it.
+const MISSING_COLUMN_CODES = new Set(["42703", "PGRST204"]);
+const isMissingColumn = (read: ScorecardRead<unknown>) =>
+  read.failed && read.code != null && MISSING_COLUMN_CODES.has(read.code);
+
+// The unfiltered read is only for a database without the release columns yet,
+// where every row is current. Any other failure retries the filtered read once
+// and then reports unavailable: it never counts unfiltered.
+async function readCurrentScorecard<T>(
+  read: (filtered: boolean) => PromiseLike<ScorecardRead<T>>,
+): Promise<T | null> {
+  let result = await read(true);
+  if (result.failed && !isMissingColumn(result)) result = await read(true);
+  if (isMissingColumn(result)) result = await read(false);
+  if (!result.failed) return result.value;
+  console.warn(`Failed to read current scorecard_summary rows (code ${result.code ?? "none"}).`);
+  return null;
+}
+
+type ScorecardLatest = { scorecard_data_year: string | null; refreshed_at: string | null };
+const SCORECARD_LATEST_COLUMNS = "scorecard_data_year,refreshed_at";
+
+async function staticScorecardRead<T>(
+  params: Record<string, string>,
+  value: (response: Response) => Promise<T | null>,
+): Promise<ScorecardRead<T>> {
+  const config = staticRestConfig();
+  if (!config) return { failed: false, value: null };
+  try {
+    const response = await fetch(staticRestUrl(config, "scorecard_summary", params), {
+      headers: {
+        apikey: config.supabaseAnonKey,
+        Authorization: `Bearer ${config.supabaseAnonKey}`,
+        ...clientInfoHeaders(),
+        Prefer: "count=exact",
+      },
+      signal: AbortSignal.timeout(STATIC_BUILD_QUERY_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { code?: string } | null;
+      return { failed: true, code: body?.code ?? null };
+    }
+    return { failed: false, value: await value(response) };
+  } catch {
+    return { failed: true, code: null };
+  }
+}
+
+const currentOnly = (filtered: boolean): Record<string, string> =>
+  filtered ? { or: `(${CURRENT_SCORECARD_ROWS})` } : {};
+
+function currentScorecardCountForStaticBuild(): Promise<number | null> {
+  return readCurrentScorecard((filtered) =>
+    staticScorecardRead(
+      { select: "ipeds_id", limit: "1", ...currentOnly(filtered) },
+      async (response) => parseContentRangeTotal(response.headers.get("content-range")),
+    ),
+  );
+}
+
+// Same order as site_stats_cache.
+function currentScorecardLatestForStaticBuild(): Promise<ScorecardLatest | null> {
+  return readCurrentScorecard((filtered) =>
+    staticScorecardRead(
+      {
+        select: SCORECARD_LATEST_COLUMNS,
+        order: "scorecard_data_year.desc.nullslast,refreshed_at.desc",
+        limit: "1",
+        ...currentOnly(filtered),
+      },
+      async (response) => ((await response.json()) as ScorecardLatest[])[0] ?? null,
+    ),
+  );
+}
+
 async function fetchLiveSiteStatsForStaticBuild(): Promise<SiteStats> {
   const [
     manifest,
@@ -553,14 +641,8 @@ async function fetchLiveSiteStatsForStaticBuild(): Promise<SiteStats> {
       year_start: "gte.2024",
       order: "updated_at.desc",
     }),
-    staticExactCount("scorecard_summary"),
-    staticFirstRow<{
-      scorecard_data_year: string | null;
-      refreshed_at: string | null;
-    }>("scorecard_summary", {
-      select: "scorecard_data_year,refreshed_at",
-      order: "scorecard_data_year.desc",
-    }),
+    currentScorecardCountForStaticBuild(),
+    currentScorecardLatestForStaticBuild(),
   ]);
 
   const browserSchoolCount = new Set(
@@ -679,6 +761,51 @@ async function fetchPagedTableRows<T>(
   return out;
 }
 
+// The runtime copies of the two static-build reads above.
+async function runtimeScorecardRead<T>(
+  run: () => PromiseLike<{ error: { code?: string } | null }>,
+  value: (result: any) => T | null,
+): Promise<ScorecardRead<T>> {
+  try {
+    const result = await run();
+    if (result.error) return { failed: true, code: result.error.code ?? null };
+    return { failed: false, value: value(result) };
+  } catch {
+    return { failed: true, code: null };
+  }
+}
+
+function currentScorecardCount(): Promise<number | null> {
+  const raw = supabase as unknown as UntypedSupabase;
+  // Not a HEAD request: a HEAD error has no body, so no code to read.
+  return readCurrentScorecard((filtered) =>
+    runtimeScorecardRead<number>(
+      () => {
+        const query = raw.from("scorecard_summary").select("ipeds_id", { count: "exact" });
+        return (filtered ? query.or(CURRENT_SCORECARD_ROWS) : query).limit(1);
+      },
+      (result) => result.count ?? 0,
+    ),
+  );
+}
+
+function currentScorecardLatest(): Promise<ScorecardLatest | null> {
+  const raw = supabase as unknown as UntypedSupabase;
+  return readCurrentScorecard((filtered) =>
+    runtimeScorecardRead<ScorecardLatest>(
+      () => {
+        const query = raw.from("scorecard_summary").select(SCORECARD_LATEST_COLUMNS);
+        return (filtered ? query.or(CURRENT_SCORECARD_ROWS) : query)
+          .order("scorecard_data_year", { ascending: false, nullsFirst: false })
+          .order("refreshed_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+      },
+      (result) => result.data ?? null,
+    ),
+  );
+}
+
 async function optionalExactCount(
   table: string,
   build?: (query: any) => any,
@@ -694,7 +821,8 @@ async function optionalExactCount(
   return count ?? 0;
 }
 
-export const fetchManifest = cache(async function fetchManifest(): Promise<ManifestRow[]> {
+// Every public manifest row, hidden quality flags included.
+const fetchPublicManifest = cache(async function fetchPublicManifest(): Promise<ManifestRow[]> {
   if (isStaticBuild()) return fetchManifestForStaticBuild();
 
   const PAGE_SIZE = 1000;
@@ -719,12 +847,27 @@ export const fetchManifest = cache(async function fetchManifest(): Promise<Manif
     }
     if (!data || data.length === 0) break;
 
-    allRows.push(...excludeHiddenQualityDocuments(data));
+    allRows.push(...data);
     if (data.length < PAGE_SIZE) break;
     from += PAGE_SIZE;
   }
 
   return allRows;
+});
+
+export const fetchManifest = cache(async function fetchManifest(): Promise<ManifestRow[]> {
+  return excludeHiddenQualityDocuments(await fetchPublicManifest());
+});
+
+/**
+ * The manifest keyed by the school that serves each row. Alias slots are merged
+ * before the quality filter, in the school page's order (#709): a school's own
+ * hidden row wins its slot and is then dropped, and no alias row replaces it.
+ */
+export const fetchServedManifest = cache(async function fetchServedManifest(): Promise<ManifestRow[]> {
+  const rows = await fetchPublicManifest();
+  const resolve = await fetchSchoolSlugResolver(rows.map((row) => row.school_id ?? ""));
+  return excludeHiddenQualityDocuments(canonicalizeSchoolRows(rows, resolve));
 });
 
 export function aggregateSchools(rows: ManifestRow[]): SchoolSummary[] {
@@ -836,13 +979,8 @@ export const fetchSiteStats = cache(async function fetchSiteStats(): Promise<Sit
       .order("updated_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    optionalExactCount("scorecard_summary"),
-    raw
-      .from("scorecard_summary")
-      .select("scorecard_data_year,refreshed_at")
-      .order("scorecard_data_year", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+    currentScorecardCount(),
+    currentScorecardLatest(),
   ]);
 
   if (queryableFieldLatest.error) {
@@ -853,9 +991,6 @@ export const fetchSiteStats = cache(async function fetchSiteStats(): Promise<Sit
   }
   if (browserLatest.error) {
     console.warn(`Failed to fetch browser refresh time: ${browserLatest.error.message}`);
-  }
-  if (scorecardLatest.error) {
-    console.warn(`Failed to fetch scorecard refresh time: ${scorecardLatest.error.message}`);
   }
 
   const browserSchoolCount = browserRowsForSchools.error
@@ -874,8 +1009,8 @@ export const fetchSiteStats = cache(async function fetchSiteStats(): Promise<Sit
     browser_school_count: browserSchoolCount,
     browser_updated_at: browserLatest.error ? null : browserLatest.data?.updated_at ?? null,
     scorecard_institution_count: scorecardInstitutionCount,
-    scorecard_data_year: scorecardLatest.error ? null : scorecardLatest.data?.scorecard_data_year ?? null,
-    scorecard_refreshed_at: scorecardLatest.error ? null : scorecardLatest.data?.refreshed_at ?? null,
+    scorecard_data_year: scorecardLatest?.scorecard_data_year ?? null,
+    scorecard_refreshed_at: scorecardLatest?.refreshed_at ?? null,
   };
 });
 
@@ -1296,6 +1431,43 @@ export function isMissingRelationError(
 }
 
 /**
+ * #712: the school's documents whose extractions all read another file. Worked
+ * out once per school and shared by every reader of its stored rows.
+ */
+const fetchSchoolSourceCheck = cache(async function fetchSchoolSourceCheck(
+  schoolId: string,
+): Promise<{ judged: string[]; mismatched: string[] }> {
+  return cachedSchoolScopedQuery(schoolId, ["mismatchedDocuments", "source-match", schoolId], async () => {
+    const { aliases } = await fetchLiveAliasContext(schoolId);
+    const { data, error } = await (supabase as unknown as UntypedSupabase)
+      .from("cds_documents")
+      .select("id")
+      .in("school_id", [schoolId, ...aliases]);
+    throwIfPostgrestError(error, "fetchSchoolMismatchedIds");
+    const ids = ((data as { id: string }[] | null) ?? []).map((d) => d.id);
+    return { judged: ids, mismatched: [...(await mismatchedDocumentIds(supabase as unknown as UntypedSupabase, ids))] };
+  });
+});
+
+/** `rows` of one school without those of a mismatched document. */
+async function withoutSchoolMismatched<T>(
+  schoolId: string,
+  rows: T[],
+  key: keyof T & string = "document_id" as keyof T & string,
+): Promise<T[]> {
+  const ids = rows.flatMap((row) => (row[key] == null ? [] : [String(row[key])]));
+  if (ids.length === 0) return rows;
+  const school = await fetchSchoolSourceCheck(schoolId);
+  const mismatched = new Set(school.mismatched);
+  // A row can quote a document filed under another slug (an alias merge): judge it too.
+  const others = ids.filter((id) => !school.judged.includes(id));
+  if (others.length > 0) {
+    for (const id of await mismatchedDocumentIds(supabase as unknown as UntypedSupabase, others)) mismatched.add(id);
+  }
+  return rows.filter((row) => !mismatched.has(String(row[key])));
+}
+
+/**
  * PRD 041: the school's gated trend rows (public.school_trend_years), passing
  * rows only, oldest first. Returns [] when the table does not exist yet or
  * has no rows for the school, so the hub falls back to its existing inputs;
@@ -1305,7 +1477,7 @@ export function isMissingRelationError(
  */
 export const fetchSchoolTrendYears = cache(
   async function fetchSchoolTrendYears(schoolId: string): Promise<SchoolTrendYearRow[]> {
-    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolTrendYears", schoolId], async () => {
+    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolTrendYears", "source-match", schoolId], async () => {
       const { data, error, status } = await (supabase as unknown as UntypedSupabase)
         .from("school_trend_years")
         .select(SCHOOL_TREND_YEARS_SELECT)
@@ -1315,7 +1487,8 @@ export const fetchSchoolTrendYears = cache(
         .order("year_start", { ascending: true });
       if (isMissingRelationError(error, status)) return [];
       throwIfPostgrestError(error, "fetchSchoolTrendYears");
-      return ((data as SchoolTrendYearRow[] | null) ?? []).map((row) => ({
+      const rows = (data as SchoolTrendYearRow[] | null) ?? [];
+      return (await withoutSchoolMismatched(schoolId, rows, "source_document_id")).map((row) => ({
         ...row,
         value_numeric: row.value_numeric == null ? null : Number(row.value_numeric),
       }));
@@ -1418,7 +1591,7 @@ type SchoolBrowserHubRow = {
   admission_strategy_card_quality: unknown;
 };
 
-const fetchSchoolBrowserHubRows = cache(async function fetchSchoolBrowserHubRows(
+const fetchSchoolBrowserHubRowsUnchecked = cache(async function fetchSchoolBrowserHubRowsUnchecked(
   schoolId: string,
 ): Promise<SchoolBrowserHubRow[]> {
   const { aliases, ipedsId } = await fetchLiveAliasContext(schoolId);
@@ -1436,6 +1609,16 @@ const fetchSchoolBrowserHubRows = cache(async function fetchSchoolBrowserHubRows
     }));
     return mergeAliasDocuments(schoolId, rows, ipedsId);
   });
+});
+
+/**
+ * #712: a row read from a file the document no longer holds is dropped here,
+ * before any caller picks its newest year.
+ */
+const fetchSchoolBrowserHubRows = cache(async function fetchSchoolBrowserHubRows(
+  schoolId: string,
+): Promise<SchoolBrowserHubRow[]> {
+  return withoutSchoolMismatched(schoolId, await fetchSchoolBrowserHubRowsUnchecked(schoolId));
 });
 
 function latestHubRowFrom2024(rows: SchoolBrowserHubRow[]): SchoolBrowserHubRow | null {
@@ -1468,10 +1651,7 @@ function mapAcademicProfileRow(data: SchoolBrowserHubRow): BrowserAcademicProfil
 // Every whole-institution browser row for a school (and its live aliases),
 // newest first. Powers the plain-English summary and the year-over-year line
 // on school and year pages; callers narrow it to the documents they serve.
-export const fetchSchoolYearFacts = cache(async function fetchSchoolYearFacts(
-  schoolId: string,
-): Promise<SchoolYearFacts[]> {
-  const rows = await fetchSchoolBrowserHubRows(schoolId);
+function toYearFacts(rows: SchoolBrowserHubRow[]): SchoolYearFacts[] {
   return rows.map((row) => ({
     document_id: row.document_id == null ? null : String(row.document_id),
     school_id: row.school_id == null ? null : String(row.school_id),
@@ -1494,6 +1674,23 @@ export const fetchSchoolYearFacts = cache(async function fetchSchoolYearFacts(
     waitListAccepted: numberOrNull(row.wait_list_accepted),
     waitListAdmitted: numberOrNull(row.wait_list_admitted),
   }));
+}
+
+export const fetchSchoolYearFacts = cache(async function fetchSchoolYearFacts(
+  schoolId: string,
+): Promise<SchoolYearFacts[]> {
+  return toYearFacts(await fetchSchoolBrowserHubRows(schoolId));
+});
+
+/**
+ * The same rows without the #712 check, for a caller that reads every
+ * document's extract anyway and drops the mismatched ones itself (the
+ * acceptance history, which the sitemap builds for many schools).
+ */
+export const fetchSchoolYearFactsUnchecked = cache(async function fetchSchoolYearFactsUnchecked(
+  schoolId: string,
+): Promise<SchoolYearFacts[]> {
+  return toYearFacts(await fetchSchoolBrowserHubRowsUnchecked(schoolId));
 });
 
 export const fetchBrowserRowBySchoolId = cache(
@@ -1702,7 +1899,7 @@ export const fetchAdmissionStrategyByDocumentId = cache(
   ): Promise<BrowserAdmissionStrategyRow | null> {
     return cachedSchoolScopedQuery(
       schoolId,
-      ["fetchAdmissionStrategyByDocumentId", documentId],
+      ["fetchAdmissionStrategyByDocumentId", "source-match", documentId],
       async () => {
         const { data, error } = await (supabase as unknown as UntypedSupabase)
           .from("school_browser_rows")
@@ -1711,7 +1908,8 @@ export const fetchAdmissionStrategyByDocumentId = cache(
           .maybeSingle();
 
         throwIfPostgrestError(error, "fetchAdmissionStrategyByDocumentId");
-        return data ? mapAdmissionStrategyRow(data) : null;
+        if (!data || (await withoutSchoolMismatched(schoolId, [{ document_id: documentId }])).length === 0) return null;
+        return mapAdmissionStrategyRow(data);
       },
     );
   },
@@ -1721,10 +1919,10 @@ export const fetchAvgGpaBySchoolId = cache(
   async function fetchAvgGpaBySchoolId(
     schoolId: string,
   ): Promise<Pick<SchoolAcademicProfile, "avgHsGpa" | "hsGpaSubmitRate">> {
-    return cachedSchoolScopedQuery(schoolId, ["fetchAvgGpaBySchoolId", schoolId], async () => {
+    return cachedSchoolScopedQuery(schoolId, ["fetchAvgGpaBySchoolId", "source-match", schoolId], async () => {
       const { data, error } = await (supabase as unknown as UntypedSupabase)
         .from("cds_fields")
-        .select("field_id, value_num, value_text, year_start")
+        .select("document_id, field_id, value_num, value_text, year_start")
         .eq("school_id", schoolId)
         .gte("year_start", 2024)
         .is("sub_institutional", null)
@@ -1732,18 +1930,20 @@ export const fetchAvgGpaBySchoolId = cache(
         .order("year_start", { ascending: false });
 
       throwIfPostgrestError(error, "fetchAvgGpaBySchoolId");
-      if (!data || data.length === 0) {
+      type GpaRow = { document_id?: unknown; field_id: string; value_num: unknown; value_text: unknown; year_start: unknown };
+      const current = await withoutSchoolMismatched(schoolId, (data ?? []) as GpaRow[]);
+      if (current.length === 0) {
         return { avgHsGpa: null, hsGpaSubmitRate: null };
       }
 
       const latestYear = Math.max(
-        ...data
+        ...current
           .map((row: { year_start: unknown }) => numberOrNull(row.year_start))
           .filter((year: number | null): year is number => year != null),
       );
       const rows = Number.isFinite(latestYear)
-        ? data.filter((row: { year_start: unknown }) => numberOrNull(row.year_start) === latestYear)
-        : data;
+        ? current.filter((row: { year_start: unknown }) => numberOrNull(row.year_start) === latestYear)
+        : current;
 
       const avg = rows.find((row: { field_id: string }) => row.field_id === "C.1201");
       const submit = rows.find((row: { field_id: string }) => row.field_id === "C.1202");
@@ -1759,18 +1959,18 @@ export const fetchMeritProfileBySchoolId = cache(
   async function fetchMeritProfileBySchoolId(
     schoolId: string,
   ): Promise<MeritProfileRow | null> {
-    return cachedSchoolScopedQuery(schoolId, ["fetchMeritProfileBySchoolId", schoolId], async () => {
+    return cachedSchoolScopedQuery(schoolId, ["fetchMeritProfileBySchoolId", "source-match", schoolId], async () => {
       const { data, error } = await (supabase as unknown as UntypedSupabase)
         .from("school_merit_profile")
-        .select(
-          "document_id, school_id, school_name, sub_institutional, ipeds_id, canonical_year, year_start, schema_version, source_format, producer, producer_version, data_quality_flag, archive_url, first_year_ft_students, all_ft_undergrads, need_grants_total, non_need_grants_total, aid_recipients_first_year_ft, aid_recipients_all_ft, avg_aid_package_first_year_ft, avg_aid_package_all_ft, avg_need_grant_first_year_ft, avg_need_grant_all_ft, avg_need_self_help_first_year_ft, avg_need_self_help_all_ft, non_need_aid_recipients_first_year_ft, avg_non_need_grant_first_year_ft, non_need_aid_recipients_all_ft, avg_non_need_grant_all_ft, non_need_aid_share_first_year_ft, non_need_aid_share_all_ft, institutional_need_aid_nonresident, institutional_non_need_aid_nonresident, avg_international_aid, institutional_aid_academics, merit_criteria_academics, need_criteria_academics, cds_merit_core_count, cds_merit_field_count, merit_profile_quality, scorecard_data_year, earnings_6yr_median, earnings_8yr_median, earnings_10yr_median, earnings_10yr_p25, earnings_10yr_p75, median_debt_completers, median_debt_monthly_payment, avg_net_price, net_price_0_30k, net_price_30k_48k, net_price_48k_75k, net_price_75k_110k, net_price_110k_plus, graduation_rate_6yr, pell_grant_rate, federal_loan_rate, retention_rate_ft",
-        )
+        // "*": release_id and is_current_release exist only after the PRD 050
+        // reader migration, and naming a missing column fails the whole read.
+        .select("*")
         .eq("school_id", schoolId)
         .limit(1)
         .maybeSingle();
 
       throwIfPostgrestError(error, "fetchMeritProfileBySchoolId");
-      if (!data) return null;
+      if (!data || (await withoutSchoolMismatched(schoolId, [data as { document_id: string }])).length === 0) return null;
 
       return {
         documentId: String(data.document_id),
@@ -1814,6 +2014,7 @@ export const fetchMeritProfileBySchoolId = cache(
         cdsMeritFieldCount: numberOrNull(data.cds_merit_field_count) ?? 0,
         meritProfileQuality: (data.merit_profile_quality ?? "missing") as MeritProfileQuality,
         scorecardDataYear: data.scorecard_data_year ?? null,
+        scorecardNote: retainedNote(data),
         earnings6yrMedian: numberOrNull(data.earnings_6yr_median),
         earnings8yrMedian: numberOrNull(data.earnings_8yr_median),
         earnings10yrMedian: numberOrNull(data.earnings_10yr_median),
@@ -1903,22 +2104,45 @@ export const fetchDocumentsBySchoolAndYear = cache(async function fetchDocuments
   });
 });
 
-export async function fetchCanonicalArtifact(
-  documentId: string
-): Promise<ArtifactRow | null> {
-  const { data, error } = await supabase
-    .from("cds_artifacts")
-    .select("*")
-    .eq("document_id", documentId)
-    .eq("kind", "canonical")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .single();
+const OLDER_CANONICAL_PAGE = 100;
 
-  if (error && error.code !== "PGRST116") {
-    throw new Error(`Failed to fetch artifact: ${error.message}`);
+/**
+ * #712: the newest canonical that read the document's current file. The newest
+ * one is judged first; only when it read another file are the older ones
+ * looked through (a school can revert to an earlier file). Null when none did.
+ */
+async function currentCanonical(documentId: string, newest: ArtifactRow): Promise<ArtifactRow | null> {
+  const doc = await supabase
+    .from("cds_documents")
+    .select("source_sha256")
+    .eq("id", documentId)
+    .maybeSingle();
+  throwIfPostgrestError(doc.error, "Failed to fetch document source hash");
+  const matches = (canonical: SourcedArtifact) =>
+    extractionMatchesSource(canonical, doc.data?.source_sha256, (at) =>
+      sourcesAtOrBefore(supabase as unknown as UntypedSupabase, documentId, at),
+    );
+  if (await matches(newest)) return newest;
+
+  for (let from = 0; ; from += OLDER_CANONICAL_PAGE) {
+    const older = await (supabase as unknown as UntypedSupabase)
+      .from("cds_artifacts")
+      .select(CANONICAL_MATCH_SELECT)
+      .eq("document_id", documentId)
+      .eq("kind", "canonical")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + OLDER_CANONICAL_PAGE - 1);
+    throwIfPostgrestError(older.error, "Failed to fetch older canonical artifacts");
+    const rows = (older.data ?? []) as (Record<string, unknown> & { id: string })[];
+    for (const row of rows) {
+      if (row.id === newest.id || !(await matches(fromMatchRow(row)))) continue;
+      const full = await supabase.from("cds_artifacts").select("*").eq("id", row.id).maybeSingle();
+      throwIfPostgrestError(full.error, "Failed to fetch canonical artifact");
+      return full.data ?? null;
+    }
+    if (rows.length < OLDER_CANONICAL_PAGE) return null;
   }
-  return data ?? null;
 }
 
 const OVERLAY_PAGE_SIZE = 25;
@@ -1945,6 +2169,13 @@ async function fetchOverlayCandidates(documentId: string, canonical: ArtifactRow
   }
 }
 
+/** cds_documents.source_sha256, for documents with a source check (#708). Throws, so a failed read is never cached as a hold. */
+export const fetchSourceSha256 = cache(async function fetchSourceSha256(documentId: string): Promise<string | null> {
+  const { data, error } = await supabase.from("cds_documents").select("source_sha256").eq("id", documentId).limit(1);
+  if (error) throw new Error(`fetchSourceSha256 failed: ${error.message}`);
+  return (data as { source_sha256: string | null }[] | null)?.[0]?.source_sha256 ?? null;
+});
+
 /**
  * Fetch the canonical (deterministic) artifact and, if present, the
  * tier4_llm_fallback artifact, and return merged values per PRD 006 Mode B
@@ -1953,6 +2184,10 @@ async function fetchOverlayCandidates(documentId: string, canonical: ArtifactRow
  *
  * Callers that need the raw canonical (markdown, stats) still get it back
  * via `canonical`. The `mergedValues` field is the shape to render to users.
+ *
+ * #712: a canonical made from another source file is not returned at all.
+ * The result is empty with `sourceMismatch`, and callers treat the document
+ * as extraction_pending.
  */
 export const fetchExtract = cache(async function fetchExtract(
   documentId: string,
@@ -1963,14 +2198,16 @@ export const fetchExtract = cache(async function fetchExtract(
   mergedValues: Record<string, FieldValue>;
   /** Present only when served overlay values were merged (PRD 038; off by default). */
   overlay?: ArtifactRow | null;
+  /** Present only when the newest extraction read a different file (#712). */
+  sourceMismatch?: true;
 }> {
   // PRD 038: server-only env, read per call. With the set empty (the default) nothing below changes: same cache
   // key, same two queries, same returned object shape.
   const overlayClasses = overlayServeClassesFromEnv();
   const cacheKey =
     overlayClasses.size === 0
-      ? ["fetchExtract", documentId]
-      : ["fetchExtract", documentId, overlayServeKey(overlayClasses)];
+      ? ["fetchExtract", "source-match", documentId]
+      : ["fetchExtract", "source-match", documentId, overlayServeKey(overlayClasses)];
   return cachedSchoolScopedQuery(schoolId, cacheKey, async () => {
     const [canonicalRes, fallbackRes] = await Promise.all([
       supabase
@@ -1979,6 +2216,7 @@ export const fetchExtract = cache(async function fetchExtract(
         .eq("document_id", documentId)
         .eq("kind", "canonical")
         .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(1)
         .maybeSingle(),
       supabase
@@ -1987,6 +2225,7 @@ export const fetchExtract = cache(async function fetchExtract(
         .eq("document_id", documentId)
         .eq("producer", "tier4_llm_fallback")
         .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(1)
         .maybeSingle(),
     ]);
@@ -1994,7 +2233,13 @@ export const fetchExtract = cache(async function fetchExtract(
     throwIfPostgrestError(canonicalRes.error, "Failed to fetch canonical artifact");
     throwIfPostgrestError(fallbackRes.error, "Failed to fetch fallback artifact");
 
-    const compatibleFallback = fallbackMatchesCanonical(canonicalRes.data ?? null, fallbackRes.data ?? null)
+    let canonical = canonicalRes.data ?? null;
+    if (canonical) {
+      canonical = await currentCanonical(documentId, canonical);
+      if (!canonical) return { canonical: null, fallback: null, mergedValues: {}, sourceMismatch: true };
+    }
+
+    const compatibleFallback = fallbackMatchesCanonical(canonical, fallbackRes.data ?? null)
       ? fallbackRes.data
       : null;
     const fallbackValues =
@@ -2005,9 +2250,9 @@ export const fetchExtract = cache(async function fetchExtract(
       // deterministic cleaner's values always win on collision (extract-merge.ts,
       // shared with the PRD 041 trend builder).
       return {
-        canonical: canonicalRes.data ?? null,
+        canonical,
         fallback: compatibleFallback,
-        mergedValues: mergeFallbackValues(canonicalRes.data ?? null, compatibleFallback),
+        mergedValues: mergeFallbackValues(canonical, compatibleFallback),
       };
     }
 
@@ -2015,21 +2260,36 @@ export const fetchExtract = cache(async function fetchExtract(
     // Eligibility is filtered in the query (producer, kind, schema version and the base's recorded source sha) and the
     // rows are paged newest first until a page holds an eligible one, so a run of newer held or stale overlays cannot
     // hide an older eligible overlay (a fixed `limit` before eligibility did).
-    const overlayCandidates = await fetchOverlayCandidates(documentId, canonicalRes.data ?? null);
+    const overlayCandidates = await fetchOverlayCandidates(documentId, canonical);
     const merged = mergeWithOverlay({
-      canonical: canonicalRes.data ?? null,
+      canonical,
       fallbackValues,
       overlayCandidates,
       classes: overlayClasses,
     });
     return {
-      canonical: canonicalRes.data ?? null,
+      canonical,
       fallback: compatibleFallback,
       mergedValues: merged.mergedValues,
       overlay: merged.overlay,
     };
   });
 });
+
+// Retained rows carry the current release's id so their note can name it. Only
+// read when there is a retained row, so nothing changes before the first load.
+// A failed read leaves the note saying "the current release".
+async function withCurrentRelease<T extends ScorecardSummary>(rows: T[]): Promise<T[]> {
+  if (!rows.some((row) => retainedReleaseId(row))) return rows;
+  const { data, error } = await (supabase as unknown as UntypedSupabase)
+    .from("scorecard_releases")
+    .select("release_id")
+    .eq("is_current", true)
+    .maybeSingle();
+  if (error) console.warn(`Failed to fetch the current Scorecard release: ${error.message}`);
+  const current: string | null = data?.release_id ?? null;
+  return rows.map((row) => (retainedReleaseId(row) ? { ...row, current_release_id: current } : row));
+}
 
 // One-row lookup into scorecard_summary. Hitting the table directly (not the
 // cds_scorecard view) avoids the per-document row replication — Scorecard
@@ -2047,7 +2307,7 @@ export const fetchScorecardByIpedsId = cache(async function fetchScorecardByIped
       .eq("ipeds_id", ipedsId)
       .maybeSingle();
     throwIfPostgrestError(error, "fetchScorecardByIpedsId");
-    return data ?? null;
+    return data ? (await withCurrentRelease([data]))[0] : null;
   });
 });
 
@@ -2068,7 +2328,7 @@ export const fetchScorecardByIpedsIds = cache(async function fetchScorecardByIpe
     .abortSignal(AbortSignal.timeout(8_000));
   // Throws, never returns an empty Map: callers turn a failure into warnings + no-store.
   if (error) throw new Error(`fetchScorecardByIpedsIds: ${error.message}`);
-  for (const row of data ?? []) {
+  for (const row of await withCurrentRelease<ScorecardSummary>(data ?? [])) {
     if (row.ipeds_id) out.set(row.ipeds_id, row);
   }
   return out;

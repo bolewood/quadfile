@@ -200,12 +200,14 @@ describe("fetchExtract", () => {
     vi.doMock("./supabase", () => ({
       supabase: {
         from(table: string) {
+          // #712: each document's current file; the fixtures' canonicals read these.
+          const documents = [{ id: "d1", source_sha256: "sha-A" }, { id: "d2", source_sha256: "sha-B" }];
           const call: Call = { table, filters: {} };
           const chain: Record<string, unknown> = {};
           let order: Array<[string, boolean]> = [];
           const resolve = () => {
-            calls.push({ ...call });
-            let rows = artifacts.filter((a) => Object.entries(call.filters).every(([k, v]) => rowValue(a, k) === v));
+            if (table === "cds_artifacts") calls.push({ ...call });
+            let rows = (table === "cds_documents" ? (documents as unknown as ArtifactRow[]) : artifacts).filter((a) => Object.entries(call.filters).every(([k, v]) => rowValue(a, k) === v));
             rows = [...rows].sort((a, b) => {
               for (const [col, asc] of order) {
                 const l = String(rowValue(a, col) ?? "");
@@ -227,6 +229,7 @@ describe("fetchExtract", () => {
             call.filters[k] = v;
             return chain;
           };
+          chain.lte = () => chain;
           chain.limit = (n: number) => {
             call.limit = n;
             return chain;
@@ -256,7 +259,7 @@ describe("fetchExtract", () => {
     const { fetchExtract } = await import("./queries");
     const out = await fetchExtract("d1", "school-1");
     expect(calls.map((c) => c.filters.producer ?? c.filters.kind)).toEqual(["canonical", "tier4_llm_fallback"]);
-    expect(cacheKeys).toEqual([["fetchExtract", "d1"]]);
+    expect(cacheKeys).toEqual([["fetchExtract", "source-match", "d1"]]);
     expect("overlay" in out).toBe(false);
     expect(plain(out.mergedValues)).toEqual(FIXTURE.cases[0].variants![0].values);
     vi.unstubAllEnvs();
@@ -273,7 +276,7 @@ describe("fetchExtract", () => {
       const { fetchExtract } = await import("./queries");
       const out = await fetchExtract("d2", "school-1");
       expect(calls.map((c) => c.filters.producer ?? c.filters.kind)).toEqual(["canonical", "tier4_llm_fallback", "tier2_template_overlay"]);
-      expect(cacheKeys).toEqual([["fetchExtract", "d2", "on:checkbox_box+choice+numeric+ocr_numeric"]]);
+      expect(cacheKeys).toEqual([["fetchExtract", "source-match", "d2", "on:checkbox_box+choice+numeric+ocr_numeric"]]);
       expect(out.overlay ?? null).toBeNull();
     }
     vi.unstubAllEnvs();
@@ -286,7 +289,7 @@ describe("fetchExtract", () => {
     const overlayCalls = calls.filter((c) => c.filters.producer === "tier2_template_overlay");
     expect(overlayCalls).toHaveLength(1);
     expect(overlayCalls[0].filters).toMatchObject({ kind: "cleaned", schema_version: "2025-26", "notes->>source_sha256": "sha-A" });
-    expect(cacheKeys).toEqual([["fetchExtract", "d1", "on:checkbox_box+choice+numeric"]]);
+    expect(cacheKeys).toEqual([["fetchExtract", "source-match", "d1", "on:checkbox_box+choice+numeric"]]);
     expect(out.overlay?.id).toBe("ova");
     expect(plain(out.mergedValues)).toEqual(FIXTURE.cases[0].variants![1].values);
     vi.unstubAllEnvs();

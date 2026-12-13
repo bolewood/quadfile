@@ -4,7 +4,7 @@
 // (never across IPEDS ids), then hidden-quality files dropped.
 
 import { aliasContext, canonicalId, type Crosswalk } from "../trends/trend-builder.ts";
-import { newestCdsYear } from "../../web/src/lib/cautions.ts";
+import { latestValidReport } from "../../web/src/lib/latest-report.ts";
 import { isCanonicalCdsYear } from "../../web/src/lib/format.ts";
 import { excludeHiddenQualityDocuments, PUBLIC_EXCLUDED_STATUSES } from "../../web/src/lib/public-documents.ts";
 import { mergeAliasDocuments } from "../../web/src/lib/school-alias.ts";
@@ -34,7 +34,7 @@ export function newestListedYears(manifest: readonly ListedManifestRow[], crossw
     const rows = [school, ...aliases].flatMap((slug) => bySlug.get(slug) ?? []);
     const listed = excludeHiddenQualityDocuments(mergeAliasDocuments(school, rows, ipedsId));
     if (listed.some((d) => !isCanonicalCdsYear(d.canonical_year))) undated.add(school);
-    const year = newestCdsYear(listed.map((d) => d.canonical_year));
+    const year = latestValidReport(listed)?.canonical_year;
     if (year) newest.set(school, year);
   }
   return { newest, undated };

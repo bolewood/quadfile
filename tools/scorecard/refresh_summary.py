@@ -779,7 +779,40 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
     else:
         print(f"Release {release_id} is already loaded and matches this run: verified, "
               "nothing written.", file=sys.stderr)
+    _record_load_heartbeat(release_id, args.data_year, len(rows), Path(args.env))
     return 0
+
+
+def _record_load_heartbeat(release_id: str, vintage: str, row_count: int, env_path: Path) -> None:
+    """Record the operator `scorecard_load` heartbeat after a successful apply.
+
+    Never fails a completed load: when Supabase REST credentials are absent
+    (e.g., local throwaway Postgres tests), returns quietly.
+    """
+    from tools.ops import record_heartbeat as hb
+
+    env = hb.load_env(env_path)
+    supabase_url = os.environ.get("SUPABASE_URL") or env.get("SUPABASE_URL") or ""
+    service_role_key = (
+        os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+        or env.get("SUPABASE_SERVICE_ROLE_KEY")
+        or ""
+    )
+    if not supabase_url or not service_role_key:
+        return
+    try:
+        hb.post_heartbeat(
+            supabase_url=supabase_url,
+            service_role_key=service_role_key,
+            station_id="scorecard_load",
+            status="ok",
+            trigger="operator",
+            summary={"vintage": vintage, "release_id": release_id, "rows": row_count},
+            error_code="none",
+        )
+        print(f"Recorded scorecard_load heartbeat (release_id={release_id}, rows={row_count:,}).", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 — heartbeat must never fail a committed load
+        print(f"Warning: scorecard_load heartbeat failed: {exc}", file=sys.stderr)
 
 
 def print_summary(args, dictionary, periods, counts2, counts3, results, counts5,

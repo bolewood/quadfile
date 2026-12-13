@@ -25,14 +25,14 @@ def _src(sha, created_at):
     return {"kind": "source", "sha256": sha, "created_at": created_at}
 
 
-def _canon(created_at, source_sha=None, selection_latest_sha=None):
+def _canon(created_at, source_sha=None, selection=None):
     """A canonical row as the gate selects it: the two source hashes its notes may record are aliased columns."""
     return {
         "kind": "canonical",
         "sha256": "art-sha",
         "created_at": created_at,
         "source_sha": source_sha,
-        "selection_latest_sha": selection_latest_sha,
+        "source_selection": selection,
     }
 
 
@@ -47,6 +47,16 @@ class _ArtifactQuery:
 
     def eq(self, _col, _val):
         return self
+
+    def in_(self, _col, kinds):
+        return _ArtifactQuery([r for r in self._rows if r.get("kind") in kinds])
+
+    def order(self, _col):
+        return self
+
+    def range(self, start, end):
+        # The REST API never returns more than 1000 rows.
+        return _ArtifactQuery(self._rows[start:min(end + 1, start + 1000)])
 
     def execute(self):
         return SimpleNamespace(data=list(self._rows))
@@ -150,9 +160,9 @@ class HasCanonicalForCurrentBytesTests(unittest.TestCase):
                         _src(OLD, "2026-05-01T00:00:00+00:00")]
         self.assertTrue(has_canonical_for_current_bytes(self._client(flipped_back), "doc", CUR))
 
-    def test_only_the_newest_extraction_counts(self):
-        # Current file extracted, then the other file extracted, then pointed back: the newest extraction is of
-        # the other file and is what gets served, so the document is not extracted.
+    def test_an_older_extraction_of_the_current_file_counts_when_a_newer_one_read_another(self):
+        # Current file extracted, then the other file extracted, then pointed back (A, B, A): readers drop the
+        # other file's extraction and serve the earlier one, so the document is extracted.
         for recorded in (True, False):
             with self.subTest(hashes_recorded=recorded):
                 rows = [
@@ -161,18 +171,20 @@ class HasCanonicalForCurrentBytesTests(unittest.TestCase):
                     _src(OLD, "2026-05-01T00:00:00+00:00"),
                     _canon("2026-05-03T00:00:00+00:00", source_sha=OLD if recorded else None),
                 ]
-                self.assertFalse(has_canonical_for_current_bytes(self._client(rows), "doc", CUR))
-                # A fresh extraction of the current file makes it extracted again.
-                rows.append(_canon("2026-11-19T00:00:00+00:00", source_sha=CUR))
                 self.assertTrue(has_canonical_for_current_bytes(self._client(rows), "doc", CUR))
+                # Without the earlier one, the other file's extraction is all there is.
+                del rows[1]
+                self.assertFalse(has_canonical_for_current_bytes(self._client(rows), "doc", CUR))
 
-    def test_an_earlier_fillable_source_chosen_over_the_current_reprint_counts(self):
-        # The extraction read the older fillable file on purpose and records the reprint it was chosen over.
-        rows = [
-            _src(OLD, "2026-04-14T00:00:00+00:00"),
-            _src(CUR, "2026-05-01T00:00:00+00:00"),
-            _canon("2026-05-02T00:00:00+00:00", source_sha=OLD, selection_latest_sha=CUR),
-        ]
+    def test_two_files_archived_at_one_instant_prove_nothing(self):
+        tied = [_src(OLD, "2026-04-14T00:00:00+00:00"), _src(CUR, "2026-04-14T00:00:00+00:00")]
+        for sources in (tied, tied[::-1]):
+            rows = [*sources, _canon("2026-05-11T00:00:00+00:00")]
+            self.assertFalse(has_canonical_for_current_bytes(self._client(rows), "doc", CUR))
+
+    def test_reads_past_the_rest_row_cap(self):
+        rows = [_src(OLD, f"2026-04-01T00:{i // 60:02d}:{i % 60:02d}+00:00") for i in range(1200)]
+        rows += [_src(CUR, "2026-05-01T00:00:00+00:00"), _canon("2026-05-02T00:00:00+00:00")]
         self.assertTrue(has_canonical_for_current_bytes(self._client(rows), "doc", CUR))
 
     def test_timestamps_with_different_fraction_digits_are_ordered_by_time(self):

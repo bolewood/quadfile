@@ -125,6 +125,12 @@ class _Query:
     def in_(self, column, values):
         return self
 
+    def order(self, _column):
+        return self
+
+    def range(self, _start, _end):
+        return self
+
     def is_(self, column, value):
         return self
 

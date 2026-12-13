@@ -41,6 +41,7 @@ REGISTRY_STATIONS = (
     "coverage_refresh",
     "serving_cache_refresh",
     "ipeds_release_probe",
+    "scorecard_release_probe",
     "schema_build",
     "scorecard_load",
     "directory_enqueue",

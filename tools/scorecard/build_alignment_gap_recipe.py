@@ -29,6 +29,7 @@ if __package__ is None or __package__ == "":
     sys.path.append(str(Path(__file__).resolve().parents[2]))
 
 from tools.common.site import API_ORIGIN, runtime_api_origin
+from tools.scorecard.columns import is_retained
 from tools.finder.identity_guard import (
     resolve_canonical_school_id,
     validated_canonical_alias_slug_map,
@@ -206,19 +207,7 @@ def build_endowment_panel(
         api_key,
         "scorecard_summary",
         {
-            "select": ",".join(
-                [
-                    "ipeds_id",
-                    "scorecard_data_year",
-                    "earnings_10yr_median",
-                    "median_debt_monthly_payment",
-                    "median_debt_completers",
-                    "avg_net_price",
-                    "endowment_end",
-                    "instructional_expenditure_fte",
-                    "enrollment",
-                ]
-            ),
+            "select": "*",
             "earnings_10yr_median": "gt.0",
             "median_debt_monthly_payment": "gt.0",
             "median_debt_completers": "gt.0",
@@ -273,6 +262,8 @@ def build_endowment_panel(
 
     joined: list[dict[str, Any]] = []
     for score in scorecard_rows:
+        if is_retained(score):  # PRD 050: not a current record
+            continue
         directory = by_ipeds.get(score.get("ipeds_id"))
         if not directory:
             continue
@@ -414,21 +405,7 @@ def build_merit_panel(
         api_key,
         "school_merit_profile",
         {
-            "select": ",".join(
-                [
-                    "school_id",
-                    "school_name",
-                    "ipeds_id",
-                    "canonical_year",
-                    "merit_profile_quality",
-                    "non_need_aid_share_first_year_ft",
-                    "avg_non_need_grant_first_year_ft",
-                    "earnings_10yr_median",
-                    "median_debt_completers",
-                    "median_debt_monthly_payment",
-                    "avg_net_price",
-                ]
-            ),
+            "select": "*",
         },
     )
     scorecard_rows = postgrest_get_all(
@@ -436,7 +413,7 @@ def build_merit_panel(
         api_key,
         "scorecard_summary",
         {
-            "select": "ipeds_id,endowment_end,instructional_expenditure_fte,enrollment,scorecard_data_year",
+            "select": "*",
         },
     )
     browser_rows = postgrest_get_all(
@@ -453,7 +430,7 @@ def build_merit_panel(
     score_by_ipeds = {
         row["ipeds_id"]: row
         for row in scorecard_rows
-        if isinstance(row.get("ipeds_id"), str) and row["ipeds_id"]
+        if isinstance(row.get("ipeds_id"), str) and row["ipeds_id"] and not is_retained(row)
     }
     enroll_by_school: dict[str, Any] = {}
     for row in browser_rows:
@@ -500,6 +477,9 @@ def build_merit_panel(
             continue
         if grant < 0 or grant > 80_000:
             exclusions["rangeGrant"] += 1
+            continue
+        if is_retained(row):  # PRD 050: the view's Scorecard values are not current
+            exclusions["missingScorecard"] += 1
             continue
         earnings = _float(row.get("earnings_10yr_median"))
         monthly = _float(row.get("median_debt_monthly_payment"))

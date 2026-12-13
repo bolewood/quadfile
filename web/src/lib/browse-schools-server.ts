@@ -11,7 +11,8 @@ import {
   type ScorecardFallbackRow,
   type UnifiedFactRow,
 } from "./browse-schools";
-import { isCanonicalCdsYear } from "./format";
+import { latestValidReport } from "./latest-report";
+import { fetchSchoolDocuments } from "./queries";
 import { supabase } from "./supabase";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -89,20 +90,16 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
 
   const missingFromBrowser = ordered.filter((slug) => !rowBySchool.has(slug));
   if (missingFromBrowser.length > 0) {
-    const [dirRes, manifestRes, factsRes] = await Promise.all([
+    // The school page's own documents: public participation only, alias slugs
+    // merged, hidden flags dropped. Whole-institution filings, as before.
+    const [dirRes, docsBySchool, factsRes] = await Promise.all([
       db
         .from("institution_directory")
         .select("ipeds_id, school_id, school_name, undergraduate_enrollment")
         .in("school_id", missingFromBrowser),
-      db
-        .from("cds_manifest")
-        .select(
-          "document_id, school_id, school_name, ipeds_id, canonical_year, source_format, source_storage_path, data_quality_flag, removed_at",
-        )
-        .in("school_id", missingFromBrowser)
-        .is("sub_institutional", null)
-        .is("removed_at", null)
-        .order("canonical_year", { ascending: false }),
+      Promise.all(
+        missingFromBrowser.map(async (slug) => ({ slug, docs: await fetchSchoolDocuments(slug) })),
+      ),
       db
         .from("school_facts_unified")
         .select("school_id, ipeds_id, school_name, field_key, value_numeric, data_year")
@@ -116,10 +113,10 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
     }
 
     const docBySchool = new Map<string, ManifestFallbackRow>();
-    for (const row of (manifestRes.data ?? []) as ManifestFallbackRow[]) {
-      if (!docBySchool.has(row.school_id) && isCanonicalCdsYear(row.canonical_year)) {
-        docBySchool.set(row.school_id, row);
-      }
+    for (const { slug, docs } of docsBySchool) {
+      const latest = latestValidReport(docs.filter((doc) => doc.sub_institutional == null));
+      // An alias row keeps its own slug; the fallback row is this school's.
+      if (latest) docBySchool.set(slug, { ...latest, school_id: slug } as ManifestFallbackRow);
     }
 
     const factsBySchool = new Map<string, UnifiedFactRow[]>();
@@ -147,9 +144,8 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
     if (ipedsIds.length > 0) {
       const { data: scData } = await db
         .from("scorecard_summary")
-        .select(
-          "ipeds_id, school_name, scorecard_data_year, enrollment, avg_net_price, pell_grant_rate, retention_rate_ft",
-        )
+        // "*": the release columns do not exist before the PRD 050 migration.
+        .select("*")
         .in("ipeds_id", ipedsIds);
       for (const row of (scData ?? []) as ScorecardFallbackRow[]) {
         scorecardByIpeds.set(row.ipeds_id, row);

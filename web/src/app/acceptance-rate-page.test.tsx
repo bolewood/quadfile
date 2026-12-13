@@ -19,6 +19,7 @@ vi.mock("@/lib/queries", () => ({
   fetchCanonicalSchoolId: mocks.fetchCanonicalSchoolId,
   fetchSchoolDocuments: mocks.fetchSchoolDocuments,
   fetchSchoolYearFacts: mocks.fetchSchoolYearFacts,
+  fetchSchoolYearFactsUnchecked: mocks.fetchSchoolYearFacts,
   fetchExtract: mocks.fetchExtract,
   fetchSchoolBrandColors: mocks.fetchSchoolBrandColors,
   fetchSchoolFederalFacts: mocks.fetchSchoolFederalFacts,

@@ -67,6 +67,40 @@ async function get(id: string) {
 describe("GET /api/facts/{school_id} (legacy)", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("#712: a document whose extraction read another file is skipped like a pending one", async () => {
+    setup(AMHERST_2024);
+    mocks.fetchExtract.mockResolvedValue({ canonical: null, fallback: null, mergedValues: {}, sourceMismatch: true });
+    const { res, body } = await get("amherst");
+    expect(res.status).toBe(404);
+    expect(body.error).toBe("school_not_found_or_not_extracted");
+  });
+
+  it("#712: falls through to the next filing when the preferred one is mismatched", async () => {
+    setup(AMHERST_2024);
+    mocks.fetchSchoolDocuments.mockResolvedValue([PRINCETON_2025.doc, AMHERST_2024.doc]);
+    mocks.fetchExtract.mockImplementation(async (id: string) =>
+      id === "d-pri"
+        ? { canonical: null, fallback: null, mergedValues: {}, sourceMismatch: true }
+        : { canonical: { notes: { schema_version: "2024-25" } }, fallback: null, mergedValues: AMHERST_2024.values },
+    );
+    const { res, body } = await get("amherst");
+    expect(res.status).toBe(200);
+    expect(body.cds_year).toBe("2024-25");
+  });
+
+  it("#712: falls through to an undated filing rather than a 404", async () => {
+    setup(AMHERST_2024);
+    mocks.fetchSchoolDocuments.mockResolvedValue([PRINCETON_2025.doc, { ...AMHERST_2024.doc, canonical_year: "unknown" }]);
+    mocks.fetchExtract.mockImplementation(async (id: string) =>
+      id === "d-pri"
+        ? { canonical: null, fallback: null, mergedValues: {}, sourceMismatch: true }
+        : { canonical: null, fallback: null, mergedValues: AMHERST_2024.values },
+    );
+    const { res, body } = await get("amherst");
+    expect(res.status).toBe(200);
+    expect(body.cds_year).toBe("unknown");
+  });
+
   it("2024-25: counts come from the projection, not C.116/C.117/C.120", async () => {
     setup(AMHERST_2024);
     const { body } = await get("amherst");

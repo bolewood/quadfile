@@ -29,7 +29,7 @@ export type RunMode = "launch-hidden" | "steady-state";
 /** What is stored for the school now (service-role read). */
 export type ExistingState = {
   fact_sheet_hash: string | null;
-  insight: Pick<SchoolInsightRow, "input_hash" | "review_status" | "public_visible" | "published_at"> | null;
+  insight: Pick<SchoolInsightRow, "input_hash" | "review_status" | "public_visible" | "published_at"> & { flag_reasons?: string[] | null } | null;
 };
 
 export type PipelineOptions = {
@@ -204,6 +204,11 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
   if (!judge || judge.verdict === "skipped") flags.push("judge_skipped");
   else if (judge.verdict === "flagged" || judge.confidence == null || judge.confidence < opts.judge.minConfidence) flags.push("judge_low_confidence");
   if (existing.insight?.review_status === "suppressed") flags.push("previously_suppressed");
+  // #712: a paragraph held because a source file changed stays held until
+  // someone reviews it; the flag also blocks auto-publish on a redraft.
+  if (existing.insight?.review_status === "pending" && existing.insight.flag_reasons?.includes("source_file_changed")) {
+    flags.push("source_file_changed");
+  }
   const distinctness = chosen.distinctness ?? checkDistinctness(chosen.tagged ?? "", sheet.name, opts.existingParagraphs, school_id);
   if (!distinctness.distinct) flags.push("not_distinct");
 

@@ -5,10 +5,10 @@ import {
 } from "./public-documents";
 
 describe("public document listing", () => {
-  it("hides blank_template rows and keeps other flags", () => {
+  it("hides blank_template and wrong_file rows and keeps low_coverage", () => {
     expect(isPubliclyListedDocument({ data_quality_flag: "blank_template" })).toBe(false);
     expect(isPubliclyListedDocument({ data_quality_flag: "low_coverage" })).toBe(true);
-    expect(isPubliclyListedDocument({ data_quality_flag: "wrong_file" })).toBe(true);
+    expect(isPubliclyListedDocument({ data_quality_flag: "wrong_file" })).toBe(false);
     expect(isPubliclyListedDocument({ data_quality_flag: null })).toBe(true);
   });
 

@@ -11,6 +11,7 @@ FINDER = ROOT / ".github/workflows/ops-finder-probe.yml"
 EXTRACTION = ROOT / ".github/workflows/ops-extraction-worker.yml"
 HEADLESS = ROOT / ".github/workflows/ops-headless-archive.yml"
 IPEDS = ROOT / ".github/workflows/ipeds-release-probe.yml"
+SCORECARD_PROBE = ROOT / ".github/workflows/scorecard-release-probe.yml"
 API_USAGE = ROOT / ".github/workflows/ops-api-usage-ingest.yml"
 CORPUS_AUDIT = ROOT / ".github/workflows/ops-corpus-audit.yml"
 DISCOVERY_RENEWAL = ROOT / ".github/workflows/ops-discovery-renewal.yml"
@@ -20,13 +21,14 @@ STATION_RE = re.compile(r"--station\s+(\S+)")
 class PipelineWriterLintTests(unittest.TestCase):
     def test_workflow_station_ids_are_in_the_registry(self) -> None:
         stations: set[str] = set()
-        for path in (FINDER, EXTRACTION, HEADLESS, IPEDS, API_USAGE, CORPUS_AUDIT):
+        for path in (FINDER, EXTRACTION, HEADLESS, IPEDS, SCORECARD_PROBE, API_USAGE, CORPUS_AUDIT):
             stations.update(STATION_RE.findall(path.read_text(encoding="utf-8")))
         self.assertTrue(stations)
         self.assertTrue(stations <= set(REGISTRY_STATIONS), stations - set(REGISTRY_STATIONS))
         self.assertIn("headless_archive", stations)
         self.assertIn("api_usage_ingest", stations)
         self.assertIn("corpus_audit", stations)
+        self.assertIn("scorecard_release_probe", stations)
 
     def test_discovery_renewal_workflow_is_safe_by_default_and_registered(self) -> None:
         text = DISCOVERY_RENEWAL.read_text(encoding="utf-8")
@@ -158,6 +160,22 @@ class PipelineWriterLintTests(unittest.TestCase):
         self.assertIn("Heartbeat ipeds_release_probe finish", text)
         self.assertIn('"new_release": bool((summary.get("available_count") or 0) > 0)', text)
         self.assertIn("issue_opened", text)
+
+    def test_scorecard_release_probe_workflow_is_registered_and_fail_closed(self) -> None:
+        text = SCORECARD_PROBE.read_text(encoding="utf-8")
+        self.assertIn("--station scorecard_release_probe", text)
+        self.assertIn("scorecard_release_probe", REGISTRY_STATIONS)
+        self.assertNotIn("--status running", text)
+        self.assertIn('"update_status":"check_failed"', text)
+        # Weekly schedule lives on the owned extraction host systemd timer so GHA
+        # does not produce recurring HTTP 403 false failures from Azure IPs.
+        self.assertNotRegex(text, r"(?m)^  schedule:\s*$")
+        timer = (ROOT / "tools/scorecard/host/quadfile-scorecard-probe.timer").read_text(encoding="utf-8")
+        self.assertIn("OnCalendar=", timer)
+        job_env = text.split("    env:\n", 1)[1].split("    steps:")[0]
+        self.assertNotIn("SERVICE_ROLE", job_env)
+        finish = text.split("Heartbeat scorecard_release_probe finish")[1]
+        self.assertIn('"${DRY_RUN}" == "true"', finish)
 
     def test_extraction_worker_passes_closed_ledger_run_metadata(self) -> None:
         text = EXTRACTION.read_text(encoding="utf-8")

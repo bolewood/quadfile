@@ -13,7 +13,6 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { fetchCanonicalSchoolId, fetchSchoolBrandColors } from "@/lib/queries";
 import { fetchAcceptanceHistory, type SchoolAcceptanceHistory } from "@/lib/acceptance-history-data";
 import {
-  asEdSeries,
   buildEdHistory,
   latestOwnEdNote,
   type AcceptanceHistory,
@@ -70,6 +69,7 @@ import {
 } from "@/lib/early-index-data";
 import { SchoolGlyph } from "@/components/SchoolGlyph";
 import { AcceptanceRateChart } from "@/components/AcceptanceRateChart";
+import { EarlyDecisionChart } from "@/components/EarlyDecisionChart";
 import { AcceptanceRateTable, acceptanceTableRows } from "@/components/AcceptanceRateTable";
 import { EarlyDecisionTable } from "@/components/EarlyDecisionTable";
 import { SITE_ORIGIN } from "@/lib/site";
@@ -507,9 +507,6 @@ function EarlyDecisionHistory({
       </section>
     );
   }
-  const chartRows = lastFive(acceptanceTableRows(asEdSeries(history), documents), (row) =>
-    row.kind === "year" ? row.row.yearStart : row.yearStart,
-  );
   const tableRows = acceptanceTableRows(buildEdHistory(history), documents);
   const ownNote = latestOwnEdNote(history);
   return (
@@ -517,12 +514,7 @@ function EarlyDecisionHistory({
       <h2 id="cds-history" className="serif acc-section__title">
         {earlyDecisionHeading(schoolName, history)}
       </h2>
-      <AcceptanceRateChart
-        schoolName={schoolName}
-        rows={chartRows}
-        series="early-decision"
-        minYears={EARLY_CHART_MIN_YEARS}
-      />
+      <EarlyDecisionChart schoolId={schoolId} schoolName={schoolName} rows={tableRows} />
       <EarlyDecisionTable schoolId={schoolId} schoolName={schoolName} rows={tableRows} />
       {ownNote ? (
         <div className="acc-ed-note">
