@@ -1,0 +1,64 @@
+name: Ops extraction integrity
+
+# Daily check (#712): nothing on the site may come from another file than the
+# document holds now, and a refreshed document must not stay hidden unnoticed.
+# Read-only and throttled. On a finding (exit 1) it opens an issue labelled
+# alarm:extraction-integrity (or comments on the open one) and fails. An audit
+# that did not finish (exit 2) fails without touching the issue.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Daily 14:11 UTC, after the archive and extraction runs.
+    - cron: "11 14 * * *"
+
+concurrency:
+  group: ops-extraction-integrity
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  audit:
+    name: Check served extractions read the current file
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Audit
+        id: audit
+        run: |
+          set +e
+          python tools/ops/extraction_source_audit.py --summary summary.md
+          code=$?
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      - name: Open or refresh the alarm issue
+        if: failure() && steps.audit.outputs.code == '1'
+        run: |
+          set -euo pipefail
+          title="Alarm: extraction source integrity"
+          body="The daily audit failed. Run: ${GITHUB_SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}"
+          if [ -s summary.md ]; then
+            body="$(head -c 60000 summary.md)"$'\n\n'"${body}"
+          fi
+          gh label create alarm:extraction-integrity --repo "$REPO" --color B60205 2>/dev/null || true
+          number="$(gh issue list --repo "$REPO" --state open --label alarm:extraction-integrity --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$REPO" --body "$body"
+          else
+            gh issue create --repo "$REPO" --title "$title" --label alarm:extraction-integrity --body "$body"
+          fi

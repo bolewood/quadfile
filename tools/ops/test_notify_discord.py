@@ -300,6 +300,7 @@ class NotifyDiscordTests(unittest.TestCase):
                 "ci.yml",
                 "deploy-edge-functions.yml",
                 "ipeds-release-probe.yml",
+                "scorecard-release-probe.yml",
             }:
                 self.assertIn(path.name, nd.WATCHED_WORKFLOWS.values(), path.name)
 
@@ -1046,12 +1047,71 @@ class CommunityAlertTests(unittest.TestCase):
         body = self.one("issue_comment", event)
         self.assertEqual(self.fields(body)["Author"], "@darshilbabel (contributor)")
 
-    def test_external_pull_request_posts(self) -> None:
-        event = community_event("pull_request_target", association="FIRST_TIME_CONTRIBUTOR")
-        body = self.one("pull_request_target", event)
+    def test_external_pull_request_poll_posts_dedupes_and_handles_cold_start(self) -> None:
+        fresh_pr = {
+            "number": 643,
+            "title": "Fix typo on methodology page",
+            "html_url": f"https://github.com/{REPO}/pull/643",
+            "body": "Small typo fix.",
+            "user": gh_user("darshilbabel"),
+            "author_association": "FIRST_TIME_CONTRIBUTOR",
+            "created_at": (NOW - timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
+        }
+        ancient_pr = {
+            "number": 500,
+            "title": "Very old standing PR",
+            "html_url": f"https://github.com/{REPO}/pull/500",
+            "body": "Older than lookback.",
+            "user": gh_user("someoneelse"),
+            "author_association": "NONE",
+            "created_at": (NOW - timedelta(days=14)).isoformat().replace("+00:00", "Z"),
+        }
+        owner_pr = {
+            "number": 644,
+            "title": "Maintainer PR",
+            "html_url": f"https://github.com/{REPO}/pull/644",
+            "body": "",
+            "user": gh_user("santhonys"),
+            "author_association": "OWNER",
+            "created_at": (NOW - timedelta(minutes=10)).isoformat().replace("+00:00", "Z"),
+        }
+        bot_pr = {
+            "number": 645,
+            "title": "Bump deps",
+            "html_url": f"https://github.com/{REPO}/pull/645",
+            "body": "",
+            "user": gh_user("dependabot[bot]", "Bot"),
+            "author_association": "NONE",
+            "created_at": (NOW - timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
+        }
+
+        # Cold start: only fresh external PR posts, while ancient external PR is recorded as seen.
+        state: dict = {"stations": {}}
+        msgs = nd.external_pr_poll_messages([bot_pr, owner_pr, fresh_pr, ancient_pr], state, NOW, repo=REPO)
+        self.assertEqual(len(msgs), 1)
+        channel, body = msgs[0]
+        self.assertEqual(channel, "alerts")
+        self.assertEqual(body["color"], nd.COLOR_COMMUNITY)
         self.assertEqual(body["title"], "External pull request #643")
         self.assertEqual(body["url"], f"https://github.com/{REPO}/pull/643")
         self.assertEqual(self.fields(body)["Author"], "@darshilbabel (first-time)")
+        self.assertEqual(set(state["notified_external_prs"]), {500, 643})
+
+        # Repeat poll with same PRs is completely quiet.
+        self.assertEqual(
+            nd.external_pr_poll_messages([bot_pr, owner_pr, fresh_pr, ancient_pr], state, NOW, repo=REPO),
+            [],
+        )
+
+        # State round-trips through save_state / load_state.
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "state.json"
+            nd.save_state(p, state)
+            reloaded = nd.load_state(p)
+            self.assertEqual(reloaded["notified_external_prs"], state["notified_external_prs"])
+
+        # API error (None) is fail-soft and leaves state untouched.
+        self.assertEqual(nd.external_pr_poll_messages(None, state, NOW, repo=REPO), [])
 
     def test_review_comment_posts(self) -> None:
         body = self.one("pull_request_review_comment", community_event("pull_request_review_comment"))
@@ -1117,13 +1177,13 @@ class CommunityAlertTests(unittest.TestCase):
         for event_name, action in (
             ("issues", "edited"),
             ("issue_comment", "deleted"),
-            ("pull_request_target", "synchronize"),
             ("pull_request_review", "dismissed"),
             ("pull_request_review_comment", "edited"),
         ):
             event = community_event(event_name, action=action, review_state="approved")
             self.assertEqual(nd.community_event_messages(event_name, event, repo=REPO), [])
         self.assertEqual(nd.community_event_messages("pull_request", {"action": "opened"}, repo=REPO), [])
+        self.assertEqual(nd.community_event_messages("pull_request_target", {"action": "opened"}, repo=REPO), [])
 
     def test_excerpt_collapses_whitespace_and_truncates(self) -> None:
         self.assertEqual(nd.clean_excerpt("  a\n\n\n b\t\tc  \r\n"), "a b c")
@@ -1222,7 +1282,6 @@ class CommunityWorkflowSafetyTests(unittest.TestCase):
         expected = {
             "issues": ["opened"],
             "issue_comment": ["created"],
-            "pull_request_target": ["opened"],
             "pull_request_review": ["submitted"],
             "pull_request_review_comment": ["created"],
         }
@@ -1232,6 +1291,7 @@ class CommunityWorkflowSafetyTests(unittest.TestCase):
         for kept in ("workflow_run", "deployment_status", "schedule", "workflow_dispatch"):
             self.assertIn(kept, on)
         self.assertNotIn("pull_request", on)
+        self.assertNotIn("pull_request_target", on)
 
     def test_checkout_stays_on_the_default_branch(self) -> None:
         _text, doc = workflow_doc()
@@ -1258,7 +1318,13 @@ class CommunityWorkflowSafetyTests(unittest.TestCase):
     def test_permissions_stay_read_only(self) -> None:
         _text, doc = workflow_doc()
         self.assertEqual(
-            doc["permissions"], {"actions": "read", "contents": "read", "deployments": "read"}
+            doc["permissions"],
+            {
+                "actions": "read",
+                "contents": "read",
+                "deployments": "read",
+                "pull-requests": "read",
+            },
         )
         self.assertNotIn("permissions", doc["jobs"]["notify"])
 

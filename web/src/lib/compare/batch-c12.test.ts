@@ -7,6 +7,11 @@ const state = vi.hoisted(() => ({
   calls: [] as Array<[string, unknown[]]>,
 }));
 
+vi.mock("../source-mismatch", () => ({
+  sourcesAtOrBefore: async () => [],
+  mismatchedDocumentIds: async () => new Set<string>(),
+  withoutMismatched: async (_client: unknown, rows: unknown[]) => rows,
+}));
 vi.mock("../supabase-friendly-api", () => {
   function query() {
     const q: Record<string, unknown> = {};

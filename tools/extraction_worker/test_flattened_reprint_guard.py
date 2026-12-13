@@ -171,6 +171,12 @@ class _FakeQuery:
         self.filters.append(("eq", col, val))
         return self
 
+    def order(self, _col: str):
+        return self
+
+    def range(self, _start: int, _end: int):
+        return self
+
     def in_(self, col: str, vals: list[object]):
         self.filters.append(("in", col, tuple(vals)))
         return self

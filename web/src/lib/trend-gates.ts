@@ -22,6 +22,7 @@ import {
 } from "./acceptance-history";
 import { isAcceptancePilotSchool } from "./acceptance-pilot";
 import { compareCdsYearDesc } from "./format";
+import { decideSourceChecks } from "./source-checks";
 import { c1TemplateForArtifact } from "./c1-headline-totals";
 import { campusFiling } from "./campus-filings";
 import { isPublicParticipation, isPubliclyListedDocument } from "./public-documents";
@@ -93,6 +94,16 @@ export const TREND_GATE_REASONS = {
    */
   c21WithC1: "c21_with_c1",
 
+  /**
+   * A person found the stored figure wrong (tools/trends/verified_values.jsonl).
+   * Held whether or not that check is still fresh.
+   */
+  heldSourceCheck: "held_source_check",
+  /** A person read the source file and it prints the stored figure: shown even where IPEDS differs. */
+  verifiedAgainstSource: "verified_against_source",
+  /** More than 10% from IPEDS for the same fall and not yet checked against the file. */
+  ipedsMismatchUnverified: "ipeds_mismatch_unverified",
+
   /** Scorecard level: passes, and is_level_only is set. */
   levelOnly: "level_only",
   scorecardBounds: "scorecard_bounds",
@@ -145,6 +156,38 @@ export type IpedsHistoryFact = {
   created_at: string;
 };
 
+/** IPEDS admissions counts, compared with the CDS C1 counts of the same fall. */
+export const IPEDS_ADMISSION_FIELDS = ["applicants_total", "admissions_total", "enrolled_total"] as const;
+
+/** The counts a person checks against a source file; the rates follow them. */
+export const VERIFIABLE_METRICS = ["applicants", "admitted", "enrolled"] as const;
+export type VerifiableMetric = (typeof VERIFIABLE_METRICS)[number];
+export const VERDICTS = ["file_matches_stored", "stored_wrong", "wrong_document"] as const;
+
+/**
+ * One source check of one count. It applies only while the source file, the
+ * extraction and the value are the ones that were checked.
+ */
+export type Verification = {
+  school_id: string;
+  document_id: string;
+  source_sha256: string;
+  /** "<producer>-<producer_version>" of the canonical artifact behind the value. */
+  extraction_version: string;
+  metric: VerifiableMetric;
+  year_start: number;
+  stored_value: number;
+  /** As printed in the file. Evidence only: never shown in place of the stored figure. */
+  file_value: number | null;
+  /** stored_wrong only: what file_value is. */
+  file_value_basis?: "printed_total" | "detail_sum";
+  verdict: (typeof VERDICTS)[number];
+  date: string;
+  issue: number;
+};
+
+export type StaleVerification = Verification & { why: string };
+
 export type ScorecardLevels = {
   scorecard_data_year: string | null;
   release_id?: string | null;
@@ -159,18 +202,24 @@ export type SchoolTrendInput = {
   /** Manifest rows for the school and its live aliases, already alias-merged, newest first. */
   documents: readonly TrendManifestDocument[];
   /** Merged extract values per document id (extract-merge.ts). Missing = no artifact. */
-  extracts: ReadonlyMap<string, HistoryExtract | null>;
+  extracts: ReadonlyMap<string, (HistoryExtract & { producerVersion?: string | null }) | null>;
   /** Projected browser counts per document id (school_browser_rows). */
   browserByDocument: ReadonlyMap<string, BrowserCounts>;
   /** Current federal facts (school_facts_unified), as the hub passes them to ipedsAdmissions. */
   federalFacts: Pick<SchoolFactUnifiedRow, "field_key" | "value_numeric" | "value_label" | "data_year">[];
   ipedsHistory: readonly IpedsHistoryFact[];
   scorecard: ScorecardLevels | null;
+  /** Source checks for this school (under any of its slugs). */
+  verifications?: readonly Verification[];
+  /** cds_documents.source_sha256 by document id, for the documents with a check. */
+  sourceSha256?: ReadonlyMap<string, string | null>;
 };
 
 export type SchoolTrendBuild = {
   rows: SchoolTrendYearRow[];
   /** Per CDS year: the document used and the C1 gate decision, for the dry-run report. */
+  /** Source checks that no longer describe what was built. */
+  staleVerifications?: StaleVerification[];
   years: {
     year: string;
     documentId: string;
@@ -341,10 +390,13 @@ function releaseRank(type: string): number {
  * provisional, then preliminary, then newest load), the same order as
  * ipeds_current_facts_cache.
  */
-export function latestIpedsFacts(facts: readonly IpedsHistoryFact[]): IpedsHistoryFact[] {
+export function latestIpedsFacts(
+  facts: readonly IpedsHistoryFact[],
+  wanted: (field: string) => boolean = (field: string) => Object.hasOwn(IPEDS_TREND_FIELDS, field),
+): IpedsHistoryFact[] {
   const best = new Map<string, IpedsHistoryFact>();
   for (const fact of facts) {
-    if (!(fact.field_key in IPEDS_TREND_FIELDS)) continue;
+    if (!wanted(fact.field_key)) continue;
     const key = `${fact.field_key}|${fact.data_year}`;
     const held = best.get(key);
     if (
@@ -356,6 +408,32 @@ export function latestIpedsFacts(facts: readonly IpedsHistoryFact[]): IpedsHisto
     }
   }
   return Array.from(best.values()).sort((a, b) => a.field_key.localeCompare(b.field_key) || a.data_year - b.data_year);
+}
+
+/**
+ * IPEDS admissions by fall (data_year), for falls with both applicants and
+ * admissions. The other IPEDS fields (open admission, administrative unit)
+ * come from the current facts.
+ */
+export function admissionsByFall(
+  facts: readonly IpedsHistoryFact[],
+  current: IpedsAdmissions,
+): Map<number, IpedsAdmissions> {
+  const counts = new Map<string, number>();
+  const falls = new Set<number>();
+  for (const fact of latestIpedsFacts(facts, (f) => (IPEDS_ADMISSION_FIELDS as readonly string[]).includes(f))) {
+    if (fact.value_numeric == null || IPEDS_HIDDEN_QUALITY.has(fact.quality_flag ?? "")) continue;
+    counts.set(`${fact.field_key}|${fact.data_year}`, fact.value_numeric);
+    falls.add(fact.data_year);
+  }
+  const out = new Map<number, IpedsAdmissions>();
+  for (const year of falls) {
+    const applied = counts.get(`applicants_total|${year}`);
+    const admitted = counts.get(`admissions_total|${year}`);
+    if (applied == null || applied <= 0 || admitted == null) continue;
+    out.set(year, { ...current, year, applied, admitted, enrolled: counts.get(`enrolled_total|${year}`) ?? null });
+  }
+  return out;
 }
 
 export function gateIpedsFact(fact: IpedsHistoryFact): GateOutcome {
@@ -434,7 +512,11 @@ export function gateYearC1({
   extract: HistoryExtract | null;
   browser: BrowserCounts | null;
   ipeds: IpedsAdmissions;
-}): { counts: C1Counts | null; reason: string } {
+}): {
+  counts: C1Counts | null;
+  reason: string;
+  enrolledMismatch?: true;
+} {
   const projection: C1Counts | null = browser
     ? { applied: browser.applied, admitted: browser.admitted, enrolled: browser.enrolled }
     : null;
@@ -444,7 +526,14 @@ export function gateYearC1({
     extract,
     browser ? { applied: browser.applied, admitted: browser.admitted, enrolled: browser.enrolled } : null,
   );
-  return gateC1Counts({ pilot: isAcceptancePilotSchool(schoolId), yearStart, projection, resolver, ipeds });
+  return gateC1Counts({
+    pilot: isAcceptancePilotSchool(schoolId),
+    yearStart,
+    projection,
+    resolver,
+    ipeds,
+    checkSameFall: true,
+  });
 }
 
 const C1_METRICS: TrendMetricKey[] = ["applicants", "admitted", "enrolled", "admit_rate", "enrolled_share"];
@@ -468,7 +557,10 @@ const CDS_METRICS: TrendMetricKey[] = [
  */
 export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild {
   const publicDocs = input.documents.filter((doc) => isPublicParticipation(doc) && isPubliclyListedDocument(doc));
-  if (publicDocs.length === 0) return { rows: [], years: [] };
+  if (publicDocs.length === 0) {
+    const gone = (input.verifications ?? []).map((check) => ({ ...check, why: "school has no public document" }));
+    return { rows: [], years: [], staleVerifications: gone };
+  }
 
   const ipedsId = publicDocs.find((doc) => doc.ipeds_id)?.ipeds_id ?? null;
   const filing = campusFiling(input.schoolId);
@@ -488,6 +580,8 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
     else stickerMax.set(fact.data_year, Math.max(stickerMax.get(fact.data_year) ?? 0, outcome.value));
   }
 
+  const sameFall = admissionsByFall(input.ipedsHistory, ipeds);
+
   // One document per CDS year: the year acceptance history uses, else the first candidate.
   const candidates = publicDocs.filter(isHistoryCandidate);
   const history = buildAcceptanceHistory(
@@ -503,6 +597,8 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
   }
 
   const years: SchoolTrendBuild["years"] = [];
+  const stale: StaleVerification[] = [];
+  const seen = new Set<Verification>();
   for (const [year, doc] of yearDocs) {
     const yearStart = academicYearStart(year) as number;
     const documentId = doc.document_id as string;
@@ -535,23 +631,60 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
       yearStart,
       extract,
       browser: input.browserByDocument.get(documentId) ?? null,
-      ipeds,
+      // The same fall when IPEDS has it; else the current IPEDS year, as before.
+      ipeds: sameFall.get(yearStart) ?? ipeds,
     });
-    const counts = gate.counts;
     // The gate's sanity check allows enrolled <= 0; acceptance-history.ts and
     // the year page treat that as "not reported", and the table's CHECKs reject it.
-    const enrolled = counts?.enrolled != null && counts.enrolled > 0 ? counts.enrolled : null;
-    if (counts && counts.applied != null && counts.admitted != null) {
-      cds("applicants", pass(counts.applied, gate.reason));
-      cds("admitted", pass(counts.admitted, gate.reason));
-      cds("admit_rate", pass(counts.admitted / counts.applied, gate.reason));
-      if (enrolled != null) {
-        cds("enrolled", pass(enrolled, gate.reason));
-        cds("enrolled_share", pass(enrolled / counts.admitted, gate.reason));
-      }
-    } else {
-      for (const metric of C1_METRICS) cds(metric, suppress(gate.reason));
+    const positive = (metric: VerifiableMetric, value: number | null | undefined) =>
+      value != null && (metric !== "enrolled" || value > 0) ? value : null;
+    const c1: Partial<Record<VerifiableMetric, GateOutcome>> = {};
+    const gated = { applicants: "applied", admitted: "admitted", enrolled: "enrolled" } as const;
+    for (const metric of VERIFIABLE_METRICS) {
+      const value = positive(metric, gate.counts?.[gated[metric]]);
+      if (value != null) c1[metric] = pass(value, gate.reason);
+      else if (!gate.counts) c1[metric] = suppress(gate.reason);
+      else if (metric === "enrolled" && gate.enrolledMismatch) c1[metric] = suppress(R.ipedsMismatchUnverified);
     }
+
+    // Source checks override the gate (source-checks.ts).
+    const ownChecks = (input.verifications ?? []).filter(
+      (check) => check.year_start === yearStart && check.document_id === documentId,
+    );
+    for (const check of ownChecks) seen.add(check);
+    const checked = decideSourceChecks(ownChecks, {
+      documentId,
+      canonicalYear: year,
+      extract,
+      sha256: input.sourceSha256?.get(documentId),
+    });
+    stale.push(...checked.stale);
+    for (const [metric, value] of checked.decided) {
+      c1[metric] = value == null ? suppress(R.heldSourceCheck) : pass(value, R.verifiedAgainstSource);
+    }
+
+    // Rates follow their counts: shown only when both counts are.
+    const ratio = (top: GateOutcome | undefined, bottom: GateOutcome | undefined): GateOutcome | null => {
+      if (!top || !bottom) return null;
+      const out = [top, bottom].filter((count) => !count.passed);
+      if (out.length) return out.find((count) => count.reason === R.heldSourceCheck) ?? out[0];
+      const [n, d] = [top.value as number, bottom.value as number];
+      const reason = [top, bottom].some((count) => count.reason === R.verifiedAgainstSource)
+        ? R.verifiedAgainstSource
+        : top.reason;
+      return n <= d && d > 0 ? pass(n / d, reason) : null;
+    };
+    for (const metric of VERIFIABLE_METRICS) if (c1[metric]) cds(metric, c1[metric]);
+    const admitRate = ratio(c1.admitted, c1.applicants);
+    if (admitRate) cds("admit_rate", admitRate);
+    const enrolledShare = ratio(c1.enrolled, c1.admitted);
+    if (enrolledShare) cds("enrolled_share", enrolledShare);
+
+    const counts =
+      c1.applicants?.passed && c1.admitted?.passed
+        ? { applied: c1.applicants.value as number, admitted: c1.admitted.value as number }
+        : null;
+    const enrolled = c1.enrolled?.passed ? c1.enrolled.value : null;
     const historyRow = historyByYear.get(year);
     // C21, only beside the C1 counts it belongs to: the acceptance history
     // read this document, agrees with the gate, and the early pool fits inside
@@ -563,8 +696,8 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
       historyRow.documentId === documentId &&
       historyRow.applied === counts.applied &&
       historyRow.admitted === counts.admitted &&
-      ed.applied <= (counts.applied as number) &&
-      ed.admitted <= (counts.admitted as number)
+      ed.applied <= counts.applied &&
+      ed.admitted <= counts.admitted
     ) {
       cds("ed_applicants", pass(ed.applied, R.c21WithC1));
       cds("ed_admitted", pass(ed.admitted, R.c21WithC1));
@@ -659,5 +792,8 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
     }
   }
 
-  return { rows, years: years.sort((a, b) => compareCdsYearDesc(a.year, b.year)) };
+  for (const check of input.verifications ?? []) {
+    if (!seen.has(check)) stale.push({ ...check, why: "document not used for its year" });
+  }
+  return { rows, years: years.sort((a, b) => compareCdsYearDesc(a.year, b.year)), staleVerifications: stale };
 }

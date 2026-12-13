@@ -125,12 +125,15 @@ describe("school fetches", () => {
   });
 
   it("give the merit profile the note", async () => {
-    db.answer = () => ({
-      data: { document_id: "d", school_id: "s", school_name: "S", canonical_year: "2025-26", ...OLD, current_release_id: "2026-06-10" },
+    // Only the merit view holds a row; the source check (#712) finds no artifacts to judge.
+    db.answer = (query) => ({
+      data: query.table === "school_merit_profile"
+        ? { document_id: "d", school_id: "s", school_name: "S", canonical_year: "2025-26", ...OLD, current_release_id: "2026-06-10" }
+        : [],
       error: null,
     });
     expect((await fetchMeritProfileBySchoolId("s"))?.scorecardNote).toBe(NOTE);
-    expect(db.queries.at(-1)!.calls).toContainEqual(["select", "*"]);
+    expect(db.queries.find((q) => q.table === "school_merit_profile")!.calls).toContainEqual(["select", "*"]);
   });
 });
 

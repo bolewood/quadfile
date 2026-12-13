@@ -15,6 +15,11 @@ const queryMocks = vi.hoisted(() => ({
 
 const tableRows = vi.hoisted(() => ({ byTable: new Map<string, Record<string, unknown> | null>() }));
 
+vi.mock("./source-mismatch", () => ({
+  sourcesAtOrBefore: async () => [],
+  mismatchedDocumentIds: async () => new Set<string>(),
+  withoutMismatched: async (_client: unknown, rows: unknown[]) => rows,
+}));
 vi.mock("./queries", () => queryMocks);
 vi.mock("./supabase-friendly-api", () => ({
   friendlyApiSupabase: {

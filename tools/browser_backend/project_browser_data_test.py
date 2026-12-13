@@ -153,6 +153,7 @@ def doc(**overrides):
         "canonical_year": "2024-25",
         "source_format": "pdf_fillable",
         "data_quality_flag": None,
+        "source_sha256": "sha-A",
     }
     base.update(overrides)
     return base
@@ -167,7 +168,7 @@ def artifact(
     notes_extra=None,
     schema_version="2025-26",
 ):
-    notes = {"values": values or {}}
+    notes = {"values": values or {}, "source_sha256": "sha-A"}
     if notes_extra:
         notes.update(notes_extra)
     return {
@@ -2399,6 +2400,42 @@ class UnusableTier1Tests(unittest.TestCase):
             {"producer": "tier4_docling", "notes": {"stats": {"schema_fields_populated": 7}}}))
         self.assertTrue(artifact_is_unusable_tier1_xlsx(
             {"producer": "tier1_xlsx", "notes": {"stats": {"schema_fields_populated": 7}}}))
+
+
+class SourceVersionTests(unittest.TestCase):
+    """#712: an extraction of a different source file is never projected."""
+
+    VALUES = {"B.101": {"value": "10"}}
+
+    def _project(self, document, artifacts):
+        return build_projection_rows(document, artifacts, defs())
+
+    def test_a_recorded_hash_of_another_file_publishes_nothing(self):
+        stale = artifact(values=self.VALUES)
+        self.assertNotEqual(self._project(doc(), [stale]), ([], None))
+        self.assertEqual(self._project(doc(source_sha256="sha-new"), [stale]), ([], None))
+
+    def test_an_unrecorded_hash_is_judged_by_the_source_current_when_written(self):
+        old = artifact(values=self.VALUES, created_at="2026-02-01T00:00:00Z")
+        del old["notes"]["source_sha256"]
+        source = lambda sha, at: {"kind": "source", "sha256": sha, "created_at": at}
+        then = [source("sha-A", "2026-01-01T00:00:00Z"), old]
+        self.assertNotEqual(self._project(doc(), then), ([], None))
+        later = [source("sha-B", "2026-01-01T00:00:00Z"), source("sha-A", "2026-03-01T00:00:00Z"), old]
+        self.assertEqual(self._project(doc(), later), ([], None))
+
+    def test_a_higher_ranked_read_of_another_file_does_not_hide_the_current_one(self):
+        old = artifact(producer="tier2_acroform", values={"B.101": {"value": "1"}})
+        old["notes"]["source_sha256"] = "sha-old"
+        new = artifact(producer="tier4_docling", values=self.VALUES, created_at="2026-06-01T00:00:00Z")
+        fields, _browser = self._project(doc(), [old, new])
+        self.assertEqual({r["producer"] for r in fields}, {"tier4_docling"})
+
+    def test_a_caller_that_does_not_read_the_document_hash_fails_loudly(self):
+        document = doc()
+        del document["source_sha256"]
+        with self.assertRaises(KeyError):
+            self._project(document, [artifact(values=self.VALUES)])
 
 
 if __name__ == "__main__":

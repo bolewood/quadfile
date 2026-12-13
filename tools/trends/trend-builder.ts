@@ -8,14 +8,27 @@
 
 import {
   buildSchoolTrendRows,
+  IPEDS_ADMISSION_FIELDS,
   IPEDS_TREND_FIELDS,
+  VERDICTS,
+  VERIFIABLE_METRICS,
   type IpedsHistoryFact,
   type ScorecardLevels,
   type SchoolTrendBuild,
+  type StaleVerification,
   type TrendManifestDocument,
+  type Verification,
 } from "../../web/src/lib/trend-gates.ts";
 import { isHistoryCandidate, type BrowserCounts, type HistoryExtract } from "../../web/src/lib/acceptance-history.ts";
 import { mergeFallbackValues, type MergeableArtifact } from "../../web/src/lib/extract-merge.ts";
+import {
+  CANONICAL_MATCH_SELECT,
+  newestSources,
+  extractionMatchesSource,
+  fromMatchRow,
+  type SourceRow,
+  type SourcedArtifact,
+} from "../../web/src/lib/source-match.ts";
 import { excludeHiddenQualityDocuments, isPublicParticipation } from "../../web/src/lib/public-documents.ts";
 import {
   liveAliasSlugsFor,
@@ -59,6 +72,44 @@ export function redactError(error: unknown): string {
   const http = /HTTP (\d{3}) (\S+?):? /.exec(text + " ");
   if (http) return `HTTP ${http[1]} ${http[2].split("?")[0]}`;
   return text.split("\n")[0].replace(/\?\S*/g, "?…").slice(0, 200);
+}
+
+// ── Source checks ───────────────────────────────────────────────────────────
+
+export const VERIFICATIONS_URL = new URL("./verified_values.jsonl", import.meta.url);
+
+/** One JSON object per line. Anything malformed throws, so a bad edit stops the build instead of releasing a held figure. */
+export function parseVerifications(text: string): Verification[] {
+  return text.split("\n").flatMap((line, i) => {
+    if (line.trim() === "") return [];
+    const bad = (why: string) => new Error(`verified_values.jsonl line ${i + 1}: ${why}`);
+    let v: Verification;
+    try {
+      v = JSON.parse(line) as Verification;
+    } catch {
+      throw bad("not JSON");
+    }
+    for (const key of ["school_id", "document_id", "source_sha256", "extraction_version", "date"] as const) {
+      if (typeof v[key] !== "string" || !v[key]) throw bad(`missing ${key}`);
+    }
+    for (const key of ["year_start", "stored_value", "issue"] as const) {
+      if (!Number.isInteger(v[key])) throw bad(`${key} must be an integer`);
+    }
+    if (!VERIFIABLE_METRICS.includes(v.metric)) throw bad("metric must be applicants, admitted or enrolled");
+    if (!VERDICTS.includes(v.verdict)) throw bad("unknown verdict");
+    if (v.verdict === "file_matches_stored" && v.file_value !== v.stored_value) throw bad("file_matches_stored needs file_value = stored_value");
+    if (v.verdict === "stored_wrong" && (!Number.isInteger(v.file_value) || v.file_value === v.stored_value)) {
+      throw bad("stored_wrong needs a different file_value");
+    }
+    if (v.verdict === "stored_wrong" && v.file_value_basis !== "printed_total" && v.file_value_basis !== "detail_sum") {
+      throw bad("stored_wrong needs file_value_basis: printed_total or detail_sum");
+    }
+    return [v];
+  });
+}
+
+export function loadVerifications(): Verification[] {
+  return parseVerifications(readFileSync(VERIFICATIONS_URL, "utf8"));
 }
 
 // ── PostgREST ───────────────────────────────────────────────────────────────
@@ -195,21 +246,65 @@ type BrowserRow = {
 
 const num = (v: unknown): number | null => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
-/** The extract fetchHistoryExtract (acceptance-history-data.ts) builds: merged values, notes.schema_version, producer, markdown. */
-export async function readExtract(rest: Rest, documentId: string): Promise<HistoryExtract | null> {
-  const cols = "id,producer,producer_version,notes";
-  const [canonical] = await rest.get<MergeableArtifact[]>(
-    `cds_artifacts?document_id=eq.${documentId}&kind=eq.canonical&order=created_at.desc&limit=1&select=${cols}`,
+type Extract = HistoryExtract & { producerVersion: string | null };
+
+/** Every canonical read another file than the document holds now (#712). */
+export const OTHER_FILE = "other_file";
+
+const OLDER_CANONICAL_PAGE = 100;
+
+/**
+ * The newest canonical that read the document's current file (#712), as the
+ * site picks it (queries.ts currentCanonical).
+ */
+async function currentCanonical(rest: Rest, documentId: string): Promise<MergeableArtifact | typeof OTHER_FILE | null> {
+  const cols = "id,producer,producer_version,notes,created_at";
+  const order = "order=created_at.desc,id.desc";
+  const [newest] = await rest.get<(MergeableArtifact & { created_at: string })[]>(
+    `cds_artifacts?document_id=eq.${documentId}&kind=eq.canonical&${order}&limit=1&select=${cols}`,
   );
-  if (!canonical) return null;
+  if (!newest) return null;
+  const [doc] = await rest.get<{ source_sha256: string | null }[]>(
+    `cds_documents?id=eq.${documentId}&select=source_sha256`,
+  );
+  const matches = (canonical: SourcedArtifact) =>
+    extractionMatchesSource(canonical, doc?.source_sha256, (createdAt) =>
+      newestSources((from, to) =>
+        rest.get<SourceRow[]>(
+          `cds_artifacts?document_id=eq.${documentId}&kind=eq.source&created_at=lte.${encodeURIComponent(createdAt)}` +
+            `&${order}&offset=${from}&limit=${to - from + 1}&select=sha256,created_at`,
+        ),
+      ),
+    );
+  if (await matches(newest)) return newest;
+  for (let offset = 0; ; offset += OLDER_CANONICAL_PAGE) {
+    const rows = await rest.get<(Record<string, unknown> & { id: string })[]>(
+      `cds_artifacts?document_id=eq.${documentId}&kind=eq.canonical&${order}&limit=${OLDER_CANONICAL_PAGE}` +
+        `&offset=${offset}&select=${CANONICAL_MATCH_SELECT}`,
+    );
+    for (const row of rows) {
+      if (row.id === (newest as { id?: string }).id || !(await matches(fromMatchRow(row)))) continue;
+      const [full] = await rest.get<MergeableArtifact[]>(`cds_artifacts?id=eq.${row.id}&select=${cols}`);
+      return full ?? null;
+    }
+    if (rows.length < OLDER_CANONICAL_PAGE) return OTHER_FILE;
+  }
+}
+
+/** The extract fetchHistoryExtract (acceptance-history-data.ts) builds: merged values, notes.schema_version, producer, markdown. */
+export async function readExtract(rest: Rest, documentId: string): Promise<Extract | typeof OTHER_FILE | null> {
+  const cols = "id,producer,producer_version,notes,created_at";
+  const canonical = await currentCanonical(rest, documentId);
+  if (!canonical || canonical === OTHER_FILE) return canonical;
   const [fallback] = await rest.get<MergeableArtifact[]>(
-    `cds_artifacts?document_id=eq.${documentId}&producer=eq.tier4_llm_fallback&order=created_at.desc&limit=1&select=${cols}`,
+    `cds_artifacts?document_id=eq.${documentId}&producer=eq.tier4_llm_fallback&order=created_at.desc,id.desc&limit=1&select=${cols}`,
   );
   const notes = (canonical.notes ?? {}) as { schema_version?: string | null; markdown?: string | null };
   return {
     values: mergeFallbackValues(canonical, fallback ?? null),
     schemaVersion: notes.schema_version ?? null,
     producer: canonical.producer ?? null,
+    producerVersion: canonical.producer_version ?? null,
     markdown: notes.markdown ?? null,
   };
 }
@@ -279,7 +374,11 @@ export async function buildSchool(
   rest: Rest,
   crosswalk: Crosswalk,
   schoolId: string,
-  { delayMs = 0, sleepImpl = sleep }: { delayMs?: number; sleepImpl?: (ms: number) => Promise<void> } = {},
+  {
+    delayMs = 0,
+    sleepImpl = sleep,
+    verifications = loadVerifications(),
+  }: { delayMs?: number; sleepImpl?: (ms: number) => Promise<void>; verifications?: readonly Verification[] } = {},
 ): Promise<SchoolResult> {
   const { aliases, ipedsId: crosswalkIpeds } = aliasContext(crosswalk, schoolId);
   const slugs = [schoolId, ...aliases];
@@ -313,7 +412,7 @@ export async function buildSchool(
     has && ipedsId
       ? await getUnpaged<IpedsHistoryFact>(
           rest,
-          `ipeds_facts?ipeds_id=eq.${ipedsId}&field_key=${inList(Object.keys(IPEDS_TREND_FIELDS))}` +
+          `ipeds_facts?ipeds_id=eq.${ipedsId}&field_key=${inList([...Object.keys(IPEDS_TREND_FIELDS), ...IPEDS_ADMISSION_FIELDS])}` +
             `&public_visible=is.true&data_year=gte.${IPEDS_MIN_DATA_YEAR}` +
             "&select=field_key,data_year,collection_year,value_numeric,release_type,quality_flag,created_at",
         )
@@ -327,13 +426,29 @@ export async function buildSchool(
 
   // One extract read per candidate document, one at a time: the production
   // database is small and back-to-back artifact reads have taken it down.
-  const extracts = new Map<string, HistoryExtract | null>();
+  const extracts = new Map<string, Extract | null>();
   for (const doc of documents.filter(isHistoryCandidate)) {
-    extracts.set(doc.document_id as string, await readExtract(rest, doc.document_id as string));
+    const id = doc.document_id as string;
+    const extract = await readExtract(rest, id);
+    if (extract === OTHER_FILE) {
+      // #712: counts as pending, and its projected counts came from that read.
+      doc.extraction_status = "extraction_pending";
+      browserByDocument.delete(id);
+    } else {
+      extracts.set(id, extract);
+    }
     if (delayMs > 0) await sleepImpl(delayMs);
   }
 
+  const checks = verifications.filter((check) => slugs.includes(check.school_id));
+  const checked = Array.from(new Set(checks.map((check) => check.document_id)));
+  const sources = checked.length
+    ? await getUnpaged<{ id: string; source_sha256: string | null }>(rest, `cds_documents?id=${inList(checked)}&select=id,source_sha256`)
+    : [];
+
   const build = buildSchoolTrendRows({
+    verifications: checks,
+    sourceSha256: new Map(sources.map((doc) => [doc.id, doc.source_sha256])),
     schoolId,
     documents,
     extracts,
@@ -427,6 +542,8 @@ export type RunOptions = {
    * still lists every school.
    */
   quiet?: boolean;
+  /** Source checks; defaults to the checked-in verified_values.jsonl. */
+  verifications?: readonly Verification[];
   log?: (line: string) => void;
   warn?: (line: string) => void;
   sleepImpl?: (ms: number) => Promise<void>;
@@ -447,6 +564,7 @@ export async function runBuild(rest: Rest, options: RunOptions) {
       pruned: null,
       summary: summarize([]),
       failures: [] as { school_id: string; error: string }[],
+      stale_verifications: [] as StaleVerification[],
       schools: [] as SchoolResult[],
     };
   }
@@ -488,12 +606,19 @@ export async function runBuild(rest: Rest, options: RunOptions) {
   const fullCatalog = !options.schools && options.limit == null;
   if (options.limit != null) schoolIds = schoolIds.slice(0, options.limit);
 
+  // Read once, before any write: a malformed file stops the run here.
+  const verifications = options.verifications ?? loadVerifications();
+
   log(`${options.apply ? "APPLY" : "DRY RUN"}: ${schoolIds.length} school(s)`);
   const results: SchoolResult[] = [];
   const failures: { school_id: string; error: string }[] = [];
   for (const [i, schoolId] of schoolIds.entries()) {
     try {
-      const result = await buildSchool(rest, crosswalk, schoolId, { delayMs: options.delayMs, sleepImpl: options.sleepImpl });
+      const result = await buildSchool(rest, crosswalk, schoolId, {
+        delayMs: options.delayMs,
+        sleepImpl: options.sleepImpl,
+        verifications,
+      });
       if (options.apply) {
         await rest.rpc("replace_school_trend_years", { p_school_id: schoolId, p_rows: result.build.rows });
       }
@@ -520,6 +645,19 @@ export async function runBuild(rest: Rest, options: RunOptions) {
     else pruned = await rest.rpc<number>("prune_school_trend_years", { p_keep_school_ids: schoolIds });
   }
 
+  // A full-catalog run also catches a check whose school no longer builds at all (renamed, removed).
+  const staleVerifications: StaleVerification[] = [
+    ...results.flatMap((r) => r.build.staleVerifications ?? []),
+    ...(fullCatalog
+      ? verifications
+          .filter((v) => !results.some((r) => [r.school_id, ...r.aliases].includes(v.school_id)) && !failures.some((f) => f.school_id === v.school_id))
+          .map((v) => ({ ...v, why: "school not built" }))
+      : []),
+  ];
+  if (staleVerifications.length > 0) {
+    warn(`${staleVerifications.length} stale verification(s): a stale stored_wrong or wrong_document stays held, a stale match leaves the gate's decision; see stale_verifications in the report`);
+  }
+
   return {
     generated_at: new Date().toISOString(),
     mode: options.apply ? "apply" : "dry-run",
@@ -527,6 +665,7 @@ export async function runBuild(rest: Rest, options: RunOptions) {
     pruned,
     summary: summarize(results),
     failures,
+    stale_verifications: staleVerifications,
     schools: results,
   };
 }
