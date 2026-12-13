@@ -286,6 +286,27 @@ Submitting ACT Scores
         self.assertNotIn("C.958", values)
         self.assertEqual(values["C.959"]["value"], "100")
 
+    def test_c9_combined_table_takes_only_the_submission_row(self):
+        # Saint Mary's (IN) 2024-25 (#736), trimmed: a flattened appendix whose
+        # score and distribution rows also start with "SAT".
+        markdown = """
+|                                        |         |     |     |     |     |     |
+|----------------------------------------|---------|-----|-----|-----|-----|-----|
+| SAT Evidence-Based Reading Reading     |         | 680 |     |     |     |     |
+
+|                                                               |         |        |     |     |     |     |
+|---------------------------------------------------------------|---------|--------|-----|-----|-----|-----|
+| SAT Composite: 800-999 C950 SAT Composite: 600-799 C951       | 100.00% | Scores | All |     | All | All |
+| ACT Composite: 30-36 ACT Composite: 24-29                     | 100.00% | 40     | All |     | All | All |
+"""
+
+        values = clean(markdown)
+
+        self.assertNotIn("C.901", values)
+        self.assertNotIn("C.903", values)
+        self.assertNotIn("C.902", values)
+        self.assertNotIn("C.904", values)
+
     def test_c9_percentile_table_uses_header_order(self):
         markdown = """
 ## C9 Percent and number of first-time, first-year students enrolled in Fall 2024 who submitted national standardized (SAT/ACT) test scores.

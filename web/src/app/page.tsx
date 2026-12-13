@@ -7,7 +7,8 @@ import { SchoolSearch } from "@/components/SchoolSearch";
 import { loadEarlyIndex, loadEarlyIndexTrend } from "@/lib/early-index-data";
 import { trendFacts } from "@/lib/early-index-trend";
 import { creditedAuthor, pickDailyQuad } from "@/lib/featured-quads";
-import { SITE_NAME, SITE_ORIGIN } from "@/lib/site";
+import { buildHomeJsonLd } from "@/lib/json-ld";
+import { SITE_NAME } from "@/lib/site";
 import "./home.css";
 
 export const revalidate = 3600; // ISR: revalidate every hour
@@ -15,13 +16,7 @@ export const revalidate = 3600; // ISR: revalidate every hour
 const HOME_DESCRIPTION =
   "Admissions, test scores, financial aid, and graduate outcomes for U.S. colleges, from published school reports and federal records, with original files linked.";
 
-const homeJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  name: SITE_NAME,
-  url: SITE_ORIGIN,
-  description: HOME_DESCRIPTION,
-};
+const homeJsonLd = buildHomeJsonLd(HOME_DESCRIPTION);
 
 // Verified canonical slugs across diverse school types for one-click exploration.
 const STARTER_SCHOOLS: ReadonlyArray<{ slug: string; label: string }> = [

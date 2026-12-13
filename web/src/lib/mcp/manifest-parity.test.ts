@@ -235,4 +235,25 @@ describe("MCP manifest parity", () => {
     }
     expect(LLMS_TXT).toContain("get_positioning_bands");
   });
+
+  it("generates /.well-known/mcp.json and /.well-known/mcp/server-card.json from the manifest", async () => {
+    const { GET: getMcpJson } = await import("../../app/.well-known/mcp.json/route");
+    const { GET: getServerCard } = await import("../../app/.well-known/mcp/server-card.json/route");
+
+    for (const handler of [getMcpJson, getServerCard]) {
+      const response = handler();
+      expect(response.status).toBe(200);
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      const doc = (await response.json()) as {
+        version: string;
+        transport: string;
+        endpoint: string;
+        tools: Array<{ name: string }>;
+      };
+      expect(doc.version).toBe(MCP_SERVER_VERSION);
+      expect(doc.transport).toBe("streamable-http");
+      expect(doc.endpoint).toBe("https://www.quadfile.org/api/mcp");
+      expect(doc.tools.map((tool) => tool.name)).toEqual([...MCP_TOOL_NAMES]);
+    }
+  });
 });

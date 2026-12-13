@@ -71,6 +71,7 @@ describe("buildYearPageRibbonBands", () => {
     };
 
     const bands = buildYearPageRibbonBands({
+      producer: null,
       values,
       schemaVersion: "2024-25",
       c1: { applied: 10000, admitted: 700, enrolled: 504 },
@@ -112,6 +113,7 @@ describe("buildYearPageRibbonBands", () => {
       "C.907": fv("1520"),
     };
     const bands = buildYearPageRibbonBands({
+      producer: null,
       values,
       c1: { applied: null, admitted: null, enrolled: null },
     });

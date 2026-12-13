@@ -3,6 +3,65 @@
 
 export type TestName = "SAT" | "ACT";
 
+// Exact names. These read the page's printed text, where "1" was "1%".
+const TEXT_PRODUCERS: ReadonlySet<string> = new Set([
+  "tier4_docling",
+  "tier4_llm_fallback",
+  "tier2_template_overlay",
+  "tier6_html",
+]);
+const FRACTION_CELL_PRODUCERS: ReadonlySet<string> = new Set(["tier1_xlsx"]); // Excel stores 100% as 1
+
+const NUMBER = /^([0-9]+(\.[0-9]*)?|\.[0-9]+)$/; // "7." is 7
+// "7% First-Time," is 7%: a leading percent, with no other number after it.
+const LEADING_PERCENT = /^\s*([0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*%[^0-9%]*$/;
+
+/** `raw` as a number once `drop` is removed: "%" for a share, "," for a headcount. */
+function parseCell(raw: string | number | null | undefined, drop: "%" | ","): number | null {
+  if (raw == null) return null;
+  // Spaces inside stay, so "7% 9%" is not read as 79.
+  const text = String(raw).replaceAll(drop, "").trim();
+  return NUMBER.test(text) ? Number(text) : null;
+}
+
+/**
+ * A C9 submit share (C.901 SAT, C.902 ACT) as a percent on [0, 100], issue #736.
+ *
+ * A cell holding "1" can mean 1% or 100%, so the count submitting (C.903/C.904)
+ * over the first-year class says which. A bare 1 the counts do not settle is
+ * 100 from XLSX, 1 from a text reader, and null from any other producer
+ * (AcroForm, unknown or none). NaN when present but unreadable or above 100. The Python copy is
+ * tools/browser_backend/submit_share.py; both run
+ * fixtures/submit_share_cases.json.
+ */
+export function readSubmitPercent(
+  raw: string | null | undefined,
+  count: string | number | null | undefined,
+  enrolled: number | null | undefined,
+  producer: string | null,
+): number | null {
+  if (raw == null || raw.trim() === "") return null;
+  const leading = LEADING_PERCENT.exec(raw)?.[1];
+  const value = parseCell(raw, "%") ?? (leading != null ? Number(leading) : null);
+  if (value == null) return Number.NaN;
+  if (raw.includes("%") || value > 1) return value <= 100 ? value : Number.NaN;
+  if (value === 0) return 0;
+
+  const submitted = parseCell(count, ",");
+  // A headcount is a whole number above 0: an unfilled form field stores 0,
+  // and no one submitting cannot explain a share above 0.
+  if (submitted != null && Number.isInteger(submitted) && submitted > 0 && enrolled != null && enrolled > 0) {
+    const share = submitted / enrolled;
+    const fraction = Math.abs(share - value) <= Math.max(0.03, 0.15 * value);
+    const percent = Math.abs(share - value / 100) <= Math.max(0.006, (0.3 * value) / 100);
+    if (fraction !== percent) return fraction ? value * 100 : value;
+  }
+
+  if (value !== 1) return value * 100;
+  if (producer != null && FRACTION_CELL_PRODUCERS.has(producer)) return 100;
+  return producer != null && TEXT_PRODUCERS.has(producer) ? 1 : null;
+}
+
 /** "35%", or "under 1%" for a share above zero and below 0.01. `share` is on [0, 1]. */
 export function formatSubmitShare(share: number): string {
   return share > 0 && share < 0.01 ? "under 1%" : `${Math.round(share * 100)}%`;

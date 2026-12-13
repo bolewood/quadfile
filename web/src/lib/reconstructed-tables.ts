@@ -1,3 +1,4 @@
+import { readSubmitPercent } from "./submit-share";
 import { c1HeadlineTotals, fieldNumber } from "./c1-headline-totals";
 import { formatFieldValue } from "./format";
 import { isSchema2024_25 } from "./schema-labels";
@@ -27,10 +28,14 @@ export type ReconstructedTable = {
   usedFieldIds: string[];
 };
 
+/** What settles a C9 submit share's scale: the extract's producer and the gated class size. */
+export type SubmitContext = { producer: string | null; enrolled: number | null };
+
 export function buildReconstructedTables(
   values: Record<string, FieldValue>,
   schemaVersion?: string | null,
   withheld?: Withheld,
+  submit?: SubmitContext,
 ): ReconstructedTable[] {
   return [
     ...buildB1Tables(values, schemaVersion),
@@ -40,7 +45,7 @@ export function buildReconstructedTables(
     ...buildB22Tables(values),
     ...buildC1Tables(values, schemaVersion).map((table) => withholdC1(table, values, withheld)),
     ...buildC7Tables(values),
-    ...buildC9Tables(values),
+    ...buildC9Tables(values, submit),
     ...buildD2Tables(values, schemaVersion),
     ...buildG1Tables(values),
     ...buildG5Tables(values),
@@ -632,14 +637,14 @@ function c7Table(values: Record<string, FieldValue>): ReconstructedTable {
   };
 }
 
-function buildC9Tables(values: Record<string, FieldValue>): ReconstructedTable[] {
+function buildC9Tables(values: Record<string, FieldValue>, submit?: SubmitContext): ReconstructedTable[] {
   const ids = Object.keys(values);
   if (!ids.some((id) => /^C\.9(0[1-9]|[1-5][0-9])$/.test(id))) {
     return [];
   }
 
   return [
-    makeTable({
+    settleSubmitShares(makeTable({
       key: "c9-submission",
       title: "C9 test-score submission",
       caption: "Share and count of enrolled first-year students who submitted SAT or ACT scores.",
@@ -649,7 +654,7 @@ function buildC9Tables(values: Record<string, FieldValue>): ReconstructedTable[]
         ["act", "ACT", ["C.902", "C.904"]],
       ],
       values,
-    }),
+    }), values, submit),
     makeTable({
       key: "c9-percentiles",
       title: "C9 test-score percentiles",
@@ -669,6 +674,31 @@ function buildC9Tables(values: Record<string, FieldValue>): ReconstructedTable[]
       values,
     }),
   ];
+}
+
+/**
+ * #736: the Percent column reads a share by the same rule as the ribbon. An
+ * unreadable cell stays as printed; one the rule cannot settle shows no figure.
+ */
+function settleSubmitShares(
+  table: ReconstructedTable,
+  values: Record<string, FieldValue>,
+  submit: SubmitContext | undefined,
+): ReconstructedTable {
+  const raw = (id: string) => values[id]?.value_decoded ?? values[id]?.value;
+  for (const row of table.rows) {
+    const [shareCell, countCell] = row.cells;
+    const pct = readSubmitPercent(
+      raw(shareCell.fieldId!),
+      raw(countCell.fieldId!),
+      submit?.enrolled,
+      submit?.producer ?? null,
+    );
+    if (Number.isNaN(pct)) continue;
+    if (pct != null) shareCell.display = `${Number(pct.toFixed(2))}%`;
+    else if (!shareCell.missing) shareCell.display = "Withheld";
+  }
+  return table;
 }
 
 function buildD2Tables(

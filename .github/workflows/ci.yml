@@ -86,7 +86,7 @@ jobs:
           migrations_re='^(supabase/migrations/|\.github/workflows/ci\.yml$)'
           deno_re='^(supabase/functions/|tools/data_quality/reprobe_resolver_cohort(\.test)?\.ts$|tools/finder/school_overrides\.yaml$|\.github/workflows/ci\.yml$)'
           mcp_re='^(packages/|tools/snapshots/|server\.json$|\.github/workflows/ci\.yml$)'
-          web_re='^(web/|tools/insights/|tools/trends/|docs/copy/|docs/recipes/|DATA_LICENSE\.md$|packages/cli/bin/collegedata\.js$|tools/snapshots/build_public_snapshots\.mjs$|tools/extraction-validator/scoreboard\.py$|tools/browser_backend/fixtures/(overlay_parity|source_match_cases)\.json$|schemas/|data/discovery/|data/scholarships/LICENSE$|data/search-acronym-fixture\.json$|tests/fixtures/freshness_floor_cases\.json$|tests/fixtures/latest_report_cases\.json$|supabase/migrations/|supabase/pending/|supabase/functions/archive-enqueue/|\.github/workflows/ci\.yml$)'
+          web_re='^(web/|tools/insights/|tools/trends/|docs/copy/|docs/recipes/|DATA_LICENSE\.md$|packages/cli/bin/collegedata\.js$|tools/snapshots/build_public_snapshots\.mjs$|tools/extraction-validator/scoreboard\.py$|tools/browser_backend/fixtures/(overlay_parity|source_match_cases|submit_share_cases)\.json$|schemas/|data/discovery/|data/scholarships/LICENSE$|data/search-acronym-fixture\.json$|tests/fixtures/freshness_floor_cases\.json$|tests/fixtures/latest_report_cases\.json$|supabase/migrations/|supabase/pending/|supabase/functions/archive-enqueue/|\.github/workflows/ci\.yml$)'
           web_build_re='^(web/|\.github/workflows/ci\.yml$)'
 
           base=""
@@ -169,7 +169,7 @@ jobs:
       - name: Install Python test dependencies
         run: python -m pip install -r tools/ci-requirements.txt
       - name: Run browser projection tests
-        run: python -m unittest tools.browser_backend.project_browser_data_test tools.browser_backend.overlay_parity_test tools.browser_backend.source_match_test tools.browser_backend.source_checks_test
+        run: python -m unittest tools.browser_backend.project_browser_data_test tools.browser_backend.overlay_parity_test tools.browser_backend.source_match_test tools.browser_backend.source_checks_test tools.browser_backend.submit_share_test
       - name: Run extraction scoreboard tests
         run: python -m unittest discover -s tools/extraction-validator -p "test_*.py"
       - name: Run Tier 4 cleaner tests

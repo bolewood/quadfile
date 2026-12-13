@@ -69,6 +69,7 @@ export default function RootLayout({
     // <html> before React hydrates (it covers this element's attributes only).
     <html lang="en" className={`h-full antialiased ${fontVars}`} suppressHydrationWarning>
       <head>
+        <link rel="mcp" href={`${SITE_ORIGIN}/api/mcp`} />
         <script dangerouslySetInnerHTML={{ __html: SHORTLIST_PREPAINT_SCRIPT }} />
       </head>
       <body className="cd-theme min-h-full flex flex-col">

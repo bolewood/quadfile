@@ -337,6 +337,7 @@ describe("Browse, Compare and the year page ribbon", () => {
 
   const ribbon = (share: string) =>
     buildYearPageRibbonBands({
+      producer: null,
       values: Object.fromEntries(
         Object.entries({ "C.901": share, "C.905": "1350", "C.907": "1520", "C.908": "660", "C.910": "740" }).map(
           ([id, value]) => [id, { value } as FieldValue],

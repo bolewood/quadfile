@@ -6,6 +6,7 @@ import { APEX_TO_WWW_REDIRECTS } from "./src/lib/apex-redirect";
 import { OLD_SITE_REDIRECTS } from "./src/lib/old-site-redirect";
 import { PIPELINE_OBSERVATION_REDIRECTS } from "./src/lib/pipeline-redirect";
 import { buildRetiredSchoolRedirects } from "./src/lib/school-alias";
+import { buildSecurityHeaders } from "./src/lib/security-headers";
 import {
   SENTRY_ORG,
   SENTRY_PROJECT,
@@ -62,7 +63,15 @@ export const nextConfig: NextConfig = {
     ];
   },
   async headers() {
+    const securityHeaders = buildSecurityHeaders({
+      isDev: process.env.NODE_ENV === "development",
+      upgradeInsecureRequests: process.env.VERCEL === "1",
+    });
     return [
+      {
+        source: "/:path*",
+        headers: securityHeaders,
+      },
       {
         // Versioned discovery artifacts (evidence-v1.json, …): the filename
         // IS the version, so the content behind a given path never changes —

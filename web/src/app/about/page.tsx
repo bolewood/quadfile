@@ -6,7 +6,8 @@ import { SOURCE_OWNERSHIP_SENTENCE } from "@/lib/data-license";
 import { fetchSiteStats } from "@/lib/queries";
 import { archiveScaleFromStats } from "@/lib/site-scale";
 import { isUsageLaunched } from "@/lib/usage";
-import { FORMER_NAME, SITE_NAME, SITE_ORIGIN } from "@/lib/site";
+import { FORMER_NAME, SITE_NAME } from "@/lib/site";
+import { buildAboutJsonLd } from "@/lib/json-ld";
 
 export const revalidate = 3600;
 
@@ -38,39 +39,7 @@ export const metadata: Metadata = {
   },
 };
 
-const aboutJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "AboutPage",
-  name: `About ${SITE_NAME}`,
-  url: `${SITE_ORIGIN}/about`,
-  mainEntity: {
-    "@type": "Organization",
-    name: SITE_NAME,
-    url: SITE_ORIGIN,
-    email: "contact@bolewood.com",
-    sameAs: [REPO_URL],
-    parentOrganization: {
-      "@type": "Organization",
-      name: "Bolewood Group, LLC",
-      url: "https://bolewood.com",
-    },
-    founder: {
-      "@type": "Person",
-      name: "Anthony Showalter",
-      jobTitle: "Founder",
-      image: `${SITE_ORIGIN}/about/anthony-showalter.jpg`,
-      homeLocation: {
-        "@type": "Place",
-        name: "Tulsa, Oklahoma",
-      },
-      sameAs: [
-        "https://www.linkedin.com/in/santhonys/",
-        "https://github.com/santhonys",
-        "https://bolewood.com",
-      ],
-    },
-  },
-};
+const aboutJsonLd = buildAboutJsonLd();
 
 export default async function AboutPage() {
   const stats = await fetchSiteStats().catch(() => null);
