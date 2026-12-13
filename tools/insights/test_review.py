@@ -80,7 +80,9 @@ class FakeResponse(io.BytesIO):
 class FakeOpener:
     """Records every request; answers PostgREST reads from fixed rows."""
 
-    def __init__(self, row=None, sheet=SHEET, patch_rows=None, listing=None):
+    def __init__(self, row=None, sheet=SHEET, patch_rows=None, listing=None, draft=None, no_draft_table=False):
+        self.draft = draft
+        self.no_draft_table = no_draft_table
         self.row = dict(ROW if row is None else row)
         self.sheet = sheet
         self.patch_rows = patch_rows
@@ -94,11 +96,17 @@ class FakeOpener:
         if url.startswith(ENV["QUADFILE_REVALIDATE_URL"]):
             return FakeResponse(b"{}")
         path = urllib.parse.unquote(url.split("/rest/v1/", 1)[1])
+        if path.startswith("school_insight_drafts") and self.no_draft_table:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b'{"code":"PGRST205"}'))
+        if path.startswith("rpc/"):
+            return FakeResponse(b'"published"')
         if req.get_method() == "PATCH":
             rows = self.patch_rows if self.patch_rows is not None else [{**self.row, **body}]
             return FakeResponse(json.dumps(rows).encode())
         if path.startswith("school_insights?school_id=eq."):
             return FakeResponse(json.dumps([self.row] if self.row else []).encode())
+        if path.startswith("school_insight_drafts?"):
+            return FakeResponse(json.dumps([self.draft] if self.draft else []).encode())
         if path.startswith("school_fact_sheets?"):
             return FakeResponse(json.dumps([self.sheet] if self.sheet else []).encode())
         if path.startswith("school_insights?"):
@@ -107,6 +115,9 @@ class FakeOpener:
 
     def patches(self):
         return [r for r in self.requests if r["method"] == "PATCH"]
+
+    def rpcs(self):
+        return [r for r in self.requests if r["method"] == "POST" and "/rpc/" in r["url"]]
 
 
 def run(argv, opener, runner=None):
@@ -304,3 +315,111 @@ def test_check_runner_errors_surface(tmp_path):
 
     with pytest.raises(review.ReviewError, match="exit 2"):
         review.run_checks("x{admit_rate}", {}, broken)
+
+
+# ------------------------------------------------------------------ drafts beside a public paragraph (#715)
+# What the database does with these requests is tools/insights/run_drafts_sql.py.
+
+LIVE = {**ROW, "review_status": "approved", "public_visible": True, "published_at": "2026-11-01T00:00:00Z"}
+DRAFT = {
+    **{k: v for k, v in ROW.items() if k not in ("review_status", "public_visible", "published_at")},
+    "input_hash": "b" * 64,
+    "status": "pending",
+    "paragraph_text": "Example College admitted 22% of applicants for fall 2026.",
+    "tagged_text": "Example College admitted 22%{admit_rate} of applicants for fall 2026.",
+    "flag_reasons": ["large_change_review"],
+    "fact_sheet_json": {"facts": [], "marker": "draft"},
+    "ranked_signals_json": [],
+    "updated_at": "2026-12-13T01:02:03.456789+00:00",
+}
+EMPTY_DRAFT = {**DRAFT, "status": "failed", "paragraph_text": None, "tagged_text": None, "flag_reasons": ["writer_failed"]}
+
+
+def test_list_shows_drafts_beside_live_rows():
+    opener = FakeOpener(row=LIVE, draft=DRAFT)
+    code, out = run(["list"], opener)
+    assert code == 0
+    assert "DRAFT" in out and "large_change_review" in out and "1 live row(s), 1 draft(s)" in out
+
+
+def test_list_flagged_and_rejected_filter_drafts_by_status():
+    opener = FakeOpener(row=LIVE, draft=DRAFT)
+    run(["list", "--status", "flagged"], opener)
+    url = urllib.parse.unquote(opener.requests[1]["url"])
+    assert "school_insight_drafts?status=eq.pending&flag_reasons=neq.{}" in url
+    opener = FakeOpener(row=LIVE, draft={**DRAFT, "status": "rejected"})
+    code, out = run(["list", "--status", "rejected"], opener)
+    assert code == 0 and len(opener.requests) == 1 and "school_insight_drafts" in opener.requests[0]["url"]
+    assert "0 live row(s), 1 draft(s)" in out
+
+
+def test_list_works_before_the_drafts_table_exists():
+    code, out = run(["list"], FakeOpener(no_draft_table=True))
+    assert code == 0 and "example-college" in out and "no school_insight_drafts table" in out
+
+
+def test_show_prints_the_live_paragraph_and_the_waiting_draft():
+    code, out = run(["show", "example-college"], FakeOpener(row=LIVE, draft=DRAFT))
+    assert code == 0
+    assert LIVE["paragraph_text"] in out and DRAFT["paragraph_text"] in out and "DRAFT waiting" in out
+
+
+def test_approve_promotes_the_draft_that_was_read():
+    opener = FakeOpener(row=LIVE, draft=DRAFT)
+    code, _ = run(["approve", "example-college", "--apply", "--revalidate"], opener)
+    assert code == 0 and opener.patches() == []
+    (call,) = opener.rpcs()
+    assert call["url"].endswith("/rpc/promote_school_insight_draft")
+    assert call["body"] == {
+        "p_school_id": "example-college",
+        "p_input_hash": DRAFT["input_hash"],
+        "p_updated_at": DRAFT["updated_at"],
+        "p_patch": {"review_status": "approved", "flag_reasons": ["large_change_review"]},
+    }
+    assert any(r["url"] == ENV["QUADFILE_REVALIDATE_URL"] for r in opener.requests)
+
+
+def test_approve_refuses_a_failed_draft_without_force():
+    opener = FakeOpener(row=LIVE, draft={**DRAFT, "status": "failed"})
+    code, _ = run(["approve", "example-college", "--apply"], opener)
+    assert code == 1 and opener.rpcs() == [] and opener.patches() == []
+
+
+def test_approve_leaves_a_rejected_draft_alone():
+    opener = FakeOpener(row=LIVE, draft={**DRAFT, "status": "rejected"})
+    code, out = run(["approve", "example-college", "--apply"], opener)
+    assert code == 0 and opener.rpcs() == [] and "rejected draft exists" in out
+    assert opener.patches()[0]["url"].split("/rest/v1/")[1].startswith("school_insights?")
+
+
+def test_edit_of_a_draft_is_checked_against_the_drafts_fact_sheet(tmp_path):
+    text = tmp_path / "p.txt"
+    text.write_text("Example College admitted 22%{admit_rate} of applicants.", encoding="utf-8")
+    calls = []
+    opener = FakeOpener(row=LIVE, draft=EMPTY_DRAFT)
+    code, _ = run(["edit", "example-college", "--text-file", str(text), "--apply"], opener, checks_runner({"pass": True, "violations": []}, calls))
+    assert code == 0 and calls[0]["input"]["fact_sheet"] == DRAFT["fact_sheet_json"]
+    body = opener.rpcs()[0]["body"]
+    assert body["p_patch"]["review_status"] == "edited" and body["p_patch"]["flag_reasons"] == ["operator_edit", "writer_failed"]
+
+
+def test_reject_patches_only_the_draft():
+    opener = FakeOpener(row=LIVE, draft=DRAFT)
+    code, _ = run(["reject", "example-college", "--apply"], opener)
+    assert code == 0
+    (patch,) = opener.patches()
+    url = urllib.parse.unquote(patch["url"])
+    assert "school_insight_drafts?" in url and f"input_hash=eq.{DRAFT['input_hash']}" in url and "updated_at=eq." in url
+    assert patch["body"]["status"] == "rejected"
+
+
+def test_reject_without_a_draft_is_an_error():
+    opener = FakeOpener(row=LIVE)
+    code, _ = run(["reject", "example-college", "--apply"], opener)
+    assert code == 1 and opener.patches() == []
+
+
+def test_suppress_works_before_the_drafts_table_exists():
+    opener = FakeOpener(row=LIVE, no_draft_table=True)
+    code, _ = run(["suppress", "example-college", "--reason", "wrong", "--apply"], opener)
+    assert code == 0 and opener.patches()[0]["body"]["public_visible"] is False

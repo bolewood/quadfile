@@ -23,7 +23,7 @@ school_trend_years (gated rows only)
     clause composer) only with --writer-a-fallback or in --no-llm previews
   → pipeline.ts     flags, review_status, public_visible
   → run_insights.ts replace_school_insight_bundle() (only with --apply)
-  → review.py       list / show / approve / edit / suppress
+  → review.py       list / show / approve / edit / reject / suppress
 ```
 
 `tools/insights/spike/` is the 20-school spike that chose this design (PR #626). It
@@ -45,6 +45,7 @@ is kept unchanged as the record; its outputs double as a regression set in
 | `compare_arms.ts` | #634 blind A/B/C comparison on the spike's 20 fact sheets: Arm A the prompt as of 06fce655, Arm B the style rewrite, Arm C the rewrite plus the added_value and distinctness loop. Writes `results.json`, `blind-read.md` (no arm labels, seeded order) and `answer-key.md` to `scratch/insights/compare-634/`. No database reads or writes. |
 | `check_text.ts` | Runs `checks.ts` on one paragraph (used by `review.py edit`). |
 | `review.py` | Operator CLI, standard library only. |
+| `run_drafts_sql.py` | Staged publication (#715) on a throwaway Postgres. |
 
 **#634 blind read.** Two independent readers (Codex, Grok 4.7) read all 20
 schools: Arm B won 21 of 40 picks, Arm C 18, Arm A 1 (rated worst 36 of 40),
@@ -148,13 +149,32 @@ check, the judge passed it with confidence at or above
 `large_change_review` (a very large one-step move, held out of the text),
 `writer_fallback`, `writer_error`, `judge_low_confidence`, `judge_skipped`,
 `not_distinct`, `previously_suppressed`. Published schools are then sent to
-`/api/revalidate` (`QUADFILE_REVALIDATE_URL`, `REVALIDATE_SECRET`), and so is
-any school whose public paragraph this run replaced with a hidden draft or
-removed (the summary's `unpublished`), so the hub page drops it at once.
+`/api/revalidate` (`QUADFILE_REVALIDATE_URL`, `REVALIDATE_SECRET`). A run
+that stores a draft beside a public paragraph changes nothing on the site
+(summary `kept_live`).
 
-A changed input hash replaces the stored row, so a school whose numbers changed
-loses its old paragraph until the new draft is approved (or auto-published):
-an old paragraph would contradict the new band and charts.
+### Staged publication (#715)
+
+Approved content stays live until its replacement is approved, unless it is
+materially wrong. `school_insights` is the live row the site reads;
+`school_insight_drafts` (service role only) holds at most one replacement per
+school, with its own fact sheet. `replace_school_insight_bundle` decides:
+
+| Result | Public live row | No public live row |
+| --- | --- | --- |
+| Auto-published | replaces it, clears the draft | written, public |
+| Pending or failed paragraph | draft; live row untouched | written hidden, as before |
+| No paragraph | `failed` draft with no text; live row untouched | hidden row removed, unless suppressed or held (then: draft) |
+
+A run whose input hash equals the draft's hash calls no model. If the data goes
+back to the live sheet's hash, the run deletes the stale draft.
+
+**The trade-off.** A kept paragraph can quote figures that the charts and bands
+beside it no longer show, including when the new data supports no paragraph at
+all. Nothing removes it automatically: check `review.py list` (`failed` and
+`pending` drafts) and use `suppress` when a kept paragraph is materially wrong.
+A draft that failed because the writer was unreachable is not retried until the
+data changes or `--force`.
 
 **Costs and caps.** Each school costs one writer call and one judge call when
 the first draft passes, up to six calls (three writer, three judge) when it
@@ -234,6 +254,11 @@ python tools/insights/review.py edit harvard --text-file /tmp/harvard.txt --appl
 python tools/insights/review.py suppress harvard --reason "IPEDS price looks wrong" --apply --revalidate
 ```
 
+- When the school has a draft with a paragraph, `approve` and `edit` act on the
+  draft: it replaces the live paragraph and fact sheet in one transaction
+  (`promote_school_insight_draft`). A `failed` draft needs `--force` to
+  approve. A rejected draft is left alone, and they act on the live row.
+- `reject` marks the draft `rejected` and leaves the live paragraph alone.
 - `approve` publishes (`approved`, `public_visible = true`, `published_at = now()`).
   It refuses a `failed` draft without `--force`, and a takedown.
 - `edit` takes the paragraph **with fact tags** (`24%{admit_rate}`, copy the
@@ -241,7 +266,8 @@ python tools/insights/review.py suppress harvard --reason "IPEDS price looks wro
   `check_text.ts`, and refuses an edit that fails unless `--force`. It stores
   `edited`, public, with the tagged text as the audit trail. `--skip-checks`
   stores plain text unchecked and records `operator_edit_unchecked`.
-- `suppress` hides the paragraph and records the reason in `flag_reasons`.
+- `suppress` hides the paragraph at once, records the reason in `flag_reasons`,
+  and a trigger rejects the school's draft.
 - `approve` and `edit` patch only the draft that was shown (same `input_hash`);
   if the worker wrote a newer draft in between, the command stops.
 - `--revalidate` (with `--apply`) expires the school page through
@@ -252,7 +278,8 @@ python tools/insights/review.py suppress harvard --reason "IPEDS price looks wro
 When a `cds_documents` row is withdrawn, marked verified absent, or removed,
 the trigger hides the paragraph (`suppressed`, flag `takedown`) of the school
 that files it **and** of any school whose fact sheet quoted it, and deletes
-those fact sheets at once. This is wider than "the school has no public document
+those fact sheets at once, with any draft written from them or quoting the
+document. This is wider than "the school has no public document
 left": a paragraph can quote the withdrawn year while other years remain. The
 next worker run rebuilds the sheet from what is left and writes a new hidden
 draft.
@@ -267,6 +294,7 @@ npx vitest run ../tools/insights/                  # checks, fact sheet, client,
 node_modules/.bin/tsc -p ../tools/insights/tsconfig.json
 cd ..
 python -m pytest tools/insights/test_review.py -q
+python tools/insights/run_drafts_sql.py            # needs initdb, pg_ctl, psql
 ```
 
 `pipeline.test.ts` replaces the global `fetch` with one that throws and gives

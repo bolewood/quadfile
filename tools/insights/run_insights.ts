@@ -6,7 +6,8 @@
 // pipeline.ts: OpenRouter writer → code checks → Jev / chat judge →
 // distinctness → up to two rewrites → no paragraph (fact sheet only; #634), or
 // Writer A with --writer-a-fallback and in --no-llm previews. Writes one fact sheet + paragraph per school through
-// replace_school_insight_bundle().
+// replace_school_insight_bundle(), which keeps a public paragraph in place and
+// stores a result that is not public as a draft beside it (#715).
 //
 // Safe by default:
 //   --dry-run is the default: nothing is written; a JSON report goes to
@@ -264,12 +265,26 @@ async function readExisting(rest: Rest, schoolIds: readonly string[], delayMs: n
     if (!isMissingTable(error)) throw error;
     notes.push("school_fact_sheets / school_insights not found: migration 20261204130000 not applied; every school is treated as new");
   }
+  try {
+    for (const d of await byIds<{ school_id: string; input_hash: string }>(rest, "school_insight_drafts", "school_id", schoolIds, "select=school_id,input_hash&order=school_id", delayMs)) {
+      out.get(d.school_id)!.draft_hash = d.input_hash;
+    }
+  } catch (error) {
+    if (!isMissingTable(error)) throw error;
+    notes.push("school_insight_drafts not found: migration 20261217120000 not applied; a redraft still replaces the public paragraph");
+  }
   return out;
 }
 
 async function readParagraphs(rest: Rest, names: Map<string, string>, delayMs: number, notes: string[]): Promise<ExistingParagraph[]> {
   try {
     const rows = await paged<{ school_id: string; paragraph_text: string }>(rest, "school_insights?select=school_id,paragraph_text&review_status=in.(pending,approved,edited)&order=school_id", delayMs);
+    try {
+      // Waiting drafts count too, or two near-copies could both be approved.
+      rows.push(...(await paged<{ school_id: string; paragraph_text: string }>(rest, "school_insight_drafts?select=school_id,paragraph_text&status=eq.pending&order=school_id", delayMs)));
+    } catch (error) {
+      if (!isMissingTable(error)) throw error; // readExisting already noted it
+    }
     // Distinctness masks each stored paragraph's own school name; under --no-peers the names map holds only the targets.
     const missing = rows.map((r) => r.school_id).filter((id) => !names.has(id));
     const known = new Map(names);
@@ -357,7 +372,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       generated_at: new Date().toISOString(),
       options: { ...options },
       summary: {
-        targets: 0, processed: 0, skipped_unchanged: 0, fact_sheet_only: 0, written_drafts: 0, published: 0, unpublished: 0,
+        targets: 0, processed: 0, skipped_unchanged: 0, fact_sheet_only: 0, written_drafts: 0, published: 0, unpublished: 0, kept_live: 0,
         failed_schools: 0, skipped_inputs: 0, skipped_min_cds_years: 0, stopped_by_budget: null as string | null, not_processed_due_to_budget: 0,
         budget: deps.budget?.summary() ?? null, revalidation: null as Awaited<ReturnType<typeof revalidateSchools>> | null,
         ...emptyQuality(), llm_first_try_pass_rate: null as number | null,
@@ -408,6 +423,8 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
   const published: string[] = [];
   // Published now, or public before this run and now hidden or removed: the hub page must drop the old paragraph.
   const toRevalidate: string[] = [];
+  // Results stored as a draft beside a public paragraph, which stays as it was (#715).
+  let keptLive = 0;
   let stoppedBy: string | null = null;
   let processed = 0;
   let attempted = 0;
@@ -441,6 +458,13 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
     }
     processed++;
     const summary: (typeof results)[number] = { action: result.action, school_id: result.school_id, input_hash: result.input_hash } as never;
+    if (result.action === "skip_unchanged" && result.stale_draft && options.apply) {
+      try {
+        await rest.rpc<number>("drop_stale_school_insight_draft", { p_school_id: id, p_current_hash: result.input_hash });
+      } catch (error) {
+        failures.push({ school_id: id, error: (error as Error).message.slice(0, 500) });
+      }
+    }
     if (result.action !== "skip_unchanged") {
       const insight = result.bundle.insight;
       // Belt and braces: launch-hidden never publishes, whatever pipeline.ts returned.
@@ -453,14 +477,17 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
         summary.public_visible = insight.public_visible;
         summary.flags = insight.flag_reasons;
       }
-      // Later schools compare against this school's current paragraph only: drop its old one, add the new one unless it failed.
-      for (let i = paragraphs.length - 1; i >= 0; i--) if (paragraphs[i].school_id === id) paragraphs.splice(i, 1);
+      // Later schools compare against this school's current paragraphs: drop its old ones (unless the public one
+      // stays beside a draft), add the new one unless it failed.
+      const liveStays = Boolean(existing.get(id)?.insight?.public_visible) && !insight?.public_visible;
+      if (!liveStays) for (let i = paragraphs.length - 1; i >= 0; i--) if (paragraphs[i].school_id === id) paragraphs.splice(i, 1);
       if (insight && insight.review_status !== "failed") paragraphs.push({ school_id: id, school_name: input.name, text: insight.paragraph_text });
       if (options.apply) {
         try {
           summary.written = await rest.rpc<string>("replace_school_insight_bundle", { p_school_id: id, p_fact_sheet: result.bundle.fact_sheet, p_insight: insight });
           if (insight?.public_visible) published.push(id);
-          if (insight?.public_visible || existing.get(id)?.insight?.public_visible) toRevalidate.push(id);
+          if (summary.written === "draft") keptLive++;
+          else if (insight?.public_visible || existing.get(id)?.insight?.public_visible) toRevalidate.push(id);
         } catch (error) {
           failures.push({ school_id: id, error: (error as Error).message.slice(0, 500) });
         }
@@ -509,6 +536,7 @@ export async function runInsights(options: RunOptions, deps: RunDeps) {
       written_drafts: count("write"),
       published: published.length,
       unpublished: toRevalidate.length - published.length,
+      kept_live: keptLive,
       failed_schools: failures.length,
       skipped_inputs: skipped.filter((s) => targets.includes(s.school_id)).length,
       skipped_min_cds_years: minCdsSkipped,
@@ -547,7 +575,7 @@ async function main() {
   const s = report.summary;
   console.log(
     `${options.apply ? "APPLY" : "DRY RUN"} ${options.mode}: ${s.processed}/${s.targets} schools; drafts ${s.written_drafts}, unchanged ${s.skipped_unchanged}, ` +
-      `sheet only ${s.fact_sheet_only}, published ${s.published}, failed ${s.failed_schools}, ` +
+      `sheet only ${s.fact_sheet_only}, published ${s.published}, public paragraph kept with a draft beside it ${s.kept_live}, failed ${s.failed_schools}, ` +
       `skipped ${s.skipped_inputs} (${s.skipped_min_cds_years} under --min-cds-years)` +
       (s.budget ? `; calls ${s.budget.calls}/${s.budget.max_calls}, $${s.budget.spent_usd.toFixed(4)}/$${s.budget.max_usd} (${s.budget.calls_with_estimated_cost} estimated)` : "; no model calls (--no-llm)"),
   );

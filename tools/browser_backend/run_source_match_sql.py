@@ -22,6 +22,7 @@ MIGRATIONS = [
     "20261214130000_selected_extraction_source_match.sql",
     "20261214130100_source_change_clears_derived_data.sql",
     "20261216000000_source_change_keeps_summaries.sql",
+    "20261217120000_school_insight_drafts.sql",
 ]
 
 SCHEMA = """
