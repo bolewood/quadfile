@@ -194,6 +194,13 @@ describe("Georgia Tech 2022: enrolled held", () => {
     expect(readme).toContain("Some values are withheld");
   });
 
+  it("still says why when the held row has no extracted cell", async () => {
+    serve(GT, "2022-23", { "C.101": "33820", "C.102": "16790" });
+    const html = await fieldsHtml("2022-23");
+    expect(row(html, "Enrolled")).toEqual(["Withheld", "Withheld", "Withheld", "Withheld"]);
+    expect(text(html)).toContain(WRONG_STORED);
+  });
+
   it("fails rather than serve the stored cells when the check cannot be read", async () => {
     mocks.fetchSourceSha256.mockRejectedValue(new Error("db down"));
     await expect(fieldsHtml("2022-23")).rejects.toThrow("db down");
