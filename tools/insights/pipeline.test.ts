@@ -1272,3 +1272,24 @@ describe("#715 staged publication: the worker's other reads and labels", () => {
     expect(r.bundle.fact_sheet.no_paragraph_reason).toBe("no_narratable_trend");
   });
 });
+
+describe("#715 staged publication: routine refreshes", () => {
+  it("a source_refreshed flag over unchanged facts, run twice: no model call, no write, the live row untouched", async () => {
+    const probe = fakeRest();
+    await runInsights(baseOptions({ apply: true, delayMs: 0, noLlm: true, noPeers: true, schools: ["example-college"] }), { rest: probe.rest, client: null, budget: null });
+    const own = probe.rpcs[0].body.p_fact_sheet.input_hash;
+    const tables = worldTables({ publishedBefore: ["example-college"] });
+    Object.assign(tables.school_insights[0], { flag_reasons: ["source_refreshed"], input_hash: own });
+    tables.school_fact_sheets[0].input_hash = own;
+    const before = structuredClone(tables.school_insights);
+    const { rest, rpcs } = tableRest(tables);
+    const f = fakeFetch({ writer: () => chatReply(GOOD), jev: () => jevReply() });
+    for (const run of [1, 2]) {
+      const report = await runInsights(baseOptions({ apply: true, delayMs: 0, mode: "steady-state", noPeers: true, schools: ["example-college"] }), { rest, client: client(f.impl), budget: null });
+      expect(report.summary, `run ${run}`).toMatchObject({ skipped_unchanged: 1, kept_live: 0, published: 0, unpublished: 0 });
+    }
+    expect(f.calls).toHaveLength(0);
+    expect(rpcs).toEqual([]);
+    expect(tables.school_insights).toEqual(before);
+  });
+});

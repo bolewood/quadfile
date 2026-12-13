@@ -164,8 +164,12 @@ def staged(db: Db) -> None:
     code, _ = cli(db, ["reject", "pend", "--apply"])
     check("2 reject marks the draft", [code, column(db, "pend")["status"]], [0, "rejected"])
     unchanged("2 rejected", "pend", before)
+    d = column(db, "pend")
+    got = db.run(f"select promote_school_insight_draft('pend', '{H1}', '{d['updated_at']}', '{{\"review_status\":\"approved\"}}');", ok=False)
+    check("the database refuses to promote a rejected draft", "was rejected" in got, True)
+    unchanged("2 rejected, promote refused", "pend", before)
 
-    # 4. repeated refreshes: the #743 flag, then the same bundle again
+    # 4. the #743 flag, then redrafts over changed facts (unchanged facts: pipeline.test.ts)
     refreshed = publish(db, 4, "again")
     db.run(f"update cds_documents set source_sha256 = 'b' where id = '{refreshed}';")
     flagged = live(db, "again")

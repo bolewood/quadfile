@@ -284,6 +284,9 @@ begin
   if not found then
     raise exception 'the draft for % changed since it was read', p_school_id;
   end if;
+  if d.status = 'rejected' then
+    raise exception 'the draft for % was rejected', p_school_id;
+  end if;
   -- Never pair the old paragraph with the new fact sheet.
   if coalesce(p_patch ->> 'paragraph_text', d.paragraph_text) is null then
     raise exception 'the draft for % has no paragraph; write one with edit', p_school_id;
