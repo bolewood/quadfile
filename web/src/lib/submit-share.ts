@@ -27,7 +27,8 @@ function parseCell(raw: string | number | null | undefined, drop: "%" | ","): nu
 /**
  * A C9 submit share (C.901 SAT, C.902 ACT) as a percent on [0, 100], issue #736.
  *
- * A cell holding "1" can mean 1% or 100%, so the count submitting (C.903/C.904)
+ * A count more than 5% over the class (5% allows for rounding) means a cell is
+ * wrong, so the answer is null. A cell holding "1" can mean 1% or 100%, so the count submitting (C.903/C.904)
  * over the first-year class says which. A bare 1 the counts do not settle is
  * 100 from XLSX, 1 from a text reader, and null from any other producer
  * (AcroForm, unknown or none). NaN when present but unreadable or above 100. The Python copy is
@@ -41,16 +42,19 @@ export function readSubmitPercent(
   producer: string | null,
 ): number | null {
   if (raw == null || raw.trim() === "") return null;
+  const submitted = parseCell(count, ",");
+  // A headcount is a whole number above 0: an unfilled form field stores 0,
+  // and no one submitting cannot explain a share above 0.
+  const counted =
+    submitted != null && Number.isInteger(submitted) && submitted > 0 && enrolled != null && enrolled > 0;
+  if (counted && submitted * 100 > enrolled * 105) return null;
   const leading = LEADING_PERCENT.exec(raw)?.[1];
   const value = parseCell(raw, "%") ?? (leading != null ? Number(leading) : null);
   if (value == null) return Number.NaN;
   if (raw.includes("%") || value > 1) return value <= 100 ? value : Number.NaN;
   if (value === 0) return 0;
 
-  const submitted = parseCell(count, ",");
-  // A headcount is a whole number above 0: an unfilled form field stores 0,
-  // and no one submitting cannot explain a share above 0.
-  if (submitted != null && Number.isInteger(submitted) && submitted > 0 && enrolled != null && enrolled > 0) {
+  if (counted) {
     const share = submitted / enrolled;
     const fraction = Math.abs(share - value) <= Math.max(0.03, 0.15 * value);
     const percent = Math.abs(share - value / 100) <= Math.max(0.006, (0.3 * value) / 100);
