@@ -1,6 +1,6 @@
 # PRD 051 · Library Redesign (Student & Family Research Experience with Full Source Parity)
 
-**Current scope (14 December 2026)** — The owner accepted the Library design through RC2 (`cccbc1a`). The Product Director owns bounded corrections, acceptance and readiness. Launch remains on hold for verified Scorecard correction and release gates. The acceptance ledger and subsequent candidate evidence supersede historical estimates and phase stops.
+**Current scope (14 December 2026)** — The owner accepted the Library design through RC2 (`cccbc1a`). The Product Director owns bounded corrections, acceptance and readiness. Launch awaits the verified Scorecard repair. The owner approved direct release to main with targeted verification and immediate production checks. The acceptance ledger and subsequent candidate evidence supersede historical estimates and phase stops.
 
 **Historical status:** **Phase 2 Authorized** (`D1 A`, `P1-H A`, `P1-M A` with amendments · 2026-12-13). Reconciled `origin/main` through `2fde0c8` (`Fix C9 submit shares`, `#750` — touches year/ribbon/FieldsView/trend-gates only; does not conflict with Phase 2 Foundation or Homepage files, carried into Phase 3).  
 **Owner:** Anthony (product decisions) · Orca (worktree, implementation, QA verification)  
@@ -123,15 +123,15 @@ The design brief (`d7fc7a3`) cited several unbuilt draft PRDs as if they were pr
 
 ### Phase 7 · Remaining Long-Tail Routes, Chrome & Release Verification (`N1`–`N6`, `R1`–`R2`, `A1`–`A2`, `X1`–`X3`)
 - **Scope:** Apply approved nav/footer rules (`Footer.tsx`, `Lockup.tsx`, `HeaderSchoolSearch`, `More` menu, `CmdKCatalog`, `N1`–`N6`), polish `/schools`, `/about`, `/privacy`, `/feedback`, `/coverage`, `/api`, `not-found.tsx`, print rules, and verify `/pipeline-observation` + `/data-quality` remain visually scoped and untouched functionally.
-- **Full QA sign-off:** Run full `typecheck`, `npm test`, `npm run build`, `npm run test:smoke`, Python guards, `raw-audit` SSR diff, 3-run perf/CLS comparison, plus manual VoiceOver/Safari, NVDA, 200%/400% zoom, `forced-colors`, and `320/768/1440` verification before any merge/deployment request.
+- **Release decision, 14 December 2026.** Reuse verified results for unchanged code. Run targeted checks on affected visitor journeys. Track physical VoiceOver, NVDA, zoom, high contrast and touch testing as follow-up. Resolve known critical access failures before launch.
 
 ---
 
-## 5. Single-Worktree Workflow & Rollback Contract
+## 5. Release and recovery
 
-- Work sequentially in `/home/santhonys/orca/workspaces/quadfile/library-redesign` (`library-redesign`); open at most **one draft PR** against `main` when authorized.
-- Record `base_sha`, `start_sha..end_sha`, touched ledger IDs, QA logs, and `git revert <range>` rollback instructions at every phase boundary.
-- ISR routes (`/` `3600s`, `/schools/[id]` `604800s`, `/schools/[id]/early-decision` `3600s`) invalidate automatically via normal Vercel deploy asset/build hashes; revert requires zero database migrations.
+- Preserve the reviewed RC2 history and its private evidence. Maintain one integrated successor and preview. The Product Director may release the Library directly to main after the Scorecard hold clears. A hosted preview and PR are optional.
+- Ship recurrence prevention before the separately authorized data correction. Verify affected identities, restoration, editorial protections, cache refresh and served output. Keep scheduled generation disabled.
+- Record the previous deployment and candidate revision. Immediately after release check discovery, Match, comparison, original sources, scholarship details and corrected attribution. On a material regression stop rollout and restore the last working deployment within recovery authority. Web rollback leaves data intact.
 
 ---
 
