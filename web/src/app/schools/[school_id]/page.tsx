@@ -37,8 +37,8 @@ import { SchoolDocumentsLedger } from "@/components/SchoolDocumentsLedger";
 import { ScorecardVintageNote } from "@/components/ScorecardVintageNote";
 import { RetainedScorecardNote } from "@/components/RetainedScorecardNote";
 import { releaseMonth, retainedReleaseId, withoutRetainedScorecardTrends } from "@/lib/scorecard-release";
-import { Sparkline } from "@/components/Sparkline";
-import { MetricBand, type SectionJumpLink } from "@/components/MetricBand";
+import { schoolFeedPath } from "@/lib/school-rss";
+import { MetricBand, SectionJump, type SectionJumpLink } from "@/components/MetricBand";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { TrendCharts } from "@/components/TrendCharts";
 import { admissionsChartData, costAidChartData } from "@/lib/trend-charts";
@@ -182,21 +182,6 @@ function formatLocation(
   if (!source) return null;
   const parts = [source.city, source.state].filter(Boolean);
   return parts.length > 0 ? parts.join(", ") : null;
-}
-
-// Ascending step series of the school's archived document count over time.
-// Drives the small forest sparkline next to the count. One step per CDS
-// year archived; if everything was added at once the line goes flat and
-// the sparkline collapses to a baseline (which is fine).
-function archiveHistory(docs: ManifestRow[]): number[] {
-  const years = docs
-    .map((d) => d.canonical_year)
-    .filter(isCanonicalCdsYear)
-    .sort();
-  if (years.length === 0) return [];
-  const series: number[] = [];
-  for (let i = 0; i < years.length; i++) series.push(i + 1);
-  return series.length === 1 ? [0, 1] : series;
 }
 
 export default async function SchoolDetailPage({ params }: {
@@ -371,7 +356,9 @@ export default async function SchoolDetailPage({ params }: {
       : [];
   // The shared definition over the listed documents, not coverage's extracted
   // year: a newer file still awaiting extraction is not an old report.
-  const oldReport = oldReportNote(name, latestValidReport(docs)?.canonical_year);
+  const latest = latestValidReport(docs);
+  const oldReport = oldReportNote(name, latest?.canonical_year);
+  const reportYear = latest?.extraction_status === "extracted" ? latest.canonical_year : null;
   const outOfState = outOfStateGap({ control, school: name, trendRows: shownTrendRows, federalFacts });
   const characteristics = schoolCharacteristics({
     location,
@@ -437,8 +424,8 @@ export default async function SchoolDetailPage({ params }: {
   const sourceName = (source: "ipeds" | "scorecard" | null) =>
     source === "ipeds" ? "IPEDS" : source === "scorecard" ? scorecardName : null;
 
-  const history = archiveHistory(docs);
   const schoolLead = archiveLead({
+    separateNavigation: true,
     schoolId: school_id,
     schoolName: name,
     ipedsId,
@@ -460,14 +447,13 @@ export default async function SchoolDetailPage({ params }: {
       : null,
   });
   const sectionLinks: SectionJumpLink[] = [];
-  if (earlyDecisionSpotlight) {
-    sectionLinks.push({ href: "#early-decision", label: "Early Decision" });
-  }
-  if (groups.length > 0) {
-    sectionLinks.push({ href: "#original-reports", label: "Original reports" });
-  }
   if (shownTrendRows.length > 0 && admissionsChartData(shownTrendRows)) {
     sectionLinks.push({ href: "#admissions-trends", label: "Admissions" });
+  }
+  if (earlyDecisionSpotlight) {
+    sectionLinks.push({ href: "#early-decision", label: "Early Decision" });
+  } else if (earlyDecisionPageServed) {
+    sectionLinks.push({ href: "#admission-links", label: "Early rounds" });
   }
   if (shownTrendRows.length > 0 && costAidChartData(shownTrendRows, control)) {
     sectionLinks.push({ href: "#cost-aid-trends", label: "Cost & aid" });
@@ -480,6 +466,9 @@ export default async function SchoolDetailPage({ params }: {
   }
   if (scorecard || nonpayment) {
     sectionLinks.push({ href: "#outcomes", label: "Outcomes" });
+  }
+  if (groups.length > 0) {
+    sectionLinks.push({ href: "#original-reports", label: "Original reports" });
   }
   const carnegieCode = scorecard?.carnegie_basic;
   const positioningSourceDoc = positioningSchool
@@ -505,38 +494,6 @@ export default async function SchoolDetailPage({ params }: {
     null;
 
   const quad = quadForSchool(school_id);
-  // Right gutter without a photo; a horizontal bar under the metadata with one.
-  const headerActions = (
-    <div className={quad ? "cd-school-header__aside cd-school-header__actions" : "cd-school-header__aside"}>
-      <div className="meta cd-school-header__count">
-        <span className="cd-school-header__glyph">§</span>
-        <span>
-          {docs.length} report{docs.length !== 1 ? "s" : ""}
-        </span>
-        {earliestYear && latestYear && earliestYear !== latestYear && (
-          <span className="cd-school-header__years">
-            {earliestYear}–{latestYear}
-          </span>
-        )}
-      </div>
-      {history.length > 1 && (
-        <span className="cd-school-header__sparkwrap">
-          <Sparkline data={history} w={120} h={26} color="currentColor" />
-        </span>
-      )}
-      <ShareButton
-        surface="school"
-        title={`${name} Common Data Set archive`}
-        text={`Source-linked admissions, enrollment, aid, and CDS documents from ${SITE_NAME}.`}
-        path={`/schools/${school_id}`}
-      />
-      {/* Not for a system office or other administrative unit: no one applies there. */}
-      {!administrativeUnit ? (
-        <ShortlistPinControl schoolKey={school_id} schoolName={name} surface="school_hub" />
-      ) : null}
-    </div>
-  );
-
   return (
     <div className="mx-auto max-w-5xl px-4 sm:px-6 qf-school-page-wrap">
       <script
@@ -547,14 +504,8 @@ export default async function SchoolDetailPage({ params }: {
       />
 
       {/* Header. Paper-first Library folio with institutional ink accent stripe. */}
-      <header
-        className={
-          quad
-            ? "cd-school-header cd-school-header--with-quad cd-school-header--quad-actions"
-            : "cd-school-header"
-        }
-      >
-        <div className={quad ? "cd-school-header__main" : undefined}>
+      <header className={quad ? "cd-school-header cd-school-header--with-quad" : "cd-school-header cd-school-header--plain"}>
+        <div className="cd-school-header__main">
           <div className="qf-folio__kicker mono">
             <Link href="/schools" style={{ textDecoration: "none" }}>
               SCHOOLS
@@ -562,9 +513,7 @@ export default async function SchoolDetailPage({ params }: {
             /{" "}
             <span className="school-crumb-with-glyph">
               <SchoolGlyph size="lg" brandColors={brandColors} />
-              <span>{name.toUpperCase()}</span>
             </span>
-            <span aria-hidden="true" className="qf-folio__sep">·</span>
             <span className="meta">Common Data Set</span>
           </div>
           <h1
@@ -590,31 +539,36 @@ export default async function SchoolDetailPage({ params }: {
               {characteristics.join(" · ")}
             </p>
           ) : null}
-          {admitCell || latestOriginalReport ? (
+          {admitCell ? (
             <div className="qf-folio__glance" data-testid="masthead-quick-read">
-              {admitCell ? (
-                <div className="qf-folio__admit" data-testid="masthead-admit-rate">
-                  <div className="qf-folio__admit-top">
-                    <span className="mono qf-folio__admit-label">Acceptance rate</span>
-                    {admitCell.sourceHref ? (
-                      <Link href={admitCell.sourceHref} prefetch={false} className="mono qf-folio__admit-source">
-                        {admitCell.sourceLabel}
-                      </Link>
-                    ) : (
-                      <span className="mono qf-folio__admit-source">{admitCell.sourceLabel}</span>
-                    )}
-                  </div>
-                  <div className="qf-folio__admit-row">
-                    <span className="serif nums qf-folio__admit-value">{admitCell.value}</span>
-                    {admitCell.caption ? (
-                      <span className="qf-folio__admit-caption">{admitCell.caption}</span>
-                    ) : null}
-                  </div>
+              <div className="qf-folio__admit" data-testid="masthead-admit-rate">
+                <div className="qf-folio__admit-top">
+                  <span className="mono qf-folio__admit-label">Acceptance rate</span>
+                  {admitCell.sourceHref ? (
+                    <Link href={admitCell.sourceHref} prefetch={false} className="mono qf-folio__admit-source">
+                      {admitCell.sourceLabel}
+                    </Link>
+                  ) : (
+                    <span className="mono qf-folio__admit-source">{admitCell.sourceLabel}</span>
+                  )}
                 </div>
-              ) : null}
-              {latestOriginalReport ? (
-                <SchoolOriginalReportLink report={latestOriginalReport} />
-              ) : null}
+                <div className="qf-folio__admit-row">
+                  <span className="serif nums qf-folio__admit-value">{admitCell.value}</span>
+                  {admitCell.caption ? (
+                    <span className="qf-folio__admit-caption">{admitCell.caption}</span>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : null}
+          {reportYear || latestOriginalReport ? (
+            <div className="qf-folio__reports">
+              {reportYear && (
+                <Link className="cd-btn" href={`/schools/${school_id}/${reportYear}`} prefetch={false}>
+                  Explore the {reportYear.replace("-", "–")} report →
+                </Link>
+              )}
+              {latestOriginalReport && <SchoolOriginalReportLink report={latestOriginalReport} />}
             </div>
           ) : null}
           {oldReport ? (
@@ -622,43 +576,48 @@ export default async function SchoolDetailPage({ params }: {
               <p data-testid="old-report">{oldReport}</p>
             </div>
           ) : null}
-          {schoolLead || shownInsight ? (
-            <ArchiveLead
-              lead={schoolLead}
-              insight={
-                shownInsight
-                  ? {
-                      paragraph: shownInsight.paragraph_text,
-                      sourceSummary: shownInsight.source_summary,
-                      acceptanceRateHref,
-                      cautions,
-                    }
-                  : null
-              }
-              showHeading={false}
-            />
-          ) : null}
-          {earlyDecisionPageServed ? (
-            <nav aria-label="Early rounds" className="mono qf-folio__early-nav">
-              <span className="meta">Early rounds:</span>{" "}
-              <Link href={earlyRoundPath(school_id)} prefetch={false}>{earlyRoundNavLabel(school_id)}, Class of 2031</Link>
-              {" · "}
-              <Link href={EARLY_INDEX_PATH} prefetch={false}>Quadfile Early Index</Link>
-            </nav>
-          ) : null}
           {schemaFallbackCopy ? <SchemaFallbackNote note={schemaFallbackCopy} /> : null}
           {combinedCampusCopy ? <SchemaFallbackNote note={combinedCampusCopy} /> : null}
+          <div className="qf-folio__actions">
+            {/* Not for a system office or other administrative unit: no one applies there. */}
+            {!administrativeUnit ? (
+              <ShortlistPinControl schoolKey={school_id} schoolName={name} surface="school_hub" />
+            ) : null}
+            <ShareButton
+              surface="school"
+              title={`${name} Common Data Set archive`}
+              text={`Source-linked admissions, enrollment, aid, and CDS documents from ${SITE_NAME}.`}
+              path={`/schools/${school_id}`}
+            />
+            {groups.length > 0 && (
+              <a href="#original-reports" className="qf-folio__archive">
+                {docs.length} {docs.length === 1 ? "report" : "reports"}
+                {earliestYear && latestYear && earliestYear !== latestYear && ` · ${earliestYear}–${latestYear}`}
+              </a>
+            )}
+          </div>
         </div>
-
-        {quad ? (
-          <>
-            {headerActions}
-            <SchoolQuadFigure quad={quad} />
-          </>
-        ) : (
-          headerActions
-        )}
+        {quad && <SchoolQuadFigure quad={quad} />}
       </header>
+
+      <SectionJump links={sectionLinks} />
+      {schoolLead || shownInsight ? (
+        <ArchiveLead
+          lead={schoolLead}
+          insight={
+            shownInsight
+              ? {
+                  paragraph: shownInsight.paragraph_text,
+                  sourceSummary: shownInsight.source_summary,
+                  acceptanceRateHref,
+                  cautions,
+                }
+              : null
+          }
+          profile
+          showHeading={false}
+        />
+      ) : null}
 
       <RetainedScorecardNote scorecard={scorecard} />
 
@@ -671,12 +630,24 @@ export default async function SchoolDetailPage({ params }: {
             reportYear={bandYear}
             acceptanceRateHref={acceptanceRateHref}
             earlyDecision={earlyDecisionSpotlight}
-            sectionLinks={sectionLinks}
           />
         </div>
       ) : null}
 
-      <SchoolDocumentsLedger groups={groups} />
+      {(acceptanceRateHref || earlyDecisionPageServed || gpaPageServed) && (
+        <nav id="admission-links" aria-label="Admissions links" className="qf-folio__early-nav">
+          <span className="meta">Admissions</span>
+          {acceptanceRateHref && <Link href={acceptanceRateHref} prefetch={false}>Acceptance rate trend</Link>}
+          {gpaPageServed && <Link href={gpaPath(school_id)} prefetch={false}>Entering GPA</Link>}
+          {earlyDecisionPageServed && (
+            <>
+              <Link href={earlyRoundPath(school_id)} prefetch={false}>{earlyRoundNavLabel(school_id)}, Class of 2031</Link>
+              <Link href={EARLY_INDEX_PATH} prefetch={false}>Quadfile Early Index</Link>
+            </>
+          )}
+        </nav>
+      )}
+      <SchoolDocumentsLedger groups={groups} feedHref={schoolFeedPath(school_id)} />
       {uniqueYears.length > 0 && (
         <nav
           aria-label={`All ${name} Common Data Set years`}

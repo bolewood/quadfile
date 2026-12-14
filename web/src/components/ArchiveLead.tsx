@@ -98,16 +98,23 @@ export function ArchiveLead({
   lead,
   insight = null,
   showHeading = true,
+  profile = false,
 }: {
   lead: ArchiveLeadModel | null;
   insight?: ArchiveLeadInsight | null;
   showHeading?: boolean;
+  profile?: boolean;
 }) {
   const paragraph = insight?.paragraph?.trim() || null;
   const sourceLine = paragraph ? insightSourceLine(insight?.sourceSummary) : null;
   if (!lead && !paragraph) return null;
   const cautions = paragraph ? (insight?.cautions ?? []) : [];
   const utility = lead?.utility ?? [];
+  const sourceSummary = insight?.sourceSummary?.trim();
+  const paragraphs = lead?.paragraphs ?? [];
+  // The first paragraph describes the archive. Keep any enrollment and graduation
+  // facts visible even when a school has no published summary.
+  const visible = profile ? paragraphs.slice(1) : paragraphs;
   return (
     <div className="cd-archive-lead">
       {lead && showHeading && (
@@ -120,7 +127,7 @@ export function ArchiveLead({
       )}
       {sourceLine && (
         <p className="cd-archive-lead__meta" data-testid="school-insight-sources">
-          {sourceLine}
+          {profile ? INSIGHT_DISCLOSURE : sourceLine}
         </p>
       )}
       {cautions.length > 0 && (
@@ -140,12 +147,20 @@ export function ArchiveLead({
           </ul>
         </div>
       )}
-      {lead?.paragraphs.map((parts, i) => (
+      {visible.map((parts, i) => (
         <p key={i}>
           <Parts parts={parts} />
         </p>
       ))}
-      {utility.length > 0 && (
+      {profile && (lead || sourceSummary) ? (
+        <details className="qf-profile-sources">
+          <summary>Sources and methodology</summary>
+          {sourceSummary && <p>{sourceSummary}</p>}
+          {paragraphs[0] && <p><Parts parts={paragraphs[0]} /></p>}
+          {utility.map((parts, i) => <p key={i}><Parts parts={parts} /></p>)}
+          <a href="/methodology">How Quadfile checks the data</a>
+        </details>
+      ) : utility.length > 0 ? (
         <p className="cd-archive-lead__utility" data-testid="archive-lead-utility">
           {utility.map((parts, i) => (
             <span key={i} className="cd-archive-lead__utility-item">
@@ -158,7 +173,7 @@ export function ArchiveLead({
             </span>
           ))}
         </p>
-      )}
+      ) : null}
     </div>
   );
 }

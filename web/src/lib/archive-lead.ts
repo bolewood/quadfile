@@ -17,6 +17,8 @@ export type ArchiveDocumentFacts = {
 };
 
 export type ArchiveLeadFacts = {
+  /** Profile navigation already supplies trend links and the archive feed. */
+  separateNavigation?: boolean;
   schoolId: string;
   schoolName: string;
   ipedsId?: string | null;
@@ -302,7 +304,7 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
         part.type === "text" ? linkFirstPhrase(part.text, "GPA", facts.gpaHref) : [part],
       ),
     );
-  } else {
+  } else if (!facts.separateNavigation) {
     const trendLinks: Array<{ href: string; text: string }> = [];
     if (facts.acceptanceRateHref) {
       trendLinks.push({ href: facts.acceptanceRateHref, text: "acceptance rate" });
@@ -355,7 +357,7 @@ export function archiveLead(facts: ArchiveLeadFacts): ArchiveLead | null {
 
   const freshness = freshnessSentence(latestDocumentFreshness(facts.documents));
   if (freshness) utility.push([{ type: "text", text: freshness }]);
-  utility.push([
+  if (!facts.separateNavigation) utility.push([
     { type: "text", text: "New reports by " },
     { type: "link", href: schoolFeedPath(facts.schoolId), text: "RSS" },
   ]);

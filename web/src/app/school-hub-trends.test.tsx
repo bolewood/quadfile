@@ -246,6 +246,20 @@ describe("school hub with PRD 041 band and charts", () => {
     expect(band).not.toContain("band-spark-");
   });
 
+  it("promotes the structured year and puts navigation ahead of the lead", async () => {
+    mocks.trendRows = fullSchool();
+    const html = await renderHub();
+    const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
+    expect(header).toContain('href="/schools/example-college/2025-26"');
+    expect(header).toContain("Explore the 2025–26 report");
+    expect(header).not.toContain("sparkwrap");
+    const jumps = html.indexOf('data-testid="on-this-page-nav"');
+    expect(jumps).toBeGreaterThan(html.indexOf("</header>"));
+    expect(jumps).toBeLessThan(html.indexOf('class="cd-archive-lead"'));
+    mocks.extractionStatus = "pending";
+    expect(await renderHub()).not.toContain("Explore the 2025–26 report");
+  });
+
   it("shows an approved summary paragraph inside the lead, and nothing without one", async () => {
     expect(await renderHub()).not.toContain('data-testid="school-insight"');
     mocks.insight = {
@@ -263,9 +277,12 @@ describe("school hub with PRD 041 band and charts", () => {
     const sources = html.indexOf('data-testid="school-insight-sources"');
     expect(paragraph).toBeGreaterThan(lead);
     expect(sources).toBeGreaterThan(paragraph);
-    // Paragraph first (#631): the archive sentence and utility line follow it.
+    const details = html.indexOf('<details class="qf-profile-sources">');
+    expect(details).toBeGreaterThan(sources);
+    expect(html.slice(paragraph, details)).toContain("Generated from these figures and checked against them.");
+    expect(html.slice(details, html.indexOf("</details>", details))).toContain("Common Data Set, 2022-23 to 2025-26.");
     expect(html.indexOf("Common Data Set archive", lead)).toBeGreaterThan(sources);
-    expect(html.indexOf('class="cd-archive-lead__utility"')).toBeGreaterThan(sources);
+    expect(html.indexOf("New reports by RSS")).toBeGreaterThan(html.indexOf('id="original-reports"'));
     expect(html.slice(lead, paragraph)).not.toContain("</div>");
     expect(paragraph).toBeLessThan(html.indexOf('data-testid="metric-band"'));
   });
@@ -285,7 +302,7 @@ describe("school hub with PRD 041 band and charts", () => {
     };
     const plain = await renderHub();
     expect(paragraphOf(plain)).not.toContain("<a ");
-    expect(plain).toContain("Based on CDS 2022–23 to 2025–26. Generated from these figures and checked against them.</p>");
+    expect(plain).toContain("Based on CDS 2022–23 to 2025–26</p>");
     mocks.acceptanceServed = true;
     const linked = paragraphOf(await renderHub());
     expect(linked).toContain('while its <a href="/schools/example-college/acceptance-rate">acceptance rate</a> fell 7 points');

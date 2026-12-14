@@ -10,6 +10,10 @@ Sections are ordered **Open → Resolved → Strategic context**. Every open ite
 
 ## Open
 
+### School profile observations · deferred
+
+- [ ] Evaluate splitting the automated school summary into short, labeled observations on cost, grants, and test submission when supported by the figures. Keep dates, populations, source tags, financial aid caveats and editorial review intact. Prototype against saved fixtures before proposing writer or publication changes. The masthead layout ships independently.
+
 ### Near-term operational polish
 
 - **Ground-truth Tier 4 native-table candidates before LLM repair.** New

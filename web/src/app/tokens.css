@@ -6673,25 +6673,55 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   color: var(--ink-2);
   line-height: 1.4;
 }
+.cd-school-header--plain { grid-template-columns: minmax(0, 1fr); }
+.cd-school-header__main { min-width: 0; }
+.qf-folio__actions,
+.qf-folio__reports,
+.qf-folio__early-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin-top: 14px;
+  font-size: 14px;
+}
+.qf-folio__actions {
+  align-items: flex-start;
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+}
+.qf-folio__actions .cd-shortlist-pin {
+  inline-size: auto;
+  text-align: left;
+  align-items: flex-start;
+}
+.qf-folio__archive { padding-block: 8px; }
 .qf-folio-report-btn {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 4px 8px;
+  padding-block: 6px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.qf-folio-report-btn__meta { font-size: 12px; }
+.qf-folio__early-nav { scroll-margin-top: 5rem; }
+.cd-school-header + .qf-section-jump { margin-top: 12px; }
+.school-record .qf-school-page-wrap > .cd-archive-lead {
+  margin: 18px 0;
+  max-width: 76ch;
+}
+.qf-profile-sources { font-size: 14px; }
+.qf-profile-sources summary {
+  color: var(--forest-ink);
+  cursor: pointer;
+  padding-block: 6px;
+  width: fit-content;
   font-weight: 500;
 }
-.qf-folio-report-btn__meta {
-  font-size: 11px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-.school-record .cd-school-header .qf-folio-report-btn .qf-folio-report-btn__meta {
-  color: var(--paper-card);
-}
-.qf-folio__early-nav {
-  font-size: 13px;
-  margin-top: 6px;
-}
+.qf-profile-sources[open] { padding-bottom: 10px; }
+.qf-profile-sources p { font-size: 14px; }
 .qf-old-report-note,
 .qf-withheld-banner {
   margin-top: 12px;
@@ -7132,9 +7162,6 @@ a.qf-lib-stat__source:hover {
   .school-record .cd-school-header {
     padding: 14px 16px 16px;
   }
-  .cd-school-header__sparkwrap {
-    display: none;
-  }
   .cd-school-quad__frame img {
     aspect-ratio: 16 / 9;
     max-height: 155px;
@@ -7143,10 +7170,7 @@ a.qf-lib-stat__source:hover {
     flex-direction: column;
     align-items: flex-start;
   }
-  .qf-folio-report-btn {
-    width: 100%;
-    justify-content: space-between;
-  }
+  .qf-folio__actions { gap: 6px 10px; }
   .qf-lib-lead-strip {
     grid-template-columns: 1fr;
     gap: 14px;

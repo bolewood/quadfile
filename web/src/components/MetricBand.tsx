@@ -304,6 +304,22 @@ function EarlyDecisionEditorialBlock({ spotlight }: { spotlight: EarlyDecisionSp
 
 export type SectionJumpLink = { href: string; label: string };
 
+export function SectionJump({ links }: { links: readonly SectionJumpLink[] }) {
+  if (links.length < 2) return null;
+  return (
+    <nav aria-label="On this page" className="qf-section-jump mono" data-testid="on-this-page-nav">
+      <span className="qf-section-jump__label">On this page:</span>
+      <div className="qf-section-jump__links">
+        {links.map((item) => (
+          <a key={item.href} href={item.href}>
+            {item.label}
+          </a>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 export function MetricBand({
   cells,
   ariaLabel,
@@ -336,18 +352,7 @@ export function MetricBand({
 
   return (
     <section className="qf-lib-band" aria-label={ariaLabel} data-testid={testId}>
-      {sectionLinks && sectionLinks.length >= 2 ? (
-        <nav aria-label="On this page" className="qf-section-jump mono" data-testid="on-this-page-nav">
-          <span className="qf-section-jump__label">On this page:</span>
-          <div className="qf-section-jump__links">
-            {sectionLinks.map((item) => (
-              <a key={item.href} href={item.href}>
-                {item.label}
-              </a>
-            ))}
-          </div>
-        </nav>
-      ) : null}
+      {sectionLinks && <SectionJump links={sectionLinks} />}
 
       <div className="qf-lib-band__head">
         <span className="qf-lib-band__eyebrow">{eyebrow}</span>

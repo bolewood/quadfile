@@ -14,7 +14,7 @@ export function SchoolOriginalReportLink({
       href={report.href}
       target="_blank"
       rel={externalLinkRel(report.href)}
-      className="cd-btn qf-folio-report-btn"
+      className="qf-folio-report-btn"
       data-testid="masthead-original-report"
       onClick={() =>
         trackSourceOpened({

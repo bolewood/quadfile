@@ -17,7 +17,7 @@ function yearStart(doc: ManifestRow): number {
   return Number.isFinite(parsed) ? parsed : -1;
 }
 
-export function SchoolDocumentsLedger({ groups }: { groups: SchoolDocumentGroup[] }) {
+export function SchoolDocumentsLedger({ groups, feedHref }: { groups: SchoolDocumentGroup[]; feedHref?: string }) {
   const [expanded, setExpanded] = useState(false);
   const total = groups.reduce((sum, group) => sum + group.docs.length, 0);
   const collapsedDocs = useMemo(
@@ -39,6 +39,7 @@ export function SchoolDocumentsLedger({ groups }: { groups: SchoolDocumentGroup[
       <div className="school-documents-ledger__head">
         <div className="meta">
           § CDS archive{" "}
+          {feedHref && <a href={feedHref} aria-label="New reports by RSS">RSS</a>}
           {total > COLLAPSED_COUNT && !expanded ? (
             <span> · latest {COLLAPSED_COUNT} shown</span>
           ) : null}
