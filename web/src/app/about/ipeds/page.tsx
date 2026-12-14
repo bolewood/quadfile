@@ -4,7 +4,6 @@ import {
   SOURCE_STORY_REVIEWED,
   SourceStoryLayout,
   StoryFigure,
-  StoryTable,
 } from "@/components/about/SourceStoryLayout";
 import { SITE_NAME, SITE_ORIGIN } from "@/lib/site";
 
@@ -12,7 +11,7 @@ const CANONICAL = "/about/ipeds";
 const TITLE = "What IPEDS is, and what it cannot replace";
 const DESCRIPTION =
   "IPEDS is the federal statistical database filed each year by roughly 6,400 U.S. colleges. Here is what it covers, how we use it on school pages, and why it cannot replace a Common Data Set.";
-const REVIEWED = "2026-11-19";
+const REVIEWED = "2026-12-14";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -43,7 +42,7 @@ export default function IpedsPage() {
     <SourceStoryLayout
       kicker="IPEDS"
       title={<>{TITLE}</>}
-      lede="The federal government already maintains a comprehensive statistical record of U.S. colleges through IPEDS. It is essential for long-term trends, institutional finances, and broad coverage, but it moves on a slower federal schedule and leaves out key admissions details colleges publish in their Common Data Sets."
+      lede="How many students applied, how many enrolled, and what did the college charge? Federal IPEDS tables can help you compare schools even when one of them hasn’t published a Common Data Set."
       lastReviewed={REVIEWED}
       jsonLd={jsonLd}
     >
@@ -93,6 +92,12 @@ export default function IpedsPage() {
         imputations for missing responses), followed later by revised final
         files distributed as Microsoft Access databases and codebooks.
       </p>
+      <p>
+        Each release is named for a collection year, such as 2024–25, and the
+        facts inside it describe their own periods. One release can hold
+        fall enrollment, finances for a fiscal year that has already ended, and
+        graduation rates for students who started six years earlier.
+      </p>
       <StoryFigure
         src="/about/ipeds-survey-components.svg"
         alt="IPEDS described as survey components HD, IC, ADM, EF, GR, SFA, and F, released first as provisional then final Access databases."
@@ -103,39 +108,50 @@ export default function IpedsPage() {
 
       <h2>How IPEDS appears on a school page</h2>
       <p>
-        On every school page, the federal baseline table lists the exact IPEDS
-        table, variable name, release status (<code>provisional</code> or{" "}
-        <code>final</code>), and how closely the federal definition aligns with
-        the Common Data Set:
+        When a school has IPEDS records, its page includes a federal baseline
+        table. Each row shows the value, its release (<code>provisional</code>{" "}
+        or <code>final</code>, with the collection year), the data year it
+        describes, and the IPEDS table and variable it came from. The source
+        note also gives the reporting status, including any NCES imputation,
+        and how closely the federal definition matches the Common Data Set.
       </p>
-      <StoryTable
-        caption="Example IPEDS facts and how they align to CDS"
-        headers={["Fact", "Alignment", "Why it matters"]}
-        rows={[
-          [
-            "Admission rate",
-            "Near CDS",
-            "ADM totals track C1 closely, though definitions of student population, gender reporting, and release timing can differ.",
-          ],
-          [
-            "Endowment",
-            "Not CDS-equivalent",
-            "Finance (F) is additive context. CDS never had a standard endowment table.",
-          ],
-          [
-            "Locale",
-            "Direct",
-            "HD locale is a federal geographic classification rather than a Common Data Set field.",
-          ],
-        ]}
-      />
-      <StoryFigure
-        src="/about/virginia-tech-ipeds-baseline-source-column.svg"
-        alt="Federal baseline table with source column showing ADM admission rate as near CDS, finance endowment as not CDS-equivalent, and HD locale as direct, with source_table.source_variable labels."
-        caption="Virginia Tech’s federal baseline table, showing the IPEDS table, variable name, and release status for each figure."
-        href="/schools/virginia-tech"
-        hrefLabel="Open Virginia Tech"
-      />
+      <p>
+        Try opening the federal facts on{" "}
+        <Link href="/schools/virginia-tech">Virginia Tech’s page</Link>.
+        Here’s how to read three source labels from the provisional 2024–25 release.
+      </p>
+      <ul>
+        <li>
+          <strong>Applicants</strong> (<code>ADM2024.APPLCN</code>). Compare
+          this count with the college’s first-year applicants for the same fall.
+          Check which students each source includes.
+        </li>
+        <li>
+          <strong>Admission rate</strong> (<code>DRVADM2024.DVADM01</code>).
+          IPEDS publishes this percentage. A different reporting date or group
+          of applicants can affect the comparison with the college’s report.
+        </li>
+        <li>
+          <strong>Locale</strong> (<code>HD2024.LOCALE</code>). This federal
+          classification describes the campus setting.
+        </li>
+      </ul>
+
+      <h2>Why one table can mix years</h2>
+      <p>
+        We show the most recent year available for each fact on its own, so
+        enrollment might come from one year and endowment from an earlier one.
+        Read the data year on each row before comparing two figures. When NCES
+        has published both a provisional and a final file for the same year,
+        the final file takes precedence, and a fact the final file leaves blank
+        is never filled in from the provisional one.
+      </p>
+      <p>
+        When a comparison uses IPEDS counts, we divide admits by applicants
+        for the acceptance rate and enrolled students by admits for yield.
+        Each pair must come from the same year. If a pair is missing, we look
+        for a rate published by IPEDS. If neither is available, the rate stays blank.
+      </p>
 
       <h2>What IPEDS cannot replace</h2>
       <p>
@@ -163,9 +179,8 @@ export default function IpedsPage() {
           and admissions context.
         </li>
         <li>
-          <strong>Longer history:</strong> Federal series remain consistent over
-          time even when a college reorganizes its website or removes older
-          PDFs.
+          <strong>Longer history:</strong> Federal tables can help you trace a trend
+          across years. Check the definitions if the numbers change abruptly.
         </li>
         <li>
           <strong>Institutional finance:</strong> IPEDS Finance filings include
@@ -183,8 +198,9 @@ export default function IpedsPage() {
         Each school page keeps its sources visually separate. Common Data Set
         figures live in the main school-year view alongside the downloadable
         original file. IPEDS figures appear in the federal baseline table with
-        their <code>UNITID</code>, table, and variable names. College Scorecard
-        outcomes sit in their own section with cohort vintage notes.
+        their release, data year, table, and variable names. College Scorecard
+        outcomes sit in their own section with a note that they describe
+        earlier cohorts.
       </p>
       <StoryFigure
         src="/about/virginia-tech-cds-and-ipeds-source-labels.svg"

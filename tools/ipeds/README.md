@@ -4,11 +4,13 @@ PRD 021 adds a federal NCES/IPEDS baseline for schools that do not publish a
 Common Data Set and for CDS schools where a source-labeled federal context row
 is useful. The public UI reads curated facts, not raw IPEDS JSON.
 
-As of the June 2026 backfill, the pipeline supports historical releases from
-2004-05 through 2024-25. Current public facts are served through
-`ipeds_current_facts`, a stable view backed by the materialized
-`ipeds_current_facts_cache`; historical analysis should query `ipeds_facts`
-with `ipeds_id`, `field_key`, and a bounded `data_year` range.
+Loaded collections run from 2004-05 through 2024-25 (June 2026 backfill). The
+newest is the 2024-25 provisional release of March 2026. Current public facts
+are served through `ipeds_current_facts`, a stable view backed by the
+materialized `ipeds_current_facts_cache`. A school's current facts can come
+from different releases and data years, so readers show each fact's own year
+(see [Public defaults](#public-defaults)). Historical analysis should query
+`ipeds_facts` with `ipeds_id`, `field_key`, and a bounded `data_year` range.
 
 Install the IPEDS tool dependencies before downloading or applying a release:
 
@@ -69,7 +71,8 @@ returned 404.
 2. Dry-run the loader. This parses metadata, reads the ZIPs, projects public
    facts, and writes `scratch/ipeds/ipeds-<year>-<release>-report.json`. Review
    row counts, missing tables, projected fact counts, and any schema-drift notes
-   before applying.
+   before applying. To check a reload of an already loaded release, see
+   [Same-release corrections](#same-release-corrections).
 
 ```bash
 python tools/ipeds/load_release.py \
@@ -134,11 +137,12 @@ select public.refresh_ipeds_browser_source_modes();
   confirming that the current-facts cache was published, then completes. Rerun
   the function later through the same administrative session if browser badges
   need recovery.
-- Dry runs do not connect to either Supabase path and do not require
-  `IPEDS_ADMIN_DATABASE_URL`.
+- The default dry run stays offline. Adding `--compare-live` reads Supabase
+  through the service client. Neither dry run requires `IPEDS_ADMIN_DATABASE_URL`.
 
-For a targeted backfill after adding table aliases, restrict projection to one
-or more display groups:
+For a targeted backfill with unchanged source files, you can restrict
+projection to one or more display groups. Omit this restriction when
+replacing a table source so all dependent fields refresh together.
 
 ```bash
 python tools/ipeds/load_release.py ... --display-groups Costs --apply
@@ -387,7 +391,7 @@ When the probe opens a release-available issue:
 python tools/ipeds/probe_releases.py --as-of "$(date +%F)"
 ```
 
-7. Spot-check the public serving view with the public anon key:
+8. Spot-check the public serving view with the public anon key:
 
 ```bash
 curl "$SUPABASE_URL/rest/v1/school_facts_unified?school_id=eq.goshen-college&select=school_name,field_label,display_value,release_type,collection_year,source_table,source_variable&limit=5" \
@@ -424,6 +428,14 @@ curl "$SUPABASE_URL/rest/v1/ipeds_facts?ipeds_id=eq.110635&field_key=in.(retenti
 
 - Public school pages show facts from `school_facts_unified`, which only joins
   `institution_directory.in_scope = true`.
+- `FederalBaselineTable` shows each fact's release type, collection year and
+  data year in its own column. The group header names one release only when
+  every fact shares it.
+- The browser fallback row (`web/src/lib/browse-schools.ts`) derives
+  acceptance from admits and applicants and yield from enrollees and admits.
+  Each ratio needs a same-year pair. If a pair is missing, the fallback uses
+  a published IPEDS rate when available. Its year
+  label spans the years of the facts actually used.
 - Imputed values remain visible but labeled.
 - Imputed values should not feed rankings, editorial claims, or change
   intelligence unless a future PRD explicitly opts in.
@@ -444,8 +456,11 @@ from `web/` and smoke the affected school page.
 
 ## Same-release corrections
 
-Install the source revisions migration before the first live comparison or
-apply. Continue using the existing release probe for newly listed releases.
+The source revisions migration (`20261220120000_ipeds_revisions.sql`) is
+installed. No evidence was backfilled for earlier loads, so
+`ipeds_source_revisions` starts with the next apply of each table. A
+`--compare-live` dry run reads only. Continue using the existing release probe for newly
+listed releases.
 The loader detects replacements of a table under the same Tablesdoc checksum
 at ingestion time. The monthly listing probe cannot detect byte changes by
 itself.
@@ -469,6 +484,9 @@ An earlier checksum can identify a source even when its original bytes
 are unavailable. Re-exported CSV files may differ in padding or columns.
 
 ## Private offline archive
+
+This archive is separate from the loader and its revision guard. Neither
+command reads or writes the database.
 
 Use a protected directory outside Git and a separate environment with the
 normal requirements and DuckDB (tested with 2.0.1). Export one CSV per survey

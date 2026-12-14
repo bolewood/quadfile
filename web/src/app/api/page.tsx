@@ -65,7 +65,6 @@ function CodeBlock({ children }: { children: string }) {
 export default async function ApiDocsPage() {
   const stats = await fetchSiteStats();
   const scale = archiveScaleFromStats(stats);
-  const scorecardVintage = stats.scorecard_data_year ?? "the current published Scorecard vintage";
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
@@ -605,7 +604,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="school_browser_rows"
-          description={`${scale.browserRowsPlus} primary 2024-25+ rows across ${scale.browserSchoolsPlus} schools, refreshed ${formatShortDate(stats.browser_updated_at)}. The curated serving layer behind Compare, CSV export, and the academic-profile and admission-rounds cards. Net price columns: ${netPriceLong("unknown")}`}
+          description={`${scale.browserRowsPlus} primary 2024-25+ rows across ${scale.browserSchoolsPlus} schools, refreshed ${formatShortDate(stats.browser_updated_at)}. The curated serving layer behind Compare, CSV export, and the academic-profile and admission-rounds cards. scorecard_data_year is a legacy label shared by Scorecard columns that cover different periods, so do not cite it as the year of any one value. Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "school_id",
             "school_name",
@@ -684,7 +683,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="school_facts_unified"
-          description="Source-labeled NCES/IPEDS baseline facts for in-scope institutions. This is the public serving view for the IPEDS coverage layer; raw IPEDS JSON rows are intentionally not exposed."
+          description="Source-labeled NCES/IPEDS baseline facts for in-scope institutions, one row per institution and field_key. Each row is the latest fact for its own field, so one school's rows can come from different data years and releases. Read data_year and collection_year on every row, and check that data_year matches before combining two facts, such as admissions over applicants. Raw IPEDS JSON rows are not exposed."
           fields={[
             "school_id",
             "school_name",
@@ -761,7 +760,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="ipeds_current_facts"
-          description="Latest public IPEDS fact per public ipeds_id and field key. Prefers newer data years, then final over provisional over preliminary within the same data year. This view is backed by a materialized serving cache; use school_facts_unified for school-page display because it already joins institution names, slugs, and in-scope filtering."
+          description="Latest public IPEDS fact per public ipeds_id and field key. Prefers newer data years, then final over provisional over preliminary within the same data year. Each field_key is chosen on its own, so fields for one school can differ in data_year and release. For a set of facts from one year, filter ipeds_facts on data_year instead. This view is backed by a materialized serving cache. Use school_facts_unified for school-page display because it already joins institution names, slugs, and in-scope filtering."
           fields={[
             "ipeds_id",
             "school_id",
@@ -963,7 +962,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="school_merit_profile"
-          description={`Latest primary 2024-25+ CDS Section H merit and need-aid facts per school, joined to selected College Scorecard affordability and outcome fields. Used by the school-page merit profile. institutional_aid_academics is deprecated (it ORs the non-need and need-based academics criteria); use merit_criteria_academics (H.1401) and need_criteria_academics (H.1411). Where is_current_release is false and release_id is set, the Scorecard columns are from an earlier release. Net price columns: ${netPriceLong("unknown")}`}
+          description={`Latest primary 2024-25+ CDS Section H merit and need-aid facts per school, joined to selected College Scorecard affordability and outcome fields. Used by the school-page merit profile. institutional_aid_academics is deprecated (it ORs the non-need and need-based academics criteria); use merit_criteria_academics (H.1401) and need_criteria_academics (H.1411). Where is_current_release is false and release_id is set, the Scorecard columns are from an earlier release. Each Scorecard column has its own period, found in scorecard_field_provenance under the row's release_id. Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "school_id",
             "school_name",
@@ -1405,7 +1404,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="cds_scorecard"
-          description={`CDS manifest left-joined with the federal College Scorecard. One row per archived CDS document with post-graduation earnings, debt, net price by income bracket, completion rate, and retention attached. Currently joined to Scorecard ${scorecardVintage}. A row with a release_id and is_current_release false holds older values for a school the current release no longer includes. Net price columns: ${netPriceLong("unknown")}`}
+          description={`CDS manifest left-joined with the federal College Scorecard. One row per archived CDS document with post-graduation earnings, debt, net price by income bracket, completion rate, and retention attached. Every CDS year for a school gets the same Scorecard row, and cds_year dates the school report only. Each Scorecard column covers its own period, found in scorecard_field_provenance under the row's release_id. A row with a release_id and is_current_release false holds older values for a school the current release no longer includes. Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "school_name",
             "ipeds_id",
@@ -1460,7 +1459,7 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         />
         <Resource
           name="scorecard_summary"
-          description={`Curated federal College Scorecard subset, one row per IPEDS UNITID (${scale.federalPlus} institutions, not just CDS-archived ones). Refreshed ${formatShortDate(stats.scorecard_refreshed_at)} after the ${scorecardVintage} Scorecard load. Its endowment_end column is a latest-vintage snapshot; use ipeds_facts endowment_value_begin/end for source-variable-labeled fiscal-year history. For per-program earnings, race-stratified completion, or other fields beyond the curated subset, query Scorecard directly. A row with a release_id and is_current_release false is from an earlier release (release_id names it): the current release no longer includes that school, so leave it out of current figures. Net price columns: ${netPriceLong("unknown")}`}
+          description={`Curated federal College Scorecard subset, one row per IPEDS UNITID (${scale.federalPlus} institutions, not just CDS-archived ones). Refreshed ${formatShortDate(stats.scorecard_refreshed_at)}. One release mixes measures from different years, so scorecard_data_year is a legacy load label rather than the period of each value. Each column's period is in scorecard_field_provenance under the row's release_id. Its endowment_end column is a single-release snapshot. Use ipeds_facts endowment_value_begin/end for source-variable-labeled fiscal-year history. For per-program earnings, race-stratified completion, or other fields beyond the curated subset, query Scorecard directly. A row with a release_id and is_current_release false is from an earlier release, which release_id names. The current release no longer includes that school, so leave it out of current figures. The designation flags are stored as each release published them, and a blank flag is unknown. scorecard_designations gives dated flags. Net price columns: ${netPriceLong("unknown")}`}
           fields={[
             "ipeds_id",
             "school_name",
@@ -1524,9 +1523,47 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
             "endowment_end",
             "instructional_expenditure_fte",
             "faculty_salary_avg",
+            "npc_url",
           ]}
         />
       </div>
+
+      <h3 id="scorecard-periods" className="serif mt-8 text-lg">
+        Scorecard periods, releases and history
+      </h3>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
+        A College Scorecard release mixes measures from different years, so
+        net price, earnings and debt in one row describe different periods and
+        cohorts. To label a value, join{" "}
+        <code>scorecard_field_provenance</code> on the row's own{" "}
+        <code>release_id</code> and the column name. It gives{" "}
+        <code>period_label</code>, <code>cohort_label</code>,{" "}
+        <code>population_label</code>, <code>dollar_basis</code> and{" "}
+        <code>dollar_year</code>, read from that release's data dictionary. An
+        empty <code>period_label</code> with <code>verified_by</code> set to{" "}
+        <code>unverified</code> means the period is unknown.{" "}
+        <code>scorecard_releases</code> lists every loaded release with its
+        file checksums, and <code>is_current</code> marks the one in service.
+      </p>
+      <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
+        Earlier releases stay available. <code>scorecard_history</code> keeps
+        one row per school and release, and the database refuses edits and
+        deletes, so a figure you cite can be traced to the release it came
+        from.
+      </p>
+      <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
+        <code>scorecard_designations</code> gives the predominantly Black
+        and Hispanic-serving flags for schools in the current release, with{" "}
+        <code>designation_release_id</code> naming the release they came from.
+        When the current release is the reviewed November 2026 file, which
+        left both flags unavailable, the view uses June 2026 flags where available and sets{" "}
+        <code>is_historical</code> to true for those rows. If no evidence matches,{" "}
+        <code>designation_release_id</code>, <code>is_historical</code> and both
+        designation flags are null.
+        Show <code>designation_release_id</code> beside the flags and
+        use that date to join field provenance. A null flag means unknown.
+        This designation lookup leaves earnings, prices and debt untouched.
+      </p>
 
       <h2 className="serif mt-10 text-2xl">Examples</h2>
 
@@ -1550,10 +1587,12 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
       <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
         Federal baseline facts come from <code>school_facts_unified</code>. Keep
         the release type, source table/variable, quality flag, and definition
-        alignment visible if you reuse these values; they are NCES/IPEDS facts,
-        not school-published CDS fields unless the alignment says so.
+        alignment visible if you reuse these values. They are NCES/IPEDS facts,
+        not school-published CDS fields unless the alignment says so. Each
+        fact keeps its own <code>data_year</code>, so show the year per value
+        rather than one year for the whole set.
       </p>
-      <CodeBlock>{`curl '${BASE}/rest/v1/school_facts_unified?school_id=eq.goshen-college&select=school_id,school_name,field_label,display_value,release_type,collection_year,source_table,source_variable,quality_flag,definition_alignment&order=display_group,field_key' \\
+      <CodeBlock>{`curl '${BASE}/rest/v1/school_facts_unified?school_id=eq.goshen-college&select=school_id,school_name,field_label,display_value,release_type,collection_year,data_year,source_table,source_variable,quality_flag,definition_alignment&order=display_group,field_key' \\
   -H 'apikey: <anon key>' \\
   -H 'Authorization: Bearer <anon key>'`}</CodeBlock>
 
@@ -1580,8 +1619,8 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         source columns in analytical exports: fiscal years 2020 and 2021 mix
         spending sign conventions, and this federal series cannot identify
         restricted-fund borrowing. The similarly named{" "}
-        <code>scorecard_summary.endowment_end</code> is a single latest-vintage
-        snapshot, not this historical series.
+        <code>scorecard_summary.endowment_end</code> is a snapshot from one
+        Scorecard release, not this historical series.
       </p>
       <CodeBlock>{`curl '${BASE}/rest/v1/ipeds_facts?ipeds_id=eq.152080&field_key=in.(endowment_value_begin,endowment_value_end,endowment_spending_distribution)&data_year=gte.2020&data_year=lte.2024&select=ipeds_id,data_year,field_key,value_numeric,quality_flag,source_table,source_variable,release_type&order=data_year.asc,field_key.asc' \\
   -H 'apikey: <anon key>' \\
@@ -1641,13 +1680,31 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         Merit profile data comes from <code>school_merit_profile</code>, a latest
         primary CDS Section H view joined to Scorecard affordability and outcome
         fields. H2A non-need award values are source-reported institutional facts,
-        not personalized price estimates. The card methodology is documented at{" "}
+        not personalized price estimates. The Scorecard columns each cover
+        their own period, which the next example looks up. The card
+        methodology is documented at{" "}
         <Link href="/methodology/merit-profile" className={API_LINK_CLASS}>
           /methodology/merit-profile
         </Link>
         .
       </p>
       <CodeBlock>{`curl '${BASE}/rest/v1/school_merit_profile?school_id=eq.bowdoin&select=school_id,school_name,canonical_year,first_year_ft_students,non_need_aid_recipients_first_year_ft,avg_non_need_grant_first_year_ft,non_need_aid_share_first_year_ft,avg_net_price,graduation_rate_6yr,earnings_10yr_median,release_id,is_current_release' \\
+  -H 'apikey: <anon key>' \\
+  -H 'Authorization: Bearer <anon key>'`}</CodeBlock>
+
+      <h3 className="serif mt-6 text-lg">
+        Label Scorecard values with their own periods
+      </h3>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
+        Read the values with their <code>release_id</code>, then look up each
+        column's period in that release. Use the <code>release_id</code> from
+        the first response, which for a retained row is an earlier release.
+      </p>
+      <CodeBlock>{`curl '${BASE}/rest/v1/scorecard_summary?ipeds_id=eq.161004&select=ipeds_id,release_id,is_current_release,avg_net_price,earnings_10yr_median,median_debt_completers' \\
+  -H 'apikey: <anon key>' \\
+  -H 'Authorization: Bearer <anon key>'
+
+curl '${BASE}/rest/v1/scorecard_field_provenance?release_id=eq.<release_id>&column_name=in.(avg_net_price,earnings_10yr_median,median_debt_completers)&select=column_name,period_label,cohort_label,population_label,dollar_basis,dollar_year,verified_by' \\
   -H 'apikey: <anon key>' \\
   -H 'Authorization: Bearer <anon key>'`}</CodeBlock>
 

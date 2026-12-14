@@ -113,10 +113,12 @@ export default async function CoveragePage() {
             school yet.
           </p>
           <p style={{ margin: 0 }}>
-            Coverage refreshes hourly from{" "}
+            We update the archive status here hourly. The college directory comes from{" "}
             <a href="https://collegescorecard.ed.gov/" target="_blank" rel="noopener noreferrer">
               College Scorecard
-            </a>. CDS files are often newer than federal outcome datasets.
+            </a>{" "}
+            and updates separately. A new school report can appear here while the
+            federal earnings figures still describe students who enrolled years earlier.
             Federal numbers stay labeled as federal.
           </p>
           <p style={{ margin: 0 }}>

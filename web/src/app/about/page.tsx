@@ -120,8 +120,9 @@ export default async function AboutPage() {
         <h2>The three data sources</h2>
         <p>
           Today the archive holds more than {scale.documents} original school
-          reports across {scale.schoolsPlus} colleges, alongside federal records
-          for over {scale.federal} U.S. institutions, updated daily:
+          reports across {scale.schoolsPlus} colleges, updated daily, alongside
+          federal records for over {scale.federal} U.S. institutions that follow
+          each federal source's own release schedule.
         </p>
         <ul>
           <li>

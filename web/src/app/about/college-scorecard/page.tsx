@@ -13,7 +13,7 @@ const CANONICAL = "/about/college-scorecard";
 const TITLE = "College Scorecard, and how it differs from the Common Data Set";
 const DESCRIPTION =
   "College Scorecard reports federal net price, student debt, and post-college earnings across roughly 6,000 schools. Here is what it covers and why its dates lag a college’s Common Data Set.";
-const REVIEWED = "2026-11-19";
+const REVIEWED = "2026-12-14";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -44,7 +44,7 @@ export default function CollegeScorecardPage() {
     <SourceStoryLayout
       kicker="College Scorecard"
       title={<>{TITLE}</>}
-      lede="College Scorecard answers questions the Common Data Set never asks, such as what graduates actually borrow and earn years later. Because it draws from federal records rather than this year’s admissions office, we show it next to a school’s report instead of blending the two together."
+      lede="What did families pay for a year of college? How much did students borrow, and what did they earn later? College Scorecard puts those questions alongside the admissions figures in a college’s Common Data Set."
       lastReviewed={REVIEWED}
       jsonLd={jsonLd}
     >
@@ -99,9 +99,9 @@ export default function CollegeScorecardPage() {
             "Student-level records",
           ],
           [
-            "Title IV universe (~6,000 institutions)",
+            "Colleges that participate in federal student aid",
             "Wait list, ED/EA, C7 factor matrix, H2A merit",
-            "A single blended number that hides which year it came from",
+            "Your family’s exact cost after aid",
           ],
           [
             "Program-level CIP earnings on the .gov tool",
@@ -111,54 +111,62 @@ export default function CollegeScorecardPage() {
         ]}
       />
 
-      <h2>Why Scorecard covers more schools than the Common Data Set</h2>
+      <h2>Why a college can have federal figures without a school report</h2>
       <p>
-        Federal reporting through IPEDS is mandatory for colleges that accept
-        federal student aid, while publishing a Common Data Set is voluntary.
-        That is why a college with no public Common Data Set still has a page
-        here with federal cost and outcome figures rather than a dead end. Both{" "}
-        <Link href="/schools/harvey-mudd">Harvey Mudd</Link> and{" "}
-        <Link href="/schools/virginia-tech">Virginia Tech</Link> publish Common
-        Data Sets, so they serve as useful side-by-side examples across our{" "}
-        <Link href="/about/common-data-set">Common Data Set</Link> and{" "}
-        <Link href="/about/ipeds">IPEDS</Link> guides.
+        Colleges that participate in federal student aid report to{" "}
+        <Link href="/about/ipeds">IPEDS</Link>. Publishing a{" "}
+        <Link href="/about/common-data-set">Common Data Set</Link> is voluntary.
+        If you can’t find a school report, check the college’s page for federal
+        cost and outcome figures. Our <Link href="/coverage">directory</Link>{" "}
+        updates separately from those figures.
       </p>
-      <StoryFigure
-        src="/about/scorecard-title-iv-vs-cds-coverage.svg"
-        alt="Coverage contrast: Title IV mandate gives every participating school a Scorecard row, while Common Data Set publication remains voluntary."
-        caption="Mandatory federal reporting covers roughly 6,000 colleges, while voluntary Common Data Set publishing covers only a subset."
-        href="/schools"
-        hrefLabel="Browse schools"
-      />
 
-      <h2>Why Scorecard dates lag a school's own report</h2>
+      <h2>Which students does a figure describe?</h2>
       <p>
-        On pages like <Link href="/schools/harvey-mudd">Harvey Mudd</Link> and{" "}
-        <Link href="/schools/virginia-tech">Virginia Tech</Link>, admissions and
-        test-score cards come from the college's latest archived Common
-        Data Set, while federal outcomes sit in their own section with a vintage
-        note. Earnings and repayment figures naturally reflect earlier cohorts
-        (often students who enrolled a decade earlier), so they will never match
-        the current admissions cycle year for year.
+        A release date tells you when the file came out. Here are three
+        different time periods in the November 2, 2026 Scorecard release.
       </p>
-      <StoryFigure
-        src="/about/harvey-mudd-scorecard-vintage-lag.svg"
-        alt="Harvey Mudd school page pairing: archived Common Data Set year 2025-26 beside College Scorecard federal vintage note that outcomes lag the CDS year."
-        caption="On Harvey Mudd’s school page, the 2025–26 Common Data Set sits alongside federal Scorecard outcomes with their cohort dates clearly noted."
-        href="/schools/harvey-mudd"
-        hrefLabel="Open the Harvey Mudd page"
-      />
-
-      <h2>How we use it alongside the Common Data Set</h2>
+      <ul>
+        <li>
+          <strong>Average net price</strong> covers first-time, full-time
+          undergraduates receiving federal aid in 2024–25. At public colleges,
+          this covers in-state students only.
+        </li>
+        <li>
+          <strong>Median debt at graduation</strong> covers borrowers who
+          completed their studies and left school in federal fiscal years
+          2024 and 2025.
+        </li>
+        <li>
+          <strong>Median earnings ten years after starting college</strong>{" "}
+          covers students who received federal aid and started in 2011–12 or
+          2012–13. The figures describe those working and no longer enrolled
+          in 2022 and 2023, with earnings expressed in 2024 dollars.
+        </li>
+      </ul>
       <p>
-        Families need both kinds of information: this year's admissions and
-        merit-aid picture from the college, and long-term net price, debt, and
-        earnings from federal records. Showing both on one page, with each
-        section labeled by source and year, lets you read them together without
-        mistaking one for the other. For school-specific details like waitlists
-        or test policies, open a year page such as{" "}
-        <Link href="/schools/virginia-tech/2025-26">Virginia Tech 2025–26</Link>
-        .
+        On <Link href="/schools/harvey-mudd">Harvey Mudd’s page</Link>, for
+        example, the earnings figure describes people who started college
+        years before the entering class in the latest admissions report.
+      </p>
+      <p>
+        If a new release leaves out a college, we keep the earlier figures
+        and name the earlier release in the outcomes section.
+      </p>
+      <p>
+        Sometimes a field is missing for every college. In November 2026,
+        the Hispanic-Serving Institution and Predominantly Black Institution
+        fields were unavailable. A blank leaves the designation unknown.
+        When you use an earlier designation, cite its own release date.
+      </p>
+
+      <h2>Where to check a college’s admissions figures</h2>
+      <p>
+        For waitlists, test policies and merit aid, open the college’s report
+        for the year you want. The{" "}
+        <Link href="/schools/virginia-tech/2025-26">Virginia Tech 2025–26 page</Link>{" "}
+        includes the original file so you can check a figure against the
+        college’s own wording.
       </p>
 
       <h2>When to use the official Scorecard site</h2>
