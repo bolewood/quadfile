@@ -22,6 +22,7 @@ REPO = Path(__file__).resolve().parents[2]
 MIGRATIONS = sorted((REPO / "supabase" / "migrations").glob("*.sql"))
 
 STATIONS = (
+    "extraction_worker",
     "discovery_renewal",
     "finder_stuck_pdf",
     "finder_brave",
@@ -95,6 +96,17 @@ class HeartbeatKeyRegistry(unittest.TestCase):
     def test_registry_parses_for_every_station(self) -> None:
         for station in STATIONS:
             self.assertTrue(self.reg.get(station), f"no allowed_keys parsed for {station}")
+
+    def test_extraction_worker_keys_are_registered(self) -> None:
+        from tempfile import TemporaryDirectory
+        from tools.extraction_worker.host.quadfile_worker import heartbeat_summary
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "summary.json"
+            path.write_text('{"failed":2,"held_count":1}', encoding="utf-8")
+            keys = set(heartbeat_summary(path))
+        self.assertIn("held_count", keys)
+        self.assertEqual(self.missing("extraction_worker", keys), [])
 
     def test_discovery_renewal_keys_are_registered(self) -> None:
         dr = importlib.import_module("tools.ops.discovery_renewal")

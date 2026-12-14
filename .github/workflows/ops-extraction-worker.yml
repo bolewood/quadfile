@@ -255,26 +255,21 @@ jobs:
           STEP_OUTCOME: ${{ steps.drain_pending.outcome }}
         run: |
           mkdir -p ops-summary
-          if [[ ! -f ops-summary/summary.json ]]; then
-            printf '{"extracted":0,"failed":0,"pending_remaining":0,"stopped_reason":"error"}\n' > ops-summary/heartbeat.json
-          else
-            python - <<'PY'
+          python - <<'PY'
           import json
           from pathlib import Path
-          summary = json.loads(Path("ops-summary/summary.json").read_text())
-          Path("ops-summary/heartbeat.json").write_text(json.dumps({
-              "extracted": summary.get("extracted", 0),
-              "failed": summary.get("failed", 0),
-              "pending_remaining": summary.get("pending_remaining", 0),
-              "stopped_reason": summary.get("stopped_reason", "error"),
-          }) + "\n")
+          from tools.extraction_worker.host.quadfile_worker import heartbeat_summary
+          heartbeat = heartbeat_summary(Path("ops-summary/summary.json"))
+          Path("ops-summary/heartbeat.json").write_text(json.dumps(heartbeat) + "\n")
           PY
-          fi
           status=ok
           error=none
-          if [[ "$STEP_OUTCOME" == "failure" ]]; then
+          if [[ "$STEP_OUTCOME" != "success" ]]; then
             status=error
             error=job_failed
+          elif jq -e '.stopped_reason == "error"' ops-summary/heartbeat.json >/dev/null; then
+            status=error
+            error=heartbeat_summary_malformed
           fi
           python tools/ops/record_heartbeat.py \
             --station extraction_worker \
@@ -292,7 +287,7 @@ jobs:
             {
               echo "## Extraction worker"
               echo
-              jq -r '"Processed: \(.processed_count)\nFailures: \(.failure_count) (guard holds: \(.held_count // 0))\nMean fields: \(.mean_fields // "n/a")\nLow-field docs: \(.low_field_docs | length)"' ops-summary/summary.json
+              jq -r '"Processed: \(.processed_count)\nFailures: \(.failure_count - (.held_count // 0))\nGuard holds: \(.held_count // 0)\nMean fields: \(.mean_fields // "n/a")\nLow-field docs: \(.low_field_docs | length)"' ops-summary/summary.json
               echo
               echo "### Extraction counts"
               jq -r '.extraction_counts | to_entries[]? | "- \(.key): \(.value)"' ops-summary/summary.json

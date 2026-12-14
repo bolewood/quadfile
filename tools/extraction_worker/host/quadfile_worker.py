@@ -333,19 +333,25 @@ def heartbeat_command(
 
 
 def heartbeat_summary(summary_path: Path) -> dict:
-    """The four fields the ops workflow sends, read from the worker summary."""
+    """Public counts for both host runs and the GitHub manual fallback."""
     try:
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return dict(EMPTY_HEARTBEAT)
     if not isinstance(summary, dict):
         return dict(EMPTY_HEARTBEAT)
-    return {
+    heartbeat = {
         "extracted": summary.get("extracted", 0),
         "failed": summary.get("failed", 0),
         "pending_remaining": summary.get("pending_remaining", 0),
         "stopped_reason": summary.get("stopped_reason", "error"),
     }
+    # The ledger and existing readers count holds inside failed. Publish the
+    # subset separately, leaving it unknown for older or inconsistent reports.
+    held = summary.get("held_count")
+    if type(held) is int and type(heartbeat["failed"]) is int and 0 <= held <= heartbeat["failed"]:
+        heartbeat["held_count"] = held
+    return heartbeat
 
 
 def old_run_dirs(out_dir: Path, now: dt.datetime, days: int = LOG_DAYS) -> list[Path]:

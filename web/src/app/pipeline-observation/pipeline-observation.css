@@ -135,6 +135,7 @@
 }
 
 .po-tile-result {
+  overflow-wrap: anywhere;
   font-size: 12px;
   opacity: 1;
   margin-top: 4px;

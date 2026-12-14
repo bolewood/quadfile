@@ -366,6 +366,17 @@ class HeartbeatSummaryTest(unittest.TestCase):
             self.assertEqual(qw.heartbeat_summary(path), {"extracted": 3, "failed": 1,
                                                           "pending_remaining": 9, "stopped_reason": "cap"})
 
+    def test_guard_holds_must_be_a_subset_of_failed_attempts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "summary.json"
+            for invalid in (-1, 3, True, "2", None):
+                with self.subTest(invalid=invalid):
+                    path.write_text(json.dumps({"failed": 2, "held_count": invalid}))
+                    self.assertNotIn("held_count", qw.heartbeat_summary(path))
+            for held in (0, 1, 2):
+                path.write_text(json.dumps({"failed": 2, "held_count": held}))
+                self.assertEqual(qw.heartbeat_summary(path)["held_count"], held)
+
 
 class PruneTest(unittest.TestCase):
     def test_only_old_run_dirs(self):
@@ -453,7 +464,8 @@ class RunBatchTest(unittest.TestCase):
         return qw.main(["--root", str(self.root), *argv], shell=shell, now=lambda: NOW)
 
     def test_scheduled_batch_order_and_ok_heartbeat(self):
-        shell = FakeShell(summary={"extracted": 2, "failed": 0, "pending_remaining": 0, "stopped_reason": "complete"})
+        shell = FakeShell(summary={"extracted": 2, "failed": 1, "held_count": 1,
+                                   "pending_remaining": 0, "stopped_reason": "complete"})
         self.assertEqual(self.main(["scheduled"], shell), 0)
         self.assertEqual(
             shell.kinds(),
@@ -461,7 +473,7 @@ class RunBatchTest(unittest.TestCase):
              "docker ps -q", "heartbeat running", "worker", "heartbeat ok"],
         )
         run_dir = self.root / "out/20261201T081700Z-schedule"
-        self.assertEqual(json.loads((run_dir / "heartbeat.json").read_text())["extracted"], 2)
+        self.assertEqual(json.loads((run_dir / "heartbeat.json").read_text()), shell.summary)
         self.assertTrue((run_dir / "worker.log").exists())
         worker = shell.calls[7]
         self.assertIn("--reconcile-pending", worker)
@@ -477,6 +489,14 @@ class RunBatchTest(unittest.TestCase):
         self.assertEqual(qw.main(["--root", str(self.root), "scheduled"], shell=plain, now=lambda: later), 0)
         self.assertNotIn("--seed-projection-metadata", plain.calls[7])
         self.assertIn("--reconcile-pending", plain.calls[7])
+
+    def test_operator_batch_with_hold_and_error_stays_failed(self):
+        shell = FakeShell(worker_code=1, summary={"extracted": 3, "failed": 2, "held_count": 1,
+                                                  "pending_remaining": 5, "stopped_reason": "cap"})
+        self.assertEqual(self.main(["run", "--", "--limit", "5"], shell), 1)
+        self.assertEqual(shell.kinds()[-1], "heartbeat error")
+        heartbeat = self.root / "out/20261201T081700Z-operator/heartbeat.json"
+        self.assertEqual(json.loads(heartbeat.read_text()), shell.summary)
 
     def test_worker_failure_sends_error_heartbeat_and_exit_code(self):
         shell = FakeShell(worker_code=2)

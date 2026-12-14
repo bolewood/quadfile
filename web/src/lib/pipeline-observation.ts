@@ -133,6 +133,7 @@ export type PipelineStationView = {
   source_url: string | null;
   result_line: string;
   detail_line: string;
+  manual_success_line: string | null;
   /** Set when the lamp is down or late with a fresh clock because the result failed. */
   failure_text: string | null;
   ago_label: string;
@@ -827,6 +828,44 @@ function buildScorecardReleaseMonitor(
   };
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+// Manual finishes are evidence about the job, never a reset of its schedule.
+// Publish only known counts. A successful probe need not publish a seed.
+function manualSuccessLine(row: PipelineFactRow, now: Date): string | null {
+  if (
+    row.class === "yearly" || row.class === "adhoc" ||
+    (row.last_trigger !== "dispatch" && row.last_trigger !== "operator") ||
+    row.last_status !== "ok" || !row.last_finished_at
+  ) return null;
+  const finished = Date.parse(row.last_finished_at);
+  const scheduled = row.last_scheduled_finished_at ? Date.parse(row.last_scheduled_finished_at) : 0;
+  if (!(finished > scheduled && finished <= now.getTime())) return null;
+
+  const parts = [`Manual run succeeded ${formatAgo(row.last_finished_at, now)} ago`];
+  const summary = asRecord(row.last_summary);
+  if (row.station_id === "finder_stuck_pdf") {
+    const { reprobed, still_stuck } = summary;
+    if (isCount(reprobed)) parts.push(`${reprobed} reprobed`);
+    if (isCount(still_stuck)) parts.push(`${still_stuck} still stuck`);
+  }
+  if (row.station_id === "extraction_worker") parts.push(...extractionOutcomes(summary));
+  return parts.join(" · ");
+}
+
+// The wire count of failures includes protective holds. Older workers did
+// not report the split, so never infer a count of actual failures for them.
+function extractionOutcomes(summary: Record<string, unknown>): string[] {
+  const { held_count: held, failed } = summary;
+  if (!isCount(held) || !isCount(failed) || failed < held) return [];
+  const parts = [];
+  if (held) parts.push(`${held} held for review`);
+  if (failed > held) parts.push(`${failed - held} failed`);
+  return parts;
+}
+
 function resultLine(
   row: PipelineFactRow,
   lamp: Lamp,
@@ -877,6 +916,15 @@ function resultLine(
         : "none"
       : (row.last_scheduled_error_code ?? row.last_error_code ?? "none");
   const errorCopy = ERROR_COPY[errorCode] ?? "";
+  if (row.station_id === "extraction_worker") {
+    const pending = num(row.extraction_pending ?? summary.pending_remaining);
+    const line = lamp === "down" && errorCopy
+      ? errorCopy
+      : lamp === "capped"
+        ? `${pending} still waiting`
+        : `${pending} pending · ${String(summary.stopped_reason ?? "—")}`;
+    return [line, ...extractionOutcomes(summary)].join(" · ");
+  }
   if (lamp === "down" && errorCopy) return errorCopy;
   switch (row.station_id) {
     case "finder_brave":
@@ -894,11 +942,6 @@ function resultLine(
       return `queue ${num(row.queue_unfinished ?? summary.queue_depth)} · ${num(summary.inserted)} inserted · ${num(summary.events_written)} events`;
     case "headless_archive":
       return `${num(summary.inserted)} inserted · ${num(summary.discovered)} newly listed · ${num(summary.failed)} failed`;
-    case "extraction_worker":
-      if (lamp === "capped") {
-        return `${num(row.extraction_pending ?? summary.pending_remaining)} still waiting`;
-      }
-      return `${num(row.extraction_pending ?? summary.pending_remaining)} pending · ${String(summary.stopped_reason ?? "—")}`;
     case "coverage_refresh":
       return `${num(summary.current)} current · ${num(summary.stale)} stale`;
     case "serving_cache_refresh":
@@ -952,20 +995,26 @@ function seedFacts(): PipelineFactRow[] {
 
 function stripText(lamp: StripLamp, stations: PipelineStationView[], loadError: boolean): string {
   if (loadError) return "Could not load station clocks.";
-  const overdue = stations.filter((station) => station.on_board && station.lamp === "down");
+  const down = stations.filter((station) => station.on_board && station.lamp === "down");
   const late = stations.filter((station) => station.on_board && station.lamp === "late");
   if (lamp === "down") {
-    const clockDown = overdue.filter((station) => !station.failure_text);
-    const failed = overdue.filter((station) => station.failure_text);
-    if (clockDown.length === 0 && failed.length > 0) {
-      const more = failed.length > 1 ? ` (+${failed.length - 1} more)` : "";
-      return `${failed[0].failure_text}${more}`;
+    const jobs = down.filter((s) => s.last_scheduled_status === "error");
+    const clocks = down.filter((s) => !s.failure_text && s.last_scheduled_status !== "error");
+    const results = down.filter((s) => s.failure_text && s.station_id !== "scorecard_release_probe");
+    const parts = [];
+    if (jobs.length) parts.push(`${jobs.length} scheduled job${jobs.length === 1 ? "" : "s"} failed`);
+    if (clocks.length) parts.push(`${clocks.length} station${clocks.length === 1 ? "" : "s"} overdue`);
+    if (down.some((s) => s.station_id === "scorecard_release_probe" && s.failure_text)) {
+      parts.push("Scorecard update overdue");
     }
-    const first = clockDown[0];
-    const detail = first
-      ? `${first.display_name} ${first.ago_label}`
-      : "scheduled clock missing";
-    return `${clockDown.length} station${clockDown.length === 1 ? "" : "s"} overdue · ${detail}`;
+    if (results.length) {
+      if (parts.length === 0 && results.length === 1) return results[0].failure_text!;
+      parts.push(`${results.length} result${results.length === 1 ? "" : "s"} below target`);
+    }
+    if (down.length === 1 && !down[0].failure_text) {
+      parts.push(`${down[0].display_name} ${down[0].ago_label}`);
+    }
+    return parts.join(" · ");
   }
   if (lamp === "late") {
     const first = late[0];
@@ -1063,6 +1112,7 @@ export function snapshotFromFacts(
               ? `loaded ${scorecardAssessment.loadedReleaseDate}`
               : ""
             : "",
+      manual_success_line: manualSuccessLine(row, now),
       ago_label: formatAgo(clockIso, now),
       help: SEED_META.find((meta) => meta.station_id === row.station_id)?.help ?? "",
       queue_unfinished: row.queue_unfinished,
@@ -1140,6 +1190,7 @@ export function toPublicJson(snapshot: PipelineSnapshot) {
       summary: station.summary,
       error_code: station.error_code,
       result_line: station.result_line,
+      manual_success_line: station.manual_success_line,
       failure_text: station.failure_text,
     })),
     scorecard_release_monitor: snapshot.scorecard_release_monitor,

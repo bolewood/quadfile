@@ -229,9 +229,12 @@ timer, 0 when another batch holds the machine's lock (1 for an operator
 batch). The heartbeat turns red when the worker exits non-zero, so the
 existing lamp and notifier report a failed batch. A guard hold (a document
 whose new extraction would lose fields, a headline row or a table, so the
-served one is kept) is a failure for that document but not for the run: the
-worker exits 0 when holds are its only failures, and the summary counts them
-in `held_count` (the workflow behaves the same). A run that extracted nothing
+served one is kept) counts toward the ledger's failed attempts under
+`low_coverage`. The worker exits 0 when holds are its only failures. Both
+host and manual GitHub heartbeats include holds in `failed` and report the
+subset in `held_count`. Subtract that subset to count other failures only
+when the heartbeat contains it. Older heartbeats lack the breakdown.
+A run that extracted nothing
 while files wait shows late (amber), whether its documents were held or it hit
 its cap. The lamp goes down after 11 hours with no scheduled ok run (measured
 from when the last ok batch finished): one missed batch followed by a long

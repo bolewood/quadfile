@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 };
 
 const LAMP_WORD: Record<Lamp, string> = {
-  capped: "Daily Cap Reached",
+  capped: "Run limit reached",
   down: "DOWN",
   late: "LATE",
   ok: "OK",
@@ -59,7 +59,7 @@ const OUTCOME_LABEL: Record<ExtractionActivityItem["outcome"], string> = {
   re_extracted: "Re-extraction",
   already_current: "Already current",
   reconciled: "Reconciled",
-  failed: "Failed",
+  failed: "Failed or held",
 };
 
 function compactYearRange(earliest: string | null, latest: string | null): string {
@@ -132,9 +132,9 @@ export default async function PipelineObservationPage() {
             maxWidth: 720,
           }}
         >
-          Scheduled jobs on Quadfile, when each last ran on time, and
-          what it produced. Any job that misses its schedule turns red until a
-          scheduled run succeeds.
+          Each tile shows when a scheduled job last finished and what it found.
+          Red marks a failed or overdue job, a missed target or an overdue data
+          update. A successful manual run leaves the scheduled clock unchanged.
         </p>
       </header>
 
@@ -179,17 +179,22 @@ export default async function PipelineObservationPage() {
               className={`po-tile po-tile--${station.lamp}`}
               tabIndex={0}
               aria-label={`${station.display_name}: ${LAMP_WORD[station.lamp]}, ${station.ago_label}`}
-              aria-describedby={`po-tip-${station.station_id}`}
+              aria-describedby={`po-result-${station.station_id} po-tip-${station.station_id}`}
             >
               <div>
                 <div className="po-tile-id">{station.cadence_label}</div>
                 <h3>{station.display_name}</h3>
                 <div className="po-tile-lamp">{LAMP_WORD[station.lamp]}</div>
                 <div className="po-tile-ago">{station.ago_label}</div>
-                <div className="po-tile-result">{station.result_line}</div>
-                {station.detail_line ? (
-                  <div className="po-tile-result">{station.detail_line}</div>
-                ) : null}
+                <div id={`po-result-${station.station_id}`}>
+                  <div className="po-tile-result">{station.result_line}</div>
+                  {station.detail_line ? (
+                    <div className="po-tile-result">{station.detail_line}</div>
+                  ) : null}
+                  {station.manual_success_line ? (
+                    <div className="po-tile-result">{station.manual_success_line}</div>
+                  ) : null}
+                </div>
               </div>
               <p
                 id={`po-tip-${station.station_id}`}
@@ -374,14 +379,15 @@ export default async function PipelineObservationPage() {
           <p style={{ margin: 0 }}>
             Each station writes a public heartbeat when it starts and when it
             finishes. Lamps are computed at read time from the{" "}
-            <strong>scheduled</strong> clock. A manual GitHub run cannot green
-            a missing cron. If the scheduled heartbeat is older than the SLA,
-            the lamp is red — including when a dispatch succeeded yesterday.
-            Missing data is red, not gray.
+            <strong>scheduled</strong> clock and job results. The time on a
+            tile refers to the last scheduled finish. A later successful manual
+            run appears separately until the next run starts. Annual jobs stay
+            gray until their first heartbeat.
           </p>
           <p style={{ margin: 0 }}>
-            This page is not coverage. Coverage asks whether we have a CDS.
-            This board asks whether the machine is running. JSON snapshot:{" "}
+            A hold keeps the prior extraction when a new one would lose data.
+            The Extract tile separates holds from failures when the worker reports
+            both counts. Individual file records group them together. See the{" "}
             <a href="/pipeline-observation.json">/pipeline-observation.json</a>.
           </p>
         </div>

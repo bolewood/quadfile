@@ -1002,7 +1002,7 @@ def extraction_ledger_failure_code(action: str) -> str:
         return "unsupported_format"
     if action.startswith("tier1_no_cell_map"):
         return "schema_failed"
-    if "_low_fields" in action or "_no_tables" in action:
+    if is_guard_hold(action) or "_low_fields" in action or "_no_tables" in action:
         return "low_coverage"
     if "artifact_insert_error" in action:
         return "artifact_write_failed"

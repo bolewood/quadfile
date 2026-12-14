@@ -515,6 +515,76 @@ describe("pipeline observation freshness", () => {
       fact({ station_id: "scorecard_load", display_name: "Scorecard", class: "yearly" }),
     ]);
 
+  const recovered = fact({
+    station_id: "finder_stuck_pdf",
+    display_name: "Stuck PDFs",
+    class: "monthly_sla",
+    last_scheduled_status: "error",
+    last_scheduled_error_code: "job_failed",
+    last_scheduled_finished_at: "2026-08-10T20:00:00Z",
+    last_scheduled_summary: { stuck: 41 },
+    last_trigger: "dispatch",
+    last_status: "ok",
+    last_finished_at: "2026-08-21T19:00:00Z",
+    last_summary: { reprobed: 29, still_stuck: 26, raw: "private debug log" },
+  });
+
+  it("shows a successful manual check without replacing a failed scheduled result", () => {
+    const json = toPublicJson(snapshotFromFacts([...healthyFacts(), recovered], NOW));
+    const pdf = json.stations.find((s) => s.station_id === "finder_stuck_pdf")!;
+    expect(pdf).toMatchObject({
+      lamp: "down", last_scheduled_status: "error", error_code: "job_failed",
+      summary: { stuck: 41 },
+    });
+    expect(pdf.manual_success_line).toMatch(/1 hour.*29 reprobed.*26 still stuck/);
+    expect(JSON.stringify(json)).not.toContain("private debug log");
+    expect(json.strip.text).toContain("1 scheduled job failed");
+    expect(json.strip.text).not.toContain("overdue");
+  });
+
+  it.each([
+    { last_status: "error" as const }, { last_status: "running" as const },
+    { last_trigger: "cron" }, { last_finished_at: recovered.last_scheduled_finished_at },
+    { last_finished_at: null }, { last_finished_at: "invalid" },
+    { last_finished_at: "2026-08-22T19:00:00Z" },
+  ])("rejects an unconfirmed recovery %o", (overrides) => {
+    const snapshot = snapshotFromFacts([{ ...recovered, ...overrides }], NOW);
+    expect(snapshot.stations.find((s) => s.station_id === recovered.station_id)?.manual_success_line).toBeNull();
+  });
+
+  it("separates job failures from overdue data in the strip", () => {
+    const snapshot = snapshotFromFacts([...healthyFacts(), recovered, fact({
+      station_id: "scorecard_release_probe", class: "weekly_sla", display_name: "Scorecard probe",
+      last_scheduled_status: "ok", last_scheduled_finished_at: "2026-08-21T18:00:00Z",
+      last_scheduled_summary: { latest_release_date: "2026-07-01", loaded_release_date: "2026-06-10" },
+    })], NOW);
+    expect(snapshot.strip.text).toContain("1 scheduled job failed");
+    expect(snapshot.strip.text).toContain("Scorecard update overdue");
+    expect(snapshot.strip.text).not.toContain("station overdue");
+  });
+
+  it("distinguishes held files from other failures without guessing for older workers", () => {
+    function extract(summary: Record<string, unknown>, error = false) {
+      return snapshotFromFacts([fact({
+        station_id: "extraction_worker", class: "daily_sla", display_name: "Extract",
+        last_scheduled_status: error ? "error" : "ok",
+        last_scheduled_error_code: error ? "job_failed" : "none",
+        last_scheduled_finished_at: "2026-08-21T19:00:00Z",
+        last_scheduled_summary: { extracted: 23, stopped_reason: "cap", pending_remaining: 10, ...summary },
+        extraction_pending: 8,
+      })], NOW).stations.find((s) => s.station_id === "extraction_worker")!;
+    }
+    const capped = extract({ failed: 2, held_count: 2 });
+    expect(capped.lamp).toBe("capped");
+    expect(capped.result_line).toMatch(/8 still waiting.*2 held/);
+    expect(capped.result_line).not.toContain("failed");
+    const mixed = extract({ failed: 3, held_count: 2 }, true);
+    expect(mixed.lamp).toBe("down");
+    expect(mixed.result_line).toMatch(/2 held.*1 failed/);
+    expect(extract({ failed: 2 }).result_line).not.toMatch(/held|failed/);
+    expect(extract({ failed: 1, held_count: 2 }).result_line).not.toMatch(/held|failed/);
+  });
+
   it("renewal station absent from facts is slate and keeps the strip green", () => {
     const snapshot = snapshotFromFacts(healthyFacts(), NOW);
     const renewal = snapshot.stations.find((s) => s.station_id === "discovery_renewal")!;

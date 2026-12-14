@@ -194,6 +194,10 @@ class PipelineWriterLintTests(unittest.TestCase):
         self.assertIn('--run-url "${PIPELINE_RUN_URL}"', drain)
         self.assertIn("--reconcile-pending", drain)
         self.assertIn("--summary-json ops-summary/summary.json", drain)
+        finish = text.split("Heartbeat extraction_worker finish", 1)[1].split("- name:", 1)[0]
+        self.assertIn("from tools.extraction_worker.host.quadfile_worker import heartbeat_summary", finish)
+        self.assertIn('heartbeat_summary(Path("ops-summary/summary.json"))', finish)
+        self.assertIn('"$STEP_OUTCOME" != "success"', finish)
 
     def test_headless_archive_uses_playwright_not_force_urls(self) -> None:
         text = HEADLESS.read_text(encoding="utf-8")

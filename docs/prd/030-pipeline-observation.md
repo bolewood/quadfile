@@ -96,7 +96,9 @@ Writers ship with the M0 UI. A board without writers is a pretty lie.
    `marked_removed` is not a lock.
 9. **Machine faults vs school gates are visually split.**
 10. **Lamps computed at read time** from `last_scheduled_status`. Dispatch
-    cannot green a failed/missing schedule.
+    cannot green a failed/missing schedule. A newer successful manual
+    run appears separately on the tile and in `manual_success_line`.
+    The strip distinguishes failed jobs from overdue data.
 11. **Ad-hoc stations are not on the dispatch board.** Directory and
     mirror are a "Manual sources" footnote.
 12. **JSON is M0.** `locked_doors` is `[]` until M1.
@@ -219,9 +221,11 @@ cannot substitute for a successful scheduled heartbeat.
 
 - `stopped_reason`: `cap | deadline | complete | error`
 - `extracted` (int)
-- `failed` (int)
-- `pending_remaining` (int; live count of
-  `cds_documents.extraction_status = 'extraction_pending'` at finish)
+- `failed` (int, includes protective holds for compatibility)
+- `held_count` (optional integer subset of `failed`). When present the tile
+  shows holds separately and subtracts them from the failure count.
+- `pending_remaining` (integer count of
+  `cds_documents.extraction_status = 'extraction_pending' AND removed_at IS NULL` at finish)
 
 Heartbeat step reads that file. `llm_fallback` is **not** required
 (optional, from `extraction_counts` if cheap).
@@ -229,7 +233,7 @@ Heartbeat step reads that file. `llm_fallback` is **not** required
 Collapsed lamp (scheduled clock only):
 
 - No scheduled finish inside **36 hours** (including `never`) → `down`
-- Live `extraction_pending` > 0 AND `stopped_reason` in `{cap, deadline}` → `capped` (tile copy “Daily Cap Reached”, light green). Does not turn the strip late.
+- Live `extraction_pending` > 0 AND `stopped_reason` in `{cap, deadline}` → `capped` (tile copy “Run limit reached”, light green). Does not turn the strip late.
 - Live `extraction_pending` > 0 AND `extracted = 0` and the stop was not a cap or deadline → `late`
 - Else → `ok`
 
@@ -372,7 +376,7 @@ Returns, per registry station:
 - heartbeat scheduled columns (no raw errors)
 - `queue_unfinished` (archive_process only)
 - `extraction_pending` (count of
-  `cds_documents.extraction_status = 'extraction_pending'`)
+  `cds_documents.extraction_status = 'extraction_pending' AND removed_at IS NULL`)
 
 The Next loader and JSON **only** call this function (and, in M1, select
 `pipeline_locked_doors`). They never read `archive_queue` from the browser.
