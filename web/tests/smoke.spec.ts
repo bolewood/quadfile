@@ -421,7 +421,7 @@ test("Match shows reported GPAs for public Midwest colleges", async ({ page }) =
   await page.goto("/match");
   await page.locator('input[name="sat"]').fill("1540");
   await page.getByRole("button", { name: "Compare scores" }).click();
-  const rows = page.locator(".match-school-row");
+  const rows = page.locator(".match-row");
   await expect(rows.first()).toBeVisible();
 
   const toggle = page.getByRole("button", { name: "Filters & sorting" });

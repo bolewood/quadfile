@@ -78,6 +78,72 @@ describe("Match historical admit rate", () => {
   });
 });
 
+describe("SchoolListItem compact row", () => {
+  it("shows a scannable facts line and keeps full details, GPA and sources in a disclosure", () => {
+    const out = renderToStaticMarkup(
+      <SchoolListItem
+        school={rankMatchSchoolsByBand({ sat: 1350 }, [{ ...school, avgHsGpa: 3.81, hsGpaSubmitRate: 0.92 }])[0]}
+        enteredGpa={3.9}
+        enteredGpaScale="unweighted_4"
+      />,
+    );
+    const [facts, details] = out.split('<details class="match-row__details">');
+    expect(facts).toContain("Your score");
+    expect(facts).toContain("Avg HS GPA");
+    expect(facts).toContain("3.81");
+    expect(facts).toContain('data-testid="match-admit-rate">40%</strong>');
+    expect(facts).toContain('href="https://example.com/base.pdf"');
+    expect(details).toContain("<summary>");
+    expect(details).toContain("92% of enrolled first-years reported a GPA");
+    expect(details).toContain("Your GPA 3.9 (unweighted 4.0, reference only)");
+    expect(details).toMatch(/2025-26(<!-- -->)? Common Data Set file/);
+    expect(details).toContain('href="/schools/base"');
+    expect(out).toContain('id="match-row-base"');
+  });
+
+  it("never shows or prints figures from our copy that conflict, and points to the original", () => {
+    // Synthetic extraction shape: an ACT median outside its own 25th–75th range.
+    const conflicting = {
+      ...school,
+      schoolId: "conflicting",
+      satCompositeP25: null,
+      satCompositeP50: null,
+      satCompositeP75: null,
+      satSubmitRate: null,
+      actCompositeP25: 28,
+      actCompositeP50: 34,
+      actCompositeP75: 31,
+      actSubmitRate: 0.77,
+    };
+    const row = rankMatchSchoolsByBand({ act: 36 }, [conflicting])[0];
+    const out = renderToStaticMarkup(<SchoolListItem school={row} enteredExams={{ sat: false, act: true }} />);
+    const [facts, details] = out.split('<details class="match-row__details">');
+    expect(facts).toContain("Not comparable");
+    expect(facts).toContain("ACT range unavailable");
+    expect(facts).toContain("Range unavailable");
+    expect(facts).toContain('data-testid="match-check-original"');
+    expect(facts).toContain("Check original");
+    expect(details).toContain("The ACT figures in our copy conflict.");
+    expect(details).toContain('data-testid="match-figure-conflict"');
+    expect(details).toMatch(/nums">1<\/span> (<!-- -->)?note</);
+    // No figure from the conflicting set, nor its share, appears in visible text.
+    const text = out.replace(/<[^>]+>/g, " ");
+    for (const n of ["28", "31", "34", "77%"]) {
+      expect(text).not.toMatch(new RegExp(`(^|[^0-9])${n}([^0-9]|$)`));
+    }
+    // The source stays one click away, in the facts and beside the note.
+    expect(facts).toContain('href="https://example.com/base.pdf"');
+    expect(details).toMatch(/Open the (<!-- -->)?2025-26(<!-- -->)? report/);
+  });
+
+  it("hides a submission share above 100% in our copy", () => {
+    const row = rankMatchSchoolsByBand({ sat: 1400 }, [{ ...school, schoolId: "share", satSubmitRate: 1.3 }])[0];
+    const out = renderToStaticMarkup(<SchoolListItem school={row} />);
+    expect(out).not.toContain("130%");
+    expect(out).toContain("submission share in our copy");
+  });
+});
+
 describe("SchoolListItem separated signals & styles", () => {
   it("uses dedicated label classes for separated columns rather than shrinking nested value spans", async () => {
     const { readFileSync } = await import("node:fs");

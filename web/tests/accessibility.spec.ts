@@ -228,8 +228,13 @@ test.describe("whole pages have no automated WCAG violations", () => {
     await expect(page.locator(".match-builder__results").getByText(/Strong academic fit|Above typical range|High reach/)).toHaveCount(0);
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
 
+    // Saved scores load as a compact summary; editing reopens the form.
+    await expect(page.getByTestId("match-scores-summary")).toContainText("SAT 1420");
+    await page.getByTestId("match-scores-summary").getByRole("button", { name: "Edit scores" }).click();
+    await expect(page.locator('input[name="sat"]')).toBeFocused();
     await page.locator('input[name="act"]').fill("35");
     await page.getByRole("button", { name: "Compare scores" }).click();
+    await expect(page.getByTestId("match-scores-summary")).toContainText("ACT 35");
     await expect(page.getByTestId("match-dual-exam-note")).toBeVisible();
     await expect(page.getByTestId("match-gpa-note")).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
