@@ -4,7 +4,7 @@
 > Public copy: [`VOICE.md`](VOICE.md).
 
 **Canonical tokens:** [`web/src/app/tokens.css`](src/app/tokens.css)
-**Live reference page:** [`/design-system/`](https://www.quadfile.org/design-system/) (also in repo at [`web/public/design-system/index.html`](public/design-system/index.html)). It is a static file in `public/`, so it is exempt from the no-Google-fonts rule below: it loads IBM Plex from Google Fonts for its own preview. Do not copy that into app code.
+**Live reference page:** [`/design-system/`](https://www.quadfile.org/design-system/) (also in repo at [`web/public/design-system/index.html`](public/design-system/index.html)). It is a static file in `public/`, exempt from the no-Google-fonts rule in `web/src/` below: it loads Newsreader, Inter, and JetBrains Mono for standalone preview. Do not copy remote font links into `web/src/` app code.
 **Source handoff archive:** [`docs/design/`](../docs/design/) — original HTML/JSX prototypes from the Claude Design session
 
 This system was hand-built in April 2026 from a Claude Design handoff and evolved in December 2026 (PRD 051 Option A "Library" foundation graduation `D1 A`). The short name for it is "daylight paper, deep ink, and quiet forest."
@@ -76,7 +76,7 @@ Production stack, self-hosted from [`src/app/fonts/`](src/app/fonts/README.md) a
 
 Libre Caslon Text is the logo's typeface. Pages never load it: the logo is an outlined SVG, and only the share-card renderer reads its TTF (see Logo below).
 
-> **Intentional variance from the standalone reference page:** `web/public/design-system/index.html` inline-overrides the font vars to IBM Plex for its own preview render. The designer did this inside the HTML file itself — the canonical token file uses Newsreader/Geist/JetBrains Mono. If you're not sure, `tokens.css` wins.
+> **Static preview fallback note:** [`web/public/design-system/index.html`](public/design-system/index.html) mirrors Library v1.0 tokens via [`public/design-system/tokens.css`](public/design-system/tokens.css) and uses Inter as a body fallback for self-hosted Geist. [`src/app/tokens.css`](src/app/tokens.css) remains canonical.
 
 ### Type scale (literal from the reference)
 
@@ -120,7 +120,7 @@ There is no stacked lockup. In a square slot, use the mark alone.
 - Smallest lockup: wordmark at 16 px (about 79 px wide); 20 mm in print.
 - Smallest vector lantern: 24 px. Below that use the pixel-fitted 16 px favicon drawing (`favicon-16.png`, `icon.svg`), and never place that drawing above 32 px yourself.
 
-**Former name.** Never set "Formerly collegedata.fyi" (or any former name) next to the mark. It stays as plain text in the footer, in a separate element from the lockup; `brand.test.tsx` checks this.
+**Former name.** Never set "Formerly collegedata.fyi" (or any former name) next to the mark, in the shared footer (retired Phase 3), or in the `/api` hero (retired Phase 7B). Technical compatibility docs, `/about` bottom historical note, and `/llms.txt` transition notice remain governed under ADR 0010 (`brand.test.tsx` checks this).
 
 **Don'ts.** No tagline inside the lockup; no stretching, rotating, outlining, shadows, badges or crests; no recolouring the lantern except forest + ink.
 
@@ -170,25 +170,19 @@ Marginalia, ledger entries, catalog cards, editorial serif headlines with restra
 - **"Real pricing, *before admission*."** or plain task headings (`/match`, `/browse`, `/coverage`, `/scholarships` stay unitalicized)
 - **"The *Uncommon* Data Set"** (about hero)
 
-Mono captions may lead with `§` and use uppercase tracking (0.08em). Numbers and IDs use tabular lining numerals (`tabular-nums lining-nums`); names are serif. Do not use operator words (`drain`, `extracted`, `browser rows`) in public captions — see `VOICE.md`.
+Mono captions use uppercase tracking (0.08em) without decorative `§` chrome on navigation or operational headers (`§` is reserved for cited Common Data Set sections such as `§C1`, `§C9`, `§H2`). Numbers and IDs use tabular lining numerals (`tabular-nums lining-nums`); names are serif. Do not use operator words (`drain`, `extracted`, `browser rows`) in public captions — see `VOICE.md`.
 
 ---
 
-## Known deltas (the live site vs. the reference)
+## Resolved legacy palette deltas
 
-Checked against `web/src` with `grep -rnE "(bg|text|border)-(blue|gray)-|bg-white"` on 2026-11-21. The earlier list (NetPriceByIncome bars, API page toggle, KeyStats/OutcomesBand cards, recipe blue dots, the error and not-found pages) is fixed. What is left is stock Tailwind blue/gray and white that predates the palette:
-
-1. **`src/components/MarkdownView.tsx`**: `text-blue-600` links, `border-gray-200`, `bg-gray-50`/`bg-gray-100`, `text-gray-*`. Should use ink, `--rule` borders and forest links.
-2. **`src/components/CopyButton.tsx`**: `bg-white`, `border-gray-300`, `text-gray-700`. Should use `.cd-btn` or `.cd-chip`.
-3. **`src/components/StatsBar.tsx`** (not imported anywhere; delete or restyle) and the bullet marker in `src/app/privacy/page.tsx`: `text-gray-*` only (no blue). Lower priority.
-
-None of these break functionality; they are palette-consistency debt. Re-run the grep above before editing this list.
+All legacy stock Tailwind classes (`MarkdownView.tsx`, `CopyButton.tsx`, `StatsBar.tsx`, and `lib/format.ts`), legacy `#f1ece1`/`#faf6ec`/`#3f5b3a` source-story SVGs in `public/about/`, and legacy fallback constants in `lib/derive-inks.ts` were migrated to canonical Library tokens during Phase 7B (`20-phase7b-visual-consistency-audit.md`). Re-run `grep -rnE "(bg|text|border)-(blue|gray)-|bg-white" web/src/ --exclude="*.test.*"` to confirm zero regressions.
 
 ---
 
-## Operator surface isolation (`/pipeline-observation`, `/data-quality`, `/usage`)
+## Operational surfaces (`/pipeline-observation`, `/data-quality`, `/usage`)
 
-[`/pipeline-observation`](https://www.quadfile.org/pipeline-observation) (`.po-page`), [`/data-quality`](https://www.quadfile.org/data-quality) (`.dq-page`), and [`/usage`](https://www.quadfile.org/usage) (`.usage-page`) remain isolated in `tokens.css` using the legacy warm-cream operator palette (`#f1ece1` paper, `#1c1e1b` ink, `#3f5b3a` forest, 2 px button radius, 2 px focus ring) so operator status screens do not shift unintentionally when public Library surfaces evolve. On [`/pipeline-observation`](https://www.quadfile.org/pipeline-observation), page-local lamp colors in [`web/src/app/pipeline-observation/pipeline-observation.css`](src/app/pipeline-observation/pipeline-observation.css) must not leak teal or blue.
+[`/pipeline-observation`](https://www.quadfile.org/pipeline-observation) (`.po-page`), [`/data-quality`](https://www.quadfile.org/data-quality) (`.dq-page`), and [`/usage`](https://www.quadfile.org/usage) (`.usage-page`) were graduated in Phase 7B to inherit canonical Library tokens (`#f7f5eb` paper, `#fffef8` card, `#1e2822` ink, `#254f39` forest, 3 px button radius, 3 px forest focus ring + `forced-colors` `Highlight`/`CanvasText` borders). On [`/pipeline-observation`](https://www.quadfile.org/pipeline-observation), page-local semantic lamp colors in [`web/src/app/pipeline-observation/pipeline-observation.css`](src/app/pipeline-observation/pipeline-observation.css) stay strictly allowlisted (`pipeline-observation.test.ts`), and tile labels use `opacity: 1` for WCAG 2.2 AA contrast.
 
 | Token | Hex | Role |
 |---|---|---|

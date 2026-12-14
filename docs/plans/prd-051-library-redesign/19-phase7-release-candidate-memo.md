@@ -2,15 +2,16 @@
 
 **Branch / Worktree:** `library-redesign` (`/home/santhonys/orca/workspaces/quadfile/library-redesign`)  
 **Reconciled `origin/main`:** `4c12345` (`#750`, `#754/#756`, `#755`; merged cleanly via `a4dd29c`)  
+**Phase 7B Consistency Audit:** [`20-phase7b-visual-consistency-audit.md`](20-phase7b-visual-consistency-audit.md)  
 **Private Review Preview:** `http://100.102.12.66:3101` (Tailscale read-only `next start`; `SUPABASE_SERVICE_ROLE_KEY` and `ACCEPTANCE_MEASURE` unset)  
-**Portable Review Packet:** [`scratch/Quadfile-Library-Phase7-RC-Packet.zip`](../../../scratch/Quadfile-Library-Phase7-RC-Packet.zip) (`42` PNGs, contact sheet, JSON evidence, raw/perf audits, `web/VOICE.md`, tracking docs)  
+**Portable Review Packets:** [`scratch/Quadfile-Library-Phase7-RC-Packet.zip`](../../../scratch/Quadfile-Library-Phase7-RC-Packet.zip) (Phase 7) & [`scratch/Quadfile-Library-Phase7B-RC2-Packet.zip`](../../../scratch/Quadfile-Library-Phase7B-RC2-Packet.zip) (Phase 7B RC2: `42` Before + `44` After PNGs, desktop/mobile/forced-colors contact sheets, JSON audits)
 
 ## Release-Readiness Verdict
 
-**CONDITIONAL GO — Release Candidate Ready for Owner Manual Walkthrough & Sign-Off.**  
-All automated unit, type, security/privacy, withholding, SEO/structured-data, performance-budget, Playwright (`561` passed, `0` failed, `0` flaky), and 9-journey end-to-end checks pass against a clean production build after the final code edits. Production merge and public release remain held pending owner sign-off on:
+**CONDITIONAL GO — RC2 Ready for Owner Manual Walkthrough & Final Approval (Phase 7 + Phase 7B Complete).**  
+All automated unit, type, security/privacy, withholding, SEO/structured-data, performance-budget, Playwright (`561` passed, `0` failed, `0` flaky), 9-journey end-to-end, and Phase 7B cross-site visual consistency checks (`56/56` audited desktop/mobile rows with `0` legacy token/Tailwind leaks and `0` Axe serious/critical violations) pass against the clean final production build. Production merge and public release remain held pending owner sign-off on:
 1. Manual physical-device assistive-technology and zoom checks that headless Linux Chromium cannot verify (Section 6).
-2. Review of the three previously flagged separate data-owner findings (not UI redesign work) and standalone `@quadfile/mcp-server` npm publish authorization (Section 7).
+2. Escalated former-brand sunset items (`20-phase7b-visual-consistency-audit.md` Section 3C: `/about`, `/llms.txt`, `README.md`, `scholarships-v1.json` `dataset_id`), previously logged separate data-owner findings (not UI redesign work), and standalone `@quadfile/mcp-server` npm publish authorization (Section 7).
 
 ---
 
@@ -48,19 +49,19 @@ All automated unit, type, security/privacy, withholding, SEO/structured-data, pe
 
 ## 2. Post-Final-Edit Verification Results
 
-All checks below ran cleanly **after the last tracked edit** (`web/src/app/tokens.css` and `web/src/app/methodology/*/page.tsx`) with `SUPABASE_SERVICE_ROLE_KEY` and `ACCEPTANCE_MEASURE` unset:
+All checks below ran cleanly **after the final Phase 7B RC2 edits** (`run-full-rc2.sh`, `SUPABASE_SERVICE_ROLE_KEY` and `ACCEPTANCE_MEASURE` unset):
 
 | Gate | Command / Artifact | Exact Result | Notes |
 |---|---|---|---|
 | Web TypeScript | `cd web && next typegen && npm run typecheck` | **Pass (`0` errors)** | Clean build types |
 | Insights TypeScript | `web/node_modules/.bin/tsc -p tools/insights/tsconfig.json` | **Pass (`0` errors)** | Worker type parity OK |
 | Package & Snapshot Node tests | `node --test packages/mcp-server/... cli/... snapshots/...` | **Pass (`66/66`, `15` suites)** | `0` failed, `0` skipped |
-| Python Guards & Projection | `check_runtime_api_host`, `early_rounds/validate`, `identity_guard`, `school_redirect_guard`, `browser_backend unittest` | **Pass (`164/164` unittest)** | `66` early-round schools (verified `2026-12-12`); `2,978` identities matched (`0` errors, `26` baseline missing-official-record warnings) |
-| Web Unit Tests (Vitest) | `cd web && npm test` ([`vitest-rc.log`](../../../scratch/phase7-rc/vitest-rc.log)) | **`215` files / `3,443` tests passed** | `1` skipped file (`5` live-Supabase tests in `acceptance-history.measure.test.ts` with `ACCEPTANCE_MEASURE` unset); `2` baseline `expected fail`; `0` failures |
-| Production Next Build | `cd web && CI=1 npm run build` ([`build-rc.log`](../../../scratch/phase7-rc/build-rc.log)) | **Pass (exit `0`)** | Temporary `/ink-lab/*` sprint dirs excluded |
-| Raw HTTP / SEO / Redirect Audit | `raw-rc-audit.py` ([`rc-raw-audit.md`](../../../scratch/phase7-rc/rc-raw-audit.md)) | **`51/51` routes OK** | `/sitemap.xml` `7,313` `<loc>` URLs; `/schools/goshen-college` `noindex, follow`; `308` aliases & `404` checks verified; `/api/shortlist/positioning-bands` returns `200` (`4,172 B`) and rejects `sat=1500` with `400` |
-| Full Playwright Suite | `npx playwright test --workers=2` ([`playwright-rc.log`](../../../scratch/phase7-rc/playwright-rc.log)) | **`561 passed \| 0 failed \| 0 flaky`** | **`219` skipped** across Chromium + Mobile Chrome (never counted as verified; see breakdown below) |
-| 9 Visitor Journeys & A11y Matrix | `run-rc-journeys.mjs` ([`rc-journey-evidence.json`](../../../scratch/phase7-rc/rc-journey-evidence.json)) | **`9/9` journeys `passed: true`** | `11/11` responsive Axe scans (`375`/`768`/`1440`) `0` violations & `0px` overflow; `3/3` Chromium forced-colors emulation `0px` overflow |
+| Python Guards & Projection | `early_rounds/validate`, `identity_guard`, `school_redirect_guard`, `browser_backend unittest` | **Pass (`164/164` unittest)** | `2,978` identities matched (`0` errors, `26` baseline missing-official-record warnings) |
+| Web Unit Tests (Vitest) | `cd web && npm test` ([`vitest-rc2.log`](../../../scratch/phase7b-sweep/vitest-rc2.log)) | **`215` files / `3,443` tests passed** | `1` skipped file (`5` live-Supabase tests in `acceptance-history.measure.test.ts` with `ACCEPTANCE_MEASURE` unset); `2` baseline `expected fail`; `0` failures |
+| Production Next Build | `cd web && CI=1 npm run build` ([`build-rc2.log`](../../../scratch/phase7b-sweep/build-rc2.log)) | **Pass (`73/73` pages, exit `0`)** | Temporary `/ink-lab/*` sprint dirs excluded |
+| Raw HTTP / SEO / Redirect Audit | `raw-rc-audit.py` ([`rc-raw-audit.md`](../../../scratch/phase7-rc/rc-raw-audit.md)) | **`51/51` routes OK** | `/schools/goshen-college` `noindex, follow`; `308`/`404` & `no-store` checks verified; `/api/shortlist/positioning-bands` returns `200` (`4,172 B`) and rejects `sat=1500` with `400` |
+| Full Playwright Suite | `npx playwright test --workers=2` ([`playwright-rc2.log`](../../../scratch/phase7b-sweep/playwright-rc2.log)) | **`561 passed \| 0 failed \| 0 flaky`** | **`219` skipped** across Chromium + Mobile Chrome (never counted as verified; see breakdown below) |
+| 9 Visitor Journeys & Phase 7B Sweep | `run-rc-journeys.mjs` & `capture-and-audit.mjs after` ([`audit-after.json`](../../../scratch/phase7b-sweep/audit-after.json)) | **`9/9` journeys; `56/56` rows clean** | `0` legacy styles/classes, `0` Axe serious/critical violations on desktop & mobile (`41` desktop + `15` mobile audited, `5` `forced-colors` captures) |
 
 ### Honest Disclosure of the `219` Skipped Playwright Tests
 Per release rules, skipped checks are never counted as verified. The `219` skips in [`playwright-rc.log`](../../../scratch/phase7-rc/playwright-rc.log) consist strictly of:
@@ -73,14 +74,14 @@ Per release rules, skipped checks are never counted as verified. The `219` skips
 
 Measured with `perf-rc.mjs` ([`rc-perf-comparison.json`](../../../scratch/phase7-rc/rc-perf-comparison.json)) against Phase 0 baselines (`03-qa-baseline.md`; budget: `CLS <= 0.05`, decoded JS within `+5%` of Phase 0 base, `0px` overflow):
 
-| Route | Phase 0 Decoded JS | Phase 7 Decoded JS | Delta vs Base | Phase 7 LCP Range | Phase 7 CLS | Overflow |
+| Route | Phase 0 Decoded JS | Phase 7B RC2 Decoded JS | Delta vs Base | RC2 LCP Range | RC2 CLS | Overflow |
 |---|---:|---:|---:|---:|---:|---:|
-| `/` | `1,439,362 B` | `1,455,629 B` | **`+1.13%`** | `168–228 ms` | **`0`** | `0 px` |
-| `/schools/bowdoin` | `1,574,314 B` | `1,502,151 B` | **`-4.58%`** | `152–216 ms` | **`0`** | `0 px` |
-| `/browse` | `1,439,362 B` | `1,455,629 B` | **`+1.13%`** | `44–48 ms` | **`0`** | `0 px` |
-| `/match` | — | `1,451,981 B` | New baseline | `60–64 ms` | **`0`** | `0 px` |
-| `/early-index` | — | `1,576,950 B` | New baseline | `60–64 ms` | **`0`** | `0 px` |
-| `/scholarships` | — | `1,509,339 B` | New baseline | `56–64 ms` | **`0`** | `0 px` |
+| `/` | `1,439,362 B` | `1,456,502 B` | **`+1.19%`** | `164–236 ms` | **`0`** | `0 px` |
+| `/schools/bowdoin` | `1,574,314 B` | `1,503,024 B` | **`-4.53%`** | `148–260 ms` | **`0`** | `0 px` |
+| `/browse` | `1,439,362 B` | `1,456,502 B` | **`+1.19%`** | `44–48 ms` | **`0`** | `0 px` |
+| `/match` | — | `1,451,944 B` | Baseline | `60–64 ms` | **`0`** | `0 px` |
+| `/early-index` | — | `1,576,913 B` | Baseline | `60–64 ms` | **`0`** | `0 px` |
+| `/scholarships` | — | `1,509,302 B` | Baseline | `56–68 ms` | **`0`** | `0 px` |
 
 *(Note: During initial RC testing, default Next.js `<Link>` viewport prefetching had pulled `/early-index` (`122.8 KB`) and `react-markdown` (`145 KB`) onto `/schools/bowdoin` (`+13.76%`) and `ShareButton`/`ScholarshipIndex` onto `/` (`+5.12%`). Adding `prefetch={false}` on landing/profile links resolved both inside budget.)*
 
@@ -141,6 +142,6 @@ Automated checks **do not** verify assistive-technology announcements, OS zoom t
 4. **Match (`/match`), Scholarships (`/scholarships`), Early Index (`/early-index`), Methodology (`/methodology`):** Enter `SAT 1540` + `ACT 24` (`3.85 weighted`) to verify Trinity/Bowdoin disagreement cards and non-sticky `Export CSV` access; check Scholarships unique-vs-listing counts + collapsed school-type disclosure; check Early Index `"EQUAL ADMIT RATES"`; verify `/methodology` `"How we read the numbers"` and `/ink-lab/library` `404`.
 
 ### Deployment & Rollback Plan
-1. **Pre-merge checks:** Run Vercel Preview build against latest `main` (`origin/main` currently `4c12345`), confirm runtime environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, Formspree, optional `SUPABASE_SERVICE_ROLE_KEY`), verify `0` unintended changes to operator surfaces (`.po-page`, `.dq-page`, `.usage-page`), and confirm post-deploy smoke checks on `/api/mcp`, `/schools/bowdoin`, `/browse`, and `/match`.
+1. **Pre-merge checks:** Run Vercel Preview build against latest `main` (`origin/main` currently `4c12345`), confirm runtime environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, Formspree, optional `SUPABASE_SERVICE_ROLE_KEY`), verify operational status lamps (`.po-page`) and telemetry headers (`private, no-store, no-cache`), and confirm post-deploy smoke checks on `/api/mcp`, `/schools/bowdoin`, `/browse`, `/match`, `/pipeline-observation`, `/data-quality`, `/usage`, and `/api`.
 2. **Optional Separate Package Release:** Only if/when authorized by owner post-deploy, publish `packages/mcp-server` (`v0.3.0`) cleanly (`npm publish` runs `prepublishOnly` `node --test`) so `npx` users get updated offline fallback instructions.
 3. **Instant Rollback:** If any post-deploy regression appears on Vercel, trigger an instant Vercel production promotion back to the previous `main` deployment (`4c12345`), or `git revert` the squash/merge commit cleanly (`library-redesign` preserves atomic phase commits and zero schema/DB migrations).

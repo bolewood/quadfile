@@ -6,12 +6,12 @@
 // House path (no usable brand colour) returns production forest + ochre
 // unchanged — those are the site inks, not a derived pair.
 
-export const PAPER = "#f1ece1";
-export const INK = "#1c1e1b";
+export const PAPER = "#f7f5eb";
+export const INK = "#1e2822";
 export const CREAM_ON_B = "#fdf6ea";
 export const CHARCOAL = "#333f48";
-export const HOUSE_A = "#3f5b3a";
-export const HOUSE_B = "#8a6a2b";
+export const HOUSE_A = "#254f39";
+export const HOUSE_B = "#96501c";
 
 export const TARGET_A = 7;
 export const TARGET_ON_B = 4.5;

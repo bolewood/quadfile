@@ -73,7 +73,14 @@
 .dq-count:focus-visible,
 .dq-drill:focus-visible,
 .dq-drill-list:focus-visible,
-.dq-drill-link:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.dq-drill-link:focus-visible { outline: 3px solid var(--forest); outline-offset: 2px; box-shadow: 0 0 0 2px var(--paper); }
+@media (forced-colors: active) {
+  .dq-count:focus-visible,
+  .dq-drill:focus-visible,
+  .dq-drill-list:focus-visible,
+  .dq-drill-link:focus-visible { outline: 3px solid Highlight; box-shadow: none; }
+  .dq-drill { border: 1px solid CanvasText; }
+}
 .dq-drill { margin-top: 16px; padding: 16px 18px; }
 .dq-drill-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
 .dq-drill-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }

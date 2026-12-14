@@ -37,8 +37,8 @@ export function EarlyDecisionChart({
                 y="1.5"
                 width="11"
                 height="11"
-                fill="rgba(28, 30, 27, 0.08)"
-                stroke="rgba(28, 30, 27, 0.45)"
+                fill="rgba(30, 40, 34, 0.08)"
+                stroke="rgba(30, 40, 34, 0.45)"
                 strokeWidth="1"
               />
               <rect x="2" y="7" width="10" height="5.5" fill="var(--chart-ink)" />

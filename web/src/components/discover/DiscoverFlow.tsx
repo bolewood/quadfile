@@ -311,7 +311,7 @@ function GeographyStep({
     minHeight: 44,
     border: "1px solid var(--rule-strong)",
     borderRadius: 2,
-    background: "#faf6ec",
+    background: "var(--paper-card)",
     color: "var(--ink)",
     width: "100%",
     maxWidth: 220,

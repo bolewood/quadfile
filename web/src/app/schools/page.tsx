@@ -43,13 +43,11 @@ export default async function SchoolsPage() {
           Schools
         </h1>
         <p
-          className="serif"
           style={{
-            margin: "18px 0 0",
+            margin: "16px 0 0",
             maxWidth: 640,
-            fontStyle: "italic",
-            fontSize: 18,
-            lineHeight: 1.55,
+            fontSize: 16.5,
+            lineHeight: 1.6,
             color: "var(--ink-2)",
           }}
         >
@@ -66,7 +64,7 @@ export default async function SchoolsPage() {
             maxWidth: 640,
             padding: "10px 14px",
             background: "var(--paper-2)",
-            borderRadius: 2,
+            borderRadius: 3,
             fontSize: 14.5,
             lineHeight: 1.5,
             color: "var(--ink-2)",

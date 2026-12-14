@@ -59,21 +59,20 @@ export function SchoolTable({ schools }: { schools: SchoolSummary[] }) {
           marginBottom: 16,
           width: "100%",
           maxWidth: 420,
-          height: 36,
+          height: 38,
           padding: "0 12px",
-          border: "1px solid var(--rule)",
-          background: "#faf6ec",
+          border: "1px solid var(--line)",
+          background: "var(--paper-card)",
           color: "var(--ink)",
           fontFamily: "var(--sans)",
           fontSize: 14,
-          borderRadius: 2,
-          outline: "none",
+          borderRadius: 3,
         }}
         onFocus={(e) => {
           e.currentTarget.style.borderColor = "var(--forest)";
         }}
         onBlur={(e) => {
-          e.currentTarget.style.borderColor = "var(--rule)";
+          e.currentTarget.style.borderColor = "var(--line)";
         }}
       />
       <div style={{ overflowX: "auto" }}>
@@ -81,24 +80,78 @@ export function SchoolTable({ schools }: { schools: SchoolSummary[] }) {
           <thead>
             <tr className="meta" style={{ textAlign: "left", borderBottom: "1px solid var(--rule-strong)" }}>
               <th
-                style={{ padding: "9px 16px 9px 0", cursor: "pointer", userSelect: "none" }}
-                onClick={() => toggleSort("name")}
+                style={{ padding: "9px 16px 9px 0", whiteSpace: "nowrap" }}
+                aria-sort={sortKey === "name" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
               >
-                School <SortIcon col="name" />
+                <button
+                  type="button"
+                  onClick={() => toggleSort("name")}
+                  style={{
+                    background: "none",
+                    border: 0,
+                    padding: 0,
+                    font: "inherit",
+                    color: "inherit",
+                    cursor: "pointer",
+                    textTransform: "inherit",
+                    letterSpacing: "inherit",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  School <SortIcon col="name" />
+                </button>
               </th>
               <th
-                style={{ padding: "9px 16px", cursor: "pointer", userSelect: "none", textAlign: "right" }}
-                onClick={() => toggleSort("docs")}
+                style={{ padding: "9px 16px", textAlign: "right", whiteSpace: "nowrap" }}
+                aria-sort={sortKey === "docs" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
               >
-                Reports <SortIcon col="docs" />
+                <button
+                  type="button"
+                  onClick={() => toggleSort("docs")}
+                  style={{
+                    background: "none",
+                    border: 0,
+                    padding: 0,
+                    font: "inherit",
+                    color: "inherit",
+                    cursor: "pointer",
+                    textTransform: "inherit",
+                    letterSpacing: "inherit",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Reports <SortIcon col="docs" />
+                </button>
               </th>
               <th
-                style={{ padding: "9px 16px", cursor: "pointer", userSelect: "none" }}
-                onClick={() => toggleSort("year")}
+                style={{ padding: "9px 16px", whiteSpace: "nowrap" }}
+                aria-sort={sortKey === "year" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
               >
-                Latest year <SortIcon col="year" />
+                <button
+                  type="button"
+                  onClick={() => toggleSort("year")}
+                  style={{
+                    background: "none",
+                    border: 0,
+                    padding: 0,
+                    font: "inherit",
+                    color: "inherit",
+                    cursor: "pointer",
+                    textTransform: "inherit",
+                    letterSpacing: "inherit",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Latest year <SortIcon col="year" />
+                </button>
               </th>
-              <th style={{ padding: "9px 0" }}>Formats</th>
+              <th style={{ padding: "9px 0", whiteSpace: "nowrap" }}>Formats</th>
             </tr>
           </thead>
           <tbody>

@@ -18,7 +18,7 @@ import {
 import { isUsageLaunched } from "@/lib/usage";
 import { MCP_TOOL_NAMES } from "@/lib/mcp/manifest";
 import { COMPARE_VIEW_NAMES, MAX_SCHOOLS } from "@/lib/compare/request";
-import { API_HOST, API_ORIGIN, FORMER_NAME, SITE_ORIGIN } from "@/lib/site";
+import { API_HOST, API_ORIGIN, SITE_ORIGIN } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "API",
@@ -54,7 +54,7 @@ function CodeBlock({ children }: { children: string }) {
         tabIndex={0}
         role="region"
         aria-label="Sample API command"
-        className="overflow-x-auto whitespace-pre-wrap break-words rounded border border-[var(--rule)] bg-[var(--paper-2)] px-4 py-3 pr-16 text-xs leading-relaxed text-[var(--ink)]"
+        className="overflow-x-auto whitespace-pre-wrap break-words rounded-[3px] border border-[var(--line)] bg-[var(--paper-2)] px-4 py-3 pr-20 text-xs leading-relaxed text-[var(--ink)]"
       >
         <code>{children}</code>
       </pre>
@@ -74,15 +74,14 @@ export default async function ApiDocsPage() {
         className="serif mt-3 leading-none"
         style={{ fontSize: "clamp(40px, 6vw, 64px)" }}
       >
-        The <span style={{ fontStyle: "italic" }}>public</span> API.
+        The public API.
       </h1>
       <p
-        className="serif mt-5"
+        className="mt-5"
         style={{
           color: "var(--ink-2)",
-          fontSize: 18,
-          fontStyle: "italic",
-          lineHeight: 1.55,
+          fontSize: 17,
+          lineHeight: 1.6,
         }}
       >
         Two ways in: simple no-auth JSON for agents and scripts — including a
@@ -96,17 +95,11 @@ export default async function ApiDocsPage() {
           PostgREST
         </a>{" "}
         archive at{" "}
-        <code className="break-all rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-sm not-italic">
+        <code className="break-all rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-sm">
           {BASE}
         </code>{" "}
         for bulk work. Every page on this site is built from the endpoints
         below. Keep the source label next to the number.
-      </p>
-      <p className="mt-4 text-sm leading-relaxed text-[var(--ink-2)]">
-        Formerly {FORMER_NAME}. Calls to the old site's <code>/api</code>{" "}
-        paths redirect here (308) with their path and query intact, the old
-        PostgREST host keeps answering, and the older client header still
-        works.
       </p>
 
       <h2 className="serif mt-10 text-2xl">
@@ -245,7 +238,10 @@ compare <- request("${SITE_ORIGIN}/api/compare") |>
           my-app-name
         </code>
         . It helps us understand API usage and keep the free public surface
-        healthy without requiring API keys. The older{" "}
+        healthy without requiring API keys. Legacy compatibility: calls to the
+        prior domain's <code>/api</code> paths redirect here (308) with their
+        path and query intact, the legacy PostgREST host keeps answering during
+        transition, and the older{" "}
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
           X-CollegeData-Client
         </code>{" "}
@@ -1887,7 +1883,7 @@ function Resource({
   const highlighted = new Set(fields);
   const extras = allFields?.filter((f) => !highlighted.has(f)) ?? [];
   return (
-    <div className="rounded border border-[var(--rule)] p-4">
+    <div className="rounded-[3px] border border-[var(--line)] bg-[var(--paper-card)] p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <code className="min-w-0 break-all text-sm font-semibold text-[var(--ink)]">
           GET /rest/v1/{name}

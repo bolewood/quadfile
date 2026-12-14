@@ -23,12 +23,12 @@ export const alt =
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-const INK = "#1c1e1b";
-const INK_2 = "#3a3b37";
-const INK_3 = "#65645d";
-const FOREST = "#3f5b3a";
-const RULE = "#ded6c3";
-const GRID = "#ece7db";
+const INK = "#1e2822";
+const INK_2 = "#414d43";
+const INK_3 = "#4b594c";
+const FOREST = "#254f39";
+const RULE = "#c9c9b9";
+const GRID = "#d6dccb";
 
 // Plot size inside the card.
 const CW = 1040 - 66;

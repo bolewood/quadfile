@@ -95,11 +95,9 @@ describe("partitionLibraryMetrics (2-tier 8-metric grouping)", () => {
   });
 });
 
-describe("tokens.css graduated Library foundation & operator isolation (PRD 051 D1 A)", () => {
+describe("tokens.css graduated Library foundation & universal surface alignment (PRD 051 D1 A / Phase 7B)", () => {
   const tokensCss = readFileSync(resolve(process.cwd(), "src/app/tokens.css"), "utf8");
-  const isolationStart = tokensCss.indexOf("html:has(.po-page)");
-  const rootSection = tokensCss.slice(0, isolationStart);
-  const afterIsolation = tokensCss.slice(tokensCss.indexOf(".cd-theme {", isolationStart));
+  const rootSection = tokensCss.slice(0, tokensCss.indexOf(".cd-theme {"));
 
   it("defines canonical Library palette tokens in :root", () => {
     expect(rootSection).toContain("--paper:      #f7f5eb;");
@@ -125,13 +123,8 @@ describe("tokens.css graduated Library foundation & operator isolation (PRD 051 
     expect(tokensCss).toContain("@media (forced-colors: active)");
   });
 
-  it("isolates .po-page, .dq-page, and .usage-page to legacy warm cream and removes public #faf6ec", () => {
-    const isolationBlock = tokensCss.slice(isolationStart, tokensCss.indexOf(".cd-theme {", isolationStart));
-    expect(isolationBlock).toContain(".po-page");
-    expect(isolationBlock).toContain(".dq-page");
-    expect(isolationBlock).toContain(".usage-page");
-    expect(isolationBlock).toContain("--paper:      #f1ece1;");
-    expect(isolationBlock).toContain("--forest:     #3f5b3a;");
-    expect(afterIsolation).not.toMatch(/#faf6ec/i);
+  it("graduates operational surfaces (.po-page, .dq-page, .usage-page) and removes all legacy warm-cream/old-ink tokens", () => {
+    expect(tokensCss).not.toContain("html:has(.po-page)");
+    expect(tokensCss).not.toMatch(/#f1ece1|#faf6ec|#e9e3d4|#1c1e1b|#3f5b3a/i);
   });
 });

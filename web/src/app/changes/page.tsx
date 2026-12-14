@@ -63,7 +63,7 @@ function eventRows(events: ChangeEventRow[]) {
 function section(title: string, events: ChangeEventRow[]) {
   return (
     <section className="change-digest-section rule-2">
-      <div className="meta">§ {title}</div>
+      <div className="meta">{title}</div>
       {eventRows(events)}
     </section>
   );
@@ -85,7 +85,7 @@ export default async function ChangesPage() {
 
   return (
     <div className="change-digest mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="meta">§ Operator digest</div>
+      <div className="meta">Operator digest</div>
       <h1 className="serif change-digest-title">Change intelligence.</h1>
       <p className="change-digest-lede">
         Internal view of generated Common Data Set change events. Public school

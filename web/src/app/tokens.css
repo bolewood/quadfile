@@ -37,70 +37,6 @@
   --mono:   var(--font-jetbrains), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Strictly isolate operator surfaces from public token graduation (PRD 051 D1 A / R2) */
-html:has(.po-page),
-body:has(.po-page),
-.po-page,
-html:has(.dq-page),
-body:has(.dq-page),
-.dq-page,
-html:has(.usage-page),
-body:has(.usage-page),
-.usage-page {
-  --paper:      #f1ece1;
-  --paper-card: #faf6ec;
-  --paper-note: #e9e3d4;
-  --paper-2:    #e9e3d4;
-  --paper-3:    #ded6c3;
-  --ink:        #1c1e1b;
-  --ink-2:      #3a3b37;
-  --ink-3:      #65645d;
-  --ink-4:      #a8a59a;
-  --forest:     #3f5b3a;
-  --forest-2:   #5a7a52;
-  --forest-ink: #27321f;
-  --ochre:      #8a6a2b;
-  --ochre-ink:  #765a24;
-  --caution-bg: #faf6ec;
-  --brick:      #8c2a1f;
-  --line:       rgba(28, 30, 27, 0.28);
-  --rule:       rgba(28, 30, 27, 0.12);
-  --rule-strong:rgba(28, 30, 27, 0.28);
-  --chart-ink:     #1c1e1b;
-  --chart-accent:  #3f5b3a;
-  --chart-grid:    rgba(28, 30, 27, 0.08);
-  --chart-axis:    rgba(28, 30, 27, 0.5);
-  --chart-faint:   rgba(28, 30, 27, 0.18);
-}
-
-:is(body:has(.po-page), body:has(.dq-page), body:has(.usage-page)) .cd-btn {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--paper);
-  border-radius: 2px;
-  font-weight: 400;
-}
-:is(body:has(.po-page), body:has(.dq-page), body:has(.usage-page)) .cd-btn:hover {
-  background: var(--forest-ink);
-  border-color: var(--forest-ink);
-  color: var(--paper);
-}
-:is(body:has(.po-page), body:has(.dq-page), body:has(.usage-page)) .cd-btn--ghost {
-  background: transparent;
-  color: var(--ink);
-  border-color: var(--rule-strong);
-}
-:is(body:has(.po-page), body:has(.dq-page), body:has(.usage-page)) .cd-btn--ghost:hover {
-  background: var(--ink);
-  color: var(--paper);
-  border-color: var(--ink);
-}
-:is(body:has(.po-page), body:has(.dq-page), body:has(.usage-page)) :focus-visible {
-  outline: 2px solid var(--forest);
-  outline-offset: 2px;
-  box-shadow: none;
-}
-
 .cd-theme {
   background: var(--paper);
   color: var(--ink);
@@ -185,7 +121,7 @@ body:has(.usage-page),
    rule sits in the card's gutter. */
 .discover-spotlit {
   border-left: 3px solid var(--forest);
-  background: rgba(63, 91, 58, 0.07);
+  background: rgba(37, 79, 57, 0.07);
   padding-left: 10px;
   margin-left: -13px;
 }
@@ -194,7 +130,7 @@ body:has(.usage-page),
    and need hover feedback like every other interactive element. Inline
    active-state styles (solid forest) win over these. */
 .discover-chip:hover { border-color: var(--forest); color: var(--forest-ink); }
-.discover-drawer-toggle:hover { background: rgba(63, 91, 58, 0.05); }
+.discover-drawer-toggle:hover { background: rgba(37, 79, 57, 0.05); }
 
 /* Button text color and underline reset for anchor variants. The
    `.cd-theme a { color: var(--ink); text-decoration: underline; }` rule
@@ -4504,8 +4440,8 @@ html:not([data-shortlist]) .match-shortlist-link:empty { display: none; }
   width: 30px;
   height: 12px;
   background:
-    repeating-linear-gradient(45deg, rgba(28,30,27,0.14) 0 1px, transparent 1px 5px),
-    rgba(28,30,27,0.055);
+    repeating-linear-gradient(45deg, rgba(30, 40, 34, 0.14) 0 1px, transparent 1px 5px),
+    rgba(30, 40, 34, 0.055);
 }
 .rt-plot { position: relative; padding: 28px 14px 0 46px; }
 .rt-plot--gaps { padding-bottom: 14px; }
@@ -4545,8 +4481,8 @@ html:not([data-shortlist]) .match-shortlist-link:empty { display: none; }
   top: 0;
   bottom: 0;
   background:
-    repeating-linear-gradient(45deg, rgba(28,30,27,0.07) 0 1px, transparent 1px 6px),
-    rgba(28,30,27,0.055);
+    repeating-linear-gradient(45deg, rgba(30, 40, 34, 0.07) 0 1px, transparent 1px 6px),
+    rgba(30, 40, 34, 0.055);
 }
 .rt-guide {
   position: absolute;
@@ -5508,7 +5444,7 @@ a.cd-ribbon__source:hover {
 }
 .browser-row:nth-child(even) th,
 .browser-row:nth-child(even) td {
-  background: rgba(28, 30, 27, 0.024);
+  background: rgba(30, 40, 34, 0.024);
 }
 .browser-row__school {
   position: sticky;
@@ -5602,7 +5538,7 @@ a.cd-ribbon__source:hover {
   color: var(--ink);
 }
 .cd-cmdk-dialog::backdrop {
-  background-color: rgba(28, 30, 27, 0.42);
+  background-color: rgba(30, 40, 34, 0.42);
 }
 .cd-cmdk-panel {
   border: 1px solid var(--ink);
@@ -6445,14 +6381,14 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgba(28, 30, 27, 0.035);
+  background: rgba(30, 40, 34, 0.035);
   pointer-events: none;
 }
 .ed-guide {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-left: 1px dashed rgba(28, 30, 27, 0.24);
+  border-left: 1px dashed rgba(30, 40, 34, 0.24);
   pointer-events: none;
 }
 .ed-ytick {
@@ -6505,7 +6441,7 @@ th[aria-sort] .ei-sort { color: var(--ink); }
 .ed-val.is-active {
   color: var(--forest-ink);
   font-weight: 700;
-  background: rgba(241, 236, 225, 0.88);
+  background: rgba(247, 245, 235, 0.90);
   padding: 0 2px;
   border-radius: 2px;
   z-index: 3;
@@ -6534,8 +6470,8 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   right: 0;
   bottom: 0;
   box-sizing: border-box;
-  background: rgba(28, 30, 27, 0.08);
-  border: 1px solid rgba(28, 30, 27, 0.42);
+  background: rgba(30, 40, 34, 0.08);
+  border: 1px solid rgba(30, 40, 34, 0.42);
   border-bottom: none;
   border-radius: 1px 1px 0 0;
 }
@@ -6549,7 +6485,7 @@ th[aria-sort] .ei-sort { color: var(--ink); }
   border-radius: 1px 1px 0 0;
 }
 .ed-bar-slot.is-active .ed-bar-applied {
-  background: rgba(28, 30, 27, 0.13);
+  background: rgba(30, 40, 34, 0.13);
   border-color: var(--ink);
 }
 .ed-bar-slot.is-active .ed-bar-admitted {

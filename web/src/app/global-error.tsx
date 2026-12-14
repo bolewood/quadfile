@@ -19,14 +19,14 @@ export default function GlobalError({
     <html lang="en">
       <body className="cd-theme min-h-full">
         <div className="mx-auto max-w-5xl px-4 py-24 text-center">
-          <h1 className="text-2xl font-bold">Something went wrong</h1>
-          <p className="mt-4">
+          <h1 className="serif text-3xl">Something went wrong</h1>
+          <p className="mt-4 text-[var(--ink-2)]">
             Unable to load the page. This is usually temporary.
           </p>
           <button
             type="button"
             onClick={reset}
-            className="mt-8 rounded-lg bg-[var(--forest)] px-5 py-2.5 text-sm font-medium text-[var(--paper)]"
+            className="cd-btn mt-8"
           >
             Try again
           </button>

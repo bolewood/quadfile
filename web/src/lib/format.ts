@@ -93,18 +93,18 @@ export function formatExtractionStatus(status: string): string {
 export function statusColor(status: string): string {
   switch (status) {
     case "extracted":
-      return "bg-green-100 text-green-800";
+      return "bg-[var(--paper-note)] text-[var(--forest)] border border-[var(--forest)]";
     case "extraction_pending":
-      return "bg-yellow-100 text-yellow-800";
+      return "bg-[var(--caution-bg)] text-[var(--ochre-ink)] border border-[var(--ochre)]";
     case "failed":
-      return "bg-red-100 text-red-800";
+      return "bg-[var(--paper-card)] text-[var(--brick)] border border-[var(--brick)]";
     default:
-      return "bg-gray-100 text-gray-700";
+      return "bg-[var(--paper-note)] text-[var(--ink-2)] border border-[var(--line)]";
   }
 }
 
 export function formatColor(): string {
-  return "bg-gray-100 text-gray-700";
+  return "bg-[var(--paper-note)] text-[var(--ink-2)] border border-[var(--line)]";
 }
 
 export function storageUrl(path: string | null): string | null {
@@ -216,7 +216,7 @@ export function dataQualityLabel(flag: string | null): string | null {
 }
 
 export function dataQualityColor(): string {
-  return "bg-amber-100 text-amber-800";
+  return "bg-[var(--caution-bg)] text-[var(--ochre-ink)] border border-[var(--ochre)]";
 }
 
 // Display-time formatter for an extracted CDS field value. The DB stores

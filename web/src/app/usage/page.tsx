@@ -66,9 +66,9 @@ export default async function UsagePage() {
     return (
       <div className="usage-page mx-auto max-w-5xl px-4 sm:px-6 py-8">
         <header className="usage-hero">
-          <div className="meta">§ Usage</div>
+          <div className="meta">Usage</div>
           <h1>
-            Who uses <em>the archive.</em>
+            Who uses the archive.
           </h1>
         </header>
         <p className="usage-empty-state cd-card">
@@ -101,9 +101,9 @@ export default async function UsagePage() {
   return (
     <div className="usage-page mx-auto max-w-5xl px-4 sm:px-6 py-8">
       <header className="usage-hero">
-        <div className="meta">§ Usage · updated hourly · through {formatDay(model.lastDay, { year: true })}</div>
+        <div className="meta">Usage · updated hourly · through {formatDay(model.lastDay, { year: true })}</div>
         <h1>
-          Who uses <em>the archive.</em>
+          Who uses the archive.
         </h1>
         <p className="usage-lede">
           How often the reports in this archive are downloaded, by web browsers
@@ -141,7 +141,7 @@ export default async function UsagePage() {
 
       <CommunityInvitation surface="usage" />
       <section className="usage-band" aria-labelledby="usage-over-time">
-        <div className="meta">§ 1 · Downloads over time</div>
+        <div className="meta">1 · Downloads over time</div>
         <h2 id="usage-over-time">Every day since {sinceShort}</h2>
         <p className="usage-copy">
           A download counts once per browser or program (IP address plus user
@@ -211,7 +211,7 @@ export default async function UsagePage() {
       </section>
 
       <section className="usage-band" aria-labelledby="usage-by-kind">
-        <div className="meta">§ 2 · By kind · {period.label}</div>
+        <div className="meta">2 · By kind · {period.label}</div>
         <h2 id="usage-by-kind">Who is downloading</h2>
         <p className="usage-copy">
           We sort each download by what the program says it is. Programs that
@@ -227,7 +227,7 @@ export default async function UsagePage() {
       </section>
 
       <section className="usage-band" aria-labelledby="usage-api">
-        <div className="meta">§ 3 · The API · {period.label}</div>
+        <div className="meta">3 · The API · {period.label}</div>
         <h2 id="usage-api">Use of the open API</h2>
         <div className="usage-api-row">
           <div>
@@ -256,7 +256,7 @@ export default async function UsagePage() {
       </section>
 
       <section className="usage-band" aria-labelledby="usage-schools">
-        <div className="meta">§ 4 · Across schools · {period.label}</div>
+        <div className="meta">4 · Across schools · {period.label}</div>
         <h2 id="usage-schools">How downloads spread across schools</h2>
         {spread ? (
           <>
@@ -319,7 +319,7 @@ export default async function UsagePage() {
 
       <CommunityProjects />
       <section className="usage-band" aria-labelledby="usage-how" id="how-we-count">
-        <div className="meta">§ 5 · How we count</div>
+        <div className="meta">5 · How we count</div>
         <h2 id="usage-how">One request, start to finish</h2>
         <p className="usage-copy">Here is what happens to a single request for a report file.</p>
         <ol className="usage-steps">
@@ -376,7 +376,7 @@ export default async function UsagePage() {
       </div>
 
       <section className="usage-band" aria-labelledby="usage-open-data">
-        <div className="meta">§ Open data</div>
+        <div className="meta">Open data</div>
         <h2 id="usage-open-data">Take the numbers with you</h2>
         <p className="usage-copy">
           Every number on this page is in a public file, free to reuse under CC0. It holds the

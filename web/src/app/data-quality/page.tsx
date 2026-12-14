@@ -54,12 +54,10 @@ export default function DataQualityPage() {
           Data quality
         </h1>
         <p
-          className="serif"
           style={{
-            marginTop: 18,
-            fontSize: 18,
-            fontStyle: "italic",
-            lineHeight: 1.55,
+            marginTop: 16,
+            fontSize: 16.5,
+            lineHeight: 1.6,
             color: "var(--ink-2)",
             maxWidth: 720,
           }}

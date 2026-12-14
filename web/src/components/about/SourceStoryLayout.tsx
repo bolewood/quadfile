@@ -67,11 +67,9 @@ export function SourceStoryLayout({
         {title}
       </h1>
       <p
-        className="serif"
         style={{
-          fontStyle: "italic",
-          fontSize: 18,
-          lineHeight: 1.55,
+          fontSize: 17.5,
+          lineHeight: 1.6,
           color: "var(--ink-2)",
           margin: "20px 0 0",
           maxWidth: "40rem",

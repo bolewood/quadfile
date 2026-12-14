@@ -17,13 +17,13 @@ import {
 } from "./derive-inks";
 
 describe("deriveInks", () => {
-  it("returns production forest and ochre unchanged when no brand colours exist", () => {
+  it("returns Library house forest and ochre unchanged when no brand colours exist", () => {
     const inks = deriveInks([]);
     expect(inks.house).toBe(true);
     expect(inks.a).toBe(HOUSE_A);
     expect(inks.b).toBe(HOUSE_B);
-    expect(inks.a).toBe("#3f5b3a");
-    expect(inks.b).toBe("#8a6a2b");
+    expect(inks.a).toBe("#254f39");
+    expect(inks.b).toBe("#96501c");
     expect(inks.bTypeOnA).toBe(false);
   });
 
@@ -71,11 +71,11 @@ describe("deriveInks", () => {
     }
   });
 
-  it("keeps production paper as the cream the gates are measured against", () => {
-    expect(PAPER).toBe("#f1ece1");
-    expect(contrast(HOUSE_A, PAPER)).toBeLessThan(TARGET_A);
+  it("keeps Library paper as the cream the gates are measured against", () => {
+    expect(PAPER).toBe("#f7f5eb");
+    expect(contrast(HOUSE_A, PAPER)).toBeGreaterThanOrEqual(TARGET_A);
     expect(contrast("#ffcb05", PAPER)).toBeGreaterThanOrEqual(MIN_B_ON_CREAM);
-    expect(contrast("#ffcb05", PAPER)).toBeLessThan(1.3);
+    expect(contrast("#ffcb05", PAPER)).toBeLessThan(1.4);
   });
 });
 
@@ -108,7 +108,7 @@ describe("glyphInks", () => {
     const inks = glyphInks(["#18453B"]);
     expect(inks.unknown).toBe(false);
     expect(inks.a).toBe("#18453b");
-    expect(inks.b).toBe("#159c84");
+    expect(inks.b).toBe("#1c9f87");
   });
 
   it("rejects black as a plate and keeps the gold", () => {

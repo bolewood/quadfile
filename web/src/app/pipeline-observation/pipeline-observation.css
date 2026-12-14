@@ -69,8 +69,9 @@
 }
 
 .po-tile:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--paper);
 }
 
 .po-tile--ok,
@@ -81,7 +82,7 @@
 .po-tile--run {
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(255, 255, 255, 0.18) 0 8px,
+    rgba(0, 0, 0, 0.14) 0 8px,
     transparent 8px 16px
   );
 }
@@ -115,7 +116,7 @@
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  opacity: 0.85;
+  opacity: 1;
 }
 
 .po-tile h3 {
@@ -135,7 +136,7 @@
 
 .po-tile-result {
   font-size: 12px;
-  opacity: 0.92;
+  opacity: 1;
   margin-top: 4px;
 }
 
@@ -161,10 +162,10 @@
   box-sizing: border-box;
   margin: 0;
   padding: 12px 13px 13px;
-  background: var(--paper);
+  background: var(--paper-card);
   color: var(--ink);
   border: 1px solid var(--rule-strong);
-  border-radius: 2px;
+  border-radius: 3px;
   font-family: var(--sans);
   font-size: 13px;
   font-weight: 400;
@@ -185,7 +186,7 @@
   left: 16px;
   width: 9px;
   height: 9px;
-  background: var(--paper);
+  background: var(--paper-card);
   border-left: 1px solid var(--rule-strong);
   border-top: 1px solid var(--rule-strong);
   transform: rotate(45deg);
@@ -259,7 +260,8 @@
 
 .po-scorecard-card {
   border: 1px solid var(--rule-strong);
-  background: var(--paper);
+  background: var(--paper-card);
+  border-radius: 3px;
   padding: 18px 20px;
 }
 
@@ -525,5 +527,18 @@
 @media (max-width: 420px) {
   .po-stat-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (forced-colors: active) {
+  .po-strip,
+  .po-tile,
+  .po-pill,
+  .po-scorecard-card {
+    border: 1px solid CanvasText;
+  }
+  .po-tile:focus-visible {
+    outline: 3px solid Highlight;
+    box-shadow: none;
   }
 }

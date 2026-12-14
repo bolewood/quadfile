@@ -1,30 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="920" height="440" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 440" role="img">
-  <rect width="920" height="440" fill="#faf6ec"/>
-  <rect x="24" y="24" width="872" height="392" fill="#f1ece1" stroke="rgba(28,30,27,.28)"/>
-  <text x="44" y="56" font-family="ui-monospace, Menlo, monospace" font-size="12" letter-spacing="1.2" fill="#65645d">HARVEY MUDD COLLEGE · CDS 2025-26 · FILLABLE ACROFORM · §C1</text>
-  <text x="44" y="92" font-family="Georgia, serif" font-size="28" fill="#1c1e1b">C1. Applicants, admits, enrolled</text>
-  <text x="44" y="118" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14" fill="#3a3b37">Named fields from the unflattened template. Values are the field contents, not OCR.</text>
+  <rect width="920" height="440" fill="#fffef8"/>
+  <rect x="24" y="24" width="872" height="392" fill="#f7f5eb" stroke="rgba(30,40,34,.28)"/>
+  <text x="44" y="56" font-family="ui-monospace, Menlo, monospace" font-size="12" letter-spacing="1.2" fill="#4b594c">HARVEY MUDD COLLEGE · CDS 2025-26 · FILLABLE ACROFORM · §C1</text>
+  <text x="44" y="92" font-family="Georgia, serif" font-size="28" fill="#1e2822">C1. Applicants, admits, enrolled</text>
+  <text x="44" y="118" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14" fill="#414d43">Named fields from the unflattened template. Values are the field contents, not OCR.</text>
   <g font-family="ui-monospace, Menlo, monospace" font-size="13">
-    <rect x="44" y="140" width="832" height="36" fill="#e9e3d4"/>
-    <text x="56" y="163" fill="#65645d">PDF TAG</text>
-    <text x="430" y="163" fill="#65645d">FIELD</text>
-    <text x="780" y="163" fill="#65645d">VALUE</text>
-    <text x="56" y="204" fill="#1c1e1b">AP_RECD_1ST_MEN_N</text>
-    <text x="430" y="204" fill="#3a3b37">First-year men who applied</text>
-    <text x="780" y="204" fill="#1c1e1b">3,452</text>
-    <text x="56" y="236" fill="#1c1e1b">AP_RECD_1ST_WMN_N</text>
-    <text x="430" y="236" fill="#3a3b37">First-year women who applied</text>
-    <text x="780" y="236" fill="#1c1e1b">1,761</text>
-    <text x="56" y="268" fill="#1c1e1b">AP_ADMT_1ST_MEN_N</text>
-    <text x="430" y="268" fill="#3a3b37">First-year men admitted</text>
-    <text x="780" y="268" fill="#1c1e1b">276</text>
-    <text x="56" y="300" fill="#1c1e1b">AP_RECD_WAIT_N</text>
-    <text x="430" y="300" fill="#3a3b37">Offered a place on the wait list</text>
-    <text x="780" y="300" fill="#1c1e1b">685</text>
+    <rect x="44" y="140" width="832" height="36" fill="#e9eddf"/>
+    <text x="56" y="163" fill="#4b594c">PDF TAG</text>
+    <text x="430" y="163" fill="#4b594c">FIELD</text>
+    <text x="780" y="163" fill="#4b594c">VALUE</text>
+    <text x="56" y="204" fill="#1e2822">AP_RECD_1ST_MEN_N</text>
+    <text x="430" y="204" fill="#414d43">First-year men who applied</text>
+    <text x="780" y="204" fill="#1e2822">3,452</text>
+    <text x="56" y="236" fill="#1e2822">AP_RECD_1ST_WMN_N</text>
+    <text x="430" y="236" fill="#414d43">First-year women who applied</text>
+    <text x="780" y="236" fill="#1e2822">1,761</text>
+    <text x="56" y="268" fill="#1e2822">AP_ADMT_1ST_MEN_N</text>
+    <text x="430" y="268" fill="#414d43">First-year men admitted</text>
+    <text x="780" y="268" fill="#1e2822">276</text>
+    <text x="56" y="300" fill="#1e2822">AP_RECD_WAIT_N</text>
+    <text x="430" y="300" fill="#414d43">Offered a place on the wait list</text>
+    <text x="780" y="300" fill="#1e2822">685</text>
   </g>
-  <rect x="44" y="328" width="832" height="64" fill="#27321f"/>
-  <text font-family="ui-sans-serif, system-ui, sans-serif" font-size="14" fill="#f1ece1">
+  <rect x="44" y="328" width="832" height="64" fill="#183626"/>
+  <text font-family="ui-sans-serif, system-ui, sans-serif" font-size="14" fill="#f7f5eb">
     <tspan x="56" y="354">pypdf.get_fields() reads these tags directly.</tspan>
     <tspan x="56" y="376">Docling is the wrong tool for this file.</tspan>
   </text>

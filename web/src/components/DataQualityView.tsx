@@ -75,7 +75,7 @@ export function DataQualityBody({ snapshot, year, reportsUrl = null, trend }: { 
 
       <section aria-labelledby="dq-year-heading" style={sectionStyle}>
         <h2 id="dq-year-heading" className="meta" style={{ margin: "0 0 10px" }}>
-          § Year
+          Year
         </h2>
         <YearPicker years={years} selected={year.cds_year} />
       </section>
@@ -187,7 +187,7 @@ function GlanceTable({ years }: { years: QualityYear[] }) {
     <section aria-labelledby="dq-glance-heading" style={{ marginTop: 40 }}>
       <SectionHead
         id="dq-glance-heading"
-        label="§ All years at a glance"
+        label="All years at a glance"
         title="All years at a glance"
         sentence="One row per year, newest first. Rates are shares of that year’s published reports, except the admissions match rate, which is a share of all the values that have a federal figure, including those with no usable CDS number."
       />
@@ -268,7 +268,7 @@ function TrendSection({ points, year }: { points: TrendPoint[]; year: string }) 
     <section aria-labelledby="dq-trend-heading" style={sectionStyle}>
       <SectionHead
         id="dq-trend-heading"
-        label="§ Over time"
+        label="Over time"
         title="Over time"
         sentence={
           many
@@ -512,7 +512,7 @@ function ReportsTable({ year, snapshot }: { year: QualityYear; snapshot: Quality
     <section aria-labelledby="dq-a-heading" style={sectionStyle}>
       <SectionHead
         id="dq-a-heading"
-        label="§ Table A"
+        label="Table A"
         title="Reports and fields stored"
         sentence={`How many ${year.cds_year} reports are published with numbers, set aside, couldn’t be read or not read yet, and how much of each form we stored.`}
       />
@@ -599,7 +599,7 @@ function SectionsTable({ year }: { year: QualityYear }) {
     <section aria-labelledby="dq-sections-heading" style={sectionStyle}>
       <SectionHead
         id="dq-sections-heading"
-        label="§ Table A, by section"
+        label="Table A, by section"
         title="Fields stored and usable answers by section"
         sentence={`For each part of the ${year.form.form_year} form, how many questions it has and how many fields and usable answers a typical report has, counting the ${n(block.reports)} published ${year.cds_year} ${block.reports === 1 ? "report" : "reports"} numbered by that form.`}
       />
@@ -669,7 +669,7 @@ function FederalTable({ year, snapshot }: { year: QualityYear; snapshot: Quality
     <section aria-labelledby="dq-b-heading" style={sectionStyle}>
       <SectionHead
         id="dq-b-heading"
-        label="§ Table B"
+        label="Table B"
         title="Admissions against federal figures"
         sentence={`Applicants, admits and enrolled first-year students in each published report (CDS C1), compared with the federal figures for the same fall${year.federal_fall_loaded ? ` (IPEDS table ADM${fallOf(year.cds_year)}, variables APPLCN, ADMSSN and ENRLT, fall ${fallOf(year.cds_year)})` : ""}.`}
       />
@@ -832,7 +832,7 @@ function FederalChecks({ year }: { year: QualityYear }) {
     <section aria-labelledby="dq-b2-heading" style={sectionStyle}>
       <SectionHead
         id="dq-b2-heading"
-        label="§ Table B, more checks"
+        label="Table B, more checks"
         title="Enrollment and tuition against federal figures"
         sentence="Two more checks of what a published report says: its total undergraduates (CDS B1) and its tuition (CDS G1), each compared with the federal figure."
       />
@@ -962,7 +962,7 @@ function TotalsTable({ year, snapshot }: { year: QualityYear; snapshot: QualityS
     <section aria-labelledby="dq-c-heading" style={sectionStyle}>
       <SectionHead
         id="dq-c-heading"
-        label="§ Table C"
+        label="Table C"
         title="Do the printed totals add up?"
         sentence="Whether the totals printed in each published report equal the sum of their own rows. The three tables are never averaged together."
       />
@@ -1043,7 +1043,7 @@ function TotalsTable({ year, snapshot }: { year: QualityYear; snapshot: QualityS
 function HowToRead() {
   return (
     <section aria-labelledby="dq-how-heading" style={sectionStyle}>
-      <div className="meta" style={{ marginBottom: 8 }}>§ How to read this</div>
+      <div className="meta" style={{ marginBottom: 8 }}>How to read this</div>
       <h2 id="dq-how-heading" className="serif" style={{ fontSize: 26, lineHeight: 1.15, margin: "0 0 12px", fontWeight: 400 }}>
         How to read this
       </h2>

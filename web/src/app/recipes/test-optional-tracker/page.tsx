@@ -234,19 +234,19 @@ export default function TestOptionalTrackerPage() {
             fontSize: 13,
             lineHeight: 1.55,
             margin: 0,
-            borderRadius: 2,
+            borderRadius: 3,
             overflowX: "auto",
           }}
         >
 {`curl https://${APEX_HOST}/api/facts \\
   ?fields=C.901,C.902              `}
-          <span style={{ color: "#c9c2ae" }}>{`# % submitting SAT · ACT`}</span>
+          <span style={{ color: "var(--paper-3)" }}>{`# % submitting SAT · ACT`}</span>
 {`
   &school=yale-university           `}
-          <span style={{ color: "#c9c2ae" }}>{`# any slug from /schools`}</span>
+          <span style={{ color: "var(--paper-3)" }}>{`# any slug from /schools`}</span>
 {`
   &year=2009-2024                  `}
-          <span style={{ color: "#c9c2ae" }}>{`# every archived year`}</span>
+          <span style={{ color: "var(--paper-3)" }}>{`# every archived year`}</span>
         </pre>
         <div
           style={{

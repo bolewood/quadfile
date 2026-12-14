@@ -4,8 +4,8 @@ import { yearRange } from "@/lib/format";
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="text-center">
-      <p className="text-2xl font-bold text-gray-900">{value}</p>
-      <p className="text-sm text-gray-500">{label}</p>
+      <p className="serif text-2xl text-[var(--ink)] nums">{value}</p>
+      <p className="text-sm text-[var(--ink-3)]">{label}</p>
     </div>
   );
 }

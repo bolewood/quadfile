@@ -196,7 +196,7 @@ describe("the list's rows and accessibility", () => {
     const css = fs.readFileSync(path.join(process.cwd(), "src/app/data-quality/data-quality.css"), "utf8");
     expect(css).not.toMatch(/#faf6ec/i);
     // Every control in the list shows the same forest focus ring, including the scrolling list itself.
-    expect(css).toMatch(/\.dq-drill-list:focus-visible[^{]*\{ outline: 2px solid var\(--forest\)/);
+    expect(css).toMatch(/\.dq-drill-list:focus-visible[^{]*\{ outline: 3px solid var\(--forest\)/);
   });
 });
 

@@ -28,12 +28,13 @@ export function MarkdownView({
   return (
     <div className="mt-8">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-semibold text-gray-900">
+        <h3 className="serif text-xl text-[var(--ink)]">
           Source Document
         </h3>
         <button
+          type="button"
           onClick={handleDownload}
-          className="text-sm text-blue-600 hover:text-blue-800"
+          className="text-sm text-[var(--forest)] underline hover:text-[var(--forest-ink)]"
         >
           Download .md
         </button>
@@ -41,20 +42,22 @@ export function MarkdownView({
 
       {!expanded ? (
         <button
+          type="button"
           onClick={() => setExpanded(true)}
-          className="w-full rounded-lg border border-gray-200 px-4 py-3 text-sm text-gray-600 hover:bg-gray-50 text-left"
+          className="w-full rounded-[3px] border border-[var(--line)] bg-[var(--paper-card)] px-4 py-3 text-sm text-[var(--ink-2)] hover:border-[var(--forest)] hover:bg-[var(--paper-note)] text-left"
         >
           Show full document ({Math.round(markdown.length / 1024)} KB)
         </button>
       ) : (
         <>
           <button
+            type="button"
             onClick={() => setExpanded(false)}
-            className="mb-4 text-sm text-gray-500 hover:text-gray-700"
+            className="mb-4 text-sm text-[var(--ink-3)] underline hover:text-[var(--forest)]"
           >
             Collapse
           </button>
-          <div className="rounded-lg border border-gray-200 p-6 overflow-x-auto">
+          <div className="rounded-[3px] border border-[var(--line)] bg-[var(--paper-card)] p-6 overflow-x-auto">
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
               components={markdownComponents}
@@ -70,35 +73,35 @@ export function MarkdownView({
 
 const markdownComponents = {
   h1: ({ children, ...props }: React.ComponentProps<"h1">) => (
-    <h1 className="text-2xl font-bold text-gray-900 mt-8 mb-3" {...props}>
+    <h1 className="serif text-2xl text-[var(--ink)] mt-8 mb-3" {...props}>
       {children}
     </h1>
   ),
   h2: ({ children, ...props }: React.ComponentProps<"h2">) => (
     <h2
-      className="text-xl font-semibold text-gray-900 mt-6 mb-2 border-b border-gray-200 pb-1"
+      className="serif text-xl text-[var(--ink)] mt-6 mb-2 border-b border-[var(--line)] pb-1"
       {...props}
     >
       {children}
     </h2>
   ),
   h3: ({ children, ...props }: React.ComponentProps<"h3">) => (
-    <h3 className="text-lg font-semibold text-gray-900 mt-4 mb-2" {...props}>
+    <h3 className="serif text-lg text-[var(--ink)] mt-4 mb-2" {...props}>
       {children}
     </h3>
   ),
   p: ({ children, ...props }: React.ComponentProps<"p">) => (
-    <p className="text-sm text-gray-700 mb-2 leading-relaxed" {...props}>
+    <p className="text-sm text-[var(--ink-2)] mb-2 leading-relaxed" {...props}>
       {children}
     </p>
   ),
   ul: ({ children, ...props }: React.ComponentProps<"ul">) => (
-    <ul className="text-sm text-gray-700 mb-2 ml-4 list-disc" {...props}>
+    <ul className="text-sm text-[var(--ink-2)] mb-2 ml-4 list-disc" {...props}>
       {children}
     </ul>
   ),
   ol: ({ children, ...props }: React.ComponentProps<"ol">) => (
-    <ol className="text-sm text-gray-700 mb-2 ml-4 list-decimal" {...props}>
+    <ol className="text-sm text-[var(--ink-2)] mb-2 ml-4 list-decimal" {...props}>
       {children}
     </ol>
   ),
@@ -110,7 +113,7 @@ const markdownComponents = {
   table: ({ children, ...props }: React.ComponentProps<"table">) => (
     <div className="overflow-x-auto mb-4">
       <table
-        className="min-w-full text-sm border-collapse border border-gray-200"
+        className="min-w-full text-sm border-collapse border border-[var(--line)]"
         {...props}
       >
         {children}
@@ -118,27 +121,27 @@ const markdownComponents = {
     </div>
   ),
   thead: ({ children, ...props }: React.ComponentProps<"thead">) => (
-    <thead className="bg-gray-50" {...props}>
+    <thead className="bg-[var(--paper-note)]" {...props}>
       {children}
     </thead>
   ),
   th: ({ children, ...props }: React.ComponentProps<"th">) => (
     <th
-      className="border border-gray-200 px-3 py-1.5 text-left font-medium text-gray-900"
+      className="border border-[var(--line)] px-3 py-1.5 text-left font-medium text-[var(--ink)]"
       {...props}
     >
       {children}
     </th>
   ),
   td: ({ children, ...props }: React.ComponentProps<"td">) => (
-    <td className="border border-gray-200 px-3 py-1.5 text-gray-700" {...props}>
+    <td className="border border-[var(--line)] px-3 py-1.5 text-[var(--ink-2)]" {...props}>
       {children}
     </td>
   ),
   a: ({ children, href, ...props }: React.ComponentProps<"a">) => (
     <a
       href={href}
-      className="text-blue-600 hover:text-blue-800"
+      className="text-[var(--forest)] underline hover:text-[var(--forest-ink)]"
       target="_blank"
       rel="noopener noreferrer"
       {...props}
@@ -147,11 +150,11 @@ const markdownComponents = {
     </a>
   ),
   hr: (props: React.ComponentProps<"hr">) => (
-    <hr className="my-4 border-gray-200" {...props} />
+    <hr className="my-4 border-[var(--line)]" {...props} />
   ),
   blockquote: ({ children, ...props }: React.ComponentProps<"blockquote">) => (
     <blockquote
-      className="border-l-4 border-gray-200 pl-4 text-sm text-gray-600 my-2"
+      className="border-l-4 border-[var(--line)] pl-4 text-sm text-[var(--ink-2)] my-2"
       {...props}
     >
       {children}
@@ -159,7 +162,7 @@ const markdownComponents = {
   ),
   code: ({ children, ...props }: React.ComponentProps<"code">) => (
     <code
-      className="bg-gray-100 rounded px-1 py-0.5 text-xs text-gray-800"
+      className="bg-[var(--paper-note)] rounded-[3px] px-1 py-0.5 text-xs text-[var(--ink)]"
       {...props}
     >
       {children}

@@ -15,10 +15,10 @@ export const alt = `${SITE_NAME}: ${LINE}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-const INK = "#1c1e1b";
-const INK_3 = "#65645d";
-const FOREST = "#3f5b3a";
-const RULE = "#ded6c3";
+const INK = "#1e2822";
+const INK_3 = "#4b594c";
+const FOREST = "#254f39";
+const RULE = "#c9c9b9";
 
 // Lockup viewBox is 9698 × 1976; at 100 px tall it is 491 px wide.
 const LOCKUP_HEIGHT = 100;

@@ -294,42 +294,42 @@ export function CmdKCatalog() {
         id: "route-browse",
         title: "Schools Discovery",
         subtitle: "Order colleges by graduation, cost, major and campus, then compare a shortlist",
-        callNumber: "§ /BROWSE",
+        callNumber: "/BROWSE",
         href: "/browse",
       },
       {
         id: "route-match",
         title: "Match list builder",
-        subtitle: "Build Likely / Possible / Reach lists from CDS positioning",
-        callNumber: "§ /MATCH",
+        subtitle: "Compare SAT, ACT, and GPA against published score ranges",
+        callNumber: "/MATCH",
         href: "/match",
       },
       {
         id: "route-schools",
         title: "All archived schools",
         subtitle: "Browse the Common Data Set archive and Title-IV directory",
-        callNumber: "§ /SCHOOLS",
+        callNumber: "/SCHOOLS",
         href: "/schools",
       },
       {
         id: "route-coverage",
         title: "Institution CDS coverage ledger",
         subtitle: "Accountability status across 6,322 Title-IV institutions",
-        callNumber: "§ /COVERAGE",
+        callNumber: "/COVERAGE",
         href: "/coverage",
       },
       {
         id: "route-scholarships",
         title: "Named scholarship programs",
         subtitle: "A partial, hand-built list with dated terms and source links",
-        callNumber: "§ /SCHOLARSHIPS",
+        callNumber: "/SCHOLARSHIPS",
         href: "/scholarships",
       },
       {
         id: "route-api",
         title: "Public API & MCP reference",
         subtitle: "No-auth REST, PostgREST, and Model Context Protocol endpoints",
-        callNumber: "§ /API",
+        callNumber: "/API",
         href: "/api",
       },
     ];
@@ -385,7 +385,7 @@ export function CmdKCatalog() {
         <div className="cd-cmdk-panel cd-card">
           <div className="cd-cmdk-header">
             <span id={titleId} className="meta">
-              § Index Call Desk — Jump to school, year, section (§C9, §H2), or field (C.905)
+              Index Call Desk — Jump to school, year, section (§C9, §H2), or field (C.905)
             </span>
             <button
               type="button"

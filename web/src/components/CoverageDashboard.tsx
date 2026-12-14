@@ -268,7 +268,7 @@ export function CoverageDashboard({
           borderBottom: "1px solid var(--rule)",
         }}
       >
-        <span className="meta" style={{ color: "var(--ink-3)" }}>§ Latest year with numbers</span>
+        <span className="meta" style={{ color: "var(--ink-3)" }}>Latest year with numbers</span>
         {yearBuckets.map((b) => (
           <span key={b.id} className="mono nums" style={{ fontSize: 13, color: "var(--ink-2)" }}>
             {b.label} <strong style={{ color: "var(--ink)" }}>{b.count.toLocaleString("en-US")}</strong>
@@ -286,7 +286,7 @@ export function CoverageDashboard({
           marginBottom: 14,
         }}
       >
-        <span className="meta" style={{ color: "var(--ink-3)" }}>§ Filter</span>
+        <span className="meta" style={{ color: "var(--ink-3)" }}>Filter</span>
 
         <input
           type="search"
@@ -693,15 +693,16 @@ function ButtonGroup<T extends string>({
 }
 
 const selectStyle: React.CSSProperties = {
+  minHeight: 36,
   padding: "4px 10px",
   fontFamily: "var(--mono)",
   fontSize: 11,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
-  border: "1px solid var(--rule-strong)",
-  background: "transparent",
-  borderRadius: 2,
-  color: "var(--ink-2)",
+  border: "1px solid var(--line)",
+  background: "var(--paper-card)",
+  borderRadius: 3,
+  color: "var(--ink)",
 };
 
 function pct(n: number, total: number): string {

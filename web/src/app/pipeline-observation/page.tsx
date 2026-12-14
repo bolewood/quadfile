@@ -102,7 +102,7 @@ export default async function PipelineObservationPage() {
 
   return (
     <div className="po-page mx-auto max-w-5xl px-4 sm:px-6 py-8">
-      <div className="meta">§ Operations</div>
+      <div className="meta">Operations</div>
       <div
         className={`po-strip po-strip--${snapshot.strip.lamp}`}
         role="status"
@@ -211,7 +211,7 @@ export default async function PipelineObservationPage() {
       </section>
 
       <section className="po-scorecard" aria-labelledby="scorecard-release-heading">
-        <div className="meta">§ Federal release freshness</div>
+        <div className="meta">Federal release freshness</div>
         <h2 id="scorecard-release-heading" className="serif">
           College Scorecard release monitor
         </h2>
@@ -305,7 +305,7 @@ export default async function PipelineObservationPage() {
       </section>
 
       <section className="po-activity">
-        <div className="meta">§ Last 14 days · 50 files max</div>
+        <div className="meta">Last 14 days · 50 files max</div>
         <h2 className="serif">Recent extraction activity</h2>
         {snapshot.extraction_activity.length ? (
           <div className="po-ledger" role="list">

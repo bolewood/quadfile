@@ -20,7 +20,7 @@ export default function InkLabPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
-      <p className="meta">§ Internal · not indexed</p>
+      <p className="meta">Internal · not indexed</p>
       <h1 className="serif" style={{ fontSize: 42, fontWeight: 400, margin: "8px 0 0" }}>
         Ink lab
       </h1>
@@ -30,7 +30,7 @@ export default function InkLabPage() {
         maize. A failed B-on-A gate means the name stays cream on the hero band.
       </p>
       <p className="meta" style={{ marginTop: 10 }}>
-        House aOnCream {house.contrast.aOnCream}:1 (site forest, not forced to 7:1)
+        House ink on Library paper: {house.contrast.aOnCream}:1
       </p>
       <div
         style={{
@@ -47,7 +47,7 @@ export default function InkLabPage() {
               key={name}
               style={{
                 border: "1px solid var(--rule-strong)",
-                background: "var(--paper)",
+                background: "var(--paper-card)",
               }}
             >
               <div style={{ display: "flex", height: 54 }}>

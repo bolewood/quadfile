@@ -79,11 +79,10 @@ describe("former-name notes", () => {
     expect(LLMS_TXT).toContain("Quadfile was formerly collegedata.fyi.");
   });
 
-  it("reads the old name from FORMER_NAME in the API docs", () => {
-    for (const file of ["app/api/page.tsx"]) {
-      const text = readFileSync(join(SRC, file), "utf8");
-      expect(text, file).toMatch(/Formerly \{FORMER_NAME\}/);
-    }
+  it("omits the retired 'Formerly collegedata.fyi.' hero callout from /api while preserving header compatibility docs", () => {
+    const text = readFileSync(join(SRC, "app/api/page.tsx"), "utf8");
+    expect(text).not.toMatch(/Formerly\s+(?:collegedata\.fyi|\{FORMER_NAME\})/i);
+    expect(text).toContain("X-CollegeData-Client");
   });
 });
 
@@ -95,12 +94,11 @@ const PUBLIC = fileURLToPath(new URL("../../public/", import.meta.url));
 
 const ALLOWED: Array<{ file: RegExp; line: RegExp; why: string }> = [
   { file: /^lib\/pipeline-observation\.ts$/, line: /bolewood\\\/\(\?:collegedata-fyi\|quadfile\)/, why: "run-URL pattern accepts both repo names (stored heartbeats keep the old one)" },
-  { file: /^lib\/site\.ts$/, line: /FORMER_NAME = "collegedata\.fyi"/, why: "the footer's plain-text former name" },
+  { file: /^lib\/site\.ts$/, line: /FORMER_NAME = "collegedata\.fyi"/, why: "retained former-domain constant for About and llms.txt transition notices (retired from footer and /api hero)" },
   { file: /^lib\/(old-api-host|old-site-redirect|client-info)\.ts$/, line: /collegedata/i, why: "old hosts: redirect and archive-URL compatibility" },
   { file: /^proxy\.ts$/, line: /api\\\\\.collegedata\\\\\.fyi/, why: "old API host in the proxy matcher" },
   { file: /^lib\/api-usage\.ts$/, line: /x-collegedata-|x-collegedata/, why: "old client header, accepted until day +30" },
   { file: /^(app\/api\/page|app\/privacy\/page|lib\/llms-txt)\.tsx?$/, line: /X-CollegeData-Client/, why: "docs name the old header that still works" },
-  { file: /^app\/api\/page\.tsx$/, line: /bin\/collegedata(-mcp)?\.js/, why: "script path inside the repo (file names are unchanged)" },
   { file: /^components\/AlignmentGap\w*\.tsx$/, line: /collegedata:select-school/, why: "internal DOM event name" },
   { file: /^lib\/discovery\/content\/README\.md$/, line: /cd \/path\/to\/collegedata-fyi/, why: "local checkout directory name" },
   { file: /^lib\/sentry\.ts$/, line: /"collegedata-fyi"/, why: "Sentry project slug" },

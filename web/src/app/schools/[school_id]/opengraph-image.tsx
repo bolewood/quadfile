@@ -129,7 +129,7 @@ function StatPill({
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        background: "rgba(241,236,225,0.12)",
+        background: "rgba(247,245,235,0.12)",
         borderRadius: 2,
         padding: "20px 36px",
       }}

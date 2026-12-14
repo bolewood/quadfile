@@ -28,7 +28,7 @@ export function ArchiveStatusHeader({
   return (
     <nav aria-label="Archive status" className="archive-status-header">
       <div className="meta" style={{ marginBottom: 10 }}>
-        § Archive status
+        Archive status
       </div>
       <ul
         style={{
