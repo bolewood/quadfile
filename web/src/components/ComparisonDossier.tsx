@@ -393,7 +393,8 @@ export function ComparisonDossier({
         <section
           aria-label="Visual metric comparisons"
           data-testid="comparison-charts-grid"
-          style={{ marginBottom: 24, opacity: loading ? 0.62 : 1, minWidth: 0 }}
+          aria-busy={loading}
+          style={{ marginBottom: 24, minWidth: 0 }}
         >
           <div
             className="comparison-charts-grid"

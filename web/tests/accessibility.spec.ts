@@ -122,7 +122,6 @@ test.describe("whole pages have no automated WCAG violations", () => {
     await expect(page.getByRole("heading", { level: 1, name: "A shared list, side by side" })).toBeVisible();
     await expect(page.locator(".dsc-briefing__table tbody tr").first()).toBeVisible();
     await expect(page.getByTestId("comparison-dossier")).toBeVisible();
-    // The dossier's table dims while it loads; scan the settled page.
     await expect(page.locator(".browser-row").first()).toBeVisible();
     await expect(page.locator(".browser-table-wrap")).toHaveCSS("opacity", "1");
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
@@ -135,7 +134,8 @@ test.describe("whole pages have no automated WCAG violations", () => {
   });
 
   test("match builder empty, ranked, shared banner, shortlist filter, and clear scores", async ({ page }) => {
-    test.setTimeout(60_000);
+    // Two full ranked lists are audited, including every school on the shared link.
+    test.setTimeout(120_000);
     await page.goto("/match");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
@@ -180,6 +180,25 @@ test.describe("whole pages have no automated WCAG violations", () => {
     await expect(page.locator('input[name="sat"]')).toHaveValue("");
     const storedAfterClear = await page.evaluate(() => window.localStorage.getItem("cdfyi.matchProfile.v1"));
     expect(storedAfterClear).toBeNull();
+  });
+
+  test("comparison headers stay readable while school data loads", async ({ page }) => {
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/browse/schools?*", async (route) => {
+      await hold;
+      await route.continue();
+    });
+    try {
+      await page.goto("/browse?schools=unc,umich", { waitUntil: "domcontentloaded" });
+      await expect(page.locator(".browser-results-region")).toHaveAttribute("aria-busy", "true");
+      await expect(page.locator(".browser-table thead")).toBeVisible();
+      expect((await wcagScan(page).include(".browser-table").analyze()).violations).toEqual([]);
+    } finally {
+      release();
+    }
+    await expect(page.locator(".browser-results-region")).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator(".browser-row").first()).toBeVisible();
   });
 
   test("Phase 5B states: direct empty shortlist, 1-school shortlist, Match scoped handoff, and graduated separated-signal Match", async ({ page }) => {

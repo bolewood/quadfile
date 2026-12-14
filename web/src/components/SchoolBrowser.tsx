@@ -831,7 +831,12 @@ export function SchoolBrowser({
         </div>
       )}
 
-      <div className="browser-results-region" data-mobile-view={mobileView}>
+      <div
+        className="browser-results-region"
+        data-mobile-view={mobileView}
+        aria-busy={loading}
+        style={{ cursor: loading ? "progress" : undefined }}
+      >
         <div className="browser-mobile-viewbar">
           <span className="meta">View as</span>
           <div className="cd-chips" role="group" aria-label="Mobile comparison view">
@@ -856,7 +861,7 @@ export function SchoolBrowser({
           </div>
         </div>
 
-        <div className="browser-mobile-results" style={{ opacity: loading ? 0.62 : 1 }}>
+        <div className="browser-mobile-results">
           {effectiveRows.map((row) => (
             <BrowserResultCard
               key={row.document_id}
@@ -881,7 +886,7 @@ export function SchoolBrowser({
           tabIndex={0}
           role="region"
           aria-labelledby="browser-table-caption"
-          style={{ overflowX: "auto", opacity: loading ? 0.62 : 1 }}
+          style={{ overflowX: "auto" }}
         >
         <table
           className="browser-table"
