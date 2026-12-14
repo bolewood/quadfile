@@ -51,7 +51,7 @@ export function FederalBaselineTable({
                 style={{ overflowX: "auto" }}
               >
               <table className="cd-reconstructed__table" style={{ width: "100%", minWidth: 780, borderCollapse: "collapse", fontSize: 14 }}>
-                <caption className="sr-only">{group.name} IPEDS baseline facts, with each fact&apos;s release and data year</caption>
+                <caption className="sr-only">{group.name} IPEDS baseline facts, with release and data year for each fact</caption>
                 <thead>
                   <tr className="meta" style={{ textAlign: "left", borderBottom: "1px solid var(--rule-strong)" }}>
                     <th scope="col" style={{ padding: "9px 12px", width: "34%" }}>Fact</th>
