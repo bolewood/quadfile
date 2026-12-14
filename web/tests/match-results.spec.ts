@@ -30,6 +30,25 @@ test.describe("Match results on desktop", () => {
   test.skip(({ isMobile }) => isMobile, "desktop viewport");
   test.use({ viewport: { width: 1360, height: 900 } });
 
+  test("score field focus rings fit inside the scrolling sidebar", async ({ page }) => {
+    await page.goto("/match");
+    const panel = page.locator(".match-builder__panel");
+    const fields = panel.locator(".match-form input, .match-form select");
+    await expect(fields).toHaveCount(4);
+    for (const field of await fields.all()) {
+      await field.focus();
+      const room = await field.evaluate((input) => {
+        const panel = input.closest(".match-builder__panel")!;
+        const frame = panel.getBoundingClientRect();
+        const box = input.getBoundingClientRect();
+        const style = getComputedStyle(input);
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        return Math.min(box.left - frame.left, frame.left + panel.clientWidth - box.right) - ring;
+      });
+      expect(room).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   test("a top scorer can regroup by admit rate, page through, and come back", async ({ page }) => {
     await page.goto("/match");
     await compare(page, { act: "36" });
@@ -193,6 +212,22 @@ test.describe("Match results on a phone", () => {
       await expect(page.getByRole("navigation", { name: "Site menu" }).getByRole("link", { name: /Shortlist/ })).toBeVisible();
       await page.keyboard.press("Escape");
     }
+  });
+
+  test("Done stays fully visible while the filter fields scroll", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/match");
+    await compare(page, { sat: "1450", act: "24" });
+    const filters = page.locator(".match-bar").getByRole("button", { name: /Filters/ });
+    await filters.click();
+    const done = page.getByRole("button", { name: /^Done/ });
+    await expect(done).toBeInViewport({ ratio: 1 });
+    const last = page.locator('input[name="onlyShortlist"]');
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(done).toBeInViewport({ ratio: 1 });
+    await done.click();
+    await expect(filters).toBeFocused();
   });
 
   test("Done closes the filter panel and returns focus to its button", async ({ page }) => {

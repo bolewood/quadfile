@@ -2910,6 +2910,16 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   overscroll-behavior: contain;
   padding-right: 4px;
 }
+/* Reserve the full focus outline inside the scrollport without moving the fields. */
+@media (min-width: 1181px) {
+  .match-builder__panel {
+    margin-inline: -6px;
+    padding-inline: 6px 10px;
+    padding-block: 6px;
+    margin-block: -6px;
+    scroll-padding: 6px;
+  }
+}
 .match-filter-form__wide {
   grid-column: 1 / -1;
 }
@@ -4026,6 +4036,13 @@ html:has(.match-bar) {
 .match-bar__panel[hidden] {
   display: none;
 }
+/* Scroll the fields independently so Done stays in reach on short screens. */
+.match-bar__panel--filters:not([hidden]) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 72px);
+  overflow: hidden;
+}
 .match-bar__done {
   width: 100%;
   justify-content: center;
@@ -4075,7 +4092,13 @@ html:has(.match-bar) {
   border-top: 1px solid var(--rule);
 }
 .match-filter-form--bar {
-  padding-top: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  margin: -6px;
+}
+@media (min-width: 960px) {
+  .match-filter-form--bar .match-filter-form__wide { grid-column: auto; }
 }
 /* Full results: export, print and sharing, below the list at every width. */
 .match-export {

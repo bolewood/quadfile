@@ -604,6 +604,11 @@ export function MatchListBuilder({
 
   /** Disclosure panels: each follows its button in the tab order, so focus stays put. */
   function toggleBarPanel(panel: "menu" | "filters") {
+    // The bar can still be halfway down the viewport before it sticks.
+    if (panel === "filters" && barPanel !== panel && barRef.current) {
+      const top = barRef.current.getBoundingClientRect().top;
+      if (top > 8) window.scrollBy({ top, behavior: "instant" });
+    }
     setBarPanel((current) => (current === panel ? null : panel));
   }
 

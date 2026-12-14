@@ -128,6 +128,10 @@ export function SchoolListItem({
   const satNote = compactRangeNote(sat, "sat");
   const actNote = compactRangeNote(act, "act");
   const examTag = compactExamTag(school);
+  const otherExam = ev.determiningExam === "sat" ? "ACT" : "SAT";
+  const otherPosition = ev.examsDisagree
+    ? otherExam === "ACT" ? ev.actPositionDisplay : ev.satPositionDisplay
+    : null;
   const meta = [
     school.state,
     school.control !== "unknown" ? school.control.replace(/_/g, " ") : null,
@@ -224,6 +228,12 @@ export function SchoolListItem({
             ) : (
               <small>{noComparableReason(school, entered)}</small>
             )}
+            {otherPosition ? (
+              <small>
+                {otherExam} <span aria-hidden="true">{otherPosition.shortLabel}</span>
+                <span className="sr-only">{otherPosition.accessibleLabel}</span>
+              </small>
+            ) : null}
           </dd>
         </div>
         {(["sat", "act"] as const).map((exam) => {

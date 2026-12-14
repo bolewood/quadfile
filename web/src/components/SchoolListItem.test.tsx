@@ -43,6 +43,19 @@ describe("SchoolListItem score position", () => {
     expect(out).not.toMatch(/<strong[^>]*aria-label/);
   });
 
+  it.each([
+    [1450, 24, "SAT", "ACT", "Below 25th"],
+    [1300, 34, "ACT", "SAT", "50th"],
+    [1450, 28, "SAT", "ACT", "≈42nd"],
+  ] as const)("shows both positions before disclosure for SAT %i and ACT %i", (sat, act, first, other, label) => {
+    const [row] = rankMatchSchoolsByBand({ sat, act }, [school]);
+    const compact = renderToStaticMarkup(<SchoolListItem school={row} hasBothTests />).split("</dd>")[0];
+    expect(compact).toContain(`by ${first}`);
+    expect(compact).toContain(`${other} <span aria-hidden="true">${label}</span>`);
+    const display = other === "SAT" ? row.bandEvaluation.satPositionDisplay : row.bandEvaluation.actPositionDisplay;
+    expect(compact).toContain(`<span class="sr-only">${display!.accessibleLabel}</span>`);
+  });
+
   it("never renders an extrapolated number above the band", () => {
     const out = html(1550);
     expect(out).toContain("Above 75th");
