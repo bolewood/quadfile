@@ -2872,6 +2872,26 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   gap: 8px;
   margin-top: 10px;
 }
+.match-scope-banner {
+  margin: 12px 0 6px;
+  padding: 12px 14px;
+  background: var(--paper-note);
+  border: 1px solid var(--rule-strong);
+  border-left: 3px solid var(--forest);
+  border-radius: 0 3px 3px 0;
+}
+.match-scope-banner p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.match-form__privacy {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
 .match-form label,
 .match-filter-form label {
   display: grid;
@@ -3268,6 +3288,137 @@ html:not([data-shortlist]) .match-shortlist-link:empty { display: none; }
     flex: 1 1 100%;
     justify-content: center;
   }
+}
+
+/* Phase 5B /ink-lab/match-alt design preview (separated score bands & admit rates) */
+.match-alt-banner {
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  background: var(--paper-note);
+  border: 1px solid var(--rule-strong);
+  border-left: 3px solid var(--forest);
+  border-radius: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.match-alt-banner a {
+  color: var(--forest-ink);
+  font-weight: 500;
+}
+.match-alt-band {
+  margin-top: 22px;
+  padding: 16px 18px;
+  background: var(--paper-card);
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+}
+.match-alt-band--above_75th { border-left: 4px solid var(--forest); }
+.match-alt-band--middle_50 { border-left: 4px solid var(--ink-2); }
+.match-alt-band--below_25th { border-left: 4px solid var(--ochre); }
+.match-alt-band--unreported { border-left: 4px solid var(--rule-strong); }
+.match-alt-band__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+.match-alt-band__head h3 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.15;
+}
+.match-alt-band__sub {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+.match-alt-row {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.match-alt-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+.match-alt-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin-bottom: 10px;
+}
+.match-alt-row__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.2;
+}
+.match-alt-row__title a { text-decoration: none; color: var(--ink); }
+.match-alt-row__title a:hover { color: var(--forest-ink); text-decoration: underline; }
+.match-alt-row__meta {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.match-alt-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.match-alt-col {
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+.match-alt-col__label {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.match-alt-col__value {
+  margin-top: 4px;
+  font-family: var(--serif);
+  font-size: 19px;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.match-alt-col__sub {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.match-alt-caution {
+  margin-top: 8px;
+  padding: 6px 9px;
+  background: var(--caution-bg);
+  border-left: 3px solid var(--ochre);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.match-alt-row__actions {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+@media (max-width: 720px) {
+  .match-alt-cols { grid-template-columns: minmax(0, 1fr); }
+  .match-alt-band { padding: 14px; }
 }
 @media print {
   nav,
@@ -5116,7 +5267,8 @@ a.cd-ribbon__source:hover {
   top: 76px;
   right: 18px;
   bottom: 18px;
-  width: min(400px, calc(100vw - 36px));
+  width: min(400px, calc(100vw - 24px));
+  max-height: calc(100dvh - 36px);
   z-index: 35;
   padding: 18px;
   overflow-y: auto;
@@ -5124,6 +5276,18 @@ a.cd-ribbon__source:hover {
   flex-direction: column;
   gap: 14px;
   border: 1px solid var(--ink);
+  box-shadow: 0 14px 36px rgba(30, 40, 34, 0.16);
+}
+@media (max-width: 560px) {
+  .cd-browser-drawer {
+    top: 12px;
+    right: 12px;
+    left: 12px;
+    bottom: 12px;
+    width: auto;
+    max-height: calc(100dvh - 24px);
+    padding: 16px;
+  }
 }
 .cd-browser-drawer__head {
   display: flex;

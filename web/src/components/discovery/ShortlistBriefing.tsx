@@ -129,7 +129,7 @@ function BriefingTable({
   entries: { key: string; school: DiscoverySchool }[];
   /** 1-based place of each key in the whole shortlist (schools with no row still hold a place). */
   positions: ReadonlyMap<string, number>;
-  /** The first school with a Common Data Set page: the comparison below anchors on it. */
+  /** The reference college: comparisons below anchor and spotlight against it. */
   anchorKey: string | null;
   groups: Subgroup[];
   bracket: DiscoveryWeights["netPriceBracket"];
@@ -212,14 +212,14 @@ function BriefingTable({
                         onClick={() => onMove(key, s.name, "top")}
                       >
                         Make #1<span className="sr-only">
-                          {cds ? ` for side-by-side comparison: ${s.name}` : ` on your shortlist: ${s.name}`}
+                          {cds ? ` and reference college for comparison: ${s.name}` : ` on your shortlist: ${s.name}`}
                         </span>
                       </button>
                     ) : null}
                     {isAnchor ? (
                       <>
                         {i > 0 ? " " : null}
-                        <span className="dsc-order__anchor">Anchor</span>
+                        <span className="dsc-order__anchor">Reference</span>
                       </>
                     ) : null}
                   </span>
@@ -445,8 +445,9 @@ export function ShortlistBriefing({
       ? buildShortlistObservations(schools, n, notInData, weights.netPriceBracket, earlyRoundPlans)
       : null;
   const singleEntry = n === 1 ? entries[0] : null;
+  const singleName = singleEntry ? (singleEntry.school?.name ?? singleEntry.key) : null;
   // After a row's Remove, focus goes to the next row's Remove (or the
-  // previous one, or Back to Discovery when the table empties), never <body>.
+  // previous one, or Back to Browse when the table empties), never <body>.
   const pendingFocus = useRef<string | "back" | null>(null);
   // After a move, focus stays on the moved row: the same control when it is
   // still usable, else the row's nearest enabled order control.
@@ -516,6 +517,14 @@ export function ShortlistBriefing({
     say(moveAnnouncement(key, name, to, action));
   }
 
+  function selectReference(slug: string) {
+    if (!slug || slug === anchorKey) return;
+    const entry = entries.find((e) => e.key === slug);
+    const label = entry?.school?.name ?? slug;
+    onMove(slug, "top");
+    say(`${label} is now the reference college.`);
+  }
+
   function toggleStudio() {
     focusStudio.current = !studioOpen;
     setStudioOpen((v) => !v);
@@ -565,45 +574,88 @@ export function ShortlistBriefing({
 
   return (
     <div className="dsc-briefing" ref={rootRef}>
-      <button type="button" className="dsc-back" onClick={onBack} ref={backRef}>
-        ← Back to Discovery
-      </button>
+      <div className="dsc-briefing__topbar">
+        <button type="button" className="dsc-back" onClick={onBack} ref={backRef}>
+          ← Back to Browse
+        </button>
+        {n > 0 ? (
+          <div className="dsc-briefing__topactions" role="group" aria-label="Export and share actions">
+            <button
+              type="button"
+              className="cd-btn cd-btn--ghost dsc-btn--compact"
+              onClick={copyLink}
+              disabled={slugs.length === 0}
+              aria-describedby={shareNote ? shareNoteId : undefined}
+            >
+              Copy shareable link
+            </button>
+            <button type="button" className="cd-btn cd-btn--ghost dsc-btn--compact" onClick={() => window.print()}>
+              Print or save PDF
+            </button>
+            <button
+              type="button"
+              className="cd-btn cd-btn--ghost dsc-btn--compact"
+              onClick={downloadCsv}
+              disabled={schools.length === 0}
+            >
+              Download CSV
+            </button>
+          </div>
+        ) : null}
+      </div>
+      <p
+        className={`dsc-actions__status${announce.error ? " dsc-error" : ""}${announce.text ? "" : " sr-only"}`}
+        role="status"
+        aria-live="polite"
+      >
+        {announce.text}
+      </p>
+      {shareNote && n > 0 ? (
+        <p id={shareNoteId} className="dsc-hint dsc-sharenote">
+          {shareNote}
+        </p>
+      ) : null}
+
       <header className="dsc-briefing__head">
         <p className="meta">
-          {isShared ? "Shared list" : "Shortlist Briefing"} · {n} {n === 1 ? "school" : "schools"}
+          {isShared ? "Shared list" : "Your shortlist"} · {n} {n === 1 ? "college" : "colleges"}
         </p>
         <h1 className="dsc-briefing__title serif" tabIndex={-1} ref={headingRef}>
-          {isShared ? "A shared list, side by side" : "Your shortlist, side by side"}
+          {n === 0
+            ? isShared
+              ? "This shared list is empty"
+              : "Start your college shortlist"
+            : n === 1
+              ? singleName
+              : isShared
+                ? "A shared list, side by side"
+                : "Your shortlist, side by side"}
         </h1>
         <p className="dsc-briefing__deck">
-          {isShared
-            ? "Federal figures and each school’s own Common Data Set, in the order it was shared. No scores and no grades."
-            : "Federal figures and each school’s own Common Data Set, in your order. No scores and no grades."}
+          {n === 0
+            ? isShared
+              ? "This shared link does not list any colleges to display."
+              : "Save 2 to 10 colleges to explore institutional Common Data Set reports, federal outcomes, and average net prices. No scores and no grades."
+            : n === 1
+              ? isShared
+                ? "Federal figures and institutional Common Data Set reporting for this shared college. No scores and no grades."
+                : "Federal figures and institutional Common Data Set reporting for this saved college. No scores and no grades."
+              : isShared
+                ? "Federal figures and institutional Common Data Set reporting across this shared list. No scores and no grades."
+                : "What your saved colleges look like across Common Data Set reports and federal records. No scores and no grades."}
         </p>
       </header>
-
-      {n > 0 ? (
-        <nav className="dsc-briefing__nav" aria-label="On this shortlist page" data-testid="dsc-briefing-nav">
-          {observations ? <a href="#shortlist-overview">List overview</a> : null}
-          <a href="#dsc-brief-fed">Outcomes & cost</a>
-          <a href="#dsc-brief-dontshow">What numbers miss</a>
-          {slugs.length > 0 ? <a href="#shortlist-compare">Side-by-side CDS</a> : null}
-          <Link href="/match" className="dsc-briefing__navmatch">
-            Compare scores in Match <span aria-hidden="true">→</span>
-          </Link>
-        </nav>
-      ) : null}
 
       {banner}
       {n === 0 ? (
         <section className="dsc-empty-shortlist" data-testid="dsc-empty-shortlist" aria-labelledby="dsc-empty-heading">
           <h2 id="dsc-empty-heading" className="dsc-h2">
-            Your shortlist is empty
+            {isShared ? "No colleges in this shared link" : "Add colleges from Browse or by name"}
           </h2>
           <p className="dsc-hint">
             {isShared
               ? "This shared link does not list any colleges to display."
-              : "Save 2 to 10 colleges while exploring Browse to see federal outcomes, average net prices, and Common Data Set records side by side."}
+              : "Explore colleges by priorities and requirements in Browse, or add specific colleges directly by name below to unlock multi-college observations and Common Data Set tables."}
           </p>
           <div className="dsc-actions">
             <button type="button" className="cd-btn dsc-btn-forest" onClick={onBack}>
@@ -618,65 +670,69 @@ export function ShortlistBriefing({
               <QuickAdd schools={allSchools} pins={pins} full={pins.length >= MAX_PINS} onToggle={onTogglePin} />
             </div>
           ) : null}
+          {!isShared ? (
+            <p className="dsc-empty-shortlist__privacy">
+              Saved only in this browser — no account is required, and Quadfile does not store your shortlist on its servers.
+            </p>
+          ) : null}
         </section>
       ) : (
         <>
-          <div className="dsc-actions" role="group" aria-label="Shortlist actions">
-            <button
-              type="button"
-              className="cd-btn dsc-btn-forest"
-              onClick={toggleStudio}
-              disabled={schools.length === 0}
-              aria-expanded={studioOpen}
-              aria-controls={studioId}
-            >
-              Build custom AI prompt <span aria-hidden="true">→</span>
-            </button>
-            <button type="button" className="cd-btn cd-btn--ghost" onClick={() => window.print()}>
-              Print or save PDF
-            </button>
-            <button type="button" className="cd-btn cd-btn--ghost" onClick={downloadCsv} disabled={schools.length === 0}>
-              Download CSV
-            </button>
-            <button
-              type="button"
-              className="cd-btn cd-btn--ghost"
-              onClick={copyLink}
-              disabled={slugs.length === 0}
-              aria-describedby={shareNote ? shareNoteId : undefined}
-            >
-              Copy shareable link
-            </button>
-            <p
-              className={`dsc-actions__status${announce.error ? " dsc-error" : ""}`}
-              role="status"
-              aria-live="polite"
-            >
-              {announce.text}
-            </p>
-          </div>
-          {shareNote ? (
-            <p id={shareNoteId} className="dsc-hint dsc-sharenote">
-              {shareNote}
-            </p>
-          ) : null}
-
-          {!isShared && onTogglePin && n > 1 && pins.length < MAX_PINS ? (
-            <details className="dsc-shortlist-add">
-              <summary className="dsc-shortlist-add__toggle">Add another college to this shortlist ({n} of {MAX_PINS} saved)</summary>
-              <div className="dsc-shortlist-quickadd">
-                <QuickAdd schools={allSchools} pins={pins} full={pins.length >= MAX_PINS} onToggle={onTogglePin} />
-              </div>
-            </details>
-          ) : null}
+          <section className="dsc-saved-strip" data-testid="dsc-saved-strip" aria-label="Colleges on this shortlist">
+            <div className="dsc-saved-strip__head">
+              <span className="meta">
+                {isShared ? "Shared colleges" : "Saved colleges"} · {n} of {MAX_PINS}
+              </span>
+              {n > 1 ? (
+                <span className="dsc-hint">Order sets the default comparison order and reference college.</span>
+              ) : null}
+            </div>
+            <ol className="dsc-saved-strip__list">
+              {entries.map((e, i) => {
+                const label = e.school?.name ?? e.key;
+                const isRef = e.key === anchorKey && slugs.length > 1;
+                return (
+                  <li key={e.key} className={`dsc-saved-chip${isRef ? " dsc-saved-chip--ref" : ""}`}>
+                    <span className="dsc-saved-chip__pos nums">{i + 1}.</span>{" "}
+                    {isSlugKey(e.key) ? (
+                      <Link href={`/schools/${e.key}`} className="dsc-saved-chip__name">
+                        {label}
+                      </Link>
+                    ) : (
+                      <span className="dsc-saved-chip__name">{label}</span>
+                    )}
+                    {isRef ? <span className="dsc-saved-chip__ref">Reference</span> : null}
+                    <button
+                      type="button"
+                      className="dsc-saved-chip__remove"
+                      aria-label={`Remove ${label} from shortlist`}
+                      onClick={() => (e.school ? removeRow(e.key, label) : onRemove(e.key, label))}
+                    >
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            {!isShared && onTogglePin && n > 1 && pins.length < MAX_PINS ? (
+              <details className="dsc-shortlist-add">
+                <summary className="dsc-shortlist-add__toggle">
+                  + Add a college ({n} of {MAX_PINS} saved)
+                </summary>
+                <div className="dsc-shortlist-quickadd">
+                  <QuickAdd schools={allSchools} pins={pins} full={pins.length >= MAX_PINS} onToggle={onTogglePin} />
+                </div>
+              </details>
+            ) : null}
+          </section>
 
           {singleEntry && !isShared ? (
             <section className="dsc-single-readiness" data-testid="dsc-single-readiness" aria-labelledby="dsc-single-heading">
               <h2 id="dsc-single-heading" className="dsc-h3">
-                1 college saved — add another for a side-by-side comparison
+                Add another college to compare
               </h2>
               <p className="dsc-hint">
-                {singleEntry.school?.name ?? singleEntry.key} is on your list. Add at least one more college below (or return to Browse) to compare admit rates, average net prices, and Common Data Set tables across schools.
+                {singleName} is on your list. Add at least one more college below (or return to Browse) to compare admit rates, average net prices, and Common Data Set tables across schools.
               </p>
               {onTogglePin ? (
                 <div className="dsc-shortlist-quickadd">
@@ -686,95 +742,82 @@ export function ShortlistBriefing({
             </section>
           ) : null}
 
-          {!studioOpen && schools.length ? (
-            <p className="dsc-ai__teaser">
-              With <strong>Build custom AI prompt</strong>, your own AI assistant can turn this shortlist into a visual deck with
-              charts, interview the student before recommending anything, or research campus life at every school on the list.
-            </p>
-          ) : null}
-          <AiPromptStudio
-            id={studioId}
-            ref={studioHeadingRef}
-            open={studioOpen}
-            schools={schools}
-            weights={weights}
-            checklist={checklist}
-            onChecklistChange={onChecklistChange}
-            notes={notes}
-            onNotesChange={onNotesChange}
-            isShared={isShared}
-          />
-          {trimmedNotes ? (
-            <section className="dsc-notes-print" aria-hidden="true">
-              <h2 className="dsc-h3">Personal notes</h2>
-              <p>{trimmedNotes}</p>
-            </section>
-          ) : null}
+          <nav className="dsc-briefing__nav" aria-label="On this shortlist page" data-testid="dsc-briefing-nav">
+            {observations ? <a href="#shortlist-overview">Worth noticing</a> : null}
+            <a href="#dsc-brief-fed">Outcomes & cost</a>
+            <a href="#dsc-brief-dontshow">What numbers miss</a>
+            {slugs.length > 0 ? (
+              <a href="#shortlist-compare">
+                {slugs.length === 1 ? "Common Data Set report" : `Compare ${slugs.length} colleges`}
+              </a>
+            ) : null}
+            {schools.length > 0 ? <a href="#shortlist-ai">AI Prompt Studio</a> : null}
+            <Link href={!isShared ? "/match?scope=shortlist" : "/match"} className="dsc-briefing__navmatch">
+              Compare scores in Match <span aria-hidden="true">→</span>
+            </Link>
+          </nav>
 
           {observations ? (
             <section id="shortlist-overview" className="dsc-shortlist-overview" data-testid="dsc-shortlist-overview" aria-labelledby="dsc-overview-heading">
               <div className="dsc-shortlist-overview__head">
-                <p className="meta">Shortlist overview · Deterministic summary across {observations.coverage.inDiscovery} loaded colleges</p>
+                <p className="meta">Shortlist notes</p>
                 <h2 id="dsc-overview-heading" className="dsc-h2">
-                  What you’re learning across this list
+                  A few things worth noticing.
                 </h2>
               </div>
-              {observations.selectivity.caution ? (
-                <div className="dsc-shortlist-caution" role="note">
-                  <GlassesIcon />
-                  <p>
-                    <strong>Keep in mind —</strong> {observations.selectivity.caution}
-                  </p>
+              {observations.cautions.length > 0 ? (
+                <div className="dsc-shortlist-cautions" role="note" aria-label="Important cautions">
+                  {observations.cautions.map((c) => (
+                    <div key={c.id} className="dsc-shortlist-caution">
+                      <GlassesIcon />
+                      <p>
+                        <strong>{c.headline} —</strong> {c.body}
+                      </p>
+                    </div>
+                  ))}
                 </div>
               ) : null}
               <div className="dsc-shortlist-cards">
-                <article className="dsc-shortlist-card">
-                  <h3 className="dsc-h3">Selectivity mix</h3>
-                  <p>{observations.selectivity.summary}</p>
-                  {!observations.selectivity.highConcentration ? (
-                    <p className="dsc-hint">Historical institutional admit rates, not personal admission odds.</p>
-                  ) : null}
-                </article>
-                <article className="dsc-shortlist-card">
-                  <h3 className="dsc-h3">Cost & college type</h3>
-                  <p>{observations.cost.summary}</p>
-                  <p className="dsc-hint">{observations.cost.qualification}</p>
-                </article>
-                <article className="dsc-shortlist-card">
-                  <h3 className="dsc-h3">Data coverage & years</h3>
-                  <p>{observations.coverage.summary}</p>
-                  {observations.coverage.divergentHousingCount > 0 ? (
-                    <p className="dsc-hint">
-                      {observations.coverage.divergentHousingCount === 1
-                        ? "1 college differs between its published Common Data Set housing figure and federal reporting."
-                        : `${observations.coverage.divergentHousingCount} colleges differ between published Common Data Set housing figures and federal reporting.`}
-                    </p>
-                  ) : null}
-                </article>
-                <article className="dsc-shortlist-card">
-                  <h3 className="dsc-h3">Early Decision & Early Action</h3>
-                  <p>{observations.earlyRounds.summary}</p>
-                  {observations.earlyRounds.edColleges.length > 0 || observations.earlyRounds.eaColleges.length > 0 ? (
-                    <ul className="dsc-shortlist-early-links">
-                      {observations.earlyRounds.edColleges.map((c) => (
-                        <li key={c.slug}>
-                          <Link href={c.href}>
-                            {c.name} ({c.planLabel}) <span aria-hidden="true">→</span>
-                          </Link>
-                        </li>
-                      ))}
-                      {observations.earlyRounds.eaColleges.map((c) => (
-                        <li key={c.slug}>
-                          <Link href={c.href}>
-                            {c.name} ({c.planLabel}) <span aria-hidden="true">→</span>
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  <p className="dsc-hint">{observations.earlyRounds.scopeNote}</p>
-                </article>
+                {observations.observations.map((obs) => {
+                  const actionHref =
+                    obs.action && isShared && obs.action.href === "/match?scope=shortlist" ? "/match" : obs.action?.href;
+                  return (
+                    <article key={obs.id} className="dsc-shortlist-card">
+                      <p className="dsc-shortlist-card__eyebrow meta">{obs.heading}</p>
+                      <h3 className="dsc-h3 dsc-shortlist-card__lead">{obs.headline}</h3>
+                      <p>{obs.detail}</p>
+                      {obs.links && obs.links.length > 0 ? (
+                        <ul className="dsc-shortlist-early-links">
+                          {obs.links.map((c) => (
+                            <li key={c.slug}>
+                              <Link href={c.href}>
+                                {c.name} ({c.planLabel}) <span aria-hidden="true">→</span>
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      <p className="dsc-hint">{obs.qualification}</p>
+                      {obs.action && actionHref ? (
+                        <p className="dsc-shortlist-card__action">
+                          {actionHref.startsWith("#") ? (
+                            <a href={actionHref}>{obs.action.label}</a>
+                          ) : (
+                            <Link href={actionHref}>{obs.action.label}</Link>
+                          )}
+                        </p>
+                      ) : null}
+                    </article>
+                  );
+                })}
               </div>
+            </section>
+          ) : null}
+
+          {trimmedNotes ? (
+            <section className="dsc-notes-print" aria-hidden="true">
+              <h2 className="dsc-h3">Personal notes</h2>
+              <p>{trimmedNotes}</p>
             </section>
           ) : null}
 
@@ -820,6 +863,9 @@ export function ShortlistBriefing({
           </a>
           .
         </p>
+        {observations?.routineCoverageNote ? (
+          <p className="dsc-hint">{observations.routineCoverageNote}</p>
+        ) : null}
         {slugs.length ? (
           <p className="dsc-hint">
             Opening this briefing asks Quadfile for these schools’ Common Data Set reports, the same request a school page makes.
@@ -848,33 +894,107 @@ export function ShortlistBriefing({
       {slugs.length ? (
         <section className="dsc-briefing__cds" aria-label="Common Data Set comparison">
           <div id="shortlist-compare" className="dsc-compare-head">
-            <p className="meta">Compare · Common Data Set records</p>
-            <h2 className="dsc-h2">What are the important differences?</h2>
+            <div className="dsc-compare-head__row">
+              <div>
+                <p className="meta">Compare · Common Data Set records</p>
+                <h2 className="dsc-h2">
+                  {slugs.length === 1 ? "Common Data Set report" : `Compare your ${slugs.length} colleges`}
+                </h2>
+              </div>
+              {slugs.length > 1 ? (
+                <label className="dsc-compare-refselect" htmlFor="dsc-reference-select">
+                  <span>Reference college</span>
+                  <select
+                    id="dsc-reference-select"
+                    data-testid="dsc-reference-select"
+                    value={anchorKey ?? ""}
+                    onChange={(e) => selectReference(e.target.value)}
+                  >
+                    {slugs.map((slug) => {
+                      const name = entries.find((e) => e.key === slug)?.school?.name ?? slug;
+                      return (
+                        <option key={slug} value={slug}>
+                          {name}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              ) : null}
+            </div>
             <p className="dsc-hint">
-              Institutional Common Data Set figures across academics, admissions, financial aid, and testing — shown{" "}
-              {isShared ? "in the list’s order" : "in your shortlist order"} until you sort by a column.
+              {slugs.length === 1
+                ? "Institutional Common Data Set figures across academics, admissions, financial aid, and testing for this college."
+                : `Institutional Common Data Set figures across academics, admissions, financial aid, and testing — shown ${isShared ? "in the list’s order" : "in your shortlist order"} until you sort by a column.`}
             </p>
           </div>
           {anchorName ? (
             <p className="dsc-anchornote" data-testid="dsc-anchor-note">
-              {anchorIndex === 0 ? (
+              {n <= 1 ? (
                 <>
-                  Charts and headlines below compare every school against <strong>#1 ({anchorName})</strong>. Use{" "}
-                  <strong>Make #1</strong> or <strong>↑ / ↓</strong> above to change the anchor school.
+                  Showing Common Data Set reporting for <strong>{anchorName}</strong>.
+                </>
+              ) : anchorIndex === 0 ? (
+                <>
+                  Charts and headlines below compare every college against <strong>#1 ({anchorName})</strong>. Switch the
+                  reference college above, or use <strong>Make #1</strong> / <strong>↑ ↓</strong> in the table.
                 </>
               ) : (
                 <>
-                  Charts and headlines below compare every school against{" "}
+                  Charts and headlines below compare every college against{" "}
                   <strong>
                     #{anchorIndex + 1} ({anchorName})
                   </strong>
-                  , the first school on your list with a Common Data Set report.
+                  , the first saved college with a Common Data Set report.
                 </>
               )}
             </p>
           ) : null}
-          <SchoolBrowser brandColors={brandColors} schools={[...slugs]} onSchoolsChange={onSchoolsChange} />
+          <SchoolBrowser
+            brandColors={brandColors}
+            schools={[...slugs]}
+            onSchoolsChange={onSchoolsChange}
+            onSelectReference={selectReference}
+          />
         </section>
+      ) : null}
+      {schools.length > 0 ? (
+        <div id="shortlist-ai" className="dsc-ai-invite">
+          <div className="dsc-ai-invite__head">
+            <div>
+              <p className="meta">Optional · AI Prompt Studio</p>
+              <h2 className="dsc-h2">
+                Use this shortlist with your own AI assistant
+              </h2>
+              <p className="dsc-ai__teaser">
+                Turn this shortlist into a structured prompt for ChatGPT, Claude, or Gemini — to examine campus tradeoffs, build a visual overview, or start from your family’s own checklist. Nothing leaves your browser unless you copy it.
+              </p>
+            </div>
+            <div className="dsc-actions">
+              <button
+                type="button"
+                className="cd-btn cd-btn--ghost"
+                onClick={toggleStudio}
+                aria-expanded={studioOpen}
+                aria-controls={studioId}
+              >
+                Build custom AI prompt <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </div>
+          <AiPromptStudio
+            id={studioId}
+            ref={studioHeadingRef}
+            open={studioOpen}
+            schools={schools}
+            weights={weights}
+            checklist={checklist}
+            onChecklistChange={onChecklistChange}
+            notes={notes}
+            onNotesChange={onNotesChange}
+            isShared={isShared}
+          />
+        </div>
       ) : null}
       {onClearDevice && n > 0 ? (
         <p className="dsc-hint dsc-cleardevice">

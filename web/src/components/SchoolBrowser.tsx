@@ -22,10 +22,10 @@ import {
 } from "@/lib/browse-schools";
 import { trackDownload, trackEvent, trackSourceOpened } from "@/lib/analytics";
 import {
-  formatBadgeLabel,
   formatCurrency,
   formatPercent,
   isCanonicalCdsYear,
+  plainSourceLabel,
 } from "@/lib/format";
 import { SchoolGlyph } from "./SchoolGlyph";
 import { ComparisonDossier } from "./ComparisonDossier";
@@ -218,6 +218,7 @@ export function SchoolBrowser({
   defaultHero,
   schools: controlledSchools,
   onSchoolsChange,
+  onSelectReference,
 }: {
   brandColors?: Record<string, string[]>;
   defaultHero?: ReactNode;
@@ -228,6 +229,7 @@ export function SchoolBrowser({
    */
   schools?: string[];
   onSchoolsChange?: (slugs: string[]) => void;
+  onSelectReference?: (slug: string) => void;
 }) {
   const controlled = controlledSchools !== undefined;
   // Controlled: start from the parent's list so the first render is already
@@ -243,6 +245,7 @@ export function SchoolBrowser({
   const [sortIndex, setSortIndex] = useState(1);
   const [preset, setPreset] = useState<ColumnPreset>("overview");
   const [density, setDensity] = useState<RowDensity>("compact");
+  const [mobileView, setMobileView] = useState<"cards" | "table">("cards");
   const [inspectedDocId, setInspectedDocId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<BrowserRow[]>([]);
@@ -763,6 +766,16 @@ export function SchoolBrowser({
             onExport={handleExport}
             onRemoveSchool={removeSelectedSchool}
             onClearSelection={clearSelectedSchools}
+            onSelectReference={(slug) => {
+              if (controlled && onSelectReference) {
+                onSelectReference(slug);
+                return;
+              }
+              const next = [slug, ...selectedSchools.filter((s) => s !== slug)];
+              setSelectedSchools(next);
+              setUseUrlOrder(true);
+              syncSchoolsUrl(next);
+            }}
             titleAs={controlled ? "h2" : "h1"}
             hideToolbar={controlled}
           />
@@ -800,7 +813,7 @@ export function SchoolBrowser({
                 userSelect: "none",
               }}
             >
-              Refine filters, sort, and workbench columns
+              Filter, sort, and choose columns
             </summary>
             <div style={{ marginTop: 12 }}>
               {workbenchControls}
@@ -818,32 +831,57 @@ export function SchoolBrowser({
         </div>
       )}
 
-      <div className="browser-mobile-results" style={{ opacity: loading ? 0.62 : 1 }}>
-        {effectiveRows.map((row) => (
-          <BrowserResultCard
-            key={row.document_id}
-            row={row}
-            brandColors={brandColors?.[row.school_id]}
-            onInspect={() =>
-              setInspectedDocId((cur) => (cur === row.document_id ? null : row.document_id))
-            }
-          />
-        ))}
-      </div>
+      <div className="browser-results-region" data-mobile-view={mobileView}>
+        <div className="browser-mobile-viewbar">
+          <span className="meta">CDS comparison view</span>
+          <div className="cd-chips" role="group" aria-label="Mobile comparison view">
+            <button
+              type="button"
+              className={mobileView === "cards" ? "cd-chip cd-chip--solid" : "cd-chip"}
+              aria-pressed={mobileView === "cards"}
+              onClick={() => setMobileView("cards")}
+              style={{ cursor: "pointer" }}
+            >
+              Cards
+            </button>
+            <button
+              type="button"
+              className={mobileView === "table" ? "cd-chip cd-chip--solid" : "cd-chip"}
+              aria-pressed={mobileView === "table"}
+              onClick={() => setMobileView("table")}
+              style={{ cursor: "pointer" }}
+            >
+              Table
+            </button>
+          </div>
+        </div>
 
-      {showNetPrice && (
-        <p className="browser-table-note" style={{ margin: "0 0 6px", fontSize: 12, color: "var(--ink-3)" }}>
-          Average net price: {netPriceShort("unknown")}
-        </p>
-      )}
+        <div className="browser-mobile-results" style={{ opacity: loading ? 0.62 : 1 }}>
+          {effectiveRows.map((row) => (
+            <BrowserResultCard
+              key={row.document_id}
+              row={row}
+              brandColors={brandColors?.[row.school_id]}
+              onInspect={() =>
+                setInspectedDocId((cur) => (cur === row.document_id ? null : row.document_id))
+              }
+            />
+          ))}
+        </div>
 
-      <div
-        className="browser-table-wrap"
-        tabIndex={0}
-        role="region"
-        aria-labelledby="browser-table-caption"
-        style={{ overflowX: "auto", opacity: loading ? 0.62 : 1 }}
-      >
+        {showNetPrice && (
+          <p className="browser-table-note" style={{ margin: "0 0 6px", fontSize: 12, color: "var(--ink-3)" }}>
+            Average net price: {netPriceShort("unknown")}
+          </p>
+        )}
+
+        <div
+          className="browser-table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-labelledby="browser-table-caption"
+          style={{ overflowX: "auto", opacity: loading ? 0.62 : 1 }}
+        >
         <table
           className="browser-table"
           data-density={density}
@@ -1224,7 +1262,7 @@ export function SchoolBrowser({
                           })
                         }
                       >
-                        {formatBadgeLabel(row.source_format)}
+                        {plainSourceLabel(row.source_format)}
                       </a>
                       <button
                         type="button"
@@ -1248,6 +1286,7 @@ export function SchoolBrowser({
             })}
           </tbody>
         </table>
+      </div>
       </div>
 
       {!loading && effectiveRows.length === 0 && !error && (
@@ -1340,6 +1379,7 @@ export function SchoolBrowser({
             grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
           }
         }
+        .browser-mobile-viewbar,
         .browser-mobile-results {
           display: none;
         }
@@ -1348,14 +1388,32 @@ export function SchoolBrowser({
           .browser-meta-grid {
             grid-template-columns: 1fr !important;
           }
-          .browser-table-wrap,
-          .browser-table-note,
           .browser-density-toggle {
             display: none !important;
           }
-          .browser-mobile-results {
+          .browser-mobile-viewbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 12px;
+          }
+          .browser-results-region[data-mobile-view="cards"] .browser-table-wrap,
+          .browser-results-region[data-mobile-view="cards"] .browser-table-note {
+            display: none !important;
+          }
+          .browser-results-region[data-mobile-view="cards"] .browser-mobile-results {
             display: grid;
             gap: 12px;
+          }
+          .browser-results-region[data-mobile-view="table"] .browser-mobile-results {
+            display: none !important;
+          }
+          .browser-results-region[data-mobile-view="table"] .browser-table-wrap {
+            display: block !important;
+          }
+          .browser-results-region[data-mobile-view="table"] .browser-table-note {
+            display: block !important;
           }
         }
       `}</style>
@@ -1541,7 +1599,7 @@ export function BrowserInspectionDrawer({
 
       <div className="cd-browser-drawer__actions rule-2">
         <ListLink href={`/schools/${row.school_id}`} className="cd-btn">
-          School hub →
+          School page →
         </ListLink>
         {isCanonicalCdsYear(row.canonical_year) && (
           <ListLink
@@ -1558,7 +1616,7 @@ export function BrowserInspectionDrawer({
           className="cd-chip"
           style={{ marginLeft: "auto" }}
         >
-          {formatBadgeLabel(row.source_format)} source ↗
+          {plainSourceLabel(row.source_format)} ↗
         </a>
       </div>
     </aside>
@@ -1679,7 +1737,7 @@ export function BrowserResultCard({
             })
           }
         >
-          {formatBadgeLabel(row.source_format)} source
+          {plainSourceLabel(row.source_format)}
         </a>
         <button
           type="button"

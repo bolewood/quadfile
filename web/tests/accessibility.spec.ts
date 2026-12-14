@@ -108,7 +108,7 @@ test.describe("whole pages have no automated WCAG violations", () => {
     await page.goto("/browse?schools=unc,umich,duke");
     await expect(page.getByTestId("dsc-briefing-main").locator("tbody tr")).toHaveCount(3);
     await expect(page.locator(".browser-row").first()).toBeVisible();
-    await page.getByRole("button", { name: /Make #1 for side-by-side comparison: Duke University/ }).click();
+    await page.getByRole("button", { name: /Make #1.*Duke University/ }).click();
     await page.getByRole("button", { name: /Build custom AI prompt/ }).click();
     await page.getByRole("region", { name: "AI Prompt Studio" }).getByLabel("Jewish campus life").check();
     await page.getByText("Preview prompt before copying").click();
@@ -179,6 +179,34 @@ test.describe("whole pages have no automated WCAG violations", () => {
     await expect(page.locator('input[name="sat"]')).toHaveValue("");
     const storedAfterClear = await page.evaluate(() => window.localStorage.getItem("cdfyi.matchProfile.v1"));
     expect(storedAfterClear).toBeNull();
+  });
+
+  test("Phase 5B states: direct empty shortlist, 1-school shortlist, Match scoped handoff, and /ink-lab/match-alt", async ({ page }) => {
+    await page.goto("/browse?view=shortlist");
+    await expect(page.getByTestId("dsc-empty-shortlist")).toBeVisible();
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+
+    await page.evaluate(() => {
+      window.localStorage.setItem(
+        "quadfile.shortlist.v1",
+        JSON.stringify({ v: 1, keys: ["bowdoin"], updatedAt: new Date().toISOString() }),
+      );
+      window.localStorage.setItem(
+        "cdfyi.matchProfile.v1",
+        JSON.stringify({ sat: 1420, gpa: 3.85, gpaScale: "unweighted_4", savedAt: new Date().toISOString() }),
+      );
+    });
+    await page.goto("/browse?view=shortlist");
+    await expect(page.getByTestId("dsc-single-readiness")).toBeVisible();
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+
+    await page.goto("/match?scope=shortlist");
+    await expect(page.getByTestId("match-shortlist-scope-banner")).toBeVisible();
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+
+    await page.goto("/ink-lab/match-alt?sat=1420&gpa=3.85");
+    await expect(page.getByTestId("match-alt-banner")).toBeVisible();
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 });
 

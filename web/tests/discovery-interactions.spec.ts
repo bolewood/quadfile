@@ -295,7 +295,7 @@ test("Make #1 reorders the briefing, the URL, the comparison anchor and the prom
   const dossierTitle = page.getByTestId("comparison-dossier").getByRole("heading", { level: 2 }).first();
   await expect(dossierTitle).not.toHaveText("Loading comparison…", { timeout: 20_000 });
 
-  await page.getByRole("button", { name: /Make #1 for side-by-side comparison: Duke University/ }).click();
+  await page.getByRole("button", { name: /Make #1.*Duke University/ }).click();
   await expect(rows.first().locator("th")).toContainText("Duke University");
   await expect(page).toHaveURL(/\?schools=duke,unc,umich,emory$/);
   await expect(page.getByTestId("dsc-anchor-note")).toContainText("#1 (Duke University)");
@@ -303,8 +303,13 @@ test("Make #1 reorders the briefing, the URL, the comparison anchor and the prom
   await expect(page.locator(".dsc-actions__status").first()).toContainText("Side-by-side comparisons now anchor on Duke University");
   await expect(page.getByTestId("browser-selected-schools-bar").locator(".cd-chip").first()).toContainText(/Duke/);
 
+  await page.getByTestId("dsc-reference-select").selectOption("umich");
+  await expect(page.getByTestId("dsc-anchor-note")).toContainText("#1 (University of Michigan-Ann Arbor)");
+  await expect(page).toHaveURL(/\?schools=umich,duke,unc,emory$/);
+  await page.getByRole("button", { name: /Make #1.*Duke University/ }).click();
+  await expect(page).toHaveURL(/\?schools=duke,umich,unc,emory$/);
   await page.getByRole("button", { name: "Move Emory University up" }).click();
-  await expect(page).toHaveURL(/\?schools=duke,unc,emory,umich$/);
+  await expect(page).toHaveURL(/\?schools=duke,umich,emory,unc$/);
   await expect(page.getByRole("button", { name: "Move Emory University up" })).toBeFocused();
 
   await page.getByRole("button", { name: /Build custom AI prompt/ }).click();
@@ -312,7 +317,7 @@ test("Make #1 reorders the briefing, the URL, the comparison anchor and the prom
   const preview = page.getByTestId("dsc-prompt-preview");
   await expect(preview).toContainText("School #1 (Duke University) is the family's anchor school");
   const text = (await preview.textContent()) ?? "";
-  const order = ["Duke University", "University of North Carolina at Chapel Hill", "Emory University", "University of Michigan-Ann Arbor"].map((n) =>
+  const order = ["Duke University", "University of Michigan-Ann Arbor", "Emory University", "University of North Carolina at Chapel Hill"].map((n) =>
     text.indexOf(`\t${n}\t`),
   );
   expect(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1]))).toBe(true);
@@ -406,7 +411,7 @@ test("phones: the briefing tables become one card per school with no sideways sc
   expect(label).toBe('"Average net price"');
   const btn = await page.locator(".dsc-order__btn").first().boundingBox();
   expect(btn!.width).toBeGreaterThanOrEqual(40);
-  await page.getByRole("button", { name: /Make #1 for side-by-side comparison: Duke University/ }).click();
+  await page.getByRole("button", { name: /Make #1.*Duke University/ }).click();
   await expect(briefingRows(page).first().locator("th")).toContainText("Duke University");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
@@ -459,14 +464,14 @@ test("the shortlist bar starts collapsed, expands to unpin with focus restoratio
   await expect(page.getByRole("searchbox", { name: "Add a college you already have in mind" })).toBeFocused();
 });
 
-test("personal notes survive Back to Discovery and reopening the briefing", async ({ page }) => {
+test("personal notes survive Back to Browse and reopening the briefing", async ({ page }) => {
   await enterResearch(page);
   await page.locator(".dsc-card .dsc-pin").first().click();
   await page.locator(".dsc-card .dsc-pin").nth(1).click();
   await page.getByRole("button", { name: /Compare.*\(2\)/ }).click();
   await page.getByRole("button", { name: /Build custom AI prompt/ }).click();
   await page.locator("textarea").fill("Prefers a small campus.");
-  await page.getByRole("button", { name: /Back to Discovery/ }).click();
+  await page.getByRole("button", { name: /Back to Browse/ }).click();
   await page.getByRole("button", { name: /Compare.*\(2\)/ }).click();
   await page.getByRole("button", { name: /Build custom AI prompt/ }).click();
   await expect(page.locator("textarea")).toHaveValue("Prefers a small campus.");

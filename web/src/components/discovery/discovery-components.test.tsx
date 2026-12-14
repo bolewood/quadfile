@@ -383,7 +383,7 @@ describe("shortlist briefing", () => {
     expect(html).toContain("Your shortlist, side by side");
     expect(html).toContain("Figures in your shortlist order.");
     expect(html).toMatch(/<h1[^>]*tabindex="-1"/);
-    const shared = renderToStaticMarkup(
+    const sharedSingle = renderToStaticMarkup(
       <ShortlistBriefing
         entries={[{ key: "small-college", school: small }]}
         slugs={["small-college"]}
@@ -399,12 +399,35 @@ describe("shortlist briefing", () => {
         isShared
       />,
     );
-    expect(shared).toContain("Shared list · 1 school");
-    expect(shared).toContain("A shared list, side by side");
-    expect(shared).toContain("in the order it was shared. No scores and no grades.");
-    expect(shared).toContain("Figures in the list’s order.");
-    expect(shared).toContain("this list’s verified figures, in the list’s order,");
-    expect(shared).not.toMatch(/Your shortlist, side by side|your shortlist order|your shortlist’s|in your order/);
+    expect(sharedSingle).toContain("Shared list · 1 college");
+    expect(sharedSingle).toContain("Small College</h1>");
+    expect(sharedSingle).not.toMatch(/side[- ]by[- ]side/i);
+    expect(sharedSingle).toContain("Figures in the list’s order.");
+    expect(sharedSingle).toContain("this list’s verified figures, in the list’s order,");
+    expect(sharedSingle).not.toMatch(/Your shortlist, side by side|your shortlist order|your shortlist’s|in your order/);
+
+    const sharedPair = renderToStaticMarkup(
+      <ShortlistBriefing
+        entries={[
+          { key: "small-college", school: small },
+          { key: "bowdoin", school: { ...small, unitid: 161004, slug: "bowdoin", name: "Bowdoin College" } },
+        ]}
+        slugs={["small-college", "bowdoin"]}
+        status="ready"
+        onRetry={() => {}}
+        notes=""
+        onNotesChange={() => {}}
+        onRemove={() => {}}
+        weights={DEFAULT_WEIGHTS}
+        checklist={[]}
+        onBack={() => {}}
+        onSchoolsChange={() => {}}
+        isShared
+      />,
+    );
+    expect(sharedPair).toContain("Shared list · 2 colleges");
+    expect(sharedPair).toContain("A shared list, side by side");
+    expect(sharedPair).not.toMatch(/Your shortlist, side by side|your shortlist order|your shortlist’s|in your order/);
   });
 
   it("names what the shared-list banner replaces, and offers Undo after", () => {
@@ -423,8 +446,8 @@ describe("shortlist briefing", () => {
     expect(renderToStaticMarkup(<AdoptedStatus text="Saved 2 schools as your shortlist." />)).not.toContain("Undo");
   });
 
-  it("renders the actions, the back link and the AI Prompt Studio (closed) with its local notes box", () => {
-    for (const label of ["Build custom AI prompt", "Print or save PDF", "Download CSV", "Copy shareable link", "← Back to Discovery"]) {
+  it("renders the actions, the back link and the AI Prompt Studio (closed) below Compare with its local notes box", () => {
+    for (const label of ["Build custom AI prompt", "Print or save PDF", "Download CSV", "Copy shareable link", "← Back to Browse"]) {
       expect(html).toContain(label);
     }
     expect(html).not.toContain("Copy data + prompt for your AI");
@@ -432,6 +455,7 @@ describe("shortlist briefing", () => {
     expect(html).toMatch(/<section id="[^"]+" class="dsc-ai"[^>]*hidden=""/);
     expect(html).toContain("Personal notes for your AI (never sent to Quadfile)");
     expect(html).toMatch(/<textarea/);
+    expect(html.indexOf('id="shortlist-ai"')).toBeGreaterThan(html.indexOf('class="dsc-briefing__cds"'));
   });
 
   it("offers four output styles with the visual deck checked, three research topics, a preview and launchers", () => {
@@ -446,16 +470,16 @@ describe("shortlist briefing", () => {
     expect(html).toContain("(opens in new tab)");
   });
 
-  it("orders rows with ↑ ↓ and Make #1, and names #1 as the comparison anchor", () => {
+  it("orders rows with ↑ ↓ and Make #1, and names #1 as the comparison reference", () => {
     expect(html).toContain('aria-label="Move Small College up" disabled=""');
     expect(html).toContain('aria-label="Move No Page College down" disabled=""');
     // No Page College has no Common Data Set page, so its Make #1 never promises a comparison.
     expect(html).toContain('Make #1<span class="sr-only"> on your shortlist: No Page College</span>');
-    expect(html).not.toContain("side-by-side comparison: No Page College");
-    // Row 1 is the anchor and has no Make #1.
-    expect(html).not.toContain("side-by-side comparison: Small College");
+    expect(html).not.toContain("reference college for comparison: No Page College");
+    // Row 1 is the reference and has no Make #1.
+    expect(html).not.toContain("reference college for comparison: Small College");
     expect(html.match(/class="dsc-order__anchor"/g)).toHaveLength(1);
-    expect(html).toMatch(/data-testid="dsc-anchor-note">Charts and headlines below compare every school against <strong>#1 \(Small College\)<\/strong>/);
+    expect(html).toMatch(/data-testid="dsc-anchor-note">Charts and headlines below compare every college against <strong>#1 \(Small College\)<\/strong>/);
   });
 
   it("never claims a school without a Common Data Set page anchors the comparison when it moves to #1", () => {
@@ -478,15 +502,15 @@ describe("shortlist briefing", () => {
         onSchoolsChange={() => {}}
       />,
     );
-    // The Anchor tag stays on the actual anchor (Small College, now #2), never on No Page College.
+    // The Reference tag stays on the actual reference (Small College, now #2), never on No Page College.
     const rows = moved.split("<tr data-row-key=").slice(1);
     const mainRows = rows.filter((r) => r.includes("dsc-order"));
     expect(mainRows[0]).toMatch(/^"unitid:8"/);
     expect(mainRows[0]).not.toContain("dsc-order__anchor");
     expect(mainRows[1]).toMatch(/^"small-college" class="dsc-briefing__anchor"/);
-    expect(mainRows[1]).toContain('<span class="dsc-order__anchor">Anchor</span>');
+    expect(mainRows[1]).toContain('<span class="dsc-order__anchor">Reference</span>');
     expect(moved).toMatch(
-      /data-testid="dsc-anchor-note">Charts and headlines below compare every school against <strong>#2 \(Small College\)<\/strong>, the first school on your list with a Common Data Set report\./,
+      /data-testid="dsc-anchor-note">Charts and headlines below compare every college against <strong>#2 \(Small College\)<\/strong>, the first saved college with a Common Data Set report\./,
     );
     expect(moved).not.toMatch(/against <strong>#1 \(No Page College\)/);
     // The live announcement for that move.
@@ -525,13 +549,14 @@ describe("shortlist briefing", () => {
     }
   });
 
-  it("has one filled button in the toolbar and keeps the privacy note with the sources", () => {
-    const actions = html.slice(html.indexOf('aria-label="Shortlist actions"'), html.indexOf("dsc-actions__status"));
-    expect(actions.match(/class="cd-btn dsc-btn-forest"/g)).toHaveLength(1);
-    expect(actions).toMatch(/class="cd-btn cd-btn--ghost"[^>]*>Print or save PDF/);
+  it("keeps secondary export tools in the topbar, moves AI below Compare, and keeps privacy with the sources", () => {
+    const actions = html.slice(html.indexOf('aria-label="Export and share actions"'), html.indexOf("dsc-briefing__head"));
+    expect(actions.match(/class="cd-btn cd-btn--ghost dsc-btn--compact"/g)).toHaveLength(3);
+    expect(actions).toContain("Print or save PDF");
+    expect(actions).not.toContain("dsc-btn-forest");
     const fed = html.slice(html.indexOf('aria-labelledby="dsc-brief-fed"'), html.indexOf('class="dsc-dontshow"'));
     expect(fed).toContain("Opening this briefing asks Quadfile for these schools’ Common Data Set reports");
-    const cds = html.slice(html.indexOf('class="dsc-briefing__cds"'));
+    const cds = html.slice(html.indexOf('class="dsc-briefing__cds"'), html.indexOf('id="shortlist-ai"'));
     expect(cds).not.toContain("Opening this briefing asks Quadfile");
   });
 
@@ -612,7 +637,12 @@ describe("shortlist briefing", () => {
         onSchoolsChange={() => {}}
       />,
     );
+    expect(twoPlus).toContain('data-testid="dsc-saved-strip"');
     expect(twoPlus).toContain('data-testid="dsc-shortlist-overview"');
+    expect(twoPlus).toContain("A few things worth noticing.");
+    expect(twoPlus).toContain('href="/match?scope=shortlist"');
+    expect(twoPlus).toContain('data-testid="dsc-reference-select"');
+    expect(twoPlus).toContain("Compare your 2 colleges");
     expect(twoPlus).toContain("Download .txt");
     expect(twoPlus).toContain("/schools/bowdoin/early-decision");
 
@@ -631,7 +661,9 @@ describe("shortlist briefing", () => {
         onSchoolsChange={() => {}}
       />,
     );
+    expect(singleHtml).toContain("Small College</h1>");
     expect(singleHtml).toContain('data-testid="dsc-single-readiness"');
+    expect(singleHtml).not.toMatch(/side[- ]by[- ]side/i);
 
     const emptyHtml = renderToStaticMarkup(
       <ShortlistBriefing
@@ -648,7 +680,9 @@ describe("shortlist briefing", () => {
         onSchoolsChange={() => {}}
       />,
     );
+    expect(emptyHtml).toContain("Start your college shortlist");
     expect(emptyHtml).toContain('data-testid="dsc-empty-shortlist"');
+    expect(emptyHtml).toContain("Saved only in this browser");
   });
 });
 

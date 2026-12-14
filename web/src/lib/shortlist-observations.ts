@@ -15,7 +15,29 @@ export interface EarlyPlanEntry {
   href: string;
 }
 
+export interface ShortlistCaution {
+  id: "selectivity_concentration" | "mixed_cds_years" | "federal_only" | "housing_divergence";
+  headline: string;
+  body: string;
+}
+
+export interface ShortlistObservation {
+  id: "selectivity" | "cost" | "early";
+  heading: string;
+  headline: string;
+  detail: string;
+  qualification: string;
+  links?: EarlyPlanEntry[];
+  action?: {
+    label: string;
+    href: string;
+  };
+}
+
 export interface ShortlistObservations {
+  cautions: ShortlistCaution[];
+  observations: ShortlistObservation[];
+  routineCoverageNote: string | null;
   selectivity: {
     under15: number;
     band15to50: number;
@@ -34,8 +56,8 @@ export interface ShortlistObservations {
     controlMix: NetPriceControl;
     bracket: NetPriceBracket;
     bracketLabel: string;
-    minNetPrice: { name: string; value: number } | null;
-    maxNetPrice: { name: string; value: number } | null;
+    minNetPrice: { name: string; value: number; isPublic: boolean } | null;
+    maxNetPrice: { name: string; value: number; isPublic: boolean } | null;
     spreadDollars: number | null;
     summary: string;
     qualification: string;
@@ -62,9 +84,14 @@ function schoolCdsYear(s: DiscoverySchool): string | null {
   return s.cds.admissions?.year ?? s.cds.merit?.year ?? s.cds.campus?.year ?? null;
 }
 
+function formatPricedCollege(entry: { name: string; value: number; isPublic: boolean }): string {
+  return `${usd(entry.value)}${entry.isPublic ? " in-state" : ""} at ${entry.name}`;
+}
+
 /**
- * Deterministic, source-backed observations across a family's saved shortlist.
- * Never computes composite scores, grades, or personal admission chances.
+ * Deterministic, source-backed editorial observations across a family's saved shortlist.
+ * Separates material comparability cautions from routine coverage notes and never
+ * computes composite scores, grades, or personal admission odds.
  */
 export function buildShortlistObservations(
   schools: readonly DiscoverySchool[],
@@ -73,17 +100,17 @@ export function buildShortlistObservations(
   bracket: NetPriceBracket,
   earlyRoundPlans: Readonly<Record<string, EarlyPlanInfo>> = {},
 ): ShortlistObservations {
-  // 1. Selectivity mix
+  // 1. Selectivity span
   let under15 = 0;
   let band15to50 = 0;
   let over50OrOpen = 0;
   let unknown = 0;
-  const rateEntries: { rate: number; formatted: string }[] = [];
+  const rateEntries: { name: string; rate: number; formatted: string }[] = [];
 
   for (const s of schools) {
     if (s.admit.open_admission) {
       over50OrOpen += 1;
-      rateEntries.push({ rate: 100, formatted: "Open admission" });
+      rateEntries.push({ name: s.name, rate: 100, formatted: "Open admission" });
       continue;
     }
     const r = effectiveAdmitRate(s);
@@ -91,13 +118,13 @@ export function buildShortlistObservations(
       unknown += 1;
     } else if (r < 15) {
       under15 += 1;
-      rateEntries.push({ rate: r, formatted: formatAdmitRate(s) ?? `${r.toFixed(1)}%` });
+      rateEntries.push({ name: s.name, rate: r, formatted: formatAdmitRate(s) ?? `${r.toFixed(1)}%` });
     } else if (r < 50) {
       band15to50 += 1;
-      rateEntries.push({ rate: r, formatted: formatAdmitRate(s) ?? `${Math.round(r)}%` });
+      rateEntries.push({ name: s.name, rate: r, formatted: formatAdmitRate(s) ?? `${Math.round(r)}%` });
     } else {
       over50OrOpen += 1;
-      rateEntries.push({ rate: r, formatted: formatAdmitRate(s) ?? `${Math.round(r)}%` });
+      rateEntries.push({ name: s.name, rate: r, formatted: formatAdmitRate(s) ?? `${Math.round(r)}%` });
     }
   }
 
@@ -118,34 +145,44 @@ export function buildShortlistObservations(
   if (unknown > 0) bandParts.push(`${unknown} not reported`);
 
   const sortedFormatted = rateEntries.toSorted((a, b) => a.rate - b.rate);
-  const rangeText =
-    sortedFormatted.length >= 2 && sortedFormatted[0].formatted !== sortedFormatted[sortedFormatted.length - 1].formatted
-      ? ` Reported admit rates span ${sortedFormatted[0].formatted} to ${sortedFormatted[sortedFormatted.length - 1].formatted}.`
-      : sortedFormatted.length === 1
-        ? ` Reported admit rate: ${sortedFormatted[0].formatted}.`
-        : "";
+  let selectivityHeadline: string;
+  if (sortedFormatted.length >= 2) {
+    const low = sortedFormatted[0];
+    const high = sortedFormatted[sortedFormatted.length - 1];
+    selectivityHeadline =
+      under15 === reportedCount
+        ? `Every saved college admits under 15% of applicants (${low.formatted} at ${low.name} to ${high.formatted} at ${high.name}).`
+        : low.formatted === high.formatted
+          ? `Reported admit rates sit around ${low.formatted} across ${sortedFormatted.length} colleges.`
+          : `Admit rates range from ${low.formatted} at ${low.name} to ${high.formatted} at ${high.name}.`;
+  } else if (sortedFormatted.length === 1) {
+    selectivityHeadline = `Only ${sortedFormatted[0].name} reports an admit rate here (${sortedFormatted[0].formatted}).`;
+  } else {
+    selectivityHeadline = "None of these saved colleges have admit rates reported in this dataset.";
+  }
 
   const selectivitySummary =
     bandParts.length > 0
-      ? `Among ${schools.length} ${schools.length === 1 ? "college" : "colleges"} in federal data: ${bandParts.join(", ")}.${rangeText}`
+      ? `Selectivity breakdown across ${schools.length} ${schools.length === 1 ? "college" : "colleges"}: ${bandParts.join(", ")}.`
       : "No saved colleges have federal selectivity figures loaded here.";
 
   const caution = highConcentration
     ? under15 === reportedCount
-      ? "Every college on this list admits under 15% of applicants — historical institutional rates, not personal admission odds."
-      : `${under15} of ${reportedCount} colleges with reported rates admit under 15% of applicants — historical institutional rates, not personal admission odds.`
+      ? `All ${reportedCount} colleges with reported rates admit under 15% of applicants — these are historical institutional rates, not personal admission odds.`
+      : `${under15} of ${reportedCount} colleges with reported rates admit under 15% of applicants — these are historical institutional rates, not personal admission odds.`
     : null;
 
   // 2. Average net price spread & public/private control mix
   let publicCount = 0;
   let privateCount = 0;
-  const priced: { name: string; value: number }[] = [];
+  const priced: { name: string; value: number; isPublic: boolean }[] = [];
   for (const s of schools) {
-    if (s.control === 1) publicCount += 1;
+    const isPublic = s.control === 1;
+    if (isPublic) publicCount += 1;
     else privateCount += 1;
     const val = s.cost.net_price[bracket];
     if (val !== null && Number.isFinite(val)) {
-      priced.push({ name: s.name, value: val });
+      priced.push({ name: s.name, value: val, isPublic });
     }
   }
   const controlMix: NetPriceControl =
@@ -158,28 +195,35 @@ export function buildShortlistObservations(
     minNetPrice && maxNetPrice && sortedPrice.length >= 2 ? Math.round(maxNetPrice.value - minNetPrice.value) : null;
 
   const bracketLabel = BRACKET_LABEL[bracket];
-  const bracketPhrase = bracket === "avg" ? "Average net price (overall)" : `Average net price (${bracketLabel} income)`;
+  const bracketPhrase = bracket === "avg" ? "Average net price" : `Average net price (${bracketLabel} income)`;
   let costSummary: string;
   if (sortedPrice.length >= 2 && minNetPrice && maxNetPrice && spreadDollars !== null) {
     costSummary =
       spreadDollars === 0
-        ? `${bracketPhrase} is ${usd(minNetPrice.value)} across ${sortedPrice.length} reporting colleges.`
-        : `${bracketPhrase} ranges from ${usd(minNetPrice.value)} (${minNetPrice.name}) to ${usd(maxNetPrice.value)} (${maxNetPrice.name}), a $${spreadDollars.toLocaleString("en-US")} gap.`;
+        ? `${bracketPhrase} sits near ${usd(minNetPrice.value)} across ${sortedPrice.length} reporting colleges.`
+        : `${bracketPhrase} spans from ${formatPricedCollege(minNetPrice)} to ${formatPricedCollege(maxNetPrice)} — a $${spreadDollars.toLocaleString("en-US")} gap.`;
   } else if (minNetPrice) {
-    costSummary = `${bracketPhrase} for ${minNetPrice.name} is ${usd(minNetPrice.value)}.`;
+    costSummary = `${bracketPhrase} is ${formatPricedCollege(minNetPrice)}.`;
   } else {
     costSummary = `${bracketPhrase} is not reported in federal records for these saved colleges.`;
   }
 
-  const mixNote =
-    publicCount > 0 && privateCount > 0
-      ? `Includes ${publicCount} public ${publicCount === 1 ? "college" : "colleges"} and ${privateCount} private nonprofit ${privateCount === 1 ? "college" : "colleges"}. ${netPriceShort("unknown")}.`
-      : `${netPriceShort(controlMix)} · College Scorecard.`;
+  let costDetail: string;
+  if (publicCount > 0 && privateCount > 0) {
+    costDetail = `Your list mixes ${publicCount} public ${publicCount === 1 ? "university" : "universities"} and ${privateCount} private nonprofit ${privateCount === 1 ? "college" : "colleges"}. Public-university figures above cover in-state students only — out-of-state prices are typically much higher.`;
+  } else if (publicCount > 0) {
+    costDetail = `All ${publicCount} are public institutions; federal net prices shown here apply to in-state students paying in-state tuition and fees.`;
+  } else {
+    costDetail = `All ${privateCount} are private nonprofit colleges with the same sticker framework for in-state and out-of-state students.`;
+  }
 
-  // 3. Data coverage & mixed reporting years
+  const mixNote = `${netPriceShort(controlMix)} · College Scorecard. Published averages vary by aid package and are not personalized financial aid offers.`;
+
+  // 3. Data coverage, mixed CDS years & federal-only gaps
   const cdsSchools = schools.filter((s) => s.cds.admissions !== null || schoolCdsYear(s) !== null);
+  const federalOnlySchools = schools.filter((s) => s.cds.admissions === null && schoolCdsYear(s) === null);
   const cdsCount = cdsSchools.length;
-  const federalOnlyCount = schools.length - cdsCount;
+  const federalOnlyCount = federalOnlySchools.length;
   const cdsYears = Array.from(
     new Set(cdsSchools.map(schoolCdsYear).filter((y): y is string => Boolean(y))),
   ).toSorted((a, b) => b.localeCompare(a));
@@ -194,7 +238,7 @@ export function buildShortlistObservations(
     ? `${covParts.join("; ")}.${mixedYears ? " Latest Common Data Set report years differ across colleges." : ""}`
     : `Coverage details cover ${totalEntries} saved ${totalEntries === 1 ? "college" : "colleges"}.`;
 
-  // 4. Tracked Early Decision / Early Action plans (from Quadfile's 66-school Early Index)
+  // 4. Tracked Early Decision / Early Action plans (66-school Early Index)
   const edColleges: EarlyPlanEntry[] = [];
   const eaColleges: EarlyPlanEntry[] = [];
   for (const s of schools) {
@@ -211,18 +255,106 @@ export function buildShortlistObservations(
     else eaColleges.push(entry);
   }
 
-  let earlySummary: string;
+  let earlyHeadline: string;
+  let earlyDetail: string;
   if (edColleges.length && eaColleges.length) {
-    earlySummary = `${edColleges.length} in binding Early Decision index (${edColleges.map((c) => c.name).join(", ")}) and ${eaColleges.length} in Early Action index (${eaColleges.map((c) => c.name).join(", ")}).`;
+    earlyHeadline = `${edColleges.length} ${edColleges.length === 1 ? "college offers" : "colleges offer"} binding Early Decision and ${eaColleges.length} ${eaColleges.length === 1 ? "uses" : "use"} Early Action in the Early Index.`;
+    earlyDetail = `Binding ED: ${edColleges.map((c) => `${c.name} (${c.planLabel})`).join(", ")}. Non-binding EA/REA: ${eaColleges.map((c) => `${c.name} (${c.planLabel})`).join(", ")}.`;
   } else if (edColleges.length) {
-    earlySummary = `${edColleges.length} with tracked binding Early Decision (${edColleges.map((c) => `${c.name} · ${c.planLabel}`).join(", ")}).`;
+    earlyHeadline = `${edColleges.length} of your saved colleges ${edColleges.length === 1 ? "uses" : "use"} binding Early Decision (${edColleges.map((c) => c.name).join(", ")}).`;
+    earlyDetail = `Applying Early Decision commits you to attend if admitted (${edColleges.map((c) => `${c.name}: ${c.planLabel}`).join("; ")}). Review each school’s ED class share before choosing a binding round.`;
   } else if (eaColleges.length) {
-    earlySummary = `${eaColleges.length} with tracked Early Action / Restrictive EA (${eaColleges.map((c) => `${c.name} · ${c.planLabel}`).join(", ")}).`;
+    earlyHeadline = `${eaColleges.length} of your saved colleges ${eaColleges.length === 1 ? "appears" : "appear"} in Quadfile’s Early Action tracker (${eaColleges.map((c) => c.name).join(", ")}).`;
+    earlyDetail = `Tracked plans: ${eaColleges.map((c) => `${c.name} (${c.planLabel})`).join(", ")}. Check whether Restrictive or Single-Choice EA rules limit other early applications.`;
   } else {
-    earlySummary = "None of these saved colleges are among the 66 colleges tracked in Quadfile’s Early Index.";
+    earlyHeadline = "None of these colleges are among the 66 selective early-round schools tracked in Quadfile’s Early Index.";
+    earlyDetail = "Other colleges on your list may still offer Early Action or Early Decision — confirm deadlines on each school’s admissions page.";
+  }
+  const earlySummary =
+    edColleges.length || eaColleges.length
+      ? `${earlyHeadline} ${earlyDetail}`
+      : earlyHeadline;
+
+  // Build cautions (material comparability warnings ONLY) vs observations vs routine coverage note.
+  const cautions: ShortlistCaution[] = [];
+  if (caution) {
+    cautions.push({
+      id: "selectivity_concentration",
+      headline: "Selectivity concentration",
+      body: caution,
+    });
+  }
+  if (mixedYears) {
+    cautions.push({
+      id: "mixed_cds_years",
+      headline: "Different Common Data Set years",
+      body: `Latest available reports cover different academic cycles (${cdsYears.join(" and ")}), so side-by-side figures describe slightly different entering classes.`,
+    });
+  }
+  if (federalOnlyCount > 0 || notInData > 0) {
+    const parts: string[] = [];
+    if (federalOnlyCount > 0) {
+      const names = federalOnlySchools.slice(0, 3).map((s) => s.name).join(", ");
+      const more = federalOnlySchools.length > 3 ? `, and ${federalOnlySchools.length - 3} more` : "";
+      parts.push(
+        `${names}${more} ${federalOnlyCount === 1 ? "relies" : "rely"} on federal IPEDS and College Scorecard data without a Common Data Set extract here`,
+      );
+    }
+    if (notInData > 0) {
+      parts.push(`${notInData} saved ${notInData === 1 ? "entry falls" : "entries fall"} outside this four-year federal dataset`);
+    }
+    cautions.push({
+      id: "federal_only",
+      headline: "Partial data coverage on this list",
+      body: `${parts.join("; ")}. Available federal rows stay in the outcomes table below, while Common Data Set comparison charts include only reporting colleges.`,
+    });
+  }
+  if (divergentHousingCount > 0) {
+    cautions.push({
+      id: "housing_divergence",
+      headline: "Housing figures use different groups",
+      body: `${divergentHousingCount === 1 ? "One college on your list" : `${divergentHousingCount} colleges on your list`} defines campus housing differently between its Common Data Set (first-years) and federal reporting (all undergraduates).`,
+    });
   }
 
+  const observations: ShortlistObservation[] = [
+    {
+      id: "selectivity",
+      heading: "Selectivity across your list",
+      headline: selectivityHeadline,
+      detail: selectivitySummary,
+      qualification: "Based on recent institutional admit rates, not personal admission odds.",
+      action: { label: "Compare your scores in Match →", href: "/match?scope=shortlist" },
+    },
+    {
+      id: "cost",
+      heading: bracket === "avg" ? "Published net-price differences" : `Published net price (${bracketLabel})`,
+      headline: costSummary,
+      detail: costDetail,
+      qualification: mixNote,
+      action: { label: "See grants, debt & earnings below ↓", href: "#dsc-brief-fed" },
+    },
+    {
+      id: "early",
+      heading: "Early Decision & Early Action",
+      headline: earlyHeadline,
+      detail: earlyDetail,
+      qualification: "Checked against the 66 colleges in Quadfile’s Early Index.",
+      links: [...edColleges, ...eaColleges],
+      action: { label: "Explore the Early Index →", href: "/early-index" },
+    },
+  ];
+
+  // Quiet source note only needed when CDS years are uniform and no federal-only gap exists
+  const routineCoverageNote =
+    !mixedYears && federalOnlyCount === 0 && notInData === 0 && cdsCount > 0
+      ? `All ${cdsCount} ${cdsCount === 1 ? "college includes" : "colleges include"} ${cdsYears[0]} Common Data Set records alongside federal IPEDS and College Scorecard data.`
+      : null;
+
   return {
+    cautions,
+    observations,
+    routineCoverageNote,
     selectivity: {
       under15,
       band15to50,

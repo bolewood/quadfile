@@ -245,7 +245,20 @@ test.describe("shared shortlist journey", () => {
     expect(await page.evaluate(() => (window as unknown as { __heroSeen: boolean }).__heroSeen)).toBe(false);
   });
 
-  test("cold ?view=shortlist with nothing saved (or an expired entry) falls back to Discover", async ({ page }) => {
+  test("cold ?view=shortlist with nothing saved (or an expired entry) shows empty Shortlist onboarding without hero flash (P5-Q1 B)", async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __heroSeen: boolean };
+      w.__heroSeen = false;
+      const check = () => {
+        const hero = document.querySelector(".dsc-hero");
+        if (hero && hero.getBoundingClientRect().height > 0 && getComputedStyle(hero).display !== "none") w.__heroSeen = true;
+      };
+      new MutationObserver(check).observe(document, { subtree: true, childList: true, attributes: true });
+      requestAnimationFrame(function loop() {
+        check();
+        if (document.readyState !== "complete") requestAnimationFrame(loop);
+      });
+    });
     await page.addInitScript((k) => {
       if (!window.sessionStorage.getItem("seeded")) {
         window.localStorage.setItem(k, JSON.stringify({ v: 1, keys: ["duke"], updatedAt: "2020-01-01T00:00:00Z" }));
@@ -253,10 +266,32 @@ test.describe("shared shortlist journey", () => {
       }
     }, KEY);
     await page.goto("/browse?view=shortlist");
-    await expect(page).toHaveURL(/\/browse$/);
-    await expect(page.locator(".dsc-hero")).toBeVisible();
-    await expect(page.locator(".dsc-deeplink-msg")).toBeHidden();
+    await expect(page).toHaveURL(/\/browse\?view=shortlist$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start your college shortlist");
+    await expect(page.getByTestId("dsc-empty-shortlist")).toBeVisible();
+    await expect(page.getByPlaceholder("Name, city or state")).toBeVisible();
+    await expect(page.getByTestId("dsc-empty-shortlist")).toContainText("Saved only in this browser");
     await expect(navShortlist(page)).toBeHidden();
+    expect(await page.evaluate(() => (window as unknown as { __heroSeen: boolean }).__heroSeen)).toBe(false);
+  });
+
+  test("Compare scores in Match handoff scopes to shortlist while preserving existing scores", async ({ page }) => {
+    await seed(page, ["duke", "emory"]);
+    await page.addInitScript(() => {
+      window.localStorage.setItem(
+        "cdfyi.matchProfile.v1",
+        JSON.stringify({ sat: 1420, gpa: 3.85, gpaScale: "unweighted_4", savedAt: new Date().toISOString() }),
+      );
+    });
+    await page.goto("/browse?view=shortlist");
+    await page.getByTestId("dsc-briefing-nav").getByRole("link", { name: /Compare scores in Match/ }).click();
+    await expect(page).toHaveURL(/\/match\?scope=shortlist$/);
+    await expect(page.getByTestId("match-shortlist-scope-banner")).toContainText("Scoped to your 2 saved colleges");
+    await expect(page.locator('input[name="sat"]')).toHaveValue("1420");
+    await expect(page.locator('[data-testid="match-pin"]')).toHaveCount(2);
+    await page.getByRole("button", { name: "Show all colleges" }).click();
+    await expect(page).toHaveURL(/\/match$/);
+    expect(await page.locator('[data-testid="match-pin"]').count()).toBeGreaterThan(2);
   });
 
   test("Shortlist (N) from /browse fires its click handlers and adds no duplicate history", async ({ page }) => {
@@ -333,7 +368,7 @@ test.describe("shared shortlist journey", () => {
     await expect(page.locator(".dsc-tray__list .dsc-pill")).toHaveCount(3);
     await page.getByRole("button", { name: /Compare.*\(3\)/ }).click();
     await expect(page).toHaveURL(/\/browse\?view=shortlist$/);
-    await page.getByRole("button", { name: /Make #1 for side-by-side comparison: University of North Carolina/ }).click();
+    await page.getByRole("button", { name: /Make #1.*University of North Carolina/ }).click();
     expect((await saved(page))!.keys).toEqual(["unc", "duke", "emory"]);
     await expect(page).toHaveURL(/\/browse\?view=shortlist$/);
     // The AI Prompt Studio heading takes focus without a mouse-click ring.

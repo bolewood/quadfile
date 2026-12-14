@@ -23,6 +23,25 @@ export function formatBadgeLabel(format: string | null): string {
   }
 }
 
+export function plainSourceLabel(format: string | null): string {
+  switch (format) {
+    case "pdf_fillable":
+    case "pdf_flat":
+    case "pdf_scanned":
+      return "Original PDF";
+    case "xlsx":
+      return "Original Excel";
+    case "docx":
+      return "Original Word";
+    case "html":
+      return "Original HTML";
+    case "ipeds":
+      return "Federal IPEDS";
+    default:
+      return "Original report";
+  }
+}
+
 function sourcePathExtension(path: string | null | undefined): string | null {
   if (!path) return null;
   const cleanPath = path.split(/[?#]/)[0]?.toLowerCase() ?? "";

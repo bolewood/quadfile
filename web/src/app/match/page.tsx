@@ -44,7 +44,7 @@ export default async function MatchPage() {
           How does my academic profile compare with enrolled students?
         </h1>
         <p className="match-hero__deck">
-          Build a college list from published numbers: enter your test scores and GPA to see colleges grouped against enrolled first-year score bands, narrow by region, school type, admit rate, or test policy, and export your results with links to each school’s original report. Everything stays in your browser; we never save a student profile.
+          Enter your test scores and optional GPA to compare colleges against published admissions and score ranges from each school’s Common Data Set. Scores stay saved locally in this browser — we never save a student profile on our servers, and scores are shared only if you copy a share link.
         </p>
       </header>
 

@@ -32,7 +32,7 @@ import { trackShortlistOpen, trackShortlistPin } from "@/lib/shortlist-analytics
 import { MAX_PINS, shortlistHref, toggleShortlistKey } from "@/lib/shortlist-storage";
 import { useShortlist } from "@/lib/use-shortlist";
 
-const SHARE_NOTICE = "Anyone with this link can open this Match profile.";
+const SHARE_NOTICE = "Scores stay in this browser unless you share this link — it encodes your entered scores and GPA so anyone who opens it can view them.";
 const STORAGE_KEY = "cdfyi.matchProfile.v1";
 const FULL_NOTE = `Your shortlist is full at ${MAX_PINS} schools. Remove one in Browse to add another.`;
 const ACADEMIC_FIT_SEQUENCE: AcademicFit[] = [
@@ -114,6 +114,7 @@ export function MatchListBuilder({
   const [actInput, setActInput] = useState("");
   const [filters, setFilters] = useState<MatchFilters>(DEFAULT_MATCH_FILTERS);
   const [onlyShortlist, setOnlyShortlist] = useState(false);
+  const [scopedFromShortlist, setScopedFromShortlist] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const filterFormId = useId();
   // The shared browser-local shortlist: school slugs only. Scores, GPA and fit
@@ -153,6 +154,12 @@ export function MatchListBuilder({
   }
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("scope") === "shortlist") {
+      setOnlyShortlist(true);
+      setScopedFromShortlist(true);
+    }
+
     let localSaved: MatchProfile | null = null;
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -189,6 +196,8 @@ export function MatchListBuilder({
     [filters, hasScoreInput, profile, schools],
   );
   const shortlistSet = useMemo(() => new Set(shortlist), [shortlist]);
+  const schoolIdSet = useMemo(() => new Set(schools.map((s) => s.schoolId)), [schools]);
+  const shortlistedInMatchCount = shortlist.filter((slug) => schoolIdSet.has(slug)).length;
   const ranked = useMemo(
     () => (onlyShortlist && shortlist.length > 0 ? baseRanked.filter((s) => shortlistSet.has(s.schoolId)) : baseRanked),
     [baseRanked, onlyShortlist, shortlist.length, shortlistSet],
@@ -286,9 +295,21 @@ export function MatchListBuilder({
     setActionNotice("Restored your previous saved scores.");
   }
 
+  function clearShortlistScope() {
+    setOnlyShortlist(false);
+    setScopedFromShortlist(false);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("scope")) {
+        url.searchParams.delete("scope");
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      }
+    }
+  }
+
   function resetFilters() {
     setFilters(DEFAULT_MATCH_FILTERS);
-    setOnlyShortlist(false);
+    clearShortlistScope();
   }
 
   return (
@@ -357,6 +378,9 @@ export function MatchListBuilder({
               </button>
             ) : null}
           </div>
+          <p className="match-form__privacy">
+            Saved locally in this browser only — never stored on Quadfile servers.
+          </p>
         </form>
         <p className="match-browse-note">
           Looking by major, cost or campus life?{" "}
@@ -561,6 +585,46 @@ export function MatchListBuilder({
                 Undo
               </button>
             </div>
+          </div>
+        ) : null}
+        {(onlyShortlist && shortlist.length > 0) || scopedFromShortlist ? (
+          <div className="match-scope-banner" data-testid="match-shortlist-scope-banner" role="region" aria-label="Shortlist filter status">
+            {onlyShortlist && shortlist.length > 0 ? (
+              <>
+                <p>
+                  <strong>
+                    Scoped to your {shortlist.length} saved {shortlist.length === 1 ? "college" : "colleges"}.
+                  </strong>{" "}
+                  {!hasScoreInput
+                    ? "Enter an SAT or ACT score on the left to compare your shortlisted colleges against published score ranges."
+                    : shortlistedInMatchCount < shortlist.length
+                      ? `${shortlistedInMatchCount} of ${shortlist.length} shortlisted colleges publish Common Data Set score data in Match.`
+                      : "Showing only colleges from your saved shortlist."}
+                </p>
+                <div className="match-shared-banner__actions">
+                  <button type="button" className="cd-btn cd-btn--ghost" onClick={clearShortlistScope}>
+                    Show all colleges
+                  </button>
+                  <Link href="/browse?view=shortlist" className="cd-btn cd-btn--ghost">
+                    ← Back to Shortlist
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <>
+                <p>
+                  No shortlisted colleges are saved in this browser yet, so all colleges in Match will be shown once you enter scores.
+                </p>
+                <div className="match-shared-banner__actions">
+                  <Link href="/browse" className="cd-btn cd-btn--ghost">
+                    Explore Browse
+                  </Link>
+                  <button type="button" className="cd-btn cd-btn--ghost" onClick={clearShortlistScope}>
+                    Dismiss
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         ) : null}
         {/* Always rendered: empty in the server HTML, its line reserved by CSS

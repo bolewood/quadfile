@@ -11,7 +11,7 @@ import {
 } from "@/lib/comparison-insights";
 import { deriveInks } from "@/lib/derive-inks";
 import { externalLinkRel } from "@/lib/client-info";
-import { formatBadgeLabel, isCanonicalCdsYear } from "@/lib/format";
+import { isCanonicalCdsYear, plainSourceLabel } from "@/lib/format";
 import { ListLink } from "./ListLink";
 import { NetPriceDetails } from "./NetPriceDetails";
 import { formatSubmitShare } from "@/lib/submit-share";
@@ -47,6 +47,7 @@ export function ComparisonDossier({
   onExport,
   onRemoveSchool,
   onClearSelection,
+  onSelectReference,
   titleAs: Title = "h1",
   hideToolbar = false,
 }: {
@@ -61,6 +62,7 @@ export function ComparisonDossier({
   onExport: () => void;
   onRemoveSchool: (slug: string) => void;
   onClearSelection: () => void;
+  onSelectReference?: (slug: string) => void;
   /** PRD 049: the Shortlist Briefing owns the page h1, so the dossier steps down. */
   titleAs?: "h1" | "h2";
   /** PRD 049: the Shortlist Briefing has its own copy-link and CSV actions, so the dossier hides its duplicates. */
@@ -71,7 +73,10 @@ export function ComparisonDossier({
   const CardTitle = Title === "h1" ? "h2" : "h3";
   const heroInks = hero ? deriveInks(brandColors?.[hero.school_id]) : null;
   const heroHighlights = hero ? buildHeroHighlights(hero) : [];
-  const headline = formatComparisonTitle(rows);
+  const headline =
+    rows.length === 0 && selectedSchools.length === 1
+      ? { lead: "Selected college,", emphasis: "at a glance" }
+      : formatComparisonTitle(rows);
   const metricCards = buildMetricComparisons(rows);
   const satCard = buildSatComparison(rows);
   const mixedYearsNote = buildMixedYearsNote(rows);
@@ -93,7 +98,7 @@ export function ComparisonDossier({
         }}
       >
         <div className="meta" style={{ paddingTop: 10, lineHeight: 1.8 }}>
-          <div>Side by side</div>
+          <div>{selectedSchools.length <= 1 ? "Common Data Set overview" : "Side by side"}</div>
           <div>
             {`${selectedSchools.length} ${selectedSchools.length === 1 ? "institution" : "institutions"}`}
           </div>
@@ -143,8 +148,9 @@ export function ComparisonDossier({
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: 6,
-                    padding: "4px 9px",
+                    gap: 4,
+                    padding: "2px 4px 2px 9px",
+                    minHeight: 30,
                     maxWidth: "100%",
                   }}
                 >
@@ -152,17 +158,49 @@ export function ComparisonDossier({
                     size="sm"
                     brandColors={brandColors?.[slug]}
                   />
-                  <span>{label}</span>
+                  {onSelectReference && !isHeroChip ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectReference(slug)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        minHeight: 26,
+                        background: "none",
+                        border: 0,
+                        padding: "0 2px",
+                        cursor: "pointer",
+                        color: "inherit",
+                        font: "inherit",
+                        textDecoration: "underline",
+                        textDecorationColor: "var(--rule-strong)",
+                        textUnderlineOffset: 3,
+                      }}
+                    >
+                      {label}
+                      <span className="sr-only"> — set as reference college</span>
+                    </button>
+                  ) : (
+                    <span>
+                      {label}
+                      {isHeroChip && selectedSchools.length > 1 ? " · Reference" : ""}
+                    </span>
+                  )}
                   <button
                     type="button"
                     aria-label={`Remove ${label} from comparison`}
                     onClick={() => onRemoveSchool(slug)}
                     style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      minWidth: 26,
+                      minHeight: 26,
                       background: "none",
                       border: 0,
                       padding: 0,
                       cursor: "pointer",
-                      color: isHeroChip ? "var(--paper)" : "var(--ink-3)",
+                      color: isHeroChip ? "var(--paper)" : "var(--ink-2)",
                       font: "inherit",
                       lineHeight: 1,
                     }}
@@ -239,8 +277,8 @@ export function ComparisonDossier({
             <div style={{ minWidth: 0, flex: "1 1 240px" }}>
               <div className="meta" style={{ marginBottom: 4 }}>
                 {isCanonicalCdsYear(hero.canonical_year)
-                  ? `Featured school · ${hero.canonical_year} Common Data Set`
-                  : `Featured school · ${hero.canonical_year}`}
+                  ? `Reference college · ${hero.canonical_year} Common Data Set`
+                  : `Reference college · ${hero.canonical_year}`}
               </div>
               <div
                 style={{
@@ -281,7 +319,7 @@ export function ComparisonDossier({
                 rel={externalLinkRel(hero.archive_url)}
                 className="cd-btn cd-btn--ghost"
               >
-                {`${formatBadgeLabel(hero.source_format)} source ↗`}
+                {`${plainSourceLabel(hero.source_format)} ↗`}
               </a>
             </div>
           </div>

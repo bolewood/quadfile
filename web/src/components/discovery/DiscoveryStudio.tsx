@@ -171,11 +171,9 @@ export function DiscoveryStudio({
     }
     setShared(null);
     if (new URLSearchParams(search).get("view") === "shortlist") {
-      if (saved.length) {
-        setMode("briefing");
-        return;
-      }
-      window.history.replaceState(null, "", "/browse");
+      setMode("briefing");
+      setCoreWanted(true);
+      return;
     }
     setMode("discover");
     setCoreWanted(true);
@@ -489,17 +487,12 @@ export function DiscoveryStudio({
     return () => root.removeAttribute(BROWSE_VIEW_ATTR);
   }, [mode, shared]);
 
-  useEffect(() => {
-    if (mode === "briefing" && shared === null && getShortlistSnapshot().length === 0) {
-      window.history.replaceState(null, "", "/browse");
-      setMode("discover");
-      setCoreWanted(true);
-    }
-  }, [mode, shared, stored.length]);
-
   function setBriefingPins(next: string[]) {
     if (!next.length) {
-      if (shared === null) writeShortlist([]);
+      if (shared === null) {
+        writeShortlist([]);
+        return;
+      }
       backToDiscovery();
       return;
     }

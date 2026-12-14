@@ -243,11 +243,11 @@ describe("external store", () => {
 });
 
 describe("/browse pre-paint script", () => {
-  it("hides Discover for ?view=shortlist on the layout's verdict, not its own storage read", () => {
+  it("hides Discover on any ?view=shortlist visit (including 0-school empty state per P5-Q1 B) without reading storage", () => {
     const page = readFileSync(join(process.cwd(), "src/app/browse/page.tsx"), "utf8");
-    expect(page).toContain("hasAttribute(${JSON.stringify(SHORTLIST_HTML_ATTR)})");
     expect(page).not.toContain("localStorage");
     expect(page).toContain("view=shortlist");
+    expect(page).toContain("dsc-deeplink-style");
   });
 });
 
