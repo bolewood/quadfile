@@ -368,6 +368,9 @@ export function MatchListBuilder({
               <option value="weighted">Weighted</option>
             </select>
           </label>
+          <p className="match-form__gpa-note">
+            GPA is optional reference only — shown beside school averages and never alters grouping or sort order because school scales vary.
+          </p>
           <div className="match-form__actions">
             <button className="cd-btn" type="submit">
               Compare scores
@@ -379,7 +382,7 @@ export function MatchListBuilder({
             ) : null}
           </div>
           <p className="match-form__privacy">
-            Saved locally in this browser only — never stored on Quadfile servers. Entered GPA is displayed beside school averages for reference and never alters grouping or order.
+            Saved locally in this browser only — never stored on Quadfile servers. Shared links encode entered scores so anyone with the link can view them.
           </p>
         </form>
         <p className="match-browse-note">
@@ -668,7 +671,7 @@ export function MatchListBuilder({
           ) : null}
           {profile?.gpa != null ? (
             <p className="match-scope-subnote" data-testid="match-gpa-note">
-              <strong>Entered GPA (<span className="nums">{profile.gpa}</span>, {formatGpaScaleTag(profile.gpaScale)}):</strong> Shown for reference beside each school’s published average; GPA never changes grouping or sort order because high-school grading scales vary.
+              <strong>GPA reference (<span className="nums">{profile.gpa}</span>, {formatGpaScaleTag(profile.gpaScale)}):</strong> Does not score or sort results.
             </p>
           ) : null}
         </div>

@@ -16,7 +16,7 @@ export default function Error({
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-24 text-center">
-      <h1 className="text-3xl">Something went wrong</h1>
+      <h1 className="serif text-3xl">Something went wrong</h1>
       <p className="mt-4 text-[var(--ink-2)]">
         Unable to load data. This is usually temporary.
       </p>

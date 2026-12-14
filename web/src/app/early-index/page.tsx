@@ -220,6 +220,11 @@ export default async function EarlyIndexPage() {
           <p>
             How do Early Decision admit rates compare with non-ED admit rates at colleges with binding early rounds? The Early Index divides each college’s early decision admit rate by its non-ED admit rate using counts reported in its own Common Data Set.
           </p>
+          <p className="ei-hero__qual">
+            <strong>Keep in mind:</strong> Early Decision pools include recruited athletes, legacies, and QuestBridge
+            matches, so higher ED admit rates compare different applicant pools rather than measuring an individual
+            applicant’s chances. <a href="#caveats">Read all 7 caveats ↓</a>
+          </p>
           <div className="ei-actions">
             <a href="#ranked">Jump to the ranked table ↓</a>
             <a href={EARLY_INDEX_CSV_PATH} download={EARLY_INDEX_CSV_FILENAME}>
@@ -245,7 +250,8 @@ export default async function EarlyIndexPage() {
           <p>
             Early Index = ED admit rate ÷ non-ED admit rate. The non-ED rate is (all admitted − ED admitted) ÷ (all
             applicants − ED applicants), from sections C1 and C21 of the same report. A 3.0× school admits early decision
-            applicants at three times the rate of everyone else.
+            applicants at three times the rate of everyone else. Where a school reports exact ED enrollees in C21, ED
+            share of class uses that count; otherwise it estimates 95% ED yield (~) divided by C1 first-year enrollment.
           </p>
           {data.loadError ? (
             <div className="cd-card er-card">
@@ -264,7 +270,7 @@ export default async function EarlyIndexPage() {
           <ol>
             <li>
               <strong>Pool composition.</strong> Early pools include recruited athletes, legacies and QuestBridge matches,
-              so the ratio overstates the boost any single unhooked applicant gets.
+              so the ratio reflects different applicant pools and does not measure an individual applicant’s advantage.
             </li>
             <li>
               <strong>Schools with both ED and EA.</strong> Where a school offers both Early Decision and Early Action

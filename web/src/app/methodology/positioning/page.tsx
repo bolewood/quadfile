@@ -10,7 +10,7 @@ const ANON_KEY =
 export const metadata: Metadata = {
   title: "Academic profile methodology",
   description:
-    "How Quadfile compares a student's scores to a school's published Common Data Set score bands for enrolled first-years. Not a chance-me.",
+    "How Quadfile compares a student's scores to a school's published Common Data Set score bands for enrolled first-years. Descriptive comparison, not an admission prediction.",
   alternates: { canonical: "/methodology/positioning" },
   openGraph: { url: "/methodology/positioning" },
 };
@@ -48,7 +48,7 @@ function FieldUse({
 
 export default function PositioningMethodologyPage() {
   return (
-    <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
       <div className="mono meth-breadcrumb">
         <Link href="/methodology">Methodology</Link> / Academic profile
       </div>
@@ -66,7 +66,7 @@ export default function PositioningMethodologyPage() {
       >
         Where a student's SAT or ACT would land in the numbers the school
         published for its enrolled first-years — the entering class, not the
-        admitted pool. It is not a chance-me, and it does not predict an
+        admitted pool. It is a descriptive comparison, and it does not predict an
         admissions decision.
       </p>
 
@@ -75,13 +75,13 @@ export default function PositioningMethodologyPage() {
         <div className="mt-4">
           <FieldUse field="C.7" title="Relative importance of admission factors">
             We use C.7 as context only. If a school marks test scores or GPA as not
-            considered, the positioning card still shows published bands when available,
+            considered, the academic profile still shows published bands when available,
             but the methodology treats them as descriptive data rather than decision weights.
           </FieldUse>
           <FieldUse field="C.8" title="Test policies and score-use context">
             We use C.8 to frame whether score bands describe all enrolled
             first-years or only the subset who submitted scores. At test-optional
-            schools, the card repeats the submitter-only caveat inline with the SAT
+            schools, Quadfile repeats the submitter-only caveat inline with the SAT
             and ACT ranges.
           </FieldUse>
           <FieldUse field="C.9" title="SAT and ACT score bands">
@@ -92,18 +92,18 @@ export default function PositioningMethodologyPage() {
             admission.
           </FieldUse>
           <FieldUse field="C.10" title="High-school class rank">
-            C.10 can describe class-rank distribution where schools publish it. This card
+            C.10 can describe class-rank distribution where schools publish it. This methodology
             does not score rank because many schools omit rank or receive it from too small a subset
             of applicants to compare responsibly across institutions.
           </FieldUse>
           <FieldUse field="C.12" title="High-school GPA">
-            C.12 provides average high-school GPA and the percent submitting GPA. The card
+            C.12 provides average high-school GPA and the percent submitting GPA. Each profile
             displays the school average beside the student's entered GPA; GPA never
             contributes to academic fit because weighted and unweighted scales are not
             consistently documented.
           </FieldUse>
           <FieldUse field="C.1" title="Applicant, admitted, and enrolled counts">
-            C.1 supplies applicant, admit, and enrolled counts. The serving layer derives admit
+            C.1 supplies applicant, admit, and enrolled counts. Our pipeline derives admit
             rate as admitted divided by applied, then stores that rate as a fraction from
             0 to 1 in <code>school_browser_rows</code>.
           </FieldUse>
@@ -124,7 +124,7 @@ export default function PositioningMethodologyPage() {
       </section>
 
       <section className="mt-10 border-t border-[var(--rule-strong)] pt-6">
-        <h2 className="serif text-3xl">Why this isn't a chance-me</h2>
+        <h2 className="serif text-3xl">Why this is not an admission prediction</h2>
         <p className="mt-4 text-sm leading-relaxed text-[var(--ink-2)]">
           A position compares a student's numbers with the bands the school
           published for enrolled first-years. A prediction estimates the probability
@@ -140,7 +140,7 @@ export default function PositioningMethodologyPage() {
           Selective admissions also reflect institutional priorities absent from Common
           Data Set tables. Quadfile's{" "}
           <Link href="/match">Match</Link>{" "}
-          comparison and school-profile positioning card separate published test score
+          comparison and school-profile academic analysis separate published test score
           bands (<code>Above the middle 50%</code> strictly above 75th, inclusive{" "}
           <code>Within the middle 50%</code> from 25th through 75th,{" "}
           <code>Below the middle 50%</code> below 25th, and{" "}
@@ -153,8 +153,8 @@ export default function PositioningMethodologyPage() {
           only because secondary school grading scales vary.
         </p>
         <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
-          If the newest archived CDS for a school is more than three years old, the
-          card carries a stale-data caveat.
+          If the newest archived CDS for a school is more than three years old, Quadfile
+          displays a stale-data caveat.
         </p>
       </section>
 
@@ -186,19 +186,19 @@ export default function PositioningMethodologyPage() {
       <section className="mt-10 border-t border-[var(--rule-strong)] pt-6">
         <h2 className="serif text-3xl">Sources and audit trail</h2>
         <p className="mt-4 text-sm leading-relaxed text-[var(--ink-2)]">
-          Every card links back to the archived CDS source for that school year. The
+          Every school profile links back to the archived CDS source for that school year. The
           worked example above uses{" "}
           <Link href="/schools/bowdoin/2025-26">Bowdoin College's 2025-26 archived CDS</Link>
-          {" "}and the public <code>school_browser_rows</code> serving table.
+          {" "}and the public <code>school_browser_rows</code> dataset view.
         </p>
         <CodeBlock>{`curl '${BASE}/rest/v1/school_browser_rows?school_id=eq.bowdoin&select=school_id,school_name,canonical_year,acceptance_rate,sat_submit_rate,act_submit_rate,sat_composite_p25,sat_composite_p50,sat_composite_p75,act_composite_p25,act_composite_p50,act_composite_p75' \\
   -H 'apikey: ${ANON_KEY.slice(0, 24)}...' \\
   -H 'Authorization: Bearer ${ANON_KEY.slice(0, 24)}...'`}</CodeBlock>
         <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
-          The serving table is documented on the{" "}
+          This public dataset view is documented on the{" "}
           <Link href="/api">API page</Link>.
         </p>
       </section>
-    </main>
+    </div>
   );
 }

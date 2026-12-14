@@ -729,7 +729,7 @@ export async function EarlyRoundRoute({ kind, params }: { kind: EarlyRouteKind; 
         <p>
           {eaOnly
             ? `The Quadfile Early Index ranks colleges with binding early rounds and lists ${schoolName} with the other early action schools.`
-            : "The Quadfile Early Index ranks every college here by how much applying early changes the odds."}
+            : "The Quadfile Early Index compares each college’s binding early decision admit rate with its non-ED admit rate."}
         </p>
         <Link href={eaOnly ? `${EARLY_INDEX_PATH}#early-action` : EARLY_INDEX_PATH}>
           See all ranked schools on the Quadfile Early Index →

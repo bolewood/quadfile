@@ -124,7 +124,7 @@ export function StoryTable({
   rows: ReactNode[][];
 }) {
   return (
-    <div className="cd-story-table-wrap">
+    <div className="cd-story-table-wrap" tabIndex={0} role="region" aria-label={caption}>
       <table className="cd-story-table">
         <caption className="sr-only">{caption}</caption>
         <thead>

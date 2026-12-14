@@ -17,7 +17,8 @@ function formatShare(value: number | null): string {
 
 function formatPercent(value: number | null): string {
   if (value == null) return "n/a";
-  return `${Math.round(value * 100)}%`;
+  const pct = value * 100;
+  return pct > 0 && pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
 }
 
 function formatScore(value: number | null): string {
@@ -126,7 +127,7 @@ export function PositioningCard({ school: reported, sourceHref }: PositioningCar
         <div className="positioning-card__grid">
           <div>
             <h2 id="positioning-title" className="serif positioning-card__title">
-              Where you'd land in this school's entering class.
+              How your scores compare at {school.schoolName}.
             </h2>
             <div className="positioning-card__ranges">
               {!noSat && (

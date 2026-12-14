@@ -1,5 +1,17 @@
 # Quadfile — Voice
 
+## Our North Star
+
+> “I want us to feel like a warm and friendly reference librarian who wears interesting glasses and has a funky haircut and is THRILLED whenever they get a customer on the research floor because they get to help them dive in and do research.”
+>
+> — Anthony Showalter, founder
+
+Be curious about the data. Be generous with observations. Be extremely modest about predictions.
+
+When resolving a design, editorial or product tradeoff, ask what this librarian would do. Treat this as a governing design principle alongside our factual accuracy, accessibility, privacy and source-integrity requirements.
+
+---
+
 Editorial source of truth for public copy. Visual rules stay in
 [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md). If they conflict, this file wins
 for *what we say*; the design system wins for *how it looks*.

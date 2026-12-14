@@ -22,10 +22,12 @@ export const metadata: Metadata = {
 export default async function ScholarshipsPage() {
   const { rows, controls, programs } = await fetchScholarshipIndex();
   const today = new Date().toISOString().slice(0, 10);
+  const listingCount = rows.length;
   const programCount = new Set(rows.map((r) => r.program_id)).size;
   const schoolCount = new Set(rows.map((r) => r.school_id)).size;
   const byType = countProgramsByControl(programs, (id) => controls[id] ?? "unknown");
   const typeRows = (Object.keys(CONTROL_LABEL) as SchoolControl[]).filter((k) => byType[k] > 0);
+  const typeSummaryText = typeRows.map((k) => `${byType[k]} ${CONTROL_LABEL[k].toLowerCase()}`).join(", ");
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8">
@@ -55,8 +57,9 @@ export default async function ScholarshipsPage() {
         <p className="mono" style={{ marginTop: 14, fontSize: 12, color: "var(--ink-3)" }}>
           {programCount > 0 ? (
             <>
-              {programCount} {programCount === 1 ? "program" : "programs"} at {schoolCount}{" "}
-              {schoolCount === 1 ? "school" : "schools"} ·{" "}
+              {programCount} unique {programCount === 1 ? "program" : "programs"} ({listingCount} college{" "}
+              {listingCount === 1 ? "listing" : "listings"} across {schoolCount}{" "}
+              {schoolCount === 1 ? "school" : "schools"}) ·{" "}
             </>
           ) : null}{" "}
           <Link href="/methodology/scholarships">Method</Link> ·{" "}
@@ -64,25 +67,30 @@ export default async function ScholarshipsPage() {
         </p>
       </header>
 
-      {typeRows.length > 0 ? (
-        <section className="sch-types cd-card" aria-label="Programs by school type">
-          <div className="meta">By school type</div>
-          <ul className="sch-types__list">
-            {typeRows.map((k) => (
-              <li key={k}>
-                <span className="serif stat-num sch-types__n">{byType[k]}</span>
-                <span className="mono sch-types__label">{CONTROL_LABEL[k]}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="sch-fine">
-            Counted once per program, by its lead school. This list leans toward selective schools; it is not a
-            sample of all colleges.
-          </p>
-        </section>
-      ) : null}
-
       <ScholarshipIndex rows={rows} today={today} />
+
+      {typeRows.length > 0 ? (
+        <details className="sch-types sch-types-disclosure cd-card">
+          <summary className="sch-types__summary">
+            <span className="meta">Index coverage by school type</span>
+            <span className="sch-types__summary-counts mono">{typeSummaryText}</span>
+          </summary>
+          <div className="sch-types__body">
+            <ul className="sch-types__list">
+              {typeRows.map((k) => (
+                <li key={k}>
+                  <span className="serif stat-num sch-types__n">{byType[k]}</span>
+                  <span className="mono sch-types__label">{CONTROL_LABEL[k]}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="sch-fine">
+              Counted once per unique program, by its lead school (multi-school programs appear once per college in the
+              table above). This index leans toward selective schools and is not a sample of all colleges.
+            </p>
+          </div>
+        </details>
+      ) : null}
 
       <p className="sch-fine mono" style={{ marginTop: 28 }}>
         The data is open to download and query; credit is required by the license. See{" "}

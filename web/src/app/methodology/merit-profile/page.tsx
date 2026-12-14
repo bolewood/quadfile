@@ -48,7 +48,7 @@ function FieldUse({
 
 export default function MeritProfileMethodologyPage() {
   return (
-    <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
       <div className="mono meth-breadcrumb">
         <Link href="/methodology">Methodology</Link> / Merit and need aid
       </div>
@@ -147,7 +147,7 @@ export default function MeritProfileMethodologyPage() {
       <section className="mt-10 border-t border-[var(--rule-strong)] pt-6">
         <h2 className="serif text-3xl">Sources and API</h2>
         <p className="mt-4 text-sm leading-relaxed text-[var(--ink-2)]">
-          The public serving view is <code>school_merit_profile</code>, one latest
+          The public dataset view is <code>school_merit_profile</code>, one latest
           primary 2024-25+ row per school. The school page links to the archived CDS
           document used for the displayed Section H fields. For field-level audits,
           query <code>cds_fields</code> directly.
@@ -163,6 +163,6 @@ export default function MeritProfileMethodologyPage() {
           .
         </p>
       </section>
-    </main>
+    </div>
   );
 }

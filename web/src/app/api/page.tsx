@@ -50,7 +50,12 @@ function CodeBlock({ children }: { children: string }) {
           }}
         />
       </div>
-      <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded border border-[var(--rule)] bg-[var(--paper-2)] px-4 py-3 pr-16 text-xs leading-relaxed text-[var(--ink)]">
+      <pre
+        tabIndex={0}
+        role="region"
+        aria-label="Sample API command"
+        className="overflow-x-auto whitespace-pre-wrap break-words rounded border border-[var(--rule)] bg-[var(--paper-2)] px-4 py-3 pr-16 text-xs leading-relaxed text-[var(--ink)]"
+      >
         <code>{children}</code>
       </pre>
     </div>
@@ -64,7 +69,7 @@ export default async function ApiDocsPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
-      <div className="meta">§ API</div>
+      <div className="meta">API</div>
       <h1
         className="serif mt-3 leading-none"
         style={{ fontSize: "clamp(40px, 6vw, 64px)" }}

@@ -383,6 +383,7 @@ export function ShortlistBriefing({
   pins = [],
   onTogglePin,
   onBack,
+  onExploreHigherAdmit,
   onSchoolsChange,
   onRemove,
   onMove = () => {},
@@ -414,6 +415,7 @@ export function ShortlistBriefing({
   pins?: readonly string[];
   onTogglePin?: (school: DiscoverySchool) => void;
   onBack: () => void;
+  onExploreHigherAdmit?: () => void;
   onSchoolsChange: (slugs: string[]) => void;
   /** Remove any school, with or without a Quadfile page. */
   onRemove: (key: string, name: string) => void;
@@ -854,6 +856,18 @@ export function ShortlistBriefing({
                               </Link>
                             </>
                           ) : null}
+                          {c.id === "selectivity_concentration" && onExploreHigherAdmit ? (
+                            <>
+                              {" · "}
+                              <button
+                                type="button"
+                                className="dsc-linkbtn dsc-shortlist-caution__link"
+                                onClick={onExploreHigherAdmit}
+                              >
+                                Explore colleges admitting 50%+ in Browse →
+                              </button>
+                            </>
+                          ) : null}
                         </p>
                       </div>
                     );
@@ -871,13 +885,16 @@ export function ShortlistBriefing({
                       <p>{obs.detail}</p>
                       {obs.links && obs.links.length > 0 ? (
                         <ul className="dsc-shortlist-early-links">
-                          {obs.links.map((c) => (
-                            <li key={c.slug}>
-                              <Link href={c.href}>
-                                {c.name} ({c.planLabel}) <span aria-hidden="true">→</span>
-                              </Link>
-                            </li>
-                          ))}
+                          {obs.links.map((c) => {
+                            const labelName = shortComparisonName(c.name);
+                            return (
+                              <li key={c.slug}>
+                                <Link href={c.href} title={labelName !== c.name ? c.name : undefined}>
+                                  {labelName} ({c.planLabel}) <span aria-hidden="true">→</span>
+                                </Link>
+                              </li>
+                            );
+                          })}
                         </ul>
                       ) : null}
                       <p className="dsc-hint">{obs.qualification}</p>

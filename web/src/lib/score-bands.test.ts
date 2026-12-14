@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   classifyScoreBandForScore,
   evaluateScoreBands,
+  formatLowSubmitCaution,
   scoreBandLabel,
   type SchoolAcademicProfile,
 } from "./positioning";
@@ -131,5 +132,44 @@ describe("separated score bands (inclusive middle 50%)", () => {
     const evZeroAct = evaluateScoreBands({ act: 35 }, zeroAct);
     expect(evZeroAct.band).toBe("no_comparable_range");
     expect(evZeroAct.lowActSubmit).toBe(false);
+  });
+
+  it("combines SAT and ACT low-submission cautions cleanly and handles single-exam fallbacks", () => {
+    expect(
+      formatLowSubmitCaution({
+        lowSat: true,
+        satSubmitRate: 0.35,
+        lowAct: true,
+        actSubmitRate: 0.19,
+        groupLabel: "enrolled first-years",
+      }),
+    ).toBe(
+      "Only 35% of enrolled first-years submitted SAT scores and 19% submitted ACT scores — published score ranges reflect submitters only.",
+    );
+    expect(
+      formatLowSubmitCaution({
+        lowSat: true,
+        satSubmitRate: 0.28,
+        lowAct: false,
+        actSubmitRate: 0.72,
+      }),
+    ).toBe("Only 28% of enrolled first-years submitted SAT scores — published SAT range reflects submitters only.");
+    expect(
+      formatLowSubmitCaution({
+        lowSat: false,
+        satSubmitRate: 0.65,
+        lowAct: true,
+        actSubmitRate: 0.004,
+        groupLabel: "enrolled students",
+      }),
+    ).toBe("Only under 1% of enrolled students submitted ACT scores — published ACT range reflects submitters only.");
+    expect(
+      formatLowSubmitCaution({
+        lowSat: false,
+        satSubmitRate: 0.65,
+        lowAct: false,
+        actSubmitRate: 0.55,
+      }),
+    ).toBeNull();
   });
 });

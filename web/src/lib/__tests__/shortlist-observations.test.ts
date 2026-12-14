@@ -30,11 +30,17 @@ describe("buildShortlistObservations", () => {
     expect(obs.selectivity.highConcentration).toBe(true);
     expect(obs.cautions.map((c) => c.id)).toEqual(["selectivity_concentration"]);
     expect(obs.cautions[0].headline).toBe("All 2 colleges admit under 15%");
-    expect(obs.cautions[0].body).toContain("All 2 colleges with reported rates admit under 15%");
+    expect(obs.cautions[0].body).not.toContain("under 15%");
+    expect(obs.cautions[0].body).toContain("3.6% at Harvard University to 7.1% at Bowdoin College");
+    expect(obs.cautions[0].body).toContain("do not predict individual outcomes");
     expect(obs.cautions[0].body).not.toMatch(/chance|probability|safety|reach|score/i);
     expect(obs.cautions[0].action?.href).toBe("/match?scope=shortlist");
     // Avoids repeating the <15% finding in both cautions and observations.
     expect(obs.observations.find((o) => o.id === "selectivity")).toBeUndefined();
+    const earlyObs = obs.observations.find((o) => o.id === "early")!;
+    expect(earlyObs.headline).toBe("1 college offers binding Early Decision and 1 offers Early Action.");
+    expect(earlyObs.detail).not.toContain("Bowdoin College");
+    expect(earlyObs.detail).not.toContain("Harvard University");
     expect(obs.routineCoverageNote).toContain("All 2 colleges include 2025-26 Common Data Set records");
     expect(obs.cost.controlMix).toBe("private");
     expect(obs.cost.spreadDollars).toBe(3200);

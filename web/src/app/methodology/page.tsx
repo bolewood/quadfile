@@ -6,7 +6,7 @@ import { HAS_CDS_HREF } from "@/lib/coverage-model";
 export const metadata: Metadata = {
   title: "Methodology",
   description:
-    "How the cards on each school page read Common Data Set filings and federal data, covering academic profiles, admission rounds, financial aid, and scholarships.",
+    "How Quadfile reads Common Data Set filings and federal data for academic profiles, admission rounds, financial aid, discovery, and scholarships.",
   alternates: { canonical: "/methodology" },
   openGraph: { url: "/methodology" },
 };
@@ -44,7 +44,7 @@ export default function MethodologyIndexPage() {
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
       <div className="meta">Methodology</div>
       <h1 className="serif mt-3 leading-none" style={{ fontSize: "clamp(40px, 6vw, 64px)" }}>
-        How the school-page cards work
+        How we read the numbers
       </h1>
       <p
         className="serif mt-5 max-w-2xl"
@@ -56,7 +56,7 @@ export default function MethodologyIndexPage() {
         }}
       >
         Each guide below documents the exact Common Data Set fields, formulas,
-        and limits behind the cards on a school page. These summaries show what
+        and limits behind the figures on Quadfile. These summaries show what
         colleges reported; they do not predict admission decisions or
         financial-aid offers.
       </p>
@@ -86,7 +86,7 @@ export default function MethodologyIndexPage() {
       {/* PRD 040: linked only once the Data quality launch gate opens. */}
       {dataQualityLaunched() && (
         <p className="mt-4 max-w-2xl text-sm leading-relaxed text-[var(--ink-2)]">
-          How well we read the reports behind these cards is on the{" "}
+          How well we read the reports behind these figures is on the{" "}
           <Link href="/data-quality">Data quality</Link> page.
         </p>
       )}

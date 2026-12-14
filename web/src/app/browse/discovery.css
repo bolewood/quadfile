@@ -1444,9 +1444,10 @@ a.dsc-saved-chip__name:hover {
 .dsc-shortlist-cautions .dsc-shortlist-caution { margin-top: 0; }
 .dsc-shortlist-caution p { margin: 0; }
 .dsc-shortlist-caution__link {
+  display: inline;
   color: var(--forest-ink);
   font-weight: 500;
-  white-space: nowrap;
+  text-align: left;
   text-decoration: underline;
   text-decoration-color: var(--rule-strong);
   text-underline-offset: 3px;

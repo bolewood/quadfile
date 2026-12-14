@@ -64,6 +64,8 @@ export function ScholarshipIndex({ rows, today }: { rows: IndexRow[]; today: str
   const set = (key: keyof ScholarshipFilters) => (v: string) => setFilters((f) => ({ ...f, [key]: v }));
   const shown = useMemo(() => sortRows(filterRows(rows, filters), sort, today), [rows, filters, sort, today]);
   const active = Object.values(filters).some(Boolean);
+  const uniqueTotal = useMemo(() => new Set(rows.map((r) => r.program_id)).size, [rows]);
+  const uniqueShown = useMemo(() => new Set(shown.map((r) => r.program_id)).size, [shown]);
 
   if (rows.length === 0) {
     return (
@@ -102,7 +104,8 @@ export function ScholarshipIndex({ rows, today }: { rows: IndexRow[]; today: str
       </form>
 
       <p className="sch-count mono" aria-live="polite">
-        Showing {shown.length} of {rows.length} listings. A program shared by two schools is listed once for each.
+        Showing {shown.length} of {rows.length} college listings ({uniqueShown} of {uniqueTotal} unique programs). A
+        program shared by multiple colleges appears once per college.
       </p>
 
       {shown.length === 0 ? (
@@ -125,6 +128,7 @@ export function ScholarshipIndex({ rows, today }: { rows: IndexRow[]; today: str
                 const fresh = freshnessShort(row);
                 const closed = closedLabel(row);
                 const deadline = deadlineCell(row, today);
+                const primarySource = row.sources[0];
                 return (
                   <tr key={`${row.program_id}-${row.school_id}`} role="row">
                     <td role="cell" data-label="School">
@@ -164,7 +168,58 @@ export function ScholarshipIndex({ rows, today }: { rows: IndexRow[]; today: str
                     </td>
                     <td role="cell" data-label="Chosen how">{selectionCell(row.selection_modes)}</td>
                     <td role="cell" data-label="Deadline" className={deadline.past ? "nums sch-amber" : "nums"}>
-                      {deadline.text}
+                      <span>{deadline.text}</span>
+                      {" "}
+                      {row.key_deadline ? (
+                        <span className="sch-deadline-note">
+                          {deadline.past ? (
+                            primarySource ? (
+                              <a
+                                href={primarySource.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Confirm next cycle for ${row.official_name} on official page (opens in a new tab)`}
+                              >
+                                Confirm next cycle ↗
+                              </a>
+                            ) : (
+                              "Confirm next cycle on official page"
+                            )
+                          ) : row.entry_year != null ? (
+                            `Dated for ${row.entry_year} entry`
+                          ) : (
+                            "Dated on school page"
+                          )}
+                        </span>
+                      ) : row.recurring_deadline ? (
+                        <span className="sch-deadline-note">
+                          {"Recurring · no cycle year "}
+                          {primarySource ? (
+                            <>
+                              {"· "}
+                              <a
+                                href={primarySource.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Confirm date for ${row.official_name} on official page (opens in a new tab)`}
+                              >
+                                Confirm date ↗
+                              </a>
+                            </>
+                          ) : null}
+                        </span>
+                      ) : primarySource ? (
+                        <span className="sch-deadline-note">
+                          <a
+                            href={primarySource.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Check official page for ${row.official_name} deadline (opens in a new tab)`}
+                          >
+                            Check official page ↗
+                          </a>
+                        </span>
+                      ) : null}
                     </td>
                     <td role="cell" data-label="Terms as of" className={fresh.tone === "amber" ? "sch-amber" : undefined}>
                       {fresh.text}

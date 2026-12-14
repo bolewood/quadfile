@@ -125,7 +125,7 @@ function CellLabel({ cell, className }: { cell: MetricBandCell; className: strin
 function CellSource({ cell, className }: { cell: MetricBandCell; className: string }) {
   if (cell.sourceHref) {
     return (
-      <Link href={cell.sourceHref} className={className}>
+      <Link href={cell.sourceHref} prefetch={false} className={className}>
         {cell.sourceLabel}
       </Link>
     );
@@ -182,6 +182,7 @@ function LeadCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDee
           {deepLink ? (
             <Link
               href={deepLink.href}
+              prefetch={false}
               className="mono qf-lib-stat__deeplink"
               data-testid={`band-deep-link-${cell.key}`}
             >
@@ -235,6 +236,7 @@ function SupportingCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: B
       {deepLink ? (
         <Link
           href={deepLink.href}
+          prefetch={false}
           className="mono cd-ribbon__band-link"
           style={{ marginTop: 6 }}
           data-testid={`band-deep-link-${cell.key}`}
@@ -270,7 +272,7 @@ function EarlyDecisionEditorialBlock({ spotlight }: { spotlight: EarlyDecisionSp
             {spotlight.planLabel} · Fall {spotlight.fall}
           </span>
         </div>
-        <Link href={spotlight.earlyDecisionHref} className="mono qf-lib-ed-spotlight__link">
+        <Link href={spotlight.earlyDecisionHref} prefetch={false} className="mono qf-lib-ed-spotlight__link">
           Full Early Decision history →
         </Link>
       </div>
@@ -294,7 +296,7 @@ function EarlyDecisionEditorialBlock({ spotlight }: { spotlight: EarlyDecisionSp
       </div>
 
       <p className="qf-lib-ed-spotlight__note">
-        {qualification}{" "}<Link href="/early-index">Quadfile Early Index</Link>.
+        {qualification}{" "}<Link href="/early-index" prefetch={false}>Quadfile Early Index</Link>.
       </p>
     </div>
   );
@@ -350,7 +352,7 @@ export function MetricBand({
       <div className="qf-lib-band__head">
         <span className="qf-lib-band__eyebrow">{eyebrow}</span>
         {reportHref && reportYear ? (
-          <Link href={reportHref} className="mono cd-ribbon__band-link">
+          <Link href={reportHref} prefetch={false} className="mono cd-ribbon__band-link">
             § {reportYear.replace("-", "–")} report →
           </Link>
         ) : null}

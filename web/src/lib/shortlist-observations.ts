@@ -173,13 +173,11 @@ export function buildShortlistObservations(
 
   const spanDetail =
     sortedFormatted.length >= 2
-      ? `Reported institutional admit rates span ${sortedFormatted[0].formatted} at ${shortComparisonName(sortedFormatted[0].name)} to ${sortedFormatted[sortedFormatted.length - 1].formatted} at ${shortComparisonName(sortedFormatted[sortedFormatted.length - 1].name)}.`
+      ? `Reported institutional admit rates span ${sortedFormatted[0].formatted} at ${shortComparisonName(sortedFormatted[0].name)} to ${sortedFormatted[sortedFormatted.length - 1].formatted} at ${shortComparisonName(sortedFormatted[sortedFormatted.length - 1].name)}. `
       : "";
 
   const caution = highConcentration
-    ? under15 === reportedCount
-      ? `All ${reportedCount} colleges with reported rates admit under 15% of applicants. ${spanDetail ? `${spanDetail} ` : ""}These historical institutional rates do not predict individual outcomes, and many families also explore colleges with higher admit rates.`
-      : `${under15} of ${reportedCount} colleges with reported rates admit under 15% of applicants. ${spanDetail ? `${spanDetail} ` : ""}These historical institutional rates do not predict individual outcomes.`
+    ? `${spanDetail}These historical institutional rates do not predict individual outcomes.`
     : null;
 
   // 2. Average net price spread & public/private control mix
@@ -275,21 +273,21 @@ export function buildShortlistObservations(
   let earlyHeadline: string;
   let earlyDetail: string;
   if (edColleges.length && eaColleges.length) {
-    earlyHeadline = `${edColleges.length} ${edColleges.length === 1 ? "college offers" : "colleges offer"} binding Early Decision and ${eaColleges.length} ${eaColleges.length === 1 ? "uses" : "use"} Early Action in the Early Index.`;
-    earlyDetail = `Binding ED: ${edColleges.map((c) => `${shortComparisonName(c.name)} (${c.planLabel})`).join(", ")}. Non-binding EA/REA: ${eaColleges.map((c) => `${shortComparisonName(c.name)} (${c.planLabel})`).join(", ")}.`;
+    earlyHeadline = `${edColleges.length} ${edColleges.length === 1 ? "college offers" : "colleges offer"} binding Early Decision and ${eaColleges.length} ${eaColleges.length === 1 ? "offers" : "offer"} Early Action.`;
+    earlyDetail = "Early Decision commits you to attend if admitted. Check whether Early Action or Restrictive EA rules limit other early applications.";
   } else if (edColleges.length) {
-    earlyHeadline = `${edColleges.length} of your saved colleges ${edColleges.length === 1 ? "uses" : "use"} binding Early Decision (${edColleges.map((c) => shortComparisonName(c.name)).join(", ")}).`;
-    earlyDetail = `Applying Early Decision commits you to attend if admitted (${edColleges.map((c) => `${shortComparisonName(c.name)}: ${c.planLabel}`).join("; ")}). Review each school’s ED class share before choosing a binding round.`;
+    earlyHeadline = `${edColleges.length} of your saved colleges ${edColleges.length === 1 ? "offers" : "offer"} binding Early Decision.`;
+    earlyDetail = "Applying Early Decision commits you to attend if admitted. Compare each college’s Early Decision share before choosing a binding round.";
   } else if (eaColleges.length) {
-    earlyHeadline = `${eaColleges.length} of your saved colleges ${eaColleges.length === 1 ? "appears" : "appear"} in Quadfile’s Early Action tracker (${eaColleges.map((c) => shortComparisonName(c.name)).join(", ")}).`;
-    earlyDetail = `Tracked plans: ${eaColleges.map((c) => `${shortComparisonName(c.name)} (${c.planLabel})`).join(", ")}. Check whether Restrictive or Single-Choice EA rules limit other early applications.`;
+    earlyHeadline = `${eaColleges.length} of your saved colleges ${eaColleges.length === 1 ? "offers" : "offer"} Early Action in the Early Index.`;
+    earlyDetail = "Check whether Restrictive or Single-Choice EA rules limit other early applications.";
   } else {
     earlyHeadline = "None of these colleges are among the 66 selective early-round schools tracked in Quadfile’s Early Index.";
     earlyDetail = "Other colleges on your list may still offer Early Action or Early Decision — confirm deadlines on each school’s admissions page.";
   }
   const earlySummary =
     edColleges.length || eaColleges.length
-      ? `${earlyHeadline} ${earlyDetail}`
+      ? `${earlyHeadline} ${[...edColleges, ...eaColleges].map((c) => `${shortComparisonName(c.name)} (${c.planLabel})`).join(", ")}.`
       : earlyHeadline;
 
   // Build cautions (material comparability warnings ONLY) vs observations vs routine coverage note.

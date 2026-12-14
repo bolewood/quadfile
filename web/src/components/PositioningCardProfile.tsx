@@ -5,11 +5,11 @@ import { trackEvent } from "@/lib/analytics";
 import {
   ESTIMATED_PERCENTILE_NOTE,
   evaluateScoreBands,
+  formatLowSubmitCaution,
   scoreBandLabel,
   type SchoolAcademicProfile,
   type StudentProfile,
 } from "@/lib/positioning";
-import { formatSubmitShare } from "@/lib/submit-share";
 
 const STORAGE_KEY = "cdfyi.positioningProfile.v1";
 
@@ -166,8 +166,15 @@ export function PositioningCardProfile({ school }: { school: SchoolAcademicProfi
   const satDisplay = bandEval?.satPositionDisplay;
   const actDisplay = bandEval?.actPositionDisplay;
   const hasEstimatedPercentile = Boolean(satDisplay?.isEstimate || actDisplay?.isEstimate);
-  const lowSatReported = Boolean(bandEval?.lowSatSubmit);
-  const lowActReported = Boolean(bandEval?.lowActSubmit);
+  const lowSubmitCaution = bandEval
+    ? formatLowSubmitCaution({
+        lowSat: bandEval.lowSatSubmit,
+        satSubmitRate: school.satSubmitRate,
+        lowAct: bandEval.lowActSubmit,
+        actSubmitRate: school.actSubmitRate,
+        groupLabel: "enrolled students",
+      })
+    : null;
 
   return (
     <div className="positioning-profile">
@@ -238,16 +245,7 @@ export function PositioningCardProfile({ school }: { school: SchoolAcademicProfi
           Admits under 15% of applicants overall — high test scores do not make admission likely.
         </p>
       ) : null}
-      {lowSatReported ? (
-        <p className="positioning-caution">
-          Only {formatSubmitShare(school.satSubmitRate ?? 0)} of enrolled students submitted SAT scores — published SAT range reflects submitters only.
-        </p>
-      ) : null}
-      {lowActReported ? (
-        <p className="positioning-caution">
-          Only {formatSubmitShare(school.actSubmitRate ?? 0)} of enrolled students submitted ACT scores — published ACT range reflects submitters only.
-        </p>
-      ) : null}
+      {lowSubmitCaution ? <p className="positioning-caution">{lowSubmitCaution}</p> : null}
       {bandEval?.staleCds ? (
         <p className="positioning-caution">
           Latest structured Common Data Set on file ({school.cdsYear}) is older than 3 years.

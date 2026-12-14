@@ -53,7 +53,9 @@ function niceDomainY(values: number[]): [number, number] {
 
 function shareLabel(school: TrendSchool, which: "current" | "baseline"): string {
   const share = school[which].classShare;
-  return `${share.basis === "estimated" ? "about " : ""}${formatShare(share.share)} of the class`;
+  return share.basis === "exact"
+    ? `${formatShare(share.share)} of the class (exact in C21)`
+    : `about ${formatShare(share.share)} of the class (est. at 95% yield)`;
 }
 
 export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
@@ -269,7 +271,7 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
         height={H}
         viewBox={`0 0 ${W} ${H}`}
         role="group"
-        aria-label={`Scatter plot of ${panel.length} colleges: early decision admit multiple against early decision share of the first-year class, 2025–26, with the 2019–20 trend for the same colleges`}
+        aria-label={`Scatter plot of ${panel.length} colleges: early decision admit multiple against early decision share of the first-year class (estimated at 95% yield unless exact in C21), 2025–26, with the 2019–20 trend for the same colleges`}
         onPointerLeave={() => pointerType.current !== "touch" && setActiveId(null)}
       >
         <defs>
@@ -327,10 +329,10 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
           fontSize="12"
           fill="var(--ink-2)"
         >
-          Share of first-year class from early decision
+          ED share of class (est. unless exact)
         </text>
 
-        {/* Reference lines: same odds, half the class. */}
+        {/* Reference lines: equal admit rates, half the class. */}
         <line x1={scales.x(1)} x2={scales.x(1)} y1={M.t} y2={H - M.b} stroke="var(--ink-3)" strokeDasharray="2 3" />
         <text
           x={scales.x(1) + 5}
@@ -340,7 +342,7 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
           fill="var(--ink-3)"
           letterSpacing="0.04em"
         >
-          SAME ODDS
+          EQUAL ADMIT RATES
         </text>
         <line x1={M.l} x2={W - M.r} y1={scales.y(0.5)} y2={scales.y(0.5)} stroke="var(--ink-3)" strokeDasharray="2 3" />
         {narrow ? null : (

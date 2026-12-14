@@ -648,6 +648,31 @@ describe("shortlist briefing", () => {
     expect(twoPlus).toContain("Download .txt");
     expect(twoPlus).toContain("/schools/bowdoin/early-decision");
 
+    const selectiveHtml = renderToStaticMarkup(
+      <ShortlistBriefing
+        entries={[
+          { key: "school-a", school: { ...small, unitid: 11, slug: "school-a", name: "Harvard University", admit: { rate_pct: 3.6, source: "CDS", open_admission: false } } },
+          { key: "school-b", school: { ...small, unitid: 12, slug: "school-b", name: "Bowdoin College", admit: { rate_pct: 6.8, source: "CDS", open_admission: false } } },
+        ]}
+        slugs={["school-a", "school-b"]}
+        status="ready"
+        onRetry={() => {}}
+        weights={DEFAULT_WEIGHTS}
+        checklist={[]}
+        notes=""
+        onNotesChange={() => {}}
+        earlyRoundPlans={{ "school-a": { kind: "early-action", label: "REA" }, "school-b": { kind: "early-decision", label: "ED I+II" } }}
+        onRemove={() => {}}
+        onBack={() => {}}
+        onExploreHigherAdmit={() => {}}
+        onSchoolsChange={() => {}}
+      />,
+    );
+    expect(selectiveHtml).toContain("Explore colleges admitting 50%+ in Browse");
+    const overviewSlice = selectiveHtml.slice(0, selectiveHtml.indexOf('id="dsc-brief-fed"'));
+    expect(overviewSlice.match(/under 15%/gi)).toHaveLength(1);
+    expect(overviewSlice).not.toContain("Harvard University (REA), Bowdoin");
+
     const singleHtml = renderToStaticMarkup(
       <ShortlistBriefing
         entries={[{ key: "small-college", school: small }]}

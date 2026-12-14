@@ -597,7 +597,7 @@ export default async function SchoolDetailPage({ params }: {
                   <div className="qf-folio__admit-top">
                     <span className="mono qf-folio__admit-label">Acceptance rate</span>
                     {admitCell.sourceHref ? (
-                      <Link href={admitCell.sourceHref} className="mono qf-folio__admit-source">
+                      <Link href={admitCell.sourceHref} prefetch={false} className="mono qf-folio__admit-source">
                         {admitCell.sourceLabel}
                       </Link>
                     ) : (
@@ -641,9 +641,9 @@ export default async function SchoolDetailPage({ params }: {
           {earlyDecisionPageServed ? (
             <nav aria-label="Early rounds" className="mono qf-folio__early-nav">
               <span className="meta">Early rounds:</span>{" "}
-              <Link href={earlyRoundPath(school_id)}>{earlyRoundNavLabel(school_id)}, Class of 2031</Link>
+              <Link href={earlyRoundPath(school_id)} prefetch={false}>{earlyRoundNavLabel(school_id)}, Class of 2031</Link>
               {" · "}
-              <Link href={EARLY_INDEX_PATH}>Quadfile Early Index</Link>
+              <Link href={EARLY_INDEX_PATH} prefetch={false}>Quadfile Early Index</Link>
             </nav>
           ) : null}
           {schemaFallbackCopy ? <SchemaFallbackNote note={schemaFallbackCopy} /> : null}

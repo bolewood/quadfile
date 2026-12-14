@@ -55,7 +55,7 @@ const BIBTEX = `@misc{quadfile2026scholarships,
 
 export default function ScholarshipMethodologyPage() {
   return (
-    <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
       <div className="mono meth-breadcrumb">
         <Link href="/methodology">Methodology</Link> / Scholarship programs
       </div>
@@ -209,6 +209,6 @@ export default function ScholarshipMethodologyPage() {
           <Link href="/scholarships" className="underline">all documented programs</Link>.
         </p>
       </Section>
-    </main>
+    </div>
   );
 }

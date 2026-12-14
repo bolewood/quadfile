@@ -3,7 +3,7 @@
 import { ListLink } from "./ListLink";
 import { SchoolGlyph } from "./SchoolGlyph";
 import { trackEvent, trackSourceOpened } from "@/lib/analytics";
-import { scoreBandLabel, type StudentProfile } from "@/lib/positioning";
+import { formatLowSubmitCaution, scoreBandLabel, type StudentProfile } from "@/lib/positioning";
 import type { ScoreBandMatchSchool } from "@/lib/list-builder";
 import { externalLinkRel } from "@/lib/client-info";
 import { formatSubmitShare } from "@/lib/submit-share";
@@ -79,6 +79,13 @@ export function SchoolListItem({
   const gpaReference = formatEnteredGpaNote(enteredGpa, enteredGpaScale);
   const zeroSat = school.satSubmitRate === 0;
   const zeroAct = school.actSubmitRate === 0;
+  const lowSubmitCaution = formatLowSubmitCaution({
+    lowSat: ev.lowSatSubmit,
+    satSubmitRate: school.satSubmitRate,
+    lowAct: ev.lowActSubmit,
+    actSubmitRate: school.actSubmitRate,
+    groupLabel: "enrolled first-years",
+  });
   const satNote = zeroSat
     ? "0% submitted SAT"
     : scoreSubnote(school.satCompositeP25, school.satCompositeP75, school.satCompositeP50, school.satSubmitRate);
@@ -212,16 +219,7 @@ export function SchoolListItem({
               </dd>
             </div>
           </dl>
-          {ev.lowSatSubmit ? (
-            <p className="match-signal-caution">
-              Only {formatSubmitShare(school.satSubmitRate ?? 0)} of enrolled first-years submitted SAT scores — published SAT range reflects submitters only.
-            </p>
-          ) : null}
-          {ev.lowActSubmit ? (
-            <p className="match-signal-caution">
-              Only {formatSubmitShare(school.actSubmitRate ?? 0)} of enrolled first-years submitted ACT scores — published ACT range reflects submitters only.
-            </p>
-          ) : null}
+          {lowSubmitCaution ? <p className="match-signal-caution">{lowSubmitCaution}</p> : null}
           {ev.staleCds ? (
             <p className="match-signal-caution">
               Latest structured Common Data Set on file ({school.cdsYear}) is older than 3 years.

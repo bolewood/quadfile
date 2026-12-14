@@ -387,7 +387,7 @@ test("scrolling /schools does not viewport-prefetch school pages", async ({ page
 test("opening a school hub does not prefetch every year page", async ({ page }) => {
   const paths = await schoolPrefetchesDuring(page, async () => {
     await page.goto("/schools/carnegie-mellon");
-    await expect(page.getByRole("heading", { name: /Carnegie Mellon/ })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /Carnegie Mellon/ })).toBeVisible();
     await page.waitForTimeout(800);
   });
   const uniqueYears = [

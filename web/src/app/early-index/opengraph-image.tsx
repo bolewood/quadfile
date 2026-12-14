@@ -98,7 +98,7 @@ export default async function Image() {
             QUADFILE EARLY INDEX
           </div>
           <div style={{ display: "flex", fontSize: 56, lineHeight: 1.15, marginTop: 140 }}>
-            Where early decision changes the odds
+            Early Decision vs. non-ED admit rates
           </div>
         </>,
       ),
@@ -247,7 +247,7 @@ export default async function Image() {
         }}
       >
         <span>
-          {`Median college: ${formatShare(facts.medianShare[0])} → ${formatShare(facts.medianShare[1])} of the class from ED · ${formatMultiple(facts.medianMultiple[0])} → ${formatMultiple(facts.medianMultiple[1])} · n = ${facts.n}`}
+          {`Median college: est. ${formatShare(facts.medianShare[0])} → ${formatShare(facts.medianShare[1])} of the class from ED · ${formatMultiple(facts.medianMultiple[0])} → ${formatMultiple(facts.medianMultiple[1])} · n = ${facts.n}`}
         </span>
         <span>{APEX_HOST}</span>
       </div>

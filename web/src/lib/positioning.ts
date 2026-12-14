@@ -1,3 +1,5 @@
+import { formatSubmitShare } from "./submit-share";
+
 export type StudentProfile = {
   sat?: number;
   act?: number;
@@ -812,6 +814,31 @@ export function evaluateScoreBands(
     sub15AdmitRate: school.acceptanceRate != null && school.acceptanceRate < SUB_15_ADMIT_RATE,
     staleCds: isStaleCdsYear(school.cdsYear, now),
   };
+}
+
+export function formatLowSubmitCaution({
+  lowSat,
+  satSubmitRate,
+  lowAct,
+  actSubmitRate,
+  groupLabel = "enrolled first-years",
+}: {
+  lowSat: boolean;
+  satSubmitRate: number | null | undefined;
+  lowAct: boolean;
+  actSubmitRate: number | null | undefined;
+  groupLabel?: string;
+}): string | null {
+  if (lowSat && lowAct) {
+    return `Only ${formatSubmitShare(satSubmitRate ?? 0)} of ${groupLabel} submitted SAT scores and ${formatSubmitShare(actSubmitRate ?? 0)} submitted ACT scores — published score ranges reflect submitters only.`;
+  }
+  if (lowSat) {
+    return `Only ${formatSubmitShare(satSubmitRate ?? 0)} of ${groupLabel} submitted SAT scores — published SAT range reflects submitters only.`;
+  }
+  if (lowAct) {
+    return `Only ${formatSubmitShare(actSubmitRate ?? 0)} of ${groupLabel} submitted ACT scores — published ACT range reflects submitters only.`;
+  }
+  return null;
 }
 
 export function scoreBandLabel(band: ScoreBand): string {

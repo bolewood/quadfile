@@ -266,7 +266,8 @@ export function EarlyIndexExplorer({
         <table className="ei-table">
           <caption className="sr-only">
             Quadfile Early Index: each school’s early decision admit rate divided by its admit rate for everyone else,
-            from {scope === "2025-26" ? "its 2025–26" : "its newest usable"} Common Data Set.
+            from {scope === "2025-26" ? "its 2025–26" : "its newest usable"} Common Data Set; ED share of class uses
+            exact C21 enrollment where reported and estimates 95% ED yield otherwise.
           </caption>
           <thead>
             <tr>

@@ -192,7 +192,7 @@ export default async function HomePage() {
                 className={s.extraOnNarrow ? "qf-hero__example-extra" : undefined}
               >
                 {idx > 0 ? " · " : null}
-                <Link href={`/schools/${s.slug}`}>{s.label}</Link>
+                <Link href={`/schools/${s.slug}`} prefetch={false}>{s.label}</Link>
               </span>
             ))}
             {" · "}
@@ -218,7 +218,7 @@ export default async function HomePage() {
         </div>
 
         <figure className="qf-quad">
-          <Link href={`/schools/${quad.schoolSlug}`} className="qf-quad__frame">
+          <Link href={`/schools/${quad.schoolSlug}`} prefetch={false} className="qf-quad__frame">
             <picture>
               <source srcSet={quad.webpSrc} type="image/webp" />
               <img
@@ -234,7 +234,7 @@ export default async function HomePage() {
           </Link>
           <figcaption>
             <span className="qf-quad__place">
-              <Link href={`/schools/${quad.schoolSlug}`}>
+              <Link href={`/schools/${quad.schoolSlug}`} prefetch={false}>
                 {quad.placeName}, {quad.schoolName}
               </Link>
             </span>
@@ -270,7 +270,7 @@ export default async function HomePage() {
         </h2>
         <div className="qf-ways__grid">
           {START_PATHS.map((item) => (
-            <Link key={item.href} href={item.href} className="qf-way">
+            <Link key={item.href} href={item.href} prefetch={false} className="qf-way">
               <div className="qf-way__top">
                 <StartCardArt kind={item.kind} />
                 <span className="qf-way__arrow" aria-hidden="true">→</span>
@@ -309,7 +309,7 @@ export default async function HomePage() {
                 ? `Across ${earlyFacts.n} colleges with comparable reports in both years, ${earlyFacts.shareUp} filled a larger share of their entering class through Early Decision in 2025–26 than in 2019–20. Early applicants are a different group of students—often including recruited athletes and other institutional priorities—so a higher early admission rate does not mean applying early improves an individual student’s chances.`
                 : `Across ${earlyFacts.n} colleges with comparable reports in both years, the typical school filled an estimated ${formatWholePct(earlyFacts.medianShare[0])} of its entering class through Early Decision in 2019–20 and ${formatWholePct(earlyFacts.medianShare[1])} in 2025–26. Early applicants are a different group of students—often including recruited athletes and other institutional priorities—so a higher early admission rate does not mean applying early improves an individual student’s chances.`}
             </p>
-            <Link href="/early-index" className="qf-feature__cta">
+            <Link href="/early-index" prefetch={false} className="qf-feature__cta">
               Explore the {SITE_NAME} Early Index <span aria-hidden="true">→</span>
             </Link>
           </div>
@@ -333,7 +333,7 @@ export default async function HomePage() {
             </table>
             <p className="qf-feature__fine">
               Source: Estimated medians across {earlyFacts.n} comparable Common Data Set reports.{" "}
-              <Link href="/early-index">Compare all colleges (including admit-rate ratios)</Link>
+              <Link href="/early-index" prefetch={false}>Compare all colleges (including admit-rate ratios)</Link>
             </p>
           </div>
         </section>
@@ -400,7 +400,7 @@ export default async function HomePage() {
                   ? ", and "
                   : ", "
                 : null}
-              <Link href={r.href} className="cd-drain-row">
+              <Link href={r.href} prefetch={false} className="cd-drain-row">
                 {r.school}
               </Link>
             </span>

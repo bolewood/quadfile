@@ -40,7 +40,7 @@ export default function DiscoveryMethodologyPage() {
   const snapshot = manifest.sources.cds_snapshot.fetched_at_utc?.slice(0, 10) ?? "not recorded";
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
       <div className="mono meth-breadcrumb">
         <Link href="/methodology">Methodology</Link> / Schools Discovery
       </div>
@@ -101,7 +101,7 @@ export default function DiscoveryMethodologyPage() {
         </p>
         <p>
           For ordering only, each group rate is pulled toward that group’s median across the main list, with
-          weight {k}: (n × rate + {k} × median) ÷ (n + {k}). Cards, tables and exports always show the
+          weight {k}: (n × rate + {k} × median) ÷ (n + {k}). Result rows, tables and exports always show the
           unadjusted federal rate. The medians are:
         </p>
         <ul className="list-disc pl-6">
@@ -115,7 +115,7 @@ export default function DiscoveryMethodologyPage() {
 
       <Block label="Gaps" title="The gap against everyone else is context, never scored">
         <p>
-          Beside a group’s rate, a card can show how it compares with everyone else in the same entering class.
+          Beside a group’s rate, each school entry can show how it compares with everyone else in the same entering class.
           The gap is never part of the order: scoring it would favor a school where everyone graduates at 40% over one
           where rates are 85% and 92%.
         </p>
@@ -140,7 +140,7 @@ export default function DiscoveryMethodologyPage() {
         <p>
           By default, Balanced keeps the order but lets at most {BALANCED_MAX_SELECTIVE} schools that admit under{" "}
           {SELECTIVE_CUTOFF_PCT.toFixed(1)}% into the top {TOP_N}; the rest move just below. The comparison uses the
-          same one-decimal rate the card shows. “Exclude under 15% admit” removes those schools, and
+          same one-decimal rate shown on each college. “Exclude under 15% admit” removes those schools, and
           Unconstrained turns the rule off. Admit rates come from a school’s Common Data Set when one is on file,
           otherwise from IPEDS admissions (ADM2024); open-admission schools count as 100%.
         </p>
@@ -149,7 +149,7 @@ export default function DiscoveryMethodologyPage() {
       <Block label="CDS" title="Why Common Data Set figures are shown but never scored">
         <p>
           Quadfile’s own Common Data Set extracts (non-need merit aid in H2A, international aid in H6, class sizes
-          in I-3, housing in F1) appear as dated stamps on cards and as opt-in filters. They are not scored, because
+          in I-3, housing in F1) appear as dated notes on college profiles and as opt-in filters. They are not scored, because
           many schools don’t publish a Common Data Set and a missing file must never push a school up or down.
         </p>
         <p>
@@ -227,6 +227,6 @@ export default function DiscoveryMethodologyPage() {
           </li>
         </ul>
       </Block>
-    </main>
+    </div>
   );
 }

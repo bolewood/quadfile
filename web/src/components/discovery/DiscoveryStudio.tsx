@@ -459,6 +459,28 @@ export function DiscoveryStudio({
     window.scrollTo({ top: 0 });
   }
 
+  function exploreHigherAdmitRates() {
+    const next: StudioSettings = {
+      ...settings,
+      filters: { ...settings.filters, admitBand: { min: 50, max: null } },
+    };
+    const nextOrdered = activeAxes(next.weights, next.filters).length > 0;
+    setSettings(next);
+    setTableSort({ ...defaultTableSort(nextOrdered), ordered: nextOrdered });
+    setPreset(null);
+    setPanelKey((k) => k + 1);
+    setShown(SHOW_MORE_STEPS[0]);
+    setStage("research");
+    setMobileEditOpen(false);
+    setExamplesOpen(false);
+    setShared(null);
+    setAdopted(null);
+    setMode("discover");
+    setCoreWanted(true);
+    window.history.pushState(null, "", "/browse");
+    window.scrollTo({ top: 0 });
+  }
+
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -628,6 +650,7 @@ export function DiscoveryStudio({
           pins={pins}
           onTogglePin={shared === null ? onTogglePin : undefined}
           onBack={backToDiscovery}
+          onExploreHigherAdmit={exploreHigherAdmitRates}
           onSchoolsChange={onBriefingSchoolsChange}
           onRemove={onBriefingRemove}
           onMove={onBriefingMove}

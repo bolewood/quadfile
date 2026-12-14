@@ -182,6 +182,9 @@ describe("/early-index page", () => {
       expect(markup).toContain("Last verified <time");
       expect(markup).toContain('href="/early-index/early-index.csv"');
       expect(markup).toContain("Quadfile Early Index, CC BY 4.0, https://www.quadfile.org/early-index");
+      expect(markup).toContain("recruited athletes, legacies, and QuestBridge");
+      expect(markup).not.toContain("SAME ODDS");
+      expect(markup).not.toContain("overstates the boost");
       expect(markup.indexOf("Northeastern")).toBeLessThan(markup.indexOf("Dartmouth</a>"));
       expect(markup).toContain('id="school-dartmouth"');
       expect(markup).toContain("5.7×");

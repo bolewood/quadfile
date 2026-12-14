@@ -44,7 +44,7 @@ export default async function MatchPage() {
           How does my academic profile compare with enrolled students?
         </h1>
         <p className="match-hero__deck">
-          Enter your SAT or ACT scores and optional GPA to compare colleges against published 25th–75th score ranges and separate historical admissions rates from each school’s Common Data Set. Scores stay saved locally in this browser — we never save a student profile on our servers, and scores are shared only if you copy a share link.
+          Compare your SAT or ACT scores against published middle 50% ranges, with historical overall admit rates shown separately. Scores stay in this browser unless you copy a share link.
         </p>
       </header>
 

@@ -48,7 +48,7 @@ function FieldUse({
 
 export default function AdmissionStrategyMethodologyPage() {
   return (
-    <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
       <div className="mono meth-breadcrumb">
         <Link href="/methodology">Methodology</Link> / Admission rounds
       </div>
@@ -74,7 +74,7 @@ export default function AdmissionStrategyMethodologyPage() {
         <div className="mt-4">
           <FieldUse field="C.1" title="Total applicants and admits">
             C.1 gives the denominator for the overall admit rate and for residual
-            calculations. The card uses applied and admitted counts from the latest
+            calculations. Each school page uses applied and admitted counts from the latest
             2024-25 or newer primary CDS row.
           </FieldUse>
           <FieldUse field="C.21" title="Early Decision counts">
@@ -143,7 +143,7 @@ export default function AdmissionStrategyMethodologyPage() {
           Yield is the share of admitted students who enrolled. High yield can mean
           a school is a top-choice destination, or it can mean the school predicts
           interest carefully. When C.7 marks demonstrated interest as Important or
-          Very Important, the card makes that connection explicit.
+          Very Important, each school page makes that connection explicit.
         </p>
         <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
           Wait-list admits vary heavily by year. A high conditional admit rate in one
@@ -176,21 +176,21 @@ export default function AdmissionStrategyMethodologyPage() {
           <li>ED-1 versus ED-2 count splits, because CDS reports one combined ED figure.</li>
           <li>Likely letters, athletic pre-reads, or informal recruiting channels.</li>
           <li>Major-level, program-level, or residency-stratified admit rates.</li>
-          <li>Applicant recommendations. The card surfaces public data; it does not tell anyone where to apply ED.</li>
+          <li>Applicant recommendations. Quadfile surfaces public data; it does not tell anyone where to apply ED.</li>
         </ul>
       </section>
 
       <section className="mt-10 border-t border-[var(--rule-strong)] pt-6">
         <h2 className="serif text-3xl">Sources and audit trail</h2>
         <p className="mt-4 text-sm leading-relaxed text-[var(--ink-2)]">
-          Every school card links to the archived CDS source for the displayed year.
-          The serving table is <code>school_browser_rows</code>, documented on the{" "}
+          Every school page links to the archived CDS source for the displayed year.
+          The public dataset table is <code>school_browser_rows</code>, documented on the{" "}
           <Link href="/api">API page</Link>.
         </p>
         <CodeBlock>{`curl '${BASE}/rest/v1/school_browser_rows?school_id=eq.bowdoin&select=school_id,school_name,canonical_year,applied,admitted,ed_offered,ed_applicants,ed_admitted,ea_offered,ea_restrictive,wait_list_offered,wait_list_accepted,wait_list_admitted,admission_strategy_card_quality' \\
   -H 'apikey: ${ANON_KEY.slice(0, 24)}...' \\
   -H 'Authorization: Bearer ${ANON_KEY.slice(0, 24)}...'`}</CodeBlock>
       </section>
-    </main>
+    </div>
   );
 }

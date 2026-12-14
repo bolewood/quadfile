@@ -262,7 +262,7 @@ test.describe("early decision stacked chart has no automated WCAG violations", (
   });
 });
 
-test.describe("Phase 6 Library pages have no WCAG violations or horizontal overflow", () => {
+test.describe("Phase 6 & Phase 7 Library pages have no WCAG violations or horizontal overflow", () => {
   for (const path of [
     "/scholarships",
     "/early-index",
@@ -271,6 +271,13 @@ test.describe("Phase 6 Library pages have no WCAG violations or horizontal overf
     "/recipes",
     "/recipes/endowment-draw-rate",
     "/recipes/waitlist-odds",
+    "/schools",
+    "/about",
+    "/about/common-data-set",
+    "/privacy",
+    "/feedback",
+    "/coverage",
+    "/api",
   ]) {
     test(path, async ({ page }) => {
       await page.goto(path);

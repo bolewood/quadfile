@@ -85,5 +85,20 @@ describe("SchoolListItem separated signals & styles", () => {
     expect(zeroGpa).not.toContain("0.00");
     expect(zeroGpa).not.toContain("state n/a");
     expect(zeroGpa).not.toContain(">unknown<");
+
+    const bothLow = renderToStaticMarkup(
+      <SchoolListItem
+        school={
+          rankMatchSchoolsByBand({ sat: 1350, act: 30 }, [
+            { ...school, satSubmitRate: 0.35, actSubmitRate: 0.19 },
+          ])[0]
+        }
+        hasBothTests
+      />,
+    );
+    expect(bothLow.match(/match-signal-caution/g)).toHaveLength(1);
+    expect(bothLow).toContain(
+      "Only 35% of enrolled first-years submitted SAT scores and 19% submitted ACT scores — published score ranges reflect submitters only.",
+    );
   });
 });

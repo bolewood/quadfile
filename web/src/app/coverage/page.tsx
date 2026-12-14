@@ -40,7 +40,7 @@ export default async function CoveragePage() {
       <ArchiveStatusHeader active="coverage" />
       <header style={{ paddingTop: 32, paddingBottom: 24 }}>
         <div className="meta" style={{ marginBottom: 12 }}>
-          § Coverage
+          Coverage
         </div>
         <h1
           style={{

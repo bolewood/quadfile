@@ -77,9 +77,9 @@ export function EarlyIndexTrendSection({ trend }: { trend: EarlyIndexTrend | nul
             percentile).
           </li>
           <li>
-            <strong>Class share is an estimate.</strong> It assumes 95% of early decision admits enroll, divided by the
-            school’s first-year enrollment from C1. The 2019–20 form did not ask how many early decision admits
-            enrolled, so every 2019–20 share is estimated{exactNote}.
+            <strong>How class share is calculated.</strong> Where a school reports exact ED enrollees in C21, we divide
+            that count by C1 first-year enrollment{exactNote}. Otherwise we estimate ED enrollment at 95% of ED admits
+            divided by C1 enrollment (including every 2019–20 report, which did not ask for ED enrollees).
           </li>
           <li>
             <strong>Two rounds count as one.</strong> Early decision counts combine the first and second rounds where a
@@ -87,7 +87,7 @@ export function EarlyIndexTrendSection({ trend }: { trend: EarlyIndexTrend | nul
           </li>
           <li>
             <strong>Pool composition.</strong> Early pools include recruited athletes and legacy applicants, so the
-            multiple overstates the edge for a single unhooked applicant.
+            multiple reflects different applicant pools rather than an advantage for any single unhooked applicant.
           </li>
           <li>
             <strong>Plan changes.</strong> {planSentence}
