@@ -26,6 +26,14 @@ if __package__ is None or __package__ == "":
 from tools.ipeds.mappings import fact_mappings_for_data_year, resolve_fact_mappings_for_columns
 from tools.ipeds.metadata import DATA_GENERATOR_URL, TablesDoc, normalize_release_date_text, parse_tablesdoc, sha256_file
 from tools.ipeds.project import project_rows_to_facts
+from tools.ipeds.revisions import (
+    RevisionSafetyError,
+    TablePlan,
+    blocked_error,
+    build_changes_report,
+    plan_release,
+    record_evidence,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT_DIR = REPO_ROOT / "scratch" / "ipeds"
@@ -64,6 +72,12 @@ def main() -> int:
     parser.add_argument("--display-groups", nargs="*", help="Optional display groups to project/apply, e.g. Costs.")
     parser.add_argument("--apply", action="store_true", help="Upsert into Supabase using service role credentials.")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
+    parser.add_argument("--allow-source-revision", action="store_true",
+                        help="Allow replacing a table source whose sha256 changed under the same release.")
+    parser.add_argument("--compare-live", action="store_true",
+                        help="Without --apply: read-only live comparison that writes the per-table changes "
+                             "report and exits 5 if --apply would be blocked. With --apply: compare every "
+                             "table against live raw rows, not only tables that need it.")
     args = parser.parse_args()
 
     release_manifest = read_release_manifest(args.data_dir)
@@ -135,6 +149,9 @@ def main() -> int:
                 facts,
                 fact_mappings,
             )
+        except RevisionSafetyError as exc:
+            print(f"error: IPEDS revision check stopped apply: {exc}", file=sys.stderr)
+            return 5
         except (AdminRefreshConfigurationError, AdminRefreshConnectionError) as exc:
             print(
                 f"error: apply stopped before release writes: {exc}",
@@ -154,6 +171,19 @@ def main() -> int:
             )
             return 4
     else:
+        if args.compare_live:
+            client = create_service_client()
+            existing = find_existing_release(client, args, sha256_file(args.metadata_xlsx))
+            try:
+                plan_and_report_revisions(
+                    args, client,
+                    existing_release_id=str(existing["id"]) if existing.get("id") else None,
+                    rows_by_table=rows_by_table, table_sources=table_sources,
+                    metadata_sha256=sha256_file(args.metadata_xlsx),
+                )
+            except RevisionSafetyError as exc:
+                print(f"blocked: --apply would stop before writes: {exc}", file=sys.stderr)
+                return 5
         print("dry run only; re-run with --apply to write Supabase")
     return 0
 
@@ -356,29 +386,28 @@ def apply_to_supabase(
     load_env(REPO_ROOT / ".env")
     admin_database_url = require_admin_database_url()
     preflight_admin_database(admin_database_url)
-    try:
-        from supabase import create_client
-    except ImportError as exc:
-        raise SystemExit("supabase package is required for --apply") from exc
+    # Direct/session-mode only. Keep the session open across all PostgREST
+    # batches and cache refresh. Closing it also releases the lock on failure.
+    with connect_admin_database(admin_database_url) as lock:
+        acquire_loader_lock(lock)
+        _apply_locked(args, tablesdoc, rows_by_table, table_sources, facts,
+                      fact_mappings, admin_database_url)
 
-    supabase_url = os.environ.get("SUPABASE_URL")
-    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
-    if not supabase_url or not service_key:
-        raise SystemExit("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for --apply")
 
-    client = create_client(supabase_url, service_key)
+def acquire_loader_lock(connection: Any) -> None:
+    if not execute_admin_scalar(connection, "select pg_try_advisory_lock(158516, 2401)"):
+        raise RevisionSafetyError("another IPEDS load is already in progress")
+    if not execute_admin_scalar(connection,
+                                "select to_regclass('public.ipeds_source_revisions') is not null"):
+        raise RevisionSafetyError("install the IPEDS revisions migration before applying")
+
+
+def _apply_locked(args, tablesdoc, rows_by_table, table_sources, facts,
+                  fact_mappings, admin_database_url):
+    client = create_service_client()
     release_date, release_date_precision = release_date_metadata(args)
     metadata_sha256 = sha256_file(args.metadata_xlsx)
-    existing_release_result = (
-        client.table("ipeds_releases")
-        .select("id,notes,release_date")
-        .eq("collection_year", args.collection_year)
-        .eq("release_type", args.release_type)
-        .eq("metadata_sha256", metadata_sha256)
-        .limit(1)
-        .execute()
-    )
-    existing_release = existing_release_result.data[0] if existing_release_result.data else {}
+    existing_release = find_existing_release(client, args, metadata_sha256)
     existing_notes = existing_release.get("notes") if isinstance(existing_release, dict) else None
     release_notes = build_release_notes(
         args,
@@ -401,6 +430,16 @@ def apply_to_supabase(
         ),
     )
 
+    existing_release_id = str(existing_release["id"]) if existing_release.get("id") else None
+    revision_plans = plan_and_report_revisions(
+        args,
+        client,
+        existing_release_id=existing_release_id,
+        rows_by_table=rows_by_table,
+        table_sources=table_sources,
+        metadata_sha256=metadata_sha256,
+    )
+
     release_payload = {
         "collection_year": args.collection_year,
         "data_year": args.data_year,
@@ -419,6 +458,11 @@ def apply_to_supabase(
         on_conflict="collection_year,release_type,metadata_sha256",
     ).execute()
     release_id = release_result.data[0]["id"]
+    if existing_release_id and str(release_id) != existing_release_id:
+        raise RevisionSafetyError(
+            f"release upsert returned {release_id}, expected existing {existing_release_id}"
+        )
+    record_evidence(client, revision_plans, release_id=str(release_id))
 
     loaded_table_names = set(table_sources)
     table_payloads = build_loaded_table_payloads(
@@ -427,7 +471,9 @@ def apply_to_supabase(
         release_id=release_id,
         loaded_at=datetime.now(timezone.utc).isoformat(),
     )
-    batch_upsert(client, "ipeds_tables", table_payloads, "release_id,table_name")
+    metadata_payloads, commit_payloads = split_table_commit_payloads(table_payloads)
+    # Metadata first (columns reference it); the committed source sha last.
+    batch_upsert(client, "ipeds_tables", metadata_payloads, "release_id,table_name")
 
     batch_upsert(client, "ipeds_columns", [
         {"release_id": release_id, **{**asdict(column), "table_name": column.table_name.upper(), "var_name": column.var_name.upper()}}
@@ -484,11 +530,94 @@ def apply_to_supabase(
         release_type=args.release_type,
         field_keys={mapping.field_key for mapping in loaded_fact_mappings},
     )
+    # Commit marker: only now does ipeds_tables claim this source is loaded.
+    batch_upsert(client, "ipeds_tables", commit_payloads, "release_id,table_name")
     try:
         refresh_post_load_serving_views(admin_database_url)
     except (AdminRefreshConnectionError, RequiredCacheRefreshError) as exc:
         raise PublicationRefreshError(str(exc)) from None
     print(f"applied release {release_id}: {len(raw_payloads)} raw rows, {len(fact_payloads)} facts")
+
+
+def plan_and_report_revisions(
+    args: argparse.Namespace,
+    client: Any,
+    *,
+    existing_release_id: str | None,
+    rows_by_table: dict[str, list[dict[str, Any]]],
+    table_sources: dict[str, dict[str, Any]],
+    metadata_sha256: str,
+) -> list[TablePlan]:
+    """Read-only revision planning; writes the changes report, then raises if blocked."""
+    plans = plan_release(
+        client,
+        release_id=existing_release_id,
+        table_sources=table_sources,
+        rows_by_table=rows_by_table,
+        common={"metadata_sha256": metadata_sha256, "release_type": args.release_type},
+        allow_source_revision=bool(getattr(args, "allow_source_revision", False)),
+        compare_live=bool(getattr(args, "compare_live", False)),
+    )
+    if getattr(args, "display_groups", None):
+        for plan in plans:
+            if plan.kind == "revised":
+                plan.status = "blocked"
+                plan.evidence = None
+                plan.reason = (f"{plan.table_name}: omit --display-groups when revising a table "
+                               "so every dependent field is rebuilt together")
+    report = build_changes_report(plans, release_id=existing_release_id)
+    report["generated_at"] = datetime.now(timezone.utc).isoformat()
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    report_path = args.out_dir / f"ipeds-{args.collection_year}-{args.release_type}-changes.json"
+    report_path.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+    print(f"wrote {report_path}")
+    error = blocked_error(plans)
+    if error:
+        raise error
+    return plans
+
+
+TABLE_COMMIT_FIELDS = ("row_count", "source_sha256", "loaded_at")
+
+
+def split_table_commit_payloads(
+    payloads: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Metadata upsert omits commit columns (PostgREST leaves them untouched);
+    the commit upsert sets only them, after data writes finish."""
+    metadata = [{k: v for k, v in p.items() if k not in TABLE_COMMIT_FIELDS} for p in payloads]
+    commit = [
+        {"release_id": p["release_id"], "table_name": p["table_name"],
+         **{k: p.get(k) for k in TABLE_COMMIT_FIELDS}}
+        for p in payloads
+    ]
+    return metadata, commit
+
+
+def create_service_client() -> Any:
+    load_env(REPO_ROOT / ".env")
+    try:
+        from supabase import create_client
+    except ImportError as exc:
+        raise SystemExit("supabase package is required for --apply/--compare-live") from exc
+    supabase_url = os.environ.get("SUPABASE_URL")
+    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    if not supabase_url or not service_key:
+        raise SystemExit("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for --apply/--compare-live")
+    return create_client(supabase_url, service_key)
+
+
+def find_existing_release(client: Any, args: argparse.Namespace, metadata_sha256: str) -> dict[str, Any]:
+    result = (
+        client.table("ipeds_releases")
+        .select("id,notes,release_date")
+        .eq("collection_year", args.collection_year)
+        .eq("release_type", args.release_type)
+        .eq("metadata_sha256", metadata_sha256)
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else {}
 
 
 def build_release_notes(

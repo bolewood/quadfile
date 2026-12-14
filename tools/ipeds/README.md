@@ -441,3 +441,53 @@ git diff --check
 
 For frontend changes that render IPEDS facts, also run the web typecheck/build
 from `web/` and smoke the affected school page.
+
+## Same-release corrections
+
+Install the source revisions migration before the first live comparison or
+apply. Continue using the existing release probe for newly listed releases.
+The loader detects replacements of a table under the same Tablesdoc checksum
+at ingestion time. The monthly listing probe cannot detect byte changes by
+itself.
+
+Add `--compare-live` to step 2 to read the current raw rows and write a private
+`*-changes.json` beside the report. Compare the per-table added, removed and
+changed UNITIDs, release priority, mapping changes and publication impact.
+Exit 5 indicates a revision guard refused the input. A change report does
+not authorize loading. For an approved file replacement, archive both inputs,
+rerun without a display-group restriction and add `--allow-source-revision`.
+A legacy table without a committed checksum first requires a matching copy
+of its stored rows. Empty inputs, missing identifiers and duplicate UNITIDs
+are unsafe under this single-row schema.
+
+Apply uses a session advisory lock and appends source evidence before writing
+raw rows and facts. The table checksum advances after pruning. These are
+separate requests. On interruption, retry the same input and scope, then
+verify publication and refresh. Never delete history to clear a guard.
+The log contains fingerprints, so keep independent copies of the files too.
+An earlier checksum can identify a source even when its original bytes
+are unavailable. Re-exported CSV files may differ in padding or columns.
+
+## Private offline archive
+
+Use a protected directory outside Git and a separate environment with the
+normal requirements and DuckDB (tested with 2.0.1). Export one CSV per survey
+table and release. All source columns stay text, including code fields.
+The content-addressed copy is checked cell by cell.
+
+```bash
+python -m tools.ipeds.archive export "$CSV" "$PRIVATE_DIR"
+python -m tools.ipeds.archive verify "$PRIVATE_DIR/catalog.json"
+```
+
+The second command uses a trusted, separately captured catalog. Each entry
+records release_id, collection_year, data_year, release_type, metadata
+(file and sha256), tables keyed by name (file, sha256, rows, raw_fingerprint)
+and facts (table, field, count, fingerprint). Paths are relative to the
+catalog. Use the catalog's chosen table file when NCES and stored versions
+differ. Avoid globbing across versions. Verification reprojects the archive
+without network access and compares the projected values, source variables,
+labels, quality flags, imputation flags and visibility by field. This excludes
+serving caches, school links, descriptive copy and timestamps. Verify source
+ZIPs separately against the private checksum manifest. Keep an independent
+off-host copy before considering any change to production retention.
