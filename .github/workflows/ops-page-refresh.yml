@@ -16,7 +16,8 @@ name: Page refresh sweep
 # point. The repository variable PAGE_SWEEP_SINCE_FLOOR (ISO-8601 UTC) declares
 # everything before it handled (set it after a manual catch-up or a reviewed
 # full rebuild). The script matches two step names below by text; the
-# workflow tests fail if either is renamed.
+# workflow tests fail if either is renamed. If the window step itself fails,
+# discover and revalidate fall back to 72 h.
 #
 # Before the pages, it rebuilds what those schools' hubs read from derived
 # tables (#622): school_trend_years (tools/trends) and the school_insights
@@ -85,6 +86,8 @@ jobs:
       # into a manual run skips this step and is used as given.
       - name: Choose the lookback window
         id: window
+        # A crash here must not stop the refresh: both steps below fall back to 72 h.
+        continue-on-error: true
         if: ${{ inputs.all_pages != true && (inputs.hours == '' || inputs.hours == 'auto') }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -96,7 +99,7 @@ jobs:
         # all_pages is manual-only: the schedule passes no inputs, so it stays false.
         if: ${{ inputs.all_pages != true }}
         env:
-          SWEEP_HOURS: ${{ steps.window.outputs.hours || inputs.hours }}
+          SWEEP_HOURS: ${{ steps.window.outputs.hours || ((inputs.hours != '' && inputs.hours != 'auto') && inputs.hours) || '72' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
@@ -178,7 +181,7 @@ jobs:
         # !cancelled(), not always(): a cancelled or timed-out run sends no refresh during teardown.
         if: ${{ !cancelled() && steps.discover.outcome == 'success' }}
         env:
-          SWEEP_HOURS: ${{ steps.window.outputs.hours || inputs.hours }}
+          SWEEP_HOURS: ${{ steps.window.outputs.hours || ((inputs.hours != '' && inputs.hours != 'auto') && inputs.hours) || '72' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           QUADFILE_REVALIDATE_URL: ${{ vars.QUADFILE_REVALIDATE_URL || vars.COLLEGEDATA_REVALIDATE_URL }}

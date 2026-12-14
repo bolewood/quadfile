@@ -17,10 +17,11 @@ def run(run_id, started, event="schedule", status="completed"):
     return {"id": run_id, "event": event, "status": status, "run_started_at": started}
 
 
-def jobs(discover="success", trends="success", insights="failure", pages="failure"):
+def jobs(discover="success", trends="success", insights="failure", pages="failure", conclusion="failure"):
     return [
         {
             "name": "sweep",
+            "conclusion": conclusion,
             "steps": [
                 {"name": sw.DISCOVER_STEP, "conclusion": discover},
                 {"name": sw.TREND_STEP, "conclusion": trends},
@@ -53,8 +54,21 @@ class ComputeWindowTest(unittest.TestCase):
         hours, _, _ = window([run(2, t(13, 14)), run(1, t(12, 14))], {2: jobs(insights="failure", pages="failure"), 1: jobs()})
         self.assertEqual(hours, 32)
 
-    def test_trend_skipped_counts(self) -> None:
-        hours, _, _ = window([run(2, t(13, 14)), run(1, t(12, 14))], {2: jobs(trends="skipped"), 1: jobs()})
+    def test_trend_skipped_counts_unless_the_job_was_cancelled(self) -> None:
+        for conclusion in ("success", "failure"):
+            hours, _, _ = window(
+                [run(2, t(13, 14)), run(1, t(12, 14))], {2: jobs(trends="skipped", conclusion=conclusion), 1: jobs()}
+            )
+            self.assertEqual(hours, 32, conclusion)
+
+    def test_cancelled_job_with_unreached_trend_step_is_not_complete(self) -> None:
+        hours, _, _ = window(
+            [run(2, t(13, 14)), run(1, t(12, 14))], {2: jobs(trends="skipped", conclusion="cancelled"), 1: jobs()}
+        )
+        self.assertEqual(hours, 56)
+
+    def test_trend_success_counts_even_if_the_job_was_cancelled(self) -> None:
+        hours, _, _ = window([run(1, t(13, 14))], {1: jobs(conclusion="cancelled")})
         self.assertEqual(hours, 32)
 
     def test_discover_not_success_does_not_count(self) -> None:

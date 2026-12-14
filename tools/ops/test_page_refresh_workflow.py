@@ -104,11 +104,14 @@ class SweepWindowWiringTest(unittest.TestCase):
     def test_discover_and_revalidate_read_the_same_hours(self) -> None:
         # A different window in the two steps would rebuild trends for one set
         # of schools and refresh pages for another.
-        source = "steps.window.outputs.hours || inputs.hours"
         discover = by_name("Find schools whose CDS data changed")["env"]["SWEEP_HOURS"]
         revalidate = by_name("Refresh cached school pages")["env"]["SWEEP_HOURS"]
-        self.assertEqual(discover, "${{ %s }}" % source)
         self.assertEqual(revalidate, discover)
+        # window output, else a numeric manual input, else 72: never empty.
+        self.assertTrue(discover.startswith("${{ steps.window.outputs.hours ||"), discover)
+        self.assertTrue(discover.endswith("|| '72' }}"), discover)
+        self.assertIn("inputs.hours != 'auto'", discover)
+        self.assertIs(by_name("Choose the lookback window").get("continue-on-error"), True)
         for name in ("Find schools whose CDS data changed", "Refresh cached school pages"):
             self.assertIn('--changed-since-hours "${SWEEP_HOURS}"', by_name(name)["run"])
 

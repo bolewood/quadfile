@@ -7,7 +7,7 @@ run that finished its discover and trend steps, minus a 2 h margin.
 
 A run counts only when, in its `sweep` job, the step "Find schools whose CDS
 data changed" succeeded and the step "Refresh school_trend_years" succeeded
-or was skipped. The run's overall result does not matter: an insight or page
+or was skipped in a job that was not cancelled. The run's overall result does not matter: an insight or page
 failure must not hold the watermark back, a trend timeout must. Manual runs
 never count.
 
@@ -57,7 +57,12 @@ def run_is_complete(jobs: Optional[list]) -> bool:
         if job.get("name") != JOB_NAME:
             continue
         outcome = {s.get("name"): s.get("conclusion") for s in job.get("steps", [])}
-        return outcome.get(DISCOVER_STEP) == "success" and outcome.get(TREND_STEP) in ("success", "skipped")
+        if outcome.get(DISCOVER_STEP) != "success":
+            return False
+        trend = outcome.get(TREND_STEP)
+        # A cancelled job also shows its unreached steps as skipped; only a
+        # skip in a job that was not cancelled means "no CDS changes".
+        return trend == "success" or (trend == "skipped" and job.get("conclusion") != "cancelled")
     return False
 
 
