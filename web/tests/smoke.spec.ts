@@ -416,3 +416,21 @@ test("mobile launch surfaces do not overflow", async ({ page, isMobile }) => {
     await expectNoBodyOverflow(page);
   }
 });
+
+test("Match shows reported GPAs for public Midwest colleges", async ({ page }) => {
+  await page.goto("/match");
+  await page.locator('input[name="sat"]').fill("1540");
+  await page.getByRole("button", { name: "Compare scores" }).click();
+  const rows = page.locator(".match-school-row");
+  await expect(rows.first()).toBeVisible();
+
+  const toggle = page.getByRole("button", { name: "Filters & sorting" });
+  if (await toggle.isVisible()) await toggle.click();
+  await page.locator('select[name="control"]').selectOption("public");
+  await page.locator('select[name="region"]').selectOption("midwest");
+
+  // A failed directory or GPA lookup can leave a successful build with empty results.
+  await expect(rows.first()).toBeVisible();
+  const reported = rows.locator('dt:text-is("Avg HS GPA") + dd strong').filter({ hasText: /^\d\.\d{2}$/ });
+  await expect(reported.first()).toBeVisible();
+});
