@@ -63,7 +63,10 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const pointerType = useRef<string>("mouse");
+  // A dot can receive focus between touch pointerdown and click. Only a
+  // completed first tap arms the second tap, never focus or hover alone.
+  const [tappedId, setTappedId] = useState<string | null>(null);
+  const touchTarget = useRef<string | null>(null);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -221,18 +224,25 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
   const active = panel.find((s) => s.schoolId === activeId) ?? null;
 
   function pick(schoolId: string) {
-    if (pointerType.current === "touch" && activeId !== schoolId) {
+    const touch = touchTarget.current === schoolId;
+    touchTarget.current = null;
+    if (touch && tappedId !== schoolId) {
       setActiveId(schoolId);
+      setTappedId(schoolId);
       return;
     }
+    setTappedId(null);
+    setActiveId(null);
     link?.selectSchool(schoolId);
   }
 
   function onKey(event: KeyboardEvent<SVGGElement>, schoolId: string) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      link?.selectSchool(schoolId);
+      touchTarget.current = null;
+      pick(schoolId);
     } else if (event.key === "Escape") {
+      setTappedId(null);
       setActiveId(null);
     }
   }
@@ -272,7 +282,7 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
         viewBox={`0 0 ${W} ${H}`}
         role="group"
         aria-label={`Scatter plot of ${panel.length} colleges: early decision admit multiple against early decision share of the first-year class (estimated at 95% yield unless exact in C21), 2025–26, with the 2019–20 trend for the same colleges`}
-        onPointerLeave={() => pointerType.current !== "touch" && setActiveId(null)}
+        onPointerLeave={(e) => e.pointerType !== "touch" && setActiveId(null)}
       >
         <defs>
           <marker
@@ -400,14 +410,19 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
               data-school={s.schoolId}
               opacity={dim ? 0.3 : 1}
               onPointerEnter={(e: PointerEvent<SVGGElement>) => {
-                pointerType.current = e.pointerType;
-                if (e.pointerType !== "touch") setActiveId(s.schoolId);
+                if (e.pointerType === "touch") return;
+                setTappedId(null);
+                setActiveId(s.schoolId);
               }}
               onPointerDown={(e: PointerEvent<SVGGElement>) => {
-                pointerType.current = e.pointerType;
+                touchTarget.current = e.pointerType === "touch" ? s.schoolId : null;
               }}
+              onPointerCancel={() => { touchTarget.current = null; }}
               onFocus={() => setActiveId(s.schoolId)}
-              onBlur={() => setActiveId((id) => (id === s.schoolId ? null : id))}
+              onBlur={() => {
+                setActiveId((id) => (id === s.schoolId ? null : id));
+                setTappedId((id) => (id === s.schoolId ? null : id));
+              }}
               onClick={() => pick(s.schoolId)}
               onKeyDown={(e) => onKey(e, s.schoolId)}
             >
@@ -462,7 +477,7 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
           viewH={H}
           cx={scales.x(active.current.earlyIndex)}
           cy={scales.y(active.current.classShare.share)}
-          placementKey={active.schoolId}
+          placementKey={`${active.schoolId}-${tappedId === active.schoolId}`}
           testId="early-index-trend-tooltip"
           gap={28}
           maxWidth={320}
@@ -491,8 +506,15 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
                 </div>
               ) : null}
             </dl>
-            {pointerType.current === "touch" ? (
-              <button type="button" className="eit-tip__go" onClick={() => link?.selectSchool(active.schoolId)}>
+            {tappedId === active.schoolId ? (
+              <button
+                type="button"
+                className="eit-tip__go"
+                style={{ pointerEvents: "auto" }}
+                // Keep the dot focused until click so blur cannot unmount this button.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(active.schoolId)}
+              >
                 Show in table
               </button>
             ) : (

@@ -249,6 +249,35 @@ test.describe("/early-index", () => {
     expect(contrastResults.violations).toEqual([]);
   });
 
+  for (const school of ["amherst", "dartmouth"]) {
+    test(`inspect ${school} before jumping to its table row`, async ({ page, isMobile }) => {
+      await page.goto("/early-index");
+      const dot = page.locator(`.eit-dot[data-school="${school}"]`);
+      const row = page.locator(`#school-${school}`);
+      await dot.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      if (isMobile) {
+        await dot.tap();
+        const tip = page.getByTestId("early-index-trend-tooltip");
+        await expect(tip).toContainText(new RegExp(school, "i"));
+        await expect(tip).toContainText("2025–26");
+        await expect(tip).toContainText("2019–20");
+        await expect(row).not.toHaveClass(/ei-row--picked/);
+        const show = tip.getByRole("button", { name: "Show in table" });
+        await expect(show).toBeVisible();
+        if (school === "amherst") await show.tap();
+        else await dot.tap();
+      } else if (school === "amherst") {
+        await dot.focus();
+        await dot.press("Enter");
+      } else {
+        await dot.click();
+      }
+      await expect(row).toHaveClass(/ei-row--picked/);
+      await expect(row.locator("a.ei-school")).toBeFocused();
+      await expect(row).toBeInViewport();
+    });
+  }
+
   test("has no axe violations", async ({ page }) => {
     await page.goto("/early-index");
     const results = await new AxeBuilder({ page }).analyze();
