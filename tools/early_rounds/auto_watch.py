@@ -194,20 +194,33 @@ def parse_schedule_date(text: Optional[str], *, default_year: int = 2026) -> Opt
         return None
 
 
+def needs_watch(school: Mapping[str, Any]) -> bool:
+    """True while a school still needs early-round figures (Pending, Partial, or Released without full counts/rate)."""
+    dec26 = school.get("dec_2026") or {}
+    status = dec26.get("status")
+    if status in ("Pending", "Partial"):
+        return True
+    if status == "Released":
+        has_full_counts = dec26.get("applications") is not None and dec26.get("admitted") is not None
+        has_rate = dec26.get("published_rate") is not None
+        return not (has_full_counts or has_rate)
+    return False
+
+
 def priority_schools(
     schools: Sequence[dict[str, Any]],
     fetch_error_ids: set[str],
     today: dt.date,
 ) -> list[dict[str, Any]]:
-    """Select Pending/Partial schools due soon, errored in RSS watch, or major peers."""
+    """Select schools still needing figures that are due soon, errored in RSS watch, or major peers."""
     horizon = today + dt.timedelta(days=SCHEDULE_LOOKAHEAD_DAYS)
     due_soon: list[dict[str, Any]] = []
     other_priority: list[dict[str, Any]] = []
 
     for school in schools:
-        dec26 = school.get("dec_2026") or {}
-        if dec26.get("status") not in ("Pending", "Partial"):
+        if not needs_watch(school):
             continue
+        dec26 = school.get("dec_2026") or {}
         sid = school["school_id"]
         sched_date = parse_schedule_date(dec26.get("scheduled_or_released"), default_year=today.year)
         if sched_date is not None and sched_date <= horizon:
@@ -303,6 +316,8 @@ def sanitize_dec_2026(
         return None
 
     cur = copy.deepcopy(school.get("dec_2026") or {})
+    if cur.get("status") == "Released" and status == "Pending":
+        return None
     out: dict[str, Any] = {k: cur.get(k) for k in DEC_2026_KEYS}
     out["status"] = status
     out["last_checked"] = today.isoformat()
@@ -373,7 +388,8 @@ def discover_candidates(
     raw_candidates: list[dict[str, str]] = []
     for entry in watch_report.get("results", []):
         sid = entry["school_id"]
-        if entry.get("dec_2026_status") not in ("Pending", "Partial"):
+        school_obj = schools_by_id.get(sid)
+        if not school_obj or not needs_watch(school_obj):
             continue
         for src in entry.get("sources", []):
             for cand in src.get("candidates", []):
@@ -388,7 +404,7 @@ def discover_candidates(
 
     fetch_error_ids = {item["school_id"] for item in watch_report.get("fetch_errors", [])}
     search_pool = (
-        [s for s in selected_schools if (s.get("dec_2026") or {}).get("status") in ("Pending", "Partial")]
+        [s for s in selected_schools if needs_watch(s)]
         if explicit_filter
         else priority_schools(selected_schools, fetch_error_ids, today)
     )
