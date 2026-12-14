@@ -62,7 +62,7 @@ export default function PrivacyPage() {
           What we do not collect
         </h2>
 
-        <ul className="ml-6 list-disc space-y-2 marker:text-gray-400">
+        <ul className="ml-6 list-disc space-y-2">
           <li>No account information, because there are no accounts.</li>
           <li>No student profile database.</li>
           <li>We do not ask for application lists, grades, test scores, essays, or financial details. Please leave them out of feedback.</li>
@@ -80,8 +80,9 @@ export default function PrivacyPage() {
         </p>
         <p>
           To clear the shortlist, use <em>Clear shortlist on this device</em> in Browse; it also expires after 180 days
-          without a change. To clear positioning scores, use the card’s <em>Clear</em> button. To clear Match scores, the
-          old discovery answers, or all of it at once, delete this site’s data in your browser settings.
+          without a change. To clear positioning scores, use the card’s <em>Clear</em> button. To clear Match scores, use
+          Match’s <em>Clear scores</em> button. To clear any legacy pilot discovery answers or all site data at once,
+          delete this site’s data in your browser settings.
         </p>
 
         <h2 id="feedback" className="serif mt-10 text-2xl">Private feedback</h2>

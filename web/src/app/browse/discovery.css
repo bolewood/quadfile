@@ -1225,6 +1225,126 @@
   color: var(--ink);
 }
 
+/* Phase 5 Shortlist jump nav, readiness panels & deterministic overview */
+.dsc-briefing__nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0 0 18px;
+  padding: 8px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font-size: 13.5px;
+}
+.dsc-briefing__nav a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 28px;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+.dsc-briefing__nav a:hover { color: var(--forest-ink); }
+.dsc-briefing__navmatch { margin-left: auto; color: var(--forest-ink) !important; font-weight: 500; gap: 4px; }
+
+.dsc-empty-shortlist,
+.dsc-single-readiness {
+  margin: 16px 0 20px;
+  padding: 18px 20px;
+  background: var(--paper-card);
+  border: 1px solid var(--rule-strong);
+  border-left: 3px solid var(--forest);
+  border-radius: 3px;
+}
+.dsc-empty-shortlist .dsc-actions { margin-top: 12px; }
+.dsc-shortlist-add {
+  margin-top: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper-2);
+  padding: 8px 12px;
+}
+.dsc-shortlist-add__toggle {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 26px;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--forest-ink);
+}
+.dsc-shortlist-quickadd { margin-top: 12px; }
+
+.dsc-shortlist-overview {
+  margin: 22px 0 6px;
+  padding: 18px 20px;
+  background: var(--paper-note);
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+}
+.dsc-shortlist-overview__head .meta { margin: 0 0 4px; }
+.dsc-shortlist-overview__head .dsc-h2 { margin: 0; }
+.dsc-shortlist-caution {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  background: var(--caution-bg);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--ochre);
+  border-radius: 0 3px 3px 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.dsc-shortlist-caution p { margin: 0; }
+.dsc-shortlist-caution__icon { flex: none; margin-top: 3px; color: var(--ochre-ink); }
+.dsc-shortlist-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.dsc-shortlist-card {
+  padding: 12px 14px;
+  background: var(--paper-card);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+}
+.dsc-shortlist-card .dsc-h3 { margin: 0 0 6px; font-size: 16px; }
+.dsc-shortlist-card p { margin: 0; font-size: 13.5px; line-height: 1.48; color: var(--ink); }
+.dsc-shortlist-card .dsc-hint { margin-top: 6px; font-size: 12.5px; color: var(--ink-3); }
+.dsc-shortlist-early-links {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 13px;
+}
+.dsc-shortlist-early-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  min-block-size: 26px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background: var(--paper-2);
+  color: var(--forest-ink);
+  text-decoration: none;
+}
+.dsc-shortlist-early-links a:hover { border-color: var(--forest); text-decoration: underline; }
+.dsc-compare-head { margin-bottom: 14px; }
+.dsc-compare-head .meta { margin: 0 0 4px; }
+.dsc-compare-head .dsc-h2 { margin: 0 0 6px; }
+.dsc-briefing__fed > .meta { margin: 0 0 4px; }
+.dsc-briefing__fed > .dsc-h2 { margin: 0 0 6px; }
+
 /* AI Prompt Studio */
 .dsc-ai__teaser { margin: 14px 0 0; max-width: 760px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
 /* Room between the actions (or the teaser) and the first table. */
@@ -1357,6 +1477,8 @@
 @media (max-width: 768px) {
   .dsc-wb[data-mobile-open="false"] { display: none; }
   .dsc-recipe__edit-mobile { display: inline-flex; }
+  .dsc-shortlist-cards { grid-template-columns: minmax(0, 1fr); }
+  .dsc-briefing__navmatch { margin-left: 0; }
 }
 @media (max-width: 560px) {
   .dsc-briefing__fed .dsc-table-wrap { overflow: visible; border: 0; background: transparent; box-shadow: none; }
@@ -1577,6 +1699,9 @@
   .dsc-pro,
   .dsc-tray,
   .dsc-quickadd,
+  .dsc-briefing__nav,
+  .dsc-shortlist-add,
+  .dsc-empty-shortlist .dsc-actions,
   .dsc-scrollcue,
   /* Hide the dossier's controls, but keep the sortable column headers:
      they are buttons too, and the printed table needs its column names. */

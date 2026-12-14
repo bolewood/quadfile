@@ -37,18 +37,14 @@ export default async function MatchPage() {
   ]);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 match-page">
+    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8 match-page">
       <header className="match-hero">
-        <div className="meta">Match</div>
+        <div className="meta">Match · Common Data Set testing & admissions</div>
         <h1 className="serif">
-          Build your college list from published numbers
+          How does my academic profile compare with enrolled students?
         </h1>
-        <p className="serif" style={{ fontStyle: "italic", fontSize: 18, lineHeight: 1.55 }}>
-          Enter your test scores and GPA to see schools grouped by academic fit,
-          narrow the list by region, school type, admit rate, or test policy,
-          and export your results with links to each school's original
-          report. Everything stays in your browser; we never save a student
-          profile.
+        <p className="match-hero__deck">
+          Build a college list from published numbers: enter your test scores and GPA to see colleges grouped against enrolled first-year score bands, narrow by region, school type, admit rate, or test policy, and export your results with links to each school’s original report. Everything stays in your browser; we never save a student profile.
         </p>
       </header>
 

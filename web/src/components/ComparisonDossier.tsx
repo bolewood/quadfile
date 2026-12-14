@@ -93,7 +93,7 @@ export function ComparisonDossier({
         }}
       >
         <div className="meta" style={{ paddingTop: 10, lineHeight: 1.8 }}>
-          <div>§ Side by side</div>
+          <div>Side by side</div>
           <div>
             {`${selectedSchools.length} ${selectedSchools.length === 1 ? "institution" : "institutions"}`}
           </div>
@@ -104,7 +104,7 @@ export function ComparisonDossier({
               margin: 0,
               fontFamily: "var(--serif)",
               fontWeight: 400,
-              fontSize: "clamp(32px, 5vw, 56px)",
+              fontSize: Title === "h2" ? "clamp(26px, 3.6vw, 40px)" : "clamp(32px, 5vw, 56px)",
               lineHeight: 1.04,
               letterSpacing: "-0.02em",
             }}
@@ -239,8 +239,8 @@ export function ComparisonDossier({
             <div style={{ minWidth: 0, flex: "1 1 240px" }}>
               <div className="meta" style={{ marginBottom: 4 }}>
                 {isCanonicalCdsYear(hero.canonical_year)
-                  ? `§ Featured school · ${hero.canonical_year} Common Data Set`
-                  : `§ Featured school · ${hero.canonical_year}`}
+                  ? `Featured school · ${hero.canonical_year} Common Data Set`
+                  : `Featured school · ${hero.canonical_year}`}
               </div>
               <div
                 style={{
@@ -340,7 +340,7 @@ export function ComparisonDossier({
             margin: "0 0 16px",
             padding: "8px 12px",
             borderLeft: "2px solid var(--ochre)",
-            background: "rgba(138, 106, 43, 0.06)",
+            background: "var(--caution-bg)",
             fontSize: 13.5,
             lineHeight: 1.5,
             color: "var(--ink-2)",
@@ -432,7 +432,7 @@ export function ComparisonDossier({
                           padding: item.isHero ? "6px 8px" : "2px 8px",
                           margin: "0 -8px",
                           background: item.isHero
-                            ? "rgba(63, 91, 58, 0.06)"
+                            ? "var(--paper-note)"
                             : "transparent",
                           borderLeft: item.isHero
                             ? `2px solid ${fill}`
@@ -609,7 +609,7 @@ export function ComparisonDossier({
                         padding: item.isHero ? "5px 8px" : "2px 8px",
                         margin: "0 -8px",
                         background: item.isHero
-                          ? "rgba(63, 91, 58, 0.06)"
+                          ? "var(--paper-note)"
                           : "transparent",
                         borderLeft: item.isHero
                           ? `2px solid ${fill}`

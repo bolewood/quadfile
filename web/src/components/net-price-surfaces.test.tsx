@@ -95,7 +95,7 @@ describe("net price on other surfaces", () => {
       const school = makeSchool(100 + code, { control: code });
       const weights = { ...DEFAULT_WEIGHTS, netPrice: "high" as const };
       const line = whySurfaced(school, weights, DEFAULT_FILTERS, []).find((l) => l.key === "net_price_avg")!;
-      expect(line.notes).toContain(netPriceShort(control));
+      expect(line.notes[0]).toContain(netPriceShort(control));
     }
   });
 });

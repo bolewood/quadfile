@@ -133,6 +133,53 @@ test.describe("whole pages have no automated WCAG violations", () => {
     await expect(page.locator(".cd-fields__gutter-sub").first()).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
+
+  test("match builder empty, ranked, shared banner, shortlist filter, and clear scores", async ({ page }) => {
+    await page.goto("/match");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+
+    await page.locator('input[name="sat"]').fill("1420");
+    await page.getByRole("button", { name: "Rank schools" }).click();
+    const sharedCode = (await page.locator(".match-code").innerText()).trim();
+    expect(sharedCode.length).toBeGreaterThan(2);
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+
+    // Pin two schools, filter to saved shortlist, then reset.
+    const pins = page.locator('[data-testid="match-pin"]');
+    await page.locator('[data-testid="match-pin"][aria-pressed="false"]').first().click();
+    await page.locator('[data-testid="match-pin"][aria-pressed="false"]').first().click();
+    await page.getByLabel(/Only my saved shortlist \(2\)/).check();
+    await expect(pins).toHaveCount(2);
+    await page.getByLabel(/Only my saved shortlist/).uncheck();
+
+    // Opening another ?code= preserves the visitor's own saved scores in localStorage.
+    await page.evaluate(() => {
+      window.localStorage.setItem(
+        "cdfyi.matchProfile.v1",
+        JSON.stringify({ sat: 1250, gpaScale: "unknown", savedAt: new Date().toISOString() }),
+      );
+    });
+    await page.goto(`/match?code=${encodeURIComponent(sharedCode)}`);
+    await expect(page.getByTestId("match-shared-banner")).toBeVisible();
+    expect((await wcagScan(page).analyze()).violations).toEqual([]);
+    const storedAfterVisit = await page.evaluate(() =>
+      JSON.parse(window.localStorage.getItem("cdfyi.matchProfile.v1") || "{}"),
+    );
+    expect(storedAfterVisit.sat).toBe(1250);
+
+    // Replace with shared scores, then Undo restores 1250.
+    await page.getByRole("button", { name: "Replace my saved scores" }).click();
+    await expect(page.getByTestId("match-undo-banner")).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.locator('input[name="sat"]')).toHaveValue("1250");
+
+    // Clear scores empties localStorage and form input.
+    await page.getByRole("button", { name: "Clear scores" }).click();
+    await expect(page.locator('input[name="sat"]')).toHaveValue("");
+    const storedAfterClear = await page.evaluate(() => window.localStorage.getItem("cdfyi.matchProfile.v1"));
+    expect(storedAfterClear).toBeNull();
+  });
 });
 
 // The rate trend chart: sparse early decision with a gap (Boston College),

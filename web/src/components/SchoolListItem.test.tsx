@@ -58,4 +58,33 @@ describe("SchoolListItem metric styles", () => {
     expect(css).not.toMatch(/\.match-school-row__metrics span\s*\{/);
     expect(css).toMatch(/\.match-school-row__metrics > div > span\s*\{/);
   });
+
+  it("surfaces SAT/ACT 25–75 bands, Avg HS GPA, and Admit rate without duplicating fit tiles or leaking fit telemetry", async () => {
+    const out = html(1350);
+    expect(out).toContain("SAT 25–75");
+    expect(out).toContain("1200–1400");
+    expect(out).toContain("ACT 25–75");
+    expect(out).toContain("26–32");
+    expect(out).toContain("Avg HS GPA");
+    expect(out).toContain("Admit rate");
+    expect(out).toContain("40%");
+
+    const metricsSection = out.slice(out.indexOf("match-school-row__metrics"), out.indexOf("match-school-row__actions"));
+    expect(metricsSection).not.toContain(">Academic<");
+    expect(metricsSection).not.toContain(">Outlook<");
+
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("./SchoolListItem.tsx", import.meta.url), "utf8");
+    expect(src).toContain('trackEvent("match_school_opened"');
+    expect(src).not.toMatch(/academic_fit|admissions_outlook/);
+
+    const zeroGpa = renderToStaticMarkup(
+      <SchoolListItem
+        school={rankMatchSchools({ sat: 1350 }, [{ ...school, avgHsGpa: 0, state: null, control: "unknown" }])[0]}
+      />,
+    );
+    expect(zeroGpa).not.toContain("0.00");
+    expect(zeroGpa).not.toContain("state n/a");
+    expect(zeroGpa).not.toContain(">unknown<");
+  });
 });

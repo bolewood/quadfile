@@ -400,10 +400,10 @@ test("phones: the briefing tables become one card per school with no sideways sc
   await expect(page.locator(".dsc-briefing__fed .dsc-scrollcue")).toHaveCount(0);
   const label = await page
     .getByTestId("dsc-briefing-main")
-    .locator('td[data-label="Net price"]')
+    .locator('td[data-label="Average net price"]')
     .first()
     .evaluate((el) => getComputedStyle(el, "::before").content);
-  expect(label).toBe('"Net price"');
+  expect(label).toBe('"Average net price"');
   const btn = await page.locator(".dsc-order__btn").first().boundingBox();
   expect(btn!.width).toBeGreaterThanOrEqual(40);
   await page.getByRole("button", { name: /Make #1 for side-by-side comparison: Duke University/ }).click();

@@ -70,6 +70,7 @@ import { ResultCard } from "./ResultCard";
 import { DEFAULT_SORT_DIR, ResultsTable, type SortDir } from "./ResultsTable";
 import { AdoptedStatus, SharedListBanner } from "./SharedListBanner";
 import { ShortlistBriefing, type BriefingEntry } from "./ShortlistBriefing";
+import type { EarlyPlanInfo } from "@/lib/shortlist-observations";
 import { ShortlistTray } from "./ShortlistTray";
 import { StarterPresets } from "./StarterPresets";
 import { useDataset } from "./useDiscoveryData";
@@ -80,6 +81,7 @@ export interface DiscoveryStudioProps {
   concepts: ConceptInfo[];
   coreCount: number;
   brandColors?: Record<string, string[]>;
+  earlyRoundPlans?: Readonly<Record<string, EarlyPlanInfo>>;
 }
 
 type Mode = "discover" | "briefing";
@@ -114,7 +116,14 @@ function PrivacyFootnote() {
  *                  Your search pills, and Matching colleges cards/table
  * Mode 2 (Shortlist Briefing) shows pinned or `?schools=` colleges side by side.
  */
-export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, brandColors }: DiscoveryStudioProps) {
+export function DiscoveryStudio({
+  coreUrl,
+  extendedUrl,
+  concepts,
+  coreCount,
+  brandColors,
+  earlyRoundPlans = {},
+}: DiscoveryStudioProps) {
   const [mode, setMode] = useState<Mode>("discover");
   const [stage, setStage] = useState<DiscoverStage>("welcome");
   const [settings, setSettings] = useState<StudioSettings>(blankSettings);
@@ -621,6 +630,10 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
           notes={notes}
           onNotesChange={setNotes}
           brandColors={brandColors}
+          earlyRoundPlans={earlyRoundPlans}
+          allSchools={universe}
+          pins={pins}
+          onTogglePin={shared === null ? onTogglePin : undefined}
           onBack={backToDiscovery}
           onSchoolsChange={onBriefingSchoolsChange}
           onRemove={onBriefingRemove}

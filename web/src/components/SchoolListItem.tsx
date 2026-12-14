@@ -12,10 +12,27 @@ import {
 } from "@/lib/positioning";
 import type { RankedMatchSchool } from "@/lib/list-builder";
 import { externalLinkRel } from "@/lib/client-info";
+import { formatSubmitShare } from "@/lib/submit-share";
 
 function formatPercent(value: number | null): string {
   if (value == null) return "n/a";
-  return `${Math.round(value * 100)}%`;
+  const pct = value * 100;
+  return pct > 0 && pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
+}
+
+function formatScoreRange(p25: number | null, p75: number | null, p50: number | null): string {
+  if (p25 != null && p75 != null) return `${Math.round(p25)}–${Math.round(p75)}`;
+  if (p50 != null) return `${Math.round(p50)} med`;
+  return "n/a";
+}
+
+function scoreSubnote(p25: number | null, p75: number | null, p50: number | null, submitRate: number | null): string | null {
+  const parts: string[] = [];
+  if (p25 != null && p75 != null && p50 != null) parts.push(`med ${Math.round(p50)}`);
+  if (submitRate != null && Number.isFinite(submitRate) && submitRate > 0) {
+    parts.push(`${formatSubmitShare(submitRate)} sub`);
+  }
+  return parts.length ? parts.join(" · ") : null;
 }
 
 
@@ -76,8 +93,6 @@ export function SchoolListItem({
               trackEvent("match_school_opened", {
                 school_id: school.schoolId,
                 cds_year: school.cdsYear,
-                academic_fit: school.result.academicFit,
-                admissions_outlook: school.result.admissionsOutlook,
               })
             }
           >
@@ -86,7 +101,8 @@ export function SchoolListItem({
           </ListLink>
         </div>
         <div className="match-school-row__meta mono">
-          {school.state ?? "state n/a"} · {school.cdsYear} CDS · admit {formatPercent(school.acceptanceRate)}
+          {school.state ? `${school.state} · ` : ""}
+          {school.cdsYear} CDS
         </div>
         <div className="match-school-row__fitline mono">
           {academicFitLabel(school.result.academicFit)} · {admissionsOutlookLabel(school.result.admissionsOutlook)}
@@ -94,14 +110,6 @@ export function SchoolListItem({
       </div>
 
       <div className="match-school-row__metrics">
-        <div>
-          <span className="mono">Academic</span>
-          <strong>{academicFitLabel(school.result.academicFit)}</strong>
-        </div>
-        <div>
-          <span className="mono">Outlook</span>
-          <strong>{admissionsOutlookLabel(school.result.admissionsOutlook)}</strong>
-        </div>
         <div>
           <span className="mono">Vs. enrolled</span>
           <strong>
@@ -116,12 +124,41 @@ export function SchoolListItem({
           </strong>
         </div>
         <div>
-          <span className="mono">SAT mid</span>
-          <strong>{school.satCompositeP50 ?? "n/a"}</strong>
+          <span className="mono">SAT 25–75</span>
+          <strong>{formatScoreRange(school.satCompositeP25, school.satCompositeP75, school.satCompositeP50)}</strong>
+          {scoreSubnote(school.satCompositeP25, school.satCompositeP75, school.satCompositeP50, school.satSubmitRate) ? (
+            <small className="match-metric-sub">
+              {scoreSubnote(school.satCompositeP25, school.satCompositeP75, school.satCompositeP50, school.satSubmitRate)}
+            </small>
+          ) : null}
         </div>
         <div>
-          <span className="mono">ACT mid</span>
-          <strong>{school.actCompositeP50 ?? "n/a"}</strong>
+          <span className="mono">ACT 25–75</span>
+          <strong>{formatScoreRange(school.actCompositeP25, school.actCompositeP75, school.actCompositeP50)}</strong>
+          {scoreSubnote(school.actCompositeP25, school.actCompositeP75, school.actCompositeP50, school.actSubmitRate) ? (
+            <small className="match-metric-sub">
+              {scoreSubnote(school.actCompositeP25, school.actCompositeP75, school.actCompositeP50, school.actSubmitRate)}
+            </small>
+          ) : null}
+        </div>
+        <div>
+          <span className="mono">Avg HS GPA</span>
+          <strong>
+            {school.avgHsGpa != null && school.avgHsGpa > 0 && school.avgHsGpa <= 5
+              ? school.avgHsGpa.toFixed(2)
+              : "n/a"}
+          </strong>
+          {school.avgHsGpa != null &&
+          school.avgHsGpa > 0 &&
+          school.avgHsGpa <= 5 &&
+          school.hsGpaSubmitRate != null &&
+          school.hsGpaSubmitRate > 0 ? (
+            <small className="match-metric-sub">{formatSubmitShare(school.hsGpaSubmitRate)} sub</small>
+          ) : null}
+        </div>
+        <div>
+          <span className="mono">Admit rate</span>
+          <strong>{formatPercent(school.acceptanceRate)}</strong>
         </div>
       </div>
 
@@ -147,7 +184,9 @@ export function SchoolListItem({
             <span className="sr-only">: {school.schoolName}</span>
           </button>
         ) : null}
-        <span className="cd-chip">{school.control.replace(/_/g, " ")}</span>
+        {school.control !== "unknown" ? (
+          <span className="cd-chip">{school.control.replace(/_/g, " ")}</span>
+        ) : null}
         {caveats.map((caveat) => (
           <span key={caveat} className="cd-chip cd-chip--ochre">
             {caveatLabel(caveat)}

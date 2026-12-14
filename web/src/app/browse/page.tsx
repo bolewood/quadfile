@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { DiscoveryStudio } from "@/components/discovery/DiscoveryStudio";
+import { allEarlyRoundSchools } from "@/lib/early-rounds";
 import type { ConceptInfo, DiscoveryManifest } from "@/lib/discovery-types";
+import type { EarlyPlanInfo } from "@/lib/shortlist-observations";
 import { fetchBrandColorIndex } from "@/lib/queries";
 import { SHORTLIST_HTML_ATTR } from "@/lib/shortlist-storage";
 // Imported, not read with fs: public/ is not traced into the server function,
@@ -39,6 +41,13 @@ export default async function BrowsePage() {
   // Only what the client needs: hashed file URLs, counts and concept labels
   // (never the CIP lists).
   const concepts: ConceptInfo[] = manifest.concepts.map(({ id, label, caveat }) => (caveat ? { id, label, caveat } : { id, label }));
+  const earlyRoundPlans: Record<string, EarlyPlanInfo> = {};
+  for (const school of allEarlyRoundSchools()) {
+    earlyRoundPlans[school.school_id] = {
+      kind: school.route_kind,
+      label: school.plan_type ?? school.early_plan_label,
+    };
+  }
 
   return (
     <div className="mx-auto max-w-5xl browse-page-shell dsc-page">
@@ -50,6 +59,7 @@ export default async function BrowsePage() {
         concepts={concepts}
         coreCount={manifest.counts.core}
         brandColors={brandColors}
+        earlyRoundPlans={earlyRoundPlans}
       />
     </div>
   );

@@ -454,4 +454,18 @@ describe("a fallback range comes from one filing", () => {
     // No share reported for the newer fall: the older share is not borrowed.
     expect(ribbon(facts(1050, 1300, null), older(0.4))!.subCaption).not.toContain("40%");
   });
+
+  it("neutralizes formula-injection prefixes in Compare CSV exports (CWE-1236)", () => {
+    const csv = browserCsv([
+      {
+        ...row(0.5),
+        school_name: "=CMD('calc')",
+        sub_institutional: "+SUM(1,2)",
+        data_quality_flag: "@HYPERLINK",
+      },
+    ]);
+    expect(csv).toContain("'=CMD('calc')");
+    expect(csv).toContain("'+SUM(1,2)");
+    expect(csv).toContain("'@HYPERLINK");
+  });
 });

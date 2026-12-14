@@ -114,6 +114,22 @@ export const AiPromptStudio = forwardRef<
     }
   }
 
+  function downloadPacketTxt() {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    const blob = new Blob([packet], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "quadfile-shortlist-prompt.txt";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setStatus({ text: "Downloaded quadfile-shortlist-prompt.txt. Everything stayed on this device.", error: false });
+    timer.current = window.setTimeout(() => setStatus({ text: "", error: false }), 6000);
+  }
+
   return (
     <section id={id} className="dsc-ai" aria-labelledby={headingId} hidden={!open}>
       <h2 id={headingId} className="dsc-h2" tabIndex={-1} ref={headingRef}>
@@ -211,6 +227,9 @@ export const AiPromptStudio = forwardRef<
       <div className="dsc-ai__copy">
         <button type="button" className="cd-btn dsc-btn-forest" onClick={copyPacket} disabled={schools.length === 0}>
           Copy personalized prompt & data
+        </button>
+        <button type="button" className="cd-btn cd-btn--ghost" onClick={downloadPacketTxt} disabled={schools.length === 0}>
+          Download .txt
         </button>
         <ul className="dsc-ai__launch" aria-label="Open an AI assistant">
           {LAUNCHERS.map((l) => (

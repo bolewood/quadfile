@@ -31,6 +31,7 @@ import { SchoolGlyph } from "./SchoolGlyph";
 import { ComparisonDossier } from "./ComparisonDossier";
 import { shortComparisonName } from "@/lib/comparison-insights";
 import { externalLinkRel } from "@/lib/client-info";
+import { csvEscape as neutralizeCsv } from "@/lib/spreadsheet";
 
 type FilterState = {
   undergradMin: string;
@@ -123,7 +124,7 @@ function inputStyle(width: string | number = "100%"): CSSProperties {
     width,
     border: "1px solid var(--rule-strong)",
     borderRadius: 2,
-    background: "#faf6ec",
+    background: "var(--paper-card)",
     color: "var(--ink)",
     padding: "9px 10px",
     fontSize: 14,
@@ -158,9 +159,7 @@ function formatSubmitTag(rate: number | null): string {
 }
 
 function csvEscape(value: unknown): string {
-  if (value == null) return "";
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  return neutralizeCsv(value == null ? null : String(value));
 }
 
 export function browserCsv(rows: BrowserRow[]): string {
@@ -781,9 +780,9 @@ export function SchoolBrowser({
             }}
           >
             <div>
-              <span className="meta">§ Complete data table</span>
+              <span className="meta">Full Common Data Set table</span>
               <span style={{ marginLeft: 10, fontSize: 13.5, color: "var(--ink-3)" }}>
-                Click any row's § button for full admissions and testing details.
+                Select Details on any row for full admissions and testing figures.
               </span>
             </div>
           </div>
@@ -834,7 +833,7 @@ export function SchoolBrowser({
 
       {showNetPrice && (
         <p className="browser-table-note" style={{ margin: "0 0 6px", fontSize: 12, color: "var(--ink-3)" }}>
-          Net price: {netPriceShort("unknown")}
+          Average net price: {netPriceShort("unknown")}
         </p>
       )}
 
@@ -934,7 +933,7 @@ export function SchoolBrowser({
               )}
               {showNetPrice && (
                 <SortableTh
-                  label="Net price"
+                  label="Average net price"
                   field="avg_net_price"
                   activeField={activeSortField}
                   onSelect={selectSortByField}
@@ -1230,7 +1229,7 @@ export function SchoolBrowser({
                       <button
                         type="button"
                         className="cd-chip browser-inspect-btn"
-                        aria-label={`Inspect ${row.school_name}`}
+                        aria-label={`Details for ${row.school_name}`}
                         aria-expanded={isInspected}
                         data-testid="browser-inspect-btn"
                         onClick={() =>
@@ -1240,7 +1239,7 @@ export function SchoolBrowser({
                         }
                         title="Open non-modal inspection drawer"
                       >
-                        §
+                        Details
                       </button>
                     </div>
                   </td>
@@ -1437,14 +1436,14 @@ export function BrowserInspectionDrawer({
 
   return (
     <aside
-      aria-label={`Inspect ${row.school_name}`}
+      aria-label={`Details for ${row.school_name}`}
       data-testid="browser-inspection-drawer"
       className="cd-browser-drawer cd-card"
     >
       <div className="cd-browser-drawer__head">
         <div style={{ minWidth: 0 }}>
           <div className="meta" style={{ marginBottom: 4 }}>
-            § Quick inspect · {isCanonicalCdsYear(row.canonical_year) ? `${row.canonical_year} CDS` : row.canonical_year}
+            School details · {isCanonicalCdsYear(row.canonical_year) ? `${row.canonical_year} CDS` : row.canonical_year}
           </div>
           <ListLink
             href={`/schools/${row.school_id}`}
@@ -1462,15 +1461,15 @@ export function BrowserInspectionDrawer({
           type="button"
           className="cd-chip"
           onClick={onClose}
-          aria-label="Close inspection drawer"
+          aria-label="Close details drawer"
           style={{ cursor: "pointer" }}
         >
-          ESC ×
+          Close <span aria-hidden="true">×</span>
         </button>
       </div>
 
       <div className="cd-browser-drawer__section rule-2">
-        <div className="meta" style={{ marginBottom: 8 }}>§C1 · First-year admissions funnel</div>
+        <div className="meta" style={{ marginBottom: 8 }}>First-year admissions (CDS §C1)</div>
         <div className="cd-browser-drawer__grid">
           <DrawerStat label="Accept rate" value={formatPercent(row.acceptance_rate, 1) || "—"} />
           <DrawerStat label="Yield" value={formatPercent(row.yield_rate, 1) || "—"} />
@@ -1482,7 +1481,7 @@ export function BrowserInspectionDrawer({
       </div>
 
       <div className="cd-browser-drawer__section rule-d">
-        <div className="meta" style={{ marginBottom: 8 }}>§C9 · Enrolled score bands (25th–75th)</div>
+        <div className="meta" style={{ marginBottom: 8 }}>Enrolled test score bands (25th–75th · CDS §C9)</div>
         <div className="cd-browser-drawer__grid">
           <DrawerStat
             label="SAT composite"
@@ -1519,11 +1518,11 @@ export function BrowserInspectionDrawer({
 
       <div className="cd-browser-drawer__section rule-d">
         <div className="meta" style={{ marginBottom: 8 }}>
-          § Federal context (Scorecard / IPEDS)
+          Federal context (Scorecard / IPEDS)
         </div>
         <div className="cd-browser-drawer__grid">
           <DrawerStat
-            label="Avg net price"
+            label="Average net price"
             value={formatCurrency(row.avg_net_price) || "—"}
             sub={netPriceShort("unknown")}
             detail={row.avg_net_price == null ? undefined : { control: "unknown" }}
@@ -1654,14 +1653,14 @@ export function BrowserResultCard({
           value={satRange || (row.test_policy === "test_blind" ? "Not used" : "-")}
         />
         <CardMetric
-          label="Net price"
+          label="Average net price"
           value={formatCurrency(row.avg_net_price) || "-"}
           detail={row.avg_net_price == null ? undefined : { control: "unknown" }}
         />
       </div>
       {row.avg_net_price != null && (
         <p style={{ margin: "6px 0 0", fontSize: 11.5, lineHeight: 1.4, color: "var(--ink-3)" }}>
-          Net price: {netPriceShort("unknown")}
+          Average net price: {netPriceShort("unknown")}
         </p>
       )}
       <div className="rule" style={{ marginTop: 12, paddingTop: 10, display: "flex", gap: 8, alignItems: "center" }}>
@@ -1685,10 +1684,11 @@ export function BrowserResultCard({
         <button
           type="button"
           className="cd-chip"
+          aria-label={`Details for ${row.school_name}`}
           onClick={onInspect}
           style={{ cursor: "pointer" }}
         >
-          § Inspect
+          Details
         </button>
       </div>
     </article>

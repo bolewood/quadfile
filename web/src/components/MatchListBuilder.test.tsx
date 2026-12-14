@@ -32,5 +32,18 @@ describe("MatchListBuilder", () => {
     expect(html).toContain('href="/methodology/positioning"');
     expect(html).toContain("enrolled first-years");
     expect(html).toMatch(/acceptance rates here are for the whole college\./i);
+    expect(html).toContain("Only my saved shortlist");
+  });
+
+  it("uses controlled inputs, Clear scores, and non-destructive shared-code handling", () => {
+    const source = readFileSync(
+      join(process.cwd(), "src/components/MatchListBuilder.tsx"),
+      "utf8",
+    );
+    expect(source).not.toContain("defaultValue");
+    expect(source).toContain("Clear scores");
+    expect(source).toContain("match-shared-banner");
+    expect(source).toContain("match-undo-banner");
+    expect(source).toContain("Reset filters");
   });
 });

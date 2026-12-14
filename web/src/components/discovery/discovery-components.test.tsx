@@ -501,11 +501,21 @@ describe("shortlist briefing", () => {
   it("fits the default columns in one compact table and moves wordy fields to a snapshot table", () => {
     const main = html.slice(html.indexOf('data-testid="dsc-briefing-main"'), html.indexOf('data-testid="dsc-briefing-snapshot"'));
     const heads = [...main.matchAll(/<th scope="col"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
-    expect(heads).toEqual(["Order", "School", "Admit rate", "Undergrads", "6-yr grad", "Net price", "Grants", "Median debt", "10-yr earnings"]);
+    expect(heads).toEqual([
+      "Order",
+      "School",
+      "Admit rate",
+      "Undergrads",
+      "6-yr grad",
+      "Average net price",
+      "Grants",
+      "Median debt",
+      "10-yr earnings",
+    ]);
     // A space separates each figure from its label, so copied text reads "2,000 IPEDS Fall 2024".
     expect(main).toMatch(/data-label="Undergrads">[\d,—]+ <span class="dsc-table__place">IPEDS Fall 2024<\/span>/);
     // Every figure cell carries its column name for the phone card layout.
-    for (const label of ["Admit rate", "Undergrads", "6-yr grad", "Net price", "Grants", "Median debt", "10-yr earnings"]) {
+    for (const label of ["Admit rate", "Undergrads", "6-yr grad", "Average net price", "Grants", "Median debt", "10-yr earnings"]) {
       expect(main).toContain(`data-label="${label}"`);
     }
     const snapshot = html.slice(html.indexOf('data-testid="dsc-briefing-snapshot"'));
@@ -578,6 +588,67 @@ describe("shortlist briefing", () => {
     expect(html.match(/<h1/g)).toHaveLength(1);
     // As-entered order: the dossier's sort is not applied until the family picks one.
     expect(html).toContain('data-testid="browser-selected-schools-bar"');
+    expect(html).toContain('data-testid="dsc-briefing-nav"');
+    expect(html).toContain('href="#shortlist-compare"');
+  });
+
+  it("renders deterministic overview and empty/1-school readiness states cleanly", () => {
+    const twoPlus = renderToStaticMarkup(
+      <ShortlistBriefing
+        entries={[
+          { key: "small-college", school: small },
+          { key: "bowdoin", school: { ...small, unitid: 161004, slug: "bowdoin", name: "Bowdoin College", admit: { rate_pct: 7.1, source: "CDS 2025-26", open_admission: false } } },
+        ]}
+        slugs={["small-college", "bowdoin"]}
+        status="ready"
+        onRetry={() => {}}
+        weights={DEFAULT_WEIGHTS}
+        checklist={[]}
+        notes=""
+        onNotesChange={() => {}}
+        earlyRoundPlans={{ bowdoin: { kind: "early-decision", label: "ED I+II" } }}
+        onRemove={() => {}}
+        onBack={() => {}}
+        onSchoolsChange={() => {}}
+      />,
+    );
+    expect(twoPlus).toContain('data-testid="dsc-shortlist-overview"');
+    expect(twoPlus).toContain("Download .txt");
+    expect(twoPlus).toContain("/schools/bowdoin/early-decision");
+
+    const singleHtml = renderToStaticMarkup(
+      <ShortlistBriefing
+        entries={[{ key: "small-college", school: small }]}
+        slugs={["small-college"]}
+        status="ready"
+        onRetry={() => {}}
+        weights={DEFAULT_WEIGHTS}
+        checklist={[]}
+        notes=""
+        onNotesChange={() => {}}
+        onRemove={() => {}}
+        onBack={() => {}}
+        onSchoolsChange={() => {}}
+      />,
+    );
+    expect(singleHtml).toContain('data-testid="dsc-single-readiness"');
+
+    const emptyHtml = renderToStaticMarkup(
+      <ShortlistBriefing
+        entries={[]}
+        slugs={[]}
+        status="ready"
+        onRetry={() => {}}
+        weights={DEFAULT_WEIGHTS}
+        checklist={[]}
+        notes=""
+        onNotesChange={() => {}}
+        onRemove={() => {}}
+        onBack={() => {}}
+        onSchoolsChange={() => {}}
+      />,
+    );
+    expect(emptyHtml).toContain('data-testid="dsc-empty-shortlist"');
   });
 });
 

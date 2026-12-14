@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { trackDownload, trackEvent } from "@/lib/analytics";
 import {
   DEFAULT_MATCH_FILTERS,
@@ -55,14 +55,27 @@ type MatchProfile = StudentProfile & {
   savedAt?: string;
 };
 
-function numberOrUndefined(value: FormDataEntryValue | null): number | undefined {
-  if (typeof value !== "string" || value.trim() === "") return undefined;
+function numberFromInput(value: string): number | undefined {
+  if (value.trim() === "") return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function selectValue<T extends string>(value: FormDataEntryValue | null, fallback: T): T {
-  return typeof value === "string" && value ? (value as T) : fallback;
+function sameAcademicProfile(a: MatchProfile, b: MatchProfile): boolean {
+  return (
+    (a.gpa ?? null) === (b.gpa ?? null) &&
+    (a.gpaScale ?? "unknown") === (b.gpaScale ?? "unknown") &&
+    (a.sat ?? null) === (b.sat ?? null) &&
+    (a.act ?? null) === (b.act ?? null)
+  );
+}
+
+function stripShareCodeFromUrl() {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("code")) return;
+  url.searchParams.delete("code");
+  window.history.replaceState(null, "", url.pathname + url.search + url.hash);
 }
 
 function downloadCsv(filename: string, contents: string) {
@@ -92,16 +105,34 @@ export function MatchListBuilder({
   /** How many four-year colleges /browse orders (from its dataset manifest). */
   browseCount?: number;
 }) {
-  const [profile, setProfile] = useState<MatchProfile | null>(null);
+  const [savedProfile, setSavedProfile] = useState<MatchProfile | null>(null);
+  const [sharedProfile, setSharedProfile] = useState<MatchProfile | null>(null);
+  const [undoSaved, setUndoSaved] = useState<MatchProfile | null>(null);
+  const [gpaInput, setGpaInput] = useState("");
+  const [gpaScaleInput, setGpaScaleInput] = useState<NonNullable<StudentProfile["gpaScale"]>>("unknown");
+  const [satInput, setSatInput] = useState("");
+  const [actInput, setActInput] = useState("");
   const [filters, setFilters] = useState<MatchFilters>(DEFAULT_MATCH_FILTERS);
+  const [onlyShortlist, setOnlyShortlist] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const filterFormId = useId();
   // The shared browser-local shortlist: school slugs only. Scores, GPA and fit
   // labels stay in this page's own profile key and never go into it.
   const shortlist = useShortlist();
   const [pinNotice, setPinNotice] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
   // Clicks on "+ Shortlist" while the list is full. The visible note shows
   // from the first; each repeat changes the live text so it is heard again.
   const [fullClicks, setFullClicks] = useState(0);
   const shortlistFull = shortlist.length >= MAX_PINS;
+  const profile = sharedProfile ?? savedProfile;
+
+  function syncInputs(next: MatchProfile | null) {
+    setGpaInput(next?.gpa != null ? String(next.gpa) : "");
+    setGpaScaleInput(next?.gpaScale ?? "unknown");
+    setSatInput(next?.sat != null ? String(next.sat) : "");
+    setActInput(next?.act != null ? String(next.act) : "");
+  }
 
   function togglePin(schoolId: string, schoolName: string) {
     const res = toggleShortlistKey(schoolId);
@@ -122,30 +153,45 @@ export function MatchListBuilder({
   }
 
   useEffect(() => {
+    let localSaved: MatchProfile | null = null;
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      try {
+        localSaved = JSON.parse(raw) as MatchProfile;
+      } catch {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
+    }
+    setSavedProfile(localSaved);
+
     const shareCode = resolveMatchShareCode(initialCode, window.location.search);
     if (shareCode) {
       const decoded = decodeProfileCode(shareCode);
       if (decoded) {
-        const next = { ...decoded, savedAt: new Date().toISOString() };
-        setProfile(next);
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        if (localSaved && sameAcademicProfile(decoded, localSaved)) {
+          setSharedProfile(null);
+          syncInputs(localSaved);
+        } else {
+          setSharedProfile(decoded);
+          syncInputs(decoded);
+        }
         return;
       }
     }
 
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    try {
-      setProfile(JSON.parse(raw) as MatchProfile);
-    } catch {
-      window.localStorage.removeItem(STORAGE_KEY);
-    }
+    setSharedProfile(null);
+    syncInputs(localSaved);
   }, [initialCode]);
 
   const hasScoreInput = profile?.sat != null || profile?.act != null;
-  const ranked = useMemo(
+  const baseRanked = useMemo(
     () => (profile && hasScoreInput ? rankMatchSchools(profile, schools, filters) : []),
     [filters, hasScoreInput, profile, schools],
+  );
+  const shortlistSet = useMemo(() => new Set(shortlist), [shortlist]);
+  const ranked = useMemo(
+    () => (onlyShortlist && shortlist.length > 0 ? baseRanked.filter((s) => shortlistSet.has(s.schoolId)) : baseRanked),
+    [baseRanked, onlyShortlist, shortlist.length, shortlistSet],
   );
   const grouped = useMemo(() => groupRankedSchools(ranked), [ranked]);
   const fitSummaries = useMemo(
@@ -176,16 +222,23 @@ export function MatchListBuilder({
 
   function onProfileSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
     const next: MatchProfile = {
-      gpa: numberOrUndefined(form.get("gpa")),
-      sat: numberOrUndefined(form.get("sat")),
-      act: numberOrUndefined(form.get("act")),
-      gpaScale: selectValue<NonNullable<StudentProfile["gpaScale"]>>(form.get("gpaScale"), "unknown"),
+      gpa: numberFromInput(gpaInput),
+      sat: numberFromInput(satInput),
+      act: numberFromInput(actInput),
+      gpaScale: gpaScaleInput,
       savedAt: new Date().toISOString(),
     };
+    if (sharedProfile !== null && savedProfile !== null) {
+      setUndoSaved(savedProfile);
+    } else {
+      setUndoSaved(null);
+    }
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    setProfile(next);
+    setSavedProfile(next);
+    setSharedProfile(null);
+    stripShareCodeFromUrl();
+    setActionNotice("Updated your Match scores in this browser.");
     trackEvent("match_profile_entered", {
       has_gpa: next.gpa != null,
       has_sat: next.sat != null,
@@ -193,17 +246,49 @@ export function MatchListBuilder({
     });
   }
 
-  function onFilterChange(event: React.ChangeEvent<HTMLFormElement>) {
-    const form = new FormData(event.currentTarget);
-    setFilters({
-      control: selectValue<MatchFilters["control"]>(form.get("control"), "all"),
-      region: selectValue<"all" | Region>(form.get("region"), "all"),
-      admitRate: selectValue<MatchFilters["admitRate"]>(form.get("admitRate"), "all"),
-      testPolicy: selectValue<"all" | TestPolicySignal>(form.get("testPolicy"), "all"),
-      currentOnly: form.get("currentOnly") === "on",
-      carnegie: selectValue<"all" | CarnegieBucket>(form.get("carnegie"), "all"),
-      sort: selectValue<MatchFilters["sort"]>(form.get("sort"), "fit"),
-    });
+  function onClearScores() {
+    window.localStorage.removeItem(STORAGE_KEY);
+    setSavedProfile(null);
+    setSharedProfile(null);
+    setUndoSaved(null);
+    syncInputs(null);
+    stripShareCodeFromUrl();
+    setActionNotice("Cleared your saved scores from this browser.");
+  }
+
+  function onSaveShared() {
+    if (!sharedProfile) return;
+    const next: MatchProfile = { ...sharedProfile, savedAt: new Date().toISOString() };
+    if (savedProfile !== null) {
+      setUndoSaved(savedProfile);
+    }
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    setSavedProfile(next);
+    setSharedProfile(null);
+    stripShareCodeFromUrl();
+    setActionNotice("Saved shared scores to this browser.");
+  }
+
+  function onOpenSaved() {
+    setSharedProfile(null);
+    setUndoSaved(null);
+    syncInputs(savedProfile);
+    stripShareCodeFromUrl();
+    setActionNotice(savedProfile ? "Returned to your saved scores." : "Cleared the shared score link.");
+  }
+
+  function onUndoReplace() {
+    if (!undoSaved) return;
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(undoSaved));
+    setSavedProfile(undoSaved);
+    syncInputs(undoSaved);
+    setUndoSaved(null);
+    setActionNotice("Restored your previous saved scores.");
+  }
+
+  function resetFilters() {
+    setFilters(DEFAULT_MATCH_FILTERS);
+    setOnlyShortlist(false);
   }
 
   return (
@@ -213,11 +298,24 @@ export function MatchListBuilder({
         <form className="match-form" onSubmit={onProfileSubmit}>
           <label>
             <span>GPA</span>
-            <input name="gpa" type="number" inputMode="decimal" min="0" max="5" step="0.01" defaultValue={profile?.gpa ?? ""} />
+            <input
+              name="gpa"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max="5"
+              step="0.01"
+              value={gpaInput}
+              onChange={(e) => setGpaInput(e.target.value)}
+            />
           </label>
           <label>
             <span>GPA scale</span>
-            <select name="gpaScale" defaultValue={profile?.gpaScale ?? "unknown"}>
+            <select
+              name="gpaScale"
+              value={gpaScaleInput}
+              onChange={(e) => setGpaScaleInput(e.target.value as NonNullable<StudentProfile["gpaScale"]>)}
+            >
               <option value="unknown">Unknown</option>
               <option value="unweighted_4">Unweighted 4.0</option>
               <option value="weighted">Weighted</option>
@@ -225,15 +323,40 @@ export function MatchListBuilder({
           </label>
           <label>
             <span>SAT</span>
-            <input name="sat" type="number" inputMode="numeric" min="400" max="1600" step="10" defaultValue={profile?.sat ?? ""} />
+            <input
+              name="sat"
+              type="number"
+              inputMode="numeric"
+              min="400"
+              max="1600"
+              step="10"
+              value={satInput}
+              onChange={(e) => setSatInput(e.target.value)}
+            />
           </label>
           <label>
             <span>ACT</span>
-            <input name="act" type="number" inputMode="numeric" min="1" max="36" step="1" defaultValue={profile?.act ?? ""} />
+            <input
+              name="act"
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="36"
+              step="1"
+              value={actInput}
+              onChange={(e) => setActInput(e.target.value)}
+            />
           </label>
-          <button className="cd-btn" type="submit">
-            Rank schools
-          </button>
+          <div className="match-form__actions">
+            <button className="cd-btn" type="submit">
+              Rank schools
+            </button>
+            {profile ? (
+              <button className="cd-btn cd-btn--ghost" type="button" onClick={onClearScores}>
+                Clear scores
+              </button>
+            ) : null}
+          </div>
         </form>
         <p className="match-browse-note">
           Looking by major, cost or campus life?{" "}
@@ -243,11 +366,25 @@ export function MatchListBuilder({
           </Link>
         </p>
 
-        <form className="match-filter-form rule" onChange={onFilterChange}>
+        <button
+          type="button"
+          className="cd-btn cd-btn--ghost match-filter-toggle"
+          aria-expanded={mobileFiltersOpen}
+          aria-controls={filterFormId}
+          onClick={() => setMobileFiltersOpen((v) => !v)}
+        >
+          {mobileFiltersOpen ? "Hide filters & sorting" : "Filters & sorting"}
+        </button>
+
+        <form id={filterFormId} className="match-filter-form rule" data-mobile-open={mobileFiltersOpen ? "true" : "false"} onSubmit={(e) => e.preventDefault()}>
           <div className="meta">Filters</div>
           <label>
             <span>School type</span>
-            <select name="control" defaultValue={filters.control}>
+            <select
+              name="control"
+              value={filters.control}
+              onChange={(e) => setFilters((c) => ({ ...c, control: e.target.value as MatchFilters["control"] }))}
+            >
               <option value="all">All</option>
               <option value={"public" as SchoolControl}>Public</option>
               <option value={"private_nonprofit" as SchoolControl}>Private nonprofit</option>
@@ -256,7 +393,11 @@ export function MatchListBuilder({
           </label>
           <label>
             <span>School region</span>
-            <select name="region" defaultValue={filters.region}>
+            <select
+              name="region"
+              value={filters.region}
+              onChange={(e) => setFilters((c) => ({ ...c, region: e.target.value as "all" | Region }))}
+            >
               <option value="all">All</option>
               <option value="northeast">Northeast</option>
               <option value="midwest">Midwest</option>
@@ -266,7 +407,11 @@ export function MatchListBuilder({
           </label>
           <label>
             <span>Admit rate</span>
-            <select name="admitRate" defaultValue={filters.admitRate}>
+            <select
+              name="admitRate"
+              value={filters.admitRate}
+              onChange={(e) => setFilters((c) => ({ ...c, admitRate: e.target.value as MatchFilters["admitRate"] }))}
+            >
               <option value="all">All</option>
               <option value="under_25">Under 25%</option>
               <option value="25_50">25-50%</option>
@@ -275,7 +420,11 @@ export function MatchListBuilder({
           </label>
           <label>
             <span>Tests</span>
-            <select name="testPolicy" defaultValue={filters.testPolicy}>
+            <select
+              name="testPolicy"
+              value={filters.testPolicy}
+              onChange={(e) => setFilters((c) => ({ ...c, testPolicy: e.target.value as "all" | TestPolicySignal }))}
+            >
               <option value="all">All</option>
               <option value="effective_optional">Effective optional</option>
               <option value="high_submit">High submit</option>
@@ -284,7 +433,11 @@ export function MatchListBuilder({
           </label>
           <label>
             <span>Sort</span>
-            <select name="sort" defaultValue={filters.sort}>
+            <select
+              name="sort"
+              value={filters.sort}
+              onChange={(e) => setFilters((c) => ({ ...c, sort: e.target.value as MatchFilters["sort"] }))}
+            >
               <option value="fit">Fit strength</option>
               <option value="admit_rate">Admit rate</option>
               <option value="name">Name</option>
@@ -292,7 +445,11 @@ export function MatchListBuilder({
           </label>
           <label>
             <span>Carnegie</span>
-            <select name="carnegie" defaultValue={filters.carnegie}>
+            <select
+              name="carnegie"
+              value={filters.carnegie}
+              onChange={(e) => setFilters((c) => ({ ...c, carnegie: e.target.value as "all" | CarnegieBucket }))}
+            >
               <option value="all">All</option>
               <option value="doctoral">Doctoral</option>
               <option value="masters">Master's</option>
@@ -302,8 +459,25 @@ export function MatchListBuilder({
             </select>
           </label>
           <label className="match-checkbox">
-            <input name="currentOnly" type="checkbox" defaultChecked={filters.currentOnly} />
+            <input
+              name="currentOnly"
+              type="checkbox"
+              checked={filters.currentOnly}
+              onChange={(e) => setFilters((c) => ({ ...c, currentOnly: e.target.checked }))}
+            />
             <span>Latest CDS cycle only</span>
+          </label>
+          <label className="match-checkbox">
+            <input
+              name="onlyShortlist"
+              type="checkbox"
+              checked={onlyShortlist && shortlist.length > 0}
+              disabled={shortlist.length === 0}
+              onChange={(e) => setOnlyShortlist(e.target.checked)}
+            />
+            <span>
+              Only my saved shortlist{shortlist.length > 0 ? ` (${shortlist.length})` : ""}
+            </span>
           </label>
         </form>
 
@@ -360,9 +534,35 @@ export function MatchListBuilder({
             <h2 className="serif">Schools grouped by academic fit.</h2>
           </div>
           <div className="match-results-count mono">
-            {hasScoreInput ? `${ranked.length} schools` : "Enter SAT or ACT"}
+            {hasScoreInput ? `${ranked.length} ${ranked.length === 1 ? "school" : "schools"}` : "Enter SAT or ACT"}
           </div>
         </div>
+        {sharedProfile ? (
+          <div className="match-shared-banner" data-testid="match-shared-banner" role="region" aria-label="Shared score link">
+            <p>
+              {savedProfile
+                ? "You’re viewing a shared score link. Your own saved scores on this browser are untouched."
+                : "You’re viewing a shared score link. Nothing has been saved to this browser yet."}
+            </p>
+            <div className="match-shared-banner__actions">
+              <button type="button" className="cd-btn" onClick={onSaveShared}>
+                {savedProfile ? "Replace my saved scores" : "Save to this browser"}
+              </button>
+              <button type="button" className="cd-btn cd-btn--ghost" onClick={onOpenSaved}>
+                {savedProfile ? "Open my saved scores" : "Start fresh"}
+              </button>
+            </div>
+          </div>
+        ) : undoSaved ? (
+          <div className="match-shared-banner" data-testid="match-undo-banner" role="region" aria-label="Replaced saved scores">
+            <p>Replaced your previously saved Match scores in this browser.</p>
+            <div className="match-shared-banner__actions">
+              <button type="button" className="cd-btn cd-btn--ghost" onClick={onUndoReplace}>
+                Undo
+              </button>
+            </div>
+          </div>
+        ) : null}
         {/* Always rendered: empty in the server HTML, its line reserved by CSS
             for a returning visitor (<html data-shortlist>), so the link
             arriving after hydration moves nothing below it. */}
@@ -382,7 +582,7 @@ export function MatchListBuilder({
           </p>
         ) : null}
         <p className="sr-only" role="status" aria-live="polite">
-          {pinNotice}
+          {pinNotice || actionNotice}
         </p>
         <p className="match-scope-note">
           Schools are grouped using campus-wide admit rates and test-score ranges for enrolled first-years from each school's Common Data Set. {MATCH_WHOLE_COLLEGE_NOTE}{" "}
@@ -392,7 +592,14 @@ export function MatchListBuilder({
 
         {!hasScoreInput ? (
           <div className="match-empty cd-card cd-card--cut">
-            <p>Add a SAT or ACT score to rank schools against published CDS score bands.</p>
+            <p>Add a SAT or ACT score to compare colleges against published Common Data Set score bands.</p>
+          </div>
+        ) : ranked.length === 0 ? (
+          <div className="match-empty cd-card cd-card--cut" data-testid="match-empty-filtered">
+            <p>No colleges match all of your active filters.</p>
+            <button type="button" className="cd-btn cd-btn--ghost" style={{ marginTop: 12 }} onClick={resetFilters}>
+              Reset filters
+            </button>
           </div>
         ) : (
           <>

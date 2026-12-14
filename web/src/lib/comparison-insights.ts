@@ -222,7 +222,7 @@ export function buildHeroHighlights(hero: BrowserRow): HeroHighlight[] {
   if (hero.avg_net_price != null && Number.isFinite(hero.avg_net_price)) {
     highlights.push({
       sectionCode: "Scorecard",
-      label: "Avg net price",
+      label: "Average net price",
       value: formatCurrency(hero.avg_net_price),
       note: netPriceShort("unknown"),
       detail: { control: "unknown" },
