@@ -66,17 +66,52 @@ def test_filter_candidates_rejects_banned_http_duplicates_and_existing():
 def test_schedule_date_and_priority_schools():
     assert auto_watch.parse_schedule_date("By Dec 15, 2026 (scheduled)") == dt.date(2026, 12, 15)
     assert auto_watch.parse_schedule_date("Mid-December 2026 (scheduled)") is None
-    pri = auto_watch.priority_schools(STORE["schools"], {"wake-forest"}, dt.date(2026, 12, 13))
+    pri = auto_watch.priority_schools(STORE["schools"], {"wake-forest"}, dt.date(2026, 12, 14))
     pri_ids = {s["school_id"] for s in pri}
     assert "duke" in pri_ids
     assert "wake-forest" in pri_ids
-    assert "georgia-tech" not in pri_ids  # already Released
+    assert "university-of-richmond" in pri_ids  # Released without figures stays watched
+    assert "johns-hopkins" in pri_ids  # Released with admit-only count stays watched
+    assert "georgia-tech" not in pri_ids  # Released with full counts
+    assert "williams-college" not in pri_ids  # Released with full counts
+
+
+def test_needs_watch_covers_pending_partial_and_figureless_released():
+    richmond = _school(STORE, "university-of-richmond")
+    jhu = _school(STORE, "johns-hopkins")
+    williams = _school(STORE, "williams-college")
+    columbia = _school(STORE, "columbia")
+    duke = _set_pending(_school(STORE, "duke"))
+
+    partial = _set_pending(_school(STORE, "uga"))
+    partial["dec_2026"]["status"] = "Partial"
+
+    rate_only = _school(STORE, "williams-college")
+    rate_only["dec_2026"]["applications"] = None
+    rate_only["dec_2026"]["admitted"] = None
+    rate_only["dec_2026"]["published_rate"] = 0.214
+
+    assert auto_watch.needs_watch(duke) is True
+    assert auto_watch.needs_watch(partial) is True
+    assert auto_watch.needs_watch(richmond) is True
+    assert auto_watch.needs_watch(jhu) is True
+    assert auto_watch.needs_watch(williams) is False
+    assert auto_watch.needs_watch(rate_only) is False
+    assert auto_watch.needs_watch(columbia) is False
 
 
 # --- Stage 2: sanitization & validator enforcement ------------------------
 
 
 def test_sanitize_dec_2026_normalizes_math_dashes_url_and_pending():
+    richmond = _school(STORE, "university-of-richmond")
+    assert auto_watch.sanitize_dec_2026(
+        richmond,
+        {"status": "Pending", "scheduled_or_released": "Dec 15, 2026 (scheduled)"},
+        resolved_url="https://admission.richmond.edu/",
+        today=dt.date(2026, 12, 14),
+    ) is None
+
     duke = _set_pending(_school(STORE, "duke"))
     proposed = {
         "status": "Released",
