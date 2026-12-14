@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-13",
+  "last_verified": "2026-12-14",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -1633,9 +1633,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Mid-December 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Early Decision",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -1644,7 +1644,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-14"
       },
       "watcher": {
         "newsroom_url": "https://today.usc.edu/",
