@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 FINDER = (ROOT / ".github/workflows/ops-finder-probe.yml").read_text()
@@ -31,7 +35,56 @@ class FinderProbeWorkflowTests(unittest.TestCase):
             FINDER,
         )
 
-    
+    def test_stuck_result_is_recorded_before_unknown_scan(self) -> None:
+        steps = [
+            "id: re_probe_stuck", "id: promote_landing_hints", "id: refresh_stuck",
+            "id: reprobe_outcome", "name: Heartbeat finder_stuck_pdf finish",
+            "name: Heartbeat finder_brave start", "id: probe_unknown",
+        ]
+        positions = [FINDER.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_heartbeat_requires_success_and_a_summary(self) -> None:
+        steps = yaml.safe_load(FINDER)["jobs"]["probe"]["steps"]
+        for station, filename in (
+            ("finder_brave", "unknown-summary.json"),
+            ("finder_landing_hints", "landing-hints-summary.json"),
+            ("finder_stuck_pdf", "stuck-heartbeat.json"),
+        ):
+            step = next(s for s in steps if s.get("name") == f"Heartbeat {station} finish")
+            # Run only the status logic, with no heartbeat writer or credentials.
+            script, writer = step["run"].split("python tools/ops/record_heartbeat.py")
+            self.assertIn(f"--summary-json finder-probe/{filename}", writer)
+            script += 'echo "$status $error"'
+            cases = [
+                ("success", True, "ok none"),
+                ("success", False, "error job_failed"),
+                ("failure", True, "error job_failed"),
+                ("cancelled", True, "error job_failed"),
+                ("skipped", True, "error job_failed"),
+            ]
+            if station == "finder_stuck_pdf":
+                cases.append(("judge_skipped", True, "error job_failed"))
+            for outcome, present, expected in cases:
+                with (
+                    self.subTest(station=station, outcome=outcome, present=present),
+                    tempfile.TemporaryDirectory() as tmp,
+                ):
+                    report = Path(tmp) / "finder-probe" / filename
+                    report.parent.mkdir()
+                    if present:
+                        report.write_text('{"count":0}')
+                    env = dict.fromkeys(step["env"], "success")
+                    if outcome == "judge_skipped":
+                        env.update(REFRESH_OUTCOME="skipped", JUDGE_OUTCOME="skipped")
+                    else:
+                        env["STEP_OUTCOME"] = outcome
+                    result = subprocess.check_output(
+                        ["bash", "-eu", "-c", script], cwd=tmp, env=env, text=True,
+                    )
+                    self.assertEqual(result.strip(), expected)
+                    self.assertEqual("summary_missing" in report.read_text(), not present)
+
     def test_unknown_probe_leaves_time_for_the_steps_after_it(self) -> None:
         # 2026-12-03: the unknown probe used the job's whole 240 minutes, the
         # job was cancelled, and the stuck-PDF judge never ran (lamp DOWN).

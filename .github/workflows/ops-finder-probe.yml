@@ -153,62 +153,8 @@ jobs:
           Run: ${PIPELINE_RUN_URL}
           "
 
-      - name: Heartbeat finder_brave start
-        if: ${{ always() && !cancelled() && (env.INPUT_MODE == 'both' || env.INPUT_MODE == 'unknown') }}
-        run: |
-          python tools/ops/record_heartbeat.py \
-            --station finder_brave \
-            --status running \
-            --trigger "${PIPELINE_TRIGGER}" \
-            --run-url "${PIPELINE_RUN_URL}"
-
-      - id: probe_unknown
-        name: Probe unknown schools
-        if: ${{ always() && !cancelled() && (env.INPUT_MODE == 'both' || env.INPUT_MODE == 'unknown') }}
-        # The job has 240 minutes. On 2026-12-03 this step used all of them
-        # (1,892 schools; pattern ladders kept going after the Brave budget
-        # ran out), the job was cancelled, and the stuck-PDF judge and
-        # landing-hint steps never ran. --max-runtime-sec stops it cleanly at
-        # 150 minutes with results saved; the step timeout is the backstop.
-        timeout-minutes: 170
-        run: |
-          set -euo pipefail
-          PYTHONUNBUFFERED=1 python tools/finder/probe_urls.py \
-            --brave-fallback \
-            --audit-active-html \
-            --audit-report-json finder-probe/active-html-audit.json \
-            --include-active-no-hint \
-            --cooldown-days "${INPUT_COOLDOWN_DAYS}" \
-            --brave-budget "${INPUT_BRAVE_BUDGET}" \
-            --new-two-year-cap 300 \
-            --school-budget-sec 20 \
-            --max-runtime-sec 9000 \
-            --save-every 50 \
-            --summary-json finder-probe/unknown-summary.json \
-            2>&1 | tee finder-probe/unknown-probe.log
-
-      - name: Heartbeat finder_brave finish
-        if: always() && (env.INPUT_MODE == 'both' || env.INPUT_MODE == 'unknown')
-        env:
-          STEP_OUTCOME: ${{ steps.probe_unknown.outcome }}
-        run: |
-          if [[ ! -f finder-probe/unknown-summary.json ]]; then
-            printf '{"probed":0,"found":0,"replaced":0,"budget_remaining":0}\n' > finder-probe/unknown-summary.json
-          fi
-          status=ok
-          error=none
-          if [[ "$STEP_OUTCOME" == "failure" ]]; then
-            status=error
-            error=job_failed
-          fi
-          python tools/ops/record_heartbeat.py \
-            --station finder_brave \
-            --status "$status" \
-            --trigger "${PIPELINE_TRIGGER}" \
-            --summary-json finder-probe/unknown-summary.json \
-            --error-code "$error" \
-            --run-url "${PIPELINE_RUN_URL}"
-
+      # Finish judging the flagged schools before the longer unknown scan.
+      # A timeout there must not erase the result of a completed re-probe.
       - name: Heartbeat finder_landing_hints start
         if: ${{ always() && !cancelled() && env.INPUT_APPLY_LANDING_HINTS == 'true' }}
         run: |
@@ -236,12 +182,13 @@ jobs:
         env:
           STEP_OUTCOME: ${{ steps.promote_landing_hints.outcome }}
         run: |
-          if [[ ! -f finder-probe/landing-hints-summary.json ]]; then
-            printf '{"proposals":0,"promoted":0}\n' > finder-probe/landing-hints-summary.json
-          fi
           status=ok
           error=none
-          if [[ "$STEP_OUTCOME" == "failure" ]]; then
+          if [[ ! -s finder-probe/landing-hints-summary.json ]]; then
+            printf '{"proposals":0,"promoted":0,"summary_missing":true}\n' > finder-probe/landing-hints-summary.json
+            status=error
+            error=job_failed
+          elif [[ "$STEP_OUTCOME" != "success" ]]; then
             status=error
             error=job_failed
           fi
@@ -285,36 +232,80 @@ jobs:
         run: |
           status=ok
           error=none
-          if [[ ! -f finder-probe/stuck-ids.txt ]]; then
-            # The classifier never wrote its list: nothing can be called ok.
+          # An empty classifier list is a successful no-op with a real summary.
+          for outcome in "$STEP_OUTCOME" "$REFRESH_OUTCOME" "$JUDGE_OUTCOME"; do
+            if [[ "$outcome" != "success" ]]; then
+              status=error
+              error=job_failed
+            fi
+          done
+          if [[ ! -s finder-probe/stuck-heartbeat.json ]]; then
             status=error
             error=job_failed
-          elif [[ -n "$(tr -d '[:space:]' < finder-probe/stuck-ids.txt)" ]]; then
-            # Schools were flagged: every step has to have run and succeeded.
-            # A skipped step after an earlier failure is not ok.
-            for outcome in "$STEP_OUTCOME" "$REFRESH_OUTCOME" "$JUDGE_OUTCOME"; do
-              if [[ "$outcome" != "success" ]]; then
-                status=error
-                error=job_failed
-              fi
-            done
-          else
-            # Nothing flagged: the re-probe exits early; only a failure counts.
-            for outcome in "$STEP_OUTCOME" "$REFRESH_OUTCOME" "$JUDGE_OUTCOME"; do
-              if [[ "$outcome" == "failure" ]]; then
-                status=error
-                error=job_failed
-              fi
-            done
-          fi
-          if [[ ! -f finder-probe/stuck-heartbeat.json ]]; then
-            printf '{"stuck":0,"reprobed":0,"still_stuck":0}\n' > finder-probe/stuck-heartbeat.json
+            printf '{"stuck":0,"reprobed":0,"still_stuck":0,"summary_missing":true}\n' > finder-probe/stuck-heartbeat.json
           fi
           python tools/ops/record_heartbeat.py \
             --station finder_stuck_pdf \
             --status "$status" \
             --trigger "${PIPELINE_TRIGGER}" \
             --summary-json finder-probe/stuck-heartbeat.json \
+            --error-code "$error" \
+            --run-url "${PIPELINE_RUN_URL}"
+
+      - name: Heartbeat finder_brave start
+        if: ${{ always() && !cancelled() && (env.INPUT_MODE == 'both' || env.INPUT_MODE == 'unknown') }}
+        run: |
+          python tools/ops/record_heartbeat.py \
+            --station finder_brave \
+            --status running \
+            --trigger "${PIPELINE_TRIGGER}" \
+            --run-url "${PIPELINE_RUN_URL}"
+
+      - id: probe_unknown
+        name: Probe unknown schools
+        if: ${{ always() && !cancelled() && (env.INPUT_MODE == 'both' || env.INPUT_MODE == 'unknown') }}
+        # The job has 240 minutes. On 2026-12-03 this step used all of them
+        # (1,892 schools; pattern ladders kept going after the Brave budget
+        # ran out), the job was cancelled, and the stuck-PDF judge and
+        # landing-hint steps never ran. --max-runtime-sec stops it cleanly at
+        # 150 minutes with results saved; the step timeout is the backstop.
+        timeout-minutes: 170
+        run: |
+          set -euo pipefail
+          PYTHONUNBUFFERED=1 python tools/finder/probe_urls.py \
+            --brave-fallback \
+            --audit-active-html \
+            --audit-report-json finder-probe/active-html-audit.json \
+            --include-active-no-hint \
+            --cooldown-days "${INPUT_COOLDOWN_DAYS}" \
+            --brave-budget "${INPUT_BRAVE_BUDGET}" \
+            --new-two-year-cap 300 \
+            --school-budget-sec 20 \
+            --max-runtime-sec 9000 \
+            --save-every 50 \
+            --summary-json finder-probe/unknown-summary.json \
+            2>&1 | tee finder-probe/unknown-probe.log
+
+      - name: Heartbeat finder_brave finish
+        if: always() && (env.INPUT_MODE == 'both' || env.INPUT_MODE == 'unknown')
+        env:
+          STEP_OUTCOME: ${{ steps.probe_unknown.outcome }}
+        run: |
+          status=ok
+          error=none
+          if [[ ! -s finder-probe/unknown-summary.json ]]; then
+            printf '{"probed":0,"found":0,"replaced":0,"budget_remaining":0,"summary_missing":true}\n' > finder-probe/unknown-summary.json
+            status=error
+            error=job_failed
+          elif [[ "$STEP_OUTCOME" != "success" ]]; then
+            status=error
+            error=job_failed
+          fi
+          python tools/ops/record_heartbeat.py \
+            --station finder_brave \
+            --status "$status" \
+            --trigger "${PIPELINE_TRIGGER}" \
+            --summary-json finder-probe/unknown-summary.json \
             --error-code "$error" \
             --run-url "${PIPELINE_RUN_URL}"
 

@@ -2627,12 +2627,6 @@ def detect_year_from_bytes(data: bytes) -> Optional[str]:
     etc.) — the caller treats None as "undetected"."""
     if len(data) >= 4 and data[:4] == b"%PDF":
         return detect_year_from_pdf_bytes(data)
-    if len(data) >= 8 and data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-        # Legacy OLE2 binary workbook (.xls) vs old .doc: look for Excel
-        # Workbook / Book directory entry names encoded in UTF-16LE or ASCII.
-        if b"W\x00o\x00r\x00k\x00b\x00o\x00o\x00k" in data or b"Workbook" in data or b"B\x00o\x00o\x00k" in data:
-            return "xlsx"
-        return "other"
     if len(data) >= 4 and data[:4] == b"PK\x03\x04":
         # Only DOCX has a meaningful CDS title; XLSX year detection is
         # not implemented and the original path was PDF-only anyway.
@@ -3744,17 +3738,20 @@ def extract_one(
         # The archive filed this document without a year and the strict
         # patterns did not settle one. See fallback_year_from_text.
         detected_year = fallback_year_for_unfiled_document(client, doc, pdf_bytes)
+    if not dry_run and detected_year and detected_year != stored_detected:
+        try:
+            write_detected_year(client, document_id, detected_year)
+        except Exception as e:
+            print(
+                f"    year_write_error: school={school_id} document={document_id} "
+                f"{type(e).__name__}: {e}",
+                file=sys.stderr,
+                flush=True,
+            )
+            # Schema selection, artifacts and the ledger must agree with
+            # the stored year when the database rejects a correction.
+            detected_year = None
     if detected_year and detected_year != stored_detected:
-        if not dry_run:
-            try:
-                write_detected_year(client, document_id, detected_year)
-            except Exception as e:
-                print(
-                    f"    year_write_error: school={school_id} document={document_id} "
-                    f"{type(e).__name__}: {e}",
-                    file=sys.stderr,
-                    flush=True,
-                )
         if stored_year and stored_year != detected_year:
             print(
                 f"    year_correction: school={school_id} document={document_id} "

@@ -206,6 +206,18 @@ class DetectYearFromBytesDispatchTest(unittest.TestCase):
         # 007 only adds DOCX parity. The dispatcher must not crash.
         self.assertIsNone(detect_year_from_bytes(_minimal_xlsx()))
 
+    def test_ole_format_never_becomes_a_detected_year(self):
+        ole = bytes.fromhex("d0cf11e0a1b11ae1")
+        for entry, expected in (
+            (b"Workbook", "xlsx"),
+            ("Workbook".encode("utf-16le"), "xlsx"),
+            ("Book".encode("utf-16le"), "xlsx"),
+            ("WordDocument".encode("utf-16le"), "other"),
+        ):
+            with self.subTest(entry=entry):
+                self.assertEqual(sniff_format_from_bytes(ole + entry), expected)
+                self.assertIsNone(detect_year_from_bytes(ole + entry))
+
     def test_returns_none_for_unknown_bytes(self):
         self.assertIsNone(detect_year_from_bytes(b"random garbage"))
 

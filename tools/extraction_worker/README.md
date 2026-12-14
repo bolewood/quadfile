@@ -43,14 +43,9 @@ regenerate the lock (command at the top of `requirements.txt`), bump
 `tier4_extractor.PRODUCER_VERSION` when extraction output can change, and
 compare field counts on a re-extraction sample before merging.
 
-Re-extractions an operator starts, of any size, run on the operator's Mac
-while a working session is open. The GitHub-hosted `ops-extraction-worker`
-workflow is for the scheduled drain and other unattended runs; do not dispatch
-re-extraction batches to it by default. The reasons are cost and speed: a
-document takes about 30 seconds on an Apple-silicon Mac and 3 to 4 minutes on
-a hosted runner (November 2026). Even with identical pins, the two machines do
-not convert every document the same way (next section), so compare field
-counts for each batch.
+Use the owned extraction host for scheduled drains and operator batches.
+The GitHub-hosted worker is a manual fallback when that host is unavailable. Compare field
+counts for each batch because font differences can affect conversion.
 
 A local run cannot refresh the site's cached pages unless `.env` carries
 `REVALIDATE_SECRET`. Afterwards run
@@ -139,10 +134,9 @@ What happens when a guard itself fails:
 ## Running on an owned machine
 
 The scheduled drain and operator batches (re-drains, re-clean passes) run on
-an owned Linux machine with Docker (#574). The GitHub workflow stays as the
-fallback for when that machine is down; during a two-week burn-in it keeps its
-schedule too, and the lease makes whichever run starts second exit without
-work. Nothing stays running between batches: a systemd timer starts one
+bolewood-gpu-1 with Docker (#574). The GitHub schedule only checks for
+bot challenges. A manual GitHub extraction shares the host's database lease.
+Nothing stays running between batches: a systemd timer starts one
 batch, the batch runs in `docker run --rm`, and the worker exits.
 
 Files, all in `host/`:
@@ -169,8 +163,7 @@ Files, all in `host/`:
   itself takes effect on the run after the one that fetched it.
 - `quadfile-worker.service` and `quadfile-worker.timer`: one batch every 4
   hours at 17 past (00:17, 04:17, ... UTC). A batch stops itself within 100
-  minutes, so batches never meet; the workflow's 09:17 schedule falls inside
-  the 08:17 batch and finds the lease held. `Persistent=true` runs a missed
+  minutes, so batches never meet. `Persistent=true` runs a missed
   batch after boot. On stop or timeout the wrapper gets SIGTERM and
   runs `docker stop` (the container runs under the Docker daemon, outside the
   unit): the worker releases its lease, and the finish heartbeat says error.
@@ -442,10 +435,8 @@ Env vars (read from `.env` at the repo root): `SUPABASE_URL`, `SUPABASE_SERVICE_
 
 ## Managed Docling runs
 
-Managed Docling drains run locally on the operator's Mac, whatever their size
-(see "Reproducible extraction"). Local runs have no 60-minute GitHub-hosted
-timeout and can write complete logs under `scratch/`. GitHub Actions is for
-automation: the small scheduled backlog drain, CI, and other unattended jobs.
+Run managed batches on the owned machine using the operator command above.
+Keep the lease and field-loss protections enabled.
 
 For extractor or cleaner changes, bump the relevant `producer_version` before
 re-draining. The worker is idempotent by `(document_id, producer,
@@ -456,14 +447,11 @@ are unchanged. `--force-reextract` opts out for deliberate managed redrains.
 
 ## GitHub Actions ops workflow
 
-`.github/workflows/ops-extraction-worker.yml` is the bounded production-ish
-wrapper around `worker.py`. It is separate from PR CI and is meant for the
-scheduled automation path, not managed Docling re-drains.
-
-The workflow supports both a daily scheduled drain and manual dispatch. Manual
+`.github/workflows/ops-extraction-worker.yml` runs extraction only on manual
+dispatch. Its daily job still checks for bot-challenged documents. Manual
 inputs are `limit`, `school`, `document_ids`, `requeue_document_ids`,
 `include_failed`, `seed_projection_metadata`, `low_field_threshold`,
-`min_year_start`, and `deadline_minutes` (default 100; scheduled runs use 25).
+`min_year_start`, and `deadline_minutes` (default 100).
 `source_format` is a `worker.py` flag, not a workflow input.
 GitHub-hosted runs reject `limit` values over 100; full corpus drains should run
 on an operator laptop or a self-hosted runner.

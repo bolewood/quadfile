@@ -177,6 +177,16 @@ class PipelineWriterLintTests(unittest.TestCase):
         finish = text.split("Heartbeat scorecard_release_probe finish")[1]
         self.assertIn('"${DRY_RUN}" == "true"', finish)
 
+    def test_hosted_extraction_is_manual_but_challenge_notifications_stay_scheduled(self) -> None:
+        import yaml
+        jobs = yaml.safe_load(EXTRACTION.read_text())["jobs"]
+        self.assertEqual(jobs["drain-pending"]["if"], "github.event_name == 'workflow_dispatch'")
+        self.assertEqual(jobs["drain-pending"]["env"]["PIPELINE_TRIGGER"], "dispatch")
+        notify = jobs["notify-challenges"]
+        self.assertEqual(notify["if"], "github.event_name == 'schedule'")
+        self.assertIn("bot_challenged_documents", str(notify))
+        self.assertNotIn("worker.py", str(notify))
+
     def test_extraction_worker_passes_closed_ledger_run_metadata(self) -> None:
         text = EXTRACTION.read_text(encoding="utf-8")
         drain = text.split("id: drain_pending", 1)[1].split("- name:", 1)[0]

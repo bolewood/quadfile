@@ -156,7 +156,7 @@ get three tiles because they get three writes.
 | `archive_enqueue` | Archive enqueue | pg_cron `archive-enqueue-daily` (`0 2 * * *`) → `archive-enqueue` | daily SLA | `last_scheduled_status` not `ok` inside **36 hours** |
 | `archive_process` | Archive process | pg_cron `archive-process-every-30s` → `archive-process` | continuous SLA | see below |
 | `headless_archive` | Headless archive | `ops-headless-archive.yml` (Playwright crawl + ingest of WAF/JS landings) | daily SLA | `last_scheduled_status` not `ok` inside **36 hours** |
-| `extraction_worker` | Extraction | `ops-extraction-worker.yml` (schedule `--limit 5`, `--deadline-minutes 25`) | daily SLA | see below |
+| `extraction_worker` | Extraction | `quadfile-worker.timer` on `bolewood-gpu-1` | every 4 hours | see below |
 | `coverage_refresh` | Coverage refresh | pg_cron `refresh-coverage-hourly` (`17 * * * *`) → `refresh-coverage` | hourly SLA | `last_scheduled_status` not `ok` inside **3 hours** |
 | `serving_cache_refresh` | Public serving caches | pg_cron `refresh-public-serving-caches-hourly` (`23 * * * *`, plain SQL `refresh_public_serving_caches()`) (D4) | hourly SLA | `last_scheduled_status` not `ok` inside **3 hours** |
 | `corpus_audit` | Data audit | `ops-corpus-audit.yml` (read-only `tools/data_quality/corpus_audit.py`, daily 13:40 UTC) | daily SLA | `last_scheduled_status` not `ok` inside **36 hours**. The lamp says the audit ran, not that it found nothing; the result line carries the count to review. |
@@ -210,12 +210,10 @@ failure; the page still paints.
 
 ### Extraction predicate (D2)
 
-Today the worker summary (`tools/extraction_worker/worker.py` ~2174)
-emits `processed_count`, `failure_count`, `stopped_early`,
-`extraction_counts` — **not** `stopped_reason` / `extracted` /
-`pending`. Cap is enforced in `ops-extraction-worker.yml` (hosted
-`--limit` 100 max; schedule `--limit 5`). The worker slices
-`docs[:args.limit]`. `--deadline-minutes` on schedule is **25**.
+December 14, 2026 decision. The host timer owns the four-hour schedule
+with a 25-document cap and a 100-minute deadline. GitHub retains manual
+fallback extraction and scheduled bot-challenge notifications. A dispatch
+cannot substitute for a successful scheduled heartbeat.
 
 **M0 worker change (required, not a wrapper):** emit in `summary.json`:
 

@@ -16,6 +16,7 @@ from worker import (  # noqa: E402
     ExtractionOutcome,
     SchemaResolution,
     extract_one,
+    extraction_ledger_item,
 )
 
 
@@ -47,10 +48,11 @@ class XlsxNoTemplateMapRoutingTests(unittest.TestCase):
                 return_value={"storage_path": "sources/example.xlsx", "id": "art-1"},
             ),
             patch("worker.download_source", return_value=b"PK\x03\x04fake-xlsx"),
-            patch("worker.detect_year_from_bytes", return_value="2023-24"),
-            patch("worker.write_detected_year"),
-            patch("worker.canonical_year_for_doc", return_value="2023-24"),
-            patch("worker.resolve_schema_for_year", return_value=resolution),
+            # A rejected detection must leave schema selection and the ledger
+            # on the archived year, even when the file is routed to XLSX.
+            patch("worker.detect_year_from_bytes", return_value="xlsx"),
+            patch("worker.write_detected_year", side_effect=ValueError("invalid year")),
+            patch("worker.resolve_schema_for_year", return_value=resolution) as resolve_year,
             patch("worker.choose_source_format", return_value=("xlsx", False)),
             patch("worker.write_source_metadata"),
             patch("worker._run_tier1", return_value=tier1_outcome) as run_tier1,
@@ -65,6 +67,10 @@ class XlsxNoTemplateMapRoutingTests(unittest.TestCase):
             )
 
         self.assertEqual(outcome.action, "tier1_extracted (120 fields)")
+        resolve_year.assert_called_once_with("2023-24", {})
+        self.assertIsNone(doc["detected_year"])
+        item = extraction_ledger_item(doc, outcome.action, ordinal=1, force_reextract=False)
+        self.assertEqual(item["canonical_year"], "2023-24")
         run_tier1.assert_called_once()
         cell_map_arg = run_tier1.call_args.args[6]
         self.assertEqual(cell_map_arg, {})
