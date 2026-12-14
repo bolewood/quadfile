@@ -465,6 +465,8 @@ class _Cursor:
             self.result = [conn.current] if conn.current else []
         elif sql.startswith("insert into public.scorecard_releases"):
             conn.releases[params["release_id"]] = dict(params)
+        elif "from public.scorecard_history" in sql:
+            self.result = self.conn.history.get(params[0], [])
         elif sql.startswith("select ipeds_id, npc_url"):
             names = [c.name for c in COLUMNS]
             self.result = [(r["ipeds_id"], r["npc_url"], *[conn.stored(r, n) for n in names])
@@ -482,6 +484,9 @@ class _Cursor:
 
     def executemany(self, sql, params):
         self.conn.statements.append(sql)
+        if sql.startswith("insert into public.scorecard_history"):
+            self.conn.history[params[0]["release_id"]] = [
+                tuple(row[k] for k in loader.HISTORY_COLUMNS) for row in params]
         if not sql.startswith("insert into public.scorecard_summary"):
             return
         updated = re.findall(r"(\w+) = excluded\.", sql)
@@ -508,6 +513,7 @@ class _Conn:
                  after_marking=lambda table: None):
         self.current, self.stored, self.after_marking = current, stored, after_marking
         self.table = {r["ipeds_id"]: dict(r) for r in table}
+        self.history = {}
         self.releases = {}
         self.statements, self.committed = [], False
 
@@ -573,7 +579,7 @@ class RetainedRowTests(unittest.TestCase):
             {"release_id": "2026-03-23"}, [{"release_id": "2026-03-23"}],
             old[: self.DROPPED],
             {row["ipeds_id"]: r for row, r in zip(old[: self.DROPPED], old_raw)},
-            {row["ipeds_id"] for row in old})
+            old, {row["ipeds_id"] for row in old})
         # As production is before the first load: March values, no release_id.
         self.table = [{**row, "release_id": None, "is_current_release": False,
                        "refreshed_at": "2026-04-21"} for row in old]

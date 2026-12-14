@@ -1,7 +1,7 @@
 # Scorecard pipeline
 
 Loads a curated
-43-column subset of the federal [College Scorecard](https://collegescorecard.ed.gov/data/)
+39-column subset of the federal [College Scorecard](https://collegescorecard.ed.gov/data/)
 into `scorecard_summary`, joined to the CDS archive on IPEDS UNITID and
 exposed via the public PostgREST API at `/rest/v1/cds_scorecard`. The same
 Scorecard load now feeds the PRD 015 institution directory/coverage layer,
@@ -31,6 +31,34 @@ Row counts change with every refresh; see [/coverage](https://www.quadfile.org/c
 - [`test_load_directory.py`](./test_load_directory.py) — unit tests for the loader's pure functions (slug determinism, collision tiers, schools.yaml preservation, in-scope filter, UNITID normalization, crosswalk construction).
 - [`build_waitlist_recipe.py`](./build_waitlist_recipe.py) — rebuilds `web/src/lib/waitlist-recipe-data.ts` from public PostgREST (`school_browser_rows` C2 counts joined by IPEDS id to `institution_directory` and `scorecard_summary`). Keeps rows with at least one wait-list count, excludes rows whose counts are internally impossible (listed in the file header), and needs only `SUPABASE_ANON_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Selection rules are in the script docstring.
 - [`build_alignment_gap_recipe.py`](./build_alignment_gap_recipe.py) — rebuilds `web/src/lib/alignment-gap-recipe-data.ts` from public PostgREST. Panel B is `scorecard_summary` × `institution_directory` × `school_browser_rows` SAT midpoints. Panel A is `school_merit_profile` CDS H2A × Scorecard endowment and `school_browser_rows` enrollment, keeping published `$0` grants. Requires `SUPABASE_URL` and `SUPABASE_ANON_KEY`. The recipe page at `/recipes/alignment-gap` reads the generated TypeScript; it does not query live at request time.
+
+## History and serving
+
+`scorecard_history` stores the curated observations and calculator link for
+each (ipeds_id, release_id). Join to `scorecard_field_provenance` on release
+and column. Dates identify releases. Each measure has its own period.
+March 2026 is a historical registration with limited validation, as recorded
+in `scorecard_releases`. The database rejects edits, deletes and truncation.
+
+Apply the history migration before running the loader. To bootstrap existing
+releases call `backfill_history(cursor, directory)` inside one admin transaction
+for each registered ZIP and dictionary pair. It checks both archive hashes
+and the uncompressed CSV hash. A repeat checks every stored value. A mismatch
+aborts. Normal loads compare the outgoing current rows against history, save
+and verify the new snapshot, and update the serving table in one transaction.
+
+`scorecard_summary` retains the original API and the incoming nulls. Use
+`scorecard_designations` for current institutions when a dated historical
+designation is appropriate. Always show `designation_release_id` alongside
+the flags. For the reviewed November 2026 file only, the view can return
+June 2026 flags and `is_historical=true`. A missing flag is unknown.
+No borrowing is permitted for other releases, earnings, prices or debt.
+
+The loader reports new and removed federal columns against the previous file.
+For offline analysis install DuckDB in an isolated environment and run
+`python -m tools.scorecard.research_snapshot OUTPUT_DIRECTORY ARCHIVE.zip`.
+This preserves all federal columns as text, including identifiers and
+suppression codes. Keep these optional Parquet files outside the repository.
 
 ## Release validation
 

@@ -347,6 +347,8 @@ class ApplyAgainTests(unittest.TestCase):
         result = migrate(self.url)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+        history = migrate(self.url, path=MIGRATIONS / "20261219120000_scorecard_history.sql")
+        self.assertEqual(history.returncode, 0, history.stderr)
         everyone = june_rows()
         self.march_rows, self.june_rows = everyone[:-3], everyone[4:]
         self.march = self.release_dir("march", MARCH, self.march_rows, dt.date(2026, 3, 23))
@@ -406,6 +408,25 @@ class ApplyAgainTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn(expected, out)
         self.assertEqual(self.contents(), before)
+
+    def test_history_includes_returning_schools_and_refuses_mutation(self):
+        self.first_load()
+        with psycopg.connect(self.url, autocommit=True) as conn:
+            with conn.cursor() as cur:
+                self.assertEqual(loader.backfill_history(cur, self.march),
+                                 ("2026-03-23", len(self.march_rows)))
+            self.assertEqual(conn.execute(
+                "select count(*) from scorecard_history").fetchone(),
+                (len(self.march_rows) + len(self.june_rows),))
+            for statement in ("update scorecard_history set locale = 1",
+                              "delete from scorecard_history", "truncate scorecard_history"):
+                with self.assertRaisesRegex(psycopg.Error, "immutable"):
+                    conn.execute(statement)
+            conn.execute("set role anon")
+            self.assertEqual(conn.execute(
+                "select count(*) from scorecard_designations").fetchone(), (len(self.june_rows),))
+            self.assertFalse(conn.execute(
+                "select has_table_privilege('scorecard_history','insert')").fetchone()[0])
 
     def test_the_first_load_command_twice_writes_once(self):
         self.first_load()

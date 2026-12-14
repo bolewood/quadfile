@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import csv
 import dataclasses
 import datetime as dt
 import hashlib
@@ -211,6 +212,7 @@ class Retained:
     provenance: list[dict]
     rows: list[dict[str, Any]]          # dropped schools only
     expected: dict[str, dict[str, str]]  # their CSV rows
+    observations: list[dict]          # all schools, including returning ones
     all_ids: set[str]                   # every UNITID in that release
 
 
@@ -370,6 +372,49 @@ def conversion_changes(rows: dict, expected: dict) -> dict[str, collections.Coun
     return changes
 
 
+HISTORY_COLUMNS = ["ipeds_id", "release_id", "npc_url", *(c.name for c in COLUMNS)]
+
+
+def history_rows(cur, release_id):
+    cur.execute(f"select {', '.join(HISTORY_COLUMNS)} from public.scorecard_history "
+                "where release_id = %s", (release_id,))
+    return {row[0]: tuple(row) for row in cur.fetchall()}
+
+
+def save_history(cur, release_id, rows, *, verify_only=False):
+    """An identical replay is a read. Never repair a partial snapshot in place."""
+    expected = {row["ipeds_id"]: tuple(row[k] for k in HISTORY_COLUMNS) for row in rows}
+    if not rows or len(expected) != len(rows) or any(r["release_id"] != release_id for r in rows):
+        raise validate.InputError(f"invalid history identities for {release_id}")
+    stored = history_rows(cur, release_id)
+    if not stored and not verify_only:
+        cur.executemany(_insert("scorecard_history", HISTORY_COLUMNS), rows)
+        stored = history_rows(cur, release_id)
+    if expected != stored:
+        raise validate.InputError(f"history differs from the source for {release_id}")
+
+
+def backfill_history(cur, directory):
+    """Rebuild from the registered private files using the original release ID."""
+    previous, csv_path, dictionary_path = load_previous(directory, [*source_variables(), "NPCURL"])
+    rid = previous.release_date.isoformat()
+    cur.execute("select csv_sha256, csv_zip_sha256, dictionary_sha256 from "
+                "public.scorecard_releases where release_id = %s for update", (rid,))
+    if cur.fetchone() != (validate.csv_sha256(csv_path), sha256(csv_path), sha256(dictionary_path)):
+        raise validate.InputError(f"archive hashes differ for {rid}")
+    rows, expected = [], {}
+    for raw in previous.rows.values():
+        row = build_row(raw, "", rid)
+        if row is not None:
+            rows.append(row)
+            expected[row["ipeds_id"]] = raw
+    failures, _ = validate.check5(expected, {r["ipeds_id"]: r for r in rows})
+    if failures:
+        raise validate.InputError("; ".join(failures))
+    save_history(cur, rid, rows)
+    return rid, len(rows)
+
+
 def _upsert(cur: Any, rows: list[dict[str, Any]], keep: tuple[str, ...] = (), touch: str = "") -> None:
     """``keep`` columns are written on insert but left alone on an existing row."""
     keys = list(rows[0])
@@ -464,6 +509,9 @@ def _verify_loaded(
     differences = _registration_differences(cur, release, provenance)
     if retained:
         differences += _registration_differences(cur, retained.release, retained.provenance)
+    save_history(cur, release_id, rows, verify_only=True)
+    if retained:
+        save_history(cur, retained.release["release_id"], retained.observations, verify_only=True)
     differences += _read_back(cur, release_id, rows, expected)
     if retained:
         differences += _read_back(cur, retained.release["release_id"],
@@ -526,12 +574,21 @@ def write_release(
                     f"{len(before - retained.all_ids):,} stored schools are not in it and "
                     f"{len(retained.all_ids - before):,} of its schools are not stored")
             _insert_release(cur, retained.release, retained.provenance)
+            save_history(cur, retained.release["release_id"], retained.observations)
             # Rewritten from that release's file, so they pass check 5 like any
             # other row. Their load date and legacy year label stay as they were.
             if retained.rows:
                 _upsert(cur, retained.rows, keep=("scorecard_data_year",))
 
+        if current:
+            cur.execute("lock table public.scorecard_summary in share row exclusive mode")
+            cur.execute(f"select {', '.join(HISTORY_COLUMNS)} from public.scorecard_summary "
+                        "where is_current_release")
+            live = {row[0]: tuple(row) for row in cur.fetchall()}
+            if not live or live != history_rows(cur, current[0]):
+                raise validate.InputError("backfill the current Scorecard history before replacing it")
         _insert_release(cur, release, provenance)
+        save_history(cur, release_id, rows)
         _upsert(cur, rows, touch=", refreshed_at = now()")
 
         failures = _read_back(cur, release_id, rows, expected)
@@ -603,6 +660,14 @@ NOVEMBER_2026_CSV_SHA256 = "f6337c0038c0eee635d56d05ffb3e9a58105984af63c2e69b423
 NOVEMBER_2026_DICTIONARY_SHA256 = "8d258487f252aedc8c87bace61556446d49245bfe374734548bd861118e5cc4c"
 
 
+def source_header(path):
+    if path.suffix.lower() == ".csv":
+        with path.open(encoding="utf-8-sig", newline="") as file:
+            return set(next(csv.reader(file)))
+    with validate._open_member(path, r"Most-Recent[^/]*\.csv") as file:
+        return set(next(csv.reader(file)))
+
+
 def review_coverage(args, raw, dictionary, previous):
     """Return release-specific column overrides and any blocking losses."""
     overrides = set()
@@ -659,6 +724,9 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
     previous = None
     if args.previous_release:
         previous, previous_csv, previous_dictionary = load_previous(args.previous_release)
+        before, after = source_header(previous_csv), source_header(args.csv)
+        for label, names in (("added", after - before), ("removed", before - after)):
+            print(f"Federal columns {label} ({len(names)}): {', '.join(sorted(names)) or 'none'}")
 
     restated = dict(args.restated_period)
     columns, losses = review_coverage(args, raw, dictionary, previous)
@@ -706,12 +774,14 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
 
     old_rows: dict[str, dict[str, Any]] = {}
     old_expected: dict[str, dict[str, str]] = {}
+    old_observations = []
     old_ids: set[str] = set()
     if old:
         for record in old.rows.values():
             row = build_row(record, args.data_year, old.release_date.isoformat())
             if row is None:
                 continue
+            old_observations.append(row)
             old_ids.add(row["ipeds_id"])
             if row["ipeds_id"] not in rows:
                 old_rows[row["ipeds_id"]] = row
@@ -782,7 +852,7 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
                 "csv_zip_archive": archive_file(old_csv, zipped, dict(os.environ)),
                 "historical_registration": historical_note(unknown),
             },
-            old_provenance, list(old_rows.values()), old_expected, old_ids)
+            old_provenance, list(old_rows.values()), old_expected, old_observations, old_ids)
 
     baseline = None
     if previous:
