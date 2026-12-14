@@ -47,8 +47,9 @@ test.describe("mobile Browse (375x812) Hybrid experience, WCAG 2.2 AA & compact 
     const firstCardBox = await page.locator(".dsc-card").first().boundingBox();
     expect(firstCardBox!.y).toBeLessThan(812);
 
-    // QuickAdd clear control restores focus cleanly.
-    const search = page.getByRole("searchbox", { name: "Add a school you already have in mind" });
+    // QuickAdd expands on demand and Clear restores focus cleanly.
+    await page.getByRole("button", { name: /Add a college you already have in mind/ }).click();
+    const search = page.getByRole("searchbox", { name: "Add a college you already have in mind" });
     await search.fill("Bowdoin");
     const clearBtn = page.getByRole("button", { name: "Clear school search" });
     await expect(clearBtn).toBeVisible();
@@ -63,16 +64,31 @@ test.describe("mobile Browse (375x812) Hybrid experience, WCAG 2.2 AA & compact 
     await expectCleanAxe(page);
   });
 
-  test("preset lands directly on #1 college and Table uses in-cell bookmark + unsticky rank", async ({ page }) => {
+  test("preset lands directly on #1 college with evidence visible (0 and 2 saved) and Table uses in-cell bookmark", async ({
+    page,
+  }) => {
     await page.goto("/browse");
     await page.getByRole("button", { name: /Where can I study nursing without heavy debt/ }).click();
 
     await expect(page.locator(".dsc-welcome")).toHaveCount(0);
     await expect(page.locator(".dsc-card").first()).toBeVisible();
     const firstCard = await page.locator(".dsc-card").first().boundingBox();
-    expect(firstCard!.y).toBeLessThan(700);
+    expect(firstCard!.y).toBeLessThan(620);
+    const firstEvidence = await page.locator(".dsc-card").first().locator(".dsc-why__row").first().boundingBox();
+    expect(firstEvidence!.y + firstEvidence!.height).toBeLessThanOrEqual(812);
+    await expect(page.locator(".dsc-card").first().locator(".dsc-why")).toContainText("How it fits your search");
+    await expect(page.locator(".dsc-card").first().locator(".dsc-why")).toContainText("Average net price");
     await expect(page.locator(".dsc-recipe__pill--filter").first()).toBeVisible();
     await expect(page.locator(".dsc-recipe__pill--priority").first()).toBeVisible();
+
+    // Verify again with an existing 2-school shortlist tray present (<= 812 - trayHeight).
+    const pins = page.locator(".dsc-card .dsc-pin");
+    await pins.nth(0).click();
+    await pins.nth(1).click();
+    const trayBox = await page.locator(".dsc-tray").boundingBox();
+    expect(trayBox!.height).toBeLessThanOrEqual(64);
+    const evidenceWithTray = await page.locator(".dsc-card").first().locator(".dsc-why__row").first().boundingBox();
+    expect(evidenceWithTray!.y + evidenceWithTray!.height).toBeLessThanOrEqual(812 - trayBox!.height);
 
     await page.getByRole("button", { name: "Table", exact: true }).click();
     await expect(page.locator(".dsc-results-table")).toBeVisible();

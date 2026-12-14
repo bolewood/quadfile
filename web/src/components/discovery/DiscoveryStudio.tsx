@@ -32,12 +32,14 @@ import type { ChecklistItem } from "@/lib/discovery-prompt";
 import { BALANCED_MAX_SELECTIVE, TOP_N, activeAxes, isSelective, rankSchools } from "@/lib/discovery-ranker";
 import {
   MAX_PINS,
+  ORDERING_NON_PREDICTION_NOTE,
   SHOW_MORE_STEPS,
   activePriorityCount,
   activeRecipe,
   admitBucket,
   blankSettings,
   briefingPath,
+  compactResultsSummary,
   computeRecoverySuggestions,
   defaultTableSort,
   dropOrphanWeights,
@@ -143,7 +145,9 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
   const proButtonRef = useRef<HTMLButtonElement>(null);
   const lastProTriggerRef = useRef<HTMLElement | null>(null);
   const tabSyncedRef = useRef(false);
+  const pendingScrollRestoreRef = useRef<{ scrollY: number; unitid: number | null } | null>(null);
   const [focusQuickAdd, setFocusQuickAdd] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
   const quickAddRef = useRef<HTMLInputElement>(null);
 
   const applyUrl = useCallback(() => {
@@ -178,6 +182,9 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       setView(savedTab.view);
       setTableSort(savedTab.tableSort);
       setShown(savedTab.shown);
+      if (savedTab.scrollY > 0 || savedTab.lastSchoolUnitid !== null) {
+        pendingScrollRestoreRef.current = { scrollY: savedTab.scrollY, unitid: savedTab.lastSchoolUnitid };
+      }
     }
   }, []);
 
@@ -205,6 +212,8 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       view,
       tableSort,
       shown,
+      scrollY: 0,
+      lastSchoolUnitid: null,
     });
   }, [mode, stage, wizardStep, settings, preset, excludeSpecialty, checklist, notes, view, tableSort, shown]);
 
@@ -242,12 +251,16 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
 
   useEffect(() => {
     if (!focusQuickAdd || mode !== "discover" || stage !== "research" || !universe) return;
+    if (!quickAddOpen) {
+      setQuickAddOpen(true);
+      return;
+    }
     const el = quickAddRef.current;
     if (!el || el.disabled) return;
     el.scrollIntoView({ block: "center" });
     el.focus();
     setFocusQuickAdd(false);
-  }, [focusQuickAdd, mode, stage, universe]);
+  }, [focusQuickAdd, quickAddOpen, mode, stage, universe]);
 
   const { filters, weights, selectivity } = settings;
   const ordered = activeAxes(weights, filters).length > 0;
@@ -270,7 +283,31 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     : core.status === "error"
       ? "Couldn’t load the college data."
       : "Loading colleges…";
+  const compactSummary = universe
+    ? compactResultsSummary(ranked.length, ordered, customSort ? { ...customSort, bracket } : null)
+    : summary;
   const caveats = majorCaveats(filters.majors, concepts);
+
+  useEffect(() => {
+    if (mode !== "discover" || stage !== "research" || !universe || ranked.length === 0) return;
+    const pending = pendingScrollRestoreRef.current;
+    if (!pending) return;
+    pendingScrollRestoreRef.current = null;
+    window.requestAnimationFrame(() => {
+      if (pending.scrollY > 0) {
+        window.scrollTo({ top: pending.scrollY, behavior: "instant" });
+      }
+      if (pending.unitid !== null) {
+        const el = document.querySelector<HTMLElement>(`[data-unitid="${pending.unitid}"]`);
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          if (rect.bottom < 0 || rect.top > window.innerHeight) {
+            el.scrollIntoView({ block: "center", behavior: "instant" });
+          }
+        }
+      }
+    });
+  }, [mode, stage, universe, ranked.length, shown, view]);
 
   // Manual control edits only. Presets and startBlank never send the counter:
   // each preset switches on a distinctive number of priorities, so a count
@@ -546,7 +583,25 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
     setBriefingPins(moveKey(pins, visibleItems, key, action));
   }
 
-  const openSchool = (s: DiscoverySchool) => trackDiscovery("discovery_school_opened", schoolOpenedPayload(admitBucket(s)));
+  const openSchool = (s: DiscoverySchool) => {
+    if (typeof window !== "undefined") {
+      writeTabDiscoveryState({
+        stage,
+        guidedStep: wizardStep,
+        settings,
+        preset,
+        excludeSpecialty,
+        checklist,
+        notes,
+        view,
+        tableSort,
+        shown,
+        scrollY: Math.round(window.scrollY),
+        lastSchoolUnitid: s.unitid,
+      });
+    }
+    trackDiscovery("discovery_school_opened", schoolOpenedPayload(admitBucket(s)));
+  };
   const pinnedItems = pins.map((k) => ({ key: k, name: byKey.get(k)?.name ?? k }));
 
   if (mode === "briefing") {
@@ -611,7 +666,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
       kind: "research" as const,
     })),
   ];
-  const recipeNotes = ordered && selectivity === "balanced" && !customSort ? ["Balanced selectivity"] : [];
+  const recipeNotes: string[] = [];
   const full = pins.length >= MAX_PINS;
 
   const renderProModal = () =>
@@ -754,7 +809,7 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
         </div>
         <p className="dsc-hero__links dsc-research-head__links">
           <button type="button" className="dsc-linkbtn" onClick={() => openGuided(0)}>
-            3-step guided setup
+            Guided setup
           </button>
           <span aria-hidden="true"> · </span>
           <button
@@ -767,8 +822,6 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
           </button>
           <span aria-hidden="true"> · </span>
           <Link href="/schools">A–Z directory →</Link>
-          <span aria-hidden="true"> · </span>
-          <Link href="/methodology/discovery">How ordering works</Link>
         </p>
       </header>
 
@@ -832,25 +885,54 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
             </div>
             <p className="dsc-meta">
               <span className="dsc-summary nums" aria-live="polite" data-testid="dsc-summary">
-                {summary}
-              </span>{capActive ? (
-                <span className="dsc-cap">
-                  {" "}
-                  · Up to {BALANCED_MAX_SELECTIVE} under-15% admit schools in the top {TOP_N} (
-                  <button type="button" className="dsc-linkbtn" onClick={() => update({ selectivity: "unconstrained" })}>
-                    Remove the selectivity limit
-                  </button>
-                  )
-                </span>
-              ) : null}{ordered && !customSort ? (
-                <span className="dsc-meta__order">
-                  {" "}
-                  · Ordered by what matters most to you — not a Quadfile grade or personal admission odds.
-                </span>
+                {compactSummary}
+              </span>{ordered && !customSort ? (
+                <span className="dsc-meta__order"> · {ORDERING_NON_PREDICTION_NOTE}</span>
               ) : null}
             </p>
+            <div className="dsc-results__tools">
+              <details className="dsc-order-info">
+                <summary>How we order results</summary>
+                <div className="dsc-order-info__body">
+                  <p>{summary}</p>
+                  {ordered && !customSort && selectivity === "balanced" ? (
+                    <p>
+                      {capActive ? "Balanced cap active: " : ""}Up to {BALANCED_MAX_SELECTIVE} under-15% admit schools appear in the top {TOP_N} so familiar high-selectivity brands do not crowd out strong matches (
+                      <button type="button" className="dsc-linkbtn" onClick={() => update({ selectivity: "unconstrained" })}>
+                        Remove the selectivity limit
+                      </button>
+                      ).
+                    </p>
+                  ) : ordered && !customSort && selectivity === "unconstrained" ? (
+                    <p>
+                      Ordering strictly by your priorities with no selectivity limit (
+                      <button type="button" className="dsc-linkbtn" onClick={() => update({ selectivity: "balanced" })}>
+                        Restore Balanced cap
+                      </button>
+                      ).
+                    </p>
+                  ) : null}
+                  <p>
+                    <Link href="/methodology/discovery">Full ordering methodology →</Link>
+                  </p>
+                </div>
+              </details>
+              <button
+                type="button"
+                className="dsc-linkbtn dsc-quickadd-toggle"
+                aria-expanded={quickAddOpen}
+                aria-controls="dsc-quickadd-panel"
+                onClick={() => setQuickAddOpen((v) => !v)}
+              >
+                {quickAddOpen ? "Hide college lookup" : "+ Add a college you already have in mind"}
+              </button>
+            </div>
           </div>
-          <QuickAdd ref={quickAddRef} schools={universe} pins={pins} full={full} onToggle={onTogglePin} />
+          {quickAddOpen ? (
+            <div id="dsc-quickadd-panel" className="dsc-quickadd-panel">
+              <QuickAdd ref={quickAddRef} schools={universe} pins={pins} full={full} onToggle={onTogglePin} />
+            </div>
+          ) : null}
         </div>
         <p className="sr-only" role="status" aria-live="polite">
           {pinNotice}
@@ -875,10 +957,9 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
         ) : null}
         {universe && ranked.length === 0 ? (
           <div className="dsc-empty" role="region" aria-label="No colleges match all requirements">
-            <h3 className="dsc-empty__title">No colleges match every requirement together</h3>
+            <h3 className="dsc-empty__title">No colleges match all of your requirements</h3>
             <p>
-              One requirement rules out every college remaining from the others. Remove a single requirement to restore
-              matches while keeping your other preferences:
+              Remove one requirement to see matching colleges while keeping your other choices:
             </p>
             {recoveryOptions.length > 0 ? (
               <ul className="dsc-recovery-list">
@@ -890,7 +971,9 @@ export function DiscoveryStudio({ coreUrl, extendedUrl, concepts, coreCount, bra
                       onClick={() => update(opt.nextSettings)}
                     >
                       <span>Remove “{opt.label}”</span>
-                      <span className="dsc-recovery-count nums">{opt.matchCount.toLocaleString("en-US")} match</span>
+                      <span className="dsc-recovery-count nums">
+                        {opt.matchCount.toLocaleString("en-US")} {opt.matchCount === 1 ? "college" : "colleges"}
+                      </span>
                     </button>
                   </li>
                 ))}

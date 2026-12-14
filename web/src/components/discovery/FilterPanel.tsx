@@ -190,7 +190,7 @@ export function FilterPanel({
           Must have
         </h2>
       </div>
-      <p className="dsc-hint">Only colleges meeting these stay in the list. They never change result order.</p>
+      <p className="dsc-hint">Only colleges meeting these appear in results. They never change result order.</p>
 
       <Section title="Major" open active={filters.majors.length}>
         <MajorPicker concepts={concepts} selected={filters.majors} onChange={(m) => set("majors", m)} />

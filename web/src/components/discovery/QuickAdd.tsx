@@ -32,9 +32,9 @@ export const QuickAdd = forwardRef<
       : `${hits.length} ${hits.length === 1 ? "school" : "schools"} found`;
 
   return (
-    <div className="dsc-quickadd" role="search" aria-label="Add a school to your shortlist">
+    <div className="dsc-quickadd" role="search" aria-label="Add a college to your shortlist">
       <label htmlFor={inputId} className="dsc-legend">
-        Add a school you already have in mind
+        Add a college you already have in mind
       </label>
       <div className="dsc-quickadd__inputwrap">
         <input
@@ -92,7 +92,7 @@ export const QuickAdd = forwardRef<
                     onClick={() => onToggle(s)}
                   >
                     <span aria-hidden="true">{pinned ? "✓ " : "+ "}</span>
-                    {pinned ? "Shortlisted" : "Shortlist"}
+                    {pinned ? "Saved" : "Save"}
                     <span className="sr-only">: {s.name}</span>
                   </button>
                 </li>

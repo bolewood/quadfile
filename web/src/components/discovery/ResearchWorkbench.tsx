@@ -88,7 +88,7 @@ export function ResearchWorkbench({
       <div className="dsc-wb__lane dsc-wb__lane--req">
         <div className="dsc-wb__head">
           <h2 className="dsc-wb__title">Must have</h2>
-          <span className="dsc-wb__sub">Only colleges meeting these stay in the list</span>
+          <span className="dsc-wb__sub">Only colleges meeting these appear in results</span>
         </div>
 
         <MajorPicker compact concepts={concepts} selected={filters.majors} onChange={(m) => setF("majors", m)} />

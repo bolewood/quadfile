@@ -177,7 +177,7 @@ describe("ResearchWorkbench and All search options panels", () => {
     expect(major).toBeGreaterThan(0);
     expect(depth).toBeGreaterThan(major);
     expect(depth).toBeLessThan(filtersHtml.indexOf("Very selective schools"));
-    expect(filtersHtml).toContain("Only colleges meeting these stay in the list.");
+    expect(filtersHtml).toContain("Only colleges meeting these appear in results.");
     expect(filtersHtml).toMatch(/<input type="checkbox" checked=""\/><span>Exclude specialty, online-only &amp; tiny/);
     expect(filtersHtml).toContain("Small city or town");
     expect(filtersHtml).toContain('href="/scholarships"');
@@ -217,14 +217,55 @@ describe("ResultCard and ShortlistTray", () => {
     expect(html).not.toMatch(/759|76\.0|75\.9/);
   });
 
-  it("renders Save button naming the school and 'Why it’s on your list' with role badges", () => {
+  it("renders Save button naming the school and 'How it fits your search' with role badges", () => {
     expect(html).toContain('href="/schools/school-42"');
     expect(html).toMatch(/<button type="button" class="dsc-pin dsc-pin--card" aria-pressed="false">/);
     expect(html).toContain('<span aria-hidden="true">+ </span>Save<span class="sr-only">: Example College</span>');
-    expect(html).toContain("Why it’s on your list");
+    expect(html).toContain("How it fits your search");
     expect(html).toContain("Very important");
     expect(html).toContain("Nice to have");
+    expect(html).not.toContain("Why it’s on your list");
     expect(html).not.toContain("Why it surfaced");
+  });
+
+  it("associates the two-or-more-races note directly inside the demographic metric even when suppressed", () => {
+    const olinLike = makeSchool(43, {
+      name: "Olin Example",
+      majors: { computer_science: [29, 0, 500] },
+      enrollment: { black: 20, hispanic: null, pell: null, intl: null, asian: null, two_or_more: 31, pell_pct: null },
+      grad: {
+        overall: { n: 80, rate: 89, years: 3 },
+        black: { n: 12, rate: null, years: 3, rest_n: 68, gap: null, gap_status: "too_few" },
+        hispanic: null,
+        pell: null,
+        intl: null,
+        asian: null,
+      },
+    });
+    const wGroups: DiscoveryWeights = { ...DEFAULT_WEIGHTS, groups: ["black"], outcomes: "nice" };
+    const fMajor = { ...DEFAULT_FILTERS, majors: ["computer_science"] };
+    const [olinRanked] = rankSchools([olinLike], fMajor, wGroups, "balanced");
+    const olinHtml = renderToStaticMarkup(
+      <ResultCard
+        ranked={olinRanked}
+        weights={wGroups}
+        filters={fMajor}
+        concepts={CONCEPTS}
+        ordered
+        referenceCount={1608}
+        pinned={false}
+        pinDisabled={false}
+        onTogglePin={() => {}}
+        onOpenSchool={() => {}}
+      />,
+    );
+    const demoIdx = olinHtml.indexOf("Fewer than 30 students in the reporting period");
+    const noteIdx = olinHtml.indexOf("31 students report two or more races; federal records count them separately.");
+    const majorIdx = olinHtml.indexOf("Computer science bachelor’s degrees");
+    expect(demoIdx).toBeGreaterThan(0);
+    expect(noteIdx).toBeGreaterThan(demoIdx);
+    expect(majorIdx).toBeGreaterThan(noteIdx);
+    expect(olinHtml).not.toContain("dsc-why__foot");
   });
 
   it("keeps faculty share inside the ordering drawer only", () => {
@@ -232,7 +273,7 @@ describe("ResultCard and ShortlistTray", () => {
     expect(drawerStart).toBeGreaterThan(0);
     expect(html.slice(0, drawerStart)).not.toMatch(/faculty/i);
     const drawer = html.slice(drawerStart);
-    expect(drawer).toContain("How your list is ordered");
+    expect(drawer).toContain("How this result is ordered");
     expect(drawer).toContain("91st percentile");
     expect(drawer).toContain("Includes medical school faculty (37% of the federal total)");
   });
@@ -679,7 +720,7 @@ describe("Library Browse plain vocabulary & role clarity (Phase 4 Hybrid)", () =
     const files = readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"));
     for (const f of files) {
       const text = readFileSync(join(dir, f), "utf8");
-      expect(text, f).not.toMatch(/Active recipe|All filters \(Pro view\)|Why it surfaced|Unconstrained|balanced list/);
+      expect(text, f).not.toMatch(/Active recipe|All filters \(Pro view\)|Why it surfaced|Why it’s on your list|How your list is ordered|Unconstrained|balanced list/);
     }
   });
 });

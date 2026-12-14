@@ -423,7 +423,7 @@ export function reasonColumns(
   if (weights.smallClasses !== "off") cols.push({ key: "faculty_access", label: "Smaller classes & faculty access" });
   if (weights.netPrice !== "off") {
     const b = weights.netPriceBracket;
-    cols.push({ key: `net_price_${b}`, label: b === "avg" ? "Average net price" : `Net price, family income ${BRACKET_LABEL[b]}` });
+    cols.push({ key: `net_price_${b}`, label: b === "avg" ? "Average net price" : `Average net price, family income ${BRACKET_LABEL[b]}` });
   }
   if (weights.instGrant !== "off") cols.push({ key: "inst_grant", label: "Grants from the college" });
   if (weights.lowDebt !== "off") cols.push({ key: "low_debt", label: "Median debt at graduation" });
@@ -516,10 +516,10 @@ export function whySurfaced(
     const v = usd(s.cost.net_price[b]);
     lines.push({
       key: `net_price_${b}`,
-      label: b === "avg" ? "Average net price" : `Net price, family income ${BRACKET_LABEL[b]}`,
+      label: b === "avg" ? "Average net price" : `Average net price, family income ${BRACKET_LABEL[b]}`,
       value: v ? `${v} a year` : "—",
       notes: [
-        netPriceShort(netPriceControlFromIpeds(s.control)),
+        `${netPriceShort(netPriceControlFromIpeds(s.control))} · College Scorecard`,
         ...((s.cost.net_price[b] ?? 0) < 0 ? ["Below zero: grants exceed the listed cost of attendance"] : []),
       ],
     });
@@ -670,6 +670,23 @@ export function drawerContent(r: RankedSchool, concepts: readonly ConceptInfo[],
  * The line above the results. `sort` names a custom Table sort when one is
  * active, so the line never claims priority or A–Z order the rows don't follow.
  */
+export const ORDERING_NON_PREDICTION_NOTE = "Ordered by your priorities — not admission odds.";
+
+/** Compact results count/order line for tight above-the-fold framing. */
+export function compactResultsSummary(
+  total: number,
+  ordered: boolean,
+  sort?: { key: TableSortKey; dir: "asc" | "desc"; bracket?: NetPriceBracket } | null,
+): string {
+  if (total === 0) return "0 colleges match";
+  const noun = total === 1 ? "college" : "colleges";
+  if (sort && !isDefaultSort(sort, ordered)) {
+    return `${total.toLocaleString("en-US")} ${noun} · sorted by ${sortPhrase(sort.key, sort.dir, sort.bracket ?? "avg")}`;
+  }
+  if (ordered) return `${total.toLocaleString("en-US")} ${total === 1 ? "college matches" : "colleges match"}`;
+  return `${total.toLocaleString("en-US")} ${noun} · in A–Z order`;
+}
+
 export function resultsSummary(
   total: number,
   shown: number,

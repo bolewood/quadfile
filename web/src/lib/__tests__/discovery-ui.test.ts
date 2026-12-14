@@ -17,6 +17,7 @@ import {
   cdsStamps,
   cohortRateText,
   communityText,
+  compactResultsSummary,
   computeRecoverySuggestions,
   drawerContent,
   evidenceRoleTag,
@@ -192,13 +193,22 @@ describe("why it surfaced", () => {
     ]);
     expect(byKey.residential.notes.join(" ")).toMatch(/41% of campus is graduate students, so beds may include graduate housing/);
     expect(byKey.residential.notes.join(" ")).toMatch(/own Common Data Set reports 40%/);
+    expect(byKey.net_price_avg.label).toBe("Average net price");
     expect(byKey.net_price_avg.value).toBe("-$1,336 a year");
+    expect(byKey.net_price_avg.notes[0]).toContain("College Scorecard");
+    const bracketed = whySurfaced(
+      s,
+      { ...w, netPriceBracket: "75_110k" },
+      { ...DEFAULT_FILTERS, majors: ["nursing"] },
+      CONCEPTS,
+    ).find((l) => l.key === "net_price_75_110k")!;
+    expect(bracketed.label).toBe("Average net price, family income $75–110k");
     expect(byKey.faculty_access.value).toBe("9 students per faculty member");
     expect(lines.map((l) => l.key)).toEqual(
       expect.arrayContaining(["inst_grant", "low_debt", "earnings"]),
     );
-    // Never a score, never a percentile, on the card strip.
-    expect(JSON.stringify(lines)).not.toMatch(/percentile|score/i);
+    // Never a numerical score or percentile on the card strip (source attribution "College Scorecard" is allowed).
+    expect(JSON.stringify(lines)).not.toMatch(/percentile|\bscore\b/i);
   });
 
   it("omits the two-or-more note when only non-race groups are picked", () => {
@@ -416,6 +426,13 @@ describe("summary, buckets, share link, table sort and pins", () => {
     expect(resultsSummary(1, 20, "balanced", true)).toBe("1 college matches your filters; showing 1 in Balanced order");
     expect(resultsSummary(12, 20, "balanced", false)).toBe("12 colleges match your filters; showing all 12 in A–Z order");
     expect(resultsSummary(0, 20, "balanced", false)).toBe("0 colleges match your filters");
+    expect(compactResultsSummary(194, true)).toBe("194 colleges match");
+    expect(compactResultsSummary(1, true)).toBe("1 college matches");
+    expect(compactResultsSummary(1608, false)).toBe("1,608 colleges · in A–Z order");
+    expect(compactResultsSummary(0, false)).toBe("0 colleges match");
+    expect(compactResultsSummary(129, true, { key: "net_price", dir: "asc", bracket: "75_110k" })).toBe(
+      "129 colleges · sorted by net price for $75–110k incomes (lowest first)",
+    );
   });
 
   it("buckets admit rates coarsely and never returns an id", () => {

@@ -14,6 +14,8 @@ export interface TabDiscoverySnapshot {
   view: "cards" | "table";
   tableSort: { key: TableSortKey; dir: "asc" | "desc"; ordered: boolean };
   shown: number;
+  scrollY: number;
+  lastSchoolUnitid: number | null;
 }
 
 /**
@@ -46,6 +48,8 @@ function cloneSnapshot(s: TabDiscoverySnapshot): TabDiscoverySnapshot {
     },
     checklist: [...s.checklist],
     tableSort: { ...s.tableSort },
+    scrollY: s.scrollY ?? 0,
+    lastSchoolUnitid: s.lastSchoolUnitid ?? null,
   };
 }
 

@@ -32,7 +32,7 @@ test("table sort reorders the whole matching list and the summary says how", asy
   await page.getByRole("button", { name: "Table", exact: true }).click();
   const firstRow = page.locator(".dsc-table tbody tr").first().locator("th");
   const azFirst = (await firstRow.locator("a").textContent())?.trim() ?? "";
-  await page.locator(".dsc-table thead").getByRole("button", { name: /Net price/ }).click();
+  await page.locator(".dsc-table thead").getByRole("button", { name: /Average net price/ }).click();
   await expect(summary(page)).toContainText("sorted by net price (lowest first)");
   await expect(summary(page)).not.toContainText("A–Z");
   await expect(firstRow.locator("a")).not.toHaveText(azFirst);
@@ -228,6 +228,41 @@ test("navigating to a school profile and pressing Back restores configured searc
   expect(storageDump).not.toMatch(/mechanical|New England/i);
 });
 
+test("Back from deep down results list restores scroll position, criteria, view mode, shown count, and shortlist", async ({
+  page,
+}) => {
+  await enterResearch(page);
+  await page.locator(".dsc-card .dsc-pin").nth(0).click();
+  await page.locator(".dsc-card .dsc-pin").nth(1).click();
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await expect(page.locator(".dsc-results-table")).toBeVisible();
+
+  await page.getByRole("button", { name: "Show more (50 of" }).click();
+  await expect(page.locator(".dsc-results-table tbody tr")).toHaveCount(50);
+
+  const row35 = page.locator(".dsc-results-table tbody tr").nth(34);
+  const schoolName = (await row35.locator("th a").textContent())?.trim() ?? "";
+  expect(schoolName).toBeTruthy();
+  await row35.locator("th a").scrollIntoViewIfNeeded();
+  const scrollBefore = await page.evaluate(() => Math.round(window.scrollY));
+  expect(scrollBefore).toBeGreaterThan(700);
+
+  await row35.locator("th a").click();
+  await expect(page).toHaveURL(/\/schools\/.+/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/browse$/);
+  await expect(page.locator(".dsc-results-table")).toBeVisible();
+  await expect(page.locator(".dsc-results-table tbody tr")).toHaveCount(50);
+  await expect(page.locator(".dsc-tray")).toContainText("Saved (2)");
+  await expect
+    .poll(async () => page.evaluate(() => Math.abs(window.scrollY)))
+    .toBeGreaterThan(400);
+  await expect(page.locator(".dsc-results-table tbody tr").nth(34).locator("th a")).toHaveText(schoolName);
+  await expect(page.locator(".dsc-results-table tbody tr").nth(34).locator("th a")).toBeInViewport();
+});
+
 test("+ Save updates saved state and compact tray opens briefing cleanly", async ({ page }) => {
   await enterResearch(page);
   const first = page.locator(".dsc-card .dsc-pin").first();
@@ -249,7 +284,7 @@ test("removing a briefing row keeps keyboard focus on the table", async ({ page 
   await expect(removes).toHaveCount(1);
   await expect(removes.first()).toBeFocused();
   await removes.first().click();
-  await expect(page.getByRole("searchbox", { name: "Add a school you already have in mind" })).toBeFocused();
+  await expect(page.getByRole("searchbox", { name: "Add a college you already have in mind" })).toBeFocused();
 });
 
 test("Make #1 reorders the briefing, the URL, the comparison anchor and the prompt", async ({ page }) => {
@@ -421,7 +456,7 @@ test("the shortlist bar starts collapsed, expands to unpin with focus restoratio
   await expect(page.locator(".dsc-tray__list .dsc-pill").first()).toBeFocused();
   await page.locator(".dsc-tray__list .dsc-pill").first().click();
   await expect(page.locator(".dsc-tray")).toHaveCount(0);
-  await expect(page.getByRole("searchbox", { name: "Add a school you already have in mind" })).toBeFocused();
+  await expect(page.getByRole("searchbox", { name: "Add a college you already have in mind" })).toBeFocused();
 });
 
 test("personal notes survive Back to Discovery and reopening the briefing", async ({ page }) => {
@@ -447,7 +482,7 @@ test("an empty result offers live single-requirement recovery counts and Reset c
   await closePro(page);
 
   await expect(page.locator(".dsc-empty")).toBeVisible();
-  await expect(page.locator(".dsc-recovery-btn").first()).toContainText(/Remove “Rocky Mountains”.*match/);
+  await expect(page.locator(".dsc-recovery-btn").first()).toContainText(/Remove “Rocky Mountains”.*colleges/);
   await page.getByRole("button", { name: /Clear all requirements/ }).click();
   await expect(page.locator(".dsc-card").first()).toBeVisible();
   await expect(page.locator(".dsc-empty")).toHaveCount(0);

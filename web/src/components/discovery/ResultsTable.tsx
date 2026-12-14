@@ -145,14 +145,14 @@ export function ResultsTable({
     };
   }, [priorityCols.length, ordered]);
 
-  const netLabel = bracket === "avg" ? "Net price (average)" : `Net price (${BRACKET_LABEL[bracket]} income)`;
+  const netLabel = bracket === "avg" ? "Average net price" : `Average net price (${BRACKET_LABEL[bracket]} income)`;
 
   return (
     <div className="dsc-tablebox">
       <p className="dsc-scrollcue" aria-hidden={!moreRight} data-show={moreRight ? "true" : "false"}>
         Scroll sideways for more columns →
       </p>
-      <p className="dsc-hint">Net price: {netPriceShort("unknown")}</p>
+      <p className="dsc-hint">Average net price: {netPriceShort("unknown")} · College Scorecard</p>
       <div
         ref={wrapRef}
         className={`dsc-table-wrap dsc-results-table${ordered ? " dsc-results-table--ranked" : ""}`}
@@ -192,7 +192,7 @@ export function ResultsTable({
               const pinned = pins.includes(key);
               const reasons = whySurfaced(s, weights, filters, concepts);
               return (
-                <tr key={s.unitid}>
+                <tr key={s.unitid} data-unitid={s.unitid}>
                   {ordered ? <td className="nums dsc-stick dsc-stick--rank">{r.rank}</td> : null}
                   <th scope="row" className="dsc-stick dsc-stick--school">
                     <div className="dsc-table-school-inner">

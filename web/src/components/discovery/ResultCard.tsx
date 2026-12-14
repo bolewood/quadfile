@@ -52,12 +52,30 @@ export function ResultCard({
   const drawer = drawerContent(ranked, concepts, filters.majors);
   const headingId = `dsc-card-${card.unitid}`;
   const badges = cardBadges(card.badges, filters.missions);
-  // Shown once, as a footnote under the group lines; it is context, not a reason.
+  // Associated directly with the last racial demographic row so it never attaches
+  // to an unrelated major or cost metric (e.g., Olin suppressed-data cases).
   const groupsShown = weights.groups.length > 0 && (weights.outcomes !== "off" || weights.community !== "off");
   const multiracial = groupsShown ? twoOrMoreNote(s, weights.groups) : null;
+  const raceKeys = new Set([
+    "outcome_black",
+    "outcome_hispanic",
+    "outcome_asian",
+    "community_black",
+    "community_hispanic",
+    "community_asian",
+  ]);
+  let lastRaceIdx = -1;
+  if (multiracial) {
+    for (let i = reasons.length - 1; i >= 0; i--) {
+      if (raceKeys.has(reasons[i].key)) {
+        lastRaceIdx = i;
+        break;
+      }
+    }
+  }
 
   return (
-    <article className={`dsc-card cd-card${ordered ? "" : " dsc-card--plain"}`} aria-labelledby={headingId}>
+    <article className={`dsc-card cd-card${ordered ? "" : " dsc-card--plain"}`} data-unitid={s.unitid} aria-labelledby={headingId}>
       <div className="dsc-card__top">
         <div className="dsc-card__rank nums">
           <span className="sr-only">Number </span>
@@ -116,10 +134,10 @@ export function ResultCard({
       {ordered && reasons.length ? (
         <div className="dsc-why">
           <div className="dsc-why__head">
-            <h4 className="meta">Why it’s on your list</h4>
+            <h4 className="meta">How it fits your search</h4>
           </div>
           <dl className="dsc-why__list">
-            {reasons.map((r) => {
+            {reasons.map((r, idx) => {
               const role = evidenceRoleTag(r.key, weights);
               return (
                 <div key={r.key} className="dsc-why__row">
@@ -140,12 +158,14 @@ export function ResultCard({
                         {n}
                       </span>
                     ))}
+                    {multiracial && idx === lastRaceIdx ? (
+                      <span className="dsc-why__note dsc-why__note--demo">{multiracial}</span>
+                    ) : null}
                   </dd>
                 </div>
               );
             })}
           </dl>
-          {multiracial ? <p className="dsc-why__foot">{multiracial}</p> : null}
         </div>
       ) : null}
 
@@ -162,7 +182,7 @@ export function ResultCard({
       {/* In A–Z order there is nothing to explain, so no empty disclosure on every card. */}
       {ordered ? (
       <details className="dsc-drawer">
-        <summary>How your list is ordered</summary>
+        <summary>How this result is ordered</summary>
         <div className="dsc-drawer__body">
           {drawer.rows.length ? (
             <table className="dsc-drawer__table">
@@ -185,7 +205,7 @@ export function ResultCard({
               </tbody>
             </table>
           ) : (
-            <p className="dsc-hint">No priorities are on, so the list is in A–Z order.</p>
+            <p className="dsc-hint">No priorities are on, so matching colleges are in A–Z order.</p>
           )}
           <p className="dsc-drawer__line">
             Overall 6-year graduation rate: <span className="nums">{drawer.overallGrad}</span>
