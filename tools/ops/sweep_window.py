@@ -44,7 +44,7 @@ MAX_HOURS = 336  # revalidate_pages.py --changed-since-hours limit
 
 def parse_time(value: str) -> datetime:
     parsed = datetime.fromisoformat(value.strip())
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
 
 
 def warn_stdout(message: str) -> None:
@@ -139,9 +139,10 @@ def choose(now: datetime, env: dict, warn: Callable[[str], None] = warn_stdout) 
             warn,
         )
     except Exception as error:  # never fail the sweep: pages must still refresh
-        warn(f"could not read run history ({type(error).__name__}); using the 72 h fallback")
         since = max(now - FALLBACK, floor) if floor is not None else now - FALLBACK
-        return clamp_hours(since, now, "API error fallback", warn)
+        used = "the floor" if floor is not None and floor > now - FALLBACK else "72 h"
+        warn(f"could not read run history ({type(error).__name__}); using {used}")
+        return clamp_hours(since, now, f"API error; {used} fallback", warn)
 
 
 def main() -> int:

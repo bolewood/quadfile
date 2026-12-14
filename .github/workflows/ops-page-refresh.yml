@@ -102,8 +102,12 @@ jobs:
           SWEEP_HOURS: ${{ steps.window.outputs.hours || ((inputs.hours != '' && inputs.hours != 'auto') && inputs.hours) || '72' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          WINDOW_OUTCOME: ${{ steps.window.outcome }}
         run: |
           set -euo pipefail
+          if [ "${WINDOW_OUTCOME}" = "failure" ]; then
+            echo "::warning::the window step failed; using the fallback hours (72 h, or the number typed into a manual run)"
+          fi
           python tools/ops/revalidate_pages.py --changed-since-hours "${SWEEP_HOURS}" \
             --write-cds-schools-file "${RUNNER_TEMP}/changed-cds-schools.txt" --no-revalidate
           if grep -q '[^[:space:]]' "${RUNNER_TEMP}/changed-cds-schools.txt"; then
@@ -189,8 +193,14 @@ jobs:
           SWEEP_DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: |
           set -euo pipefail
+          # Trends and insights run between discover and this step (up to about
+          # 2.6 h), and the window is relative to now, so changes at its far end
+          # would fall out of this window after being rebuilt. Widen by 3 h;
+          # expiring a few extra pages is harmless. The hours value goes in
+          # through the environment, never into the code string.
+          REVALIDATE_HOURS=$(python -c "import os; print(min(336, float(os.environ['SWEEP_HOURS']) + 3))")
           # shellcheck disable=SC2086
-          python tools/ops/revalidate_pages.py --changed-since-hours "${SWEEP_HOURS}" ${SWEEP_DRY_RUN}
+          python tools/ops/revalidate_pages.py --changed-since-hours "${REVALIDATE_HOURS}" ${SWEEP_DRY_RUN}
 
       # Manual only (all_pages). The discover step is skipped, so the trend,
       # insight and changed-page steps above do not run: this expires cached

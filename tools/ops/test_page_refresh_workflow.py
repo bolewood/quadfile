@@ -76,7 +76,7 @@ class EnableInsightsGateTest(unittest.TestCase):
 class SweepWindowWiringTest(unittest.TestCase):
     def test_script_step_names_exist_exactly_once(self) -> None:
         # Renaming either step would make sweep_window.py find no complete run
-        # (72 h fallback every day) or treat every run as complete.
+        # (72 h fallback every day).
         for name in (sweep_window.DISCOVER_STEP, sweep_window.TREND_STEP):
             by_name(name)
         self.assertEqual(by_name(sweep_window.DISCOVER_STEP)["id"], "discover")
@@ -112,8 +112,34 @@ class SweepWindowWiringTest(unittest.TestCase):
         self.assertTrue(discover.endswith("|| '72' }}"), discover)
         self.assertIn("inputs.hours != 'auto'", discover)
         self.assertIs(by_name("Choose the lookback window").get("continue-on-error"), True)
-        for name in ("Find schools whose CDS data changed", "Refresh cached school pages"):
-            self.assertIn('--changed-since-hours "${SWEEP_HOURS}"', by_name(name)["run"])
+        self.assertIn('--changed-since-hours "${SWEEP_HOURS}"', by_name("Find schools whose CDS data changed")["run"])
+
+    def test_revalidate_widens_the_window_by_3_h_through_the_environment(self) -> None:
+        run = by_name("Refresh cached school pages")["run"]
+        self.assertIn("float(os.environ['SWEEP_HOURS']) + 3", run)
+        self.assertIn("min(336,", run)
+        self.assertIn('--changed-since-hours "${REVALIDATE_HOURS}"', run)
+        self.assertNotIn('--changed-since-hours "${SWEEP_HOURS}"', run)
+        self.assertNotIn("${SWEEP_HOURS}", run)  # never interpolated into code
+
+    def test_a_failed_window_step_is_reported(self) -> None:
+        step = by_name("Find schools whose CDS data changed")
+        self.assertEqual(step["env"]["WINDOW_OUTCOME"], "${{ steps.window.outcome }}")
+        self.assertIn('"${WINDOW_OUTCOME}" = "failure"', step["run"])
+        self.assertIn("::warning::the window step failed", step["run"])
+
+    def test_window_step_has_its_token(self) -> None:
+        self.assertEqual(by_name("Choose the lookback window")["env"]["GITHUB_TOKEN"], "${{ github.token }}")
+
+    def test_job_name_is_default_or_matches_the_script(self) -> None:
+        job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["sweep"]
+        self.assertIn(job.get("name", sweep_window.JOB_NAME), (sweep_window.JOB_NAME,))
+
+    def test_trend_step_directly_follows_discover(self) -> None:
+        # A step between them could fail and leave trends skipped in a job that
+        # was not cancelled, which the script would count as complete.
+        names = [s.get("name") for s in steps()]
+        self.assertEqual(names.index(sweep_window.TREND_STEP), names.index(sweep_window.DISCOVER_STEP) + 1)
 
     def test_hours_input_defaults_to_auto(self) -> None:
         doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))

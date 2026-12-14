@@ -147,12 +147,22 @@ class ChooseTest(unittest.TestCase):
         with mock.patch.object(sw, "api_get", return_value={"unexpected": 1}):
             hours, _ = sw.choose(NOW, self.ENV, warnings.append)
         self.assertEqual(hours, 72)
+        self.assertEqual(len(warnings), 1)
 
     def test_api_error_uses_a_later_floor(self) -> None:
         env = dict(self.ENV, PAGE_SWEEP_SINCE_FLOOR="2026-12-14T10:00:00Z")
+        warnings = []
         with mock.patch.object(sw, "api_get", side_effect=OSError("boom")):
-            hours, _ = sw.choose(NOW, env, lambda m: None)
+            hours, reason = sw.choose(NOW, env, warnings.append)
         self.assertEqual(hours, 10)
+        self.assertIn("floor", reason)
+        self.assertIn("the floor", warnings[0])
+        self.assertNotIn("72 h", warnings[0])
+
+    def test_parse_time_normalizes_offsets_to_utc(self) -> None:
+        parsed = sw.parse_time("2026-12-14T05:00:00-05:00")
+        self.assertEqual(parsed.utcoffset().total_seconds(), 0)
+        self.assertEqual(parsed.hour, 10)
 
     def test_bad_floor_is_ignored_with_warning(self) -> None:
         warnings = []
@@ -173,6 +183,24 @@ class ChooseTest(unittest.TestCase):
             hours, reason = sw.choose(NOW, self.ENV, lambda m: None)
         self.assertEqual(hours, 32)
         self.assertIn("run 7", reason)
+
+
+class MainTest(unittest.TestCase):
+    def test_writes_exactly_one_hours_line_to_github_output(self) -> None:
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "out")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("earlier=1\n")
+            env = dict(os.environ, GITHUB_OUTPUT=path)
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(
+                sw, "choose", return_value=(37, "test")
+            ), mock.patch("builtins.print"):
+                self.assertEqual(sw.main(), 0)
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "earlier=1\nhours=37\n")
 
 
 if __name__ == "__main__":
