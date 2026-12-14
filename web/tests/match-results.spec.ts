@@ -26,6 +26,27 @@ async function expectClearOfBar(page: Page, target: Locator) {
   expect(box!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height - 1);
 }
 
+test("Match keeps scores out of native form submissions while scripts load", async ({ page }) => {
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => { resume = resolve; });
+  await page.route("**/*", async (route) => {
+    if (route.request().resourceType() === "script") await gate;
+    await route.continue();
+  });
+  await page.goto("/match", { waitUntil: "commit" });
+  const form = page.locator("form.match-form");
+  try {
+    await expect(form).toBeVisible();
+    await expect(form.locator("input:disabled, select:disabled")).toHaveCount(4);
+    await expect(form.locator("button[type=submit]")).toBeDisabled();
+    expect(await form.evaluate((el) => [...new FormData(el as HTMLFormElement).keys()])).toEqual([]);
+  } finally {
+    resume();
+  }
+  await compare(page, { act: "36" });
+  await expect(page).toHaveURL(/\/match$/);
+});
+
 test.describe("Match results on desktop", () => {
   test.skip(({ isMobile }) => isMobile, "desktop viewport");
   test.use({ viewport: { width: 1360, height: 900 } });

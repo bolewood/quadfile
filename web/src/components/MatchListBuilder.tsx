@@ -903,12 +903,15 @@ export function MatchListBuilder({
         ) : (
           <div className="meta">Your scores</div>
         )}
+        {/* Before hydration, native form submission would send scores in the URL. */}
+        <noscript>Enable JavaScript to compare scores in this browser.</noscript>
         <form className="match-form" onSubmit={onProfileSubmit} hidden={!showScoreForm}>
           <label>
             <span>SAT composite</span>
             <input
               ref={satInputRef}
               name="sat"
+              disabled={!hydrated}
               type="number"
               inputMode="numeric"
               min="400"
@@ -922,6 +925,7 @@ export function MatchListBuilder({
             <span>ACT composite</span>
             <input
               name="act"
+              disabled={!hydrated}
               type="number"
               inputMode="numeric"
               min="1"
@@ -935,6 +939,7 @@ export function MatchListBuilder({
             <span>GPA (reference only)</span>
             <input
               name="gpa"
+              disabled={!hydrated}
               type="number"
               inputMode="decimal"
               min="0"
@@ -948,6 +953,7 @@ export function MatchListBuilder({
             <span>GPA scale</span>
             <select
               name="gpaScale"
+              disabled={!hydrated}
               value={gpaScaleInput}
               onChange={(e) => setGpaScaleInput(e.target.value as NonNullable<StudentProfile["gpaScale"]>)}
             >
@@ -960,7 +966,7 @@ export function MatchListBuilder({
             GPA is for reference only. It appears beside school averages and never changes grouping or order, because school scales vary.
           </p>
           <div className="match-form__actions">
-            <button className="cd-btn" type="submit">
+            <button className="cd-btn" type="submit" disabled={!hydrated}>
               Compare scores
             </button>
             {profile && editingScores ? (
