@@ -471,11 +471,13 @@ test.describe("hub with a campus photo", () => {
     expect(before[2]!.y).toBeLessThan(900);
   });
 
-  test("a long lead does not push + Add to shortlist below the fold", async ({ page }) => {
-    // UNC's lead runs to the bottom of the left column; the actions sit
-    // under the photo in the right column instead.
+  test("UNC keeps the shortlist action and start of key figures above the fold", async ({ page }) => {
     await page.goto("/schools/unc");
-    await expect(page.locator(".cd-school-header--quad-actions")).toBeVisible();
+    const header = page.locator("header.cd-school-header");
+    await expect(header.locator(".cd-school-quad img")).toBeVisible();
+    await expect(header.locator(".cd-shortlist-pin")).toBeVisible();
+    await expect(pinButton(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("metric-band")).toBeInViewport();
     const pin = await pinButton(page).boundingBox();
     expect(pin!.y + pin!.height).toBeLessThanOrEqual(900);
     const band = await page.getByTestId("metric-band").boundingBox();
