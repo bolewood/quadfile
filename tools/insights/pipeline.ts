@@ -18,7 +18,7 @@
 
 import { checkDraft, stripTags, type CheckResult, type WordBounds } from "./checks.ts";
 import { checkDistinctness, distinctnessNotes, type DistinctnessResult, type ExistingParagraph } from "./distinctness.ts";
-import { hasNarratableTrend, inputHash, isHeldForReview, rankSignals, type FactSheet, type Signal } from "./fact_sheet.ts";
+import { hasNarratableTrend, inputHash, isHeldForReview, rankSignals, sourceSummary, type FactSheet, type Signal } from "./fact_sheet.ts";
 import { runJudge, type JudgeConfig, type JudgeOutcome } from "./judge.ts";
 import { BudgetExceededError, type OpenRouterClient } from "./openrouter.ts";
 import { CLAUSE_COMPOSER_MODEL, clauseComposer, SYSTEM_PROMPT, writeWithLlm } from "./writer.ts";
@@ -155,6 +155,16 @@ export async function processSchool(sheet: FactSheet, existing: ExistingState, o
     return { action: "skip_unchanged", school_id, input_hash: hash, ...(existing.draft_hash ? { stale_draft: true } : {}) };
   }
 
+  // An absent sheet is not a request to regenerate a public paragraph. A
+  // differing hash needs investigation before spending or replacing anything.
+  if (!opts.force && existing.insight?.public_visible && existing.fact_sheet_hash == null) {
+    if (existing.insight.input_hash === hash) return { action: "skip_unchanged", school_id, input_hash: hash };
+    throw new Error("public insight missing its fact sheet with changed inputs; review before regeneration");
+  }
+
+  // A previously serialized sheet can still have a stale source line.
+  // Rebuild it for both the public payload and the draft promotion fallback.
+  sheet = { ...sheet, source_summary: sourceSummary(sheet.facts) };
   const factSheet = { school_id, input_hash: hash, fact_sheet_json: sheet, ranked_signals_json: signals };
   const noParagraph = (no_paragraph_reason: "no_narratable_trend" | "writer_failed"): Bundle => ({ fact_sheet: { ...factSheet, no_paragraph_reason }, insight: null });
   if (!hasNarratableTrend(sheet)) {

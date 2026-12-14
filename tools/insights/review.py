@@ -268,15 +268,41 @@ def run_checks(tagged: str, fact_sheet: dict, runner: Runner = subprocess.run) -
     return json.loads(proc.stdout)
 
 
-def write(api: Api, school_id: str, input_hash: str, patch: dict, apply: bool, out) -> None:
+def guard_scorecard(row: dict, draft: Optional[dict], edit: Optional[str] = None) -> None:
+    """PRD 050 step 3. Guard the actual text about to go live, even on --force
+    or --skip-checks. Retire this temporary date rule with per-field periods.
+    """
+    target = draft or row
+    source = target.get("source_summary")
+    # Match promote_school_insight_draft's SQL coalesce for a writer failure.
+    if source is None and draft:
+        source = draft["fact_sheet_json"].get("source_summary")
+        if source is None:
+            source = row.get("source_summary")
+
+    if source and re.search(r"\bScorecard\b.*?\b(?:19|20)\d{2}\b", source, re.I):
+        raise ReviewError("stale Scorecard source_summary; hold for data-owner correction")
+    texts = [edit] if edit is not None else [target.get("paragraph_text"), target.get("tagged_text")]
+    for text in texts:
+        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z\"(])", text or ""):
+            if re.search(r"\bScorecard\b|\{(?:net_price|earnings_10yr)\}", sentence, re.I):
+                if re.search(r"(?<!\$)\b(?:19|20)\d{2}\b", sentence):
+                    raise ReviewError("unverified Scorecard year; correct the paragraph before publishing")
+
+
+def write(api: Api, row: dict, patch: dict, apply: bool, out) -> None:
+    school_id = row["school_id"]
     print(json.dumps({"school_id": school_id, "patch": patch}, ensure_ascii=False, indent=1), file=out)
     if not apply:
         print("dry run: nothing written (pass --apply)", file=out)
         return
-    # Only the draft that was read: a newer worker run (new hash) is never approved blind.
-    rows = api.patch(f"school_insights?school_id=eq.{q(school_id)}&input_hash=eq.{q(input_hash)}", patch)
+    # Editorial corrections preserve input_hash, so verify the row version too.
+    rows = api.patch(
+        f"school_insights?school_id=eq.{q(school_id)}&input_hash=eq.{q(row['input_hash'])}&updated_at=eq.{q(row['updated_at'])}",
+        patch,
+    )
     if not rows:
-        raise ReviewError(f"{school_id}: the draft changed since it was read (new input hash); run show again")
+        raise ReviewError(f"{school_id}: the draft changed since it was read (new input hash or edit); run show again")
     print(f"written: {school_id} -> {rows[0]['review_status']}, public_visible={rows[0]['public_visible']}", file=out)
 
 
@@ -343,6 +369,7 @@ def cmd_approve(api: Api, args: argparse.Namespace, out=sys.stdout) -> int:
     row = fetch_insight(api, args.school_id)
     guard_suppressed(row, args.force)
     draft = target_draft(api, args, True, out)
+    guard_scorecard(row, draft)
     status = draft["status"] if draft else row["review_status"]
     if status == "failed" and not args.force:
         raise ReviewError(f"{args.school_id} failed its checks or the judge; fix it with `edit`, or pass --force")
@@ -352,7 +379,7 @@ def cmd_approve(api: Api, args: argparse.Namespace, out=sys.stdout) -> int:
     live_fact_sheet(api, args.school_id)
     stamp = now_iso()
     patch = {"review_status": "approved", "public_visible": True, "published_at": stamp, "updated_at": stamp}
-    write(api, args.school_id, row["input_hash"], patch, args.apply, out)
+    write(api, row, patch, args.apply, out)
     return 0
 
 
@@ -365,6 +392,7 @@ def cmd_edit(api: Api, args: argparse.Namespace, out=sys.stdout, runner: Runner 
     tagged = re.sub(r"\s+", " ", Path(args.text_file).read_text(encoding="utf-8")).strip()
     if not tagged:
         raise ReviewError("the text file is empty")
+    guard_scorecard(row, draft, tagged)
     flags = list((draft or row).get("flag_reasons") or [])
     violations: list = []
     if args.skip_checks:
@@ -390,7 +418,7 @@ def cmd_edit(api: Api, args: argparse.Namespace, out=sys.stdout, runner: Runner 
         promote(api, args.school_id, draft, patch, args.apply, out)
         return 0
     stamp = now_iso()
-    write(api, args.school_id, row["input_hash"], {**patch, "public_visible": True, "published_at": stamp, "updated_at": stamp}, args.apply, out)
+    write(api, row, {**patch, "public_visible": True, "published_at": stamp, "updated_at": stamp}, args.apply, out)
     return 0
 
 
@@ -421,7 +449,7 @@ def cmd_suppress(api: Api, args: argparse.Namespace, out=sys.stdout) -> int:
     flags = sorted(set(list(row.get("flag_reasons") or []) + [f"operator_suppressed: {reason}"]))
     patch = {"review_status": "suppressed", "public_visible": False, "updated_at": now_iso(), "flag_reasons": flags}
     # A database trigger rejects the school's draft in the same transaction.
-    write(api, args.school_id, row["input_hash"], patch, args.apply, out)
+    write(api, row, patch, args.apply, out)
     return 0
 
 

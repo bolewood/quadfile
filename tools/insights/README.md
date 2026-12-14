@@ -34,11 +34,11 @@ is kept unchanged as the record; its outputs double as a regression set in
 
 | File | Role |
 | --- | --- |
-| `fact_sheet.ts` | Fact sheet and signal ranking from **passing** `school_trend_years` rows, through `web/src/lib/trend-years.ts` `trendSeries()`. Never re-reads a CDS cell or recomputes a C1, B22, C9 or H2 gate. Fall 2022 onward (D4); Scorecard levels have no floor. Selectivity band checks the newest IPEDS `open_admissions_policy` year first. `inputHash()` is SHA-256 over key-sorted JSON of what the writer sees (no peer z-scores, so other schools' refreshes do not regenerate this one). |
+| `fact_sheet.ts` | Fact sheet and signal ranking from **passing** `school_trend_years` rows, through `web/src/lib/trend-years.ts` `trendSeries()`. Never re-reads a CDS cell or recomputes a C1, B22, C9 or H2 gate. Fall 2022 onward (D4); Scorecard levels have no floor. Selectivity band checks the newest IPEDS `open_admissions_policy` year first. `inputHash()` is SHA-256 over key-sorted JSON of the underlying fact inputs and signal order (no peer z-scores, so other schools' refreshes do not regenerate this one). |
 | `checks.ts` | The spike's 18 rules plus four hardenings from the PR #626 round 2 review: `school_name_in_opening`, direction words after a fact's last tag (to the next clause boundary), `value_year_membership` (a single endpoint next to the wrong year), and a multi-campus cue for the combined-filing disclosure. #634: 45 to 115 words; `dollar_basis` fails only a false inflation-adjusted, real or constant-dollar claim (the source line says "nominal dollars" once); `need_grant_recipients` accepts natural recipient wording; `stock_phrases` fails "per/according to the Common Data Set for". Approximate fractions stay banned. |
 | `distinctness.ts` | A draft whose sentence skeletons or word trigrams mostly match another paragraph (trigram Jaccard over 0.40, or over half its sentence skeletons) is rewritten, and the rewrite is told which phrases and patterns collided. A Writer A draft only carries `not_distinct` (blocks auto-publish). |
 | `openrouter.ts` | Native `fetch` client: Chat Completions and Decisions, retry on 408/429/5xx (honours `Retry-After`), one shared budget. |
-| `writer.ts` | Writer B prompt and call (`SYSTEM_PROMPT`; `LEGACY_SYSTEM_PROMPT` is the 06fce655 prompt kept for comparison); Writer A clause composer. |
+| `writer.ts` | Writer B prompt and call (`SYSTEM_PROMPT`; `LEGACY_SYSTEM_PROMPT` retains the 06fce655 style for comparison with current Scorecard rules); Writer A clause composer. |
 | `judge.ts` | Jev Decisions questions and verdict rules; chat judge with defensive JSON parsing; optional escalation. |
 | `pipeline.ts` | The per-school flow above. Pure: the client and stored state are passed in. |
 | `run_insights.ts` | The worker CLI: reads, peers, budget, `--apply`, revalidation, JSON report in `scratch/insights/`. |
@@ -278,8 +278,19 @@ python tools/insights/review.py suppress harvard --reason "IPEDS price looks wro
   stores plain text unchecked and records `operator_edit_unchecked`.
 - `suppress` hides the paragraph at once, records the reason in `flag_reasons`,
   and a trigger rejects the school's draft.
-- `approve` and `edit` patch only the draft that was shown (same `input_hash`);
-  if the worker wrote a newer draft in between, the command stops.
+- `approve` and `edit` require the same `input_hash` and `updated_at` on
+  the selected row. An intervening editorial edit can preserve the hash.
+- During PRD 050 step 3, the worker retains the raw snapshot label for
+  hashing but omits it from Scorecard prose, model inputs and source lines.
+  CDS and IPEDS keep their dates. A missing fact sheet for a public paragraph
+  with unchanged inputs skips generation. A changed hash without a sheet
+  stops that school for investigation unless regeneration is explicitly forced.
+- Use the current `review.py` for approvals. It blocks stale Scorecard years
+  in paragraphs and in the source line that promotion would publish,
+  including fallback values, even with `--force` or `--skip-checks`. Review
+  dated drafts separately. The underlying service-role RPC does not enforce
+  this editorial rule. Replace the temporary rule in both the worker and
+  the review tool when step 4 supplies verified per-field periods.
 - `--revalidate` (with `--apply`) expires the school page through
   `tools/extraction_worker/revalidate_notify.py`.
 

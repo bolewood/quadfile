@@ -31,14 +31,14 @@ export const RULES = {
   year_in_fact_range: "every year printed belongs to a tagged fact in the sentence",
   monotonic_words: "'each year', 'every year', 'steadily' only when the fact is monotonic",
   dollar_basis: "dollar figures never claim inflation adjustment (the source line states nominal dollars once, #634)",
-  source_has_years: "every source mention carries its own year range",
+  source_has_years: "CDS and IPEDS mentions carry their year ranges",
   no_cross_source_joiner: "no 'over the same years' / 'meanwhile' joining sources with different spans",
   no_approximate_fractions: "no approximate fractions",
   need_grant_recipients: "need-based grant names who receives it (need-based aid recipients) and is never in a sticker-price sentence",
-  scorecard_release_and_caveat: "Scorecard figures name the release and the federal-aid caveat; level only",
+  scorecard_release_and_caveat: "Scorecard levels name College Scorecard and the federal-aid population without a shared year",
   banned_terms: "no banned product-voice terms or causal claims",
   unknown_fact: "tags name a fact in the sheet",
-  quotable_sentence: "every sentence carries a tagged value and a year (PRD 041 quotable sentences)",
+  quotable_sentence: "every sentence carries a tagged value and, except for Scorecard levels, a year",
   direction_matches_fact: "up/down words agree with the fact's direction, before or after its tags; no 'up 0%'",
   endpoint_order: "each endpoint value is paired with its own year",
   combined_filing_disclosure: "a combined-campus filer says its CDS covers more than one campus",
@@ -281,6 +281,9 @@ export function checkDraft(tagged: string, sheet: FactSheet, bounds: WordBounds 
       allTagged.add(t);
     }
 
+    // PRD 050 step 3 only. Until each metric has its own verified period,
+    // require a separate sentence so legitimate CDS/IPEDS years stay mandatory.
+    const scorecardOnly = taggedFacts.length > 0 && taggedFacts.every((f) => f.source === "scorecard");
     // Years first, so a year is never read as a count.
     const yearSpans: [number, number][] = [];
     const printedYears = new Set<string>();
@@ -297,7 +300,7 @@ export function checkDraft(tagged: string, sheet: FactSheet, bounds: WordBounds 
     }
     const inYear = (i: number) => yearSpans.some(([a, b]) => i >= a && i < b);
     if (!tags.length) v("quotable_sentence", plain, "no tagged value");
-    if (!yearSpans.length) v("quotable_sentence", plain, "no year");
+    if (!scorecardOnly && !yearSpans.length) v("quotable_sentence", plain, "no year");
 
     for (const m of raw.matchAll(NUMBER)) {
       if (inYear(m.index)) continue;
@@ -365,7 +368,7 @@ export function checkDraft(tagged: string, sheet: FactSheet, bounds: WordBounds 
     checkDirectionAndEndpoints(raw, plain, taggedFacts, v);
     checkValueYearMembership(raw, plain, taggedFacts, printedYears, v);
 
-    if (SOURCE_MENTION.test(plain) && yearSpans.length === 0) v("source_has_years", plain, "source named without its years");
+    if (!scorecardOnly && SOURCE_MENTION.test(plain) && yearSpans.length === 0) v("source_has_years", plain, "source named without its years");
     if (FRACTIONS.test(plain)) v("no_approximate_fractions", plain, `"${plain.match(FRACTIONS)![0]}"`);
 
     if (taggedFacts.some((f) => f.id === "need_grant")) {
@@ -375,11 +378,10 @@ export function checkDraft(tagged: string, sheet: FactSheet, bounds: WordBounds 
       v("need_grant_recipients", plain, "need-based grant in the same sentence as sticker price");
     }
 
-    const sc = taggedFacts.filter((f) => f.source === "scorecard");
-    if (sc.length) {
-      const release = sc[0].year_range;
-      if (!plain.includes(release) && !plain.includes(release.replace("–", "-"))) v("scorecard_release_and_caveat", plain, `Scorecard release ${release} not named`);
-      if (!/\bScorecard\b/.test(plain)) v("scorecard_release_and_caveat", plain, "College Scorecard not named");
+    if (taggedFacts.some((f) => f.source === "scorecard") || /\bScorecard\b/i.test(plain)) {
+      if (!scorecardOnly || /\b(Common Data Set|CDS|IPEDS)\b/i.test(plain)) v("scorecard_release_and_caveat", plain, "keep Scorecard figures separate from other sources");
+      if (yearSpans.length) v("scorecard_release_and_caveat", plain, "omit the unverified Scorecard year");
+      if (!/\bCollege Scorecard\b/i.test(plain)) v("scorecard_release_and_caveat", plain, "College Scorecard not named");
       if (!/federal (?:student )?(?:aid|loans?|grants?)/i.test(plain)) v("scorecard_release_and_caveat", plain, "federal-aid caveat missing");
       if (TREND_WORDS.test(plain)) v("scorecard_release_and_caveat", plain, `trend word "${plain.match(TREND_WORDS)![0]}" on a level-only Scorecard figure`);
     }
