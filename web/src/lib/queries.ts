@@ -1781,13 +1781,22 @@ async function loadMatchBuilderSchools(): Promise<MatchBuilderSchool[]> {
       ),
     );
 
-    const [directoryRows, scorecardRows, gpaRows] = await Promise.all([
-      fetchPagedTableRows<DirectoryContextRow>(
+    // A single IN filter for the full catalog exceeded the request URL limit,
+    // leaving every region and school-type filter empty on the built page.
+    const directoryReads: Promise<DirectoryContextRow[]>[] = [];
+    const batchSize = 100;
+    for (let i = 0; i < schoolIds.length; i += batchSize) {
+      const ids = schoolIds.slice(i, i + batchSize);
+      directoryReads.push(fetchPagedTableRows<DirectoryContextRow>(
         "institution_directory",
         "school_id, state, control",
-        (query) => query.in("school_id", schoolIds),
+        (query) => query.in("school_id", ids),
         { onError: "empty" },
-      ),
+      ));
+    }
+
+    const [directoryRows, scorecardRows, gpaRows] = await Promise.all([
+      Promise.all(directoryReads).then((pages) => pages.flat()),
       ipedsIds.length === 0
         ? Promise.resolve([] as ScorecardContextRow[])
         : fetchPagedTableRows<ScorecardContextRow>(

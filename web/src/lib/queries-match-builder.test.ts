@@ -105,6 +105,24 @@ describe("fetchMatchBuilderSchools", () => {
     ]);
   });
 
+  it("bounds directory requests and retains every Match school's region and type", async () => {
+    const ids = Array.from({ length: 583 }, (_, i) => `school-with-a-long-name-${i}`);
+    const recorded = mockMatchQueries({
+      school_browser_rows: { data: ids.map((school_id) => ({ ...browserRow, school_id })), error: null },
+      institution_directory: {
+        data: ids.map((school_id) => ({ school_id, state: "IL", control: 2 })),
+        error: null,
+      },
+    });
+    const schools = await fetchMatchBuilderSchools();
+    const batches = recorded.filter((q) => q.table === "institution_directory")
+      .map((q) => q.ins[0][1] as string[]);
+    expect(batches.flat()).toEqual(ids);
+    expect(Math.max(...batches.map((b) => b.length))).toBeLessThanOrEqual(100);
+    expect(schools).toHaveLength(ids.length);
+    expect(schools.every((s) => s.region === "midwest" && s.control === "private_nonprofit")).toBe(true);
+  });
+
   it("keeps /match usable when cds_fields times out", async () => {
     mockMatchQueries({
       school_browser_rows: { data: [browserRow], error: null },
