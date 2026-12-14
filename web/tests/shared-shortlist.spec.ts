@@ -275,6 +275,26 @@ test.describe("shared shortlist journey", () => {
     expect(await page.evaluate(() => (window as unknown as { __heroSeen: boolean }).__heroSeen)).toBe(false);
   });
 
+  test("briefing print styles flatten sortable CDS headers for page breaks", async ({ page }) => {
+    await seed(page, ["harvard", "princeton", "yale", "upenn", "duke"]);
+    await page.goto("/browse?view=shortlist");
+    const table = page.locator(".dsc-briefing__cds .browser-table");
+    await expect(table.locator("tbody tr")).toHaveCount(5);
+    const sorters = table.locator("thead button.cd-th-sort");
+    await expect(sorters.first()).toBeVisible();
+    const labels = await sorters.allTextContents();
+
+    // Chromium can paint a button on page one and omit it from later copies
+    // of the header. Check the print layout separately from the screen UI.
+    await page.emulateMedia({ media: "print" });
+    for (const [index, label] of labels.entries()) {
+      const sorter = sorters.nth(index);
+      await expect(sorter).toHaveCSS("display", "contents");
+      await expect(sorter.locator("span").first()).toBeVisible();
+      await expect(sorter).toHaveText(label);
+    }
+  });
+
   test("Compare scores in Match handoff scopes to shortlist while preserving existing scores", async ({ page }) => {
     await seed(page, ["duke", "emory"]);
     await page.addInitScript(() => {

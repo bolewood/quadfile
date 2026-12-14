@@ -1984,6 +1984,9 @@ a.dsc-saved-chip__name:hover {
   .dsc-table td * { font-size: 8pt !important; }
   .dsc-stick { position: static; box-shadow: none; }
   .dsc-briefing__cds th button { border: 0; background: none; padding: 0; font: inherit; color: inherit; }
+  /* Chromium drops button boxes from repeated table headers in PDFs.
+     Print their labels as ordinary cell content on every page. */
+  .dsc-briefing__cds .browser-table th button.cd-th-sort { display: contents !important; }
   .dsc-nowrap { white-space: normal; }
   .dsc-table tr,
   .dsc-card,
