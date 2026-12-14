@@ -1,3 +1,4 @@
+import { formatMatchAdmitRate } from "@/lib/match-admit-rate";
 import Link from "next/link";
 import { PositioningCardProfile } from "./PositioningCardProfile";
 import type { SchoolAcademicProfile } from "@/lib/positioning";
@@ -13,12 +14,6 @@ const HIDDEN_QUALITY_FLAGS = new Set(["wrong_file", "blank_template", "low_cover
 
 function formatShare(value: number | null): string {
   return value == null ? "n/a" : formatSubmitShare(value).toUpperCase();
-}
-
-function formatPercent(value: number | null): string {
-  if (value == null) return "n/a";
-  const pct = value * 100;
-  return pct > 0 && pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
 }
 
 function formatScore(value: number | null): string {
@@ -154,7 +149,7 @@ export function PositioningCard({ school: reported, sourceHref }: PositioningCar
               )}
             </div>
             <div className="positioning-card__stats mono">
-              <span>ADMIT RATE {formatPercent(school.acceptanceRate)}</span>
+              <span>ADMIT RATE {formatMatchAdmitRate(school.acceptanceRate, "n/a")}</span>
               <span>SAT SUBMIT {formatShare(school.satSubmitRate)}</span>
               <span>ACT SUBMIT {formatShare(school.actSubmitRate)}</span>
             </div>

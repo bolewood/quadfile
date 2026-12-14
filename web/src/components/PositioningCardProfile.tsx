@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMatchAdmitRate } from "@/lib/match-admit-rate";
 import { useEffect, useMemo, useState } from "react";
 import { trackEvent } from "@/lib/analytics";
 import {
@@ -26,12 +27,6 @@ function numberOrUndefined(value: FormDataEntryValue | null): number | undefined
 function formatGpa(value: number | null | undefined): string {
   if (value == null) return "not reported";
   return value.toFixed(2).replace(/0$/, "").replace(/\.0$/, "");
-}
-
-function formatAdmitPercent(rate: number | null): string {
-  if (rate == null) return "Not reported";
-  const pct = rate * 100;
-  return pct > 0 && pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
 }
 
 function GpaScaleReference({ gpa, scale }: { gpa: number | undefined; scale: StudentProfile["gpaScale"] }) {
@@ -195,7 +190,7 @@ export function PositioningCardProfile({ school }: { school: SchoolAcademicProfi
           <div className="positioning-signal-box">
             <span className="mono positioning-signal-box__label">Historical overall admit rate · CDS C1</span>
             <strong className="serif positioning-signal-box__value nums">
-              {formatAdmitPercent(school.acceptanceRate)}
+              {formatMatchAdmitRate(school.acceptanceRate)}
             </strong>
             <p className="positioning-signal-box__note">
               Whole-college {school.cdsYear} figure, separate from score positioning.

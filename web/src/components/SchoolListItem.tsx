@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMatchAdmitRate } from "@/lib/match-admit-rate";
 import { ListLink } from "./ListLink";
 import { SchoolGlyph } from "./SchoolGlyph";
 import { trackEvent, trackSourceOpened } from "@/lib/analytics";
@@ -7,12 +8,6 @@ import { formatLowSubmitCaution, scoreBandLabel, type StudentProfile } from "@/l
 import type { ScoreBandMatchSchool } from "@/lib/list-builder";
 import { externalLinkRel } from "@/lib/client-info";
 import { formatSubmitShare } from "@/lib/submit-share";
-
-function formatPercent(value: number | null): string {
-  if (value == null) return "Not reported";
-  const pct = value * 100;
-  return pct > 0 && pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
-}
 
 function formatScoreRange(p25: number | null, p75: number | null, p50: number | null): string {
   if (p25 != null && p75 != null) return `${Math.round(p25)}–${Math.round(p75)}`;
@@ -229,7 +224,7 @@ export function SchoolListItem({
 
         <div className="match-signal-col">
           <div className="match-signal-col__label">Historical whole-college admit rate · CDS C1</div>
-          <div className="match-signal-col__value nums">{formatPercent(school.acceptanceRate)}</div>
+          <div className="match-signal-col__value nums">{formatMatchAdmitRate(school.acceptanceRate)}</div>
           <div className="match-signal-col__sub">
             {school.cdsYear} overall admit rate for all applicants, separate from score positioning.
           </div>

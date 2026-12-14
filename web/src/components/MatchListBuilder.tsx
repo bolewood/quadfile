@@ -446,7 +446,7 @@ export function MatchListBuilder({
             >
               <option value="all">All</option>
               <option value="under_25">Under 25%</option>
-              <option value="25_50">25–50%</option>
+              <option value="25_50">25 to under 50%</option>
               <option value="50_plus">50%+</option>
             </select>
           </label>

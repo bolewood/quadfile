@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { rankMatchSchoolsByBand, type MatchBuilderSchool } from "@/lib/list-builder";
+import { DEFAULT_MATCH_FILTERS, rankMatchSchoolsByBand, type MatchBuilderSchool } from "@/lib/list-builder";
 import { SchoolListItem } from "./SchoolListItem";
 
 const school: MatchBuilderSchool = {
@@ -47,6 +47,34 @@ describe("SchoolListItem score position", () => {
     const out = html(1550);
     expect(out).toContain("Above 75th");
     expect(out).not.toMatch(/\b9\dth\b|\b9[123](st|nd|rd)\b/);
+  });
+});
+
+describe("Match historical admit rate", () => {
+  it.each([
+    [0, "under_25", "0%"],
+    [0.068, "under_25", "6.8%"],
+    [0.246, "under_25", "24.6%"],
+    [0.24999, "under_25", "Under 25%"],
+    [0.25, "25_50", "25%"],
+    [0.25001, "25_50", "25%"],
+    [0.497, "25_50", "49.7%"],
+    [0.49999, "25_50", "Under 50%"],
+    [0.5, "50_plus", "50%"],
+    [0.50001, "50_plus", "50%"],
+    [1, "50_plus", "100%"],
+    [null, null, "Not reported"],
+  ] as const)("keeps %s consistent with the raw-rate filter", (acceptanceRate, band, display) => {
+    const input = [{ ...school, acceptanceRate }];
+    const profile = { sat: 1350 };
+    const filters = ["under_25", "25_50", "50_plus"] as const;
+    const matches = filters.filter((admitRate) =>
+      rankMatchSchoolsByBand(profile, input, { ...DEFAULT_MATCH_FILTERS, admitRate }).length > 0,
+    );
+    expect(matches).toEqual(band ? [band] : []);
+    const [row] = rankMatchSchoolsByBand(profile, input);
+    const out = renderToStaticMarkup(<SchoolListItem school={row} />);
+    expect(out).toContain(`class="match-signal-col__value nums">${display}</div>`);
   });
 });
 
