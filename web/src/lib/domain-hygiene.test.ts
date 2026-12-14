@@ -11,7 +11,7 @@ import {
   buildHomeJsonLd,
 } from "./json-ld";
 import { buildContentSecurityPolicy, buildSecurityHeaders } from "./security-headers";
-import { SITE_ORIGIN } from "./site";
+import { API_ORIGIN, SITE_ORIGIN } from "./site";
 
 describe("domain security headers (#754)", () => {
   it("applies HSTS with includeSubDomains and baseline security headers to all routes", async () => {
@@ -39,6 +39,15 @@ describe("domain security headers (#754)", () => {
     expect(csp).toContain("form-action 'self' https://formspree.io");
     expect(csp).toContain("https://formspree.io");
     expect(csp).not.toContain("'unsafe-eval'");
+  });
+
+  it("allows the production search and photo origin only for connections and images", () => {
+    const sources = buildContentSecurityPolicy({ upgradeInsecureRequests: true })
+      .split("; ")
+      .map((rule) => rule.split(" "))
+      .filter((tokens) => tokens.includes(API_ORIGIN));
+    expect(sources.map(([name]) => name)).toEqual(["img-src", "connect-src"]);
+    for (const tokens of sources) expect(tokens).toContain("https://*.supabase.co");
   });
 
   it("enables upgrade-insecure-requests only when requested (Vercel production) and unsafe-eval only in dev", () => {

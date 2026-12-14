@@ -1,3 +1,5 @@
+import { API_ORIGIN } from "./site";
+
 export type HeaderEntry = { key: string; value: string };
 
 /**
@@ -18,6 +20,8 @@ export function buildContentSecurityPolicy(
   const scriptSrc = options.isDev
     ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
     : "script-src 'self' 'unsafe-inline'";
+  // The public Supabase client and storage links can use the custom domain.
+  const dataSources = `https://*.supabase.co ${API_ORIGIN}`;
   const directives = [
     "default-src 'self'",
     "base-uri 'self'",
@@ -26,9 +30,9 @@ export function buildContentSecurityPolicy(
     "object-src 'none'",
     scriptSrc,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: https://*.supabase.co",
+    `img-src 'self' data: ${dataSources}`,
     "font-src 'self'",
-    "connect-src 'self' https://*.supabase.co https://vitals.vercel-insights.com https://formspree.io",
+    `connect-src 'self' ${dataSources} https://vitals.vercel-insights.com https://formspree.io`,
   ];
   if (options.upgradeInsecureRequests) {
     directives.push("upgrade-insecure-requests");

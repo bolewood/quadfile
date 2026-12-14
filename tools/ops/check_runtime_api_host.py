@@ -57,6 +57,11 @@ ALLOWLIST: dict[str, tuple[str, str]] = {
         r'export const API_(ORIGIN|HOST) = "(https://)?api\.quadfile\.org";'
         r"|\* Runtime default only; display uses API_ORIGIN\. A runtime call that falls back",
     ),
+    "web/src/lib/security-headers.ts": (
+        "CSP source list for the configured public search and image origin",
+        r'import \{ API_ORIGIN \} from "\./site";'
+        r"|const dataSources = `https://\*\.supabase\.co \$\{API_ORIGIN\}`;",
+    ),
     "web/src/lib/client-info.ts": (
         "own-host check accepts both API hosts (stored links use either)",
         r'const ARCHIVE_FILE_HOSTS = new Set\(\["api\.quadfile\.org", "api\.collegedata\.fyi"\]\);',
