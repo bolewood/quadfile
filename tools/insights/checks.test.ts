@@ -128,11 +128,20 @@ describe("spike rules (carried forward)", () => {
     }
     fails("need_grant_recipients", swap("Students receiving need-based aid got", "Need-based aid recipients got").replace("(Common Data Set, nominal dollars).", "(Common Data Set), well under the sticker price."));
   });
-  it("scorecard_release_and_caveat", () => {
-    fails("scorecard_release_and_caveat", swap("College Scorecard's 2022–23 release shows", "College Scorecard shows"));
+  it("rejects shared Scorecard dates without rejecting the same CDS and IPEDS years", () => {
+    expect(base).toContain("for 2022–23");
+    expect(base).toContain("in 2022–23");
+    expect(base).toContain("College Scorecard shows");
+    expect(checkDraft(base, sheet).pass).toBe(true);
+    for (const dated of ["College Scorecard's 2022–23 release shows", "The 2022-23 College Scorecard shows", "College Scorecard shows for 2022"]) {
+      fails("scorecard_release_and_caveat", swap("College Scorecard shows", dated));
+    }
     fails("scorecard_release_and_caveat", swap(", counting only students who received federal aid", ", for all students"));
-    fails("scorecard_release_and_caveat", swap("release shows an average net price", "release shows a net price that rose to an average net price"));
-    fails("scorecard_release_and_caveat", swap("College Scorecard's 2022–23 release shows", "The 2022–23 federal release shows"));
+    fails("scorecard_release_and_caveat", swap("shows an average net price", "shows a net price that rose to an average net price"));
+    fails("scorecard_release_and_caveat", swap("College Scorecard shows", "Scorecard shows"));
+    fails("scorecard_release_and_caveat", swap("College Scorecard shows", "The federal release shows"));
+    fails("scorecard_release_and_caveat", swap("College Scorecard shows", "IPEDS and College Scorecard show"));
+    fails("quotable_sentence", swap("College Scorecard shows", "Alongside $71,200{sticker_price} in sticker price, College Scorecard shows"));
   });
   it("stock_phrases", () => {
     fails("stock_phrases", swap("Example College admitted", "Per the Common Data Set for fall 2025, Example College admitted"));
@@ -369,9 +378,18 @@ describe("spike regression set (tools/insights/spike/out, 20 real schools)", () 
 
   // The stored drafts were written to the spike's 60–120 bound; #634's 45–115 puts umich (119), appalachian (116)
   // and pomona's Writer B draft (116) over it. They are a historical record, so they are read without `length`.
-  const historical = (draft: string, s: FactSheet) => violationsOf(draft, s).filter((v) => v.rule !== "length");
+  const historical = (draft: string, s: FactSheet) => {
+    const checks = violationsOf(draft, s).filter((v) => v.rule !== "length");
+    // The archived drafts predate PRD 050. Count every stale sentence,
+    // then check the original baseline for any unrelated regression.
+    const stale = checks.filter((v) => v.rule === "scorecard_release_and_caveat");
+    const mentions = draft.match(/\bScorecard\b/g) ?? [];
+    expect(stale, s.school_id).toHaveLength(mentions.length);
+    for (const v of stale) expect(v.detail).toBe("omit the unverified Scorecard year");
+    return checks.filter((v) => v.rule !== "scorecard_release_and_caveat");
+  };
 
-  it("Writer A: 20/20 pass, both the spike's drafts and this composer's (the spike reported 20/20)", () => {
+  it("Writer A: catches archived dates and passes all 20 newly composed drafts", () => {
     expect(sheets).toHaveLength(20);
     for (const s of sheets) {
       expect(historical(s.writer_a.tagged, s.sheet), s.sheet.school_id).toEqual([]);
@@ -380,7 +398,7 @@ describe("spike regression set (tools/insights/spike/out, 20 real schools)", () 
     }
   });
 
-  it("Writer B: the spike's 19/20 falls to 6/20, every new failure is school_name_in_opening only", () => {
+  it("Writer B: checks archived Scorecard dates and retains the original opening-name and label findings", () => {
     const failing: Record<string, string[]> = {};
     for (const s of sheets) {
       const r = historical(writerB[s.sheet.school_id].final.tagged, s.sheet);

@@ -127,7 +127,7 @@ export type FactSheet = {
   ranges: { sat: { year: string; display: string } | null; act: { year: string; display: string } | null };
   /** Every school_trend_years source_document_id the sheet read (ADR 0008 takedown trigger). */
   source_document_ids: string[];
-  /** "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23 (dollar figures in nominal dollars)". */
+  /** "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard (dollar figures in nominal dollars)". */
   source_summary: string;
   /** Newest CDS year on the sheet ("2025–26"), or null when the sheet has no CDS fact. */
   updated_with_cds_year: string | null;
@@ -297,12 +297,14 @@ function span(labels: string[]): string {
   return sorted.length === 1 ? sorted[0] : `${sorted[0]} to ${sorted[sorted.length - 1]}`;
 }
 
-/** "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23 (dollar figures in nominal dollars)". */
+/** "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard (dollar figures in nominal dollars)". */
 export function sourceSummary(facts: readonly Fact[]): string {
   const parts: string[] = [];
   for (const [source, name] of [["cds", "CDS"], ["ipeds", "IPEDS"], ["scorecard", "College Scorecard"]] as const) {
     const years = facts.filter((f) => f.source === source).flatMap((f) => f.series.map((p) => yearLabel(p.yearStart)));
-    if (years.length) parts.push(`${name} ${span(years)}`);
+    // PRD 050 step 3. The snapshot label is not a measurement period. Keep
+    // the facts and their hashes intact until per-field periods land in step 4.
+    if (years.length) parts.push(source === "scorecard" ? name : `${name} ${span(years)}`);
   }
   if (parts.length === 0) return "Based on no published facts";
   const list = parts.length <= 2 ? parts.join(" and ") : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
@@ -550,7 +552,7 @@ export function canonicalJson(value: unknown): string {
 }
 
 /**
- * SHA-256 of what the writer sees: pipeline version, school identity, facts
+ * SHA-256 of the underlying inputs, independent of editorial presentation: pipeline version, school identity, facts
  * without peer statistics, ranges and the signal order. Peer z-scores move
  * whenever any other school refreshes; hashing them would regenerate the
  * whole catalogue on every run. Signal order still captures a peer shift

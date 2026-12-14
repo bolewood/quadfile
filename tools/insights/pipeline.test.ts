@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exampleRows, exampleSheetAndSignals, row } from "./fixtures";
 import { stripTags } from "./checks";
 import { inputHash, type FactSheet } from "./fact_sheet";
-import { clauseComposer, LEGACY_SYSTEM_PROMPT, retryPrompt, SYSTEM_PROMPT } from "./writer";
+import { clauseComposer, factView, LEGACY_SYSTEM_PROMPT, retryPrompt, SYSTEM_PROMPT } from "./writer";
 import { activeQuestions, ADDED_VALUE_QUESTION, CHAT_JUDGE_SYSTEM, chatJudgeSystem, DEFAULT_JUDGE_MODEL, interpretDecisions, parseChatJudge, resolveJudgeMode, runJudge, JEV_QUESTIONS, type JudgeConfig } from "./judge";
 import { Budget, BudgetExceededError, CHAT_COMPLETIONS_URL, createOpenRouterClient, DECISIONS_URL, OpenRouterError } from "./openrouter";
 import { firstTryPassed, processSchool, type ExistingState, type PipelineOptions } from "./pipeline";
@@ -103,9 +103,17 @@ describe("OpenRouter client", () => {
     expect(rule(6)).toMatch(/Name "Common Data Set" at most once/);
     expect(rule(6)).toMatch(/name "IPEDS" when you introduce an IPEDS figure/);
     expect(rule(6)).toMatch(/over the same years", "meanwhile"/);
-    // Rules 9 and 12 are unchanged: Scorecard sentences still name the release and caveat; every sentence is quotable.
-    expect(rule(9)).toMatch(/must name "College Scorecard", its release year/);
-    expect(rule(12)).toMatch(/^12\. Every sentence carries at least one tagged number and the year it belongs to/);
+    expect(rule(9)).toMatch(/must name "College Scorecard"/);
+    expect(rule(9)).toContain("without a year");
+    expect(rule(9)).toContain("only students who received federal aid");
+    expect(rule(12)).toContain("Except for College Scorecard");
+  });
+
+  it("keeps snapshot dates out of both the writer and judge views", () => {
+    const view = factView(sheet);
+    expect(view.facts.filter((f) => f.source === "College Scorecard").map((f) => [f.year_range, f.values]))
+      .toEqual([[null, ["$31,500"]], [null, ["$61,000"]]]);
+    expect(view.facts.find((f) => f.id === "sticker_price")!.values.join()).toContain("2022–23");
   });
 
   it("retries 429 (honouring Retry-After) and 5xx, but not other 4xx", async () => {
@@ -316,6 +324,29 @@ describe("processSchool", () => {
     expect(f.calls).toHaveLength(0);
   });
 
+  it("PRD 050 step 3 preserves the pre-correction input hash and never redrafts a missing public sheet", async () => {
+    // Generated from the synthetic Example College on main at 4c12345.
+    const hash = "f194f157410f7b87467a5a14c46ded6bf3f579c78a12c9920a88fca98fd5c551";
+    expect(inputHash(sheet, signals)).toBe(hash);
+    const f = fakeFetch({});
+    const config = opts(client(f.impl), { mode: "steady-state" });
+    const edited = { ...PUBLISHED_BEFORE.insight!, input_hash: hash, review_status: "edited" as const };
+    for (const fact_sheet_hash of [hash, null]) {
+      const result = await processSchool(sheet, { fact_sheet_hash, insight: edited }, config);
+      expect(result).toEqual({ action: "skip_unchanged", school_id: sheet.school_id, input_hash: hash });
+    }
+    await expect(processSchool(sheet, { ...PUBLISHED_BEFORE, fact_sheet_hash: null }, config)).rejects.toThrow(/missing its fact sheet/);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it("refreshes the source line even when given an archived fact sheet", async () => {
+    const stale = { ...sheet, source_summary: "Based on College Scorecard 2022–23" };
+    const result = await processSchool(stale, NEW, opts(null));
+    if (result.action !== "write") throw new Error(result.action);
+    expect(result.bundle.insight.source_summary).toBe(sheet.source_summary);
+    expect(result.bundle.fact_sheet.fact_sheet_json.source_summary).toBe(sheet.source_summary);
+  });
+
   it("the hash ignores peer z-scores but follows the facts", () => {
     const peered = exampleSheetAndSignals({}, []).sheet;
     peered.facts[0].peer = { bucket: "b", level: "control+carnegie", n: 30, window: "w", z: 1.7 };
@@ -332,7 +363,7 @@ describe("processSchool", () => {
     expect(r.bundle.insight).toMatchObject({
       writer_kind: "llm", judge_kind: "jev_decisions", judge_verdict: "pass", judge_confidence: 0.95,
       review_status: "pending", public_visible: false, paragraph_text: expect.not.stringContaining("{"), tagged_text: GOOD,
-      source_summary: "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23 (dollar figures in nominal dollars)", updated_with_cds_year: "2025–26",
+      source_summary: "Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard (dollar figures in nominal dollars)", updated_with_cds_year: "2025–26",
     });
     expect(f.calls.map((c) => c.url)).toEqual([CHAT_COMPLETIONS_URL, DECISIONS_URL]);
   });
@@ -559,7 +590,7 @@ describe("processSchool: #634 retry loop", () => {
 
 describe("#634 style prompt", () => {
   const rule = (prompt: string, n: number) => prompt.split("\n").find((line) => line.startsWith(`${n}. `)) ?? "";
-  it("keeps the shipped prompt verbatim as LEGACY_SYSTEM_PROMPT", () => {
+  it("retains the comparison arm’s legacy style and length", () => {
     expect(LEGACY_SYSTEM_PROMPT).toMatch(/^You write one short paragraph/);
     expect(LEGACY_SYSTEM_PROMPT).toContain("Write 60 to 120 words");
     expect(LEGACY_SYSTEM_PROMPT).toContain("Cover the share of applicants admitted when the fact sheet has a change for it");
@@ -584,7 +615,7 @@ describe("#634 style prompt", () => {
     expect(rule(SYSTEM_PROMPT, 20)).toMatch(/top two ranked signals/);
     expect(rule(SYSTEM_PROMPT, 14)).toMatch(/put it before any Common Data Set figure \(as the opening sentence or ahead of the first CDS rate\)/);
     expect(rule(SYSTEM_PROMPT, 14)).toMatch(/That sentence is the only one without a number\.$/);
-    // The legacy prompt (Arm A) is untouched.
+    // Arm A keeps its original disclosure rules.
     expect(rule(LEGACY_SYSTEM_PROMPT, 20)).toBe("");
     expect(LEGACY_SYSTEM_PROMPT).not.toContain("before any Common Data Set figure");
   });

@@ -41,7 +41,7 @@ describe("buildFactSheet reads gated school_trend_years rows only", () => {
 
   it("records source documents, a source summary and the CDS year it was updated with", () => {
     expect(sheet.source_document_ids).toContain("00000000-0000-0000-0000-000000002025");
-    expect(sheet.source_summary).toBe("Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard 2022–23 (dollar figures in nominal dollars)");
+    expect(sheet.source_summary).toBe("Based on CDS 2022–23 to 2025–26, IPEDS 2022–23 to 2024–25, and College Scorecard (dollar figures in nominal dollars)");
     expect(sheet.updated_with_cds_year).toBe("2025–26");
     expect(sheet.ranges).toEqual({ sat: { year: "fall 2025", display: "1310–1490" }, act: { year: "fall 2025", display: "28–33" } });
   });

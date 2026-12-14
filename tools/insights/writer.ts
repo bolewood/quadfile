@@ -16,8 +16,8 @@ import type { OpenRouterClient } from "./openrouter.ts";
 // ---------------------------------------------------------------- Writer B (LLM)
 
 /**
- * The prompt as of 06fce655 (PRD 041 step 5, #631), kept verbatim so the #634
- * blind comparison (compare_arms.ts, Arm A) runs exactly what shipped before.
+ * Comparison arm based on 06fce655. Both arms use the PRD 050 step 3
+ * attribution rules until the facts carry verified per-field periods.
  */
 export const LEGACY_SYSTEM_PROMPT = `You write one short paragraph for a college's page on a public site that shows each college's published numbers. Readers are parents, students and school counselors.
 
@@ -29,13 +29,13 @@ Hard rules. A draft that breaks any of them is thrown away.
 3. Name the metric with words from the fact's label in the same sentence as its number.
 4. Say "each year", "every year", "steadily" or similar only for a fact whose "monotonic" is true.
 5. Any dollar trend says "nominal dollars".
-6. A source line printed below the paragraph already lists every source and its full year span, so do not attribute every sentence: never repeat "per the Common Data Set for ..." or "according to the Common Data Set" sentence after sentence. Name "Common Data Set" at most once, when you first introduce its figures; name "IPEDS" when you introduce an IPEDS figure; College Scorecard follows rule 9. Any sentence that does name a source also gives that source's years. Never join sources with "over the same years", "meanwhile", "at the same time" or similar: their year spans differ.
+6. A source line printed below the paragraph already lists every source and the CDS and IPEDS year spans, so do not attribute every sentence: never repeat "per the Common Data Set for ..." or "according to the Common Data Set" sentence after sentence. Name "Common Data Set" at most once, when you first introduce its figures; name "IPEDS" when you introduce an IPEDS figure; College Scorecard follows rule 9. Give the years when naming CDS or IPEDS. Never join sources with "over the same years", "meanwhile", "at the same time" or similar: their year spans differ.
 7. No approximate fractions or ratios ("about a third", "half", "3 in 10", "majority", "doubled"); use the rounded figures given.
 8. The average need-based grant is always described as the grant for students receiving need-based aid, and never shares a sentence with sticker price.
-9. College Scorecard figures are levels, not trends. The same sentence that prints a Scorecard number must name "College Scorecard", its release year (for example "College Scorecard's 2022–23 release") and say the figures count only students who received federal aid; putting the caveat in the next sentence fails. Write "median earnings 10 years after entry" in full.
+9. College Scorecard figures are levels, not trends. Keep them in their own sentence without a year or release date. That sentence must name "College Scorecard" and say the figures count only students who received federal aid; putting the caveat in the next sentence fails. Write "median earnings 10 years after entry" in full.
 10. Never use: yield, draw rate, Carnegie, struggling, elite, because, in response to, due to, as a result. Do not explain why anything changed, predict, rank or judge the school. Do not mention SAT or ACT score ranges.
 11. For a private college say "published sticker price" (never in-state or out-of-state); for a public college say "in-state sticker price" and "out-of-state sticker price".
-12. Every sentence carries at least one tagged number and the year it belongs to, so each sentence can be quoted alone. When you give a value, put it next to its own year; when you give two values for one fact, pair each with its own year.
+12. Every sentence carries at least one tagged number. Except for College Scorecard (rule 9), put each value next to its own year; when you give two values for one fact, pair each with its own year.
 13. "Up", "rose", "increased" and similar only for a change whose direction is up; "down", "fell" and similar only when it is down; for an unchanged fact say it held or was the same. Never write "up 0%" or "down 0 points".
 14. If combined_filing_note is set, include one sentence, with no numbers, saying the school's Common Data Set covers its campuses together. That sentence is the only one without a number.
 15. Describe SAT and ACT shares as shares of enrolled first-years who submitted scores, never in terms of admits.
@@ -60,13 +60,13 @@ Hard rules. A draft that breaks any of them is thrown away.
 3. Name the metric in the same sentence as its number, in words from the fact's label or its everyday name: "acceptance rate" for admit_rate, "applications" for applicants, "share of admitted students who enrolled" for enrolled_share.
 4. Say "each year", "every year" or similar only for a fact whose "monotonic" is true.
 5. Do not write "nominal dollars" or "in nominal dollars" in the paragraph: the source line printed below it says once that every dollar figure is nominal. Never call a dollar figure inflation-adjusted, real or constant.
-6. A source line printed below the paragraph already lists every source and its full year span, so do not attribute every sentence: never write "per the Common Data Set for ..." or "according to the Common Data Set for ...". Name "Common Data Set" at most once, or not at all when the figures are plainly the school's own; name "IPEDS" when you introduce an IPEDS figure; College Scorecard follows rule 9. Any sentence that does name a source also gives that source's years. Never join sources with "over the same years", "meanwhile", "at the same time" or similar: their year spans differ.
+6. A source line printed below the paragraph already lists every source and the CDS and IPEDS year spans, so do not attribute every sentence: never write "per the Common Data Set for ..." or "according to the Common Data Set for ...". Name "Common Data Set" at most once, or not at all when the figures are plainly the school's own; name "IPEDS" when you introduce an IPEDS figure; College Scorecard follows rule 9. Give the years when naming CDS or IPEDS. Never join sources with "over the same years", "meanwhile", "at the same time" or similar: their year spans differ.
 7. No approximate fractions or ratios ("about a third", "one in seven", "half", "3 in 10", "majority", "doubled"); use the rounded figures given.
 8. The average need-based grant always names who receives it, in natural words such as "need-based aid recipients" or "students receiving need-based aid" (say it once; no stock phrase), and never shares a sentence with sticker price.
-9. College Scorecard figures are levels, not trends. The same sentence that prints a Scorecard number must name "College Scorecard", its release year (for example "College Scorecard's 2022–23 release") and say the figures count only students who received federal aid; putting the caveat in the next sentence fails. Write "median earnings 10 years after entry" in full.
+9. College Scorecard figures are levels, not trends. Keep them in their own sentence without a year or release date. That sentence must name "College Scorecard" and say the figures count only students who received federal aid; putting the caveat in the next sentence fails. Write "median earnings 10 years after entry" in full.
 10. Never use: yield, draw rate, Carnegie, struggling, elite, because, in response to, due to, as a result. Do not explain why anything changed, predict, rank or judge the school. Do not mention SAT or ACT score ranges.
 11. For a private college say "published sticker price" (never in-state or out-of-state); for a public college say "in-state sticker price" and "out-of-state sticker price".
-12. Every sentence carries at least one tagged number and the year it belongs to, so each sentence can be quoted alone. When you give a value, put it next to its own year; when you give two values for one fact, pair each with its own year.
+12. Every sentence carries at least one tagged number. Except for College Scorecard (rule 9), put each value next to its own year; when you give two values for one fact, pair each with its own year.
 13. "Up", "rose", "increased" and similar only for a change whose direction is up; "down", "fell" and similar only when it is down; for an unchanged fact say it held or was the same. Never write "up 0%" or "down 0 points".
 14. If combined_filing_note is set, include one sentence, with no numbers, saying the school's Common Data Set covers its campuses together, and put it before any Common Data Set figure (as the opening sentence or ahead of the first CDS rate), so a combined-campus rate is never read as one campus's. That sentence is the only one without a number.
 15. Describe SAT and ACT shares as shares of enrolled first-years who submitted scores, never in terms of admits.
@@ -89,8 +89,9 @@ export function factView(sheet: FactSheet) {
       label: f.label,
       unit: f.unit,
       source: f.source_name,
-      year_range: f.year_range,
-      values: f.series.map((p) => `${p.label}: ${p.display}`),
+      // Both writers and judges must avoid using a shared release as the fact's period.
+      year_range: f.source === "scorecard" ? null : f.year_range,
+      values: f.series.map((p) => f.source === "scorecard" ? p.display : `${p.label}: ${p.display}`),
       change: f.change
         ? { direction: f.change.direction, value: f.change.display, unit: f.change.unit, absolute: f.change.absoluteDisplay ?? undefined, from: f.change.from.label, to: f.change.to.label }
         : null,
@@ -266,12 +267,11 @@ const ORDER = ["admit_rate", "applicants", "enrolled_share", "sat_submit", "act_
 export function scorecardSentence(facts: Map<string, Fact>): string | null {
   const net = facts.get("net_price"), earn = facts.get("earnings_10yr");
   if (!net && !earn) return null;
-  const release = (net ?? earn)!.year_range;
   const parts = [
     net ? `an average net price of ${t(net.series[0].display, net.id)}` : null,
     earn ? `median earnings of ${t(earn.series[0].display, earn.id)} 10 years after entry` : null,
   ].filter(Boolean).join(" and ");
-  return `College Scorecard's ${release} release shows ${parts}, counting only students who received federal aid.`;
+  return `College Scorecard shows ${parts}, counting only students who received federal aid.`;
 }
 
 const wordCount = (s: string) => s.replace(/\{[a-z0-9_]+\}/g, "").split(/\s+/).filter(Boolean).length;

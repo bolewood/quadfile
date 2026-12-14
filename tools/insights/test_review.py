@@ -48,6 +48,7 @@ ROW = {
     "updated_with_cds_year": "2025–26",
     "generated_at": "2026-12-04T00:00:00Z",
     "published_at": None,
+    "updated_at": "2026-12-04T00:00:00+00:00",
 }
 SHEET = {
     "school_id": "example-college",
@@ -201,6 +202,7 @@ def test_approve_apply_publishes_only_the_draft_that_was_read_and_revalidates():
     assert patch["body"]["review_status"] == "approved"
     assert patch["body"]["public_visible"] is True
     assert patch["body"]["published_at"]
+    assert f"updated_at=eq.{ROW['updated_at']}" in urllib.parse.unquote(patch["url"])
     reval = [r for r in opener.requests if r["url"] == ENV["QUADFILE_REVALIDATE_URL"]]
     assert len(reval) == 1 and reval[0]["body"] == {"school_ids": ["example-college"]}
     assert reval[0]["headers"]["Authorization"] == "Bearer secret"
@@ -458,3 +460,43 @@ def test_suppress_works_before_the_drafts_table_exists():
     opener = FakeOpener(row=LIVE, no_draft_table=True)
     code, _ = run(["suppress", "example-college", "--reason", "wrong", "--apply"], opener)
     assert code == 0 and opener.patches()[0]["body"]["public_visible"] is False
+
+STALE_SOURCE = "Based on CDS 2022–23 to 2025–26, and College Scorecard 2022–23"
+STALE_PARA = "The 2022–23 College Scorecard shows $35,000 in net price for students receiving federal aid."
+
+
+@pytest.mark.parametrize("row,draft", [
+    ({**ROW, "source_summary": STALE_SOURCE}, None),
+    ({**ROW, "paragraph_text": STALE_PARA}, None),
+    (LIVE, {**DRAFT, "source_summary": STALE_SOURCE}),
+    (LIVE, {**DRAFT, "paragraph_text": STALE_PARA}),
+    (LIVE, {**DRAFT, "tagged_text": "College Scorecard shows $31,500{net_price} for 2022-23."}),
+])
+def test_cannot_force_publish_stale_scorecard_text(row, draft, capsys):
+    opener = FakeOpener(row=row, draft=draft)
+    code, _ = run(["approve", "example-college", "--apply", "--force"], opener)
+    assert code == 1 and "Scorecard" in capsys.readouterr().err
+    assert not opener.patches() and not opener.rpcs()
+
+
+@pytest.mark.parametrize("row,draft,edit", [
+    (LIVE, {**EMPTY_DRAFT, "source_summary": None, "fact_sheet_json": {"source_summary": STALE_SOURCE}}, "Edited."),
+    ({**LIVE, "source_summary": STALE_SOURCE}, {**EMPTY_DRAFT, "source_summary": None}, "Edited."),
+    (LIVE, DRAFT, STALE_PARA),
+    (LIVE, None, STALE_PARA),
+])
+def test_skip_checks_cannot_bypass_scorecard_guard(tmp_path, row, draft, edit, capsys):
+    opener = FakeOpener(row=row, draft=draft)
+    text = tmp_path / "edit.txt"
+    text.write_text(edit, encoding="utf-8")
+    code, _ = run(["edit", "example-college", "--apply", "--text-file", str(text), "--skip-checks", "--force"], opener)
+    assert code == 1 and "Scorecard" in capsys.readouterr().err
+    assert not opener.patches() and not opener.rpcs()
+
+
+def test_approve_keeps_legitimate_years_in_non_scorecard_sentences():
+    row = {**DRAFT, "source_summary": "Based on CDS 2022–23, IPEDS 2022–23, and College Scorecard",
+           "paragraph_text": "The 2022–23 sticker price was $35,000 (IPEDS). College Scorecard shows a net price of $2,022 for students receiving federal aid."}
+    opener = FakeOpener(row=LIVE, draft=row)
+    code, _ = run(["approve", "example-college", "--apply"], opener)
+    assert code == 0 and len(opener.rpcs()) == 1
