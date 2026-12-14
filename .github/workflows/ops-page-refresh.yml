@@ -2,10 +2,22 @@ name: Page refresh sweep
 
 # School pages are cached for 7 days and refreshed when their data changes.
 # The extraction worker and the scholarship loader refresh the schools they
-# touch. This daily sweep refreshes every other school whose data changed in
-# the last 26 hours (document edits, hand-run SQL, fallback and overlay
-# artifacts, projection refreshes, scholarship monitor findings), so nothing
-# waits for the 7-day window. See tools/ops/revalidate_pages.py.
+# touch. This daily sweep refreshes every other school whose data changed
+# since the last complete scheduled run (document edits, hand-run SQL,
+# fallback and overlay artifacts, projection refreshes, scholarship monitor
+# findings), so nothing waits for the 7-day window. See
+# tools/ops/revalidate_pages.py.
+#
+# The window is chosen by tools/ops/sweep_window.py, not fixed: GitHub starts
+# the scheduled run 7 to 17 hours late and the lateness varies, so a fixed
+# lookback left gaps. A scheduled run counts as complete when its discover
+# step succeeded and its trend step succeeded or was skipped; the window
+# reaches back to the newest such run, minus 2 h. Manual runs never move that
+# point. The repository variable PAGE_SWEEP_SINCE_FLOOR (ISO-8601 UTC) declares
+# everything before it handled (set it after a manual catch-up or a reviewed
+# full rebuild). The script matches two step names below by text; the
+# workflow tests fail if either is renamed. If the window step itself fails,
+# discover and revalidate fall back to 72 h.
 #
 # Before the pages, it rebuilds what those schools' hubs read from derived
 # tables (#622): school_trend_years (tools/trends) and the school_insights
@@ -21,15 +33,16 @@ name: Page refresh sweep
 on:
   schedule:
     # 13:35 UTC: after the hourly serving-cache refresh at :23, so a refreshed
-    # page reads current merit and stats rows. The 26 h window overlaps the
-    # previous run to absorb GitHub's late starts.
+    # page reads current merit and stats rows. GitHub starts it late; the
+    # window (sweep_window.py) reaches back to the last complete run instead
+    # of a fixed number of hours.
     - cron: "35 13 * * *"
   workflow_dispatch:
     inputs:
       hours:
-        description: "Look back this many hours (1-336). Use a longer window after a missed run."
+        description: "auto = since the last complete scheduled run (minus 2 h, not before PAGE_SWEEP_SINCE_FLOOR), or give a number of hours 1-336."
         required: false
-        default: "26"
+        default: "auto"
       dry_run:
         description: "Report how many schools would be refreshed; write and send nothing, call no model."
         type: boolean
@@ -52,13 +65,12 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   sweep:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      SWEEP_HOURS: ${{ inputs.hours || '26' }}
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -70,19 +82,41 @@ jobs:
         with:
           node-version: "24"
 
+      # Schedule runs pass no inputs, so hours is empty there. A number typed
+      # into a manual run skips this step and is used as given.
+      - name: Choose the lookback window
+        id: window
+        # A crash here must not stop the refresh: both steps below fall back to 72 h.
+        continue-on-error: true
+        if: ${{ inputs.all_pages != true && (inputs.hours == '' || inputs.hours == 'auto') }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PAGE_SWEEP_SINCE_FLOOR: ${{ vars.PAGE_SWEEP_SINCE_FLOOR }}
+        run: python tools/ops/sweep_window.py
+
       - name: Find schools whose CDS data changed
         id: discover
         # all_pages is manual-only: the schedule passes no inputs, so it stays false.
         if: ${{ inputs.all_pages != true }}
         env:
+          SWEEP_HOURS: ${{ steps.window.outputs.hours || ((inputs.hours != '' && inputs.hours != 'auto') && inputs.hours) || '72' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          WINDOW_OUTCOME: ${{ steps.window.outcome }}
         run: |
           set -euo pipefail
+          if [ "${WINDOW_OUTCOME}" = "failure" ]; then
+            echo "::warning::the window step failed; using the fallback hours (72 h, or the number typed into a manual run)"
+          fi
           python tools/ops/revalidate_pages.py --changed-since-hours "${SWEEP_HOURS}" \
             --write-cds-schools-file "${RUNNER_TEMP}/changed-cds-schools.txt" --no-revalidate
           if grep -q '[^[:space:]]' "${RUNNER_TEMP}/changed-cds-schools.txt"; then
             echo "has_cds_changes=true" >> "${GITHUB_OUTPUT}"
+            # Counts only: the trend step runs about 100 s a school.
+            changed=$(grep -c '[^[:space:]]' "${RUNNER_TEMP}/changed-cds-schools.txt" || true)
+            if [ "${changed}" -gt 90 ]; then
+              echo "::warning::${changed} schools changed; the trend step (150 min at about 100 s a school) may time out. A manual catch-up run plus the PAGE_SWEEP_SINCE_FLOOR variable clears a backlog."
+            fi
           else
             echo "has_cds_changes=false" >> "${GITHUB_OUTPUT}"
           fi
@@ -91,8 +125,10 @@ jobs:
         id: trends
         if: steps.discover.outputs.has_cds_changes == 'true'
         # Measured 47-135 s a school (artifact reads spaced 1.5 s apart on a
-        # small database); a typical day has about 16 changed schools.
-        timeout-minutes: 40
+        # small database); a typical day has about 16 changed schools. It timed
+        # out twice in five scheduled runs at 40 min; 150 min fits about 90
+        # schools, and a timed-out run holds the sweep window back (see above).
+        timeout-minutes: 150
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -149,6 +185,7 @@ jobs:
         # !cancelled(), not always(): a cancelled or timed-out run sends no refresh during teardown.
         if: ${{ !cancelled() && steps.discover.outcome == 'success' }}
         env:
+          SWEEP_HOURS: ${{ steps.window.outputs.hours || ((inputs.hours != '' && inputs.hours != 'auto') && inputs.hours) || '72' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           QUADFILE_REVALIDATE_URL: ${{ vars.QUADFILE_REVALIDATE_URL || vars.COLLEGEDATA_REVALIDATE_URL }}
@@ -156,8 +193,14 @@ jobs:
           SWEEP_DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: |
           set -euo pipefail
+          # Trends and insights run between discover and this step (up to about
+          # 2.6 h), and the window is relative to now, so changes at its far end
+          # would fall out of this window after being rebuilt. Widen by 3 h;
+          # expiring a few extra pages is harmless. The hours value goes in
+          # through the environment, never into the code string.
+          REVALIDATE_HOURS=$(python -c "import os; print(min(336, float(os.environ['SWEEP_HOURS']) + 3))")
           # shellcheck disable=SC2086
-          python tools/ops/revalidate_pages.py --changed-since-hours "${SWEEP_HOURS}" ${SWEEP_DRY_RUN}
+          python tools/ops/revalidate_pages.py --changed-since-hours "${REVALIDATE_HOURS}" ${SWEEP_DRY_RUN}
 
       # Manual only (all_pages). The discover step is skipped, so the trend,
       # insight and changed-page steps above do not run: this expires cached
