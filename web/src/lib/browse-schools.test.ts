@@ -57,6 +57,7 @@ describe("buildFallbackBrowserRow", () => {
         removed_at: null,
       },
       facts: [
+        { school_id: "xavier-university", ipeds_id: "206622", school_name: "Xavier University", field_key: "pell_grant_rate", value_numeric: 1, data_year: 2020 },
         { school_id: "xavier-university", ipeds_id: "206622", school_name: "Xavier University", field_key: "applicants_total", value_numeric: 14631, data_year: 2024 },
         { school_id: "xavier-university", ipeds_id: "206622", school_name: "Xavier University", field_key: "admissions_total", value_numeric: 12642, data_year: 2024 },
         { school_id: "xavier-university", ipeds_id: "206622", school_name: "Xavier University", field_key: "enrolled_total", value_numeric: 927, data_year: 2024 },
@@ -92,6 +93,99 @@ describe("buildFallbackBrowserRow", () => {
     // Does not fabricate composite SAT percentiles from EBRW + Math
     expect(row?.sat_composite_p25).toBeNull();
     expect(row?.sat_ebrw_p25).toBe(553);
+  });
+
+  const fact = (field_key: string, value_numeric: number, data_year: number | null) => ({
+    school_id: "mixed-college",
+    ipeds_id: "999999",
+    school_name: "Mixed College",
+    field_key,
+    value_numeric,
+    data_year,
+  });
+
+  it("ignores invalid percentages and uses only the intact yield pair", () => {
+    const row = buildFallbackBrowserRow({
+      schoolId: "mixed-college",
+      facts: [fact("admissions_total", 500, 2023), fact("enrolled_total", 100, 2023),
+        fact("applicants_total", 900, 2024), fact("act_submit_rate", -1, 2021),
+        fact("admit_rate_total", 101, null)],
+    });
+    expect(row?.canonical_year).toBe("IPEDS 2023");
+    expect(row?.acceptance_rate).toBeNull();
+    expect(row?.yield_rate).toBe(0.2);
+    expect(row?.act_submit_rate).toBeNull();
+  });
+
+  it("never divides counts from different IPEDS years into a rate", () => {
+    const row = buildFallbackBrowserRow({
+      schoolId: "mixed-college",
+      facts: [
+        fact("applicants_total", 10000, 2024),
+        fact("admissions_total", 5000, 2023),
+        fact("enrolled_total", 1000, 2024),
+        fact("admit_rate_total", 48, 2023),
+        fact("yield_rate_total", 21, 2023),
+      ],
+    });
+    expect(row?.admitted).toBeNull();
+    // 5000 / 10000 would mix 2023 admits with 2024 applicants.
+    expect(row?.acceptance_rate).toBeCloseTo(0.48, 4);
+    expect(row?.yield_rate).toBeCloseTo(0.21, 4);
+    expect(row?.canonical_year).toBe("IPEDS 2023–2024");
+  });
+
+  it("derives rates from the latest year where both counts were filed", () => {
+    const row = buildFallbackBrowserRow({
+      schoolId: "mixed-college",
+      facts: [
+        fact("applicants_total", 12000, 2024),
+        fact("applicants_total", 10000, 2023),
+        fact("admissions_total", 5000, 2023),
+        fact("enrolled_total", 1000, 2023),
+      ],
+    });
+    expect(row?.applied).toBe(10000);
+    expect(row?.admitted).toBe(5000);
+    expect(row?.enrolled_first_year).toBe(1000);
+    expect(row?.acceptance_rate).toBeCloseTo(0.5, 4);
+    expect(row?.yield_rate).toBeCloseTo(0.2, 4);
+    expect(row?.canonical_year).toBe("IPEDS 2023");
+  });
+
+  it("keeps a published rate when same-year counts are missing", () => {
+    const row = buildFallbackBrowserRow({
+      schoolId: "mixed-college",
+      facts: [fact("admit_rate_total", 35, 2024), fact("applicants_total", 9000, 2024)],
+    });
+    expect(row?.acceptance_rate).toBeCloseTo(0.35, 4);
+    expect(row?.yield_rate).toBeNull();
+    expect(row?.canonical_year).toBe("IPEDS 2024");
+  });
+
+  it("reads one IPEDS percentage point as 1% even in a mixed-year row", () => {
+    const row = buildFallbackBrowserRow({
+      schoolId: "mixed-college",
+      facts: [fact("act_submit_rate", 1, 2024), fact("yield_rate_total", 1, null)],
+    });
+    expect(row?.act_submit_rate).toBe(0.01);
+    expect(row?.yield_rate).toBe(0.01);
+    expect(row?.canonical_year).toBe("IPEDS 2024 (some years not stated)");
+  });
+
+  it("does not pair undated counts and says the year is not stated", () => {
+    const row = buildFallbackBrowserRow({
+      schoolId: "mixed-college",
+      facts: [
+        fact("applicants_total", 10000, null),
+        fact("admissions_total", 5000, null),
+        fact("enrolled_total", 1000, null),
+      ],
+    });
+    expect(row?.acceptance_rate).toBeNull();
+    expect(row?.yield_rate).toBeNull();
+    expect(row?.applied).toBe(10000);
+    expect(row?.canonical_year).toBe("IPEDS (year not stated)");
   });
 
   it("returns null when no backing records exist", () => {

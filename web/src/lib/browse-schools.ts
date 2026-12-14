@@ -278,7 +278,8 @@ function toFiniteNumber(value: unknown): number | null {
 
 function percentToFraction(value: number | null): number | null {
   if (value == null) return null;
-  return value > 1 ? value / 100 : value;
+  // IPEDS reports percentage points, including 1 for one percent.
+  return value >= 0 && value <= 100 ? value / 100 : null;
 }
 
 export function buildFallbackBrowserRow(input: {
@@ -291,14 +292,46 @@ export function buildFallbackBrowserRow(input: {
   const { schoolId, directory, latestDoc, facts = [], scorecard } = input;
   if (!directory && !latestDoc && facts.length === 0 && !scorecard) return null;
 
+  const rates = new Set(["yield_rate_total", "admit_rate_total", "act_submit_rate",
+    "sat_submit_rate", "retention_rate_full_time", "pell_grant_rate"]);
+  const usable = facts.filter((row) => {
+    const value = toFiniteNumber(row.value_numeric);
+    return value != null && (!rates.has(row.field_key) || percentToFraction(value) != null);
+  });
   const latestFact = new Map<string, UnifiedFactRow>();
-  for (const row of facts) {
+  for (const row of usable) {
     const prev = latestFact.get(row.field_key);
     if (!prev || (row.data_year ?? 0) > (prev.data_year ?? 0)) {
       latestFact.set(row.field_key, row);
     }
   }
-  const factNum = (key: string): number | null => toFiniteNumber(latestFact.get(key)?.value_numeric);
+  // Years of the IPEDS facts that actually reach the row, for an honest label.
+  const usedYears = new Set<number>();
+  let usedUnknownYear = false;
+  const noteYear = (year: number | null | undefined) => {
+    if (year == null) usedUnknownYear = true;
+    else usedYears.add(year);
+  };
+  const factNum = (key: string): number | null => {
+    const row = latestFact.get(key);
+    const value = toFiniteNumber(row?.value_numeric);
+    if (value != null) noteYear(row?.data_year);
+    return value;
+  };
+
+  // Same-year lookup. Rows without a data_year never pair with anything: we
+  // cannot show that they describe the same cohort.
+  const byYear = new Map<number, Map<string, number>>();
+  for (const row of usable) {
+    const value = toFiniteNumber(row.value_numeric);
+    if (row.data_year == null || value == null) continue;
+    const year = byYear.get(row.data_year) ?? new Map<string, number>();
+    year.set(row.field_key, value);
+    byYear.set(row.data_year, year);
+  }
+  const yearsDesc = [...byYear.keys()].sort((a, b) => b - a);
+  const latestYearWith = (ok: (y: Map<string, number>) => boolean): number | null =>
+    yearsDesc.find((y) => ok(byYear.get(y)!)) ?? null;
 
   const schoolName =
     directory?.school_name ??
@@ -307,19 +340,66 @@ export function buildFallbackBrowserRow(input: {
     facts[0]?.school_name ??
     schoolId;
 
-  const applied = factNum("applicants_total");
-  const admitted = factNum("admissions_total");
-  const enrolled = factNum("enrolled_total");
+  const validAdmit = (y: Map<string, number>) => {
+    const app = y.get("applicants_total");
+    const adm = y.get("admissions_total");
+    return app != null && app > 0 && adm != null && adm >= 0 && adm <= app;
+  };
+  const validYield = (y: Map<string, number>) => {
+    const adm = y.get("admissions_total");
+    const enr = y.get("enrolled_total");
+    return adm != null && adm > 0 && enr != null && enr >= 0 && enr <= adm;
+  };
 
-  const acceptanceRate =
-    applied != null && applied > 0 && admitted != null && admitted >= 0 && admitted <= applied
-      ? admitted / applied
-      : percentToFraction(factNum("admit_rate_total"));
+  // Acceptance and yield are only derived from counts filed for the same IPEDS
+  // year. Otherwise we use the rate IPEDS published, which is one year's figure.
+  const admitYear = latestYearWith(validAdmit);
+  const yieldYear = latestYearWith(validYield);
+  // Show the counts from one cohort so applied/admitted/enrolled read together.
+  const cohortYear = admitYear ?? yieldYear ?? latestYearWith((y) =>
+    ["applicants_total", "admissions_total", "enrolled_total"].some((key) => y.has(key)),
+  );
+  const cohort = cohortYear != null ? byYear.get(cohortYear)! : null;
+  const cohortNum = (key: string): number | null => {
+    if (!cohort) return factNum(key);
+    const value = cohort.get(key) ?? null;
+    if (value != null) noteYear(cohortYear);
+    return value;
+  };
 
-  const yieldRate =
-    admitted != null && admitted > 0 && enrolled != null && enrolled >= 0 && enrolled <= admitted
-      ? enrolled / admitted
-      : percentToFraction(factNum("yield_rate_total"));
+  const applied = cohortNum("applicants_total");
+  const admitted = cohortNum("admissions_total");
+  const enrolled = cohortNum("enrolled_total");
+
+  let acceptanceRate: number | null;
+  if (admitYear != null) {
+    const y = byYear.get(admitYear)!;
+    acceptanceRate = y.get("admissions_total")! / y.get("applicants_total")!;
+    noteYear(admitYear);
+  } else {
+    acceptanceRate = percentToFraction(factNum("admit_rate_total"));
+  }
+
+  let yieldRate: number | null;
+  if (yieldYear != null && (cohortYear == null || yieldYear === cohortYear)) {
+    const y = byYear.get(yieldYear)!;
+    yieldRate = y.get("enrolled_total")! / y.get("admissions_total")!;
+    noteYear(yieldYear);
+  } else {
+    // A same-year yield exists only for a cohort other than the one shown:
+    // prefer the published rate for the shown cohort, then the derived one.
+    const published = cohort?.get("yield_rate_total");
+    if (published != null) {
+      yieldRate = percentToFraction(published);
+      noteYear(cohortYear);
+    } else if (yieldYear != null) {
+      const y = byYear.get(yieldYear)!;
+      yieldRate = y.get("enrolled_total")! / y.get("admissions_total")!;
+      noteYear(yieldYear);
+    } else {
+      yieldRate = percentToFraction(factNum("yield_rate_total"));
+    }
+  }
 
   const retentionRate =
     toFiniteNumber(scorecard?.retention_rate_ft) ??
@@ -334,10 +414,34 @@ export function buildFallbackBrowserRow(input: {
     toFiniteNumber(directory?.undergraduate_enrollment) ??
     factNum("undergraduate_enrollment");
 
-  const ipedsYear = facts.reduce<number | null>(
-    (best, row) => (row.data_year != null && (best == null || row.data_year > best) ? row.data_year : best),
-    null,
-  );
+  const satSubmitRate = percentToFraction(factNum("sat_submit_rate"));
+  const actSubmitRate = percentToFraction(factNum("act_submit_rate"));
+  const satEbrwP25 = factNum("sat_ebrw_p25");
+  const satEbrwP50 = factNum("sat_ebrw_p50");
+  const satEbrwP75 = factNum("sat_ebrw_p75");
+  const satMathP25 = factNum("sat_math_p25");
+  const satMathP50 = factNum("sat_math_p50");
+  const satMathP75 = factNum("sat_math_p75");
+  const actP25 = factNum("act_composite_p25");
+  const actP50 = factNum("act_composite_p50");
+  const actP75 = factNum("act_composite_p75");
+
+  // Label the IPEDS years the row's values come from: "IPEDS 2024" for one
+  // year, "IPEDS 2022–2024" when values span years, so the row never claims a
+  // single cohort it does not have. Undated values add no year.
+  const sortedYears = [...usedYears].sort((a, b) => a - b);
+  const datedLabel =
+    sortedYears.length === 0
+      ? usedUnknownYear
+        ? "IPEDS (year not stated)"
+        : null
+      : sortedYears.length === 1
+        ? `IPEDS ${sortedYears[0]}`
+        : `IPEDS ${sortedYears[0]}–${sortedYears[sortedYears.length - 1]}`;
+
+  const ipedsLabel = usedUnknownYear && sortedYears.length
+    ? `${datedLabel} (some years not stated)`
+    : datedLabel;
 
   const latestCdsYear = isCanonicalCdsYear(latestDoc?.canonical_year) ? latestDoc.canonical_year : null;
   // PRD 050: a school the current release dropped keeps its values, and the
@@ -354,7 +458,7 @@ export function buildFallbackBrowserRow(input: {
     school_id: schoolId,
     school_name: schoolName,
     sub_institutional: provenance,
-    canonical_year: ipedsYear ? `IPEDS ${ipedsYear}` : latestCdsYear ?? "IPEDS",
+    canonical_year: ipedsLabel ?? (scorecard ? "Scorecard" : latestCdsYear ?? "Directory"),
     applied,
     admitted,
     enrolled_first_year: enrolled,
@@ -365,21 +469,21 @@ export function buildFallbackBrowserRow(input: {
     retention_rate: retentionRate,
     avg_net_price: toFiniteNumber(scorecard?.avg_net_price),
     pell_rate: pellRate,
-    sat_submit_rate: percentToFraction(factNum("sat_submit_rate")),
-    act_submit_rate: percentToFraction(factNum("act_submit_rate")),
+    sat_submit_rate: satSubmitRate,
+    act_submit_rate: actSubmitRate,
     // Do not sum EBRW + Math percentiles into a synthetic composite percentile
     sat_composite_p25: null,
     sat_composite_p50: null,
     sat_composite_p75: null,
-    sat_ebrw_p25: factNum("sat_ebrw_p25"),
-    sat_ebrw_p50: factNum("sat_ebrw_p50"),
-    sat_ebrw_p75: factNum("sat_ebrw_p75"),
-    sat_math_p25: factNum("sat_math_p25"),
-    sat_math_p50: factNum("sat_math_p50"),
-    sat_math_p75: factNum("sat_math_p75"),
-    act_composite_p25: factNum("act_composite_p25"),
-    act_composite_p50: factNum("act_composite_p50"),
-    act_composite_p75: factNum("act_composite_p75"),
+    sat_ebrw_p25: satEbrwP25,
+    sat_ebrw_p50: satEbrwP50,
+    sat_ebrw_p75: satEbrwP75,
+    sat_math_p25: satMathP25,
+    sat_math_p50: satMathP50,
+    sat_math_p75: satMathP75,
+    act_composite_p25: actP25,
+    act_composite_p50: actP50,
+    act_composite_p75: actP75,
     source_format: archivedDocUrl ? (latestDoc?.source_format ?? "ipeds") : "ipeds",
     data_quality_flag: null,
     archive_url: archivedDocUrl ?? `/schools/${schoolId}`,

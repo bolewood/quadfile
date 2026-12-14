@@ -268,6 +268,7 @@ describe("browse fallback rows", () => {
   it("keeps a retained row's values and labels the release", async () => {
     const old = await fallbackFor(OLD);
     expect(old.avg_net_price).toBe(21_500);
+    expect(old.canonical_year).toBe("Scorecard");
     expect(old.sub_institutional).toBe("IPEDS / Scorecard baseline · Scorecard values from the March 2026 release");
     expect(old.scorecard_data_year).toBeNull();
   });

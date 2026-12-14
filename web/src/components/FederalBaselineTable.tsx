@@ -50,13 +50,14 @@ export function FederalBaselineTable({
                 aria-label={`${group.name} IPEDS baseline facts table. Scroll horizontally to read all columns.`}
                 style={{ overflowX: "auto" }}
               >
-              <table className="cd-reconstructed__table" style={{ width: "100%", minWidth: 660, borderCollapse: "collapse", fontSize: 14 }}>
-                <caption className="sr-only">{group.name} IPEDS baseline facts</caption>
+              <table className="cd-reconstructed__table" style={{ width: "100%", minWidth: 780, borderCollapse: "collapse", fontSize: 14 }}>
+                <caption className="sr-only">{group.name} IPEDS baseline facts, with each fact&apos;s release and data year</caption>
                 <thead>
                   <tr className="meta" style={{ textAlign: "left", borderBottom: "1px solid var(--rule-strong)" }}>
-                    <th style={{ padding: "9px 12px", width: "42%" }}>Fact</th>
-                    <th style={{ padding: "9px 12px", width: "18%" }}>Value</th>
-                    <th style={{ padding: "9px 12px", width: "40%" }}>Source</th>
+                    <th scope="col" style={{ padding: "9px 12px", width: "34%" }}>Fact</th>
+                    <th scope="col" style={{ padding: "9px 12px", width: "16%" }}>Value</th>
+                    <th scope="col" style={{ padding: "9px 12px", width: "20%" }}>Release</th>
+                    <th scope="col" style={{ padding: "9px 12px", width: "30%" }}>Source</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -72,6 +73,14 @@ export function FederalBaselineTable({
                       </th>
                       <td className="nums" style={{ padding: "11px 12px", whiteSpace: "nowrap" }}>
                         {formatFactValue(fact)}
+                      </td>
+                      <td className="nums" style={{ padding: "11px 12px" }}>
+                        <span className="mono" style={{ display: "block", fontSize: 12, color: "var(--ink-2)" }}>
+                          {factReleaseLabel(fact)}
+                        </span>
+                        <span className="mono" style={{ display: "block", fontSize: 12, color: "var(--ink-3)", marginTop: 2 }}>
+                          Data year {fact.data_year}
+                        </span>
                       </td>
                       <td style={{ padding: "11px 12px" }}>
                         <SourceCell fact={fact} />
@@ -172,7 +181,7 @@ function SourceCell({ fact }: { fact: SchoolFactUnifiedRow }) {
   const status = statusLabel(fact);
   const definition = definitionLabel(fact.definition_alignment);
   const note = fact.definition_note ? ` ${fact.definition_note}` : "";
-  const title = `${source}. Status: ${status}. Definition: ${definition}.${note}`;
+  const title = `${source}. ${factReleaseLabel(fact)}, data year ${fact.data_year}. Status: ${status}. Definition: ${definition}.${note}`;
   return (
     <span className="federal-source" tabIndex={0} title={title} aria-label={title}>
       <span className="mono" style={{ color: "var(--ink-3)", fontSize: 12 }}>
@@ -204,9 +213,27 @@ function definitionLabel(value: SchoolFactUnifiedRow["definition_alignment"]): s
   }
 }
 
+/** Release type plus IPEDS collection year, e.g. "Final 2024-25 release".
+ * There is no release date column here, so none is shown or guessed. */
+function factReleaseLabel(fact: SchoolFactUnifiedRow): string {
+  const type = fact.release_type.trim();
+  const releaseType = type ? type.charAt(0).toUpperCase() + type.slice(1) : "Unlabeled";
+  return `${releaseType} ${fact.collection_year} release`;
+}
+
+/** One header label only when every fact shares the same release and data
+ * year; otherwise the span of data years, with per-row detail in the table. */
 function releaseSummary(facts: SchoolFactUnifiedRow[]): string | null {
-  const first = facts[0];
-  if (!first) return null;
-  const releaseType = first.release_type.charAt(0).toUpperCase() + first.release_type.slice(1);
-  return `${releaseType} ${first.collection_year} release, data year ${first.data_year}`;
+  if (facts.length === 0) return null;
+  const vintages = new Set(facts.map((f) => `${factReleaseLabel(f)}|${f.data_year}`));
+  if (vintages.size === 1) {
+    return `${factReleaseLabel(facts[0])}, data year ${facts[0].data_year}`;
+  }
+  const years = facts.map((f) => f.data_year).filter((y) => Number.isFinite(y));
+  const min = Math.min(...years);
+  const max = Math.max(...years);
+  const span = years.length === 0 ? "" : min === max ? `, data year ${min}` : `, data years ${min}–${max}`;
+  const releases = new Set(facts.map(factReleaseLabel));
+  const label = releases.size === 1 ? factReleaseLabel(facts[0]) : "Mixed releases";
+  return `${label}${span} (see each row)`;
 }
