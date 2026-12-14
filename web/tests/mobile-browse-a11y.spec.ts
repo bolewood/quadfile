@@ -245,4 +245,73 @@ test.describe("mobile Browse (375x812) Hybrid experience, WCAG 2.2 AA & compact 
     await expectNoPageOverflow(page);
     await expectCleanAxe(page);
   });
+
+  test("10-college mobile Shortlist & Compare: compact export menu, 3-item collapse, charts, Cards/Table, reference switch, Details drawer", async ({
+    page,
+  }) => {
+    const tenSlugs = [
+      "bowdoin",
+      "harvard",
+      "yale",
+      "mit",
+      "duke",
+      "emory",
+      "unc",
+      "umich",
+      "brown",
+      "cornell",
+    ];
+    await page.addInitScript(
+      ([k, v]) => window.localStorage.setItem(k, v),
+      ["quadfile.shortlist.v1", JSON.stringify({ v: 1, keys: tenSlugs, updatedAt: new Date().toISOString() })],
+    );
+    await page.goto("/browse?view=shortlist");
+    await expect(page.getByTestId("dsc-saved-strip")).toBeVisible();
+    await expect(page.getByTestId("dsc-shortlist-overview")).toBeVisible();
+
+    // Mobile Share & export menu opens cleanly and Escape returns focus to trigger.
+    const shareToggle = page.getByTestId("dsc-share-toggle");
+    await expect(shareToggle).toBeVisible();
+    await shareToggle.click();
+    await expect(shareToggle).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(shareToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(shareToggle).toBeFocused();
+
+    // Mobile saved-college strip collapses after 3 entries and expands on toggle.
+    const overflowChips = page.locator(".dsc-saved-chip--overflow");
+    await expect(overflowChips.first()).toBeHidden();
+    const stripToggle = page.getByTestId("dsc-saved-strip-toggle");
+    await expect(stripToggle).toHaveText("Show all 10 colleges");
+    await stripToggle.click();
+    await expect(overflowChips.first()).toBeVisible();
+    await expect(stripToggle).toHaveText("Show fewer colleges");
+
+    // Compare dossier at 10 colleges: charts, Cards, Table, reference switching, Details drawer.
+    await expect(page.locator(".comparison-metric-card[data-metric-id]").first()).toBeVisible();
+    await expect(page.locator(".browser-mobile-results article.cd-card")).toHaveCount(10);
+    await expectNoPageOverflow(page);
+
+    const refSelect = page.getByTestId("dsc-reference-select");
+    await refSelect.selectOption("harvard");
+    await expect(page.getByTestId("comparison-hero-spotlight")).toContainText("Harvard");
+    await expect(page.getByTestId("dsc-anchor-note")).toContainText("Harvard");
+
+    await page.getByRole("button", { name: "Table", exact: true }).click();
+    const tableWrap = page.locator(".dsc-briefing__cds .browser-table-wrap");
+    await expect(tableWrap).toBeVisible();
+    const tableScrolls = await tableWrap.evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(tableScrolls).toBe(true);
+    await expectNoPageOverflow(page);
+
+    await page.getByTestId("browser-inspect-btn").first().click();
+    const drawer = page.getByTestId("browser-inspection-drawer");
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText("Harvard");
+    await expectNoPageOverflow(page);
+    await expectCleanAxe(page);
+
+    await drawer.getByRole("button", { name: "Close details drawer" }).click();
+    await expect(drawer).toHaveCount(0);
+  });
 });

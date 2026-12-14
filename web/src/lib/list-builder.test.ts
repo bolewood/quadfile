@@ -297,6 +297,73 @@ describe("match list helpers", () => {
   });
 });
 
+describe("rankMatchSchoolsByBand & groupByScoreBand (separated signals)", () => {
+  const highSatSchool: MatchBuilderSchool = {
+    ...baseSchool,
+    schoolId: "just-above",
+    schoolName: "Just Above College",
+    acceptanceRate: 0.45,
+    satCompositeP25: 1200,
+    satCompositeP50: 1260,
+    satCompositeP75: 1320,
+    avgHsGpa: 3.95,
+  };
+  const wellAboveSchool: MatchBuilderSchool = {
+    ...baseSchool,
+    schoolId: "way-above",
+    schoolName: "Way Above College",
+    acceptanceRate: 0.35,
+    satCompositeP25: 1100,
+    satCompositeP50: 1150,
+    satCompositeP75: 1200,
+    avgHsGpa: 3.4,
+  };
+  const midSchool: MatchBuilderSchool = {
+    ...baseSchool,
+    schoolId: "mid-college",
+    schoolName: "Middle Range College",
+    acceptanceRate: 0.12,
+    satCompositeP25: 1360,
+    satCompositeP50: 1410,
+    satCompositeP75: 1460,
+    avgHsGpa: 3.85,
+  };
+
+  it("removes legacy strong_academic_fit vs above_range inversion and uses inclusive 25th–75th bounds", async () => {
+    const { rankMatchSchoolsByBand, groupByScoreBand } = await import("./list-builder");
+    // Student SAT = 1360 -> strictly > p75 for both just-above (1320) & way-above (1200),
+    // and exactly p25 for mid-college (inclusive within_middle_50).
+    const rows = rankMatchSchoolsByBand(
+      { sat: 1360 },
+      [highSatSchool, wellAboveSchool, midSchool],
+      undefined,
+      "admit_rate_desc",
+    );
+    const groups = groupByScoreBand(rows);
+    expect(groups.above_middle_50.map((s) => s.schoolId)).toEqual(["just-above", "way-above"]);
+    expect(groups.within_middle_50.map((s) => s.schoolId)).toEqual(["mid-college"]);
+    // CSV contract stays valid when passed ScoreBandMatchSchool[].
+    expect(rankedSchoolsCsv(rows)).toContain("school_name,school_url,academic_fit,admissions_outlook,tier");
+  });
+
+  it("never alters ordering based on entered GPA or incompatible GPA scales", async () => {
+    const { rankMatchSchoolsByBand } = await import("./list-builder");
+    const noGpa = rankMatchSchoolsByBand({ sat: 1360 }, [midSchool, wellAboveSchool, highSatSchool]).map(
+      (s) => s.schoolId,
+    );
+    const weightedGpa = rankMatchSchoolsByBand(
+      { sat: 1360, gpa: 4.85, gpaScale: "weighted" },
+      [midSchool, wellAboveSchool, highSatSchool],
+    ).map((s) => s.schoolId);
+    const lowUnweighted = rankMatchSchoolsByBand(
+      { sat: 1360, gpa: 2.9, gpaScale: "unweighted_4" },
+      [midSchool, wellAboveSchool, highSatSchool],
+    ).map((s) => s.schoolId);
+    expect(weightedGpa).toEqual(noGpa);
+    expect(lowUnweighted).toEqual(noGpa);
+  });
+});
+
 const DEFAULT_FILTERS_FOR_TEST = {
   control: "all",
   region: "all",

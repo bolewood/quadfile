@@ -517,3 +517,325 @@ export function scorePosition(
     positionalSentence,
   };
 }
+
+/**
+ * Graduated separated-signal score-band evaluation (PRD 051 M5B-Q1 B).
+ *
+ * Groups colleges strictly against published 25th–75th enrolled submitter test
+ * score ranges using inclusive middle-50% boundaries (p25 <= score <= p75),
+ * completely separated from historical overall institutional admit rates and
+ * with zero individualized Likely / Possible / Reach / Strong fit judgments.
+ */
+export type ScoreBand =
+  | "above_middle_50"
+  | "within_middle_50"
+  | "below_middle_50"
+  | "no_comparable_range";
+
+export type DeterminingExam = "sat" | "act" | "both" | null;
+
+export type BandPositionDisplay = {
+  /** Short visible badge text without duplicate explanations (e.g. "Above 75th", "75th (tied 50th)", "≈63rd"). */
+  shortLabel: string;
+  /** Complete screen-reader accessible phrase. */
+  accessibleLabel: string;
+  isEstimate: boolean;
+};
+
+export type ScoreBandEvaluation = {
+  band: ScoreBand;
+  satBand: ScoreBand;
+  actBand: ScoreBand;
+  determiningExam: DeterminingExam;
+  examsDisagree: boolean;
+  satPosition: ScorePositionMark | null;
+  actPosition: ScorePositionMark | null;
+  bestPosition: ScorePositionMark | null;
+  satPositionDisplay: BandPositionDisplay | null;
+  actPositionDisplay: BandPositionDisplay | null;
+  bestPositionDisplay: BandPositionDisplay | null;
+  lowSatSubmit: boolean;
+  lowActSubmit: boolean;
+  sub15AdmitRate: boolean;
+  staleCds: boolean;
+};
+
+export const SCORE_BAND_ORDER: Record<ScoreBand, number> = {
+  above_middle_50: 0,
+  within_middle_50: 1,
+  below_middle_50: 2,
+  no_comparable_range: 3,
+};
+
+export const SCORE_BAND_SEQUENCE: readonly ScoreBand[] = [
+  "above_middle_50",
+  "within_middle_50",
+  "below_middle_50",
+  "no_comparable_range",
+];
+
+function hasNonInvertedBounds(
+  p25: number | null,
+  p50: number | null,
+  p75: number | null,
+): p25 is number {
+  if (!isFiniteNumber(p25) || !isFiniteNumber(p75) || p25 > p75) return false;
+  if (p50 != null) {
+    if (!isFiniteNumber(p50) || p25 > p50 || p50 > p75) return false;
+  }
+  return true;
+}
+
+export function classifyScoreBandForScore(
+  score: number | null | undefined,
+  p25: number | null,
+  p50: number | null,
+  p75: number | null,
+  submitRate: number | null = null,
+): ScoreBand {
+  if (submitRate != null && submitRate <= 0) return "no_comparable_range";
+  if (!isFiniteNumber(score) || !hasNonInvertedBounds(p25, p50, p75)) {
+    return "no_comparable_range";
+  }
+  const a25 = p25 as number;
+  const a75 = p75 as number;
+  if (score > a75) return "above_middle_50";
+  if (score >= a25) return "within_middle_50";
+  return "below_middle_50";
+}
+
+function buildBandPositionDisplay(
+  score: number | null,
+  p25: number | null,
+  p50: number | null,
+  p75: number | null,
+  submitRate: number | null,
+): { display: BandPositionDisplay | null; mark: ScorePositionMark | null } {
+  if (score == null || (submitRate != null && submitRate <= 0)) {
+    return { display: null, mark: null };
+  }
+  if (!hasNonInvertedBounds(p25, p50, p75)) {
+    return { display: null, mark: null };
+  }
+  const a25 = p25 as number;
+  const a75 = p75 as number;
+
+  if (score > a75) {
+    return {
+      display: { shortLabel: "Above 75th", accessibleLabel: "above the 75th percentile", isEstimate: false },
+      mark: { kind: "above" },
+    };
+  }
+  if (score < a25) {
+    return {
+      display: { shortLabel: "Below 25th", accessibleLabel: "below the 25th percentile", isEstimate: false },
+      mark: { kind: "below" },
+    };
+  }
+  // Tied collapsed anchors (e.g., 36/36/36 or 34/36/36 or 34/34/36)
+  if (a25 === a75) {
+    return {
+      display: {
+        shortLabel: "At 25th–75th",
+        accessibleLabel: "at the 25th to 75th percentile (tied anchors)",
+        isEstimate: false,
+      },
+      mark: { kind: "anchor", percentile: 75 },
+    };
+  }
+  if (p50 != null && p50 === a75 && score === a75) {
+    return {
+      display: {
+        shortLabel: "75th (tied 50th)",
+        accessibleLabel: "at the 50th and 75th percentiles (tied)",
+        isEstimate: false,
+      },
+      mark: { kind: "anchor", percentile: 75 },
+    };
+  }
+  if (p50 != null && a25 === p50 && score === a25) {
+    return {
+      display: {
+        shortLabel: "25th (tied 50th)",
+        accessibleLabel: "at the 25th and 50th percentiles (tied)",
+        isEstimate: false,
+      },
+      mark: { kind: "anchor", percentile: 25 },
+    };
+  }
+  if (score === a75) {
+    return {
+      display: { shortLabel: "75th", accessibleLabel: "at the 75th percentile", isEstimate: false },
+      mark: { kind: "anchor", percentile: 75 },
+    };
+  }
+  if (score === a25) {
+    return {
+      display: { shortLabel: "25th", accessibleLabel: "at the 25th percentile", isEstimate: false },
+      mark: { kind: "anchor", percentile: 25 },
+    };
+  }
+  if (p50 != null && score === p50) {
+    return {
+      display: { shortLabel: "50th", accessibleLabel: "at the 50th percentile", isEstimate: false },
+      mark: { kind: "anchor", percentile: 50 },
+    };
+  }
+  if (p50 != null) {
+    const pct = Math.round(interpolatePercentile(score, a25, p50, a75));
+    if (Number.isFinite(pct)) {
+      return {
+        display: {
+          shortLabel: `≈${ordinal(pct)}`,
+          accessibleLabel: `about the ${ordinal(pct)} percentile, estimated`,
+          isEstimate: true,
+        },
+        mark: { kind: "estimate", percentile: pct },
+      };
+    }
+  }
+  return {
+    display: { shortLabel: "Middle 50%", accessibleLabel: "within the middle 50% (25th to 75th)", isEstimate: false },
+    mark: { kind: "estimate", percentile: 50 },
+  };
+}
+
+export function evaluateScoreBands(
+  profile: StudentProfile,
+  school: SchoolAcademicProfile,
+  now: Date = new Date(),
+): ScoreBandEvaluation {
+  const sat = cleanScore(profile.sat, ...SCORE_BOUNDS.sat);
+  const act = cleanScore(profile.act, ...SCORE_BOUNDS.act);
+
+  const satBand = classifyScoreBandForScore(
+    sat,
+    school.satCompositeP25,
+    school.satCompositeP50,
+    school.satCompositeP75,
+    school.satSubmitRate,
+  );
+  const actBand = classifyScoreBandForScore(
+    act,
+    school.actCompositeP25,
+    school.actCompositeP50,
+    school.actCompositeP75,
+    school.actSubmitRate,
+  );
+
+  const satInfo = buildBandPositionDisplay(
+    sat,
+    school.satCompositeP25,
+    school.satCompositeP50,
+    school.satCompositeP75,
+    school.satSubmitRate,
+  );
+  const actInfo = buildBandPositionDisplay(
+    act,
+    school.actCompositeP25,
+    school.actCompositeP50,
+    school.actCompositeP75,
+    school.actSubmitRate,
+  );
+
+  let band: ScoreBand;
+  let determiningExam: DeterminingExam;
+  let examsDisagree = false;
+  let bestPosition: ScorePositionMark | null = null;
+  let bestPositionDisplay: BandPositionDisplay | null = null;
+
+  const hasSat = satBand !== "no_comparable_range";
+  const hasAct = actBand !== "no_comparable_range";
+
+  if (hasSat && hasAct) {
+    const satOrder = SCORE_BAND_ORDER[satBand];
+    const actOrder = SCORE_BAND_ORDER[actBand];
+    if (satOrder < actOrder) {
+      band = satBand;
+      determiningExam = "sat";
+      examsDisagree = true;
+      bestPosition = satInfo.mark;
+      bestPositionDisplay = satInfo.display;
+    } else if (actOrder < satOrder) {
+      band = actBand;
+      determiningExam = "act";
+      examsDisagree = true;
+      bestPosition = actInfo.mark;
+      bestPositionDisplay = actInfo.display;
+    } else {
+      band = satBand;
+      determiningExam = "both";
+      examsDisagree = false;
+      const pickAct = scorePositionRank(actInfo.mark) > scorePositionRank(satInfo.mark);
+      bestPosition = pickAct ? actInfo.mark : satInfo.mark;
+      bestPositionDisplay = pickAct ? actInfo.display : satInfo.display;
+    }
+  } else if (hasSat) {
+    band = satBand;
+    determiningExam = "sat";
+    bestPosition = satInfo.mark;
+    bestPositionDisplay = satInfo.display;
+  } else if (hasAct) {
+    band = actBand;
+    determiningExam = "act";
+    bestPosition = actInfo.mark;
+    bestPositionDisplay = actInfo.display;
+  } else {
+    band = "no_comparable_range";
+    determiningExam = null;
+  }
+
+  return {
+    band,
+    satBand,
+    actBand,
+    determiningExam,
+    examsDisagree,
+    satPosition: satInfo.mark,
+    actPosition: actInfo.mark,
+    bestPosition,
+    satPositionDisplay: satInfo.display,
+    actPositionDisplay: actInfo.display,
+    bestPositionDisplay,
+    lowSatSubmit:
+      sat != null &&
+      hasSat &&
+      school.satSubmitRate != null &&
+      school.satSubmitRate > 0 &&
+      school.satSubmitRate < LOW_SUBMIT_RATE,
+    lowActSubmit:
+      act != null &&
+      hasAct &&
+      school.actSubmitRate != null &&
+      school.actSubmitRate > 0 &&
+      school.actSubmitRate < LOW_SUBMIT_RATE,
+    sub15AdmitRate: school.acceptanceRate != null && school.acceptanceRate < SUB_15_ADMIT_RATE,
+    staleCds: isStaleCdsYear(school.cdsYear, now),
+  };
+}
+
+export function scoreBandLabel(band: ScoreBand): string {
+  switch (band) {
+    case "above_middle_50":
+      return "Above the middle 50%";
+    case "within_middle_50":
+      return "Within the middle 50%";
+    case "below_middle_50":
+      return "Below the middle 50%";
+    case "no_comparable_range":
+      return "No comparable score range";
+  }
+}
+
+export function scoreBandSubtitle(band: ScoreBand): string {
+  switch (band) {
+    case "above_middle_50":
+      return "Strictly above the published 75th percentile of enrolled score submitters.";
+    case "within_middle_50":
+      return "Inside the inclusive 25th to 75th percentile range of enrolled score submitters.";
+    case "below_middle_50":
+      return "Below the published 25th percentile of enrolled score submitters.";
+    case "no_comparable_range":
+      return "Published 25th–75th range for your entered test is unavailable or zero percent submitted.";
+  }
+}

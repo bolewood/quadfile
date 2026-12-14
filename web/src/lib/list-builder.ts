@@ -1,7 +1,12 @@
 import {
+  SCORE_BAND_ORDER,
   bestScorePosition,
+  evaluateScoreBands,
   formatScorePosition,
   scorePosition,
+  scorePositionRank,
+  type ScoreBand,
+  type ScoreBandEvaluation,
   type ScorePositionMark,
   type AcademicFit,
   type AdmissionsOutlook,
@@ -375,4 +380,85 @@ export function rankedSchoolsCsv(rows: RankedMatchSchool[]): string {
   ]);
 
   return [header, ...body].map((line) => line.map(csvValue).join(",")).join("\n");
+}
+
+export type ScoreBandSort = "position" | "admit_rate_desc" | "admit_rate_asc" | "name";
+
+export type ScoreBandMatchSchool = RankedMatchSchool & {
+  bandEvaluation: ScoreBandEvaluation;
+};
+
+/**
+ * Separated-signal Match grouping & ordering (PRD 051 M5B-Q1 B).
+ *
+ * Groups strictly by inclusive middle-50% test score bands without the legacy
+ * `strong_academic_fit` vs `above_range` inversion or cross-scale GPA sorting.
+ * Still computes legacy `result` solely so `rankedSchoolsCsv` keeps its stable
+ * counselor spreadsheet export contract.
+ */
+export function rankMatchSchoolsByBand(
+  profile: StudentProfile,
+  schools: MatchBuilderSchool[],
+  filters: MatchFilters = DEFAULT_MATCH_FILTERS,
+  sortBy: ScoreBandSort = "position",
+): ScoreBandMatchSchool[] {
+  return dedupeMatchSchools(applyMatchFilters(schools, filters))
+    .map((school) => {
+      const bandEvaluation = evaluateScoreBands(profile, school);
+      const result = scorePosition(profile, school);
+      const bestPercentile = Math.max(result.satPercentile ?? -1, result.actPercentile ?? -1);
+      const normalizedBestPercentile = bestPercentile < 0 ? null : bestPercentile;
+      return {
+        ...school,
+        result,
+        bandEvaluation,
+        bestPercentile: normalizedBestPercentile,
+        bestPosition: bandEvaluation.bestPosition ?? bestScorePosition(result.satPosition, result.actPosition),
+        rankScore: scorePositionRank(bandEvaluation.bestPosition),
+      };
+    })
+    .sort((a, b) => {
+      if (sortBy === "name") {
+        return a.schoolName.localeCompare(b.schoolName);
+      }
+      const bandDelta =
+        SCORE_BAND_ORDER[a.bandEvaluation.band] - SCORE_BAND_ORDER[b.bandEvaluation.band];
+      if (bandDelta !== 0) return bandDelta;
+
+      if (sortBy === "admit_rate_desc") {
+        const admitDesc = (b.acceptanceRate ?? -1) - (a.acceptanceRate ?? -1);
+        if (admitDesc !== 0) return admitDesc;
+        return a.schoolName.localeCompare(b.schoolName);
+      }
+      if (sortBy === "admit_rate_asc") {
+        const admitAsc = (a.acceptanceRate ?? 2) - (b.acceptanceRate ?? 2);
+        if (admitAsc !== 0) return admitAsc;
+        return a.schoolName.localeCompare(b.schoolName);
+      }
+
+      const rankDelta =
+        scorePositionRank(b.bandEvaluation.bestPosition) -
+        scorePositionRank(a.bandEvaluation.bestPosition);
+      if (rankDelta !== 0) return rankDelta;
+      const admitDesc = (b.acceptanceRate ?? -1) - (a.acceptanceRate ?? -1);
+      if (admitDesc !== 0) return admitDesc;
+      return a.schoolName.localeCompare(b.schoolName);
+    });
+}
+
+export function groupByScoreBand(
+  rows: ScoreBandMatchSchool[],
+): Record<ScoreBand, ScoreBandMatchSchool[]> {
+  return rows.reduce(
+    (groups, row) => {
+      groups[row.bandEvaluation.band].push(row);
+      return groups;
+    },
+    {
+      above_middle_50: [],
+      within_middle_50: [],
+      below_middle_50: [],
+      no_comparable_range: [],
+    } as Record<ScoreBand, ScoreBandMatchSchool[]>,
+  );
 }

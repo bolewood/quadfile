@@ -147,7 +147,7 @@ test.describe("shared shortlist journey", () => {
     // 4. /match: + Shortlist writes the slug and nothing else.
     await page.goto("/match");
     await page.locator('input[name="sat"]').fill("1400");
-    await page.getByRole("button", { name: "Rank schools" }).click();
+    await page.getByRole("button", { name: "Compare scores" }).click();
     const rowPin = page.getByTestId("match-pin").first();
     await expect(rowPin).toHaveText(/\+ Shortlist|✓ Shortlisted/);
     const wasPinned = (await rowPin.getAttribute("aria-pressed")) === "true";
@@ -343,7 +343,7 @@ test.describe("shared shortlist journey", () => {
 
     await page.goto("/match");
     await page.locator('input[name="sat"]').fill("1400");
-    await page.getByRole("button", { name: "Rank schools" }).click();
+    await page.getByRole("button", { name: "Compare scores" }).click();
     const rowPin = page.locator('[data-testid="match-pin"][aria-pressed="false"]').first();
     await expect(rowPin).toHaveAttribute("aria-disabled", "true");
     await rowPin.click({ force: true });

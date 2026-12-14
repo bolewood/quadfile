@@ -29,13 +29,20 @@ describe("buildShortlistObservations", () => {
     expect(obs.selectivity.under15).toBe(2);
     expect(obs.selectivity.highConcentration).toBe(true);
     expect(obs.cautions.map((c) => c.id)).toEqual(["selectivity_concentration"]);
+    expect(obs.cautions[0].headline).toBe("All 2 colleges admit under 15%");
     expect(obs.cautions[0].body).toContain("All 2 colleges with reported rates admit under 15%");
     expect(obs.cautions[0].body).not.toMatch(/chance|probability|safety|reach|score/i);
+    expect(obs.cautions[0].action?.href).toBe("/match?scope=shortlist");
+    // Avoids repeating the <15% finding in both cautions and observations.
+    expect(obs.observations.find((o) => o.id === "selectivity")).toBeUndefined();
     expect(obs.routineCoverageNote).toContain("All 2 colleges include 2025-26 Common Data Set records");
     expect(obs.cost.controlMix).toBe("private");
     expect(obs.cost.spreadDollars).toBe(3200);
+    expect(obs.cost.summary).toBe("$3,200 gap in average net price");
+    const costObs = obs.observations.find((o) => o.id === "cost")!;
+    expect(costObs.headline).toBe("$3,200 gap in average net price");
+    expect(costObs.detail).not.toMatch(/same sticker framework/i);
     expect(obs.cost.qualification).toContain("not personalized financial aid offers");
-    expect(obs.observations.find((o) => o.id === "selectivity")?.action?.href).toBe("/match?scope=shortlist");
     expect(obs.earlyRounds.edColleges.map((c) => c.href)).toEqual(["/schools/bowdoin/early-decision"]);
     expect(obs.earlyRounds.eaColleges.map((c) => c.href)).toEqual(["/schools/harvard/early-action"]);
     expect(obs.earlyRounds.scopeNote).toContain("66 colleges in Quadfile’s Early Index");
@@ -70,12 +77,14 @@ describe("buildShortlistObservations", () => {
     const obs = buildShortlistObservations([purdue, bowdoin, goshen], 3, 0, "75_110k");
 
     expect(obs.selectivity.highConcentration).toBe(false);
+    expect(obs.observations.find((o) => o.id === "selectivity")?.action?.href).toBe("/match?scope=shortlist");
     expect(obs.cost.controlMix).toBe("unknown");
-    expect(obs.cost.summary).toContain("$14,900 in-state at Purdue University-Main Campus");
-    expect(obs.cost.summary).toContain("$20,100 at Goshen College");
-    expect(obs.cost.qualification).toContain("in-state only at public colleges");
     const costObs = obs.observations.find((o) => o.id === "cost")!;
+    expect(costObs.headline).toBe("$5,200 gap in average net price at $75–110k");
+    expect(costObs.detail).toContain("$14,900 in-state at Purdue");
+    expect(costObs.detail).toContain("$20,100 at Goshen College");
     expect(costObs.detail).toContain("cover in-state students only");
+    expect(costObs.qualification).toContain("in-state only at public colleges");
     expect(costObs.qualification).toContain("not personalized financial aid offers");
     expect(obs.cautions.map((c) => c.id)).toEqual(["mixed_cds_years", "federal_only"]);
     expect(obs.cautions.find((c) => c.id === "federal_only")?.body).toContain("Goshen College");

@@ -29,8 +29,8 @@ export default async function ScholarshipsPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8">
-      <header style={{ paddingTop: 32, paddingBottom: 24 }}>
-        <div className="meta" style={{ marginBottom: 12 }}>§ Scholarships</div>
+      <header style={{ paddingTop: 28, paddingBottom: 22 }}>
+        <div className="meta" style={{ marginBottom: 12 }}>Scholarships</div>
         <h1
           style={{
             fontFamily: "var(--serif)",
@@ -65,8 +65,8 @@ export default async function ScholarshipsPage() {
       </header>
 
       {typeRows.length > 0 ? (
-        <section className="sch-types" aria-label="Programs by school type">
-          <div className="meta">§ By school type</div>
+        <section className="sch-types cd-card" aria-label="Programs by school type">
+          <div className="meta">By school type</div>
           <ul className="sch-types__list">
             {typeRows.map((k) => (
               <li key={k}>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { SchoolBrowser } from "@/components/SchoolBrowser";
 import { externalLinkRel } from "@/lib/client-info";
+import { shortComparisonName } from "@/lib/comparison-insights";
 import { trackDiscovery, shortlistSizePayload } from "@/lib/discovery-analytics";
 import { buildDiscoveryCsv, DISCOVERY_CSV_FILENAME } from "@/lib/discovery-csv";
 import { GROUP_LABEL, type ChecklistItem } from "@/lib/discovery-prompt";
@@ -426,10 +427,16 @@ export function ShortlistBriefing({
 }) {
   const [announce, setAnnounce] = useState<{ text: string; error: boolean }>({ text: "", error: false });
   const [studioOpen, setStudioOpen] = useState(false);
+  const [shareMenuOpen, setShareMenuOpen] = useState(false);
+  const [showAllSaved, setShowAllSaved] = useState(false);
   const studioHeadingRef = useRef<HTMLHeadingElement>(null);
+  const shareMenuRef = useRef<HTMLDivElement>(null);
+  const shareToggleRef = useRef<HTMLButtonElement>(null);
   const focusStudio = useRef(false);
   const timer = useRef<number | null>(null);
   const studioId = useId().replace(/:/g, "");
+  const shareMenuId = useId();
+  const savedListId = useId();
   const shareNoteId = useId();
   const inData = entries.flatMap((e) => (e.school ? [{ key: e.key, school: e.school }] : []));
   const schools = inData.map((e) => e.school);
@@ -492,6 +499,27 @@ export function ShortlistBriefing({
       }
     }
   }, [rowKeys]);
+
+  useEffect(() => {
+    if (!shareMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShareMenuOpen(false);
+        shareToggleRef.current?.focus();
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (shareMenuRef.current && !shareMenuRef.current.contains(e.target as Node)) {
+        setShareMenuOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [shareMenuOpen]);
 
   useEffect(() => {
     if (!studioOpen || !focusStudio.current) return;
@@ -579,27 +607,53 @@ export function ShortlistBriefing({
           ← Back to Browse
         </button>
         {n > 0 ? (
-          <div className="dsc-briefing__topactions" role="group" aria-label="Export and share actions">
+          <div className="dsc-briefing__topactions" role="group" aria-label="Export and share actions" ref={shareMenuRef}>
             <button
+              ref={shareToggleRef}
               type="button"
-              className="cd-btn cd-btn--ghost dsc-btn--compact"
-              onClick={copyLink}
-              disabled={slugs.length === 0}
-              aria-describedby={shareNote ? shareNoteId : undefined}
+              className="cd-btn cd-btn--ghost dsc-share-toggle"
+              data-testid="dsc-share-toggle"
+              aria-expanded={shareMenuOpen}
+              aria-controls={shareMenuId}
+              onClick={() => setShareMenuOpen((v) => !v)}
             >
-              Copy shareable link
+              Share & export <span aria-hidden="true">{shareMenuOpen ? "▴" : "▾"}</span>
             </button>
-            <button type="button" className="cd-btn cd-btn--ghost dsc-btn--compact" onClick={() => window.print()}>
-              Print or save PDF
-            </button>
-            <button
-              type="button"
-              className="cd-btn cd-btn--ghost dsc-btn--compact"
-              onClick={downloadCsv}
-              disabled={schools.length === 0}
-            >
-              Download CSV
-            </button>
+            <div id={shareMenuId} className="dsc-briefing__topactions-list" data-open={shareMenuOpen ? "true" : "false"}>
+              <button
+                type="button"
+                className="cd-btn cd-btn--ghost dsc-btn--compact"
+                onClick={() => {
+                  setShareMenuOpen(false);
+                  void copyLink();
+                }}
+                disabled={slugs.length === 0}
+                aria-describedby={shareNote ? shareNoteId : undefined}
+              >
+                Copy shareable link
+              </button>
+              <button
+                type="button"
+                className="cd-btn cd-btn--ghost dsc-btn--compact"
+                onClick={() => {
+                  setShareMenuOpen(false);
+                  window.print();
+                }}
+              >
+                Print or save PDF
+              </button>
+              <button
+                type="button"
+                className="cd-btn cd-btn--ghost dsc-btn--compact"
+                onClick={() => {
+                  setShareMenuOpen(false);
+                  downloadCsv();
+                }}
+                disabled={schools.length === 0}
+              >
+                Download CSV
+              </button>
+            </div>
           </div>
         ) : null}
       </div>
@@ -635,14 +689,14 @@ export function ShortlistBriefing({
           {n === 0
             ? isShared
               ? "This shared link does not list any colleges to display."
-              : "Save 2 to 10 colleges to explore institutional Common Data Set reports, federal outcomes, and average net prices. No scores and no grades."
+              : "Save up to 25 colleges in this browser; compare 2 to 10 side by side across Common Data Set reports and federal outcomes."
             : n === 1
               ? isShared
-                ? "Federal figures and institutional Common Data Set reporting for this shared college. No scores and no grades."
-                : "Federal figures and institutional Common Data Set reporting for this saved college. No scores and no grades."
+                ? "Common Data Set reporting and federal figures for this shared college."
+                : "Common Data Set reporting and federal figures for this saved college."
               : isShared
-                ? "Federal figures and institutional Common Data Set reporting across this shared list. No scores and no grades."
-                : "What your saved colleges look like across Common Data Set reports and federal records. No scores and no grades."}
+                ? "Common Data Set reports and federal outcomes across this shared list."
+                : "Common Data Set reports and federal outcomes for your saved colleges."}
         </p>
       </header>
 
@@ -655,15 +709,12 @@ export function ShortlistBriefing({
           <p className="dsc-hint">
             {isShared
               ? "This shared link does not list any colleges to display."
-              : "Explore colleges by priorities and requirements in Browse, or add specific colleges directly by name below to unlock multi-college observations and Common Data Set tables."}
+              : "Find colleges by priorities in Browse, or add specific names below to begin comparing reports and costs."}
           </p>
           <div className="dsc-actions">
             <button type="button" className="cd-btn dsc-btn-forest" onClick={onBack}>
               Browse colleges <span aria-hidden="true">→</span>
             </button>
-            <Link href="/match" className="cd-btn cd-btn--ghost">
-              Compare scores in Match
-            </Link>
           </div>
           {!isShared && onTogglePin ? (
             <div className="dsc-shortlist-quickadd">
@@ -672,7 +723,7 @@ export function ShortlistBriefing({
           ) : null}
           {!isShared ? (
             <p className="dsc-empty-shortlist__privacy">
-              Saved only in this browser — no account is required, and Quadfile does not store your shortlist on its servers.
+              Saved only in this browser — no account required and never stored on Quadfile servers.
             </p>
           ) : null}
         </section>
@@ -683,23 +734,31 @@ export function ShortlistBriefing({
               <span className="meta">
                 {isShared ? "Shared colleges" : "Saved colleges"} · {n} of {MAX_PINS}
               </span>
-              {n > 1 ? (
-                <span className="dsc-hint">Order sets the default comparison order and reference college.</span>
+              {n > 10 ? (
+                <span className="dsc-hint">Compare 2–10 side by side comfortably; up to {MAX_PINS} saved.</span>
+              ) : n > 1 ? (
+                <span className="dsc-hint">Order sets the reference college for comparison.</span>
               ) : null}
             </div>
-            <ol className="dsc-saved-strip__list">
+            <ol
+              id={savedListId}
+              className="dsc-saved-strip__list"
+              data-expanded={showAllSaved || n <= 3 ? "true" : "false"}
+            >
               {entries.map((e, i) => {
                 const label = e.school?.name ?? e.key;
+                const displayLabel = e.school ? shortComparisonName(e.school.name) : label;
                 const isRef = e.key === anchorKey && slugs.length > 1;
+                const overflowClass = i >= 3 ? " dsc-saved-chip--overflow" : "";
                 return (
-                  <li key={e.key} className={`dsc-saved-chip${isRef ? " dsc-saved-chip--ref" : ""}`}>
+                  <li key={e.key} className={`dsc-saved-chip${isRef ? " dsc-saved-chip--ref" : ""}${overflowClass}`}>
                     <span className="dsc-saved-chip__pos nums">{i + 1}.</span>{" "}
                     {isSlugKey(e.key) ? (
-                      <Link href={`/schools/${e.key}`} className="dsc-saved-chip__name">
-                        {label}
+                      <Link href={`/schools/${e.key}`} className="dsc-saved-chip__name" title={label}>
+                        {displayLabel}
                       </Link>
                     ) : (
-                      <span className="dsc-saved-chip__name">{label}</span>
+                      <span className="dsc-saved-chip__name" title={label}>{displayLabel}</span>
                     )}
                     {isRef ? <span className="dsc-saved-chip__ref">Reference</span> : null}
                     <button
@@ -714,6 +773,18 @@ export function ShortlistBriefing({
                 );
               })}
             </ol>
+            {n > 3 ? (
+              <button
+                type="button"
+                className="dsc-linkbtn dsc-saved-strip__more"
+                data-testid="dsc-saved-strip-toggle"
+                aria-expanded={showAllSaved}
+                aria-controls={savedListId}
+                onClick={() => setShowAllSaved((v) => !v)}
+              >
+                {showAllSaved ? "Show fewer colleges" : `Show all ${n} colleges`}
+              </button>
+            ) : null}
             {!isShared && onTogglePin && n > 1 && pins.length < MAX_PINS ? (
               <details className="dsc-shortlist-add">
                 <summary className="dsc-shortlist-add__toggle">
@@ -767,14 +838,26 @@ export function ShortlistBriefing({
               </div>
               {observations.cautions.length > 0 ? (
                 <div className="dsc-shortlist-cautions" role="note" aria-label="Important cautions">
-                  {observations.cautions.map((c) => (
-                    <div key={c.id} className="dsc-shortlist-caution">
-                      <GlassesIcon />
-                      <p>
-                        <strong>{c.headline} —</strong> {c.body}
-                      </p>
-                    </div>
-                  ))}
+                  {observations.cautions.map((c) => {
+                    const cautionHref =
+                      c.action && isShared && c.action.href === "/match?scope=shortlist" ? "/match" : c.action?.href;
+                    return (
+                      <div key={c.id} className="dsc-shortlist-caution">
+                        <GlassesIcon />
+                        <p>
+                          <strong>{c.headline} —</strong> {c.body}
+                          {c.action && cautionHref ? (
+                            <>
+                              {" "}
+                              <Link href={cautionHref} className="dsc-shortlist-caution__link">
+                                {c.action.label}
+                              </Link>
+                            </>
+                          ) : null}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : null}
               <div className="dsc-shortlist-cards">
@@ -911,10 +994,10 @@ export function ShortlistBriefing({
                     onChange={(e) => selectReference(e.target.value)}
                   >
                     {slugs.map((slug) => {
-                      const name = entries.find((e) => e.key === slug)?.school?.name ?? slug;
+                      const rawName = entries.find((e) => e.key === slug)?.school?.name ?? slug;
                       return (
                         <option key={slug} value={slug}>
-                          {name}
+                          {shortComparisonName(rawName)}
                         </option>
                       );
                     })}
@@ -924,20 +1007,20 @@ export function ShortlistBriefing({
             </div>
             <p className="dsc-hint">
               {slugs.length === 1
-                ? "Institutional Common Data Set figures across academics, admissions, financial aid, and testing for this college."
-                : `Institutional Common Data Set figures across academics, admissions, financial aid, and testing — shown ${isShared ? "in the list’s order" : "in your shortlist order"} until you sort by a column.`}
+                ? "Institutional Common Data Set figures across admissions, testing, and financial aid."
+                : `Common Data Set admissions, testing, and financial aid figures, ${isShared ? "in the list’s order" : "in your shortlist order"} until sorted.`}
             </p>
           </div>
           {anchorName ? (
             <p className="dsc-anchornote" data-testid="dsc-anchor-note">
               {n <= 1 ? (
                 <>
-                  Showing Common Data Set reporting for <strong>{anchorName}</strong>.
+                  Showing Common Data Set reporting for <strong>{shortComparisonName(anchorName)}</strong>.
                 </>
               ) : anchorIndex === 0 ? (
                 <>
-                  Charts and headlines below compare every college against <strong>#1 ({anchorName})</strong>. Switch the
-                  reference college above, or use <strong>Make #1</strong> / <strong>↑ ↓</strong> in the table.
+                  Charts and headlines below compare every college against{" "}
+                  <strong>#1 ({anchorName})</strong>.
                 </>
               ) : (
                 <>

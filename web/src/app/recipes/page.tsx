@@ -94,7 +94,7 @@ const RECIPES: Recipe[] = [
 export default function RecipesPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
-      <div className="meta" style={{ marginBottom: 16 }}>§ Recipes</div>
+      <div className="meta" style={{ marginBottom: 16 }}>Research examples</div>
       <h1
         style={{
           fontFamily: "var(--serif)",
@@ -132,7 +132,7 @@ export default function RecipesPage() {
             className="cd-card cd-card--cut"
             style={{ padding: 20 }}
           >
-            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+            <div className="recipes-card__head">
               <h2
                 style={{
                   fontFamily: "var(--serif)",
@@ -155,7 +155,7 @@ export default function RecipesPage() {
                   {r.title}
                 </TrackedLink>
               </h2>
-              <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)", letterSpacing: "0.05em", whiteSpace: "nowrap" }}>
+              <span className="mono recipes-card__source">
                 {r.sourceLabel}
               </span>
             </div>
@@ -223,7 +223,7 @@ export default function RecipesPage() {
           borderRadius: 2,
         }}
       >
-        <div className="meta" style={{ marginBottom: 10 }}>§ Not yet built</div>
+        <div className="meta" style={{ marginBottom: 10 }}>Not yet built</div>
         <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14, color: "var(--ink-2)", lineHeight: 1.6 }}>
           <li>
             Net-price-by-income-bracket (H2A, H4) — the single most-asked

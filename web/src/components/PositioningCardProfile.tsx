@@ -4,13 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { trackEvent } from "@/lib/analytics";
 import {
   ESTIMATED_PERCENTILE_NOTE,
-  formatScorePosition,
-  scorePositionAccessibleLabel,
-  scorePosition,
-  tierLabel,
+  evaluateScoreBands,
+  scoreBandLabel,
   type SchoolAcademicProfile,
   type StudentProfile,
 } from "@/lib/positioning";
+import { formatSubmitShare } from "@/lib/submit-share";
 
 const STORAGE_KEY = "cdfyi.positioningProfile.v1";
 
@@ -29,38 +28,21 @@ function formatGpa(value: number | null | undefined): string {
   return value.toFixed(2).replace(/0$/, "").replace(/\.0$/, "");
 }
 
-function PositionNote({ mark }: { mark: ReturnType<typeof scorePosition>["satPosition"] }) {
-  const label = formatScorePosition(mark);
-  if (label == null) return <small>n/a</small>;
-  return (
-    <small>
-      <span aria-hidden="true">{label} percentile</span>
-      <span className="sr-only">{scorePositionAccessibleLabel(mark)}</span>
-    </small>
-  );
+function formatAdmitPercent(rate: number | null): string {
+  if (rate == null) return "Not reported";
+  const pct = rate * 100;
+  return pct > 0 && pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
 }
 
-function tierBasis(result: ReturnType<typeof scorePosition>, school: SchoolAcademicProfile): string {
-  if (result.tier === "unknown") {
-    if (result.caveats.includes("sub_15_admit_rate_suppression")) {
-      return "TIER SUPPRESSED · ADMIT RATE UNDER 15%, SCORES INSIDE MID-50%";
-    }
-    return "TIER UNKNOWN · BASIS INCOMPLETE";
-  }
-  const basis =
-    result.satPosition != null
-      ? `SAT ${formatScorePosition(result.satPosition, "ascii")!.toUpperCase()} PCTL`
-      : result.actPosition != null
-        ? `ACT ${formatScorePosition(result.actPosition, "ascii")!.toUpperCase()} PCTL`
-        : "TEST POSITION UNKNOWN";
-  const admit =
-    school.acceptanceRate == null
-      ? "ADMIT RATE UNKNOWN"
-      : `ADMIT RATE ${Math.round(school.acceptanceRate * 100)}%`;
-  const caveat = result.caveats.includes("stale_cds")
-    ? " · CDS YEAR OLDER THAN 3 YEARS"
-    : "";
-  return `TIER · ${tierLabel(result.tier).toUpperCase()} · BASIS: ${basis}, ${admit}${caveat}`;
+function GpaScaleReference({ gpa, scale }: { gpa: number | undefined; scale: StudentProfile["gpaScale"] }) {
+  if (gpa == null) return <small>No GPA entered</small>;
+  const note =
+    scale === "weighted"
+      ? "weighted — scales vary"
+      : scale === "unweighted_4"
+        ? "unweighted 4.0 — reference only"
+        : "reference only — scales vary";
+  return <small>Your entered GPA {formatGpa(gpa)} ({note})</small>;
 }
 
 export function PositioningCardProfile({ school }: { school: SchoolAcademicProfile }) {
@@ -78,8 +60,8 @@ export function PositioningCardProfile({ school }: { school: SchoolAcademicProfi
     }
   }, []);
 
-  const result = useMemo(
-    () => (profile ? scorePosition(profile, school) : null),
+  const bandEval = useMemo(
+    () => (profile ? evaluateScoreBands(profile, school) : null),
     [profile, school],
   );
 
@@ -123,7 +105,7 @@ export function PositioningCardProfile({ school }: { school: SchoolAcademicProfi
         </p>
         <form className="positioning-form" onSubmit={onSubmit}>
           <label>
-            <span>GPA</span>
+            <span>GPA (reference only)</span>
             <input
               name="gpa"
               type="number"
@@ -181,34 +163,101 @@ export function PositioningCardProfile({ school }: { school: SchoolAcademicProfi
     );
   }
 
+  const satDisplay = bandEval?.satPositionDisplay;
+  const actDisplay = bandEval?.actPositionDisplay;
+  const hasEstimatedPercentile = Boolean(satDisplay?.isEstimate || actDisplay?.isEstimate);
+  const lowSatReported = Boolean(bandEval?.lowSatSubmit);
+  const lowActReported = Boolean(bandEval?.lowActSubmit);
+
   return (
     <div className="positioning-profile">
-      <p className="positioning-profile__sentence">{result?.positionalSentence}</p>
-      {result && (
-        <div className="positioning-profile__tier mono">
-          § {tierBasis(result, school)}
+      {bandEval ? (
+        <div className="positioning-profile__signals" data-testid="positioning-separated-signals">
+          <div className="positioning-signal-box">
+            <span className="mono positioning-signal-box__label">Published score range · CDS C9</span>
+            <strong className="serif positioning-signal-box__value">
+              {profile.sat != null || profile.act != null ? scoreBandLabel(bandEval.band) : "Enter SAT or ACT"}
+            </strong>
+            {bandEval.examsDisagree && bandEval.determiningExam ? (
+              <p className="positioning-signal-box__note">
+                Grouped by {bandEval.determiningExam.toUpperCase()} ({scoreBandLabel(bandEval.satBand)} on SAT;{" "}
+                {scoreBandLabel(bandEval.actBand)} on ACT).
+              </p>
+            ) : null}
+          </div>
+          <div className="positioning-signal-box">
+            <span className="mono positioning-signal-box__label">Historical overall admit rate · CDS C1</span>
+            <strong className="serif positioning-signal-box__value nums">
+              {formatAdmitPercent(school.acceptanceRate)}
+            </strong>
+            <p className="positioning-signal-box__note">
+              Whole-college {school.cdsYear} figure, separate from score positioning.
+            </p>
+          </div>
         </div>
-      )}
+      ) : null}
+
       <div className="positioning-profile__details">
         <div>
           <span className="mono">Your SAT</span>
           <strong>{profile.sat ?? "n/a"}</strong>
-          {result && <PositionNote mark={result.satPosition} />}
+          <small>
+            {satDisplay ? (
+              <>
+                <span aria-hidden="true">{satDisplay.shortLabel}</span>
+                <span className="sr-only">{satDisplay.accessibleLabel}</span>
+              </>
+            ) : (
+              "n/a"
+            )}
+          </small>
         </div>
         <div>
           <span className="mono">Your ACT</span>
           <strong>{profile.act ?? "n/a"}</strong>
-          {result && <PositionNote mark={result.actPosition} />}
+          <small>
+            {actDisplay ? (
+              <>
+                <span aria-hidden="true">{actDisplay.shortLabel}</span>
+                <span className="sr-only">{actDisplay.accessibleLabel}</span>
+              </>
+            ) : (
+              "n/a"
+            )}
+          </small>
         </div>
         <div>
           <span className="mono">School avg HS GPA</span>
           <strong>{formatGpa(school.avgHsGpa)}</strong>
-          <small>Your entered GPA {formatGpa(profile.gpa)}</small>
+          <GpaScaleReference gpa={profile.gpa} scale={profile.gpaScale} />
         </div>
       </div>
-      {result && (result.satPosition?.kind === "estimate" || result.actPosition?.kind === "estimate") ? (
-        <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--ink-2)" }}>{ESTIMATED_PERCENTILE_NOTE}</p>
+
+      {bandEval?.sub15AdmitRate ? (
+        <p className="positioning-caution">
+          Admits under 15% of applicants overall — high test scores do not make admission likely.
+        </p>
       ) : null}
+      {lowSatReported ? (
+        <p className="positioning-caution">
+          Only {formatSubmitShare(school.satSubmitRate ?? 0)} of enrolled students submitted SAT scores — published SAT range reflects submitters only.
+        </p>
+      ) : null}
+      {lowActReported ? (
+        <p className="positioning-caution">
+          Only {formatSubmitShare(school.actSubmitRate ?? 0)} of enrolled students submitted ACT scores — published ACT range reflects submitters only.
+        </p>
+      ) : null}
+      {bandEval?.staleCds ? (
+        <p className="positioning-caution">
+          Latest structured Common Data Set on file ({school.cdsYear}) is older than 3 years.
+        </p>
+      ) : null}
+
+      {hasEstimatedPercentile ? (
+        <p style={{ margin: 0, fontSize: 13, color: "var(--ink-2)" }}>{ESTIMATED_PERCENTILE_NOTE}</p>
+      ) : null}
+
       <div className="positioning-profile__actions">
         <button className="cd-btn cd-btn--ghost" type="button" onClick={() => setEditing(true)}>
           Edit scores

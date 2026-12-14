@@ -32,7 +32,7 @@ export function EarlyIndexTrendSection({ trend }: { trend: EarlyIndexTrend | nul
   return (
     <section aria-labelledby="ei-trend-heading" className="ei-section ei-section--trend">
       <p className="meta">
-        Then and now · <span className="ei-num">n = {facts.n}</span> colleges · §C1 · §C21
+        Then and now · <span className="ei-num">n = {facts.n}</span> colleges · CDS C1 · C21
       </p>
       <h2 id="ei-trend-heading" className="serif">
         {trendHeadline(facts)}

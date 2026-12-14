@@ -133,13 +133,19 @@ curl '${SITE_ORIGIN}/openapi.json'`}</CodeBlock>
       <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
         <code>/api/shortlist/positioning-bands</code> returns each school's
         published SAT and ACT ranges, average high-school GPA and admit rate,
-        with the rules{" "}
+        alongside caveats and compatibility <code>rules</code>. It takes school ids only and refuses any score
+        or GPA parameter: compare a student's numbers on your side, so they
+        never reach us. In the{" "}
         <Link href="/match" className={API_LINK_CLASS}>
           Match
         </Link>{" "}
-        uses to place a score. It takes school ids only and refuses any score
-        or GPA parameter: compare a student's numbers on your side, so they
-        never reach us.
+        UI, score positioning (inclusive 25th–75th ranges) is shown separately from historical whole-college admit rates. Legacy{" "}
+        <code>academic_fit</code>, <code>admissions_outlook</code>, and{" "}
+        <code>tier</code> rule definitions remain in <code>rules</code> and Match CSV exports for compatibility only and must never be presented as individualized admission probabilities or Likely/Possible/Reach predictions (see{" "}
+        <Link href="/methodology/positioning#legacy-fields" className={API_LINK_CLASS}>
+          legacy field limitations
+        </Link>
+        ).
       </p>
       <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
         <code>GET /api/facts/{"{school_id}"}</code> is deprecated. It is an

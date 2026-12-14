@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 function Block({ label, title, children }: { label: string; title: string; children: ReactNode }) {
   return (
     <section className="border-t border-[var(--rule)] py-6">
-      <div className="meta">§ {label}</div>
+      <div className="meta">{label}</div>
       <h2 className="serif mt-2 text-2xl leading-tight">{title}</h2>
       <div className="mt-3 space-y-3 text-[15px] leading-relaxed text-[var(--ink-2)]">{children}</div>
     </section>
@@ -41,7 +41,9 @@ export default function DiscoveryMethodologyPage() {
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <div className="meta">§ Methodology</div>
+      <div className="mono meth-breadcrumb">
+        <Link href="/methodology">Methodology</Link> / Schools Discovery
+      </div>
       <h1 className="serif mt-3 text-5xl leading-none">
         How Schools Discovery <span style={{ fontStyle: "italic" }}>works.</span>
       </h1>

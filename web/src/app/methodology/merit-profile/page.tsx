@@ -17,7 +17,12 @@ export const metadata: Metadata = {
 
 function CodeBlock({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto border border-[var(--rule)] bg-[var(--paper-card)] px-4 py-3 text-xs leading-relaxed">
+    <pre
+      tabIndex={0}
+      role="region"
+      aria-label="Sample API request"
+      className="overflow-x-auto border border-[var(--rule)] bg-[var(--paper-card)] px-4 py-3 text-xs leading-relaxed"
+    >
       <code>{children}</code>
     </pre>
   );
@@ -34,7 +39,7 @@ function FieldUse({
 }) {
   return (
     <section className="border-t border-[var(--rule)] py-5">
-      <div className="meta">§ {field}</div>
+      <div className="meta">{field === "College Scorecard" ? field : `CDS ${field}`}</div>
       <h2 className="serif mt-2 text-2xl leading-tight">{title}</h2>
       <div className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">{children}</div>
     </section>
@@ -44,7 +49,9 @@ function FieldUse({
 export default function MeritProfileMethodologyPage() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <div className="meta">§ Methodology</div>
+      <div className="mono meth-breadcrumb">
+        <Link href="/methodology">Methodology</Link> / Merit and need aid
+      </div>
       <h1 className="serif mt-3 text-5xl leading-none">
         Merit and need <span style={{ fontStyle: "italic" }}>aid.</span>
       </h1>

@@ -17,7 +17,12 @@ export const metadata: Metadata = {
 
 function CodeBlock({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto border border-[var(--rule)] bg-[var(--paper-card)] px-4 py-3 text-xs leading-relaxed">
+    <pre
+      tabIndex={0}
+      role="region"
+      aria-label="Sample API request"
+      className="overflow-x-auto border border-[var(--rule)] bg-[var(--paper-card)] px-4 py-3 text-xs leading-relaxed"
+    >
       <code>{children}</code>
     </pre>
   );
@@ -34,7 +39,7 @@ function FieldUse({
 }) {
   return (
     <section className="border-t border-[var(--rule)] py-5">
-      <div className="meta">§ {field}</div>
+      <div className="meta">CDS {field}</div>
       <h2 className="serif mt-2 text-2xl leading-tight">{title}</h2>
       <div className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">{children}</div>
     </section>
@@ -44,7 +49,9 @@ function FieldUse({
 export default function PositioningMethodologyPage() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <div className="meta">§ Methodology</div>
+      <div className="mono meth-breadcrumb">
+        <Link href="/methodology">Methodology</Link> / Academic profile
+      </div>
       <h1 className="serif mt-3 text-5xl leading-none">
         Academic <span style={{ fontStyle: "italic" }}>profile.</span>
       </h1>
@@ -130,15 +137,50 @@ export default function PositioningMethodologyPage() {
           scores. That means the range describes submitters, not the full entering class.
         </p>
         <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
-          Selective admissions also include institutional priorities that are absent from
-          CDS. The match list separates academic fit from admissions outlook, so a student
-          can be a strong academic fit at a school that remains a high reach because of its
-          admit rate.
+          Selective admissions also reflect institutional priorities absent from Common
+          Data Set tables. Quadfile's{" "}
+          <Link href="/match">Match</Link>{" "}
+          comparison and school-profile positioning card separate published test score
+          bands (<code>Above the middle 50%</code> strictly above 75th, inclusive{" "}
+          <code>Within the middle 50%</code> from 25th through 75th,{" "}
+          <code>Below the middle 50%</code> below 25th, and{" "}
+          <code>No comparable score range</code>) from historical overall
+          whole-college admit rates, with explicit cautions whenever under half of
+          enrolled first-years submitted a test or overall admission falls under 15%.
+          When a student supplies both SAT and ACT scores, each college is placed in
+          the higher comparable group and the row notes which test determined that
+          placement. Entered GPA is displayed beside Section C.12 averages as reference
+          only because secondary school grading scales vary.
         </p>
         <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
           If the newest archived CDS for a school is more than three years old, the
           card carries a stale-data caveat.
         </p>
+      </section>
+
+      <section id="legacy-fields" className="mt-10 border-t border-[var(--rule-strong)] pt-6">
+        <h2 className="serif text-3xl">Legacy CSV, API, and MCP compatibility fields</h2>
+        <p className="mt-4 text-sm leading-relaxed text-[var(--ink-2)]">
+          Downstream spreadsheet exports (<code>quadfile-match-list.csv</code>),{" "}
+          <code>/api/shortlist/positioning-bands</code>, and{" "}
+          <code>get_positioning_bands</code> continue to expose three legacy
+          compatibility fields without breaking schema changes during the Library
+          redesign:
+        </p>
+        <ul className="mt-3 grid gap-2 text-sm leading-relaxed text-[var(--ink-2)]">
+          <li>
+            <strong><code>academic_fit</code></strong>: compares a score against p25 and p75 + delta (100 SAT / 2 ACT), producing{" "}
+            <code>strong_academic_fit</code> inside <code>[p75, p75 + delta)</code> and <code>above_range</code> at or above{" "}
+            <code>p75 + delta</code>, with <code>strong_academic_fit</code> ordered ahead of <code>above_range</code> in legacy outputs. Because higher scores do not diminish fit, user-facing Match views retired this label in favor of inclusive middle-50% groups.
+          </li>
+          <li>
+            <strong><code>admissions_outlook</code></strong>: maps whole-college admit rate alone into coarse thresholds (under 10%{" "}
+            <code>high_reach</code>, 10%–25% <code>reach</code>, 25%–50% <code>possible</code>, 50%+ <code>likely</code>). It does not account for individual qualifications, hooks, major caps, or test scores, and must never be presented as personal admission odds.
+          </li>
+          <li>
+            <strong><code>tier</code></strong>: combines interpolated test percentiles with admit-rate thresholds (and sets <code>unknown</code> when admit rate is under 15% and score lies in the 25th–75th band). Retired from user-facing pages in favor of separate score bands and overall admit rates.
+          </li>
+        </ul>
       </section>
 
       <section className="mt-10 border-t border-[var(--rule-strong)] pt-6">

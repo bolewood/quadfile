@@ -42,7 +42,7 @@ const METHODS = [
 export default function MethodologyIndexPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
-      <div className="meta">§ Methodology</div>
+      <div className="meta">Methodology</div>
       <h1 className="serif mt-3 leading-none" style={{ fontSize: "clamp(40px, 6vw, 64px)" }}>
         How the school-page cards work
       </h1>
@@ -66,7 +66,7 @@ export default function MethodologyIndexPage() {
           <Link
             key={method.href}
             href={method.href}
-            className="cd-card p-4 no-underline"
+            className="cd-card meth-guide-card p-5 no-underline"
           >
             <span className="serif block text-xl leading-tight">
               {method.title}

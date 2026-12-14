@@ -28,9 +28,9 @@ import { SITE_ORIGIN } from "@/lib/site";
 export const dynamic = "force-static";
 export const revalidate = 3600;
 
-const TITLE = "Quadfile Early Index: Where Early Decision Changes the Odds";
+const TITLE = "Quadfile Early Index: ED vs. Non-ED Admit Rates";
 const DESCRIPTION =
-  "Early decision admit rate divided by the rate for everyone else, at colleges with binding early rounds, from each school's own Common Data Set.";
+  "Early Decision vs. non-ED admit rates, estimated class share filled early, and source CDS filings at 66 US colleges with binding early rounds.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -218,9 +218,7 @@ export default async function EarlyIndexPage() {
           <p className="meta">Early rounds · Class of 2031</p>
           <h1 className="serif">Quadfile Early Index</h1>
           <p>
-            How much does applying Early Decision change the odds? For each college with a binding early round, the Early
-            Index divides its early decision admit rate by its admit rate for everyone else, using the counts the school
-            reports in its own Common Data Set.
+            How do Early Decision admit rates compare with non-ED admit rates at colleges with binding early rounds? The Early Index divides each college’s early decision admit rate by its non-ED admit rate using counts reported in its own Common Data Set.
           </p>
           <div className="ei-actions">
             <a href="#ranked">Jump to the ranked table ↓</a>

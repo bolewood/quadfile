@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { countsFromGroups, formatMatchSummary, type MatchFitCounts } from "./match-share";
+import {
+  countsFromGroups,
+  formatMatchSummary,
+  formatScoreBandSummary,
+  scoreBandCountsFromGroups,
+  type MatchFitCounts,
+} from "./match-share";
 
 const EMPTY: MatchFitCounts = {
   strong_academic_fit: 0,
@@ -80,5 +86,29 @@ describe("countsFromGroups", () => {
         unknown: [1, 2, 3],
       }),
     ).toEqual({ strong_academic_fit: 1, above_range: 0, in_range: 2, below_range: 0, unknown: 3 });
+  });
+});
+
+describe("formatScoreBandSummary & scoreBandCountsFromGroups", () => {
+  it("formats separated score-band summary without fit or likelihood judgments", () => {
+    const counts = scoreBandCountsFromGroups({
+      above_middle_50: [1, 2],
+      within_middle_50: [1, 2, 3, 4],
+      below_middle_50: [1],
+      no_comparable_range: [],
+    });
+    expect(counts).toEqual({
+      above_middle_50: 2,
+      within_middle_50: 4,
+      below_middle_50: 1,
+      no_comparable_range: 0,
+    });
+    const text = formatScoreBandSummary(counts);
+    expect(text).toContain("7 colleges compared");
+    expect(text).toContain("Above the middle 50%");
+    expect(text).toContain("Within the middle 50%");
+    expect(text).toContain("Below the middle 50%");
+    expect(text).toContain("No comparable score range");
+    expect(text).not.toMatch(/Strong fit|Likely|Reach|High reach|GPA|code=/);
   });
 });

@@ -90,7 +90,7 @@ export default function EndowmentDrawRatePage() {
       <section className="endowment-method-section rule-2">
         <div className="endowment-method-grid">
           <div>
-            <div className="meta">§ What the threshold means</div>
+            <div className="meta">What the threshold means</div>
             <h2>How to read the 7% line</h2>
             <p>
               Typical endowment payout policies often target roughly 4–5%. Some states'
@@ -113,7 +113,7 @@ export default function EndowmentDrawRatePage() {
       </section>
 
       <section className="endowment-query-section">
-        <div className="meta">§ Pull the fields yourself</div>
+        <div className="meta">Pull the fields yourself</div>
         <pre tabIndex={0}>
 {`curl '${API_ORIGIN}/rest/v1/ipeds_facts?ipeds_id=eq.152080&field_key=in.(endowment_value_begin,endowment_value_end,endowment_new_gifts,endowment_investment_return,endowment_spending_distribution,endowment_other_change)&data_year=gte.${ENDOWMENT_DRAW_RATE_META.minYear}&data_year=lte.${ENDOWMENT_DRAW_RATE_META.maxYear}&select=ipeds_id,data_year,field_key,value_numeric,quality_flag,source_table,source_variable,release_type&order=data_year.asc,field_key.asc' \\
   -H 'apikey: <anon key>' \\

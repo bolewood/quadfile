@@ -135,12 +135,13 @@ test.describe("whole pages have no automated WCAG violations", () => {
   });
 
   test("match builder empty, ranked, shared banner, shortlist filter, and clear scores", async ({ page }) => {
+    test.setTimeout(60_000);
     await page.goto("/match");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
 
     await page.locator('input[name="sat"]').fill("1420");
-    await page.getByRole("button", { name: "Rank schools" }).click();
+    await page.getByRole("button", { name: "Compare scores" }).click();
     const sharedCode = (await page.locator(".match-code").innerText()).trim();
     expect(sharedCode.length).toBeGreaterThan(2);
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
@@ -181,9 +182,10 @@ test.describe("whole pages have no automated WCAG violations", () => {
     expect(storedAfterClear).toBeNull();
   });
 
-  test("Phase 5B states: direct empty shortlist, 1-school shortlist, Match scoped handoff, and /ink-lab/match-alt", async ({ page }) => {
+  test("Phase 5B states: direct empty shortlist, 1-school shortlist, Match scoped handoff, and graduated separated-signal Match", async ({ page }) => {
     await page.goto("/browse?view=shortlist");
     await expect(page.getByTestId("dsc-empty-shortlist")).toBeVisible();
+    await expect(page.getByTestId("dsc-empty-shortlist").getByRole("link", { name: "Compare scores in Match" })).toHaveCount(0);
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
 
     await page.evaluate(() => {
@@ -202,10 +204,15 @@ test.describe("whole pages have no automated WCAG violations", () => {
 
     await page.goto("/match?scope=shortlist");
     await expect(page.getByTestId("match-shortlist-scope-banner")).toBeVisible();
+    await expect(page.locator(".match-band-summary")).toContainText("Above the middle 50%");
+    await expect(page.locator(".match-band-summary")).toContainText("Within the middle 50%");
+    await expect(page.locator(".match-builder__results").getByText(/Strong academic fit|Above typical range|High reach/)).toHaveCount(0);
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
 
-    await page.goto("/ink-lab/match-alt?sat=1420&gpa=3.85");
-    await expect(page.getByTestId("match-alt-banner")).toBeVisible();
+    await page.locator('input[name="act"]').fill("35");
+    await page.getByRole("button", { name: "Compare scores" }).click();
+    await expect(page.getByTestId("match-dual-exam-note")).toBeVisible();
+    await expect(page.getByTestId("match-gpa-note")).toBeVisible();
     expect((await wcagScan(page).analyze()).violations).toEqual([]);
   });
 });
@@ -253,4 +260,26 @@ test.describe("early decision stacked chart has no automated WCAG violations", (
       .analyze();
     expect(chosen.violations).toEqual([]);
   });
+});
+
+test.describe("Phase 6 Library pages have no WCAG violations or horizontal overflow", () => {
+  for (const path of [
+    "/scholarships",
+    "/early-index",
+    "/methodology",
+    "/methodology/positioning",
+    "/recipes",
+    "/recipes/endowment-draw-rate",
+    "/recipes/waitlist-odds",
+  ]) {
+    test(path, async ({ page }) => {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const overflowPx = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflowPx).toBeLessThanOrEqual(0);
+      expect((await wcagScan(page).analyze()).violations).toEqual([]);
+    });
+  }
 });

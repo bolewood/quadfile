@@ -39,6 +39,7 @@ export default function TestOptionalTrackerPage() {
     <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8">
       {/* Header */}
       <header
+        className="cd-recipe-header"
         style={{
           display: "grid",
           gridTemplateColumns: "1fr auto",
@@ -131,7 +132,7 @@ export default function TestOptionalTrackerPage() {
       >
         <div>
           <div className="meta" style={{ marginBottom: 6 }}>
-            § How to read
+            How to read
           </div>
           <div
             className="serif"
@@ -221,7 +222,7 @@ export default function TestOptionalTrackerPage() {
       {/* Query block */}
       <section style={{ marginTop: 48 }}>
         <div className="meta" style={{ marginBottom: 10 }}>
-          § Pull this for any school
+          Pull this for any school
         </div>
         <pre
           tabIndex={0}

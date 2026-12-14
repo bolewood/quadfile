@@ -6,10 +6,18 @@
 // /match page, not the code link; "Copy link" is the control that shares the
 // profile.
 
-import type { AcademicFit } from "./positioning";
+import { scoreBandLabel, type AcademicFit, type ScoreBand } from "./positioning";
 import { SITE_NAME, SITE_ORIGIN } from "./site";
 
 export type MatchFitCounts = Record<AcademicFit, number>;
+export type ScoreBandCounts = Record<ScoreBand, number>;
+
+const BAND_ROWS: { band: ScoreBand; label: string }[] = [
+  { band: "above_middle_50", label: scoreBandLabel("above_middle_50") },
+  { band: "within_middle_50", label: scoreBandLabel("within_middle_50") },
+  { band: "below_middle_50", label: scoreBandLabel("below_middle_50") },
+  { band: "no_comparable_range", label: scoreBandLabel("no_comparable_range") },
+];
 
 const ROWS: { fit: AcademicFit; label: string }[] = [
   { fit: "strong_academic_fit", label: "Strong fit" },
@@ -58,6 +66,42 @@ export function formatMatchSummary(counts: MatchFitCounts): string {
     head,
     `${total} ${total === 1 ? "school" : "schools"} ranked`,
     "Counts use the default filters.",
+    "",
+    ...lines,
+    "",
+    MATCH_SUMMARY_URL,
+  ].join("\n");
+}
+
+export function scoreBandCountsFromGroups(
+  groups: Record<ScoreBand, readonly unknown[]>,
+): ScoreBandCounts {
+  return {
+    above_middle_50: groups.above_middle_50.length,
+    within_middle_50: groups.within_middle_50.length,
+    below_middle_50: groups.below_middle_50.length,
+    no_comparable_range: groups.no_comparable_range.length,
+  };
+}
+
+export function formatScoreBandSummary(counts: ScoreBandCounts): string {
+  const total = BAND_ROWS.reduce((sum, { band }) => sum + counts[band], 0);
+  const head = `${SITE_NAME} Match`;
+  if (total === 0) {
+    return [head, "No colleges compared yet", "", MATCH_SUMMARY_URL].join("\n");
+  }
+  const max = Math.max(...BAND_ROWS.map(({ band }) => counts[band]));
+  const labelWidth = Math.max(...BAND_ROWS.map((r) => r.label.length));
+  const countWidth = String(max).length;
+  const lines = BAND_ROWS.map(({ band, label }) => {
+    const n = counts[band];
+    const b = bar(n, max);
+    return `${label.padEnd(labelWidth)}  ${b.padEnd(MAX_BAR)}  ${String(n).padStart(countWidth)}`.trimEnd();
+  });
+  return [
+    head,
+    `${total} ${total === 1 ? "college" : "colleges"} compared`,
+    "Groups compare test scores with published 25th–75th ranges using default filters.",
     "",
     ...lines,
     "",

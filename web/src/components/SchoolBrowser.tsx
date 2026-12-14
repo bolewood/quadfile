@@ -833,7 +833,7 @@ export function SchoolBrowser({
 
       <div className="browser-results-region" data-mobile-view={mobileView}>
         <div className="browser-mobile-viewbar">
-          <span className="meta">CDS comparison view</span>
+          <span className="meta">View as</span>
           <div className="cd-chips" role="group" aria-label="Mobile comparison view">
             <button
               type="button"
@@ -861,6 +861,7 @@ export function SchoolBrowser({
             <BrowserResultCard
               key={row.document_id}
               row={row}
+              useShortName={isSelectedMode}
               brandColors={brandColors?.[row.school_id]}
               onInspect={() =>
                 setInspectedDocId((cur) => (cur === row.document_id ? null : row.document_id))
@@ -1275,7 +1276,7 @@ export function SchoolBrowser({
                             cur === row.document_id ? null : row.document_id,
                           )
                         }
-                        title="Open non-modal inspection drawer"
+                        title="Show full figures for this college"
                       >
                         Details
                       </button>
@@ -1527,7 +1528,7 @@ export function BrowserInspectionDrawer({
       </div>
 
       <div className="cd-browser-drawer__section rule-2">
-        <div className="meta" style={{ marginBottom: 8 }}>First-year admissions (CDS §C1)</div>
+        <div className="meta" style={{ marginBottom: 8 }}>First-year admissions (CDS C1)</div>
         <div className="cd-browser-drawer__grid">
           <DrawerStat label="Accept rate" value={formatPercent(row.acceptance_rate, 1) || "—"} />
           <DrawerStat label="Yield" value={formatPercent(row.yield_rate, 1) || "—"} />
@@ -1539,7 +1540,7 @@ export function BrowserInspectionDrawer({
       </div>
 
       <div className="cd-browser-drawer__section rule-d">
-        <div className="meta" style={{ marginBottom: 8 }}>Enrolled test score bands (25th–75th · CDS §C9)</div>
+        <div className="meta" style={{ marginBottom: 8 }}>Enrolled test score ranges (25th–75th · CDS C9)</div>
         <div className="cd-browser-drawer__grid">
           <DrawerStat
             label="SAT composite"
@@ -1657,14 +1658,17 @@ function DrawerStat({
 
 export function BrowserResultCard({
   row,
+  useShortName = false,
   brandColors,
   onInspect,
 }: {
   row: BrowserRow;
+  useShortName?: boolean;
   brandColors?: string[] | null;
   onInspect: () => void;
 }) {
   const satRange = formatScoreRange(row.sat_composite_p25, row.sat_composite_p75);
+  const displayName = useShortName ? shortComparisonName(row.school_name) : row.school_name;
   return (
     <article className="cd-card" style={{ padding: 14, minWidth: 0, maxWidth: "100%" }}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start", justifyContent: "space-between" }}>
@@ -1673,6 +1677,7 @@ export function BrowserResultCard({
             href={`/schools/${row.school_id}`}
             className="school-name-with-glyph"
             style={{ fontFamily: "var(--serif)", fontSize: 19, lineHeight: 1.15 }}
+            title={row.school_name}
             onClick={() =>
               trackEvent("browser_school_opened", {
                 surface: "card",
@@ -1681,7 +1686,7 @@ export function BrowserResultCard({
             }
           >
             <SchoolGlyph brandColors={brandColors} />
-            {row.school_name}
+            {displayName}
           </ListLink>
           {row.sub_institutional && (
             <div className="meta" style={{ marginTop: 4 }}>{row.sub_institutional}</div>

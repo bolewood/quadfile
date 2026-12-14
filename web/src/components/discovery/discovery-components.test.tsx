@@ -552,6 +552,8 @@ describe("shortlist briefing", () => {
   it("keeps secondary export tools in the topbar, moves AI below Compare, and keeps privacy with the sources", () => {
     const actions = html.slice(html.indexOf('aria-label="Export and share actions"'), html.indexOf("dsc-briefing__head"));
     expect(actions.match(/class="cd-btn cd-btn--ghost dsc-btn--compact"/g)).toHaveLength(3);
+    expect(actions).toContain('data-testid="dsc-share-toggle"');
+    expect(actions).toContain("Share &amp; export");
     expect(actions).toContain("Print or save PDF");
     expect(actions).not.toContain("dsc-btn-forest");
     const fed = html.slice(html.indexOf('aria-labelledby="dsc-brief-fed"'), html.indexOf('class="dsc-dontshow"'));
@@ -682,7 +684,36 @@ describe("shortlist briefing", () => {
     );
     expect(emptyHtml).toContain("Start your college shortlist");
     expect(emptyHtml).toContain('data-testid="dsc-empty-shortlist"');
+    expect(emptyHtml).toContain("Save up to 25 colleges");
+    expect(emptyHtml).toContain("2 to 10 side by side");
+    expect(emptyHtml).not.toContain("Compare scores in Match");
     expect(emptyHtml).toContain("Saved only in this browser");
+
+    const fourPlusHtml = renderToStaticMarkup(
+      <ShortlistBriefing
+        entries={[
+          { key: "small-college", school: small },
+          { key: "school-two", school: { ...small, unitid: 2, slug: "school-two", name: "Purdue University-Main Campus" } },
+          { key: "school-three", school: { ...small, unitid: 3, slug: "school-three", name: "University of California-Berkeley" } },
+          { key: "school-four", school: { ...small, unitid: 4, slug: "school-four", name: "Bowdoin College" } },
+        ]}
+        slugs={["small-college", "school-two", "school-three", "school-four"]}
+        status="ready"
+        onRetry={() => {}}
+        weights={DEFAULT_WEIGHTS}
+        checklist={[]}
+        notes=""
+        onNotesChange={() => {}}
+        onRemove={() => {}}
+        onBack={() => {}}
+        onSchoolsChange={() => {}}
+      />,
+    );
+    expect(fourPlusHtml).toContain('data-testid="dsc-saved-strip-toggle"');
+    expect(fourPlusHtml).toContain("Show all 4 colleges");
+    expect(fourPlusHtml).toContain("Purdue");
+    expect(fourPlusHtml).toContain("UC Berkeley");
+    expect(fourPlusHtml).toContain("dsc-saved-chip--overflow");
   });
 });
 

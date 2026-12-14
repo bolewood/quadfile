@@ -43,7 +43,13 @@ export const POSITIONING_FIELD_KEYS = [
   "early_index",
 ] as const;
 
-/** Copy an agent may quote verbatim. */
+/**
+ * Copy an agent may quote verbatim. Note: legacy compatibility fields
+ * (`academic_fit`, `admissions_outlook`, `tier`) in `POSITIONING_RULES` and CSV
+ * exports must never be presented as personalized admission predictions; agents
+ * receive that guidance directly in `MCP_INSTRUCTIONS` and
+ * `POSITIONING_BANDS_DESCRIPTION` without inflating the 11.5 KiB API budget.
+ */
 export const POSITIONING_WORDING = {
   c9_scores:
     "CDS Section C9 reports scores of enrolled first-year students who submitted scores, not admitted applicants.",

@@ -5,26 +5,28 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { trackDownload, trackEvent } from "@/lib/analytics";
 import {
   DEFAULT_MATCH_FILTERS,
-  groupRankedSchools,
-  rankMatchSchools,
+  groupByScoreBand,
+  rankMatchSchoolsByBand,
   rankedSchoolsCsv,
   type CarnegieBucket,
   type MatchBuilderSchool,
   type MatchFilters,
   type Region,
   type SchoolControl,
+  type ScoreBandSort,
   type TestPolicySignal,
 } from "@/lib/list-builder";
 import { decodeProfileCode, encodeProfileCode, resolveMatchShareCode } from "@/lib/savecode";
 import {
   ESTIMATED_PERCENTILE_NOTE,
-  academicFitLabel,
-  academicFitSubtitle,
-  type AcademicFit,
+  SCORE_BAND_SEQUENCE,
+  scoreBandLabel,
+  scoreBandSubtitle,
+  type ScoreBand,
   type StudentProfile,
 } from "@/lib/positioning";
 import { matchSharePath } from "@/lib/share";
-import { countsFromGroups, formatMatchSummary } from "@/lib/match-share";
+import { formatScoreBandSummary, scoreBandCountsFromGroups } from "@/lib/match-share";
 import { ShareButton } from "./ShareButton";
 import { SchoolListItem } from "./SchoolListItem";
 import { SITE_NAME } from "@/lib/site";
@@ -32,19 +34,13 @@ import { trackShortlistOpen, trackShortlistPin } from "@/lib/shortlist-analytics
 import { MAX_PINS, shortlistHref, toggleShortlistKey } from "@/lib/shortlist-storage";
 import { useShortlist } from "@/lib/use-shortlist";
 
-const SHARE_NOTICE = "Scores stay in this browser unless you share this link — it encodes your entered scores and GPA so anyone who opens it can view them.";
+const SHARE_NOTICE =
+  "Scores stay in this browser unless you share this link — it encodes your entered scores and GPA so anyone who opens it can view them.";
 const STORAGE_KEY = "cdfyi.matchProfile.v1";
 const FULL_NOTE = `Your shortlist is full at ${MAX_PINS} schools. Remove one in Browse to add another.`;
-const ACADEMIC_FIT_SEQUENCE: AcademicFit[] = [
-  "strong_academic_fit",
-  "above_range",
-  "in_range",
-  "below_range",
-  "unknown",
-];
 
-function fitSectionId(fit: AcademicFit): string {
-  return `match-fit-${fit.replace(/_/g, "-")}`;
+function bandSectionId(band: ScoreBand): string {
+  return `match-band-${band.replace(/_/g, "-")}`;
 }
 
 type MatchProfile = StudentProfile & {
@@ -90,6 +86,12 @@ function downloadCsv(filename: string, contents: string) {
   URL.revokeObjectURL(url);
 }
 
+function formatGpaScaleTag(scale: StudentProfile["gpaScale"]): string {
+  if (scale === "weighted") return "weighted";
+  if (scale === "unweighted_4") return "unweighted 4.0";
+  return "scale unspecified";
+}
+
 export const MATCH_WHOLE_COLLEGE_NOTE =
   "Acceptance rates here are for the whole college. At some colleges, programs such as nursing or engineering admit separately and can be more competitive.";
 
@@ -113,17 +115,16 @@ export function MatchListBuilder({
   const [satInput, setSatInput] = useState("");
   const [actInput, setActInput] = useState("");
   const [filters, setFilters] = useState<MatchFilters>(DEFAULT_MATCH_FILTERS);
+  const [sortBy, setSortBy] = useState<ScoreBandSort>("position");
   const [onlyShortlist, setOnlyShortlist] = useState(false);
   const [scopedFromShortlist, setScopedFromShortlist] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const filterFormId = useId();
-  // The shared browser-local shortlist: school slugs only. Scores, GPA and fit
-  // labels stay in this page's own profile key and never go into it.
+  // The shared browser-local shortlist: school slugs only. Scores, GPA and
+  // comparison results stay in this page's own key and never go into it.
   const shortlist = useShortlist();
   const [pinNotice, setPinNotice] = useState("");
   const [actionNotice, setActionNotice] = useState("");
-  // Clicks on "+ Shortlist" while the list is full. The visible note shows
-  // from the first; each repeat changes the live text so it is heard again.
   const [fullClicks, setFullClicks] = useState(0);
   const shortlistFull = shortlist.length >= MAX_PINS;
   const profile = sharedProfile ?? savedProfile;
@@ -141,8 +142,7 @@ export function MatchListBuilder({
     if (res.action === "full") {
       const next = fullClicks + 1;
       setFullClicks(next);
-      // A trailing no-break space on alternate clicks: same words, new text.
-      setPinNotice(`${FULL_NOTE}${next % 2 ? "" : " "}`);
+      setPinNotice(`${FULL_NOTE}${next % 2 ? "" : "\u00a0"}`);
       return;
     }
     setFullClicks(0);
@@ -191,9 +191,10 @@ export function MatchListBuilder({
   }, [initialCode]);
 
   const hasScoreInput = profile?.sat != null || profile?.act != null;
+  const hasBothTests = profile?.sat != null && profile?.act != null;
   const baseRanked = useMemo(
-    () => (profile && hasScoreInput ? rankMatchSchools(profile, schools, filters) : []),
-    [filters, hasScoreInput, profile, schools],
+    () => (profile && hasScoreInput ? rankMatchSchoolsByBand(profile, schools, filters, sortBy) : []),
+    [filters, hasScoreInput, profile, schools, sortBy],
   );
   const shortlistSet = useMemo(() => new Set(shortlist), [shortlist]);
   const schoolIdSet = useMemo(() => new Set(schools.map((s) => s.schoolId)), [schools]);
@@ -202,26 +203,24 @@ export function MatchListBuilder({
     () => (onlyShortlist && shortlist.length > 0 ? baseRanked.filter((s) => shortlistSet.has(s.schoolId)) : baseRanked),
     [baseRanked, onlyShortlist, shortlist.length, shortlistSet],
   );
-  const grouped = useMemo(() => groupRankedSchools(ranked), [ranked]);
-  const fitSummaries = useMemo(
+  const grouped = useMemo(() => groupByScoreBand(ranked), [ranked]);
+  const bandSummaries = useMemo(
     () =>
-      ACADEMIC_FIT_SEQUENCE.map((fit) => ({
-        fit,
-        count: grouped[fit].length,
-        id: fitSectionId(fit),
+      SCORE_BAND_SEQUENCE.map((band) => ({
+        band,
+        count: grouped[band].length,
+        id: bandSectionId(band),
       })),
     [grouped],
   );
   const shareCode = profile ? encodeProfileCode(profile) : null;
-  // The copied summary is computed from default filters only: transient
-  // client-side filter state is not reproducible from the shared URL.
   const summaryText = useMemo(
     () =>
-      formatMatchSummary(
-        countsFromGroups(
-          groupRankedSchools(
+      formatScoreBandSummary(
+        scoreBandCountsFromGroups(
+          groupByScoreBand(
             profile && hasScoreInput
-              ? rankMatchSchools(profile, schools, DEFAULT_MATCH_FILTERS)
+              ? rankMatchSchoolsByBand(profile, schools, DEFAULT_MATCH_FILTERS, "position")
               : [],
           ),
         ),
@@ -309,16 +308,43 @@ export function MatchListBuilder({
 
   function resetFilters() {
     setFilters(DEFAULT_MATCH_FILTERS);
+    setSortBy("position");
     clearShortlistScope();
   }
 
   return (
     <div className="match-builder">
       <aside className="match-builder__panel">
-        <div className="meta">Student profile</div>
+        <div className="meta">Your scores</div>
         <form className="match-form" onSubmit={onProfileSubmit}>
           <label>
-            <span>GPA</span>
+            <span>SAT composite</span>
+            <input
+              name="sat"
+              type="number"
+              inputMode="numeric"
+              min="400"
+              max="1600"
+              step="10"
+              value={satInput}
+              onChange={(e) => setSatInput(e.target.value)}
+            />
+          </label>
+          <label>
+            <span>ACT composite</span>
+            <input
+              name="act"
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="36"
+              step="1"
+              value={actInput}
+              onChange={(e) => setActInput(e.target.value)}
+            />
+          </label>
+          <label>
+            <span>GPA (reference only)</span>
             <input
               name="gpa"
               type="number"
@@ -342,35 +368,9 @@ export function MatchListBuilder({
               <option value="weighted">Weighted</option>
             </select>
           </label>
-          <label>
-            <span>SAT</span>
-            <input
-              name="sat"
-              type="number"
-              inputMode="numeric"
-              min="400"
-              max="1600"
-              step="10"
-              value={satInput}
-              onChange={(e) => setSatInput(e.target.value)}
-            />
-          </label>
-          <label>
-            <span>ACT</span>
-            <input
-              name="act"
-              type="number"
-              inputMode="numeric"
-              min="1"
-              max="36"
-              step="1"
-              value={actInput}
-              onChange={(e) => setActInput(e.target.value)}
-            />
-          </label>
           <div className="match-form__actions">
             <button className="cd-btn" type="submit">
-              Rank schools
+              Compare scores
             </button>
             {profile ? (
               <button className="cd-btn cd-btn--ghost" type="button" onClick={onClearScores}>
@@ -379,14 +379,14 @@ export function MatchListBuilder({
             ) : null}
           </div>
           <p className="match-form__privacy">
-            Saved locally in this browser only — never stored on Quadfile servers.
+            Saved locally in this browser only — never stored on Quadfile servers. Entered GPA is displayed beside school averages for reference and never alters grouping or order.
           </p>
         </form>
         <p className="match-browse-note">
-          Looking by major, cost or campus life?{" "}
+          Exploring by major, net price, or campus life?{" "}
           <Link href="/browse">
-            Explore all{browseCount ? <> <span className="nums">{browseCount.toLocaleString("en-US")}</span></> : null} four-year
-            colleges in Browse <span aria-hidden="true">→</span>
+            Explore all{browseCount ? <> <span className="nums">{browseCount.toLocaleString("en-US")}</span></> : null}{" "}
+            four-year colleges in Browse <span aria-hidden="true">→</span>
           </Link>
         </p>
 
@@ -400,8 +400,13 @@ export function MatchListBuilder({
           {mobileFiltersOpen ? "Hide filters & sorting" : "Filters & sorting"}
         </button>
 
-        <form id={filterFormId} className="match-filter-form rule" data-mobile-open={mobileFiltersOpen ? "true" : "false"} onSubmit={(e) => e.preventDefault()}>
-          <div className="meta">Filters</div>
+        <form
+          id={filterFormId}
+          className="match-filter-form rule"
+          data-mobile-open={mobileFiltersOpen ? "true" : "false"}
+          onSubmit={(e) => e.preventDefault()}
+        >
+          <div className="meta">Filters & sorting</div>
           <label>
             <span>School type</span>
             <select
@@ -438,7 +443,7 @@ export function MatchListBuilder({
             >
               <option value="all">All</option>
               <option value="under_25">Under 25%</option>
-              <option value="25_50">25-50%</option>
+              <option value="25_50">25–50%</option>
               <option value="50_plus">50%+</option>
             </select>
           </label>
@@ -456,15 +461,16 @@ export function MatchListBuilder({
             </select>
           </label>
           <label>
-            <span>Sort</span>
+            <span>Sort within groups</span>
             <select
               name="sort"
-              value={filters.sort}
-              onChange={(e) => setFilters((c) => ({ ...c, sort: e.target.value as MatchFilters["sort"] }))}
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as ScoreBandSort)}
             >
-              <option value="fit">Fit strength</option>
-              <option value="admit_rate">Admit rate</option>
-              <option value="name">Name</option>
+              <option value="position">Score position, then admit rate</option>
+              <option value="admit_rate_desc">Admit rate (highest first)</option>
+              <option value="admit_rate_asc">Admit rate (lowest first)</option>
+              <option value="name">School name (A–Z)</option>
             </select>
           </label>
           <label>
@@ -534,7 +540,7 @@ export function MatchListBuilder({
           </button>
           <ShareButton
             surface="match"
-            title={`${SITE_NAME} match list`}
+            title={`${SITE_NAME} Match comparison`}
             path={shareCode ? matchSharePath(shareCode) : undefined}
             onLinkShared={() => trackEvent("match_share_copied", { ranked_count: ranked.length })}
             align="start"
@@ -548,14 +554,17 @@ export function MatchListBuilder({
               {SHARE_NOTICE}
             </p>
           ) : null}
+          <p className="match-csv-note">
+            CSV export keeps legacy counselor compatibility columns (<Link href="/methodology/positioning#legacy-fields">details</Link>).
+          </p>
         </div>
       </aside>
 
       <section className="match-builder__results">
         <div className="match-results-head">
           <div>
-            <div className="meta">Ranked list</div>
-            <h2 className="serif">Schools grouped by academic fit.</h2>
+            <div className="meta">Score comparison</div>
+            <h2 className="serif">Colleges grouped by published score range.</h2>
           </div>
           <div className="match-results-count mono">
             {hasScoreInput ? `${ranked.length} ${ranked.length === 1 ? "school" : "schools"}` : "Enter SAT or ACT"}
@@ -627,9 +636,6 @@ export function MatchListBuilder({
             )}
           </div>
         ) : null}
-        {/* Always rendered: empty in the server HTML, its line reserved by CSS
-            for a returning visitor (<html data-shortlist>), so the link
-            arriving after hydration moves nothing below it. */}
         <p className="match-shortlist-link mono" data-testid="match-shortlist-link">
           {shortlist.length > 0 ? (
             <Link href={shortlistHref(shortlist.length)} onClick={() => trackShortlistOpen("match", shortlist.length)}>
@@ -648,15 +654,28 @@ export function MatchListBuilder({
         <p className="sr-only" role="status" aria-live="polite">
           {pinNotice || actionNotice}
         </p>
-        <p className="match-scope-note">
-          Schools are grouped using campus-wide admit rates and test-score ranges for enrolled first-years from each school's Common Data Set. {MATCH_WHOLE_COLLEGE_NOTE}{" "}
-          {ESTIMATED_PERCENTILE_NOTE}{" "}
-          <Link href="/methodology/positioning">How academic fit works</Link>
-        </p>
+        <div className="match-scope-note">
+          <p style={{ margin: 0 }}>
+            <strong>How grouping works:</strong> Each college publishes a 25th to 75th percentile score range for enrolled first-years who submitted scores — the middle 50% of submitters. Scores strictly above the 75th percentile appear in{" "}
+            <em>Above the middle 50%</em>; scores from the 25th through the 75th percentile (inclusive) appear in{" "}
+            <em>Within the middle 50%</em>. Historical whole-college admit rates are shown beside score ranges, never blended into admission odds. {MATCH_WHOLE_COLLEGE_NOTE}{" "}
+            {ESTIMATED_PERCENTILE_NOTE} <Link href="/methodology/positioning">Read positioning methodology</Link>
+          </p>
+          {hasBothTests ? (
+            <p className="match-scope-subnote" data-testid="match-dual-exam-note">
+              <strong>Both SAT and ACT entered:</strong> Each college is grouped by whichever comparable exam places your score higher (Above the middle 50%, then Within, then Below), and every row notes which test determined its group.
+            </p>
+          ) : null}
+          {profile?.gpa != null ? (
+            <p className="match-scope-subnote" data-testid="match-gpa-note">
+              <strong>Entered GPA (<span className="nums">{profile.gpa}</span>, {formatGpaScaleTag(profile.gpaScale)}):</strong> Shown for reference beside each school’s published average; GPA never changes grouping or sort order because high-school grading scales vary.
+            </p>
+          ) : null}
+        </div>
 
         {!hasScoreInput ? (
           <div className="match-empty cd-card cd-card--cut">
-            <p>Add a SAT or ACT score to compare colleges against published Common Data Set score bands.</p>
+            <p>Add an SAT or ACT score to compare colleges against published Common Data Set score bands and view historical admit rates alongside them.</p>
           </div>
         ) : ranked.length === 0 ? (
           <div className="match-empty cd-card cd-card--cut" data-testid="match-empty-filtered">
@@ -667,50 +686,51 @@ export function MatchListBuilder({
           </div>
         ) : (
           <>
-            <nav className="match-fit-summary" aria-label="Academic fit sections">
-              {fitSummaries.map(({ fit, count, id }) => {
-                const className = `match-fit-summary__item match-fit-summary__item--${fit}`;
+            <nav className="match-band-summary" aria-label="Score range groups">
+              {bandSummaries.map(({ band, count, id }) => {
+                const className = `match-band-summary__item match-band-summary__item--${band}`;
                 const contents = (
                   <>
-                    <span className="match-fit-summary__count mono">{count}</span>
-                    <span>{academicFitLabel(fit)}</span>
+                    <span className="match-band-summary__count mono nums">{count}</span>
+                    <span>{scoreBandLabel(band)}</span>
                   </>
                 );
                 return count > 0 ? (
-                  <a key={fit} href={`#${id}`} className={className}>
+                  <a key={band} href={`#${id}`} className={className}>
                     {contents}
                   </a>
                 ) : (
-                  <span key={fit} className={`${className} match-fit-summary__item--empty`}>
+                  <span key={band} className={`${className} match-band-summary__item--empty`}>
                     {contents}
                   </span>
                 );
               })}
             </nav>
 
-            {ACADEMIC_FIT_SEQUENCE.map((fit) => {
-              const rows = grouped[fit];
+            {SCORE_BAND_SEQUENCE.map((band) => {
+              const rows = grouped[band];
               if (rows.length === 0) return null;
               return (
                 <section
-                  key={fit}
-                  id={fitSectionId(fit)}
-                  className={`match-tier-group match-tier-group--${fit}`}
+                  key={band}
+                  id={bandSectionId(band)}
+                  className={`match-band-group match-band-group--${band}`}
                 >
-                  <div className="match-tier-group__head">
-                    <div className="match-tier-group__head-text">
-                      <h3 className="serif">{academicFitLabel(fit)}</h3>
-                      {academicFitSubtitle(fit) ? (
-                        <p className="match-tier-group__sub">{academicFitSubtitle(fit)}</p>
-                      ) : null}
+                  <div className="match-band-group__head">
+                    <div className="match-band-group__head-text">
+                      <h3 className="serif">{scoreBandLabel(band)}</h3>
+                      <p className="match-band-group__sub">{scoreBandSubtitle(band)}</p>
                     </div>
-                    <span className="mono">{rows.length}</span>
+                    <span className="mono nums">{rows.length} {rows.length === 1 ? "college" : "colleges"}</span>
                   </div>
-                  <div className="match-tier-group__rows">
+                  <div className="match-band-group__rows">
                     {rows.map((school) => (
                       <SchoolListItem
                         key={school.documentId}
                         school={school}
+                        enteredGpa={profile?.gpa}
+                        enteredGpaScale={profile?.gpaScale}
+                        hasBothTests={hasBothTests}
                         brandColors={brandColors?.[school.schoolId]}
                         pinned={shortlist.includes(school.schoolId)}
                         full={shortlistFull && !shortlist.includes(school.schoolId)}

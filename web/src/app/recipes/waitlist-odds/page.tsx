@@ -116,7 +116,7 @@ export default function WaitlistOddsPage() {
         }}
       >
         <div>
-          <div className="meta">§ Reading the odds</div>
+          <div className="meta">Reading the odds</div>
           <p style={{ color: "var(--ink-2)", fontSize: 16, lineHeight: 1.65, marginTop: 10 }}>
             The CDS asks schools how many applicants were offered a wait-list
             spot, how many accepted it, and how many were eventually admitted.
@@ -150,7 +150,7 @@ export default function WaitlistOddsPage() {
 
       <section style={{ marginTop: 48 }}>
         <div className="meta" style={{ marginBottom: 10 }}>
-          § Pull the fields yourself
+          Pull the fields yourself
         </div>
         <pre
           tabIndex={0}

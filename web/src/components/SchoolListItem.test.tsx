@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { rankMatchSchools, type MatchBuilderSchool } from "@/lib/list-builder";
+import { rankMatchSchoolsByBand, type MatchBuilderSchool } from "@/lib/list-builder";
 import { SchoolListItem } from "./SchoolListItem";
 
 const school: MatchBuilderSchool = {
@@ -32,7 +32,8 @@ const school: MatchBuilderSchool = {
   testPolicySignal: "effective_optional",
 };
 
-const html = (sat: number) => renderToStaticMarkup(<SchoolListItem school={rankMatchSchools({ sat }, [school])[0]} />);
+const html = (sat: number) =>
+  renderToStaticMarkup(<SchoolListItem school={rankMatchSchoolsByBand({ sat }, [school])[0]} />);
 
 describe("SchoolListItem score position", () => {
   it("hides the ≈ glyph from screen readers and gives them words instead", () => {
@@ -49,29 +50,27 @@ describe("SchoolListItem score position", () => {
   });
 });
 
-describe("SchoolListItem metric styles", () => {
-  it("styles only the label span, not spans nested inside the value", async () => {
+describe("SchoolListItem separated signals & styles", () => {
+  it("uses dedicated label classes for separated columns rather than shrinking nested value spans", async () => {
     const { readFileSync } = await import("node:fs");
     const css = readFileSync(new URL("../app/tokens.css", import.meta.url), "utf8");
-    // The score value renders <strong><span aria-hidden>≈63rd</span>…</strong>; a descendant
-    // selector would shrink it to the 10px uppercase label style.
-    expect(css).not.toMatch(/\.match-school-row__metrics span\s*\{/);
-    expect(css).toMatch(/\.match-school-row__metrics > div > span\s*\{/);
+    expect(css).not.toMatch(/\.match-signal-col__value span\s*\{/);
+    expect(css).toMatch(/\.match-signal-col__label\s*\{/);
+    expect(css).toMatch(/\.match-signal-col__value\s*\{/);
   });
 
-  it("surfaces SAT/ACT 25–75 bands, Avg HS GPA, and Admit rate without duplicating fit tiles or leaking fit telemetry", async () => {
+  it("separates published score ranges from historical admit rate without fit/outlook verdicts", async () => {
     const out = html(1350);
+    expect(out).toContain("Published score range · CDS C9");
+    expect(out).toContain("Historical whole-college admit rate · CDS C1");
     expect(out).toContain("SAT 25–75");
     expect(out).toContain("1200–1400");
     expect(out).toContain("ACT 25–75");
     expect(out).toContain("26–32");
     expect(out).toContain("Avg HS GPA");
-    expect(out).toContain("Admit rate");
     expect(out).toContain("40%");
 
-    const metricsSection = out.slice(out.indexOf("match-school-row__metrics"), out.indexOf("match-school-row__actions"));
-    expect(metricsSection).not.toContain(">Academic<");
-    expect(metricsSection).not.toContain(">Outlook<");
+    expect(out).not.toMatch(/Strong academic fit|Likely|Possible|High reach/);
 
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(new URL("./SchoolListItem.tsx", import.meta.url), "utf8");
@@ -80,7 +79,7 @@ describe("SchoolListItem metric styles", () => {
 
     const zeroGpa = renderToStaticMarkup(
       <SchoolListItem
-        school={rankMatchSchools({ sat: 1350 }, [{ ...school, avgHsGpa: 0, state: null, control: "unknown" }])[0]}
+        school={rankMatchSchoolsByBand({ sat: 1350 }, [{ ...school, avgHsGpa: 0, state: null, control: "unknown" }])[0]}
       />,
     );
     expect(zeroGpa).not.toContain("0.00");

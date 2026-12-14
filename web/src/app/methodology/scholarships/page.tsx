@@ -16,7 +16,12 @@ export const metadata: Metadata = {
 
 function CodeBlock({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto border border-[var(--rule)] bg-[var(--paper-card)] px-4 py-3 text-xs leading-relaxed">
+    <pre
+      tabIndex={0}
+      role="region"
+      aria-label="Citation snippet"
+      className="overflow-x-auto border border-[var(--rule)] bg-[var(--paper-card)] px-4 py-3 text-xs leading-relaxed"
+    >
       <code>{children}</code>
     </pre>
   );
@@ -51,7 +56,9 @@ const BIBTEX = `@misc{quadfile2026scholarships,
 export default function ScholarshipMethodologyPage() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <div className="meta">§ Methodology</div>
+      <div className="mono meth-breadcrumb">
+        <Link href="/methodology">Methodology</Link> / Scholarship programs
+      </div>
       <h1 className="serif mt-3 text-5xl leading-none">
         Scholarship <span style={{ fontStyle: "italic" }}>programs.</span>
       </h1>
