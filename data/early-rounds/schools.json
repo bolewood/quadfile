@@ -212,19 +212,19 @@
         "source_url": "https://news.yale.edu/2025/12/17/yale-admits-779-early-action-applicants"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "Dec 14, 2026, 5:00 p.m. ET (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 14, 2026",
+        "released_date": "2026-12-14",
         "plan_round": "Single-Choice Early Action",
-        "applications": null,
-        "admitted": null,
-        "calculated_rate": null,
+        "applications": 6813,
+        "admitted": 764,
+        "calculated_rate": 0.112139,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-09"
+        "footnote": "Early applications decreased from 7,140 last year, while the early action acceptance rate rose from 10.91% to 11.21%. QuestBridge matches were announced separately.",
+        "source_name": "YaleNews",
+        "source_type": "Newsroom",
+        "source_url": "https://news.yale.edu/2026/12/14/yale-college-admits-764-early-applicants",
+        "last_checked": "2026-12-14"
       },
       "watcher": {
         "newsroom_url": "https://news.yale.edu/",
