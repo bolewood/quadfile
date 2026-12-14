@@ -74,10 +74,13 @@ each school costs one artifact read per CDS year.
 ## Rows and gates
 
 - **Rates are fractions** on [0, 1]; IPEDS percentages are divided by 100.
-  A percent cell reads "54%" and "54" as 54, and "0.54" as 54 from any
-  producer. A bare "1" is 1%: the PDF and HTML cleaners strip "%". Only
-  spreadsheet and form producers (`tier1_xlsx`, `tier2_acroform`), which store
-  percent cells as fractions, read it as 100%.
+  For CDS C9, [readSubmitPercent](../../web/src/lib/submit-share.ts) preserves
+  an explicit percent sign. Without one, a positive submitter count more
+  than 5% above the class size blocks the share. For values up to 1, the
+  ratio of submitters to enrolled first-years can resolve the scale.
+  An unresolved bare `1` means 100% for `tier1_xlsx`, 1% for text readers,
+  and unknown for AcroForm or unknown producers. The Python reader and
+  TypeScript reader share [test cases](../browser_backend/fixtures/submit_share_cases.json).
 - **C1** (`applicants`, `admitted`, `enrolled`, `admit_rate`,
   `enrolled_share`): the hub gate's decision for every CDS year, with its
   `GateReason` verbatim. An enrolled count of zero or less is not reported
@@ -89,8 +92,7 @@ each school costs one artifact read per CDS year.
   (`ipeds_mismatch_unverified`); enrolled more than 10% off holds only
   `enrolled` and `enrolled_share`. A hold is not a verdict that the school is
   wrong. A year with no same-fall IPEDS keeps the earlier behaviour (the
-  current IPEDS year). The year page calls the same gate with the current IPEDS
-  year only and does not read the source checks below.
+  current IPEDS year). The year page also applies the independent source checks below.
 - **C9**: SAT 400–1600 and ACT 1–36 whole numbers, 25th ≤ 75th, both ends
   present; submit shares 0–100% stored as fractions, SAT and ACT separate.
   Years before fall 2022 are suppressed (`c9_template_unverified`): the

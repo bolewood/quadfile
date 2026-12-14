@@ -209,8 +209,16 @@ spaced `--delay-ms` apart (default 500; the production database is small).
 
 ### Daily refresh (#622)
 
-`.github/workflows/ops-page-refresh.yml` runs this worker every day for the
-schools whose CDS data changed since the last complete scheduled run (window: `tools/ops/sweep_window.py`), after the trend rebuild:
+The [daily page sweep](../../.github/workflows/ops-page-refresh.yml) skips
+summary generation unless the repository variable `ENABLE_INSIGHTS` is exactly
+`true`. A manual run can also skip it with `skip_insights`. Page refreshes
+and trend rebuilds can proceed while generation is paused.
+
+When enabled, the worker targets schools with CDS changes in the
+[sweep window](../ops/README.md). It can run even if the trend rebuild
+times out. A summary failure does not extend the next window, so review
+the failed run before assuming a school will be retried. The usual live
+arguments are
 `--schools-file <runner temp file> --mode steady-state --min-cds-years 3
 --apply`, capped by the `INSIGHT_DAILY_MAX_USD` (default 1.50) and
 `INSIGHT_DAILY_MAX_CALLS` (default 120) repository variables.

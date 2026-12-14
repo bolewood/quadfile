@@ -350,8 +350,22 @@ difference an error.
 > percentage, because a rate over so few reports isn't meaningful. Year totals
 > always show in full.
 
-> If a number on a school's page looks wrong, open that school's page and tell
-> us.
+> These tables count what we read when we took the snapshot. A school page can
+> leave a figure blank if a new file is still being read or if a check against
+> the original report found an error.
+
+> When the college and IPEDS report different admissions counts for the same
+> fall, check which campuses and students each includes. We may leave a year out
+> of a trend while we check the college’s file. We never substitute the federal
+> count for the college’s own figure.
+
+> For SAT and ACT scores, a “1” without a percent sign could mean 1% or 100%. We
+> check how many first-year students sent scores against the size of the class.
+> If the share is still unclear, we may leave it blank.
+
+> To check a figure, open the original report on the school’s year page. Look in
+> section C1 for admissions counts and C9 for test scores. If something still
+> looks wrong, tell us.
 
 > Related: methodology, the API, and the colleges we have a CDS for.
 
