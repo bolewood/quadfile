@@ -568,6 +568,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--merged-url",
                         help="Where --merged-zip was downloaded from (required with --apply)")
     parser.add_argument("--csv-zip-url", help="Where the CSV zip was downloaded from")
+    parser.add_argument("--accept-november-2026-designation-loss", action="store_true",
+                        help="Accept null PBI and HSI only for the reviewed June to November "
+                             "2026 transition. No historical values are copied forward.")
     parser.add_argument("--previous-release", type=Path,
                         help="Directory with the previous load's CSV and dictionary")
     parser.add_argument("--retained-release", type=Path,
@@ -596,6 +599,42 @@ def main(argv: list[str] | None = None, min_rows: int = validate.MIN_ROWS) -> in
         return 1
 
 
+NOVEMBER_2026_CSV_SHA256 = "f6337c0038c0eee635d56d05ffb3e9a58105984af63c2e69b4230ced93a8c072"
+NOVEMBER_2026_DICTIONARY_SHA256 = "8d258487f252aedc8c87bace61556446d49245bfe374734548bd861118e5cc4c"
+
+
+def review_coverage(args, raw, dictionary, previous):
+    """Return release-specific column overrides and any blocking losses."""
+    overrides = set()
+    if args.accept_november_2026_designation_loss:
+        if not (previous and previous.release_date == dt.date(2026, 6, 10)
+                and args.release_date == dt.date(2026, 11, 2)
+                and validate.csv_sha256(args.csv) == NOVEMBER_2026_CSV_SHA256
+                and sha256(args.dictionary) == NOVEMBER_2026_DICTIONARY_SHA256
+                and all(v in dictionary.cohort_map and dictionary.cohort_map[v].text == "NA"
+                        and all(row[v] == "NA" for row in raw.values()) for v in ("PBI", "HSI"))):
+            raise validate.InputError("designation exception requires the reviewed November "
+                                      "files, June baseline and wholly unavailable PBI/HSI")
+        overrides = {"predominantly_black", "hispanic_serving"}
+
+    failures = []
+    if previous:
+        losses = validate.coverage_losses(raw, previous.rows)
+        for name, (lost, known, gained) in losses.items():
+            print(f"Coverage loss {name}: {lost:,} of {known:,} returning institutions, {gained:,} gained")
+            if name in overrides:
+                continue
+            # Separate normal cohort turnover from a shrinking field. A loss
+            # of half the old observations blocks even if gains offset it.
+            if lost * 2 >= known or (known >= validate.MIN_ROWS and (lost - gained) * 10 >= known):
+                failures.append(f"check 2: {name}: lost {lost:,} of {known:,} known values")
+        if overrides and any(losses.get(n) != (5801, 5801, 0) for n in overrides):
+            raise validate.InputError("designation losses differ from the reviewed June baseline")
+    columns = tuple(dataclasses.replace(c, unverified_reason="Unavailable in November 2026")
+                    if c.name in overrides else c for c in COLUMNS)
+    return columns, failures
+
+
 def run(args: argparse.Namespace, min_rows: int) -> int:
     unknown = sorted({c for c, _ in args.restated_period} - {c.name for c in COLUMNS})
     if unknown:
@@ -622,9 +661,11 @@ def run(args: argparse.Namespace, min_rows: int) -> int:
         previous, previous_csv, previous_dictionary = load_previous(args.previous_release)
 
     restated = dict(args.restated_period)
-    periods, fail1 = validate.check1(dictionary)
+    columns, losses = review_coverage(args, raw, dictionary, previous)
+    periods, fail1 = validate.check1(dictionary, columns)
     fail2 = validate.check2_dates(args.release_date, args.csv, dictionary, previous,
                                   args.errata_dictionary)
+    fail2 += losses
     fail3, counts3 = validate.check3(raw, min_rows)
     results, fail4 = validate.check4(raw, periods, args.merged_zip, min_rows)
     counts2 = None
@@ -821,7 +862,10 @@ def print_summary(args, dictionary, periods, counts2, counts3, results, counts5,
         return "PASS" if not failures[i] else f"FAIL ({len(failures[i])})"
 
     print(f"Release {args.release_date}, dictionary released {dictionary.released}")
-    print(f"check 1 {verdict(0)}: {len(periods)} of {len(COLUMNS)} columns "
+    unavailable = [name for name, p in periods.items() if p.period.kind == "unverified"]
+    if unavailable:
+        print("No verified period: " + ", ".join(unavailable))
+    print(f"check 1 {verdict(0)}: {len(periods) - len(unavailable)} of {len(COLUMNS)} columns "
           f"({len(source_variables())} variables) have a parsed period")
     if counts2 is None:
         print(f"check 2 {verdict(1)}: dates only; no previous release "

@@ -895,6 +895,35 @@ class DirectoryOpeidTests(unittest.TestCase):
     def test_maps_opeid_column(self):
         self.assertEqual(DIRECTORY_COLUMN_MAP["opeid"], "OPEID")
 
+    def test_reviewed_branches_preserve_campus_id_and_non_main_status(self):
+        for unitid, campus, parent in [
+            ("458973", "10145901", "001459"),
+            ("45897306", "10145901", "001459"),
+            ("488679", "30182251", "001822"),
+        ]:
+            raw = {
+                "UNITID": unitid, "INSTNM": "Branch", "MAIN": "0",
+                "OPEID": campus, "OPEID6": parent,
+            }
+            with patch("sys.stderr") as stderr:
+                row = build_directory_row(raw, "2026-11-02")
+            self.assertIn(unitid, stderr.write.call_args_list[0].args[0])
+            self.assertEqual(row["opeid"], campus)
+            self.assertNotIn("opeid6", row)
+            self.assertIs(row["main_campus"], False)
+
+    def test_other_opeid_conflicts_fail_closed(self):
+        raw = {
+            "UNITID": "458973", "INSTNM": "Branch", "MAIN": "0",
+            "OPEID": "10145901", "OPEID6": "001459",
+        }
+        for change in [
+            {"UNITID": "458974"}, {"MAIN": "1"}, {"MAIN": None}, {"MAIN": "0.5"},
+            {"OPEID": "10145902"}, {"OPEID6": "001458"},
+        ]:
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "OPEID6"):
+                build_directory_row({**raw, **change}, "2026-11-02")
+
     def test_pads_scorecard_opeid_to_eight(self):
         row = build_directory_row(
             {

@@ -473,6 +473,17 @@ def audit_directory_identities(
     )
 
 
+# June 10 and November 2, 2026 both report these branch campuses with
+# a parent OPEID6 different from the campus prefix. Keep the full campus
+# identifier, as tools/fsa/load.py does. The directory generates its prefix
+# from OPEID and tools/fsa/match.py only rolls up main campuses.
+_REVIEWED_BRANCH_OPEIDS = frozenset({
+    ("458973", "10145901", "001459"),    # Strayer University-Texas
+    ("45897306", "10145901", "001459"),  # Strayer University-North Dallas
+    ("488679", "30182251", "001822"),    # Indiana Wesleyan University-National & Global
+})
+
+
 def build_directory_row(
     raw: dict[str, Any],
     data_year: str,
@@ -498,9 +509,18 @@ def build_directory_row(
         from tools.fsa.opeid import restore_fsa_opeid
         csv6 = restore_fsa_opeid(opeid6_csv)
         if csv6 and csv6 != out["opeid"][:6]:
-            raise ValueError(
+            mismatch = (
                 f"Scorecard OPEID6 {csv6} != left(OPEID,6) {out['opeid'][:6]} "
                 f"for UNITID {ipeds}"
+            )
+            if (
+                str(raw.get("MAIN")).strip() != "0"
+                or (ipeds, out["opeid"], csv6) not in _REVIEWED_BRANCH_OPEIDS
+            ):
+                raise ValueError(mismatch)
+            print(
+                f"WARN {mismatch}. Retaining branch OPEID {out['opeid']}.",
+                file=sys.stderr,
             )
 
     # PREDDEG is a derived annual classification, not a statement that the

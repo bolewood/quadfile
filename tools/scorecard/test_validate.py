@@ -22,6 +22,7 @@ import unittest
 import zipfile
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -160,6 +161,53 @@ class Check1Tests(LoaderCase):
 class Check2Tests(LoaderCase):
     November = dict(csv_name="Most-Recent-Cohorts-Institution_11022026.csv",
                     release_date="2026-11-02")
+
+    def test_all_null_identity_field_is_blocked_even_with_valid_period(self):
+        previous = self.previous_dir()
+        rows = june_rows()
+        for row in rows:
+            row["HSI"] = "NA"
+        self.assert_fails("check 2: hispanic_serving: lost", rows=rows,
+                          extra=["--previous-release", str(previous)], **self.November)
+
+    def test_designation_exception_rejects_different_files(self):
+        previous = self.previous_dir()
+        self.assert_fails("designation exception requires", **self.November,
+                          extra=["--previous-release", str(previous),
+                                 "--accept-november-2026-designation-loss"])
+
+    def test_reviewed_unavailable_designations_never_borrow_a_year(self):
+        cohorts = cohort_map()
+        cohorts["PBI"] = cohorts["HSI"] = ("NA", "")
+        dictionary = loader.read_dictionary(write_dictionary(
+            self.tmp / "reviewed.xlsx", cohorts, dt.date(2026, 10, 15)))
+        args = SimpleNamespace(accept_november_2026_designation_loss=True,
+                               release_date=dt.date(2026, 11, 2), csv=None, dictionary=None)
+        before = dict(june_rows()[0], PBI="0", HSI="1")
+        after = dict(before, PBI="NA", HSI="NA")
+        previous = validate.Previous(dt.date(2026, 6, 10),
+                                     {str(i): before for i in range(5801)}, dictionary)
+        rows = {i: after for i in previous.rows}
+        with patch.object(validate, "csv_sha256", return_value=loader.NOVEMBER_2026_CSV_SHA256), \
+                patch.object(loader, "sha256", return_value=loader.NOVEMBER_2026_DICTIONARY_SHA256), \
+                contextlib.redirect_stdout(io.StringIO()):
+            columns, failures = loader.review_coverage(args, rows, dictionary, previous)
+            self.assertFalse(failures)
+            periods, failures = validate.check1(dictionary, columns)
+            self.assertFalse(failures)
+            for name in ("predominantly_black", "hispanic_serving"):
+                self.assertEqual(periods[name].period.kind, "unverified")
+                self.assertEqual(periods[name].period.label, "")
+                self.assertIsNone(loader.build_row(after, "2022-23", "2026-11-02")[name])
+            rows["0"] = before
+            with self.assertRaises(validate.InputError):
+                loader.review_coverage(args, rows, dictionary, previous)
+
+    def test_coverage_counts_false_split_sources_and_returning_schools(self):
+        row = dict.fromkeys([v for c in COLUMNS for v in c.variables], "NA")
+        before = {i: dict(row, HSI="0", NPT4_PUB="500") for i in ("A", "B", "C")}
+        after = {"A": dict(row, NPT4_PRIV="500"), "B": before["B"], "D": before["C"]}
+        self.assertEqual(validate.coverage_losses(after, before), {"hispanic_serving": (1, 2, 0)})
 
     def test_stale_dictionary_on_new_values(self):
         previous = self.previous_dir()

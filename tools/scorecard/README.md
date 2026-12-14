@@ -37,11 +37,26 @@ Row counts change with every refresh; see [/coverage](https://www.quadfile.org/c
 `refresh_summary.py` refuses a release unless these pass (details in
 [PRD 050](../../docs/prd/050-scorecard-field-provenance.md)):
 
-1. every stored column has a period parsed from this release's dictionary;
-2. dates match, and values and labels moved together since the previous load;
+1. every populated column has a period parsed from this release's dictionary, with explicit review for unavailable fields,
+2. dates match, labels agree with values and coverage passes the checks below,
 3. average net price matches its income brackets;
 4. every value is explained by the federal merged file the dictionary names;
 5. every stored value reads back equal to the CSV, or the load rolls back.
+
+With a previous release, the loader reports losses and gains by stored
+column among returning institutions. A drop of at least 10% in net coverage
+blocks a field with 100 or more previously known values. Losing at least
+half the previously known observations blocks any field even when new
+observations offset that loss. Zero and false are known values.
+
+The November 2, 2026 files report PBI and HSI as NA throughout. The default
+load stops. For a reviewed transition from June 10, the explicit option
+`--accept-november-2026-designation-loss` requires the reviewed CSV and
+dictionary hashes, wholly unavailable fields and exactly 5,801 losses for
+each. It stores null values and unverified periods with empty labels.
+A null says nothing about an institution's designation. The check that the
+baseline matches the live release by date and hashes still applies. The
+directory import has its own identity checks and can remain blocked.
 
 The per-column config is [`columns.py`](./columns.py), the dictionary parser
 [`dictionary.py`](./dictionary.py) and the checks [`validate.py`](./validate.py).

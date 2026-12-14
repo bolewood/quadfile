@@ -144,6 +144,22 @@ class ColumnPeriod:
     merged_file: str | None
 
 
+def coverage_losses(rows: Rows, previous: Rows) -> dict[str, tuple[int, int, int]]:
+    """Lost, previously known and gained, for the same institutions and stored columns.
+
+    Count false and zero as observations. Switching between PUB and PRIV
+    sources is not a loss when the stored measure is still available.
+    """
+    overlap = rows.keys() & previous.keys()
+    losses = {}
+    for column in COLUMNS:
+        known = {i for i in overlap if expected_value(column, previous[i]) is not None}
+        current = {i for i in overlap if expected_value(column, rows[i]) is not None}
+        if known - current:
+            losses[column.name] = (len(known - current), len(known), len(current - known))
+    return losses
+
+
 def check1(
     dictionary: Dictionary, columns: tuple[Column, ...] = COLUMNS
 ) -> tuple[dict[str, ColumnPeriod], list[str]]:
