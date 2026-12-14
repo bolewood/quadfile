@@ -39,7 +39,7 @@
 | `M5B-Q1` | Match separated published score ranges vs historical admit rates (`Above/Within/Below middle 50%`, no `Likely`/`Reach`/`Strong fit`) | Decided | Anthony | `B — Graduate Separated Signals` · 2026-12-14 (with inclusive 25–75th bounds, school-profile reconciliation, & `PRD-052` retirement plan) | `M1`, `M2`, `P2`, `A1` |
 
 ### Milestones & Exit Gates
-*Milestone completion requires: reviewed preview commit SHA, desktop (`1280x800`), tablet (`768x1024`) + mobile (`375x812`) screenshots at matched states, portable ZIP visual packet, ledger row IDs verified, full applicable checks from `03-qa-baseline.md`, mobile skip audit, honest exceptions, and reversible commit range.*
+*Milestone completion requires: reviewed preview commit SHA, desktop (`1280x800`), tablet (`768x1024`) + mobile (`375x812`) screenshots at matched states, revision-linked evidence per PRD 051 §1, ledger row IDs verified, full applicable checks from `03-qa-baseline.md`, mobile skip audit, honest exceptions, and reversible commit range.*
 
 - [x] **Phase 0 · Phase 0 Audit & Decision Packet** (Base `2335325`; 62 ledger rows, 97 routes, 495 Playwright smoke passed, 3,307 Vitest passed, 24+ raw curl checks, 28 matched screenshot pairs, `CLS=0` on base vs `0.114` prototype). **Accepted 2026-12-13 (`P1 A`, `N1 B`, `V1 B`).**
 - [x] **Phase 1 · Shared Visual Tokens, Skip Link & Reference Sheet** (`a5784409`; `D1 A`, `P1-H A`, `P1-M A` decided 2026-12-13 with portable ZIP packet `Quadfile-Library-Phase1-Visual-Packet.zip`).
