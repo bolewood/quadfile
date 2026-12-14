@@ -1,3 +1,4 @@
+import { ComparisonCheck } from "./ComparisonCheck";
 import type { Metadata } from "next";
 import { ListLink } from "@/components/ListLink";
 import { fetchPipelineObservation } from "@/lib/pipeline-observation";
@@ -214,6 +215,7 @@ export default async function PipelineObservationPage() {
             .join(" · ")}
         </p>
       </section>
+      <ComparisonCheck />
 
       <section className="po-scorecard" aria-labelledby="scorecard-release-heading">
         <div className="meta">Federal release freshness</div>

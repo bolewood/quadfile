@@ -19,20 +19,42 @@ export async function GET(request: Request) {
     );
   }
 
+  // Bound the whole lookup, including retries and shared cached document reads.
+  const started = performance.now();
+  const deadline = new AbortController();
+  const signal = AbortSignal.any([request.signal, deadline.signal]);
+  const timer = setTimeout(() => deadline.abort(), 9_000);
+  let primary: number | undefined;
+  const timing = () => [
+    `total;dur=${Math.round(performance.now() - started)}`,
+    ...(primary === undefined ? [] : [`supabase_primary;dur=${Math.round(primary)}`]),
+  ].join(", ");
   try {
-    const payload = await loadBrowserRowsForSchools(schools);
+    signal.throwIfAborted();
+    const payload = await Promise.race([
+      loadBrowserRowsForSchools(schools, signal, ms => { primary = ms; }),
+      new Promise<never>((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }),
+    ]);
     return NextResponse.json(payload, {
       headers: {
+        "Server-Timing": timing(),
         "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
       },
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       {
         error: "browse_schools_failed",
-        message: err instanceof Error ? err.message : "Unable to load selected schools.",
+        message: "Unable to load selected schools.",
       },
-      { status: 500 },
+      {
+        status: deadline.signal.aborted ? 504 : 500,
+        headers: { "Cache-Control": "no-store", "Server-Timing": timing() },
+      },
     );
+  } finally {
+    clearTimeout(timer);
   }
 }

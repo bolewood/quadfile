@@ -1,0 +1,12 @@
+[Unit]
+Description=Quadfile synthetic performance (%i)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/services/quadfile-performance
+Environment=PLAYWRIGHT_BROWSERS_PATH=%h/services/quadfile-performance/browsers
+ExecStart=/usr/bin/python3 -B monitor.py %i
+TimeoutStartSec=100
+UMask=0077
+NoNewPrivileges=true
+Nice=10

@@ -236,7 +236,13 @@ export function SchoolBrowser({
   // the comparison, never a flash of the all-schools workbench.
   const [urlHydrated, setUrlHydrated] = useState(controlled);
   const [selectedSchools, setSelectedSchools] = useState<string[]>(() => controlledSchools ?? []);
-  const [selectedRows, setSelectedRows] = useState<BrowserRow[]>([]);
+  const [lastRows, setSelectedRows] = useState<BrowserRow[]>([]);
+  const [retry, setRetry] = useState(0);
+  const [comparisonFailed, setComparisonFailed] = useState(false);
+  const selectedRows = useMemo(
+    () => lastRows.filter(row => selectedSchools.includes(row.school_id)),
+    [lastRows, selectedSchools],
+  );
   const [missingSchools, setMissingSchools] = useState<string[]>([]);
   const [useUrlOrder, setUseUrlOrder] = useState(controlled);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -351,6 +357,8 @@ export function SchoolBrowser({
     (async () => {
       setLoading(true);
       setError(null);
+      setComparisonFailed(false);
+      setMissingSchools([]);
       try {
         const res = await fetch(`/api/browse/schools?${query.toString()}`, { signal });
         const payload = await res.json();
@@ -358,14 +366,16 @@ export function SchoolBrowser({
           throw new Error(payload?.message ?? payload?.error ?? "Unable to load selected schools");
         }
         if (!controller.signal.aborted) {
-          setSelectedRows((payload.rows ?? []) as BrowserRow[]);
+          if (!Array.isArray(payload.rows) || !Array.isArray(payload.missing)) {
+            throw new Error("Incomplete comparison");
+          }
+          setSelectedRows(payload.rows as BrowserRow[]);
           setMissingSchools((payload.missing ?? []) as string[]);
         }
       } catch (e) {
         if (!controller.signal.aborted) {
           setError((e as Error).message);
-          setSelectedRows([]);
-          setMissingSchools([]);
+          setComparisonFailed(true);
         }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -375,7 +385,7 @@ export function SchoolBrowser({
     return () => {
       controller.abort();
     };
-  }, [urlHydrated, selectedSetKey]);
+  }, [urlHydrated, selectedSetKey, retry]);
 
   // Apply client-side filters & sorting to focused comparison cohort
   const selectedView = useMemo(() => {
@@ -827,7 +837,15 @@ export function SchoolBrowser({
       {error && (
         <div className="cd-card" style={{ padding: 16, borderColor: "var(--brick)", marginBottom: 18 }}>
           <div className="meta" style={{ color: "var(--brick)", marginBottom: 6 }}>Couldn't load</div>
-          <p style={{ margin: 0, color: "var(--ink-2)", fontSize: 14 }}>Try again in a moment.</p>
+          <p role="alert" style={{ margin: 0, color: "var(--ink-2)", fontSize: 14 }}>
+            {comparisonFailed && isSelectedMode && selectedRows.length
+              ? "The comparison couldn’t refresh. Only previously loaded colleges still on your list are shown."
+              : "Try again in a moment."}
+          </p>
+          {comparisonFailed && isSelectedMode && (
+            <button type="button" className="cd-btn" style={{ marginTop: 12 }}
+              onClick={() => setRetry(n => n + 1)}>Retry comparison</button>
+          )}
         </div>
       )}
 

@@ -56,7 +56,11 @@ const BROWSER_SELECT_COLUMNS = [
   "federal_source_mode",
 ].join(", ");
 
-export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
+export async function loadBrowserRowsForSchools(
+  schoolIds: string[],
+  signal?: AbortSignal,
+  recordPrimary?: (ms: number) => void,
+): Promise<{
   schools: string[];
   missing: string[];
   rows: BrowserRow[];
@@ -68,12 +72,16 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
 
   const db = supabase as unknown as UntypedSupabase;
 
-  const { data: browserData, error: browserError } = await db
+  const started = performance.now();
+  const bounded = (query: ReturnType<UntypedSupabase["from"]>) =>
+    signal ? query.abortSignal(signal) : query;
+  const { data: browserData, error: browserError } = await bounded(db
     .from("school_browser_rows")
     .select(BROWSER_SELECT_COLUMNS)
     .in("school_id", ordered)
     .is("sub_institutional", null)
-    .order("year_start", { ascending: false });
+    .order("year_start", { ascending: false }));
+  recordPrimary?.(performance.now() - started);
 
   if (browserError) {
     throw new Error(`school_browser_rows query failed: ${browserError.message}`, {
@@ -93,20 +101,21 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
     // The school page's own documents: public participation only, alias slugs
     // merged, hidden flags dropped. Whole-institution filings, as before.
     const [dirRes, docsBySchool, factsRes] = await Promise.all([
-      db
+      bounded(db
         .from("institution_directory")
         .select("ipeds_id, school_id, school_name, undergraduate_enrollment")
-        .in("school_id", missingFromBrowser),
+        .in("school_id", missingFromBrowser)),
       Promise.all(
         missingFromBrowser.map(async (slug) => ({ slug, docs: await fetchSchoolDocuments(slug) })),
       ),
-      db
+      bounded(db
         .from("school_facts_unified")
         .select("school_id, ipeds_id, school_name, field_key, value_numeric, data_year")
         .in("school_id", missingFromBrowser)
-        .in("field_key", [...IPEDS_FALLBACK_FIELDS]),
+        .in("field_key", [...IPEDS_FALLBACK_FIELDS])),
     ]);
 
+    if (dirRes.error || factsRes.error) throw new Error("Comparison sources unavailable");
     const dirBySchool = new Map<string, DirectoryRow>();
     for (const row of (dirRes.data ?? []) as DirectoryRow[]) {
       dirBySchool.set(row.school_id, row);
@@ -142,11 +151,12 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
 
     const scorecardByIpeds = new Map<string, ScorecardFallbackRow>();
     if (ipedsIds.length > 0) {
-      const { data: scData } = await db
+      const { data: scData, error } = await bounded(db
         .from("scorecard_summary")
         // "*": the release columns do not exist before the PRD 050 migration.
         .select("*")
-        .in("ipeds_id", ipedsIds);
+        .in("ipeds_id", ipedsIds));
+      if (error) throw new Error("Scorecard unavailable");
       for (const row of (scData ?? []) as ScorecardFallbackRow[]) {
         scorecardByIpeds.set(row.ipeds_id, row);
       }
@@ -177,12 +187,13 @@ export async function loadBrowserRowsForSchools(schoolIds: string[]): Promise<{
     .map((r) => r.school_id);
 
   if (blankTestSchoolIds.length > 0) {
-    const { data: policyData } = await db
+    const { data: policyData, error } = await bounded(db
       .from("cds_fields")
       .select("document_id, school_id, canonical_year, year_start, field_id, value_text")
       .in("school_id", blankTestSchoolIds)
       .in("field_id", ["C.704", "C.802", "C.8A02"])
-      .gte("year_start", 2023);
+      .gte("year_start", 2023));
+    if (error) throw new Error("Test policy unavailable");
 
     const fieldsBySchool = new Map<string, CdsTestPolicyFieldRow[]>();
     for (const f of (policyData ?? []) as CdsTestPolicyFieldRow[]) {
