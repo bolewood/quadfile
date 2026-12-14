@@ -120,7 +120,7 @@ There is no stacked lockup. In a square slot, use the mark alone.
 - Smallest lockup: wordmark at 16 px (about 79 px wide); 20 mm in print.
 - Smallest vector lantern: 24 px. Below that use the pixel-fitted 16 px favicon drawing (`favicon-16.png`, `icon.svg`), and never place that drawing above 32 px yourself.
 
-**Former name.** Never set "Formerly collegedata.fyi" (or any former name) next to the mark, in the shared footer (retired Phase 3), or in the `/api` hero (retired Phase 7B). Technical compatibility docs, `/about` bottom historical note, and `/llms.txt` transition notice remain governed under ADR 0010 (`brand.test.tsx` checks this).
+**Former name.** Never set "Formerly collegedata.fyi" (or any former name) next to the mark, in the shared footer (retired Phase 3), `/api` hero (retired Phase 7B), `/about`, `/llms.txt`, or `README.md` (retired RC2 closeout). Technical compatibility redirects, storage keys, and `X-CollegeData-Client` header notes remain governed under ADR 0010 (`brand.test.tsx` checks this).
 
 **Don'ts.** No tagline inside the lockup; no stretching, rotating, outlining, shadows, badges or crests; no recolouring the lantern except forest + ink.
 

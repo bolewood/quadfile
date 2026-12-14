@@ -296,8 +296,176 @@ export function formatEarlyIndex(value: number | null): string {
   return value == null ? "—" : `${value.toFixed(1)}×`;
 }
 
+/** Whether a Pending round's expected announcement date has already passed. */
+export type Dec2026ScheduleState = "upcoming" | "passed" | "partial_passed" | "unscheduled";
+
+const SCHEDULE_MONTH_NUM: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
+};
+
+const FIXED_TZ_OFFSET_HOURS: Record<string, number> = {
+  EST: -5,
+  EDT: -4,
+  CST: -6,
+  CDT: -5,
+  MST: -7,
+  MDT: -6,
+  PST: -8,
+  PDT: -7,
+};
+
+const IANA_TZ_BY_ABBR: Record<string, string> = {
+  ET: "America/New_York",
+  CT: "America/Chicago",
+  MT: "America/Denver",
+  PT: "America/Los_Angeles",
+};
+
+const EASTERN_CALENDAR_FORMAT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function easternCalendarDate(ms: number): string {
+  const parts = EASTERN_CALENDAR_FORMAT.formatToParts(new Date(ms));
+  const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+
+function zonedWallTimeToUtcMs(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  tzAbbr: string,
+): number {
+  const upper = tzAbbr.toUpperCase();
+  if (upper in FIXED_TZ_OFFSET_HOURS) {
+    return Date.UTC(year, month - 1, day, hour, minute, 0) - FIXED_TZ_OFFSET_HOURS[upper] * 3_600_000;
+  }
+  const timeZone = IANA_TZ_BY_ABBR[upper] ?? "America/New_York";
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  const wallAsUtc = Date.UTC(year, month - 1, day, hour, minute, 0);
+  let guess = wallAsUtc;
+  for (let i = 0; i < 2; i++) {
+    const parts = fmt.formatToParts(new Date(guess));
+    const val = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const observedAsUtc = Date.UTC(val("year"), val("month") - 1, val("day"), val("hour"), val("minute"), val("second"));
+    guess = wallAsUtc - (observedAsUtc - guess);
+  }
+  return guess;
+}
+
+function resolveScheduleReference(
+  round: Pick<Dec2026Round, "last_checked">,
+  asOf?: Date | string,
+): { refMs: number; refEtDate: string; dateOnly: boolean } {
+  if (typeof asOf === "string" && /^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+    const [y, m, d] = asOf.split("-").map(Number);
+    return {
+      refMs: zonedWallTimeToUtcMs(y, m, d, 0, 0, "ET"),
+      refEtDate: asOf,
+      dateOnly: true,
+    };
+  }
+  if (asOf !== undefined) {
+    const parsed = asOf instanceof Date ? asOf.getTime() : Date.parse(asOf);
+    const ms = Number.isFinite(parsed) ? parsed : Date.now();
+    return { refMs: ms, refEtDate: easternCalendarDate(ms), dateOnly: false };
+  }
+  const floorIso = EARLY_ROUNDS_LAST_VERIFIED >= round.last_checked ? EARLY_ROUNDS_LAST_VERIFIED : round.last_checked;
+  const floorMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(floorIso);
+  const floorMs = floorMatch
+    ? zonedWallTimeToUtcMs(Number(floorMatch[1]), Number(floorMatch[2]), Number(floorMatch[3]), 0, 0, "ET")
+    : 0;
+  const ms = Math.max(Date.now(), floorMs);
+  return { refMs: ms, refEtDate: easternCalendarDate(ms), dateOnly: false };
+}
+
+/**
+ * Classifies whether a Pending round's expected announcement date has passed
+ * relative to the verification boundary (`max(last_verified, last_checked, now)`
+ * or an explicit `asOf` date/timestamp for deterministic tests).
+ */
+export function dec2026ScheduleState(
+  round: Pick<Dec2026Round, "status" | "scheduled_or_released" | "last_checked">,
+  asOf?: Date | string,
+): Dec2026ScheduleState {
+  if (round.status !== "Pending" || !round.scheduled_or_released) return "unscheduled";
+  const text = round.scheduled_or_released;
+  const ref = resolveScheduleReference(round, asOf);
+
+  const exactRegex =
+    /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),\s*(\d{4})(?:,\s*(\d{1,2}):(\d{2})\s*(a\.?m\.?|p\.?m\.?)\s*(ET|EST|EDT|CT|CST|CDT|MT|MST|MDT|PT|PST|PDT))?/gi;
+  const exactHits: boolean[] = [];
+  for (const m of text.matchAll(exactRegex)) {
+    const month = SCHEDULE_MONTH_NUM[m[1].toLowerCase().slice(0, 3)];
+    const day = Number(m[2]);
+    const year = Number(m[3]);
+    if (!month || !day || !year) continue;
+    const isoDate = `${year}-${pad2(month)}-${pad2(day)}`;
+    if (m[4] && m[5] && m[6] && m[7] && !ref.dateOnly) {
+      let hour24 = Number(m[4]) % 12;
+      if (m[6].toLowerCase().startsWith("p")) hour24 += 12;
+      const scheduledMs = zonedWallTimeToUtcMs(year, month, day, hour24, Number(m[5]), m[7]);
+      exactHits.push(ref.refMs >= scheduledMs);
+    } else {
+      exactHits.push(isoDate < ref.refEtDate);
+    }
+  }
+
+  if (exactHits.length > 0) {
+    const passedCount = exactHits.filter(Boolean).length;
+    if (passedCount === 0) return "upcoming";
+    return passedCount === exactHits.length ? "passed" : "partial_passed";
+  }
+
+  const monthOnly =
+    /\b(?:early|mid|late)?[-\s]*(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})\b/i.exec(
+      text,
+    );
+  if (monthOnly) {
+    const month = SCHEDULE_MONTH_NUM[monthOnly[1].toLowerCase().slice(0, 3)];
+    const year = Number(monthOnly[2]);
+    const [refYear, refMonth] = ref.refEtDate.split("-").map(Number);
+    if (month && (refYear > year || (refYear === year && refMonth > month))) {
+      return "passed";
+    }
+  }
+  return "upcoming";
+}
+
 /** The December 2026 (Class of 2031) status in plain words. */
-export function dec2026StatusLabel(round: Dec2026Round): string {
+export function dec2026StatusLabel(round: Dec2026Round, asOf?: Date | string): string {
   switch (round.status) {
     case "Released":
       return "Released";
@@ -305,8 +473,11 @@ export function dec2026StatusLabel(round: Dec2026Round): string {
       return "Partly released";
     case "Not announced":
       return "Not announced";
-    default:
-      return round.scheduled_or_released ? "Expected" : "Not yet announced";
+    default: {
+      if (!round.scheduled_or_released) return "Not yet announced";
+      const state = dec2026ScheduleState(round, asOf);
+      return state === "passed" || state === "partial_passed" ? "Awaiting confirmation" : "Expected";
+    }
   }
 }
 
@@ -364,13 +535,13 @@ export function dec2026Figures(round: Dec2026Round): Dec2026Figures | null {
 }
 
 /** The one short figure for a list: "29.6%", "~45.2%", "551 admitted", else the status label. */
-export function dec2026ShortFigure(round: Dec2026Round): string {
+export function dec2026ShortFigure(round: Dec2026Round, asOf?: Date | string): string {
   const figures = dec2026Figures(round);
   const approx = roundIsApproximate(round) ? "~" : "";
   if (figures?.rate != null) return `${approx}${(figures.rate * 100).toFixed(1)}%`;
   if (figures?.admitted != null) return `${approx}${figures.admitted.toLocaleString("en-US")} admitted`;
   if (figures?.applications != null) return `${approx}${figures.applications.toLocaleString("en-US")} applied`;
-  return dec2026StatusLabel(round);
+  return dec2026StatusLabel(round, asOf);
 }
 
 /** The best single rate for a round: the counts-based rate, else the school's own. */

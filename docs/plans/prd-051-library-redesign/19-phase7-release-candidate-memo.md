@@ -2,16 +2,16 @@
 
 **Branch / Worktree:** `library-redesign` (`/home/santhonys/orca/workspaces/quadfile/library-redesign`)  
 **Reconciled `origin/main`:** `4c12345` (`#750`, `#754/#756`, `#755`; merged cleanly via `a4dd29c`)  
-**Phase 7B Consistency Audit:** [`20-phase7b-visual-consistency-audit.md`](20-phase7b-visual-consistency-audit.md)  
+**Phase 7B Consistency Audit & RC2 Ledger:** [`20-phase7b-visual-consistency-audit.md`](20-phase7b-visual-consistency-audit.md) · [`21-rc2-acceptance-ledger.md`](21-rc2-acceptance-ledger.md)  
 **Private Review Preview:** `http://100.102.12.66:3101` (Tailscale read-only `next start`; `SUPABASE_SERVICE_ROLE_KEY` and `ACCEPTANCE_MEASURE` unset)  
-**Portable Review Packets:** [`scratch/Quadfile-Library-Phase7-RC-Packet.zip`](../../../scratch/Quadfile-Library-Phase7-RC-Packet.zip) (Phase 7) & [`scratch/Quadfile-Library-Phase7B-RC2-Packet.zip`](../../../scratch/Quadfile-Library-Phase7B-RC2-Packet.zip) (Phase 7B RC2: `42` Before + `44` After PNGs, desktop/mobile/forced-colors contact sheets, JSON audits)
+**Portable Review Packets:** [`scratch/Quadfile-Library-Phase7-RC-Packet.zip`](../../../scratch/Quadfile-Library-Phase7-RC-Packet.zip) (Phase 7) & [`scratch/Quadfile-Library-Phase7B-RC2-Packet.zip`](../../../scratch/Quadfile-Library-Phase7B-RC2-Packet.zip) (Final RC2: Phase 7B `42` Before + `44` After PNGs + desktop/mobile/forced-colors contact sheets + `49` updated RC visitor-journey screenshots)
 
 ## Release-Readiness Verdict
 
-**CONDITIONAL GO — RC2 Ready for Owner Manual Walkthrough & Final Approval (Phase 7 + Phase 7B Complete).**  
-All automated unit, type, security/privacy, withholding, SEO/structured-data, performance-budget, Playwright (`561` passed, `0` failed, `0` flaky), 9-journey end-to-end, and Phase 7B cross-site visual consistency checks (`56/56` audited desktop/mobile rows with `0` legacy token/Tailwind leaks and `0` Axe serious/critical violations) pass against the clean final production build. Production merge and public release remain held pending owner sign-off on:
+**CONDITIONAL GO — RC2 Ready for Owner Manual Walkthrough & Final Approval (`21-rc2-acceptance-ledger.md`).**  
+All automated unit, type, security/privacy, withholding, SEO/structured-data, performance-budget, Playwright (`563` passed, `219` viewport/env-skipped, `0` failed), 9-journey end-to-end (`9/9`, `49` screenshots), and Phase 7B cross-site visual consistency checks (`56/56` audited desktop/mobile rows with `0` legacy token/Tailwind leaks and `0` Axe serious/critical violations) pass against the clean final production build. Production merge and public release remain held pending explicit owner sign-off on:
 1. Manual physical-device assistive-technology and zoom checks that headless Linux Chromium cannot verify (Section 6).
-2. Escalated former-brand sunset items (`20-phase7b-visual-consistency-audit.md` Section 3C: `/about`, `/llms.txt`, `README.md`, `scholarships-v1.json` `dataset_id`), previously logged separate data-owner findings (not UI redesign work), and standalone `@quadfile/mcp-server` npm publish authorization (Section 7).
+2. Data-owner PRD 050 Scorecard attribution remediation sequencing (`49+3` public paragraphs & `257` `source_summary` rows in Supabase `school_insights`, separate from frontend deployment) and standalone `@quadfile/mcp-server` `v0.3.0` npm publish authorization post-deploy (Section 7).
 
 ---
 
@@ -57,11 +57,11 @@ All checks below ran cleanly **after the final Phase 7B RC2 edits** (`run-full-r
 | Insights TypeScript | `web/node_modules/.bin/tsc -p tools/insights/tsconfig.json` | **Pass (`0` errors)** | Worker type parity OK |
 | Package & Snapshot Node tests | `node --test packages/mcp-server/... cli/... snapshots/...` | **Pass (`66/66`, `15` suites)** | `0` failed, `0` skipped |
 | Python Guards & Projection | `early_rounds/validate`, `identity_guard`, `school_redirect_guard`, `browser_backend unittest` | **Pass (`164/164` unittest)** | `2,978` identities matched (`0` errors, `26` baseline missing-official-record warnings) |
-| Web Unit Tests (Vitest) | `cd web && npm test` ([`vitest-rc2.log`](../../../scratch/phase7b-sweep/vitest-rc2.log)) | **`215` files / `3,443` tests passed** | `1` skipped file (`5` live-Supabase tests in `acceptance-history.measure.test.ts` with `ACCEPTANCE_MEASURE` unset); `2` baseline `expected fail`; `0` failures |
+| Web Unit Tests (Vitest) | `cd web && npm test` ([`vitest-rc2.log`](../../../scratch/phase7b-sweep/vitest-rc2.log)) | **`215` files / `3,445` tests passed** | `1` skipped file (`5` live-Supabase tests in `acceptance-history.measure.test.ts` with `ACCEPTANCE_MEASURE` unset); `2` baseline `expected fail`; `0` failures |
 | Production Next Build | `cd web && CI=1 npm run build` ([`build-rc2.log`](../../../scratch/phase7b-sweep/build-rc2.log)) | **Pass (`73/73` pages, exit `0`)** | Temporary `/ink-lab/*` sprint dirs excluded |
 | Raw HTTP / SEO / Redirect Audit | `raw-rc-audit.py` ([`rc-raw-audit.md`](../../../scratch/phase7-rc/rc-raw-audit.md)) | **`51/51` routes OK** | `/schools/goshen-college` `noindex, follow`; `308`/`404` & `no-store` checks verified; `/api/shortlist/positioning-bands` returns `200` (`4,172 B`) and rejects `sat=1500` with `400` |
-| Full Playwright Suite | `npx playwright test --workers=2` ([`playwright-rc2.log`](../../../scratch/phase7b-sweep/playwright-rc2.log)) | **`561 passed \| 0 failed \| 0 flaky`** | **`219` skipped** across Chromium + Mobile Chrome (never counted as verified; see breakdown below) |
-| 9 Visitor Journeys & Phase 7B Sweep | `run-rc-journeys.mjs` & `capture-and-audit.mjs after` ([`audit-after.json`](../../../scratch/phase7b-sweep/audit-after.json)) | **`9/9` journeys; `56/56` rows clean** | `0` legacy styles/classes, `0` Axe serious/critical violations on desktop & mobile (`41` desktop + `15` mobile audited, `5` `forced-colors` captures) |
+| Full Playwright Suite | `npx playwright test --workers=2` ([`playwright-rc2.log`](../../../scratch/phase7b-sweep/playwright-rc2.log)) | **`563 passed \| 0 failed \| 0 flaky`** | **`219` skipped** across Chromium + Mobile Chrome (never counted as verified; see breakdown below) |
+| 9 Visitor Journeys & Phase 7B Sweep | `run-rc-journeys.mjs` & `capture-and-audit.mjs after` ([`audit-after.json`](../../../scratch/phase7b-sweep/audit-after.json)) | **`9/9` journeys (`49` PNGs); `56/56` rows clean** | `0` legacy styles/classes, `0` Axe serious/critical violations on desktop & mobile (`41` desktop + `15` mobile audited, `5` `forced-colors` captures) |
 
 ### Honest Disclosure of the `219` Skipped Playwright Tests
 Per release rules, skipped checks are never counted as verified. The `219` skips in [`playwright-rc.log`](../../../scratch/phase7-rc/playwright-rc.log) consist strictly of:
@@ -76,12 +76,12 @@ Measured with `perf-rc.mjs` ([`rc-perf-comparison.json`](../../../scratch/phase7
 
 | Route | Phase 0 Decoded JS | Phase 7B RC2 Decoded JS | Delta vs Base | RC2 LCP Range | RC2 CLS | Overflow |
 |---|---:|---:|---:|---:|---:|---:|
-| `/` | `1,439,362 B` | `1,456,502 B` | **`+1.19%`** | `164–236 ms` | **`0`** | `0 px` |
-| `/schools/bowdoin` | `1,574,314 B` | `1,503,024 B` | **`-4.53%`** | `148–260 ms` | **`0`** | `0 px` |
+| `/` | `1,439,362 B` | `1,456,502 B` | **`+1.19%`** | `160–268 ms` | **`0`** | `0 px` |
+| `/schools/bowdoin` | `1,574,314 B` | `1,503,024 B` | **`-4.53%`** | `168–272 ms` | **`0`** | `0 px` |
 | `/browse` | `1,439,362 B` | `1,456,502 B` | **`+1.19%`** | `44–48 ms` | **`0`** | `0 px` |
-| `/match` | — | `1,451,944 B` | Baseline | `60–64 ms` | **`0`** | `0 px` |
-| `/early-index` | — | `1,576,913 B` | Baseline | `60–64 ms` | **`0`** | `0 px` |
-| `/scholarships` | — | `1,509,302 B` | Baseline | `56–68 ms` | **`0`** | `0 px` |
+| `/match` | — | `1,451,944 B` | Baseline | `56–64 ms` | **`0`** | `0 px` |
+| `/early-index` | — | `1,577,191 B` | Baseline | `64–68 ms` | **`0`** | `0 px` |
+| `/scholarships` | — | `1,509,302 B` | Baseline | `56–64 ms` | **`0`** | `0 px` |
 
 *(Note: During initial RC testing, default Next.js `<Link>` viewport prefetching had pulled `/early-index` (`122.8 KB`) and `react-markdown` (`145 KB`) onto `/schools/bowdoin` (`+13.76%`) and `ShareButton`/`ScholarshipIndex` onto `/` (`+5.12%`). Adding `prefetch={false}` on landing/profile links resolved both inside budget.)*
 
@@ -96,26 +96,25 @@ All nine visitor journeys passed end-to-end (`rc-journey-evidence.json`) and wer
 3. **Test-score comparison with genuine SAT/ACT disagreement (`SAT 1540` + `ACT 24`, `3.85 weighted` on `/match` & `/schools/bowdoin`):**
    - `/match` surfaces **64 visible disagreement rows** under `<25%` admit filter. First card (`Trinity University`) visibly reads `Above 75th · Grouped by SAT (Above the middle 50% on SAT; Below the middle 50% on ACT)`, places GPA `3.85 (weighted — scales vary)` as non-scoring reference, shows combined low-submission caution (`39% ... SAT and 14% ... ACT`), and separates `Historical whole-college admit rate · CDS C1 25%`.
    - `/schools/bowdoin` `PositioningCard` title reads `"How your scores compare at Bowdoin College."`, displays `Grouped by SAT (Within the middle 50% on SAT; Below the middle 50% on ACT)`, consistent `6.8%` admit rate across stats and signal panel, and single combined `35% SAT / 17% ACT` low-submission caution (`1` alert, zero duplicate warnings). Confirmed zero score values in network request URLs (`matchNoScoreNetworkLeak: true`).
-4. **Early Decision research (`/schools/bowdoin/early-decision` → `/early-index`):** Renders `bowdoin/early-decision` (`0px` overflow), `/early-index` visible applicant-pool qualification banner below intro, `"EQUAL ADMIT RATES"` chart reference line (no `"SAME ODDS"`), and keyboard/focus Amherst tooltip showing `3.3× · about 42.3% of the class (est. at 95% yield)`.
+4. **Early Decision research (`/schools/bowdoin/early-decision` → `/early-index`):** Renders `bowdoin/early-decision` cleanly on both `1280×800` desktop (`rc-j4-bowdoin-ed-desktop.png` + `rc-j4-bowdoin-ed-card-desktop.png`) and `375×812` mobile (`rc-j4-bowdoin-ed-mobile.png`) with `0px` overflow and past-due `Dec 11` copy (`"were scheduled on Dec 11, 2026"`, `"Awaiting confirmation"`, `"Expected date passed"`); `/early-index` shows `"awaiting confirmation"` in WatchStrip, visible applicant-pool qualification banner below intro, `"EQUAL ADMIT RATES"` chart reference line (no `"SAME ODDS"`), and a wrapped, WCAG AA contrast-compliant Amherst tooltip (`320px` box, `0px` text overflow, `17.0px` dot separation clear of the `5px` `:focus-visible` outline, `0` Axe contrast violations).
 5. **Scholarship discovery (`/scholarships` desktop & `375px` mobile):** Header distinguishes `95 unique programs (96 college listings across 74 schools)`, `.sch-count` reflects live filter reductions (`24 of 96 college listings`), school-type composition `<details>` sits collapsed below `.sch-filters`, and `46` recurring-deadline rows display `Recurring · no cycle year · Confirm date ↗` (`0` WCAG 2.5.3 / 2.5.8 Axe violations).
 6. **Counselor sharing & export (`Harvard/Yale/Bowdoin/Duke/MIT` Shortlist + shared links + CSVs):** Single non-repetitive selectivity caution (`1` `"under 15%"` mention, with `Explore colleges admitting 50%+ in Browse →` transitioning cleanly to `Admit rate 50%+` Browse results), linked ED/EA pills without duplicate school lists, non-destructive `/browse?schools=harvard,bowdoin` preserving saved `stanford`, and working CSV downloads on Shortlist (`Download CSV`) and Match (`Export CSV`, preserving counselor schema headers).
 7. **Journalist source verification (`/methodology`, `/methodology/positioning`, `/recipes/endowment-draw-rate`, `/schools/bowdoin/2025-26`):** `/methodology` opens with `"How we read the numbers"`, `/methodology/positioning` contains `0` `"chance-me"` occurrences and documents `#legacy-fields`, and year/recipe pages preserve reconstructed tables and `.xlsx` / `.csv` downloads.
 8. **Returning mobile visitor (`375×812` & `320×568`, `10` saved schools):** Header shows `Shortlist (10)` with `0px` overflow; `/browse?view=shortlist` collapses after 3 chips (`Show all 10 colleges`), toggles cleanly from `Cards` to horizontally scrollable `Table` (`scrollWidth > clientWidth` inside `.browser-table-wrap`), and `/match?scope=shortlist` filters to the saved shortlist; `320×568` home/scholarships/early-index retain `0px` overflow.
-9. **AI-agent data interpretation (`/api/mcp`, `/api/shortlist/positioning-bands`, `/llms.txt`):** Hosted Streamable HTTP `initialize` (`200`), `tools/list` (`200`), and `get_positioning_bands` (`200`) carry explicit non-prediction guidance (`never present [legacy] admissions_outlook ...`); `/api/shortlist/positioning-bands?schools=bowdoin,purdue` returns `200` (`4,172 B`) and rejects `sat=1500` with `400`.
+9. **AI-agent data interpretation (`/api/mcp`, `/api/shortlist/positioning-bands`, `/llms.txt`, `/about`):** Hosted Streamable HTTP `initialize` (`200`), `tools/list` (`200`), and `get_positioning_bands` (`200`) carry explicit non-prediction guidance (`never present [legacy] admissions_outlook ...`); `/api/shortlist/positioning-bands?schools=bowdoin,purdue` returns `200` (`4,172 B`) and rejects `sat=1500` with `400`; `/llms.txt` and `/about` both answer `200` with zero `collegedata.fyi` occurrences while preserving `X-CollegeData-Client` compatibility guidance.
 
 ---
 
 ## 5. Prioritized Remaining Defects & Parked Follow-Up Work
 
-### Minor Phase 7 Polish Note (Non-Blocking)
-- **P3 — Early Index Chart Tooltip / Focus Indicator Overlap (`rc-j4-early-index-chart-tooltip.png`):** On desktop keyboard focus of a scatter dot near the center-bottom (`Amherst`), the dot's `<rect>` focus outline renders adjacent/under the right corner of the dark tooltip (`est. at 95% yield)` remains readable over the ring, pre-existing z-order between SVG dot and tooltip). Non-blocking; can be refined alongside future chart polish.
+All RC2 closeout items are reconciled in [`21-rc2-acceptance-ledger.md`](21-rc2-acceptance-ledger.md) (Amherst Early Index tooltip sizing/contrast/focus clearance and past-due Early Decision time-boundary handling are verified fixed).
 
 ### Parked PRDs & Separate Workstreams (Excluded from PRD 051 Scope)
 - **`PRD-052` (Proposed):** Versioned retirement of legacy `/match` classification fields (`academic_fit`, `admissions_outlook`, `tier`, legacy cross-scale `gpaTiebreaker`) across counselor CSV, API v2, OpenAPI, MCP, `/llms.txt`, and PRDs `016`/`017`/`046`/`048`.
-- **`PRD-053` (Proposed — New Phase 6/7 Gate):** Scholarships Discovery redesign — question-driven starter filters (major/merit/deadline/automatic vs competitive), improved mobile card scanning beyond table-card stacking, and current-cycle deadline calendar workflows.
+- **`PRD-053` (Proposed — New Phase 6/7 Gate):** Scholarships Discovery redesign — question-driven starter filters (major/merit/deadline/automatic vs competitive), improved mobile card scanning beyond table-card stacking, and current-cycle deadline calendar workflows. Also retire frozen `scholarships-v1.json` `dataset_id` (`collegedata-scholarships-v1-ad404057ba3f`) on `v2` release.
 - **Research Examples Question-First Follow-Up (`/recipes`):** Keep existing analysis methodology and `.xlsx` downloads intact while reframing top-level index/guide intros around reader questions.
 - **Standalone `@quadfile/mcp-server` (`v0.3.0`) npm Publish Dependency:** [`packages/mcp-server`](../../../packages/mcp-server) (`v0.3.0`) has synchronized bundled guidance in this branch, but `npx @quadfile/mcp-server` users on npm receive the previous published tarball until Anthony explicitly runs/authorizes `npm publish` after deployment.
-- **Inherited Data-Owner Items (Logged in `04-tracking-issue.md`):** Bowdoin Scorecard attribution sync (`2022–23` vs `PRD 050`), Bowdoin ED December 11 expected-date / December 12 verification state (`E1`), Admissions chart `"enrolled seats"` wording (`T1`), Leads `1–3` (`H.101`, `purdue` `verified_values.jsonl`, `pricing-power-recipe-data.ts:871`), `B4-Q3` directory-only `OutcomesSection` deduplication, and `/changes` cleanup in `llms-txt.ts:78`.
+- **Inherited Data-Owner Items (Logged in `04-tracking-issue.md` & [`21-rc2-acceptance-ledger.md`](21-rc2-acceptance-ledger.md)):** Scorecard year attribution sync across `257/258` public `school_insights` `source_summary` lines and `49+3` paragraphs (`docs/prd/050-scorecard-field-provenance.md`), Admissions chart `"enrolled seats"` wording (`T1`), Leads `1–3` (`H.101`, `purdue` `verified_values.jsonl`, `pricing-power-recipe-data.ts:871`), `B4-Q3` directory-only `OutcomesSection` deduplication, and `/changes` cleanup in `llms-txt.ts:78`.
 
 ---
 

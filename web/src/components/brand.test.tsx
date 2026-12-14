@@ -71,18 +71,18 @@ describe("footer", () => {
 });
 
 describe("former-name notes", () => {
-  // Shown until 2027-05-29 (see FORMER_NAME in lib/site.ts). When they are removed, delete this block.
-  it("says the old name in plain text on About and in llms.txt", async () => {
+  it("omits retired former-domain prose from About, /api, Footer, README and llms.txt while preserving technical compatibility docs", async () => {
     const html = renderToStaticMarkup(await AboutPage());
-    expect(html).toContain("Quadfile was called collegedata.fyi until November 2026.");
-    expect(html).not.toMatch(/<a[^>]*>[^<]*collegedata\.fyi/i);
-    expect(LLMS_TXT).toContain("Quadfile was formerly collegedata.fyi.");
-  });
+    expect(html).not.toMatch(/collegedata\.fyi/i);
+    expect(LLMS_TXT).not.toMatch(/collegedata\.fyi/i);
+    expect(LLMS_TXT).toContain("X-CollegeData-Client");
 
-  it("omits the retired 'Formerly collegedata.fyi.' hero callout from /api while preserving header compatibility docs", () => {
-    const text = readFileSync(join(SRC, "app/api/page.tsx"), "utf8");
-    expect(text).not.toMatch(/Formerly\s+(?:collegedata\.fyi|\{FORMER_NAME\})/i);
-    expect(text).toContain("X-CollegeData-Client");
+    const apiText = readFileSync(join(SRC, "app/api/page.tsx"), "utf8");
+    expect(apiText).not.toMatch(/Formerly\s+(?:collegedata\.fyi|\{FORMER_NAME\})/i);
+    expect(apiText).toContain("X-CollegeData-Client");
+
+    const readme = readFileSync(join(SRC, "../../README.md"), "utf8");
+    expect(readme).not.toMatch(/Formerly\s+collegedata\.fyi/i);
   });
 });
 
@@ -94,7 +94,7 @@ const PUBLIC = fileURLToPath(new URL("../../public/", import.meta.url));
 
 const ALLOWED: Array<{ file: RegExp; line: RegExp; why: string }> = [
   { file: /^lib\/pipeline-observation\.ts$/, line: /bolewood\\\/\(\?:collegedata-fyi\|quadfile\)/, why: "run-URL pattern accepts both repo names (stored heartbeats keep the old one)" },
-  { file: /^lib\/site\.ts$/, line: /FORMER_NAME = "collegedata\.fyi"/, why: "retained former-domain constant for About and llms.txt transition notices (retired from footer and /api hero)" },
+  { file: /^lib\/site\.ts$/, line: /FORMER_NAME = "collegedata\.fyi"/, why: "retained former-domain constant for redirect/compatibility guards (public prose retired from footer, /api, /about, llms.txt and README)" },
   { file: /^lib\/(old-api-host|old-site-redirect|client-info)\.ts$/, line: /collegedata/i, why: "old hosts: redirect and archive-URL compatibility" },
   { file: /^proxy\.ts$/, line: /api\\\\\.collegedata\\\\\.fyi/, why: "old API host in the proxy matcher" },
   { file: /^lib\/api-usage\.ts$/, line: /x-collegedata-|x-collegedata/, why: "old client header, accepted until day +30" },

@@ -13,6 +13,7 @@ import {
 } from "./acceptance-history";
 import {
   dec2026Figures,
+  dec2026ScheduleState,
   earlyRoundPlanLabel,
   earlyRoundPlanNoun,
   roundIsApproximate,
@@ -355,7 +356,7 @@ export function dec2025Sentence(record: EarlyRoundSchool): string | null {
 }
 
 /** One sentence on this December (Class of 2031). The daily-check note lives in the Class of 2031 card, not here. */
-export function dec2026Sentence(schoolName: string, record: EarlyRoundSchool): string {
+export function dec2026Sentence(schoolName: string, record: EarlyRoundSchool, asOf?: Date | string): string {
   const round = record.dec_2026;
   const phrase = dec2026Phrase(record, "early applicants");
   if (phrase) {
@@ -369,6 +370,13 @@ export function dec2026Sentence(schoolName: string, record: EarlyRoundSchool): s
   if (round.status === "Partial") return `${schoolName} has released part of its Class of 2031 early results so far.`;
   if (round.status === "Not announced") return `${schoolName} has not announced Class of 2031 early results.`;
   if (round.scheduled_or_released) {
+    const state = dec2026ScheduleState(round, asOf);
+    if (state === "passed") {
+      return `Class of 2031 early results were scheduled ${scheduleClause(round.scheduled_or_released)}; Quadfile hasn’t confirmed public figures yet.`;
+    }
+    if (state === "partial_passed") {
+      return `A scheduled Class of 2031 release date has passed (${scheduleText(round.scheduled_or_released)}); Quadfile hasn’t confirmed public figures yet.`;
+    }
     return `Class of 2031 early results are expected ${scheduleClause(round.scheduled_or_released)}.`;
   }
   return `${schoolName} hasn’t announced Class of 2031 early results yet.`;
@@ -391,8 +399,9 @@ export function earlyRoundLead(
   record: EarlyRoundSchool,
   history: AcceptanceHistory | null,
   reportYears?: ReadonlySet<string>,
+  asOf?: Date | string,
 ): string[] {
-  const dec26 = dec2026Sentence(schoolName, record);
+  const dec26 = dec2026Sentence(schoolName, record, asOf);
   // A plan change (new ED round, added EA) makes last December's figure a different round; the New plan box says so.
   const dec25 = record.plan_change_2026_27 ? "" : dec2025Sentence(record) ?? "";
   // Any Class of 2031 figure (full counts, admits only, or a rate only) is newer than every CDS year.

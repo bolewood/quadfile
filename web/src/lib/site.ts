@@ -6,10 +6,10 @@
 export const SITE_NAME = "Quadfile";
 
 /**
- * The name the site used before the 2026-11-29 rename. Now shown in plain
- * text (never as a link or next to the logo) in historical notes on About
- * and llms.txt (retired from the shared footer in Phase 3 and the /api
- * hero in Phase 7B). Review removal on or after 2027-05-29: search FORMER_NAME.
+ * The name the site used before the 2026-11-29 rename, retained as a constant for
+ * old-host redirect guards and compatibility checks under ADR 0010. Public-facing
+ * former-domain prose has been retired from the footer (Phase 3), /api (Phase 7B),
+ * and /about, /llms.txt, and README.md (RC2 closeout).
  */
 export const FORMER_NAME = "collegedata.fyi";
 

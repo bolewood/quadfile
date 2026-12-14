@@ -83,4 +83,30 @@ describe("placeTooltipAwayFromPointer", () => {
     expect(placed.left + 260).toBeLessThanOrEqual(920);
     expect(placed.top + 150).toBeLessThanOrEqual(580);
   });
+
+  it("clears a scaled keyboard focus ring when given a wider gap near the bottom-left/center (Amherst)", () => {
+    const gap = 28;
+    const tooltipWidth = 320;
+    const tooltipHeight = 148;
+    const pointerX = 340;
+    const pointerY = 420;
+    const placed = placeTooltipAwayFromPointer({
+      ...CHART,
+      tooltipWidth,
+      tooltipHeight,
+      gap,
+      pointerX,
+      pointerY,
+    });
+    expect(placed.side).toBe("right");
+    expect(placed.left).toBeGreaterThanOrEqual(pointerX + gap);
+    expect(
+      tooltipCoversPointer(
+        { left: placed.left, top: placed.top, width: tooltipWidth, height: tooltipHeight },
+        pointerX,
+        pointerY,
+        gap,
+      ),
+    ).toBe(false);
+  });
 });

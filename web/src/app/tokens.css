@@ -5922,13 +5922,22 @@ p.ei-hero__qual a {
   color: var(--ink-3);
 }
 .eit-key li { display: inline-flex; align-items: center; gap: 6px; }
-.eit-tip { min-width: 200px; font-size: 13px; }
-.eit-tip__name { font-size: 16px; margin-bottom: 4px; }
-.eit-tip dl { margin: 0; display: grid; gap: 2px; }
-.eit-tip dl div { display: flex; gap: 8px; }
-.eit-tip dt { font-family: var(--mono); font-size: 11px; color: var(--ink-3); min-width: 4.5em; }
-.eit-tip dd { margin: 0; }
-.eit-tip__hint { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
+.eit-tip { width: 100%; min-width: 0; font-size: 13px; color: var(--paper); }
+.eit-tip__name { font-size: 16px; margin-bottom: 4px; color: var(--paper); }
+.eit-tip dl { margin: 0; display: grid; gap: 4px; }
+.eit-tip dl div { display: flex; align-items: baseline; gap: 8px; }
+.eit-tip dt { font-family: var(--mono); font-size: 11px; color: var(--paper-3); flex: 0 0 4.8em; white-space: nowrap; }
+.eit-tip dd,
+.eit-tip dd.ei-num {
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+  color: var(--paper);
+}
+.eit-tip__hint { margin: 6px 0 0; font-size: 12px; color: var(--paper-3); }
 .eit-tip__go {
   margin-top: 8px;
   font: inherit;

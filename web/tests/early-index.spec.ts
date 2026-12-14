@@ -212,6 +212,43 @@ test.describe("/early-index", () => {
     }
   });
 
+  test("focusing Amherst dot opens a wrapped, high-contrast tooltip clear of its focus ring", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/early-index");
+    const amherstDot = page.locator('.eit-dot[data-school="amherst"]');
+    await amherstDot.waitFor({ state: "visible" });
+    await amherstDot.scrollIntoViewIfNeeded();
+    await amherstDot.focus();
+
+    const tip = page.getByTestId("early-index-trend-tooltip");
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText("Amherst");
+
+    const geom = await page.evaluate(() => {
+      const dotEl = document.querySelector('.eit-dot[data-school="amherst"]')!;
+      const tipEl = document.querySelector('[data-testid="early-index-trend-tooltip"]')!;
+      const d = dotEl.getBoundingClientRect();
+      const t = tipEl.getBoundingClientRect();
+      const horizontalClearance = Math.max(t.left - d.right, d.left - t.right);
+      const verticalClearance = Math.max(t.top - d.bottom, d.top - t.bottom);
+      const sepGap = Math.max(horizontalClearance, verticalClearance);
+      return {
+        scrollWidth: tipEl.scrollWidth,
+        clientWidth: tipEl.clientWidth,
+        sepGap,
+      };
+    });
+    expect(geom.scrollWidth).toBeLessThanOrEqual(geom.clientWidth + 1);
+    // .eit-dot focus ring extends 5px beyond the r=11 hit circle (2px offset + 3px outline).
+    expect(geom.sepGap).toBeGreaterThanOrEqual(6);
+
+    const contrastResults = await new AxeBuilder({ page })
+      .include('[data-testid="early-index-trend-tooltip"]')
+      .withRules(["color-contrast"])
+      .analyze();
+    expect(contrastResults.violations).toEqual([]);
+  });
+
   test("has no axe violations", async ({ page }) => {
     await page.goto("/early-index");
     const results = await new AxeBuilder({ page }).analyze();

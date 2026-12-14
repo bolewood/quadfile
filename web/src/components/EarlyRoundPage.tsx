@@ -45,6 +45,7 @@ import {
   EARLY_ROUNDS_LAST_VERIFIED,
   dec2025StatusLabel,
   dec2026Figures,
+  dec2026ScheduleState,
   dec2026StatusLabel,
   earlyRoundPath,
   earlyRoundPlanBadge,
@@ -288,6 +289,8 @@ function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolN
   const scope = roundScope(round);
   const when = formatIsoDate(round.released_date);
   const late = notifiesAfterDecember(record);
+  const scheduleState = dec2026ScheduleState(round);
+  const schedulePassed = scheduleState === "passed" || scheduleState === "partial_passed";
   return (
     <section aria-labelledby="class-of-2031" className="cd-card er-card er-card--live">
       <p className="er-card__kicker">
@@ -324,7 +327,11 @@ function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolN
           {round.status === "Partial"
             ? `${schoolName} has posted part of this year’s early results${figures ? "; the rest are still to come" : ""}.`
             : round.scheduled_or_released
-              ? "Not posted yet. We post the figures here once we read the school’s own announcement."
+              ? schedulePassed
+                ? scheduleState === "partial_passed"
+                  ? "An expected announcement date has passed, and Quadfile hasn’t confirmed public figures yet. We post the figures here once we read the school’s own announcement."
+                  : "The expected announcement date has passed, and Quadfile hasn’t confirmed public figures yet. We post the figures here once we read the school’s own announcement."
+                : "Not posted yet. We post the figures here once we read the school’s own announcement."
               : record.in_december_tracker
                 ? late
                   ? `Not posted yet. We check the school’s news pages every day through December 23; last year its early round notified ${late}, so figures may come after that.`
@@ -341,7 +348,7 @@ function Dec2026Card({ record, schoolName }: { record: EarlyRoundSchool; schoolN
         ) : null}
         {!released && round.status !== "Partial" && round.scheduled_or_released ? (
           <>
-            <dt>Expected</dt>
+            <dt>{scheduleState === "passed" ? "Expected date passed" : scheduleState === "partial_passed" ? "Scheduled" : "Expected"}</dt>
             <dd>{scheduleText(round.scheduled_or_released)}</dd>
           </>
         ) : null}

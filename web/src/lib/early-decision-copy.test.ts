@@ -98,7 +98,14 @@ import {
   edNewPlanNote,
   scheduleClause,
 } from "./early-decision-copy";
-import { allEarlyRoundSchools, dec2026ShortFigure, getEarlyRoundSchool, type EarlyRoundSchool } from "./early-rounds";
+import {
+  allEarlyRoundSchools,
+  dec2026ScheduleState,
+  dec2026ShortFigure,
+  dec2026StatusLabel,
+  getEarlyRoundSchool,
+  type EarlyRoundSchool,
+} from "./early-rounds";
 
 function record(id: string, patch: Partial<EarlyRoundSchool> = {}): EarlyRoundSchool {
   const base = getEarlyRoundSchool(id);
@@ -341,7 +348,64 @@ describe("PRD 042 early-round copy", () => {
       "University of Florida began binding Early Decision with applicants for fall 2027. Its Common Data Set reports so far cover earlier classes, so they count overall first-year admissions but no early decision applicants yet.",
     );
     // The New plan box carries the plan change, so the lede doesn't repeat it.
-    const lead = earlyRoundLead("University of Florida", pending(record("uf"), "By Dec 11, 2026 (scheduled)"), null).join(" ");
-    expect(lead).toBe("Class of 2031 early results are expected by Dec 11, 2026.");
+    const ufPending = pending(record("uf"), "By Dec 11, 2026 (scheduled)");
+    expect(earlyRoundLead("University of Florida", ufPending, null, undefined, "2026-12-10").join(" ")).toBe(
+      "Class of 2031 early results are expected by Dec 11, 2026.",
+    );
+    expect(earlyRoundLead("University of Florida", ufPending, null, undefined, "2026-12-12").join(" ")).toBe(
+      "Class of 2031 early results were scheduled by Dec 11, 2026; Quadfile hasn’t confirmed public figures yet.",
+    );
+  });
+
+  it("handles past-due time boundaries across ET/PT, date-only, compound, and month schedules", () => {
+    // 1. Timed ET boundary (Bowdoin: Dec 11, 2026, 7:00 p.m. ET -> 2026-12-12T00:00:00Z).
+    const bowdoin = pending(record("bowdoin"), "Dec 11, 2026, 7:00 p.m. ET (scheduled)");
+    expect(dec2026ScheduleState(bowdoin.dec_2026, "2026-12-11T18:59:00-05:00")).toBe("upcoming");
+    expect(dec2026StatusLabel(bowdoin.dec_2026, "2026-12-11T18:59:00-05:00")).toBe("Expected");
+    expect(dec2026Sentence("Bowdoin College", bowdoin, "2026-12-11T18:59:00-05:00")).toBe(
+      "Class of 2031 early results are expected on Dec 11, 2026, 7:00 p.m. ET.",
+    );
+
+    expect(dec2026ScheduleState(bowdoin.dec_2026, "2026-12-11T19:00:00-05:00")).toBe("passed");
+    expect(dec2026StatusLabel(bowdoin.dec_2026, "2026-12-11T19:00:00-05:00")).toBe("Awaiting confirmation");
+    expect(dec2026Sentence("Bowdoin College", bowdoin, "2026-12-12")).toBe(
+      "Class of 2031 early results were scheduled on Dec 11, 2026, 7:00 p.m. ET; Quadfile hasn’t confirmed public figures yet.",
+    );
+
+    // 2. Timed PT boundary (Stanford: Dec 11, 2026, 4:00 p.m. PT = 7:00 p.m. ET).
+    const stanford = pending(record("stanford"), "Dec 11, 2026, 4:00 p.m. PT (scheduled)");
+    expect(dec2026ScheduleState(stanford.dec_2026, "2026-12-11T15:59:00-08:00")).toBe("upcoming");
+    expect(dec2026ScheduleState(stanford.dec_2026, "2026-12-11T19:00:00-05:00")).toBe("passed");
+
+    // 3. Date-only same-day ET boundary stays upcoming all day until next calendar day ET.
+    const richmond = pending(record("university-of-richmond"), "Dec 12, 2026 (scheduled)");
+    expect(dec2026ScheduleState(richmond.dec_2026, "2026-12-12")).toBe("upcoming");
+    expect(dec2026ScheduleState(richmond.dec_2026, "2026-12-12T23:59:00-05:00")).toBe("upcoming");
+    expect(dec2026ScheduleState(richmond.dec_2026, "2026-12-13T00:01:00-05:00")).toBe("passed");
+
+    // 4. Compound two-date schedule (WashU: ED I Dec 11, EA Dec 23).
+    const washu = pending(
+      record("washington-university-in-st-louis"),
+      "By Dec 11, 2026 (ED I) and Dec 23, 2026 (EA) (scheduled)",
+    );
+    expect(dec2026ScheduleState(washu.dec_2026, "2026-12-10")).toBe("upcoming");
+    expect(dec2026ScheduleState(washu.dec_2026, "2026-12-12")).toBe("partial_passed");
+    expect(dec2026StatusLabel(washu.dec_2026, "2026-12-12")).toBe("Awaiting confirmation");
+    expect(dec2026Sentence("WashU", washu, "2026-12-12")).toContain(
+      "A scheduled Class of 2031 release date has passed",
+    );
+    expect(dec2026ScheduleState(washu.dec_2026, "2026-12-24")).toBe("passed");
+
+    // 5. Imprecise month-only schedule (UChicago: Mid-December 2026) stays upcoming until Jan 2027.
+    const uchicago = pending(record("uchicago"), "Mid-December 2026 (scheduled)");
+    expect(dec2026ScheduleState(uchicago.dec_2026, "2026-12-31")).toBe("upcoming");
+    expect(dec2026ScheduleState(uchicago.dec_2026, "2027-01-01")).toBe("passed");
+
+    // 6. All 66 live school records respect LEDE_MAX_WORDS / LEDE_MAX_TOTAL_WORDS and produce clean wording.
+    for (const school of allEarlyRoundSchools()) {
+      const lead = earlyRoundLead(school.display_name, school, null);
+      expect(lead.every((s) => s.trim().split(/\s+/).length <= LEDE_MAX_WORDS), school.school_id).toBe(true);
+      expect(lead.join(" ").trim().split(/\s+/).length, school.school_id).toBeLessThanOrEqual(LEDE_MAX_TOTAL_WORDS);
+    }
   });
 });

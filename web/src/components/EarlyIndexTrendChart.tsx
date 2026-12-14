@@ -464,6 +464,8 @@ export function EarlyIndexTrendChart({ trend }: { trend: EarlyIndexTrend }) {
           cy={scales.y(active.current.classShare.share)}
           placementKey={active.schoolId}
           testId="early-index-trend-tooltip"
+          gap={28}
+          maxWidth={320}
         >
           <div className="eit-tip">
             <div className="serif eit-tip__name">{active.name}</div>

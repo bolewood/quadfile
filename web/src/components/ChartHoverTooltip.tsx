@@ -25,6 +25,8 @@ export function ChartHoverTooltip({
   cy,
   placementKey,
   testId,
+  gap = GAP,
+  maxWidth = 280,
   children,
 }: {
   wrapRef: RefObject<HTMLDivElement | null>;
@@ -34,6 +36,10 @@ export function ChartHoverTooltip({
   cy: number;
   placementKey: string;
   testId: string;
+  /** Minimum clearance in CSS pixels between point center and tooltip box edge. */
+  gap?: number;
+  /** Maximum tooltip width in CSS pixels on desktop viewports. */
+  maxWidth?: number;
   children: ReactNode;
 }) {
   const tipRef = useRef<HTMLDivElement>(null);
@@ -52,6 +58,8 @@ export function ChartHoverTooltip({
         svgRect.left - wrapRect.left + (cx / viewW) * svgRect.width;
       const pointerY =
         svgRect.top - wrapRect.top + (cy / viewH) * svgRect.height;
+      const measuredW = tip ? Math.max(tip.offsetWidth, tip.scrollWidth) : 0;
+      const measuredH = tip ? Math.max(tip.offsetHeight, tip.scrollHeight) : 0;
       const next = placeTooltipAwayFromPointer({
         pointerX,
         pointerY,
@@ -59,9 +67,9 @@ export function ChartHoverTooltip({
         chartTop: svgRect.top - wrapRect.top,
         chartWidth: svgRect.width,
         chartHeight: svgRect.height,
-        tooltipWidth: tip?.offsetWidth || EST_WIDTH,
-        tooltipHeight: tip?.offsetHeight || EST_HEIGHT,
-        gap: GAP,
+        tooltipWidth: measuredW || EST_WIDTH,
+        tooltipHeight: measuredH || EST_HEIGHT,
+        gap,
       });
       setPos((prev) => {
         if (
@@ -79,7 +87,7 @@ export function ChartHoverTooltip({
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
-  }, [wrapRef, viewW, viewH, cx, cy, placementKey]);
+  }, [wrapRef, viewW, viewH, cx, cy, placementKey, gap, maxWidth]);
 
   const style: CSSProperties = {
     position: "absolute",
@@ -87,13 +95,14 @@ export function ChartHoverTooltip({
     top: pos?.top ?? 0,
     visibility: pos ? "visible" : "hidden",
     pointerEvents: "none",
+    boxSizing: "border-box",
     background: "var(--ink)",
     color: "var(--paper)",
     padding: "10px 12px",
     fontSize: 13,
     lineHeight: 1.45,
     minWidth: 200,
-    maxWidth: 280,
+    maxWidth: `min(${maxWidth}px, calc(100% - 16px))`,
     zIndex: 2,
   };
 

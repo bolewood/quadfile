@@ -16,6 +16,7 @@ import { DATA_LICENSE_NAME, DATA_LICENSE_URL } from "@/lib/data-license";
 import {
   EARLY_INDEX_PATH,
   allEarlyRoundSchools,
+  dec2026ScheduleState,
   dec2026ShortFigure,
   roundIsApproximate,
   roundScope,
@@ -134,14 +135,19 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
       </li>
     );
   };
-  const renderExpectedItem = (school: EarlyRoundSchool) => (
-    <li key={school.school_id}>
-      <Link href={`/schools/${school.school_id}/${school.route_kind}`}>{school.display_name}</Link>{" "}
-      <span className="ei-sub ei-sub--inline">
-        {school.dec_2026.scheduled_or_released?.replace(/\s*\(scheduled\)$/i, "")}
-      </span>
-    </li>
-  );
+  const renderExpectedItem = (school: EarlyRoundSchool) => {
+    const state = dec2026ScheduleState(school.dec_2026);
+    const awaiting = state === "passed" || state === "partial_passed";
+    return (
+      <li key={school.school_id}>
+        <Link href={`/schools/${school.school_id}/${school.route_kind}`}>{school.display_name}</Link>{" "}
+        <span className="ei-sub ei-sub--inline">
+          {school.dec_2026.scheduled_or_released?.replace(/\s*\(scheduled\)$/i, "")}
+          {awaiting ? " · awaiting confirmation" : ""}
+        </span>
+      </li>
+    );
+  };
   return (
     <section aria-labelledby="dec-2026-watch" className="ei-section ei-section--watch">
       <h2 id="dec-2026-watch" className="serif">

@@ -6,7 +6,7 @@ import { SOURCE_OWNERSHIP_SENTENCE } from "@/lib/data-license";
 import { fetchSiteStats } from "@/lib/queries";
 import { archiveScaleFromStats } from "@/lib/site-scale";
 import { isUsageLaunched } from "@/lib/usage";
-import { FORMER_NAME, SITE_NAME } from "@/lib/site";
+import { SITE_NAME } from "@/lib/site";
 import { buildAboutJsonLd } from "@/lib/json-ld";
 
 export const revalidate = 3600;
@@ -345,8 +345,7 @@ export default async function AboutPage() {
           ) : null}
         </p>
         <p>
-          {SITE_NAME} was called {FORMER_NAME} until November 2026. The archive
-          and API are the same, and old links redirect here. Built on{" "}
+          Built on{" "}
           <a href="https://supabase.com" target="_blank" rel="noopener noreferrer">
             Supabase
           </a>
