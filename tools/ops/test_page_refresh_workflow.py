@@ -1,9 +1,11 @@
-"""Summary paragraphs regenerate only when ENABLE_INSIGHTS is exactly 'true' (fail closed)."""
+"""Workflow guards: summaries need ENABLE_INSIGHTS == 'true' (fail closed); the sweep window stays wired."""
 
 import unittest
 from pathlib import Path
 
 import yaml
+
+from tools.ops import sweep_window
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ops-page-refresh.yml"
 GATE = "vars.ENABLE_INSIGHTS == 'true'"
@@ -69,6 +71,63 @@ class EnableInsightsGateTest(unittest.TestCase):
         for name in ("Refresh school_trend_years", "Refresh cached school pages", "Refresh every school page"):
             step = by_name(name)
             self.assertNotIn("ENABLE_INSIGHTS", str(step.get("if", "")) + str(step.get("env", "")), name)
+
+
+class SweepWindowWiringTest(unittest.TestCase):
+    def test_script_step_names_exist_exactly_once(self) -> None:
+        # Renaming either step would make sweep_window.py find no complete run
+        # (72 h fallback every day) or treat every run as complete.
+        for name in (sweep_window.DISCOVER_STEP, sweep_window.TREND_STEP):
+            by_name(name)
+        self.assertEqual(by_name(sweep_window.DISCOVER_STEP)["id"], "discover")
+        self.assertEqual(by_name(sweep_window.TREND_STEP)["id"], "trends")
+
+    def test_job_name_matches_the_script(self) -> None:
+        doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        self.assertIn(sweep_window.JOB_NAME, doc["jobs"])
+        self.assertIn(sweep_window.WORKFLOW_FILE, str(WORKFLOW))
+
+    def test_token_can_read_actions(self) -> None:
+        doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        self.assertEqual(doc["permissions"].get("actions"), "read")
+        self.assertEqual(doc["permissions"].get("contents"), "read")
+
+    def test_window_step_runs_the_script_for_schedule_and_auto_only(self) -> None:
+        step = by_name("Choose the lookback window")
+        self.assertEqual(step["id"], "window")
+        self.assertIn("tools/ops/sweep_window.py", step["run"])
+        self.assertIn("inputs.all_pages != true", step["if"])
+        self.assertIn("inputs.hours == 'auto'", step["if"])
+        self.assertIn("inputs.hours == ''", step["if"])
+        self.assertIn("vars.PAGE_SWEEP_SINCE_FLOOR", str(step["env"]))
+
+    def test_discover_and_revalidate_read_the_same_hours(self) -> None:
+        # A different window in the two steps would rebuild trends for one set
+        # of schools and refresh pages for another.
+        source = "steps.window.outputs.hours || inputs.hours"
+        discover = by_name("Find schools whose CDS data changed")["env"]["SWEEP_HOURS"]
+        revalidate = by_name("Refresh cached school pages")["env"]["SWEEP_HOURS"]
+        self.assertEqual(discover, "${{ %s }}" % source)
+        self.assertEqual(revalidate, discover)
+        for name in ("Find schools whose CDS data changed", "Refresh cached school pages"):
+            self.assertIn('--changed-since-hours "${SWEEP_HOURS}"', by_name(name)["run"])
+
+    def test_hours_input_defaults_to_auto(self) -> None:
+        doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        # PyYAML reads the bare key `on` as True.
+        inputs = (doc.get("on") or doc[True])["workflow_dispatch"]["inputs"]
+        self.assertEqual(inputs["hours"]["default"], "auto")
+
+    def test_trend_budget_fits_a_backlog_and_the_job_outlasts_it(self) -> None:
+        trend = by_name(sweep_window.TREND_STEP)["timeout-minutes"]
+        job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["sweep"]["timeout-minutes"]
+        self.assertGreaterEqual(trend, 150)
+        self.assertGreater(job, trend + 20)
+
+    def test_big_backlog_warning_prints_a_count_only(self) -> None:
+        run = by_name("Find schools whose CDS data changed")["run"]
+        self.assertIn("-gt 90", run)
+        self.assertIn("::warning::${changed} schools changed", run)
 
 
 if __name__ == "__main__":
