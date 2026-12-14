@@ -210,7 +210,7 @@ spaced `--delay-ms` apart (default 500; the production database is small).
 ### Daily refresh (#622)
 
 `.github/workflows/ops-page-refresh.yml` runs this worker every day for the
-schools whose CDS data changed in the last 26 hours, after the trend rebuild:
+schools whose CDS data changed since the last complete scheduled run (window: `tools/ops/sweep_window.py`), after the trend rebuild:
 `--schools-file <runner temp file> --mode steady-state --min-cds-years 3
 --apply`, capped by the `INSIGHT_DAILY_MAX_USD` (default 1.50) and
 `INSIGHT_DAILY_MAX_CALLS` (default 120) repository variables.

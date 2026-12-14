@@ -60,7 +60,7 @@ node --import ./tools/trends/register-ts.mjs tools/trends/build_school_trend_yea
 ```
 
 Daily refresh (#622): `.github/workflows/ops-page-refresh.yml` rebuilds the
-schools whose CDS data changed in the last 26 hours with
+schools whose CDS data changed since the last complete scheduled run (window: `tools/ops/sweep_window.py`) with
 `--schools-file <runner temp file> --quiet --apply`. `--schools-file` takes
 one slug per line (or comma-separated); an empty file builds nothing and
 never falls through to the full catalog. `--quiet` keeps school ids out of
