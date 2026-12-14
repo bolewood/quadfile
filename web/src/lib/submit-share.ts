@@ -24,11 +24,41 @@ function parseCell(raw: string | number | null | undefined, drop: "%" | ","): nu
   return NUMBER.test(text) ? Number(text) : null;
 }
 
+/** A share cell's number: "7%", "7.", or a leading "7% First-Time,". */
+function parseShare(raw: string): number | null {
+  const leading = LEADING_PERCENT.exec(raw)?.[1];
+  return parseCell(raw, "%") ?? (leading != null ? Number(leading) : null);
+}
+
+/** A headcount above 0: an unfilled form field stores 0, and a fraction of a student is a misread cell. */
+function headcount(value: number | null | undefined): number | null {
+  return value != null && Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/**
+ * True when a share is withheld because the count submitting is more than 5%
+ * over the class (5% allows for rounding): the cells contradict each other and
+ * nothing shows which is wrong. A printed "%" keeps its value, the count being
+ * the suspect cell. Callers use it to give this case its own reason.
+ */
+export function submitCountOverClass(
+  raw: string | null | undefined,
+  count: string | number | null | undefined,
+  enrolled: number | null | undefined,
+): boolean {
+  if (raw == null || raw.includes("%")) return false;
+  const value = parseShare(raw);
+  const submitted = headcount(parseCell(count, ","));
+  const size = headcount(enrolled);
+  return value != null && value <= 100 && submitted != null && size != null && submitted * 100 > size * 105;
+}
+
 /**
  * A C9 submit share (C.901 SAT, C.902 ACT) as a percent on [0, 100], issue #736.
  *
- * A cell holding "1" can mean 1% or 100%, so the count submitting (C.903/C.904)
- * over the first-year class says which. A bare 1 the counts do not settle is
+ * A share with no "%" beside a count over the class is null: see
+ * submitCountOverClass. A cell holding "1" can mean 1% or 100%, so the
+ * count submitting (C.903/C.904) over the first-year class says which. A bare 1 the counts do not settle is
  * 100 from XLSX, 1 from a text reader, and null from any other producer
  * (AcroForm, unknown or none). NaN when present but unreadable or above 100. The Python copy is
  * tools/browser_backend/submit_share.py; both run
@@ -41,16 +71,15 @@ export function readSubmitPercent(
   producer: string | null,
 ): number | null {
   if (raw == null || raw.trim() === "") return null;
-  const leading = LEADING_PERCENT.exec(raw)?.[1];
-  const value = parseCell(raw, "%") ?? (leading != null ? Number(leading) : null);
-  if (value == null) return Number.NaN;
-  if (raw.includes("%") || value > 1) return value <= 100 ? value : Number.NaN;
+  const value = parseShare(raw);
+  if (value == null || value > 100) return Number.NaN;
+  if (raw.includes("%")) return value;
+  if (submitCountOverClass(raw, count, enrolled)) return null;
+  if (value > 1) return value;
   if (value === 0) return 0;
 
-  const submitted = parseCell(count, ",");
-  // A headcount is a whole number above 0: an unfilled form field stores 0,
-  // and no one submitting cannot explain a share above 0.
-  if (submitted != null && Number.isInteger(submitted) && submitted > 0 && enrolled != null && enrolled > 0) {
+  const submitted = headcount(parseCell(count, ","));
+  if (submitted != null && enrolled != null && enrolled > 0) {
     const share = submitted / enrolled;
     const fraction = Math.abs(share - value) <= Math.max(0.03, 0.15 * value);
     const percent = Math.abs(share - value / 100) <= Math.max(0.006, (0.3 * value) / 100);

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import cases from "../../../tools/browser_backend/fixtures/submit_share_cases.json";
 import { buildYearPageRibbonBands } from "@/components/SchoolFactRibbon";
 import { doc, extract2526, schoolInput, vals } from "./__fixtures__/trend-fixtures";
-import { readSubmitPercent } from "./submit-share";
+import { readSubmitPercent, submitCountOverClass } from "./submit-share";
 import { buildSchoolTrendRows } from "./trend-gates";
 
 describe("readSubmitPercent: the cases the Python copy runs too", () => {
@@ -15,6 +15,13 @@ describe("readSubmitPercent: the cases the Python copy runs too", () => {
       else expect(percent).toBeCloseTo(c.percent, 9);
     });
   }
+
+  it("an unreadable share stays NaN beside a count over the class", () => {
+    expect(readSubmitPercent("about half", "680", 396, "tier4_docling")).toBeNaN();
+    expect(readSubmitPercent("155", "680", 396, "tier4_docling")).toBeNaN();
+    expect(submitCountOverClass("about half", "680", 396)).toBe(false);
+    expect(submitCountOverClass("155", "680", 396)).toBe(false);
+  });
 
   it("an unsettled bare 1 is null, not NaN", () => {
     expect(readSubmitPercent("1", null, 3686, "tier2_acroform")).toBeNull();
@@ -76,5 +83,10 @@ describe("the consumers", () => {
     expect(ribbon({ "C.902": "1", "C.904": "37" }).join("|")).not.toContain("100%");
     expect(ribbon({ "C.902": "1" }).join("|")).toContain("SUB % N/A");
     expect(ribbon({ "C.902": "1" }).join("|")).not.toContain("100%");
+  });
+
+  it("a trend row over the class is suppressed under its own reason", () => {
+    const row = trend({ "C.901": "100.00", "C.903": "680" }, "sat", 396, "tier4_docling");
+    expect([row?.gate_status, row?.gate_reason, row?.value_numeric]).toEqual(["suppressed", "submit_count_over_class", null]);
   });
 });
