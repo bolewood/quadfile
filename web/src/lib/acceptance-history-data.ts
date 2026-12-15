@@ -1,4 +1,5 @@
 import { mapWithConcurrency } from "./map-with-concurrency";
+import { overlayServeClassesFromEnv, overlayServeKey } from "./overlay-serving";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import type { MetadataRoute } from "next";
@@ -8,6 +9,7 @@ import {
   schoolCacheTag,
 } from "./school-cache-tags";
 import { fetchExtract, fetchSchoolDocuments, fetchSchoolYearFactsUnchecked, fetchSourceSha256 } from "./queries";
+import { inExtractBatch } from "./extract-batch";
 import { applySourceChecks, decideSourceChecks, type CheckedMetric } from "./source-checks";
 import { withheldC1Cells, type Withheld, type WithheldReason } from "./source-check-cells";
 import sourceCheckRecords from "../data/source-checks.json";
@@ -127,7 +129,7 @@ export type SchoolAcceptanceHistory = {
   gpa: GpaHistory;
 };
 
-/** Alias-aware (via fetchSchoolDocuments); one extract read per candidate year, in parallel. */
+/** Alias-aware (via fetchSchoolDocuments); the candidate years' cold extracts are read in groups of up to four. */
 export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistory(
   schoolId: string,
 ): Promise<SchoolAcceptanceHistory> {
@@ -138,8 +140,9 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
         fetchSchoolYearFactsUnchecked(schoolId),
       ]);
       const candidates = documents.filter(isHistoryCandidate);
-      const reads = await Promise.all(
-        candidates.map((doc) => fetchExtract(doc.document_id as string, schoolId)),
+      // Load reports in bounded groups, preserving source and overlay decisions per filing.
+      const reads = await inExtractBatch(candidates.map((doc) => doc.document_id as string), (id) =>
+        fetchExtract(id, schoolId),
       );
       const extracts = reads.map(toHistoryExtract);
       // #712: a filing whose extraction read another file gives no projected
@@ -182,7 +185,7 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
         gpa: buildGpaHistory(pairs),
       };
     },
-    ["fetchAcceptanceHistory", "source-match", schoolId],
+    ["fetchAcceptanceHistory", "source-match", schoolId, overlayServeKey(overlayServeClassesFromEnv())],
     {
       revalidate: SCHOOL_DATA_REVALIDATE_SECONDS,
       tags: [SCHOOL_DATA_TAG, schoolCacheTag(schoolId)],

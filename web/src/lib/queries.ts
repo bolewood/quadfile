@@ -1,3 +1,4 @@
+import { currentExtractBatch } from "./extract-batch";
 import { cache } from "react";
 import { withoutZeroSubmitScores } from "@/lib/submit-share";
 import { CURRENT_SCORECARD_ROWS, retainedNote, retainedReleaseId } from "./scorecard-release";
@@ -2142,8 +2143,12 @@ async function currentCanonical(documentId: string, newest: ArtifactRow): Promis
     .eq("id", documentId)
     .maybeSingle();
   throwIfPostgrestError(doc.error, "Failed to fetch document source hash");
+  return canonicalForHash(documentId, newest, doc.data?.source_sha256);
+}
+
+async function canonicalForHash(documentId: string, newest: ArtifactRow, hash: string | null | undefined) {
   const matches = (canonical: SourcedArtifact) =>
-    extractionMatchesSource(canonical, doc.data?.source_sha256, (at) =>
+    extractionMatchesSource(canonical, hash, (at) =>
       sourcesAtOrBefore(supabase as unknown as UntypedSupabase, documentId, at),
     );
   if (await matches(newest)) return newest;
@@ -2226,46 +2231,56 @@ export const fetchExtract = cache(async function fetchExtract(
   sourceMismatch?: true;
 }> {
   // PRD 038: server-only env, read per call. With the set empty (the default) nothing below changes: same cache
-  // key, same two queries, same returned object shape.
+  // key, same returned object shape.
   const overlayClasses = overlayServeClassesFromEnv();
   const cacheKey =
     overlayClasses.size === 0
       ? ["fetchExtract", "source-match", documentId]
       : ["fetchExtract", "source-match", documentId, overlayServeKey(overlayClasses)];
+  const load = currentExtractBatch(documentId);
   return cachedSchoolScopedQuery(schoolId, cacheKey, async () => {
-    const [canonicalRes, fallbackRes] = await Promise.all([
-      supabase
-        .from("cds_artifacts")
-        .select("*")
-        .eq("document_id", documentId)
-        .eq("kind", "canonical")
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from("cds_artifacts")
-        .select("*")
-        .eq("document_id", documentId)
-        .eq("producer", "tier4_llm_fallback")
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-    ]);
+    const report = await load?.(supabase);
+    let canonical: ArtifactRow | null;
+    let fallback: ArtifactRow | null;
+    if (report) {
+      canonical = report.canonical[0] ?? null;
+      fallback = report.fallback[0] ?? null;
+    } else {
+      const [canonicalRes, fallbackRes] = await Promise.all([
+        supabase
+          .from("cds_artifacts")
+          .select("*")
+          .eq("document_id", documentId)
+          .eq("kind", "canonical")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from("cds_artifacts")
+          .select("*")
+          .eq("document_id", documentId)
+          .eq("producer", "tier4_llm_fallback")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
 
-    throwIfPostgrestError(canonicalRes.error, "Failed to fetch canonical artifact");
-    throwIfPostgrestError(fallbackRes.error, "Failed to fetch fallback artifact");
+      throwIfPostgrestError(canonicalRes.error, "Failed to fetch canonical artifact");
+      throwIfPostgrestError(fallbackRes.error, "Failed to fetch fallback artifact");
+      canonical = canonicalRes.data ?? null;
+      fallback = fallbackRes.data ?? null;
+    }
 
-    let canonical = canonicalRes.data ?? null;
     if (canonical) {
-      canonical = await currentCanonical(documentId, canonical);
+      canonical = report
+        ? await canonicalForHash(documentId, canonical, report.source_sha256)
+        : await currentCanonical(documentId, canonical);
       if (!canonical) return { canonical: null, fallback: null, mergedValues: {}, sourceMismatch: true };
     }
 
-    const compatibleFallback = fallbackMatchesCanonical(canonical, fallbackRes.data ?? null)
-      ? fallbackRes.data
-      : null;
+    const compatibleFallback = fallbackMatchesCanonical(canonical, fallback) ? fallback : null;
     const fallbackValues =
       ((compatibleFallback?.notes as ArtifactNotes | null)?.values ?? {}) as Record<string, FieldValue>;
 
