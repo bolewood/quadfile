@@ -1,15 +1,19 @@
 import type { SiteStats } from "./types";
 
-/**
- * Conservative floor baselines used only when live stats are unavailable
- * (e.g., offline unit tests without Supabase credentials). In production,
- * every consumer passes live `fetchSiteStats()` so thresholds roll over
- * automatically everywhere at once.
- */
-export const ARCHIVE_SCALE_FALLBACK = {
-  total_documents: 6300,
-  total_schools: 750,
-  scorecard_institution_count: 6300,
+// Distinct, reviewed college-edition pairs. Raw file totals include duplicates
+// and unusable reports. Update the figures and date together (PRD 051).
+export const ARCHIVE_INVENTORY = {
+  asOf: "2026-12-15",
+  reports: 6541,
+  schools: 750,
+  federal: 6272,
+} as const;
+
+export const inventoryDate = new Date(ARCHIVE_INVENTORY.asOf).toLocaleDateString(
+  "en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" },
+);
+
+const ARCHIVE_SCALE_FALLBACK = {
   queryable_field_count: 500000,
   browser_primary_row_count: 1000,
   browser_school_count: 600,
@@ -39,7 +43,7 @@ export interface RoundedArchiveScale {
   /** Floored to nearest 50: e.g. "750" / "750+" */
   schools: string;
   schoolsPlus: string;
-  /** Floored to nearest 100: e.g. "6,300" / "6,300+" (null only when explicitly absent) */
+  /** Floored to nearest 100: e.g. "6,300" / "6,300+" (empty when unavailable) */
   federal: string;
   federalPlus: string;
   /** Floored to nearest 50,000 (>=100k) or 10,000 (<100k): e.g. "500,000+" */
@@ -60,18 +64,11 @@ export interface RoundedArchiveScale {
 export function archiveScaleFromStats(
   stats: Partial<SiteStats> | null | undefined,
 ): RoundedArchiveScale {
-  const docs =
-    stats?.total_documents && stats.total_documents > 0
-      ? stats.total_documents
-      : ARCHIVE_SCALE_FALLBACK.total_documents;
-  const schools =
-    stats?.total_schools && stats.total_schools > 0
-      ? stats.total_schools
-      : ARCHIVE_SCALE_FALLBACK.total_schools;
-  const federal =
-    stats?.scorecard_institution_count && stats.scorecard_institution_count > 0
-      ? stats.scorecard_institution_count
-      : ARCHIVE_SCALE_FALLBACK.scorecard_institution_count;
+  const { reports: docs, schools } = ARCHIVE_INVENTORY;
+  const live = stats?.scorecard_institution_count;
+  const federal = live && Number.isSafeInteger(live) && live > 0
+    ? Math.min(live, ARCHIVE_INVENTORY.federal)
+    : 0;
   const fields =
     stats?.queryable_field_count && stats.queryable_field_count > 0
       ? stats.queryable_field_count
@@ -92,8 +89,8 @@ export function archiveScaleFromStats(
     documentsPlus: formatThresholdPlus(docs, 100),
     schools: formatThresholdNumber(schools, 50),
     schoolsPlus: formatThresholdPlus(schools, 50),
-    federal: formatThresholdNumber(federal, 100),
-    federalPlus: formatThresholdPlus(federal, 100),
+    federal: federal ? formatThresholdNumber(federal, 100) : "",
+    federalPlus: federal ? formatThresholdPlus(federal, 100) : "",
     dataPoints: formatThresholdNumber(fields, fieldStep),
     dataPointsPlus: formatThresholdPlus(fields, fieldStep),
     browserRows: formatThresholdNumber(browserRows, 100),

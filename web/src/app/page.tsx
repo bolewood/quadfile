@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { fetchManifest, fetchSiteStats } from "@/lib/queries";
 import { formatShortDate } from "@/lib/format";
-import { archiveScaleFromStats } from "@/lib/site-scale";
+import { archiveScaleFromStats, inventoryDate } from "@/lib/site-scale";
 import type { ManifestRow } from "@/lib/types";
 import { SchoolSearch } from "@/components/SchoolSearch";
 import { loadEarlyIndex, loadEarlyIndexTrend } from "@/lib/early-index-data";
@@ -151,13 +151,7 @@ export default async function HomePage() {
   const quadAuthor = creditedAuthor(quad);
 
   const scale = archiveScaleFromStats(stats);
-  const hasFederalCount = stats?.scorecard_institution_count != null;
-  const heroScaleLine = hasFederalCount
-    ? `Our shelves hold ${scale.documentsPlus} original college reports from ${scale.schoolsPlus} schools, alongside federal data for ${scale.federalPlus} institutions.`
-    : `Our shelves hold ${scale.documentsPlus} original college reports from ${scale.schoolsPlus} schools.`;
-  const coverageSentence = hasFederalCount
-    ? `The archive currently holds more than ${scale.documents} original Common Data Set files from ${scale.schoolsPlus} colleges, alongside federal records for over ${scale.federal} U.S. institutions with available cost, debt, and earnings figures.`
-    : `The archive currently holds more than ${scale.documents} original Common Data Set files from ${scale.schoolsPlus} colleges.`;
+  const coverageSentence = `By ${inventoryDate}, we’d collected ${scale.documentsPlus} original reports from ${scale.schoolsPlus} colleges.`;
 
   return (
     <div className="qf-home">
@@ -199,7 +193,23 @@ export default async function HomePage() {
             <Link href="/schools">All schools A–Z</Link>
           </p>
 
-          <p className="qf-hero__scale nums">{heroScaleLine}</p>
+          <div className="qf-hero__scale">
+            <p>
+              We may have gotten a little carried away. We’ve collected{" "}
+              <span className="nums">{scale.documentsPlus}</span> original
+              college reports from <span className="nums">{scale.schoolsPlus}</span>{" "}
+              schools.{" "}
+              <Link href="/about#first-finds" prefetch={false}>
+                Take a peek at Florida’s 1997–98 report.
+              </Link>
+            </p>
+            {scale.federalPlus ? (
+              <p>
+                We also have federal data for{" "}
+                <span className="nums">{scale.federalPlus}</span> institutions.
+              </p>
+            ) : null}
+          </div>
 
           <p className="qf-hero__trust">
             <svg

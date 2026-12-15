@@ -215,6 +215,14 @@
   max-inline-size: 36rem;
 }
 
+.qf-hero__scale p {
+  margin: 0;
+}
+
+.qf-hero__scale p + p {
+  margin-top: 6px;
+}
+
 .qf-hero__trust {
   display: flex;
   align-items: center;
