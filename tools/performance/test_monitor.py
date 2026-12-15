@@ -34,3 +34,19 @@ class PerformanceTests(unittest.TestCase):
         self.assertTrue(report['stale'])
         self.assertEqual(report['prior']['failures'], 1)
         self.assertEqual(report['today']['failures'], 1)
+
+    def test_gateway_buckets_reconcile_and_deduplicate(self):
+        from tools.performance.monitor import APPS, ENDPOINTS, volumes
+        data = {f'{app}_{column}': 0 for app in APPS for column in (*ENDPOINTS, 'total')}
+        data.update(requests=12, web_total=9, web_cds_artifacts=7, other_total=3)
+        volume = volumes(data)
+        self.assertEqual(volume['web']['other'], 2)
+        for ts in (3700, 3800):
+            record(self.db, 'gateway', ts, dict(ok=True, ms=50, hour_end=3600, volume=volume, origin_p95_ms=80))
+        report = summary(self.db, 4000)['gateway']['today']
+        self.assertEqual(report['hours_observed'], 1)
+        self.assertEqual(report['requests_by_app'], volume)
+        with self.assertRaises(ValueError):
+            volumes(dict(data, web_cds_artifacts=10))
+        with self.assertRaises(ValueError):
+            volumes(dict(data, requests=13))

@@ -53,19 +53,52 @@ def database():
         return dict(ok=json.load(res) == [{'school_id':'yale'}], status=res.status)
 
 
+# Fixed labels only. Never persist caller-controlled paths, tags or query strings.
+ENDPOINTS = ('cds_artifacts', 'cds_documents', 'cds_manifest', 'school_browser_rows',
+             'institution_directory', 'school_facts_unified', 'scorecard_summary',
+             'fsa_nonpayment_current', 'institution_slug_crosswalk')
+APPS = ('web', 'friendly', 'service', 'other')
+
+
+def gateway_sql():
+    path = "log_attributes['request.path']"
+    tag = "log_attributes['request.headers.x_client_info']"
+    app = f"""multiIf(startsWith({tag},'quadfile-web/'),'web',
+                     startsWith({tag},'quadfile-friendly-api/'),'friendly',
+                     log_attributes['request.sb.jwt.apikey.payload.role']='service_role','service','other')"""
+    counts = []
+    for name in APPS:
+        counts.append(f"countIf(app_group='{name}') as {name}_total")
+        counts.extend(f"countIf(app_group='{name}' and {path}='/rest/v1/{ep}') as {name}_{ep}" for ep in ENDPOINTS)
+    return f"""select count() as requests,
+        countIf(startsWith(log_attributes['response.status_code'],'5') or log_attributes['response.status_code']='429') as errors,
+        quantile(0.95)(toUInt32OrZero(log_attributes['response.origin_time'])) as p95,
+        {', '.join(counts)}
+        from (select log_attributes, {app} as app_group from logs where source='edge_logs' and startsWith({path},'/rest/v1/'))"""
+
+
+def volumes(data):
+    result = {}
+    for name in APPS:
+        row = {ep: int(data[f'{name}_{ep}']) for ep in ENDPOINTS}
+        row['other'] = int(data[f'{name}_total']) - sum(row.values())
+        if min(row.values()) < 0:
+            raise ValueError('Endpoint counts do not reconcile')
+        result[name] = row
+    if sum(sum(row.values()) for row in result.values()) != int(data['requests']):
+        raise ValueError('Application counts do not reconcile')
+    return result
+
+
 def gateway():
     from tools.api_usage.logs_api import LogsClient
     ref, token, _ = json.loads(Path('source.json').read_text())
     end = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-    data = LogsClient(token, ref, max_retries=0, timeout=30).query("""
-        select count() as requests,
-        countIf(startsWith(log_attributes['response.status_code'],'5') or log_attributes['response.status_code']='429') as errors,
-        quantile(0.95)(toUInt32OrZero(log_attributes['response.origin_time'])) as p95
-        from logs where source='edge_logs' and startsWith(log_attributes['request.path'],'/rest/v1/')
-        """, end-timedelta(hours=1), end)[0]
+    data = LogsClient(token, ref, max_retries=0, timeout=30).query(gateway_sql(), end-timedelta(hours=1), end)[0]
     n, errors = int(data['requests']), int(data['errors'])
     p95 = round(float(data['p95'])) if n else 0
-    return dict(ok=n > 0 and errors <= n * .01, requests=n, errors=errors, origin_p95_ms=p95)
+    return dict(ok=n > 0 and errors <= n * .01, requests=n, errors=errors, origin_p95_ms=p95,
+                hour_end=int(end.timestamp()), volume=volumes(data))
 
 
 def record(db, name, now, data):
@@ -89,7 +122,16 @@ def summary(db, now):
             rows = db.execute('select data from checks where name=? and ts>? and ts<=?', (name,end-86400,end))
             samples = [json.loads(row[0]) for row in rows]
             values = sorted(s.get('origin_p95_ms',s['ms']) for s in samples if s['ok'])
-            return dict(checks=len(samples), failures=len(samples)-len(values),
+            extra = {}
+            if name == 'gateway':
+                # Re-running the probe must never multiply the traffic estimate.
+                hours = {s['hour_end']: s['volume'] for s in samples if 'volume' in s}
+                extra['hours_observed'] = len(hours)
+                extra['requests_by_app'] = {
+                    app: {ep: sum(hour[app][ep] for hour in hours.values()) for ep in (*ENDPOINTS, 'other')}
+                    for app in APPS
+                }
+            return dict(**extra, checks=len(samples), failures=len(samples)-len(values),
                         p95_ms=values[math.ceil(len(values)*.95)-1] if values else None)
         last = db.execute('select max(ts) from checks where name=?',(name,)).fetchone()[0]
         result[name] = dict(today=window(now), prior=window(now-86400), stale=now-last>2*INTERVAL.get(name,300))

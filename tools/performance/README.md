@@ -52,3 +52,16 @@ an ordered JSON array of the project reference, logs read token and public
 anon key. Never use a service-role key. User lingering keeps timers active
 after logout. To pause all probes, run
 `systemctl --user disable --now quadfile-performance-{http,browser,database,gateway,daily}.timer`.
+
+## REST volume
+
+Each hourly gateway sample includes a count matrix for nine high-volume
+relations and an `other` bucket. The rows distinguish the web app (including
+builds and tests), friendly API, remaining service-role traffic and other
+requests. These are client hints, not authenticated identities. No URLs,
+build identifiers or visitor tags are retained. One aggregate query measures
+errors, latency and volume over the same previous UTC hour. Both axes must
+reconcile to the total. Daily `requests_by_app` counts each sampled hour once.
+Check `hours_observed` before comparing windows, especially after installation.
+A missing hour is unknown. Avoid dividing requests by visitor counts to infer
+the cost of loading a page.
