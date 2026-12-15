@@ -186,7 +186,7 @@ function indexCrosswalk(rows: CrosswalkTuple[]): CrosswalkIndex {
   return { byAlias, bySchoolId };
 }
 
-async function getCrosswalkIndex(): Promise<CrosswalkIndex> {
+const getCrosswalkIndex = cache(async function getCrosswalkIndex(): Promise<CrosswalkIndex> {
   if (crosswalkInflight) return crosswalkInflight;
   crosswalkInflight = cachedSchoolQuery(
     ["institution-slug-crosswalk-v1"],
@@ -197,7 +197,7 @@ async function getCrosswalkIndex(): Promise<CrosswalkIndex> {
       crosswalkInflight = null;
     });
   return crosswalkInflight;
-}
+});
 
 type UntypedSupabase = {
   // Generated DB types can lag migrations. Keep dynamic stats queries isolated
