@@ -60,6 +60,8 @@ export function currentExtractBatch(documentId: string) {
 export function inExtractBatch<T>(documentIds: string[], read: (id: string) => Promise<T>): Promise<T[]> {
   const groups = new Map<string, Group>();
   const ids = [...new Set(documentIds)];
+  // A single cache miss reads the entire group, including warm neighbors.
+  // Bound that extra payload to three reports while sharing cold history reads.
   const size = 4;
   for (let i = 0; i < ids.length; i += size) {
     const group = { ids: ids.slice(i, i + size) };
