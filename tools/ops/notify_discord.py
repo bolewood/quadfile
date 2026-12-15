@@ -250,6 +250,8 @@ def load_state(path: Path) -> dict[str, Any]:
     for _workflow, state_key, _hours in SCHEDULED_RUN_WATCHES:
         if data.get(state_key):
             out[state_key] = str(data[state_key])
+    if isinstance(data.get("usage_alert_at"), str):
+        out["usage_alert_at"] = data["usage_alert_at"]
     if "board" in data and data.get("board"):
         out["board"] = str(data["board"])
     if "board_unhealthy_streak" in data:
@@ -371,6 +373,7 @@ def previous_meaningful_conclusion(
             workflow,
             "--branch",
             branch,
+            *(["--event", "schedule"] if workflow == API_USAGE_WORKFLOW else []),
             "--limit",
             "20",
             "--json",
@@ -613,6 +616,9 @@ def workflow_run_messages(
             jobs=jobs,
             runner=runner,
         )
+    # Manual runs can be read-only. They cannot establish scheduled recovery.
+    if workflow == API_USAGE_WORKFLOW and triggering_event != "schedule" and outcome == "success":
+        return []
     if not should_watch_workflow_run(triggering_event, branch):
         return []
 
@@ -1042,30 +1048,42 @@ def api_usage_staleness_messages(
     stale = age_hours is None or age_hours > max_age_hours
     current = "down" if stale else "ok"
     previous = state.get(state_key, "ok" if state_key == "community_feedback" else None)
-    if run is None and previous is None:
+    if run is None and previous is None and workflow != API_USAGE_WORKFLOW:
         # Never seen a scheduled run (a workflow added but not yet run).
         # Record nothing, so its first run is not announced as a recovery.
         return []
     if previous is None:
-        if run is None or not stale:
+        if not stale:
             state[state_key] = current
             return []
-        # A run exists and is already older than the limit: alert now, not
-        # after a silent baseline of "down".
+        # The usage job is established. Missing history also warrants an alert.
         previous = "ok"
     state[state_key] = current
+    usage = workflow == API_USAGE_WORKFLOW
     if current == previous:
-        return []
+        if not usage or not stale:
+            return []
+        sent = parse_time(state.get("usage_alert_at"))
+        if sent and (now - sent).total_seconds() < 86400:
+            return []
+    if usage:
+        if stale:
+            state["usage_alert_at"] = now.isoformat()
+        else:
+            state.pop("usage_alert_at", None)
     last = "never" if created is None else age_label(str(run.get("createdAt")), now)
     url = str((run or {}).get("url") or PIPELINE_BOARD_URL)
     sha = short_sha(str((run or {}).get("headSha") or ""))
     fields = [
         ("Workflow", workflow),
-        ("Last run", last),
+        ("Last scheduled success" if usage else "Last run", last),
         ("Age vs limit", f"{last} / {max_age_hours}h"),
         ("Commit", f"`{sha}`"),
     ]
     if current == "down":
+        if usage:
+            fields.append(("Action", "Check API usage ingest now. Logs expire after seven days."))
+            url = "https://github.com/bolewood/quadfile/actions/workflows/ops-api-usage-ingest.yml"
         return [
             (
                 "alerts",
@@ -1407,6 +1425,7 @@ def main(
                 latest = latest_scheduled_run(
                     repo=args.repo,
                     workflow=watched,
+                    success_only=watched == API_USAGE_WORKFLOW,
                     token=token,
                     runner=runner,
                 )
@@ -1422,12 +1441,17 @@ def main(
                 )
             open_prs = list_open_pull_requests(repo=args.repo, token=token, runner=runner)
             messages.extend(external_pr_poll_messages(open_prs, state, clock, repo=args.repo))
-            save_state(args.state_path, state)
         else:
             print(f"discord notify skipped: unsupported event {args.event_name}")
             return 0
 
-        deliver(messages, alerts_url=alerts_url, deploys_url=deploys_url, dry_run=args.dry_run)
+        posted = deliver(messages, alerts_url=alerts_url, deploys_url=deploys_url, dry_run=args.dry_run)
+        if args.event_name in {"schedule", "workflow_dispatch"} and not args.dry_run:
+            # Retain the previous checkpoint on failed delivery so the next poll retries.
+            if posted == len(messages):
+                save_state(args.state_path, state)
+            else:
+                print("::warning::Discord delivery incomplete. Retrying on next poll.", file=sys.stderr)
         return 0
     except Exception as exc:  # noqa: BLE001 — notifier must never fail the job
         detail = redact(f"{type(exc).__name__}", secrets)

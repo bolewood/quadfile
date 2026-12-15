@@ -516,6 +516,18 @@ class NotifyDiscordTests(unittest.TestCase):
         self.assertEqual(messages[0][0], "alerts")
         self.assertEqual(messages[0][1]["title"], "API usage ingest failed")
 
+    def test_dispatch_cannot_recover_usage_or_reset_scheduled_failure_history(self):
+        event = workflow_event(name=nd.API_USAGE_WORKFLOW, event="workflow_dispatch", conclusion="success")
+        self.assertEqual(nd.workflow_run_messages(event, repo=REPO, token=None, previous="failure"), [])
+
+        def scheduled_only(args, token):
+            self.assertEqual(args[args.index("--event") + 1], "schedule")
+            return gh_result('[{"databaseId": 98, "status": "completed", "conclusion": "failure"}]')
+
+        event["workflow_run"]["event"] = "schedule"
+        actual = nd.workflow_run_messages(event, repo=REPO, token=None, runner=scheduled_only)
+        self.assertEqual(actual[0][1]["title"], "API usage ingest recovered")
+
     def test_preview_deployment_is_ignored(self) -> None:
         messages = nd.deployment_status_messages(
             deployment_event(environment="Preview", production=False, state="failure")
@@ -879,6 +891,30 @@ class NotifyDiscordTests(unittest.TestCase):
             loaded = nd.load_state(path)
             self.assertEqual(loaded["api_usage_ingest"], "down")
             self.assertEqual(loaded["discovery_renewal"], "ok")
+
+    def test_usage_reminder_retries_and_waits_for_success(self):
+        def runner(args, token):
+            if "API usage ingest" in args:
+                self.assertEqual(args[args.index("--status") + 1], "success")
+                return gh_result(json.dumps([{"createdAt": (NOW - timedelta(days=2)).isoformat()}]))
+            return gh_result()
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {}, clear=True):
+            path = Path(tmp) / "state.json"
+
+            def poll(now, count):
+                with patch.object(nd, "deliver", return_value=count) as send:
+                    code = nd.main(["--event-name", "schedule", "--state-path", str(path)],
+                                   runner=runner, now=now, sleeper=lambda _: None,
+                                   fetch_snapshot=lambda _: {"as_of": now.isoformat(), "stations": [], "strip": {}})
+                    self.assertEqual(code, 0)
+                    return send.call_args.args[0]
+
+            self.assertEqual(len(poll(NOW, 0)), 1)
+            self.assertFalse(path.exists())
+            self.assertEqual(len(poll(NOW, 1)), 1)
+            self.assertEqual(poll(NOW + timedelta(hours=23), 0), [])
+            self.assertEqual(len(poll(NOW + timedelta(hours=24), 1)), 1)
 
     def test_hourly_poll_checks_every_watched_workflow(self) -> None:
         seen: list[str] = []

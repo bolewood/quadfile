@@ -17,14 +17,14 @@ Implementation: [`tools/ops/notify_discord.py`](../tools/ops/notify_discord.py),
 
 ## `#alerts`
 
-Operational failures and recoveries, plus outside contributor activity (see below). Repeat posts of the same ongoing failure are suppressed (first failure, then recovery).
+Operational failures and recoveries, plus outside contributor activity (see below). The notifier suppresses repeat failures except for the reminders described below.
 
 - Failed runs of `ci.yml`, `deploy-edge-functions.yml`, `ipeds-release-probe.yml`, and `ops-*.yml` when the run is on `main` or was started by `schedule`
 - Recoveries of those same runs (the next successful run after a failure)
 - Failed Vercel **production** GitHub `deployment_status` events (Preview deploys are ignored)
 - Public pipeline-board lamps that go `down` (hourly poll of [`/pipeline-observation.json`](https://www.quadfile.org/pipeline-observation.json)): missed or errored heartbeats for enqueue, archive-process, coverage, serving caches, finder, headless archive, extraction, IPEDS probe, and the yearly schema/scorecard stations if they actually go down
 - Board-health: `as_of` older than 2 hours, `activity_load_error: true`, or a failed JSON fetch. The poller waits 12s and re-fetches before deciding (Vercel SWR can return the build-time seed as `STALE`; a query-string cache-bust does not bypass that). It posts only after two consecutive unhealthy polls, then once on recovery
-- API usage ingest scheduled-run staleness (no scheduled run newer than 8 hours), matching `tools/ops/automation_health.py`
+- API usage ingest alerts when 8 hours pass without a successful scheduled run. Manual successes, including dry runs, cannot clear a scheduled failure. While overdue, the first poll at least 24 hours after the last alert sends a reminder. GitHub can delay polls. If a poll cannot deliver all messages, the next poll retries from the previous state and may repeat a delivered message. This check tracks workflow success. Verify the actual saved hours in `api_usage_ingest_runs` during recovery.
 - Ops discovery renewal scheduled-run staleness (no scheduled run newer than 36 hours). This catches the workflow being disabled or deleted, when nothing runs to report it. Posts on the first miss and once on recovery; a workflow that has never had a scheduled run is not announced until it has one
 - Ops discovery renewal failed run (a short or empty read of the archive, a previous-year denominator under 350 schools, or a freshness floor that disagrees with the database)
 - A station whose lamp is down while its clock is fresh (the job ran on time and reported a bad result, such as `discovery_renewal` below its floor) posts with a result title, for example "Discovery renewal below floor", and the station's result line, instead of "heartbeat missed"
