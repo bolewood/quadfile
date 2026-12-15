@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Quadfile pipelines every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:02,17,32,47:00
+Persistent=yes
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Quadfile pipeline and usage watchdog
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/services/quadfile-watchdog
+ExecStart=/usr/bin/python3 -B -m tools.ops.pipeline_watchdog run
+TimeoutStartSec=180
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0

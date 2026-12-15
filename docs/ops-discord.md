@@ -86,3 +86,59 @@ The notifier posts the first failure of a run of failures only. When a scheduled
 ```bash
 python -m unittest tools.ops.test_notify_discord
 ```
+
+## Independent pipeline watchdog
+
+On bolewood-gpu-1, the user timer `quadfile-watchdog.timer` runs every 15 minutes,
+independently of GitHub Actions. It reads the existing host configuration at
+`~/code/quadfile/.env` and uses GET requests to Quadfile's Supabase project.
+It checks scheduled heartbeats against the station limits in `notify_discord.py`,
+including renewal results, stuck PDFs and the current Scorecard release. Annual
+and manual jobs are excluded. For API usage it checks the most recent successful
+hourly window, saved counts and hours, failures since that window, and the age
+of the latest published download day. It does not replay historical gaps.
+
+The first observed failure posts to the configured channel. For usage, age starts
+at the end of the last saved window. At 12 hours the watchdog sends a reminder,
+at 24 hours it mentions the owner and at 48 hours it sends a critical mention.
+If a check first catches a later stage, it sends that stage only. Other stations
+use their normal deadline for a missed run or the time of a failed result.
+Daily publication allows 36 hours from the end of the last published day.
+Unresolved incidents repeat daily. When a read fails, prior incidents stay open.
+A confirmed healthy check sends one recovery. Only confirmed Discord posts
+advance alert state, so a failed send retries on the next poll.
+
+Install in a private directory under the service user's home. Run from repo root.
+Keep the installed source layout for Python imports. Reinstall after relevant
+changes to notification code or station limits.
+
+```bash
+w="$HOME/services/quadfile-watchdog"
+install -d -m 700 "$w" "$w/tools" "$w/tools/ops" "$w/tools/common"
+install -m 600 tools/ops/{notify_discord,record_heartbeat,pipeline_watchdog}.py "$w/tools/ops/"
+install -m 600 tools/common/site.py "$w/tools/common/"
+install -m 700 tools/ops/setup-watchdog "$w/"
+install -m 600 tools/ops/quadfile-watchdog.{service,timer} "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now quadfile-watchdog.timer
+systemctl --user start quadfile-watchdog.service
+```
+
+Run the following from a private terminal to configure or rotate delivery.
+This sends one test mention. Check the notification on your device.
+The command prompts for the Discord webhook URL and the owner's numeric user ID.
+Keep `discord.json` and `state.json` on the host outside Git. Files are owner-only.
+
+```bash
+ssh -t bolewood-gpu-1 '~/services/quadfile-watchdog/setup-watchdog'
+```
+
+Check the timer, journal and current conditions without sending messages.
+
+```bash
+ssh bolewood-gpu-1 'systemctl --user list-timers quadfile-watchdog.timer; journalctl --user -u quadfile-watchdog.service -n 10 --no-pager; cd ~/services/quadfile-watchdog && /usr/bin/python3 -B -m tools.ops.pipeline_watchdog check'
+```
+
+The host cannot report its own outage. GitHub notification checks remain active.
+Discord acceptance cannot guarantee device delivery. The local checks run even
+before Discord is configured. Disable with `systemctl --user disable --now quadfile-watchdog.timer`.
