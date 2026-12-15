@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ARCHIVE_SCALE_FALLBACK,
+  inventoryDate,
   archiveScaleFromStats,
   floorThreshold,
   formatThresholdNumber,
@@ -26,22 +26,22 @@ describe("site-scale rounded archive thresholds", () => {
     expect(formatThresholdPlus(760, 50)).toBe("750+");
   });
 
-  it("produces rounded strings from live stats and rolls over automatically", () => {
+  it("separates reviewed reports from raw files and keeps live field counts", () => {
     const today = archiveScaleFromStats({
-      total_documents: 6390,
-      total_schools: 760,
+      total_documents: 6627,
+      total_schools: 765,
       scorecard_institution_count: 6322,
       queryable_field_count: 523410,
       browser_primary_row_count: 1184,
       browser_school_count: 642,
     });
     expect(today).toEqual({
-      documents: "6,300",
-      documentsPlus: "6,300+",
+      documents: "6,500",
+      documentsPlus: "6,500+",
       schools: "750",
       schoolsPlus: "750+",
-      federal: "6,300",
-      federalPlus: "6,300+",
+      federal: "6,200",
+      federalPlus: "6,200+",
       dataPoints: "500,000",
       dataPointsPlus: "500,000+",
       browserRows: "1,100",
@@ -53,23 +53,28 @@ describe("site-scale rounded archive thresholds", () => {
     const afterMilestone = archiveScaleFromStats({
       total_documents: 6405,
       total_schools: 802,
-      scorecard_institution_count: 6410,
+      scorecard_institution_count: 6150,
       queryable_field_count: 551000,
       browser_primary_row_count: 1205,
       browser_school_count: 651,
     });
-    expect(afterMilestone.documents).toBe("6,400");
-    expect(afterMilestone.schoolsPlus).toBe("800+");
-    expect(afterMilestone.federal).toBe("6,400");
+    expect(afterMilestone.documents).toBe("6,500");
+    expect(afterMilestone.schoolsPlus).toBe("750+");
+    expect(afterMilestone.federal).toBe("6,100");
     expect(afterMilestone.dataPointsPlus).toBe("550,000+");
     expect(afterMilestone.browserRowsPlus).toBe("1,200+");
     expect(afterMilestone.browserSchoolsPlus).toBe("650+");
   });
 
-  it("falls back cleanly when live stats are null or zero", () => {
+  it("keeps the dated inventory when stats are unavailable", () => {
     const fallback = archiveScaleFromStats(null);
-    expect(fallback.documents).toBe(ARCHIVE_SCALE_FALLBACK.total_documents.toLocaleString("en-US"));
-    expect(fallback.schoolsPlus).toBe(`${ARCHIVE_SCALE_FALLBACK.total_schools.toLocaleString("en-US")}+`);
-    expect(fallback.federal).toBe(ARCHIVE_SCALE_FALLBACK.scorecard_institution_count.toLocaleString("en-US"));
+    expect(fallback.documentsPlus).toBe("6,500+");
+    expect(fallback.schoolsPlus).toBe("750+");
+    expect(inventoryDate).toBe("December 15, 2026");
+    expect(fallback.federalPlus).toBe("");
+  });
+
+  it.each([null, 0, -1, NaN, Infinity])("omits invalid federal counts (%s)", (count) => {
+    expect(archiveScaleFromStats({ scorecard_institution_count: count }).federalPlus).toBe("");
   });
 });

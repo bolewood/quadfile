@@ -133,6 +133,11 @@ The design brief (`d7fc7a3`) cited several unbuilt draft PRDs as if they were pr
 - Ship recurrence prevention before the separately authorized data correction. Verify affected identities, restoration, editorial protections, cache refresh and served output. Keep scheduled generation disabled.
 - Record the previous deployment and candidate revision. Immediately after release check discovery, Match, comparison, original sources, scholarship details and corrected attribution. On a material regression stop rollout and restore the last working deployment within recovery authority. Web rollback leaves data intact.
 
+### Decision log · 2026-12-15 · Library invitation and report counts
+
+- **Home and About.** The reviewed 15 December 2026 snapshot supports 6,500+ reports and 750+ schools. Start with the public sources snapshot and document hashes. Remove unknown editions, filings classified as `other`, sub-institutional filings, missing hashes and every member of a repeated hash group. Count distinct school and edition pairs (6,541), then distinct schools (750). Raw manifest counts cannot validate this claim. Keep the date on About and in the Home coverage note. The federal snapshot contains 6,272 institutions. Cap the federal floor at 6,200+ and omit the count if the current total is missing or invalid. Recheck all counts before release.
+- **Preservation.** The Home invitation leads to the About mission and a find on page 2 of the University of Florida’s 1997–98 PDF. The goal describes the collection we want to build. Keep the original link and report date together.
+
 ---
 
 ## 6. Parked Separate Backlog (Out of Scope for PRD 051 UI Redesign)

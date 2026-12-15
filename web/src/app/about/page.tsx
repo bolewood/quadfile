@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SOURCE_OWNERSHIP_SENTENCE } from "@/lib/data-license";
 import { fetchSiteStats } from "@/lib/queries";
-import { archiveScaleFromStats } from "@/lib/site-scale";
+import { ARCHIVE_INVENTORY, archiveScaleFromStats, inventoryDate } from "@/lib/site-scale";
 import { isUsageLaunched } from "@/lib/usage";
 import { SITE_NAME } from "@/lib/site";
 import { buildAboutJsonLd } from "@/lib/json-ld";
@@ -117,12 +117,38 @@ export default async function AboutPage() {
           for free and with no login.
         </p>
 
+        <p id="first-finds">
+          Our goal is to build the world’s most comprehensive open library of
+          college Common Data Sets.
+        </p>
+        <p>
+          One of our favorite finds is on page 2 of the{" "}
+          <a href="https://data-apps.ir.aa.ufl.edu/public/cds/cds1997-98.pdf#page=2">
+            University of Florida’s 1997–98 report
+          </a>{" "}
+          (PDF, 85 KB). Right there among the addresses and phone numbers is
+          a line for the “World Wide Web application.”
+        </p>
+        <p>
+          That’s one reason we keep the originals. You might come looking for
+          how many students applied last fall and stay to see what applying
+          looked like a generation ago.
+        </p>
+        <p>
+          Colleges decide whether and when to publish.{" "}
+          <Link href="/coverage">Here’s what we’ve found so far.</Link> If
+          you’ve got a report we’re missing,{" "}
+          <Link href="/feedback">we’d love to see it</Link>. Reuse terms are
+          under <a href="#code-and-data">code and data</a>.
+        </p>
+
         <h2>The three data sources</h2>
         <p>
-          Today the archive holds more than {scale.documents} original school
-          reports across {scale.schoolsPlus} colleges, updated daily, alongside
-          federal records for over {scale.federal} U.S. institutions that follow
-          each federal source's own release schedule.
+          By <time dateTime={ARCHIVE_INVENTORY.asOf}>{inventoryDate}</time>, we’d
+          collected {scale.documentsPlus} original college reports from {scale.schoolsPlus} schools.{" "}
+          {scale.federalPlus ? (
+            <>We also have federal records for {scale.federalPlus} U.S. institutions.</>
+          ) : null}
         </p>
         <ul>
           <li>
@@ -328,7 +354,7 @@ export default async function AboutPage() {
           public git history.
         </p>
 
-        <h2>Code and data</h2>
+        <h2 id="code-and-data">Code and data</h2>
         <p>
           {SITE_NAME}'s code is open source under the MIT license on{" "}
           <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
