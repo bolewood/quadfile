@@ -309,10 +309,10 @@ aggregates below cover them.
 
 `.github/workflows/ops-api-usage-ingest.yml` is scheduled at minutes 20 and 50.
 GitHub often starts scheduled runs hours late or skips them; each run catches
-up from the last good window, so a late run only delays freshness. It reads
+up from the last good window within seven days of retention. It reads
 Supabase gateway logs (`edge_logs` and `function_edge_logs`) through the
 Management API logs endpoint with the scoped `SUPABASE_LOGS_TOKEN` (Logs: Read,
-this project only, expires 2027-10-01) and replaces whole UTC hours in:
+this project only) and replaces whole UTC hours in:
 
 - `api_gateway_rollups_hourly`: every request, by host, surface, route,
   classification, client family, and status class.
@@ -375,8 +375,11 @@ Third-party rows also get a `client_family`, first match wins:
 Each hourly run also counts unique downloads, into
 `api_usage_downloads_daily`, for any of the last 7 closed UTC days that has
 no successful count. A day counts as closed 3 hours after midnight UTC, so
-late log rows have landed. A failed day is retried by the next run; gaps
-older than a week need a `daily` or `backfill` run.
+late log rows have landed. Only whole days inside the rolling seven-day
+window are eligible. Never count an expired interval as zero traffic.
+The publisher requires a daily count and all 24 hours. An incomplete day
+also blocks the monthly school totals. The database's days_stuck counter
+covers 3 to 80 days of age, independent of what the gateway still retains.
 
 - **Unique download:** one client key (IP address + user agent) x one archive
   file x one UTC day, counting GETs that return 200 or 206. Range requests
@@ -478,13 +481,12 @@ republishes those days and rebuilds their months.
 # Counts-only dry run of the last three hours (needs SUPABASE_LOGS_TOKEN).
 python tools/api_usage/ingest_gateway_logs.py --dry-run --out-json scratch/api-usage/dry.json
 
-# Backfill: dispatch the workflow with mode=backfill, days=1..89. This
-# reprocesses the hourly tables and recounts unique downloads for each closed
-# day in the span.
-gh workflow run ops-api-usage-ingest.yml -f mode=backfill -f days=89
+# Backfill: dispatch the workflow with mode=backfill, days=1..7. This
+# reprocesses up to 167 complete hours and recounts fully retained closed days.
+gh workflow run ops-api-usage-ingest.yml -f mode=backfill -f days=7
 
 # Recount unique downloads only (after a method_version change).
-gh workflow run ops-api-usage-ingest.yml -f mode=daily -f days=89
+gh workflow run ops-api-usage-ingest.yml -f mode=daily -f days=7
 
 # Publish pending days and months, then run the privacy scan (service role).
 python tools/api_usage/publish.py --out-json scratch/api-usage/publish.json

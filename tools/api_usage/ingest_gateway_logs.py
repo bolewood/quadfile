@@ -41,7 +41,9 @@ from tools.api_usage.logs_api import LogsApiError, LogsClient, TooManyPages, red
 
 DEFAULT_PROJECT_REF = "isduwmygvmdozhpvzaix"
 HOURLY_MIN_HOURS = 3
-MAX_LOOKBACK = timedelta(days=89)
+# Drop the partial hour at the moving retention boundary.
+LOG_RETENTION = timedelta(days=7)
+MAX_LOOKBACK = LOG_RETENTION - timedelta(hours=1)
 # A UTC day is counted once it has been closed this long, so late log
 # rows have landed.
 DAY_SETTLE = timedelta(hours=3)
@@ -354,8 +356,8 @@ def iso_z(dt: datetime) -> str:
 
 
 def _check_days(days: int) -> None:
-    if not 1 <= days <= 89:
-        raise IngestError("--days must be between 1 and 89")
+    if not 1 <= days <= 7:
+        raise IngestError("--days must be between 1 and 7")
 
 
 def plan_windows(mode: str, now: datetime, days: int, last_end: datetime | None) -> tuple[datetime, datetime]:
@@ -363,7 +365,7 @@ def plan_windows(mode: str, now: datetime, days: int, last_end: datetime | None)
     oldest = end - MAX_LOOKBACK
     if mode == "backfill":
         _check_days(days)
-        return end - timedelta(days=days), end
+        return max(oldest, end - timedelta(days=days)), end
     start = end - timedelta(hours=HOURLY_MIN_HOURS)
     if last_end is not None and last_end < start:
         start = max(floor_hour(last_end), oldest)
@@ -432,6 +434,7 @@ def run(args: argparse.Namespace, *, now: datetime | None = None,
         logs = LogsClient(
             os.environ.get("SUPABASE_LOGS_TOKEN", ""),
             os.environ.get("SUPABASE_PROJECT_REF", DEFAULT_PROJECT_REF),
+            retention=LOG_RETENTION,
         )
     if db is None and not args.dry_run:
         db = Db(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SERVICE_ROLE_KEY", ""))
@@ -442,6 +445,8 @@ def run(args: argparse.Namespace, *, now: datetime | None = None,
     if db is not None and hourly:
         counted = counted_days(db, day_span(now, HOURLY_DAY_LOOKBACK)[0])
     start, end = plan_windows(args.mode, now, args.days, last_end)
+    if last_end is not None and last_end < start:
+        print(f"::warning::Gateway logs expired for {iso_z(last_end)} to {iso_z(start)}. Leaving gap unfilled.")
     days = plan_days(args.mode, now, args.days, counted)
     if args.mode == "daily" and days:
         start, end = days[0], days[-1] + timedelta(days=1)
@@ -566,7 +571,7 @@ def heartbeat_summary(report: dict) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", choices=("hourly", "backfill", "daily"), default="hourly")
-    parser.add_argument("--days", type=int, default=7, help="backfill length in days (1-89)")
+    parser.add_argument("--days", type=int, default=7, help="backfill length in days (1-7, clipped to retained hours)")
     parser.add_argument("--slice-hours", type=int, default=24)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--out-json", type=Path, help="counts-only report")

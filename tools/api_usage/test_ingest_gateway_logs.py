@@ -2,6 +2,7 @@ import argparse
 import contextlib
 import io
 import json
+import re
 import tempfile
 import unittest
 import urllib.error
@@ -357,7 +358,7 @@ class RunTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             report = ingest.run(args(), now=NOW, logs=FakeLogs(), db=db)
         self.assertIn("mode=eq.daily", db.run_queries[1])
-        self.assertIn("window_start=gte.2026-09-25T00:00:00Z", db.run_queries[1])
+        self.assertIn("window_start=gte.2026-09-26T00:00:00Z", db.run_queries[1])
         self.assertEqual(report["days"], 0)
 
         gap = FakeDb(counted=[day for day in WEEK_BEFORE_NOW if not day.startswith("2026-09-27")])
@@ -427,18 +428,30 @@ class PlanTest(unittest.TestCase):
         with self.assertRaises(ingest.IngestError):
             ingest.plan_windows("backfill", NOW, 90, None)
 
+    def test_partial_oldest_hour_never_becomes_a_zero(self):
+        for minute in (0, 1, 59):
+            now = NOW.replace(minute=minute)
+            for mode in ("backfill", "hourly"):
+                start, end = ingest.plan_windows(mode, now, 7, now - timedelta(days=10))
+                self.assertGreater(start, now - timedelta(days=7))
+                self.assertEqual(end - start, timedelta(hours=167))
+                self.assertEqual(start.minute, 0)
+                self.assertTrue(all(day >= start for day in ingest.plan_days(mode, now, 7, set())))
+        with self.assertRaises(ingest.IngestError):
+            ingest.plan_windows("backfill", NOW, 8, None)
+
     def test_days_wait_for_close_and_respect_retention(self):
         day = lambda m, d: datetime(2026, m, d, tzinfo=timezone.utc)  # noqa: E731
         self.assertEqual(ingest.plan_days("hourly", NOW, 7, None), [day(10, 1)])
         week = ingest.plan_days("hourly", NOW, 7, set())
-        self.assertEqual((len(week), week[0], week[-1]), (7, day(9, 25), day(10, 1)))
+        self.assertEqual((len(week), week[0], week[-1]), (6, day(9, 26), day(10, 1)))
         self.assertEqual(ingest.plan_days("hourly", NOW, 7, {"2026-10-01"})[-1], day(9, 30))
         settling = datetime(2026, 10, 2, 2, 50, tzinfo=timezone.utc)
         self.assertEqual(ingest.plan_days("hourly", settling, 7, None), [day(9, 30)])
         self.assertEqual(ingest.plan_days("daily", NOW, 1, None), [day(10, 1)])
         self.assertEqual(ingest.plan_days("daily", NOW, 3, {"2026-10-01"}), [day(9, 29), day(9, 30), day(10, 1)])
-        backfill = ingest.plan_days("backfill", NOW, 89, None)
-        self.assertEqual((len(backfill), backfill[-1]), (88, day(10, 1)))
+        backfill = ingest.plan_days("backfill", NOW, 7, None)
+        self.assertEqual((len(backfill), backfill[-1]), (6, day(10, 1)))
         self.assertGreaterEqual(backfill[0], ingest.floor_hour(NOW) - ingest.MAX_LOOKBACK)
         with self.assertRaises(ingest.IngestError):
             ingest.plan_days("daily", NOW, 0, None)
@@ -464,7 +477,7 @@ class FakeResponse:
 
 
 class LogsClientTest(unittest.TestCase):
-    def make(self, responses):
+    def make(self, responses, **kwargs):
         self.sleeps = []
         self.requests = []
         clock = iter(range(0, 10_000, 1))
@@ -476,7 +489,13 @@ class LogsClientTest(unittest.TestCase):
                 raise item
             return FakeResponse(item)
 
-        return LogsClient("token", "ref", opener=opener, sleep=self.sleeps.append, clock=lambda: next(clock))
+        return LogsClient("token", "ref", opener=opener, sleep=self.sleeps.append, clock=lambda: next(clock), **kwargs)
+
+    def test_expired_result_cannot_be_used_as_an_empty_window(self):
+        client = self.make([{"result": []}], retention=ingest.LOG_RETENTION)
+        old = datetime.now(timezone.utc) - timedelta(days=8)
+        with self.assertRaisesRegex(LogsApiError, "expired"):
+            client.query("select 1", old, old + timedelta(hours=1))
 
     def test_pages_until_short_page(self):
         client = self.make([{"result": [{"n": 1}] * 1000}, {"result": [{"n": 1}] * 3}])
@@ -622,7 +641,14 @@ class QueryTest(unittest.TestCase):
         self.assertIn("!= 'HEAD'", sql.split(" as bytes")[0])
 
     def test_school_id_match_is_anchored(self):
-        self.assertIn("(?:^|[?&])school_id=eq", queries.edge_schools_sql(None))
+        pattern = "(?:^|[?&])school_id=eq[.]([^&]+)"
+        for factory in (queries.edge_schools_sql, queries.edge_clients_sql):
+            sql = queries.paged(factory(c.SITE_TAGGING_T0), 0)
+            self.assertIn(pattern, sql)
+            self.assertNotIn(chr(92), sql)
+        self.assertEqual(re.findall(pattern, "?a=b&school_id=eq.yale&b=c"), ["yale"])
+        for invalid in ("other_school_id=eq.yale", "?school_id=eqXyale"):
+            self.assertIsNone(re.search(pattern, invalid))
 
     def test_prefilter_clauses_never_hide_third_parties(self):
         sql = queries.not_third_party_condition(None)

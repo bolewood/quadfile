@@ -1,7 +1,7 @@
 """Supabase Management API logs client for PRD 032.
 
 The endpoint allows 10 queries per minute per token, truncates results at
-1,000 rows, and keeps 90 days. This client paces calls, backs off on 429,
+1,000 rows, and keeps seven days on this project. This client paces calls, backs off on 429,
 and pages with LIMIT/OFFSET. Errors never echo response rows.
 """
 
@@ -14,7 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from tools.api_usage.queries import PAGE_SIZE, paged
@@ -54,6 +54,7 @@ class LogsClient:
         max_retries: int = 4,
         max_pages: int = 60,
         timeout: float = 120.0,
+        retention: timedelta | None = None,
         opener: Callable = urllib.request.urlopen,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -68,6 +69,7 @@ class LogsClient:
         self._max_retries = max_retries
         self._max_pages = max_pages
         self._timeout = timeout
+        self._retention = retention
         self._opener = opener
         self._sleep = sleep
         self._clock = clock
@@ -123,6 +125,10 @@ class LogsClient:
             result = body.get("result")
             if not isinstance(result, list):
                 raise LogsApiError("logs API returned no result list")
+            # Paging and retries can cross the cutoff after planning. An empty
+            # result then looks like zero traffic and could replace good rows.
+            if self._retention is not None and start < datetime.now(timezone.utc) - self._retention:
+                raise LogsApiError("Gateway window expired during ingest. Retry with a fresh window.")
             return result
         raise LogsApiError("logs API retries exhausted")
 

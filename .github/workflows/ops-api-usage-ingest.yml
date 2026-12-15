@@ -1,6 +1,6 @@
 name: API usage ingest
 
-# PRD 032. Reads Supabase gateway logs (Management API, 90-day retention)
+# PRD 032. Reads Supabase gateway logs (Management API, 7-day retention)
 # and writes hourly aggregates to api_gateway_* tables, plus daily unique
 # archive downloads to api_usage_downloads_daily (PRD 033). After each run it
 # publishes ready days and complete months to the public usage_public_* tables
@@ -21,7 +21,7 @@ on:
         options: [hourly, backfill, daily]
         default: hourly
       days:
-        description: "Backfill or daily length in days (1-89). Ignored for hourly."
+        description: "Backfill or daily length in days (1-7, complete retained periods only). Ignored for hourly."
         required: false
         default: "7"
       dry_run:
@@ -179,7 +179,7 @@ jobs:
             --run-url "${PIPELINE_RUN_URL}" \
             --body "${stuck} day(s) from 3 to 80 days ago cannot be published on /usage: the day has no successful daily download count, an hour of it has no successful ingest window, or it has no download rows at the current method version. Each one blocks its month's school numbers.
 
-          Fix it while the gateway logs still exist (90-day retention): dispatch this workflow with mode=backfill (or mode=daily) for enough days to cover them. The next run publishes them.
+          For days fully within the seven-day retention window, use backfill or daily mode. Older gaps need independent evidence. Leave incomplete days unpublished.
 
           Run: ${PIPELINE_RUN_URL}
           "
@@ -249,9 +249,9 @@ jobs:
             --run-url "${PIPELINE_RUN_URL}" \
             --body "The hourly gateway-log ingest (PRD 032) has failed six scheduled runs in a row.
 
-          The job catches up from its last good window on the next success, but Supabase keeps gateway logs for 90 days only, so a long outage loses data for good.
+          The job catches up from its last good window on the next success, but Supabase keeps gateway logs for seven days, so a long outage loses data for good.
 
-          Check the SUPABASE_LOGS_TOKEN secret (expires 2027-10-01) and the run log.
+          Check the run log. For HTTP 401 or 403, verify SUPABASE_LOGS_TOKEN and its project Logs read permission. For SQL errors, check query compatibility.
 
           Run: ${PIPELINE_RUN_URL}
           "

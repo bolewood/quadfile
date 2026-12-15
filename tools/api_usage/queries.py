@@ -67,9 +67,10 @@ _UA_INTERNAL = "(" + " or ".join(
     [f"position(lower({_UA}), '{marker}') > 0" for marker in INTERNAL_UA_MARKERS]
     + [f"match(lower({_UA}), '{INTERNAL_UA_PATTERN}')"]
 ) + ")"
+# The logs sandbox rejects backslashes in SQL literals. Match a literal dot with [.] instead.
 _SCHOOL_RAW = (
     f"if({_IS_ARCHIVE}, splitByChar('/', {_PATH})[7], "
-    "extract(log_attributes['request.search'], '(?:^|[?&])school_id=eq\\\\.([^&]+)'))"
+    "extract(log_attributes['request.search'], '(?:^|[?&])school_id=eq[.]([^&]+)'))"
 )
 
 _EDGE_DIMS = [
