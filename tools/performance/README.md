@@ -65,3 +65,31 @@ reconcile to the total. Daily `requests_by_app` counts each sampled hour once.
 Check `hours_observed` before comparing windows, especially after installation.
 A missing hour is unknown. Avoid dividing requests by visitor counts to infer
 the cost of loading a page.
+
+## Local route cost measurement
+
+Use a fresh isolated checkout per revision, the same public web environment,
+and an unused local port. Install web dependencies and use a private temporary
+directory. From the repo root in a dedicated terminal run the following.
+
+```sh
+umask 077
+export QUADFILE_COST_LOG="$(mktemp)"
+NODE_OPTIONS="--require=$PWD/tools/performance/route-cost.cjs" \
+  npm --prefix web run dev -- --hostname 127.0.0.1 --port 3331 &
+server=$!
+echo "Server PID $server"
+```
+
+Once ready, run `node tools/performance/route-cost.cjs 3331` in that shell.
+Stop this dedicated server when done. Use the same harness from the candidate
+for both revisions. Keep other clients off this port. With a live public API
+this makes real reads. Never use admin credentials. Each line gives an ordered
+route's first or repeat REST count and a hash of normalized response text.
+Inspect any changed hashes before accepting a saving. A text hash cannot
+detect changes to link targets, hidden data or structured markup.
+
+These are Next development server reads, including shared caches populated
+by earlier routes. They exclude CDN hits, browser prefetch and static builds.
+A repeat render measures reuse within this process. It cannot estimate
+traffic per visitor or production ISR hit rates.
