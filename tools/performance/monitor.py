@@ -61,10 +61,16 @@ APPS = ('web', 'friendly', 'service', 'other')
 
 
 def gateway_sql():
+    from tools.api_usage.classify import SITE_CLIENT_INFO_PREFIXES, FRIENDLY_CLIENT_INFO_PREFIXES
+
     path = "log_attributes['request.path']"
     tag = "log_attributes['request.headers.x_client_info']"
-    app = f"""multiIf(startsWith({tag},'quadfile-web/'),'web',
-                     startsWith({tag},'quadfile-friendly-api/'),'friendly',
+
+    def matches(prefixes):
+        return " OR ".join(f"startsWith({tag},'{prefix}/')" for prefix in prefixes)
+
+    app = f"""multiIf({matches(SITE_CLIENT_INFO_PREFIXES)},'web',
+                     {matches(FRIENDLY_CLIENT_INFO_PREFIXES)},'friendly',
                      log_attributes['request.sb.jwt.apikey.payload.role']='service_role','service','other')"""
     counts = []
     for name in APPS:

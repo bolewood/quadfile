@@ -35,6 +35,13 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(report['prior']['failures'], 1)
         self.assertEqual(report['today']['failures'], 1)
 
+    def test_gateway_uses_usage_classifier_client_tags(self):
+        from tools.api_usage.classify import SITE_CLIENT_INFO_PREFIXES, FRIENDLY_CLIENT_INFO_PREFIXES
+        from tools.performance.monitor import gateway_sql
+        sql = gateway_sql()
+        for prefix in (*SITE_CLIENT_INFO_PREFIXES, *FRIENDLY_CLIENT_INFO_PREFIXES):
+            self.assertIn(f"'{prefix}/'", sql)
+
     def test_gateway_buckets_reconcile_and_deduplicate(self):
         from tools.performance.monitor import APPS, ENDPOINTS, volumes
         data = {f'{app}_{column}': 0 for app in APPS for column in (*ENDPOINTS, 'total')}
