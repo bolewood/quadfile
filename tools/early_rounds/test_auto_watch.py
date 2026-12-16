@@ -44,6 +44,34 @@ def _set_pending(school: dict[str, Any], sched: str = "Dec 15, 2026 (scheduled)"
     return school
 
 
+def _set_released(
+    school: dict[str, Any],
+    *,
+    applications: int | None = None,
+    admitted: int | None = None,
+    published_rate: float | None = None,
+    source_url: str = "https://news.example.edu/class-2031",
+) -> dict[str, Any]:
+    """Put a school copy into a deterministic Released Class of 2031 state."""
+    calc = round(admitted / applications, 6) if applications and admitted is not None else None
+    school["dec_2026"] = {
+        "status": "Released",
+        "scheduled_or_released": "Dec 15, 2026",
+        "released_date": "2026-12-15",
+        "plan_round": school["early_plan_label"],
+        "applications": applications,
+        "admitted": admitted,
+        "calculated_rate": calc,
+        "published_rate": published_rate,
+        "footnote": None,
+        "source_name": f"{school['display_name']} News",
+        "source_type": "Newsroom",
+        "source_url": source_url,
+        "last_checked": "2026-12-15",
+    }
+    return school
+
+
 # --- Stage 1: candidate discovery filtering & prioritization --------------
 
 
@@ -66,7 +94,15 @@ def test_filter_candidates_rejects_banned_http_duplicates_and_existing():
 def test_schedule_date_and_priority_schools():
     assert auto_watch.parse_schedule_date("By Dec 15, 2026 (scheduled)") == dt.date(2026, 12, 15)
     assert auto_watch.parse_schedule_date("Mid-December 2026 (scheduled)") is None
-    pri = auto_watch.priority_schools(STORE["schools"], {"wake-forest"}, dt.date(2026, 12, 14))
+    schools = [
+        _set_pending(_school(STORE, "duke"), "Dec 15, 2026 (scheduled)"),
+        _set_pending(_school(STORE, "wake-forest"), "Mid-December 2026 (scheduled)"),
+        _set_released(_school(STORE, "university-of-richmond")),
+        _set_released(_school(STORE, "johns-hopkins"), admitted=593),
+        _set_released(_school(STORE, "georgia-tech"), applications=9810, admitted=2900),
+        _set_released(_school(STORE, "williams-college"), applications=1273, admitted=273),
+    ]
+    pri = auto_watch.priority_schools(schools, {"wake-forest"}, dt.date(2026, 12, 14))
     pri_ids = {s["school_id"] for s in pri}
     assert "duke" in pri_ids
     assert "wake-forest" in pri_ids
@@ -77,10 +113,11 @@ def test_schedule_date_and_priority_schools():
 
 
 def test_needs_watch_covers_pending_partial_and_figureless_released():
-    richmond = _school(STORE, "university-of-richmond")
-    jhu = _school(STORE, "johns-hopkins")
-    williams = _school(STORE, "williams-college")
+    richmond = _set_released(_school(STORE, "university-of-richmond"))
+    jhu = _set_released(_school(STORE, "johns-hopkins"), admitted=593)
+    williams = _set_released(_school(STORE, "williams-college"), applications=1273, admitted=273)
     columbia = _school(STORE, "columbia")
+    columbia["dec_2026"]["status"] = "Not announced"
     duke = _set_pending(_school(STORE, "duke"))
 
     partial = _set_pending(_school(STORE, "uga"))
@@ -104,7 +141,7 @@ def test_needs_watch_covers_pending_partial_and_figureless_released():
 
 
 def test_sanitize_dec_2026_normalizes_math_dashes_url_and_pending():
-    richmond = _school(STORE, "university-of-richmond")
+    richmond = _set_released(_school(STORE, "university-of-richmond"))
     assert auto_watch.sanitize_dec_2026(
         richmond,
         {"status": "Pending", "scheduled_or_released": "Dec 15, 2026 (scheduled)"},

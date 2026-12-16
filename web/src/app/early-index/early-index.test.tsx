@@ -34,25 +34,26 @@ function row(schoolId: string, counts: Partial<BrowserIndexRow> = {}): BrowserIn
   };
 }
 
+const PENDING_DEC_2026 = {
+  status: "Pending" as const,
+  scheduled_or_released: null,
+  released_date: null,
+  applications: null,
+  admitted: null,
+  calculated_rate: null,
+  published_rate: null,
+  footnote: null,
+  source_name: null,
+  source_type: null,
+  source_url: null,
+};
+
 const data = buildEarlyIndex(
   allBindingEdSchools().map((school) =>
-    school.school_id === "dartmouth"
+    school.school_id === "dartmouth" || school.school_id === "brown"
       ? {
           ...school,
-          dec_2026: {
-            ...school.dec_2026,
-            status: "Pending",
-            scheduled_or_released: null,
-            released_date: null,
-            applications: null,
-            admitted: null,
-            calculated_rate: null,
-            published_rate: null,
-            footnote: null,
-            source_name: null,
-            source_type: null,
-            source_url: null,
-          },
+          dec_2026: { ...school.dec_2026, ...PENDING_DEC_2026 },
         }
       : school,
   ),
@@ -83,33 +84,45 @@ beforeEach(() => {
 
 describe("/early-index/early-index.csv", () => {
   it("serves the exact header, a BOM and the license Link header", async () => {
-    const res = await GET();
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
-    expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="quadfile-early-index.csv"');
-    expect(res.headers.get("Link")).toBe(DATA_LICENSE_LINK_HEADER);
-    const bytes = new Uint8Array(await res.clone().arrayBuffer());
-    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
-    const lines = (await res.text()).replace(/^﻿/, "").split("\r\n");
-    expect(lines[0]).toBe(
-      "school_id,school_name,plan_type,early_index,pp_gap,odds_ratio,ed_rate,non_ed_rate,ed_share_of_admits,ed_share_of_class,ed_share_of_class_basis,qb_in_c21,c21_cohort_status,cds_year,cds_source_url,dec_2025_status,dec_2026_status,announcement_source_url,footnote",
-    );
-    expect(lines[0].split(",")).toEqual([...EARLY_INDEX_CSV_HEADER]);
-    expect(lines.filter(Boolean)).toHaveLength(1 + data.rows.length);
-    expect(lines[1].startsWith("northeastern,Northeastern University,")).toBe(true);
-    const dartmouth = lines.find((line) => line.startsWith("dartmouth,"))!;
-    // No Class of 2030 link beside a "Withheld" Dec 2025 status and "Not yet announced" Class of 2031 status.
-    expect(dartmouth).toMatch(
-      /,ED I only,5\.73,17\.85,7\.04,0\.2162,0\.0377,0\.4520,0\.6080,estimated,undisclosed,confirmed,2025-26,[^,]*\/sources\/dartmouth\/2025-26\/cds\.pdf,Withheld,Not yet announced,,/,
-    );
-    const rice = lines.find((line) => line.startsWith("rice,"))!;
-    expect(rice).toContain(",ED I+II,");
-    expect(rice).toContain(",0.4980,exact,undisclosed,confirmed,2025-26,");
-    const tufts = lines.find((line) => line.startsWith("tufts,"))!;
-    expect(tufts).toContain(",unverified,2025-26,");
-    const brown = lines.find((line) => line.startsWith("brown,"))!;
-    expect(brown).toContain(",https://www.brown.edu/news/2025-12-17/early-decision,");
-    expect(lines.some((line) => line.startsWith("duke,"))).toBe(false);
+    const saved = (["dartmouth", "brown"] as const).map((id) => {
+      const school = getEarlyRoundSchool(id)!;
+      const dec = school.dec_2026;
+      school.dec_2026 = { ...dec, ...PENDING_DEC_2026 };
+      return { school, dec };
+    });
+    try {
+      const res = await GET();
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+      expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="quadfile-early-index.csv"');
+      expect(res.headers.get("Link")).toBe(DATA_LICENSE_LINK_HEADER);
+      const bytes = new Uint8Array(await res.clone().arrayBuffer());
+      expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+      const lines = (await res.text()).replace(/^﻿/, "").split("\r\n");
+      expect(lines[0]).toBe(
+        "school_id,school_name,plan_type,early_index,pp_gap,odds_ratio,ed_rate,non_ed_rate,ed_share_of_admits,ed_share_of_class,ed_share_of_class_basis,qb_in_c21,c21_cohort_status,cds_year,cds_source_url,dec_2025_status,dec_2026_status,announcement_source_url,footnote",
+      );
+      expect(lines[0].split(",")).toEqual([...EARLY_INDEX_CSV_HEADER]);
+      expect(lines.filter(Boolean)).toHaveLength(1 + data.rows.length);
+      expect(lines[1].startsWith("northeastern,Northeastern University,")).toBe(true);
+      const dartmouth = lines.find((line) => line.startsWith("dartmouth,"))!;
+      // No Class of 2030 link beside a "Withheld" Dec 2025 status and "Not yet announced" Class of 2031 status.
+      expect(dartmouth).toMatch(
+        /,ED I only,5\.73,17\.85,7\.04,0\.2162,0\.0377,0\.4520,0\.6080,estimated,undisclosed,confirmed,2025-26,[^,]*\/sources\/dartmouth\/2025-26\/cds\.pdf,Withheld,Not yet announced,,/,
+      );
+      const rice = lines.find((line) => line.startsWith("rice,"))!;
+      expect(rice).toContain(",ED I+II,");
+      expect(rice).toContain(",0.4980,exact,undisclosed,confirmed,2025-26,");
+      const tufts = lines.find((line) => line.startsWith("tufts,"))!;
+      expect(tufts).toContain(",unverified,2025-26,");
+      const brown = lines.find((line) => line.startsWith("brown,"))!;
+      expect(brown).toContain(",https://www.brown.edu/news/2025-12-17/early-decision,");
+      expect(lines.some((line) => line.startsWith("duke,"))).toBe(false);
+    } finally {
+      for (const { school, dec } of saved) {
+        school.dec_2026 = dec;
+      }
+    }
   });
 
   it("answers 503 with no-store when the data read failed", async () => {

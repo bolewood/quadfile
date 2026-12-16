@@ -496,5 +496,16 @@ def test_rejects_early_decision_mention_in_ea_only_dec_2026(data):
 
 
 def test_rejects_unsupported_dec_2026_schedule_format(data):
-    school(data, "duke")["dec_2026"]["scheduled_or_released"] = "Next Friday evening (scheduled)"
+    school(data, "duke")["dec_2026"].update({
+        "status": "Pending",
+        "scheduled_or_released": "Next Friday evening (scheduled)",
+        "released_date": None,
+        "applications": None,
+        "admitted": None,
+        "calculated_rate": None,
+        "published_rate": None,
+        "source_name": None,
+        "source_type": None,
+        "source_url": None,
+    })
     assert any("duke.dec_2026.scheduled_or_released" in e and "supported schedule format" in e for e in errors_for(data))
