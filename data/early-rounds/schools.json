@@ -43,7 +43,7 @@
         "admitted": 719,
         "calculated_rate": 0.060968,
         "published_rate": null,
-        "footnote": "MIT deferred 7,571 applicants, denied 2,729, and recorded 774 withdrawals. Applications decreased by 0.76% from 11,883 last year, while admitted students increased from 655.",
+        "footnote": "7,571 applicants were deferred to Regular Action, 2,729 were denied, and 774 withdrew. Early Action applications fell 0.8% from 11,883 last year, while admits increased from 655.",
         "source_name": "MIT Admissions",
         "source_type": "Admissions office",
         "source_url": "https://mitadmissions.org/blogs/entry/mit-early-action-decisions-now-available-online-2026/",
@@ -979,19 +979,19 @@
         "source_url": "https://news.rice.edu/news/2025/joy-surprise-and-tears-rice-welcomes-record-early-decision-class-2030-0"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": null,
-        "released_date": null,
-        "plan_round": null,
+        "status": "Partial",
+        "scheduled_or_released": "Dec 16, 2026",
+        "released_date": "2026-12-16",
+        "plan_round": "Early Decision I",
         "applications": null,
-        "admitted": null,
+        "admitted": 517,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "Rice admitted 517 Early Decision I applicants, up from 447 last year. Total applications across Early Decision I and QuestBridge reached nearly 5,500, but a separate applicant count for Early Decision I was not released.",
+        "source_name": "Rice News",
+        "source_type": "Newsroom",
+        "source_url": "https://news.rice.edu/news/2026/rice-welcomes-record-early-decision-i-and-questbridge-cohorts-class-2031",
+        "last_checked": "2026-12-16"
       },
       "watcher": {
         "newsroom_url": "https://news.rice.edu/",
