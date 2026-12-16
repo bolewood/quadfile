@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-15",
+  "last_verified": "2026-12-16",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -35,19 +35,19 @@
         "source_url": "https://production.thetech.com/2025/12/18/class-of-2030-ea"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "Dec 15, 2026, 6:28 p.m. ET (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 15, 2026",
+        "released_date": "2026-12-15",
         "plan_round": "Early Action",
-        "applications": null,
-        "admitted": null,
-        "calculated_rate": null,
+        "applications": 11793,
+        "admitted": 719,
+        "calculated_rate": 0.060968,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-09"
+        "footnote": "MIT deferred 7,571 applicants, denied 2,729, and recorded 774 withdrawals. Applications decreased by 0.76% from 11,883 last year, while admitted students increased from 655.",
+        "source_name": "MIT Admissions",
+        "source_type": "Admissions office",
+        "source_url": "https://mitadmissions.org/blogs/entry/mit-early-action-decisions-now-available-online-2026/",
+        "last_checked": "2026-12-16"
       },
       "watcher": {
         "newsroom_url": "https://news.mit.edu/",
