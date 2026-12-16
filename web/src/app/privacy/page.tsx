@@ -48,7 +48,10 @@ export default function PrivacyPage() {
           general location, and which site features are used, such as school
           search, source links, downloads, copy buttons, and recipe controls.
           This helps us see which pages are useful and whether the site is
-          performing reliably.
+          performing reliably. We also use Vercel Speed Insights to measure how
+          quickly a sample of public pages load. We remove query strings and
+          replace school names and report years in page paths with placeholders
+          before sending those measurements.
         </p>
 
         <p>

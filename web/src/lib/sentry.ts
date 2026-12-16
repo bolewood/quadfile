@@ -1,3 +1,4 @@
+import { isVisitorBrowser } from "./visitor-performance";
 import { isPrivateFeedback, communityBreadcrumb, SENSITIVE_PARAMS } from "./community-privacy";
 import {
   filterQueryValues,
@@ -376,16 +377,20 @@ export function sentryBeforeBreadcrumb<B>(breadcrumb: B): B | null {
 
 export function sentryInitOptions(override?: EnvLookup) {
   const release = sentryRelease(override);
+  const environment = sentryEnvironment(override);
+  const skipBrowserTrace = environment === "production" &&
+    typeof window !== "undefined" &&
+    !isVisitorBrowser(window.location.origin, window.navigator.webdriver);
   return {
     dsn: override?.NEXT_PUBLIC_SENTRY_DSN ?? SENTRY_DSN,
-    environment: sentryEnvironment(override),
+    environment,
     enabled: sentryEnabled(override),
     tracesSampleRate: sentryTracesSampleRate(override?.NODE_ENV),
     // SDK 11 defaults to streamed spans, which ignore beforeSendTransaction.
     // Static traces let the same private-route filter drop the entire trace.
     traceLifecycle: "static" as const,
     tracesSampler: (context: { inheritOrSampleWith: (rate: number) => number }) =>
-      isPrivateFeedback(context)
+      skipBrowserTrace || isPrivateFeedback(context)
         ? 0
         : context.inheritOrSampleWith(sentryTracesSampleRate(override?.NODE_ENV)),
     ignoreErrors: SENTRY_IGNORE_ERRORS,
