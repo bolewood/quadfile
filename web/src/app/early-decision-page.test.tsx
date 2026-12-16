@@ -211,14 +211,20 @@ describe("early-round routes", () => {
   });
 
   it("renders a past-due awaiting-confirmation state on live scheduled pending schools such as Bowdoin", async () => {
-    mocks.fetchSchoolDocuments.mockResolvedValue(
-      manifest("bowdoin", "Bowdoin College", ["2025-26", "2024-25", "2023-24"]),
+    await withDec2026(
+      "bowdoin",
+      { ...PENDING_UNSCHEDULED_DEC_2026, scheduled_or_released: "Dec 11, 2026, 7:00 p.m. ET (scheduled)" },
+      async () => {
+        mocks.fetchSchoolDocuments.mockResolvedValue(
+          manifest("bowdoin", "Bowdoin College", ["2025-26", "2024-25", "2023-24"]),
+        );
+        const markup = await html(EarlyDecisionPage(params("bowdoin")));
+        expect(markup).toContain("Awaiting confirmation");
+        expect(markup).toContain("Expected date passed");
+        expect(markup).toContain("were scheduled on Dec 11, 2026, 7:00 p.m. ET");
+        expect(markup).not.toContain("are expected on Dec 11");
+      },
     );
-    const markup = await html(EarlyDecisionPage(params("bowdoin")));
-    expect(markup).toContain("Awaiting confirmation");
-    expect(markup).toContain("Expected date passed");
-    expect(markup).toContain("were scheduled on Dec 11, 2026, 7:00 p.m. ET");
-    expect(markup).not.toContain("are expected on Dec 11");
   });
 
   it("serves the December boxes when the school has no CDS data at all", async () => {

@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-14",
+  "last_verified": "2026-12-15",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -448,19 +448,19 @@
         "source_url": "https://today.duke.edu/2025/12/duke-announces-first-members-class-2030"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": null,
-        "released_date": null,
-        "plan_round": null,
-        "applications": null,
-        "admitted": null,
-        "calculated_rate": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 15, 2026",
+        "released_date": "2026-12-15",
+        "plan_round": "Early Decision",
+        "applications": 6110,
+        "admitted": 731,
+        "calculated_rate": 0.11964,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "Duke's headline is 856 admits (731 Early Decision + 125 QuestBridge matches) from 6,110 ED applications and QuestBridge matches (14.0% combined); admitted here is ED only, matching Class of 2030 (731 of 6,159, 11.9%).",
+        "source_name": "Duke Today",
+        "source_type": "Newsroom",
+        "source_url": "https://today.duke.edu/2026/12/duke-announces-first-members-class-2031",
+        "last_checked": "2026-12-15"
       },
       "watcher": {
         "newsroom_url": "https://today.duke.edu/",
@@ -861,19 +861,19 @@
         "source_url": "https://www.brown.edu/news/2025-12-17/early-decision"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": null,
-        "released_date": null,
-        "plan_round": null,
-        "applications": null,
-        "admitted": null,
-        "calculated_rate": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 15, 2026",
+        "released_date": "2026-12-15",
+        "plan_round": "Early Decision",
+        "applications": 5808,
+        "admitted": 931,
+        "calculated_rate": 0.160296,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "931 includes 41 QuestBridge admits; 1,009 applicants were deferred and 3,767 were denied. Applications rose 7.4% from 5,406 for Class of 2030, lowering the rate from 16.5% to 16.0%.",
+        "source_name": "Brown University News",
+        "source_type": "Newsroom",
+        "source_url": "https://www.brown.edu/news/2026-12-15/early-decision",
+        "last_checked": "2026-12-15"
       },
       "watcher": {
         "newsroom_url": "https://www.brown.edu/news",

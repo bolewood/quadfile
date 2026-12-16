@@ -364,6 +364,14 @@ def test_deterministic_school_flags_cover_all_guards():
 
     # Missing applicant count when Released
     s_jhu = _school(STORE, "johns-hopkins")
+    s_jhu["dec_2026"].update({
+        "status": "Released",
+        "applications": None,
+        "admitted": 593,
+        "calculated_rate": None,
+        "published_rate": None,
+        "source_url": "https://hub.jhu.edu/2026/12/11/johns-hopkins-class-of-2031-early-decision/",
+    })
     assert "missing_applicant_count" in fact_check.deterministic_school_flags(s_jhu)
 
     # Released without any figures
