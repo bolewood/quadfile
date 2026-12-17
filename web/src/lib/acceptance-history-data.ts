@@ -249,7 +249,7 @@ export async function gatedYearFacts(
     resolver,
     ipeds,
   });
-  const approved = doc && "latest_canonical_artifact_id" in doc && !ipeds.administrativeUnit
+  const approved = doc && !ipeds.administrativeUnit
     ? cdsHistory(context.schoolId, [doc as ManifestRow]) : [];
   const gated = approvedC1({
     applied: decision.counts?.applied ?? null,

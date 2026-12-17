@@ -238,7 +238,7 @@ def test_approved_share_requires_matching_source_and_document():
     from tools.browser_backend.approved import library
     doc, item = next((i, f) for i, f in library()["bates"].items() if f["year"] == "2025-26")
     browser = dict(document_id=doc, school_id="bates", canonical_year=item["year"],
-                   source_sha256=item["pdf"], latest_canonical_artifact_id=item["artifact"],
+                   source_sha256=item["pdf"],
                    participation_status="published", acceptance_rate=.5)
     cache = {"browser": {"1": browser}, "cds": {}, "merit": {}}
     assert b.cds_blocks(1, cache)["campus"]["small_classes_pct"] == 65.2

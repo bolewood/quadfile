@@ -230,7 +230,7 @@ export function canonicalId(crosswalk: Crosswalk, slug: string): string | null {
 // ── Per-school reads ────────────────────────────────────────────────────────
 
 const MANIFEST_COLUMNS =
-  "document_id,school_id,school_name,ipeds_id,canonical_year,extraction_status,data_quality_flag,sub_institutional,source_storage_path,source_format,participation_status,removed_at,latest_canonical_artifact_id,source_url";
+  "document_id,school_id,school_name,ipeds_id,canonical_year,extraction_status,data_quality_flag,sub_institutional,source_storage_path,source_format,participation_status,removed_at,source_url";
 
 type BrowserRow = {
   document_id: string | null;

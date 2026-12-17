@@ -13,7 +13,7 @@ type Filing = {
   admissions2023?: boolean;
   annualCells?: Record<string, string | null>;
   subsections?: (number | null)[];
-  artifact: string | null;
+  schema?: string;
   year: string;
   pdf: string;
   edition: string;
@@ -35,20 +35,25 @@ type Filing = {
 // attaching the previous observations to a different document or correction.
 const schools = raw as unknown as Record<string, Record<string, Filing>>;
 export type HistoryManifest = Pick<ManifestRow, "document_id" | "school_id" | "removed_at" |
-  "participation_status" | "data_quality_flag" | "latest_canonical_artifact_id" | "canonical_year" |
+  "participation_status" | "data_quality_flag" | "canonical_year" |
   "source_storage_path" | "source_url" | "school_name">;
 
+// The archive key ends in the digest of the original and its file extension.
+// Reprocessing unchanged bytes cannot invalidate an editorial decision.
+export function approvedFiling(doc: HistoryManifest) {
+  const filing = doc.school_id && doc.document_id && schools[doc.school_id]?.[doc.document_id];
+  const filename = doc.source_storage_path?.split("/").pop();
+  if (filing && doc.participation_status === "published" && !doc.removed_at &&
+      isPubliclyListedDocument(doc) && doc.canonical_year === filing.year &&
+      filename?.match(/^([a-f0-9]{64})[.](?:pdf|xlsx?|html|docx)$/)?.[1] === filing.pdf)
+    return filing;
+}
+
 export function cdsHistory(school: string, documents: HistoryManifest[]) {
-  const filings = schools[school];
-  if (!filings) return [];
   return documents.flatMap(doc => {
     const id = doc.document_id;
-    const filing = id && filings[id];
-    if (!id || !filing || doc.school_id !== school || doc.removed_at ||
-        doc.participation_status !== "published" || !isPubliclyListedDocument(doc) ||
-        doc.latest_canonical_artifact_id !== filing.artifact ||
-        (filing.artifact === null && !doc.source_storage_path?.includes(filing.pdf)) ||
-        doc.canonical_year !== filing.year) return [];
+    const filing = approvedFiling(doc);
+    if (!id || doc.school_id !== school || !filing) return [];
     const source = {
       institution: doc.school_name,
       edition: filing.year,
@@ -80,18 +85,11 @@ export function historyFacts(rows: ReturnType<typeof cdsHistory>) {
   }));
 }
 
-// Apply only approved cells for this artifact. A null mapping removes a
-// misplaced legacy count. Unmapped fields retain their usual publication rules.
-export function annualValues(
-  doc: ManifestRow, artifact: string | undefined, values: Record<string, FieldValue>,
-) {
-  const school = doc.school_id;
-  if (!school || !doc.document_id || !artifact || artifact !== doc.latest_canonical_artifact_id) return values;
-  const filing = schools[school]?.[doc.document_id];
-  if (!filing?.annualCells && !filing?.admissions2023) return values;
-  const rows = cdsHistory(school, [doc]);
-  if (!rows.length) return values;
-
+// A null mapping removes a misplaced legacy count. Keep other cells intact.
+export function annualValues(doc: ManifestRow, values: Record<string, FieldValue>) {
+  const filing = approvedFiling(doc);
+  if (!filing?.annualCells && !filing?.admissions2023 && !filing?.subsections) return values;
+  const rows = filing.topics;
   const result = { ...values };
   function assign(id: string, cell?: Count) {
     if (typeof cell?.value === "number" || cell?.value === "Yes" || cell?.value === "No") {

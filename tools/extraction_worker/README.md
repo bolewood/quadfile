@@ -24,7 +24,6 @@ This is the M2 half of the pipeline. M1 (discovery) archives the source bytes; M
 | `revalidate_notify.py` | After a run, POSTs changed `school_id`s to `/api/revalidate` so only those school pages regenerate (see below). |
 | `backfill_quality_flags.py` | Adds missing data-quality flags (`low_coverage`, single-section) to already-extracted Tier 1/Tier 2 documents. `blank_template` hides a document, so only the worker sets it, when the extraction reads no fields and the archived file adds nothing to an official blank form (`tools/data_quality/blank_flag_check.py`); it never replaces `low_coverage` or `wrong_file`. Every other zero-field file is `low_coverage`, which the corpus audit lists for review. |
 | `b1_derive_totals.py` | Derives CDS B1 "All" gender totals from FT + PT components when the source leaves them blank. |
-| `watch_resolver_drain.py` | Operator monitor. Polls the archive queue + cds_documents tables and prints a live dashboard of drain progress. Useful during a full-corpus archive run. |
 | `requirements.txt` / `requirements.lock` | Top-level deps (Docling pinned exactly) and the full Python 3.12 lock generated from them. Install from the lock; `worker.py` exits when the venv drifts from it (`dependency_check.py`). `python-docx` is required once Tier 3 ships (PRD 007). |
 
 ## Reproducible extraction

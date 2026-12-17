@@ -35,7 +35,7 @@ select json_build_object(
   'browser', (select json_object_agg(l.ipeds_id, json_build_object(
                  'canonical_year', l.canonical_year,
                  'school_id', l.school_id, 'document_id', l.document_id,
-                 'source_sha256', d.source_sha256, 'latest_canonical_artifact_id', m.latest_canonical_artifact_id,
+                 'source_sha256', d.source_sha256,
                  'participation_status', m.participation_status, 'removed_at', m.removed_at,
                  'data_quality_flag', m.data_quality_flag,
                  'acceptance_rate', l.acceptance_rate,

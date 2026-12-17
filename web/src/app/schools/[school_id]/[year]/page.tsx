@@ -1,5 +1,5 @@
 import Library from "@/components/Library";
-import { approvedC1, annualValues, cdsHistory } from "@/lib/cds-history";
+import { approvedC1, annualValues, approvedFiling, cdsHistory } from "@/lib/cds-history";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { applySourceChecks } from "@/lib/source-checks";
 import { schoolControl } from "@/lib/metric-band";
@@ -202,7 +202,7 @@ export default async function SchoolYearPage({ params }: {
     schoolName,
     year,
     ipedsId,
-    hasExtract: docs.some((doc) => doc.extraction_status === "extracted"),
+    hasExtract: docs.some((doc) => doc.extraction_status === "extracted" || approvedFiling(doc)?.annualCells),
     sourceDownloadHref: storageUrl(docs[0]?.source_storage_path ?? null),
     source_modification_date: docs[0]?.source_modification_date,
     source_creation_date: docs[0]?.source_creation_date,
@@ -229,7 +229,7 @@ export default async function SchoolYearPage({ params }: {
         url: SITE_ORIGIN,
       },
     },
-    ...(docs.some((doc) => doc.extraction_status === "extracted")
+    ...(docs.some((doc) => doc.extraction_status === "extracted" || approvedFiling(doc)?.annualCells)
       ? [
           {
             "@context": "https://schema.org",
@@ -400,6 +400,7 @@ async function DocumentVariant({
 }) {
   const sourceDownloadUrl = storageUrl(doc.source_storage_path);
   const isExtracted = doc.extraction_status === "extracted";
+  const approved = approvedFiling(doc);
   const yearStart = academicYearStart(doc.canonical_year);
 
   let values: Record<string, FieldValue> = {};
@@ -414,16 +415,17 @@ async function DocumentVariant({
   let sourceMismatch = false;
   let withheld: Withheld | undefined;
 
-  if (isExtracted && doc.document_id) {
-    const extract = await fetchExtract(doc.document_id, doc.school_id ?? "");
+  if ((isExtracted || approved?.annualCells) && doc.document_id) {
+    const extract = isExtracted ? await fetchExtract(doc.document_id, doc.school_id ?? "")
+      : { canonical: null, mergedValues: {}, sourceMismatch: false };
     const { canonical, mergedValues } = extract;
     sourceMismatch = extract.sourceMismatch === true;
     const notes = canonical?.notes as ArtifactNotes | null;
-    values = annualValues(doc, canonical?.id, mergedValues);
+    values = annualValues(doc, mergedValues);
     producer = canonical?.producer ?? null;
     totalFields = notes?.stats?.total_fields;
     markdown = notes?.markdown ?? undefined;
-    schemaVersion = notes?.schema_version ?? doc.cds_year ?? undefined;
+    schemaVersion = notes?.schema_version ?? approved?.schema ?? doc.cds_year ?? undefined;
     schemaFallbackCopy = schemaFallbackNoteFromArtifact(
       notes,
       doc.canonical_year,
