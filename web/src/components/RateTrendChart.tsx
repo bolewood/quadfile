@@ -50,6 +50,9 @@ export function RateTrendChart({
   domain,
   ariaLabel,
   footnote,
+  onSource,
+  onYear,
+  yearLabel,
 }: {
   /** Says what the percentage is of, above the legend. */
   dek: string;
@@ -62,6 +65,9 @@ export function RateTrendChart({
   /** Sentence naming every year's value, for screen readers. */
   ariaLabel: string;
   footnote?: string;
+  onYear?: (year: number) => void;
+  yearLabel?: string;
+  onSource?: (year: number) => void;
 }) {
   const model = buildRateTrend({ slots, series, format, domain });
   const showLegend = model.series.length > 1 || model.hasGap;
@@ -88,7 +94,7 @@ export function RateTrendChart({
           ) : null}
         </ul>
       ) : null}
-      <RateTrendPlot model={model} ariaLabel={ariaLabel} />
+      <RateTrendPlot model={model} ariaLabel={ariaLabel} yearLabel={yearLabel} onYear={onYear} onSource={onSource} />
       {footnote ? <p className="rt-chart__note">{footnote}</p> : null}
     </figure>
   );

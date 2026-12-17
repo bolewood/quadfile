@@ -30,7 +30,7 @@ function markerClass(marker: RtMarker, shape: string, tone: string, active: bool
   return cls.join(" ");
 }
 
-export function RateTrendPlot({ model, ariaLabel }: { model: RtModel; ariaLabel: string }) {
+export function RateTrendPlot({ model, ariaLabel, onSource, onYear, yearLabel = "Fall entering class" }: { model: RtModel; ariaLabel: string; onSource?: (year: number) => void; onYear?: (year: number) => void; yearLabel?: string }) {
   const selectId = useId();
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
   const [hover, setHover] = useState<number | null>(null);
@@ -47,6 +47,7 @@ export function RateTrendPlot({ model, ariaLabel }: { model: RtModel; ariaLabel:
     setSelected(i);
     setChosen(true);
     const slot = model.slots[i];
+    onYear?.(slot.yearStart);
     setAnnounce(`${slot.readout.year}. ${slot.readout.parts.join(". ")}.`);
   };
 
@@ -180,9 +181,12 @@ export function RateTrendPlot({ model, ariaLabel }: { model: RtModel; ariaLabel:
               {part}{" "}
             </span>
           ))}
+          {onSource && shown.gap !== "not-reported" && (
+            <button type="button" onClick={() => onSource(shown.yearStart)}>See the source</button>
+          )}
         </p>
         <div className="rt-pick">
-          <label htmlFor={selectId}>Fall entering class</label>
+          <label htmlFor={selectId}>{yearLabel}</label>
           <select
             id={selectId}
             value={selected}
