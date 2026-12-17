@@ -1,5 +1,5 @@
 import Library from "@/components/Library";
-import { cdsHistory } from "@/lib/cds-history";
+import { approvedTrends, cdsHistory } from "@/lib/cds-history";
 import { CommunityLink } from "@/components/CommunityInvitation";
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -344,7 +344,8 @@ export default async function SchoolDetailPage({ params }: {
   const control = schoolControl(federalFacts);
   // Belt and braces: the builder already suppresses CDS rows for an
   // administrative unit. Filter once so the band and charts read the same rows.
-  const unitRows = administrativeUnit ? trendRows.filter((row) => row.source !== "cds") : trendRows;
+  const history = cdsHistory(school_id, docs);
+  const unitRows = administrativeUnit ? trendRows.filter((row) => row.source !== "cds") : approvedTrends(trendRows, history);
   // PRD 050: trend rows stored before a release dropped the school still hold its
   // Scorecard values under that release's label. The next rebuild removes them.
   const shownTrendRows = withoutRetainedScorecardTrends(unitRows, scorecard);
@@ -448,7 +449,6 @@ export default async function SchoolDetailPage({ params }: {
         }
       : null,
   });
-  const history = cdsHistory(school_id, docs);
   const sectionLinks: SectionJumpLink[] = [];
   if (history.length) sectionLinks.push({ href: "#library", label: "Through the years" });
   if (shownTrendRows.length > 0 && admissionsChartData(shownTrendRows)) {

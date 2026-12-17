@@ -1,4 +1,4 @@
-import { cdsHistory, historyFacts } from "./cds-history";
+import { approvedTrends, cdsHistory, historyFacts } from "./cds-history";
 import { netPriceLong, netPriceShort } from "@/lib/net-price-copy";
 import { STORAGE_BASE_URL } from "./supabase";
 import { friendlyApiSupabase as supabase } from "./supabase-friendly-api";
@@ -1506,7 +1506,8 @@ export async function getSchoolFacts(
   ]);
   const context = contexts.get(schoolId);
   if (!context) return null;
-  const { trends, warning } = await buildTrendsBlock(trendRows, context.ipedsId);
+  const approved = cdsHistory(context.schoolId, context.docs);
+  const { trends, warning } = await buildTrendsBlock(trendRows && approvedTrends(trendRows, approved), context.ipedsId);
   if (warning && !warnings.includes(warning)) warnings.push(warning);
 
   const facts: Array<PublicFact & { caveat?: string }> = [
@@ -1520,7 +1521,7 @@ export async function getSchoolFacts(
   ];
 
   const history = includeSummaries && !fields && !categories
-    ? cdsHistory(context.schoolId, context.docs) : [];
+    ? approved : [];
   return {
     school_id: context.schoolId,
     school_name: context.schoolName,

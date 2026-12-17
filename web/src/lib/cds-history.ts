@@ -98,7 +98,8 @@ export function annualValues(
 
   const admissions = rows.find(r => r.topic === "C1");
   for (const [id, key] of Object.entries(filing.annualCells ?? {})) {
-    assign(id, key ? admissions?.fields[key] : undefined);
+    const topic = id.startsWith("C.21") ? "C21" : id.startsWith("C.20") ? "C2" : "C1";
+    assign(id, key ? rows.find(r => r.topic === topic)?.fields[key] : undefined);
   }
   // The 2023-24 C1 and C21 cells use the 2024-25 numbering and labels.
   if (filing.admissions2023) {
@@ -122,4 +123,22 @@ export function annualValues(
     }
   });
   return result;
+}
+
+// Keep the existing trend gates, periods and provenance. Only replace the
+// numeric projection when the approved observation covers that very filing.
+export function approvedTrends(trends: import("./trend-years").SchoolTrendYearRow[], history: ReturnType<typeof cdsHistory>) {
+  if (!history.length) return trends;
+  return trends.map(row => {
+    if (row.source !== "cds" || row.gate_status !== "passed") return row;
+    const topic = row.metric_key.startsWith("ed_") ? "C21" : "C1";
+    const point = history.find(r => r.topic === topic && r.school === row.school_id &&
+      r.id === row.source_document_id && r.source.edition === row.academic_year &&
+      Number(r.source.edition.slice(0, 4)) === row.year_start);
+    if (!point) return row;
+    const key = row.metric_key.replace(/^ed_/, "");
+    const value = key === "admit_rate" ? point.share :
+      point.fields[key === "applicants" ? "applied" : key]?.value;
+    return typeof value === "number" ? { ...row, value_numeric: value } : row;
+  });
 }

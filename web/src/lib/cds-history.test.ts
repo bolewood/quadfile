@@ -1,7 +1,7 @@
 import { getFieldDisplayLabel } from "./schema-labels";
 import { buildReconstructedTables } from "./reconstructed-tables";
 import { describe, expect, it } from "vitest";
-import { annualValues, cdsHistory, historyFacts } from "./cds-history";
+import { approvedTrends, annualValues, cdsHistory, historyFacts } from "./cds-history";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const published: Record<string, Record<string, { year: string; artifact: string }>> = require("../data/cds-history.json");
 import type { ManifestRow } from "./types";
@@ -96,4 +96,22 @@ it("keeps reported totals when gender detail is incomplete and labels the templa
   const table = buildReconstructedTables(values, filing.year).find(t => t.key === "c1-admissions")!;
   expect(table.rows[0].cells.at(-1)?.display).toBe("8,408");
   expect(table.rows[1].cells.at(-1)?.display).toBe("5,930");
+});
+
+it("projects approved Early Decision counts only onto the matching filing and passing trends", () => {
+  const id = "7d923e35-73cf-4588-a2ef-1604a729b763";
+  const school = "carleton-college";
+  const filing = published[school][id];
+  const doc = { school_id: school, document_id: id, canonical_year: filing.year,
+    latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
+  const fields = annualValues(doc, filing.artifact, {});
+  expect(fields["C.2110"].value).toBe("556");
+  expect(fields["C.2111"].value).toBe("216");
+  const trend = { school_id: school, source: "cds", gate_status: "passed", source_document_id: id,
+    academic_year: filing.year, year_start: 2012, metric_key: "ed_admitted", value_numeric: 2013
+  } as import("./trend-years").SchoolTrendYearRow;
+  const values = approvedTrends([trend, { ...trend, source_document_id: "another" },
+    { ...trend, gate_status: "suppressed", value_numeric: null }, { ...trend, year_start: 2011 }],
+    cdsHistory(school, [doc]));
+  expect(values.map(v => v.value_numeric)).toEqual([216, 2013, null, 2013]);
 });
