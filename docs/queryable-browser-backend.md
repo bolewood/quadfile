@@ -166,7 +166,7 @@ Primary checks:
 
 ```bash
 python3 -m unittest tools/browser_backend/project_browser_data_test.py
-python3 -m py_compile tools/browser_backend/project_browser_data.py tools/browser_backend/project_browser_data_test.py tools/browser_backend/prd012_answerability.py
+python3 -m py_compile tools/browser_backend/project_browser_data.py tools/browser_backend/project_browser_data_test.py
 deno test supabase/functions/_shared/*.test.ts supabase/functions/browser-search/*.test.ts
 cd web && npm exec tsc -- --noEmit
 cd web && npm run build
