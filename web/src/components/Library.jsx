@@ -90,6 +90,10 @@ function Source({ d }) {
           PDF page {page} ↗
         </a>
       ))}
+      {d.locations?.length > 0 && (
+        <p>{/^https?:\/\//i.test(url) && <a href={url} target="_blank" rel="noreferrer">Original document ↗</a>}
+          {" · "}{d.locations.join(" · ")}</p>
+      )}
       {Object.entries(d.fields).map(([key, f]) => (
         <p key={key}>{columns[key] || "Policy"} · {count(d, key)}
           {f.inputs && (d.reason || !operands(d).includes(key)) &&
@@ -141,10 +145,11 @@ function Export({ docs }) {
       classes ? "share_of_sections_2_to_19" : "admitted_divided_by_" + base(docs[0]),
       "why_unavailable",
       "physical_pages",
-      "pdf_sha256",
+      docs.some(r => r.locations) ? "source_sha256" : "pdf_sha256",
       "edition_sha256",
       "question_pointer",
       "source_url",
+      "source_locations",
     ],
     ...rows.map((r) => [
       r.school,
@@ -159,6 +164,7 @@ function Export({ docs }) {
       r.editionHash,
       r.path,
       r.source.source_url,
+      r.locations?.join(" | "),
     ]),
   ]
     .map((row) => row.map((cell) => csvEscape(cell == null ? null : String(cell))).join(","))
@@ -417,7 +423,8 @@ function Summary({ docs, inspect }) {
 }
 
 export default function Library({ records, annual = false }) {
-  const [topic, change] = useState("C1"),
+  const available = Object.keys(titles).filter(key => records.some(r => r.topic === key));
+  const [selectedTopic, change] = useState(available[0]),
     [source, setSource] = useState(null),
     [selected, setYear] = useState(null);
   const dialog = useRef();
@@ -426,6 +433,7 @@ export default function Library({ records, annual = false }) {
     dialog.current.showModal();
     dialog.current.scrollTop = 0;
   }
+  const topic = available.includes(selectedTopic) ? selectedTopic : available[0];
   const docs = records.filter((d) => d.topic === topic);
   const classes = topic === "I3",
     columns = headings(docs[0]);
@@ -450,7 +458,7 @@ export default function Library({ records, annual = false }) {
       ) : (
         <>
           <nav aria-label="Compare years">
-            {Object.entries(titles).map(([key, title]) => (
+            {available.map((key) => (
               <button
                 key={key}
                 aria-pressed={key === topic}
@@ -459,7 +467,7 @@ export default function Library({ records, annual = false }) {
                   setYear(null);
                 }}
               >
-                {title}
+                {titles[key]}
               </button>
             ))}
           </nav>
@@ -580,7 +588,7 @@ export default function Library({ records, annual = false }) {
         </>
       )}
       <a className="cd-btn cd-btn--ghost" href={"/schools/" + records[0].school + "/history.xlsx"}>
-        Download all four histories in Excel
+        Download histories in Excel
       </a>
       <dialog ref={dialog} aria-labelledby="title">
         <form method="dialog">

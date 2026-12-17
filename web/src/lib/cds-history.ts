@@ -1,4 +1,5 @@
-import published from "@/data/cds-history.json";
+import { storageUrl } from "./format";
+import { isPubliclyListedDocument } from "./public-documents";
 import type { FieldValue, ManifestRow } from "./types";
 
 type Count = {
@@ -7,6 +8,7 @@ type Count = {
   inputs?: { label: string; value: number }[];
 };
 type Filing = {
+  archived?: boolean;
   annualSections?: boolean;
   admissions2023?: boolean;
   annualCells?: Record<string, string | null>;
@@ -21,6 +23,7 @@ type Filing = {
     share: number | null;
     period: string | null;
     pages: number[];
+    locations?: string[];
     path: string | null;
     reason: string | null;
   }[];
@@ -28,7 +31,9 @@ type Filing = {
 
 // The public manifest controls visibility. Re-review a replacement before
 // attaching the previous observations to a different document or correction.
-const schools: Record<string, Record<string, Filing>> = published;
+// Keep the large generated dataset out of TypeScript's inferred types.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const schools: Record<string, Record<string, Filing>> = require("../data/cds-history.json");
 export function cdsHistory(school: string, documents: ManifestRow[]) {
   const filings = schools[school];
   if (!filings) return [];
@@ -36,13 +41,13 @@ export function cdsHistory(school: string, documents: ManifestRow[]) {
     const id = doc.document_id;
     const filing = id && filings[id];
     if (!id || !filing || doc.school_id !== school || doc.removed_at ||
-        doc.participation_status !== "published" || doc.data_quality_flag ||
+        doc.participation_status !== "published" || !isPubliclyListedDocument(doc) ||
         doc.latest_canonical_artifact_id !== filing.artifact ||
         doc.canonical_year !== filing.year) return [];
     const source = {
       institution: doc.school_name,
       edition: filing.year,
-      source_url: doc.source_url,
+      source_url: filing.archived ? storageUrl(doc.source_storage_path) : doc.source_url,
       source_sha256: filing.pdf,
     };
     return filing.topics.map(row => ({ ...row, school, id, source, editionHash: filing.edition }));
@@ -62,7 +67,9 @@ export function historyFacts(rows: ReturnType<typeof cdsHistory>) {
     document: r.id,
     pages: r.pages,
     source: r.source.source_url,
-    pdfHash: r.source.source_sha256,
+    locations: r.locations,
+    sourceHash: r.source.source_sha256,
+    pdfHash: r.locations ? undefined : r.source.source_sha256,
     editionHash: r.editionHash,
   }));
 }
