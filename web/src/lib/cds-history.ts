@@ -1,5 +1,5 @@
 import published from "@/data/cds-history.json";
-import type { ManifestRow } from "./types";
+import type { FieldValue, ManifestRow } from "./types";
 
 type Count = {
   value: number | string | null;
@@ -7,6 +7,8 @@ type Count = {
   inputs?: { label: string; value: number }[];
 };
 type Filing = {
+  annualSections?: boolean;
+  subsections?: number[];
   artifact: string;
   year: string;
   pdf: string;
@@ -61,4 +63,33 @@ export function historyFacts(rows: ReturnType<typeof cdsHistory>) {
     pdfHash: r.source.source_sha256,
     editionHash: r.editionHash,
   }));
+}
+
+// Only use section rows cleared for annual publication. Never carry a displaced
+// legacy cell into a blank band or treat subsections as sections.
+export function annualSectionValues(
+  doc: ManifestRow, artifact: string | undefined, values: Record<string, FieldValue>,
+) {
+  const school = doc.school_id;
+  if (!school || !doc.document_id || !artifact || artifact !== doc.latest_canonical_artifact_id) return values;
+  const filing = schools[school]?.[doc.document_id];
+  if (!filing?.annualSections) return values;
+  const row = cdsHistory(school, [doc]).find(r => r.topic === "I3");
+  if (!row || row.share == null) return values;
+
+  const result = { ...values };
+  const bands = ["2-9", "10-19", "20-29", "30-39", "40-49", "50-99", "100+", "total"];
+  bands.forEach((band, i) => {
+    const cell = row.fields[band];
+    const id = "I." + (301 + i);
+    if (typeof cell?.value === "number") {
+      result[id] = { value: String(cell.value), source: cell.status === "Calculated" ? "calculated" : "reported" };
+    } else {
+      delete result[id];
+    }
+    if (filing.subsections) {
+      result["I." + (309 + i)] = { value: String(filing.subsections[i]), source: "reported" };
+    }
+  });
+  return result;
 }

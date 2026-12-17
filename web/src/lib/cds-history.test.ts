@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cdsHistory, historyFacts } from "./cds-history";
+import { annualSectionValues, cdsHistory, historyFacts } from "./cds-history";
 import published from "@/data/cds-history.json";
 import type { ManifestRow } from "./types";
 
@@ -35,4 +35,17 @@ describe("published CDS histories", () => {
       }
     });
   }
+});
+
+it("uses the reviewed section row on both annual surfaces only while the artifact is current", () => {
+  const [id, filing] = Object.entries(published.gwu).find(([, f]) => f.year === "2023-24")!;
+  const doc = { school_id: "gwu", document_id: id, canonical_year: filing.year,
+    latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
+  const legacy = { "I.302": { value: "146" }, "I.308": { value: "57" } };
+  const fields = annualSectionValues(doc, filing.artifact, legacy);
+  expect(fields["I.302"].value).toBe("961");
+  expect(fields["I.308"].value).toBe("2009");
+  expect(fields["I.316"].value).toBe("580");
+  expect(annualSectionValues(doc, "another", legacy)).toBe(legacy);
+  expect(annualSectionValues({ ...doc, removed_at: "today" }, filing.artifact, legacy)).toBe(legacy);
 });
