@@ -15,7 +15,7 @@ This document covers the full operating chain. The operating chain below was wri
 
 1. **Discovery / archive** in Supabase Edge Functions.
 2. **Structured extraction** in the Python worker across shipped Tiers 1, 2, 4, 5, and 6.
-3. **Tier 4 LLM fallback overlay** for selected low-coverage flattened PDFs.
+3. **Historical Tier 4 repairs** can fill gaps when the stored repair matches its base.
 4. **Queryable browser projection** into `cds_fields` and `school_browser_rows`.
 5. **Institution coverage / fit-data projections** into `institution_cds_coverage`,
    `school_browser_rows`, and `school_merit_profile`.
@@ -210,10 +210,6 @@ cds_documents(extraction_pending)
        ├─ pdf_scanned  → tier4_docling with forced OCR
        └─ html         → tier6_html canonical artifact
 
-eligible tier4_docling artifacts
-  └─ tools/extraction_worker/llm_fallback_worker.py
-       └─ tier4_llm_fallback cleaned artifact
-
 selected extraction results
   └─ tools/browser_backend/project_browser_data.py
        ├─ cds_fields
@@ -340,7 +336,6 @@ still run, so the failure evidence remains available for diagnosis.
 | Coverage table + status precedence + atomic refresh RPC (PRD 015 M3) | `supabase/migrations/<ts>_institution_cds_coverage.sql` |
 | Format badge / source-format presentation | `supabase/functions/_shared/format.ts`, `web/src/lib/format.ts` |
 | Extraction worker | `tools/extraction_worker/worker.py` |
-| Tier 4 LLM fallback worker | `tools/extraction_worker/llm_fallback_worker.py` |
 | Browser projection worker | `tools/browser_backend/project_browser_data.py` |
 | Atomic document projection replacement RPC | `supabase/migrations/20260428170000_atomic_browser_projection_refresh.sql` |
 | Minimal CI | `.github/workflows/ci.yml` |
@@ -773,18 +768,6 @@ The worker detects or backfills `source_format`, writes one canonical
 | `html` | `tier6_html` | HTML normalized to markdown, then passed through the Tier 4 cleaner. |
 | `docx` | none yet | Tier 3 is designed but not implemented. |
 
-**Run Tier 4 LLM fallback overlay:**
-
-```bash
-python tools/extraction_worker/llm_fallback_worker.py --limit 25
-python tools/extraction_worker/llm_fallback_worker.py --school yale
-```
-
-The fallback is not a replacement producer. It writes
-`producer='tier4_llm_fallback'`, `kind='cleaned'` artifacts for selected
-subsections. Consumers and the browser projection merge it as a gap-fill only;
-the deterministic cleaner wins conflicts.
-
 **Refresh browser/public query projections:**
 
 ```bash
@@ -1070,9 +1053,7 @@ multi-CDS schools.
 **Tier 4 fallback artifact freshness.** Some `tier4_llm_fallback` artifacts were
 generated against older Tier 4 markdown hashes. The selected-result projection
 now excludes stale fallbacks unless they match the selected base artifact by
-base artifact id or legacy markdown hash + cleaner version. The follow-up is
-to re-run the fallback worker for the v0.3 corpus, then refresh browser
-projections so compatible fallback values are visible again.
+base artifact ID or legacy markdown hash and cleaner version. Preserve the paired evidence.
 
 **XLSX academic-profile mapping audit.** PRD 012 found invalid SAT/ACT values in
 some XLSX-derived rows that look like template alignment drift. Browser

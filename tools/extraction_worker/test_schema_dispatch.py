@@ -19,7 +19,6 @@ from worker import (
     resolve_schema_for_year,
     run_tier2,
 )
-from llm_fallback_worker import _find_eligible_docs
 
 
 class FakeResult:
@@ -69,14 +68,6 @@ class FakeClient:
 
     def table(self, _name):
         return FakeQuery(self.rows)
-
-
-class MultiTableFakeClient:
-    def __init__(self, tables):
-        self.tables = tables
-
-    def table(self, name):
-        return FakeQuery(self.tables.get(name, []))
 
 
 class SchemaDispatchTest(unittest.TestCase):
@@ -278,52 +269,6 @@ class SchemaDispatchTest(unittest.TestCase):
             )
         )
 
-    def test_llm_fallback_eligibility_prefers_matching_schema_artifact(self):
-        client = MultiTableFakeClient({
-            "cds_documents": [
-                {
-                    "id": "doc1",
-                    "school_id": "example",
-                    "cds_year": "2024-25",
-                    "detected_year": None,
-                    "source_sha256": "abc",
-                    "data_quality_flag": None,
-                }
-            ],
-            "cds_artifacts": [
-                {
-                    "id": "new-wrong-schema",
-                    "document_id": "doc1",
-                    "kind": "canonical",
-                    "producer": "tier4_docling",
-                    "producer_version": "0.3.0",
-                    "schema_version": "2025-26",
-                    "created_at": "2026-01-03T00:00:00Z",
-                    "notes": {"stats": {"schema_fields_populated": 300}},
-                },
-                {
-                    "id": "old-matching-schema",
-                    "document_id": "doc1",
-                    "kind": "canonical",
-                    "producer": "tier4_docling",
-                    "producer_version": "0.3.0",
-                    "schema_version": "2024-25",
-                    "created_at": "2026-01-01T00:00:00Z",
-                    "notes": {"stats": {"schema_fields_populated": 300}},
-                },
-            ],
-        })
-
-        eligible = _find_eligible_docs(
-            client,
-            school_filter=None,
-            year_filter=None,
-            limit=None,
-            low_coverage_threshold=200,
-        )
-
-        self.assertEqual(len(eligible), 1)
-        self.assertEqual(eligible[0]["artifact"]["id"], "old-matching-schema")
         self.assertFalse(
             artifact_already_extracted(
                 client, "doc1", "tier2_acroform", "0.2.0", "2024-25",

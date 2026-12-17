@@ -15,11 +15,6 @@ This is the M2 half of the pipeline. M1 (discovery) archives the source bytes; M
 | `tier4_extractor.py` | Tier 4 extraction pipeline. Runs Docling with the tuned `production-fast-no-orphan-clusters` config to produce markdown, persists compact native table cells, then hands off to the cleaner. Accepts a `force_ocr` parameter which the worker sets to True for `pdf_scanned` sources — this enables Tier 5 via the same pipeline with EasyOCR forced on every page. |
 | `tier4_cleaner.py` | Schema-targeting post-processor for Docling output. Parses markdown tables, maps row labels to canonical question numbers, handles the common table shapes across the corpus (B1 gender columns, B2 race/ethnicity, C10 class rank, etc.). Bulk of the Tier 4 logic lives here. |
 | `tier4_native_tables.py` | Compact serializer for Docling native table cells. Preserves row/column offsets, cell flags, bboxes, and table provenance in `notes.native_tables` so deterministic native-table parsers can run before any LLM repair. |
-| `subsection_slicer.py` | PRD 006 Phase 0. Locates CDS subsections (H5-H8, C13-C22, D2-D16, G5, C11) in Docling markdown via a layered six-strategy matcher. CLI: `python subsection_slicer.py <output.md>`. |
-| `llm_client.py` | PRD 006 Phase 0. Anthropic SDK wrapper with prompt-cache split (cached head + uncached tail) and per-call cost estimation. Claude Haiku 4.5 default. |
-| `tier4_llm_fallback.py` | PRD 006 Phase 0. Prompt builder, deterministic validator (type/evidence/sanity/row-merge), and merge policy for the LLM fallback. No DB writes. |
-| `llm_fallback_bench.py` | PRD 006 Phase 0. Standalone benchmark CLI. Reads existing `tier4_docling` artifacts, runs section-scoped LLM prompts, validates responses, writes JSON report to disk. No DB writes. |
-| `llm_fallback_worker.py` | PRD 006 Phase 1. Operator-run worker (not in any scheduled workflow): for documents that already have a `tier4_docling` artifact, slices target subsections, checks `cds_llm_cache`, calls the LLM within per-doc/per-run budget caps, validates deterministically, and merges. Flags: `--mode shadow\|fill_gaps`, `--max-cost-per-doc`, `--max-cost-per-run`, `--report`. |
 | `pdf_text.py` | Per-page PDF text with a pdfium fallback when pypdf cannot read a page, so a PDF with a good text layer is not sniffed as scanned. |
 | `source_metadata.py` | Captures embedded source-file metadata (PDF `/CreationDate`, `/ModDate`, `/Producer`; XLSX `dcterms`) that the worker persists to `cds_documents`. |
 | `dependency_check.py` | Startup guard: exits unless the venv matches `requirements.lock` (override with `--allow-dependency-drift`). |
@@ -31,7 +26,7 @@ This is the M2 half of the pipeline. M1 (discovery) archives the source bytes; M
 | `b1_derive_totals.py` | Derives CDS B1 "All" gender totals from FT + PT components when the source leaves them blank. |
 | `prd014_m5_drain.py` | PRD 014 M5 staged requeue and rollback helper for year-aware schema re-extraction. |
 | `watch_resolver_drain.py` | Operator monitor. Polls the archive queue + cds_documents tables and prints a live dashboard of drain progress. Useful during a full-corpus archive run. |
-| `requirements.txt` / `requirements.lock` | Top-level deps (Docling pinned exactly) and the full Python 3.12 lock generated from them. Install from the lock; `worker.py` exits when the venv drifts from it (`dependency_check.py`). `anthropic` is required for the LLM fallback (PRD 006 Phase 0) — install separately. `python-docx` is required once Tier 3 ships (PRD 007). |
+| `requirements.txt` / `requirements.lock` | Top-level deps (Docling pinned exactly) and the full Python 3.12 lock generated from them. Install from the lock; `worker.py` exits when the venv drifts from it (`dependency_check.py`). `python-docx` is required once Tier 3 ships (PRD 007). |
 
 ## Reproducible extraction
 
@@ -434,7 +429,7 @@ python worker.py --detect-year-only                 # report
 python worker.py --detect-year-only --write         # backfill detected_year
 ```
 
-Env vars (read from `.env` at the repo root): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `ANTHROPIC_API_KEY` (for the LLM fallback — PRD 006).
+Read `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the repo root environment.
 
 ## Managed Docling runs
 
@@ -533,47 +528,9 @@ for the extraction worker/browser projection, Deno tests for Supabase functions,
 and the Next.js typecheck/build. It does not perform live extraction, service
 role writes, projection rebuilds, or full Docling corpus drains.
 
-## LLM fallback (PRD 006)
+## Historical repairs
 
-`llm_fallback_worker.py` (Phase 1) is operator-run and is not called by any
-workflow in `.github/workflows/`; see its module docstring for usage and budget
-caps. See [`docs/tier4-llm-fallback.md`](../../docs/tier4-llm-fallback.md) for
-the current status. The benchmark harness below is the Phase 0 tool.
-
-### Benchmark (Phase 0)
-
-Standalone benchmark harness. No DB writes. Reads existing `tier4_docling`
-artifacts and runs section-scoped LLM prompts against Claude Haiku 4.5,
-validates responses deterministically, and writes JSON reports.
-
-```bash
-cd tools/extraction_worker
-source .venv/bin/activate
-pip install anthropic                  # one-time
-
-# Smoke test — one school, one subsection
-python llm_fallback_bench.py \
-    --school yale --year 2024-25 \
-    --subsections H5 \
-    --out-dir ../../scratch/llm-bench/
-
-# Phase 0 benchmark — three GT schools, priority subsections
-python llm_fallback_bench.py \
-    --school harvard,yale,dartmouth --year 2024-25 \
-    --subsections H5,H6,H7,H8,C13,C14,C15,C16,C17,D13,D14,D15,D16,G5 \
-    --max-cost-per-doc 0.05 \
-    --out-dir ../../scratch/llm-bench/
-
-# Dry run (no API call; prints prompt sizes only)
-python llm_fallback_bench.py --dry-run \
-    --school yale --year 2024-25 --subsections H5 \
-    --out-dir ../../scratch/llm-bench/
-```
-
-Each run writes `run-<timestamp>/_manifest.json` + `<school>.json` with
-per-subsection costs, cache hit rates, acceptance counts, rejection
-reasons, and the slicer strategy that located each subsection. Decision-gate
-evaluation per PRD 006 reads the manifest.
+The PRD 006 writer and benchmark have been retired. Keep compatible repair artifacts with their original base. See [the read contract](../../docs/tier4-llm-fallback.md).
 
 ## Tier routing
 

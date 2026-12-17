@@ -391,7 +391,7 @@ These checks decide what pages and the browser projection serve, and most leave 
 Most of the structural work is shipped. What's left is either opportunistic coverage expansion or the one remaining tier.
 
 - **[PRD 005: Full-schema extraction](prd/005-full-schema-extraction.md)** — ✅ Phase 6 shipped 2026-04-20. Section-family resolvers took the Tier 4 cleaner from 72 -> ~380 fields. PRD 016B and PRD 018 continued that pattern for high-value C21/C22 and H1/H2/H2A surfaces. Continuing to add resolvers for thinner sections is opportunistic work, triggered by specific school gaps.
-- **[PRD 006: LLM fallback](prd/006-llm-fallback.md)** — ✅ Shipped 2026-04-20. Schema-aware Claude Haiku pass for structural-failure modes the deterministic cleaner can't recover. 244 2024-25 docs backfilled with mean 28.2 fields added per doc beyond the pre-Phase-6 cleaner baseline. Cache keyed on source+markdown+prompt sha so re-runs cost $0. See [`docs/tier4-llm-fallback.md`](tier4-llm-fallback.md) for the operator runbook.
+- **[PRD 006](prd/006-llm-fallback.md)** — The April 2026 repair pass has been retired. Historical artifacts remain subject to the [compatibility checks](tier4-llm-fallback.md).
 - **[PRD 007: Tier 3 DOCX extraction](prd/007-tier3-docx-extraction.md)** — the only remaining tier. Ships the SDT-based DOCX reader first, then evaluates Docling as a fallback for SDT-stripped Word tables. Unlocks Kent State's campus family (14 docs, SDT-preserving) and other structured-DOCX publications. Addressable corpus today is ~30-50 documents.
 
 Quality improvements fall into three categories, roughly in priority order:
