@@ -7,6 +7,10 @@
 // The December boxes come from data/early-rounds/ in git, so they render
 // even when the database read fails or the school publishes no CDS.
 
+import { storageUrl } from "@/lib/format";
+import { annualHref } from "@/lib/annual-links";
+import { showAlmanac } from "@/lib/almanac-pilot";
+import { approvedEd, cdsHistory } from "@/lib/cds-history";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -268,10 +272,35 @@ function notifiesAfterDecember(record: EarlyRoundSchool): string | null {
   return display && /^by jan/i.test(display) ? display.replace(/^By/, "by") : null;
 }
 
-function HoldoutNote({ holdout }: { holdout: EarlyIndexHoldout }) {
+function HoldoutNote({ holdout, documents }: {
+  holdout: EarlyIndexHoldout;
+  documents: SchoolAcceptanceHistory["documents"];
+}) {
+  const history = cdsHistory(holdout.schoolId, documents);
+  const held = history.filter((d) =>
+    d.topic === "C21" && approvedEd(history, d.id, d.source.edition) === null
+  );
   return (
     <p className="er-holdout">
       <span className="er-strip__label">Not on the Early Index yet</span> {holdout.detail}{" "}
+      {held.map((d) => {
+        const year = reportYear(d.source.edition);
+        const doc = documents.find((doc) => doc.document_id === d.id);
+        const source = storageUrl(doc?.source_storage_path ?? null) ?? d.source.source_url;
+        const report = showAlmanac(d.school)
+          ? annualHref(d)
+          : `/schools/${d.school}/${d.source.edition}#library`;
+        return (
+          <span key={d.id}>
+            <a href={report}>{year} §C21</a>{" "}
+            {source && (
+              <a href={source.split("#")[0] + (d.pages[0] ? `#page=${d.pages[0]}` : "")}>
+                (original {year})
+              </a>
+            )}{" "}
+          </span>
+        );
+      })}
       <Link href={`${EARLY_INDEX_PATH}#held-out`}>See every held-out school</Link>.
     </p>
   );
@@ -689,7 +718,7 @@ export async function EarlyRoundRoute({ kind, params }: { kind: EarlyRouteKind; 
       {indexEntry?.kind === "ranked" ? (
         <IndexStrip row={indexEntry.row} total={indexEntry.total} schoolId={schoolId} />
       ) : indexEntry?.kind === "holdout" && record.ed_first_entry_fall == null ? (
-        <HoldoutNote holdout={indexEntry.holdout} />
+        <HoldoutNote holdout={indexEntry.holdout} documents={data?.documents ?? []} />
       ) : null}
 
       {record.plan_change_2026_27 ? (

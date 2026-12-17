@@ -202,6 +202,8 @@ describe("/early-index page", () => {
       expect(markup).not.toContain("overstates the boost");
       expect(markup.indexOf("Northeastern")).toBeLessThan(markup.indexOf("Dartmouth</a>"));
       expect(markup).toContain('id="school-dartmouth"');
+      // Bookmarks survive when a previous ranking becomes a holdout.
+      expect(markup.match(/id="school-bates"/g)).toHaveLength(1);
       expect(markup).toContain("5.7×");
       expect(markup).toContain("Latest available");
       expect(markup).toContain("2025–26 only");
