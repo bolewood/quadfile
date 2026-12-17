@@ -167,5 +167,7 @@ export function approvedC1(counts: import("./c1-headline-totals").C1HeadlineTota
     if (result[key] != null && typeof value === "number") result[key] = value;
   }
   if (point.withhold?.includes("applicants")) result.applied = null;
+  if (point.withhold?.includes("admitted")) result.admitted = null;
+  if (point.withhold?.includes("enrolled")) result.enrolled = null;
   return result;
 }

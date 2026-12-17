@@ -1,7 +1,7 @@
 import { getFieldDisplayLabel } from "./schema-labels";
 import { buildReconstructedTables } from "./reconstructed-tables";
 import { describe, expect, it } from "vitest";
-import { approvedEd, approvedTrends, annualValues, cdsHistory, historyFacts } from "./cds-history";
+import { approvedC1, approvedEd, approvedTrends, annualValues, cdsHistory, historyFacts } from "./cds-history";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const published: Record<string, Record<string, { year: string; pdf: string }>> = require("../data/cds-history.json");
 import type { ManifestRow } from "./types";
@@ -188,4 +188,16 @@ it("uses the visible C1 totals and excludes misplaced or blank breakdowns", () =
       expect(fields["C.117"].value).toBe("37082");
     }
   }
+});
+
+it("keeps incomplete breakdowns out of all three admissions totals", () => {
+  const school = "cuny-bernard-m-baruch-college";
+  const [id, filing] = Object.entries(published[school]).find(([, d]) => d.year === "2022-23")!;
+  const doc = { school_id: school, document_id: id, canonical_year: filing.year,
+    source_storage_path: `originals/${filing.pdf}.pdf`, participation_status: "published" } as ManifestRow;
+  const history = cdsHistory(school, [doc]);
+  expect(approvedC1({ applied: 25592, admitted: 12693, enrolled: 2585 }, history))
+    .toEqual({ applied: null, admitted: null, enrolled: null });
+  expect(history.find(t => t.topic === "I3")?.share).toBe(373 / 1767);
+  expect(cdsHistory(school, [{ ...doc, canonical_year: "2021-22" }])).toEqual([]);
 });
