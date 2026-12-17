@@ -62,5 +62,8 @@ export function notFoundResponse(schoolId: string, year: string): Response {
   );
 }
 
+// The CDN caches these files separately from the tagged school data.
+// After a correction, expire the school tag before refreshing the CDN.
+// Verify both ordinary download URLs. A cache-busting query can hide stale files.
 export const SPREADSHEET_CACHE_CONTROL =
   "public, s-maxage=3600, stale-while-revalidate=86400";
