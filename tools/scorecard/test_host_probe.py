@@ -48,6 +48,28 @@ class ScorecardHostProbeTests(unittest.TestCase):
             now = dt.datetime(2026, 12, 12, 18, 0, tzinfo=dt.timezone.utc)
             self.assertEqual(host_probe.old_run_dirs(root, now, days=30), [drop])
 
+    def test_deploy_ref_defaults_to_main_and_rejects_non_branch_names(self) -> None:
+        self.assertEqual(host_probe.deploy_ref({}), "main")
+        self.assertEqual(host_probe.deploy_ref({"QUADFILE_DEPLOY_REF": "production"}), "production")
+        for bad in ("-upload-pack=x", "main..x", "a b", "x/", "x.lock"):
+            self.assertIsNone(host_probe.deploy_ref({"QUADFILE_DEPLOY_REF": bad}), bad)
+
+    def test_maybe_update_repo_fetches_the_deploy_ref(self) -> None:
+        from unittest import mock
+        calls = []
+
+        def fake_run(cmd, **_kwargs):
+            calls.append(cmd)
+            return mock.Mock(returncode=0, stdout="")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(host_probe.subprocess, "run", fake_run):
+            host_probe.maybe_update_repo(Path(tmp), Path(tmp) / ".lock", {}, lambda _m: None, "production")
+            self.assertEqual(calls[1][-1], "refs/heads/production")
+            self.assertEqual(calls[2][-1], "FETCH_HEAD")
+            calls.clear()
+            host_probe.maybe_update_repo(Path(tmp), Path(tmp) / ".lock", {}, lambda _m: None, None)
+            self.assertEqual(calls, [])
+
     def test_systemd_units_match_owned_host_conventions(self) -> None:
         service = (HOST_DIR / "quadfile-scorecard-probe.service").read_text(encoding="utf-8")
         timer = (HOST_DIR / "quadfile-scorecard-probe.timer").read_text(encoding="utf-8")
