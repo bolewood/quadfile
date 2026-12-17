@@ -166,7 +166,7 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
       const years = await Promise.all(
         history.years.map(async (original) => {
           const ed = approvedEd(approved, original.documentId, original.year);
-          const row = ed ? { ...original, ed } : original;
+          const row = ed === undefined ? original : { ...original, ed };
           const stored = approvedC1({ applied: row.applied, admitted: row.admitted, enrolled: row.enrolled },
             approved.filter(r => r.id === row.documentId));
           if (stored.applied == null)
@@ -259,12 +259,12 @@ export async function gatedYearFacts(
   const counts = row.document_id
     ? await sourceCheckedCounts(gated, row.document_id, context.schoolId, row.canonical_year, !ipeds.administrativeUnit)
     : gated;
-  const ed = row.document_id && approvedEd(approved, row.document_id, row.canonical_year);
+  const ed = row.document_id ? approvedEd(approved, row.document_id, row.canonical_year) : undefined;
   return {
     ...row,
     calculatedAdmissions: approved.some(r => r.topic === "C1" &&
       [r.fields.applied, r.fields.admitted].some(cell => cell?.status === "Calculated")),
-    ...(ed && { edApplicants: ed.applied, edAdmitted: ed.admitted }),
+    ...(ed !== undefined && { edApplicants: ed?.applied ?? null, edAdmitted: ed?.admitted ?? null }),
     applied: counts.applied,
     admitted: counts.admitted,
     enrolledFirstYear: counts.enrolled,

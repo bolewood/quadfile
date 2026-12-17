@@ -150,10 +150,12 @@ export function approvedTrends(trends: import("./trend-years").SchoolTrendYearRo
 // approved C21 pair on the year summary and the dedicated history page.
 export function approvedEd(history: ReturnType<typeof cdsHistory>, document: string, year: string) {
   const point = history.find(r => r.id === document && r.source.edition === year && r.topic === "C21");
+  // A reviewed hold must also clear any older year-based summary.
+  if (point?.withhold?.some(k => k === "ed_applicants" || k === "ed_admitted")) return null;
   const applied = point?.fields.applied?.value;
   const admitted = point?.fields.admitted?.value;
   return typeof applied === "number" && typeof admitted === "number" && point?.share != null
-    ? { applied, admitted, rate: point.share } : null;
+    ? { applied, admitted, rate: point.share } : undefined;
 }
 
 // Keep gate omissions. An approved correction may narrow a disclosure, never

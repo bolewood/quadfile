@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { annualHolds, approvedFiling, approvedC1, approvedEd, approvedTrends, annualValues, cdsHistory, historyFacts } from "./cds-history";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const published: Record<string, Record<string, { year: string; pdf: string }>> = require("../data/cds-history.json");
-import type { ManifestRow } from "./types";
+import type { FieldValue, ManifestRow } from "./types";
 
 describe("published CDS histories", () => {
   for (const [school, filings] of Object.entries(published)) {
@@ -125,7 +125,7 @@ it("uses the verified Early Decision pair for the named year only", () => {
     source_storage_path: `originals/${filing.pdf}.pdf`, participation_status: "published" } as ManifestRow;
   const history = cdsHistory(school, [doc]);
   expect(approvedEd(history, id, "2022-23")).toEqual({ applied: 1853, admitted: 1258, rate: 1258 / 1853 });
-  expect(approvedEd(history, id, "2021-22")).toBeNull();
+  expect(approvedEd(history, id, "2021-22")).toBeUndefined();
 });
 
 it("preserves the Purdue workbook blanks and publishes the corroborated calculation", () => {
@@ -206,4 +206,20 @@ it("keeps incomplete breakdowns out of all three admissions totals", () => {
   expect(row?.cells.at(-1)?.display).toBe("Withheld");
   expect(row?.cells[0].missing).toBe(false);
   expect(cdsHistory(school, [{ ...doc, canonical_year: "2021-22" }])).toEqual([]);
+});
+
+it("keeps both Bates disclosures with their actual period and clears year-based ED summaries", () => {
+  for (const [id, year, key, n] of [
+    ["0d8ae2cd-faf0-43de-b345-8007cadae837", "2025-26", "C.2110", 949],
+    ["63795d14-1d28-4da9-842d-db31c67c3aa7", "2024-25", "C.2106", 1128],
+  ] as const) {
+    const doc = { school_id: "bates", document_id: id, canonical_year: year,
+      source_storage_path: `originals/${published.bates[id].pdf}.pdf`, participation_status: "published" } as ManifestRow;
+    const history = cdsHistory("bates", [doc]);
+    expect(historyFacts(history).find(r => r.topic === "C21")).toMatchObject({
+      period: "Fall 2024 entering class", counts: { applied: { value: n } }, share: null, pages: [23],
+    });
+    expect(approvedEd(history, id, year)).toBeNull();
+    expect(annualValues(doc, { [key]: { value: String(n) } } as Record<string, FieldValue>)[key]).toBeUndefined();
+  }
 });
