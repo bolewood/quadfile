@@ -48,6 +48,9 @@ import ranker  # noqa: E402
 import stats as st  # noqa: E402
 
 REPO_ROOT = HERE.parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+from tools.browser_backend.approved import DATA, filing  # noqa: E402
+
 DEFAULT_IPEDS_DIR = REPO_ROOT / "scratch" / "ipeds"
 DEFAULT_CDS_CACHE = REPO_ROOT / "scratch" / "discovery_v2" / "cds-cache.json"
 OUT_DIR = REPO_ROOT / "web" / "public" / "data" / "discovery" / "v1"
@@ -396,6 +399,19 @@ def cds_blocks(uid: int, cache: dict[str, Any]) -> dict[str, Any]:
         small = bounded_pct(c.get("small_class_lt20_pct"))
         if housing is not None or small is not None:
             out["campus"] = {"year": c.get("canonical_year"), "housing_pct": housing, "small_classes_pct": small}
+    item = filing(b) if b else None
+    if item:
+        for row in item["topics"]:
+            if row["topic"] == "C1":
+                if "admit_rate" in row.get("withhold", []):
+                    out["admissions"]["admit_rate_pct"] = None
+                elif rate is not None and row["share"] is not None:
+                    out["admissions"]["admit_rate_pct"] = r1(100 * row["share"])
+            if row["topic"] == "I3" and row["share"] is not None:
+                campus = out["campus"] or {"year": item["year"], "housing_pct": None}
+                if campus["year"] == item["year"]:
+                    campus["small_classes_pct"] = r1(100 * row["share"])
+                    out["campus"] = campus
     return out
 
 
@@ -934,6 +950,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "concepts": builder.concepts,
         "sources": {
             "ipeds": sorted(builder.src.used.values(), key=lambda s: s["table"]),
+            "approved_history_sha256": hashlib.sha256(DATA.read_bytes()).hexdigest(),
             "cds_snapshot": {"fetched_at_utc": cds_fetched, "file_sha256": hashlib.sha256(args.cds_cache.read_bytes()).hexdigest()},
         },
         "license": {

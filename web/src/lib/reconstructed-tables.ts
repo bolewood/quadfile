@@ -553,6 +553,7 @@ function patchC1HeadlineTotals(
   values: Record<string, FieldValue>,
   schemaVersion: string,
 ): ReconstructedTable {
+  if (values["C.117"]?.verification === "approved_history") return table;
   const headlines = c1HeadlineTotals(values, schemaVersion);
   const byRow: Record<string, number | null> = {
     applied: headlines.applied,

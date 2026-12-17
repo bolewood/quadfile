@@ -8,7 +8,7 @@ This is the materialization worker for PRD 010:
   - cds_fields
   - school_browser_rows
 
-The canonical source of truth remains cds_artifacts.notes.values. This
+Approved observations take precedence for their exact source and artifact. This
 script selects one extraction result per document using producer precedence,
 merges the Tier 4 fallback cleaned overlay when applicable, parses typed
 field values, and upserts the two public projection tables.
@@ -29,7 +29,7 @@ import hashlib
 import json
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import lru_cache
 from pathlib import Path
@@ -63,6 +63,7 @@ except ImportError:  # pragma: no cover - script / sys.path layouts
 SCHEMA_DIR = REPO_ROOT / "schemas"
 if str(REPO_ROOT) not in sys.path:  # run as a script, `tools` is not importable yet
     sys.path.insert(0, str(REPO_ROOT))
+from tools.browser_backend import approved  # noqa: E402
 from tools.common.site import SITE_ORIGIN as SITE_BASE_URL  # noqa: E402
 from tools.scorecard.columns import is_retained  # noqa: E402
 DEFAULT_SCHEMA_VERSION = "2025-26"
@@ -1851,6 +1852,15 @@ def build_projection_rows(
     if selected is None:
         return [], None
 
+    item = approved.filing(document)
+    decisions = {}
+    if item and item["artifact"] == selected.base_artifact_id:
+        decisions = dict(approved.cells(item))
+        values = dict(selected.values)
+        for key, cell in decisions.items():
+            values[key] = {"value": str(cell["value"]) if cell else None}
+        selected = replace(selected, values=values)
+
     schema_defs = definitions.get(selected.schema_version) or definitions.get(DEFAULT_SCHEMA_VERSION) or {}
     direct_metrics = direct_metrics_by_canonical_field()
     derived_formula_single_fields = {}
@@ -1921,6 +1931,13 @@ def build_projection_rows(
             "data_quality_flag": document.get("data_quality_flag"),
             "archive_url": archive_url(str(document["school_id"]), str(canonical_year)),
         }
+        if field_id in decisions:
+            cell = decisions[field_id]
+            # Raw fields cannot represent a calculated value as reported.
+            if not cell or cell["status"] == "Calculated":
+                row.update(value_text=None, value_num=None, value_bool=None,
+                           value_status="parse_error" if cell else "missing")
+            row.update(producer="approved_history", producer_version=item["edition"])
         field_rows.append(row)
         if canonical_metric and parsed.value_status == "reported" and parsed.value_num is not None:
             metric_values[canonical_metric] = parsed.value_num
@@ -1930,6 +1947,13 @@ def build_projection_rows(
         if value is not None:
             metric_values[metric.canonical_metric] = value
 
+    if decisions:
+        for topic in item["topics"]:
+            if topic["topic"] == "C1" and topic["share"] is not None:
+                for key, metric in (("applied", "applied"), ("admitted", "admitted"), ("enrolled", "first_year_enrolled")):
+                    count = topic["fields"].get(key, {}).get("value")
+                    if count is not None:
+                        metric_values[metric] = Decimal(count)
     held = _checks.held_metrics(
         _checks.load_checks().get(str(document["document_id"]), ()),
         document.get("source_sha256"),
@@ -2341,7 +2365,7 @@ def fetch_documents(client: Any, document_id: Optional[str] = None) -> list[dict
     # document from a live one (build_projection_rows projects nothing for it).
     select_cols = (
         "document_id,school_id,school_name,sub_institutional,ipeds_id,"
-        "canonical_year,source_format,extraction_status,data_quality_flag,removed_at"
+        "canonical_year,source_format,extraction_status,data_quality_flag,removed_at,participation_status,latest_canonical_artifact_id"
     )
     if document_id:
         result = (

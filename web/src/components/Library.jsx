@@ -83,6 +83,7 @@ function Source({ d }) {
           ))}
         </div>
       )}
+      {d.note && <p>{d.note}</p>}
       <h3>Check the original</h3>
       <p>{d.period || d.source.edition} · §{d.topic}</p>
       {/^https?:\/\//i.test(url) && d.pages.map(page => (
@@ -103,7 +104,7 @@ function Source({ d }) {
       <details>
         <summary>Document identity</summary>
         <p>Quadfile {d.id}</p>
-        <p>PDF SHA-256 {d.source.source_sha256}</p>
+        <p>Source SHA-256 {d.source.source_sha256}</p>
         <p>Edition SHA-256 {d.editionHash}</p>
         <code>{d.path}</code>
         {Object.entries(d.fields).map(([key, f]) =>
@@ -150,6 +151,7 @@ function Export({ docs }) {
       "question_pointer",
       "source_url",
       "source_locations",
+      "note",
     ],
     ...rows.map((r) => [
       r.school,
@@ -165,6 +167,7 @@ function Export({ docs }) {
       r.path,
       r.source.source_url,
       r.locations?.join(" | "),
+      r.note,
     ]),
   ]
     .map((row) => row.map((cell) => csvEscape(cell == null ? null : String(cell))).join(","))

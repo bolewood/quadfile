@@ -37,6 +37,7 @@ import {
   type SchoolAliasRow,
 } from "../../web/src/lib/school-alias.ts";
 import { compareCdsYearDesc } from "../../web/src/lib/format.ts";
+import { approvedTrends, cdsHistory, type HistoryManifest } from "../../web/src/lib/cds-history.ts";
 import { readFileSync } from "node:fs";
 import retiredSchoolAliases from "../../web/src/data/school-redirects.json";
 import type { SchoolTrendYearRow } from "../../web/src/lib/trend-years.ts";
@@ -229,7 +230,7 @@ export function canonicalId(crosswalk: Crosswalk, slug: string): string | null {
 // ── Per-school reads ────────────────────────────────────────────────────────
 
 const MANIFEST_COLUMNS =
-  "document_id,school_id,school_name,ipeds_id,canonical_year,extraction_status,data_quality_flag,sub_institutional,source_storage_path,source_format,participation_status,removed_at";
+  "document_id,school_id,school_name,ipeds_id,canonical_year,extraction_status,data_quality_flag,sub_institutional,source_storage_path,source_format,participation_status,removed_at,latest_canonical_artifact_id,source_url";
 
 type BrowserRow = {
   document_id: string | null;
@@ -465,6 +466,7 @@ export async function buildSchool(
         }
       : null,
   });
+  build.rows = approvedTrends(build.rows, cdsHistory(schoolId, documents as (TrendManifestDocument & HistoryManifest)[]));
   return {
     school_id: schoolId,
     aliases,

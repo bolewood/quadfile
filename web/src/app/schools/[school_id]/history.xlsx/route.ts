@@ -17,7 +17,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ sch
         ["Report", "Period", "Share", ...keys, ...keys.map(k => k + " basis"),
           "Qualification", "Pages", "Original", "Document", years.some(r => r.locations) ? "Source SHA-256" : "PDF SHA-256", "Edition SHA-256", "Policy", "Source locations"],
         ...years.map(r => [r.report, r.period, r.share, ...keys.map(k => r.counts[k]?.value),
-          ...keys.map(k => r.counts[k]?.basis), r.reason, r.pages.join(", "), r.source,
+          ...keys.map(k => r.counts[k]?.basis), r.reason ?? r.note, r.pages.join(", "), r.source,
           r.document, r.sourceHash, r.editionHash, r.policy, r.locations?.join(" | ")]),
       ],
     };

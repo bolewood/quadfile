@@ -128,3 +128,40 @@ it("uses the verified Early Decision pair for the named year only", () => {
   expect(approvedEd(history, id, "2022-23")).toEqual({ applied: 1853, admitted: 1258, rate: 1258 / 1853 });
   expect(approvedEd(history, id, "2021-22")).toBeNull();
 });
+
+it("preserves the Purdue workbook blanks and publishes the corroborated calculation", () => {
+  const id = "5a07340a-dc1d-4248-9465-ff5e28a55577";
+  const filing = published.purdue[id];
+  const doc = { school_id: "purdue", document_id: id, canonical_year: filing.year,
+    latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
+  const values = annualValues(doc, filing.artifact, {
+    "C.103": { value: "37" }, "C.104": { value: "4431" }, "C.113": { value: "11467" },
+    "C.110": { value: "37" }, "C.111": { value: "4431" }, "C.118": { value: "30272" },
+  });
+  for (const id of ["C.103", "C.104", "C.113"]) expect(values[id]).toBeUndefined();
+  expect(values["C.110"].value).toBe("37");
+  expect(values["C.111"].value).toBe("4431");
+  expect(values["C.118"]).toMatchObject({ value: "39272", source: "calculated" });
+  expect(values["C.119"].value).toBe("11467");
+  const point = historyFacts(cdsHistory("purdue", [doc])).find(r => r.topic === "C1")!;
+  expect(point.share).toBe(39272 / 78745);
+  expect(point.note).toContain("C17:C20");
+});
+
+it("retains Loyola's disclosures but suppresses the applicant denominator and rate", () => {
+  const school = "loyola-university-chicago";
+  const id = "576f0c2f-f313-4568-a372-7c8c8e1d539f";
+  const filing = published[school][id];
+  const doc = { school_id: school, document_id: id, canonical_year: filing.year,
+    latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
+  const history = cdsHistory(school, [doc]);
+  const point = history.find(r => r.topic === "C1")!;
+  expect(point.share).toBeNull();
+  expect(point.reason).toContain("37,824");
+  expect(point.fields.applied?.value).toBe(31597);
+  const rows = ["applicants", "admit_rate", "admitted"].map(metric_key => ({
+    school_id: school, source: "cds", gate_status: "passed", source_document_id: id,
+    academic_year: filing.year, year_start: 2021, metric_key, value_numeric: 29117
+  } as import("./trend-years").SchoolTrendYearRow));
+  expect(approvedTrends(rows, history).map(r => r.value_numeric)).toEqual([null, null, 29117]);
+});

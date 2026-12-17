@@ -1,4 +1,4 @@
-import { approvedEd, cdsHistory } from "./cds-history";
+import { approvedC1, approvedEd, cdsHistory } from "./cds-history";
 import { mapWithConcurrency } from "./map-with-concurrency";
 import { overlayServeClassesFromEnv, overlayServeKey } from "./overlay-serving";
 import { cache } from "react";
@@ -167,10 +167,13 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
         history.years.map(async (original) => {
           const ed = approvedEd(approved, original.documentId, original.year);
           const row = ed ? { ...original, ed } : original;
-          const stored = { applied: row.applied as number | null, admitted: row.admitted as number | null, enrolled: row.enrolled };
+          const stored = approvedC1({ applied: row.applied, admitted: row.admitted, enrolled: row.enrolled },
+            approved.filter(r => r.id === row.documentId));
+          if (stored.applied == null)
+            return { year: row.year, documentId: row.documentId, reason: "conflicting applicant counts" };
           const counts = await sourceCheckedCounts(stored, row.documentId, schoolId, row.year);
           const { applied, admitted, enrolled } = counts;
-          if (applied === stored.applied && admitted === stored.admitted && enrolled === stored.enrolled) return row;
+          if (applied === row.applied && admitted === row.admitted && enrolled === row.enrolled) return row;
           if (applied == null || admitted == null) {
             return { year: row.year, documentId: row.documentId, reason: "withheld after a check of the school's file" };
           }
@@ -189,7 +192,7 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
         gpa: buildGpaHistory(pairs),
       };
     },
-    ["fetchAcceptanceHistory", "approved-ed", schoolId, overlayServeKey(overlayServeClassesFromEnv())],
+    ["fetchAcceptanceHistory", "approved-admissions", schoolId, overlayServeKey(overlayServeClassesFromEnv())],
     {
       revalidate: SCHOOL_DATA_REVALIDATE_SECONDS,
       tags: [SCHOOL_DATA_TAG, schoolCacheTag(schoolId)],
@@ -246,16 +249,17 @@ export async function gatedYearFacts(
     resolver,
     ipeds,
   });
-  const gated = {
+  const approved = doc && "latest_canonical_artifact_id" in doc && !ipeds.administrativeUnit
+    ? cdsHistory(context.schoolId, [doc as ManifestRow]) : [];
+  const gated = approvedC1({
     applied: decision.counts?.applied ?? null,
     admitted: decision.counts?.admitted ?? null,
     enrolled: decision.counts?.enrolled ?? null,
-  };
+  }, approved);
   const counts = row.document_id
     ? await sourceCheckedCounts(gated, row.document_id, context.schoolId, row.canonical_year, !ipeds.administrativeUnit)
     : gated;
-  const ed = doc && "latest_canonical_artifact_id" in doc && row.document_id && !ipeds.administrativeUnit
-    ? approvedEd(cdsHistory(context.schoolId, [doc as ManifestRow]), row.document_id, row.canonical_year) : null;
+  const ed = row.document_id && approvedEd(approved, row.document_id, row.canonical_year);
   return {
     ...row,
     ...(ed && { edApplicants: ed.applied, edAdmitted: ed.admitted }),

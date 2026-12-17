@@ -32,15 +32,21 @@ select json_build_object(
   'fetched_at_utc', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
   'directory', (select json_object_agg(ipeds_id, json_build_object('school_id', school_id, 'in_scope', in_scope))
                 from public.institution_directory),
-  'browser', (select json_object_agg(ipeds_id, json_build_object(
-                 'canonical_year', canonical_year,
-                 'acceptance_rate', acceptance_rate,
-                 'sat_submit_rate', sat_submit_rate,
-                 'sat_composite_p25', sat_composite_p25,
-                 'sat_composite_p75', sat_composite_p75,
-                 'yield_rate', yield_rate,
-                 'retention_rate', retention_rate))
-              from latest),
+  'browser', (select json_object_agg(l.ipeds_id, json_build_object(
+                 'canonical_year', l.canonical_year,
+                 'school_id', l.school_id, 'document_id', l.document_id,
+                 'source_sha256', d.source_sha256, 'latest_canonical_artifact_id', m.latest_canonical_artifact_id,
+                 'participation_status', m.participation_status, 'removed_at', m.removed_at,
+                 'data_quality_flag', m.data_quality_flag,
+                 'acceptance_rate', l.acceptance_rate,
+                 'sat_submit_rate', l.sat_submit_rate,
+                 'sat_composite_p25', l.sat_composite_p25,
+                 'sat_composite_p75', l.sat_composite_p75,
+                 'yield_rate', l.yield_rate,
+                 'retention_rate', l.retention_rate))
+              from latest l
+              join public.cds_manifest m on m.document_id = l.document_id and m.canonical_year = l.canonical_year
+              join public.cds_documents d on d.id = l.document_id),
   'merit', (select json_object_agg(ipeds_id, json_build_object(
                'canonical_year', canonical_year,
                'merit_share', coalesce(non_need_aid_share_first_year_ft, non_need_aid_share_all_ft),

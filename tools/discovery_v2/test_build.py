@@ -232,3 +232,16 @@ def test_export_class_size_share_is_unknown_when_either_band_is_missing():
     assert share(None, 70) is None
     assert share(30, None) is None
     assert share(None, None) is None
+
+
+def test_approved_share_requires_matching_source_and_document():
+    from tools.browser_backend.approved import library
+    doc, item = next((i, f) for i, f in library()["bates"].items() if f["year"] == "2025-26")
+    browser = dict(document_id=doc, school_id="bates", canonical_year=item["year"],
+                   source_sha256=item["pdf"], latest_canonical_artifact_id=item["artifact"],
+                   participation_status="published", acceptance_rate=.5)
+    cache = {"browser": {"1": browser}, "cds": {}, "merit": {}}
+    assert b.cds_blocks(1, cache)["campus"]["small_classes_pct"] == 65.2
+    assert b.cds_blocks(1, cache)["admissions"]["admit_rate_pct"] == 14.8
+    browser["source_sha256"] = "replacement"
+    assert b.cds_blocks(1, cache)["campus"] is None

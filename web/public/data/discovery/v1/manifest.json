@@ -3,10 +3,10 @@
   "built_at": "2026-12-17T10:45:25Z",
   "files": {
     "core": {
-      "file": "schools-core.85296ee8ef01.json",
-      "sha256": "85296ee8ef01b46f4815176f4fe6f36ca5a1ab963b2e494d3232237ae58f8d67",
-      "bytes": 3655798,
-      "gzip_bytes": 587696
+      "file": "schools-core.6cb5534382f2.json",
+      "sha256": "6cb5534382f2be3afee4b89dd35469cfafd9b3407b66a879cfc74cc4b5341a00",
+      "bytes": 3657248,
+      "gzip_bytes": 587868
     },
     "extended": {
       "file": "schools-extended.76efc985e009.json",
@@ -394,7 +394,8 @@
           "page": 39
         }
       ]
-    }
+    },
+    "approved_history_sha256": "c8a2eac2139b9a94c36586d18980186e4357b70f2485e2eadce54188f17c89cf"
   },
   "license": {
     "federal": "IPEDS and College Scorecard figures are U.S. federal data, not covered by Quadfile's license.",

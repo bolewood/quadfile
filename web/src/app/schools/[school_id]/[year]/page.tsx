@@ -1,5 +1,5 @@
 import Library from "@/components/Library";
-import { annualValues, cdsHistory } from "@/lib/cds-history";
+import { approvedC1, annualValues, cdsHistory } from "@/lib/cds-history";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { applySourceChecks } from "@/lib/source-checks";
 import { schoolControl } from "@/lib/metric-band";
@@ -440,6 +440,8 @@ async function DocumentVariant({
         ? gateC1Counts({ pilot: gate.pilot, yearStart, projection: null, resolver: reading.totals, ipeds: gate.ipeds }).counts
         : null) ??
       { applied: null, admitted: null, enrolled: null };
+    if (!sourceMismatch && !gate.ipeds.administrativeUnit)
+      c1 = approvedC1(c1, cdsHistory(doc.school_id ?? "", [doc]));
     const canonicalYear = doc.canonical_year ?? year;
     const checked = await checkDocument(doc.document_id, doc.school_id ?? "", canonicalYear);
     if (checked) c1 = applySourceChecks(c1, checked.decided, !gate.ipeds.administrativeUnit);

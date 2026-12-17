@@ -1,3 +1,4 @@
+import raw from "../data/cds-history.json";
 import { storageUrl } from "./format";
 import { isPubliclyListedDocument } from "./public-documents";
 import type { FieldValue, ManifestRow } from "./types";
@@ -9,7 +10,6 @@ type Count = {
 };
 type Filing = {
   archived?: boolean;
-  annualSections?: boolean;
   admissions2023?: boolean;
   annualCells?: Record<string, string | null>;
   subsections?: (number | null)[];
@@ -26,15 +26,19 @@ type Filing = {
     locations?: string[];
     path: string | null;
     reason: string | null;
+    note?: string;
+    withhold?: string[];
   }[];
 };
 
 // The public manifest controls visibility. Re-review a replacement before
 // attaching the previous observations to a different document or correction.
-// Keep the large generated dataset out of TypeScript's inferred types.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const schools: Record<string, Record<string, Filing>> = require("../data/cds-history.json");
-export function cdsHistory(school: string, documents: ManifestRow[]) {
+const schools = raw as unknown as Record<string, Record<string, Filing>>;
+export type HistoryManifest = Pick<ManifestRow, "document_id" | "school_id" | "removed_at" |
+  "participation_status" | "data_quality_flag" | "latest_canonical_artifact_id" | "canonical_year" |
+  "source_storage_path" | "source_url" | "school_name">;
+
+export function cdsHistory(school: string, documents: HistoryManifest[]) {
   const filings = schools[school];
   if (!filings) return [];
   return documents.flatMap(doc => {
@@ -65,6 +69,7 @@ export function historyFacts(rows: ReturnType<typeof cdsHistory>) {
       .map(([key, f]) => [key, { value: f!.value, basis: f!.status, inputs: f!.inputs }])),
     policy: r.fields.policy?.value,
     reason: r.reason,
+    note: r.note,
     document: r.id,
     pages: r.pages,
     source: r.source.source_url,
@@ -83,7 +88,7 @@ export function annualValues(
   const school = doc.school_id;
   if (!school || !doc.document_id || !artifact || artifact !== doc.latest_canonical_artifact_id) return values;
   const filing = schools[school]?.[doc.document_id];
-  if (!filing?.annualSections && !filing?.annualCells && !filing?.admissions2023) return values;
+  if (!filing?.annualCells && !filing?.admissions2023) return values;
   const rows = cdsHistory(school, [doc]);
   if (!rows.length) return values;
 
@@ -97,32 +102,22 @@ export function annualValues(
     }
   }
 
-  const admissions = rows.find(r => r.topic === "C1");
-  for (const [id, key] of Object.entries(filing.annualCells ?? {})) {
-    const topic = id.startsWith("C.21") ? "C21" : id.startsWith("C.20") ? "C2" : "C1";
-    assign(id, key ? rows.find(r => r.topic === topic)?.fields[key] : undefined);
+  for (const [id, ref] of Object.entries(filing.annualCells ?? {})) {
+    if (ref === null) {
+      delete result[id];
+      continue;
+    }
+    const [topic, key] = ref.split(".");
+    const cell = rows.find(r => r.topic === topic)?.fields[key];
+    if (cell) assign(id, cell);
   }
-  // The 2023-24 C1 and C21 cells use the 2024-25 numbering and labels.
   if (filing.admissions2023) {
-    ["applied", "admitted", "enrolled"].forEach((key, i) => {
-      const cell = admissions?.fields[key];
-      if (typeof cell?.value === "number") assign("C." + (117 + i), cell);
-    });
     for (const [id, field] of Object.entries(result)) {
       if (/^C\.(1\d{2}|21\d{2})$/.test(id)) result[id] = { ...field, labelSchema: "2024-25" };
     }
   }
-  const row = rows.find(r => r.topic === "I3");
-  if (!filing.annualSections || !row) return result;
-  const bands = ["2-9", "10-19", "20-29", "30-39", "40-49", "50-99", "100+", "total"];
-  bands.forEach((band, i) => {
-    assign("I." + (301 + i), row.fields[band]);
-    if (filing.subsections) {
-      const sub = "I." + (309 + i);
-      if (filing.subsections[i] == null) delete result[sub];
-      else result[sub] = { value: String(filing.subsections[i]), source: "reported" };
-    }
-  });
+  filing.subsections?.forEach((value, i) =>
+    assign("I." + (309 + i), { value, status: "Reported" }));
   return result;
 }
 
@@ -137,6 +132,8 @@ export function approvedTrends(trends: import("./trend-years").SchoolTrendYearRo
       r.id === row.source_document_id && r.source.edition === row.academic_year &&
       Number(r.source.edition.slice(0, 4)) === row.year_start);
     if (!point) return row;
+    if (point.withhold?.includes(row.metric_key))
+      return { ...row, gate_status: "suppressed" as const, gate_reason: "conflicting_source", value_numeric: null };
     const key = row.metric_key.replace(/^ed_/, "");
     const value = key === "admit_rate" ? point.share :
       point.fields[key === "applicants" ? "applied" : key]?.value;
@@ -152,4 +149,18 @@ export function approvedEd(history: ReturnType<typeof cdsHistory>, document: str
   const admitted = point?.fields.admitted?.value;
   return typeof applied === "number" && typeof admitted === "number" && point?.share != null
     ? { applied, admitted, rate: point.share } : null;
+}
+
+// Keep gate omissions. An approved correction may narrow a disclosure, never
+// restore a count that a publication check withheld.
+export function approvedC1(counts: import("./c1-headline-totals").C1HeadlineTotals, history: ReturnType<typeof cdsHistory>) {
+  const point = history.find(r => r.topic === "C1");
+  if (!point) return counts;
+  const result = { ...counts };
+  for (const key of ["applied", "admitted", "enrolled"] as const) {
+    const value = point.fields[key]?.value;
+    if (result[key] != null && typeof value === "number") result[key] = value;
+  }
+  if (point.withhold?.includes("applicants")) result.applied = null;
+  return result;
 }
