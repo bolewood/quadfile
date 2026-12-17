@@ -15,6 +15,8 @@ ROUTES = {
     'school': '/schools/yale', 'comparison': '/api/browse/schools?schools=' + '%2C'.join(SCHOOLS)
 }
 INTERVAL = {'browser': 900, 'gateway': 3600, 'database': 3600}
+# Checkly runs external HTTP and browser checks; the host schedules origin/DB checks only.
+SCHEDULED = ('database', 'gateway')
 
 
 def http(name):
@@ -144,6 +146,10 @@ def summary(db, now):
     return result
 
 
+def missing_checks(report, expected=SCHEDULED):
+    return [name for name in expected if report.get(name, {}).get('stale', True)]
+
+
 if __name__ == '__main__':
     mode = sys.argv[1]
     db = sqlite3.connect('state/checks.db', timeout=10)
@@ -152,9 +158,8 @@ if __name__ == '__main__':
     if mode == 'daily':
         report = summary(db, now)
         Path('state/daily.json').write_text(json.dumps(report, indent=2))
-        for name in [*ROUTES,*INTERVAL]:
-            if report.get(name,{}).get('stale', True):
-                print('<3>ALERT missing checks', name)
+        for name in missing_checks(report):
+            print('<3>ALERT missing checks', name)
         print("Daily performance report saved")
     else:
         for name in (ROUTES if mode == 'http' else [mode]):

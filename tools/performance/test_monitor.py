@@ -2,7 +2,7 @@ import io
 import sqlite3
 import unittest
 from contextlib import redirect_stdout
-from tools.performance.monitor import record, summary
+from tools.performance.monitor import missing_checks, record, summary
 
 
 class PerformanceTests(unittest.TestCase):
@@ -57,3 +57,15 @@ class PerformanceTests(unittest.TestCase):
             volumes(dict(data, web_cds_artifacts=10))
         with self.assertRaises(ValueError):
             volumes(dict(data, requests=13))
+
+    def test_missing_checks_defaults_to_scheduled_origin_probes(self):
+        now = 10000
+        record(self.db, 'home', now - 5000, dict(ok=True, ms=200))
+        record(self.db, 'browser', now - 5000, dict(ok=True, ms=1200))
+        record(self.db, 'database', now - 600, dict(ok=True, ms=300))
+        record(self.db, 'gateway', now - 600, dict(ok=True, ms=100, origin_p95_ms=250))
+        report = summary(self.db, now)
+        self.assertTrue(report['home']['stale'])
+        self.assertTrue(report['browser']['stale'])
+        self.assertEqual(missing_checks(report), [])
+        self.assertEqual(missing_checks(summary(self.db, now + 8000)), ['database', 'gateway'])

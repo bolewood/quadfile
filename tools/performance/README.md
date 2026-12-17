@@ -7,11 +7,11 @@ one fixed comparison in their own browser. The host keeps its history private.
 
 | Job | Interval | Check |
 | --- | --- | --- |
-| http | 5 minutes | Home, shortlist shell, Match, Yale, exact three-school comparison response |
-| browser | 15 minutes | Fresh Chromium profile, three names visible in the table, successful comparison response |
 | database | hourly | Anonymous public REST read of a known row |
 | gateway | hourly | Previous full UTC hour of Supabase REST requests, 429 and 5xx counts, p95 origin time |
-| daily | 07:10 host time | Prior two rolling days, failures, successful p95, missing checks |
+| daily | 07:10 host time | Prior two rolling days, failures, successful p95, missing scheduled checks |
+| http | manual (Checkly runs scheduled) | Home, shortlist shell, Match, Yale, exact three-school comparison response |
+| browser | manual (Checkly runs scheduled) | Fresh Chromium profile, three names visible in the table, successful comparison response |
 
 Two consecutive failures or slow checks emit priority 3 in the local journal.
 The limits are 3 seconds for HTTP and database, 8 seconds for Chromium including
@@ -50,8 +50,8 @@ matching Chromium in browsers/, and tools/api_usage/{logs_api,queries,classify}.
 under the same relative paths. Keep source.json (0600) outside Git. It contains
 an ordered JSON array of the project reference, logs read token and public
 anon key. Never use a service-role key. User lingering keeps timers active
-after logout. To pause all probes, run
-`systemctl --user disable --now quadfile-performance-{http,browser,database,gateway,daily}.timer`.
+after logout. To pause all scheduled probes, run
+`systemctl --user disable --now quadfile-performance-{database,gateway,daily}.timer`.
 
 ## REST volume
 

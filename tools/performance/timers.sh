@@ -18,10 +18,10 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 }
-schedule http '*-*-* *:00/5:10'
-schedule browser '*-*-* *:02/15:20'
 schedule database '*-*-* *:04:10'
 schedule gateway '*-*-* *:06:10'
 schedule daily '*-*-* 07:10:00'
+systemctl --user disable --now quadfile-performance-http.timer quadfile-performance-browser.timer 2>/dev/null || true
+rm -f "$units/quadfile-performance-http.timer" "$units/quadfile-performance-browser.timer"
 systemctl --user daemon-reload
-systemctl --user enable --now quadfile-performance-{http,browser,database,gateway,daily}.timer
+systemctl --user enable --now quadfile-performance-{database,gateway,daily}.timer
