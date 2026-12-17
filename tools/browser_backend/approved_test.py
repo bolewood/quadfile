@@ -19,5 +19,8 @@ def test_only_current_approved_document_can_supply_a_projection():
 def test_all_approved_cell_references_resolve():
     for docs in library().values():
         for item in docs.values():
-            for _, count in cells(item):
+            for key, count in cells(item):
+                if key == "C.201":
+                    assert count["value"] in ("Yes", "No")
+                    continue
                 assert count is None or isinstance(count["value"], int)

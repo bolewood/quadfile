@@ -135,10 +135,11 @@ it("preserves the Purdue workbook blanks and publishes the corroborated calculat
   const doc = { school_id: "purdue", document_id: id, canonical_year: filing.year,
     latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
   const values = annualValues(doc, filing.artifact, {
-    "C.103": { value: "37" }, "C.104": { value: "4431" }, "C.113": { value: "11467" },
+    "C.201": { value: "2" }, "C.103": { value: "37" }, "C.104": { value: "4431" }, "C.113": { value: "11467" },
     "C.110": { value: "37" }, "C.111": { value: "4431" }, "C.118": { value: "30272" },
   });
   for (const id of ["C.103", "C.104", "C.113"]) expect(values[id]).toBeUndefined();
+  expect(values["C.201"]).toMatchObject({ value: "Yes", value_type: "YN" });
   expect(values["C.110"].value).toBe("37");
   expect(values["C.111"].value).toBe("4431");
   expect(values["C.118"]).toMatchObject({ value: "39272", source: "calculated" });

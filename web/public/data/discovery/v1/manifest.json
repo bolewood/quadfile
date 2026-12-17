@@ -395,7 +395,7 @@
         }
       ]
     },
-    "approved_history_sha256": "faf91986363a9a9e572d2954d01b62ae6af3671df76b8334d5ab8cb1cddb7904"
+    "approved_history_sha256": "e824d896e8f8be3ba253ffd488790f92d9779e5be5123fadc12dcec6ae390a7b"
   },
   "license": {
     "federal": "IPEDS and College Scorecard figures are U.S. federal data, not covered by Quadfile's license.",

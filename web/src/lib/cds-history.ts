@@ -94,8 +94,9 @@ export function annualValues(
 
   const result = { ...values };
   function assign(id: string, cell?: Count) {
-    if (typeof cell?.value === "number") {
-      result[id] = { value: String(cell.value), value_type: "Number", verification: "approved_history",
+    if (typeof cell?.value === "number" || cell?.value === "Yes" || cell?.value === "No") {
+      result[id] = { value: String(cell.value), value_type: typeof cell.value === "number" ? "Number" : "YN",
+        verification: "approved_history",
         source: cell.status === "Calculated" ? "calculated" : "reported" };
     } else {
       delete result[id];
