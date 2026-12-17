@@ -31,3 +31,15 @@ Never read the archive as a fallback.
 This local exercise has no scheduler, cloud credentials or publishing hook.
 Do not mount object storage as a filesystem. Commission conditional object
 creation and exact-key listing with the operators before any live transfer.
+
+For the object exchange, pass S3(client, bucket, prefix) in place of the
+shared directory. Supply the operator-bound client and private parent prefix
+above v1. Exact delivery checks and per-filing request and notice scans need
+scoped listing. Only sources, requests and receipts are writable. Conditional
+writes compare existing bytes on a precondition failure. Other storage errors
+stop consumption. Reconcile the highest revision and notices after an outage.
+A bare withdrawal has an explicit null delivery source hash.
+
+The optional in-process test uses boto3 and moto with no live binding.
+Run the same unittest command with EDITION_MOCK_S3=1. The synthetic target
+is one poll after 15 minutes. Escalate after 30 without resubmitting.

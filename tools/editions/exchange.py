@@ -1,4 +1,4 @@
-"""Private v1 exchange over two trusted local directories, one writer per filing."""
+"""Private v1 exchange over a private archive and conditional writes, one writer per filing."""
 import hashlib
 import json
 import re
@@ -75,6 +75,51 @@ def check_result(result, request, doc, revision, validate):
                 aligned(answer)
 
 
+class Directory:
+    """Offline counterpart for rehearsals."""
+    def __init__(self, root):
+        self.root = Path(root) / "v1"
+
+    def get(self, key):
+        return (self.root / key).read_bytes()
+
+    def put(self, key, data):
+        create(self.root / key, data)
+
+    def keys(self, prefix):
+        if prefix.endswith("/"):
+            return [prefix + p.name for p in (self.root / prefix).glob("*.json")]
+        return [prefix] if (self.root / prefix).is_file() else []
+
+
+class S3:
+    """An operator-supplied client scoped to the agreed private exchange."""
+    def __init__(self, client, bucket, prefix):
+        self.client, self.bucket = client, bucket
+        self.root = prefix.rstrip("/") + "/" if prefix else ""
+        self.root += "v1/"
+
+    def get(self, key):
+        response = self.client.get_object(Bucket=self.bucket, Key=self.root + key)
+        with response["Body"] as body:
+            return body.read()
+
+    def put(self, key, data):
+        try:
+            self.client.put_object(Bucket=self.bucket, Key=self.root + key,
+                                   Body=data, IfNoneMatch="*")
+        except self.client.exceptions.ClientError as exc:
+            if exc.response["ResponseMetadata"]["HTTPStatusCode"] != 412:
+                raise
+            require(self.get(key) == data, "conflicting bytes")
+
+    def keys(self, prefix):
+        pages = self.client.get_paginator("list_objects_v2")
+        for page in pages.paginate(Bucket=self.bucket, Prefix=self.root + prefix):
+            for item in page.get("Contents", []):
+                yield item["Key"][len(self.root):]
+
+
 class Filing:
     """The local archive must survive restores. Call poll again before every use."""
 
@@ -82,9 +127,9 @@ class Filing:
         require(str(UUID(doc)) == doc, "invalid ID")
         self.doc = doc
         self.local = Path(archive)
-        self.remote = Path(exchange) / "v1"
+        self.remote = Directory(exchange) if isinstance(exchange, (str, Path)) else exchange
         self.requests = self.local / "requests" / doc
-        self.notices = self.remote / "notices" / doc
+        self.notices = f"notices/{doc}/"
         self.validators = {}
         for kind in ("request", "result"):
             schema = decode((Path(schemas) / f"{kind}.schema.json").read_bytes())
@@ -93,9 +138,13 @@ class Filing:
     def latest(self, directory):
         return max((int(p.stem) for p in directory.glob("*.json")), default=0)
 
+    def shared_revision(self):
+        keys = self.remote.keys(f"requests/{self.doc}/")
+        return max((int(Path(k).stem) for k in keys), default=0)
+
     def issue(self, rev, body, source=None):
         require(type(rev) is int and 1 <= rev <= 999999999
-                and rev >= max(self.latest(self.requests), self.latest(self.remote / "requests" / self.doc)),
+                and rev >= max(self.latest(self.requests), self.shared_revision()),
                 "stale revision")
         key = f"{self.doc}/{rev}.json"
         request = decode(body)
@@ -126,19 +175,20 @@ class Filing:
         # Retire the previous revision even if transfer is interrupted.
         create(self.requests / f"{rev}.json", body)
         if request["action"] == "submit":
-            create(self.remote / "sources" / sha, source)
-        create(self.remote / "requests" / key, body)
+            self.remote.put(f"sources/{sha}", source)
+        self.remote.put("requests/" + key, body)
 
     def check_notices(self):
         # Even a late notice about an older revision pauses the whole filing.
-        for path in self.notices.glob("*.json"):
+        for key in self.remote.keys(self.notices):
+            path = Path(key)
             saved = self.local / "notices" / self.doc / path.name
             if not saved.exists():
                 rev = max(self.latest(self.requests), int(path.stem)) + 1
                 self.issue(rev, encode({"action": "withdraw"}))
-                create(saved, path.read_bytes())
+                create(saved, self.remote.get(key))
                 raise ValueError("notice received, withdrawal issued")
-            require(saved.read_bytes() == path.read_bytes(), "changed notice")
+            require(saved.read_bytes() == self.remote.get(key), "changed notice")
 
     def poll(self):
         try:
@@ -146,35 +196,36 @@ class Filing:
         except ValueError:
             return "suppressed", None
         rev = self.latest(self.requests)
-        require(rev and rev == self.latest(self.remote / "requests" / self.doc),
+        require(rev and rev == self.shared_revision(),
                 "reconcile local and shared requests")
         key = f"{self.doc}/{rev}.json"
         body = (self.local / "requests" / key).read_bytes()
         request = decode(body)
         withdrawing = request["action"] == "withdraw"
-        path = self.remote / "deliveries" / key
-        if not path.exists():
+        delivery = "deliveries/" + key
+        if delivery not in self.remote.keys(delivery):
             return ("suppressed" if withdrawing else "pending"), None
-        record = path.read_bytes()
+        record = self.remote.get(delivery)
         receipt = {"manifest_sha256": digest(record)}
         create(self.local / "deliveries" / key, record)
         try:
             m = decode(record)
             require(type(m["revision"]) is int, "invalid revision")
-            raw = (self.remote / "results" / key).read_bytes()
+            raw = self.remote.get("results/" + key)
             result = decode(raw)
             expected = dict(document_id=self.doc, revision=rev, schema_version="1",
                             request_sha256=digest(body), result_sha256=digest(raw),
                             state=result["status"], missing_sections=result.get("missing_sections", []))
-            for field in ("source_sha256", "supersedes", "scope", "effective_at"):
-                if not withdrawing or field in request:
-                    expected[field] = request.get(field)
-            require(all(m.get(k) == v for k, v in expected.items()), "delivery mismatch")
-            require((self.remote / "requests" / key).read_bytes() == body, "request mismatch")
+            # Bare emergency withdrawals explicitly identify no source.
+            expected["source_sha256"] = request.get("source_sha256")
+            require(all(m[k] == v for k, v in expected.items()), "delivery mismatch")
+            require(all(m.get(k) == request.get(k) for k in ("supersedes", "scope", "effective_at")),
+                    "delivery scope mismatch")
+            require(self.remote.get("requests/" + key) == body, "request mismatch")
             if not withdrawing:
                 sha = request["source_sha256"]
-                for root in (self.local, self.remote):
-                    require(digest((root / "sources" / sha).read_bytes()) == sha, "source mismatch")
+                require(digest((self.local / "sources" / sha).read_bytes()) == sha
+                        and digest(self.remote.get("sources/" + sha)) == sha, "source mismatch")
             check_result(result, request, self.doc, rev, self.validators["result"])
             require(not m.get("issue") and not m.get("restriction"), "requires review")
             if result["status"] == "rejected":
@@ -184,9 +235,9 @@ class Filing:
         except (ValueError, KeyError, TypeError, AttributeError, FileNotFoundError, ValidationError):
             disposition = "exception"
         self.check_notices()
-        if rev != self.latest(self.requests):
+        if rev != self.latest(self.requests) or rev != self.shared_revision():
             return self.poll()
         receipt["disposition"] = disposition
         create(self.local / "receipts" / key, encode(receipt))
-        create(self.remote / "receipts" / key, encode(receipt))
+        self.remote.put("receipts/" + key, encode(receipt))
         return disposition, result if disposition == "accepted" else None
