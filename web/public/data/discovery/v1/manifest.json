@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "built_at": "2026-12-10T04:13:20Z",
+  "built_at": "2026-12-17T10:45:25Z",
   "files": {
     "core": {
-      "file": "schools-core.d855b944fd7c.json",
-      "sha256": "d855b944fd7c56a864149e43ced7e19fe3313e22dc3c9639505287af63763e88",
+      "file": "schools-core.85296ee8ef01.json",
+      "sha256": "85296ee8ef01b46f4815176f4fe6f36ca5a1ab963b2e494d3232237ae58f8d67",
       "bytes": 3655798,
-      "gzip_bytes": 587700
+      "gzip_bytes": 587696
     },
     "extended": {
       "file": "schools-extended.76efc985e009.json",
@@ -384,7 +384,16 @@
     ],
     "cds_snapshot": {
       "fetched_at_utc": "2026-12-09T23:52:53Z",
-      "file_sha256": "1b08e0891aee522d15c06687576d7ae47674791633955c9ea77ff9cee210dec1"
+      "file_sha256": "1b08e0891aee522d15c06687576d7ae47674791633955c9ea77ff9cee210dec1",
+      "revisions": [
+        {
+          "school": "university-of-arizona",
+          "section": "I3",
+          "year": "2025-26",
+          "source_sha256": "7a46339bd691404869fc4d3c033659d3adef49277e1813c2b4108a8eccf0ba7d",
+          "page": 39
+        }
+      ]
     }
   },
   "license": {
