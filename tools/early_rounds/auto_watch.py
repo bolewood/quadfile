@@ -39,11 +39,11 @@ from tools.early_rounds import fact_check, validate, watch  # noqa: E402
 
 DEFAULT_EXTRACT_MODEL = "google/gemini-3.8-flash"
 DEFAULT_REPO_SLUG = "bolewood/quadfile"
-DEFAULT_MAX_CALLS = 25
+DEFAULT_MAX_CALLS = 35
 DEFAULT_MAX_USD = 0.60
 DEFAULT_MAX_EXTRACTIONS = 15
-WEB_SEARCH_BATCH_SIZE = 10
-WEB_SEARCH_MAX_BATCHES = 6
+WEB_SEARCH_BATCH_SIZE = 4
+WEB_SEARCH_MAX_BATCHES = 12
 WEB_SEARCH_MAX_RESULTS = 8
 SCHEDULE_LOOKAHEAD_DAYS = 4
 USER_AGENT = "QuadfileEarlyWatcher/2.0 (+https://www.quadfile.org/early-index)"
@@ -503,7 +503,7 @@ def extract_updates(
             audit_log.append({"school_id": sid, "url": url, "outcome": "rejected_url", "detail": resolved_url})
             continue
 
-        title, article_text = fact_check.extract_article_text(fetch_res.body)
+        title, article_text = fact_check.extract_document_text(fetch_res)
         lowered = article_text.lower()
         if len(article_text) < fact_check.MIN_ARTICLE_CHARS or ("2031" not in lowered and "early" not in lowered):
             audit_log.append({"school_id": sid, "url": resolved_url, "outcome": "skipped_irrelevant", "chars": len(article_text)})

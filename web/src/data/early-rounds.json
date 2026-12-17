@@ -566,19 +566,19 @@
         "source_url": "https://admissions.northwestern.edu/docs/northwestern-early-decision-context-2025.pdf"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": null,
-        "released_date": null,
-        "plan_round": null,
-        "applications": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 15, 2026",
+        "released_date": "2026-12-15",
+        "plan_round": "Early Decision",
+        "applications": 6000,
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "Counselor letter reported \"just over 6,000\" Early Decision applications (approximate count; up from \"more than 5,600\" last year), with no admit count; the early cohort is expected to make up 55 to 60% of an incoming class of about 2,100.",
+        "source_name": "Northwestern letter to counselors",
+        "source_type": "Admissions office",
+        "source_url": "https://admissions.northwestern.edu/docs/ed_context_2026.pdf",
+        "last_checked": "2026-12-17"
       },
       "watcher": {
         "newsroom_url": "https://news.northwestern.edu/",
@@ -1278,19 +1278,19 @@
         "source_url": "https://thehoya.com/tag/early-action"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "By Dec 15, 2026 (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 14, 2026",
+        "released_date": "2026-12-14",
         "plan_round": "Early Action",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-09"
+        "footnote": "Georgetown released Early Action decisions on December 14, 2026, withholding its acceptance rate and application totals for the first time in at least a decade in its first cycle on the Common Application.",
+        "source_name": "The Hoya",
+        "source_type": "Student paper",
+        "source_url": "https://thehoya.com/news/gu-withholds-early-acceptance-rate-in-first-cycle-on-common-app/",
+        "last_checked": "2026-12-17"
       },
       "watcher": {
         "newsroom_url": "https://www.georgetown.edu/news/",

@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -454,3 +455,67 @@ def test_http_429_retries_honoring_retry_after_and_budget_cap():
     client.decide("google/gemini-decision-1", "{}", fact_check.DECISION_QUESTIONS, "test-2")
     with pytest.raises(fact_check.BudgetExceededError):
         client.decide("google/gemini-decision-1", "{}", fact_check.DECISION_QUESTIONS, "test-3")
+
+
+def _minimal_pdf_bytes(text: str) -> bytes:
+    """Build a tiny valid single-page PDF 1.4 containing `text`."""
+    escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 12 Tf 72 720 Td ({escaped}) Tj ET\n".encode("latin-1")
+    objs = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        (
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
+        ),
+        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+        f"5 0 obj\n<< /Length {len(stream)} >>\nstream\n".encode("ascii") + stream + b"endstream\nendobj\n",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for obj in objs:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref_pos = len(out)
+    out.extend(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets:
+        out.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    out.extend(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii"))
+    return bytes(out)
+
+
+def test_extract_document_text_reads_pdf_and_falls_back_to_pdftotext(monkeypatch):
+    long_line = (
+        "December 15, 2026 Northwestern Class of 2031 Early Decision context letter "
+        "over 6,000 Early Decision applications received for the fall cohort."
+    )
+    pdf = _minimal_pdf_bytes(long_line)
+    res = FetchResult(
+        url="https://admissions.northwestern.edu/docs/ed_context_2026.pdf",
+        status=200,
+        body="%PDF-1.4 binary",
+        content_type="application/pdf",
+        raw=pdf,
+    )
+    assert fact_check.is_pdf_response(res) is True
+    _, text = fact_check.extract_document_text(res)
+    assert "Northwestern Class of 2031 Early Decision" in text
+    assert "6,000" in text
+
+    # Simulate an environment without pypdf and verify pdftotext fallback.
+    monkeypatch.setitem(sys.modules, "pypdf", None)
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, *, input=None, capture_output=False, timeout=None, check=False):
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout=b"Northwestern Class of 2031 Early Decision\nOver 6,000 applications.\n",
+            stderr=b"",
+        )
+
+    monkeypatch.setattr(fact_check.subprocess, "run", fake_run)
+    _, fb_text = fact_check.extract_document_text(res)
+    assert calls == [["pdftotext", "-", "-"]]
+    assert "Over 6,000 applications." in fb_text

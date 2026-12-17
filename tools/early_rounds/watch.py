@@ -67,6 +67,7 @@ class FetchResult:
     body: str
     content_type: str = ""
     error: Optional[str] = None
+    raw: bytes = b""
 
 
 @dataclass
@@ -114,6 +115,7 @@ def http_fetch(url: str, timeout: float = 20.0) -> FetchResult:
                 status=response.status,
                 body=raw.decode(charset, errors="replace"),
                 content_type=response.headers.get("Content-Type", ""),
+                raw=raw,
             )
     except urllib.error.HTTPError as error:
         return FetchResult(url=url, status=error.code, body="", error=f"HTTP {error.code}")
