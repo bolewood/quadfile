@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-16",
+  "last_verified": "2026-12-17",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -94,19 +94,19 @@
         "source_url": "https://www.dailyprincetonian.com/article/2025/12/princeton-news-stlife-single-choice-early-action-decisions-decisions-released-class-of-2030"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": null,
-        "released_date": null,
-        "plan_round": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 15, 2026",
+        "released_date": "2026-12-15",
+        "plan_round": "Single-Choice Early Action",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "Princeton released Single-Choice Early Action decisions on December 15, 2026, withholding applicant and admission figures consistent with its policy since 2021.",
+        "source_name": "Daily Princetonian",
+        "source_type": "Student paper",
+        "source_url": "https://www.dailyprincetonian.com/article/2026/12/princeton-news-stlife-early-action-admission-decisions-released-for-class-of-2031-after-admission-system-outage",
+        "last_checked": "2026-12-17"
       },
       "watcher": {
         "newsroom_url": "https://www.princeton.edu/news",
