@@ -142,12 +142,21 @@ class Filing:
         keys = self.remote.keys(f"requests/{self.doc}/")
         return max((int(Path(k).stem) for k in keys), default=0)
 
-    def issue(self, rev, body, source=None):
+    def issue(self, rev, body, source=None, *, local_supersedes=None):
         require(type(rev) is int and 1 <= rev <= 999999999
                 and rev >= max(self.latest(self.requests), self.shared_revision()),
                 "stale revision")
         key = f"{self.doc}/{rev}.json"
         request = decode(body)
+        if local_supersedes is not None:
+            # An identical reissue can keep its predecessor outside the wire bytes.
+            require(request["action"] == "submit" and "supersedes" not in request
+                    and rev > 1 and (self.requests / f"{rev-1}.json").read_bytes() == body,
+                    "local link requires an identical request")
+            previous = (self.local / "results" / self.doc / f"{rev-1}.json").read_bytes()
+            require("edition" in decode(previous) and digest(previous) == local_supersedes,
+                    "wrong local predecessor")
+            create(self.local / "supersedes" / self.doc / f"{rev}.sha256", local_supersedes.encode())
         if request["action"] == "submit":
             self.check_notices()
             base = request.copy()
@@ -157,7 +166,8 @@ class Filing:
             for n in sorted((int(p.stem) for p in results.glob("*.json") if int(p.stem) < rev), reverse=True):
                 old = (results / f"{n}.json").read_bytes()
                 if "edition" in decode(old):
-                    require(prior and prior["sha256"] == digest(old), "missing replacement link")
+                    require(local_supersedes == digest(old) or (prior and prior["sha256"] == digest(old)),
+                            "missing replacement link")
                     break
             if "supersedes" in request:
                 require(isinstance(prior, dict) and set(prior) == {"sha256", "reason"}

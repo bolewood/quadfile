@@ -61,6 +61,19 @@ class ExchangeTest(unittest.TestCase):
         self.result["revision"] = 2
         self.assertEqual(self.deliver(self.result)[0], "accepted")
 
+    def test_identical_revision_keeps_local_link_out_of_request(self):
+        self.deliver(self.result)
+        prior = digest(encode(self.result))
+        for value in (None, "0"*64):
+            with self.assertRaises(ValueError):
+                self.f.issue(2, self.body, self.source, local_supersedes=value)
+        with self.assertRaises(ValueError):
+            self.f.issue(2, self.body + b" ", self.source, local_supersedes=prior)
+        self.f.issue(2, self.body, self.source, local_supersedes=prior)
+        self.assertEqual(self.f.remote.get(f"requests/{self.doc}/2.json"), self.body)
+        self.assertEqual((self.f.local / "supersedes" / self.doc / "2.sha256").read_text(), prior)
+        self.assertEqual(self.deliver(self.result | {"revision": 2})[0], "accepted")
+
     def test_notice(self):
         self.deliver(self.result)
         self.f.remote.put(self.f.notices + "1.json", b"{}")

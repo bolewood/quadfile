@@ -43,3 +43,9 @@ A bare withdrawal has an explicit null delivery source hash.
 The optional in-process test uses boto3 and moto with no live binding.
 Run the same unittest command with EDITION_MOCK_S3=1. The synthetic target
 is one poll after 15 minutes. Escalate after 30 without resubmitting.
+
+For an identical request at the next revision, local_supersedes takes the
+digest of the preceding accepted edition result. The link stays local and
+the request bytes must match exactly. A changed request still needs the
+agreed replacement metadata. The fixture's JSON ordering is for offline
+digest comparison only. Validate real objects against their original bytes.
