@@ -171,3 +171,13 @@ export function approvedC1(counts: import("./c1-headline-totals").C1HeadlineTota
   if (point.withhold?.includes("enrolled")) result.enrolled = null;
   return result;
 }
+
+// An annual table can reconstruct a deleted total from an incomplete breakdown.
+export function annualHolds(filing: Filing | undefined, held?: import("./source-check-cells").Withheld) {
+  if (!filing?.topics.some(t => t.topic === "C1" && t.withhold?.length)) return held;
+  const cells = new Map(held?.cells);
+  for (const [key, ref] of Object.entries(filing?.annualCells ?? {})) {
+    if (ref === null && /^C\.1\d\d$/.test(key) && !cells.has(key)) cells.set(key, "source_check_stored_wrong");
+  }
+  return cells.size ? { stages: held?.stages ?? new Map(), cells } : held;
+}

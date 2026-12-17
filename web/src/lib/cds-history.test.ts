@@ -1,7 +1,7 @@
 import { getFieldDisplayLabel } from "./schema-labels";
 import { buildReconstructedTables } from "./reconstructed-tables";
 import { describe, expect, it } from "vitest";
-import { approvedC1, approvedEd, approvedTrends, annualValues, cdsHistory, historyFacts } from "./cds-history";
+import { annualHolds, approvedFiling, approvedC1, approvedEd, approvedTrends, annualValues, cdsHistory, historyFacts } from "./cds-history";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const published: Record<string, Record<string, { year: string; pdf: string }>> = require("../data/cds-history.json");
 import type { ManifestRow } from "./types";
@@ -199,5 +199,11 @@ it("keeps incomplete breakdowns out of all three admissions totals", () => {
   expect(approvedC1({ applied: 25592, admitted: 12693, enrolled: 2585 }, history))
     .toEqual({ applied: null, admitted: null, enrolled: null });
   expect(history.find(t => t.topic === "I3")?.share).toBe(373 / 1767);
+  const fields = Object.fromEntries([11507, 14085, 25592].map((value, i) =>
+    [["C.101", "C.102", "C.116"][i], { value: String(value), source: "reported" }]));
+  const tables = buildReconstructedTables(annualValues(doc, fields), "2025-26", annualHolds(approvedFiling(doc)));
+  const row = tables.find(t => t.key === "c1-admissions")?.rows.find(r => r.key === "applied");
+  expect(row?.cells.at(-1)?.display).toBe("Withheld");
+  expect(row?.cells[0].missing).toBe(false);
   expect(cdsHistory(school, [{ ...doc, canonical_year: "2021-22" }])).toEqual([]);
 });

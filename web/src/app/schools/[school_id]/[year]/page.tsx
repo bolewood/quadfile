@@ -1,5 +1,5 @@
 import Library from "@/components/Library";
-import { approvedC1, annualValues, approvedFiling, cdsHistory } from "@/lib/cds-history";
+import { approvedC1, annualHolds, annualValues, approvedFiling, cdsHistory } from "@/lib/cds-history";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { applySourceChecks } from "@/lib/source-checks";
 import { schoolControl } from "@/lib/metric-band";
@@ -447,7 +447,7 @@ async function DocumentVariant({
     const canonicalYear = doc.canonical_year ?? year;
     const checked = await checkDocument(doc.document_id, doc.school_id ?? "", canonicalYear);
     if (checked) c1 = applySourceChecks(c1, checked.decided, !gate.ipeds.administrativeUnit);
-    withheld = withheldCells(checked, canonicalYear, values, schemaVersion ?? doc.cds_year);
+    withheld = annualHolds(approved, withheldCells(checked, canonicalYear, values, schemaVersion ?? doc.cds_year));
   }
 
   const hasValues = Object.keys(values).length > 0;
