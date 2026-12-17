@@ -267,6 +267,76 @@ def test_extract_updates_rejects_invalid_ea_copy_without_blocking_good_school():
     assert any(a["school_id"] == "harvard" and a["outcome"] == "validation_rejected" for a in audit)
 
 
+def test_extract_updates_reads_pdf_counselor_letter(monkeypatch):
+    assert auto_watch.WEB_SEARCH_BATCH_SIZE <= 5
+    assert auto_watch.WEB_SEARCH_BATCH_SIZE * auto_watch.WEB_SEARCH_MAX_BATCHES >= 40
+
+    store = copy.deepcopy(STORE)
+    for s in store["schools"]:
+        if s["school_id"] == "northwestern":
+            _set_pending(s)
+
+    pdf_res = FetchResult(
+        url="https://admissions.northwestern.edu/docs/ed_context_2026.pdf",
+        status=200,
+        body="%PDF-1.4\nbinary",
+        content_type="application/pdf",
+        raw=b"%PDF-1.4\nfake-bytes",
+    )
+    pdf_text = (
+        "December 15, 2026. Dear Colleagues, We have finalized our Early Decision selection "
+        "process for the Class of 2031. This fall we received just over 6,000 Early Decision "
+        "applications, expecting this early cohort to comprise 55-60% of our incoming class."
+    )
+    monkeypatch.setattr(auto_watch.fact_check, "extract_pdf_text", lambda raw, max_chars=24000: ("", pdf_text[:max_chars]))
+
+    called_llm = False
+
+    def fake_post(url: str, headers: dict[str, str], payload: dict[str, Any], timeout: float):
+        nonlocal called_llm
+        called_llm = True
+        return 200, {}, json.dumps({
+            "choices": [{"message": {"content": json.dumps({
+                "qualifies": True,
+                "trend_summary": "up from >5,600",
+                "dec_2026": {
+                    "status": "Released",
+                    "scheduled_or_released": "Dec 15, 2026",
+                    "released_date": "2026-12-15",
+                    "plan_round": "Early Decision",
+                    "applications": 6000,
+                    "admitted": None,
+                    "published_rate": None,
+                    "footnote": 'Counselor letter reported "just over 6,000" Early Decision applications.',
+                    "source_name": "Northwestern letter to counselors",
+                    "source_type": "Admissions office",
+                },
+            })}}],
+            "usage": {"cost": 0.001},
+        })
+
+    client = auto_watch.WatcherOpenRouterClient("or-test", auto_watch.fact_check.Budget(), post_fn=fake_post)
+    accepted, audit = auto_watch.extract_updates(
+        store=store,
+        candidates=[
+            {
+                "school_id": "northwestern",
+                "url": "https://admissions.northwestern.edu/docs/ed_context_2026.pdf",
+                "kind": "web_release",
+                "note": "Dec 15 counselor PDF",
+            }
+        ],
+        today=dt.date(2026, 12, 17),
+        client=client,
+        model="google/gemini-3.8-flash",
+        fetch_fn=lambda url: pdf_res,
+    )
+    assert called_llm is True
+    assert list(accepted.keys()) == ["northwestern"]
+    assert accepted["northwestern"]["dec_2026"]["applications"] == 6000
+    assert not any(a.get("outcome") == "skipped_irrelevant" for a in audit)
+
+
 # --- Stage 3: Single-open-PR git + GitHub REST + fact_check + Discord ----
 
 

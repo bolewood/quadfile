@@ -273,13 +273,14 @@ describe("/early-index page", () => {
     expect(dec2026ShortFigure({ ...saved, status: "Released", published_rate: 0.16 })).toBe("16.0%");
   });
 
-  it("keeps WatchStrip compact with chronological preview and a disclosure", async () => {
+  it("keeps WatchStrip compact with upcoming preview first and past-due dates in disclosure", async () => {
     const pinned: Array<[string, string]> = [
       ["emory", "Dec 9, 2026, 6:00 p.m. ET (scheduled)"],
       ["bowdoin", "Dec 11, 2026, 7:00 p.m. ET (scheduled)"],
-      ["colgate-university", "Dec 11, 2026 (scheduled)"],
-      ["harvey-mudd", "Dec 11, 2026, 6:00 p.m. PT (scheduled)"],
+      ["florida-state-university", "Dec 17, 2026 (scheduled)"],
       ["hamilton", "By Dec 19, 2026 (scheduled)"],
+      ["unc", "By Dec 20, 2026 (scheduled)"],
+      ["umich", "By Dec 24, 2026 (scheduled)"],
       ["uchicago", "Mid-December 2026 (scheduled)"],
     ];
     const saved = pinned.map(([id]) => {
@@ -295,6 +296,8 @@ describe("/early-index page", () => {
         released_date: null,
       };
     }
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T18:00:00Z"));
     try {
       const markup = renderToStaticMarkup(await EarlyIndexPage());
       const expectedSection = markup.slice(
@@ -306,14 +309,20 @@ describe("/early-index page", () => {
       const previewHtml = expectedSection.slice(0, detailsStart);
       const disclosureHtml = expectedSection.slice(detailsStart);
       expect(previewHtml.match(/<li\b/g)).toHaveLength(4);
-      expect(previewHtml).toContain("Emory");
+      expect(previewHtml).toContain("Florida State");
+      expect(previewHtml).toContain("Hamilton");
+      expect(previewHtml).not.toContain("Emory");
+      expect(previewHtml).not.toContain("Bowdoin");
       expect(disclosureHtml).toMatch(/Show \d+ more \(\d+ total\)/);
-      expect(disclosureHtml).toContain("Hamilton");
       expect(disclosureHtml).toContain("UChicago");
+      expect(disclosureHtml).toContain("Emory");
+      expect(disclosureHtml).toContain("Bowdoin");
+      expect(disclosureHtml).toContain("no public figures yet");
 
       const stillWaitingSection = markup.slice(markup.indexOf("<h3>Still waiting</h3>"));
       expect(stillWaitingSection).toMatch(/\d+ colleges? won’t release December figures\./);
     } finally {
+      vi.useRealTimers();
       for (const { school, dec } of saved) {
         school.dec_2026 = dec;
       }

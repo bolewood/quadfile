@@ -75,10 +75,23 @@ function expectedSortKey(label: string | null): number {
   return month * 100 + Number(match[2]);
 }
 
+const SCHEDULE_STATE_RANK: Record<ReturnType<typeof dec2026ScheduleState>, number> = {
+  upcoming: 0,
+  partial_passed: 1,
+  passed: 2,
+  unscheduled: 3,
+};
+
 function compareExpected(a: EarlyRoundSchool, b: EarlyRoundSchool): number {
-  const diff =
-    expectedSortKey(a.dec_2026.scheduled_or_released) - expectedSortKey(b.dec_2026.scheduled_or_released);
-  return diff !== 0 ? diff : a.display_name.localeCompare(b.display_name);
+  const stateA = dec2026ScheduleState(a.dec_2026);
+  const stateB = dec2026ScheduleState(b.dec_2026);
+  const rankDiff = SCHEDULE_STATE_RANK[stateA] - SCHEDULE_STATE_RANK[stateB];
+  if (rankDiff !== 0) return rankDiff;
+  const keyA = expectedSortKey(a.dec_2026.scheduled_or_released);
+  const keyB = expectedSortKey(b.dec_2026.scheduled_or_released);
+  // Upcoming dates sort soonest-first; past dates sort most-recently-passed-first.
+  const dateDiff = stateA === "passed" ? keyB - keyA : keyA - keyB;
+  return dateDiff !== 0 ? dateDiff : a.display_name.localeCompare(b.display_name);
 }
 
 function compareReleased(a: EarlyRoundSchool, b: EarlyRoundSchool): number {
@@ -137,13 +150,18 @@ function WatchStrip({ schools }: { schools: readonly EarlyRoundSchool[] }) {
   };
   const renderExpectedItem = (school: EarlyRoundSchool) => {
     const state = dec2026ScheduleState(school.dec_2026);
-    const awaiting = state === "passed" || state === "partial_passed";
+    const suffix =
+      state === "passed"
+        ? " · no public figures yet"
+        : state === "partial_passed"
+          ? " · awaiting confirmation"
+          : "";
     return (
       <li key={school.school_id}>
         <Link href={`/schools/${school.school_id}/${school.route_kind}`}>{school.display_name}</Link>{" "}
         <span className="ei-sub ei-sub--inline">
           {school.dec_2026.scheduled_or_released?.replace(/\s*\(scheduled\)$/i, "")}
-          {awaiting ? " · awaiting confirmation" : ""}
+          {suffix}
         </span>
       </li>
     );

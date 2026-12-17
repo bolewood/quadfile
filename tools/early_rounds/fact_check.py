@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -495,6 +496,66 @@ def extract_article_text(html_body: str, max_chars: int = MAX_ARTICLE_CHARS) -> 
     return title, text
 
 
+def is_pdf_response(fetch_res: FetchResult) -> bool:
+    """Detect whether an HTTP response is a PDF via content-type, magic bytes, or URL path."""
+    ctype = (fetch_res.content_type or "").lower()
+    if "application/pdf" in ctype:
+        return True
+    if fetch_res.raw.startswith(b"%PDF-") or fetch_res.body.startswith("%PDF-"):
+        return True
+    return (urlparse(fetch_res.url).path or "").lower().endswith(".pdf")
+
+
+def extract_pdf_text(raw: bytes, max_chars: int = MAX_ARTICLE_CHARS) -> tuple[str, str]:
+    """Extract readable text from a PDF using pypdf, falling back to pdftotext."""
+    if not raw:
+        return "", ""
+
+    title = ""
+    text = ""
+    try:
+        import pypdf
+
+        reader = pypdf.PdfReader(io.BytesIO(raw))
+        meta = getattr(reader, "metadata", None)
+        raw_title = meta.get("/Title") if hasattr(meta, "get") else getattr(meta, "title", None)
+        if isinstance(raw_title, str):
+            title = re.sub(r"\s+", " ", raw_title).strip()
+        pages = [(page.extract_text() or "") for page in reader.pages]
+        lines = [re.sub(r"[ \t]+", " ", line).strip() for part in pages for line in part.splitlines()]
+        text = "\n".join(line for line in lines if line)
+    except Exception:
+        title = ""
+        text = ""
+
+    if not text:
+        try:
+            proc = subprocess.run(
+                ["pdftotext", "-", "-"],
+                input=raw,
+                capture_output=True,
+                timeout=20,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                decoded = proc.stdout.decode("utf-8", errors="replace")
+                lines = [re.sub(r"[ \t]+", " ", line).strip() for line in decoded.splitlines()]
+                text = "\n".join(line for line in lines if line)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    return title, text[:max_chars]
+
+
+def extract_document_text(fetch_res: FetchResult, max_chars: int = MAX_ARTICLE_CHARS) -> tuple[str, str]:
+    """Extract article or counselor-letter text from either PDF bytes or HTML."""
+    if is_pdf_response(fetch_res):
+        raw_bytes = fetch_res.raw or fetch_res.body.encode("latin-1", errors="ignore")
+        if raw_bytes:
+            return extract_pdf_text(raw_bytes, max_chars=max_chars)
+    return extract_article_text(fetch_res.body, max_chars=max_chars)
+
+
 def _normalize_host(url: Optional[str]) -> Optional[str]:
     if not url:
         return None
@@ -639,7 +700,7 @@ def judge_school(
         result["notes"].append(f"source_fetch_failed: {err}")
         return result
 
-    page_title, article_text = extract_article_text(fetch_res.body)
+    page_title, article_text = extract_document_text(fetch_res)
     result["fetched_title"] = page_title
     result["fetched_chars"] = len(article_text)
     if len(article_text) < MIN_ARTICLE_CHARS:
