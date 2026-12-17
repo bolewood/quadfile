@@ -70,10 +70,14 @@ function Opening({ series }: { series: Series }) {
         ) : (
           <>
             <h2>
-              {b.applied! > 2 * a.applied!
-                ? "More than twice the applicants"
-                : delta(a.applied!, b.applied!, "applicants")}
-              .{" "}
+              {a.applied! > 0 && b.applied! > 2 * a.applied! ? (
+                <>
+                  <span className="al-wide-lead">More than twice the applicants.</span>
+                  <span className="al-phone-lead">{(b.applied! / a.applied!).toFixed(1)}× as many applicants.</span>
+                </>
+              ) : (
+                delta(a.applied!, b.applied!, "applicants") + "."
+              )}{" "}
               <em>
                 {a.enrolled != null && b.enrolled != null
                   ? delta(a.enrolled, b.enrolled, "first-years")
@@ -575,6 +579,26 @@ function Investigation({
       )}
       <Library almanac records={docs} />
     </section>
+  );
+}
+
+// One set of links in the document. Wider layouts and no-script readers
+// get the full controls, narrow layouts can disclose them in place.
+export function AlmanacToggle({ panel }: { panel: "actions" | "sections" }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <button
+      type="button"
+      className={"al-toggle al-toggle-" + panel}
+      aria-expanded={expanded}
+      aria-controls={"al-" + panel}
+      onClick={() => setExpanded(!expanded)}
+    >
+      {panel === "actions" ? "Save & share" : "Sections"}
+      <svg width="13" height="8" viewBox="0 0 13 8" fill="none" aria-hidden="true">
+        <path d="m1 1 5.5 5.5L12 1" stroke="currentColor" strokeWidth="1.6" />
+      </svg>
+    </button>
   );
 }
 

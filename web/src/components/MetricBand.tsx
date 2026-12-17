@@ -304,10 +304,10 @@ function EarlyDecisionEditorialBlock({ spotlight }: { spotlight: EarlyDecisionSp
 
 export type SectionJumpLink = { href: string; label: string };
 
-export function SectionJump({ links }: { links: readonly SectionJumpLink[] }) {
+export function SectionJump({ links, id }: { links: readonly SectionJumpLink[]; id?: string }) {
   if (links.length < 2) return null;
   return (
-    <nav aria-label="On this page" className="qf-section-jump mono" data-testid="on-this-page-nav">
+    <nav id={id} aria-label="On this page" className="qf-section-jump mono" data-testid="on-this-page-nav">
       <span className="qf-section-jump__label">On this page:</span>
       <div className="qf-section-jump__links">
         {links.map((item) => (

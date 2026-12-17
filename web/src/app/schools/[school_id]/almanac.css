@@ -545,21 +545,9 @@
   }
 }
 @media (max-width: 760px) {
-  .school-record .al-school .cd-school-header--with-quad {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .al-school .cd-school-quad {
-    height: 156px;
-  }
-  .al-school .cd-school-header > div:first-child {
-    padding: 1.35rem 1rem;
-  }
   .al-school .qf-section-jump__links a {
     font-size: 0.88rem;
     padding: 0.5rem 0;
-  }
-  .al-glance > div > a {
-    font-size: 1.5rem;
   }
   .al-trio {
     gap: 0.65rem;
@@ -684,9 +672,6 @@
   .al-school .qf-section-jump__links {
     gap: 0 1rem;
   }
-  .al-school .qf-section-jump__links a {
-    min-height: 40px;
-  }
   .al-school .qf-folio__actions {
     align-items: center;
   }
@@ -698,9 +683,6 @@
   }
   .al-school .qf-folio__archive {
     padding: 0;
-  }
-  .al-school .al-glance {
-    padding: 0.8rem 0;
   }
 }
 .al-find label {
@@ -768,4 +750,241 @@ body:has(.al-school, .al-find) .cd-footer-inner {
 .al-school .admission-strategy-card summary {
   padding-block: 0.8rem;
   cursor: pointer;
+}
+
+.al-phone-lead,
+.al-toggle {
+  display: none;
+}
+@media (max-width: 760px) {
+  .school-record .al-school {
+    container: al-page / inline-size;
+    padding-top: 0;
+  }
+  .school-record .al-school .cd-school-header {
+    margin: 0 -1rem;
+    border-bottom: 1px solid var(--ink);
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-top: 0.65rem;
+    border-radius: 0;
+  }
+  .al-school .cd-school-header__main {
+    display: contents;
+  }
+  .al-school .cd-school-header__main > * {
+    grid-column: 1 / -1;
+    margin-inline: 1rem;
+  }
+  .al-school .qf-folio__kicker,
+  .al-school .al-read-prefix,
+  .al-wide-lead {
+    display: none;
+  }
+  .school-record .al-school .cd-school-header h1 {
+    font-size: clamp(1.85rem, 8.6vw, 2.55rem) !important;
+    align-self: center;
+    margin: 0 0 0 1rem !important;
+  }
+  .al-school .qf-folio__characteristics {
+    margin-block: 0.15rem 0.8rem;
+    line-height: 1.35;
+    font-size: 0.915rem;
+    text-wrap: pretty;
+  }
+  .al-meta-break {
+    display: block;
+  }
+  .al-school .qf-folio__actions {
+    margin-block: 0 0.9rem;
+  }
+  .al-school .cd-school-quad {
+    grid-column: 1 / -1;
+    order: 2;
+    height: clamp(105px, 29vw, 160px);
+  }
+  .al-school .cd-school-quad__frame {
+    border-radius: 0;
+  }
+  .al-school .cd-school-quad__frame img {
+    object-position: center 53%;
+  }
+  .school-record .al-school .cd-school-quad figcaption {
+    padding: 1.2rem 1rem 0.08rem;
+    background: linear-gradient(transparent, #0b0d0cd9 35%);
+    width: 100%;
+    text-align: right;
+    font-size: 0.75rem;
+    line-height: 1.35;
+  }
+  .al-school .cd-school-quad__credit a {
+    display: inline-block;
+    line-height: 1.6rem;
+  }
+  .al-school .cd-school-quad__credit,
+  .school-record .al-school .cd-school-quad__place {
+    display: inline;
+  }
+  .al-school .cd-school-quad__place::after {
+    content: " ·";
+  }
+  .al-school .qf-folio__reports {
+    order: 3;
+    margin: 0;
+    background: var(--paper);
+  }
+  .school-record .al-school .qf-folio__reports a.cd-btn {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    padding: 0.4rem 0.4rem 0.4rem 1rem;
+    min-height: 48px;
+    font-size: 0.91rem;
+    text-align: left;
+    white-space: normal;
+  }
+  .al-phone-lead {
+    display: inline;
+  }
+  .al-school #al-sections {
+    display: block;
+  }
+  .al-school #al-sections .qf-section-jump__links {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  }
+  .al-school .al-glance {
+    gap: 0.35rem 0.5rem;
+    grid-template-columns: minmax(0, 0.93fr) minmax(0, 1.07fr);
+    padding: 0.45rem 0 0.8rem;
+  }
+  .al-glance > div {
+    line-height: 1.3;
+    font-size: 0.91rem;
+    gap: 0.1rem;
+  }
+  .al-glance > div > a {
+    display: flex;
+    align-items: center;
+    min-height: max(44px, 2.4rem);
+    font-size: 1.7rem;
+  }
+  .al-glance .cd-npd__summary {
+    margin: 0;
+  }
+  .al-glance small {
+    font-size: 0.81rem;
+  }
+  .al-open {
+    padding-block: 1rem;
+  }
+  .al-open h2 {
+    margin: 0.45rem 0;
+    font-size: clamp(1.8rem, 8.25vw, 2.35rem);
+    text-wrap: balance;
+  }
+}
+@media (max-width: 760px) and (scripting: enabled) {
+  .al-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 44px;
+    font: 560 0.875rem/1.25 var(--sans);
+    cursor: pointer;
+    color: inherit;
+  }
+  .al-toggle[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  .al-school .al-toggle-actions {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0 1rem 0 0;
+  }
+  .school-record .al-school .cd-school-header h1 {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .al-school .qf-folio__reports {
+    grid-column: 1;
+  }
+  .al-school .al-toggle-sections {
+    grid-column: 2;
+    align-self: stretch;
+    order: 3;
+    color: var(--ink);
+    background: var(--paper);
+    padding-inline: 0.5rem 1rem;
+    justify-content: flex-end;
+  }
+  .school-record .al-school .cd-school-header :is(.al-toggle-sections, .qf-folio__reports a):focus-visible {
+    outline: 3px solid var(--ink-a);
+    outline-offset: -4px;
+  }
+  .al-toggle-actions[aria-expanded="false"] + #al-actions,
+  .al-school .cd-school-header:has(.al-toggle-sections[aria-expanded="false"]) + #al-sections {
+    display: none;
+  }
+}
+
+@container al-page (max-width: 23rem) {
+  .school-record .al-school .cd-school-quad__place {
+    display: none;
+  }
+}
+@container al-page (max-width: 17.5rem) {
+  .school-record .al-school .cd-school-header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .school-record .al-school .cd-school-header :is(h1, .al-toggle) {
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: start;
+    padding-inline: 1rem;
+    margin: 0 !important;
+  }
+  .al-school .al-body {
+    overflow-wrap: anywhere;
+  }
+  .al-school .al-figure {
+    margin-left: 3.55rem;
+    margin-right: 0.7rem;
+  }
+  .al-school .al-legend {
+    margin-left: -3.55rem;
+  }
+  .al-school .cd-school-quad {
+    height: auto;
+  }
+  .al-school .cd-school-quad__frame {
+    position: relative;
+    height: 120px;
+  }
+  .school-record .al-school .cd-school-quad figcaption {
+    position: static;
+    background: var(--ink);
+    padding: 0.35rem 1rem;
+    text-align: left;
+  }
+  .al-school .cd-school-quad__credit a {
+    white-space: normal;
+  }
+  .al-school .al-glance,
+  .al-school .al-trio,
+  .al-school .al-read,
+  .al-school .al-perspectives > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .al-school .al-read > a {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .al-school .al-trio > div,
+  .al-school .al-read > *,
+  .al-school .al-perspectives > div > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }

@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { NetPriceByIncome } from "@/components/NetPriceByIncome";
-import { Almanac } from "@/components/Almanac";
+import { Almanac, AlmanacToggle } from "@/components/Almanac";
 import Library from "@/components/Library";
 import { Glance, Populations, Testing } from "@/components/AlmanacDetails";
 import { showAlmanac } from "@/lib/almanac-pilot";
@@ -643,7 +643,14 @@ export default async function SchoolDetailPage({ params }: {
           </h1>
           {characteristics.length > 0 ? (
             <p className="qf-folio__characteristics" data-testid="school-characteristics">
-              {characteristics.join(" · ")}
+              {pilot && characteristics.length > 2 ? (
+                <>
+                  {characteristics.slice(0, 2).join(" · ")}
+                  <span className="al-meta-break">
+                    <span className="al-wide-lead"> · </span>{characteristics.slice(2).join(" · ")}
+                  </span>
+                </>
+              ) : characteristics.join(" · ")}
             </p>
           ) : null}
           {!pilot && admitCell ? (
@@ -672,7 +679,9 @@ export default async function SchoolDetailPage({ params }: {
             <div className="qf-folio__reports">
               {reportYear && (
                 <Link className="cd-btn" href={`/schools/${school_id}/${reportYear}`} prefetch={false}>
-                  {pilot ? `Read the ${reportYear.replace("-", "–")} Common Data Set →` : `Explore the ${reportYear.replace("-", "–")} report →`}
+                  {pilot ? (
+                    <span><span className="al-read-prefix">Read the{" "}</span>{reportYear.replace("-", "–")} Common Data Set →</span>
+                  ) : `Explore the ${reportYear.replace("-", "–")} report →`}
                 </Link>
               )}
               {latestOriginalReport && (!pilot || !reportYear) && <SchoolOriginalReportLink report={latestOriginalReport} />}
@@ -685,7 +694,8 @@ export default async function SchoolDetailPage({ params }: {
           ) : null}
           {schemaFallbackCopy ? <SchemaFallbackNote note={schemaFallbackCopy} /> : null}
           {combinedCampusCopy ? <SchemaFallbackNote note={combinedCampusCopy} /> : null}
-          <div className="qf-folio__actions">
+          {pilot && <AlmanacToggle panel="actions" />}
+          <div className="qf-folio__actions" id={pilot ? "al-actions" : undefined}>
             {/* Not for a system office or other administrative unit: no one applies there. */}
             {!administrativeUnit ? (
               <ShortlistPinControl schoolKey={school_id} schoolName={name} surface="school_hub" />
@@ -706,9 +716,10 @@ export default async function SchoolDetailPage({ params }: {
           </div>
         </div>
         {quad && <SchoolQuadFigure quad={quad} />}
+        {pilot && <AlmanacToggle panel="sections" />}
       </header>
 
-      <SectionJump links={sectionLinks} />
+      <SectionJump links={sectionLinks} id={pilot ? "al-sections" : undefined} />
       <RetainedScorecardNote scorecard={scorecard} />
       {pilot ? (
         <>
