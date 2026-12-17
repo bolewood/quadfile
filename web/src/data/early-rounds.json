@@ -2773,7 +2773,7 @@
       },
       "index_audit": {
         "ea_in_non_ed_pool": false,
-        "c21_cohort_status": "label_typo_verified",
+        "c21_cohort_status": "unverified",
         "c21_ed_enrolled": null,
         "audit_note": null,
         "holdout_reason": null,

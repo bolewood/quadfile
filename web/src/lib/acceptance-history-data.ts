@@ -192,7 +192,7 @@ export const fetchAcceptanceHistory = cache(async function fetchAcceptanceHistor
         gpa: buildGpaHistory(pairs),
       };
     },
-    ["fetchAcceptanceHistory", "approved-admissions", schoolId, overlayServeKey(overlayServeClassesFromEnv())],
+    ["fetchAcceptanceHistory", schoolId === "bates" ? "approved-admissions-c21" : "approved-admissions", schoolId, overlayServeKey(overlayServeClassesFromEnv())],
     {
       revalidate: SCHOOL_DATA_REVALIDATE_SECONDS,
       tags: [SCHOOL_DATA_TAG, schoolCacheTag(schoolId)],

@@ -1,5 +1,5 @@
 import Library from "@/components/Library";
-import { approvedC1, annualHolds, annualValues, approvedFiling, cdsHistory } from "@/lib/cds-history";
+import { approvedC1, annualHolds, annualValues, approvedFiling, cdsHistory, reviewedStrategy } from "@/lib/cds-history";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { applySourceChecks } from "@/lib/source-checks";
 import { schoolControl } from "@/lib/metric-band";
@@ -508,7 +508,7 @@ async function DocumentVariant({
 
       {admissionStrategy && (
         <AdmissionStrategyCard
-          school={admissionStrategy}
+          school={reviewedStrategy(admissionStrategy, cdsHistory(doc.school_id ?? "", [doc]))}
           sourceHref={sourceDownloadUrl ?? admissionStrategy.archiveUrl}
         />
       )}

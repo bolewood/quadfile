@@ -75,7 +75,9 @@ const data = buildEarlyIndex(
     row("tufts", { applied: 34000, admitted: 3600, enrolled_first_year: 1650, ed_applicants: 4000, ed_admitted: 900 }),
     row("brown", { applied: 42000, admitted: 2400, enrolled_first_year: 1700, ed_applicants: 5000, ed_admitted: 850 }),
   ],
-  [{ document_id: "dartmouth-2025-26", source_storage_path: "dartmouth/2025-26/cds.pdf", source_format: "pdf_flat", source_url: null }],
+  [{ document_id: "dartmouth-2025-26", school_id: "dartmouth", school_name: "Dartmouth College",
+    canonical_year: "2025-26", participation_status: "published", removed_at: null, data_quality_flag: null,
+    source_storage_path: "dartmouth/2025-26/cds.pdf", source_format: "pdf_flat", source_url: null }],
 );
 
 beforeEach(() => {

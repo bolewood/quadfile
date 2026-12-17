@@ -378,7 +378,11 @@ function RoundLine({ school }: { school: AdmissionStrategySchool }) {
       {edLabel && <span>{edLabel}</span>}
       {eaLabel && <span>{eaLabel}</span>}
       {school.edHasSecondDeadline === true && (
-        <span>Second binding round indicated; ED rate is blended.</span>
+        <span>
+          {school.edApplicants != null && school.edAdmitted != null
+            ? "Second binding round indicated; ED rate is blended."
+            : "Second binding round indicated."}
+        </span>
       )}
     </div>
   );
@@ -509,7 +513,7 @@ export function AdmissionStrategyCard({
     : school.edOffered === false
       ? "This school does not report an Early Decision lane, so the flow collapses to the school-reported applicant, admit, and enrolled totals."
       : school.edOffered === true
-        ? "Early Decision counts were not reported in this CDS year, so the flow collapses to the school-reported applicant, admit, and enrolled totals."
+        ? "A separate Early Decision breakdown is unavailable for this class. The flow shows total applicants, admits and enrolled students."
         : "Early Decision was not reported in this CDS year, so the flow collapses to the school-reported applicant, admit, and enrolled totals.";
   const flowDataRows = flowLanes.map((lane) => ({
     label: lane.label,

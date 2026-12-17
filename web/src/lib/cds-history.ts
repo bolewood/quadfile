@@ -158,6 +158,19 @@ export function approvedEd(history: ReturnType<typeof cdsHistory>, document: str
     ? { applied, admitted, rate: point.share } : undefined;
 }
 
+// Strategy rows can outlive a source decision in a server cache. Clear both
+// operands before deriving any rates, class shares, multipliers or seat counts.
+export function reviewedStrategy<T extends {
+  documentId: string;
+  cdsYear: string;
+  edApplicants: number | null;
+  edAdmitted: number | null;
+}>(row: T, history: ReturnType<typeof cdsHistory>) {
+  return approvedEd(history, row.documentId, row.cdsYear) === null
+    ? { ...row, edApplicants: null, edAdmitted: null }
+    : row;
+}
+
 // Keep gate omissions. An approved correction may narrow a disclosure, never
 // restore a count that a publication check withheld.
 export function approvedC1(counts: import("./c1-headline-totals").C1HeadlineTotals, history: ReturnType<typeof cdsHistory>) {

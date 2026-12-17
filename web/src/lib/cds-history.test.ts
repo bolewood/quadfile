@@ -1,7 +1,7 @@
 import { getFieldDisplayLabel } from "./schema-labels";
 import { buildReconstructedTables } from "./reconstructed-tables";
 import { describe, expect, it } from "vitest";
-import { annualHolds, approvedFiling, approvedC1, approvedEd, approvedTrends, annualValues, cdsHistory, historyFacts } from "./cds-history";
+import { annualHolds, approvedFiling, approvedC1, approvedEd, reviewedStrategy, approvedTrends, annualValues, cdsHistory, historyFacts } from "./cds-history";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const published: Record<string, Record<string, { year: string; pdf: string }>> = require("../data/cds-history.json");
 import type { FieldValue, ManifestRow } from "./types";
@@ -220,6 +220,9 @@ it("keeps both Bates disclosures with their actual period and clears year-based 
       period: "Fall 2024 entering class", counts: { applied: { value: n } }, share: null, pages: [23],
     });
     expect(approvedEd(history, id, year)).toBeNull();
+    const cached = { documentId: id, cdsYear: year, edApplicants: n, edAdmitted: 300, admitted: 1200 };
+    expect(reviewedStrategy(cached, history)).toEqual({ ...cached, edApplicants: null, edAdmitted: null });
+    expect(reviewedStrategy(cached, [])).toBe(cached);
     expect(annualValues(doc, { [key]: { value: String(n) } } as Record<string, FieldValue>)[key]).toBeUndefined();
   }
 });
