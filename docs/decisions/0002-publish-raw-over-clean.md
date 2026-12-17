@@ -1,7 +1,7 @@
 # ADR 0002: Publish raw Docling output, not cleaned data, in V1
 
 **Date:** 2026-04-11
-**Status:** Accepted
+**Status:** Accepted. See [ADR 0011](0011-portable-annual-editions.md) for annual rendering, reporting periods and the transcription transition.
 
 ## Context
 

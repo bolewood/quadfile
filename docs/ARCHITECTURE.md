@@ -4,6 +4,10 @@ How the pieces fit together at runtime. Complements [`docs/plans/v1-plan.md`](pl
 
 ---
 
+## Intended annual architecture
+
+[ADR 0011](decisions/0011-portable-annual-editions.md) governs new work. Render cleared annual questionnaires from checked portable editions. Keep the institutional reading and downloads separate from approved observations and calculations. The pipeline inventory below describes operating systems during the transition. Routine extraction stays active until live replacement intake succeeds.
+
 ## Overview
 
 The project has thirteen logical pipelines, each running at a different cadence and responsibility boundary:

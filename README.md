@@ -4,9 +4,13 @@
 
 Open-source Common Data Set API, searchable college admissions dataset, federal baseline fact layer, and preservation archive for U.S. higher education data.
 
-An open, reproducible library of US college data. We find each school's Common Data Set document, extract it into a canonical schema, and publish both the raw source file and the structured extract alongside a queryable manifest. For schools without a public CDS, we now publish a curated NCES/IPEDS federal baseline keyed by `ipeds_id` (zero-padded UNITID) and labeled as federal data. No hand-cleaned numbers, no unlabeled source blending: CDS remains the school-authored source, IPEDS and Scorecard remain federal context.
+An open, reproducible library of US college data. We find and preserve institutional Common Data Sets and publish reviewed facts with source references and a queryable manifest. For schools without a public CDS, we now publish a curated NCES/IPEDS federal baseline keyed by `ipeds_id` (zero-padded UNITID) and labeled as federal data. CDS remains the school-authored source. IPEDS and Scorecard provide separately labeled federal context.
 
 > **Status: V1 live at [Quadfile](https://www.quadfile.org).** Current coverage is at [`/coverage`](https://www.quadfile.org/coverage) and pipeline health at [`/pipeline-observation`](https://www.quadfile.org/pipeline-observation). A dated snapshot: the August 6, 2026 integrity audit counted 6,322 institutions in the federal directory, 4,071 archived CDS documents, 262,537 public `cds_fields` rows, and 558 `school_browser_rows`. Five of six extraction tiers shipped: filled XLSX, fillable PDF, flattened PDF, image-only scan, and structured HTML. DOCX is the only remaining tier and is scoped in [PRD 007](docs/prd/007-tier3-docx-extraction.md). The live product now includes institution coverage transparency, source-labeled NCES/IPEDS baseline facts, academic positioning, admission strategy, match-list building, merit profile data, Scorecard outcomes, and a PRD 019 change-intelligence alpha for source-linked year-over-year CDS deltas. Public change events are explicitly review-gated. See the [August 2026 data-integrity audit](docs/plans/audit-2026-08-06-final/README.md), [`docs/extraction-quality.md`](docs/extraction-quality.md) for the May 2026 extraction-accuracy benchmark and the June to November 2026 repairs, and [`tools/ipeds/README.md`](tools/ipeds/README.md) for the IPEDS release pipeline.
+
+## Annual data architecture
+
+[Our annual architecture](docs/decisions/0011-portable-annual-editions.md) separates faithful institutional transcriptions from comparable Quadfile facts. The existing normalized downloads retain their contracts. Full transcription publication requires separate clearance.
 
 ## Why this exists
 

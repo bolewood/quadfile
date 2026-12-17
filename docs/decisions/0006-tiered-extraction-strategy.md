@@ -1,7 +1,7 @@
 # ADR 0006: Tiered extraction strategy for CDS documents
 
 **Date:** 2026-04-13
-**Status:** Accepted
+**Status:** Accepted. See [ADR 0011](0011-portable-annual-editions.md) for annual rendering, reporting periods and the transcription transition.
 **Supersedes:** none
 **Extends:** [ADR 0002 — Publish raw over clean](0002-publish-raw-over-clean.md)
 

@@ -8,6 +8,10 @@ Open-source archive of U.S. college Common Data Set (CDS) documents.
 - **Frontend PRD:** `docs/prd/002-frontend.md`
 - **Design system:** `web/DESIGN_SYSTEM.md` (canonical tokens in `web/src/app/tokens.css`; live reference at `/design-system/`). **Read before writing any UI.** Public copy: `web/VOICE.md`.
 
+## Annual CDS work
+
+Follow [ADR 0011](docs/decisions/0011-portable-annual-editions.md). Read portable editions in order and normalize only for an identified use. Keep question periods independent of filing labels. Protect normalized URLs, evidence, holds and independent redistribution decisions. Engineering owns data and delivery. Almanac owns presentation. Keep Docling scheduled until demonstrated live replacement intake.
+
 ## Project layout
 
 - `web/` — Next.js 16 frontend (TypeScript, Tailwind, @supabase/supabase-js)

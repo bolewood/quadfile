@@ -1,7 +1,7 @@
 # ADR 0007: Year authority moves from discovery to extraction
 
 **Date:** 2026-04-15
-**Status:** Accepted
+**Status:** Accepted. See [ADR 0011](0011-portable-annual-editions.md) for annual rendering, reporting periods and the transcription transition.
 **Supersedes:** none
 **Extends:** [ADR 0006 — Tiered extraction strategy](0006-tiered-extraction-strategy.md)
 
