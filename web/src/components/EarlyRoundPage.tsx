@@ -300,7 +300,7 @@ function HoldoutNote({ holdout, documents }: {
             )}{" "}
           </span>
         );
-      })}
+      })}{" "}
       <Link href={`${EARLY_INDEX_PATH}#held-out`}>See every held-out school</Link>.
     </p>
   );
