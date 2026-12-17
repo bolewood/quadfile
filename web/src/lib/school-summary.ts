@@ -10,6 +10,7 @@ export type SchoolYearFacts = {
   sub_institutional: null;
   yearStart: number | null;
   dataQualityFlag: string | null;
+  calculatedAdmissions?: boolean;
   applied: number | null;
   admitted: number | null;
   enrolledFirstYear: number | null;
@@ -117,7 +118,9 @@ export function yearSummarySentences(
   const rate = ratio(row.admitted, row.applied);
   if (rate != null && row.applied != null && row.admitted != null) {
     sentences.push(
-      `In its ${year} report, ${schoolName} says ${count(row.applied)} first-year students applied and ${count(row.admitted)} were admitted, an acceptance rate of ${share(rate)}.`,
+      row.calculatedAdmissions
+        ? `From ${schoolName}’s ${year} figures, Quadfile calculates that ${count(row.admitted)} of ${count(row.applied)} first-year applicants were admitted (${share(rate)}).`
+        : `In its ${year} report, ${schoolName} says ${count(row.applied)} first-year students applied and ${count(row.admitted)} were admitted, an acceptance rate of ${share(rate)}.`,
     );
   } else {
     const fallback = acceptanceRateOf(row);

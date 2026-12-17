@@ -165,3 +165,27 @@ it("retains Loyola's disclosures but suppresses the applicant denominator and ra
   } as import("./trend-years").SchoolTrendYearRow));
   expect(approvedTrends(rows, history).map(r => r.value_numeric)).toEqual([null, null, 29117]);
 });
+
+it("uses the visible C1 totals and excludes misplaced or blank breakdowns", () => {
+  for (const school of ["winthrop-university", "case-western-reserve-university"]) {
+    const [id, filing] = Object.entries(published[school]).find(([, d]) => d.year === "2024-25")!;
+    const doc = { school_id: school, document_id: id, canonical_year: filing.year,
+      latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
+    const fields = annualValues(doc, filing.artifact, {
+      "C.103": { value: "1077" }, "C.107": { value: "906" }, "C.123": { value: "1077" },
+    });
+    expect(fields["C.103"]).toBeUndefined();
+    expect(fields["C.107"]).toBeUndefined();
+    if (school === "winthrop-university") {
+      expect(fields["C.123"].value).toBe("1077");
+      expect(fields["C.117"].value).toBe("7552");
+      const trend = { school_id: school, source: "cds", gate_status: "passed", source_document_id: id,
+        academic_year: filing.year, year_start: 2024, metric_key: "enrolled_share", value_numeric: 0.13
+      } as import("./trend-years").SchoolTrendYearRow;
+      expect(approvedTrends([trend], cdsHistory(school, [doc]))[0].value_numeric).toBe(900 / 5985);
+    } else {
+      expect(fields["C.123"]).toBeUndefined();
+      expect(fields["C.117"].value).toBe("37082");
+    }
+  }
+});

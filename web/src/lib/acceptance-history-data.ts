@@ -262,6 +262,8 @@ export async function gatedYearFacts(
   const ed = row.document_id && approvedEd(approved, row.document_id, row.canonical_year);
   return {
     ...row,
+    calculatedAdmissions: approved.some(r => r.topic === "C1" &&
+      [r.fields.applied, r.fields.admitted].some(cell => cell?.status === "Calculated")),
     ...(ed && { edApplicants: ed.applied, edAdmitted: ed.admitted }),
     applied: counts.applied,
     admitted: counts.admitted,

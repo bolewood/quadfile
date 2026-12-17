@@ -65,6 +65,11 @@ const cornell2024 = facts({
 });
 
 describe("yearSummarySentences", () => {
+  it("attributes calculated counts to Quadfile", () => {
+    const row = facts({ applied: 78745, admitted: 39272, calculatedAdmissions: true });
+    expect(yearSummarySentences("Purdue", row)[0]).toContain("Quadfile calculates that 39,272 of 78,745");
+  });
+
   it("states the reported numbers in plain English", () => {
     expect(yearSummarySentences("Cornell University", cornell2025)).toEqual([
       "In its 2025-26 report, Cornell University says 72,523 first-year students applied and 6,077 were admitted, an acceptance rate of 8.4%.",

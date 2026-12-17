@@ -134,6 +134,12 @@ export function approvedTrends(trends: import("./trend-years").SchoolTrendYearRo
     if (!point) return row;
     if (point.withhold?.includes(row.metric_key))
       return { ...row, gate_status: "suppressed" as const, gate_reason: "conflicting_source", value_numeric: null };
+    if (row.metric_key === "enrolled_share") {
+      const admitted = point.fields.admitted?.value;
+      const enrolled = point.fields.enrolled?.value;
+      return typeof admitted === "number" && typeof enrolled === "number" && admitted > 0 && enrolled <= admitted
+        ? { ...row, value_numeric: enrolled / admitted } : row;
+    }
     const key = row.metric_key.replace(/^ed_/, "");
     const value = key === "admit_rate" ? point.share :
       point.fields[key === "applicants" ? "applied" : key]?.value;
