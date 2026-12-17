@@ -41,7 +41,7 @@ const SEXES_2024 = {
   enrolled: { men: ["C.109", "C.110"], women: ["C.111", "C.112"] },
 };
 
-function headlineSpecs(schemaVersion?: string | null): {
+export function headlineSpecs(schemaVersion?: string | null): {
   applied: HeadlineSpec;
   admitted: HeadlineSpec;
   enrolled: HeadlineSpec;

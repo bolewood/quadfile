@@ -10,6 +10,7 @@ import { formatCount, formatCurrency } from "@/lib/format";
 import { externalLinkRel } from "@/lib/client-info";
 
 type AdmissionStrategyCardProps = {
+  profileOnly?: boolean;
   school: AdmissionStrategySchool;
   sourceHref: string | null;
 };
@@ -434,6 +435,7 @@ function CondensedNote({ school, waitListCountsMissing }: { school: AdmissionStr
 }
 
 export function AdmissionStrategyCard({
+  profileOnly = false,
   school,
   sourceHref,
 }: AdmissionStrategyCardProps) {
@@ -534,6 +536,14 @@ export function AdmissionStrategyCard({
   const titleId = `${sectionId}-title`;
   const flowTitleId = `${sectionId}-flow-title`;
 
+  const flow = showFlow && (
+    <>
+      <AdjustedFlow description={flowDescription} lanes={flowLanes} titleId={flowTitleId} />
+      <DataTable rows={flowDataRows} />
+    </>
+  );
+
+  if (profileOnly && !hasDetailPanels) return null;
   if (condensed && !hasDetailPanels) {
     return (
       <section
@@ -567,10 +577,11 @@ export function AdmissionStrategyCard({
         <div className="admission-strategy-card__head">
           <div>
             <h2 id={titleId} className="serif admission-strategy-card__title">
-              How the class gets assembled.
+              {profileOnly ? "What does the college consider?" : "How the class gets assembled."}
             </h2>
             <RoundLine school={school} />
-            {condensed && (
+            {profileOnly && <p>These are broad categories. The college gives no point values or formula for ranking applicants.</p>}
+            {!profileOnly && condensed && (
               <CondensedNote school={school} waitListCountsMissing={derived.waitListCountsMissing} />
             )}
           </div>
@@ -582,7 +593,14 @@ export function AdmissionStrategyCard({
           </div>
         )}
 
-        {!condensed && (showFlow || derived.edAdmitRate != null) && (
+        {profileOnly && derived.hasSingleApplicantFlow && !derived.hasEdFlow && (
+          <details>
+            <summary>Follow first-year applicants from application to enrollment</summary>
+            {flow}
+          </details>
+        )}
+
+        {!profileOnly && !condensed && (showFlow || derived.edAdmitRate != null) && (
           <div className="admission-strategy-model">
             {derived.edAdmitRate != null && (
               <div className="admission-strategy-insights">
@@ -617,16 +635,7 @@ export function AdmissionStrategyCard({
               </div>
             )}
 
-            {showFlow && (
-              <>
-                <AdjustedFlow
-                  description={flowDescription}
-                  lanes={flowLanes}
-                  titleId={flowTitleId}
-                />
-                <DataTable rows={flowDataRows} />
-              </>
-            )}
+            {flow}
 
             <div className="admission-strategy-model-notes">
               {derived.hasEdFlow && (

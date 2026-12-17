@@ -1,3 +1,6 @@
+import { showAlmanac } from "@/lib/almanac-pilot";
+import { AnnualFind } from "@/components/AnnualFind";
+import "../almanac.css";
 import Library from "@/components/Library";
 import { approvedC1, annualHolds, annualValues, approvedFiling, cdsHistory, reviewedStrategy } from "@/lib/cds-history";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
@@ -148,6 +151,7 @@ export default async function SchoolYearPage({ params }: {
   // Scorecard is per-school, not per-year — pull once at the page level
   // and render under KeyStats in each document variant.
   const history = cdsHistory(school_id, docs);
+  const pilot = showAlmanac(school_id);
   const ipedsId = docs.find((d) => d.ipeds_id)?.ipeds_id ?? null;
   const [
     scorecard,
@@ -273,7 +277,7 @@ export default async function SchoolYearPage({ params }: {
       {/* Breadcrumb + year identity share the school plates with the overview. */}
       <header className="cd-school-header">
         <div>
-          <nav className="mono" style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 12 }}>
+          <nav aria-label={pilot ? "Annual report breadcrumb" : undefined} className="mono" style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 12 }}>
             <Link href="/schools">Schools</Link>
             {" / "}
             <span className="school-crumb-with-glyph">
@@ -326,7 +330,10 @@ export default async function SchoolYearPage({ params }: {
         </div>
       </header>
       <ArchiveLead lead={yearLead} showHeading={false} />
-      {history.length > 0 && <Library annual records={history} />}
+      {pilot && docs.length === 1 && (docs[0].extraction_status === "extracted" || approvedFiling(docs[0])?.annualCells) && (
+        <AnnualFind />
+      )}
+      {history.length > 0 && <Library annual almanac={pilot} records={history} />}
       <YearTrendLinks links={trendLinks} />
       <YearKeyFacts
         schoolId={school_id}
