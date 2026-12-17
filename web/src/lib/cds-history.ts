@@ -19,7 +19,7 @@ type Filing = {
     share: number | null;
     period: string | null;
     pages: number[];
-    path: string;
+    path: string | null;
     reason: string | null;
   }[];
 };
