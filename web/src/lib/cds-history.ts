@@ -8,7 +8,7 @@ type Count = {
 };
 type Filing = {
   annualSections?: boolean;
-  subsections?: number[];
+  subsections?: (number | null)[];
   artifact: string;
   year: string;
   pdf: string;
@@ -75,7 +75,7 @@ export function annualSectionValues(
   const filing = schools[school]?.[doc.document_id];
   if (!filing?.annualSections) return values;
   const row = cdsHistory(school, [doc]).find(r => r.topic === "I3");
-  if (!row || row.share == null) return values;
+  if (!row) return values;
 
   const result = { ...values };
   const bands = ["2-9", "10-19", "20-29", "30-39", "40-49", "50-99", "100+", "total"];
@@ -88,7 +88,9 @@ export function annualSectionValues(
       delete result[id];
     }
     if (filing.subsections) {
-      result["I." + (309 + i)] = { value: String(filing.subsections[i]), source: "reported" };
+      const sub = "I." + (309 + i);
+      if (filing.subsections[i] == null) delete result[sub];
+      else result[sub] = { value: String(filing.subsections[i]), source: "reported" };
     }
   });
   return result;

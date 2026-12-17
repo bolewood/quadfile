@@ -49,3 +49,15 @@ it("uses the reviewed section row on both annual surfaces only while the artifac
   expect(annualSectionValues(doc, "another", legacy)).toBe(legacy);
   expect(annualSectionValues({ ...doc, removed_at: "today" }, filing.artifact, legacy)).toBe(legacy);
 });
+
+it("publishes individually verified bands without inventing a denominator", () => {
+  const school = "university-of-north-carolina-at-pembroke";
+  const [id, filing] = Object.entries(published[school]).find(([, f]) => f.year === "2021-22")!;
+  const doc = { school_id: school, document_id: id, canonical_year: filing.year,
+    latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
+  const fields = annualSectionValues(doc, filing.artifact, { "I.307": { value: "4" } });
+  expect(fields["I.302"].value).toBe("287");
+  expect(fields["I.314"].value).toBe("0");
+  for (const id of ["I.307", "I.308", "I.315", "I.316"]) expect(fields[id]).toBeUndefined();
+  expect(cdsHistory(school, [doc]).find(r => r.topic === "I3")?.share).toBeNull();
+});
