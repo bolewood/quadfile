@@ -480,6 +480,27 @@ class RunBatchTest(unittest.TestCase):
         self.assertEqual(worker[worker.index("--trigger") + 1], "schedule")
         self.assertEqual(shell.calls[2][-1], "FETCH_HEAD")
 
+    def test_deploy_ref_defaults_to_main(self):
+        shell = FakeShell()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("QUADFILE_DEPLOY_REF", None)
+            self.assertEqual(self.main(["scheduled"], shell), 0)
+        self.assertEqual(shell.calls[1][-1], "refs/heads/main")
+
+    def test_deploy_ref_from_the_unit_environment(self):
+        shell = FakeShell()
+        with mock.patch.dict(os.environ, {"QUADFILE_DEPLOY_REF": "production"}):
+            self.assertEqual(self.main(["scheduled"], shell), 0)
+        self.assertEqual(shell.calls[1][-1], "refs/heads/production")
+        self.assertEqual(shell.calls[2][-1], "FETCH_HEAD")
+
+    def test_deploy_ref_rejects_anything_but_a_branch_name(self):
+        for bad in ("-upload-pack=x", "main..x", "a b", "refs/heads/", "x.lock"):
+            shell = FakeShell()
+            with mock.patch.dict(os.environ, {"QUADFILE_DEPLOY_REF": bad}):
+                self.assertEqual(self.main(["scheduled"], shell), 2, bad)
+            self.assertEqual(shell.calls, [], bad)
+
     def test_only_the_0817_batch_seeds_metadata(self):
         seeded = FakeShell()
         self.assertEqual(self.main(["scheduled"], seeded), 0)   # NOW is 08:17 UTC
