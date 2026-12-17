@@ -1,9 +1,9 @@
 import { getFieldDisplayLabel } from "./schema-labels";
 import { buildReconstructedTables } from "./reconstructed-tables";
 import { describe, expect, it } from "vitest";
-import { approvedTrends, annualValues, cdsHistory, historyFacts } from "./cds-history";
+import { approvedEd, approvedTrends, annualValues, cdsHistory, historyFacts } from "./cds-history";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const published: Record<string, Record<string, { year: string; artifact: string }>> = require("../data/cds-history.json");
+const published: Record<string, Record<string, { year: string; artifact: string; pdf: string }>> = require("../data/cds-history.json");
 import type { ManifestRow } from "./types";
 
 describe("published CDS histories", () => {
@@ -11,9 +11,11 @@ describe("published CDS histories", () => {
     it(`checks each share and source for ${school}`, () => {
       for (const [id, filing] of Object.entries(filings)) {
         const doc = {
-          school_id: school, document_id: id, canonical_year: filing.year,
+          school_id: school, document_id: id, canonical_year: filing.year, source_storage_path: filing.pdf,
           latest_canonical_artifact_id: filing.artifact, participation_status: "published",
         } as ManifestRow;
+        if (filing.artifact === null)
+          expect(cdsHistory(school, [{ ...doc, source_storage_path: "different" }])).toEqual([]);
         const rows = historyFacts(cdsHistory(school, [doc]));
         expect(rows.length).toBeGreaterThan(0);
         expect(new Set(rows.map(r => r.topic)).size).toBe(rows.length);
@@ -114,4 +116,15 @@ it("projects approved Early Decision counts only onto the matching filing and pa
     { ...trend, gate_status: "suppressed", value_numeric: null }, { ...trend, year_start: 2011 }],
     cdsHistory(school, [doc]));
   expect(values.map(v => v.value_numeric)).toEqual([216, 2013, null, 2013]);
+});
+
+it("uses the verified Early Decision pair for the named year only", () => {
+  const school = "tulane-university";
+  const id = "aa7f1a89-dcd0-40b4-b0dd-9d40c13fabda";
+  const filing = published[school][id];
+  const doc = { school_id: school, document_id: id, canonical_year: filing.year,
+    latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
+  const history = cdsHistory(school, [doc]);
+  expect(approvedEd(history, id, "2022-23")).toEqual({ applied: 1853, admitted: 1258, rate: 1258 / 1853 });
+  expect(approvedEd(history, id, "2021-22")).toBeNull();
 });

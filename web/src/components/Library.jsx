@@ -547,7 +547,7 @@ export default function Library({ records, annual = false }) {
                     </a>{" "}
                     <button
                       onClick={() => inspect(d)}
-                      aria-label={"See the source for " + d.source.edition}
+                      aria-label={"See source for " + d.source.edition}
                     >
                       See source
                     </button>

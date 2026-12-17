@@ -13,7 +13,7 @@ type Filing = {
   admissions2023?: boolean;
   annualCells?: Record<string, string | null>;
   subsections?: (number | null)[];
-  artifact: string;
+  artifact: string | null;
   year: string;
   pdf: string;
   edition: string;
@@ -43,6 +43,7 @@ export function cdsHistory(school: string, documents: ManifestRow[]) {
     if (!id || !filing || doc.school_id !== school || doc.removed_at ||
         doc.participation_status !== "published" || !isPubliclyListedDocument(doc) ||
         doc.latest_canonical_artifact_id !== filing.artifact ||
+        (filing.artifact === null && !doc.source_storage_path?.includes(filing.pdf)) ||
         doc.canonical_year !== filing.year) return [];
     const source = {
       institution: doc.school_name,
@@ -141,4 +142,14 @@ export function approvedTrends(trends: import("./trend-years").SchoolTrendYearRo
       point.fields[key === "applicants" ? "applied" : key]?.value;
     return typeof value === "number" ? { ...row, value_numeric: value } : row;
   });
+}
+
+// A legacy extraction is unnecessary for a reviewed original. Reuse its
+// approved C21 pair on the year summary and the dedicated history page.
+export function approvedEd(history: ReturnType<typeof cdsHistory>, document: string, year: string) {
+  const point = history.find(r => r.id === document && r.source.edition === year && r.topic === "C21");
+  const applied = point?.fields.applied?.value;
+  const admitted = point?.fields.admitted?.value;
+  return typeof applied === "number" && typeof admitted === "number" && point?.share != null
+    ? { applied, admitted, rate: point.share } : null;
 }
