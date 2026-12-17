@@ -119,6 +119,7 @@ const MARKER_CLEAR = 6;
 
 /** Rates are 0–1 fractions; GPA values are on the school's scale. */
 export function formatTrendValue(value: number, format: TrendFormat): string {
+  if (format === "pct" && value > 0 && value < 0.0005) return "<0.1%";
   return format === "gpa" ? value.toFixed(2) : `${(value * 100).toFixed(1)}%`;
 }
 

@@ -4,7 +4,7 @@ import { GpaChart } from "./GpaChart";
 import { RateTrendChart } from "./RateTrendChart";
 import type { GpaTableRow } from "./GpaTable";
 import type { GpaHistory, GpaYear } from "@/lib/c11-gpa";
-import { buildRateTrend, fitTicks, formatTick, zeroTicks, type TrendSlotInput } from "@/lib/rate-trend";
+import { buildRateTrend, fitTicks, formatTick, formatTrendValue, zeroTicks, type TrendSlotInput } from "@/lib/rate-trend";
 
 const slots = (from: number, to: number, gaps: number[] = []): TrendSlotInput[] =>
   Array.from({ length: to - from + 1 }, (_, i) => ({
@@ -13,6 +13,10 @@ const slots = (from: number, to: number, gaps: number[] = []): TrendSlotInput[] 
   }));
 
 describe("rate trend ticks", () => {
+  it("distinguishes a rare admission from zero", () => {
+    expect(formatTrendValue(0, "pct")).toBe("0.0%");
+    expect(formatTrendValue(1 / 3000, "pct")).toBe("<0.1%");
+  });
   it("starts rates at 0% and stops at a round ceiling at or above the highest value", () => {
     expect(zeroTicks(0.334)).toEqual([0, 0.1, 0.2, 0.3, 0.4]);
     expect(zeroTicks(0.95)).toEqual([0, 0.5, 1]);
