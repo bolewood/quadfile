@@ -43,7 +43,7 @@ export function getFieldDisplayLabel(
   field: FieldValue,
   schemaVersion?: string | null,
 ): string {
-  const labelMeta = getFieldLabel(id, schemaVersion);
+  const labelMeta = getFieldLabel(id, field.labelSchema ?? schemaVersion);
   return clean(labelMeta?.label) ?? clean(field.question) ?? id;
 }
 
@@ -52,7 +52,7 @@ export function getFieldValueType(
   field: FieldValue,
   schemaVersion?: string | null,
 ): string | undefined {
-  const labelMeta = getFieldLabel(id, schemaVersion);
+  const labelMeta = getFieldLabel(id, field.labelSchema ?? schemaVersion);
   return clean(labelMeta?.valueType) ?? clean(field.value_type);
 }
 
@@ -62,7 +62,7 @@ export function getFieldSectionName(
   schemaVersion?: string | null,
 ): string {
   const letter = id.split(".")[0];
-  const labelMeta = getFieldLabel(id, schemaVersion);
+  const labelMeta = getFieldLabel(id, field.labelSchema ?? schemaVersion);
   return (
     clean(labelMeta?.section) ??
     clean(field.section) ??
@@ -76,6 +76,6 @@ export function getFieldSubsectionName(
   field: FieldValue,
   schemaVersion?: string | null,
 ): string {
-  const labelMeta = getFieldLabel(id, schemaVersion);
+  const labelMeta = getFieldLabel(id, field.labelSchema ?? schemaVersion);
   return clean(labelMeta?.subsection) ?? clean(field.subsection) ?? "Other";
 }

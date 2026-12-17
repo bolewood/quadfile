@@ -1,5 +1,5 @@
 import Library from "@/components/Library";
-import { annualSectionValues, cdsHistory } from "@/lib/cds-history";
+import { annualValues, cdsHistory } from "@/lib/cds-history";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { applySourceChecks } from "@/lib/source-checks";
 import { schoolControl } from "@/lib/metric-band";
@@ -419,7 +419,7 @@ async function DocumentVariant({
     const { canonical, mergedValues } = extract;
     sourceMismatch = extract.sourceMismatch === true;
     const notes = canonical?.notes as ArtifactNotes | null;
-    values = annualSectionValues(doc, canonical?.id, mergedValues);
+    values = annualValues(doc, canonical?.id, mergedValues);
     producer = canonical?.producer ?? null;
     totalFields = notes?.stats?.total_fields;
     markdown = notes?.markdown ?? undefined;

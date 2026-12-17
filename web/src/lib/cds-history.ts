@@ -8,6 +8,8 @@ type Count = {
 };
 type Filing = {
   annualSections?: boolean;
+  admissions2023?: boolean;
+  annualCells?: Record<string, string | null>;
   subsections?: (number | null)[];
   artifact: string;
   year: string;
@@ -65,28 +67,47 @@ export function historyFacts(rows: ReturnType<typeof cdsHistory>) {
   }));
 }
 
-// Only use section rows cleared for annual publication. Never carry a displaced
-// legacy cell into a blank band or treat subsections as sections.
-export function annualSectionValues(
+// Apply only approved cells for this artifact. A null mapping removes a
+// misplaced legacy count. Unmapped fields retain their usual publication rules.
+export function annualValues(
   doc: ManifestRow, artifact: string | undefined, values: Record<string, FieldValue>,
 ) {
   const school = doc.school_id;
   if (!school || !doc.document_id || !artifact || artifact !== doc.latest_canonical_artifact_id) return values;
   const filing = schools[school]?.[doc.document_id];
-  if (!filing?.annualSections) return values;
-  const row = cdsHistory(school, [doc]).find(r => r.topic === "I3");
-  if (!row) return values;
+  if (!filing?.annualSections && !filing?.annualCells && !filing?.admissions2023) return values;
+  const rows = cdsHistory(school, [doc]);
+  if (!rows.length) return values;
 
   const result = { ...values };
-  const bands = ["2-9", "10-19", "20-29", "30-39", "40-49", "50-99", "100+", "total"];
-  bands.forEach((band, i) => {
-    const cell = row.fields[band];
-    const id = "I." + (301 + i);
+  function assign(id: string, cell?: Count) {
     if (typeof cell?.value === "number") {
-      result[id] = { value: String(cell.value), source: cell.status === "Calculated" ? "calculated" : "reported" };
+      result[id] = { value: String(cell.value), value_type: "Number", verification: "approved_history",
+        source: cell.status === "Calculated" ? "calculated" : "reported" };
     } else {
       delete result[id];
     }
+  }
+
+  const admissions = rows.find(r => r.topic === "C1");
+  for (const [id, key] of Object.entries(filing.annualCells ?? {})) {
+    assign(id, key ? admissions?.fields[key] : undefined);
+  }
+  // The 2023-24 C1 and C21 cells use the 2024-25 numbering and labels.
+  if (filing.admissions2023) {
+    ["applied", "admitted", "enrolled"].forEach((key, i) => {
+      const cell = admissions?.fields[key];
+      if (typeof cell?.value === "number") assign("C." + (117 + i), cell);
+    });
+    for (const [id, field] of Object.entries(result)) {
+      if (/^C\.(1\d{2}|21\d{2})$/.test(id)) result[id] = { ...field, labelSchema: "2024-25" };
+    }
+  }
+  const row = rows.find(r => r.topic === "I3");
+  if (!filing.annualSections || !row) return result;
+  const bands = ["2-9", "10-19", "20-29", "30-39", "40-49", "50-99", "100+", "total"];
+  bands.forEach((band, i) => {
+    assign("I." + (301 + i), row.fields[band]);
     if (filing.subsections) {
       const sub = "I." + (309 + i);
       if (filing.subsections[i] == null) delete result[sub];

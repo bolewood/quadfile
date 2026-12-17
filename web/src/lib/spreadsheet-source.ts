@@ -1,4 +1,4 @@
-import { annualSectionValues } from "./cds-history";
+import { annualValues } from "./cds-history";
 import { fetchDocumentsBySchoolAndYear, fetchExtract } from "./queries";
 import { checkDocument, withheldCells } from "./acceptance-history-data";
 import { storageUrl } from "./format";
@@ -26,12 +26,13 @@ export async function fetchSpreadsheetInput(
         const schemaVersion = notes?.schema_version ?? doc.cds_year ?? null;
         const canonicalYear = doc.canonical_year ?? year;
         const checked = await checkDocument(doc.document_id!, schoolId, canonicalYear);
+        const values = annualValues(doc, canonical?.id, mergedValues);
         return {
           variant: doc.sub_institutional,
           schemaVersion,
-          withheld: withheldCells(checked, canonicalYear, mergedValues, schemaVersion),
+          withheld: withheldCells(checked, canonicalYear, values, schemaVersion),
           sourceUrl: storageUrl(doc.source_storage_path),
-          values: annualSectionValues(doc, canonical?.id, mergedValues),
+          values,
         };
       }),
   );

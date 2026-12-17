@@ -457,7 +457,7 @@ export function usesC1Numbering2024(
   values: Record<string, FieldValue>,
   schemaVersion?: string | null,
 ): boolean {
-  return isSchema2024_25(schemaVersion) || isC12024Layout(values);
+  return isSchema2024_25(values["C.117"]?.labelSchema ?? schemaVersion) || isC12024Layout(values);
 }
 
 const C1_ROW_STAGE: Record<string, CheckedMetric> = {
@@ -565,6 +565,9 @@ function patchC1HeadlineTotals(
     if (coherent == null) continue;
     const cell = row.cells.at(-1);
     if (!cell) continue;
+    // A reviewed total can include applicants omitted from a demographic breakdown.
+    const total = cell.fieldId && values[cell.fieldId];
+    if (total && total.verification === "approved_history") continue;
     const display = formatFieldValue(String(coherent), "Number");
     if (cell.display === display) continue;
     cell.display = display;

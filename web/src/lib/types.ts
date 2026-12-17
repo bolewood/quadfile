@@ -126,6 +126,7 @@ export interface MeritProfileRow {
 // This interface describes the actual runtime shape written by the
 // extraction pipeline (Tier 2 and Tier 4 cleaners).
 export interface FieldValue {
+  labelSchema?: string;
   value: string;
   value_decoded?: string;
   pdf_tag?: string;

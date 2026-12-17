@@ -1,5 +1,7 @@
+import { getFieldDisplayLabel } from "./schema-labels";
+import { buildReconstructedTables } from "./reconstructed-tables";
 import { describe, expect, it } from "vitest";
-import { annualSectionValues, cdsHistory, historyFacts } from "./cds-history";
+import { annualValues, cdsHistory, historyFacts } from "./cds-history";
 import published from "@/data/cds-history.json";
 import type { ManifestRow } from "./types";
 
@@ -42,12 +44,12 @@ it("uses the reviewed section row on both annual surfaces only while the artifac
   const doc = { school_id: "gwu", document_id: id, canonical_year: filing.year,
     latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
   const legacy = { "I.302": { value: "146" }, "I.308": { value: "57" } };
-  const fields = annualSectionValues(doc, filing.artifact, legacy);
+  const fields = annualValues(doc, filing.artifact, legacy);
   expect(fields["I.302"].value).toBe("961");
   expect(fields["I.308"].value).toBe("2009");
   expect(fields["I.316"].value).toBe("580");
-  expect(annualSectionValues(doc, "another", legacy)).toBe(legacy);
-  expect(annualSectionValues({ ...doc, removed_at: "today" }, filing.artifact, legacy)).toBe(legacy);
+  expect(annualValues(doc, "another", legacy)).toBe(legacy);
+  expect(annualValues({ ...doc, removed_at: "today" }, filing.artifact, legacy)).toBe(legacy);
 });
 
 it("publishes individually verified bands without inventing a denominator", () => {
@@ -55,9 +57,41 @@ it("publishes individually verified bands without inventing a denominator", () =
   const [id, filing] = Object.entries(published[school]).find(([, f]) => f.year === "2021-22")!;
   const doc = { school_id: school, document_id: id, canonical_year: filing.year,
     latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
-  const fields = annualSectionValues(doc, filing.artifact, { "I.307": { value: "4" } });
+  const fields = annualValues(doc, filing.artifact, { "I.307": { value: "4" } });
   expect(fields["I.302"].value).toBe("287");
   expect(fields["I.314"].value).toBe("0");
   for (const id of ["I.307", "I.308", "I.315", "I.316"]) expect(fields[id]).toBeUndefined();
   expect(cdsHistory(school, [doc]).find(r => r.topic === "I3")?.share).toBeNull();
+});
+
+it("uses approved admissions operands and removes years misread as ED counts", () => {
+  const school = "florida-agricultural-and-mechanical-university";
+  const [id, filing] = Object.entries(published[school]).find(([, f]) => f.year === "2015-16")!;
+  const doc = { school_id: school, document_id: id, canonical_year: filing.year,
+    latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
+  const legacy = { "C.118": { value: "2015" }, "C.2110": { value: "2015" },
+    "C.2111": { value: "2016" }, "B.101": { value: "100" } };
+  const result = annualValues(doc, filing.artifact, legacy);
+  expect(result["C.118"]).toMatchObject({ value: "1485", source: "calculated" });
+  expect(result["C.2110"]).toBeUndefined();
+  expect(result["C.2111"]).toBeUndefined();
+  expect(result["B.101"]).toEqual(legacy["B.101"]);
+  expect(annualValues(doc, "replacement", legacy)).toBe(legacy);
+  expect(annualValues({ ...doc, removed_at: "today" }, filing.artifact, legacy)).toBe(legacy);
+});
+
+it("keeps reported totals when gender detail is incomplete and labels the template correctly", () => {
+  const school = "northeastern-illinois-university";
+  const [id, filing] = Object.entries(published[school]).find(([, f]) => f.year === "2023-24")!;
+  const doc = { school_id: school, document_id: id, canonical_year: filing.year,
+    latest_canonical_artifact_id: filing.artifact, participation_status: "published" } as ManifestRow;
+  const values = annualValues(doc, filing.artifact, {
+    "C.101": { value: "1187" }, "C.102": { value: "1342" }, "C.103": { value: "79" },
+    "C.2106": { value: "42" },
+  });
+  expect(getFieldDisplayLabel("C.117", values["C.117"], filing.year)).toContain("who applied");
+  expect(getFieldDisplayLabel("C.2106", values["C.2106"], filing.year)).toContain("applications");
+  const table = buildReconstructedTables(values, filing.year).find(t => t.key === "c1-admissions")!;
+  expect(table.rows[0].cells.at(-1)?.display).toBe("8,408");
+  expect(table.rows[1].cells.at(-1)?.display).toBe("5,930");
 });
