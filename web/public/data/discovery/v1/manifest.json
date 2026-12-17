@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "built_at": "2026-12-17T10:45:25Z",
+  "built_at": "2026-12-17T16:41:02Z",
   "files": {
     "core": {
-      "file": "schools-core.6cb5534382f2.json",
-      "sha256": "6cb5534382f2be3afee4b89dd35469cfafd9b3407b66a879cfc74cc4b5341a00",
-      "bytes": 3657248,
-      "gzip_bytes": 587868
+      "file": "schools-core.18b0ee5a5304.json",
+      "sha256": "18b0ee5a53047da0ecf7b53a741ac70483e257bd9e7f9fa27371560925716dcc",
+      "bytes": 3657236,
+      "gzip_bytes": 587867
     },
     "extended": {
       "file": "schools-extended.76efc985e009.json",
