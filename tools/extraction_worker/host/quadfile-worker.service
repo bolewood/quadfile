@@ -13,6 +13,9 @@ User=quadfile
 Group=quadfile
 Environment=HOME=/srv/quadfile
 Environment=QUADFILE_ROOT=/srv/quadfile
+# The branch to deploy (default main). Point it at a protected branch so a
+# push to main alone cannot change what this machine runs:
+# Environment=QUADFILE_DEPLOY_REF=production
 ExecStart=/usr/bin/python3 /srv/quadfile/repo/tools/extraction_worker/host/quadfile_worker.py scheduled
 # The worker stops itself before --deadline-minutes 100; this only fires on a hang.
 TimeoutStartSec=3h

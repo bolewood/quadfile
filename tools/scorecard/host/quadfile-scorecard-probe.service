@@ -13,6 +13,8 @@ User=quadfile
 Group=quadfile
 Environment=HOME=/srv/quadfile
 Environment=QUADFILE_ROOT=/srv/quadfile
+# Must match quadfile-worker.service: both share the checkout.
+# Environment=QUADFILE_DEPLOY_REF=production
 ExecStart=/usr/bin/python3 /srv/quadfile/repo/tools/scorecard/host/quadfile_scorecard_probe.py scheduled
 TimeoutStartSec=10min
 Nice=10

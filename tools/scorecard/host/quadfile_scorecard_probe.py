@@ -122,8 +122,27 @@ def old_run_dirs(probe_out_dir: Path, now: dt.datetime, days: int = LOG_DAYS) ->
     return old
 
 
-def maybe_update_repo(repo: Path, worker_lock_path: Path, base_env: dict[str, str], log) -> None:
-    """Fast-forward repo to origin/main if the extraction worker lock is currently free."""
+# Same contract as the extraction worker: the deployed branch comes from the
+# unit's environment, never from the repo. Both units share /srv/quadfile/repo.
+DEPLOY_REF_VARIABLE = "QUADFILE_DEPLOY_REF"
+DEPLOY_REF_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
+
+
+def deploy_ref(environ: Mapping[str, str]) -> Optional[str]:
+    """The branch to check out, or None if the value is not a plain branch name."""
+    ref = (environ.get(DEPLOY_REF_VARIABLE) or "main").strip()
+    if not DEPLOY_REF_PATTERN.fullmatch(ref) or ".." in ref or ref.endswith((".lock", "/")):
+        return None
+    return ref
+
+
+def maybe_update_repo(
+    repo: Path, worker_lock_path: Path, base_env: dict[str, str], log, ref: Optional[str] = "main",
+) -> None:
+    """Move repo to origin's deploy branch if the extraction worker lock is currently free."""
+    if ref is None:
+        log(f"skipping git pull: {DEPLOY_REF_VARIABLE} is not a plain branch name")
+        return
     try:
         worker_lock = open(worker_lock_path, "a+")
     except OSError as exc:
@@ -146,24 +165,24 @@ def maybe_update_repo(repo: Path, worker_lock_path: Path, base_env: dict[str, st
             log("skipping git pull: checkout is dirty or unreadable")
             return
         fetch = subprocess.run(
-            ["git", "-C", str(repo), "fetch", "--prune", "origin", "main"],
+            ["git", "-C", str(repo), "fetch", "--prune", "origin", f"refs/heads/{ref}"],
             check=False,
             text=True,
             capture_output=True,
             env=base_env,
         )
         if fetch.returncode != 0:
-            log(f"warning: git fetch origin main failed (exit {fetch.returncode}); continuing with current checkout")
+            log(f"warning: git fetch origin {ref} failed (exit {fetch.returncode}); continuing with current checkout")
             return
         checkout = subprocess.run(
-            ["git", "-C", str(repo), "checkout", "--detach", "origin/main"],
+            ["git", "-C", str(repo), "checkout", "--detach", "FETCH_HEAD"],
             check=False,
             text=True,
             capture_output=True,
             env=base_env,
         )
         if checkout.returncode != 0:
-            log(f"warning: git checkout origin/main failed (exit {checkout.returncode}); continuing with current checkout")
+            log(f"warning: git checkout {ref} failed (exit {checkout.returncode}); continuing with current checkout")
             return
         rev = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
@@ -172,7 +191,7 @@ def maybe_update_repo(repo: Path, worker_lock_path: Path, base_env: dict[str, st
             capture_output=True,
             env=base_env,
         )
-        log(f"repo at origin/main ({rev.stdout.strip()})")
+        log(f"repo at origin {ref} ({rev.stdout.strip()})")
 
 
 def run_step(
@@ -273,7 +292,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         base_env = clean_environment(os.environ, root)
         if not skip_git_update:
-            maybe_update_repo(repo, out_dir / ".lock", base_env, log)
+            maybe_update_repo(repo, out_dir / ".lock", base_env, log, deploy_ref(os.environ))
 
         probe_script = repo / "tools" / "scorecard" / "probe_releases.py"
         heartbeat_script = repo / "tools" / "ops" / "record_heartbeat.py"

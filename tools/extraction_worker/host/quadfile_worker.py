@@ -447,14 +447,28 @@ def say(message: str) -> None:
     print(f"quadfile_worker: {message}", flush=True)
 
 
-def update_checkout(shell: Shell, repo: Path) -> str:
+# The branch the machine deploys. It comes from the unit's environment
+# (root-owned), never from the repo, so a commit cannot change what is
+# deployed: the operator points it at a protected branch.
+DEPLOY_REF_VARIABLE = "QUADFILE_DEPLOY_REF"
+DEPLOY_REF_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
+
+
+def deploy_ref(environ: Mapping[str, str]) -> str:
+    ref = (environ.get(DEPLOY_REF_VARIABLE) or "main").strip()
+    if not DEPLOY_REF_PATTERN.fullmatch(ref) or ".." in ref or ref.endswith((".lock", "/")):
+        raise WrapperError(f"{DEPLOY_REF_VARIABLE}={ref!r} is not a plain branch name")
+    return ref
+
+
+def update_checkout(shell: Shell, repo: Path, ref: str = "main") -> str:
     status = shell.run(["git", "-C", str(repo), "status", "--porcelain"], capture=True)
     if status.returncode != 0:
         raise WrapperError(f"git status failed in {repo}")
     if status.stdout.strip():
         raise WrapperError(f"the checkout in {repo} has local changes; refusing to run")
     for command in (
-        ["git", "-C", str(repo), "fetch", "--quiet", "origin", "main"],
+        ["git", "-C", str(repo), "fetch", "--quiet", "origin", f"refs/heads/{ref}"],
         ["git", "-C", str(repo), "checkout", "--quiet", "--detach", "FETCH_HEAD"],
     ):
         if shell.run(command).returncode != 0:
@@ -533,12 +547,12 @@ class Interrupted:
 
 def run_batch(
     *, shell: Shell, root: Path, trigger: str, extra: Sequence[str], host_label: str,
-    now: Callable[[], dt.datetime], interrupted: Interrupted,
+    now: Callable[[], dt.datetime], interrupted: Interrupted, ref: str = "main",
 ) -> int:
     repo, out_dir, env_file = root / "repo", root / "out", root / "etc/worker.env"
     args = worker_args(trigger, extra, seed=now().astimezone(dt.timezone.utc).hour == SEED_HOUR_UTC)
     passed = check_env_file(env_file)
-    head = update_checkout(shell, repo)
+    head = update_checkout(shell, repo, ref)
     tag = image_tag(repo)
     ensure_image(shell, repo, out_dir, tag)
     stop_leftover_containers(shell)
@@ -552,7 +566,7 @@ def run_batch(
     name = run_id(started, trigger)
     run_dir = out_dir / name
     run_dir.mkdir(mode=0o750)
-    say(f"run {name}: main {head[:12]}, image {image_name(tag)}")
+    say(f"run {name}: {ref} {head[:12]}, image {image_name(tag)}")
 
     common = dict(tag=tag, repo=repo, env_file=env_file, trigger=trigger)
     shell.run(heartbeat_command(status="running", **common))
@@ -616,6 +630,7 @@ def main(
     options.root = options.root.resolve()
     try:
         check_invocation(options.root, options.host_label, os.environ)
+        ref = deploy_ref(os.environ)
     except WrapperError as exc:
         say(str(exc))
         return 2
@@ -637,7 +652,7 @@ def main(
         previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGINT)}
         try:
             if options.command == "build":
-                update_checkout(shell, options.root / "repo")
+                update_checkout(shell, options.root / "repo", ref)
                 ensure_image(shell, options.root / "repo", out_dir, image_tag(options.root / "repo"))
                 return 0
             extra = list(options.worker_args or []) if options.command == "run" else []
@@ -651,6 +666,7 @@ def main(
                 host_label=options.host_label,
                 now=now,
                 interrupted=interrupted,
+                ref=ref,
             )
         except WrapperError as exc:
             say(str(exc))
