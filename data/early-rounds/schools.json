@@ -154,9 +154,9 @@
       },
       "dec_2026": {
         "status": "Pending",
-        "scheduled_or_released": null,
+        "scheduled_or_released": "Dec 17, 2026 (scheduled)",
         "released_date": null,
-        "plan_round": null,
+        "plan_round": "Restrictive Early Action",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
@@ -165,7 +165,7 @@
         "source_name": null,
         "source_type": null,
         "source_url": null,
-        "last_checked": "2026-12-08"
+        "last_checked": "2026-12-17"
       },
       "watcher": {
         "newsroom_url": "https://news.harvard.edu/gazette/",
@@ -1455,19 +1455,19 @@
         "source_url": "https://www.unc.edu/posts/2025/12/18/carolina-delivers-first-nc-admissions-decisions-a-month-sooner/"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "By Dec 20, 2026 (scheduled)",
-        "released_date": null,
+        "status": "Partial",
+        "scheduled_or_released": "Dec 15, 2026",
+        "released_date": "2026-12-15",
         "plan_round": "Early Action (NC residents)",
-        "applications": null,
+        "applications": 15448,
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-09"
+        "footnote": "Early Action applications from North Carolina residents rose 3.3% from 14,931 last year, while admitted student counts were not released.",
+        "source_name": "UNC News",
+        "source_type": "Newsroom",
+        "source_url": "https://www.unc.edu/posts/2026/12/15/behind-the-rising-demand-for-a-carolina-education/",
+        "last_checked": "2026-12-17"
       },
       "watcher": {
         "newsroom_url": "https://www.unc.edu/posts/",
