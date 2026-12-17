@@ -1,3 +1,5 @@
+import Library from "@/components/Library";
+import { cdsHistory } from "@/lib/cds-history";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { applySourceChecks } from "@/lib/source-checks";
 import { schoolControl } from "@/lib/metric-band";
@@ -145,6 +147,7 @@ export default async function SchoolYearPage({ params }: {
 
   // Scorecard is per-school, not per-year — pull once at the page level
   // and render under KeyStats in each document variant.
+  const history = cdsHistory(school_id, docs);
   const ipedsId = docs.find((d) => d.ipeds_id)?.ipeds_id ?? null;
   const [
     scorecard,
@@ -323,6 +326,7 @@ export default async function SchoolYearPage({ params }: {
         </div>
       </header>
       <ArchiveLead lead={yearLead} showHeading={false} />
+      {history.length > 0 && <Library annual records={history} />}
       <YearTrendLinks links={trendLinks} />
       <YearKeyFacts
         schoolId={school_id}

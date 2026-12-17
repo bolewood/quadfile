@@ -1,3 +1,5 @@
+import Library from "@/components/Library";
+import { cdsHistory } from "@/lib/cds-history";
 import { CommunityLink } from "@/components/CommunityInvitation";
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -446,7 +448,9 @@ export default async function SchoolDetailPage({ params }: {
         }
       : null,
   });
+  const history = cdsHistory(school_id, docs);
   const sectionLinks: SectionJumpLink[] = [];
+  if (history.length) sectionLinks.push({ href: "#library", label: "Through the years" });
   if (shownTrendRows.length > 0 && admissionsChartData(shownTrendRows)) {
     sectionLinks.push({ href: "#admissions-trends", label: "Admissions" });
   }
@@ -647,6 +651,7 @@ export default async function SchoolDetailPage({ params }: {
           )}
         </nav>
       )}
+      {history.length > 0 && <Library records={history} />}
       <SchoolDocumentsLedger groups={groups} feedHref={schoolFeedPath(school_id)} />
       {uniqueYears.length > 0 && (
         <nav

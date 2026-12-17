@@ -1,3 +1,4 @@
+import { cdsHistory, historyFacts } from "./cds-history";
 import { netPriceLong, netPriceShort } from "@/lib/net-price-copy";
 import { STORAGE_BASE_URL } from "./supabase";
 import { friendlyApiSupabase as supabase } from "./supabase-friendly-api";
@@ -1518,6 +1519,8 @@ export async function getSchoolFacts(
     ...context.federalFacts.map(makeFederalFact).filter((fact) => keep(fact.key, fact.category)),
   ];
 
+  const history = includeSummaries && !fields && !categories
+    ? cdsHistory(context.schoolId, context.docs) : [];
   return {
     school_id: context.schoolId,
     school_name: context.schoolName,
@@ -1527,6 +1530,7 @@ export async function getSchoolFacts(
     facts,
     // PRD 041: gated multi-year series (fall 2022 on) and the reviewed summary paragraph, or null.
     ...(includeSummaries ? { trends, insight } : {}),
+    ...(history.length ? { history: historyFacts(history) } : {}),
     sources: [
       {
         kind: "school_page",
