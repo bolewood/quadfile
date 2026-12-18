@@ -10,6 +10,7 @@ vi.mock("@/lib/early-index-data", async (importOriginal) => {
 });
 
 import { buildEarlyIndex, type BrowserIndexRow } from "@/lib/early-index-data";
+import * as rounds from "@/lib/early-rounds";
 import { allBindingEdSchools, dec2026ShortFigure, dec2026StatusLabel, getEarlyRoundSchool } from "@/lib/early-rounds";
 import { DATA_LICENSE_LINK_HEADER } from "@/lib/data-license";
 import { EARLY_INDEX_2025_26_CSV_FILENAME, EARLY_INDEX_CSV_HEADER } from "@/lib/early-index-csv";
@@ -300,8 +301,10 @@ describe("/early-index page", () => {
         released_date: null,
       };
     }
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-17T18:00:00Z"));
+    // The live verification date can advance beyond this historical scenario.
+    const schedule = rounds.dec2026ScheduleState;
+    const scheduleSpy = vi.spyOn(rounds, "dec2026ScheduleState")
+      .mockImplementation(round => schedule(round, "2026-12-17T18:00:00Z"));
     try {
       const markup = renderToStaticMarkup(await EarlyIndexPage());
       const expectedSection = markup.slice(
@@ -326,7 +329,7 @@ describe("/early-index page", () => {
       const stillWaitingSection = markup.slice(markup.indexOf("<h3>Still waiting</h3>"));
       expect(stillWaitingSection).toMatch(/\d+ colleges? won’t release December figures\./);
     } finally {
-      vi.useRealTimers();
+      scheduleSpy.mockRestore();
       for (const { school, dec } of saved) {
         school.dec_2026 = dec;
       }
