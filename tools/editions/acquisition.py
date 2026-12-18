@@ -27,8 +27,9 @@ def store(path, data):
 
 def original(key):
     # Never send the database credential to storage or follow a supplied URL.
-    with urllib.request.build_opener(NoRedirect).open(
-            f"{PROJECT_ORIGIN}/storage/v1/object/public/sources/{key}", timeout=25) as response:
+    request = urllib.request.Request(f"{PROJECT_ORIGIN}/storage/v1/object/public/sources/{key}",
+                                     headers={"User-Agent": "quadfile-pipeline/acquisition"})
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=25) as response:
         data = response.read(64 * 1024 * 1024 + 1)
     if not 0 < len(data) <= 64 * 1024 * 1024:
         raise ValueError("source length")

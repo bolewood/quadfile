@@ -128,8 +128,8 @@ def published(now, get):
 
 def exchange():
     result = subprocess.check_output(
-        ["/usr/bin/systemctl", "show", "quadfile-exchange-trial@poll.service",
-         "-p", "Result", "-p", "LoadState"], text=True, timeout=8)
+        ["/usr/bin/systemctl", "show", "-p", "Result", "-p", "LoadState",
+         "--", os.environ["QUADFILE_POLL_UNIT"]], text=True, timeout=8)
     if set(result.splitlines()) != {"LoadState=loaded", "Result=success"}:
         return {"exchange": ("customer poll failed", 0)}
     return {}
@@ -147,7 +147,7 @@ def collect(now, get=read):
         "usage": lambda: usage(now, get),
         "publication": lambda: published(now, get),
     }
-    if os.getenv("QUADFILE_CHECK_EXCHANGE") == "1":
+    if os.getenv("QUADFILE_POLL_UNIT"):
         checks["exchange"] = exchange
     unknown = set()
     for group, check in checks.items():

@@ -167,7 +167,7 @@ def trial(remote, state, fixture, action, approved_sha):
             yield dict(state="failed", error=type(exc).__name__, document_sha256=digest(doc.encode()))
 
 
-def ordinary(remote, state, fixture, acquisition, *, owner=None, enabled=False):
+def ordinary(remote, state, fixture, acquisition, *, producer_home=None, enabled=False):
     """Single writer. Poll *all* issued heads before taking one fresh acquisition."""
     verify_schemas(fixture)
     blocked = False
@@ -195,9 +195,11 @@ def ordinary(remote, state, fixture, acquisition, *, owner=None, enabled=False):
 
     # A private, read-only snapshot from the protected acquisition job.
     current = acquisition / "current.json"
-    if owner is not None:
+    if producer_home is not None:
         for path in (acquisition, current, acquisition / "sources"):
-            require(not path.is_symlink() and path.owner() == owner and not path.stat().st_mode & 0o022,
+            account = pwd.getpwuid(path.stat().st_uid)
+            require(not path.is_symlink() and not path.stat().st_mode & 0o022
+                    and account.pw_name == producer_home.name and account.pw_dir == str(producer_home),
                     "untrusted acquisition")
     feed = decode(current.read_bytes())
     age = datetime.now(timezone.utc) - datetime.fromisoformat(feed["checked_at"])
@@ -265,7 +267,7 @@ def main():
         action = vars(args).pop("trial")
         if vars(args).pop("ordinary"):
             reports = ordinary(store, root / "trial", Path("/etc/quadfile-exchange/trial"),
-                               Path("/run/quadfile-acquisition"), owner="quadfile-watchdog",
+                               Path("/run/quadfile-acquisition"), producer_home=Path("/var/lib/quadfile-watchdog"),
                                enabled=os.getenv("QUADFILE_INTAKE_ENABLED") == "1")
         elif action:
             reports = trial(store, root / "trial", Path("/etc/quadfile-exchange/trial"), action,

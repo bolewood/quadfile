@@ -72,3 +72,11 @@ class AcquisitionTest(unittest.TestCase):
         self.fetch.return_value = self.pdf + b"wrong"
         self.assertEqual(self.cycle()["held"], [1])
         self.assertFalse(list((self.root / "sources").iterdir()))
+
+    @patch("urllib.request.build_opener")
+    def test_storage_request_is_internal_without_credentials(self, opener):
+        transport = opener.return_value.open
+        transport.return_value.__enter__.return_value.read.return_value = self.pdf
+        self.assertEqual(a.original(self.artifact["storage_path"]), self.pdf)
+        req = transport.call_args.args[0]
+        self.assertEqual(req.header_items(), [("User-agent", "quadfile-pipeline/acquisition")])

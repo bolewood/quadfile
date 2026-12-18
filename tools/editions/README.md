@@ -127,8 +127,8 @@ supplier's non-resetting authority. Leave the trial poll running until then.
   Reservations, including failures, count toward the 15 remaining slots.
   Never mix manual submissions with standing intake. Stop on lost state or
   ambiguous spend. Review held event IDs privately. A stale or missing export
-  cannot authorize a new submission. Enable QUADFILE_CHECK_EXCHANGE=1 in
-  the existing watchdog to report failed polls.
+  cannot authorize a new submission. Set QUADFILE_POLL_UNIT to the deployed poll
+  unit name in the existing watchdog to report failed polls.
 * Check current approvals and notices again before editorial use. Transport
   acceptance grants no publication, redistribution or reinstatement rights.
   On rollback fence new work first and keep polling every issued head. The

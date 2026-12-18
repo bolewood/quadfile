@@ -145,7 +145,7 @@ class WatchdogTest(unittest.TestCase):
 
 class ExchangeMonitor(unittest.TestCase):
     def test_poll_health(self):
-        with patch.dict(os.environ, QUADFILE_CHECK_EXCHANGE="1"), patch.object(w.subprocess, "check_output") as run:
+        with patch.dict(os.environ, QUADFILE_POLL_UNIT="customer@poll.service"), patch.object(w.subprocess, "check_output") as run:
             run.return_value = "Result=success\nLoadState=loaded\n"
             self.assertEqual(w.collect(NOW, healthy), ({}, set()))
             run.return_value = "Result=exit-code\nLoadState=loaded\n"
