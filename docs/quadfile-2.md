@@ -84,7 +84,7 @@ The protected production line diverged from main at [their common ancestor](http
 
 ## Docling retirement
 
-Maintain this ledger when a caller disappears. Record the comparison range, replacement evidence and rollback path. This inventory measures **main** between [baseline](https://github.com/bolewood/quadfile/commit/ad81a835621086f976a25c0f4514d376c1ea2b85) and [snapshot](https://github.com/bolewood/quadfile/commit/8bbbadbef62348e5dd14c2c1debd46276757637b). The protected client branch includes the repair and benchmark removals. Later main deletions must be checked against the actual deployment revision.
+Maintain this ledger when a caller disappears. Record the comparison range, replacement evidence and rollback path. This inventory measures **main** between [baseline](https://github.com/bolewood/quadfile/commit/ad81a835621086f976a25c0f4514d376c1ea2b85) and [snapshot](https://github.com/bolewood/quadfile/commit/8bbbadbef62348e5dd14c2c1debd46276757637b). The [commissioned client snapshot](https://github.com/bolewood/quadfile/commit/fdf6d568b7e3430c5b5c1c21ad09421a21f2bdb0) includes the repair and benchmark removals. The 2.0 candidate incorporates the other seven deletions from main. Reconciliation itself retires no additional module. Confirm deployment separately.
 
 | Removal | Modules under `tools/` by directory | Deleted lines | Responsibility |
 |---|---|---:|---|
@@ -112,6 +112,10 @@ Expect 35 added and 5,044 deleted. The [legacy fallback history](tier4-llm-fallb
 | [Trends](../tools/trends/trend-builder.ts), [browser projection](../tools/browser_backend/project_browser_data.py) and [Discovery](../tools/discovery_v2/export_cds_cache.sql) | Rebuild from approved facts and independently preserved evidence. Compare by population and actual period, investigate changed values, exercise cache refresh and restore the prior projection under current restrictions. |
 
 Keep the original and previous permitted editions, correction evidence and versioned decisions. Regenerate derived products. A documented editorial withdrawal can explain a difference. A missing mapping alone cannot. [Contributor checks](../CONTRIBUTING.md) cover the public subset.
+
+## Release history
+
+The [first recorded version](https://github.com/bolewood/quadfile/commit/cb783979d840000d9365c95cb6be24e30eb56cb6) was 0.1.0.0. The last version before the 2.0 candidate was [0.6.24.0](https://github.com/bolewood/quadfile/commit/9850e5db7390cef60272784d7337bcfbf897365a). The [v1 plan](plans/v1-plan.md) records design intent. No historical 1.0.0 release was found. Use the [untagged pre-pilot snapshot](https://github.com/bolewood/quadfile/commit/729a0ee7f6656a203723583293e807b47f6330b1) for comparisons.
 
 ## Credit
 

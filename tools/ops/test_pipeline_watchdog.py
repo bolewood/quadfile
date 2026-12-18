@@ -141,3 +141,14 @@ class WatchdogTest(unittest.TestCase):
                     self.assertEqual(send.call_count, 2)
                 finally:
                     os.umask(mask)
+
+
+class ExchangeMonitor(unittest.TestCase):
+    def test_poll_health(self):
+        with patch.dict(os.environ, QUADFILE_POLL_UNIT="customer@poll.service"), patch.object(w.subprocess, "check_output") as run:
+            run.return_value = "Result=success\nLoadState=loaded\n"
+            self.assertEqual(w.collect(NOW, healthy), ({}, set()))
+            run.return_value = "Result=exit-code\nLoadState=loaded\n"
+            self.assertIn("exchange", w.collect(NOW, healthy)[0])
+            run.side_effect = OSError
+            self.assertIn("exchange_check", w.collect(NOW, healthy)[0])
