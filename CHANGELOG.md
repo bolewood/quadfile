@@ -8,9 +8,23 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ## [Unreleased]
 
+## [2.0.0.0] - 2026-12-18
+
 ### Quadfile 2.0
 
-**v2.0.0.0 · release candidate**
+Quadfile 2.0 — College data has a history.
+
+A college's acceptance rate tells you something about one year. Twenty years of applications, admissions and enrollment tell a much more interesting story.
+
+Quadfile 2.0 brings together 11,859 historical rates across 669 colleges and universities, covering admissions, Early Decision, wait lists and class sizes.
+
+Explore how institutions have changed. Inspect the numbers behind a calculation. Follow the evidence back to the college's own report. And when the evidence contradicts itself, see exactly where the uncertainty lies.
+
+Free, open source and built for curious families.
+
+Explore [Lehigh's histories](https://www.quadfile.org/schools/lehigh), [Purdue's 2024–25 admissions](https://www.quadfile.org/schools/purdue/2024-25) and [Arizona's 2025–26 class sizes](https://www.quadfile.org/schools/university-of-arizona/2025-26).
+
+**What changed**
 
 Quadfile now separates the job of reading a Common Data Set from the job of comparing colleges. An institutional edition keeps the original questions and answers together. Quadfile checks the population, period and evidence for each comparison and shows how calculated values were derived.
 
@@ -20,15 +34,11 @@ Quadfile now separates the job of reading a Common Data Set from the job of comp
 * Contributors can validate a compatible producer offline using the included customer client, Quadfile-authored schemas and fictional filing. No supplier account is required.
 * The standalone inference repair writer has been removed. Routine Docling extraction and readers of historical evidence still serve existing consumers.
 
-**Public announcement**
-
-> How much do a college's admissions numbers change over time? Quadfile 2.0 brings four histories together across 669 schools. Follow the counts behind a rate, check the college's own report and see where the evidence leaves a question open.
-
 **Compatibility**
 
-Keep school and report URLs, API and MCP contracts, stable field identifiers and normalized downloads. The architectural milestone does not change their versions or the licenses. CLI, MCP package and registry releases follow their [own process](docs/runbooks/npm-and-mcp-registry-release.md).
+School and report URLs, API and MCP contracts, field identifiers and normalized downloads remain compatible. The architectural milestone does not change their versions or the licenses. CLI, MCP package and registry releases follow their [own process](docs/runbooks/npm-and-mcp-registry-release.md).
 
-[Engineering retrospective, measurements and retirement ledger](docs/quadfile-2.md) · [Independent implementation example](docs/portable-editions.md)
+[Engineering retrospective, measurements and retirement ledger](docs/quadfile-2.md) · [Contributor guide](CONTRIBUTING.md) · [Portable-edition specification and examples](docs/portable-editions.md)
 
 ### Added
 
