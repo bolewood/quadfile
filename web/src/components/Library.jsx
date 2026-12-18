@@ -4,6 +4,7 @@ import { formatTrendValue } from "@/lib/rate-trend";
 import { csvEscape } from "@/lib/csv";
 import React, { useState, useRef } from "react";
 
+import { annualHref, questionTarget } from "@/lib/annual-links";
 import { RateTrendChart } from "@/components/RateTrendChart";
 
 const titles = { C1: "Admissions", I3: "Class size", C2: "Wait list", C21: "Early Decision" };
@@ -25,10 +26,16 @@ const headings = (d) =>
 const small = (d) => (d.fields["2-9"].value + d.fields["10-19"].value).toLocaleString("en-US");
 const operands = (d) => (classSize(d) ? ["2-9", "10-19", "total"] : ["admitted", base(d)]);
 
-const periodOf = d => d.period;
+const periodOf = (d) => d.period;
 const hasSum = (d) => operands(d).some((k) => d.fields[k]?.status === "Calculated");
-function Evidence({ field, title }) {
+function Evidence({ field, title, almanac }) {
   const parts = field.inputs;
+  if (almanac && !parts?.length)
+    return (
+      <p>
+        {title} · {field.value?.toLocaleString("en-US")} · {field.status}
+      </p>
+    );
   return (
     <details open={field.status === "Calculated"}>
       <summary>
@@ -51,7 +58,7 @@ function Evidence({ field, title }) {
   );
 }
 
-function Source({ d }) {
+function Source({ d, showReport, almanac }) {
   const columns = headings(d);
   const url = d.source.source_url?.split("#")[0];
   return (
@@ -59,7 +66,7 @@ function Source({ d }) {
       <small>
         Common Data Set · {d.source.edition} · §{d.topic}
       </small>
-      <h2 id="title">{d.source.institution}</h2>
+      <h2 id={"source-" + d.topic}>{d.source.institution}</h2>
 
       {d.reason ? (
         <p className="note">{d.reason}</p>
@@ -79,26 +86,39 @@ function Source({ d }) {
             = {percent(d)}
           </p>
           {operands(d).map((k) => (
-            <Evidence key={k} title={columns[k]} field={d.fields[k]} />
+            <Evidence almanac={almanac} key={k} title={columns[k]} field={d.fields[k]} />
           ))}
         </div>
       )}
       {d.note && <p>{d.note}</p>}
+      {showReport && <a href={annualHref(d)}>Read the {d.source.edition} Common Data Set →</a>}
       <h3>Check the original</h3>
-      <p>{d.period || d.source.edition} · §{d.topic}</p>
-      {/^https?:\/\//i.test(url) && d.pages.map(page => (
-        <a key={page} href={url + "#page=" + page} target="_blank" rel="noreferrer">
-          PDF page {page} ↗
-        </a>
-      ))}
+      <p>
+        {d.period || d.source.edition} · §{d.topic}
+      </p>
+      {/^https?:\/\//i.test(url) &&
+        d.pages.map((page) => (
+          <a key={page} href={url + "#page=" + page} target="_blank" rel="noreferrer">
+            PDF page {page} ↗
+          </a>
+        ))}
       {d.locations?.length > 0 && (
-        <p>{/^https?:\/\//i.test(url) && <a href={url} target="_blank" rel="noreferrer">Original document ↗</a>}
-          {" · "}{d.locations.join(" · ")}</p>
+        <p>
+          {/^https?:\/\//i.test(url) && (
+            <a href={url} target="_blank" rel="noreferrer">
+              Original document ↗
+            </a>
+          )}
+          {" · "}
+          {d.locations.join(" · ")}
+        </p>
       )}
       {Object.entries(d.fields).map(([key, f]) => (
-        <p key={key}>{columns[key] || "Policy"} · {count(d, key)}
-          {f.inputs && (d.reason || !operands(d).includes(key)) &&
-            <span> ({f.inputs.map(i => i.label + " " + i.value).join(" + ")})</span>}
+        <p key={key}>
+          {columns[key] || "Policy"} · {count(d, key)}
+          {f.inputs && (d.reason || !operands(d).includes(key)) && (
+            <span> ({f.inputs.map((i) => i.label + " " + i.value).join(" + ")})</span>
+          )}
         </p>
       ))}
       <details>
@@ -112,7 +132,8 @@ function Source({ d }) {
             (part) =>
               part.pointer && (
                 <p key={part.pointer}>
-                  {columns[key] || "Policy"} · {part.label ? part.label + " · " : ""}<code>{part.pointer}</code>
+                  {columns[key] || "Policy"} · {part.label ? part.label + " · " : ""}
+                  <code>{part.pointer}</code>
                 </p>
               ),
           ),
@@ -128,13 +149,15 @@ function Export({ docs }) {
   const classes = classSize(docs[0]),
     columns = headings(docs[0]),
     title = titles[docs[0].topic];
-  const rows = docs.map(r => ({
+  const rows = docs.map((r) => ({
     ...r,
-    formula:
-      r.share == null ? null : classes ? "(2-9 count + 10-19 count) / total" : "admitted / " + base(r),
+    formula: r.share == null ? null : classes ? "(2-9 count + 10-19 count) / total" : "admitted / " + base(r),
   }));
   const file =
-    docs[0].school + "-" + title.toLowerCase().replaceAll(" ", "-") + (docs.length === 1 ? "-" + year(docs[0]) : "");
+    docs[0].school +
+    "-" +
+    title.toLowerCase().replaceAll(" ", "-") +
+    (docs.length === 1 ? "-" + year(docs[0]) : "");
   const keys = Object.keys(columns);
   const csv = [
     [
@@ -146,7 +169,7 @@ function Export({ docs }) {
       classes ? "share_of_sections_2_to_19" : "admitted_divided_by_" + base(docs[0]),
       "why_unavailable",
       "physical_pages",
-      docs.some(r => r.locations) ? "source_sha256" : "pdf_sha256",
+      docs.some((r) => r.locations) ? "source_sha256" : "pdf_sha256",
       "edition_sha256",
       "question_pointer",
       "source_url",
@@ -240,10 +263,7 @@ function History({ docs, inspect, onYear }) {
       onYear={onYear}
       onSource={(y) => inspect(byYear.get(y))}
       ariaLabel={points
-        .map(
-          (p) =>
-            p.yearStart + " · " + p.detail + (classes ? " sections with 2–19 students" : " admitted"),
-        )
+        .map((p) => p.yearStart + " · " + p.detail + (classes ? " sections with 2–19 students" : " admitted"))
         .join(". ")}
       footnote={
         "We can calculate a share for " +
@@ -299,8 +319,7 @@ function Story({ docs, inspect }) {
     );
   return (
     <p className="lead">
-      Of the students who joined the wait list for fall {year(latest)}, the college admitted{" "}
-      {fact(latest)}.{" "}
+      Of the students who joined the wait list for fall {year(latest)}, the college admitted {fact(latest)}.{" "}
       {previous?.share != null && (
         <>
           For fall {year(previous)}, it admitted {fact(previous)}.
@@ -316,8 +335,8 @@ function ClassStory({ docs, inspect }) {
     <p className="lead">
       {d.reason ? (
         <>
-          <button onClick={() => inspect(d)}>The {d.source.edition} report</button> has no comparable
-          share. {d.reason}
+          <button onClick={() => inspect(d)}>The {d.source.edition} report</button> has no comparable share.{" "}
+          {d.reason}
         </>
       ) : (
         <>
@@ -328,8 +347,7 @@ function ClassStory({ docs, inspect }) {
           had 2–19 students.
         </>
       )}{" "}
-      Each section counts once. A lecture with 200 students and a seminar with eight carry the same
-      weight.
+      Each section counts once. A lecture with 200 students and a seminar with eight carry the same weight.
     </p>
   );
 }
@@ -381,8 +399,8 @@ function Summary({ docs, inspect }) {
   if (d.reason && d.fields.admitted?.value != null && d.fields.applied?.value != null)
     return (
       <p className="lead">
-        The <button onClick={() => inspect(d)}>{d.source.edition} report</button> lists{" "}
-        {count(d, "applied")} applications and {count(d, "admitted")} admissions
+        The <button onClick={() => inspect(d)}>{d.source.edition} report</button> lists {count(d, "applied")}{" "}
+        applications and {count(d, "admitted")} admissions
         {periodOf(d) && <> for “{periodOf(d)}”</>}. {d.reason}
       </p>
     );
@@ -405,9 +423,7 @@ function Summary({ docs, inspect }) {
             " Of those, " +
               count(d, "enrolled") +
               " enrolled" +
-              (d.fields.enrolled.status === "Calculated"
-                ? " (calculated from the reported groups)."
-                : ".")}
+              (d.fields.enrolled.status === "Calculated" ? " (calculated from the reported groups)." : ".")}
           {hasSum(d) && " We added the reported groups to calculate totals."}
           {oldest && year(d) - year(oldest) >= 5 && (
             <>
@@ -425,8 +441,8 @@ function Summary({ docs, inspect }) {
   );
 }
 
-export default function Library({ records, annual = false }) {
-  const available = Object.keys(titles).filter(key => records.some(r => r.topic === key));
+export default function Library({ records, annual = false, almanac = false }) {
+  const available = Object.keys(titles).filter((key) => records.some((r) => r.topic === key));
   const [selectedTopic, change] = useState(available[0]),
     [source, setSource] = useState(null),
     [selected, setYear] = useState(null);
@@ -440,164 +456,232 @@ export default function Library({ records, annual = false }) {
   const docs = records.filter((d) => d.topic === topic);
   const classes = topic === "I3",
     columns = headings(docs[0]);
+  const ledger = !annual && (
+    <>
+      <table className="ledger">
+        <thead>
+          <tr>
+            <th>Report</th>
+            {Object.values(columns).map((n) => (
+              <th key={n}>{n}</th>
+            ))}
+            <th>{classes ? "2–19 share" : "Share admitted"}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {docs.map((d) => (
+            <tr key={d.id}>
+              <th scope="row">
+                <a
+                  href={
+                    almanac ? annualHref(d) : "/schools/" + d.school + "/" + d.source.edition + "#library"
+                  }
+                >
+                  {d.source.edition}
+                </a>{" "}
+                <button onClick={() => inspect(d)} aria-label={"See source for " + d.source.edition}>
+                  See source
+                </button>
+                {periodOf(d) && (almanac || !periodOf(d).includes(String(year(d)))) && (
+                  <span>{periodOf(d)}</span>
+                )}
+              </th>
+              {Object.keys(columns).map((k) => (
+                <td data-label={columns[k]} key={k}>
+                  {d.fields[k]?.status === "Calculated" ? (
+                    <button onClick={() => inspect(d)}>
+                      {count(d, k)}
+                      <span>Calculated</span>
+                    </button>
+                  ) : (
+                    count(d, k)
+                  )}
+                </td>
+              ))}
+              <td data-label={classes ? "2–19 share" : "Share admitted"}>
+                {d.reason || d.share == null ? (
+                  <button onClick={() => inspect(d)}>{classes ? "Why no share?" : "Why no rate?"}</button>
+                ) : (
+                  <button onClick={() => inspect(d)}>{percent(d)}</button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="key">
+        Blank means the edition contains an empty answer. N/A is the recorded entry. “See form” means we
+        couldn’t identify a comparable value. A printed zero stays zero.
+      </p>
+      <Export docs={docs} />
+    </>
+  );
+  const chapter = almanac && !annual;
   return (
-    <section id="library" className="qf-library">
-      <small>Common Data Set</small>
-      <h2>{annual ? "Inside this report" : "Through the years"}</h2>
+    <section id={chapter ? undefined : "library"} className="qf-library">
+      {!chapter && (
+        <>
+          <small>Common Data Set</small>
+          <h2>{annual ? "Inside this report" : "Through the years"}</h2>
+        </>
+      )}
       {annual ? (
         <>
-
           <div className="annual">
-            {records.map((d) => (
-              <article key={d.id + d.topic}>
-                <h3>{titles[d.topic]}</h3>
-                <Summary docs={[d]} inspect={inspect} />
-                <button onClick={() => inspect(d)}>See the source · {d.topic}</button>
-              </article>
-            ))}
+            {almanac
+              ? records.map((d) => {
+                  const id = questionTarget(d.editionHash, d.path);
+                  return (
+                    <article key={d.id + d.topic} id={id ?? undefined} tabIndex={-1}>
+                      <h3>
+                        {titles[d.topic]} · §{d.topic}
+                      </h3>
+                      <p>{d.period}</p>
+                      {d.reason ? (
+                        <p>{d.reason}</p>
+                      ) : d.share != null ? (
+                        <p className="lead">
+                          {classSize(d) ? (
+                            <>
+                              {small(d)} of {count(d, "total")} sections had fewer than 20 students
+                            </>
+                          ) : (
+                            <>
+                              {count(d, "admitted")} admitted of {count(d, base(d))} who {base(d)}
+                            </>
+                          )}{" "}
+                          ({percent(d)}, calculated).
+                        </p>
+                      ) : null}
+                      {d.note && <p>{d.note}</p>}
+                      <table aria-label={titles[d.topic] + " counts"}>
+                        <tbody>
+                          {Object.entries(headings(d)).map(([key, title]) => (
+                            <tr key={key}>
+                              <th scope="row">{title}</th>
+                              <td>
+                                {d.fields[key]?.status === "Calculated" ? "Calculated · " : ""}
+                                {count(d, key)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <button onClick={() => inspect(d)}>See the source · {d.topic}</button>
+                    </article>
+                  );
+                })
+              : records.map((d) => (
+                  <article key={d.id + d.topic}>
+                    <h3>{titles[d.topic]}</h3>
+                    <Summary docs={[d]} inspect={inspect} />
+                    <button onClick={() => inspect(d)}>See the source · {d.topic}</button>
+                  </article>
+                ))}{" "}
           </div>
           <a href={"/schools/" + docs[0].school + "#library"}>Compare years at this college →</a>
         </>
       ) : (
         <>
-          <nav aria-label="Compare years">
-            {available.map((key) => (
-              <button
-                key={key}
-                aria-pressed={key === topic}
-                onClick={() => {
-                  change(key);
-                  setYear(null);
-                }}
-              >
-                {titles[key]}
-              </button>
-            ))}
-          </nav>
-          <Summary docs={docs} inspect={inspect} />
-          <div className={docs.some((d) => d.share != null) ? "shelf" : "compact"}>
-            <History onYear={setYear} key={topic} docs={docs} inspect={inspect} />
-            {classes ? (
-              <Distribution
-                selected={selected ?? year(docs[0])}
-                onYear={setYear}
-                docs={docs}
-                inspect={inspect}
-              />
-            ) : topic === "C2" ? (
-              <aside>
-                <small>At the reference desk</small>
-                {docs[0].fields.policy?.value === "No" ? (
-                  <>
-                    <h2>Check this year’s policy</h2>
-                    <p>
-                      The school answered No in the latest report here. Check with admissions about this
-                      year’s options before making plans.
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <h2>Should I stay on the list?</h2>
-                    <p>
-                      Would you still choose this school if a place opened in June? Ask when you’d hear
-                      back and whether aid and housing would still be available.
-                    </p>
-                    <p>
-                      Keep track of deadlines at a college that has already offered you a place. Past
-                      results can’t tell you your own chances.
-                    </p>
-                  </>
-                )}
-              </aside>
-            ) : (
-              <aside>
-                <small>At the reference desk</small>
-                <p>
-                  {topic === "C21"
-                    ? "Early Decision is usually binding. The people who apply early may differ from other applicants. Comparing these rates can’t tell you how applying early would change your own chances."
-                    : "The acceptance rate uses everyone admitted, including students who enrolled elsewhere. The enrollment count tells you how many students started here."}
-                </p>
-              </aside>
-            )}
-          </div>
-          <h3>
-            {classes
-              ? "Sections with undergraduates, excluding separately reported subsections"
-              : "Follow each class"}
-          </h3>
-          {topic === "C1" && (
-            <p>
-              Choose a calculated count to see the addition. Other numbers in the three count columns
-              come directly from the report. A conflict leaves that count open for review.
-            </p>
-          )}
-          <table className="ledger">
-            <thead>
-              <tr>
-                <th>Report</th>
-                {Object.values(columns).map((n) => (
-                  <th key={n}>{n}</th>
+          {!almanac && (
+            <>
+              <nav aria-label="Compare years">
+                {available.map((key) => (
+                  <button
+                    key={key}
+                    aria-pressed={key === topic}
+                    onClick={() => {
+                      change(key);
+                      setYear(null);
+                    }}
+                  >
+                    {titles[key]}
+                  </button>
                 ))}
-                <th>{classes ? "2–19 share" : "Share admitted"}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {docs.map((d) => (
-                <tr key={d.id}>
-                  <th scope="row">
-                    <a href={"/schools/" + d.school + "/" + d.source.edition + "#library"}>
-                      {d.source.edition}
-                    </a>{" "}
-                    <button
-                      onClick={() => inspect(d)}
-                      aria-label={"See source for " + d.source.edition}
-                    >
-                      See source
-                    </button>
-
-
-                    {periodOf(d) && !periodOf(d).includes(String(year(d))) && <span>{periodOf(d)}</span>}
-                  </th>
-                  {Object.keys(columns).map((k) => (
-                    <td data-label={columns[k]} key={k}>
-                      {d.fields[k]?.status === "Calculated" ? (
-                        <button onClick={() => inspect(d)}>
-                          {count(d, k)}
-                          <span>Calculated</span>
-                        </button>
-                      ) : (
-                        count(d, k)
-                      )}
-                    </td>
-                  ))}
-                  <td data-label={classes ? "2–19 share" : "Share admitted"}>
-                    {d.reason ? (
-                      <button onClick={() => inspect(d)}>
-                        {classes ? "Why no share?" : "Why no rate?"}
-                      </button>
+              </nav>
+              <Summary docs={docs} inspect={inspect} />
+              <div className={docs.some((d) => d.share != null) ? "shelf" : "compact"}>
+                <History onYear={setYear} key={topic} docs={docs} inspect={inspect} />
+                {classes ? (
+                  <Distribution
+                    selected={selected ?? year(docs[0])}
+                    onYear={setYear}
+                    docs={docs}
+                    inspect={inspect}
+                  />
+                ) : topic === "C2" ? (
+                  <aside>
+                    <small>At the reference desk</small>
+                    {docs[0].fields.policy?.value === "No" ? (
+                      <>
+                        <h2>Check this year’s policy</h2>
+                        <p>
+                          The school answered No in the latest report here. Check with admissions about this
+                          year’s options before making plans.
+                        </p>
+                      </>
                     ) : (
-                      <button onClick={() => inspect(d)}>{percent(d)}</button>
+                      <>
+                        <h2>Should I stay on the list?</h2>
+                        <p>
+                          Would you still choose this school if a place opened in June? Ask when you’d hear
+                          back and whether aid and housing would still be available.
+                        </p>
+                        <p>
+                          Keep track of deadlines at a college that has already offered you a place. Past
+                          results can’t tell you your own chances.
+                        </p>
+                      </>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="key">
-            Blank means the edition contains an empty answer. N/A is the recorded entry. “See form” means
-            we couldn’t identify a comparable value. A printed zero stays zero.
-          </p>
-          <Export docs={docs} />
+                  </aside>
+                ) : (
+                  <aside>
+                    <small>At the reference desk</small>
+                    <p>
+                      {topic === "C21"
+                        ? "Early Decision is usually binding. The people who apply early may differ from other applicants. Comparing these rates can’t tell you how applying early would change your own chances."
+                        : "The acceptance rate uses everyone admitted, including students who enrolled elsewhere. The enrollment count tells you how many students started here."}
+                    </p>
+                  </aside>
+                )}
+              </div>
+              <h3>
+                {classes
+                  ? "Sections with undergraduates, excluding separately reported subsections"
+                  : "Follow each class"}
+              </h3>
+              {topic === "C1" && (
+                <p>
+                  Choose a calculated count to see the addition. Other numbers in the three count columns come
+                  directly from the report. A conflict leaves that count open for review.
+                </p>
+              )}
+            </>
+          )}
+          {almanac ? (
+            <details className="al-ledger">
+              <summary>
+                All {docs.length} reports · counts, calculations &amp; sources · §{topic}
+              </summary>
+              {ledger}
+            </details>
+          ) : (
+            ledger
+          )}
         </>
       )}
-      <a className="cd-btn cd-btn--ghost" href={"/schools/" + records[0].school + "/history.xlsx"}>
-        Download histories in Excel
-      </a>
-      <dialog ref={dialog} aria-labelledby="title">
+      {!chapter && (
+        <a className="cd-btn cd-btn--ghost" href={"/schools/" + records[0].school + "/history.xlsx"}>
+          Download histories in Excel
+        </a>
+      )}
+      <dialog ref={dialog} aria-labelledby={"source-" + source?.topic}>
         <form method="dialog">
           <button className="cd-btn">Close</button>
         </form>
-        {source && <Source key={source.id + source.topic} d={source} />}
+        {source && (
+          <Source key={source.id + source.topic} almanac={almanac} showReport={chapter} d={source} />
+        )}
       </dialog>
     </section>
   );

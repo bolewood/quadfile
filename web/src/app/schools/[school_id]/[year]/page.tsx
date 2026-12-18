@@ -1,5 +1,8 @@
+import { showAlmanac } from "@/lib/almanac-pilot";
+import { AnnualFind } from "@/components/AnnualFind";
+import "../almanac.css";
 import Library from "@/components/Library";
-import { approvedC1, annualValues, cdsHistory } from "@/lib/cds-history";
+import { approvedC1, annualHolds, annualValues, approvedFiling, cdsHistory, reviewedStrategy } from "@/lib/cds-history";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { applySourceChecks } from "@/lib/source-checks";
 import { schoolControl } from "@/lib/metric-band";
@@ -148,6 +151,7 @@ export default async function SchoolYearPage({ params }: {
   // Scorecard is per-school, not per-year — pull once at the page level
   // and render under KeyStats in each document variant.
   const history = cdsHistory(school_id, docs);
+  const pilot = showAlmanac(school_id);
   const ipedsId = docs.find((d) => d.ipeds_id)?.ipeds_id ?? null;
   const [
     scorecard,
@@ -202,7 +206,7 @@ export default async function SchoolYearPage({ params }: {
     schoolName,
     year,
     ipedsId,
-    hasExtract: docs.some((doc) => doc.extraction_status === "extracted"),
+    hasExtract: docs.some((doc) => doc.extraction_status === "extracted" || approvedFiling(doc)?.annualCells),
     sourceDownloadHref: storageUrl(docs[0]?.source_storage_path ?? null),
     source_modification_date: docs[0]?.source_modification_date,
     source_creation_date: docs[0]?.source_creation_date,
@@ -229,7 +233,7 @@ export default async function SchoolYearPage({ params }: {
         url: SITE_ORIGIN,
       },
     },
-    ...(docs.some((doc) => doc.extraction_status === "extracted")
+    ...(docs.some((doc) => doc.extraction_status === "extracted" || approvedFiling(doc)?.annualCells)
       ? [
           {
             "@context": "https://schema.org",
@@ -273,7 +277,7 @@ export default async function SchoolYearPage({ params }: {
       {/* Breadcrumb + year identity share the school plates with the overview. */}
       <header className="cd-school-header">
         <div>
-          <nav className="mono" style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 12 }}>
+          <nav aria-label={pilot ? "Annual report breadcrumb" : undefined} className="mono" style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 12 }}>
             <Link href="/schools">Schools</Link>
             {" / "}
             <span className="school-crumb-with-glyph">
@@ -326,7 +330,10 @@ export default async function SchoolYearPage({ params }: {
         </div>
       </header>
       <ArchiveLead lead={yearLead} showHeading={false} />
-      {history.length > 0 && <Library annual records={history} />}
+      {pilot && docs.length === 1 && (docs[0].extraction_status === "extracted" || approvedFiling(docs[0])?.annualCells) && (
+        <AnnualFind />
+      )}
+      {history.length > 0 && <Library annual almanac={pilot} records={history} />}
       <YearTrendLinks links={trendLinks} />
       <YearKeyFacts
         schoolId={school_id}
@@ -400,6 +407,7 @@ async function DocumentVariant({
 }) {
   const sourceDownloadUrl = storageUrl(doc.source_storage_path);
   const isExtracted = doc.extraction_status === "extracted";
+  const approved = approvedFiling(doc);
   const yearStart = academicYearStart(doc.canonical_year);
 
   let values: Record<string, FieldValue> = {};
@@ -414,16 +422,17 @@ async function DocumentVariant({
   let sourceMismatch = false;
   let withheld: Withheld | undefined;
 
-  if (isExtracted && doc.document_id) {
-    const extract = await fetchExtract(doc.document_id, doc.school_id ?? "");
+  if ((isExtracted || approved?.annualCells) && doc.document_id) {
+    const extract = isExtracted ? await fetchExtract(doc.document_id, doc.school_id ?? "")
+      : { canonical: null, mergedValues: {}, sourceMismatch: false };
     const { canonical, mergedValues } = extract;
     sourceMismatch = extract.sourceMismatch === true;
     const notes = canonical?.notes as ArtifactNotes | null;
-    values = annualValues(doc, canonical?.id, mergedValues);
+    values = annualValues(doc, mergedValues);
     producer = canonical?.producer ?? null;
     totalFields = notes?.stats?.total_fields;
     markdown = notes?.markdown ?? undefined;
-    schemaVersion = notes?.schema_version ?? doc.cds_year ?? undefined;
+    schemaVersion = notes?.schema_version ?? approved?.schema ?? doc.cds_year ?? undefined;
     schemaFallbackCopy = schemaFallbackNoteFromArtifact(
       notes,
       doc.canonical_year,
@@ -445,7 +454,7 @@ async function DocumentVariant({
     const canonicalYear = doc.canonical_year ?? year;
     const checked = await checkDocument(doc.document_id, doc.school_id ?? "", canonicalYear);
     if (checked) c1 = applySourceChecks(c1, checked.decided, !gate.ipeds.administrativeUnit);
-    withheld = withheldCells(checked, canonicalYear, values, schemaVersion ?? doc.cds_year);
+    withheld = annualHolds(approved, withheldCells(checked, canonicalYear, values, schemaVersion ?? doc.cds_year));
   }
 
   const hasValues = Object.keys(values).length > 0;
@@ -506,7 +515,7 @@ async function DocumentVariant({
 
       {admissionStrategy && (
         <AdmissionStrategyCard
-          school={admissionStrategy}
+          school={reviewedStrategy(admissionStrategy, cdsHistory(doc.school_id ?? "", [doc]))}
           sourceHref={sourceDownloadUrl ?? admissionStrategy.archiveUrl}
         />
       )}

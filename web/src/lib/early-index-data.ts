@@ -4,6 +4,7 @@
 // its newest row that passes every check; a school with no such row is listed
 // as a holdout with the reason, never guessed.
 
+import { approvedEd, cdsHistory, type HistoryManifest } from "./cds-history";
 import { unstable_cache } from "next/cache";
 import { supabase } from "./supabase";
 import { compareCdsYearDesc, isCanonicalCdsYear, storageUrl } from "./format";
@@ -76,7 +77,7 @@ export type BrowserIndexRow = {
   archive_url: string | null;
 };
 
-export type ManifestIndexRow = {
+export type ManifestIndexRow = HistoryManifest & {
   document_id: string;
   source_storage_path: string | null;
   source_format: string | null;
@@ -213,7 +214,21 @@ export function dec2026Summary(school: EarlyRoundSchool): Dec2026Summary {
 type RowCheck = { ok: true } | { ok: false; reason: HoldoutReason; detail: string; skippable: boolean };
 
 /** Why a projected row can or cannot be ranked. */
-export function checkIndexRow(row: BrowserIndexRow, school: EarlyRoundSchool): RowCheck {
+export function checkIndexRow(row: BrowserIndexRow, school: EarlyRoundSchool, doc?: ManifestIndexRow): RowCheck {
+  // A held C21 cannot be paired with this filing's C1, even when the
+  // browser projection still has two plausible counts. Use the same decision
+  // as the specialist history and annual page, including its source identity.
+  if (doc && row.document_id === doc.document_id && row.canonical_year) {
+    const history = cdsHistory(school.school_id, [doc]);
+    if (approvedEd(history, doc.document_id, row.canonical_year) === null) {
+      return {
+        ok: false,
+        reason: "Held for a source check",
+        detail: history.find(d => d.topic === "C21")?.reason ?? "The reports do not establish a comparable Early Decision rate.",
+        skippable: false,
+      };
+    }
+  }
   const start = yearStartOf(row);
   if (start == null) {
     return {
@@ -346,6 +361,7 @@ export function buildEarlyIndex(
     bySchool.set(row.school_id, list);
   }
   const manifestById = new Map(manifestRows.map((doc) => [doc.document_id, doc]));
+  const manifestFor = (row: BrowserIndexRow) => row.document_id ? manifestById.get(row.document_id) : undefined;
   const ranked: Omit<EarlyIndexRow, "rank">[] = [];
   const ranked2025: Omit<EarlyIndexRow, "rank">[] = [];
   const holdouts: EarlyIndexHoldout[] = [];
@@ -372,7 +388,7 @@ export function buildEarlyIndex(
     let chosen: BrowserIndexRow | null = null;
     let firstFailure: RowCheck | null = null;
     for (const row of schoolRows) {
-      const check = checkIndexRow(row, school);
+      const check = checkIndexRow(row, school, manifestFor(row));
       if (check.ok) {
         chosen = row;
         break;
@@ -397,7 +413,7 @@ export function buildEarlyIndex(
     }
     ranked.push(buildRankedRow(school, chosen, manifestById));
     const row2025 = schoolRows.find((r) => r.canonical_year === "2025-26");
-    if (row2025 && checkIndexRow(row2025, school).ok) {
+    if (row2025 && checkIndexRow(row2025, school, manifestFor(row2025)).ok) {
       ranked2025.push(buildRankedRow(school, row2025, manifestById));
     }
   }
@@ -451,7 +467,7 @@ async function readIndexRows(schoolIds: string[]): Promise<{
   if (documentIds.length === 0) return { browserRows, manifestRows: [] };
   const manifest = await db
     .from("cds_manifest")
-    .select("document_id, source_storage_path, source_format, source_url")
+    .select("document_id, school_id, school_name, canonical_year, participation_status, removed_at, data_quality_flag, source_storage_path, source_format, source_url")
     .in("document_id", documentIds)
     .limit(2000);
   if (manifest.error) throw new Error(`early index manifest rows: ${manifest.error.message}`);
@@ -460,7 +476,7 @@ async function readIndexRows(schoolIds: string[]): Promise<{
 
 const cachedIndexRows = unstable_cache(
   async (schoolIds: string[]) => readIndexRows(schoolIds),
-  ["early-index-rows-v2"],
+  ["early-index-rows-v3"],
   { revalidate: EARLY_INDEX_REVALIDATE_SECONDS, tags: [EARLY_INDEX_TAG, SCHOOL_DATA_TAG] },
 );
 

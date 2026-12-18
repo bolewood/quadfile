@@ -108,14 +108,16 @@ export function TrendCharts({
   rows,
   control,
   acceptanceRateHref = null,
+  includeAdmissions = true,
 }: {
+  includeAdmissions?: boolean;
   schoolName: string;
   rows: readonly SchoolTrendYearRow[];
   control: SchoolControl;
   /** The school's multi-year acceptance-rate page, when it is served (#622). */
   acceptanceRateHref?: string | null;
 }) {
-  const admissions = admissionsChartData(rows);
+  const admissions = includeAdmissions ? admissionsChartData(rows) : null;
   const admissionsModel = admissions ? buildAdmissionsChange(admissions.counts) : null;
   const cost = costAidChartData(rows, control);
   if (!admissions && !cost) return null;

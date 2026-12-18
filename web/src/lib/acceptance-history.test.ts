@@ -338,3 +338,16 @@ No
     expect(hasEarlyDecision(none)).toBe(false);
   });
 });
+
+it("respects a withdrawn ED reading without dropping the overall admissions year", () => {
+  const extract = legacy({ "C.116": 10650, "C.117": 7016, "C.118": 756 }, [
+    "Number of early decision applications received by your institution 2021",
+    "Number of applicants admitted under early decision plan 2020",
+  ].join("\n"));
+  const read = (id: string) => readAcceptanceYear(doc("2020-21", { document_id: id }), extract);
+  const released = read("other");
+  expect(released.ok && released.row.ed?.applied).toBe(2021);
+  const held = read("999e7467-60dd-4394-977d-c4bed866828e");
+  expect(held.ok && held.row.ed).toBeNull();
+  expect(held.ok && held.row.applied).toBe(10650);
+});

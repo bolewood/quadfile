@@ -1,20 +1,21 @@
-"""Run against the customer-facing v1 examples, outside the repository."""
+"""Exercise the offline protocol. Operator pin checks require external fixtures."""
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from jsonschema import ValidationError
+
 from tools.editions.exchange import Filing, decode, digest, encode
 
 
-@unittest.skipUnless(os.getenv("EDITION_SPEC"), "requires private v1 example directory")
 class ExchangeTest(unittest.TestCase):
     def exchange(self, root):
         return root / "shared"
 
     def setUp(self):
-        spec = Path(os.environ["EDITION_SPEC"])
+        spec = Path(os.getenv("EDITION_SPEC") or Path(__file__).resolve().parents[2] / "tests/fixtures/editions-v1")
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -110,6 +111,28 @@ class ExchangeTest(unittest.TestCase):
 
     def test_integrity(self):
         self.assertEqual(self.deliver(self.result, request_sha256="0"*64), ("exception", None))
+
+    def test_ineligible_request(self):
+        with self.assertRaises(ValidationError):
+            self.f.issue(2, encode(decode(self.body) | {"eligible": False}), self.source)
+        self.assertEqual(self.f.shared_revision(), 1)
+
+    def test_nested_responses(self):
+        question = self.result["edition"]["sections"][0]["questions"][0]
+        question["answers"] = [
+            {"label": "Policy", "options": [{"label": "Yes", "mark": "X"}]},
+            {"label": "Fall", "items": [
+                {"label": "Count", "value": 0},
+                {"label": None, "columns": ["A", "B"], "rows": [{"label": "First", "values": [None, 6]}]},
+            ]},
+        ]
+        self.assertEqual(self.deliver(self.result)[0], "accepted")
+
+    def test_unaligned_table(self):
+        question = self.result["edition"]["sections"][0]["questions"][0]
+        question["answers"] = [{"label": None, "columns": ["A", "B"],
+                                "rows": [{"label": "First", "values": [6]}]}]
+        self.assertEqual(self.deliver(self.result), ("exception", None))
 
     def test_coverage(self):
         self.result["missing_sections"] = []

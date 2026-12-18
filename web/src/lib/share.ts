@@ -16,7 +16,7 @@ export type SharePayload = {
   url: string;
 };
 
-const SECTION_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
+const SECTION_ID = /^[A-Za-z][A-Za-z0-9_-]*(?:\/\d{4}){0,2}$/;
 
 /**
  * Build an absolute URL from an origin, a path (may include a query string)

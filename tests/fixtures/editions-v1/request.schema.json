@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Quadfile v1 base request",
+  "type": "object",
+  "required": ["action"],
+  "properties": {"action": {"enum": ["withdraw", "submit"]}},
+  "if": {"properties": {"action": {"const": "submit"}}},
+  "then": {
+    "required": ["source_sha256", "institution_id", "institution", "format", "edition", "eligible"],
+    "properties": {
+      "source_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64},
+      "institution_id": {"type": "string", "minLength": 1, "maxLength": 128},
+      "institution": {"type": "string", "minLength": 1, "maxLength": 512},
+      "format": {"enum": ["html", "pdf", "docx", "xls", "xlsx"]},
+      "edition": {"type": "string", "minLength": 1, "maxLength": 64},
+      "eligible": {"const": true}
+    }
+  },
+  "unevaluatedProperties": false
+}

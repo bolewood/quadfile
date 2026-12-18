@@ -20,6 +20,7 @@ type ShareButtonProps = {
   /** Path (with optional query). Omit to share the current address-bar URL as it is at click time. */
   path?: string;
   sectionId?: string;
+  shareYearSelection?: boolean;
   surface: ShareSurface;
   variant?: "header" | "icon";
   /** Which edge of the button the popover lines up with. Use "start" when the button sits at the left of its column. */
@@ -84,6 +85,7 @@ export function ShareButton({
   text,
   path,
   sectionId,
+  shareYearSelection,
   surface,
   variant = "header",
   align = "end",
@@ -157,7 +159,7 @@ export function ShareButton({
       text,
       origin: window.location.origin,
       path: currentPath(),
-      sectionId,
+      sectionId: shareYearSelection ? window.location.hash.slice(1) : sectionId,
     });
   }
 

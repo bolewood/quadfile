@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { communityAnalyticsUrl, SENSITIVE_PARAMS } from "./community-privacy";
+import { communityAnalyticsUrl, filterAnalytics, SENSITIVE_PARAMS } from "./community-privacy";
 
 describe("communityAnalyticsUrl", () => {
   it("drops the Match code on /match", () => {
@@ -41,5 +41,28 @@ describe("communityAnalyticsUrl", () => {
   });
   it("shares its list with Sentry", () => {
     expect([...SENSITIVE_PARAMS].sort()).toEqual(["code", "q", "schools"]);
+  });
+});
+
+describe("Web Analytics filtering", () => {
+  const page = { type: "pageview", url: "https://example.org/browse?view=table&q=secret#state" } as const;
+  it.each(["/feedback", "/feedback/?code=hidden", "/%66eedback", "/api/feedback", "/%ff"])(
+    "suppresses a private or malformed pageview for %s",
+    url => expect(filterAnalytics({ ...page, url }, "")).toBeNull(),
+  );
+  it.each(["https://aocr.org/", "https://www.AOCR.org:443/x", "https://aocr.org./"])(
+    "drops spam from %s",
+    referrer => {
+      expect(filterAnalytics(page, referrer)).toBeNull();
+      expect(filterAnalytics({ ...page, type: "event" }, referrer)).toBeNull();
+    },
+  );
+  it.each(["", "https://notaocr.org/", "https://aocr.org.example/", "https://example.org/?aocr.org", "bad"])(
+    "retains and redacts other traffic from %s",
+    referrer => expect(filterAnalytics(page, referrer)?.url).toBe("https://example.org/browse?view=table"),
+  );
+  it("preserves sanitized custom events and other paths", () => {
+    expect(filterAnalytics({ type: "event", url: "/feedback?email=test" }, "")?.url).toBe("/feedback");
+    expect(filterAnalytics({ ...page, url: "/feedback-guide" }, "")?.url).toBe("/feedback-guide");
   });
 });

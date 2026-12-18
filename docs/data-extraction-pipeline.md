@@ -1,5 +1,7 @@
 # Data Extraction Pipeline Map
 
+> **2.0 scope.** This reference covers existing consumers and earlier implementation work. See [the current architecture](ARCHITECTURE.md#quadfile-20) for the separate transcription path and [retirement ledger](quadfile-2.md#docling-retirement) for retired tools. Historical benchmark results describe their dated inputs.
+
 This is the operational map for how Quadfile turns decentralized Common
 Data Set files into public, queryable rows, plus the adjacent federal baseline
 path that now supplies NCES/IPEDS facts for schools without a public CDS. It
@@ -40,7 +42,7 @@ flowchart TD
     M --> P[Tier 4 flat PDF<br/>Docling + tier4_cleaner]
     M --> Q[Tier 5 scanned PDF<br/>Tier 4 + force OCR]
     M --> R[Tier 6 HTML<br/>html_to_markdown + tier4_cleaner]
-    M --> S[Tier 3 DOCX<br/>routed, extractor pending]
+    M --> S[Tier 3 DOCX via LibreOffice and Tier 4]
 
     N --> T[Canonical artifact<br/>cds_artifacts kind=canonical]
     O --> T
@@ -83,7 +85,7 @@ flowchart TD
 | Extraction worker | `tools/extraction_worker/worker.py` | `cds_artifacts kind=canonical`, `cds_documents.extraction_status`, `cds_documents.detected_year` | Tiny daily GitHub Actions drain at `09:17 UTC`; managed large drains run on an operator laptop or self-hosted runner | Scheduled GitHub-hosted ops runs default to 5 rows / 25 minutes to preserve Supabase IO budget. Manual dispatch is capped at 100 rows. Full Docling/OCR drains belong locally or on a self-hosted runner. Worker idempotency checks producer, producer version, schema version, and source SHA; version bumps are still required before redraining cleaner changes unless the operator uses `--force-reextract`. `--reconcile-pending` repairs rows already covered by current artifacts, and `--deadline-minutes` exits cleanly before CI hard timeouts. The worker writes its summary first, then exits non-zero when any real document failure occurred so scheduled drains cannot appear green while containing failed rows. |
 | Tier 1 XLSX | `tools/tier1_extractor/extract.py` | Canonical artifact with `producer='tier1_xlsx'` | Triggered by extraction worker | Deterministic for standard templates and embedded question/answer columns. 2024-25 and 2025-26 have template cell maps; 2023-24 has a canonical schema but a visual-only XLSX template (no hidden lookup map). For those years the worker still runs Tier 1 with an empty map so the workbook-native Question Number / Answer column scanner can recover fields. Custom layouts without those columns may still end as `tier1_low_fields`. |
 | Tier 2 fillable PDF | `tools/tier2_extractor/extract.py` | Canonical artifact with `producer='tier2_acroform'` | Triggered by extraction worker | Near deterministic when populated AcroForm fields exist. Header identity fields may be blank even when visible in the PDF, so school identity should come from `cds_documents`/corpus metadata. |
-| Tier 3 DOCX | Routed in `worker.py`; extractor scoped by PRD 007 | No successful canonical DOCX tier yet | Not built | DOCX routing is fixed so files no longer masquerade as XLSX, but extraction is still a stub. Rows fail fast and need future SDT extraction. |
+| Tier 3 DOCX | [Word converter](../tools/extraction_worker/docx_to_pdf.py) | Temporary PDF for Tier 4 | Worker | Inspect the original Word document when checking a disputed reading. |
 | Tier 4 flat PDF | `tools/extraction_worker/tier4_extractor.py`, `tier4_cleaner.py`, `tier4_native_tables.py` | Canonical artifact with `producer='tier4_docling'`; raw markdown/native table notes in `cds_artifacts.notes` | Triggered by worker; redrains are operator-managed | Highest volume and highest variance path. Docling table serialization can lose layout, merge columns, or omit visually present values. Recent repairs include visual OCR/layout text for C1/C9, visual-only B1 recovery, doubled-cell collapse, and cleaner fixes for C1/C9 layouts, but narrative-grade changes still need canary/source review. Guarded cases: Docling is pinned and the worker refuses an environment that drifts from `requirements.lock`; a re-extraction that ends 10 or more fields below the prior artifact of the same file is held back (`tier4_field_regression`); PDF text falls back to pdfium (`pdf_text.py`) when pypdf cannot parse a page, so text PDFs are not mistaken for scans; and when a school republishes a fillable PDF as a flattened reprint with the same data, the worker keeps the Tier 2 extraction from the fillable source (`notes.source_selection`). Reading values off flattened fillable PDFs by template overlay is planned in [PRD 038](prd/038-template-overlay-extraction.md). The repair log is in [`extraction-quality.md`](extraction-quality.md#june-to-november-2026-repairs). |
 | Tier 5 scanned PDF | Same Tier 4 path with `force_ocr=True` | Canonical artifact with `producer='tier4_docling'` and scanned source format | Triggered by worker for `pdf_scanned` | Force OCR is required; Docling auto-OCR is not reliable enough. OCR is slower and can still miss small tables or low-quality scans. |
 | Tier 6 HTML | `tools/extraction_worker/html_to_markdown.py` plus Tier 4 cleaner | Canonical artifact with `producer='tier6_html'` | Triggered by worker | Works when the archived HTML contains real table content. JS-rendered dashboards usually require manual export to PDF/XLSX first. |
@@ -105,7 +107,7 @@ flowchart TD
 |---|---:|---|---|---|
 | `xlsx` | 1 | `tier1_xlsx` | Very high for standard CDS workbooks | Custom layouts, older templates without a matching schema/template map, sparse section-only workbooks |
 | `pdf_fillable` | 2 | `tier2_acroform` | Very high when form fields are populated | Flattened PDFs route away; visible header fields can be absent from AcroForm data |
-| `docx` | 3 | pending | Expected high once SDT extractor ships | Extractor not built; rows are intentionally failed/stubbed |
+| `docx` | 3 | LibreOffice to Tier 4 | Depends on rendering | Layout changes, missing fonts or conversion errors |
 | `pdf_flat` | 4 | `tier4_docling` | Good for launch-certified fields, variable across long tail | Table flattening, merged columns, missing visually present values, section fragments, wrong source files |
 | `pdf_scanned` | 5 | `tier4_docling` with OCR | Variable | OCR misses, noisy scans, slow drains, C1/C9 visual text gaps |
 | `html` | 6 | `tier6_html` | Good for structured HTML tables | JS-only dashboards, Tableau/PowerBI shells, incomplete HTML snapshots |

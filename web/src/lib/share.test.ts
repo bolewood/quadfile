@@ -32,6 +32,11 @@ describe("buildShareUrl", () => {
     );
     expect(buildShareUrl(ORIGIN, "/schools/yale#old")).toBe(`${ORIGIN}/schools/yale`);
   });
+  it("keeps the years of a school comparison but rejects arbitrary path segments", () => {
+    const path = "/schools/bates";
+    expect(buildShareUrl(ORIGIN, path, "wait-list/2019/2020")).toBe(ORIGIN + path + "#wait-list/2019/2020");
+    expect(buildShareUrl(ORIGIN, path, "wait-list/oops")).toBe(ORIGIN + path);
+  });
   it("ignores an invalid section id", () => {
     expect(buildShareUrl(ORIGIN, "/schools/yale", "a b#c")).toBe(`${ORIGIN}/schools/yale`);
   });

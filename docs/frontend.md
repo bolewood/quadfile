@@ -1,5 +1,7 @@
 # Quadfile Frontend
 
+> **2.0 scope.** This reference covers existing consumers and earlier implementation work. See [the current architecture](ARCHITECTURE.md#quadfile-20) for the separate transcription path and [retirement ledger](quadfile-2.md#docling-retirement) for retired tools. Historical benchmark results describe their dated inputs.
+
 How the frontend works, what's in each file, and how the data flows from
 Supabase to the browser. Complements [`docs/prd/002-frontend.md`](prd/002-frontend.md)
 (the original plan and review decisions) and [`docs/ARCHITECTURE.md`](ARCHITECTURE.md)

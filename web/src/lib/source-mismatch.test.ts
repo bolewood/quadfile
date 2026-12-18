@@ -2,6 +2,9 @@
 // nothing through any reader the site, the API or MCP uses.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Transform the full reviewed collection outside the timed reader assertions.
+import "../data/cds-history.json";
+
 type Row = Record<string, unknown>;
 let tables: Record<string, Row[]>;
 let reads: string[] = [];

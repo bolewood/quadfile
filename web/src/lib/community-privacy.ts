@@ -33,6 +33,34 @@ export function communityAnalyticsUrl(raw: string): string {
     return raw.split(/[?#]/)[0];
   }
 }
+// Vercel's event hook exposes the page URL but not the referring site.
+// document.referrer applies to the document and its client-side navigations.
+export function isSpamReferrer(referrer: string): boolean {
+  if (!referrer) return false;
+  try {
+    const host = new URL(referrer).hostname.replace(/\.$/, "");
+    return host === "aocr.org" || host.endsWith(".aocr.org");
+  } catch {
+    return false;
+  }
+}
+
+export function filterAnalytics<T extends { type: "event" | "pageview"; url: string }>(
+  event: T,
+  referrer: string,
+): T | null {
+  if (isSpamReferrer(referrer)) return null;
+  if (event.type === "pageview") {
+    try {
+      const path = decodeURIComponent(new URL(event.url, "https://example.invalid").pathname);
+      if (/^\/(?:api\/)?feedback\/*$/i.test(path)) return null;
+    } catch {
+      return null;
+    }
+  }
+  return { ...event, url: communityAnalyticsUrl(event.url) };
+}
+
 export function isPrivateFeedback(value: unknown): boolean {
   try {
     if (

@@ -4,6 +4,7 @@
 // c1-headline-totals. A year is shown only when its mapping is known and its
 // counts pass the sanity checks below; nothing is estimated.
 
+import rejectedC21 from "../data/rejected-c21-readings.json";
 import { readC1Totals, type C1Template } from "./c1-headline-totals";
 import { readC21Counts, saneEdCounts, type C21Counts } from "./c21-ed-counts";
 import { isOwnEdNote, readC21Note } from "./c21-ed-note";
@@ -215,7 +216,8 @@ export function readAcceptanceYear(
       enrolled,
       rate: admitted / applied,
       yieldRate: enrolled != null ? enrolled / admitted : null,
-      ed,
+      // Source-reviewed withdrawals apply to the legacy read. A reviewed edition may replace it.
+      ed: rejectedC21.includes(doc.document_id) ? null : ed,
       edNote,
     },
   };

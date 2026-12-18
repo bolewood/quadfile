@@ -17,8 +17,7 @@ def filing(doc):
     if doc.get("removed_at") or doc.get("data_quality_flag") not in (None, "low_coverage"):
         return None
     item = library().get(doc["school_id"], {}).get(doc["document_id"])
-    if (item and item["year"] == doc["canonical_year"] and item["pdf"] == doc["source_sha256"]
-            and item["artifact"] == doc["latest_canonical_artifact_id"]):
+    if (item and item["year"] == doc["canonical_year"] and item["pdf"] == doc.get("source_sha256")):
         return item
     return None
 

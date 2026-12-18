@@ -38,12 +38,14 @@ export function OutcomesSection({
   scorecard,
   nonpayment,
   omitBandKeys,
+  includeNetPrice = true,
   control,
   outOfState,
 }: {
   scorecard?: ScorecardSummary | null;
   nonpayment?: FsaNonpaymentCurrent | null;
   omitBandKeys?: readonly BandCellKey[];
+  includeNetPrice?: boolean;
   control: NetPriceControl;
   outOfState?: OutOfStatePrice | null;
 }) {
@@ -95,7 +97,7 @@ export function OutcomesSection({
   // With omitBandKeys the band above can carry every populated Scorecard
   // field; then nothing is left here and the heading would stand alone.
   const hasBandCards = outcomesBandCards({ scorecard, nonpayment, omitBandKeys, control }).length > 0;
-  const hasNetPrice = scorecard != null && hasNetPriceByIncome(scorecard);
+  const hasNetPrice = includeNetPrice && scorecard != null && hasNetPriceByIncome(scorecard);
   if (!hasBandCards && !hasEarnings && !hasNetPrice && completion.length === 0) return null;
   const hasRetention = completion.some((s) => s.label === "Retention");
 

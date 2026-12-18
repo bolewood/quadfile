@@ -160,14 +160,15 @@ The cleaner and the scorer are locked by the GT regression gate — the scorer m
 Docling has several knobs (TableFormer FAST vs ACCURATE, `do_ocr`, `force_full_page_ocr`, OCR backend, image DPI, etc.) and the right combination is not obvious. The bake-off runs multiple configs against the same source PDFs and scores each run against ground truth.
 
 1. A config YAML in [`configs/`](./configs/) describes Docling `PdfPipelineOptions`.
-2. `run_matrix.py` runs Docling with each config on each PDF in [`pdfs/`](./pdfs/), writing markdown + json into `runs/<pdf_stem>/<config_name>/`.
+2. `run_matrix.py` runs Docling with each config on each PDF in the local, ignored `pdfs/` directory, writing markdown + json into `runs/<pdf_stem>/<config_name>/`.
 3. `validate.py` loads a markdown output and a ground-truth file, tries to extract each value using the field's `capture` regex hint, and scores the run.
 4. `run_matrix.py` prints a comparison table and writes `runs/summary.csv`.
 
-Fields marked `critical: true` count double and are surfaced separately. The baseline config won the original bake-off (see [ADR 0006](../../docs/decisions/0006-tiered-extraction-strategy.md)) and is what `tier4_extractor.py` runs today.
+Fields marked `critical: true` count double and are surfaced separately. The baseline config won the original bake-off (see [ADR 0006](../../docs/decisions/0006-tiered-extraction-strategy.md)) before the [native table work](../../docs/plans/docling-improvement-spike-findings.md).
 
 ```bash
-pip install -r requirements.txt --break-system-packages
+python3 -m pip install -r requirements.txt  # in a virtual environment
+mkdir -p pdfs
 cp ~/Downloads/CDS-HMC-2025.2026_shared.pdf pdfs/harvey-mudd-2025-26.pdf
 cp ~/Downloads/cds_yale_2024_2025.pdf pdfs/yale-2024-25.pdf
 python run_matrix.py

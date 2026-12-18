@@ -420,7 +420,7 @@ export default async function EarlyIndexPage() {
             </p>
             <ul className="ei-holdouts">
               {data.holdouts.map((holdout) => (
-                <li key={holdout.schoolId}>
+                <li key={holdout.schoolId} id={`school-${holdout.schoolId}`} tabIndex={-1}>
                   <Link href={holdout.pagePath}>{holdout.name}</Link>: {holdout.reason}.{" "}
                   <span className="ei-sub">{holdout.detail}</span>
                 </li>

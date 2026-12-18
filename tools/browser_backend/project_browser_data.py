@@ -165,7 +165,7 @@ class MetricDefinition:
 class SelectedExtractionResult:
     document_id: str
     schema_version: str
-    base_artifact_id: str
+    base_artifact_id: Optional[str]
     base_producer: str
     base_producer_version: Optional[str]
     fallback_artifact_id: Optional[str]
@@ -1849,13 +1849,17 @@ def build_projection_rows(
         DEFAULT_SCHEMA_VERSION,
         expected_schema_version=str(canonical_year) if canonical_year else None,
     )
-    if selected is None:
-        return [], None
-
     item = approved.filing(document)
-    decisions = {}
-    if item and item["artifact"] == selected.base_artifact_id:
-        decisions = dict(approved.cells(item))
+    decisions = dict(approved.cells(item)) if item else {}
+    if selected is None:
+        if not decisions:
+            return [], None
+        selected = SelectedExtractionResult(
+            document_id=str(document["document_id"]), schema_version=item["schema"],
+            base_artifact_id=None, base_producer="approved_history", base_producer_version=item["edition"],
+            fallback_artifact_id=None, fallback_producer_version=None, values={}, value_sources={},
+        )
+    if decisions:
         values = dict(selected.values)
         for key, cell in decisions.items():
             values[key] = {"value": str(cell["value"]) if cell else None}
@@ -2365,7 +2369,7 @@ def fetch_documents(client: Any, document_id: Optional[str] = None) -> list[dict
     # document from a live one (build_projection_rows projects nothing for it).
     select_cols = (
         "document_id,school_id,school_name,sub_institutional,ipeds_id,"
-        "canonical_year,source_format,extraction_status,data_quality_flag,removed_at,participation_status,latest_canonical_artifact_id"
+        "canonical_year,source_format,extraction_status,data_quality_flag,removed_at,participation_status"
     )
     if document_id:
         result = (

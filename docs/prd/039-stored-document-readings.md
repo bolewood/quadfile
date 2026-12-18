@@ -1,5 +1,7 @@
 # PRD 039: Stored document readings for school pages
 
+> **Historical proposal.** The following is a design record. [ADR 0011](../decisions/0011-portable-annual-editions.md) governs annual reading. See [2.0 engineering history](../quadfile-2.md).
+
 **Status:** Draft. Owner decisions recorded 2026-11-17 (see [Decisions](#decisions)). Work starts no earlier than 2026-11-24 (see [Start gate](#start-gate)).
 **Created:** 2026-11-17
 **Author:** Claude. Two review rounds: Gemini 4 Hydrogen on the first draft (whole-page payloads), then Codex on the readings design. See [What the reviews changed](#what-the-reviews-changed). The text below is the design after both; it has not been reviewed a third time.

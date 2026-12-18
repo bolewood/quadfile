@@ -13,7 +13,7 @@ type Filing = {
   admissions2023?: boolean;
   annualCells?: Record<string, string | null>;
   subsections?: (number | null)[];
-  artifact: string | null;
+  schema?: string;
   year: string;
   pdf: string;
   edition: string;
@@ -35,20 +35,25 @@ type Filing = {
 // attaching the previous observations to a different document or correction.
 const schools = raw as unknown as Record<string, Record<string, Filing>>;
 export type HistoryManifest = Pick<ManifestRow, "document_id" | "school_id" | "removed_at" |
-  "participation_status" | "data_quality_flag" | "latest_canonical_artifact_id" | "canonical_year" |
+  "participation_status" | "data_quality_flag" | "canonical_year" |
   "source_storage_path" | "source_url" | "school_name">;
 
+// The archive key ends in the digest of the original and its file extension.
+// Reprocessing unchanged bytes cannot invalidate an editorial decision.
+export function approvedFiling(doc: HistoryManifest) {
+  const filing = doc.school_id && doc.document_id && schools[doc.school_id]?.[doc.document_id];
+  const filename = doc.source_storage_path?.split("/").pop();
+  if (filing && doc.participation_status === "published" && !doc.removed_at &&
+      isPubliclyListedDocument(doc) && doc.canonical_year === filing.year &&
+      filename?.match(/^([a-f0-9]{64})[.](?:pdf|xlsx?|html|docx)$/)?.[1] === filing.pdf)
+    return filing;
+}
+
 export function cdsHistory(school: string, documents: HistoryManifest[]) {
-  const filings = schools[school];
-  if (!filings) return [];
   return documents.flatMap(doc => {
     const id = doc.document_id;
-    const filing = id && filings[id];
-    if (!id || !filing || doc.school_id !== school || doc.removed_at ||
-        doc.participation_status !== "published" || !isPubliclyListedDocument(doc) ||
-        doc.latest_canonical_artifact_id !== filing.artifact ||
-        (filing.artifact === null && !doc.source_storage_path?.includes(filing.pdf)) ||
-        doc.canonical_year !== filing.year) return [];
+    const filing = approvedFiling(doc);
+    if (!id || doc.school_id !== school || !filing) return [];
     const source = {
       institution: doc.school_name,
       edition: filing.year,
@@ -80,18 +85,11 @@ export function historyFacts(rows: ReturnType<typeof cdsHistory>) {
   }));
 }
 
-// Apply only approved cells for this artifact. A null mapping removes a
-// misplaced legacy count. Unmapped fields retain their usual publication rules.
-export function annualValues(
-  doc: ManifestRow, artifact: string | undefined, values: Record<string, FieldValue>,
-) {
-  const school = doc.school_id;
-  if (!school || !doc.document_id || !artifact || artifact !== doc.latest_canonical_artifact_id) return values;
-  const filing = schools[school]?.[doc.document_id];
-  if (!filing?.annualCells && !filing?.admissions2023) return values;
-  const rows = cdsHistory(school, [doc]);
-  if (!rows.length) return values;
-
+// A null mapping removes a misplaced legacy count. Keep other cells intact.
+export function annualValues(doc: ManifestRow, values: Record<string, FieldValue>) {
+  const filing = approvedFiling(doc);
+  if (!filing?.annualCells && !filing?.admissions2023 && !filing?.subsections) return values;
+  const rows = filing.topics;
   const result = { ...values };
   function assign(id: string, cell?: Count) {
     if (typeof cell?.value === "number" || cell?.value === "Yes" || cell?.value === "No") {
@@ -152,10 +150,25 @@ export function approvedTrends(trends: import("./trend-years").SchoolTrendYearRo
 // approved C21 pair on the year summary and the dedicated history page.
 export function approvedEd(history: ReturnType<typeof cdsHistory>, document: string, year: string) {
   const point = history.find(r => r.id === document && r.source.edition === year && r.topic === "C21");
+  // A reviewed hold must also clear any older year-based summary.
+  if (point?.withhold?.some(k => k === "ed_applicants" || k === "ed_admitted")) return null;
   const applied = point?.fields.applied?.value;
   const admitted = point?.fields.admitted?.value;
   return typeof applied === "number" && typeof admitted === "number" && point?.share != null
-    ? { applied, admitted, rate: point.share } : null;
+    ? { applied, admitted, rate: point.share } : undefined;
+}
+
+// Strategy rows can outlive a source decision in a server cache. Clear both
+// operands before deriving any rates, class shares, multipliers or seat counts.
+export function reviewedStrategy<T extends {
+  documentId: string;
+  cdsYear: string;
+  edApplicants: number | null;
+  edAdmitted: number | null;
+}>(row: T, history: ReturnType<typeof cdsHistory>) {
+  return approvedEd(history, row.documentId, row.cdsYear) === null
+    ? { ...row, edApplicants: null, edAdmitted: null }
+    : row;
 }
 
 // Keep gate omissions. An approved correction may narrow a disclosure, never
@@ -169,5 +182,17 @@ export function approvedC1(counts: import("./c1-headline-totals").C1HeadlineTota
     if (result[key] != null && typeof value === "number") result[key] = value;
   }
   if (point.withhold?.includes("applicants")) result.applied = null;
+  if (point.withhold?.includes("admitted")) result.admitted = null;
+  if (point.withhold?.includes("enrolled")) result.enrolled = null;
   return result;
+}
+
+// An annual table can reconstruct a deleted total from an incomplete breakdown.
+export function annualHolds(filing: Filing | undefined, held?: import("./source-check-cells").Withheld) {
+  if (!filing?.topics.some(t => t.topic === "C1" && t.withhold?.length)) return held;
+  const cells = new Map(held?.cells);
+  for (const [key, ref] of Object.entries(filing?.annualCells ?? {})) {
+    if (ref === null && /^C\.1\d\d$/.test(key) && !cells.has(key)) cells.set(key, "source_check_stored_wrong");
+  }
+  return cells.size ? { stages: held?.stages ?? new Map(), cells } : held;
 }

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./supabase", () => ({ supabase: {}, STORAGE_BASE_URL: "https://storage.test/sources" }));
 
+import history from "../data/cds-history.json";
 import { buildEarlyIndex, type BrowserIndexRow } from "./early-index-data";
 import { earlyIndexNoteId, earlyIndexRowNotes } from "./early-index-notes";
 import {
@@ -310,4 +311,18 @@ describe("buildEarlyIndex", () => {
       basis: "exact",
     });
   });
+});
+
+it("carries source-reviewed C21 holds to both Index panels even with stale browser counts", () => {
+  const reports = Object.entries(history.bates).filter(([, f]) => ["2024-25", "2025-26"].includes(f.year));
+  const docs = reports.map(([document_id, filing]) => ({
+    document_id, school_id: "bates", school_name: "Bates College", canonical_year: filing.year,
+    participation_status: "published", removed_at: null, data_quality_flag: null, source_format: "pdf",
+    source_storage_path: "originals/" + filing.pdf + ".pdf", source_url: null,
+  }));
+  const browser = docs.map(d => row("bates", d.canonical_year, { document_id: d.document_id }));
+  const index = buildEarlyIndex([school("bates")], [...browser, row("bates", "2023-24")], docs);
+  expect(index.rows).toEqual([]);
+  expect(index.rows2025_26).toEqual([]);
+  expect(index.holdouts[0].detail).toContain("fall 2024");
 });

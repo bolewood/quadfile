@@ -1,5 +1,7 @@
 # Queryable Browser Backend Notes
 
+> **2.0 scope.** This reference covers existing consumers and earlier implementation work. See [the current architecture](ARCHITECTURE.md#quadfile-20) for the separate transcription path and [retirement ledger](quadfile-2.md#docling-retirement) for retired tools. Historical benchmark results describe their dated inputs.
+
 Implemented for PRD 010. Backend and frontend MVP were deployed on
 2026-04-26. PRD 012 expanded the backend serving contract on 2026-04-28 with
 SAT/ACT academic-profile fields after the Tier 4 v0.3 projection refresh.
@@ -166,7 +168,7 @@ Primary checks:
 
 ```bash
 python3 -m unittest tools/browser_backend/project_browser_data_test.py
-python3 -m py_compile tools/browser_backend/project_browser_data.py tools/browser_backend/project_browser_data_test.py tools/browser_backend/prd012_answerability.py
+python3 -m py_compile tools/browser_backend/project_browser_data.py tools/browser_backend/project_browser_data_test.py
 deno test supabase/functions/_shared/*.test.ts supabase/functions/browser-search/*.test.ts
 cd web && npm exec tsc -- --noEmit
 cd web && npm run build

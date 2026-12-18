@@ -1,4 +1,4 @@
-import { annualValues } from "./cds-history";
+import { annualValues, approvedFiling } from "./cds-history";
 import { fetchDocumentsBySchoolAndYear, fetchExtract } from "./queries";
 import { checkDocument, withheldCells } from "./acceptance-history-data";
 import { storageUrl } from "./format";
@@ -19,14 +19,15 @@ export async function fetchSpreadsheetInput(
 
   const documents = await Promise.all(
     docs
-      .filter((doc) => doc.extraction_status === "extracted" && doc.document_id)
+      .filter((doc) => doc.document_id && (doc.extraction_status === "extracted" || approvedFiling(doc)?.annualCells))
       .map(async (doc) => {
-        const { canonical, mergedValues } = await fetchExtract(doc.document_id!, schoolId);
+        const { canonical, mergedValues } = doc.extraction_status === "extracted"
+          ? await fetchExtract(doc.document_id!, schoolId) : { canonical: null, mergedValues: {} };
         const notes = canonical?.notes as ArtifactNotes | null;
-        const schemaVersion = notes?.schema_version ?? doc.cds_year ?? null;
+        const schemaVersion = notes?.schema_version ?? approvedFiling(doc)?.schema ?? doc.cds_year ?? null;
         const canonicalYear = doc.canonical_year ?? year;
         const checked = await checkDocument(doc.document_id!, schoolId, canonicalYear);
-        const values = annualValues(doc, canonical?.id, mergedValues);
+        const values = annualValues(doc, mergedValues);
         return {
           variant: doc.sub_institutional,
           schemaVersion,
