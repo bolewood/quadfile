@@ -141,3 +141,23 @@ class S3Test(ExchangeTest):
             self.f.remote.put(f"requests/{self.doc}/1.json", b"different")
         self.f.remote.put(f"deliveries/{self.doc}/1.json.extra", b"ignored")
         self.assertEqual(self.f.poll(), ("pending", None))
+
+
+class SafetyTest(unittest.TestCase):
+    def test_retry_and_conflict(self):
+        from tools.editions.exchange import Directory
+
+        with tempfile.TemporaryDirectory() as root:
+            exchange = Directory(root)
+            key = "requests/fixture/1.json"
+            self.assertEqual(exchange.put(key, b"{}\n"), "created")
+            self.assertEqual(exchange.put(key, b"{}\n"), "identical")
+            with self.assertRaises(ValueError):
+                exchange.put(key, b"{}")
+            self.assertEqual(exchange.get(key), b"{}\n")
+
+    def test_commissioning_rejects_other_filings_before_access(self):
+        from tools.editions.__main__ import step
+
+        with self.assertRaisesRegex(ValueError, "wrong synthetic ID"):
+            step(None, None, None, "00000000-0000-0000-0000-000000000000", submit=1)

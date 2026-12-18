@@ -15,7 +15,7 @@ def digest(data):
 
 
 def encode(value):
-    return json.dumps(value, allow_nan=False, sort_keys=True, separators=(",", ":")).encode()
+    return (json.dumps(value, allow_nan=False, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
 
 
 def require(ok, reason):
@@ -41,8 +41,10 @@ def create(path, data):
         tmp.flush()
         try:
             path.hardlink_to(tmp.name)
+            return "created"
         except FileExistsError:
             require(path.read_bytes() == data, "conflicting bytes")
+            return "identical"
 
 
 def check_result(result, request, doc, revision, validate):
@@ -84,7 +86,7 @@ class Directory:
         return (self.root / key).read_bytes()
 
     def put(self, key, data):
-        create(self.root / key, data)
+        return create(self.root / key, data)
 
     def keys(self, prefix):
         if prefix.endswith("/"):
@@ -108,10 +110,12 @@ class S3:
         try:
             self.client.put_object(Bucket=self.bucket, Key=self.root + key,
                                    Body=data, IfNoneMatch="*")
+            return "created"
         except self.client.exceptions.ClientError as exc:
             if exc.response["ResponseMetadata"]["HTTPStatusCode"] != 412:
                 raise
             require(self.get(key) == data, "conflicting bytes")
+            return "identical"
 
     def keys(self, prefix):
         pages = self.client.get_paginator("list_objects_v2")
@@ -123,8 +127,9 @@ class S3:
 class Filing:
     """The local archive must survive restores. Call poll again before every use."""
 
-    def __init__(self, archive, exchange, schemas, doc):
+    def __init__(self, archive, exchange, schemas, doc, *, expected=None):
         require(str(UUID(doc)) == doc, "invalid ID")
+        self.expected = expected
         self.doc = doc
         self.local = Path(archive)
         self.remote = Directory(exchange) if isinstance(exchange, (str, Path)) else exchange
@@ -134,6 +139,10 @@ class Filing:
         for kind in ("request", "result"):
             schema = decode((Path(schemas) / f"{kind}.schema.json").read_bytes())
             self.validators[kind] = Draft202012Validator(schema).validate
+
+    def verify_bytes(self, name, data):
+        if self.expected is not None:
+            require(digest(data) == self.expected[name], "unexpected exchange bytes")
 
     def latest(self, directory):
         return max((int(p.stem) for p in directory.glob("*.json")), default=0)
@@ -147,6 +156,7 @@ class Filing:
                 and rev >= max(self.latest(self.requests), self.shared_revision()),
                 "stale revision")
         key = f"{self.doc}/{rev}.json"
+        self.verify_bytes(f"{rev}.request", body)
         request = decode(body)
         if local_supersedes is not None:
             # An identical reissue can keep its predecessor outside the wire bytes.
@@ -184,9 +194,10 @@ class Filing:
                         and datetime.fromisoformat(request["effective_at"]).tzinfo, "invalid withdrawal")
         # Retire the previous revision even if transfer is interrupted.
         create(self.requests / f"{rev}.json", body)
+        source_state = None
         if request["action"] == "submit":
-            self.remote.put(f"sources/{sha}", source)
-        self.remote.put("requests/" + key, body)
+            source_state = self.remote.put(f"sources/{sha}", source)
+        return source_state, self.remote.put("requests/" + key, body)
 
     def check_notices(self):
         # Even a late notice about an older revision pauses the whole filing.
@@ -194,9 +205,16 @@ class Filing:
             path = Path(key)
             saved = self.local / "notices" / self.doc / path.name
             if not saved.exists():
-                rev = max(self.latest(self.requests), int(path.stem)) + 1
-                self.issue(rev, encode({"action": "withdraw"}))
-                create(saved, self.remote.get(key))
+                latest = self.latest(self.requests)
+                withdrawal = encode({"action": "withdraw"})
+                # A crash after staging the withdrawal must retry the same key.
+                rev = max(latest, int(path.stem)) + 1
+                if latest > int(path.stem) and (self.requests / f"{latest}.json").read_bytes() == withdrawal:
+                    rev = latest
+                self.issue(rev, withdrawal)
+                notice = self.remote.get(key)
+                self.verify_bytes(f"{path.stem}.notice", notice)
+                create(saved, notice)
                 raise ValueError("notice received, withdrawal issued")
             require(saved.read_bytes() == self.remote.get(key), "changed notice")
 
@@ -219,9 +237,11 @@ class Filing:
         receipt = {"manifest_sha256": digest(record)}
         create(self.local / "deliveries" / key, record)
         try:
+            self.verify_bytes(f"{rev}.delivery", record)
             m = decode(record)
             require(type(m["revision"]) is int, "invalid revision")
             raw = self.remote.get("results/" + key)
+            self.verify_bytes(f"{rev}.result", raw)
             result = decode(raw)
             expected = dict(document_id=self.doc, revision=rev, schema_version="1",
                             request_sha256=digest(body), result_sha256=digest(raw),

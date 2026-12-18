@@ -49,3 +49,25 @@ digest of the preceding accepted edition result. The link stays local and
 the request bytes must match exactly. A changed request still needs the
 agreed replacement metadata. The fixture's JSON ordering is for offline
 digest comparison only. Validate real objects against their original bytes.
+
+## Synthetic commissioning only
+
+The operator runs a single host-side oneshot from a protected production
+checkout with system Python, jsonschema and boto3. No web, database, model,
+container or publication access. The client uses one operator-bound default
+profile and requires QUADFILE_EXCHANGE_BUCKET and QUADFILE_EXCHANGE_ID.
+Keep the verified checksum list, source.html, 1.request, 2.request and the
+two customer schemas under /etc/quadfile-exchange/fixture. Expected supplier
+outputs stay outside the installation. State belongs to the service account
+under /var/lib/quadfile-exchange/active.
+
+Run python3 -EsB -m tools.editions once per step. Use --submit 1 twice,
+then restart without arguments to poll. Wait for supplier confirmation of
+receipt ingestion before --submit 2. Repeat polling. Preserve a private
+copy of active as recovery before the supplier notice. After supplier
+suppression, poll to issue the withdrawal and poll again after delivery.
+Only a suppressed response with a withdrawn result and verified receipt
+confirms completion. Repeat after restart. Run --recover once against the
+older copy after withdrawal. It replays the identical withdrawal and leaves
+active untouched. --check only reads the current synthetic request.
+Stop on mismatch, preserve evidence and reconcile before retrying.
