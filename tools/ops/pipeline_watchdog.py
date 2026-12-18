@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -125,6 +126,15 @@ def published(now, get):
     return {"publication": ("public usage overdue", age - DAY)} if age >= 36 * HOUR else {}
 
 
+def exchange():
+    result = subprocess.check_output(
+        ["/usr/bin/systemctl", "show", "-p", "Result", "-p", "LoadState",
+         "--", os.environ["QUADFILE_POLL_UNIT"]], text=True, timeout=8)
+    if set(result.splitlines()) != {"LoadState=loaded", "Result=success"}:
+        return {"exchange": ("customer poll failed", 0)}
+    return {}
+
+
 def collect(now, get=read):
     problems = {}
     def pipeline():
@@ -137,13 +147,15 @@ def collect(now, get=read):
         "usage": lambda: usage(now, get),
         "publication": lambda: published(now, get),
     }
+    if os.getenv("QUADFILE_POLL_UNIT"):
+        checks["exchange"] = exchange
     unknown = set()
     for group, check in checks.items():
         try:
             problems.update(check())
         except Exception:
             unknown.update(SCHEDULED if group == "stations" else [group])
-            problems[group + "_check"] = ("database verification failed", 0)
+            problems[group + "_check"] = ("verification failed", 0)
     return problems, unknown
 
 
