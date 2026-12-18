@@ -1,0 +1,104 @@
+"""Protected acquisition side only. No exchange access. Read the existing archive once per cycle."""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import tempfile
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from tools.ops.pipeline_watchdog import NoRedirect, PROJECT_ORIGIN, read
+
+
+def store(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent) as tmp:
+        tmp.write(data)
+        tmp.flush()
+        os.chmod(tmp.name, 0o640)
+        staging = path.with_suffix(".next")
+        staging.unlink(missing_ok=True)
+        staging.hardlink_to(tmp.name)
+        staging.replace(path)
+
+
+def original(key):
+    # Never send the database credential to storage or follow a supplied URL.
+    with urllib.request.build_opener(NoRedirect).open(
+            f"{PROJECT_ORIGIN}/storage/v1/object/public/sources/{key}", timeout=25) as response:
+        data = response.read(64 * 1024 * 1024 + 1)
+    if not 0 < len(data) <= 64 * 1024 * 1024:
+        raise ValueError("source length")
+    return data
+
+
+def candidate(event, policy, get):
+    doc, sha = event["document_id"], event["source_sha256"]
+    if sha in policy["digests"]:
+        return
+    if str(UUID(doc)) != doc or not re.fullmatch("[0-9a-f]{64}", sha):
+        raise ValueError("invalid archive identity")
+    fields = ("school_id,school_name,cds_year,detected_year,source_provenance,source_sha256,"
+              "source_url,participation_status,sub_institutional,removed_at,source_gone_at,data_quality_flag")
+    row, = get("cds_documents", f"select={fields}&id=eq.{doc}")
+    if row["source_sha256"] != sha:
+        return  # superseded event
+    school, year = row["school_id"], row["cds_year"]
+    url = urlsplit(row["source_url"] or "")
+    if (event["school_id"] != school or event["cds_year"] != year
+            or row["participation_status"] != "published" or row["source_provenance"] != "school_direct"
+            or url.scheme != "https" or url.netloc not in policy["origins"].get(school, [])
+            or not re.fullmatch(r"[a-z0-9-]+", school) or not re.fullmatch(r"20\d\d-\d\d", year)
+            or row["detected_year"] not in (None, year)
+            or any(row[k] for k in ("sub_institutional", "removed_at", "source_gone_at", "data_quality_flag"))
+            or doc in policy["holds"] or sha in policy["holds"]):
+        raise ValueError("acquisition review")
+    prior = policy["revisions"].get(doc, {}).get(sha)
+    if (event["event_type"] != "inserted" or doc in policy["ids"]
+            or [school, year] in policy["filings"]):
+        if not prior:
+            raise ValueError("unverified revision")
+    artifact, = get("cds_artifacts", f"select=storage_path,sha256&document_id=eq.{doc}"
+                    "&kind=eq.source&order=created_at.desc,id.desc&limit=1")
+    key = f"{school}/{year}/{sha}.pdf"
+    if artifact["sha256"] != sha or artifact["storage_path"] != key:
+        raise ValueError("unverified source or format")
+    return dict(row, document_id=doc, event_id=event["id"], canonical_year=year, source_format="pdf",
+                artifact_sha256=sha, storage_path=key,
+                previous_result_sha256=prior, substantive_change=bool(prior))
+
+
+def export(root, policy, get=read, fetch=original):
+    stamp = datetime.now(timezone.utc).isoformat()
+    events = get("cds_publish_events", "select=id,school_id,document_id,cds_year,event_type,source_sha256"
+                 f"&source_provenance=eq.school_direct&occurred_at=gte.{policy['since']}&order=id&limit=101")
+    if len(events) > 100:
+        raise ValueError("refresh archive baseline")
+    documents, held = [], []
+    for event in events:
+        try:
+            row = candidate(event, policy, get)
+            if row is None:
+                continue
+            sha = row["source_sha256"]
+            path = root / "sources" / sha
+            if not path.exists():
+                data = fetch(row["storage_path"])
+                if hashlib.sha256(data).hexdigest() != sha or not data.startswith(b"%PDF-"):
+                    raise ValueError("archive mismatch")
+                info = subprocess.check_output(["/usr/bin/pdfinfo", "-"], input=data,
+                                               stderr=subprocess.DEVNULL, timeout=10, env={"LC_ALL": "C"})
+                if not re.search(rb"(?m)^Encrypted:\s+no$", info):
+                    raise ValueError("check document permissions")
+                store(path, data)
+            documents.append(dict(row, private_processing=True))
+        except (ValueError, subprocess.SubprocessError, OSError):
+            held.append(event["id"])
+    store(root / "current.json", json.dumps(dict(checked_at=stamp, documents=documents, held=held)).encode())
+
+
+if __name__ == "__main__":
+    export(Path("/run/quadfile-acquisition"), json.loads(Path("/etc/quadfile-acquisition.json").read_bytes()))
