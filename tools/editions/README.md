@@ -94,3 +94,42 @@ before retrying. A failed row produces a nonzero exit while other rows still
 check notices. Preserve the roster and state for notice checks after dispatch
 closes. No publication or product database writes. Exclude protected responses
 from derived outputs.
+
+## Standing intake
+
+Keep the existing two isolated host identities and schedules. Activation
+requires a protected release, read-only policy installed by the operator,
+a verified initial acquisition export, intact customer state and the
+supplier's non-resetting authority. Leave the trial poll running until then.
+
+* The existing watchdog identity can run `python3 -B -m tools.editions.acquisition`
+  after its checks. It reads school-direct archive events since the fixed
+  baseline, checks the current document and latest source artifact and fetches
+  only hash-addressed PDF bytes from the fixed storage origin. Install pdfinfo
+  from the existing host tools. No database key goes to storage. Use a private
+  setgid directory `/run/quadfile-acquisition` and its `sources` child owned by
+  quadfile-watchdog, readable by quadfile-exchange, mode 2750. Recreate on
+  boot. No engineering or container access. Only current.json commits a pass.
+* Use the same root-controlled private policy for /etc/quadfile-acquisition.json
+  and trial/history.json. Keep since (UTC), ids, digests and filings (school
+  and year pairs) fixed across restarts. Include all historical identities,
+  exclusions and original hashes. holds lists blocked IDs or hashes. origins
+  maps school IDs to exact institutional hosts cleared for private processing.
+  Direct provenance alone cannot grant permission. Keep unresolved terms,
+  sibling notices, disputed identities and protected sources out. Only after
+  a substantive change is established may revisions map the ID and new source
+  digest to the exact prior accepted live result hash. Offline predecessors
+  require review. No policy, source, response or operational data in Git.
+* Under the existing poll lock use `--ordinary` with the existing trial state.
+  It polls notices and receipts even when fenced. With QUADFILE_INTAKE_ENABLED=1
+  it also checks the acquisition snapshot and submits
+  at most one. Keep acquisitions with requests and originals in every backup.
+  Reservations, including failures, count toward the 15 remaining slots.
+  Never mix manual submissions with standing intake. Stop on lost state or
+  ambiguous spend. Review held event IDs privately. A stale or missing export
+  cannot authorize a new submission. Set QUADFILE_POLL_UNIT to the deployed poll
+  unit name in the existing watchdog to report failed polls.
+* Check current approvals and notices again before editorial use. Transport
+  acceptance grants no publication, redistribution or reinstatement rights.
+  On rollback fence new work first and keep polling every issued head. The
+  original five-row roster alone cannot monitor any additional heads.

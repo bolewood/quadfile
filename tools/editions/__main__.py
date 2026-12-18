@@ -6,8 +6,9 @@ import pwd
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from .exchange import Filing, S3, decode, digest, require
+from .exchange import Filing, S3, create, decode, digest, encode, require
 
 KIT = "22e20eeef8c88534f5b78679374636bcf0effdb48328c5e26cbcf6ded27a3fec"
 DOCUMENT = "36fb29eaa9328eb29d5e865eb6d142fdd8ffe362a57ab953bd2a3ad032b42724"
@@ -108,7 +109,16 @@ def trial_step(remote, state, fixture, doc, action, pin):
                     "unapproved head")
         return poll_report(f, sha)
 
-    require(action == "submit" and not list(remote.keys(f.notices)), "hold submission")
+    require(action == "submit", "invalid action")
+    return submit(f, rev, body, fixture / "sources" / sha)
+
+
+def submit(f, rev, body, source, *, acquisition=None):
+    remote, state, doc = f.remote, f.local, f.doc
+    key = f"requests/{doc}/{rev}.json"
+    request = decode(body)
+    sha = request["source_sha256"]
+    require(not list(remote.keys(f.notices)), "hold submission")
     head = f.shared_revision()
     if head == rev:
         require(f.latest(f.requests) == rev and (state / key).read_bytes() == body
@@ -118,6 +128,9 @@ def trial_step(remote, state, fixture, doc, action, pin):
             "unexpected exchange state")
     if head:
         prior = f"{doc}/{head}.json"
+        old = decode((state / "requests" / prior).read_bytes())
+        require(old["action"] == "submit" and all(old[k] == request[k] for k in
+                ("institution_id", "institution", "edition")), "changed identity")
         receipt = (state / "receipts" / prior).read_bytes()
         previous = (state / "deliveries" / prior).read_bytes()
         manifest = decode(previous)
@@ -128,9 +141,12 @@ def trial_step(remote, state, fixture, doc, action, pin):
                 "expected changed source and accepted predecessor")
     else:
         require("supersedes" not in request, "missing predecessor")
-    source = fixture / "sources" / sha
     require(0 < source.stat().st_size <= 64 * 1024 * 1024, "invalid source length")
-    f.issue(rev, body, source.read_bytes())
+    original = source.read_bytes()
+    require(digest(original) == sha, "source mismatch")
+    if acquisition is not None:
+        create(state / "acquisitions" / doc / f"{rev}.json", encode(acquisition))
+    f.issue(rev, body, original)
     require(remote.get(key) == body, "request mismatch")
     return dict(state="submitted", revision=rev, source_sha256=sha, request_sha256=digest(body))
 
@@ -151,12 +167,95 @@ def trial(remote, state, fixture, action, approved_sha):
             yield dict(state="failed", error=type(exc).__name__, document_sha256=digest(doc.encode()))
 
 
+def ordinary(remote, state, fixture, acquisition, *, producer_home=None, enabled=False):
+    """Single writer. Poll *all* issued heads before taking one fresh acquisition."""
+    verify_schemas(fixture)
+    blocked = False
+    interrupted = set()
+    for folder in sorted((state / "requests").glob("*")):
+        doc = folder.name
+        try:
+            f = Filing(state, remote, fixture, doc)
+            rev = f.latest(folder)
+            request = decode((folder / f"{rev}.json").read_bytes())
+            if request["action"] == "withdraw":
+                request = decode((folder / f"{rev-1}.json").read_bytes())
+            elif enabled and (state / "acquisitions" / doc / f"{rev}.json").exists() and f.shared_revision() == rev - 1:
+                f.check_notices()
+                interrupted.add(doc)
+                continue
+            result = poll_report(f, request["source_sha256"])
+        except Exception as exc:
+            result = dict(state="failed", error=type(exc).__name__)
+        blocked |= result["state"] in ("failed", "exception", "pending")
+        yield dict(result, document_id=doc)
+    if blocked or not enabled:
+        return
+    require(len(interrupted) <= 1, "reconcile interrupted requests")
+
+    # A private, read-only snapshot from the protected acquisition job.
+    current = acquisition / "current.json"
+    if producer_home is not None:
+        for path in (acquisition, current, acquisition / "sources"):
+            account = pwd.getpwuid(path.stat().st_uid)
+            require(not path.is_symlink() and not path.stat().st_mode & 0o022
+                    and account.pw_name == producer_home.name and account.pw_dir == str(producer_home),
+                    "untrusted acquisition")
+    feed = decode(current.read_bytes())
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(feed["checked_at"])
+    require(0 <= age.total_seconds() <= 1800, "stale acquisition check")
+    if feed["held"]:
+        yield dict(state="failed", error="AcquisitionReview", count=len(feed["held"]))
+    history = decode((fixture / "history.json").read_bytes())
+    records = state / "acquisitions"
+    for row in feed["documents"]:
+        doc, sha = row["document_id"], row["source_sha256"]
+        f = Filing(state, remote, fixture, doc)
+        if interrupted and doc not in interrupted:
+            continue
+        require(len(sha) == 64 and bytes.fromhex(sha).hex() == sha, "invalid source digest")
+        head = f.latest(f.requests) - int(doc in interrupted)
+        rev = head + 1
+        record = records / doc / f"{rev}.json"
+        if sha in history["digests"] or (not record.exists() and (state / "sources" / sha).exists()):
+            continue
+        require(row["private_processing"] is True and row["source_provenance"] == "school_direct"
+                and urlsplit(row["source_url"]).netloc in history["origins"].get(row["school_id"], [])
+                and doc not in history["holds"] and sha not in history["holds"]
+                and row["participation_status"] == "published" and row["source_url"].startswith("https://")
+                and row["canonical_year"] == row["cds_year"] and row["source_sha256"] == row["artifact_sha256"]
+                and not any(row[k] for k in ("removed_at", "source_gone_at", "data_quality_flag",
+                                             "sub_institutional")), "acquisition hold")
+        request = dict(action="submit", eligible=True, institution_id=row["school_id"],
+                       institution=row["school_name"], edition=row["canonical_year"],
+                       format=row["source_format"], source_sha256=sha)
+        f.validators["request"](request)
+        if head:
+            require(row["substantive_change"] is True
+                    and history["revisions"].get(doc, {}).get(sha) == row["previous_result_sha256"],
+                    "unverified change")
+            request["supersedes"] = dict(sha256=row["previous_result_sha256"], reason="substantive revision")
+        else:
+            require(doc not in history["ids"] and row["previous_result_sha256"] is None
+                    and [row["school_id"], row["canonical_year"]] not in history["filings"],
+                    "unresolved predecessor")
+        body = encode(request)
+        if not record.exists() and len(list(records.glob("*/*.json"))) >= 15:
+            return
+        if interrupted:
+            require((f.requests / f"{rev}.json").read_bytes() == body, "interrupted request changed")
+        yield dict(submit(f, rev, body, acquisition / "sources" / sha, acquisition=row), document_id=doc)
+        return
+    require(not interrupted, "interrupted acquisition missing")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--submit", type=int, choices=(1, 2))
     modes.add_argument("--check", action="store_true")
     modes.add_argument("--recover", action="store_true")
+    modes.add_argument("--ordinary", action="store_true")
     modes.add_argument("--trial", choices=("submit", "poll"))
     args = parser.parse_args()
     try:
@@ -166,7 +265,11 @@ def main():
         client = boto3.Session(profile_name="default", region_name="us-east-1").client("s3")
         store = S3(client, os.environ["QUADFILE_EXCHANGE_BUCKET"], "")
         action = vars(args).pop("trial")
-        if action:
+        if vars(args).pop("ordinary"):
+            reports = ordinary(store, root / "trial", Path("/etc/quadfile-exchange/trial"),
+                               Path("/run/quadfile-acquisition"), producer_home=Path("/var/lib/quadfile-watchdog"),
+                               enabled=os.getenv("QUADFILE_INTAKE_ENABLED") == "1")
+        elif action:
             reports = trial(store, root / "trial", Path("/etc/quadfile-exchange/trial"), action,
                             os.environ["QUADFILE_ROSTER_SHA256"])
         else:
