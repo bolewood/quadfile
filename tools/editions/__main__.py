@@ -85,11 +85,11 @@ def main():
     modes.add_argument("--recover", action="store_true")
     args = parser.parse_args()
     try:
-        require(pwd.getpwuid(os.getuid()).pw_name == "quadfile-exchange", "wrong identity")
+        root = Path("/var/lib/quadfile-exchange")
+        require(pwd.getpwuid(os.getuid()).pw_name == root.name == root.owner(), "wrong identity")
         import boto3
         client = boto3.Session(profile_name="default", region_name="us-east-1").client("s3")
         store = S3(client, os.environ["QUADFILE_EXCHANGE_BUCKET"], "")
-        root = Path("/var/lib/quadfile-exchange")
         doc = os.environ["QUADFILE_EXCHANGE_ID"]
         report = step(store, root / ("recovery" if args.recover else "active"),
                       Path("/etc/quadfile-exchange/fixture"), doc, **vars(args))
