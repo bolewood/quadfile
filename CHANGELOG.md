@@ -8,6 +8,29 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ## [Unreleased]
 
+### Quadfile 2.0
+
+**Proposed GitHub release · awaiting review**
+
+Quadfile now separates the job of reading a Common Data Set from the job of comparing colleges. An institutional edition keeps the original questions and answers together. Quadfile checks the population, period and evidence for each comparison and shows how calculated values were derived.
+
+* The December 18 main snapshot holds 11,859 reviewed rates across 669 schools in admissions, wait lists, Early Decision and class size. Useful disclosures survive even when a rate cannot be established.
+* Corrections include Arizona's class-size distribution, Purdue's calculated admissions and the conflicting applicant totals at Loyola Chicago. Reviewed facts now feed selected annual, trend, export and Discovery fields.
+* Private tests covered full and partial editions from PDFs, spreadsheets, HTML and Word. Bounded intake for eligible institutional PDFs is commissioned on the production branch. Public release of complete institutional editions remains a separate decision.
+* The standalone inference repair writer has been removed. Routine Docling extraction and readers of historical evidence still serve existing consumers.
+
+**Public announcement**
+
+> How much do a college's admissions numbers change over time? Quadfile 2.0 brings four histories together across 669 schools. Follow the counts behind a rate, check the college's own report and see where the evidence leaves a question open.
+
+**Compatibility and tag recommendation**
+
+Keep school and report URLs, API and MCP contracts, stable field identifiers and normalized downloads. The architectural milestone does not change their versions or the licenses. CLI, MCP package and registry releases follow their [own process](docs/runbooks/npm-and-mcp-registry-release.md).
+
+The [first recorded version](https://github.com/bolewood/quadfile/commit/cb783979d840000d9365c95cb6be24e30eb56cb6) was 0.1.0.0. [VERSION](VERSION) reached [0.6.24.0](https://github.com/bolewood/quadfile/commit/9850e5db7390cef60272784d7337bcfbf897365a). The [v1 plan](docs/plans/v1-plan.md) records design intent. The December 18 review found no v1.0.0 release or tag. Use [the pre-pilot snapshot](https://github.com/bolewood/quadfile/commit/729a0ee7f6656a203723583293e807b47f6330b1) for historical comparisons without backdating a release. Recommend `v2.0.0.0` under the four-part convention only after reconciling main and production, approving a version change and verifying the chosen commit contains both lines of work.
+
+[Engineering retrospective, measurements and retirement ledger](docs/quadfile-2.md) · [Independent implementation example](docs/portable-editions.md)
+
 ### Added
 
 - **Daily renewal alarm** (`Ops discovery renewal`, 13:41 UTC; #460).

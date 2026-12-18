@@ -1,5 +1,7 @@
 # PRD 005: Full-Schema Extraction — Expand Tier 4 Cleaner to 1,105 Fields
 
+> **Historical proposal.** Full-schema coverage is no longer the goal of new annual work. See [2.0 engineering history](../quadfile-2.md).
+
 **Status:** Draft (rev 2 — incorporates review findings)
 **Created:** 2026-04-19
 

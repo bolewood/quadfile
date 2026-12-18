@@ -1,5 +1,7 @@
 # Extraction Quality
 
+> **2.0 scope.** This reference covers existing consumers and earlier implementation work. See [the current architecture](ARCHITECTURE.md#quadfile-20) for the separate transcription path and [retirement ledger](quadfile-2.md#docling-retirement) for retired tools. Historical benchmark results describe their dated inputs.
+
 *Current measure: the [extraction scoreboard](#corpus-scoreboard-the-current-measure), from November 23, 2026. Benchmark tables: historical, May 5, 2026 snapshot. Repair log: updated November 9, 2026. [Serving checks](#december-2026-serving-checks) added December 14, 2026.*
 
 > **How to read the dates.** The summary table, tier tables, and ground-truth scores below were measured in April and May 2026 and have not been re-run since. They are a dated snapshot, not current counts. For current coverage use [`/coverage`](https://www.quadfile.org/coverage); for pipeline health use [`/pipeline-observation`](https://www.quadfile.org/pipeline-observation). The August 6, 2026 data-integrity audit ([`docs/plans/audit-2026-08-06-final/`](plans/audit-2026-08-06-final/README.md)) counted 6,322 directory institutions, 4,071 archived CDS documents, 262,537 `cds_fields` rows, and 558 `school_browser_rows`; that audit is the later, broader measurement and its counts supersede the May figures. What changed in extraction between June and November 2026 is in [June to November 2026 repairs](#june-to-november-2026-repairs).
@@ -69,7 +71,7 @@ The extraction pipeline routes each document to a tier based on its source forma
 |---|---|---|---|---|
 | 1 | Filled XLSX | Template/embedded answer-column cell map + openpyxl | ✅ Shipped 2026-04-20; hardened 2026-05-03 | Parses the CDS Excel template's hidden lookup columns once; applies the map to any filled workbook. Falls back to workbook-native Question Number / Answer columns when the standard template map produces near-zero fields. Deterministic on standard or embedded-answer layouts. |
 | 2 | Fillable PDF with AcroForm fields | `pypdf.get_fields()` | ✅ Shipped | Deterministic. Fields read directly from the PDF's form metadata. |
-| 3 | Filled DOCX | OOXML SDT reader + measured Docling fallback | 📄 [PRD 007](prd/007-tier3-docx-extraction.md) | Word template has 1,204 Structured Document Tags whose `w:tag` values match schema `word_tag` exactly. SDT-preserving DOCX should be deterministic; Docling fallback is planned for SDT-stripped Word tables. The probe/worker now correctly route DOCX bytes to `source_format='docx'` instead of false-positive XLSX. Extractor not yet built. |
+| 3 | Filled DOCX | LibreOffice rendering and Tier 4 | Shipped December 2026 | Verify against the original Word file. |
 | 4 | Flattened PDF (most common) | Docling layout extraction + schema-targeting cleaner | ✅ Shipped | The hardest tier. Most of this document is about Tier 4. [PRD 005](prd/005-full-schema-extraction.md) Phase 6 shipped 2026-04-20: section-family resolvers took the cleaner from 72 -> ~380 fields (Harvard 382, Yale 390, Dartmouth 343). Tier 4 v0.3 adds a deterministic embedded-text layout overlay. PRD 016B added C21/C22 early decision/action extraction and quality checks; PRD 018 added H1/H2/H2A merit/aid improvements for the school-page merit profile. |
 | 5 | Image-only scan | Tier 4 with `force_ocr=True` | ✅ Shipped 2026-04-20 | Same Docling pipeline, swaps in `EasyOcrOptions(force_full_page_ocr=True)`. Kennesaw State 2023-24 went from 0 fields (default lazy OCR) to 172 fields (force OCR) on 31 scanned pages. |
 | 6 | Structured HTML | `html_to_markdown` (BeautifulSoup + lxml) → `tier4_cleaner.clean` | ✅ Shipped 2026-04-20 | HTML normalizer + reuse of the Tier 4 cleaner. Archived HTML bytes are served as `text/plain` from the public Storage bucket to prevent XSS. MIT 2024-25 reference: 152 of 1,105 schema fields populated on first-drain without an alias table. See [PRD 008](prd/008-html-extraction.md). |
@@ -309,13 +311,15 @@ When a school publishes their CDS as an image-only scan (no extractable text lay
 
 OCR quality is variable and generally below the native-text Tier 4 baseline — OCR-derived text introduces character noise that the cleaner's substring matching tolerates unevenly. For documents that have any populated text layer, Tier 4's default config is always preferred.
 
-## Tier 3: filled DOCX (not yet built)
+## Tier 3: filled DOCX
 
-Some schools (notably Kent State's 8 campuses) publish their CDS as a filled Word document. The CDS Word template ships with 1,204 Structured Document Tags whose `w:tag` values match schema `word_tag` values exactly — the same deterministic-lookup pattern as Tier 2. A school that fills the template without stripping structure preserves all 1,204 tags; Kent State's 2025-26 CDS has 769 populated out of 804 in the filled file. [PRD 007](prd/007-tier3-docx-extraction.md) covers the revised build plan: direct OOXML SDT extraction first, then a measured Docling DOCX fallback for SDT-stripped Word tables.
+The [worker](../tools/extraction_worker/docx_to_pdf.py) uses a temporary PDF. The direct tag approach below was an earlier proposal.
+
+Some schools (notably Kent State's 8 campuses) publish their CDS as a filled Word document. The CDS Word template ships with 1,204 Structured Document Tags whose `w:tag` values match schema `word_tag` values exactly — the same deterministic-lookup pattern as Tier 2. A school that fills the template without stripping structure preserves all 1,204 tags; Kent State's 2025-26 CDS has 769 populated out of 804 in the filled file. [PRD 007](prd/007-tier3-docx-extraction.md) described the proposed approach: direct OOXML SDT extraction first, then a measured Docling DOCX fallback for SDT-stripped Word tables.
 
 ## How to run the scorers yourself
 
-Every number in this document is reproducible. Ground-truth fixtures and id-map files live in [`tools/extraction-validator/`](../tools/extraction-validator/). Example:
+Use the [validator fixtures and ID maps](../tools/extraction-validator/) for local regression work. Historical corpus scores also need their original inputs and selected artifacts.
 
 ```bash
 # Score Tier 2 (fillable PDF) — Harvey Mudd
@@ -388,18 +392,10 @@ These checks decide what pages and the browser projection serve, and most leave 
 
 ## Where future work goes
 
-Most of the structural work is shipped. What's left is either opportunistic coverage expansion or the one remaining tier.
+These plans explain the experiments behind the remaining readers.
 
 - **[PRD 005: Full-schema extraction](prd/005-full-schema-extraction.md)** — ✅ Phase 6 shipped 2026-04-20. Section-family resolvers took the Tier 4 cleaner from 72 -> ~380 fields. PRD 016B and PRD 018 continued that pattern for high-value C21/C22 and H1/H2/H2A surfaces. Continuing to add resolvers for thinner sections is opportunistic work, triggered by specific school gaps.
 - **[PRD 006](prd/006-llm-fallback.md)** — The April 2026 repair pass has been retired. Historical artifacts remain subject to the [compatibility checks](tier4-llm-fallback.md).
-- **[PRD 007: Tier 3 DOCX extraction](prd/007-tier3-docx-extraction.md)** — the only remaining tier. Ships the SDT-based DOCX reader first, then evaluates Docling as a fallback for SDT-stripped Word tables. Unlocks Kent State's campus family (14 docs, SDT-preserving) and other structured-DOCX publications. Addressable corpus today is ~30-50 documents.
+- [PRD 007](prd/007-tier3-docx-extraction.md) proposed a tag reader. The shipped Word path uses LibreOffice.
 
-Quality improvements fall into three categories, roughly in priority order:
-
-1. **DOCX Tier 3.** The extractor is now the only missing tier. The probe/worker route DOCX correctly; the SDT reader still needs to ship.
-2. **Failed-row triage by root cause.** Remaining failures are mostly DOCX not implemented, publisher pages that return auth/WAF/interstitial HTML instead of source bytes, malformed/empty publisher files, and a small set of low/zero-field extracts that need school-specific inspection.
-3. **Better upstream extraction** on flattened PDFs. Evaluating commercial document-extraction APIs against our ground-truth fixtures. A meaningful quality jump here would unlock most of the sections currently below 30% fill rate.
-4. **Template overlay for flattened fillable PDFs** ([PRD 038](prd/038-template-overlay-extraction.md)). Approved for M0-M3; docs only so far.
-5. **Community cleaners** for school-specific and template-specific variants. The [`cleaners.yaml`](../cleaners.yaml) registry is built for this; see [`CONTRIBUTING.md`](../CONTRIBUTING.md).
-
-Contributions that directly advance any of these categories are especially welcome.
+[Template overlay](prd/038-template-overlay-extraction.md) subsequently shipped. For present work, use the [engineering history](quadfile-2.md) and [contributor guide](../CONTRIBUTING.md). Reproduce a discrepancy against the institutional original and identify the consumer before proposing a new mapping.

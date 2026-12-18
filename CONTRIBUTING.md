@@ -21,11 +21,11 @@ Minimum entry:
 
 Use the existing entries (Carnegie Mellon, Columbia, Harvard, and so on) as reference for edge cases, such as schools that publish separate CDS files per sub-institution.
 
-Before opening the PR, run the offline identity guard:
+Run both offline guards from the repository root with Python 3.12 and PyYAML installed in your virtual environment (`python3 -m pip install PyYAML==6.0.3`).
 
 ```bash
-python tools/finder/identity_guard.py
-python tools/finder/school_redirect_guard.py
+python3 tools/finder/identity_guard.py
+python3 tools/finder/school_redirect_guard.py
 ```
 
 The guard checks every curated `name`, `domain`, and `ipeds_id` claim against the checked-in official NCES identity snapshot. If an institution has moved to a new public slug, preserve the old slug in `retired_aliases` so existing links continue to redirect; do not reuse it for another school.
@@ -33,7 +33,7 @@ Keep [`web/src/data/school-redirects.json`](web/src/data/school-redirects.json)
 in sync with those reviewed aliases. The redirect guard fails when the manifest
 is missing an alias, contains an extra alias, or points at a conflicting school.
 
-Open a PR with the new entry and a short note saying how you found the URL. The discovery pipeline will pick it up on the next scheduled run.
+Open a PR with the new entry and a short note saying how you found the URL. Discovery and acquisition remain subject to review and the school's policy. Adding a URL grants no processing or publication rights.
 
 Hard schools usually need one of two other files instead of (or as well as) a `schools.yaml` entry:
 
@@ -42,29 +42,28 @@ Hard schools usually need one of two other files instead of (or as well as) a `s
 
 ### 2. Fix your own school's data
 
-If you work in institutional research at a school we index and our extraction got something wrong, you have three options, in increasing order of effort:
+Open an issue with the school ID, filing year, question or field ID, affected population, actual reporting period and proposed correction. Give a public source link and the physical page or worksheet and cells when allowed. Keep respondent details and restricted material out of issues, logs and fixtures.
 
-- **Open an issue** describing what's wrong. Include the school ID, CDS year, the specific field IDs (e.g., C1.01), and what the correct value is. We'll investigate and either fix the cleaner or add a per-school override.
-- **Submit ground-truth data** for a specific year. We use hand-verified ground-truth YAMLs to score extraction accuracy. Files live in [`tools/extraction-validator/ground_truth/`](tools/extraction-validator/ground_truth/). Contributing ground truth for your school lets us detect regressions for it specifically, which is the most durable way to keep your numbers right.
-- **Write a cleaner** that normalizes your school's CDS format (see below).
+For a repeatable test, use an invented example or a cleared [ground-truth fixture](tools/extraction-validator/ground_truth/). Distinguish transcription errors from interpretation errors and corrections to the original document.
 
-### 3. Write a cleanup tool
+### 3. Check a historical observation
 
-Our in-tree cleaner handles a useful subset of fields well, but Docling markdown has a long tail of format variants our cleaner does not cover (community college templates, pre-2020 terminology, wrapped cells, and so on). See [`docs/extraction-quality.md`](docs/extraction-quality.md) for current coverage by section and [`docs/known-issues/`](docs/known-issues/) for per-school notes.
+Start with the [architecture](docs/ARCHITECTURE.md) and [worked example](docs/portable-editions.md). Identify a real consumer. For a rate, test the numerator and denominator independently, including a blank, zero and unavailable period. Keep contradictory disclosures available for review. A correction needs a source reference, a record of the decision, a check across affected consumers and a way back.
 
-Raw Docling markdown lives at `cds_artifacts.notes.markdown` on every Tier 4 artifact, keyed by document. A cleanup tool reads the markdown, normalizes its target fields, and publishes the result as a new artifact with its own `producer` tag.
+From a fresh checkout with Node 22 and npm, run the history tests without a database or supplier account.
 
-To register a cleaner:
+```bash
+cd web
+npm ci --ignore-scripts --no-audit --no-fund
+npm test -- src/lib/cds-history.test.ts
+cd ..
+```
 
-1. Build and publish your cleaner as a Python package in a public repo.
-2. Open a PR appending an entry to [`cleaners.yaml`](cleaners.yaml). See the commented example in that file for schema.
-3. Once merged, the CI workflow (coming soon, tracked in M4) will install and run your cleaner against new artifacts and publish results alongside ours. No such workflow exists yet, so registering a cleaner today only records it in `cleaners.yaml`.
+These tests exercise the committed observations against simulated manifest changes. They cannot verify the original questionnaire. The [retrospective](docs/quadfile-2.md) includes a standard-library recount.
 
-Per [ADR 0002](docs/decisions/0002-publish-raw-over-clean.md), we do not pick a winner. Every contributor's artifact is published side by side with the primary, tagged with the `producer` field so consumers can choose.
+### 4. Improve a reader or adapter
 
-### 4. Help with extraction quality research
-
-The hardest part of the pipeline is extracting structured data from flattened PDFs. If you have extraction tooling, schema-aware parsers, or ideas for LLM-based fallback, take a look at [`docs/tier4-llm-fallback.md`](docs/tier4-llm-fallback.md) (the shipped fallback; [PRD 006](docs/prd/006-llm-fallback.md) is the design record) and the failure-mode catalog in [`docs/research/tier4-cleaner-learnings-for-llm-fallback.md`](docs/research/tier4-cleaner-learnings-for-llm-fallback.md). PRs welcome.
+Use invented fixtures. Preserve order, labels, table alignment, marks, blanks, source locations and partial status. A reader can render an unfamiliar question without assigning a field ID. For a legacy regression, identify the remaining caller and show a before-and-after test. The original community cleaner registry is historical design material. A registry entry does not run code or publish a result.
 
 ## Development basics
 
@@ -78,7 +77,7 @@ The hardest part of the pipeline is extracting structured data from flattened PD
 
   The worker checks the interpreter and every pinned package at startup and exits on any mismatch (`dependency_check.py`), because different Docling or torch builds write different field values for the same PDF. Pass `--allow-dependency-drift` only for throwaway experiments.
 - Architecture overview: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-- Schema reference: [`schemas/`](schemas/) (canonical 1,105-field CDS schema, keyed by stable question IDs).
+- Schema reference: [year-specific CDS schemas](schemas/). Keep existing IDs stable. Check the template year before comparing fields.
 - Frontend: see [`web/README.md`](web/README.md).
 - **Visual system** (read before touching any UI): [`web/DESIGN_SYSTEM.md`](web/DESIGN_SYSTEM.md). Canonical tokens in [`web/src/app/tokens.css`](web/src/app/tokens.css); live reference page at [`/design-system/`](https://www.quadfile.org/design-system/); handoff source archive in [`docs/design/`](docs/design/).
 
@@ -110,7 +109,7 @@ Pull requests run [`.github/workflows/ci.yml`](.github/workflows/ci.yml). The ch
 
 The project is currently maintained by [Anthony S.](https://bolewood.com) at Bolewood Group, LLC, which funds infrastructure (Supabase, Vercel, domains). That's a single-maintainer bus factor today, and we're open about it.
 
-**We actively want co-maintainers.** If you've contributed a meaningful cleaner, a schema extension, a substantial documentation improvement, or a new extraction tier — or if you just care about this data being good and want to take shared ownership of a surface (discovery pipeline, Tier 4 cleaner, schema, frontend, docs) — open an issue or reach out directly. Co-maintainer conversations are welcome at any contribution level; there's no minimum tenure gate.
+**We actively want co-maintainers.** If you've contributed an evidence check, a reader, a substantial documentation improvement, or a new comparison — or if you just care about this data being good and want to take shared ownership of a surface (discovery pipeline, Tier 4 cleaner, schema, frontend, docs) — open an issue or reach out directly. Co-maintainer conversations are welcome at any contribution level; there's no minimum tenure gate.
 
 Architectural decisions are recorded as ADRs in [`docs/decisions/`](docs/decisions/). Substantive proposals should start as an ADR draft in a PR so the discussion is durable and the reasoning is preserved. Smaller changes can go through a regular issue or PR with a clear description.
 
@@ -118,10 +117,8 @@ Architectural decisions are recorded as ADRs in [`docs/decisions/`](docs/decisio
 
 The project is designed so that the corpus cannot be stranded if Bolewood Group is ever unable to continue funding infrastructure:
 
-- The code is MIT-licensed with no proprietary dependencies. Any fork can run the full pipeline.
-- All archived source documents live in an S3-compatible object store and can be mirrored by any third party. The full archive is the long-term public-good asset; keeping it independently replicable is a first-class design goal, not an afterthought.
-- The canonical schema is extracted programmatically from the CDS Initiative's own XLSX template, so there is no private schema definition to lose.
-- The extraction pipeline, the discovery crawler, and the frontend are all reproducible from the repository alone.
+- The [code license](LICENSE) permits forks. The [data terms](DATA_LICENSE.md) cover a different scope. Do not assume permission to copy an institutional document or a complete transcription.
+- A fork can inspect the public history data and implement the [customer interface](docs/portable-editions.md) independently. A full rebuild also needs eligible original bytes, permitted transcriptions or an independent producer, decisions and supporting evidence, source metadata, and data services. A checkout does not include the production archive, restricted inputs or the external supplier.
 
 A dedicated succession ADR will be written if the project grows to a scale where it's warranted, or if a second maintainer or sponsoring organization steps in. Until then, the fork-friendly posture above is the practical guarantee.
 
