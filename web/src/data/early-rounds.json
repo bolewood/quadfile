@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-17",
+  "last_verified": "2026-12-18",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -153,19 +153,19 @@
         "source_url": "https://www.thecrimson.com/article/2026/3/27/class-of-2030-ivy-day/"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": "Dec 17, 2026 (scheduled)",
-        "released_date": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 17, 2026",
+        "released_date": "2026-12-17",
         "plan_round": "Restrictive Early Action",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-17"
+        "footnote": "Harvard withheld all early admissions statistics for the Class of 2031, marking the third consecutive year numbers were declined.",
+        "source_name": "The Harvard Crimson",
+        "source_type": "Student paper",
+        "source_url": "https://www.thecrimson.com/article/2026/12/18/harvard-early-action-2031/",
+        "last_checked": "2026-12-18"
       },
       "watcher": {
         "newsroom_url": "https://news.harvard.edu/gazette/",
@@ -389,19 +389,19 @@
         "source_url": "https://admissions.upenn.edu/visit-connect/penn-perspectives/blog/hurrah-2030-early-decision-quakers"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": null,
-        "released_date": null,
-        "plan_round": null,
+        "status": "Partial",
+        "scheduled_or_released": "Dec 17, 2026",
+        "released_date": "2026-12-17",
+        "plan_round": "Early Decision",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "Penn reported more than 7,700 Early Decision applications, down slightly from more than 7,800 for the Class of 2030, but did not disclose the number of admitted students.",
+        "source_name": "Penn Admissions blog",
+        "source_type": "Admissions office",
+        "source_url": "https://admissions.upenn.edu/visit-connect/penn-perspectives/blog/welcome-early-decision-2031",
+        "last_checked": "2026-12-18"
       },
       "watcher": {
         "newsroom_url": "https://admissions.upenn.edu/visit-connect/penn-perspectives/blog",
