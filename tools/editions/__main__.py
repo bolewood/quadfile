@@ -1,4 +1,4 @@
-"""One customer-side commissioning step. No database or publication access."""
+"""Customer-side exchange. No database or publication access."""
 import argparse
 import json
 import os
@@ -15,8 +15,6 @@ SCHEMAS = {
     "request.schema.json": "3456d865800f1011ee67f716bb7fcaf583d0ca5845b7ddbc4fee9e234a91aab1",
     "result.schema.json": "39654f02ab8b5ed2b71176aeeadc96ed720ce8e34445e381e444dcf884d100ed",
 }
-TRIAL_ID = "60c6da7df62d3fe7f162b2710d2f1c9835ea8484c35c80a14ed03445545e0194"
-TRIAL_REQUEST = "14748c4d0329a0013df0926c5683ea119de1da7733579a5afb2a30677d10dab5"
 
 
 def verify_schemas(fixture):
@@ -90,25 +88,67 @@ def poll_report(f, source_sha):
     return report
 
 
-def trial_step(remote, state, fixture, doc, action):
-    """One operator-authorized PDF. No queue, automatic submit or paid retry."""
-    require(digest(doc.encode()) == TRIAL_ID, "wrong trial ID")
-    verify_schemas(fixture)
+def trial_step(remote, state, fixture, doc, action, pin):
+    """One approved filing. Never infer a revision from the current head."""
     f = Filing(state, remote, fixture, doc)
-    request = fixture / "1.request" if action == "submit" else f.requests / "1.json"
-    body = request.read_bytes()
-    require(digest(body) == TRIAL_REQUEST, "wrong trial request")
-    if action == "submit":
-        require(not f.shared_revision() and not list(remote.keys(f.notices))
-                and not list(remote.keys(f"deliveries/{doc}/1.json")), "prior exchange state")
-        source = (fixture / "source.pdf").read_bytes()
-        require(0 < len(source) <= 64 * 1024 * 1024, "invalid source length")
-        f.issue(1, body, source)
-        require(remote.get(f"requests/{doc}/1.json") == body, "request mismatch")
-        return dict(state="submitted", revision=1, source_sha256=digest(source), request_sha256=digest(body))
+    rev = pin["revision"]
+    require(type(rev) is int and 1 <= rev <= 999999999, "invalid revision")
+    key = f"requests/{doc}/{rev}.json"
+    body = ((fixture if action == "submit" else state) / key).read_bytes()
+    require(digest(body) == pin["request_sha256"], "wrong trial request")
+    request = decode(body)
+    sha = request["source_sha256"]
+    require(request["action"] == "submit" and request["eligible"] is True
+            and sha == pin["source_sha256"] and len(sha) == 64 and bytes.fromhex(sha).hex() == sha,
+            "invalid submission")
+    if action == "poll":
+        latest = f.latest(f.requests)
+        if latest > rev:
+            require(decode((f.requests / f"{latest}.json").read_bytes())["action"] == "withdraw",
+                    "unapproved head")
+        return poll_report(f, sha)
 
-    require(action == "poll", "invalid trial action")
-    return poll_report(f, decode(body)["source_sha256"])
+    require(action == "submit" and not list(remote.keys(f.notices)), "hold submission")
+    head = f.shared_revision()
+    if head == rev:
+        require(f.latest(f.requests) == rev and (state / key).read_bytes() == body
+                and remote.get(key) == body, "conflicting submission")
+        return dict(state="duplicate", revision=rev, request_sha256=digest(body))
+    require(head == rev - 1 and not list(remote.keys(f"deliveries/{doc}/{rev}.json")),
+            "unexpected exchange state")
+    if head:
+        prior = f"{doc}/{head}.json"
+        receipt = (state / "receipts" / prior).read_bytes()
+        previous = (state / "deliveries" / prior).read_bytes()
+        manifest = decode(previous)
+        require(decode(receipt) == dict(disposition="accepted", manifest_sha256=digest(previous))
+                and remote.get("receipts/" + prior) == receipt
+                and manifest["result_sha256"] == request["supersedes"]["sha256"]
+                and manifest["source_sha256"] != sha,
+                "expected changed source and accepted predecessor")
+    else:
+        require("supersedes" not in request, "missing predecessor")
+    source = fixture / "sources" / sha
+    require(0 < source.stat().st_size <= 64 * 1024 * 1024, "invalid source length")
+    f.issue(rev, body, source.read_bytes())
+    require(remote.get(key) == body, "request mismatch")
+    return dict(state="submitted", revision=rev, source_sha256=sha, request_sha256=digest(body))
+
+
+def trial(remote, state, fixture, action, approved_sha):
+    verify_schemas(fixture)
+    raw = (fixture / "roster.json").read_bytes()
+    require(digest(raw) == approved_sha, "unapproved roster")
+    roster = decode(raw)
+    require(isinstance(roster, dict) and 0 < len(roster) <= 20, "invalid roster")
+    require(len({pin["source_sha256"] for pin in roster.values()}) == len(roster), "duplicate source")
+    for doc, pin in roster.items():
+        try:
+            result = trial_step(remote, state, fixture, doc, action, pin)
+            yield dict(result, document_id=doc)
+        except Exception as exc:
+            # One malformed filing must not prevent checking other withdrawals.
+            yield dict(state="failed", error=type(exc).__name__, document_sha256=digest(doc.encode()))
 
 
 def main():
@@ -125,19 +165,23 @@ def main():
         import boto3
         client = boto3.Session(profile_name="default", region_name="us-east-1").client("s3")
         store = S3(client, os.environ["QUADFILE_EXCHANGE_BUCKET"], "")
-        doc = os.environ["QUADFILE_EXCHANGE_ID"]
-        trial = vars(args).pop("trial")
-        if trial:
-            report = trial_step(store, root / "trial", Path("/etc/quadfile-exchange/trial"), doc, trial)
+        action = vars(args).pop("trial")
+        if action:
+            reports = trial(store, root / "trial", Path("/etc/quadfile-exchange/trial"), action,
+                            os.environ["QUADFILE_ROSTER_SHA256"])
         else:
+            doc = os.environ["QUADFILE_EXCHANGE_ID"]
             report = step(store, root / ("recovery" if args.recover else "active"),
                           Path("/etc/quadfile-exchange/fixture"), doc, **vars(args))
-        report["document_id"] = doc
+            reports = [dict(report, document_id=doc)]
+        failed = False
+        for report in reports:
+            print(json.dumps(dict(utc=datetime.now(timezone.utc).isoformat(), **report)), flush=True)
+            failed |= report["state"] in ("failed", "exception")
+        return int(failed)
     except Exception as exc:
-        # Do not log payloads, provider diagnostics or local environment values.
-        report = dict(state="failed", error=type(exc).__name__)
-    print(json.dumps(dict(utc=datetime.now(timezone.utc).isoformat(), **report)))
-    return int(report["state"] in ("failed", "exception"))
+        print(json.dumps(dict(utc=datetime.now(timezone.utc).isoformat(), state="failed", error=type(exc).__name__)))
+        return 1
 
 
 if __name__ == "__main__":

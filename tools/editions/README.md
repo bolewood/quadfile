@@ -72,19 +72,25 @@ older copy after withdrawal. It replays the identical withdrawal and leaves
 active untouched. --check only reads the current synthetic request.
 Stop on mismatch, preserve evidence and reconcile before retrying.
 
-## One approved private filing
+## Bounded private intake
 
-The trial uses a separate, unscheduled operator invocation. Deployment alone
-does not authorize submission. First confirm the joint synthetic exercise,
-deployed accepted-use recovery, current eligibility, supplier-side cumulative
-spend limit including retries, and explicit coordinated go. Stop if any check
-is uncertain. Keep the synthetic fixture, state and rotation check intact.
+Use the existing isolated service and trial state. Keep commissioning fixtures
+separate. The operator sets QUADFILE_ROSTER_SHA256 to the approved digest of
+the exact private roster.json bytes. The roster maps each document UUID to
+revision (integer), request_sha256 and source_sha256. Use one row per source,
+at most 20 rows. Match the supplier allowlist and verify its cumulative spend
+limit across restarts before submission. A roster alone does not authorize spend.
 
-Ops stages only the pinned 1.request, matching source.pdf and both schemas
-in /etc/quadfile-exchange/trial. Use the approved document ID only for
-this invocation. Run --trial submit once and --trial poll for collection
-and again immediately before private use. State is under the service
-account's trial directory. A failed submit requires reconciliation, never
-an automatic retry. Only an accepted, current result permits private review.
-Honor notices, stop use on any uncertainty and exclude respondent information
-from derived products. No publication, database writes or scheduled intake.
+Under /etc/quadfile-exchange/trial keep the roster, both pinned schemas,
+requests/<id>/<revision>.json and sources/<sha256>. Use read-only inputs.
+Resolve holds and verify current eligibility first. Never enqueue archive
+replays. A changed source requires an accepted predecessor, a substantive
+change and a link to that result. Reconcile any gap in revision history.
+
+Run --trial submit once, then --trial poll on the ordinary interval and before
+private use. Each invocation visits the roster serially. Repeating submit
+checks an existing request without uploading it again. Reconcile interruptions
+before retrying. A failed row produces a nonzero exit while other rows still
+check notices. Preserve the roster and state for notice checks after dispatch
+closes. No publication or product database writes. Exclude protected responses
+from derived outputs.
