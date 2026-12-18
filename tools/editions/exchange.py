@@ -234,6 +234,7 @@ class Filing:
         if delivery not in self.remote.keys(delivery):
             return ("suppressed" if withdrawing else "pending"), None
         record = self.remote.get(delivery)
+        receipt_path = self.local / "receipts" / key
         receipt = {"manifest_sha256": digest(record)}
         create(self.local / "deliveries" / key, record)
         try:
@@ -254,8 +255,11 @@ class Filing:
             require(self.remote.get("requests/" + key) == body, "request mismatch")
             if not withdrawing:
                 sha = request["source_sha256"]
-                require(digest((self.local / "sources" / sha).read_bytes()) == sha
-                        and digest(self.remote.get("sources/" + sha)) == sha, "source mismatch")
+                require(digest((self.local / "sources" / sha).read_bytes()) == sha, "source mismatch")
+                # Only a prior acceptance of this exact manifest survives transfer expiry.
+                accepted = encode(dict(receipt, disposition="accepted"))
+                if not receipt_path.exists() or receipt_path.read_bytes() != accepted:
+                    require(digest(self.remote.get("sources/" + sha)) == sha, "source mismatch")
             check_result(result, request, self.doc, rev, self.validators["result"])
             require(not m.get("issue") and not m.get("restriction"), "requires review")
             if result["status"] == "rejected":
@@ -268,6 +272,6 @@ class Filing:
         if rev != self.latest(self.requests) or rev != self.shared_revision():
             return self.poll()
         receipt["disposition"] = disposition
-        create(self.local / "receipts" / key, encode(receipt))
+        create(receipt_path, encode(receipt))
         self.remote.put("receipts/" + key, encode(receipt))
         return disposition, result if disposition == "accepted" else None

@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.editions.exchange import Filing, decode, digest, encode
 
@@ -40,6 +41,23 @@ class ExchangeTest(unittest.TestCase):
         self.f.remote.put("results/" + key, raw)
         self.f.remote.put("deliveries/" + key, encode(record | changes))
         return self.f.poll()
+
+    def test_transfer_source_required_only_until_accepted(self):
+        get = self.f.remote.get
+
+        def expired(key):
+            if key.startswith("sources/"):
+                raise FileNotFoundError(key)
+            return get(key)
+
+        self.assertEqual(self.deliver(self.result)[0], "accepted")
+        with patch.object(self.f.remote, "get", expired):
+            self.assertEqual(self.f.poll(), ("accepted", self.result))
+
+    def test_missing_source_before_acceptance(self):
+        get = self.f.remote.get
+        with patch.object(self.f.remote, "get", lambda k: b"" if k.startswith("sources/") else get(k)):
+            self.assertEqual(self.deliver(self.result), ("exception", None))
 
     def test_partial_duplicate_and_replacement(self):
         self.f.issue(1, self.body, self.source)
