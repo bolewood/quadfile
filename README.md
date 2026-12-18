@@ -11,8 +11,8 @@ Quadfile preserves institutional Common Data Sets (CDS) and turns selected answe
 The [history collection](web/src/data/cds-history.json) at the December 18 milestone contains **11,859 rates across 669 schools**. [Recount the snapshot and read the engineering history](docs/quadfile-2.md). Live visibility depends on current source and publication checks. [Pipeline health](https://www.quadfile.org/pipeline-observation) is separate from historical coverage.
 
 * [How the library works](docs/ARCHITECTURE.md) covers approved histories, the annual reader and remaining Docling dependencies.
-* [Try the portable interface](docs/portable-editions.md) with a fictional school and no account. The commissioned client lives on the protected production branch. Private intake does not automatically publish a filing.
-* [Contribute](CONTRIBUTING.md) or read the [proposed release notes](CHANGELOG.md#unreleased). Existing API, download and package versions retain their meanings.
+* [Try the portable interface](docs/portable-editions.md) with a fictional school and no account. This checkout includes the customer client, independent validation schemas and synthetic fixtures. Private intake does not automatically publish a filing.
+* [Contribute](CONTRIBUTING.md) or read the [release notes](CHANGELOG.md#quadfile-20). Existing API, download and package versions retain their meanings.
 
 ## Why preserve the originals?
 
