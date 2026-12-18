@@ -1,35 +1,28 @@
 # Quadfile
 
-**College facts pulled from school-published Common Data Sets and source-labeled federal data.**
+**A library of college facts you can trace to the source.** [Find a school](https://www.quadfile.org), [check coverage](https://www.quadfile.org/coverage) or [use the API](https://www.quadfile.org/api).
 
-Open-source Common Data Set API, searchable college admissions dataset, federal baseline fact layer, and preservation archive for U.S. higher education data.
+Quadfile preserves institutional Common Data Sets (CDS) and turns selected answers into comparable observations. It labels federal figures separately. A family can follow a change in admissions over time, inspect the counts behind a rate and see when the college left a question unanswered.
 
-An open, reproducible library of US college data. We find and preserve institutional Common Data Sets and publish reviewed facts with source references and a queryable manifest. For schools without a public CDS, we now publish a curated NCES/IPEDS federal baseline keyed by `ipeds_id` (zero-padded UNITID) and labeled as federal data. CDS remains the school-authored source. IPEDS and Scorecard provide separately labeled federal context.
+## Quadfile 2.0
 
-> **Status: V1 live at [Quadfile](https://www.quadfile.org).** Current coverage is at [`/coverage`](https://www.quadfile.org/coverage) and pipeline health at [`/pipeline-observation`](https://www.quadfile.org/pipeline-observation). A dated snapshot: the August 6, 2026 integrity audit counted 6,322 institutions in the federal directory, 4,071 archived CDS documents, 262,537 public `cds_fields` rows, and 558 `school_browser_rows`. Five of six extraction tiers shipped: filled XLSX, fillable PDF, flattened PDF, image-only scan, and structured HTML. DOCX is the only remaining tier and is scoped in [PRD 007](docs/prd/007-tier3-docx-extraction.md). The live product now includes institution coverage transparency, source-labeled NCES/IPEDS baseline facts, academic positioning, admission strategy, match-list building, merit profile data, Scorecard outcomes, and a PRD 019 change-intelligence alpha for source-linked year-over-year CDS deltas. Public change events are explicitly review-gated. See the [August 2026 data-integrity audit](docs/plans/audit-2026-08-06-final/README.md), [`docs/extraction-quality.md`](docs/extraction-quality.md) for the May 2026 extraction-accuracy benchmark and the June to November 2026 repairs, and [`tools/ipeds/README.md`](tools/ipeds/README.md) for the IPEDS release pipeline.
+**2.0 names an architecture.** A portable edition preserves the questionnaire as the college answered it. Quadfile decides which answers support a comparison, calculates from inspectable operands and reviews what can be published. For example, [Arizona's 2025–26 report](https://www.quadfile.org/schools/university-of-arizona/2025-26) gives 348 sections of 2–9 students and 647 of 10–19. Together those are 995 of 3,217 sections, or **30.9% under 20**. Each section counts once, regardless of enrollment.
 
-## Annual data architecture
+The [history collection](web/src/data/cds-history.json) at the December 18 milestone contains **11,859 rates across 669 schools**. [Recount the snapshot and read the engineering history](docs/quadfile-2.md). Live visibility depends on current source and publication checks. [Pipeline health](https://www.quadfile.org/pipeline-observation) is separate from historical coverage.
 
-[Our annual architecture](docs/decisions/0011-portable-annual-editions.md) separates faithful institutional transcriptions from comparable Quadfile facts. The existing normalized downloads retain their contracts. Full transcription publication requires separate clearance.
+* [How the library works](docs/ARCHITECTURE.md) covers approved histories, the annual reader and remaining Docling dependencies.
+* [Try the portable interface](docs/portable-editions.md) with a fictional school and no account. The commissioned client lives on the protected production branch. Private intake does not automatically publish a filing.
+* [Contribute](CONTRIBUTING.md) or read the [proposed release notes](CHANGELOG.md#unreleased). Existing API, download and package versions retain their meanings.
 
-## Why this exists
+## Why preserve the originals?
 
-There is no free public API for Common Data Set information. Every school publishes to its own URL, most as PDFs, with no central index. If you want to compare admissions statistics across schools, the options today are "write a custom scraper for each institution," "pay a commercial data provider," or fall back to IPEDS. IPEDS is the right federal baseline for broad coverage, but it lacks the current-year, school-authored admissions granularity the CDS captures.
-
-Two recent discoveries made this project much cheaper to build than it would have been a year ago:
-
-1. The CDS Initiative publishes a canonical machine-readable schema in the official Excel template. We extract it programmatically — 1,105 fields keyed by stable question numbers for 2025-26, 1,117 for 2026-27 — so there's no schema-design work, and every school's data lands in the same shape.
-2. A meaningful minority of school CDS PDFs are actually unflattened fillable forms with named AcroForm fields. For those schools, extraction is deterministic via `pypdf.get_fields()` and matches ground truth perfectly. Harvey Mudd 2025-26 is the verified case.
-
-Combine those two and an open CDS library that was a multi-month engineering project a year ago is now a weekend's worth of effort. That is the actual reason this project exists now.
-
-We also archive source files on discovery, because some schools do occasionally remove historical CDS from their websites — MIT's 2023-era CDS URLs, for example, were all removed during a 2024-2026 domain migration. This is a side benefit of the architecture, not the headline.
+Schools publish independently, revise files in place and sometimes remove old reports. An archived original lets a reader check a claim even after the source URL changes. Two reports with the same title may contain different answers. Two questions on the same page may describe different years.
 
 ## What's here
 
 - **[Quadfile](https://www.quadfile.org)** — a public frontend for browsing, searching, and downloading archived CDS documents, plus an institution directory of every active Title-IV school whether or not we have a CDS for it
-- **Source files** (PDF, XLSX, DOCX, and structured HTML) for each school + year combination we've found, archived on discovery
-- **Canonical structured extracts** keyed to the CDS Initiative's own field IDs (A.001, B.101, C.101, ...), with provenance linking every value back to the source
+- **Source archive** with PDFs, spreadsheets, Word documents and HTML, subject to availability and publication controls.
+- **Reviewed CDS histories** for admissions, wait lists, Early Decision and class size, alongside existing year-specific structured extracts and normalized exports.
 - **An institution directory and coverage transparency layer** ([PRD 015](docs/prd/015-institution-directory-and-cds-coverage.md)) — every active, undergraduate-serving Title-IV institution gets a searchable identity page and an honest CDS coverage status (`CDS available` / `Older CDS available` / `No public CDS found` / `Not checked yet`). Curated identities are checked against an official NCES snapshot before they can be written, and retired school URLs permanently redirect to the canonical identity. The public coverage table at [`/coverage`](https://www.quadfile.org/coverage) makes the gap visible.
 - **[College Scorecard](tools/scorecard/README.md)** provides federal cost, debt and earnings figures. To date a value, look up its `release_id` and `column_name` in `scorecard_field_provenance`. Different columns can describe different groups of students and years.
 - **A source-labeled NCES/IPEDS federal baseline** ([PRD 021](docs/prd/021-ipeds-coverage-layer.md)) — curated enrollment, admissions, cost, aid, and outcome-adjacent facts for in-scope institutions, especially schools where no public CDS is archived. Provisional/final release status, source table/variable, imputation status, and definition-alignment notes stay visible.
@@ -40,7 +33,7 @@ We also archive source files on discovery, because some schools do occasionally 
 - **Recipes**: worked analyses with live charts at [`/recipes`](https://www.quadfile.org/recipes): College Pricing Power, Alignment Gap, Endowment Draw Rate, Waitlist Odds, and a test-optional tracker. Written-up methods live in [`docs/recipes/`](docs/recipes/)
 - **Guided discovery** ([PRD 026](docs/prd/026-guided-college-discovery.md)): `/discover`, a soft-launched card-sort and six-school-rounds flow that runs in the browser (noindex, unlinked from navigation)
 - **Public operations pages**: [`/usage`](https://www.quadfile.org/usage) shows how often the archive is downloaded and used (PRDs 032, 033) and [`/pipeline-observation`](https://www.quadfile.org/pipeline-observation) is a live board of the discovery, extraction, and refresh jobs (PRD 030)
-- **An extensible artifact model** so community cleanup tools can publish their own extracts alongside the primary ones without replacing them
+- **Versioned source evidence** so a revised original can be reviewed without erasing the basis of an earlier decision.
 
 ## Quick look
 
@@ -72,7 +65,7 @@ curl 'https://api.quadfile.org/rest/v1/cds_manifest?school_id=eq.yale&removed_at
   -H "apikey: $ANON_KEY" \
   -H "Authorization: Bearer $ANON_KEY"
 
-# Get the structured extract for a document
+# Inspect legacy canonical artifacts. For reviewed history use the school facts endpoint above.
 curl 'https://api.quadfile.org/rest/v1/cds_artifacts?document_id=eq.<uuid>&kind=eq.canonical' \
   -H "apikey: $ANON_KEY" \
   -H "Authorization: Bearer $ANON_KEY"
@@ -94,24 +87,25 @@ curl 'https://api.quadfile.org/rest/v1/ipeds_facts?ipeds_id=eq.110635&field_key=
 ## How it works
 
 1. Supabase Edge Functions run on cron, discover new or changed CDS documents at each school's Institutional Research URL, and record them in Postgres. Source bytes are archived in Storage on first discovery so we still have them if the school later removes the original. Schools that publish one CDS year as separate A-J section PDFs are assembled into one logical extraction source while preserving each original section file as provenance.
-2. A Python worker prioritizes fresh CDS years, routes each document from byte-derived `source_format`, and extracts by tier. Tiers that ship today: filled XLSX -> template or embedded answer-column cell map + openpyxl; fillable PDF with AcroForm fields -> deterministic direct read ([`tools/tier2_extractor/`](tools/tier2_extractor/)); flattened PDF -> Docling layout extraction + schema-targeting cleaner ([`tools/extraction_worker/tier4_cleaner.py`](tools/extraction_worker/tier4_cleaner.py)); image-only scans -> force-OCR pass through the same Docling pipeline; structured HTML -> HTML normalizer reusing the Tier 4 cleaner. Remaining tier scoped but not yet built: filled DOCX via Structured Document Tags ([PRD 007](docs/prd/007-tier3-docx-extraction.md)).
-3. All extractors produce output keyed to CDS canonical field IDs using the schemas at [`schemas/`](schemas/). 2026-27, 2025-26 and 2024-25 are canonical template years; 2023-24 is supported by a synthesized canonical schema built from the official 2023-24 PDF form tags plus the 2024-25 field map. Older structural schemas remain available for audits and overlays.
+2. Eligible new filings can enter a bounded, private transcription exchange. Quadfile retains the original, verifies delivery and checks notices. The existing extraction worker still produces canonical artifacts for legacy consumers.
+3. Editors assess evidence, period and population. Approved observations feed histories and selected annual, trend and Discovery fields. Existing [schema IDs](schemas/) still serve established consumers. [ADR 0011](docs/decisions/0011-portable-annual-editions.md) governs new work.
 4. The [IPEDS loader](tools/ipeds/README.md) reads federal workbooks and survey tables. It checks for revised files within a release. The public `school_facts_unified` view draws on `ipeds_current_facts`, which selects each field separately. Check the data year before combining counts. For historical comparisons, query `ipeds_facts` by school, field and year.
 5. An operator-run FSA pipeline loads the public institutional nonpayment workbook into `fsa_releases` and `fsa_nonpayment_facts`, stamps `school_id` at load, and serves `fsa_nonpayment_current`. School pages cite FSA on the number. This is not the official cohort default rate and is not a fourth named homepage source.
 6. PostgREST exposes the manifest, field substrate, browser rows, institution coverage, IPEDS facts, Scorecard joins, FSA nonpayment, and merit profiles as a public read-only API at `api.quadfile.org`. The `browser-search` Edge Function powers the queryable browser and match list; `school_merit_profile` joins Section H CDS facts with federal affordability/outcome fields.
 7. PRD 019 projects selected year-over-year changes from comparable primary CDS rows into `cds_field_change_events`. Generated candidates are service-role/operator data by default; the school-page "What changed" card only reads events marked `public_visible=true` after verification.
-8. Community cleanup tools can register via `cleaners.yaml` and publish their own artifacts alongside the primary ones — see [ADR 0002](docs/decisions/0002-publish-raw-over-clean.md) for the rationale.
+8. Original links, normalized facts, annual HTML and complete transcription downloads have separate publication decisions. See the [takedown policy](docs/decisions/0008-takedown-process.md).
 
 Full architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Ecosystem and related projects
 
-Quadfile sits between official higher-education data systems and the document-processing tools needed to make decentralized CDS files queryable:
+Institutional research offices publish the underlying questionnaires. We thank them, the [contributors](https://github.com/bolewood/quadfile/graphs/contributors) and the projects below. [Open College Data](https://www.opencollegedata.com/methodology) helped inspire the historical exploration and investigation of economical extraction.
 
 - [Common Data Set Initiative](https://commondataset.org/) — the canonical CDS templates and field definitions this project follows.
 - [College Scorecard API](https://collegescorecard.ed.gov/data/api/) — federal outcomes, net-price, debt, completion, and earnings data; joined into `cds_scorecard`.
 - [IPEDS](https://nces.ed.gov/ipeds/) — federal postsecondary reporting system, source of UNITID identity metadata, and source for the PRD 021 federal baseline fact layer.
 - [Federal Student Aid Data Center](https://studentaid.gov/data-center/student/portfolio) — public institutional nonpayment workbook (`nonpayment-rates.xlsx`); not the official cohort default rate.
+- The extraction tools also depend on [pypdf](https://github.com/py-pdf/pypdf), [openpyxl](https://openpyxl.readthedocs.io/), [EasyOCR](https://github.com/JaidedAI/EasyOCR), [Beautiful Soup](https://www.crummy.com/software/BeautifulSoup/) and [LibreOffice](https://www.libreoffice.org/).
 - [Docling](https://github.com/docling-project/docling) — open-source document conversion toolkit used for flattened PDF, scanned PDF, and layout-aware extraction.
 - [UrbanInstitute/ipeds-scraper](https://github.com/UrbanInstitute/ipeds-scraper) — downloader for IPEDS complete data files.
 - [UrbanInstitute/education-data-package-r](https://github.com/UrbanInstitute/education-data-package-r) — R package for accessing education data including IPEDS and College Scorecard data.
@@ -120,7 +114,7 @@ Quadfile sits between official higher-education data systems and the document-pr
 
 ## Docs and decisions
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — thirteen-pipeline map of the whole system (schema, corpus, discovery, mirror, extraction, scorecard, institution directory + coverage, IPEDS federal baseline, FSA institutional nonpayment, change intelligence, consumer API, frontend, scholarship directory), plus the cross-cutting ops and public surfaces (API usage, pipeline observation, RSS, brand colors, snapshots, Sentry, revalidation)
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — portable editions, reviewed observations and the existing pipeline map (schema, corpus, discovery, mirror, extraction, scorecard, institution directory + coverage, IPEDS federal baseline, FSA institutional nonpayment, change intelligence, consumer API, frontend, scholarship directory), plus the cross-cutting ops and public surfaces (API usage, pipeline observation, RSS, brand colors, snapshots, Sentry, revalidation)
 - [`web/VOICE.md`](web/VOICE.md) and [`web/DESIGN_SYSTEM.md`](web/DESIGN_SYSTEM.md): public copy rules and the visual system; read before changing the UI
 - [`docs/frontend.md`](docs/frontend.md): route inventory, caching, and component map for the Next.js app
 - [`docs/community-feedback.md`](docs/community-feedback.md): how `/feedback` works and how stories are approved before publication
@@ -144,7 +138,7 @@ Quadfile sits between official higher-education data systems and the document-pr
 - [`tools/ipeds/README.md`](tools/ipeds/README.md) — NCES/IPEDS release loader and scheduled release-probe runbook
 - [`tools/fsa/README.md`](tools/fsa/README.md) — FSA institutional nonpayment loader (`fsa_nonpayment_current`)
 - [`docs/research/cds-vs-college-scorecard.md`](docs/research/cds-vs-college-scorecard.md) — CDS vs College Scorecard schema comparison
-- [`docs/decisions/`](docs/decisions/) — Architectural Decision Records (0001 to 0008)
+- [`docs/decisions/`](docs/decisions/) — Architectural Decision Records, including the [annual decision](docs/decisions/0011-portable-annual-editions.md)
 - [`docs/known-issues/`](docs/known-issues/) — per-school extraction quality notes
 - [`docs/postmortems/`](docs/postmortems/) — what went wrong when the pipeline failed silently, and what changed
 
@@ -154,9 +148,7 @@ This project is designed around community contribution from day one. Two especia
 
 **Add a school to the discovery scraper.** If Quadfile doesn't know about a school's CDS, it's usually because the school's website doesn't match our default URL patterns. PR a new entry to `schools.yaml` with a known-good URL or search pattern.
 
-**Write a cleanup tool.** Our in-tree cleaner handles the high-value 2024-25/2025-26 browser and school-page surfaces well, including admissions, SAT/ACT, Section H aid, and several large enrollment grids, but Docling markdown still has a long tail of format variants we don't cover (see [`docs/known-issues/`](docs/known-issues/), [`docs/extraction-quality.md`](docs/extraction-quality.md), and the corpus survey). Raw Docling markdown lives at `cds_artifacts.notes.markdown` on every Tier 4 artifact, keyed by document. A cleanup tool reads the markdown, normalizes its target fields, and publishes the result as a new artifact with its own `producer` tag. Register your tool in `cleaners.yaml`; the CI workflow that will run registered cleaners against the corpus is coming soon (tracked in M4), so for now registration only records it. Per [ADR 0002](docs/decisions/0002-publish-raw-over-clean.md), we don't pick a winner — every contributor's artifact is published alongside the primary ones.
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full contributor guide, including how to add a school, fix your own school's data, write a cleaner, and become a co-maintainer.
+**Check a comparison.** Trace its source, population and dates. A small example showing why a published value is misleading is useful even without a code change. See [how to contribute evidence safely](CONTRIBUTING.md).
 
 ## Authors
 

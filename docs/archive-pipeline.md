@@ -1,5 +1,7 @@
 # Archive pipeline
 
+> **2.0 scope.** This reference covers existing consumers and earlier implementation work. See [the current architecture](ARCHITECTURE.md#quadfile-20) for the separate transcription path and [retirement ledger](quadfile-2.md#docling-retirement) for retired tools. Historical benchmark results describe their dated inputs.
+
 The archive pipeline is the bridge between discovery (the finder corpus and
 the M1a `discover` edge function) and extraction (the Python worker). It
 takes every active school in `tools/finder/schools.yaml`, resolves its
@@ -766,7 +768,7 @@ The worker detects or backfills `source_format`, writes one canonical
 | `pdf_flat` | `tier4_docling` | Docling + schema-targeting cleaner; v0.3 includes deterministic layout overlay. |
 | `pdf_scanned` | `tier4_docling` | Same Tier 4 route with forced OCR. |
 | `html` | `tier6_html` | HTML normalized to markdown, then passed through the Tier 4 cleaner. |
-| `docx` | none yet | Tier 3 is designed but not implemented. |
+| `docx` | LibreOffice and Tier 4 | The worker reads a temporary PDF. |
 
 **Refresh browser/public query projections:**
 
@@ -973,7 +975,7 @@ whether each job is running. Dated snapshots: the May 3, 2026 state is in
 integrity audit is in [`docs/plans/audit-2026-08-06-final/`](plans/audit-2026-08-06-final/README.md).
 
 Shipped extraction tiers are active for XLSX, fillable PDF, flattened PDF,
-scanned PDF, and HTML. DOCX remains a designed-but-unbuilt Tier 3. The worker
+scanned PDF, HTML and DOCX via LibreOffice. The worker
 prioritizes fresh CDS rows first and refreshes the browser projections after
 successful writes.
 

@@ -4,20 +4,22 @@ Open-source archive of U.S. college Common Data Set (CDS) documents.
 
 - **Live site:** https://www.quadfile.org (Next.js on Vercel)
 - **API:** https://api.quadfile.org (PostgREST on Supabase)
-- **Architecture:** `docs/ARCHITECTURE.md` (thirteen pipelines: schema, corpus, discovery, mirror, extraction, scorecard, institution directory + coverage, IPEDS federal baseline, FSA institutional nonpayment, change intelligence, consumer API, frontend, scholarship directory)
+- **Architecture:** [runtime and migration boundaries](docs/ARCHITECTURE.md), [engineering history and retirement inventory](docs/quadfile-2.md)
 - **Frontend PRD:** `docs/prd/002-frontend.md`
 - **Design system:** `web/DESIGN_SYSTEM.md` (canonical tokens in `web/src/app/tokens.css`; live reference at `/design-system/`). **Read before writing any UI.** Public copy: `web/VOICE.md`.
 
 ## Annual CDS work
 
-Follow [ADR 0011](docs/decisions/0011-portable-annual-editions.md). Read portable editions in order and normalize only for an identified use. Keep question periods independent of filing labels. Protect normalized URLs, evidence, holds and independent redistribution decisions. Engineering owns data and delivery. Almanac owns presentation. Keep Docling scheduled until demonstrated live replacement intake.
+For CDS changes, start with [ADR 0011](docs/decisions/0011-portable-annual-editions.md). Name the consumer before mapping a field. Preserve immutable source and edition identity, question period, evidence pointers, operands and editorial holds. Never commit private deliveries or respondent material. Verify the target branch before assuming the [exchange client](docs/portable-editions.md) is present. Keep routine Docling operation and historical reader retirement separate.
+
+Read editions in order. Engineering owns evidence and delivery. Almanac owns presentation. Protect stable normalized URLs and review each publication format independently.
 
 ## Project layout
 
 - `web/` — Next.js 16 frontend (TypeScript, Tailwind, @supabase/supabase-js)
 - `supabase/` — Postgres migrations, Edge Functions (Deno/TS), shared modules
 - `tools/` — Python extraction pipeline, schema builder, corpus tools
-- `schemas/` — Canonical CDS schema JSON (1,105 fields)
+- `schemas/` — year-specific field contracts for legacy and standardized products
 - `data/` — Versioned content datasets: `data/discovery/` (PRD 026 guided-discovery
   card library, ontology, deck, scenarios — CC BY-SA 4.0 with a contribution gate,
   see its README), `data/scholarships/` (PRD 036 named scholarship records, one

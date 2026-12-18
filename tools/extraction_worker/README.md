@@ -1,5 +1,7 @@
 # extraction_worker
 
+> **Maintained compatibility path.** The worker still runs. See [current architecture](../../docs/ARCHITECTURE.md#quadfile-20) and [retirement conditions](../../docs/quadfile-2.md#docling-retirement) before adding recovery logic or changing scheduling.
+
 Python worker that turns archived source files into structured canonical
 extracts. Polls pending rows newest-first, routes to a tier-specific extractor
 based on byte-derived `source_format`, and writes the result back as a

@@ -1,5 +1,7 @@
 # PRD 014: Cross-year canonical schema and year-aware extraction
 
+> **Historical proposal.** Year-specific field contracts remain in use. The one-off drain command was removed. See [2.0 engineering history](../quadfile-2.md).
+
 **Status:** Draft v3 — pre-implementation cross-check complete; data model revised after Codex review (tri-state equivalence + selected-result schema-awareness now first-class)
 **Created:** 2026-04-28
 **Author:** Claude + Anthony

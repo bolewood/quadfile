@@ -1,5 +1,7 @@
 # PRD 006: LLM Fallback for Tier 4 Extraction — Cheap, Cached, and Selective
 
+> **Historical proposal.** The standalone writer and benchmark were removed. Keep [compatible historical reads](../tier4-llm-fallback.md). See [2.0 engineering history](../quadfile-2.md).
+
 **Status:** Draft (rev 2 — incorporates PRD 005 execution learnings)
 **Created:** 2026-04-19
 **Updated:** 2026-04-28
