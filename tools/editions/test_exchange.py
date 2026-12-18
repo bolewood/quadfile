@@ -182,42 +182,56 @@ class SafetyTest(unittest.TestCase):
 
 
 class TrialTest(unittest.TestCase):
-    def test_other_id_refused_before_access(self):
-        from tools.editions.__main__ import trial_step
-        with self.assertRaisesRegex(ValueError, "wrong trial ID"):
-            trial_step(None, None, None, "unknown", "submit")
+    def test_roster_bounds_before_exchange(self):
+        from tools.editions import __main__ as cli
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cli, "SCHEMAS", {}):
+            root = Path(tmp)
+            for raw in (b"{}", encode({str(i): {} for i in range(21)})):
+                (root / "roster.json").write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, "invalid roster"):
+                    list(cli.trial(None, None, root, "submit", digest(raw)))
+
 
     @unittest.skipUnless(os.getenv("EDITION_SPEC"), "requires private v1 example directory")
-    def test_single_request(self):
-        from unittest.mock import patch
+    def test_bounded_intake(self):
         from tools.editions import __main__ as cli
         from tools.editions.exchange import Directory
         spec = Path(os.environ["EDITION_SPEC"])
         doc = decode((spec / "result.example.json").read_bytes())["document_id"]
         source = (spec / "source.example.html").read_bytes()
         body = (spec / "request.example.json").read_bytes()
-        with tempfile.TemporaryDirectory() as tmp, patch.object(cli, "TRIAL_ID", digest(doc.encode())), \
-                patch.object(cli, "TRIAL_REQUEST", digest(body)):
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for name in cli.SCHEMAS:
                 (root / name).write_bytes((spec / name).read_bytes())
             remote = Directory(root / "shared")
+            (root / "sources").mkdir()
+            request = root / "requests" / doc / "1.json"
+            request.parent.mkdir(parents=True)
+            original = root / "sources" / digest(source)
+            roster = root / "roster.json"
+            pin = dict(revision=1, request_sha256=digest(body), source_sha256=digest(source))
+            roster.write_bytes(encode({doc: pin}))
 
             def run(action):
-                return cli.trial_step(remote, root / "trial", root, doc, action)
+                return list(cli.trial(remote, root / "trial", root, action, digest(roster.read_bytes())))[-1]
 
-            (root / "1.request").write_bytes(body + b" ")
-            with self.assertRaisesRegex(ValueError, "wrong trial request"):
-                run("submit")
-            (root / "1.request").write_bytes(body)
-            (root / "source.pdf").write_bytes(source + b" ")
-            with self.assertRaisesRegex(ValueError, "source mismatch"):
-                run("submit")
+            with self.assertRaisesRegex(ValueError, "unapproved roster"):
+                list(cli.trial(remote, root / "trial", root, "submit", "0"*64))
+            request.write_bytes(body + b" ")
+            self.assertEqual(run("submit")["state"], "failed")
+            request.write_bytes(body)
+            original.write_bytes(source + b" ")
+            self.assertEqual(run("submit")["state"], "failed")
             self.assertFalse(remote.root.exists())
-            (root / "source.pdf").write_bytes(source)
-            self.assertEqual(run("submit")["state"], "submitted")
-            with self.assertRaisesRegex(ValueError, "prior exchange state"):
+            original.write_bytes(source)
+            roster.write_bytes(encode({doc: pin, "duplicate": pin}))
+            with self.assertRaisesRegex(ValueError, "duplicate source"):
                 run("submit")
+            roster.write_bytes(encode({doc: pin}))
+            self.assertEqual(run("submit")["state"], "submitted")
+            with patch.object(remote, "put", side_effect=AssertionError):
+                self.assertEqual(run("submit")["state"], "duplicate")
             self.assertEqual(run("poll")["state"], "pending")
             result = (spec / "result.example.json").read_bytes()
             remote.put(f"results/{doc}/1.json", result)
@@ -231,5 +245,24 @@ class TrialTest(unittest.TestCase):
             self.assertEqual(report["state"], "accepted")
             self.assertEqual(report["result_sha256"], digest(result))
             self.assertEqual(run("poll"), report)
+            # Changing a reason alone must not send the same source for inference.
+            changed = decode(body)
+            changed["supersedes"] = dict(sha256=digest(result), reason="revision")
+
+            def revise():
+                raw = encode(changed)
+                request.with_name("2.json").write_bytes(raw)
+                roster.write_bytes(encode({doc: dict(revision=2, request_sha256=digest(raw),
+                                                    source_sha256=changed["source_sha256"])}))
+                return run("submit")["state"]
+
+            self.assertEqual(revise(), "failed")
+            revised = source + b" revised"
+            changed["source_sha256"] = digest(revised)
+            (root / "sources" / digest(revised)).write_bytes(revised)
+            self.assertEqual(revise(), "submitted")
+            self.assertEqual(run("poll")["state"], "pending")
+            # A broken earlier entry cannot block a later notice.
+            roster.write_bytes(encode({"bad": pin, **decode(roster.read_bytes())}))
             remote.put(f"notices/{doc}/1.json", b"notice")
             self.assertEqual(run("poll")["cache"], "suppressed")
