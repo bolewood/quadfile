@@ -71,3 +71,20 @@ confirms completion. Repeat after restart. Run --recover once against the
 older copy after withdrawal. It replays the identical withdrawal and leaves
 active untouched. --check only reads the current synthetic request.
 Stop on mismatch, preserve evidence and reconcile before retrying.
+
+## One approved private filing
+
+The trial uses a separate, unscheduled operator invocation. Deployment alone
+does not authorize submission. First confirm the joint synthetic exercise,
+deployed accepted-use recovery, current eligibility, supplier-side cumulative
+spend limit including retries, and explicit coordinated go. Stop if any check
+is uncertain. Keep the synthetic fixture, state and rotation check intact.
+
+Ops stages only the pinned 1.request, matching source.pdf and both schemas
+in /etc/quadfile-exchange/trial. Use the approved document ID only for
+this invocation. Run --trial submit once and --trial poll for collection
+and again immediately before private use. State is under the service
+account's trial directory. A failed submit requires reconciliation, never
+an automatic retry. Only an accepted, current result permits private review.
+Honor notices, stop use on any uncertainty and exclude respondent information
+from derived products. No publication, database writes or scheduled intake.

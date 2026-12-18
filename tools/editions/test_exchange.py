@@ -179,3 +179,57 @@ class SafetyTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "wrong synthetic ID"):
             step(None, None, None, "00000000-0000-0000-0000-000000000000", submit=1)
+
+
+class TrialTest(unittest.TestCase):
+    def test_other_id_refused_before_access(self):
+        from tools.editions.__main__ import trial_step
+        with self.assertRaisesRegex(ValueError, "wrong trial ID"):
+            trial_step(None, None, None, "unknown", "submit")
+
+    @unittest.skipUnless(os.getenv("EDITION_SPEC"), "requires private v1 example directory")
+    def test_single_request(self):
+        from unittest.mock import patch
+        from tools.editions import __main__ as cli
+        from tools.editions.exchange import Directory
+        spec = Path(os.environ["EDITION_SPEC"])
+        doc = decode((spec / "result.example.json").read_bytes())["document_id"]
+        source = (spec / "source.example.html").read_bytes()
+        body = (spec / "request.example.json").read_bytes()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cli, "TRIAL_ID", digest(doc.encode())), \
+                patch.object(cli, "TRIAL_REQUEST", digest(body)):
+            root = Path(tmp)
+            for name in cli.SCHEMAS:
+                (root / name).write_bytes((spec / name).read_bytes())
+            remote = Directory(root / "shared")
+
+            def run(action):
+                return cli.trial_step(remote, root / "trial", root, doc, action)
+
+            (root / "1.request").write_bytes(body + b" ")
+            with self.assertRaisesRegex(ValueError, "wrong trial request"):
+                run("submit")
+            (root / "1.request").write_bytes(body)
+            (root / "source.pdf").write_bytes(source + b" ")
+            with self.assertRaisesRegex(ValueError, "source mismatch"):
+                run("submit")
+            self.assertFalse(remote.root.exists())
+            (root / "source.pdf").write_bytes(source)
+            self.assertEqual(run("submit")["state"], "submitted")
+            with self.assertRaisesRegex(ValueError, "prior exchange state"):
+                run("submit")
+            self.assertEqual(run("poll")["state"], "pending")
+            result = (spec / "result.example.json").read_bytes()
+            remote.put(f"results/{doc}/1.json", result)
+            self.assertEqual(run("poll")["state"], "pending")
+            manifest = dict(document_id=doc, revision=1, schema_version="1",
+                            request_sha256=digest(body), result_sha256=digest(result),
+                            source_sha256=digest(source), state=decode(result)["status"],
+                            missing_sections=decode(result)["missing_sections"])
+            remote.put(f"deliveries/{doc}/1.json", encode(manifest))
+            report = run("poll")
+            self.assertEqual(report["state"], "accepted")
+            self.assertEqual(report["result_sha256"], digest(result))
+            self.assertEqual(run("poll"), report)
+            remote.put(f"notices/{doc}/1.json", b"notice")
+            self.assertEqual(run("poll")["cache"], "suppressed")
