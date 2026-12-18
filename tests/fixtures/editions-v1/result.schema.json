@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Quadfile v1 transcription result",
+  "type": "object",
+  "required": ["document_id", "status", "revision"],
+  "properties": {
+    "document_id": {"type": "string", "maxLength": 36, "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"},
+    "revision": {"type": "integer", "minimum": 1, "maximum": 999999999}
+  },
+  "oneOf": [
+    {"properties": {"status": {"const": "withdrawn"}}},
+    {
+      "required": ["reason"],
+      "properties": {
+        "status": {"const": "rejected"},
+        "reason": {"enum": ["unreadable", "invalid_request", "source_mismatch"]}
+      }
+    },
+    {
+      "required": ["edition", "missing_sections"],
+      "properties": {
+        "status": {"enum": ["partial", "delivered"]},
+        "missing_sections": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/letter"}},
+        "edition": {
+          "type": "object", "additionalProperties": false,
+          "required": ["sections", "document"],
+          "properties": {
+            "sections": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/section"}},
+            "document": {
+              "type": "object", "additionalProperties": false,
+              "required": ["source_sha256", "institution_id", "institution", "format", "edition", "type"],
+              "properties": {
+                "source_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64},
+                "institution_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "institution": {"type": "string", "minLength": 1, "maxLength": 512},
+                "format": {"enum": ["html", "pdf", "docx", "xls", "xlsx"]},
+                "edition": {"type": "string", "minLength": 1, "maxLength": 64},
+                "type": {"const": "Common Data Set"}
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "letter": {"enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]},
+    "caption": {"type": ["null", "string"]},
+    "scalar": {"type": ["null", "number", "string", "boolean"]},
+    "section": {
+      "type": "object", "additionalProperties": false,
+      "required": ["title", "questions", "code"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 256},
+        "questions": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/question"}},
+        "code": {"$ref": "#/$defs/letter"}
+      }
+    },
+    "question": {
+      "type": "object", "additionalProperties": false,
+      "required": ["question", "code", "period", "qualifications", "answers"],
+      "oneOf": [{"required": ["locations"]}, {"required": ["pages"]}],
+      "properties": {
+        "question": {"type": "string"},
+        "code": {"type": "string"},
+        "period": {"$ref": "#/$defs/caption"},
+        "qualifications": {"type": "array", "items": {"type": "string"}},
+        "answers": {"type": "array", "items": {"$ref": "#/$defs/response"}},
+        "pages": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer", "minimum": 1}},
+        "locations": {
+          "type": "array", "minItems": 1,
+          "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "response": {
+      "type": "object", "required": ["label"],
+      "properties": {"label": {"$ref": "#/$defs/caption"}},
+      "oneOf": [
+        {"required": ["value"], "properties": {"value": {"$ref": "#/$defs/scalar"}}},
+        {"required": ["items"], "properties": {"items": {"type": "array", "items": {"$ref": "#/$defs/response"}}}},
+        {
+          "required": ["columns", "rows"],
+          "properties": {
+            "columns": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/caption"}},
+            "stub": {"$ref": "#/$defs/caption"},
+            "rows": {
+              "type": "array", "minItems": 1,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["label", "values"],
+                "properties": {
+                  "label": {"$ref": "#/$defs/caption"},
+                  "values": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/scalar"}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "required": ["options"],
+          "properties": {
+            "options": {
+              "type": "array", "minItems": 1,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["mark", "label"],
+                "properties": {"mark": {"$ref": "#/$defs/caption"}, "label": {"type": "string"}}
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

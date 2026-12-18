@@ -2,36 +2,39 @@
 
 A producer transcribes an authorized source. Quadfile acquires the original, decides eligibility, checks the result and makes editorial decisions. AttestFile is the external producer used for commissioning. A fork can supply its own producer. Start with the data shape below. No network or account is needed.
 
-## Read one answer
+## Validate a result offline
 
-Run with Python 3. This invented HTML fragment describes three counts. The college explicitly reported zero offers accepted and left admissions blank. Even a reported admission count would not make division by zero meaningful.
+The [Quadfile v1 examples and schemas](../tests/fixtures/editions-v1/) are independently authored for this project. Orchard Example is fictional. Its HTML reports eight offers, zero acceptances and a blank admission count. The result retains the blank and the printed period. Start from the repository root with Python 3.12 in a virtual environment.
 
-```python
-import hashlib, json
-
-source = (b'<h2>C Admission</h2><p>C2 Waiting list, Fall 2025</p>'
-          b'<p>Offered 8</p><p>Accepted 0</p><p>Admitted </p>'
-          b'<p>First-year only</p>')
-sha = lambda data: hashlib.sha256(data).hexdigest()
-wire = lambda obj: (json.dumps(obj, ensure_ascii=False, allow_nan=False,
-                               separators=(',', ':')) + '\n').encode('utf-8')
-identity = dict(institution_id='orchard-example', institution='Orchard Example',
-                edition='2025-26', format='html', source_sha256=sha(source))
-request = dict(action='submit', eligible=True, **identity)
-question = dict(code='C2', question='Waiting list, Fall 2025', period='Fall 2025',
-                locations=[['html', 'B2:B6']], qualifications=['First-year only'],
-                answers=[dict(label='Offered', value=8), dict(label='Accepted', value=0),
-                         dict(label='Admitted', value=None)])
-result = dict(document_id='00000000-0000-4000-8000-000000000001', revision=1,
-              status='partial', missing_sections=list('ABDEFGHIJ'),
-              edition=dict(document=dict(type='Common Data Set', **identity),
-                           sections=[dict(code='C', title='Admission', questions=[question])]))
-answers = result['edition']['sections'][0]['questions'][0]['answers']
-assert answers[1]['value'] == 0 and answers[2]['value'] is None
-print(sha(wire(request)), sha(wire(result)))
+```bash
+python3 -m pip install 'jsonschema>=4.18'
+python3 -m unittest tools.editions.test_exchange.ExchangeTest tools.editions.test_acquisition
 ```
 
-The two hashes identify exact request and result bytes. The source has its own digest. Identify the zero by document ID, revision, digests and JSON Pointer `/edition/sections/0/questions/0/answers/1/value`. Repeat labels and question codes can occur. Pointers are valid only within that version.
+To test a compatible producer, give it the example source, base request, document ID and revision. Supply its output file in place of `result.example.json` below. The customer checks both JSON Schema 2020-12 constraints and relationships such as matching identity, section coverage, page versus native references and table widths.
+
+```python
+from pathlib import Path
+from jsonschema import Draft202012Validator
+from tools.editions.exchange import check_result, decode, digest
+
+root = Path("tests/fixtures/editions-v1")
+def validator(kind):
+    schema = decode((root / f"{kind}.schema.json").read_bytes())
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema).validate
+
+request = decode((root / "request.example.json").read_bytes())
+validator("request")(request)
+assert digest((root / "source.example.html").read_bytes()) == request["source_sha256"]
+result = decode((root / "result.example.json").read_bytes())
+check_result(result, request, "00000000-0000-4000-8000-000000000001", 1, validator("result"))
+assert result["status"] == "partial"
+answers = result["edition"]["sections"][0]["questions"][0]["answers"]
+assert answers[1]["value"] == 0 and answers[2]["value"] is None
+```
+
+The last assertions check this particular example. A source reviewer must still check accuracy. Identify the zero by document ID, revision, digests and JSON Pointer `/edition/sections/0/questions/0/answers/1/value`. A pointer belongs to one version. Repeated labels and codes are valid.
 
 Preserve the ordered sections A–J, titles, questions, printed periods, qualifications and answer order. Each answer carries a label and one of four shapes.
 
@@ -46,7 +49,9 @@ PDF questions carry one-based physical `pages`. Other formats use `locations` pa
 
 ## Exchange v1
 
-The [public customer client](https://github.com/bolewood/quadfile/blob/fdf6d568b7e3430c5b5c1c21ad09421a21f2bdb0/tools/editions/exchange.py) is on the production line at this milestone. Its directory adapter can stand in for remote storage. The example above exercises data and encoding only. The external validation schemas, archive, authorization decisions and live service are absent from a clean main checkout. Independent implementations should agree validation limits and test with synthetic bytes before claiming interoperability.
+The [customer client](../tools/editions/exchange.py) has a directory adapter for local exchange. The [tests](../tools/editions/test_exchange.py) show both sides of a delivery without live access. The request schema covers a base submission or bare withdrawal. `Filing.issue` checks the `supersedes` extension separately and validates scoped withdrawals. `Filing.poll` verifies the delivery, suppression and receipt. A schema alone cannot establish eligibility or validate these transitions.
+
+The public validators describe interoperability. Production checks exact pinned schema bytes and commissioning inputs supplied separately. Keep those files private. Never replace a production pin with a test schema. No private fixture, credential, supplier implementation or archive is needed for the instructions above.
 
 One writer per side. Use a stable lowercase UUID per filing and an increasing decimal revision from 1 through 999999999 without leading zeros. Below, `K` means `<uuid>/<revision>.json`. Use UTF-8 JSON, unique keys and finite numbers. Hash exact bytes with SHA-256 in lowercase hex. Create objects conditionally. Equal bytes at the same key are an idempotent retry. Stop on a mismatch. Preserve the actual serialized bytes through retries.
 

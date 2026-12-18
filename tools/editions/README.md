@@ -1,10 +1,15 @@
 # Private edition intake
 
-Use Python 3.11+ and jsonschema from tools/ci-requirements.txt. Keep the reviewed
-v1 customer schemas and examples outside the repository. Run the local tests
-from the repository root with EDITION_SPEC set to that directory.
+Use Python 3.11+ and jsonschema from tools/ci-requirements.txt. See the
+[public v1 schemas and synthetic exercise](../../docs/portable-editions.md).
+From the repository root, run the offline tests with no configuration.
 
-    python -m unittest tools.editions.test_exchange
+    python -m unittest tools.editions.test_exchange.ExchangeTest tools.editions.test_acquisition
+
+Operator tests also exercise pinned fixtures. Keep those external inputs
+outside the repository. Only set EDITION_SPEC for the approved directory.
+
+    python -m unittest tools.editions.test_exchange tools.editions.test_acquisition
 
 Use two separate private directories on a local filesystem with hard links.
 Only one process may issue or poll a filing at a time.
