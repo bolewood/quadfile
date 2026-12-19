@@ -398,9 +398,9 @@
         "calculated_rate": null,
         "published_rate": null,
         "footnote": "Penn reported more than 7,700 Early Decision applications, down slightly from more than 7,800 for the Class of 2030, but withheld the number of admitted students and acceptance rate.",
-        "source_name": "The Daily Pennsylvanian",
-        "source_type": "Student paper",
-        "source_url": "https://www.thedp.com/article/2026/12/penn-class-of-2031-early-decision-admissions-results",
+        "source_name": "Penn Admissions blog",
+        "source_type": "Admissions office",
+        "source_url": "https://admissions.upenn.edu/visit-connect/penn-perspectives/blog/welcome-early-decision-2031",
         "last_checked": "2026-12-18"
       },
       "watcher": {
@@ -3167,8 +3167,8 @@
       },
       "dec_2026": {
         "status": "Released",
-        "scheduled_or_released": "Dec 13, 2026",
-        "released_date": "2026-12-13",
+        "scheduled_or_released": "Dec 12, 2026",
+        "released_date": "2026-12-12",
         "plan_round": "Early Decision",
         "applications": null,
         "admitted": null,
