@@ -374,6 +374,51 @@ class ScorecardReleaseProbeTests(unittest.TestCase):
         )
         self.assertEqual(third["action"], "noop_already_notified")
 
+    def test_github_failure_still_posts_discord_then_fails(self) -> None:
+        remote = probe.parse_data_page(DATA_PAGE_MULTI_RELEASE_HTML, docs_html=DATA_DOCS_HTML)
+        loaded_june = {"release_id": "2026-06-10", "csv_zip_file": "Most-Recent-Cohorts-Institution_06102026.zip", "loaded_at": None}
+        summary = probe.summarize_probe(loaded_june, remote, as_of=date(2026, 12, 12))
+        self.assertTrue(summary["new_release"])
+
+        def broken_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(args=["gh", *args], returncode=1, stdout="", stderr="HTTP 401: Bad credentials")
+
+        posts: list[dict[str, Any]] = []
+        with self.assertRaises(probe.ProbeError) as ctx:
+            probe.sync_release_notification(
+                summary,
+                repo="bolewood/quadfile",
+                gh_runner=broken_gh,
+                discord_poster=lambda **kw: posts.append(kw) or True,
+            )
+        self.assertEqual(len(posts), 1)
+        self.assertIn("update available", posts[0]["title"])
+        self.assertIn("GitHub issue", dict(posts[0]["fields"]))
+        self.assertIn("Discord fallback posted", str(ctx.exception))
+
+        # Up to date: GitHub failure still fails the run, but there is nothing to announce.
+        up_to_date = dict(summary, new_release=False, update_status="up_to_date")
+        posts.clear()
+        with self.assertRaises(probe.ProbeError):
+            probe.sync_release_notification(
+                up_to_date,
+                repo="bolewood/quadfile",
+                gh_runner=broken_gh,
+                discord_poster=lambda **kw: posts.append(kw) or True,
+            )
+        self.assertEqual(posts, [])
+
+        # Dry runs never post.
+        with self.assertRaises(probe.ProbeError):
+            probe.sync_release_notification(
+                summary,
+                repo="bolewood/quadfile",
+                dry_run=True,
+                gh_runner=broken_gh,
+                discord_poster=lambda **kw: posts.append(kw) or True,
+            )
+        self.assertEqual(posts, [])
+
     def test_scorecard_load_heartbeat_helper(self) -> None:
         from pathlib import Path
         from unittest.mock import patch
