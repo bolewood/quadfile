@@ -662,6 +662,53 @@ def sync_release_notification(
     gh_runner: Callable[[list[str]], subprocess.CompletedProcess[str]] = _default_gh_runner,
     discord_poster: Callable[..., bool] = notify_discord.post_custom_embed,
 ) -> dict[str, Any]:
+    """Sync the release issue and Discord; Discord must not depend on GitHub working.
+
+    When a GitHub step fails (for example expired or missing credentials) and a new upstream release
+    is available, post the Discord alert anyway (without the issue link or deduplication marker),
+    then re-raise so the run and its heartbeat still report the failure.
+    """
+    posted_any = False
+
+    def tracking_poster(**kwargs: Any) -> bool:
+        nonlocal posted_any
+        ok = bool(discord_poster(**kwargs))
+        posted_any = posted_any or ok
+        return ok
+
+    try:
+        return _sync_release_notification_via_github(
+            summary,
+            repo=repo,
+            run_url=run_url,
+            dry_run=dry_run,
+            gh_runner=gh_runner,
+            discord_poster=tracking_poster,
+        )
+    except ProbeError as exc:
+        if dry_run or posted_any or not summary.get("new_release"):
+            raise
+        latest_date = str(summary.get("latest_release_date") or "unknown")
+        fields = _discord_fields_for_release(summary)
+        fields.append(("GitHub issue", f"Not synced: {str(exc)[:200]}"))
+        posted = discord_poster(
+            title=f"College Scorecard update available ({latest_date})",
+            fields=fields,
+            url=run_url or summary.get("source_page_url") or SCORECARD_DATA_PAGE,
+            recovered=False,
+        )
+        raise ProbeError(f"{exc} (Discord fallback {'posted' if posted else 'also failed'})") from exc
+
+
+def _sync_release_notification_via_github(
+    summary: dict[str, Any],
+    *,
+    repo: str,
+    run_url: str | None,
+    dry_run: bool,
+    gh_runner: Callable[[list[str]], subprocess.CompletedProcess[str]],
+    discord_poster: Callable[..., bool],
+) -> dict[str, Any]:
     """Open/update/resolve the single Scorecard release issue and deduplicate Discord alerts."""
     status = summary.get("update_status")
     if status == "baseline_unknown":
