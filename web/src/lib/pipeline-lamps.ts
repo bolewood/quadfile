@@ -141,8 +141,13 @@ function extractionLamp(input: StationLampInput): Lamp {
   const pending = Number(input.extractionPending ?? 0);
   const extracted = Number(summary.extracted ?? 0);
   const stoppedReason = String(summary.stopped_reason ?? "");
-  // Nothing extracted with files waiting is late even when the run hit its
-  // cap: a run whose documents were all held by a guard exits ok.
+  // A completed pass can keep every prior reading. Require agreement
+  // with both the finish count and the live queue before excusing no progress.
+  if (
+    pending > 0 && stoppedReason === "complete" && summary.extracted === 0 &&
+    summary.held_count === pending && summary.failed === pending &&
+    summary.pending_remaining === pending
+  ) return "ok";
   if (pending > 0 && extracted === 0) return "late";
   if (
     pending > 0 &&

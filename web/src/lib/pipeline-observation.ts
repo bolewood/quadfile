@@ -73,6 +73,8 @@ const ACTIVITY_OUTCOME_VALUES = [
   "re_extracted",
   "already_current",
   "reconciled",
+  "held",
+  "failed_or_held",
   "failed",
 ] as const;
 
@@ -468,6 +470,9 @@ export function activityFromRows(
   return rows
     .flatMap((row): ExtractionActivityItem[] => {
       const activityMs = new Date(row.activity_at).getTime();
+      // The previous RPC used "failed" for both holds and hard failures.
+      const outcome = row.outcome === "failed" ? "failed_or_held"
+        : row.outcome === "hard_failed" ? "failed" : row.outcome;
       if (
         !Number.isFinite(activityMs) ||
         activityMs < cutoff ||
@@ -482,7 +487,7 @@ export function activityFromRows(
           row.extraction_tier as ExtractionActivityItem["extraction_tier"],
         ) ||
         !ACTIVITY_OUTCOMES.has(
-          row.outcome as ExtractionActivityItem["outcome"],
+          outcome as ExtractionActivityItem["outcome"],
         ) ||
         !ACTIVITY_TRIGGERS.has(
           row.trigger as ExtractionActivityItem["trigger"],
@@ -509,7 +514,7 @@ export function activityFromRows(
           Number.isInteger(row.field_count) && Number(row.field_count) >= 0
             ? Number(row.field_count)
             : null,
-        outcome: row.outcome as ExtractionActivityItem["outcome"],
+        outcome: outcome as ExtractionActivityItem["outcome"],
         trigger,
         trigger_label: triggerLabel,
         run_url:
@@ -857,12 +862,17 @@ function manualSuccessLine(row: PipelineFactRow, now: Date): string | null {
 
 // The wire count of failures includes protective holds. Older workers did
 // not report the split, so never infer a count of actual failures for them.
+function hardFailures({ held_count, failed }: Record<string, unknown>) {
+  return isCount(held_count) && isCount(failed) && failed >= held_count ? failed - held_count : null;
+}
+
 function extractionOutcomes(summary: Record<string, unknown>): string[] {
-  const { held_count: held, failed } = summary;
-  if (!isCount(held) || !isCount(failed) || failed < held) return [];
+  const held = summary.held_count;
+  const failed = hardFailures(summary);
+  if (failed === null) return [];
   const parts = [];
   if (held) parts.push(`${held} held for review`);
-  if (failed > held) parts.push(`${failed - held} failed`);
+  if (failed) parts.push(`${failed} failed`);
   return parts;
 }
 
@@ -1187,13 +1197,16 @@ export function toPublicJson(snapshot: PipelineSnapshot) {
       last_scheduled_status: station.last_scheduled_status,
       last_finished_at: station.last_finished_at,
       last_trigger: station.last_trigger,
-      summary: station.summary,
+      summary: station.station_id === "extraction_worker"
+        ? { ...station.summary, hard_failed: hardFailures(station.summary) }
+        : station.summary,
       error_code: station.error_code,
       result_line: station.result_line,
       manual_success_line: station.manual_success_line,
       failure_text: station.failure_text,
     })),
     scorecard_release_monitor: snapshot.scorecard_release_monitor,
+    extraction_activity_scope: "legacy_worker_attempts",
     extraction_activity: snapshot.extraction_activity.map((item) => ({
       activity_at: item.activity_at,
       school_id: item.school_id,
