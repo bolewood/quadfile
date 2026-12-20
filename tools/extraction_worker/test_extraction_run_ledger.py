@@ -139,9 +139,10 @@ class ExtractionLedgerNormalizationTests(unittest.TestCase):
             "stub_docx": "unsupported_format",
             "tier1_no_cell_map (0 fields)": "schema_failed",
             "tier6_html_error: parser secret": "extraction_failed",
-            "tier4_low_fields (2 fields)": "low_coverage",
-            "tier4_field_regression (177 < 365 fields)": "low_coverage",
-            "tier1_xlsx_libreoffice_fallback_tier4_headline_field_regression (lost C1)": "low_coverage",
+            "tier4_low_fields (2 fields)": "extraction_failed",
+            "html_no_tables (0 fields)": "extraction_failed",
+            "tier4_field_regression (177 < 365 fields)": "guard_held",
+            "tier1_xlsx_libreoffice_fallback_tier4_headline_field_regression (lost C1)": "guard_held",
             "worker_error: tier4_field_regression (177 < 365 fields)": "worker_failed",
             "artifact_insert_error: database detail": "artifact_write_failed",
             (
@@ -507,7 +508,7 @@ class ExtractionLedgerMainIntegrationTests(unittest.TestCase):
         summary = finalized[0]["summary"]
         self.assertEqual((summary["failure_count"], summary["held_count"]), (1, 1))
         self.assertEqual(finalized[0]["ledger_items"][0]["outcome"], "failed")
-        self.assertEqual(finalized[0]["ledger_items"][0]["failure_code"], "low_coverage")
+        self.assertEqual(finalized[0]["ledger_items"][0]["failure_code"], "guard_held")
 
         with patch.object(worker, "extract_one", side_effect=extract):
             returncode, finalized = self.run_main([doc(1), doc(3)], "--skip-projection-refresh")

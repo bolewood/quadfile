@@ -208,6 +208,22 @@ describe("stationLamp", () => {
     expect(at(11.5)).toBe("down");
   });
 
+  it("excuses only a fresh successful pass with every pending file held", () => {
+    const summary = { extracted: 0, failed: 2, held_count: 2, pending_remaining: 2, stopped_reason: "complete" };
+    const lamp = (overrides: Partial<StationLampInput>) => stationLamp(base({
+      stationId: "extraction_worker", class: "daily_sla", lastScheduledStatus: "ok",
+      lastScheduledFinishedAt: hoursAgo(3), extractionPending: 2, lastScheduledSummary: summary,
+      ...overrides,
+    }));
+    expect(lamp({})).toBe("ok");
+    expect(lamp({ lastScheduledStatus: "error" })).toBe("down");
+    expect(lamp({ lastScheduledFinishedAt: hoursAgo(12) })).toBe("down");
+    expect(lamp({ extractionPending: 3 })).toBe("late");
+    expect(lamp({ lastScheduledSummary: { ...summary, pending_remaining: 3 } })).toBe("late");
+    expect(lamp({ lastScheduledSummary: { ...summary, failed: 3 } })).toBe("late");
+    expect(lamp({ lastScheduledSummary: { ...summary, stopped_reason: "cap" } })).toBe("late");
+  });
+
   it("extraction capped with nothing extracted is late", () => {
     expect(
       stationLamp(

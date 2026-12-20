@@ -129,6 +129,17 @@ describe("pipeline observation JSON", () => {
     expect(json.stations[0]).not.toHaveProperty("help");
   });
 
+  it("keeps attempts and treats the old RPC's failed outcome as ambiguous", () => {
+    const activityRows = ["failed", "failed_or_held", "hard_failed", "held", "held", "extracted"]
+      .map((outcome, i) => activity({ outcome, activity_at: new Date(+NOW - i * 1000).toISOString() }));
+    const snapshot = snapshotFromFacts([], NOW, { activityRows });
+    const json = toPublicJson(snapshot);
+    expect(json.extraction_activity_scope).toBe("legacy_worker_attempts");
+    expect(json.extraction_activity.map(row => row.outcome)).toEqual([
+      "failed_or_held", "failed_or_held", "failed", "held", "held", "extracted",
+    ]);
+  });
+
   it("publishes only normalized recent extraction activity", () => {
     const rows = Array.from({ length: 55 }, (_, index) =>
       activity({
@@ -561,6 +572,16 @@ describe("pipeline observation freshness", () => {
     expect(snapshot.strip.text).toContain("1 scheduled job failed");
     expect(snapshot.strip.text).toContain("Scorecard update overdue");
     expect(snapshot.strip.text).not.toContain("station overdue");
+  });
+
+  it("separates hard failures while retaining the inclusive heartbeat count", () => {
+    const summary = (counts: Record<string, number>) => toPublicJson(snapshotFromFacts([fact({
+      station_id: "extraction_worker", class: "daily_sla", display_name: "Extract",
+      last_scheduled_summary: counts,
+    })], NOW)).stations.find(s => s.station_id === "extraction_worker")!.summary;
+    expect(summary({ failed: 2, held_count: 2 })).toMatchObject({ failed: 2, held_count: 2, hard_failed: 0 });
+    expect(summary({ failed: 3, held_count: 2 })).toMatchObject({ hard_failed: 1 });
+    expect(summary({ failed: 2 })).toMatchObject({ hard_failed: null });
   });
 
   it("distinguishes held files from other failures without guessing for older workers", () => {
