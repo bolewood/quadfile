@@ -60,7 +60,9 @@ const OUTCOME_LABEL: Record<ExtractionActivityItem["outcome"], string> = {
   re_extracted: "Re-extraction",
   already_current: "Already current",
   reconciled: "Reconciled",
-  failed: "Failed or held",
+  held: "Prior reading kept",
+  failed_or_held: "Failed or held",
+  failed: "Failed",
 };
 
 function compactYearRange(earliest: string | null, latest: string | null): string {
@@ -312,7 +314,7 @@ export default async function PipelineObservationPage() {
       </section>
 
       <section className="po-activity">
-        <div className="meta">Last 14 days · 50 files max</div>
+        <div className="meta">Legacy worker · Last 14 days · Up to 50 attempts</div>
         <h2 className="serif">Recent extraction activity</h2>
         {snapshot.extraction_activity.length ? (
           <div className="po-ledger" role="list">
@@ -387,9 +389,11 @@ export default async function PipelineObservationPage() {
             gray until their first heartbeat.
           </p>
           <p style={{ margin: 0 }}>
-            A hold keeps the prior extraction when a new one would lose data.
-            The Extract tile separates holds from failures when the worker reports
-            both counts. Individual file records group them together. See the{" "}
+            Each row records one attempt. The same file can appear more than once.
+            A hold keeps the prior reading when a new one would lose data.
+            Older records sometimes combine failures and holds. The Extract tile
+            and this list cover the legacy worker only. Deliveries of portable
+            editions are tracked separately. See the{" "}
             <a href="/pipeline-observation.json">/pipeline-observation.json</a>.
           </p>
         </div>

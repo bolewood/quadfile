@@ -223,7 +223,8 @@ cannot substitute for a successful scheduled heartbeat.
 - `extracted` (int)
 - `failed` (int, includes protective holds for compatibility)
 - `held_count` (optional integer subset of `failed`). When present the tile
-  shows holds separately and subtracts them from the failure count.
+  shows holds separately. Public JSON retains inclusive `failed` and adds
+  `hard_failed` (null if the split is missing or inconsistent).
 - `pending_remaining` (integer count of
   `cds_documents.extraction_status = 'extraction_pending' AND removed_at IS NULL` at finish)
 
@@ -232,9 +233,12 @@ Heartbeat step reads that file. `llm_fallback` is **not** required
 
 Collapsed lamp (scheduled clock only):
 
-- No scheduled finish inside **36 hours** (including `never`) → `down`
-- Live `extraction_pending` > 0 AND `stopped_reason` in `{cap, deadline}` → `capped` (tile copy “Run limit reached”, light green). Does not turn the strip late.
-- Live `extraction_pending` > 0 AND `extracted = 0` and the stop was not a cap or deadline → `late`
+- Latest scheduled finish unsuccessful, missing or older than **11 hours** → `down`
+- Complete pass with zero extracted and equal positive counts for live pending,
+  pending at finish, held and failed → `ok` with holds visible. This compares
+  counts only. It never marks a pending file extracted.
+- Otherwise pending with no progress → `late`, even at the cap
+- Pending after progress stopped by cap or deadline → `capped`
 - Else → `ok`
 
 Missing required keys on a finish write → `down` with
@@ -254,8 +258,20 @@ RPC is transactional and idempotent by `run_id`; direct table mutation is
 revoked and update/delete triggers enforce append-only history.
 
 The worker maps its free-form action strings to closed values before the
-RPC call. Public outcomes are `extracted`, `re_extracted`,
-`already_current`, `reconciled`, or `failed`. Source format, extraction
+RPC call. The public activity window counts legacy worker attempts, including
+retries, independently of supplier deliveries and the archive backlog.
+Public outcomes are `extracted`, `re_extracted`, `already_current`, `reconciled`,
+`held`, `failed` or `failed_or_held`. A guard keeps the prior reading. It
+does not establish that the current source has been extracted.
+
+Deploy the web reader first (old RPC `failed` is ambiguous), then migration
+`20261220153000`, then the worker. The RPC maps historical `low_coverage`
+to `failed_or_held`, explicit guard decisions to `held` and other failures
+to `hard_failed` (public `failed`). Never infer a hold from missing fields
+or repeated attempts. Rolling back the worker needs no ledger changes.
+Keep the compatible web reader while the new RPC is in use.
+
+Source format, extraction
 tier, field count, scheduled/manual trigger, and a sanitizer-approved
 GitHub Actions run link may be stored. Raw action/error text, source URLs,
 storage paths, hashes, secrets, arbitrary JSON, and document IDs never
@@ -395,7 +411,7 @@ an exhaustive fixture next to it (D6). **No Python lamp tests.**
 | `archive_enqueue` | `queued`, `skipped`, `errors` |
 | `archive_process` | `dequeued`, `queue_depth`, `inserted`, `refreshed`, `walled`, `events_written` |
 | `headless_archive` | `schools_attempted`, `inserted`, `unchanged`, `failed` |
-| `extraction_worker` | `extracted`, `failed`, `pending_remaining`, `stopped_reason` |
+| `extraction_worker` | `extracted`, `failed`, `held_count` (optional), `pending_remaining`, `stopped_reason` |
 | `coverage_refresh` | `current`, `stale`, `inaccessible`, `never_found` |
 | `serving_cache_refresh` | `ok` (bool) |
 | `corpus_audit` | `new_findings`, `accepted_findings`, `federal_rows_compared` |

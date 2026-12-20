@@ -194,6 +194,35 @@ def test_sanitize_dec_2026_normalizes_math_dashes_url_and_pending():
     assert (pending["source_url"], pending["applications"], pending["released_date"]) == (None, None, None)
 
 
+def test_partial_report_needs_new_facts_or_stronger_source():
+    school = _set_released(_school(STORE, "upenn"))
+    current = school["dec_2026"]
+    current.update(status="Partial", source_type="Admissions office", footnote="Over 7,700 applied.")
+    paper = dict(current, source_type="Student paper", source_name="Campus paper",
+                 source_url="https://paper.example/ed", footnote="More than 7,700 applications.",
+                 scheduled_or_released="Released Dec 15, 2026")
+
+    def propose(record):
+        return auto_watch.sanitize_dec_2026(
+            school, record, resolved_url=record["source_url"], today=dt.date(2026, 12, 19),
+        )
+
+    assert propose(paper) is None
+    assert propose(dict(paper, source_type="Newsroom")) is None
+    assert propose(dict(current, footnote="More than 7700.0 applied.")) is None
+    assert propose(dict(current, footnote="More than 7 700 applied.")) is None
+    correction = dict(current, source_url="https://admissions.upenn.edu/update",
+                      footnote="More than 7,750 applied.")
+    assert propose(correction)["footnote"] == correction["footnote"]
+    assert propose(dict(paper, footnote=correction["footnote"])) is None
+    assert propose(dict(paper, admitted=900))["admitted"] == 900
+    assert propose(dict(current, released_date="2026-12-14"))["released_date"] == "2026-12-14"
+    school["dec_2026"] = paper
+    assert propose(current)["source_type"] == "Admissions office"
+    assert propose(dict(paper, footnote="More than 7700 applied.")) is None
+    assert propose(dict(paper, footnote="Over 7,750 applied.")) is not None
+
+
 def test_extract_updates_rejects_invalid_ea_copy_without_blocking_good_school():
     store = copy.deepcopy(STORE)
     for sid in ("duke", "harvard"):
@@ -477,13 +506,31 @@ def test_publish_updates_creates_and_appends_single_pr(tmp_path: Path):
     assert "WOULD AUTO-MERGE" in discord_msgs[0]
     assert secret_token not in (work / ".git" / "config").read_text(encoding="utf-8")
 
-    # 2) Second update sees open PR #901 and appends Bowdoin onto the same branch (keeps Duke)
+    # Main still has Duke pending. A later run must compare with the open branch.
     branch = res1["branch"]
+    before = auto_watch._git_run(work, ["rev-parse", f"origin/{branch}"])
+    repeat = _sample_update("duke", "Duke", "Duke University", 6000, 840, "https://paper.example/report")
+    repeat["dec_2026"].update(source_type="Student paper", footnote="840 of 6000 admitted.", last_checked="2026-12-16")
+    gh_calls.clear()
+    replay = auto_watch.publish_updates(
+        repo=work, repo_slug="bolewood/quadfile", out_dir=out_dir, updates={"duke": repeat},
+        today=dt.date(2026, 12, 16), gh_token=secret_token, openrouter_key="unused",
+        github_fn=fake_gh, fact_check_fn=lambda **kw: pytest.fail("duplicate fact check"),
+        discord_fn=lambda *args: pytest.fail("duplicate alert"),
+    )
+    assert not replay["published"]
+    assert [method for method, _, _ in gh_calls] == ["GET"]
+    assert auto_watch._git_run(work, ["rev-parse", f"origin/{branch}"]) == before
+
+    # A real new report still appends and gets reviewed, without rewriting Duke.
     res2 = auto_watch.publish_updates(
         repo=work,
         repo_slug="bolewood/quadfile",
         out_dir=out_dir,
-        updates={"bowdoin": _sample_update("bowdoin", "Bowdoin", "Bowdoin College", 1200, 260, "https://bowdoin.edu/ed-2031")},
+        updates={
+            "duke": repeat,
+            "bowdoin": _sample_update("bowdoin", "Bowdoin", "Bowdoin College", 1200, 260, "https://bowdoin.edu/ed-2031"),
+        },
         today=dt.date(2026, 12, 15),
         gh_token=secret_token,
         openrouter_key="or-key",
@@ -497,6 +544,9 @@ def test_publish_updates_creates_and_appends_single_pr(tmp_path: Path):
     assert len(patch_calls) == 1
     assert "Duke University" in patch_calls[0]["body"]
     assert "Bowdoin College" in patch_calls[0]["body"]
+    assert "https://today.duke.edu/ed-2031" in patch_calls[0]["body"]
+    assert sum(path.endswith("/comments") for _, path, _ in gh_calls) == 1
+    assert len(discord_msgs) == 2
 
     # Local checkout must be left clean on main
     branch_now = subprocess.check_output(["git", "-C", str(work), "rev-parse", "--abbrev-ref", "HEAD"], text=True).strip()
