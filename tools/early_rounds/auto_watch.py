@@ -30,6 +30,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
 from urllib.parse import urlparse
@@ -303,6 +304,32 @@ def _infer_source_type(school: dict[str, Any], url: str, proposed_type: Any) -> 
     return "Admissions office"
 
 
+def _note_numbers(record: Mapping[str, Any]) -> set[Decimal]:
+    # Estimates can live only in the note. Ignore grouping, trailing zeros and word order.
+    numbers = re.findall(r"\d+(?:[ ,]\d{3}\b)*(?:\.\d+)?", record.get("footnote") or "")
+    return {Decimal(n.replace(",", "").replace(" ", "")) for n in numbers}
+
+
+def _material_change(current: Mapping[str, Any], proposed: Mapping[str, Any]) -> bool:
+    """Propose new evidence or a better citation, never just new copy."""
+    fields = ("status", "plan_round", "released_date", "applications", "admitted", "published_rate")
+    if any(current.get(k) != proposed.get(k) for k in fields):
+        return True
+    # Until release, the schedule itself carries information (including time and "by").
+    if (not proposed.get("released_date")
+            and current.get("scheduled_or_released") != proposed.get("scheduled_or_released")):
+        return True
+
+    official = ("Admissions office", "Newsroom")
+    if current.get("source_type") in official and proposed.get("source_type") not in official:
+        return False
+    if (current.get("source_type") == "Student paper" and proposed.get("source_type") in official
+            and proposed.get("source_url") != current.get("source_url")):
+        return True
+    known = _note_numbers(current) | {current.get("applications"), current.get("admitted")}
+    return bool(_note_numbers(proposed) - known)
+
+
 def sanitize_dec_2026(
     school: dict[str, Any],
     proposed: Mapping[str, Any],
@@ -358,13 +385,7 @@ def sanitize_dec_2026(
         if not out.get("source_name"):
             out["source_name"] = urlparse(resolved_url).hostname or school.get("display_name")
 
-    # Never mark Partial as Released without applicant+admitted or complete qualitative notice;
-    # similarly ignore last_checked-only changes.
-    cur_comparable = {k: v for k, v in cur.items() if k != "last_checked"}
-    out_comparable = {k: v for k, v in out.items() if k != "last_checked"}
-    if out_comparable == cur_comparable:
-        return None
-    return out
+    return out if _material_change(cur, out) else None
 
 
 def discover_candidates(
@@ -758,18 +779,22 @@ def publish_updates(
         branch_store = json.loads(branch_store_path.read_text(encoding="utf-8"))
 
         main_by_id = {s["school_id"]: s for s in main_store["schools"]}
-        branch_store["last_verified"] = today.isoformat()
         applied_ids: list[str] = []
         for s in branch_store["schools"]:
             sid = s["school_id"]
-            if sid in updates:
-                s["dec_2026"] = updates[sid]["dec_2026"]
+            if sid not in updates:
+                continue
+            # Extraction saw main. A previous run may already have proposed this fact.
+            proposed = updates[sid]["dec_2026"]
+            if _material_change(s["dec_2026"], proposed):
+                s["dec_2026"] = proposed
                 applied_ids.append(sid)
 
         if not applied_ids:
             _git_run(repo, ["checkout", "-f", "main"])
             return {"published": False, "reason": "no_applicable_updates"}
 
+        branch_store["last_verified"] = today.isoformat()
         # Check full set of schools changed relative to origin/main for the PR table/title.
         all_changed_entries: list[dict[str, Any]] = []
         for s in branch_store["schools"]:
