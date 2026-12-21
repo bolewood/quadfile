@@ -141,6 +141,18 @@ describe("Almanac opening and newer reports", () => {
     expect(html).not.toMatch(/fall\s*(<!-- -->)?\s*2025/i);
   });
 
+  it("pairs each class-size range with its own count in reading order", () => {
+    const row = i3(2025);
+    row.fields["30-39"] = reported(null);
+    row.fields["50-99"] = reported(1);
+    const html = opening([row]);
+    expect(html).toContain('class="al-bins" aria-hidden="true"');
+    expect(html).toContain("<li>10 to 19 students per section. 20 sections.</li>");
+    expect(html).toContain("<li>30 to 39 students per section. Count unavailable.</li>");
+    expect(html).toContain("<li>50 to 99 students per section. 1 section.</li>");
+    expect(html).toContain("<li>100 or more students per section. 0 sections.</li>");
+  });
+
   it("keeps a reported zero and skips a missing or held section count", () => {
     const zero = i3(2023);
     zero.fields["2-9"] = zero.fields["10-19"] = reported(0);
@@ -153,6 +165,15 @@ describe("Almanac opening and newer reports", () => {
     expect(html).toContain('href="/schools/example/2023-24#q-2-0-' + digest + '">0 of 40</a>');
     expect(html).toContain("0.0%");
     expect(opening([missing, held])).not.toContain("al-bins");
+  });
+
+  it("keeps the last year button focusable while announcing the end of the series", () => {
+    const html = renderToStaticMarkup(
+      createElement(Almanac, { records: [c1(2020), c1(2021)], links: null, admissions: null }),
+    );
+    const later = html.match(/<button[^>]*aria-label="Later fall[^>]*>/)?.[0];
+    expect(later).toContain('aria-disabled="true"');
+    expect(later).not.toMatch(/\sdisabled[ =>]/);
   });
 
   it("does not call older falls recent in the admissions chapter when a newer report exists", () => {

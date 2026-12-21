@@ -355,11 +355,11 @@
   border-radius: 2px;
 }
 .al-tools button[aria-expanded="true"],
-.al-tools button:hover:not(:disabled) {
+.al-tools button:hover:not([aria-disabled="true"]) {
   background: var(--ink-a);
   color: var(--paper);
 }
-.al-tools button:disabled {
+.al-tools button[aria-disabled="true"] {
   cursor: default;
   opacity: 0.5;
 }
@@ -887,8 +887,9 @@ body:has(.al-school, .al-find) .cd-footer-inner {
   .al-school .cd-school-quad__place::after {
     content: " ·";
   }
-  .al-school .qf-folio__reports {
+  .school-record .al-school .cd-school-header .qf-folio__reports {
     order: 3;
+    color: var(--ink);
     margin: 0;
     background: var(--paper);
   }
