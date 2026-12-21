@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  mode: "ok" as "ok" | "missing_relation" | "throws" | "garbage",
+  mode: "ok" as "ok" | "missing_relation" | "throws" | "garbage" | "no_array",
   calls: [] as string[],
   memo: new Map<string, Promise<unknown>>(),
 }));
@@ -36,6 +36,7 @@ vi.mock("./supabase", () => {
             error: { code: "PGRST205", message: "Could not find the table 'public.scholarship_directory' in the schema cache" },
           }).then(resolve, reject);
         }
+        if (state.mode === "no_array") return Promise.resolve({ data: null, error: null }).then(resolve, reject);
         if (state.mode === "garbage") return Promise.resolve({ data: [null, 5, { nope: true }], error: null }).then(resolve, reject);
         return Promise.resolve({ data: [], error: null }).then(resolve, reject);
       },
@@ -55,15 +56,15 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("scholarship reads are empty on error", () => {
-  it("returns no programs when the view does not exist (PostgREST error)", async () => {
+  it("marks the school read unavailable when the view does not exist (PostgREST error)", async () => {
     state.mode = "missing_relation";
-    expect(await fetchScholarshipsBySchoolId("tulsa")).toEqual({ programs: [], names: {} });
+    expect(await fetchScholarshipsBySchoolId("tulsa")).toEqual({ programs: [], names: {}, unavailable: true });
     expect(await fetchScholarshipIndex()).toEqual({ rows: [], controls: {}, programs: [] });
   });
 
-  it("returns no programs when the request throws (timeout, network)", async () => {
+  it("marks the school read unavailable when the request throws (timeout, network)", async () => {
     state.mode = "throws";
-    expect((await fetchScholarshipsBySchoolId("tulsa")).programs).toEqual([]);
+    expect(await fetchScholarshipsBySchoolId("tulsa")).toEqual({ programs: [], names: {}, unavailable: true });
     expect((await fetchScholarshipIndex()).rows).toEqual([]);
   });
 
@@ -77,15 +78,20 @@ describe("scholarship reads are empty on error", () => {
 
   it("does not cache a failed read", async () => {
     state.mode = "missing_relation";
-    await fetchScholarshipsBySchoolId("tulsa");
+    expect((await fetchScholarshipsBySchoolId("tulsa")).unavailable).toBe(true);
     state.mode = "ok";
-    await fetchScholarshipsBySchoolId("tulsa");
+    expect(await fetchScholarshipsBySchoolId("tulsa")).toEqual({ programs: [], names: {} });
     expect(state.calls.filter((t) => t === "scholarship_directory")).toHaveLength(2);
   });
 
-  it("returns no programs when the view is empty", async () => {
+  it("treats a response without rows as a failure, not as an empty view", async () => {
+    state.mode = "no_array";
+    expect((await fetchScholarshipsBySchoolId("tulsa")).unavailable).toBe(true);
+  });
+
+  it("returns no programs, and no failure, when the view is empty", async () => {
     state.mode = "ok";
-    expect((await fetchScholarshipsBySchoolId("tulsa")).programs).toEqual([]);
+    expect(await fetchScholarshipsBySchoolId("tulsa")).toEqual({ programs: [], names: {} });
   });
 
   it("drops malformed rows instead of crashing", async () => {

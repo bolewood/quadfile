@@ -4,9 +4,12 @@
  * The view may not exist yet, or may be empty, when this deploys. Every public
  * function here returns an empty result on a missing relation, a PostgREST
  * error, or a thrown fetch error, so pages render and the build does not fail.
+ * The school-page result marks that case `unavailable`, so the page does not
+ * present a failed read as a school with no programs on file.
  *
  * Caching: the loader throws on error and the empty fallback is applied
- * OUTSIDE unstable_cache, so a failed read is never cached. The loader
+ * OUTSIDE unstable_cache. The school HTML can still retain the notice until
+ * revalidation, so the message describes that render. The loader
  * workflow calls /api/revalidate after a load; a hand-run `load.py --apply`
  * does not, so run `tools/ops/revalidate_pages.py --school-id <id>
  * --scholarships` after one, or new rows wait for the 7-day window.
@@ -68,7 +71,8 @@ export async function loadScholarshipRows(query: Query = {}): Promise<Scholarshi
     if (query.eq) q = q.eq(query.eq[0], query.eq[1]);
     const { data, error } = await q;
     if (error) throw new Error(`scholarship_directory: ${error.message}`);
-    const page = Array.isArray(data) ? data : [];
+    if (!Array.isArray(data)) throw new Error("scholarship_directory: no rows array in the response");
+    const page = data;
     for (const raw of page) {
       const row = normalizeScholarshipRow(raw);
       if (row) out.push(row);
@@ -157,13 +161,16 @@ export type SchoolScholarships = {
   programs: ScholarshipDirectoryRow[];
   /** School id to display name, for joint programs and related lines. */
   names: Record<string, string>;
+  /** The read failed, so an empty `programs` says nothing about the school. */
+  unavailable?: true;
 };
 
 const NO_PROGRAMS: SchoolScholarships = { programs: [], names: {} };
+const UNAVAILABLE: SchoolScholarships = { programs: [], names: {}, unavailable: true };
 
-/** Programs for one school page, filtered from the one cached read. Empty on a missing view or any error. */
+/** Programs for one school page, filtered from the one cached read. `unavailable` on a missing view or any error. */
 export async function fetchScholarshipsBySchoolId(schoolId: string): Promise<SchoolScholarships> {
-  return emptyOnError("fetchScholarshipsBySchoolId", NO_PROGRAMS, () =>
+  return emptyOnError("fetchScholarshipsBySchoolId", UNAVAILABLE, () =>
     // Thin per-school entry so `school:<id>` still expires this school's pages.
     cached(["fetchScholarshipsBySchoolId", schoolId], [schoolCacheTag(schoolId)], async () => {
       const all = await fetchAllScholarships();
