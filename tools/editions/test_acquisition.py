@@ -1,6 +1,7 @@
 """Exercise the acquisition boundary without database or cloud access."""
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -63,15 +64,68 @@ class AcquisitionTest(unittest.TestCase):
             with patch.dict(self.row, {field: value}):
                 self.assertEqual(self.cycle()["held"], [1])
         self.artifact["storage_path"] = "../elsewhere"
-        self.assertEqual(self.cycle()["held"], [1])
+        feed = self.cycle()
+        self.assertEqual((feed["held"], feed["reviews"]), ([1], []))
         self.fetch.assert_not_called()
 
     @patch("subprocess.check_output", return_value=b"Encrypted: yes\n")
     def test_copy_and_integrity_holds(self, info):
-        self.assertEqual(self.cycle()["held"], [1])
+        self.assertEqual(self.cycle()["reviews"], [1])
         self.fetch.return_value = self.pdf + b"wrong"
         self.assertEqual(self.cycle()["held"], [1])
         self.assertFalse(list((self.root / "sources").iterdir()))
+
+    def test_unknown_year_requires_matching_event_and_row(self):
+        self.event.update(event_type="refreshed", cds_year="unknown")
+        self.assertEqual(self.cycle()["reviews"], [])  # mismatch
+        self.row["cds_year"] = "unknown"
+        feed = self.cycle()
+        self.assertEqual((feed["held"], feed["reviews"], feed["documents"]), ([1], [1], []))
+        self.row["cds_year"] = self.event["cds_year"] = "garbage"
+        self.assertEqual(self.cycle()["reviews"], [])
+        self.fetch.assert_not_called()
+
+    @patch("subprocess.check_output", return_value=b"Encrypted: no")
+    def test_mixed_export_preserves_legacy_failures_and_eligible_work(self, info):
+        def get(table, query):
+            if table == "cds_publish_events":
+                return [dict(self.event, id=1, event_type="refreshed"),
+                        dict(self.event, id=2, event_type="unexpected"), dict(self.event, id=3)]
+            return [self.row if table == "cds_documents" else self.artifact]
+        a.export(self.root, self.policy, get, self.fetch)
+        feed = json.loads((self.root / "current.json").read_bytes())
+        self.assertEqual(feed["held"], [1, 2])
+        self.assertEqual(feed["reviews"], [1])
+        self.assertEqual([row["event_id"] for row in feed["documents"]], [3])
+
+    def test_only_known_native_paths_are_reviews(self):
+        for extension in ("html", "docx", "xlsx", "xls"):
+            self.artifact["storage_path"] = f"school/2026-27/{self.sha}.{extension}"
+            self.assertEqual(self.cycle()["reviews"], [1])
+        self.artifact["sha256"] = "0"*64
+        self.assertEqual(self.cycle()["reviews"], [])
+        self.fetch.assert_not_called()
+
+    def test_failed_checks_are_not_reviews(self):
+        def hard():
+            feed = self.cycle()
+            self.assertEqual((feed["held"], feed["reviews"], feed["documents"]), ([1], [], []))
+        with patch("subprocess.check_output", return_value=b"unreadable") as info:
+            hard()
+            info.side_effect = subprocess.TimeoutExpired("pdfinfo", 10)
+            hard()
+        store = a.store
+        def fail_source(path, data):
+            if path.parent == self.root / "sources":
+                raise OSError
+            store(path, data)
+        with patch("subprocess.check_output", return_value=b"Encrypted: no"), patch.object(a, "store", fail_source):
+            hard()
+        self.fetch.side_effect = TimeoutError
+        hard()
+        self.fetch.side_effect = None
+        self.fetch.return_value = b"wrong"
+        hard()
 
     @patch("urllib.request.build_opener")
     def test_storage_request_is_internal_without_credentials(self, opener):

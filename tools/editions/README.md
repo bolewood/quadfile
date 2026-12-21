@@ -134,6 +134,14 @@ supplier's non-resetting authority. Leave the trial poll running until then.
   ambiguous spend. Review held event IDs privately. A stale or missing export
   cannot authorize a new submission. Set QUADFILE_POLL_UNIT to the deployed poll
   unit name in the existing watchdog to report failed polls.
+* Install `feed.py` with both releases. Update the watchdog and exporter
+  first, then the poll after a fresh snapshot. The private `held` list still
+  includes all blocked events. Only its explicit `reviews` subset is routine.
+  Older snapshots with holds and older polls continue to signal failure.
+  A failed event still fails the poll even if an independent filing succeeds.
+  The watchdog reads the previous completed export before the next export
+  runs. It sends a count when the nonempty review set changes. Inspect that
+  set privately. Clearing it silently resets the notification.
 * Check current approvals and notices again before editorial use. Transport
   acceptance grants no publication, redistribution or reinstatement rights.
   On rollback fence new work first and keep polling every issued head. The

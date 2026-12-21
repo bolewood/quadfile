@@ -152,3 +152,46 @@ class ExchangeMonitor(unittest.TestCase):
             self.assertIn("exchange", w.collect(NOW, healthy)[0])
             run.side_effect = OSError
             self.assertIn("exchange_check", w.collect(NOW, healthy)[0])
+
+    def test_review_notice_tracks_set_independently_of_poll_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            issues = {"exchange": ("customer poll failed", 0)}
+            with (patch.multiple(w, ROOT=root, STATE=root/"state", CONFIG=root/"config", ACQUISITION=root/"feed"),
+                  patch.dict(os.environ, QUADFILE_POLL_UNIT="customer@poll.service"),
+                  patch.object(w, "collect", side_effect=lambda _: (issues.copy(), set())),
+                  patch.object(w.time, "time", return_value=NOW) as clock,
+                  patch.object(w, "send", side_effect=TimeoutError) as send,
+                  patch.object(w.sys, "argv", ["test", "run"]), patch.object(w, "print", create=True)):
+                w.save(w.CONFIG, CONFIG)
+                def run(ids, age=0):
+                    feed = dict(checked_at=iso(clock.return_value-age), documents=[], held=ids, reviews=ids)
+                    w.save(w.ACQUISITION, feed)
+                    send.reset_mock()
+                    w.main()
+                    return send.call_args.args[1] if send.called else []
+
+                mask = os.umask(0o077)
+                try:
+                    with self.assertRaises(TimeoutError):
+                        run([1234567, 1234568])
+                    self.assertFalse(w.STATE.exists())
+                    send.side_effect = None
+                    events = run([1234567, 1234568])
+                    self.assertEqual(len(events), 2)
+                    self.assertIn("Failure · exchange", events[0][0])
+                    self.assertIn("2 held", events[1][0])
+                    self.assertFalse(events[1][1])
+                    self.assertNotIn("1234567", str(events) + w.STATE.read_text())
+                    issues.clear()
+                    self.assertEqual(run([1234568, 1234567]), [("Recovered · exchange", False)])
+                    clock.return_value += 3*w.DAY
+                    self.assertEqual(run([1234567, 1234568]), [])
+                    changed = run([1234567, 1234569])
+                    self.assertEqual(changed, events[1:])
+                    self.assertIn("snapshot verification failed", run([], age=1801)[0][0])
+                    self.assertEqual(run([1234567, 1234569]), [("Recovered · acquisition_check", False)])
+                    self.assertEqual(run([]), [])
+                    self.assertEqual(run([1234567, 1234569]), changed)
+                finally:
+                    os.umask(mask)
