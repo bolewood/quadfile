@@ -2,6 +2,9 @@
 import { Fragment, useState, useEffect, type ReactNode } from "react";
 import { annualHref, type Observation } from "@/lib/annual-links";
 import {
+  absence,
+  absences,
+  fallAbsence,
   bins,
   count,
   display,
@@ -54,7 +57,7 @@ function delta(a: number, b: number, noun: string) {
     : number(Math.abs(b - a)) + (b > a ? " more " : " fewer ") + noun;
 }
 
-function Opening({ series }: { series: Series }) {
+function Opening({ series, records }: { series: Series; records: Observation[] }) {
   const data = series.C1,
     a = data[0],
     b = data.at(-1),
@@ -100,7 +103,9 @@ function Opening({ series }: { series: Series }) {
             <div key={k}>
               <span>{label("C1", k)}</span>
               <strong>{cite(b, number(b[k]))}</strong>
-              {many && <Plot points={data} keys={[k]} mini />}
+              {many && (
+                <Plot points={data} keys={[k]} mini why={(yr, key) => absence(records, "C1", yr, key)} />
+              )}
               {a !== b && (
                 <small>
                   {a[k] == null ? "No count" : number(a[k])} in {a.year}
@@ -235,18 +240,23 @@ function Investigation({
     latest = rows.at(-1);
   const { id, label: title } = topics[topic];
   const [year, select] = useState(latest?.year),
-    [from, compare] = useState<number | null>(rows.length === 2 ? first.year : null);
+    [from, compare] = useState<number | null>(rows.length === 2 ? first.year : null),
+    [unknown, setUnknown] = useState<string[]>([]);
   const find = (v?: number | null) => rows.find((p) => p.year === v);
   useEffect(() => {
     function restore() {
       const [fragment, a, b] = location.hash.slice(1).split("/");
       if (fragment !== id || !a) return;
       const valid = (yr: number) => rows.some((p) => p.year === yr);
-      if (valid(+(b || a))) {
-        select(+(b || a));
-        compare(b && valid(+a) && a !== b ? +a : null);
-        document.getElementById(id)?.scrollIntoView();
+      // "#chapter/base/fall" or "#chapter/fall": keep whichever linked fall exists.
+      const shown = [b, a].find((v) => v && valid(+v));
+      if (shown) {
+        select(+shown);
+        compare(b && shown === b && valid(+a) && a !== b ? +a : null);
       }
+      // A linked fall outside the series is named, never silently replaced.
+      setUnknown([a, b].filter((v): v is string => !!v && !valid(+v)));
+      document.getElementById(id)?.scrollIntoView();
     }
     restore();
     window.addEventListener("hashchange", restore);
@@ -256,6 +266,7 @@ function Investigation({
   const point = find(year) ?? latest,
     base = find(from);
   function choose(next: number, compareYear = from) {
+    setUnknown([]);
     const baseline =
       compareYear === next
         ? point && point.year !== next
@@ -292,8 +303,10 @@ function Investigation({
       </div>
     );
   const fields = metrics(topic, rows);
+  const why = (yr: number, key: Metric) => absence(docs, topic, yr, key);
   const plot = (keys: Metric[], bars = false) => (
     <Plot
+      why={why}
       points={rows}
       keys={keys}
       bars={bars}
@@ -437,6 +450,19 @@ function Investigation({
                 </span>
               ))}
             {cite(point, "Read §" + topic + " →")}
+            {unknown.length > 0 && (
+              <p className="al-unknown">
+                {unknown
+                  .map((v) =>
+                    /^\d{4}$/.test(v)
+                      ? `Fall ${v} · ${absences[fallAbsence(docs, topic, +v)]}.`
+                      : "That fall isn’t in this series.",
+                  )
+                  .join(" ")}{" "}
+                Showing fall {point.year}
+                {base ? " compared with fall " + base.year : ""}.
+              </p>
+            )}
           </div>
           {point.d.note && <p className="al-note">{point.d.note}</p>}
           {point.d.fields.enrolled?.status === "Conflict" && (
@@ -447,6 +473,7 @@ function Investigation({
               {topic === "C1" && (
                 <>
                   <Plot
+                    why={why}
                     points={rows}
                     keys={["applied", "admitted", "enrolled"]}
                     selected={point.year}
@@ -630,7 +657,7 @@ export function Almanac({
   ) : null;
   return (
     <div className="al-body">
-      {series.C1.length ? <Opening series={series} /> : <div id="library" />}
+      {series.C1.length ? <Opening series={series} records={records} /> : <div id="library" />}
       {links}
       {topicKeys.map((t) => (
         <Fragment key={t}>

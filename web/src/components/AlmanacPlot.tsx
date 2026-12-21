@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type CSSProperties, type PointerEvent } from "react";
-import { type Point, type Metric, labels, number, percent, isRate } from "@/lib/almanac";
+import { useId, useState, type CSSProperties, type PointerEvent } from "react";
+import { type Absence, type Point, type Metric, absences, labels, number, percent, isRate, spans } from "@/lib/almanac";
 
 type Props = {
   points: Point[];
@@ -11,11 +11,23 @@ type Props = {
   baseline?: Point;
   selected?: number;
   onPick?: (year: number) => void;
+  // Why a measure is absent for a fall. Without it every gap reads as having no reviewed figure.
+  why?: (year: number, key: Metric) => Absence;
 };
 
+function Hatch({ id }: { id: string }) {
+  return (
+    <pattern id={id} patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)">
+      <rect width="7" height="7" />
+      <line x1="0" y1="0" x2="0" y2="7" />
+    </pattern>
+  );
+}
+
 // Labels and marks use CSS pixels. Only the paths stretch to the plot width.
-export function Plot({ points, keys, bars, mini, baseline, selected, onPick }: Props) {
+export function Plot({ points, keys, bars, mini, baseline, selected, onPick, why }: Props) {
   const [hover, setHover] = useState<number | null>(null);
+  const hatch = "al-hatch-" + useId().replace(/[^a-zA-Z0-9]/g, "");
   const start = points[0].year,
     end = points[points.length - 1].year;
   const length = end - start + 1;
@@ -24,6 +36,44 @@ export function Plot({ points, keys, bars, mini, baseline, selected, onPick }: P
   const value = (p: Point, k: Metric) => (p[k] == null ? null : baseline ? p[k]! / baseline[k]! - 1 : p[k]);
   const values = points.flatMap((p) => visible.map((k) => value(p, k))).filter((v) => v != null);
   if (!values.length) return <p>There are no comparable counts for this measure.</p>;
+  const reason = (year: number, k: Metric) => (why ? why(year, k) : "unreviewed");
+  // A fall with no plotted measure is shaded. A fall missing only some measures
+  // keeps its background and is listed by measure, so no present figure looks absent.
+  const years = Array.from({ length }, (_, i) => start + i);
+  const pointAt = (year: number) => points.find((p) => p.year === year);
+  const missing = (year: number, k: Metric) => {
+    const p = pointAt(year);
+    return !p || value(p, k) == null;
+  };
+  const empty = years.filter((yr) => visible.every((k) => missing(yr, k)));
+  const bands = empty.reduce<[number, number][]>((all, yr) => {
+    const last = all.at(-1);
+    if (last && last[1] === yr - 1) last[1] = yr;
+    else all.push([yr, yr]);
+    return all;
+  }, []);
+  // One fall can lack several measures for different reasons; name each.
+  const explain = (yr: number, ks: Metric[]) => {
+    const all = ks.map((k) => reason(yr, k));
+    return all.every((r) => r === all[0])
+      ? absences[all[0]]
+      : ks.map((k, i) => labels[k] + ": " + absences[all[i]].toLowerCase()).join(", ");
+  };
+  const groups = (list: number[], ks: Metric[]) =>
+    Object.entries(
+      list.reduce<Record<string, number[]>>((all, yr) => {
+        (all[explain(yr, ks)] ??= []).push(yr);
+        return all;
+      }, {}),
+    ).map(([r, yrs]) => r + " for fall " + spans(yrs) + ".");
+  const shaded = empty.length ? groups(empty, visible).join(" ") : "";
+  const partial =
+    visible.length > 1
+      ? visible.flatMap((k) => {
+          const list = years.filter((yr) => !empty.includes(yr) && missing(yr, k));
+          return list.length ? [labels[k] + " · " + groups(list, [k]).join(" ")] : [];
+        })
+      : [];
   const fractional = !!baseline || isRate(visible[0]);
   const format = (v: number) => (fractional ? percent(v) : number(v));
   const low = Math.min(0, ...values),
@@ -85,6 +135,24 @@ export function Plot({ points, keys, bars, mini, baseline, selected, onPick }: P
           </div>
         ))}
         <svg width="100%" height="100%">
+          {bands.length > 0 && (
+            <>
+              <defs>
+                <Hatch id={hatch} />
+              </defs>
+              {bands.map(([a, b]) => (
+                <rect
+                  key={a}
+                  className="al-gap"
+                  x={(x(a) - 50 / length).toFixed(3) + "%"}
+                  width={((b - a + 1) * 100) / length + "%"}
+                  y="0"
+                  height="100%"
+                  fill={`url(#${hatch})`}
+                />
+              ))}
+            </>
+          )}
           {visible.map((k, i) => {
             let prev: number | undefined;
             let path = "";
@@ -174,18 +242,37 @@ export function Plot({ points, keys, bars, mini, baseline, selected, onPick }: P
             }
           >
             <b>Fall {hover}</b>
-            {current ? (
+            {current && !empty.includes(hover) ? (
               visible.map((k) => (
                 <div key={k}>
-                  {labels[k]} {current[k] == null ? "—" : format(value(current, k)!)}
+                  {labels[k]}{" "}
+                  {value(current, k) == null ? <i>{absences[reason(hover, k)]}</i> : format(value(current, k)!)}
                 </div>
               ))
             ) : (
-              <div>No comparable figure</div>
+              <div>{explain(hover, visible)}</div>
             )}
           </div>
         )}
       </div>
+      {(shaded || partial.length > 0) && (
+        <div className={mini ? "sr-only" : "al-absent"}>
+          {shaded && (
+            <p>
+              <svg width="18" height="12" aria-hidden="true">
+                <defs>
+                  <Hatch id={hatch + "-key"} />
+                </defs>
+                <rect width="18" height="12" fill={`url(#${hatch}-key)`} />
+              </svg>
+              <span className="sr-only">Shaded:</span> {shaded}
+            </p>
+          )}
+          {partial.map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

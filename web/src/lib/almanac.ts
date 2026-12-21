@@ -158,3 +158,64 @@ export function perspectives(points: Point[]) {
     unusual: adjacent.length >= 5 && peak.delta >= 0.05 && peak.b !== last ? [peak.a, peak.b] : null,
   };
 }
+
+// Why a plotted measure has no value for a fall. Only the records the series
+// already reads are consulted, so a reason never reveals a held figure.
+export type Absence = "unreviewed" | "incomparable" | "disputed" | "withheld";
+export const absences: Record<Absence, string> = {
+  unreviewed: "No reviewed figure",
+  incomparable: "No comparable figure",
+  disputed: "Counts disagree",
+  withheld: "Withheld",
+};
+function operands(topic: Topic, key: Metric): string[] | null {
+  if (key === "rate")
+    return topic === "I3" ? [bins[0], bins[1], "total"] : topic === "C2" ? ["admitted", "joined"] : ["applied", "admitted"];
+  if (key === "yieldRate") return ["enrolled", "admitted"];
+  if (key === "small") return [bins[0], bins[1]];
+  return ["applied", "admitted", "enrolled", "joined", "offered", "total"].includes(key) ? [key] : null;
+}
+// The withhold names a record uses for one of its own counts.
+const held = (topic: Topic, k: string) =>
+  topic === "C21"
+    ? ({ applied: "ed_applicants", admitted: "ed_admitted" } as Record<string, string>)[k] ?? k
+    : k === "applied"
+      ? "applicants"
+      : k;
+
+const withheld = (d: Observation, topic: Topic, key: Metric) =>
+  (key === "rate" && !!d.withhold?.includes(topic === "C21" ? "ed_admit_rate" : "admit_rate")) ||
+  (key === "yieldRate" && !!d.withhold?.includes("enrolled_share")) ||
+  !!operands(topic, key)?.some((k) => d.withhold?.includes(held(topic, k)));
+
+// "Withheld" and "Counts disagree" name this measure's own hold or conflict.
+// Reports that all hold the measure read "Withheld". Otherwise two reports for
+// one fall stay "No comparable figure": the series picks neither.
+export function absence(records: Observation[], topic: Topic, year: number, key: Metric): Absence {
+  const found = records.filter((d) => d.topic === topic && reportedFall(d.period) === year);
+  if (!found.length) return "unreviewed";
+  if (found.every((d) => withheld(d, topic, key))) return "withheld";
+  if (found.length > 1) return "incomparable";
+  const d = found[0];
+  const keys = operands(topic, key);
+  if (keys?.some((k) => d.fields[k]?.status === "Conflict")) return "disputed";
+  if (!keys || d.reason || d.share == null) return "incomparable";
+  return keys.every((k) => count(d, k) != null) ? "incomparable" : "unreviewed";
+}
+
+// Why a fall is not in a chapter's series. The series is defined by the
+// chapter's own rate, so its operands differ by topic (C2 uses joined, I3 sections).
+export const fallAbsence = (records: Observation[], topic: Topic, year: number) =>
+  absence(records, topic, year, "rate");
+
+// 2005, 2006, 2007, 2009 → "2005–2007 and 2009"
+export function spans(years: number[]) {
+  const runs: string[] = [];
+  for (let i = 0; i < years.length; ) {
+    let j = i;
+    while (j + 1 < years.length && years[j + 1] === years[j] + 1) j++;
+    runs.push(j > i ? years[i] + "–" + years[j] : String(years[i]));
+    i = j + 1;
+  }
+  return runs.length > 1 ? runs.slice(0, -1).join(", ") + " and " + runs.at(-1) : (runs[0] ?? "");
+}
