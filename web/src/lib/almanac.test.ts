@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { observations, perspectives, ratio } from "./almanac";
 import { annualHref, questionTarget, reportedFall, type Observation } from "./annual-links";
@@ -6,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import Library from "@/components/Library";
 import { almanacSchools, showAlmanac } from "./almanac-pilot";
 
-it("limits the school and annual pilot to Bates and the 25 named canonical IDs", () => {
+it("keeps the original 26 schools and enables only the reviewed phase-one IDs", () => {
   // Written out independently of the switch: any added or removed ID fails here.
   const approved = [
     "bates",
@@ -37,10 +38,15 @@ it("limits the school and annual pilot to Bates and the 25 named canonical IDs",
     "carnegie-mellon",
   ];
   expect(approved).toHaveLength(26);
-  expect(almanacSchools.size).toBe(26);
-  expect([...almanacSchools].sort()).toEqual([...approved].sort());
+  const additions = [...almanacSchools].filter((id) => !approved.includes(id)).sort();
+  expect(additions).toHaveLength(284);
+  // Fingerprint of the independently screened IDs, sorted and joined without a trailing newline.
+  expect(createHash("sha256").update(additions.join("\n")).digest("hex")).toBe(
+    "2a0dc5a8483e511d4122fd91bcd2e2423f28392011ae2da7932166b84f7783e4",
+  );
+  for (const id of ["tufts", "san-diego-state-university", "bucknell"]) expect(showAlmanac(id)).toBe(true);
   for (const id of approved) expect(showAlmanac(id)).toBe(true);
-  for (const id of ["", "Bates", "bates-college", "michigan", "notre-dame", "cmu", "penn", "Stanford"]) {
+  for (const id of ["", "Bates", "bates-college", "michigan", "notre-dame", "cmu", "penn", "Stanford", "yale", "university-of-massachusetts-lowell"]) {
     expect(showAlmanac(id)).toBe(false);
   }
 });

@@ -719,6 +719,13 @@ export function buildTrendBandCells({
   // Only when the trend rows gave the band something: an empty result is the
   // page's signal to use the fallback builder, which adds these cells itself.
   if (cells.length === 0) return [];
+  // Trend rows can outlive the IPEDS table. Keep the source label when
+  // FederalBaselineTable has no rows and therefore renders no heading.
+  if (!federalFacts?.length) {
+    for (const cell of cells) {
+      if (cell.sourceHref === "#federal-baseline-heading") cell.sourceHref = null;
+    }
+  }
   cells.push(...enrollmentGradCells({ federalFacts, scorecard, administrativeUnit }));
   return arrangeBandCells(cells);
 }

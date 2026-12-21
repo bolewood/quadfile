@@ -31,23 +31,33 @@ function cite(p: Point, text: ReactNode = p.year) {
 
 function Distribution({ point, max }: { point: Point; max: number }) {
   return (
-    <div className="al-bins" role="group" aria-label="Students per undergraduate section">
-      {bins.map((key, i) => {
-        const n = count(point.d, key);
-        return (
-          <div key={key}>
-            <span>{number(n)}</span>
-            <div
-              style={{
-                height: ((n ?? 0) / Math.max(max, 1)) * 128,
-                background: i < 2 ? "var(--ink-a)" : "var(--ink-3)",
-              }}
-            />
-            <span>{key.replace("-", "–")}</span>
-          </div>
-        );
-      })}
-    </div>
+    <>
+      <ul className="sr-only" role="list" aria-label={`Undergraduate sections in fall ${point.year}`}>
+        {bins.map((key) => {
+          const n = count(point.d, key);
+          const range = key === "100+" ? "100 or more" : key.replace("-", " to ");
+          const amount = n == null ? "Count unavailable" : `${number(n)} ${n === 1 ? "section" : "sections"}`;
+          return <li key={key}>{`${range} students per section. ${amount}.`}</li>;
+        })}
+      </ul>
+      <div className="al-bins" aria-hidden="true">
+        {bins.map((key, i) => {
+          const n = count(point.d, key);
+          return (
+            <div key={key}>
+              <span>{number(n)}</span>
+              <div
+                style={{
+                  height: ((n ?? 0) / Math.max(max, 1)) * 128,
+                  background: i < 2 ? "var(--ink-a)" : "var(--ink-3)",
+                }}
+              />
+              <span>{key.replace("-", "–")}</span>
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -468,8 +478,10 @@ function Investigation({
             <div className="al-tools" role="group" aria-label={title + " years"}>
               <button
                 aria-label={"Earlier fall · " + title}
-                disabled={point === first}
-                onClick={() => choose(rows[rows.indexOf(point) - 1].year)}
+                aria-disabled={point === first}
+                onClick={() => {
+                  if (point !== first) choose(rows[rows.indexOf(point) - 1].year);
+                }}
               >
                 ←
               </button>
@@ -488,8 +500,10 @@ function Investigation({
               </select>
               <button
                 aria-label={"Later fall · " + title}
-                disabled={point === latest}
-                onClick={() => choose(rows[rows.indexOf(point) + 1].year)}
+                aria-disabled={point === latest}
+                onClick={() => {
+                  if (point !== latest) choose(rows[rows.indexOf(point) + 1].year);
+                }}
               >
                 →
               </button>

@@ -45,18 +45,18 @@ test.describe("mobile school profiles meet WCAG 2.2 AA and opening-viewport goal
       expect(overflow).toBeLessThanOrEqual(0);
 
       if (OPENING_ADMIT_RATE_ROUTES.has(path)) {
-        const boxes = await page.evaluate(() => {
-          const h1 = document.querySelector("h1")?.getBoundingClientRect();
-          const admit = document
-            .querySelector('[data-testid="masthead-admit-rate"]')
-            ?.getBoundingClientRect();
-          return {
-            h1Bottom: h1?.bottom ?? Infinity,
-            admitBottom: admit?.bottom ?? Infinity,
-          };
-        });
-        expect(boxes.h1Bottom).toBeLessThan(812);
-        expect(boxes.admitBottom).toBeLessThan(812);
+        const heading = page.getByRole("heading", { level: 1 });
+        // Bowdoin opens with the Almanac summary. Purdue keeps its original masthead.
+        const admit = path === "/schools/bowdoin"
+          ? page.locator(".al-glance > div").filter({ has: page.getByText("Acceptance rate", { exact: true }) })
+          : page.getByTestId("masthead-admit-rate");
+        await expect(admit.getByText(/^\d+(?:\.\d+)?%$/)).toBeVisible();
+        await expect(admit.getByText("Acceptance rate", { exact: true })).toBeVisible();
+        for (const item of [heading, admit]) {
+          await expect(item).toBeInViewport({ ratio: 1 });
+          const box = await item.boundingBox();
+          expect(box!.y + box!.height).toBeLessThan(812);
+        }
       }
     });
   }

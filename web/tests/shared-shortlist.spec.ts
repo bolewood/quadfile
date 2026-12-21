@@ -446,10 +446,18 @@ test.describe("hub with a campus photo", () => {
     await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(960);
     await page.waitForLoadState("networkidle");
     expect(await cls(page)).toBeLessThan(0.01);
+    // Colorado College now leads with the Almanac summary. The full band
+    // stays in the additional figures disclosure and must also remain stable.
+    const summary = page.locator(".al-glance");
+    const rate = summary.locator('a[href="#admissions-trends"]');
+    await expect(summary.getByText("Acceptance rate", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(rate).toHaveText(/^\d+(?:\.\d+)?%$/);
+    await expect(rate).toBeInViewport({ ratio: 1 });
     const boxes = () =>
       Promise.all([
         page.locator("h1").first().boundingBox(),
         header.locator(".cd-school-quad").boundingBox(),
+        summary.boundingBox(),
         page.getByTestId("metric-band").boundingBox(),
         header.boundingBox(),
       ]);
@@ -463,12 +471,12 @@ test.describe("hub with a campus photo", () => {
       expect(Math.abs(after[i]!.height - before[i]!.height)).toBeLessThanOrEqual(0.5);
     }
     // Title, photo and + Add to shortlist clear the fold at 1440x900, and the
-    // key figures start above it.
+    // full Almanac summary fits above it.
     expect(before[0]!.y + before[0]!.height).toBeLessThanOrEqual(900);
     expect(before[1]!.y + before[1]!.height).toBeLessThanOrEqual(900);
     const pin = await pinButton(page).boundingBox();
     expect(pin!.y + pin!.height).toBeLessThanOrEqual(900);
-    expect(before[2]!.y).toBeLessThan(900);
+    expect(before[2]!.y + before[2]!.height).toBeLessThan(900);
   });
 
   test("UNC keeps the shortlist action and start of key figures above the fold", async ({ page }) => {

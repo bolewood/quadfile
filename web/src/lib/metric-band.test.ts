@@ -21,6 +21,17 @@ function grantCell(rows: SchoolTrendYearRow[]): MetricBandCell {
   return cell;
 }
 
+it("keeps the IPEDS citation without linking to an absent federal table", () => {
+  const rows = series("retention_rate", { 2024: 0.72 }, "ipeds");
+  const retention = (federalFacts: SchoolFactUnifiedRow[]) =>
+    buildTrendBandCells({
+      schoolName: "Example College", schoolId: "example", rows, control: "public", federalFacts,
+    }).find((cell) => cell.key === "retention");
+  expect(retention([])?.sourceLabel).toContain("IPEDS");
+  expect(retention([])?.sourceHref).toBeNull();
+  expect(retention(TOWSON)?.sourceHref).toBe("#federal-baseline-heading");
+});
+
 describe("trend change across a gap year and a source switch", () => {
   it("spans a same-source gap year, matching the year span (Harvard avg_need_grant shape)", () => {
     const cell = grantCell(series("avg_need_grant", { 2022: 65_595, 2024: 73_497, 2025: 72_749 }));
