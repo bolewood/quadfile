@@ -1,15 +1,17 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import { useEffect } from "react";
+import { useEffect, useTransition } from "react";
 
 export default function Error({
   error,
-  reset,
+  unstable_retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  unstable_retry: () => void;
 }) {
+  const [pending, startTransition] = useTransition();
+
   useEffect(() => {
     Sentry.captureException(error);
   }, [error]);
@@ -20,7 +22,15 @@ export default function Error({
       <p className="mt-4 text-[var(--ink-2)]">
         Unable to load data. This is usually temporary.
       </p>
-      <button type="button" onClick={reset} className="cd-btn mt-8">
+      <button
+        type="button"
+        className="cd-btn mt-8"
+        aria-busy={pending}
+        aria-disabled={pending}
+        onClick={() => {
+          if (!pending) startTransition(unstable_retry);
+        }}
+      >
         Try again
       </button>
     </div>
