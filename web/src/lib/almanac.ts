@@ -95,6 +95,7 @@ export function observations(records: Observation[], topic: Topic) {
           small,
           total,
           all,
+          allSource: all == null ? null : overall[0],
           earlyShare: ratio(admitted, all),
           womenApplied: womenAdmitted == null ? null : womenApplied,
           womenAdmitted: womenApplied == null ? null : womenAdmitted,
@@ -105,7 +106,7 @@ export function observations(records: Observation[], topic: Topic) {
 }
 
 export type Point = ReturnType<typeof observations>[number];
-export type Metric = Exclude<keyof Point, "d" | "year">;
+export type Metric = Exclude<keyof Point, "d" | "year" | "allSource">;
 
 export const labels: Record<Metric, string> = {
   applied: "Applicants",
@@ -138,6 +139,7 @@ export const isRate = (key: Metric) =>
 export const display = (p: Point, key: Metric) => (isRate(key) ? percent : number)(p[key]);
 export function label(topic: Topic, key: Metric) {
   if (key === "rate" && topic === "I3") return "Share under 20";
+  if (key === "rate" && topic === "C21") return "ED acceptance rate";
   if (key === "rate" && topic === "C2") return "Admitted ÷ joined";
   return labels[key];
 }

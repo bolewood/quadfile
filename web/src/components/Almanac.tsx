@@ -54,7 +54,7 @@ function Distribution({ point, max }: { point: Point; max: number }) {
 function delta(a: number, b: number, noun: string) {
   if (Math.abs(b - a) === 1) noun = noun.replace(/s$/, "");
   return a === b
-    ? "The same number of " + noun
+    ? "the same number of " + noun
     : number(Math.abs(b - a)) + (b > a ? " more " : " fewer ") + noun;
 }
 
@@ -119,7 +119,7 @@ function Opening({
       {!a || !b ? (
         <div>
           <div className="al-cap">01 / First-year admissions</div>
-          <h2>Who joined the entering class?</h2>
+          <h2>First-year admissions coverage</h2>
           {stale ? (
             <Newer records={records} edition={latestEdition!} />
           ) : (
@@ -131,29 +131,23 @@ function Opening({
           <div className="al-cap">01 / First-year admissions · Fall {b.year}</div>
           {a === b ? (
             <>
-              <h2>Who joined the entering class?</h2>
+              <h2>First-year admissions at a glance</h2>
               {!stale && <p>The only entering class in this series so far.</p>}
             </>
           ) : (
             <>
               <h2>
-                {a.applied! > 0 && b.applied! > 2 * a.applied! ? (
-                  <>
-                    <span className="al-wide-lead">More than twice the applicants.</span>
-                    <span className="al-phone-lead">{(b.applied! / a.applied!).toFixed(1)}× as many applicants.</span>
-                  </>
-                ) : (
-                  delta(a.applied!, b.applied!, "applicants") + "."
-                )}{" "}
-                <em>
-                  {a.enrolled != null && b.enrolled != null
-                    ? delta(a.enrolled, b.enrolled, "first-years")
-                    : delta(a.admitted!, b.admitted!, "offers")}
-                  .
-                </em>
+                {a.enrolled != null && b.enrolled != null
+                  ? "How have applications and enrollment changed?"
+                  : "How have applications and offers changed?"}
               </h2>
               <p>
-                Compare fall {cite(a)} with {cite(b)}.{" "}
+                Compared with fall {cite(a)}, fall {cite(b)} had{" "}
+                {delta(a.applied!, b.applied!, "applicants")} and{" "}
+                {a.enrolled != null && b.enrolled != null
+                  ? delta(a.enrolled, b.enrolled, "first-years")
+                  : delta(a.admitted!, b.admitted!, "offers")}
+                .{" "}
                 {many
                   ? `Explore ${data.length} entering classes in the Common Data Set.`
                   : b.year - a.year > 1
@@ -187,12 +181,10 @@ function Opening({
       {sizes && (
         <div>
           <div className="al-cap">02 / Inside the classroom</div>
-          <h2>
-            How small is <em>small?</em>
-          </h2>
+          <h2>How big are undergraduate classes?</h2>
           <p>
             In fall {sizes.year}, {cite(sizes, number(sizes.small) + " of " + number(sizes.total))}{" "}
-            undergraduate sections had fewer than 20 students.
+            undergraduate sections ({percent(sizes.rate)}) had fewer than 20 students.
           </p>
           <Distribution point={sizes} max={Math.max(...bins.map((k) => count(sizes.d, k) ?? 0))} />
           <p className="al-note">Students per section · A dash marks an unavailable count.</p>
@@ -364,6 +356,7 @@ function Investigation({
           {p[0].year} to {p[1].year} ↗
         </button>
         <p>
+          {topic === "C21" && "ED acceptance rate · "}
           {percent(p[0].rate)} to {percent(p[1].rate)}{" "}
           {name === "Historically"
             ? `· ${topic === "C2" ? "Students joining" : topic === "I3" ? "Total sections" : "Applications"} went from ${number(topic === "C2" ? p[0].joined : topic === "I3" ? p[0].total : p[0].applied)} to ${number(topic === "C2" ? p[1].joined : topic === "I3" ? p[1].total : p[1].applied)}.`
@@ -400,9 +393,11 @@ function Investigation({
   const withYield = rows.filter((p) => p.yieldRate != null);
   const groups = rows.filter((p) => p.womenApplied != null && p.womenAdmitted != null);
   const name = {
-    C1: "Did the entering class grow with applications?",
-    C21: "How many offers came early?",
-    C2: "What happens after the wait list?",
+    C1: "How have first-year admissions changed?",
+    C21: point?.earlyShare == null
+      ? "How many applied through Early Decision?"
+      : "What share of offers came through Early Decision?",
+    C2: "How many students got in from the wait list?",
     I3: "How have class sizes changed?",
   }[topic];
   return (
@@ -421,6 +416,23 @@ function Investigation({
         <>
           {topic === "C21" && (
             <p>
+              For fall {point.year},{" "}
+              {point.earlyShare != null && point.allSource ? (
+                <>
+                  {cite(point, number(point.admitted))} of{" "}
+                  <a href={annualHref(point.allSource)}>{number(point.all)}</a> first-year offers came
+                  through Early Decision ({percent(point.earlyShare)}).
+                </>
+              ) : (
+                <>
+                  {cite(point, number(point.applied))} applied through Early Decision and{" "}
+                  {number(point.admitted)} got in ({percent(point.rate)}).
+                </>
+              )}
+            </p>
+          )}
+          {topic === "C21" && (
+            <p>
               Early Decision is usually binding. Recruited athletes and institutional priorities can affect
               who applies early. These group rates cannot tell you how applying early would change your
               chances. <a href="#al-cost">Check the cost first →</a>
@@ -428,8 +440,15 @@ function Investigation({
           )}
           {topic === "C2" && (
             <p>
-              The rate uses students who joined the list. If you’re waiting, ask about housing and aid, and
-              keep track of deadlines at a college that has already admitted you.
+              For fall {point.year}, {cite(point, number(point.admitted) + " of " + number(point.joined))}{" "}
+              {point.joined === 1 ? "student" : "students"} who joined the wait list got in (
+              {percent(point.rate)}).
+            </p>
+          )}
+          {topic === "C2" && (
+            <p>
+              If you’re waiting, ask about housing and aid, and keep track of deadlines at a college that
+              has already admitted you.
             </p>
           )}
           {topic === "I3" && (
@@ -561,8 +580,8 @@ function Investigation({
                       "Choose a baseline with a positive enrollment count to compare class growth."}
                   </p>
                   <div className="al-pair">
-                    {panel("Who got an offer?", "Acceptance rate · offers ÷ applicants", ["rate"])}
-                    {panel("Who enrolled?", "Yield · enrolled students ÷ offers", ["yieldRate"])}
+                    {panel("Share of applicants admitted", "Acceptance rate · offers ÷ applicants", ["rate"])}
+                    {panel("Share of admitted students who enrolled", "Yield · enrolled students ÷ offers", ["yieldRate"])}
                   </div>
                   {withYield.length > 1 && (
                     <p>
@@ -580,8 +599,8 @@ function Investigation({
                         the same two groups behind both totals appear here.
                       </p>
                       <div className="al-pair">
-                        {panel("Share of applicants", "Women among first-year applicants", ["womenApplied"])}
-                        {panel("Share of offers", "Women among students admitted", ["womenAdmitted"])}
+                        {panel("Women among applicants", "Women ÷ all first-year applicants", ["womenApplied"])}
+                        {panel("Women among admitted students", "Women admitted ÷ all admitted students", ["womenAdmitted"])}
                       </div>
                     </>
                   )}
@@ -591,31 +610,37 @@ function Investigation({
                 <>
                   {panel(
                     "Early Decision’s share of offers",
-                    point.earlyShare == null
-                      ? "Only years with matching early and overall offers appear."
-                      : `In ${point.year}, ${number(point.admitted)} of ${number(point.all)} first-year offers came early (${percent(point.earlyShare)}).`,
+                    "Early Decision offers ÷ all first-year offers for the same entering class",
                     ["earlyShare"],
                     true,
                   )}
                   <div className="al-pair">
                     {panel(
-                      "Early applications and offers",
+                      "Early Decision applications and offers",
                       "Outline shows applicants. Solid ink shows offers.",
                       ["applied", "admitted"],
                       true,
                     )}
-                    {panel("Early acceptance rate", "Early offers ÷ early applications", ["rate"])}
+                    {panel(
+                      "Early Decision acceptance rate",
+                      "Early Decision offers ÷ Early Decision applicants",
+                      ["rate"],
+                    )}
                   </div>
                 </>
               )}
               {topic === "C2" && (
                 <div className="al-pair">
-                  {panel("Students who joined", "Students accepting a place on the list", ["joined"], true)}
-                  {panel("Share who got in", "Admitted from the list ÷ students who joined", ["rate"])}
+                  {panel("Students who joined the wait list", "Students accepting a place on the list", [
+                    "joined",
+                  ], true)}
+                  {panel("Share admitted from the wait list", "Admitted from the list ÷ students who joined", [
+                    "rate",
+                  ])}
                 </div>
               )}
               {topic === "I3" &&
-                panel("Sections under 20", "Sections with 2–19 students ÷ all undergraduate sections", [
+                panel("Share of sections with fewer than 20 students", "Sections with 2–19 students ÷ all undergraduate sections", [
                   "rate",
                 ])}
             </>

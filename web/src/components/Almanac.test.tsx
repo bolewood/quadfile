@@ -94,6 +94,31 @@ describe("Almanac opening and newer reports", () => {
     expect(html).toContain(absences.unreviewed);
   });
 
+  it("keeps the question stable across reversals and compares offers if enrollment is missing", () => {
+    const start = c1(2023, 50);
+    const end = c1(2025, 51);
+    const lead = () => opening([start, end]).split("al-trio")[0];
+    const rising = lead();
+    expect(rising).toContain("1 more first-year");
+    end.fields.enrolled = reported(49);
+    expect(lead().split("</h2>")[0]).toBe(rising.split("</h2>")[0]);
+    expect(lead()).toContain("1 fewer first-year");
+    end.fields.enrolled = reported(50);
+    expect(lead()).toContain("the same number of first-years");
+    end.fields.enrolled = reported(null);
+    expect(lead()).toMatch(/<h2>[^<]*offer/i);
+    expect(lead()).not.toMatch(/fewer first-year/);
+  });
+
+  it("distinguishes the opening from the chapter in a single-fall heading list", () => {
+    const html = renderToStaticMarkup(
+      createElement(Almanac, { records: [c1(2020), i3(2020)], links: null, admissions: null }),
+    );
+    const headings = Array.from(html.matchAll(/<h2>(.*?)<\/h2>/g), ([, value]) => text(value).trim());
+    expect(headings.length).toBeGreaterThan(2);
+    expect(new Set(headings).size).toBe(headings.length);
+  });
+
   it("explains a newer report from its own reviewed period, not its label", () => {
     const held = record(2025, { applied: reported(9), admitted: reported(1) }, "C1", {
       share: null,
@@ -108,10 +133,26 @@ describe("Almanac opening and newer reports", () => {
 
   it("still opens with class size when no entering class is reviewed", () => {
     const html = opening([i3(2024)], "2025-26");
-    expect(html).toContain("How small is");
+    expect(html).toMatch(/<h2>[^<]*undergraduate class/i);
+    expect(html).toContain('href="/schools/example/2024-25#q-2-0-' + digest + '">30 of 40</a>');
+    expect(html).toContain("75.0%");
     expect(notes(html)).toBe(1);
     expect(html).toContain('href="/schools/example/2025-26"');
     expect(html).not.toMatch(/fall\s*(<!-- -->)?\s*2025/i);
+  });
+
+  it("keeps a reported zero and skips a missing or held section count", () => {
+    const zero = i3(2023);
+    zero.fields["2-9"] = zero.fields["10-19"] = reported(0);
+    zero.fields["20-29"] = reported(35);
+    zero.share = 0;
+    const missing = i3(2024);
+    missing.fields["10-19"] = reported(null);
+    const held = { ...i3(2025), withhold: ["total"] };
+    const html = opening([zero, missing, held]);
+    expect(html).toContain('href="/schools/example/2023-24#q-2-0-' + digest + '">0 of 40</a>');
+    expect(html).toContain("0.0%");
+    expect(opening([missing, held])).not.toContain("al-bins");
   });
 
   it("does not call older falls recent in the admissions chapter when a newer report exists", () => {
@@ -131,5 +172,39 @@ describe("Almanac opening and newer reports", () => {
     // perspectives() pairs the last two falls as recent only when they are consecutive.
     expect(render("2022-23")).toContain(">Recently<");
     expect(render("2025-26")).not.toContain(">Recently<");
+  });
+});
+
+describe("Almanac chapter answers", () => {
+  function lead(records: Observation[], id: string) {
+    const html = renderToStaticMarkup(createElement(Almanac, { records, links: null, admissions: null }));
+    return html.split('id="' + id + '">')[1].split("</p>")[0];
+  }
+  const early = (year: number) =>
+    record(year, { applied: reported(80), admitted: reported(20) }, "C21", {
+      id: "C1" + year, share: 0.25, path: "/edition/sections/2/questions/20",
+    });
+
+  it("links early and overall offers separately and falls back to applicants without matching offers", () => {
+    const records = [early(2023), early(2024)];
+    const matched = lead([...records, c1(2024)], "early-decision");
+    expect(matched).toContain('2024-25#q-2-20-' + digest + '">20</a>');
+    expect(matched).toContain('2024-25#q-2-0-' + digest + '">100</a>');
+    expect(matched).toContain("20.0%");
+    const held = lead([...records, c1(2023), { ...c1(2024), withhold: ["admitted"] }], "early-decision");
+    expect(held).toContain('2024-25#q-2-20-' + digest + '">80</a>');
+    expect(held).toContain("25.0%");
+    expect(held).not.toContain("100");
+    expect(held).not.toMatch(/<h2>[^<]*share/i);
+  });
+
+  it("uses joiners for the wait list, including a single fall with no admissions", () => {
+    const wait = record(2022, { offered: reported(500), joined: reported(120), admitted: reported(0) }, "C2", { share: 0 });
+    const held = { ...wait, period: "Fall 2023", share: null, reason: "Under review" };
+    const html = lead([wait, held], "wait-list");
+    expect(html).toContain('2022-23#q-2-0-' + digest + '">0 of 120</a>');
+    expect(html).toContain("0.0%");
+    expect(html).not.toContain("500");
+    expect(lead([held], "wait-list")).not.toContain("0.0%");
   });
 });
