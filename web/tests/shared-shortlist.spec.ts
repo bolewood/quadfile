@@ -477,11 +477,14 @@ test.describe("hub with a campus photo", () => {
     await expect(header.locator(".cd-school-quad img")).toBeVisible();
     await expect(header.locator(".cd-shortlist-pin")).toBeVisible();
     await expect(pinButton(page)).toBeInViewport({ ratio: 1 });
-    await expect(page.getByTestId("metric-band")).toBeInViewport();
+    // The Almanac opens with a summary. The full metric band follows the chapters.
+    const rate = page.locator('.al-glance a[href="#admissions-trends"]');
+    await expect(rate).toHaveText(/\d+(\.\d+)?%/);
+    await expect(rate).toBeInViewport({ ratio: 1 });
     const pin = await pinButton(page).boundingBox();
     expect(pin!.y + pin!.height).toBeLessThanOrEqual(900);
-    const band = await page.getByTestId("metric-band").boundingBox();
-    expect(band!.y).toBeLessThan(900);
+    const figure = await rate.boundingBox();
+    expect(figure!.y + figure!.height).toBeLessThanOrEqual(900);
   });
 });
 
