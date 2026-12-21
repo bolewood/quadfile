@@ -291,15 +291,21 @@ class TrialTest(unittest.TestCase):
             self.assertEqual(run("poll")["cache"], "suppressed")
 
 
-@unittest.skipUnless(os.getenv("EDITION_SPEC"), "requires private v1 example directory")
 class OrdinaryTest(unittest.TestCase):
     def setUp(self):
         from tools.editions.exchange import Directory
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        spec = Path(os.environ["EDITION_SPEC"])
-        self.doc = decode((spec / "result.example.json").read_bytes())["document_id"]
+        spec = Path(os.getenv("EDITION_SPEC") or Path(__file__).resolve().parents[2] / "tests/fixtures/editions-v1")
+        self.result = decode((spec / "result.example.json").read_bytes())
+        if not os.getenv("EDITION_SPEC"):
+            # Pin the repository's synthetic schemas for the local-only fixture.
+            from tools.editions.__main__ import SCHEMAS
+            pins = patch.dict(SCHEMAS, {name: digest((spec / name).read_bytes()) for name in SCHEMAS})
+            pins.start()
+            self.addCleanup(pins.stop)
+        self.doc = self.result["document_id"]
         for name in ("request.schema.json", "result.schema.json"):
             (self.root / name).write_bytes((spec / name).read_bytes())
         self.source = (spec / "source.example.html").read_bytes()
@@ -323,17 +329,55 @@ class OrdinaryTest(unittest.TestCase):
                       holds=[], revisions={}, ids=[], digests=[])
         (self.root / "history.json").write_bytes(encode(policy | changes))
 
-    def run_once(self, **changes):
+    def run_once(self, *, snapshot=None, **changes):
         from datetime import datetime, timezone
         from tools.editions.__main__ import ordinary
         feed = dict(checked_at=datetime.now(timezone.utc).isoformat(), held=[], documents=[self.row | changes])
-        (self.root / "current.json").write_bytes(encode(feed))
+        (self.root / "current.json").write_bytes(encode(feed | (snapshot or {})))
         return list(ordinary(self.remote, self.state, self.root, self.root, enabled=True))
+
+    @patch("builtins.print")
+    def test_review_and_independent_submission(self, _):
+        from tools.editions.__main__ import report_exit
+        feed = dict(held=[2], reviews=[2])
+        reports = self.run_once(snapshot=feed, event_id=1)
+        self.assertEqual(reports[0], {"state": "review", "count": 1})
+        self.assertEqual(reports[1]["state"], "submitted")
+        self.assertEqual(report_exit(reports), 0)
+        self.f = Filing(self.state, self.remote, self.root, self.doc)
+        ExchangeTest.deliver(self, self.result)
+        for _ in range(2):
+            reports = self.run_once(snapshot=feed, event_id=1)
+            self.assertEqual([r["state"] for r in reports], ["accepted", "review"])
+            self.assertEqual(report_exit(reports), 0)
+        self.assertEqual(len(list(self.remote.keys(f"requests/{self.doc}/"))), 1)
+        for status in ("exception", "unexpected"):
+            with patch("tools.editions.__main__.poll_report", return_value=dict(state=status)):
+                self.assertEqual(report_exit(self.run_once(snapshot=feed, event_id=1)), 1)
+
+    @patch("builtins.print")
+    def test_mixed_failure_review_and_submission(self, _):
+        from tools.editions.__main__ import report_exit
+        legacy = self.run_once(snapshot=dict(held=[2], documents=[]))
+        self.assertEqual(report_exit(legacy), 1)
+        self.assertEqual(report_exit([dict(state="unknown"), dict(state="review")]), 1)
+        reports = self.run_once(snapshot=dict(held=[2, 3], reviews=[2]), event_id=1)
+        self.assertEqual([r["state"] for r in reports], ["review", "failed", "submitted"])
+        self.assertEqual(report_exit(reports), 1)
+
+    def test_invalid_review_snapshot_never_submits(self):
+        from datetime import datetime
+        for invalid in [dict(checked_at=datetime.now().isoformat()), dict(held=[True]), dict(held=None),
+                        dict(reviews=[2]), dict(reviews=[1, 1]), dict(held=[3]), dict(extra=True),
+                        dict(documents={}), dict(held=[1, 1])]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.run_once(snapshot=dict(held=[1], reviews=[1]) | invalid, event_id=3)
+        self.assertFalse(self.remote.root.exists())
 
     def test_holds_and_reuse(self):
         for change in [dict(private_processing=False), dict(data_quality_flag="hold"), dict(source_gone_at="today"),
                        dict(previous_result_sha256="0"*64), dict(artifact_sha256="0"*64),
-                       dict(source_provenance="mirror")]:
+                       dict(source_provenance="mirror"), dict(canonical_year="unknown", cds_year="unknown")]:
             with self.assertRaises(ValueError):
                 self.run_once(**change)
         self.history(ids=[self.doc])
@@ -351,7 +395,7 @@ class OrdinaryTest(unittest.TestCase):
         self.assertEqual(self.run_once()[0]["state"], "pending")
         self.assertEqual(decode(self.remote.get(f"requests/{self.doc}/1.json")), self.request)
         self.f = Filing(self.state, self.remote, self.root, self.doc)
-        result = decode((Path(os.environ["EDITION_SPEC"]) / "result.example.json").read_bytes())
+        result = self.result
         ExchangeTest.deliver(self, result)
         self.assertEqual([r["state"] for r in self.run_once()], ["accepted"])
         revised = self.source + b" revised"
@@ -371,7 +415,7 @@ class OrdinaryTest(unittest.TestCase):
     def test_exhaustion_survives_restart_and_notices_still_win(self):
         self.run_once()
         self.f = Filing(self.state, self.remote, self.root, self.doc)
-        result = decode((Path(os.environ["EDITION_SPEC"]) / "result.example.json").read_bytes())
+        result = self.result
         ExchangeTest.deliver(self, result)
         records = self.state / "acquisitions" / self.doc
         for n in range(14):
@@ -391,7 +435,7 @@ class OrdinaryTest(unittest.TestCase):
         (self.root / "current.json").unlink()
         self.assertEqual(list(ordinary(self.remote, self.state, self.root, self.root, enabled=True))[0]["state"], "pending")
         self.f = Filing(self.state, self.remote, self.root, self.doc)
-        result = decode((Path(os.environ["EDITION_SPEC"]) / "result.example.json").read_bytes())
+        result = self.result
         ExchangeTest.deliver(self, result)
         (self.root / "current.json").write_bytes(encode(dict(checked_at="2000-01-01T00:00:00Z")))
         with self.assertRaisesRegex(ValueError, "stale"):

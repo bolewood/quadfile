@@ -3,6 +3,7 @@ import argparse
 import datetime as dt
 import fcntl
 import getpass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ from tools.ops.record_heartbeat import load_env
 ROOT = Path.home() / "services/quadfile-watchdog"
 CONFIG = ROOT / "discord.json"
 STATE = ROOT / "state.json"
+ACQUISITION = Path("/run/quadfile-acquisition/current.json")
 HOUR = 3600
 DAY = 24 * HOUR
 SCHEDULED = {k: limit for k, (_, limit) in STATION_SLA.items()
@@ -159,7 +161,7 @@ def collect(now, get=read):
     return problems, unknown
 
 
-def plan(now, prior, problems, unknown):
+def plan(now, prior, problems, unknown, reviews=None):
     state, events = {}, []
     for name, (reason, delay) in problems.items():
         old = prior.get(name, {})
@@ -176,6 +178,15 @@ def plan(now, prior, problems, unknown):
             state[name] = old
         elif name not in problems and "sent" in old:
             events.append((f"Recovered · {name}", False))
+    # Reviews have no reminder clock. Commit their fingerprint only after
+    # the same confirmed send as failures, and keep it during a bad read.
+    previous = prior.get("reviews")
+    if reviews is None and previous:
+        state["reviews"] = previous
+    elif reviews:
+        state["reviews"] = {"digest": hashlib.sha256(json.dumps(reviews).encode()).hexdigest()}
+        if state["reviews"] != previous:
+            events.append((f"Acquisition list changed · {len(reviews)} held · Review the private acquisition list.", False))
     return state, events
 
 
@@ -222,7 +233,18 @@ def main():
         if mode == "check":
             return
         old = json.loads(STATE.read_text()) if STATE.exists() else {}
-        state, events = plan(now, old, issues, unknown)
+        reviews = None
+        if os.getenv("QUADFILE_POLL_UNIT"):
+            # The exporter runs after this check. Read its last atomic snapshot.
+            from tools.editions.feed import checked_reviews
+            try:
+                feed = json.loads(ACQUISITION.read_bytes())
+                ids = checked_reviews(feed, now)
+                if ids or not feed["held"]:
+                    reviews = ids
+            except (OSError, ValueError, TypeError, KeyError):
+                issues["acquisition_check"] = ("snapshot verification failed", 0)
+        state, events = plan(now, old, issues, unknown, reviews)
         if events:
             for message, _ in events:
                 print(message)

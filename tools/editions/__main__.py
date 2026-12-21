@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .feed import checked_reviews
 from .exchange import Filing, S3, create, decode, digest, encode, require
 
 KIT = "22e20eeef8c88534f5b78679374636bcf0effdb48328c5e26cbcf6ded27a3fec"
@@ -185,6 +186,7 @@ def ordinary(remote, state, fixture, acquisition, *, producer_home=None, enabled
                 interrupted.add(doc)
                 continue
             result = poll_report(f, request["source_sha256"])
+            require(result["state"] in ("accepted", "suppressed", "pending", "exception"), "unknown poll result")
         except Exception as exc:
             result = dict(state="failed", error=type(exc).__name__)
         blocked |= result["state"] in ("failed", "exception", "pending")
@@ -202,10 +204,12 @@ def ordinary(remote, state, fixture, acquisition, *, producer_home=None, enabled
                     and account.pw_name == producer_home.name and account.pw_dir == str(producer_home),
                     "untrusted acquisition")
     feed = decode(current.read_bytes())
-    age = datetime.now(timezone.utc) - datetime.fromisoformat(feed["checked_at"])
-    require(0 <= age.total_seconds() <= 1800, "stale acquisition check")
-    if feed["held"]:
-        yield dict(state="failed", error="AcquisitionReview", count=len(feed["held"]))
+    reviews = checked_reviews(feed, datetime.now(timezone.utc).timestamp())
+    if reviews:
+        yield dict(state="review", count=len(reviews))
+    failures = len(feed["held"]) - len(reviews)
+    if failures:
+        yield dict(state="failed", error="AcquisitionCheck", count=failures)
     history = decode((fixture / "history.json").read_bytes())
     records = state / "acquisitions"
     for row in feed["documents"]:
@@ -223,7 +227,8 @@ def ordinary(remote, state, fixture, acquisition, *, producer_home=None, enabled
                 and urlsplit(row["source_url"]).netloc in history["origins"].get(row["school_id"], [])
                 and doc not in history["holds"] and sha not in history["holds"]
                 and row["participation_status"] == "published" and row["source_url"].startswith("https://")
-                and row["canonical_year"] == row["cds_year"] and row["source_sha256"] == row["artifact_sha256"]
+                and row["canonical_year"] == row["cds_year"] != "unknown"
+                and row["source_sha256"] == row["artifact_sha256"]
                 and not any(row[k] for k in ("removed_at", "source_gone_at", "data_quality_flag",
                                              "sub_institutional")), "acquisition hold")
         request = dict(action="submit", eligible=True, institution_id=row["school_id"],
@@ -247,6 +252,15 @@ def ordinary(remote, state, fixture, acquisition, *, producer_home=None, enabled
         yield dict(submit(f, rev, body, acquisition / "sources" / sha, acquisition=row), document_id=doc)
         return
     require(not interrupted, "interrupted acquisition missing")
+
+
+def report_exit(reports):
+    failed = False
+    for report in reports:
+        print(json.dumps(dict(utc=datetime.now(timezone.utc).isoformat(), **report)), flush=True)
+        failed |= report["state"] not in ("accepted", "pending", "suppressed", "checked",
+                                          "submitted", "duplicate", "review")
+    return int(failed)
 
 
 def main():
@@ -277,11 +291,7 @@ def main():
             report = step(store, root / ("recovery" if args.recover else "active"),
                           Path("/etc/quadfile-exchange/fixture"), doc, **vars(args))
             reports = [dict(report, document_id=doc)]
-        failed = False
-        for report in reports:
-            print(json.dumps(dict(utc=datetime.now(timezone.utc).isoformat(), **report)), flush=True)
-            failed |= report["state"] in ("failed", "exception")
-        return int(failed)
+        return report_exit(reports)
     except Exception as exc:
         print(json.dumps(dict(utc=datetime.now(timezone.utc).isoformat(), state="failed", error=type(exc).__name__)))
         return 1
