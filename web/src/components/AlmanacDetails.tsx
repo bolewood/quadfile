@@ -10,9 +10,16 @@ import type { Observation } from "@/lib/annual-links";
 import type { MetricBandCell } from "@/lib/metric-band";
 import { NetPriceDetails } from "./NetPriceDetails";
 
+// "2025-26 CDS", "2024-25 IPEDS" or an edition "2020-21" → 2025, 2024, 2020.
+const startYear = (label?: string | null) => Number(label?.match(/\b(\d{4})-\d{2}\b/)?.[1] ?? NaN);
+
 export function Glance({ records, cells }: { records: Observation[]; cells: MetricBandCell[] }) {
-  const last = observations(records, "C1").at(-1),
-    size = observations(records, "I3").at(-1);
+  const size = observations(records, "I3").at(-1),
+    band = cells.find((v) => v.key === "admit_rate");
+  // The glance never leads with an older fall than the acceptance summary the
+  // page ordinarily shows. The dated history stays in the admissions chapter.
+  const reviewed = observations(records, "C1").at(-1),
+    last = reviewed && !(startYear(band?.sourceLabel) > startYear(reviewed.d.source.edition)) ? reviewed : null;
   function metric(key: string, href: string) {
     const c = cells.find((v) => v.key === key);
     return (
@@ -25,6 +32,8 @@ export function Glance({ records, cells }: { records: Observation[]; cells: Metr
       )
     );
   }
+  if (!last && !size && !["admit_rate", "net_price", "grad_rate_6yr"].some((k) => cells.some((c) => c.key === k)))
+    return null;
   return (
     <div className="al-glance">
       {last ? (
@@ -34,7 +43,7 @@ export function Glance({ records, cells }: { records: Observation[]; cells: Metr
           <small>Fall {last.year} · §C1</small>
         </div>
       ) : (
-        metric("admit_rate", "#original-reports")
+        metric("admit_rate", band?.sourceHref ?? "#original-reports")
       )}
       {metric("net_price", "#al-cost")}
       {size ? (
@@ -47,12 +56,18 @@ export function Glance({ records, cells }: { records: Observation[]; cells: Metr
   );
 }
 
-export function Testing({ rows, school }: { rows: SchoolTrendYearRow[]; school: string }) {
-  const data = (["sat_submit_rate", "act_submit_rate"] as const).map((key) =>
+function submitShares(rows: SchoolTrendYearRow[]) {
+  return (["sat_submit_rate", "act_submit_rate"] as const).map((key) =>
     trendSeries(rows, key)
       .segments.filter((s) => s.source === "cds")
       .flatMap((s) => s.points),
   );
+}
+// Testing renders only when this holds; the section jump uses the same check.
+export const hasTesting = (rows: SchoolTrendYearRow[]) => submitShares(rows).some((d) => d.length > 0);
+
+export function Testing({ rows, school }: { rows: SchoolTrendYearRow[]; school: string }) {
+  const data = submitShares(rows);
   const years = [...new Set(data.flat().map((p) => p.academicYear))].sort();
   if (!years.length) return null;
   const sat = data[0]
