@@ -100,20 +100,30 @@ function RangeStrip({
     </div>
   );
 }
-export function PositioningCard({ school: reported, sourceHref }: PositioningCardProps) {
-  // A share of 0 means no range: not shown, and not used to place a score.
+// A share of 0 means no range: not shown, and not used to place a score.
+function shownProfile(reported: SchoolAcademicProfile): SchoolAcademicProfile {
   const noSat = reported.satSubmitRate === 0;
   const noAct = reported.actSubmitRate === 0;
-  const school: SchoolAcademicProfile = {
+  return {
     ...reported,
     ...(noSat ? { satCompositeP25: null, satCompositeP50: null, satCompositeP75: null } : {}),
     ...(noAct ? { actCompositeP25: null, actCompositeP50: null, actCompositeP75: null } : {}),
   };
-  if (HIDDEN_QUALITY_FLAGS.has(school.dataQualityFlag ?? "")) return null;
-  const hasTestData =
-    school.satCompositeP50 != null ||
-    school.actCompositeP50 != null;
-  if (!hasTestData) return null;
+}
+
+// The card renders only when this holds. Section links use it too, so a
+// "Test scores" jump never points at a card that rendered nothing.
+export function positioningVisible(reported: SchoolAcademicProfile) {
+  const school = shownProfile(reported);
+  if (HIDDEN_QUALITY_FLAGS.has(school.dataQualityFlag ?? "")) return false;
+  return school.satCompositeP50 != null || school.actCompositeP50 != null;
+}
+
+export function PositioningCard({ school: reported, sourceHref }: PositioningCardProps) {
+  const school = shownProfile(reported);
+  const noSat = reported.satSubmitRate === 0;
+  const noAct = reported.actSubmitRate === 0;
+  if (!positioningVisible(reported)) return null;
 
   return (
     <section className="positioning-card rule-2" aria-labelledby="positioning-title">

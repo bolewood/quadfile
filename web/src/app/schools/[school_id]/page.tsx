@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { NetPriceByIncome } from "@/components/NetPriceByIncome";
 import { Almanac, AlmanacToggle } from "@/components/Almanac";
 import Library from "@/components/Library";
-import { Glance, Populations, Testing } from "@/components/AlmanacDetails";
+import { Glance, Populations, Testing, hasTesting } from "@/components/AlmanacDetails";
 import { showAlmanac } from "@/lib/almanac-pilot";
 import "./almanac.css";
 import { cdsHistory, approvedTrends, reviewedStrategy } from "@/lib/cds-history";
@@ -35,7 +35,7 @@ import {
 } from "@/lib/school-summary";
 import { hubMetadataDescription, hubMetadataTitle } from "@/lib/school-seo";
 import { OutcomesSection } from "@/components/OutcomesSection";
-import { PositioningCard } from "@/components/PositioningCard";
+import { PositioningCard, positioningVisible } from "@/components/PositioningCard";
 import { AdmissionStrategyCard } from "@/components/AdmissionStrategyCard";
 import { MeritProfileCard } from "@/components/MeritProfileCard";
 import { ScholarshipProgramsCard } from "@/components/ScholarshipProgramsCard";
@@ -351,7 +351,10 @@ export default async function SchoolDetailPage({ params }: {
   // Belt and braces: the builder already suppresses CDS rows for an
   // administrative unit. Filter once so the band and charts read the same rows.
   const history = cdsHistory(school_id, docs);
-  const pilot = showAlmanac(school_id) && !administrativeUnit && history.length > 0;
+  // Presentation follows the allowlist. Chapters need approved history: a school
+  // without it keeps the Almanac masthead, glance and cost chapter, nothing invented.
+  const almanac = showAlmanac(school_id) && !administrativeUnit;
+  const pilot = almanac && history.length > 0;
   const hasAdmissions = pilot && history.some(d => d.topic === "C1");
   const hasEarly = pilot && history.some(d => d.topic === "C21");
   const unitRows = administrativeUnit
@@ -472,12 +475,15 @@ export default async function SchoolDetailPage({ params }: {
   }
   if (pilot && history.some(d=>d.topic==="C2")) sectionLinks.push({href:"#wait-list",label:"Wait list"});
   if (pilot && history.some(d=>d.topic==="I3")) sectionLinks.push({href:"#class-size",label:"Class size"});
-  if (pilot) sectionLinks.push({href:"#al-cost",label:"Cost & aid"});
+  if (almanac) sectionLinks.push({href:"#al-cost",label:"Cost & aid"});
   else if (shownTrendRows.length > 0 && costAidChartData(shownTrendRows, control)) {
     sectionLinks.push({ href: "#cost-aid-trends", label: "Cost & aid" });
   }
-  if (positioningSchool) {
+  // Link only a section that renders: the card can return nothing.
+  if (positioningSchool && positioningVisible(positioningSchool)) {
     sectionLinks.push({ href: "#positioning-title", label: "Test scores" });
+  } else if (almanac && hasTesting(shownTrendRows)) {
+    sectionLinks.push({ href: "#testing", label: "Test scores" });
   }
   if (scholarships.programs.length > 0) {
     sectionLinks.push({ href: "#scholarships", label: "Scholarships" });
@@ -486,7 +492,7 @@ export default async function SchoolDetailPage({ params }: {
     sectionLinks.push({ href: "#outcomes", label: "Outcomes" });
   }
   if (groups.length > 0) {
-    sectionLinks.push({ href: "#original-reports", label: pilot ? "Annual reports" : "Original reports" });
+    sectionLinks.push({ href: "#original-reports", label: almanac ? "Annual reports" : "Original reports" });
   }
   const carnegieCode = scorecard?.carnegie_basic;
   const positioningSourceDoc = positioningSchool
@@ -565,7 +571,7 @@ export default async function SchoolDetailPage({ params }: {
       {bandCells.length > 0 ? (
         <div style={{ marginTop: 8, marginBottom: 8 }}>
           <MetricBand
-            cells={pilot ? bandCells.map(cell => ({
+            cells={almanac ? bandCells.map(cell => ({
               ...cell, sparkline:null, lines:cell.lines?.map(line=>({...line, sparkline:null})) ?? null,
             })) : bandCells}
             ariaLabel={`${name} key figures`}
@@ -601,7 +607,7 @@ export default async function SchoolDetailPage({ params }: {
 
   const quad = quadForSchool(school_id);
   return (
-    <div className={"mx-auto max-w-5xl px-4 sm:px-6 qf-school-page-wrap" + (pilot ? " al-school" : "")}>
+    <div className={"mx-auto max-w-5xl px-4 sm:px-6 qf-school-page-wrap" + (almanac ? " al-school" : "")}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -623,7 +629,7 @@ export default async function SchoolDetailPage({ params }: {
             <span className="meta">Common Data Set</span>
           </div>
           <h1
-            aria-label={pilot ? name : undefined}
+            aria-label={almanac ? name : undefined}
             className="serif"
             style={{
               fontWeight: 430,
@@ -643,7 +649,7 @@ export default async function SchoolDetailPage({ params }: {
           </h1>
           {characteristics.length > 0 ? (
             <p className="qf-folio__characteristics" data-testid="school-characteristics">
-              {pilot && characteristics.length > 2 ? (
+              {almanac && characteristics.length > 2 ? (
                 <>
                   {characteristics.slice(0, 2).join(" · ")}
                   <span className="al-meta-break">
@@ -653,7 +659,7 @@ export default async function SchoolDetailPage({ params }: {
               ) : characteristics.join(" · ")}
             </p>
           ) : null}
-          {!pilot && admitCell ? (
+          {!almanac && admitCell ? (
             <div className="qf-folio__glance" data-testid="masthead-quick-read">
               <div className="qf-folio__admit" data-testid="masthead-admit-rate">
                 <div className="qf-folio__admit-top">
@@ -679,12 +685,12 @@ export default async function SchoolDetailPage({ params }: {
             <div className="qf-folio__reports">
               {reportYear && (
                 <Link className="cd-btn" href={`/schools/${school_id}/${reportYear}`} prefetch={false}>
-                  {pilot ? (
+                  {almanac ? (
                     <span><span className="al-read-prefix">Read the{" "}</span>{reportYear.replace("-", "–")} Common Data Set →</span>
                   ) : `Explore the ${reportYear.replace("-", "–")} report →`}
                 </Link>
               )}
-              {latestOriginalReport && (!pilot || !reportYear) && <SchoolOriginalReportLink report={latestOriginalReport} />}
+              {latestOriginalReport && (!almanac || !reportYear) && <SchoolOriginalReportLink report={latestOriginalReport} />}
             </div>
           ) : null}
           {oldReport ? (
@@ -694,8 +700,8 @@ export default async function SchoolDetailPage({ params }: {
           ) : null}
           {schemaFallbackCopy ? <SchemaFallbackNote note={schemaFallbackCopy} /> : null}
           {combinedCampusCopy ? <SchemaFallbackNote note={combinedCampusCopy} /> : null}
-          {pilot && <AlmanacToggle panel="actions" />}
-          <div className="qf-folio__actions" id={pilot ? "al-actions" : undefined}>
+          {almanac && <AlmanacToggle panel="actions" />}
+          <div className="qf-folio__actions" id={almanac ? "al-actions" : undefined}>
             {/* Not for a system office or other administrative unit: no one applies there. */}
             {!administrativeUnit ? (
               <ShortlistPinControl schoolKey={school_id} schoolName={name} surface="school_hub" />
@@ -716,23 +722,29 @@ export default async function SchoolDetailPage({ params }: {
           </div>
         </div>
         {quad && <SchoolQuadFigure quad={quad} />}
-        {pilot && <AlmanacToggle panel="sections" />}
+        {almanac && <AlmanacToggle panel="sections" />}
       </header>
 
-      <SectionJump links={sectionLinks} id={pilot ? "al-sections" : undefined} />
+      <SectionJump links={sectionLinks} id={almanac ? "al-sections" : undefined} />
       <RetainedScorecardNote scorecard={scorecard} />
-      {pilot ? (
+      {almanac ? (
         <>
           <Glance records={history} cells={bandCells} />
-          <Almanac
+          {pilot ? <Almanac
             records={history}
+            latestEdition={latest?.canonical_year ?? null}
             links={specialists}
             admissions={<div key="admissions">
               {latestExtractedDoc && latestExtract && <Populations doc={latestExtractedDoc} extract={latestExtract} history={history} />}
               <Testing rows={shownTrendRows} school={school_id} />
               {profile}
             </div>}
-          />
+          /> : <>
+            {specialists}
+            {/* Populations stays with the chapters: it needs an approved C1 fall. */}
+            <Testing rows={shownTrendRows} school={school_id} />
+            {profile}
+          </>}
           <section className="al-chapter" id="al-cost">
             <div className="al-cap">Cost and financial aid</div>
             <h2>What might my family pay?</h2>
@@ -760,7 +772,7 @@ export default async function SchoolDetailPage({ params }: {
         />
       ) : null}
 
-      {!pilot && profile}
+      {!almanac && profile}
 
       {meritProfile && (
         <MeritProfileCard
@@ -779,7 +791,7 @@ export default async function SchoolDetailPage({ params }: {
       />
 
       <WhatChangedCard events={changeEvents} />
-      {pilot && <>
+      {almanac && <>
         <details className="al-extra">
           <summary>More key figures and report notes</summary>
           {overview}
@@ -804,7 +816,7 @@ export default async function SchoolDetailPage({ params }: {
         <OutcomesSection
           scorecard={scorecard}
           nonpayment={nonpayment}
-          includeNetPrice={!pilot}
+          includeNetPrice={!almanac}
           omitBandKeys={bandCells.map((cell) => cell.key)}
           control={control}
           outOfState={outOfState}

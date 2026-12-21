@@ -24,7 +24,8 @@ export function SchoolQuadFigure({ quad }: { quad: FeaturedQuad }) {
       <figcaption>
         {quad.placeName ? <span className="cd-school-quad__place">{quad.placeName}</span> : null}{" "}
         <span className="cd-school-quad__credit">
-          {author ? `Photo: ${author} · ` : null}
+          {/* A credit that already reads "Photo by …" is printed as given. */}
+          {author ? `${author.startsWith("Photo by ") ? "" : "Photo: "}${author} · ` : null}
           {quad.licenseUrl ? (
             <a href={quad.licenseUrl} target="_blank" rel="noopener noreferrer">
               {quad.license}

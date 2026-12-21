@@ -471,6 +471,12 @@
   margin-right: 0.45rem;
   outline: 1px solid var(--ink-4);
 }
+/* Scholarship source links meet the 24 px target size; the row still wraps. */
+.al-school .sch-links > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
 /* A linked fall outside the series, announced with the reading it explains. */
 .al-read > .al-unknown {
   flex-basis: 100%;
@@ -840,6 +846,7 @@ body:has(.al-school, .al-find) .cd-footer-inner {
   }
   .school-record .al-school .cd-school-header h1 {
     font-size: clamp(1.85rem, 8.6vw, 2.55rem) !important;
+    overflow-wrap: break-word;
     align-self: center;
     margin: 0 0 0 1rem !important;
   }
@@ -959,7 +966,8 @@ body:has(.al-school, .al-find) .cd-footer-inner {
   .al-school .al-toggle-actions {
     grid-column: 2;
     grid-row: 1;
-    margin: 0 1rem 0 0;
+    /* Space from a long wrapped name, on the title row only. */
+    margin: 0 1rem 0 0.75rem;
   }
   .school-record .al-school .cd-school-header h1 {
     grid-column: 1;

@@ -4,11 +4,43 @@ import { annualHref, questionTarget, reportedFall, type Observation } from "./an
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Library from "@/components/Library";
-import { showAlmanac } from "./almanac-pilot";
+import { almanacSchools, showAlmanac } from "./almanac-pilot";
 
-it("limits the school and annual pilot to the canonical Bates ID", () => {
-  expect(showAlmanac("bates")).toBe(true);
-  for (const id of ["", "Bates", "bates-college", "stanford", "michigan"]) {
+it("limits the school and annual pilot to Bates and the 25 named canonical IDs", () => {
+  // Written out independently of the switch: any added or removed ID fails here.
+  const approved = [
+    "bates",
+    "brown",
+    "colby",
+    "providence-college",
+    "uf",
+    "vanderbilt",
+    "case-western-reserve-university",
+    "wesleyan-university",
+    "unc",
+    "nyu",
+    "santa-clara-university",
+    "rice",
+    "washington-university-in-st-louis",
+    "harvard",
+    "middlebury-college",
+    "stanford",
+    "duke",
+    "georgia-tech",
+    "georgetown",
+    "upenn",
+    "ut-austin",
+    "boston-university",
+    "university-of-notre-dame",
+    "pomona-college",
+    "cornell",
+    "carnegie-mellon",
+  ];
+  expect(approved).toHaveLength(26);
+  expect(almanacSchools.size).toBe(26);
+  expect([...almanacSchools].sort()).toEqual([...approved].sort());
+  for (const id of approved) expect(showAlmanac(id)).toBe(true);
+  for (const id of ["", "Bates", "bates-college", "michigan", "notre-dame", "cmu", "penn", "Stanford"]) {
     expect(showAlmanac(id)).toBe(false);
   }
 });

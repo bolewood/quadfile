@@ -1,9 +1,10 @@
 "use client";
 import { Fragment, useState, useEffect, type ReactNode } from "react";
-import { annualHref, type Observation } from "@/lib/annual-links";
+import { annualHref, reportedFall, type Observation } from "@/lib/annual-links";
 import {
   absence,
   absences,
+  type Absence,
   fallAbsence,
   bins,
   count,
@@ -57,66 +58,132 @@ function delta(a: number, b: number, noun: string) {
     : number(Math.abs(b - a)) + (b > a ? " more " : " fewer ") + noun;
 }
 
-function Opening({ series, records }: { series: Series; records: Observation[] }) {
+// Report years order reports. They never say which fall a report describes:
+// only a reviewed period does.
+function editionStart(edition?: string | null) {
+  const match = edition?.match(/^(\d{4})-(\d{2})$/);
+  return match && (Number(match[1]) + 1) % 100 === Number(match[2]) ? Number(match[1]) : null;
+}
+const editionName = (edition: string) => edition.replace("-", "–");
+// A parsed report year later than the shown report's. Otherwise make no claim.
+const isNewer = (edition: string | null | undefined, shown?: Point) => {
+  const latest = editionStart(edition);
+  return latest != null && (!shown || latest > (editionStart(shown.d.source.edition) ?? latest));
+};
+
+const newer: Record<Absence, string> = {
+  unreviewed: "haven’t been reviewed yet",
+  incomparable: "have no comparable figure here",
+  disputed: "disagree within the report",
+  withheld: "are withheld here",
+};
+
+// Why the newer report's admissions counts are not shown. Its fall comes only
+// from a reviewed period. Without one, no fall is named.
+function newerAbsence(records: Observation[], edition: string): Absence {
+  const found = records.filter((d) => d.topic === "C1" && d.source.edition === edition);
+  if (!found.length) return "unreviewed";
+  const falls = [...new Set(found.map((d) => reportedFall(d.period)))];
+  return falls.length === 1 && falls[0] != null ? absence(records, "C1", falls[0], "rate") : "incomparable";
+}
+
+// A newer report never lends its year to older counts. The section label
+// already names the shown fall, so the note names only the newer report.
+function Newer({ records, edition }: { records: Observation[]; edition: string }) {
+  return (
+    <p role="note" className="al-note">
+      The {editionName(edition)} admissions counts {newer[newerAbsence(records, edition)]}.{" "}
+      <a href={"/schools/" + records[0].school + "/" + edition}>Read the {editionName(edition)} report →</a>
+    </p>
+  );
+}
+
+function Opening({
+  series,
+  records,
+  latestEdition,
+}: {
+  series: Series;
+  records: Observation[];
+  latestEdition?: string | null;
+}) {
   const data = series.C1,
     a = data[0],
     b = data.at(-1),
     sizes = series.I3.at(-1);
-  if (!a || !b) return null;
+  if (!sizes && (!a || !b)) return <div id="library" />;
   const many = data.length > 2;
+  const stale = isNewer(latestEdition, b);
   return (
     <section className="al-open" id="library">
-      <div>
-        <div className="al-cap">01 / First-year admissions</div>
-        {a === b ? (
+      {!a || !b ? (
+        <div>
+          <div className="al-cap">01 / First-year admissions</div>
           <h2>Who joined the entering class?</h2>
-        ) : (
-          <>
-            <h2>
-              {a.applied! > 0 && b.applied! > 2 * a.applied! ? (
-                <>
-                  <span className="al-wide-lead">More than twice the applicants.</span>
-                  <span className="al-phone-lead">{(b.applied! / a.applied!).toFixed(1)}× as many applicants.</span>
-                </>
-              ) : (
-                delta(a.applied!, b.applied!, "applicants") + "."
-              )}{" "}
-              <em>
-                {a.enrolled != null && b.enrolled != null
-                  ? delta(a.enrolled, b.enrolled, "first-years")
-                  : delta(a.admitted!, b.admitted!, "offers")}
-                .
-              </em>
-            </h2>
-            <p>
-              Compare fall {cite(a)} with {cite(b)}.{" "}
-              {many
-                ? `Explore ${data.length} entering classes in the Common Data Set.`
-                : b.year - a.year > 1
-                  ? "These two reports leave the intervening years open."
-                  : ""}
-            </p>
-          </>
-        )}
-        <div className="al-trio">
-          {(["applied", "admitted", "enrolled"] as const).map((k) => (
-            <div key={k}>
-              <span>{label("C1", k)}</span>
-              <strong>{cite(b, number(b[k]))}</strong>
-              {many && (
-                <Plot points={data} keys={[k]} mini why={(yr, key) => absence(records, "C1", yr, key)} />
-              )}
-              {a !== b && (
-                <small>
-                  {a[k] == null ? "No count" : number(a[k])} in {a.year}
-                </small>
-              )}
-            </div>
-          ))}
+          {stale ? (
+            <Newer records={records} edition={latestEdition!} />
+          ) : (
+            <p>No entering class is reviewed here yet.</p>
+          )}
         </div>
-        {many && <p className="al-note">Each scale starts at zero. Gaps mark missing or disputed counts.</p>}
-        <a href="#admissions-trends">Explore admissions →</a>
-      </div>
+      ) : (
+        <div>
+          <div className="al-cap">01 / First-year admissions · Fall {b.year}</div>
+          {a === b ? (
+            <>
+              <h2>Who joined the entering class?</h2>
+              {!stale && <p>The only entering class in this series so far.</p>}
+            </>
+          ) : (
+            <>
+              <h2>
+                {a.applied! > 0 && b.applied! > 2 * a.applied! ? (
+                  <>
+                    <span className="al-wide-lead">More than twice the applicants.</span>
+                    <span className="al-phone-lead">{(b.applied! / a.applied!).toFixed(1)}× as many applicants.</span>
+                  </>
+                ) : (
+                  delta(a.applied!, b.applied!, "applicants") + "."
+                )}{" "}
+                <em>
+                  {a.enrolled != null && b.enrolled != null
+                    ? delta(a.enrolled, b.enrolled, "first-years")
+                    : delta(a.admitted!, b.admitted!, "offers")}
+                  .
+                </em>
+              </h2>
+              <p>
+                Compare fall {cite(a)} with {cite(b)}.{" "}
+                {many
+                  ? `Explore ${data.length} entering classes in the Common Data Set.`
+                  : b.year - a.year > 1
+                    ? "These two reports leave the intervening years open."
+                    : ""}
+              </p>
+            </>
+          )}
+          {stale && <Newer records={records} edition={latestEdition!} />}
+          <div className="al-trio">
+            {(["applied", "admitted", "enrolled"] as const).map((k) => (
+              <div key={k}>
+                <span>{label("C1", k)}</span>
+                <strong>{b[k] == null ? "—" : cite(b, number(b[k]))}</strong>
+                {b[k] == null && <small>{absences[absence(records, "C1", b.year, k)]}</small>}
+                {many && (
+                  <Plot points={data} keys={[k]} mini why={(yr, key) => absence(records, "C1", yr, key)} />
+                )}
+                {a !== b && (
+                  <small>
+                    {a[k] == null ? "No count" : number(a[k])} in {a.year}
+                  </small>
+                )}
+              </div>
+            ))}
+          </div>
+          {many && <p className="al-note">Each scale starts at zero. Gaps mark missing or disputed counts.</p>}
+          <a href="#admissions-trends">Explore admissions →</a>
+        </div>
+      )}
       {sizes && (
         <div>
           <div className="al-cap">02 / Inside the classroom</div>
@@ -228,11 +295,13 @@ function Investigation({
   topic,
   series,
   docs,
+  latestEdition,
   children,
 }: {
   topic: Topic;
   series: Series;
   docs: Observation[];
+  latestEdition?: string | null;
   children?: ReactNode;
 }) {
   const rows = series[topic],
@@ -282,10 +351,12 @@ function Investigation({
     );
   }
   const prompts = perspectives(rows);
+  // "Recently" would date older falls to a newer report.
+  const recentName = latest && isNewer(latestEdition, latest) ? "Latest reviewed" : "Recently";
   const pair = (name: string, p: Point[] | null) =>
     p && (
       <div>
-        <div className="al-cap">{name}</div>
+        <div className="al-cap">{name === "Recently" ? recentName : name}</div>
         <button
           aria-label={p[0].year + " to " + p[1].year + " · Compare " + title}
           onClick={() => choose(p[1].year, p[0].year)}
@@ -633,10 +704,13 @@ export function Almanac({
   records,
   links,
   admissions,
+  latestEdition,
 }: {
   records: Observation[];
   links: ReactNode;
   admissions: ReactNode;
+  // The newest report year linked on the page, e.g. "2025-26".
+  latestEdition?: string | null;
 }) {
   const series = Object.fromEntries(topicKeys.map((t) => [t, observations(records, t)])) as Series;
   const disputed = records.filter(
@@ -657,11 +731,16 @@ export function Almanac({
   ) : null;
   return (
     <div className="al-body">
-      {series.C1.length ? <Opening series={series} records={records} /> : <div id="library" />}
+      <Opening series={series} records={records} latestEdition={latestEdition} />
       {links}
       {topicKeys.map((t) => (
         <Fragment key={t}>
-          <Investigation topic={t} series={series} docs={records.filter((d) => d.topic === t)}>
+          <Investigation
+            topic={t}
+            series={series}
+            docs={records.filter((d) => d.topic === t)}
+            latestEdition={latestEdition}
+          >
             {t === "C21" ? qualification : null}
           </Investigation>
           {t === "C2" && admissions}
