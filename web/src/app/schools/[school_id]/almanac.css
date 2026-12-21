@@ -199,12 +199,8 @@
   margin: 0.7rem 0;
   text-wrap: balance;
 }
-.al-open h2 em,
 .al-chapter h2 em {
   color: var(--ink-a);
-}
-.al-open h2 em {
-  display: block;
 }
 .al-open > div + div h2 {
   font-size: 2.15rem;
@@ -816,7 +812,6 @@ body:has(.al-school, .al-find) .cd-footer-inner {
   cursor: pointer;
 }
 
-.al-phone-lead,
 .al-toggle {
   display: none;
 }
@@ -906,9 +901,6 @@ body:has(.al-school, .al-find) .cd-footer-inner {
     font-size: 0.91rem;
     text-align: left;
     white-space: normal;
-  }
-  .al-phone-lead {
-    display: inline;
   }
   .al-school #al-sections {
     display: block;
