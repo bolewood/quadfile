@@ -28,6 +28,8 @@ type Props = {
   /** The CDS year the merit card above describes, when that card is shown. */
   cdsYear?: string | null;
   schoolId: string;
+  /** The read failed: say so instead of rendering nothing. */
+  unavailable?: boolean;
   /** YYYY-MM-DD; a date before this reads as past. Injected so tests and renders agree. */
   today?: string;
 };
@@ -234,7 +236,19 @@ function Program({
   );
 }
 
-export function ScholarshipProgramsCard({ programs, names, cdsYear, schoolId, today }: Props) {
+export function ScholarshipProgramsCard({ programs, names, cdsYear, schoolId, unavailable, today }: Props) {
+  // This page is saved for days, so the copy speaks of when it was made, not of now.
+  if (unavailable) {
+    return (
+      <section id="scholarships" className="sch-card rule-2" aria-labelledby="scholarships-title">
+        <h2 id="scholarships-title" className="meta">§ Named scholarship programs</h2>
+        <p className="sch-lede">
+          We couldn’t load scholarship information when we prepared this page.
+          Check the college’s financial aid website for scholarship details.
+        </p>
+      </section>
+    );
+  }
   // No rows, no card: a blank card on thousands of pages would read as "this school has none".
   if (programs.length === 0) return null;
   const todayIso = today ?? new Date().toISOString().slice(0, 10);

@@ -302,6 +302,13 @@ describe("fetchSchoolFederalBaselineIndex", () => {
     vi.clearAllMocks();
   });
 
+  it("does not turn a failed search lookup into missing federal data", async () => {
+    inQuery({ data: null, error: { message: "TimeoutError: read timed out" } });
+    await expect(fetchSchoolFederalBaselineIndex(["mit"])).rejects.toThrow("read timed out");
+    inQuery({ data: [], error: null });
+    expect(await fetchSchoolFederalBaselineIndex(["mit"])).toEqual(new Map());
+  });
+
   it("loads every school in one school_facts_unified query", async () => {
     const query = inQuery({
       data: [

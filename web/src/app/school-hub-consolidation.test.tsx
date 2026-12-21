@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   scorecard: null as unknown,
   federalFacts: [] as unknown[],
   directoryOnly: false,
+  scholarshipsUnavailable: false,
 }));
 
 const latestFacts: SchoolYearFacts = {
@@ -107,7 +108,11 @@ vi.mock("@/lib/acceptance-history-data", () => ({
 }));
 
 vi.mock("@/lib/scholarships-data", () => ({
-  fetchScholarshipsBySchoolId: vi.fn(async () => ({ programs: [], names: {} })),
+  fetchScholarshipsBySchoolId: vi.fn(async () => ({
+    programs: [],
+    names: {},
+    ...(mocks.scholarshipsUnavailable ? { unavailable: true } : {}),
+  })),
 }));
 
 vi.mock("next/navigation", () => ({ permanentRedirect: vi.fn(), notFound: vi.fn() }));
@@ -586,5 +591,30 @@ describe("school hub, a school the current Scorecard release dropped (PRD 050)",
   it("says nothing before the first load", async () => {
     mocks.scorecard = { ...SCORECARD, release_id: null, is_current_release: false };
     expect(await renderHub()).not.toContain("From the March");
+  });
+});
+
+describe("school hub, scholarship read", () => {
+  beforeEach(() => {
+    mocks.trendRows = [];
+    mocks.scorecard = SCORECARD;
+    mocks.federalFacts = [];
+    mocks.directoryOnly = false;
+    mocks.scholarshipsUnavailable = false;
+  });
+
+  it.each([["archived", false], ["directory-only", true]])("says a failed read failed on the %s page", async (_label, directoryOnly) => {
+    mocks.directoryOnly = directoryOnly;
+    mocks.scholarshipsUnavailable = true;
+    const html = await renderHub();
+    expect(html.match(/id="scholarships"/g)).toHaveLength(1);
+    expect(html).toMatch(/couldn’t load scholarship|scholarship information was unavailable/i);
+    expect(html).not.toContain('class="sch-offers"');
+  });
+
+  it.each([["archived", false], ["directory-only", true]])("shows nothing on the %s page when no programs are on file", async (_label, directoryOnly) => {
+    mocks.directoryOnly = directoryOnly;
+    const html = await renderHub();
+    expect(html).not.toContain('id="scholarships"');
   });
 });

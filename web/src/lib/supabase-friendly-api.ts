@@ -14,4 +14,6 @@ export const friendlyApiSupabase = createClient<Database>(
       fetch: timedFetch,
     },
   },
-);
+).schema("public");
+// As in supabase.ts: timedFetch is the only thing that repeats a read.
+friendlyApiSupabase.retry = false;

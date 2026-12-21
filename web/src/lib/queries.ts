@@ -1356,10 +1356,6 @@ export const fetchSchoolDirectPublishEvents = cache(
 );
 
 // PRD 021 — source-labeled NCES/IPEDS baseline facts.
-//
-// This intentionally tolerates missing-table/view errors so the web build can
-// ship before the production migration is applied from main. The UI simply
-// omits the federal baseline table until data exists.
 export type SchoolFederalBaselineIndex = Map<string, { ipeds_id: string | null }>;
 
 export const fetchSchoolFederalBaselineIndex = cache(
@@ -1369,34 +1365,27 @@ export const fetchSchoolFederalBaselineIndex = cache(
     const unique = Array.from(new Set(schoolIds.filter(Boolean)));
     const out: SchoolFederalBaselineIndex = new Map();
     if (unique.length === 0) return out;
-    try {
-      const PAGE = 1000;
-      const client = supabase as unknown as UntypedSupabase;
-      for (let start = 0; start < 50_000; start += PAGE) {
-        const { data, error } = await client
-          .from("school_facts_unified")
-          .select("school_id, ipeds_id")
-          .in("school_id", unique)
-          .order("display_group", { ascending: true })
-          .order("field_label", { ascending: true })
-          .range(start, start + PAGE - 1);
-        if (error) {
-          console.warn(`fetchSchoolFederalBaselineIndex: ${error.message}`);
-          return new Map();
-        }
-        const page =
-          (data as Array<{ school_id: string | null; ipeds_id: string | null }>) ?? [];
-        for (const row of page) {
-          if (!row.school_id || out.has(row.school_id)) continue;
-          out.set(row.school_id, { ipeds_id: row.ipeds_id ?? null });
-        }
-        if (page.length < PAGE) break;
+    const PAGE = 1000;
+    const client = supabase as unknown as UntypedSupabase;
+    for (let start = 0; start < 50_000; start += PAGE) {
+      const { data, error } = await client
+        .from("school_facts_unified")
+        .select("school_id, ipeds_id")
+        .in("school_id", unique)
+        .order("display_group", { ascending: true })
+        .order("field_label", { ascending: true })
+        .range(start, start + PAGE - 1);
+      // Search exposes a boolean. A failed lookup cannot establish absence.
+      throwIfPostgrestError(error, "fetchSchoolFederalBaselineIndex");
+      const page =
+        (data as Array<{ school_id: string | null; ipeds_id: string | null }>) ?? [];
+      for (const row of page) {
+        if (!row.school_id || out.has(row.school_id)) continue;
+        out.set(row.school_id, { ipeds_id: row.ipeds_id ?? null });
       }
-      return out;
-    } catch (error) {
-      console.warn(`fetchSchoolFederalBaselineIndex: ${String(error)}`);
-      return new Map();
+      if (page.length < PAGE) break;
     }
+    return out;
   },
 );
 

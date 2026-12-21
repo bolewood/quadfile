@@ -259,7 +259,7 @@ export default async function SchoolDetailPage({ params }: {
     latestExtractedDoc?.document_id
       ? fetchExtract(latestExtractedDoc.document_id, school_id)
       : Promise.resolve(null),
-    // Empty on a missing view or any error: the card renders nothing then.
+    // Never throws. A failed read is marked unavailable, and the card says so.
     fetchScholarshipsBySchoolId(school_id),
     // PRD 041: [] until the school_trend_years table exists and has this school.
     fetchSchoolTrendYears(school_id),
@@ -786,6 +786,7 @@ export default async function SchoolDetailPage({ params }: {
       <ScholarshipProgramsCard
         programs={scholarships.programs}
         names={scholarships.names}
+        unavailable={scholarships.unavailable}
         cdsYear={meritProfile && meritProfile.cdsMeritFieldCount > 0 ? meritProfile.cdsYear : null}
         schoolId={school_id}
       />
@@ -1092,6 +1093,7 @@ async function DirectoryOnlySchoolPage({
       <ScholarshipProgramsCard
         programs={scholarships.programs}
         names={scholarships.names}
+        unavailable={scholarships.unavailable}
         schoolId={school_id}
       />
 
