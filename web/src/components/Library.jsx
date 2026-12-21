@@ -5,6 +5,19 @@ import { csvEscape } from "@/lib/csv";
 import React, { useState, useRef } from "react";
 
 import { annualHref, questionTarget } from "@/lib/annual-links";
+import { observations, topics as chapters } from "@/lib/almanac";
+
+// Return from an annual response to the same chapter, and to its fall when
+// that fall is a point in the reviewed series.
+function chapterHref(d) {
+  const chapter = chapters[d.topic];
+  if (!chapter) return null;
+  const point = observations([d], d.topic)[0];
+  return {
+    href: "/schools/" + d.school + "#" + chapter.id + (point ? "/" + point.year : ""),
+    text: point ? "Compare fall " + point.year + " with other years →" : "Compare other years →",
+  };
+}
 import { RateTrendChart } from "@/components/RateTrendChart";
 
 const titles = { C1: "Admissions", I3: "Class size", C2: "Wait list", C21: "Early Decision" };
@@ -568,6 +581,11 @@ export default function Library({ records, annual = false, almanac = false }) {
                         </tbody>
                       </table>
                       <button onClick={() => inspect(d)}>See the source · {d.topic}</button>
+                      {chapterHref(d) && (
+                        <a className="al-return" href={chapterHref(d).href}>
+                          {chapterHref(d).text}
+                        </a>
+                      )}
                     </article>
                   );
                 })
