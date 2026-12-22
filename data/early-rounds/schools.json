@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-18",
+  "last_verified": "2026-12-21",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -3174,11 +3174,11 @@
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": "Barnard released early decision results for the Class of 2031 without disclosing admissions figures, withholding acceptance rates for the third consecutive year.",
-        "source_name": "Columbia Daily Spectator",
+        "footnote": "Barnard withheld early decision admissions counts for the third consecutive year, though the college noted that early decision applications increased 13 percent compared to 2025.",
+        "source_name": "The Barnard Bulletin",
         "source_type": "Student paper",
-        "source_url": "https://www.columbiaspectator.com/news/2026/12/13/barnard-releases-class-of-2031-early-decision-results-without-acceptance-rate-for-third-consecutive-year/",
-        "last_checked": "2026-12-18"
+        "source_url": "https://www.thebarnardbulletin.com/post/barnard-admits-early-decision-applicants-to-the-class-of-2031",
+        "last_checked": "2026-12-21"
       },
       "watcher": {
         "newsroom_url": "https://barnard.edu/news",
