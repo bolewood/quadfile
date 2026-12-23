@@ -144,7 +144,9 @@ function SectionBlock({
   for (const { id, table, field } of RIBBON_ANCHORS) {
     const owner =
       sec.subsections.find((sub) => tablesBySubsection.get(sub.slug)?.some(({ key }) => key === table)) ??
-      sec.subsections.find((sub) => sub.fields.some((entry) => field.test(entry.id)));
+      sec.subsections.find((sub) => sub.fields.some((entry) => field.test(entry.id))) ??
+      // Last resort: a tagged C1 row outside the usual ids, such as C.1T01.
+      (id === "sec-c1" && sec.letter === "C" ? sec.subsections.find((sub) => sub.code === "C1") : undefined);
     if (owner) anchors.set(id, owner.slug);
   }
   // Without C9 rows, #testing stays on the C8 testing policy.

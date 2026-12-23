@@ -493,13 +493,13 @@ function withholdC1(
   return table;
 }
 
-/** The retention rate the page's B22 table prints, or null when it prints none. */
+/** The retention rate the page's B22 table prints: null when it prints none, NaN when it isn't a number. */
 export function shownRetentionRate(values: Record<string, FieldValue>): number | null {
   const cell = buildB22Tables(values)
     .flatMap((table) => table.rows)
     .find((row) => row.key === "retention-rate")?.cells[0];
-  const shown = cell && !cell.missing ? parseFloat(cell.display.replace(/,/g, "")) : NaN;
-  return Number.isFinite(shown) ? shown : null;
+  // Number, not parseFloat: "94.5% or 80%" is not a rate of 94.5.
+  return cell && !cell.missing ? Number(cell.display.replace(/\s*%\s*$/, "")) : null;
 }
 
 /** The totals the page's C1 table shows, after any holds. */

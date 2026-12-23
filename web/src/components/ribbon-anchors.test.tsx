@@ -87,6 +87,9 @@ describe("year page ribbon links", () => {
     ["both round alike", { "B.2203": tenth("90.38") }, "90.4%", ["retention-rate"]],
     ["rounds to a whole number", { "B.2203": tenth("94.96") }, "95.0%", ["retention-rate"]],
     ["rate not provided, counts given", { "B.2201": "825", "B.2202": "780", "B.2203": "Not provided" }, "94.5%", ["retention-rate"]],
+    ["approximate rate beside counts", { "B.2201": "825", "B.2202": "780", "B.2203": "Approx. 80%" }, "94.5%", []],
+    ["two rates in one answer", { "B.2203": "94.5% or 80%" }, "94.5%", []],
+    ["~ rate beside counts", { "B.2201": "825", "B.2202": "780", "B.2203": "~90%" }, "94.5%", []],
     ["counts only", { "B.2201": "825", "B.2202": "780" }, "94.5%", ["retention-rate"]],
   ])("link retention unless the table prints another rate: %s", (_name, values, shown, linked) => {
     const page = render(values, { c1: { applied: null, admitted: null, enrolled: null } });
@@ -120,6 +123,21 @@ describe("year page ribbon links", () => {
     });
     for (const id of ["sec-c1", "sec-c2", "waitlist", "sec-c7", "sec-c9", "testing"])
       expect(ids.filter((x) => x === id), id).toHaveLength(1);
+  });
+
+  it("fall back to a C1 tag for #sec-c1 only when no C1 table or field owns it", () => {
+    const total = { value: "10000", word_tag: "c1_total" };
+    const c10 = { value: "91", word_tag: "c10_top_tenth" };
+    const options = { schemaVersion: "2026-27" };
+    const alone = render({ "C.1T01": total, "C.1001": c10 }, options);
+    expect(alone.home("sec-c1")).toBe("sub-c-applications");
+    expect(alone.links).toEqual([]);
+    expect(render({ "C.1001": c10 }, options).ids).not.toContain("sec-c1");
+    // A stray tagged subsection loses to the table, with one anchor.
+    const both = render({ "C.1T01": { ...total, subsection: "Extra" }, ...C1 });
+    expect(both.home("C.1T01")).toBe("sub-c-extra");
+    expect(both.ids.filter((id) => id === "sec-c1")).toHaveLength(1);
+    expect(both.home("sec-c1")).toBe(both.home("table-c1-admissions"));
   });
 
   it("name in the band header only what the band shows", () => {
