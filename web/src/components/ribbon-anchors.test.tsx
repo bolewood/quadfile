@@ -107,6 +107,9 @@ describe("year page ribbon links", () => {
     expect(page.home("testing")).toBe("sub-c-first-time-first-year-profile");
     // Without C9 rows the older anchor stays on C8.
     expect(render({ "C.801": "Yes" }).home("testing")).toBe("sub-c-entrance-exams");
+    // Only section C can own it; render() checks the link has one target.
+    const stray = render({ "B.99999": { value: "1", subsection: "Entrance Exams" }, ...SCORES });
+    expect(stray.home("testing")).toBe("sub-c-first-time-first-year-profile");
   });
 
   it("keep the tagged anchors, once each", () => {

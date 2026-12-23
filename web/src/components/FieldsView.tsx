@@ -149,7 +149,7 @@ function SectionBlock({
   }
   // Without C9 rows, #testing stays on the C8 testing policy.
   const exams = sec.subsections.find((sub) => sub.name === "Entrance Exams");
-  if (exams && !anchors.has("testing")) anchors.set("testing", exams.slug);
+  if (sec.letter === "C" && exams && !anchors.has("testing")) anchors.set("testing", exams.slug);
 
   return (
     <section
@@ -264,7 +264,12 @@ function SubsectionBlock({
         <h3
           id={fragment}
           className="meta"
-          style={{ marginBottom: 6, fontSize: 11, fontWeight: 400 }}
+          style={{
+            marginBottom: 6,
+            fontSize: 11,
+            fontWeight: 400,
+            scrollMarginTop: fragment === "testing" ? 24 : undefined,
+          }}
         >
           {heading}
         </h3>
