@@ -43,6 +43,9 @@ describe("buildYearPageRibbonBands", () => {
       "C.915": fv("34"),
       "C.916": fv("35"),
       "B.2203": fv("98%"),
+      "C.117": fv("10000"),
+      "C.118": fv("700"),
+      "C.119": fv("504"),
     };
 
     const priorFacts: SchoolYearFacts = {

@@ -24,6 +24,17 @@ export type SectionGroup = {
   subsections: SubsectionGroup[];
 };
 
+/**
+ * The year page's fact-ribbon targets. Each lands on the subsection that renders
+ * `table`, or without it the first one holding a matching field. word_tag can't
+ * decide this: many extracts have none.
+ */
+export const RIBBON_ANCHORS = [
+  { id: "sec-c1", table: "c1-admissions", field: /^C\.1\w\d$/ },
+  { id: "sec-b22", table: "b22-first-year-retention", field: /^B\.22\d\d$/ },
+  { id: "testing", table: "c9-percentiles", field: /^C\.9\w\d$/ },
+] as const;
+
 // Build the section/subsection tree the textbook FieldsView consumes.
 // Ordering is by question_number so sections render in CDS reading order
 // (A → B → C → …) and subsections within a section follow the order their

@@ -355,6 +355,7 @@ export default async function SchoolYearPage({ params }: {
           scorecard={scorecard}
           nonpayment={nonpayment}
           showSpreadsheetLinks={i === 0}
+          anchorScope={docs.length > 1 ? `report-${i + 1}-` : ""}
           gate={gate}
           netPriceControl={schoolControl(school.federalFacts)}
           outOfState={outOfStateGap({ control: schoolControl(school.federalFacts), school: schoolName, federalFacts: school.federalFacts })}
@@ -385,6 +386,7 @@ async function DocumentVariant({
   scorecard,
   nonpayment,
   showSpreadsheetLinks,
+  anchorScope,
   gatedC1,
   gate,
   priorFacts,
@@ -397,6 +399,8 @@ async function DocumentVariant({
   scorecard: Awaited<ReturnType<typeof fetchScorecardByIpedsId>>;
   nonpayment: Awaited<ReturnType<typeof fetchFsaNonpaymentBySchoolId>>;
   showSpreadsheetLinks: boolean;
+  /** Keeps each report's ribbon links on its own tables when a year has several. */
+  anchorScope: string;
   /** Counts the hub shows for this document (c1-hub-gate); overrides the extract reading. */
   gatedC1?: C1HeadlineTotals;
   /** Gate for documents with no projected row (older years). */
@@ -509,6 +513,8 @@ async function DocumentVariant({
             c1={c1}
             priorFacts={priorFacts}
             currentYearStart={yearStart}
+            withheld={withheld}
+            anchorScope={anchorScope}
           />
         </div>
       )}
@@ -567,6 +573,7 @@ async function DocumentVariant({
             totalFields={totalFields}
             withheld={withheld}
             submit={{ producer, enrolled: c1?.enrolled ?? null }}
+            anchorScope={anchorScope}
           />
         </div>
       ) : (

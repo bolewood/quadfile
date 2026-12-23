@@ -2,6 +2,7 @@ import { netPriceShort } from "@/lib/net-price-copy";
 import { pickTestRange } from "@/lib/metric-band";
 import { schoolControl } from "@/lib/metric-band";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { FieldValue, ScorecardSummary, SchoolFactUnifiedRow } from "@/lib/types";
 import { c1HeadlineTotals, type C1HeadlineTotals } from "@/lib/c1-headline-totals";
 import {
@@ -9,6 +10,8 @@ import {
   usableFacts,
   type SchoolYearFacts,
 } from "@/lib/school-summary";
+import { shownC1Totals, shownRetentionRate } from "@/lib/reconstructed-tables";
+import type { Withheld } from "@/lib/source-check-cells";
 import { formatSubmitShare, readSubmitPercent } from "@/lib/submit-share";
 import type { SchoolAcademicProfile } from "@/lib/positioning";
 import { formatCurrency } from "@/lib/format";
@@ -114,6 +117,8 @@ export function buildYearPageRibbonBands({
   priorFacts,
   currentYearStart,
   producer,
+  withheld,
+  anchorScope = "",
 }: {
   /** What read `values`: it decides a bare "1" submit share (#736). */
   producer: string | null;
@@ -122,10 +127,23 @@ export function buildYearPageRibbonBands({
   c1?: C1HeadlineTotals;
   priorFacts?: SchoolYearFacts | null;
   currentYearStart?: number | null;
+  withheld?: Withheld;
+  /** Prefix of this report's anchors when the page has several reports. */
+  anchorScope?: string;
 }): FactRibbonBand[] {
   const bands: FactRibbonBand[] = [];
   const { applied, admitted, enrolled } =
     c1 ?? c1HeadlineTotals(values, schemaVersion);
+
+  // The headline counts can come from the projection. Link a cell only when this
+  // report's C1 table shows the same total for every count behind it.
+  const shown = shownC1Totals(values, schemaVersion, withheld);
+  const counts = { applicants: applied, admitted, enrolled };
+  const c1Href = (...stages: (keyof typeof counts)[]) =>
+    stages.every((stage) => counts[stage] != null && shown.get(stage) === counts[stage])
+      ? `#${anchorScope}sec-c1`
+      : null;
+  const testingHref = `#${anchorScope}testing`;
 
   const isConsecutivePrior =
     usableFacts(priorFacts) &&
@@ -149,7 +167,7 @@ export function buildYearPageRibbonBands({
       label: "Accept rate",
       value: `${(rate01 * 100).toFixed(1)}%`,
       sourceLabel: "§C1",
-      sourceHref: "#sec-c1",
+      sourceHref: c1Href("applicants", "admitted"),
       deltaText:
         priorRate01 != null ? formatPointDelta(rate01, priorRate01) : null,
       subCaption: `${admitted.toLocaleString("en-US")} of ${applied.toLocaleString("en-US")}`,
@@ -177,7 +195,7 @@ export function buildYearPageRibbonBands({
       label: "Yield",
       value: `${(yield01 * 100).toFixed(1)}%`,
       sourceLabel: "§C1",
-      sourceHref: "#sec-c1",
+      sourceHref: c1Href("admitted", "enrolled"),
       deltaText:
         priorYield01 != null ? formatPointDelta(yield01, priorYield01) : null,
       subCaption: `${enrolled.toLocaleString("en-US")} enrolled`,
@@ -190,7 +208,7 @@ export function buildYearPageRibbonBands({
       label: "Applications",
       value: applied.toLocaleString("en-US"),
       sourceLabel: "§C1",
-      sourceHref: "#sec-c1",
+      sourceHref: c1Href("applicants"),
     });
   }
 
@@ -200,7 +218,7 @@ export function buildYearPageRibbonBands({
       label: "Admitted",
       value: admitted.toLocaleString("en-US"),
       sourceLabel: "§C1",
-      sourceHref: "#sec-c1",
+      sourceHref: c1Href("admitted"),
     });
   }
 
@@ -210,7 +228,7 @@ export function buildYearPageRibbonBands({
       label: "Enrolled",
       value: enrolled.toLocaleString("en-US"),
       sourceLabel: "§C1",
-      sourceHref: "#sec-c1",
+      sourceHref: c1Href("enrolled"),
     });
   }
 
@@ -224,22 +242,34 @@ export function buildYearPageRibbonBands({
       ? (b22Retained / b22Cohort) * 100
       : null);
   if (computedB22Pct != null && computedB22Pct > 0 && computedB22Pct <= 100) {
+    const value = formatPct100(computedB22Pct, computedB22Pct % 1 === 0 ? 0 : 1);
+    // The table formats B.2203 its own way: 0.945 prints as 0.9%, 90.35 as 90.4%.
+    // Don't link to a rate that reads differently from this one.
+    const printed = shownRetentionRate(values);
+    const matches = printed == null || parseFloat(formatPct100(printed)) === parseFloat(value);
     admissionsCells.push({
       key: "retention-rate",
       label: "Retention",
-      value: formatPct100(computedB22Pct, computedB22Pct % 1 === 0 ? 0 : 1),
+      value,
       sourceLabel: "§B22",
-      sourceHref: "#sec-b22",
+      sourceHref: matches ? `#${anchorScope}sec-b22` : null,
       subCaption: "Full-time 1st-yr",
     });
   }
 
   if (admissionsCells.length > 0) {
+    const codes = new Set(admissionsCells.map((cell) => cell.sourceLabel));
     bands.push({
       key: "c1-admissions",
-      heading: "First-year admissions & retention",
-      sectionCode: "§C1 · §B22",
-      sectionHref: "#sec-C",
+      heading:
+        codes.size > 1
+          ? "First-year admissions & retention"
+          : codes.has("§B22")
+            ? "First-year retention"
+            : "First-year admissions",
+      sectionCode: [...codes].join(" · "),
+      // One link can't reach both sections, so a mixed band leaves it to its cells.
+      sectionHref: codes.size > 1 ? null : admissionsCells.find((cell) => cell.sourceHref)?.sourceHref,
       cells: admissionsCells,
     });
   }
@@ -267,7 +297,7 @@ export function buildYearPageRibbonBands({
       label: "SAT 25–75",
       value: `${sat25}–${sat75}`,
       sourceLabel: "§C9",
-      sourceHref: "#testing",
+      sourceHref: testingHref,
       subCaption: formatSubmitSubCaption(satSubPct, sat50),
       rangeBar: {
         low: sat25,
@@ -283,7 +313,7 @@ export function buildYearPageRibbonBands({
       label: "SAT 25th",
       value: sat25.toLocaleString("en-US"),
       sourceLabel: "§C9",
-      sourceHref: "#testing",
+      sourceHref: testingHref,
       subCaption: formatSubmitSubCaption(satSubPct, null),
     });
   }
@@ -297,7 +327,7 @@ export function buildYearPageRibbonBands({
       label: "SAT EBRW",
       value: `${satRead25}–${satRead75}`,
       sourceLabel: "§C9",
-      sourceHref: "#testing",
+      sourceHref: testingHref,
       subCaption: satRead50 != null ? `25TH–75TH · MED ${satRead50}` : "25TH–75TH",
       rangeBar: {
         low: satRead25,
@@ -321,7 +351,7 @@ export function buildYearPageRibbonBands({
       label: "SAT Math",
       value: `${satMath25}–${satMath75}`,
       sourceLabel: "§C9",
-      sourceHref: "#testing",
+      sourceHref: testingHref,
       subCaption: satMath50 != null ? `25TH–75TH · MED ${satMath50}` : "25TH–75TH",
       rangeBar: {
         low: satMath25,
@@ -345,7 +375,7 @@ export function buildYearPageRibbonBands({
       label: "ACT 25–75",
       value: `${act25}–${act75}`,
       sourceLabel: "§C9",
-      sourceHref: "#testing",
+      sourceHref: testingHref,
       subCaption: formatSubmitSubCaption(actSubPct, act50),
       rangeBar: {
         low: act25,
@@ -362,7 +392,7 @@ export function buildYearPageRibbonBands({
       key: "c9-testing",
       heading: "Enrolled score bands (25th–75th percentile)",
       sectionCode: "§C9",
-      sectionHref: "#testing",
+      sectionHref: testingHref,
       cells: testingCells,
     });
   }
@@ -585,6 +615,18 @@ function RangeTickBar({ bar }: { bar: FactRibbonRangeBar }) {
   );
 }
 
+/**
+ * An in-page link is a plain anchor: next/link scrolls to a hash without moving
+ * the keyboard's place in the page.
+ */
+function RibbonLink({ href, className, children }: { href: string; className: string; children: ReactNode }) {
+  return href.startsWith("#") ? (
+    <a href={href} className={className}>{children}</a>
+  ) : (
+    <Link href={href} className={className}>{children}</Link>
+  );
+}
+
 function RibbonCellView({ cell }: { cell: FactRibbonCell }) {
   return (
     <div className="cd-ribbon__cell" data-testid={`ribbon-cell-${cell.key}`}>
@@ -593,9 +635,9 @@ function RibbonCellView({ cell }: { cell: FactRibbonCell }) {
           {cell.label}
         </span>
         {cell.sourceHref ? (
-          <Link href={cell.sourceHref} className="mono cd-ribbon__source">
+          <RibbonLink href={cell.sourceHref} className="mono cd-ribbon__source">
             {cell.sourceLabel}
-          </Link>
+          </RibbonLink>
         ) : (
           <span className="mono cd-ribbon__source">{cell.sourceLabel}</span>
         )}
@@ -655,9 +697,9 @@ export function SchoolFactRibbon({
           <div className="cd-ribbon__band-head">
             <span className="meta">{band.heading}</span>
             {band.sectionHref ? (
-              <Link href={band.sectionHref} className="mono cd-ribbon__band-link">
+              <RibbonLink href={band.sectionHref} className="mono cd-ribbon__band-link">
                 {band.sectionCode} →
-              </Link>
+              </RibbonLink>
             ) : (
               <span className="mono cd-ribbon__band-link">{band.sectionCode}</span>
             )}
