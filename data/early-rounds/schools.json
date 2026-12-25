@@ -1,5 +1,5 @@
 {
-  "last_verified": "2026-12-18",
+  "last_verified": "2026-12-24",
   "cycle": "2026-27",
   "cycle_note": "Class of 2031 decisions (December 2026) are live; Class of 2030 (December 2025) is the baseline.",
   "license": "CC-BY-4.0",
@@ -1042,19 +1042,19 @@
         "source_url": "https://admissions.vanderbilt.edu/vandybloggers/2026/02/class-of-2030-early-decision-by-the-numbers/"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": null,
-        "released_date": null,
-        "plan_round": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 17, 2026",
+        "released_date": "2026-12-17",
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "Vanderbilt released Early Decision I notifications on Dec. 17, 2026, but does not publish separate statistics for ED I, withholding figures until ED II concludes.",
+        "source_name": "The Vanderbilt Hustler",
+        "source_type": "Student paper",
+        "source_url": "https://vanderbilthustler.com/2026/12/24/vanderbilt-admits-first-members-of-class-of-2031-via-early-decision-i-questbridge/",
+        "last_checked": "2026-12-24"
       },
       "watcher": {
         "newsroom_url": "https://news.vanderbilt.edu/",
@@ -3174,11 +3174,11 @@
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": "Barnard released early decision results for the Class of 2031 without disclosing admissions figures, withholding acceptance rates for the third consecutive year.",
-        "source_name": "Columbia Daily Spectator",
+        "footnote": "Barnard withheld early decision acceptance figures for the third consecutive year, noting that early decision applications rose 13 percent compared to 2025.",
+        "source_name": "The Barnard Bulletin",
         "source_type": "Student paper",
-        "source_url": "https://www.columbiaspectator.com/news/2026/12/13/barnard-releases-class-of-2031-early-decision-results-without-acceptance-rate-for-third-consecutive-year/",
-        "last_checked": "2026-12-18"
+        "source_url": "https://www.thebarnardbulletin.com/post/barnard-admits-early-decision-applicants-to-the-class-of-2031",
+        "last_checked": "2026-12-24"
       },
       "watcher": {
         "newsroom_url": "https://barnard.edu/news",
