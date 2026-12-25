@@ -1,6 +1,7 @@
+import { FallClassLabel } from "./FallClassLabel";
 import { ListLink } from "./ListLink";
 import type { AcceptanceYear } from "@/lib/acceptance-history";
-import { fallLabel, gapLabel, pct, reportLabel } from "@/lib/acceptance-rate-copy";
+import { gapLabel, pct, reportLabel } from "@/lib/acceptance-rate-copy";
 import { storageUrl } from "@/lib/format";
 import { type AcceptanceTableRow } from "./AcceptanceRateTable";
 import { externalLinkRel } from "@/lib/client-info";
@@ -96,7 +97,7 @@ export function EarlyDecisionTable({
                   return (
                     <tr key={item.year} className="acc-table__gap">
                       <th scope="row">
-                        <span className="acc-table__fall">Fall {item.yearStart}</span>{" "}
+                        <FallClassLabel yearStart={item.yearStart} />{" "}
                         {item.hasReport ? (
                           <ListLink href={`/schools/${schoolId}/${item.year}`} className="acc-table__report">
                             {reportLabel(item.year)}
@@ -126,7 +127,7 @@ export function EarlyDecisionTable({
                 return (
                   <tr key={row.year}>
                     <th scope="row">
-                      <span className="acc-table__fall">{fallLabel(row)}</span>
+                      <FallClassLabel yearStart={row.yearStart} />
                       <ListLink href={`/schools/${schoolId}/${row.year}`} className="acc-table__report">
                         {reportLabel(row.year)}
                       </ListLink>

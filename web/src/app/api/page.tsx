@@ -15,6 +15,7 @@ import {
   DERIVED_DATA_LICENSE_SENTENCE,
   SOURCE_OWNERSHIP_SENTENCE,
 } from "@/lib/data-license";
+import { H2_COHORTS } from "@/lib/api-field-guide";
 import { isUsageLaunched } from "@/lib/usage";
 import { MCP_TOOL_NAMES } from "@/lib/mcp/manifest";
 import { COMPARE_VIEW_NAMES, MAX_SCHOOLS } from "@/lib/compare/request";
@@ -434,20 +435,20 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         </section>
       </div>
 
-      <h2 className="serif mt-10 text-2xl">
+      <h2 id="anon-key" className="serif mt-10 text-2xl">
         Raw PostgREST authentication
       </h2>
       <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
-        All requests require a Supabase{" "}
+        The simple endpoints above need no key. Every{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">/rest/v1/</code>{" "}
+        request needs the key below. It is Supabase's{" "}
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">anon</code>{" "}
-        key passed as both an{" "}
-        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">apikey</code>{" "}
-        query parameter and an{" "}
-        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">
-          Authorization
-        </code>{" "}
-        bearer header. The anon key is public and grants read-only access to
-        the published views below.
+        key: public, the same for everyone, and limited to reading the
+        published tables. There is no sign-up. Copy it into your app and send
+        it in an <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">apikey</code>{" "}
+        header. Where an example shows{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">{"<anon key>"}</code>,
+        paste this value.
       </p>
       <CodeBlock>{ANON_KEY}</CodeBlock>
       <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
@@ -478,6 +479,21 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         <code>site_stats_cache</code>) exist for the site itself. They are
         internal and may change without notice.
       </p>
+
+      <div
+        role="note"
+        className="mt-4 rounded-[3px] border-l-[3px] border-[var(--ochre)] bg-[var(--caution-bg)] p-4 text-sm leading-relaxed text-[var(--ink)]"
+      >
+        <strong className="text-[var(--ochre-ink)]">
+          The same field_id can mean different things in different years.
+        </strong>{" "}
+        To compare years in <code>cds_fields</code>, filter on{" "}
+        <code>canonical_field_id</code>. See{" "}
+        <a href="#field-numbering" className={API_LINK_CLASS}>
+          how field numbers change
+        </a>
+        .
+      </div>
 
       <div className="mt-4 space-y-6">
         <Resource
@@ -1773,23 +1789,34 @@ curl '${BASE}/rest/v1/scorecard_field_provenance?release_id=eq.<release_id>&colu
       <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
         The CDS form renumbers its questions when it adds or drops one, so a{" "}
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">field_id</code>{" "}
-        means one thing in one year and something else in the next. In
-        2024-25, <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">C.120</code> counts applicants; in 2025-26 the same
-        number counts admitted students. Early Decision applicants are{" "}
+        belongs to one <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">schema_version</code>. In
+        2024-25, <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">C.120</code> counts in-state applicants; in 2025-26 the same
+        number counts in-state students admitted.{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">C.126</code> makes the same switch for international students. Early Decision applicants are{" "}
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">C.2106</code> in 2024-25 and{" "}
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">C.2110</code> in 2025-26.
       </p>
       <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
         To follow one question across years, filter{" "}
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">cds_fields</code> on{" "}
-        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">canonical_field_id</code>, which carries the 2025-26 number
-        for every year, or on <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">canonical_metric</code> where one
-        exists. Use <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">field_id</code> only together with{" "}
-        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">schema_version</code>. The year-to-year mapping is in{" "}
-        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">cds_canonical_field_equivalence</code>.
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">canonical_field_id</code>, which uses the 2025-26 numbering. This
+        request returns in-state students admitted, stored as{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">C.121</code> in 2024-25 and{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">C.120</code> in 2025-26:
       </p>
-      <CodeBlock>{`curl '${BASE}/rest/v1/cds_fields?school_id=eq.duke&canonical_field_id=eq.C.2110&select=canonical_year,field_id,value_num,value_status' \\
+      <CodeBlock>{`curl '${BASE}/rest/v1/cds_fields?canonical_field_id=eq.C.120&schema_version=in.(2024-25,2025-26)&value_status=eq.reported&select=school_id,canonical_year,schema_version,field_id,value_num&limit=10' \\
   -H 'apikey: <anon key>'`}</CodeBlock>
+      <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
+        Name the <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">schema_version</code>{" "}
+        values you want, as above: numbers on forms before 2024-25 have not
+        been matched to 2025-26. Some 2024-25 questions have no match either.
+        Their <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">canonical_field_id</code> is
+        null, so this filter leaves them out. For those, use{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">field_id</code> with{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">schema_version</code> and read
+        each year's label in{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">cds_field_definitions</code>.
+      </p>
       <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
         Every row has a <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">value_status</code>:{" "}
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">reported</code> (the school gave a value we could read),{" "}
@@ -1804,11 +1831,46 @@ curl '${BASE}/rest/v1/scorecard_field_provenance?release_id=eq.<release_id>&colu
       </p>
       <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
         The admission factors a school says it considers (first-generation
-        status, legacy, state residency, demonstrated interest) are columns on{" "}
-        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">school_browser_rows</code>, named{" "}
-        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">c711_first_gen_factor</code> and so on. They are not in{" "}
+        status, legacy, geography, state residency, demonstrated interest) are columns on{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">school_browser_rows</code>, from
+        CDS section C7: <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">c711_first_gen_factor</code>,{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">c712_legacy_factor</code>,{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">c713_geography_factor</code>,{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">c714_state_residency_factor</code>, and{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">c718_demonstrated_interest_factor</code>. They are not in{" "}
         <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">school_facts_unified</code>.
       </p>
+
+      <h3 id="h2-cohorts" className="serif mt-6 text-lg">
+        Three student groups in section H2
+      </h3>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
+        CDS sections H2 and H2A ask the same financial aid questions about three
+        groups of degree-seeking undergraduates.{" "}
+        <code className="rounded bg-[var(--paper-2)] px-1.5 py-0.5 text-xs">cds_field_definitions</code> gives
+        all three the same label, so use the number to tell them apart. These
+        ranges are the same in 2024-25, 2025-26 and 2026-27.
+      </p>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-[var(--rule-strong)]">
+              <th scope="col" className="py-2 pr-4 font-medium">Students</th>
+              <th scope="col" className="py-2 pr-4 font-medium">H2 fields</th>
+              <th scope="col" className="py-2 font-medium">H2A fields</th>
+            </tr>
+          </thead>
+          <tbody>
+            {H2_COHORTS.map((row) => (
+              <tr key={row.h2} className="border-b border-[var(--rule)]">
+                <th scope="row" className="py-2 pr-4 font-normal">{row.cohort}</th>
+                <td className="whitespace-nowrap py-2 pr-4 font-mono text-xs">{row.h2}</td>
+                <td className="whitespace-nowrap py-2 font-mono text-xs">{row.h2a}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       <h2 className="serif mt-10 text-2xl">
         JavaScript client

@@ -22,6 +22,7 @@ import {
   type EarlyRoundSchool,
 } from "./early-rounds";
 import {
+  CLASS_YEAR_NOTE,
   DESCRIPTION_MAX,
   LEDE_MAX_SENTENCES,
   LEDE_MAX_TOTAL_WORDS,
@@ -29,20 +30,20 @@ import {
   TITLE_MAX,
   answerSentence,
   contrastSentence,
+  coverageOptions,
+  datedTitle,
+  fallWithClass,
   fallYear,
   firstYearSentence,
   gapSentence,
   pct,
   possessive,
   reportYear,
+  wordCount,
 } from "./acceptance-rate-copy";
 
 export { TITLE_MAX, DESCRIPTION_MAX, pct, possessive, reportYear };
 export { LEDE_MAX_WORDS, LEDE_MAX_SENTENCES, LEDE_MAX_TOTAL_WORDS };
-
-function wordCount(sentence: string): number {
-  return sentence.trim().split(/\s+/).length;
-}
 
 function fitLead(sentences: string[]): string[] {
   const keep = sentences.filter(Boolean);
@@ -91,10 +92,10 @@ function span(history: AcceptanceHistory): { first: ReturnType<typeof asEdSeries
 
 export function earlyDecisionTitle(schoolName: string, history: AcceptanceHistory): string {
   const ends = span(history);
-  const head = ends
-    ? `${schoolName} Early Decision Rate: ${pct(ends.last.rate)} for Fall ${fallYear(ends.last.yearStart)}`
-    : null;
-  return head && head.length <= TITLE_MAX ? head : `${schoolName} Early Decision by Year`;
+  const fallback = `${schoolName} Early Decision by Year`;
+  return ends
+    ? datedTitle(`${schoolName} Early Decision Rate: ${pct(ends.last.rate)}`, ends.last.yearStart, fallback)
+    : fallback;
 }
 
 export function earlyDecisionDescription(schoolName: string, history: AcceptanceHistory): string {
@@ -103,15 +104,10 @@ export function earlyDecisionDescription(schoolName: string, history: Acceptance
   const { first, last } = ends;
   const rate = pct(last.rate);
   const fall = fallYear(last.yearStart);
-  const core = `${schoolName} admitted ${rate} of early-decision applicants for fall ${fall}.`;
-  const back = first === last
-    ? "With source files."
-    : asEdSeries(history).gaps.length > 0
-      ? `Figures back to fall ${fallYear(first.yearStart)}, with source files.`
-      : `Figures for each year since fall ${fallYear(first.yearStart)}, with source files.`;
+  const core = `${schoolName} admitted ${rate} of early-decision applicants for ${fallWithClass(last.yearStart)}.`;
+  const backs = coverageOptions(first.yearStart, first === last, asEdSeries(history).gaps.length > 0);
   const options = [
-    `${core} ${back}`,
-    `${core} With source files.`,
+    ...backs.map((back) => `${core} ${back}`),
     core,
     `${schoolName} early decision rate: ${rate} for fall ${fall}.`,
   ];
@@ -131,7 +127,7 @@ export function earlyDecisionHeading(schoolName: string, history: AcceptanceHist
 export const ED_KICKER = "Early decision";
 
 export function earlyDecisionSourceNote(schoolName: string): string {
-  return `Source: Common Data Set reports published by ${schoolName}, section C21 (applications received and admitted under the early decision plan). Note: Early decision acceptance rate is admitted ÷ applied. Each year is the class entering that fall; the 2024–25 report covers fall 2024. — = not reported or not usable.`;
+  return `Source: Common Data Set reports published by ${schoolName}, section C21 (applications received and admitted under the early decision plan). Note: Early decision acceptance rate is admitted ÷ applied. Each year is the class entering that fall; the 2024–25 report covers fall 2024. ${CLASS_YEAR_NOTE} — = not reported or not usable.`;
 }
 
 export function earlyDecisionNoteAttribution(year: string): string {
@@ -291,8 +287,11 @@ export function earlyRoundDescription(
   if (!isEaOnly(record) && history) {
     const ends = span(history);
     if (ends) {
-      const core = `${schoolName} admitted ${pct(ends.last.rate)} of early-decision applicants for fall ${fallYear(ends.last.yearStart)}.`;
-      options.push(`${core} ${tail}`, core);
+      const answer = `${schoolName} admitted ${pct(ends.last.rate)} of early-decision applicants for`;
+      const glossed = `${answer} ${fallWithClass(ends.last.yearStart)}.`;
+      const plain = `${answer} fall ${fallYear(ends.last.yearStart)}.`;
+      // This December's status matters more here than the older class's gloss.
+      options.push(`${glossed} ${tail}`, `${plain} ${tail}`, glossed, plain);
     }
   }
   options.push(

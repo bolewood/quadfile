@@ -37,6 +37,19 @@ export function fallYear(yearStart: number): number {
   return yearStart;
 }
 
+/** Conventional four-year shorthand for an entering class. Not a CDS field: fall 2024 → "Class of 2028". */
+export function classLabel(yearStart: number): string {
+  return `Class of ${fallYear(yearStart) + 4}`;
+}
+
+/** "fall 2024 (Class of 2028)", for the sentence that first names a page's rate. */
+export function fallWithClass(yearStart: number): string {
+  return `fall ${fallYear(yearStart)} (${classLabel(yearStart)})`;
+}
+
+/** Added to each page's source note, after the sentence on entering classes. */
+export const CLASS_YEAR_NOTE = "“Class of” adds four years to that fall. It is shorthand, not a figure from the report.";
+
 /** "Fall 2024" */
 export function fallLabel(row: Pick<AcceptanceYear, "yearStart">): string {
   return `Fall ${fallYear(row.yearStart)}`;
@@ -104,7 +117,7 @@ function extremeAtDisplay(series: AcceptanceYear[], row: AcceptanceYear, kind: "
 }
 
 function answerBase(schoolName: string, last: AcceptanceYear): string {
-  return `${schoolName} admitted ${pct(last.rate)} of first-year applicants for fall ${fallYear(last.yearStart)} (${count(last.admitted)} of ${count(last.applied)})`;
+  return `${schoolName} admitted ${pct(last.rate)} of first-year applicants (${count(last.admitted)} of ${count(last.applied)}) for ${fallWithClass(last.yearStart)}`;
 }
 
 export type RateShape =
@@ -204,16 +217,18 @@ function answerParts(schoolName: string, history: AcceptanceHistory): AnswerPart
     const tie = others.length > 0 ? `, tied with ${falls(others)}` : "";
     others.forEach((r) => named.add(r));
     const against = shape.kind === "monotone" ? first : prev;
+    const record = `${base}, the ${recordKind === "low" ? "lowest" : "highest"} in ${yearsPhrase(history)}${tie}`;
+    const compared = `${record}, ${comparedWith(last, against)}.`;
+    // A long name keeps the record and its ties, and drops the comparison.
+    if (wordCount(compared) > LEDE_MAX_WORDS) return { sentence: `${record}.`, contrast: null, named };
     named.add(against);
-    return {
-      sentence: `${base}, the ${recordKind === "low" ? "lowest" : "highest"} in ${yearsPhrase(history)}${tie}, ${comparedWith(last, against)}.`,
-      contrast: null,
-      named,
-    };
+    return { sentence: compared, contrast: null, named };
   }
 
   named.add(prev);
-  let head = comparedWith(last, prev);
+  const plainHead = comparedWith(last, prev);
+  const plainNamed = new Set(named);
+  let head = plainHead;
   const clauses: string[] = [];
   if (shape.kind === "turn") {
     const { row, extreme } = shape;
@@ -240,6 +255,14 @@ function answerParts(schoolName: string, history: AcceptanceHistory): AnswerPart
         clauses.push(` and from ${pct(row.rate)} for fall ${fallYear(row.yearStart)}, the ${word} since fall ${fallYear(beyond.yearStart)} (${pct(beyond.rate)})`);
       }
     }
+  }
+
+  // Past the cap, the recent turn goes first; its years are then free for later sentences.
+  if (wordCount(`${base}, ${head}${clauses.join("")}.`) > LEDE_MAX_WORDS) {
+    head = plainHead;
+    clauses.length = 0;
+    named.clear();
+    plainNamed.forEach((r) => named.add(r));
   }
 
   let contrast: string | null = null;
@@ -443,7 +466,7 @@ export function earlyDecisionSentence(history: AcceptanceHistory): string | null
   return `Early decision admitted ${pct(row.ed.rate)} for fall ${fallYear(row.yearStart)} (${count(row.ed.admitted)} of ${count(row.ed.applied)}).`;
 }
 
-function wordCount(sentence: string): number {
+export function wordCount(sentence: string): number {
   return sentence.trim().split(/\s+/).length;
 }
 
@@ -502,13 +525,37 @@ function span(history: AcceptanceHistory): { first: AcceptanceYear; last: Accept
   return { first: series[0], last: series[series.length - 1] };
 }
 
-/** "{school} Acceptance Rate: 6.3% for Fall 2025", or "by Year" when that runs past TITLE_MAX. */
+/** The first title within TITLE_MAX. The fall year and the figure outlast the class year. */
+export function datedTitle(head: string, yearStart: number, fallback: string): string {
+  const fall = `Fall ${fallYear(yearStart)}`;
+  const options = [`${head}, ${fall} (${classLabel(yearStart)})`, `${head} for ${fall}`, `${head}, ${fall}`];
+  return options.find((option) => option.length <= TITLE_MAX) ?? fallback;
+}
+
+/**
+ * How far back a page's figures go, for its description: the full wording,
+ * then shorter ones, so a long name does not cost the span.
+ */
+export function coverageOptions(firstYearStart: number, single: boolean, hasGaps: boolean): string[] {
+  const fall = fallYear(firstYearStart);
+  if (single) return ["With source files."];
+  return [
+    ...(hasGaps
+      ? [`Figures back to fall ${fall}, with source files.`]
+      : [`Figures for each year since fall ${fall}, with source files.`, `Every year since fall ${fall}, with source files.`]),
+    `Back to fall ${fall}, with source files.`,
+    `Back to fall ${fall}.`,
+    "With source files.",
+  ];
+}
+
+/** "{school} Acceptance Rate: 6.3%, Fall 2025 (Class of 2029)", shortened to fit (datedTitle). */
 export function acceptanceTitle(schoolName: string, history: AcceptanceHistory): string {
   const ends = span(history);
-  const head = ends
-    ? `${schoolName} Acceptance Rate: ${pct(ends.last.rate)} for Fall ${fallYear(ends.last.yearStart)}`
-    : null;
-  return head && head.length <= TITLE_MAX ? head : `${schoolName} Acceptance Rate by Year`;
+  const fallback = `${schoolName} Acceptance Rate by Year`;
+  return ends
+    ? datedTitle(`${schoolName} Acceptance Rate: ${pct(ends.last.rate)}`, ends.last.yearStart, fallback)
+    : fallback;
 }
 
 export const DESCRIPTION_MAX = 155;
@@ -525,14 +572,8 @@ export function acceptanceDescription(schoolName: string, history: AcceptanceHis
   const rate = pct(last.rate);
   const fall = fallYear(last.yearStart);
   const core = `${answerBase(schoolName, last)}.`;
-  const back = first === last
-    ? "With source files."
-    : history.gaps.length > 0
-      ? `Figures back to fall ${fallYear(first.yearStart)}, with source files.`
-      : `Figures for each year since fall ${fallYear(first.yearStart)}, with source files.`;
   const options = [
-    `${core} ${back}`,
-    `${core} With source files.`,
+    ...coverageOptions(first.yearStart, first === last, history.gaps.length > 0).map((back) => `${core} ${back}`),
     core,
     `${schoolName} admitted ${rate} of first-year applicants for fall ${fall}.`,
     `${schoolName} acceptance rate: ${rate} for fall ${fall}.`,
@@ -559,7 +600,7 @@ export function sourceNote(schoolName: string, history?: AcceptanceHistory): str
   const ed = history && hasEarlyDecision(history)
     ? " Early-decision figures are section C21 (applications received and admitted under the early decision plan)."
     : "";
-  return `Source: Common Data Set reports published by ${schoolName}, section C1 (first-time, first-year, degree-seeking students). Note: Acceptance rate is admitted ÷ applied; yield is enrolled ÷ admitted.${ed} Each year is the class entering that fall; the 2024–25 report covers fall 2024. — = not reported or not usable.`;
+  return `Source: Common Data Set reports published by ${schoolName}, section C1 (first-time, first-year, degree-seeking students). Note: Acceptance rate is admitted ÷ applied; yield is enrolled ÷ admitted.${ed} Each year is the class entering that fall; the 2024–25 report covers fall 2024. ${CLASS_YEAR_NOTE} — = not reported or not usable.`;
 }
 
 /** Gap-row source cell. "On file" is checked against the archive's documents. */

@@ -4,16 +4,21 @@
 
 import type { GpaHistory, GpaYear } from "./c11-gpa";
 import {
+  CLASS_YEAR_NOTE,
   DESCRIPTION_MAX,
   LEDE_MAX_SENTENCES,
   LEDE_MAX_TOTAL_WORDS,
   LEDE_MAX_WORDS,
   TITLE_MAX,
+  coverageOptions,
+  datedTitle,
+  fallWithClass,
   fallYear,
   gapSentence,
   pct,
   possessive,
   reportYear,
+  wordCount,
 } from "./acceptance-rate-copy";
 
 export { TITLE_MAX, DESCRIPTION_MAX, pct, possessive, reportYear };
@@ -27,10 +32,6 @@ export function gpa(n: number): string {
 
 export function bandShare(percent: number): string {
   return pct(percent / 100);
-}
-
-function wordCount(sentence: string): number {
-  return sentence.trim().split(/\s+/).length;
 }
 
 function fitLead(sentences: string[]): string[] {
@@ -64,11 +65,11 @@ function span(history: GpaHistory): { first: GpaYear; last: GpaYear } | null {
 export function gpaAnswerSentence(schoolName: string, history: GpaHistory): string | null {
   const last = oldestFirst(history).at(-1);
   if (!last) return null;
-  const fall = fallYear(last.yearStart);
+  const fall = fallWithClass(last.yearStart);
   if (last.average != null) {
-    return `${schoolName} reports an average high school GPA of ${gpa(last.average)} for enrolled first-years who reported one for fall ${fall}.`;
+    return `${schoolName} reports an average high school GPA of ${gpa(last.average)} for enrolled first-years who reported one for ${fall}.`;
   }
-  return `${schoolName} reports that ${bandShare(last.bands.percents.gpa4)} of enrolled first-years who reported a GPA had a 4.0 for fall ${fall}.`;
+  return `${schoolName} reports that ${bandShare(last.bands.percents.gpa4)} of enrolled first-years who reported a GPA had a 4.0 for ${fall}.`;
 }
 
 function contrastSentence(history: GpaHistory): string | null {
@@ -116,26 +117,21 @@ export function gpaLeadSentences(
 
 export function gpaTitle(schoolName: string, history: GpaHistory): string {
   const ends = span(history);
-  if (!ends) return `${schoolName} First-Year GPA by Year`;
-  const fall = fallYear(ends.last.yearStart);
+  const fallback = `${schoolName} First-Year GPA by Year`;
+  if (!ends) return fallback;
   const head =
     ends.last.average != null
-      ? `${schoolName} Average GPA: ${gpa(ends.last.average)} for Fall ${fall}`
-      : `${schoolName} GPA: ${bandShare(ends.last.bands.percents.gpa4)} at 4.0 for Fall ${fall}`;
-  return head.length <= TITLE_MAX ? head : `${schoolName} First-Year GPA by Year`;
+      ? `${schoolName} Average GPA: ${gpa(ends.last.average)}`
+      : `${schoolName} GPA: ${bandShare(ends.last.bands.percents.gpa4)} at 4.0`;
+  return datedTitle(head, ends.last.yearStart, fallback);
 }
 
 export function gpaDescription(schoolName: string, history: GpaHistory): string {
   const ends = span(history);
   if (!ends) return `Enrolled first-year GPA for ${schoolName}, with source files.`;
   const core = gpaAnswerSentence(schoolName, history) ?? "";
-  const back =
-    ends.first === ends.last
-      ? "With source files."
-      : history.gaps.length > 0
-        ? `Figures back to fall ${fallYear(ends.first.yearStart)}, with source files.`
-        : `Figures for each year since fall ${fallYear(ends.first.yearStart)}, with source files.`;
-  const options = [`${core} ${back}`, `${core} With source files.`, core];
+  const backs = coverageOptions(ends.first.yearStart, ends.first === ends.last, history.gaps.length > 0);
+  const options = [...backs.map((back) => `${core} ${back}`), core];
   return options.find((option) => option.length <= DESCRIPTION_MAX && !BANNED.test(option)) ?? options[options.length - 1];
 }
 
@@ -152,7 +148,7 @@ export function gpaHeading(schoolName: string, history: GpaHistory): string {
 export const GPA_KICKER = "High school GPA";
 
 export function gpaSourceNote(schoolName: string): string {
-  return `Source: Common Data Set reports published by ${schoolName}, section C11 (GPA of enrolled first-years who reported one) and C12 (average, when printed). Each year is the class entering that fall; the 2024–25 report covers fall 2024. — = not reported or not usable.`;
+  return `Source: Common Data Set reports published by ${schoolName}, section C11 (GPA of enrolled first-years who reported one) and C12 (average, when printed). Each year is the class entering that fall; the 2024–25 report covers fall 2024. ${CLASS_YEAR_NOTE} — = not reported or not usable.`;
 }
 
 export function gpaChartCaption(history: GpaHistory): string {

@@ -110,13 +110,13 @@ describe("lead audit", () => {
 
     it("Bates: wrong 'since' year", () => {
       const round5 =
-        "Bates College admitted 14.8% of first-year applicants for fall 2025 (1,433 of 9,660), up from 13.3% for fall 2024 and from 13.0% for fall 2023, the lowest since fall 2021. It was 17.8% for fall 2018. Applications fell 3.7% for fall 2025, to 9,660 from 10,027.";
+        "Bates College admitted 14.8% of first-year applicants (1,433 of 9,660) for fall 2025 (Class of 2029), up from 13.3% for fall 2024 and from 13.0% for fall 2023, the lowest since fall 2021. It was 17.8% for fall 2018. Applications fell 3.7% for fall 2025, to 9,660 from 10,027.";
       expect(auditLead(round5, find("bates")).join(" ")).toContain("fall 2021 is not lower");
     });
 
     it("Amherst: hides the 7.3% low (and used the projection's count)", () => {
       const round5 =
-        "Amherst College admitted 9.0% of first-year applicants for fall 2024 (1,238 of 13,742), down from 9.8% for fall 2023. It was 11.3% for fall 2019. Applications rose 8.0% for fall 2024, to 13,742 from 12,727; they peaked at 14,864 for fall 2022 in the years shown. Usable figures for fall 2020 are not in our archive.";
+        "Amherst College admitted 9.0% of first-year applicants (1,238 of 13,742) for fall 2024 (Class of 2028), down from 9.8% for fall 2023. It was 11.3% for fall 2019. Applications rose 8.0% for fall 2024, to 13,742 from 12,727; they peaked at 14,864 for fall 2022 in the years shown. Usable figures for fall 2020 are not in our archive.";
       const problems = auditLead(round5, find("amherst")).join(" ");
       expect(problems).toContain("series low of 7.3% is not named");
       expect(problems).toContain("answer counts do not match");
@@ -124,7 +124,7 @@ describe("lead audit", () => {
 
     it("Northwestern: a display tie shown as a record, and 'years shown' with a gap", () => {
       const round5 =
-        "Northwestern University admitted 7.7% of first-year applicants for fall 2024 (3,806 of 49,474), up from 7.2% for fall 2023, the lowest in the six years shown. It was 8.5% for fall 2018. Applications fell 4.4% for fall 2024, to 49,474 from 51,769. Usable figures for fall 2021 are not in our archive.";
+        "Northwestern University admitted 7.7% of first-year applicants (3,806 of 49,474) for fall 2024 (Class of 2028), up from 7.2% for fall 2023, the lowest in the six years shown. It was 8.5% for fall 2018. Applications fell 4.4% for fall 2024, to 49,474 from 51,769. Usable figures for fall 2021 are not in our archive.";
       const problems = auditLead(round5, find("northwestern")).join(" ");
       expect(problems).toContain("tied years not all named");
       expect(problems).toContain('"years shown" with gaps');

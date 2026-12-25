@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getSortedRoutes } from "next/dist/shared/lib/router/utils/sorted-routes";
 import { NextRequest } from "next/server";
@@ -44,6 +45,7 @@ import {
 } from "@/lib/acceptance-pilot";
 import { acceptanceRateSitemap, fetchAcceptancePageServed } from "@/lib/acceptance-history-data";
 import { buildAcceptanceHistory } from "@/lib/acceptance-history";
+import { getEarlyRoundSchool } from "@/lib/early-rounds";
 import { proxy } from "@/proxy";
 
 const redirectSentinel = new Error("NEXT_REDIRECT");
@@ -137,10 +139,54 @@ describe("acceptance-rate route", () => {
       manifest("duke", "Duke University", ["2025-26", "2024-25", "2023-24"]),
     );
     const metadata = await generateMetadata(params("duke"));
-    expect(metadata.title).toBe("Duke University Acceptance Rate: 5.0% for Fall 2025");
+    expect(metadata.title).toBe("Duke University Acceptance Rate: 5.0%, Fall 2025 (Class of 2029)");
     expect(metadata.robots).toEqual({ index: true, follow: true });
     expect(metadata.alternates).toEqual({ canonical: "/schools/duke/acceptance-rate" });
     await expect(AcceptanceRatePage(params("duke"))).resolves.toBeTruthy();
+  });
+});
+
+describe("at a glance (#206)", () => {
+  const facts = (year: string, ed: [number, number] | null) => ({
+    document_id: `duke-${year}`,
+    canonical_year: year,
+    edApplicants: ed?.[0] ?? null,
+    edAdmitted: ed?.[1] ?? null,
+  });
+
+  it("leaves Duke's missing 2025 early decision rate missing, despite 2024 counts and Class of 2031 news", async () => {
+    mocks.fetchSchoolDocuments.mockResolvedValue(manifest("duke", "Duke University", ["2025-26", "2024-25", "2023-24"]));
+    mocks.fetchSchoolYearFacts.mockResolvedValue([facts("2025-26", null), facts("2024-25", [1000, 150])]);
+    // The December release is in the early-round store, and must not reach this page.
+    expect(getEarlyRoundSchool("duke")?.dec_2026.status).toBe("Released");
+    const html = renderToStaticMarkup(await AcceptanceRatePage(params("duke")));
+
+    const glance = /<section[^>]*data-testid="acceptance-glance"[\s\S]*?<\/section>/.exec(html)![0];
+    expect(glance).toContain("Fall 2025 (Class of 2029) at a glance");
+    expect(glance).not.toMatch(/early decision|15\.0%/i);
+    // The older rate appears only under its own year.
+    expect(html).toContain("Early decision admitted 15.0% for fall 2024 (150 of 1,000).");
+    const tableRows = [...html.matchAll(/<tr>[\s\S]*?<\/tr>/g)].map((m) => m[0]);
+    expect(tableRows.find((r) => r.includes("Fall 2025"))).toContain('class="acc-table__ed">—');
+    expect(tableRows.find((r) => r.includes("Fall 2024"))).toContain("15.0% ED");
+    expect(html).not.toContain("Class of 2031");
+  });
+
+  it("matches the table's first row, above the chart", async () => {
+    mocks.fetchSchoolDocuments.mockResolvedValue(manifest("duke", "Duke University", ["2025-26", "2024-25", "2023-24"]));
+    const html = renderToStaticMarkup(await AcceptanceRatePage(params("duke")));
+    const glance = html.indexOf('data-testid="acceptance-glance"');
+    expect(glance).toBeGreaterThan(html.indexOf("</header>"));
+    expect(glance).toBeLessThan(html.indexOf('id="acceptance-by-year"'));
+    expect(html.slice(glance)).toMatch(/<dt>Acceptance rate<\/dt><dd>5\.0%<\/dd>/);
+    expect(html).toContain('Fall 2025 <span class="acc-table__class">(Class of 2029)</span>');
+  });
+
+  it("shows no summary when no year is usable", async () => {
+    mocks.fetchSchoolDocuments.mockResolvedValue(manifest("duke", "Duke University", ["2025-26"]));
+    mocks.fetchExtract.mockResolvedValue({ canonical: null, fallback: null, mergedValues: {} });
+    const html = renderToStaticMarkup(await AcceptanceRatePage(params("duke")));
+    expect(html).not.toContain("at a glance");
   });
 });
 

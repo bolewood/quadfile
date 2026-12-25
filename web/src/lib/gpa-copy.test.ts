@@ -66,7 +66,7 @@ describe("gpa copy", () => {
 
   it("titles the latest average and describes bands-only when C12 is blank", () => {
     expect(gpaTitle("Harvard University", history)).toBe(
-      "Harvard University Average GPA: 4.22 for Fall 2025",
+      "Harvard University Average GPA: 4.22, Fall 2025 (Class of 2029)",
     );
     expect(gpaDescription("Harvard University", history)).toContain("4.22");
     const bandsOnly = buildGpaHistory([
