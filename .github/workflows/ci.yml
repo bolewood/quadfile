@@ -242,7 +242,7 @@ jobs:
       - name: Lint GHA run-script heredocs
         run: python tools/ops/lint_gha_heredocs.py
       - name: Run ops tests
-        run: python -m unittest tools.ops.test_automation_health tools.ops.test_record_heartbeat tools.ops.test_pipeline_writers tools.ops.test_collegedata_ops_bundle tools.ops.test_directory_enqueue_autopilot tools.ops.test_directory_enqueue_batches tools.ops.test_extraction_backlog_audit tools.ops.test_enqueue_changed_seeds tools.ops.test_upsert_pipeline_alert_issue tools.ops.test_notify_discord tools.ops.test_pipeline_watchdog tools.ops.test_top100_coverage tools.ops.test_lint_gha_heredocs tools.ops.test_tier2_ci_dependencies tools.ops.test_revalidate_pages tools.ops.test_discovery_renewal tools.ops.test_renewal_alarm tools.ops.test_fetch_failures tools.ops.test_same_year_duplicates tools.ops.test_hand_check_sample tools.ops.test_consecutive_failures tools.ops.test_heartbeat_key_registry tools.ops.test_extraction_source_audit tools.ops.test_reproject_changed_sources tools.ops.test_cds_ipeds_crosscheck tools.ops.test_rewrite_archive_urls tools.ops.test_page_refresh_workflow tools.ops.test_sweep_window
+        run: python -m unittest tools.ops.test_automation_health tools.ops.test_record_heartbeat tools.ops.test_pipeline_writers tools.ops.test_collegedata_ops_bundle tools.ops.test_directory_enqueue_autopilot tools.ops.test_directory_enqueue_batches tools.ops.test_extraction_backlog_audit tools.ops.test_enqueue_changed_seeds tools.ops.test_upsert_pipeline_alert_issue tools.ops.test_notify_discord tools.ops.test_pipeline_watchdog tools.ops.test_top100_coverage tools.ops.test_lint_gha_heredocs tools.ops.test_tier2_ci_dependencies tools.ops.test_revalidate_pages tools.ops.test_discovery_renewal tools.ops.test_renewal_alarm tools.ops.test_fetch_failures tools.ops.test_same_year_duplicates tools.ops.test_hand_check_sample tools.ops.test_consecutive_failures tools.ops.test_heartbeat_key_registry tools.ops.test_extraction_source_audit tools.ops.test_reproject_changed_sources tools.ops.test_cds_ipeds_crosscheck tools.ops.test_rewrite_archive_urls tools.ops.test_page_refresh_workflow tools.ops.test_sweep_window tools.ops.test_ci_next_cache
       - name: Run community usage exclusion tests
         run: python -m unittest tools.community.test_usage_exclusion
       - name: Run API usage ingest tests
@@ -399,15 +399,18 @@ jobs:
       # the public key: about 2,600 database reads per run, competing with
       # real visitors on a small database. They run only when web/ or ci.yml
       # changed (plus weekly schedule / manual dispatch / fail-open runs).
-      - name: Cache Next.js build
+      #
+      # Cache only the type checker's incremental state. Never cache the whole
+      # web/.next/cache: it holds Next's data cache (fetch-cache), and the
+      # smoke tests would then compare old production data (#751).
+      - name: Cache Next.js type-check state
         if: needs.changes.outputs.web_build == 'true'
         uses: actions/cache@v4
         with:
-          path: web/.next/cache
-          key: nextjs-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}-${{ hashFiles('web/src/**', 'web/next.config.ts', 'web/tsconfig.json', 'web/postcss.config.mjs') }}
+          path: web/.next/cache/.tsbuildinfo
+          key: next-tsbuildinfo-${{ runner.os }}-${{ hashFiles('web/package-lock.json', 'web/tsconfig.json') }}-${{ hashFiles('web/src/**', 'web/next.config.ts') }}
           restore-keys: |
-            nextjs-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}-
-            nextjs-${{ runner.os }}-
+            next-tsbuildinfo-${{ runner.os }}-${{ hashFiles('web/package-lock.json', 'web/tsconfig.json') }}-
       - name: Build web app
         if: needs.changes.outputs.web_build == 'true'
         working-directory: web
