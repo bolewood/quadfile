@@ -604,11 +604,11 @@ curl '${API_ORIGIN}/rest/v1/scorecard_summary?select=ipeds_id,earnings_10yr_medi
         <p style={{ color: "var(--ink-2)", fontSize: 14, lineHeight: 1.55, margin: "14px 0 0" }}>
           Panel A joins endowment from <code>scorecard_summary</code> and
           undergraduate enrollment from{" "}
-          <code>school_browser_rows.undergrad_enrollment_scorecard</code>.
+          <code style={{ overflowWrap: "anywhere" }}>school_browser_rows.undergrad_enrollment_scorecard</code>.
         </p>
         <p style={{ color: "var(--ink-2)", fontSize: 14, lineHeight: 1.55, margin: "14px 0 0" }}>
           Panel B joins undergraduate enrollment from{" "}
-          <code>institution_directory.undergraduate_enrollment</code>, using
+          <code style={{ overflowWrap: "anywhere" }}>institution_directory.undergraduate_enrollment</code>, using
           Scorecard enrollment as a fallback, and keeps schools with a recent
           CDS SAT composite midpoint.
         </p>
@@ -627,7 +627,7 @@ curl '${API_ORIGIN}/rest/v1/scorecard_summary?select=ipeds_id,earnings_10yr_medi
         <p style={{ color: "var(--ink-2)", fontSize: 14, lineHeight: 1.55, margin: "14px 0 0" }}>
           The anonymous API key is available on the <Link href="/api">API page</Link>.
           To rebuild the checked-in dataset:{" "}
-          <code>python3 tools/scorecard/build_alignment_gap_recipe.py</code>
+          <code style={{ overflowWrap: "anywhere" }}>python3 tools/scorecard/build_alignment_gap_recipe.py</code>
         </p>
         <div style={{ marginTop: 14, display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13 }}>
           <TrackedLink
