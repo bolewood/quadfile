@@ -27,7 +27,7 @@ export async function fetchSpreadsheetInput(
         const schemaVersion = notes?.schema_version ?? approvedFiling(doc)?.schema ?? doc.cds_year ?? null;
         const canonicalYear = doc.canonical_year ?? year;
         const checked = await checkDocument(doc.document_id!, schoolId, canonicalYear);
-        const values = annualValues(doc, mergedValues);
+        const values = annualValues(doc, mergedValues, canonical != null);
         return {
           variant: doc.sub_institutional,
           schemaVersion,
