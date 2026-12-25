@@ -1,3 +1,4 @@
+import { GET as getOpenApi } from "../app/openapi.json/route";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -52,8 +53,7 @@ describe("data license wording", () => {
 
 describe("machine-readable license surfaces", () => {
   it("declares CC BY 4.0 in OpenAPI info with name and SPDX identifier only", async () => {
-    const { GET } = await import("../app/openapi.json/route");
-    const spec = await (await GET()).json();
+    const spec = await (await getOpenApi()).json();
     expect(spec.info.license).toEqual({ name: "CC BY 4.0", identifier: "CC-BY-4.0" });
     expect(spec.info.description).toContain(DATA_ATTRIBUTION);
     expect(spec.info.description).toContain("The code is MIT-licensed.");

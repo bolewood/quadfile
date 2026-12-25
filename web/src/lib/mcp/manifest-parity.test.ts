@@ -1,3 +1,4 @@
+import { GET as getOpenApi } from "../../app/openapi.json/route";
 // PRD 046 §7: one manifest, five surfaces. Fails when hosted tools/list or
 // initialize, /openapi.json, /llms.txt or the stdio server's bundled fallback
 // drifts from lib/mcp/manifest.ts.
@@ -124,8 +125,7 @@ async function realHostedServer() {
 }
 
 async function openapi() {
-  const { GET } = await import("../../app/openapi.json/route");
-  return (await GET()).json();
+  return (await getOpenApi()).json();
 }
 
 describe("MCP manifest parity", () => {

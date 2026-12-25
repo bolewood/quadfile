@@ -1,6 +1,7 @@
 import type { FieldValue } from "@/lib/types";
 import type { C1HeadlineTotals } from "@/lib/c1-headline-totals";
 import type { SchoolYearFacts } from "@/lib/school-summary";
+import type { Withheld } from "@/lib/source-check-cells";
 import {
   buildYearPageRibbonBands,
   SchoolFactRibbon,
@@ -13,6 +14,8 @@ export function KeyStats({
   priorFacts,
   currentYearStart,
   producer,
+  withheld,
+  anchorScope,
 }: {
   producer: string | null;
   schemaVersion?: string;
@@ -22,6 +25,9 @@ export function KeyStats({
   /** Optional prior-year facts for consecutive YoY delta annotations. */
   priorFacts?: SchoolYearFacts | null;
   currentYearStart?: number | null;
+  withheld?: Withheld;
+  /** Must match this report's FieldsView. */
+  anchorScope?: string;
 }) {
   const bands = buildYearPageRibbonBands({
     values,
@@ -30,6 +36,8 @@ export function KeyStats({
     priorFacts,
     currentYearStart,
     producer,
+    withheld,
+    anchorScope,
   });
 
   if (bands.length === 0) return null;

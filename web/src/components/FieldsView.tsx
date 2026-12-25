@@ -1,6 +1,6 @@
 import type { FieldValue } from "@/lib/types";
 import type { Withheld } from "@/lib/source-check-cells";
-import { groupBySection, type SubsectionGroup } from "@/lib/sections";
+import { groupBySection, RIBBON_ANCHORS, type SubsectionGroup } from "@/lib/sections";
 import { formatFieldValue } from "@/lib/format";
 import {
   getFieldDisplayLabel,
@@ -26,12 +26,15 @@ export function FieldsView({
   totalFields,
   withheld,
   submit,
+  anchorScope,
 }: {
   schemaVersion?: string | null;
   values: Record<string, FieldValue>;
   totalFields?: number;
   withheld?: Withheld;
   submit?: SubmitContext;
+  /** Adds a prefixed set of ribbon anchors when the page has several reports. */
+  anchorScope?: string;
 }) {
   const sections = groupBySection(values, schemaVersion);
   const totalExtracted = Object.keys(values).length;
@@ -80,7 +83,7 @@ export function FieldsView({
 
         <div className="cd-fields__body">
           {sections.map((sec) => (
-            <SectionBlock key={sec.letter} sec={sec} withheld={withheld} submit={submit} />
+            <SectionBlock key={sec.letter} sec={sec} withheld={withheld} submit={submit} anchorScope={anchorScope} />
           ))}
         </div>
       </div>
@@ -95,22 +98,21 @@ const SECTION_FRAGMENTS: Record<string, string> = {
 
 const SUBSECTION_FRAGMENTS: Record<string, string> = {
   "Wait List": "waitlist",
-  "Entrance Exams": "testing",
-  "First-Time, First-Year Profile": "testing",
 };
 const CODE_FRAGMENTS: Record<string, string> = {
   C2: "waitlist",
-  C9: "testing",
 };
 
 function SectionBlock({
   sec,
   withheld,
   submit,
+  anchorScope = "",
 }: {
   sec: ReturnType<typeof groupBySection>[number];
   withheld?: Withheld;
   submit?: SubmitContext;
+  anchorScope?: string;
 }) {
   const sectionValues = Object.fromEntries(
     sec.subsections.flatMap((sub) => sub.fields.map(({ id, field }) => [id, field])),
@@ -138,6 +140,18 @@ function SectionBlock({
     tables.push(table);
     tablesBySubsection.set(slug, tables);
   }
+  const anchors = new Map<string, string>(); // ribbon anchor -> subsection slug
+  for (const { id, table, field } of RIBBON_ANCHORS) {
+    const owner =
+      sec.subsections.find((sub) => tablesBySubsection.get(sub.slug)?.some(({ key }) => key === table)) ??
+      sec.subsections.find((sub) => sub.fields.some((entry) => field.test(entry.id))) ??
+      // Last resort: a tagged C1 row outside the usual ids, such as C.1T01.
+      (id === "sec-c1" && sec.letter === "C" ? sec.subsections.find((sub) => sub.code === "C1") : undefined);
+    if (owner) anchors.set(id, owner.slug);
+  }
+  // Without C9 rows, #testing stays on the C8 testing policy.
+  const exams = sec.subsections.find((sub) => sub.name === "Entrance Exams");
+  if (sec.letter === "C" && exams && !anchors.has("testing")) anchors.set("testing", exams.slug);
 
   return (
     <section
@@ -182,6 +196,8 @@ function SectionBlock({
       {sec.subsections.map((sub) => (
         <SubsectionBlock
           key={sub.slug}
+          anchorScope={anchorScope}
+          ribbonAnchors={[...anchors].filter(([, slug]) => slug === sub.slug).map(([id]) => id)}
           hiddenFieldIds={reconstructedIds}
           reconstructedTables={tablesBySubsection.get(sub.slug) ?? []}
           schemaVersion={schemaVersion}
@@ -193,13 +209,22 @@ function SectionBlock({
   );
 }
 
+function AnchorSpan({ id }: { id: string }) {
+  return <span id={id} style={{ display: "block", scrollMarginTop: 24 }} />;
+}
+
 function SubsectionBlock({
+  anchorScope,
+  ribbonAnchors,
   hiddenFieldIds,
   reconstructedTables,
   schemaVersion,
   sub,
   withheld,
 }: {
+  anchorScope: string;
+  /** Ribbon anchors this subsection owns, unscoped. */
+  ribbonAnchors: string[];
   hiddenFieldIds: Set<string>;
   reconstructedTables: ReconstructedTable[];
   schemaVersion?: string | null;
@@ -207,10 +232,16 @@ function SubsectionBlock({
   withheld?: Withheld;
 }) {
   const fallbackFields = sub.fields.filter(({ id }) => !hiddenFieldIds.has(id));
-  const fragment =
-    SUBSECTION_FRAGMENTS[sub.name] ??
-    (sub.code ? CODE_FRAGMENTS[sub.code.toUpperCase()] : undefined);
+  const fragment = ribbonAnchors.includes("testing")
+    ? "testing"
+    : SUBSECTION_FRAGMENTS[sub.name] ??
+      (sub.code ? CODE_FRAGMENTS[sub.code.toUpperCase()] : undefined);
   const codeAnchorId = sub.code ? `sec-${sub.code.toLowerCase()}` : undefined;
+  const anchorIds = new Set([
+    ...(codeAnchorId && !RIBBON_ANCHORS.some(({ id }) => id === codeAnchorId) ? [codeAnchorId] : []),
+    ...ribbonAnchors.filter((id) => id !== fragment),
+    ...(anchorScope ? ribbonAnchors.map((id) => anchorScope + id) : []),
+  ]);
   // The C1 table can withhold a Total that has no cell of its own.
   const hasHeld =
     sub.fields.some(({ id }) => withheld?.cells.has(id)) ||
@@ -228,14 +259,19 @@ function SubsectionBlock({
       id={`sub-${sub.slug}`}
       style={{ marginBottom: 24, scrollMarginTop: 24 }}
     >
-      {codeAnchorId && (
-        <span id={codeAnchorId} style={{ display: "block", scrollMarginTop: 24 }} />
-      )}
+      {[...anchorIds].map((id) => (
+        <AnchorSpan key={id} id={id} />
+      ))}
       {fragment ? (
         <h3
           id={fragment}
           className="meta"
-          style={{ marginBottom: 6, fontSize: 11, fontWeight: 400 }}
+          style={{
+            marginBottom: 6,
+            fontSize: 11,
+            fontWeight: 400,
+            scrollMarginTop: fragment === "testing" ? 24 : undefined,
+          }}
         >
           {heading}
         </h3>

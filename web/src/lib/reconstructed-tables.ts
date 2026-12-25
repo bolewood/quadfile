@@ -493,6 +493,33 @@ function withholdC1(
   return table;
 }
 
+/** The retention rate the page's B22 table prints: null when it prints none, NaN when it isn't a number. */
+export function shownRetentionRate(values: Record<string, FieldValue>): number | null {
+  const cell = buildB22Tables(values)
+    .flatMap((table) => table.rows)
+    .find((row) => row.key === "retention-rate")?.cells[0];
+  // Number, not parseFloat: "94.5% or 80%" is not a rate of 94.5.
+  return cell && !cell.missing ? Number(cell.display.replace(/\s*%\s*$/, "")) : null;
+}
+
+/** The totals the page's C1 table shows, after any holds. */
+export function shownC1Totals(
+  values: Record<string, FieldValue>,
+  schemaVersion?: string | null,
+  withheld?: Withheld,
+): Map<CheckedMetric, number> {
+  const totals = new Map<CheckedMetric, number>();
+  for (const table of buildC1Tables(values, schemaVersion)) {
+    for (const row of withholdC1(table, values, withheld).rows) {
+      // The full-time and part-time rows have no Total of their own.
+      const total = row.cells.at(-1);
+      const shown = total?.fieldId && !total.missing ? Number(total.display.replace(/,/g, "")) : NaN;
+      if (Number.isFinite(shown)) totals.set(C1_ROW_STAGE[row.key], shown);
+    }
+  }
+  return totals;
+}
+
 function isC12024Layout(values: Record<string, FieldValue>): boolean {
   const c103 = values["C.103"]?.question?.toLowerCase() ?? "";
   const c104 = values["C.104"]?.question?.toLowerCase() ?? "";
