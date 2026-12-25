@@ -120,3 +120,19 @@ test("recipes index exposes the alignment-gap recipe as a three-source join", as
     "/recipes/alignment-gap",
   );
 });
+
+test("alignment-gap fits a 390px phone without clipping inline code", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/recipes/alignment-gap");
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const fits = await page.locator("p code").evaluateAll((els) =>
+    els.map((el) => {
+      const rects = Array.from(el.getClientRects());
+      return el.checkVisibility() && rects.length > 0 && rects.every((r) => r.left >= 0 && r.right <= 390.5);
+    }),
+  );
+  expect(fits.length).toBeGreaterThan(0);
+  expect(fits).not.toContain(false);
+  expect(await page.locator("pre").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+});
