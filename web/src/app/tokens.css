@@ -5007,9 +5007,10 @@ html:has(.match-bar) {
 /* Keep the school name in high-contrast ink on the Paper-First folio; italic suffix takes forest ink. */
 .school-record .cd-school-header h1.acc-title span.acc-title__name { color: var(--ink); }
 /* Keep the school name on one line when the plate is wide enough; the
-   italic "acceptance rate" wraps instead. Phones may still break names. */
+   italic "acceptance rate" wraps instead. As an inline block, a name wider
+   than the plate wraps inside it and never widens the page. */
 @media (min-width: 641px) {
-  .acc-title__name { white-space: nowrap; }
+  .acc-title__name { display: inline-block; }
 }
 .acc-lead p { font-size: 16px; }
 .acc-section {
@@ -5414,8 +5415,9 @@ html:has(.match-bar) {
 .acc-table--ed .acc-col--admitted { width: 18%; }
 .acc-table--ed .acc-col--source { width: 18%; }
 /* Tablets: room for "(Class of 2029)", the report link and "Acceptance rate"
-   in the 600-720px table. Wider screens use the even split above. */
+   in the 593-952px table. Wider screens use the even split above. */
 @media (min-width: 641px) and (max-width: 1000px) {
+  .acc-table--rate { min-width: 0; }
   .acc-table--rate .acc-col--year { width: 17%; }
   .acc-table--rate .acc-col--rate { width: 20%; }
   .acc-table--rate .acc-col--applied,
