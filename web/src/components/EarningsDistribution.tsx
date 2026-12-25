@@ -86,12 +86,17 @@ export function EarningsDistribution({
         ].map((t) => (
           <div
             key={t.label}
-            className="cd-earnings-tick"
+            // Very high earnings put P75 at the end of the scale, where a
+            // centered label runs past a phone's screen edge.
+            className={
+              t.label === "P75" && pct(t.v) > 95
+                ? "cd-earnings-tick cd-earnings-tick--end"
+                : "cd-earnings-tick"
+            }
             style={{
               position: "absolute",
               top: 44,
               left: `${pct(t.v)}%`,
-              transform: "translateX(-50%)",
               textAlign: "center",
             }}
           >

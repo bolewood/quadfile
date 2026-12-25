@@ -6,6 +6,7 @@ const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 const MOBILE_ROUTES = [
   "/schools/bowdoin",
   "/schools/purdue",
+  "/schools/auburn-university",
   "/schools/goshen-college",
   "/schools/bowdoin/2025-26",
   "/schools/bowdoin/acceptance-rate",
@@ -13,9 +14,12 @@ const MOBILE_ROUTES = [
   "/schools/princeton/gpa",
 ] as const;
 
-const OPENING_ADMIT_RATE_ROUTES = new Set<string>([
-  "/schools/bowdoin",
-  "/schools/purdue",
+// Where each hub states its acceptance rate in the opening viewport. Auburn is
+// the control for the original masthead: outside the Almanac, with a recent C1.
+const OPENING_ADMIT_RATE_ROUTES = new Map<string, "almanac" | "masthead">([
+  ["/schools/bowdoin", "almanac"],
+  ["/schools/purdue", "almanac"],
+  ["/schools/auburn-university", "masthead"],
 ]);
 
 function mobileWcagScan(page: Page) {
@@ -44,12 +48,16 @@ test.describe("mobile school profiles meet WCAG 2.2 AA and opening-viewport goal
       );
       expect(overflow).toBeLessThanOrEqual(0);
 
-      if (OPENING_ADMIT_RATE_ROUTES.has(path)) {
+      const opening = OPENING_ADMIT_RATE_ROUTES.get(path);
+      if (opening) {
         const heading = page.getByRole("heading", { level: 1 });
-        // Bowdoin opens with the Almanac summary. Purdue keeps its original masthead.
-        const admit = path === "/schools/bowdoin"
-          ? page.locator(".al-glance > div").filter({ has: page.getByText("Acceptance rate", { exact: true }) })
-          : page.getByTestId("masthead-admit-rate");
+        const glance = page.locator(".al-glance");
+        const masthead = page.getByTestId("masthead-admit-rate");
+        // Each hub shows its own opening and never the other one.
+        await expect(opening === "almanac" ? masthead : glance).toHaveCount(0);
+        const admit = opening === "almanac"
+          ? glance.locator("> div").filter({ has: page.getByText("Acceptance rate", { exact: true }) })
+          : masthead;
         await expect(admit.getByText(/^\d+(?:\.\d+)?%$/)).toBeVisible();
         await expect(admit.getByText("Acceptance rate", { exact: true })).toBeVisible();
         for (const item of [heading, admit]) {

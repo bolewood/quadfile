@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import Library from "@/components/Library";
 import { almanacSchools, showAlmanac } from "./almanac-pilot";
 
-it("keeps the original 26 schools and enables only the reviewed phase-one IDs", () => {
+it("keeps the original 26 schools and enables only the reviewed phase-one and phase-two IDs", () => {
   // Written out independently of the switch: any added or removed ID fails here.
   const approved = [
     "bates",
@@ -38,7 +38,62 @@ it("keeps the original 26 schools and enables only the reviewed phase-one IDs", 
     "carnegie-mellon",
   ];
   expect(approved).toHaveLength(26);
-  const additions = [...almanacSchools].filter((id) => !approved.includes(id)).sort();
+  const phaseTwo = [
+    "barnard",
+    "boston-college",
+    "caltech",
+    "claremont-mckenna",
+    "colgate-university",
+    "college-of-the-holy-cross",
+    "colorado",
+    "columbia",
+    "davidson-college",
+    "denison-university",
+    "depauw-university",
+    "franklin-and-marshall-college",
+    "grinnell-college",
+    "haverford-college",
+    "johns-hopkins",
+    "lehigh",
+    "macalester-college",
+    "michigan-state-university",
+    "mississippi-state-university",
+    "mit",
+    "northeastern",
+    "northwestern",
+    "occidental-college",
+    "pitzer-college",
+    "purdue",
+    "scripps-college",
+    "skidmore-college",
+    "smith-college",
+    "soka-university-of-america",
+    "st-lawrence-university",
+    "swarthmore",
+    "texas-am",
+    "trinity-university",
+    "uc-davis",
+    "uc-irvine",
+    "uc-santa-barbara",
+    "uchicago",
+    "ucla",
+    "united-states-air-force-academy",
+    "united-states-naval-academy",
+    "university-of-illinois-chicago",
+    "university-of-mississippi",
+    "university-of-oregon",
+    "university-of-rochester",
+    "uw-madison",
+    "wake-forest",
+    "washington-and-lee",
+    "wellesley-college",
+    "williams-college",
+    "yale",
+  ];
+  expect(phaseTwo).toHaveLength(50);
+  for (const id of phaseTwo) expect(showAlmanac(id)).toBe(true);
+  const additions = [...almanacSchools].filter((id) => !approved.includes(id) && !phaseTwo.includes(id)).sort();
+  expect(almanacSchools.size).toBe(26 + 284 + 50);
   expect(additions).toHaveLength(284);
   // Fingerprint of the independently screened IDs, sorted and joined without a trailing newline.
   expect(createHash("sha256").update(additions.join("\n")).digest("hex")).toBe(
@@ -46,7 +101,7 @@ it("keeps the original 26 schools and enables only the reviewed phase-one IDs", 
   );
   for (const id of ["tufts", "san-diego-state-university", "bucknell"]) expect(showAlmanac(id)).toBe(true);
   for (const id of approved) expect(showAlmanac(id)).toBe(true);
-  for (const id of ["", "Bates", "bates-college", "michigan", "notre-dame", "cmu", "penn", "Stanford", "yale", "university-of-massachusetts-lowell"]) {
+  for (const id of ["", "Bates", "bates-college", "michigan", "notre-dame", "cmu", "penn", "Stanford", "yale-university", "california-institute-of-technology", "purdue-university", "columbia-college", "university-of-massachusetts-lowell"]) {
     expect(showAlmanac(id)).toBe(false);
   }
 });
