@@ -379,8 +379,8 @@ describe("early-round routes", () => {
           mocks.fetchSchoolDocuments.mockResolvedValue(manifest(id, name, ["2025-26", "2024-25", "2023-24"]));
           const metadata = await generateMetadata(params(id));
           // A long official name falls back to the short one to fit; the rate stays.
-          expect(String(metadata.title), id).toMatch(/ Early Decision Rate: 20\.0% for Fall 2025$/);
-          expect(String(metadata.description), id).toMatch(/ admitted 20\.0% of early-decision applicants for fall 2025\./);
+          expect(String(metadata.title), id).toMatch(/ Early Decision Rate: 20\.0%(?: for|,) Fall 2025(?: \(Class of 2029\))?$/);
+          expect(String(metadata.description), id).toMatch(/ admitted 20\.0% of early-decision applicants for fall 2025(?: \(Class of 2029\))?\. Class of 2031 status/);
         });
       }
     });

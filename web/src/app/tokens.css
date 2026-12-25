@@ -5017,6 +5017,49 @@ html:has(.match-bar) {
   padding-top: 20px;
   border-top: 1px solid var(--rule-strong);
 }
+/* Latest year as a definition list: one ruled row of figures on wide screens,
+   a label-and-figure ledger below 860px. */
+.acc-glance { margin-top: 32px; }
+.acc-glance__title {
+  margin: 0 0 12px;
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.acc-glance__list {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+  border-top: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--rule-strong);
+}
+.acc-glance__list > div { min-width: 0; padding: 12px 12px 14px 0; }
+.acc-glance__list > div + div { padding-left: 12px; border-left: 1px solid var(--rule); }
+.acc-glance__list dt { font-size: 13px; line-height: 1.4; color: var(--ink-3); }
+.acc-glance__list dd {
+  margin: 4px 0 0;
+  font-size: 22px;
+  line-height: 1.2;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.acc-glance__list dd a { display: block; margin-top: 4px; font-size: 13px; line-height: 1.4; }
+.acc-glance__note { margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+@media (max-width: 860px) {
+  .acc-glance__list { display: block; }
+  .acc-glance__list > div,
+  .acc-glance__list > div + div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 9px 0;
+    border-left: 0;
+  }
+  .acc-glance__list > div + div { border-top: 1px solid var(--rule); }
+  .acc-glance__list dd { margin: 0; font-size: 17px; text-align: right; }
+}
 .acc-section__title {
   font-size: 30px;
   line-height: 1.15;
@@ -5303,6 +5346,12 @@ html:has(.match-bar) {
   font-family: var(--sans);
   font-size: 15px;
 }
+.acc-table__class {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
 .acc-table__report {
   display: block;
   font-family: var(--mono);
@@ -5358,11 +5407,23 @@ html:has(.match-bar) {
   font-size: 15px;
   line-height: 1.55;
 }
+.acc-table--gpa .acc-col--year { width: 17%; }
 .acc-table--ed .acc-col--year { width: 24%; }
 .acc-table--ed .acc-col--rate { width: 22%; }
 .acc-table--ed .acc-col--applied { width: 18%; }
 .acc-table--ed .acc-col--admitted { width: 18%; }
 .acc-table--ed .acc-col--source { width: 18%; }
+/* Tablets: room for "(Class of 2029)", the report link and "Acceptance rate"
+   in the 600-720px table. Wider screens use the even split above. */
+@media (min-width: 641px) and (max-width: 1000px) {
+  .acc-table--rate .acc-col--year { width: 17%; }
+  .acc-table--rate .acc-col--rate { width: 20%; }
+  .acc-table--rate .acc-col--applied,
+  .acc-table--rate .acc-col--enrolled { width: 13%; }
+  .acc-table--rate .acc-col--admitted { width: 14%; }
+  .acc-table--rate .acc-col--yield { width: 11%; }
+  .acc-table--rate .acc-col--source { width: 12%; }
+}
 .acc-related {
   display: flex;
   flex-wrap: wrap;
@@ -5406,6 +5467,8 @@ html:has(.match-bar) {
   .acc-col--admitted, .acc-col--enrolled { width: 14%; }
   .acc-col--yield { width: 11%; }
   .acc-col--source { width: 13.4%; }
+  .acc-table--gpa { width: calc((100vw - 32px) * 2.2); }
+  .acc-table--gpa .acc-col--year { width: 17.5%; }
   .acc-table--ed { width: calc((100vw - 32px) * 1.55); }
   .acc-table--ed .acc-col--year { width: 24.5%; }
   .acc-table--ed .acc-col--rate { width: 18%; }

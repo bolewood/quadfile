@@ -122,7 +122,7 @@ describe("gpa route", () => {
       manifest("harvard", "Harvard University", ["2025-26", "2024-25", "2023-24"]),
     );
     const metadata = await generateMetadata(params("harvard"));
-    expect(metadata.title).toBe("Harvard University Average GPA: 4.22 for Fall 2025");
+    expect(metadata.title).toBe("Harvard University Average GPA: 4.22, Fall 2025 (Class of 2029)");
     expect(metadata.robots).toEqual({ index: true, follow: true });
     expect(metadata.alternates).toEqual({ canonical: "/schools/harvard/gpa" });
     await expect(GpaPage(params("harvard"))).resolves.toBeTruthy();

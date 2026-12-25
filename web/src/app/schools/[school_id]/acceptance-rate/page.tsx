@@ -28,6 +28,7 @@ import {
 import { deriveInks } from "@/lib/derive-inks";
 import { SchoolGlyph } from "@/components/SchoolGlyph";
 import { AcceptanceRateTable, acceptanceTableRows } from "@/components/AcceptanceRateTable";
+import { AcceptanceGlance } from "@/components/AcceptanceGlance";
 import { AcceptanceRateChart } from "@/components/AcceptanceRateChart";
 import { SITE_ORIGIN } from "@/lib/site";
 
@@ -153,6 +154,8 @@ export default async function AcceptanceRatePage({ params }: { params: Promise<P
           ) : null}
         </div>
       </header>
+
+      {latest ? <AcceptanceGlance schoolId={school_id} row={latest} /> : null}
 
       <section aria-labelledby="acceptance-by-year" className="acc-section">
         <h2 id="acceptance-by-year" className="serif acc-section__title">

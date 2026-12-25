@@ -2,11 +2,11 @@ import { expect, test } from "@playwright/test";
 import { ACCEPTANCE_PILOT_SCHOOLS, acceptanceRatePath } from "../src/lib/acceptance-pilot";
 
 // PRD 031: no allowlisted acceptance-rate table may be wider than its
-// container on desktop, and no row (gap labels included) may push past it.
+// container on desktop or tablet, and no row (gap labels included) may push past it.
 test.describe("acceptance-rate table fits its column", () => {
-  test.skip(({ isMobile }) => isMobile, "desktop widths only");
+  test.skip(({ isMobile }) => isMobile, "desktop and tablet widths only");
 
-  for (const width of [1440, 1024]) {
+  for (const width of [1440, 1024, 768]) {
     for (const schoolId of ACCEPTANCE_PILOT_SCHOOLS) {
       test(`${schoolId} at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 });

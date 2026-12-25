@@ -81,6 +81,7 @@ describe("early-decision copy", () => {
     expect(earlyDecisionTitle("Bowdoin College", history)).toBe(
       "Bowdoin College Early Decision Rate: 14.9% for Fall 2025",
     );
+    expect(edAnswerSentence("Bowdoin College", history)).toContain("(296 of 1,985) for fall 2025 (Class of 2029)");
     expect(earlyDecisionDescription("Bowdoin College", history)).toContain("early-decision applicants");
     expect(earlyDecisionDescription("Bowdoin College", history).length).toBeLessThanOrEqual(155);
   });
@@ -250,16 +251,18 @@ describe("PRD 042 early-round copy", () => {
   it("titles a ranked binding-ED school with its CDS rate (Dartmouth, Cornell, Penn, Middlebury)", () => {
     for (const [id, name] of [["dartmouth", "Dartmouth"], ["cornell", "Cornell"], ["upenn", "Penn"], ["middlebury-college", "Middlebury"]] as const) {
       const school = pending(record(id));
-      expect(earlyRoundTitle(name, school, history), id).toBe(`${name} Early Decision Rate: 14.9% for Fall 2025`);
+      expect(earlyRoundTitle(name, school, history), id).toBe(
+        `${name} Early Decision Rate: 14.9%${name.length <= 11 ? ", Fall 2025 (Class of 2029)" : " for Fall 2025"}`,
+      );
       expect(earlyRoundDescription(name, school, history), id).toMatch(
-        new RegExp(`^${name} admitted 14\\.9% of early-decision applicants for fall 2025\\.`),
+        new RegExp(`^${name} admitted 14\\.9% of early-decision applicants for fall 2025 \\(Class of 2029\\)\\. Class of 2031 status`),
       );
     }
   });
 
   it("keeps the CDS figure first while the school is still pending", () => {
     const school = pending(record("dartmouth"));
-    expect(earlyRoundTitle("Dartmouth", school, history)).toMatch(/for Fall 2025$/);
+    expect(earlyRoundTitle("Dartmouth", school, history)).toMatch(/, Fall 2025 \(Class of 2029\)$/);
     const lead = earlyRoundLead("Dartmouth", school, history);
     expect(lead[0]).toMatch(/fall 2025/);
     // The daily-check note is the Class of 2031 card's, not repeated in the lede.

@@ -47,11 +47,12 @@ export function auditLead(lead: string, rows: AuditRow[], reportYears?: Readonly
   const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((y) => b.includes(y));
 
   // Answer: latest rate and counts.
-  const answer = /admitted (\d+\.\d)% of first-year applicants for fall (\d{4}) \(([\d,]+) of ([\d,]+)\)/.exec(lead);
+  const answer = /admitted (\d+\.\d)% of first-year applicants \(([\d,]+) of ([\d,]+)\) for fall (\d{4}) \(Class of (\d{4})\)/.exec(lead);
   if (!answer) fail("no answer sentence");
   else {
-    if (Number(answer[2]) !== last.yearStart) fail("answer is not the latest year");
-    if (num(answer[3]) !== last.admitted || num(answer[4]) !== last.applied) fail("answer counts do not match");
+    if (Number(answer[4]) !== last.yearStart) fail("answer is not the latest year");
+    if (Number(answer[5]) !== last.yearStart + 4) fail("class year is not the fall plus four");
+    if (num(answer[2]) !== last.admitted || num(answer[3]) !== last.applied) fail("answer counts do not match");
     if (answer[1] !== display(last.yearStart)) fail("answer rate does not match");
   }
 
@@ -74,13 +75,13 @@ export function auditLead(lead: string, rows: AuditRow[], reportYears?: Readonly
     checkPhrase(m[4], m[5], m[0]);
   }
 
-  // Record: "(A of B), the lowest in the N years …[, tied with fall X]"
-  const record = /\(([\d,]+) of ([\d,]+)\), the (lowest|highest) in the (\w+) years (shown|with figures)(?:, tied with ((?:fall \d{4}(?:, and |, | and )?)+))?/.exec(lead);
+  // Record: "(Class of Y), the lowest in the N years …[, tied with fall X]"
+  const record = /\(Class of \d{4}\), the (lowest|highest) in the (\w+) years (shown|with figures)(?:, tied with ((?:fall \d{4}(?:, and |, | and )?)+))?/.exec(lead);
   if (record) {
-    if (!isExtreme(last.yearStart, record[3] === "lowest" ? "low" : "high")) fail("record claim is false");
+    if (!isExtreme(last.yearStart, record[1] === "lowest" ? "low" : "high")) fail("record claim is false");
     const ties = sameShown(last.yearStart).filter((y) => y !== last.yearStart);
-    if (!sameSet(ties, record[6] ? years(record[6]) : [])) fail(`record ties not named (${ties.join(", ")})`);
-    checkPhrase(record[4], record[5], "record");
+    if (!sameSet(ties, record[4] ? years(record[4]) : [])) fail(`record ties not named (${ties.join(", ")})`);
+    checkPhrase(record[2], record[3], "record");
   }
 
   // "a low/high of V% for fall Y" (rates): the extreme of all years shown, all ties named.
@@ -183,6 +184,9 @@ export function auditLead(lead: string, rows: AuditRow[], reportYears?: Readonly
     const words = sentence.trim().split(/\s+/).length;
     if (words > 35) fail(`sentence of ${words} words: "${sentence.slice(0, 60)}…"`);
   }
+
+  const total = lead.trim().split(/\s+/).length;
+  if (total > 75) fail(`lead of ${total} words`);
 
   // Early decision: latest C21 year, counts match, never inferred from missing C21.
   const edClaim = /Early decision admitted (\d+\.\d)% for fall (\d{4}) \(([\d,]+) of ([\d,]+)\)/.exec(lead);

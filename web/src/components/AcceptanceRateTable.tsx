@@ -1,7 +1,8 @@
+import { FallClassLabel } from "./FallClassLabel";
 import { ListLink } from "./ListLink";
 import { hasEarlyDecision, type AcceptanceHistory, type AcceptanceYear } from "@/lib/acceptance-history";
 import type { ManifestRow } from "@/lib/types";
-import { fallLabel, gapLabel, pct, reportLabel } from "@/lib/acceptance-rate-copy";
+import { gapLabel, pct, reportLabel } from "@/lib/acceptance-rate-copy";
 import { storageUrl } from "@/lib/format";
 import { externalLinkRel } from "@/lib/client-info";
 
@@ -66,7 +67,7 @@ export function AcceptanceRateTable({
         aria-label={`${schoolName} acceptance rate table, scrolls sideways`}
         tabIndex={0}
       >
-        <table className="acc-table">
+        <table className="acc-table acc-table--rate">
           <caption className="sr-only">
             {schoolName} first-year acceptance rate, applicants, admits, enrolled, and yield by
             entering class, newest first.{" "}
@@ -101,7 +102,7 @@ export function AcceptanceRateTable({
                 return (
                   <tr key={item.year} className="acc-table__gap">
                     <th scope="row">
-                      <span className="acc-table__fall">Fall {item.yearStart}</span>{" "}
+                      <FallClassLabel yearStart={item.yearStart} />{" "}
                       {item.hasReport ? (
                         <ListLink href={`/schools/${schoolId}/${item.year}`} className="acc-table__report">
                           {reportLabel(item.year)}
@@ -124,7 +125,7 @@ export function AcceptanceRateTable({
               return (
                 <tr key={row.year}>
                   <th scope="row">
-                    <span className="acc-table__fall">{fallLabel(row)}</span>
+                    <FallClassLabel yearStart={row.yearStart} />
                     <ListLink href={`/schools/${schoolId}/${row.year}`} className="acc-table__report">
                       {reportLabel(row.year)}
                     </ListLink>

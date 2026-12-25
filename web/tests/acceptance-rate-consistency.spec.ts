@@ -116,12 +116,18 @@ test.describe("acceptance counts agree across pages", () => {
     test(schoolId, async ({ page }) => {
       await page.goto(acceptanceRatePath(schoolId));
       const lead = await page.locator(".acc-lead p").first().innerText();
-      const stat = /admitted (\d+\.\d)% of first-year applicants for fall (\d{4}) \(([\d,]+) of ([\d,]+)\)/.exec(lead);
+      const stat = /admitted (\d+\.\d)% of first-year applicants \(([\d,]+) of ([\d,]+)\) for fall (\d{4}) \(Class of \d{4}\)/.exec(lead);
       expect(stat, lead).not.toBeNull();
-      const [, statRate, fall, admittedText, appliedText] = stat!;
+      const [, statRate, admittedText, appliedText, fall] = stat!;
       const applied = num(appliedText);
       const admitted = num(admittedText);
       expect(rateMatches(statRate, applied, admitted)).toBe(true);
+      // The at-a-glance list states the same year, rate and counts.
+      const glance = page.getByTestId("acceptance-glance");
+      await expect(glance.getByRole("heading")).toHaveText(`Fall ${fall} (Class of ${Number(fall) + 4}) at a glance`);
+      await expect(glance.locator("dd").nth(0)).toHaveText(`${statRate}%`);
+      await expect(glance.locator("dd").nth(1)).toHaveText(appliedText);
+      await expect(glance.locator("dd").nth(2)).toHaveText(admittedText);
       const year = `${fall}-${String((Number(fall) + 1) % 100).padStart(2, "0")}`;
 
       await page.goto(`/schools/${schoolId}`);

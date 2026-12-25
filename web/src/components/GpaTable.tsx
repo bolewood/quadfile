@@ -1,8 +1,9 @@
+import { FallClassLabel } from "./FallClassLabel";
 import { ListLink } from "./ListLink";
 import type { GpaHistory, GpaYear } from "@/lib/c11-gpa";
 import type { ManifestRow } from "@/lib/types";
 import { bandShare, gpa } from "@/lib/gpa-copy";
-import { fallLabel, gapLabel, reportLabel } from "@/lib/acceptance-rate-copy";
+import { gapLabel, reportLabel } from "@/lib/acceptance-rate-copy";
 import { storageUrl } from "@/lib/format";
 import { externalLinkRel } from "@/lib/client-info";
 
@@ -54,7 +55,7 @@ export function GpaTable({
   return (
     <>
       <p className="acc-table-hint" aria-hidden="true">
-        More columns: 3.50–3.74, reported, source →
+        More columns: other GPA bands, reported, source →
       </p>
       <div className="acc-table-frame">
         <div
@@ -63,18 +64,13 @@ export function GpaTable({
           aria-label={`${schoolName} enrolled first-year GPA table, scrolls sideways`}
           tabIndex={0}
         >
-          <table className="acc-table acc-table--ed">
+          <table className="acc-table acc-table--gpa">
             <caption className="sr-only">
               {schoolName} enrolled first-year GPA average and bands by entering class, newest first.
             </caption>
             <colgroup>
               <col className="acc-col acc-col--year" />
-              <col className="acc-col acc-col--rate" />
-              <col className="acc-col acc-col--applied" />
-              <col className="acc-col acc-col--admitted" />
-              <col className="acc-col acc-col--applied" />
-              <col className="acc-col acc-col--applied" />
-              <col className="acc-col acc-col--source" />
+              <col span={6} />
             </colgroup>
             <thead>
               <tr>
@@ -105,7 +101,7 @@ export function GpaTable({
                   return (
                     <tr key={item.year} className="acc-table__gap">
                       <th scope="row">
-                        <span className="acc-table__fall">Fall {item.yearStart}</span>{" "}
+                        <FallClassLabel yearStart={item.yearStart} />{" "}
                         {item.hasReport ? (
                           <ListLink href={`/schools/${schoolId}/${item.year}`} className="acc-table__report">
                             {reportLabel(item.year)}
@@ -128,7 +124,7 @@ export function GpaTable({
                 return (
                   <tr key={row.year}>
                     <th scope="row">
-                      <span className="acc-table__fall">{fallLabel(row)}</span>
+                      <FallClassLabel yearStart={row.yearStart} />
                       <ListLink href={`/schools/${schoolId}/${row.year}`} className="acc-table__report">
                         {reportLabel(row.year)}
                       </ListLink>
