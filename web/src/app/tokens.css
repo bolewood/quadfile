@@ -1351,7 +1351,7 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
 /* Earnings distribution — full dollar labels at desktop, abbreviated $Xk
    on narrow screens so adjacent ticks don't overlap. The tick wrapper
    caps width to avoid bleed past its own column. */
-.cd-earnings-tick { max-width: 33%; }
+.cd-earnings-tick { max-width: 33%; transform: translateX(-50%); }
 .cd-earnings-tick__value { font-size: 20px; margin-top: 2px; }
 .cd-earnings-tick__full { display: inline; }
 .cd-earnings-tick__short { display: none; }
@@ -1359,6 +1359,10 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   .cd-earnings-tick__value { font-size: 16px; }
   .cd-earnings-tick__full  { display: none; }
   .cd-earnings-tick__short { display: inline; }
+}
+@media (max-width: 1023px) {
+  /* The dot stays put. Only its label moves inward. */
+  .cd-earnings-tick--end { transform: translateX(-75%); }
 }
 
 /* Net price by family income — fixed columns so the modal-bracket caption
