@@ -138,14 +138,21 @@ function school(schoolId: string, overrides: Partial<Tables> = {}): Tables {
 
 // PRD 050: a school the current Scorecard release dropped gets no Scorecard rows.
 describe("retained Scorecard rows", () => {
-  const scorecardRows = async (stamp: object) => {
+  const periods = [
+    { release_id: "2026-06-10", column_name: "avg_net_price", period_label: "2023–24 school year" },
+    { release_id: "2026-06-10", column_name: "earnings_10yr_median", period_label: "students who started in 2010–11" },
+    { release_id: "2026-11-02", column_name: "avg_net_price", period_label: "2024–25 school year" },
+  ];
+  const buildRows = async (stamp: object) => {
     const tables = school("x-college", {
       scorecard_summary: [{ ipeds_id: "100001", scorecard_data_year: "2022-23", avg_net_price: 21_500, earnings_10yr_median: 81_000, ...stamp }],
+      scorecard_field_provenance: periods,
     });
     const fake = fakePostgrest(tables);
     const result = await buildSchool(fake.rest, await loadCrosswalk(fake.rest), "x-college");
-    return result.build.rows.filter((r) => r.source === "scorecard").map((r) => r.metric_key).sort();
+    return result.build.rows.filter((r) => r.source === "scorecard");
   };
+  const scorecardRows = async (stamp: object) => (await buildRows(stamp)).map((r) => r.metric_key).sort();
 
   it("builds none for a retained row", async () => {
     expect(await scorecardRows({ release_id: "2026-03-23", is_current_release: false })).toEqual([]);
@@ -155,6 +162,20 @@ describe("retained Scorecard rows", () => {
     for (const stamp of [{ release_id: "2026-06-10", is_current_release: true }, { release_id: null, is_current_release: false }]) {
       expect(await scorecardRows(stamp)).toEqual(["avg_net_price", "earnings_10yr_median"]);
     }
+  });
+
+  it("labels each level with its own period from the row's release", async () => {
+    const rows = await buildRows({ release_id: "2026-06-10", is_current_release: true });
+    expect(Object.fromEntries(rows.map((r) => [r.metric_key, r.source_year_label]))).toEqual({
+      avg_net_price: "Scorecard · 2023–24 school year",
+      earnings_10yr_median: "Scorecard · students who started in 2010–11",
+    });
+  });
+
+  it("fails the school when its release has no recorded period", async () => {
+    await expect(buildRows({ release_id: "2026-11-02", is_current_release: true })).rejects.toThrow(
+      "no recorded period for earnings_10yr_median",
+    );
   });
 });
 

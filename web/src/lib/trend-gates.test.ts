@@ -334,7 +334,7 @@ describe("buildSchoolTrendRows", () => {
       buildSchoolTrendRows(school({ scorecard: { ...scorecard, ...extra } })).rows.filter((row) => row.source === "scorecard");
     expect(rows({}).length).toBe(2);
     expect(rows({ release_id: null, is_current_release: false }).length).toBe(2);
-    expect(rows({ release_id: "2026-06-10", is_current_release: true }).length).toBe(2);
+    expect(rows({ release_id: "2026-06-10", is_current_release: true, periods: { avg_net_price: "2023–24 school year", earnings_10yr_median: "students who started in 2010–11" } }).length).toBe(2);
     expect(rows({ release_id: "2026-03-23", is_current_release: false })).toEqual([]);
   });
 

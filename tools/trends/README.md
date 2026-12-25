@@ -114,8 +114,10 @@ each school costs one artifact read per CDS year.
   A ≥ B ≥ … ≥ E, and the J package ≥ the K grant.
 - **IPEDS** retention and sticker prices: latest release per year (final,
   provisional, preliminary), prices $2,000–$150,000.
-- **Scorecard** net price and earnings: `is_level_only`, labelled with the
-  Scorecard release.
+- **Scorecard** net price and earnings: `is_level_only`. Each is labelled with
+  its own period from `scorecard_field_provenance` for the row's release (PRD
+  050), since the two cover different years. A release with no recorded period
+  fails the school rather than writing a wrong year.
 - **Takedowns** (ADR 0008): withdrawn, verified-absent, removed and
   blank-template filings are dropped before anything is built; a school with
   none left gets no rows, so the refresh deletes its old ones. The migration's

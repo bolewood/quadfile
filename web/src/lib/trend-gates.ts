@@ -197,7 +197,11 @@ export type ScorecardLevels = {
   is_current_release?: boolean | null;
   avg_net_price: number | null;
   earnings_10yr_median: number | null;
+  /** scorecard_field_provenance.period_label by metric, for this row's release. */
+  periods?: Partial<Record<ScorecardLevelMetric, string>>;
 };
+
+export type ScorecardLevelMetric = "avg_net_price" | "earnings_10yr_median";
 
 export type SchoolTrendInput = {
   /** Canonical school id (the hub slug). */
@@ -464,6 +468,18 @@ function sourceYearLabel(source: TrendSource, academicYear: string): string {
   if (source === "cds") return `${academicYear} CDS`;
   if (source === "ipeds") return `${academicYear} IPEDS`;
   return `Scorecard ${academicYear}`;
+}
+
+/**
+ * Net price and earnings cover different years, so each level is labelled with
+ * its own period (PRD 050), never the release's shared year. Rows from before
+ * the first registered release have no recorded period and keep the old label.
+ */
+export function scorecardLevelLabel(scorecard: ScorecardLevels, metric: ScorecardLevelMetric): string {
+  if (!scorecard.release_id) return sourceYearLabel("scorecard", scorecard.scorecard_data_year ?? "");
+  const period = scorecard.periods?.[metric]?.trim();
+  if (!period) throw new Error(`no recorded period for ${metric} in Scorecard release ${scorecard.release_id}`);
+  return `Scorecard · ${period}`;
 }
 
 type RowContext = {
@@ -799,7 +815,11 @@ export function buildSchoolTrendRows(input: SchoolTrendInput): SchoolTrendBuild 
   if (scorecard && release && releaseStart != null) {
     for (const metric of ["avg_net_price", "earnings_10yr_median"] as const) {
       const outcome = gateScorecardLevel(metric, scorecard[metric]);
-      if (outcome) rows.push(makeRow(ctx, metric, "scorecard", release, releaseStart, outcome, null));
+      if (!outcome) continue;
+      rows.push({
+        ...makeRow(ctx, metric, "scorecard", release, releaseStart, outcome, null),
+        source_year_label: scorecardLevelLabel(scorecard, metric),
+      });
     }
   }
 
