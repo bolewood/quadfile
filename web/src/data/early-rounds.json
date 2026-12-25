@@ -1042,19 +1042,19 @@
         "source_url": "https://admissions.vanderbilt.edu/vandybloggers/2026/02/class-of-2030-early-decision-by-the-numbers/"
       },
       "dec_2026": {
-        "status": "Pending",
-        "scheduled_or_released": null,
-        "released_date": null,
-        "plan_round": null,
+        "status": "Released",
+        "scheduled_or_released": "Dec 17, 2026",
+        "released_date": "2026-12-17",
+        "plan_round": "Early Decision I",
         "applications": null,
         "admitted": null,
         "calculated_rate": null,
         "published_rate": null,
-        "footnote": null,
-        "source_name": null,
-        "source_type": null,
-        "source_url": null,
-        "last_checked": "2026-12-08"
+        "footnote": "Vanderbilt released Early Decision I notifications on Dec. 17, 2026, but does not publish separate statistics for ED I, withholding figures until ED II concludes.",
+        "source_name": "The Vanderbilt Hustler",
+        "source_type": "Student paper",
+        "source_url": "https://vanderbilthustler.com/2026/12/24/vanderbilt-admits-first-members-of-class-of-2031-via-early-decision-i-questbridge/",
+        "last_checked": "2026-12-24"
       },
       "watcher": {
         "newsroom_url": "https://news.vanderbilt.edu/",
