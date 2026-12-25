@@ -13,6 +13,7 @@ import {
   VERDICTS,
   VERIFIABLE_METRICS,
   type IpedsHistoryFact,
+  type ScorecardLevelMetric,
   type ScorecardLevels,
   type SchoolTrendBuild,
   type StaleVerification,
@@ -425,6 +426,15 @@ export async function buildSchool(
         )
       : [];
 
+  // PRD 050: each Scorecard level carries its own period, joined on the row's release.
+  const periods = scorecard?.release_id
+    ? await getUnpaged<{ column_name: ScorecardLevelMetric; period_label: string }>(
+        rest,
+        `scorecard_field_provenance?release_id=eq.${encodeURIComponent(scorecard.release_id)}` +
+          `&column_name=${inList(["avg_net_price", "earnings_10yr_median"])}&select=column_name,period_label`,
+      )
+    : [];
+
   // One extract read per candidate document, one at a time: the production
   // database is small and back-to-back artifact reads have taken it down.
   const extracts = new Map<string, Extract | null>();
@@ -463,6 +473,7 @@ export async function buildSchool(
           is_current_release: scorecard.is_current_release,
           avg_net_price: num(scorecard.avg_net_price),
           earnings_10yr_median: num(scorecard.earnings_10yr_median),
+          periods: Object.fromEntries(periods.map((p) => [p.column_name, p.period_label])),
         }
       : null,
   });
