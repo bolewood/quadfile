@@ -1,4 +1,5 @@
 import { DATA_ATTRIBUTION, DERIVED_DATA_LICENSE_SENTENCE, SOURCE_OWNERSHIP_SENTENCE } from "./data-license";
+import { H2_COHORTS } from "./api-field-guide";
 import { SITE_URL } from "./sitemap-static";
 import { API_HOST, SITE_NAME } from "./site";
 import { MAX_SCHOOLS } from "./compare/request";
@@ -64,6 +65,17 @@ ${ENDPOINT_LINES}
 - [Latest snapshot manifest](${SITE_URL}/snapshots/latest/manifest.json): Links to the JSONL and JSON files
 - [PostgREST archive docs](${SITE_URL}/api): The full read-only database API at ${API_HOST} (needs the public anon key; see the API docs)
 - [OpenAPI](${SITE_URL}/openapi.json): Machine-readable spec for the friendly endpoints
+
+## PostgREST field guide
+
+These notes apply to the raw database API at ${API_HOST}, not to the no-auth endpoints above. Every request needs the public anon key in an \`apikey\` header. It is the same for everyone, read-only, and printed at ${SITE_URL}/api#anon-key; there is no sign-up.
+
+- **Field numbers change between years.** In \`cds_fields\`, a \`field_id\` belongs to one \`schema_version\`: \`C.120\` is in-state applicants in 2024-25 and in-state students admitted in 2025-26. For cross-year queries filter on \`canonical_field_id\`, which uses the 2025-26 numbering, and name the forms you want, as in \`schema_version=in.(2024-25,2025-26)\`. Numbers on forms before 2024-25 have not been matched to 2025-26.
+- **Unmatched questions.** Some 2024-25 questions have a null \`canonical_field_id\`, so that filter leaves them out. Query those by \`schema_version\` and \`field_id\` together, and check \`cds_field_definitions\` for each year's label.
+- **\`value_status\`.** \`reported\`: the school gave a value we could read. \`missing\`: blank. \`not_applicable\`: marked N/A, or the value cannot apply. \`parse_error\`: the cell held something that is not a valid answer, or a number that cannot be true. Filter on \`value_status=eq.reported\` before doing arithmetic, and never read the other three as zero.
+- **Admission factors (CDS C7)** are columns on \`school_browser_rows\`: \`c711_first_gen_factor\`, \`c712_legacy_factor\`, \`c713_geography_factor\`, \`c714_state_residency_factor\`, \`c718_demonstrated_interest_factor\`.
+- **Financial aid (CDS H2 and H2A)** repeats the same questions, with the same labels, for three groups:
+${H2_COHORTS.map((row) => `  - ${row.cohort}: ${row.h2} and ${row.h2a}`).join("\n")}
 
 ## Optional
 
