@@ -12,6 +12,7 @@ import {
   formatInstructionShare,
   instructionShareBand,
   quadrantFor,
+  svgCoord,
 } from "@/lib/alignment-gap-recipe-analysis";
 import {
   ALIGNMENT_GAP_META,
@@ -52,13 +53,13 @@ function logX(eps: number): number {
   const t =
     (Math.log10(clamped) - Math.log10(EPS_MIN)) /
     (Math.log10(EPS_MAX) - Math.log10(EPS_MIN));
-  return M.l + t * IW;
+  return svgCoord(M.l + t * IW);
 }
 
 function yGap(gap: number): number {
   const clamped = Math.max(GAP_MIN, Math.min(GAP_MAX, gap));
   const t = (clamped - GAP_MIN) / (GAP_MAX - GAP_MIN);
-  return M.t + (1 - t) * IH;
+  return svgCoord(M.t + (1 - t) * IH);
 }
 
 function shareMark(share: number) {
