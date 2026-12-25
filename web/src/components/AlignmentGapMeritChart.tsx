@@ -8,6 +8,7 @@ import {
   formatGapUsd,
   formatUsd,
   meritRegion,
+  svgCoord,
 } from "@/lib/alignment-gap-recipe-analysis";
 import {
   ALIGNMENT_GAP_MERIT_META,
@@ -47,7 +48,7 @@ function logX(merit: number): number {
   const t =
     (Math.log10(clamped) - Math.log10(MERIT_MIN)) /
     (Math.log10(MERIT_MAX) - Math.log10(MERIT_MIN));
-  return LOG_L + t * (PLOT_R - LOG_L);
+  return svgCoord(LOG_L + t * (PLOT_R - LOG_L));
 }
 
 function meritX(merit: number): number {
@@ -58,12 +59,12 @@ function meritX(merit: number): number {
 function yGap(gap: number): number {
   if (gap > 0) {
     const clamped = Math.min(POS_GAP_MAX, gap);
-    return PLOT_T + (1 - clamped / POS_GAP_MAX) * (GAP_ZERO_Y - PLOT_T);
+    return svgCoord(PLOT_T + (1 - clamped / POS_GAP_MAX) * (GAP_ZERO_Y - PLOT_T));
   }
   // Base shelf for debt burden at or below median
   const clamped = Math.max(-6000, gap);
   const t = (clamped - (-6000)) / (0 - (-6000));
-  return SHELF_B - t * (SHELF_B - SHELF_T);
+  return svgCoord(SHELF_B - t * (SHELF_B - SHELF_T));
 }
 
 function shortName(name: string): string {

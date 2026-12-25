@@ -199,6 +199,15 @@ export function bandCircleStyle(mark: BandMark, active: boolean) {
   };
 }
 
+/**
+ * Round a computed chart position to 2 decimals. Node and the browser may
+ * disagree in the last digit of Math.log10, and an unrounded coordinate then
+ * fails React hydration (#397). 0.01 of an SVG unit is not visible.
+ */
+export function svgCoord(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
 export function formatUsd(value: number): string {
   return `$${Math.round(value).toLocaleString("en-US")}`;
 }
