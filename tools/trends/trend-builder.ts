@@ -38,7 +38,7 @@ import {
   type SchoolAliasRow,
 } from "../../web/src/lib/school-alias.ts";
 import { compareCdsYearDesc } from "../../web/src/lib/format.ts";
-import { approvedTrends, cdsHistory, type HistoryManifest } from "../../web/src/lib/cds-history.ts";
+import { approvedTrends, cdsHistory, reviewedCells, type HistoryManifest } from "../../web/src/lib/cds-history.ts";
 import { readFileSync } from "node:fs";
 import retiredSchoolAliases from "../../web/src/data/school-redirects.json";
 import type { SchoolTrendYearRow } from "../../web/src/lib/trend-years.ts";
@@ -446,7 +446,10 @@ export async function buildSchool(
       doc.extraction_status = "extraction_pending";
       browserByDocument.delete(id);
     } else {
-      extracts.set(id, extract);
+      extracts.set(id, extract && {
+        ...extract,
+        values: reviewedCells(doc as TrendManifestDocument & HistoryManifest, extract.values),
+      });
     }
     if (delayMs > 0) await sleepImpl(delayMs);
   }

@@ -13,6 +13,12 @@ type Filing = {
   admissions2023?: boolean;
   annualCells?: Record<string, string | null>;
   subsections?: (number | null)[];
+  // Single answers checked against the original's pages. They are not a history
+  // topic and claim no edition pointer. `replaces` is the extracted text at
+  // review time (null: no cell), kept as the correction record.
+  // The browser projection (2024-25 on) does not read these: extend approved.py
+  // before adding cells to a filing it covers.
+  cells?: Record<string, { value: number; status: "Reported"; pages: number[]; replaces: string | null }>;
   schema?: string;
   year: string;
   pdf: string;
@@ -85,12 +91,24 @@ export function historyFacts(rows: ReturnType<typeof cdsHistory>) {
   }));
 }
 
+// Single reviewed answers only. The trend builder applies these before its
+// gates, so a cell the extraction missed still has to pass them.
+export function reviewedCells(doc: HistoryManifest, values: Record<string, FieldValue>) {
+  const cells = approvedFiling(doc)?.cells;
+  if (!cells) return values;
+  return { ...values, ...Object.fromEntries(Object.entries(cells).map(([id, cell]) => [id, {
+    value: String(cell.value), value_type: "Number", verification: "approved_history", source: "reported",
+  }])) };
+}
+
 // A null mapping removes a misplaced legacy count. Keep other cells intact.
-export function annualValues(doc: ManifestRow, values: Record<string, FieldValue>) {
+// `served` is false when no extraction of the current file is shown (pending, or
+// #712: it read another file). Single reviewed cells then stay out, as in trends.
+export function annualValues(doc: ManifestRow, values: Record<string, FieldValue>, served = true) {
   const filing = approvedFiling(doc);
-  if (!filing?.annualCells && !filing?.admissions2023 && !filing?.subsections) return values;
+  if (!filing?.annualCells && !filing?.admissions2023 && !filing?.subsections && !filing?.cells) return values;
   const rows = filing.topics;
-  const result = { ...values };
+  const result: Record<string, FieldValue> = { ...(served ? reviewedCells(doc, values) : values) };
   function assign(id: string, cell?: Count) {
     if (typeof cell?.value === "number" || cell?.value === "Yes" || cell?.value === "No") {
       result[id] = { value: String(cell.value), value_type: typeof cell.value === "number" ? "Number" : "YN",

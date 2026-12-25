@@ -95,3 +95,19 @@ differ from 2022 and 2024. The run measures this over all paired values and stop
 - The run also used 204 C1 source-check records from unmerged work on #708 (`tools/trends/verified_values.jsonl`,
   local commit d2ee2ffc). Without them a rerun can list some values as open that this file marks `held` or
   `verified`.
+
+## 2026-12-25: University of San Francisco 2022-23, C9 (#737)
+
+A follow-up to the line for San Francisco 2022 SAT (3 stored, IPEDS 17). Page 10 of the archived PDF
+(`c2bfa0cc358c5eb19b810a2e054b64c8b5c36fc81dd79a4099008a4738798960`) prints both rows. The extraction misread one
+cell and missed three.
+
+| Cell | Extracted | Printed |
+|---|---|---|
+| C.901 percent submitting SAT | 3 | 17.3% |
+| C.902 percent submitting ACT | no cell | 7.9% |
+| C.903 number submitting SAT | no cell | 269 |
+| C.904 number submitting ACT | no cell | 123 |
+
+The reviewed cells are in `web/src/data/cds-history.json` (`cells` on that filing), bound to the file's hash. The
+stored extraction is unchanged, so a rerun of the crosscheck still lists the 3.
