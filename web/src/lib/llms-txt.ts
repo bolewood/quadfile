@@ -68,7 +68,7 @@ ${ENDPOINT_LINES}
 
 ## PostgREST field guide
 
-These notes apply to the raw database API at ${API_HOST}, not to the no-auth endpoints above. Every request needs the public anon key in an \`apikey\` header. It is the same for everyone, read-only, and printed at ${SITE_URL}/api#anon-key; there is no sign-up.
+These notes apply only to the raw PostgREST database API. Every request needs the public anon key in an \`apikey\` header. It is the same for everyone, read-only, and printed at ${SITE_URL}/api#anon-key; there is no sign-up.
 
 - **Field numbers change between years.** In \`cds_fields\`, a \`field_id\` belongs to one \`schema_version\`: \`C.120\` is in-state applicants in 2024-25 and in-state students admitted in 2025-26. For cross-year queries filter on \`canonical_field_id\`, which uses the 2025-26 numbering, and name the forms you want, as in \`schema_version=in.(2024-25,2025-26)\`. Numbers on forms before 2024-25 have not been matched to 2025-26.
 - **Unmatched questions.** Some 2024-25 questions have a null \`canonical_field_id\`, so that filter leaves them out. Query those by \`schema_version\` and \`field_id\` together, and check \`cds_field_definitions\` for each year's label.
