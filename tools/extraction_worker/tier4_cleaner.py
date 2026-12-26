@@ -36,7 +36,7 @@ import itertools
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 
 def _normalize_gender(text: str) -> str:
@@ -4087,10 +4087,118 @@ def _c1_assign_by_position(
     return placed if order == sorted(order) else None
 
 
+_C1_ROW_COUNT_RE = re.compile(r"\d[\d,]*[*.:]?")
+_C1_BLANK_CELL_RE = re.compile(r"[-\u2013\u2014]+|n/?a", re.IGNORECASE)
+# "in Fall 2025", "(Fall 2025)", "in 2025": the term a label names, no count.
+_C1_LABEL_TERM_RE = re.compile(
+    r"\(?\b(?:in\s+)?(?:fall|autumn)(?:\s+(?:term|semester|of))*\s+\d{4}\b\)?"
+    r"|\(?\bin\s+\d{4}\b\)?",
+    re.IGNORECASE,
+)
+
+
+def _c1_without_label_term(line: str) -> str:
+    """The row with its term blanked, every other character in its place."""
+    return _C1_LABEL_TERM_RE.sub(lambda m: " " * len(m.group()), line)
+
+
+def _c1_labelled_row(line: str) -> re.Match[str] | None:
+    line = re.sub(r"^\W*C1\b", "", _c1_without_label_term(line), flags=re.IGNORECASE)
+    return re.fullmatch(
+        r"(\W*(?:(?:total|number\s+of|all)\s+)?(?:(?:full|part)[-\s]+time,?\s+)?"
+        r"(?:first[-\s]+time|first[-\s]+year|degree[-\s]+seeking)\b"
+        r"\D*\b(?:applied|admitted|enrolled)\b)"
+        r"(?:\s*\(\D*?\)|\s+(?:full|part)[-\s]+time\b)?(.*)",
+        line,
+        re.IGNORECASE,
+    )
+
+
+def _c1_labelled_row_cells(line: str) -> list[str]:
+    """The cells of a C1 residency row: its counts, and "-" for each cell
+    marked blank. Empty for a line that is not such a row.
+
+    A row starts with the label the form prints ("Total first-time, first-year
+    (degree-seeking) who enrolled") and then has only cells, with no number
+    before them. A line that merely names the cohort is
+    not one: BYU 2025-26's answer sheet arrives as one long line with row
+    numbers and "Common Data Set 2025-2026" in it, and the last five numbers
+    were read as counts.
+    """
+    row = _c1_labelled_row(line)
+    if not row:
+        return []
+    cells = []
+    for token in re.split(r"[\s|]+", row.group(2)):
+        if _C1_ROW_COUNT_RE.fullmatch(token):
+            cells.append(token.rstrip("*.:"))
+        elif _C1_BLANK_CELL_RE.fullmatch(token):
+            cells.append("-")
+        elif re.search(r"\w", token.strip("_")):
+            return []
+    return cells
+
+
+def _c1_cells_by_column(
+    header_line: str, columns: tuple[str, ...], row: str
+) -> list[tuple[str, str]] | None:
+    """Place a markdown residency row by its cells. None when the row or its
+    header is not a table row with one cell per column."""
+    if not (row.strip().startswith("|") and header_line.strip().startswith("|")):
+        return None
+    cells = [c.strip() for c in row.strip().strip("|").split("|")]
+    header_cells = header_line.strip().strip("|").split("|")
+    if not len(cells) == len(header_cells) == len(columns) + 1:
+        return None
+    return [
+        (column, cell) for column, cell in zip(columns, cells[1:])
+        if _extract_number(cell) is not None
+    ]
+
+
+def _c1_third_sex_column(lines: list[str], index: int) -> str:
+    """Which sex the column between Women and Total holds, from the nearest
+    column header above. "Unknown" may wrap onto a line beside the header
+    ("Men  Women  Unknown  Total" over "Gender"). "Another Gender" when no
+    header says otherwise."""
+    for k in range(index - 1, max(-1, index - 30), -1):
+        header = _normalize_label_without_gender_rewrite(lines[k])
+        if (
+            re.search(r"\b(?:men|males)\b", header)
+            and re.search(r"\b(?:women|females)\b", header)
+            and not re.search(r"\d|\bwho\b", header)
+        ):
+            header = " ".join(
+                _normalize_label_without_gender_rewrite(line)
+                for line in lines[max(0, k - 1):k + 2]
+                if not re.search(r"\d", line)
+            )
+            if "unknown" in header and "another" not in header:
+                return "Unknown"
+            break
+    return "Another Gender"
+
+
+class _C1Reading(NamedTuple):
+    values: dict[str, dict]
+    # Totals added up from the rows by sex, not printed ones.
+    summed_totals: set[str]
+    # Fields the text shows blank but the converted table fills with the
+    # count of another sex in the same stage.
+    copied: set[str]
+
+
 def resolve_c1_applications(
     tables: list[dict], markdown: str, schema: SchemaIndex
 ) -> dict[str, dict]:
+    return _read_c1_applications(tables, markdown, schema).values
+
+
+def _read_c1_applications(
+    tables: list[dict], markdown: str, schema: SchemaIndex
+) -> _C1Reading:
     out: dict[str, dict] = {}
+    summed_totals: set[str] = set()
 
     c1_fields = [
         f for f in schema.filter(subsection="Applications")
@@ -4156,6 +4264,10 @@ def resolve_c1_applications(
 
     layout_gender_sums: dict[tuple[str, str], int] = {}
     layout_gender_rows_seen: set[tuple[str, str, str]] = set()
+    layout_gender_counts: dict[tuple[str, str, str], int] = {}
+    layout_blank_rows: set[tuple[str, str, str]] = set()
+    # Counts by stage of rows whose sex the text layer lost.
+    layout_unassigned: dict[str, list[int]] = {}
 
     def _apply_layout_lines(text: str) -> None:
         # (gender, unit load) rows that actually contributed to a sum. A
@@ -4181,21 +4293,28 @@ def resolve_c1_applications(
         # whatever the tables gave for them stands.
         shifted_stages: set[str] = set()
 
-        def _next_or_previous_is_bare_number(index: int) -> bool:
+        def _next_or_previous_is_bare_number(index: int, last: int | None = None) -> bool:
             """The value of a label-only line may sit on the line above or
-            below it (San Jose State's text layer)."""
+            below it (San Jose State's text layer). ``last`` is the label's
+            last line when it is wrapped."""
             for step in (-1, 1):
-                k = index + step
+                k = (index if step < 0 or last is None else last) + step
                 while 0 <= k < len(raw_lines) and not raw_lines[k].strip():
                     k += step
                 if 0 <= k < len(raw_lines) and re.fullmatch(r"[\d,]+", raw_lines[k].strip()):
                     return True
             return False
 
+        # The stage of the row by sex just read, for the line under it.
+        sex_row_stage: str | None = None
+
         for line_index, raw_line in enumerate(raw_lines):
             line = raw_line.strip()
             if not line:
                 continue
+            stage_above = sex_row_stage
+            if not re.fullmatch(r"[\d,]+", line):
+                sex_row_stage = None
 
             header_norm = _normalize_label_without_gender_rewrite(line).replace(".", " ")
             header_norm = re.sub(r"\s+", " ", header_norm)
@@ -4248,7 +4367,7 @@ def resolve_c1_applications(
                         ))
                     elif len(numbers) == 4:
                         ordered = list(zip(
-                            ("Males", "Females", "Another Gender", "All"),
+                            ("Males", "Females", _c1_third_sex_column(raw_lines, line_index), "All"),
                             numbers[-4:],
                         ))
                     else:
@@ -4293,6 +4412,42 @@ def resolve_c1_applications(
                 re.IGNORECASE,
             )) and stage_on_line.group(1).lower() in shifted_stages:
                 continue
+
+            # The 2025-26 form says "males" and "females". The tables read those
+            # rows; here they are only noted, to tell a copied count.
+            if printed_row := re.search(
+                r"total\s+(?:(full|part)[-\s]?time,\s*)?first[-\s]time,\s*first[-\s]year\s+"
+                r"(males|females)\s+who\s+(applied|were admitted|enrolled)\s+(\d[\d,]*)\b",
+                line,
+                re.IGNORECASE,
+            ):
+                load_raw, gender_raw, action_raw, value = printed_row.groups()
+                action = "admitted" if "admitted" in action_raw.lower() else action_raw.lower()
+                unit_load = "All"
+                if action == "enrolled" and load_raw:
+                    unit_load = "FT" if load_raw.lower().startswith("full") else "PT"
+                layout_gender_counts.setdefault(
+                    (action, gender_raw.capitalize(), unit_load), int(value.replace(",", ""))
+                )
+
+            # A blank row whose label is wrapped ("... students of unknown" /
+            # "sex who enrolled", UTEP 2025-26). Noted for the same purpose
+            # only. A number on either line, or beside them, is its count.
+            wrapped = re.fullmatch(
+                r"total\s+(?:(full|part)[-\s]?time,\s*)?first[-\s]time,\s*first[-\s]year\s+"
+                r"(?:students\s+)?(?:of\s+)?(another gender|unknown (?:gender|sex))"
+                r"\s+who\s+(applied|were admitted|enrolled)",
+                " ".join(part.strip() for part in raw_lines[line_index:line_index + 2]),
+                re.IGNORECASE,
+            )
+            if wrapped and not _next_or_previous_is_bare_number(line_index, line_index + 1):
+                load_raw, gender_raw, action_raw = wrapped.groups()
+                action = "admitted" if "admitted" in action_raw.lower() else action_raw.lower()
+                unit_load = "All"
+                if action == "enrolled" and load_raw:
+                    unit_load = "FT" if load_raw.lower().startswith("full") else "PT"
+                gender = "Another Gender" if "another" in gender_raw.lower() else "Unknown"
+                layout_blank_rows.add((action, gender, unit_load))
 
             gender_match = re.search(
                 r"total\s+"
@@ -4346,7 +4501,9 @@ def resolve_c1_applications(
                 unit_load = "All"
                 if action == "enrolled" and load_raw:
                     unit_load = "FT" if load_raw.lower().startswith("full") else "PT"
+                sex_row_stage = action
                 gender_rows_seen.add((action, gender, unit_load))
+                layout_blank_rows.add((action, gender, unit_load))
                 continue
             if gender_match or leading_value:
                 if gender_match:
@@ -4377,8 +4534,10 @@ def resolve_c1_applications(
                     qn = _lookup_compact_gender_column(gender, action, unit_load)
                 if qn and num is not None:
                     out.setdefault(qn, {"value": num, "source": "tier4_cleaner"})
+                sex_row_stage = action
                 if num is not None:
                     gender_rows_seen.add((action, gender, unit_load))
+                    layout_gender_counts.setdefault((action, gender, unit_load), int(float(num)))
                     if unit_load == "All" or action != "enrolled":
                         gender_sums[(action, "All")] = (
                             gender_sums.get((action, "All"), 0) + int(float(num))
@@ -4388,6 +4547,28 @@ def resolve_c1_applications(
                             gender_sums.get((action, "FTPT"), 0) + int(float(num))
                         )
                 continue
+
+            # One more row directly under the rows by sex, whose sex cannot be
+            # read (Houston Christian 2025-26 prints "unknown sex" in a shifted
+            # font). Its count belongs to no field, so a sum of the other rows
+            # is short. Spaces are ignored: pypdf splits this row inside words.
+            unassigned = stage_above and re.fullmatch(
+                r"total(?:(?:full|part)-?time,)?first-?time,first-?year(.*)"
+                r"who(applied|wereadmitted|enrolled)(\d[\d,]*)",
+                re.sub(r"\s+", "", line),
+                re.IGNORECASE,
+            )
+            if unassigned:
+                label, stage, value = unassigned.groups()
+                stage = stage.lower().replace("were", "")
+                # Without a sex or a hole in its place it is the total row.
+                is_total_row = re.fullmatch(
+                    r"(?:students|\([a-z-]+\))*", label, re.IGNORECASE
+                ) and not re.search(r"year\s{3,}who\b", line, re.IGNORECASE)
+                if stage == stage_above and not is_total_row:
+                    layout_unassigned.setdefault(stage, []).append(int(value.replace(",", "")))
+                    sex_row_stage = stage
+                    continue
 
             residency_norm = _normalize_label(line)
             if in_residency_block:
@@ -4427,17 +4608,30 @@ def resolve_c1_applications(
             if not action:
                 continue
 
-            numbers = re.findall(r"\b\d[\d,]*\b", line)
+            cells = _c1_labelled_row_cells(line)
+            numbers = [cell for cell in cells if cell != "-"]
             if in_residency_block:
                 # Columns come from the header just above. A row with as many
                 # numbers as columns is read in order; a row with fewer has a
                 # blank cell, so its numbers are placed by character position
                 # under the header words, or skipped when that is not possible.
                 columns = residency_columns
+                if not numbers or len(cells) > len(columns):
+                    continue
                 if len(numbers) == len(columns):
                     ordered = list(zip(columns, numbers))
                 else:
-                    ordered = _c1_assign_by_position(header_lines, columns, raw_line)
+                    # Table pipes say which cell is blank; character
+                    # positions are only for text without them (Notre Dame
+                    # 2025-26's right-aligned international counts sit nearer
+                    # the "Unknown" header than their own).
+                    ordered = _c1_cells_by_column(header_lines[0], columns, raw_line)
+                    if ordered is None and len(cells) == len(columns):
+                        ordered = [(c, cell) for c, cell in zip(columns, cells) if cell != "-"]
+                    if ordered is None:
+                        ordered = _c1_assign_by_position(
+                            header_lines, columns, _c1_without_label_term(raw_line)
+                        )
                     if (
                         not ordered
                         and columns[-1] == "All"
@@ -4455,23 +4649,13 @@ def resolve_c1_applications(
                     if not ordered or len(ordered) < 3:
                         continue
             else:
-                if len(numbers) < 4:
-                    continue
-                if len(numbers) >= 5:
-                    ordered = [
-                        ("In-State", numbers[-5]),
-                        ("Out-of-State", numbers[-4]),
-                        ("Nonresidents", numbers[-3]),
-                        ("Unknown", numbers[-2]),
-                        ("All", numbers[-1]),
-                    ]
+                if len(cells) == 5:
+                    names = ("In-State", "Out-of-State", "Nonresidents", "Unknown", "All")
+                elif len(cells) == 4 and "-" not in cells:
+                    names = ("In-State", "Out-of-State", "Nonresidents", "All")
                 else:
-                    ordered = [
-                        ("In-State", numbers[-4]),
-                        ("Out-of-State", numbers[-3]),
-                        ("Nonresidents", numbers[-2]),
-                        ("All", numbers[-1]),
-                    ]
+                    continue
+                ordered = [(name, cell) for name, cell in zip(names, cells) if cell != "-"]
             for residency, value in ordered:
                 num = _extract_number(value)
                 qn = _lookup("All", residency, action)
@@ -4850,6 +5034,12 @@ def resolve_c1_applications(
                     if kw in label_norm:
                         action = akey
                         break
+                if action:
+                    # The table reader must not reintroduce a prose row
+                    # rejected by the line reader under the same header.
+                    label = _c1_labelled_row(row["label"])
+                    if not label or re.search(r"\w", label.group(2)):
+                        continue
                 if (
                     not action
                     and stage_only_rows
@@ -4978,11 +5168,50 @@ def resolve_c1_applications(
                     <= layout_gender_rows_seen
                 ):
                     total = None
+            # A row equal to the sum is the total row itself.
+            if any(count not in (0, total) for count in layout_unassigned.get(action, [])):
+                total = None
             if total is not None:
                 out[qn] = {"value": str(total), "source": "tier4_cleaner"}
+                summed_totals.add(qn)
 
     _synthesize_missing_layout_c1_totals()
-    return out
+
+    def _total_includes(action: str, qn: str) -> bool:
+        """Whether the printed total needs this count: then it is no copy."""
+        total_qn = _lookup("All", "All", action)
+        if total_qn not in out or total_qn in summed_totals:
+            return False
+        qns = {
+            _lookup_compact_gender_column(g, action, "All") if action != "enrolled"
+            else _lookup_enrolled_by_sex_total(g)
+            for g in ("Males", "Females", "Another Gender", "Unknown")
+        } - {None}
+        if qn not in qns:
+            return False
+        parts = [_extract_number(str(out[q]["value"])) for q in qns if q in out]
+        total = _extract_number(str(out[total_qn]["value"]))
+        return None not in parts and total is not None and sum(map(float, parts)) == float(total)
+
+    copied: set[str] = set()
+    for action, gender, unit_load in layout_blank_rows - layout_gender_counts.keys():
+        # The corroborating totals below cover whole stages. A blank
+        # text-layer FT/PT row cannot disprove a count in the table.
+        if unit_load != "All":
+            continue
+        if action == "enrolled":
+            qn = _lookup_enrolled_by_sex_total(gender)
+        else:
+            qn = _lookup_compact_gender_column(gender, action, unit_load)
+        count = _extract_number(str(out.get(qn, {}).get("value", ""))) if qn else None
+        if count is not None and float(count) > 0 and any(
+            printed == float(count)
+            for (other_action, _, other_load), printed in layout_gender_counts.items()
+            if (other_action, other_load) == (action, unit_load)
+        ) and not _total_includes(action, qn):
+            copied.add(qn)
+            del out[qn]
+    return _C1Reading(out, summed_totals, copied)
 
 
 # --- Resolver: C2 Wait List ---
@@ -9838,6 +10067,12 @@ def clean(
                     and "total" not in headers_norm[1]
                 ):
                     continue
+                # Under one column per sex, column 0 is one sex's count. The
+                # Total column is read by resolve_c1_applications.
+                if qnum in _C1_GENDERLESS_TOTAL_QNS and len(headers_norm) >= 3 and any(
+                    re.search(r"\b(?:men|women)\b", header) for header in headers_norm[1:]
+                ):
+                    continue
                 # "first-year men who enrolled" is also a substring of the
                 # full-time/part-time rows below it. When the plain row's
                 # text is garbled (RIT/HCU 2025-26 print "enrolled" in a
@@ -9932,7 +10167,11 @@ def clean(
     # field isn't already populated by an earlier resolver or hand-coded map.
     # This preserves the regression-safe ordering: hand-coded > resolvers.
     for resolver in _RESOLVERS:
-        new = resolver(tables, markdown, idx)
+        c1_summed: set[str] = set()
+        if resolver is resolve_c1_applications:
+            new, c1_summed, _ = _read_c1_applications(tables, markdown, idx)
+        else:
+            new = resolver(tables, markdown, idx)
         supplemental_override_qns: set[str] = set()
         if resolver in (
             resolve_a_general,
@@ -9957,7 +10196,21 @@ def clean(
             resolve_e_academic_offerings,
             resolve_f_student_life,
         ) and supplemental_text:
-            supplemental_new = resolver(tables, supplemental_text, idx)
+            if resolver is resolve_c1_applications:
+                c1_text = _read_c1_applications(tables, supplemental_text, idx)
+                supplemental_new = c1_text.values
+                for qn in c1_text.copied:
+                    new.pop(qn, None)
+                    values.pop(qn, None)
+                for qn in c1_text.summed_totals:
+                    # A printed total beats a sum of the rows the text layer
+                    # gave, whichever is larger. A printed 0 is a workbook's
+                    # sum over cells left blank, not a total.
+                    printed = _extract_number(str(new.get(qn, {}).get("value", "")))
+                    if qn not in c1_summed and printed is not None and float(printed) > 0:
+                        del supplemental_new[qn]
+            else:
+                supplemental_new = resolver(tables, supplemental_text, idx)
             c1_run_together = False
             if resolver is resolve_h_financial_aid and (h1_reading := _h1_text_layer_reading(supplemental_text, idx))[0]:
                 # The text layer printed the whole table and its amounts add

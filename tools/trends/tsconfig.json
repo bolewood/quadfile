@@ -18,5 +18,6 @@
     "baseUrl": ".",
     "paths": { "@/*": ["../../web/src/*"], "vitest": ["../../web/node_modules/vitest"] }
   },
+  "include": ["audit_c1*.ts"],
   "files": ["build_school_trend_years.ts", "trend-builder.ts", "trend-builder.test.ts"]
 }
