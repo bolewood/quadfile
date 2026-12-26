@@ -12,6 +12,10 @@ Sections are ordered **Open → Resolved → Strategic context**. Every open ite
 
 ## Open
 
+### Financial archive
+
+- [ ] [PRD 055, Federal Audit Clearinghouse financial archive](prd/055-fac-financial-archive.md) proposes a versioned archive, a measured extraction pilot and internal financial histories. Reader work and Form 990 ingestion are deferred.
+
 ### Almanac headlines and school-specific subheads
 
 - [x] **Product Director with Editorial and Almanac Design.** [First editorial pass and reader prompts](copy/almanac-headlines.md). Review the [opening stories, chapters and chart labels](../web/src/components/Almanac.tsx), phone variants and annual reader headings. Record keep, revise or retire for each. A heading should name its subject on its own and still work when the result reverses. Use a dated, sourced subhead to tell the school’s story. Follow the [voice guide](../web/VOICE.md).
