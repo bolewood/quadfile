@@ -10,7 +10,7 @@ Quadfile preserves institutional Common Data Sets (CDS) and turns selected answe
 
 The [history collection](web/src/data/cds-history.json) at the December 18 milestone contains **11,859 rates across 669 schools**. [Recount the snapshot and read the engineering history](docs/quadfile-2.md). Live visibility depends on current source and publication checks. [Pipeline health](https://www.quadfile.org/pipeline-observation) is separate from historical coverage.
 
-* [How the library works](docs/ARCHITECTURE.md) covers approved histories, the annual reader and remaining Docling dependencies.
+* [How the library works](docs/ARCHITECTURE.md) covers approved histories, the annual reader and historical extraction dependencies.
 * [Try the portable interface](docs/portable-editions.md) with a fictional school and no account. This checkout includes the customer client, independent validation schemas and synthetic fixtures. Private intake does not automatically publish a filing.
 * [Contribute](CONTRIBUTING.md) or read the [release notes](CHANGELOG.md#quadfile-20). Existing API, download and package versions retain their meanings.
 
@@ -106,7 +106,7 @@ Institutional research offices publish the underlying questionnaires. We thank t
 - [IPEDS](https://nces.ed.gov/ipeds/) — federal postsecondary reporting system, source of UNITID identity metadata, and source for the PRD 021 federal baseline fact layer.
 - [Federal Student Aid Data Center](https://studentaid.gov/data-center/student/portfolio) — public institutional nonpayment workbook (`nonpayment-rates.xlsx`); not the official cohort default rate.
 - The extraction tools also depend on [pypdf](https://github.com/py-pdf/pypdf), [openpyxl](https://openpyxl.readthedocs.io/), [EasyOCR](https://github.com/JaidedAI/EasyOCR), [Beautiful Soup](https://www.crummy.com/software/BeautifulSoup/) and [LibreOffice](https://www.libreoffice.org/).
-- [Docling](https://github.com/docling-project/docling) — open-source document conversion toolkit used for flattened PDF, scanned PDF, and layout-aware extraction.
+- [Docling](https://github.com/docling-project/docling) — open-source document conversion toolkit that produced historical PDF and scan transcriptions.
 - [UrbanInstitute/ipeds-scraper](https://github.com/UrbanInstitute/ipeds-scraper) — downloader for IPEDS complete data files.
 - [UrbanInstitute/education-data-package-r](https://github.com/UrbanInstitute/education-data-package-r) — R package for accessing education data including IPEDS and College Scorecard data.
 - [karllhughes/colleges](https://github.com/karllhughes/colleges) — open API of U.S. colleges and universities.

@@ -10,7 +10,7 @@ Open-source archive of U.S. college Common Data Set (CDS) documents.
 
 ## Annual CDS work
 
-For CDS changes, start with [ADR 0011](docs/decisions/0011-portable-annual-editions.md). Name the consumer before mapping a field. Preserve immutable source and edition identity, question period, evidence pointers, operands and editorial holds. Never commit private deliveries or respondent material. Verify the target branch before assuming the [exchange client](docs/portable-editions.md) is present. Keep routine Docling operation and historical reader retirement separate.
+For CDS changes, start with [ADR 0011](docs/decisions/0011-portable-annual-editions.md). Name the consumer before mapping a field. Preserve immutable source and edition identity, question period, evidence pointers, operands and editorial holds. Never commit private deliveries or respondent material. Verify the target branch before assuming the [exchange client](docs/portable-editions.md) is present. Do not restart Docling conversion. Preserve historical readers and their source checks.
 
 Read editions in order. Engineering owns evidence and delivery. Almanac owns presentation. Protect stable normalized URLs and review each publication format independently.
 
@@ -39,7 +39,8 @@ When doing whack-a-mole CDS data improvements, treat each fix as a signal about 
 whole corpus, not a one-off.
 
 - For canary-style extraction issues, search the corpus for other documents with the
-  same failure shape and redrain the similar files after the parser/cleaner fix.
+  same failure shape and review the affected filings against their originals.
+  Use supported readers only and get approval before applying corrections.
 - For finding/discovery issues, find and archive the most recent two CDS years when
   available, then add a durable finder or archiver hint so the next year's document
   can be found automatically. If the school took the live PDFs down, pin complete

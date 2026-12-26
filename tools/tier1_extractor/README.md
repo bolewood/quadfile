@@ -14,9 +14,9 @@ This is the **Tier 1** extraction path:
 |---|---|---|---|
 | **Tier 1** | **Filled XLSX** | **this tool** | **~100% when school uses the standard template** |
 | Tier 2 | Unflattened fillable PDF | `tools/tier2_extractor/` | ~100% when AcroForm is populated |
-| Tier 3 | Filled DOCX | Not implemented yet ([PRD 007](../../docs/prd/007-tier3-docx-extraction.md)) | ~100% when SDTs preserved |
-| Tier 4 | Flattened PDF | Docling + cleaner | 94% on ground-truth fields |
-| Tier 5 | Image-only scan | Tier 4 with force-OCR | variable |
+| Tier 3 | Filled DOCX | Review | No new conversion |
+| Tier 4 | Flattened PDF | Review | No new conversion |
+| Tier 5 | Image-only scan | Review | No new conversion |
 
 ## How it works
 

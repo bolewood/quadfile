@@ -103,11 +103,20 @@ git diff --numstat ad81a83 8bbbadb -- tools/extraction_worker tools/merit_backen
   awk '$3 ~ /[.]py$/ && $3 !~ /\/test_|_test[.]py$/ {print; a+=$1; d+=$2} END {print a,d,d-a}'
 ```
 
-Expect 35 added and 5,044 deleted. The [legacy fallback history](tier4-llm-fallback.md) explains the surviving data format. **Docling itself remains scheduled.** Removing a repair producer did not erase earlier readings.
+Expect 35 added and 5,044 deleted. The [legacy fallback history](tier4-llm-fallback.md) explains the surviving data format. Those totals measure the earlier repair retirement only.
+
+**Conversion retirement.** This revision removes new Docling work from
+automatic and manual extraction, Office rendering fallbacks, image warm-up
+and experimental validators. Historical Markdown, native cells, converter
+identity and the review ledger remain evidence. The [worker guide](../tools/extraction_worker/)
+distinguishes explicit re-cleaning from new conversion. The scheduled host
+changes only after separate protected promotion. Monitor unresolved arrivals
+by format, age and source identity alongside accepted editions. Keep the
+acquisition and publication checks independent.
 
 | Remaining dependency | Evidence needed to remove it |
 |---|---|
-| [Worker and host dispatch](../tools/extraction_worker/) including form, spreadsheet, Word conversion, Docling and OCR paths | Prove ordinary acquisition to verified receipt, revision linkage, restart, suppression and quality on real arrivals for each supported path. Account for scans and exceptions. Stop new jobs by proven format, drain outstanding work and keep rollback possible without duplicate processing. |
+| [Worker and host dispatch](../tools/extraction_worker/) including form, spreadsheet, HTML and independent overlay OCR paths | Prove ordinary acquisition to verified receipt, revision linkage, restart, suppression and quality on real arrivals for each supported path. Account for scans and exceptions. Stop new jobs by proven format, drain outstanding work and keep rollback possible without duplicate processing. |
 | [Annual queries](../web/src/lib/queries.ts), [spreadsheets](../web/src/lib/spreadsheet-source.ts) and historical repair reads | Preserve verified prior facts with original digest, page or native location, period, calculation basis and decision. Replay annual pages, stable IDs, API, MCP and exports without the old artifact. Test holds, missing values and revisions. Keep a historical reader until its last supported value can be recovered independently. |
 | [Trends](../tools/trends/trend-builder.ts), [browser projection](../tools/browser_backend/project_browser_data.py) and [Discovery](../tools/discovery_v2/export_cds_cache.sql) | Rebuild from approved facts and independently preserved evidence. Compare by population and actual period, investigate changed values, exercise cache refresh and restore the prior projection under current restrictions. |
 
