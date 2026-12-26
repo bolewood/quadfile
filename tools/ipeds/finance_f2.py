@@ -27,7 +27,8 @@ from typing import Any, Iterable, Mapping, NamedTuple
 from openpyxl import load_workbook
 
 DEFAULT_DIGESTS = Path(__file__).with_name("finance_sources.sha256")
-DATA_URL = "https://nces.ed.gov/ipeds/datacenter/data/"
+LEGACY_FILES = "https://nces.ed.gov/ipeds/datacenter/data/"
+COMPLETE_FILES = "https://nces.ed.gov/ipeds/complete-data-files/"
 DEFINITION_VERSION = "f2-exhibits-1"
 MAX_SAFE_INTEGER = 2**53 - 1
 
@@ -266,9 +267,9 @@ def release_status(introduction: list[list[str]], member: str) -> str:
     names = [row[1].upper() for row in rows if row[0] == "Filename" and len(row) > 1]
     for row, following in zip(rows, rows[1:]):
         if row == ["Filename", stem]:
-            match = re.fullmatch(r"(Provisional|Final) release:", following[0])
+            match = re.fullmatch(r"(Provisional|Final(?:/revised)?) release:", following[0])
             if match and len(following) > 1:
-                return f"{match[1]} release, {following[1]}"
+                return f"{match[1].removesuffix('/revised')} release, {following[1]}"
     title = next((re.fullmatch(r"\((Provisional|Final)(?:/revised)? release\)", row[0]) for row in rows[1:2]), None)
     if title and names == [stem]:
         return f"{title[1]} release"
@@ -278,9 +279,10 @@ def release_status(introduction: list[list[str]], member: str) -> str:
 def check_dictionary(sheets: Mapping[str, list[list[str]]]) -> None:
     """Refuse a release whose variables or flags changed meaning."""
     rows = sheets.get("varlist") or [[]]
-    if "varname" not in rows[0] or "varTitle" not in rows[0]:
+    header = [cell.lower() for cell in rows[0]]
+    if "varname" not in header or "vartitle" not in header:
         raise SourceError("dictionary has no readable variable list")
-    name, title = rows[0].index("varname"), rows[0].index("varTitle")
+    name, title = header.index("varname"), header.index("vartitle")
     titles = {row[name]: row[title].strip() for row in rows[1:] if len(row) > title}
     changed = sorted(code for code, expected in TITLES.items() if titles.get(code) != expected)
     if changed:
@@ -393,6 +395,8 @@ def read_scope(flags: Mapping[str, str], control: str) -> tuple[str, dict[str, s
     if flags["STAT_F"].strip() != "1":
         return "unresolved", dict.fromkeys(EXHIBITS, "Institution was not a full finance respondent")
     if relation == "-2" and parent == "-2":
+        if flags["PRCHTP_F"].strip() != "-2" or flags["PCF_F"].strip() not in ("", "."):
+            return "unresolved", dict.fromkeys(EXHIBITS, "Conflicting finance affiliation or allocation")
         return "standalone", {}
     if relation == "1":
         return "parent", dict.fromkeys(EXHIBITS, "Totals include other campuses")
@@ -504,7 +508,7 @@ def build_ratios(items: Mapping[str, dict[str, Any]]) -> dict[str, dict[str, Any
     return ratios
 
 
-def build_year(release: Release, unitid: str) -> dict[str, Any]:
+def build_year(release: Release, unitid: str, *, withdrawn: Mapping[str, str] | None = None) -> dict[str, Any]:
     for table in (release.finance, release.flags, release.directory):
         if unitid not in table.records:
             raise SourceError(f"UNITID {unitid} is not in {table.member}")
@@ -522,6 +526,13 @@ def build_year(release: Release, unitid: str) -> dict[str, Any]:
         scope = dict.fromkeys(EXHIBITS, period_reason) | scope
 
     items = {code: read_item(finance.values, code) for code in TITLES}
+    # For an explicitly reviewed withdrawal, suppress the source cell in the
+    # reader and CSV. Keep the original ZIP untouched. Recompute dependants below.
+    for code, reason in (withdrawn or {}).items():
+        if code not in items or not reason.strip():
+            raise SourceError("Withdrawal needs a known item and a reason")
+        withhold(items[code], reason)
+        items[code]["raw"] = ""
     # A system total must not pass for a campus figure anywhere downstream.
     for name, reason in scope.items():
         for code in EXHIBITS[name] + OPTIONAL.get(name, ()):
@@ -540,6 +551,7 @@ def build_year(release: Release, unitid: str) -> dict[str, Any]:
         }
         if None in modes.values():
             reasons["diagram"] = "No nonzero amounts to draw in at least one view"
+    base = COMPLETE_FILES if release.fy >= 2023 else LEGACY_FILES
     return {
         "fy": release.fy,
         "begin": begin,
@@ -548,15 +560,15 @@ def build_year(release: Release, unitid: str) -> dict[str, Any]:
             "file": release.finance.file,
             "member": release.finance.member,
             "sha256": release.finance.sha256,
-            "url": DATA_URL + release.finance.file,
-            "dictionary": DATA_URL + release.dictionary,
+            "url": base + release.finance.file,
+            "dictionary": base + release.dictionary,
             "record": finance.number,
             "status": release.status,
             "memberSha256": release.finance.member_sha256,
             "dictionarySha256": release.dictionary_sha256,
             "collectionYear": f"{release.fy}-{(release.fy + 1) % 100:02}",
-            "flags": table_source(release.flags, flag_record),
-            "directory": table_source(release.directory, release.directory.records[unitid]),
+            "flags": table_source(release.flags, flag_record, base),
+            "directory": table_source(release.directory, release.directory.records[unitid], base),
         },
         "reporter": {
             "status": status,
@@ -575,10 +587,10 @@ def build_year(release: Release, unitid: str) -> dict[str, Any]:
     }
 
 
-def table_source(table: Table, record: Record) -> dict[str, Any]:
+def table_source(table: Table, record: Record, base: str) -> dict[str, Any]:
     return {
         "file": table.file, "member": table.member, "sha256": table.sha256,
-        "url": DATA_URL + table.file, "record": record.number,
+        "url": base + table.file, "record": record.number,
     }
 
 
@@ -626,9 +638,11 @@ def next_month(month: str) -> str:
 # --- Output -----------------------------------------------------------------
 
 
-def build_finance(releases: Iterable[Release], unitid: str) -> dict[str, Any]:
+def build_finance(
+    releases: Iterable[Release], unitid: str, *, withdrawals: Mapping[int, Mapping[str, str]] | None = None,
+) -> dict[str, Any]:
     ordered = sorted(releases, key=lambda release: release.fy)
-    years = [build_year(release, unitid) for release in ordered]
+    years = [build_year(r, unitid, withdrawn=(withdrawals or {}).get(r.fy)) for r in ordered]
     return {
         "unitid": unitid,
         "name": ordered[-1].directory.records[unitid].values["INSTNM"].strip(),

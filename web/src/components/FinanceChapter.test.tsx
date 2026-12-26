@@ -99,6 +99,7 @@ describe("finance chapter", () => {
     }));
     for (const s of ["Why no diagram.", "Why no bridge.", "Why no movement.", "$500,000,000", "$130 million"]) expect(out).toContain(s);
     expect(out).not.toMatch(/NaN|undefined|Infinity/);
+    expect(out).not.toContain("Investment returns in the diagram");
     expect(render(school())).toBe("");
   });
 
@@ -164,6 +165,7 @@ describe("finance CSV", () => {
   it("identifies the reporter, both signed formulas and the unchanged bridge", () => {
     for (const view of ["included", "excluded"] as const) {
       const rows = parse(financeCsv(school(loss), loss, view));
+      expect(rows.some((r) => /^[=+@-]/.test(r.field))).toBe(false);
       expect(rows.every((r) => r.FORM_F === "2" && r.PRCH_F === "-2" && r.flags_record === "8")).toBe(true);
       expect(rows.filter((r) => r.basis === "Calculated").every((r) => r.field)).toBe(true);
       expect(rows.find((r) => r.label === "Expenses above revenue")?.field)

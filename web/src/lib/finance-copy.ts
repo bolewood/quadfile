@@ -86,7 +86,7 @@ export function financeTeaser(finance: Finance): { text: string; source: string 
           share ? `, including ${share} from investment returns` : ""
         }.${returns != null && returns < 0 ? ` Investment losses reduced that figure by ${words(-returns)}.` : ""}`
       : endowment != null
-        ? `${name}’s endowment ended fiscal ${fy} at ${words(endowment)}.`
+        ? `${name}’s endowment ended fiscal ${fy} at ${spokenDollars(endowment)}.`
         : `See what ${name} filed for fiscal ${fy}, and which figures are unavailable.`;
   return { text, source: `Federal IPEDS data · Fiscal ${fy}${provisional(h.year) ? " provisional" : ""}` };
 }
