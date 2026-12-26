@@ -10,6 +10,7 @@ import {
   type HistoryExtract,
 } from "./acceptance-history";
 import { c1MarkdownRows, readC1Totals } from "./c1-headline-totals";
+import { shownC1Totals } from "./reconstructed-tables";
 import type { FieldValue } from "./types";
 
 function doc(year: string, overrides: Partial<HistoryDocument> = {}): HistoryDocument {
@@ -350,4 +351,29 @@ it("respects a withdrawn ED reading without dropping the overall admissions year
   const held = read("999e7467-60dd-4394-977d-c4bed866828e");
   expect(held.ok && held.row.ed).toBeNull();
   expect(held.ok && held.row.applied).toBe(10650);
+});
+
+it("does not rebuild missing enrollment from the remaining columns or projection", () => {
+  const extract = legacy({ "C.116": 600, "C.117": 400, "C.107": 105, "C.108": 126 });
+  const browser = { applied: 600, admitted: 400, enrolled: 231 };
+  extract.values["C.107"].incomplete_enrollment = true;
+  expect(shownC1Totals(extract.values, "2025-26").has("enrolled")).toBe(false);
+  expect(readAcceptanceYear(doc("2025-26"), extract, browser)).toMatchObject({
+    ok: true, row: { admitted: 400, enrolled: null, yieldRate: null },
+  });
+  delete extract.values["C.107"].incomplete_enrollment;
+  extract.values["C.118"] = { value: "236" };
+  expect(shownC1Totals(extract.values, "2025-26").get("enrolled")).toBe(236);
+});
+
+it("does not use 2023-24 admissions as enrollment on a sparse labelled table", () => {
+  const values = vals({ "C.118": 400, "C.109": 100, "C.111": 120 });
+  for (const cell of Object.values(values)) cell.labelSchema = "2024-25";
+  values["C.109"].incomplete_enrollment = true;
+  const shown = shownC1Totals(values, "2023-24");
+  expect(shown.get("admitted")).toBe(400);
+  expect(shown.has("enrolled")).toBe(false);
+  delete values["C.109"].incomplete_enrollment;
+  values["C.119"] = { value: "236", labelSchema: "2024-25" };
+  expect(shownC1Totals(values, "2023-24").get("enrolled")).toBe(236);
 });

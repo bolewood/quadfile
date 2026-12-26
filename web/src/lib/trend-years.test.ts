@@ -483,3 +483,21 @@ describe("trendSeries", () => {
     expect(segmentChange(level, level.segments[0])).toBeNull();
   });
 });
+
+it("keeps projected applications and admissions without reviving incomplete enrollment", async () => {
+  const schoolId = "test-incomplete";
+  const year: Year = { year: "2025-26", printed: null, browser: [600, 400, 231] };
+  const { input, extracts } = scenarioInput({ name: schoolId, schoolId, years: [year], federal: [] });
+  const extract = extracts.get(schoolId + "-" + year.year)!;
+  extract.values["C.110"] = { value: "105", incomplete_enrollment: true };
+  queryMocks.fetchExtract.mockResolvedValue({
+    canonical: { producer: extract.producer, notes: { schema_version: extract.schemaVersion } },
+    fallback: null, mergedValues: extract.values,
+  });
+  const hub = await gatedYearFacts(yearFacts(schoolId, year), [...input.documents],
+    { schoolId, ipedsId: "100001", federalFacts: [] });
+  expect.soft(hub).toMatchObject({ applied: 600, admitted: 400, enrolledFirstYear: null });
+  const { rows } = buildSchoolTrendRows(input);
+  expect(c1(rows, year.year)).toMatchObject({ applied: 600, admitted: 400, enrolled: null });
+  expect(rows.some(r => r.metric_key === "enrolled_share" && r.gate_status === "passed")).toBe(false);
+});

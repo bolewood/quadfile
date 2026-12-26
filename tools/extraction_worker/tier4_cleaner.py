@@ -3959,6 +3959,19 @@ def _c1_sentence_row(label_norm: str) -> tuple[str, str] | None:
     return stage, "FT" if prefix.endswith("full time") else "PT"
 
 
+def _c1_row_load(label: str) -> str | None:
+    """"FT" or "PT" when a C1 row counts only that load. None for a row that
+    names neither, or both ("enrolled (full- or part-time)")."""
+    norm = re.sub(
+        r"\bfull(?:\W?time)?(?: or| and(?: or)?)? part\W?time\b", " ", _normalize_label(label)
+    )
+    full = re.search(r"\bfull\W?time\b", norm)
+    part = re.search(r"\bpart\W?time\b", norm)
+    if bool(full) == bool(part):
+        return None
+    return "FT" if full else "PT"
+
+
 def _is_c1_residency_header(header_norm: str) -> bool:
     """True for the C1 residency column header line (Total, In-State,
     Out-of-State, International, Unknown), including wrapped variants such as
@@ -4186,6 +4199,9 @@ class _C1Reading(NamedTuple):
     # Fields the text shows blank but the converted table fills with the
     # count of another sex in the same stage.
     copied: set[str]
+    # Totals of stages with a counted row that has no field of its own, so
+    # the fields by sex do not add up to them.
+    unfielded_totals: set[str]
 
 
 def resolve_c1_applications(
@@ -4250,6 +4266,8 @@ def _read_c1_applications(
         return None
 
     def _lookup_compact_gender_column(gender: str, action: str, unit_load: str) -> str | None:
+        if gender == "All" and unit_load in {"FT", "PT"}:
+            return None  # one load's total has no field, and is not everyone's
         if action == "enrolled" and unit_load in {"FT", "PT"}:
             load_phrase = "full time" if unit_load == "FT" else "part time"
             for f in c1_fields:
@@ -4351,15 +4369,16 @@ def _read_c1_applications(
                 re.IGNORECASE,
             )
             if compact_match and "degree seeking" not in _normalize_label(line):
-                load_raw, action_raw, raw_numbers = compact_match.groups()
+                _, action_raw, raw_numbers = compact_match.groups()
                 numbers = re.findall(r"\d[\d,]*", raw_numbers)
                 if len(numbers) >= 3:
                     action = "admitted" if "admitted" in action_raw.lower() else (
                         "applied" if "applied" in action_raw.lower() else "enrolled"
                     )
                     unit_load = "All"
-                    if action == "enrolled" and load_raw:
-                        unit_load = "FT" if load_raw.lower().startswith("full") else "PT"
+                    if action == "enrolled":
+                        # The label may name the load without the form's comma.
+                        unit_load = _c1_row_load(line) or "All"
                     if len(numbers) >= 5:
                         ordered = list(zip(
                             ("Males", "Females", "Another Gender", "Unknown", "All"),
@@ -4483,10 +4502,11 @@ def _read_c1_applications(
                     r"(?:[A-J]\d{1,2}\.?\s+)?([0-9][0-9,]*)\s*", line[:label_only.start()]
                 )
             if label_only and not leading_value and not _next_or_previous_is_bare_number(line_index):
-                # A row the school left blank (a women's college's men row, a
-                # part-time row with no part-time first-years) is a 0, so the
-                # rest still sums to the total. A line whose value sits on the
-                # next line is not blank and stays unread.
+                # A row the school left blank. For applied and admitted (a
+                # women's college's men row) the rest still sums to the total.
+                # An enrolled row is judged when the total is added up: a blank
+                # part-time row is not a printed 0. A line whose value sits on
+                # the next line is not blank and stays unread.
                 load_raw, gender_raw, action_raw = label_only.groups()
                 gender_norm = _normalize_label_without_gender_rewrite(gender_raw)
                 gender = (
@@ -4607,6 +4627,8 @@ def _read_c1_applications(
                 action = "enrolled"
             if not action:
                 continue
+            if action == "enrolled" and _c1_row_load(line):
+                continue  # one load's row; the residency fields hold everyone
 
             cells = _c1_labelled_row_cells(line)
             numbers = [cell for cell in cells if cell != "-"]
@@ -4671,6 +4693,7 @@ def _read_c1_applications(
         that as plain lines rather than a structured table.
         """
         lines = _nonempty_lines(text)
+        row_labels = {"applications", "admits", "enrolled", "full time", "part time"}
 
         def _numbers_after_label(start: int, label: str, count: int) -> list[str] | None:
             label_norm = _normalize_label(label)
@@ -4684,6 +4707,9 @@ def _read_c1_applications(
                 values: list[str] = []
                 cursor = pos + 1
                 while cursor < len(lines) and len(values) < count:
+                    cursor_norm = _normalize_label(lines[cursor])
+                    if cursor_norm in row_labels or cursor_norm.startswith("application data by"):
+                        break  # this row is blank; the numbers are the next row's
                     num = _extract_number(lines[cursor])
                     if num is not None:
                         values.append(str(num))
@@ -4769,20 +4795,17 @@ def _read_c1_applications(
         if "unknown" in header_norm:
             genders.append("Unknown")
 
-        enrolled_total_by_gender = {gender: 0 for gender in genders}
-        saw_enrolled_parts = False
+        # Counts by load for each sex. Only a sex with both loads printed has a
+        # total: a blank Part-Time row is not a row of zeros.
+        enrolled_parts: dict[str, dict[str, int]] = {gender: {} for gender in genders}
 
         def _record_gender_values(action: str, unit_load: str, values: list[str]) -> None:
-            nonlocal saw_enrolled_parts
             for gender, value in zip(genders, values):
                 num = _extract_number(value)
                 if num is None:
                     continue
                 if action == "enrolled" and unit_load in {"FT", "PT"}:
-                    enrolled_total_by_gender[gender] = (
-                        enrolled_total_by_gender.get(gender, 0) + int(float(num))
-                    )
-                    saw_enrolled_parts = True
+                    enrolled_parts[gender].setdefault(unit_load, int(float(num)))
                 qn = _lookup_compact_gender_column(gender, action, unit_load)
                 if qn and qn not in out:
                     out[qn] = {"value": num, "source": "tier4_cleaner"}
@@ -4815,17 +4838,21 @@ def _read_c1_applications(
             elif line_norm.startswith("all "):
                 _record_gender_values("enrolled", "All", values)
 
-        if saw_enrolled_parts:
-            for gender, total in enrolled_total_by_gender.items():
-                if total == 0:
-                    continue
-                qn = _lookup_compact_gender_column(gender, "enrolled", "All")
-                if qn and qn not in out:
-                    out[qn] = {"value": str(total), "source": "tier4_cleaner"}
-            total_qn = _lookup("All", "All", "enrolled")
-            total_all = sum(enrolled_total_by_gender.values())
-            if total_qn and total_qn not in out and total_all:
-                out[total_qn] = {"value": str(total_all), "source": "tier4_cleaner"}
+        complete = {
+            gender: sum(parts.values())
+            for gender, parts in enrolled_parts.items() if len(parts) == 2
+        }
+        for gender, total in complete.items():
+            if total == 0:
+                continue
+            qn = _lookup_enrolled_by_sex_total(gender)
+            if qn and qn not in out:
+                out[qn] = {"value": str(total), "source": "tier4_cleaner"}
+        total_qn = _lookup("All", "All", "enrolled")
+        total_all = sum(complete.values())
+        if len(complete) == len(genders) and total_qn and total_qn not in out and total_all:
+            out[total_qn] = {"value": str(total_all), "source": "tier4_cleaner"}
+            summed_totals.add(total_qn)
 
     def _lookup_enrolled_by_sex_total(gender: str) -> str | None:
         """The row for everyone of one sex who enrolled, full- and part-time
@@ -4857,6 +4884,9 @@ def _read_c1_applications(
     # else are not: they may be another section's.
     men_applied_qn = _lookup_compact_gender_column("Males", "applied", "All")
     c1_compact_table_index = -3
+    # Full-time plus part-time Total cells of the first such table. Used only
+    # if no table prints the total itself.
+    compact_enrolled_sum: int | None = None
 
     for table_index, table in enumerate(tables):
         headers_norm = [_normalize_label(h) for h in table.get("headers", [])]
@@ -4934,13 +4964,12 @@ def _read_c1_applications(
                 elif hdr_norm == "total":
                     col_to_gender.append((ci, "All"))
 
-            total_enrolled = 0
-            saw_total_enrolled = False
             # The total enrolled is the full-time plus the part-time Total
-            # cells. Without the full-time one it is not a total: an older
-            # Docling conversion of UNC 2025-26 lost that row's label, and
-            # the part-time row alone (7) became the enrolled total.
-            saw_full_time_total = False
+            # cells, and needs both: with the part-time cell blank or its row
+            # missing, the full-time count is not a total, nor is the part-time
+            # one alone (an older conversion of UNC 2025-26 lost the full-time
+            # row's label, and 7 became the enrolled total).
+            total_cells: dict[str, int] = {}
             for row in table["rows"]:
                 label_norm = _normalize_label(row["label"])
                 sentence_row = _c1_sentence_row(label_norm)
@@ -4994,19 +5023,14 @@ def _read_c1_applications(
                     if num is None:
                         continue
                     if gender == "All" and action == "enrolled":
-                        total_enrolled += int(float(num))
-                        saw_total_enrolled = True
-                        if unit_load == "FT":
-                            saw_full_time_total = True
+                        total_cells.setdefault(unit_load, int(float(num)))
                         continue
                     qn = _lookup_compact_gender_column(gender, action, unit_load)
                     if qn and qn not in out:
                         out[qn] = {"value": num, "source": "tier4_cleaner"}
 
-            if saw_total_enrolled and saw_full_time_total:
-                qn = _lookup("All", "All", "enrolled")
-                if qn and qn not in out:
-                    out[qn] = {"value": str(total_enrolled), "source": "tier4_cleaner"}
+            if compact_enrolled_sum is None and {"FT", "PT"} <= total_cells.keys():
+                compact_enrolled_sum = total_cells["FT"] + total_cells["PT"]
 
             if supplies_c1_applied and men_applied_qn in out:
                 c1_compact_table_index = table_index
@@ -5039,6 +5063,8 @@ def _read_c1_applications(
                     # rejected by the line reader under the same header.
                     label = _c1_labelled_row(row["label"])
                     if not label or re.search(r"\w", label.group(2)):
+                        continue
+                    if action == "enrolled" and _c1_row_load(row["label"]):
                         continue
                 if (
                     not action
@@ -5129,13 +5155,8 @@ def _read_c1_applications(
                 # of any "full-time" wording — skip the FT/PT check there.
                 unit_load = "All"
                 if action == "enrolled":
-                    if "full time" in label_norm:
-                        unit_load = "FT"
-                    elif "part time" in label_norm:
-                        unit_load = "PT"
-                    else:
-                        # C.107-C.109 (gender-only, no FT/PT) — use All.
-                        unit_load = "All"
+                    # C.107-C.109 (gender-only, no FT/PT) — use All.
+                    unit_load = _c1_row_load(row["label"]) or "All"
 
                 if not row["values"]:
                     continue
@@ -5145,6 +5166,49 @@ def _read_c1_applications(
                 qn = _lookup(gender, "All", action, unit_load=unit_load)
                 if qn and qn not in out:
                     out[qn] = {"value": num, "source": "tier4_cleaner"}
+                elif not qn and action == "enrolled" and float(num) > 0:
+                    # A count visible only in the table still disqualifies
+                    # a layout sum that omits this unrepresentable category.
+                    layout_gender_counts.setdefault((action, gender, unit_load), int(float(num)))
+
+    enrolled_total_qn = _lookup("All", "All", "enrolled")
+    if compact_enrolled_sum is not None and enrolled_total_qn and enrolled_total_qn not in out:
+        out[enrolled_total_qn] = {"value": str(compact_enrolled_sum), "source": "tier4_cleaner"}
+        summed_totals.add(enrolled_total_qn)
+
+    layout_blank = layout_blank_rows - layout_gender_counts.keys()
+
+    def _enrolled_rows_are_complete(loads: tuple[str, ...]) -> bool:
+        """Whether the layout rows by sex hold everyone who enrolled.
+
+        A blank row is unknown, not 0: Dayton 2020-21 left part-time blank and
+        its full-time rows alone became the total. Every load of every sex in
+        use needs a count, or a 0 the converted table prints. A sex blank in
+        all its enrolled rows counts as none only when its applied and
+        admitted rows are blank too (a women's college's men).
+        """
+        def has_count(gender: str, load: str) -> bool:
+            row = ("enrolled", gender, load)
+            if row in layout_gender_rows_seen and row in layout_gender_counts:
+                return True
+            qn = (
+                _lookup_enrolled_by_sex_total(gender) if load == "All"
+                else _lookup_compact_gender_column(gender, "enrolled", load)
+            )
+            printed = _extract_number(str(out.get(qn, {}).get("value", ""))) if qn else None
+            return printed is not None and float(printed) == 0
+
+        for gender in ("Males", "Females", "Another Gender", "Unknown"):
+            if all(has_count(gender, load) for load in loads):
+                continue
+            if any(("enrolled", gender, load) in layout_gender_counts for load in ("All", "FT", "PT")):
+                return False
+            if gender in {"Males", "Females"} and not (
+                {(stage, gender, "All") for stage in ("applied", "admitted")}
+                | {("enrolled", gender, load) for load in loads}
+            ) <= layout_blank:
+                return False
+        return True
 
     def _synthesize_missing_layout_c1_totals() -> None:
         """Synthesize missing C.116-C.119 from complete layout gender lines
@@ -5154,7 +5218,10 @@ def _read_c1_applications(
             if not qn or qn in out:
                 continue
             total = layout_gender_sums.get((action, "All"))
-            if total is not None and not (
+            if action == "enrolled" and total is not None:
+                if not _enrolled_rows_are_complete(("All",)):
+                    total = None
+            elif total is not None and not (
                 {(action, "Males", "All"), (action, "Females", "All")}
                 <= layout_gender_rows_seen
             ):
@@ -5162,8 +5229,7 @@ def _read_c1_applications(
             if total is None and action == "enrolled":
                 total = layout_gender_sums.get((action, "FTPT"))
                 if total is not None and not (
-                    {("enrolled", g, load) for g in ("Males", "Females") for load in ("FT", "PT")}
-                    <= layout_gender_rows_seen
+                    _enrolled_rows_are_complete(("FT", "PT"))
                     or {("enrolled", "All", "FT"), ("enrolled", "All", "PT")}
                     <= layout_gender_rows_seen
                 ):
@@ -5194,7 +5260,7 @@ def _read_c1_applications(
         return None not in parts and total is not None and sum(map(float, parts)) == float(total)
 
     copied: set[str] = set()
-    for action, gender, unit_load in layout_blank_rows - layout_gender_counts.keys():
+    for action, gender, unit_load in layout_blank:
         # The corroborating totals below cover whole stages. A blank
         # text-layer FT/PT row cannot disprove a count in the table.
         if unit_load != "All":
@@ -5211,7 +5277,15 @@ def _read_c1_applications(
         ) and not _total_includes(action, qn):
             copied.add(qn)
             del out[qn]
-    return _C1Reading(out, summed_totals, copied)
+    unfielded = {
+        _lookup("All", "All", action)
+        for (action, gender, unit_load), count in layout_gender_counts.items()
+        if count and not _lookup_compact_gender_column(gender, action, unit_load)
+    } | {
+        _lookup("All", "All", action)
+        for action, counts in layout_unassigned.items() if any(counts)
+    }
+    return _C1Reading(out, summed_totals, copied, unfielded - {None})
 
 
 # --- Resolver: C2 Wait List ---
@@ -10078,7 +10152,7 @@ def clean(
                 # text is garbled (RIT/HCU 2025-26 print "enrolled" in a
                 # shifted font), the full-time count would land in the total.
                 if qnum in _C1_ENROLLED_BY_SEX_TOTAL_QNS and (
-                    "full time" in label_norm or "part time" in label_norm
+                    _c1_row_load(row["label"])
                 ):
                     continue
 
@@ -10166,10 +10240,13 @@ def clean(
     # Each resolver returns its own claims. We only accept a claim if the
     # field isn't already populated by an earlier resolver or hand-coded map.
     # This preserves the regression-safe ordering: hand-coded > resolvers.
+    unfielded_c1: set[str] = set()
     for resolver in _RESOLVERS:
         c1_summed: set[str] = set()
         if resolver is resolve_c1_applications:
-            new, c1_summed, _ = _read_c1_applications(tables, markdown, idx)
+            c1_markdown = _read_c1_applications(tables, markdown, idx)
+            unfielded_c1.update(c1_markdown.unfielded_totals)
+            new, c1_summed = c1_markdown.values, c1_markdown.summed_totals
         else:
             new = resolver(tables, markdown, idx)
         supplemental_override_qns: set[str] = set()
@@ -10198,16 +10275,23 @@ def clean(
         ) and supplemental_text:
             if resolver is resolve_c1_applications:
                 c1_text = _read_c1_applications(tables, supplemental_text, idx)
+                unfielded_c1.update(c1_text.unfielded_totals)
                 supplemental_new = c1_text.values
                 for qn in c1_text.copied:
                     new.pop(qn, None)
                     values.pop(qn, None)
+                c1_printed = {
+                    # Totals the markdown prints, in a C1 table or on a row the
+                    # field map read. A printed 0 is a workbook's sum over
+                    # cells left blank, not a total.
+                    qn for qn in _C1_TOTAL_PARTS.keys() | c1_text.summed_totals
+                    if _c1_positive(values.get(qn))
+                    or (qn not in c1_summed and _c1_positive(new.get(qn)))
+                }
                 for qn in c1_text.summed_totals:
                     # A printed total beats a sum of the rows the text layer
-                    # gave, whichever is larger. A printed 0 is a workbook's
-                    # sum over cells left blank, not a total.
-                    printed = _extract_number(str(new.get(qn, {}).get("value", "")))
-                    if qn not in c1_summed and printed is not None and float(printed) > 0:
+                    # gave, whichever is larger.
+                    if qn in c1_printed:
                         del supplemental_new[qn]
             else:
                 supplemental_new = resolver(tables, supplemental_text, idx)
@@ -10301,7 +10385,10 @@ def clean(
                 else:
                     new.setdefault(qn, rec)
             if resolver is resolve_c1_applications and c1_run_together:
-                _c1_totals_from_kept_rows(new, supplemental_override_qns)
+                _c1_totals_from_kept_rows(
+                    new, supplemental_override_qns, c1_printed,
+                    unfielded_c1,
+                )
         if resolver is resolve_a_general:
             new = _a_fields_with_same_question_in_schema(new, idx)
         if resolver in _RESOLVERS_NUMBERED_BY_2025_26:
@@ -10318,6 +10405,14 @@ def clean(
     if idx.schema_version in _NUMBERED_LIKE_2025_26:
         _fill_c1_enrolled_by_sex_totals(values)
     _drop_table_fragments(values)
+    if idx.schema_version == "2023-24":
+        # The annual renderer and downloads share the 2024-25 C1 labels
+        # for this form (as in annualValues). Otherwise C.118, admissions,
+        # can masquerade as enrollment even when C.119 was withheld.
+        for n in range(101, 132):
+            if f"C.{n}" in values:
+                values[f"C.{n}"]["labelSchema"] = "2024-25"
+    _mark_incomplete_enrollment(values, idx.schema_version, unfielded_c1)
     return values
 
 
@@ -10342,30 +10437,57 @@ def _c1_text_runs_cells_together(markdown_rec: dict | None, text_rec: dict) -> b
     return len(rest) >= 3 and int(rest) >= int(shown)
 
 
-# 2025-26 numbering, which the 2019-20 to 2024-25 forms are read with: the
-# by-sex rows each C1 total is the sum of.
+def _c1_positive(rec: dict | None) -> bool:
+    number = _extract_number(str((rec or {}).get("value", "")))
+    return number is not None and float(number) > 0
+
+
+# Only for the run-together repair on 2025-26 numbering. These are the
+# by-sex rows each C1 total is the sum of. Each entry is (rows for men and
+# women, rows for unknown sex). Enrolled is summed from the rows for everyone
+# of one sex where they are there, else from the rows by load.
 _C1_TOTAL_PARTS = {
-    "C.116": ("C.101", "C.102"),
-    "C.117": ("C.104", "C.105"),
-    "C.118": ("C.110", "C.111", "C.112", "C.113"),
+    "C.116": ((("C.101", "C.102"), ("C.103",)),),
+    "C.117": ((("C.104", "C.105"), ("C.106",)),),
+    "C.118": (
+        (("C.107", "C.108"), ("C.109",)),
+        (("C.110", "C.111", "C.112", "C.113"), ("C.114", "C.115")),
+    ),
 }
 
 
-def _c1_totals_from_kept_rows(new: dict[str, dict], override_qns: set[str]) -> None:
+def _c1_totals_from_kept_rows(
+    new: dict[str, dict], override_qns: set[str], printed: set[str], unfielded: set[str]
+) -> None:
     """Re-add the C1 totals after a run-together text-layer count was refused.
 
     The text layer's totals are sums of its own by-sex lines, so they carry
-    the run-together number too (Rice 2019-20 applied 1,421,439,960). Each
-    total is rebuilt from the by-sex counts that were kept, or dropped when one
-    of them is missing.
+    the run-together number too (Rice 2019-20 applied 1,421,439,960). A total
+    the markdown prints is kept. Any other is rebuilt from the by-sex counts
+    that were kept, or dropped when one of them is missing or a counted row
+    has no field. The rows for unknown sex may be missing, but not one of the
+    two without the other.
     """
-    for total_qn, parts in _C1_TOTAL_PARTS.items():
-        numbers = [_extract_number(str((new.get(qn) or {}).get("value", ""))) for qn in parts]
+    def number(qn: str) -> int | None:
+        value = _extract_number(str((new.get(qn) or {}).get("value", "")))
+        return None if value is None else int(float(value))
+
+    for total_qn, choices in _C1_TOTAL_PARTS.items():
+        if total_qn in printed:
+            continue
         override_qns.discard(total_qn)
-        if any(n is None for n in numbers):
+        total = None
+        for required, unknown in choices:
+            counts = [number(qn) for qn in required]
+            extra = [number(qn) for qn in unknown]
+            if None in counts or (None in extra and any(n is not None for n in extra)):
+                continue
+            total = sum(counts) + sum(n for n in extra if n is not None)
+            break
+        if total is None or total_qn in unfielded:
             new.pop(total_qn, None)
             continue
-        new[total_qn] = {"value": str(sum(int(float(n)) for n in numbers)), "source": "tier4_cleaner"}
+        new[total_qn] = {"value": str(total), "source": "tier4_cleaner"}
         override_qns.add(total_qn)
 
 
@@ -10400,6 +10522,34 @@ _C1_2025_ENROLLED_PARTS = {
     "C.108": ("C.112", "C.113"),
     "C.109": ("C.114", "C.115"),
 }
+
+
+def _mark_incomplete_enrollment(values: dict[str, dict], schema: str, unfielded: set[str]) -> None:
+    """Keep the evidence but prevent a consumer from summing a partial pair.
+
+    Mark only new readings. Old artifacts can have independently verified
+    totals even when their part-time rows did not survive conversion.
+    """
+    if schema in _NUMBERED_LIKE_2025_26:
+        if any(_c1_positive(values.get(key)) for key in ("C.118", "C.1T03")):
+            return
+        total_id, fields = "C.118", range(107, 116)
+        pairs = [pair for total, pair in _C1_2025_ENROLLED_PARTS.items() if total not in values]
+    elif schema in {"2023-24", "2024-25"} and not _c1_positive(values.get("C.119")):
+        total_id, fields = "C.119", range(109, 117 if schema == "2024-25" else 115)
+        pairs = [(f"C.{n}", f"C.{n+1}") for n in fields[::2]]
+    else:
+        return
+    # Some categories have no field on this form. Without a complete
+    # total the surviving columns alone cannot represent them.
+    if total_id in unfielded:
+        for n in fields:
+            if f"C.{n}" in values:
+                values[f"C.{n}"]["incomplete_enrollment"] = True
+                return
+    for ft, pt in pairs:
+        if (ft in values) != (pt in values):
+            values[ft if ft in values else pt]["incomplete_enrollment"] = True
 
 
 def _fill_c1_enrolled_by_sex_totals(values: dict[str, dict]) -> None:

@@ -123,7 +123,7 @@ C1     Total part-time, first-time, first-year (freshman) women who enrolled
 
         self.assertEqual(
             _values(result, "C.110", "C.111", "C.112", "C.113", "C.118"),
-            {"C.110": "317", "C.111": None, "C.112": "521", "C.113": None, "C.118": "838"},
+            {"C.110": "317", "C.111": None, "C.112": "521", "C.113": None, "C.118": None},
         )
 
 

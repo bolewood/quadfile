@@ -1490,6 +1490,12 @@ def evaluate_metric(
     selected: SelectedExtractionResult,
     schema_defs: dict[str, FieldDefinition],
 ) -> Optional[Decimal]:
+    if metric.canonical_metric == "first_year_enrolled" and any(
+        isinstance(selected.values.get(key), dict) and selected.values[key].get("incomplete_enrollment")
+        for group in DERIVED_COMPONENT_FALLBACK_FIELDS.get((selected.schema_version, metric.canonical_metric), ())
+        for key in group
+    ):
+        return None
     field_ids = metric_field_ids_for_year(metric, selected.schema_version)
     if not field_ids:
         return None
