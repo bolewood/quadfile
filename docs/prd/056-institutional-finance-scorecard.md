@@ -6,6 +6,8 @@
 
 **Related:** [IPEDS coverage](021-ipeds-coverage-layer.md), [endowment facts](027-endowment-financial-health.md), [school trends](041-school-page-trends-and-insights.md), [peer comparisons](054-almanac-percentiles-and-school-comparisons.md), [evidence and editions](../decisions/0011-portable-annual-editions.md).
 
+**Design reference.** The [finance prototype V3 reading guide](../copy/056-college-finances.md) records the reviewed wording, search conventions and accessible interactions for M2 and M3. Use it alongside this PRD. The four-school demo illustrates the design. Its historical cash-flow and audit examples, fixed peer sample and market overlay do not define production scope. The IPEDS sources, investment toggle, peer eligibility and optional market rules below govern the build.
+
 ## The decision
 
 A parent looking at Berea's FY2023 figures sees $243.5 million in revenue including investment return against $132.7 million in expenses. Investment return alone was $116.6 million. The $110.8 million difference changes sign when investment return is excluded. Can the parent discover that in one action and explain why neither figure tells them how much cash Berea had left?
@@ -167,6 +169,8 @@ Pin source members and quality flags before running regressions. The prototype u
 | Flag and period tests | Keep the FY2023 Earlham, Berea and Oberlin Sankeys with documented Z zeros. Replace one with a blank and hold the affected calculation. Test 19 versus 20 same-month return peers, a valid zero distribution, an ambiguous positive H03C and an exact bridge closed by a generated residual. |
 
 ### Release gates
+
+- Replay the [V3 copy and accessibility checks](../copy/056-college-finances.md#checks-on-the-rendered-school-page) on the integrated Almanac page. Record the tested revision, results and any unresolved reader issues with the acceptance evidence.
 
 - **Private release.** Test at least 12 private nonprofits across endowment sizes, including a non-June filer, missing endowment data, zero distributions and negative investment results in at least two fiscal years. Validate M1–M3 without waiting for public release.
 - **Public release.** Separately test at least eight public institutions including standalone, parent and child records, a system campus, a negative expense and a non-June filer. Pin a reviewed F1A example with deferred inflows/outflows and state appropriations. Explain that Part H can include affiliated foundations outside the balance sheet. Never describe endowment as a subset of campus net position. Enable only scope-verified exhibits. Apply the common reader, export and operational checks below to both releases.
