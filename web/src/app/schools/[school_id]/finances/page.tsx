@@ -47,13 +47,12 @@ export default async function FinancesPage({ params }: Props) {
   }
   const { name } = finance;
   const hub = `/schools/${school_id}`;
+  const overview = `← ${name} overview`;
   return (
     <div className="mx-auto max-w-5xl px-4 sm:px-6 qf-school-page-wrap al-school rf">
       <header className="rf-intro">
         <nav aria-label="Breadcrumb">
-          <Link href={hub}>← {name}</Link>
-          <span aria-hidden="true"> / </span>
-          <span aria-current="page">Finances</span>
+          <Link href={hub}>{overview}</Link>
         </nav>
         <h1>
           {name} <em>finances</em>
@@ -63,7 +62,7 @@ export default async function FinancesPage({ params }: Props) {
       {/* The key drops one school's chosen year and view before showing another's. */}
       <FinanceChapter key={finance.unitid} finance={finance} />
       <div className="rf-bottom">
-        <Link href={hub}>← Back to {name}</Link>
+        <Link href={hub}>{overview}</Link>
         <a href="#main-content">Back to top ↑</a>
       </div>
     </div>

@@ -77,6 +77,33 @@ describe("finance page", () => {
     expect([chapterKey(alpha), chapterKey(beta)]).toEqual(["111111", "222222"]);
   });
 
+  it("opens and closes on a link to the school's overview, named in full", async () => {
+    const name = "Washington University in St Louis";
+    mocks.filings.long = named(name, "333333", loss, early);
+    const html = renderToStaticMarkup(await FinancesPage(at("long")));
+    const link = `<a href="/schools/long">← ${name} overview</a>`;
+    const header = html.match(/<header class="rf-intro">.*?<\/header>/)![0];
+    expect(header).toMatch(/^<header class="rf-intro"><nav aria-label="Breadcrumb"><a /);
+    expect(header).toContain(link);
+    expect(header.match(/<a /g)).toHaveLength(1);
+    expect(header).toContain(`<h1>${name} <em>finances</em></h1>`);
+    expect(header).toContain(financeIntro(mocks.filings.long));
+    expect(header).not.toMatch(/>Finances<|<img|<button/);
+    const foot = html.slice(html.indexOf('class="rf-bottom"'));
+    expect(foot).toContain(link);
+    expect(foot).toContain('href="#main-content"');
+  });
+
+  it("keeps the masthead in the school's inks, and readable on paper", () => {
+    const css = readFileSync(new URL("../components/finance.css", import.meta.url), "utf8");
+    const rule = (source: string) => source.match(/\.rf-intro \{[^}]*\}/)![0];
+    expect(rule(css)).toMatch(/background: var\(--ink-a, var\(--forest\)\)/);
+    expect(rule(css)).toMatch(/border-bottom: [^;]*var\(--ink-b, var\(--ochre\)\)/);
+    const print = rule(css.slice(css.indexOf("@media print")));
+    expect(print).toContain("background: none");
+    expect(print).toContain("color: var(--ink)");
+  });
+
   it("stays out of the sitemap", () => {
     expect(readFileSync(new URL("./sitemap.ts", import.meta.url), "utf8")).not.toMatch(/finance/i);
   });
