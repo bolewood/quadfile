@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Compute signed finance exhibits from cached NCES IPEDS Finance F2 files.
 
-PRD 056. Reads pinned local ZIPs only: Finance, its dictionary, FLAGS and the
-institutional directory for each fiscal year. Every exhibit stands on its own
-operands, so a held endowment never hides a balanced revenue diagram. Held
-amounts become null with a reason, and the source text and flag are kept.
+PRD 056. Reads pinned local ZIPs only: Finance, FLAGS and the institutional
+directory for each fiscal year, each with its own dictionary. Every exhibit
+stands on its own operands, so a held endowment never hides a balanced revenue
+diagram. Held amounts become null with a reason, and the source text and flag
+are kept.
 
 The endowment draw-rate recipe has its own rules and does not use this module.
 """
@@ -29,7 +30,7 @@ from openpyxl import load_workbook
 DEFAULT_DIGESTS = Path(__file__).with_name("finance_sources.sha256")
 LEGACY_FILES = "https://nces.ed.gov/ipeds/datacenter/data/"
 COMPLETE_FILES = "https://nces.ed.gov/ipeds/complete-data-files/"
-DEFINITION_VERSION = "f2-exhibits-1"
+DEFINITION_VERSION = "f2-exhibits-2"
 MAX_SAFE_INTEGER = 2**53 - 1
 
 # Variable titles as printed in the F2 dictionary. Each release's own dictionary
@@ -84,6 +85,10 @@ TITLES = {
     "F2H03C": "Spending distribution for current use",
     "F2H03D": "Other changes in value of endowment net assets",
 }
+# Lines a year's form never asked for. The dictionary and file must both agree.
+UNSUPPORTED = {2019: ("F2H03A", "F2H03B", "F2H03C", "F2H03D")}
+NOT_COLLECTED = "Not collected on the FY{fy} form, which has opening and closing endowment values only"
+
 LABELS = {
     code: re.sub(r"\s*-\s*total( amount)?$", "", title, flags=re.I)
     for code, title in TITLES.items()
@@ -146,6 +151,27 @@ FLAG_LABELS = {
     "Z": "Implied zero",
 }
 
+# Codes read from the FLAGS and directory files, as each year's dictionary prints them.
+CODES = {
+    "FLAGS": {
+        ("FORM_F", "2"): "FASB Reporting Standards",
+        ("PRCH_F", "-2"): "Not applicable",
+        ("PRCH_F", "1"): "Parent record - includes data from branch campuses",
+        ("PRCH_F", "2"): "Child record - data reported with parent campus",
+        ("PRCH_F", "3"): "Partial child record - reports revenues/expenses. Assets/liabilties reported with parent",
+        ("PRCHTP_F", "-2"): "Not applicable",
+        ("STAT_F", "1"): "Respondent",
+    },
+    "HD": {
+        ("CONTROL", "2"): "Private not-for-profit",
+        ("DEGGRANT", "1"): "Degree-granting",
+        ("F1SYSTYP", "2"): "Institution is NOT part of a multi-institution or multi-campus organization",
+        ("ICLEVEL", "1"): "Four or more years",
+        ("UGOFFER", "1"): "Undergraduate degree or certificate offering",
+    },
+}
+
+POSITIVE_DISTRIBUTION = "F2H03C is positive and its direction is undocumented"
 RATIOS = {"distribution": ("F2H03C", -1), "investmentReturn": ("F2H03B", 1)}
 
 
@@ -165,6 +191,8 @@ class Table(NamedTuple):
     member_sha256: str
     columns: frozenset[str]
     records: dict[str, Record]
+    dictionary: str = ""
+    dictionary_sha256: str = ""
 
 
 class Release(NamedTuple):
@@ -175,6 +203,7 @@ class Release(NamedTuple):
     dictionary: str
     dictionary_sha256: str
     status: str
+    status_note: str | None = None
 
 
 # --- Source files -----------------------------------------------------------
@@ -276,7 +305,17 @@ def release_status(introduction: list[list[str]], member: str) -> str:
     return f"{'Revised' if stem.endswith('_RV') else 'Published'} CSV, release status unverified"
 
 
-def check_dictionary(sheets: Mapping[str, list[list[str]]]) -> None:
+def status_conflict(introduction: list[list[str]], status: str) -> str | None:
+    """Say so when the dictionary's title and its entry for this member disagree."""
+    title = next((row[0] for row in introduction[1:2] if row), "")
+    match = re.fullmatch(r"\((Provisional|Final)(?:/revised)? release\)", title)
+    kind = status.split()[0]
+    if not match or kind not in ("Provisional", "Final") or match[1] == kind:
+        return None
+    return f"The dictionary is titled {title[1:-1]!r} but lists this file as {status!r}. The file's own entry is used."
+
+
+def check_dictionary(sheets: Mapping[str, list[list[str]]], absent: Iterable[str] = ()) -> None:
     """Refuse a release whose variables or flags changed meaning."""
     rows = sheets.get("varlist") or [[]]
     header = [cell.lower() for cell in rows[0]]
@@ -284,7 +323,7 @@ def check_dictionary(sheets: Mapping[str, list[list[str]]]) -> None:
         raise SourceError("dictionary has no readable variable list")
     name, title = header.index("varname"), header.index("vartitle")
     titles = {row[name]: row[title].strip() for row in rows[1:] if len(row) > title}
-    changed = sorted(code for code, expected in TITLES.items() if titles.get(code) != expected)
+    changed = sorted(code for code, expected in TITLES.items() if titles.get(code) != (None if code in absent else expected))
     if changed:
         raise SourceError(f"dictionary titles need review for {', '.join(changed)}")
     flags = {
@@ -296,24 +335,48 @@ def check_dictionary(sheets: Mapping[str, list[list[str]]]) -> None:
         raise SourceError("dictionary item flags need review")
 
 
+def read_coded_table(source_dir: Path, family: str, fy: int, digests: Mapping[str, str]) -> Table:
+    """Read FLAGS or HD with its own dictionary. Refuse codes that changed meaning."""
+    name = f"{family}{fy}_Dict.zip"
+    archive, digest = open_pinned(source_dir, name, digests)
+    rows = read_dictionary(archive).get("frequencies") or [[]]
+    header = [cell.lower() for cell in rows[0]]
+    if not {"varname", "codevalue", "valuelabel"} <= set(header):
+        raise SourceError(f"{name} has no readable code list")
+    at = [header.index(column) for column in ("varname", "codevalue", "valuelabel")]
+    labels = {(row[at[0]], row[at[1]]): row[at[2]] for row in rows[1:] if len(row) > max(at)}
+    changed = [" ".join(key) for key, expected in CODES[family].items() if labels.get(key) != expected]
+    if changed:
+        raise SourceError(f"{name} codes need review for {', '.join(changed)}")
+    table = read_table(source_dir, f"{family}{fy}.zip", digests)
+    return table._replace(dictionary=name, dictionary_sha256=digest)
+
+
 def load_release(source_dir: Path, digests: Mapping[str, str], fy: int) -> Release:
     finance_name = f"F{(fy - 1) % 100:02}{fy % 100:02}_F2"
     dictionary_name = f"{finance_name}_Dict.zip"
     dictionary, dictionary_digest = open_pinned(source_dir, dictionary_name, digests)
     sheets = read_dictionary(dictionary)
-    check_dictionary(sheets)
+    absent = UNSUPPORTED.get(fy, ())
+    check_dictionary(sheets, absent)
     finance = read_table(source_dir, f"{finance_name}.zip", digests)
+    unexpected = sorted(finance.columns & {name for code in absent for name in (code, f"X{code}")})
+    if unexpected:
+        raise SourceError(f"{finance.member} has columns its dictionary omits: {', '.join(unexpected)}")
+    introduction = sheets.get("introduction", [])
+    status = release_status(introduction, finance.member)
     release = Release(
         fy,
         finance,
-        read_table(source_dir, f"FLAGS{fy}.zip", digests),
-        read_table(source_dir, f"HD{fy}.zip", digests),
+        read_coded_table(source_dir, "FLAGS", fy, digests),
+        read_coded_table(source_dir, "HD", fy, digests),
         dictionary_name,
         dictionary_digest,
-        release_status(sheets.get("introduction", []), finance.member),
+        status,
+        status_conflict(introduction, status),
     )
     for table, needed in (
-        (release.finance, {name for code in TITLES for name in (code, f"X{code}")}),
+        (release.finance, {name for code in TITLES if code not in absent for name in (code, f"X{code}")}),
         (release.flags, {"FORM_F", "PRCH_F", "PRCHTP_F", "IDX_F", "PCF_F", "STAT_F", "FYBEG", "FYEND"}),
         (release.directory, {"INSTNM", "STABBR", "CONTROL", "F1SYSTYP", "ICLEVEL", "UGOFFER", "DEGGRANT"}),
     ):
@@ -354,6 +417,18 @@ def read_item(row: Mapping[str, str], code: str) -> dict[str, Any]:
     if reason:
         item["reason"] = reason
     return item
+
+
+def read_items(row: Mapping[str, str], fy: int, codes: Iterable[str] = TITLES) -> dict[str, dict[str, Any]]:
+    """Read each line. One the form never asked for is marked, not shown as blank or zero."""
+    absent = UNSUPPORTED.get(fy, ())
+    return {
+        code: {
+            "label": LABELS[code], "value": None, "flag": "", "raw": "", "flagLabel": "Not collected",
+            "unsupported": True, "reason": NOT_COLLECTED.format(fy=fy),
+        } if code in absent else read_item(row, code)
+        for code in codes
+    }
 
 
 def withhold(item: dict[str, Any], reason: str) -> None:
@@ -458,6 +533,10 @@ def exhibit_reasons(items: Mapping[str, dict[str, Any]], scope: Mapping[str, str
     for name, codes in EXHIBITS.items():
         if name in reasons:
             continue
+        missing = next((items[code]["reason"] for code in codes if items[code].get("unsupported")), None)
+        if missing:
+            reasons[name] = missing
+            continue
         problems = [f"{code}: {items[code]['reason']}" for code in codes if items[code]["value"] is None]
         if not problems:
             problems = [
@@ -476,7 +555,7 @@ def exhibit_reasons(items: Mapping[str, dict[str, Any]], scope: Mapping[str, str
                 if differs(code, other):
                     problems.append(f"{code} differs from {other}")
         if name == "endowment" and (items["F2H03C"]["value"] or 0) > 0:
-            problems.append("F2H03C is positive and its direction is undocumented")
+            problems.append(POSITIVE_DISTRIBUTION)
         if problems:
             reasons[name] = "; ".join(problems)
     return reasons
@@ -490,12 +569,14 @@ def build_ratios(items: Mapping[str, dict[str, Any]]) -> dict[str, dict[str, Any
     for name, (code, sign) in RATIOS.items():
         amount = items[code]["value"]
         reason = None
-        if opening is None or amount is None:
+        if items[code].get("unsupported"):
+            reason = items[code]["reason"]
+        elif opening is None or amount is None:
             reason = "Opening value or component is held"
         elif opening <= 0:
             reason = "Opening endowment is not positive"
         elif name == "distribution" and amount > 0:
-            reason = "F2H03C is positive and its direction is undocumented"
+            reason = POSITIVE_DISTRIBUTION
         elif None not in (residual, expected) and residual != expected:
             reason = "Endowment components do not equal the reported change"
         ratio: dict[str, Any] = {
@@ -525,24 +606,34 @@ def build_year(release: Release, unitid: str, *, withdrawn: Mapping[str, str] | 
     if period_reason:
         scope = dict.fromkeys(EXHIBITS, period_reason) | scope
 
-    items = {code: read_item(finance.values, code) for code in TITLES}
+    items = read_items(finance.values, release.fy)
     # For an explicitly reviewed withdrawal, suppress the source cell in the
     # reader and CSV. Keep the original ZIP untouched. Recompute dependants below.
     for code, reason in (withdrawn or {}).items():
-        if code not in items or not reason.strip():
-            raise SourceError("Withdrawal needs a known item and a reason")
+        if code not in items or items[code].get("unsupported") or not reason.strip():
+            raise SourceError(f"Withdrawal needs an item on the FY{release.fy} form and a reason")
         withhold(items[code], reason)
         items[code]["raw"] = ""
     # A system total must not pass for a campus figure anywhere downstream.
     for name, reason in scope.items():
         for code in EXHIBITS[name] + OPTIONAL.get(name, ()):
-            withhold(items[code], reason)
+            if not items[code].get("unsupported"):
+                withhold(items[code], reason)
     for code in FORMULAS:
         item = items[code]
         if item["flag"].strip() == "G" and item["value"] is not None and apply_formula(items, code) != item["value"]:
             withhold(item, "Flag G: generated value could not be verified from eligible inputs")
 
     reasons = exhibit_reasons(items, scope)
+    ratios = build_ratios(items)
+    if withdrawn:
+        # Hiding an operand can also hide the disagreement that held a figure.
+        # A withdrawal may only ever remove figures, so keep the earlier holds.
+        filed = build_year(release, unitid)
+        reasons = filed["reasons"] | reasons
+        for name, ratio in filed["ratios"].items():
+            if "reason" in ratio and "reason" not in ratios[name]:
+                ratios[name] = ratio
     modes: dict[str, Any] = {"included": None, "excluded": None}
     if "diagram" not in reasons:
         modes = {
@@ -564,6 +655,7 @@ def build_year(release: Release, unitid: str, *, withdrawn: Mapping[str, str] | 
             "dictionary": base + release.dictionary,
             "record": finance.number,
             "status": release.status,
+            **({"statusNote": release.status_note} if release.status_note else {}),
             "memberSha256": release.finance.member_sha256,
             "dictionarySha256": release.dictionary_sha256,
             "collectionYear": f"{release.fy}-{(release.fy + 1) % 100:02}",
@@ -582,7 +674,7 @@ def build_year(release: Release, unitid: str, *, withdrawn: Mapping[str, str] | 
         "items": items,
         **modes,
         **{name: name not in reasons for name in ("position", "bridge", "endowment")},
-        "ratios": build_ratios(items),
+        "ratios": ratios,
         "reasons": reasons,
     }
 
@@ -590,7 +682,8 @@ def build_year(release: Release, unitid: str, *, withdrawn: Mapping[str, str] | 
 def table_source(table: Table, record: Record, base: str) -> dict[str, Any]:
     return {
         "file": table.file, "member": table.member, "sha256": table.sha256,
-        "url": base + table.file, "record": record.number,
+        "url": base + table.file, "record": record.number, "memberSha256": table.member_sha256,
+        **({"dictionary": base + table.dictionary, "dictionarySha256": table.dictionary_sha256} if table.dictionary else {}),
     }
 
 
@@ -666,6 +759,7 @@ def validate_finance(finance: Mapping[str, Any]) -> None:
         require(set(year["items"]) == set(TITLES), "items are incomplete")
         for code, item in year["items"].items():
             require((item["value"] is None) == bool(item.get("reason")), f"{code} needs a value or a reason")
+            require(bool(item.get("unsupported")) == (code in UNSUPPORTED.get(year["fy"], ())), f"{code} form support")
         for name in EXHIBITS:
             shown = year["included"] is not None and year["excluded"] is not None if name == "diagram" else year[name]
             require(shown == (name not in year["reasons"]), f"{name} state and reason disagree")

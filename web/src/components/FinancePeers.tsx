@@ -5,10 +5,13 @@ import {
   againstMedian,
   continuous,
   comparablePower,
+  earlier,
   exact,
   month,
+  openingGap,
   percent,
   quartiles,
+  seam,
   spokenPercent,
   ticks,
   words,
@@ -19,7 +22,7 @@ import {
   type Power,
   type Year,
 } from "./finance-model";
-import { Held, Source, Toggle, say } from "./finance-parts";
+import { Held, Source, Toggle, say, useChosenInView } from "./finance-parts";
 
 type Metric = keyof PeerPair;
 const METRICS: { key: Metric; title: string; spoken: string }[] = [
@@ -48,6 +51,7 @@ function PeerChart({
   group: PeerGroup;
   choose: (fy: number) => void;
 }) {
+  const scroller = useChosenInView(selected.fy);
   const points = finance.years.map((year) => {
     const peer = year.peers?.[group][metric.key];
     return { year, peer, value: year.ratios[metric.key].value, spread: quartiles(peer) };
@@ -66,7 +70,7 @@ function PeerChart({
           </span>
         ))}
       </div>
-      <div className="fin-peer__scroll">
+      <div ref={scroller} className="fin-peer__scroll">
         <div className="fin-peer__years" role="group" aria-label={`${metric.title} by fiscal year`}>
           <div className="fin-peer__lines" style={{ height: HEIGHT }} aria-hidden="true">
             {axis.at.map((n) => (
@@ -81,18 +85,22 @@ function PeerChart({
             </svg>
           </div>
           {points.map(({ year, peer, value, spread }) => {
-            const moved = group === "byBand" && year.peers?.bandChanged;
+            const before = earlier(finance, year);
+            const moved = group === "byBand" && year.peers?.bandChanged && before;
+            const apart = seam(finance, year);
             return (
               <button
                 key={year.fy}
                 type="button"
                 aria-pressed={year === selected}
+                data-apart={apart ? "" : undefined}
                 aria-label={say([
                   `Fiscal ${year.fy}, ${finance.name} ${metric.spoken} ${value == null ? "unavailable" : spokenPercent(value)}.`,
                   spread && peer
                     ? `Peer median ${spokenPercent(spread.median)}, middle 50% from ${spokenPercent(spread.q1)} to ${spokenPercent(spread.q3)}, ${people(peer.count)}.`
                     : "Peer comparison unavailable.",
-                  moved && "Endowment size band changed from the previous year.",
+                  moved && `Endowment size band changed from fiscal ${moved.fy}.`,
+                  apart?.text,
                 ])}
                 onClick={() => choose(year.fy)}
               >
@@ -108,6 +116,7 @@ function PeerChart({
                 <strong aria-hidden="true">{year.fy}</strong>
                 {!spread && <small aria-hidden="true">No peers shown</small>}
                 {spread && moved && <small aria-hidden="true">New band</small>}
+                {apart && <small aria-hidden="true">{apart.mark}</small>}
               </button>
             );
           })}
@@ -236,9 +245,13 @@ export function PeerComparison({
   const { name, years } = finance;
   const { peers } = year;
   const pair = peers?.[group];
-  // A gap in the line needs explaining only where two points could have met.
+  const before = earlier(finance, year);
+  const skipped = years.some((y, i) => i > 0 && years[i - 1].fy < y.fy - 1);
+  // Explain every marked year, and any gap where two points could have met.
   const broken = years.some(
-    (y, i) => i > 0 && !continuous(finance, y) && METRICS.some(({ key }) => y.ratios[key].value != null && years[i - 1].ratios[key].value != null),
+    (y, i) =>
+      seam(finance, y) ||
+      (i > 0 && !continuous(finance, y) && METRICS.some(({ key }) => y.ratios[key].value != null && years[i - 1].ratios[key].value != null)),
   );
   return (
     <div className="fin-exhibit" id="finances-peers">
@@ -252,7 +265,7 @@ export function PeerComparison({
           : group === "byBand"
           ? say([
               `For fiscal ${year.fy}, peers are private nonprofit colleges in the same opening endowment band: ${peers.band}.`,
-              peers.bandChanged && `${name} was in a different band the year before, so its peer group changed.`,
+              peers.bandChanged && before && `${name} was in a different band in fiscal ${before.fy}, so its peer group changed.`,
             ])
           : `For fiscal ${year.fy}, peers are all eligible private nonprofit colleges, whatever the size of their endowment.`}
       </p>
@@ -295,7 +308,8 @@ export function PeerComparison({
       <p className="al-note">
         {say([
           "The peer group is drawn fresh each year, so its median doesn’t follow the same colleges over time.",
-          broken && "The school’s line breaks where one year’s opening balance doesn’t follow from the last closing balance.",
+          broken &&
+            `The school’s line breaks where ${skipped ? "a year is missing or " : ""}one year’s opening balance doesn’t follow from the last closing balance.`,
           "Return estimates don’t adjust for when money moved, and distributions can include one-time uses.",
           "We don’t have a market series cleared for these dates.",
         ])}
@@ -348,9 +362,10 @@ function GrowthBars({ power }: { power: Power }) {
 function powerHeld(finance: Finance, year: Year) {
   const transition = finance.series.endowment.find((t) => t.to === year.fy);
   if (transition?.reason) return transition.reason.replace(/\.?$/, ".");
-  if (transition?.gap)
-    return `The opening balance was ${words(Math.abs(transition.gap))} ${
-      transition.gap < 0 ? "below" : "above"
+  const gap = openingGap(finance, year)?.gap;
+  if (gap)
+    return `The opening balance was ${words(Math.abs(gap))} ${
+      gap < 0 ? "below" : "above"
     } the previous year’s closing balance, and we don’t know why.`;
   if (!finance.years.some((y) => y.power || y.peers)) return null;
   if (year === finance.years[0]) return `Fiscal ${year.fy} is the first year here, so there’s no earlier closing balance to compare.`;

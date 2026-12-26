@@ -520,6 +520,10 @@
   background: var(--fin-soft);
   border-bottom-color: var(--fin);
 }
+/* A missing year, or an opening balance that doesn't follow from the last close. */
+:is(.fin-years, .fin-peer__years) button[data-apart] {
+  border-left: 2px dashed var(--ochre);
+}
 .fin-years b {
   font: 500 0.88rem var(--mono);
 }

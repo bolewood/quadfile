@@ -1,13 +1,12 @@
 // Titles, descriptions and short sentences for the college finance pages. Each
 // names only what the filing supports, for the year the page opens on.
-import { amount, inOrder, openingYear, percent, provisional, spokenDollars, words, type Finance } from "@/components/finance-model";
+import { amount, inOrder, listed, openingYear, percent, provisional, runs, spokenDollars, words, type Finance } from "@/components/finance-model";
 import { DESCRIPTION_MAX } from "./acceptance-rate-copy";
 
 /** The page title stands alone, so it leaves out the site name and stays short. */
 export const FINANCE_TITLE_MAX = 60;
 
 const within = (options: string[], max: number) => options.find((o) => o.length <= max) ?? options.at(-1)!;
-const listed = (parts: (string | number)[]) => new Intl.ListFormat("en-GB").format(parts.map(String));
 
 export const financePath = (schoolId: string) => `/schools/${schoolId}/finances`;
 
@@ -45,18 +44,22 @@ export function financeDescription(finance: Finance): string {
   if (!h) return `${name} finances from federal IPEDS data.`;
   const flows = [h.revenue != null && "revenue", h.expenses != null && "expenses"];
   const topics = (endowment: string, ...more: (string | false)[]) =>
-    listed([h.endowment != null && endowment, ...flows, ...more].filter((t) => t !== false)) || "federal finance filing";
-  const others = h.years.filter((y) => y !== h.year)
-    .map((y) => `FY${y.fy}${provisional(y) ? " (provisional)" : ""}`);
-  const early = h.years.filter(provisional).map((y) => y.fy);
+    listed([h.endowment != null && endowment, ...flows, ...more].filter((t): t is string => t !== false)) || "federal finance filing";
+  const others = h.years.filter((y) => y !== h.year);
+  const compared = [
+    ...runs(others.filter((y) => !provisional(y)).map((y) => y.fy), "FY"),
+    ...others.filter(provisional).map((y) => `FY${y.fy} (provisional)`),
+  ];
+  const span = listed(runs(h.years.map((y) => y.fy)));
+  const early = listed(runs(h.years.filter(provisional).map((y) => y.fy)));
+  const release = `IPEDS data${early && ` (${early} provisional)`} and CSV.`;
   return within(
     [
       `${name}’s ${topics("year-end endowment", h.position && "balance sheet")} for FY${h.year.fy}${
         provisional(h.year) ? " (provisional)" : ""
-      }, with ${others.length ? `${listed(others)} comparison and ` : ""}CSV download.`,
-      `${name} ${topics("endowment")} for fiscal ${listed(h.years.map((y) => y.fy))}. Federal IPEDS data${
-        early.length ? ` (${listed(early)} provisional)` : ""
-      } and CSV.`,
+      }, with ${compared.length ? `${listed(compared)} comparison and ` : ""}CSV download.`,
+      `${name} ${topics("endowment")} for fiscal ${span}. Federal ${release}`,
+      `${name} finances for fiscal ${span}. Federal ${release}`,
     ],
     DESCRIPTION_MAX,
   );
@@ -65,10 +68,10 @@ export function financeDescription(finance: Finance): string {
 /** Under the page heading: the years on hand, and which are provisional. */
 export function financeIntro(finance: Finance): string {
   const years = inOrder(finance);
-  const early = years.filter(provisional).map((y) => y.fy);
-  const span = listed(years.map((y) => y.fy));
+  const early = listed(runs(years.filter(provisional).map((y) => y.fy)));
+  const span = listed(runs(years.map((y) => y.fy)));
   return `${years.length > 1 ? `Compare fiscal ${span}.` : `Figures for fiscal ${span}.`}${
-    early.length ? ` The ${listed(early)} figures are provisional.` : ""
+    early ? ` The ${early} figures are provisional.` : ""
   }`;
 }
 

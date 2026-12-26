@@ -34,7 +34,7 @@ The December 2026 decision retains those exhibits and makes their interpretation
 
 ### Preview boundary
 
-The [local preview](../../tools/ipeds/README.md#local-finance-preview) exercises the two historical F2 filings for 20 private nonprofits. The cohort is a test of the reading experience, never a peer group. Keep the school hub’s Common Data Set title, H1, description and canonical. Give the finance page its own canonical and a fiscal-year title. Lead the title with endowment only when the selected filing supports it and the title fits. The first screen should distinguish IPEDS from the Common Data Set and identify the provisional year.
+The [local preview](../../tools/ipeds/README.md#local-finance-preview) covers FY2019–24 for 20 private nonprofits. FY2019 supplies the endowment baseline. FY2024 is provisional. The FY2023 revised member retains the provisional label in its dictionary entry. The cohort is a test of the reading experience, never a peer group. Keep the school hub’s Common Data Set title, H1, description and canonical. Give the finance page its own canonical and a fiscal-year title. Lead the title with endowment only when the selected filing supports it and the title fits. The first screen should distinguish IPEDS from the Common Data Set and identify the provisional year.
 
 Require explicit local opt-in. Keep finance pages out of the sitemap, mark them noindex and leave deployed routes unavailable. Production requires a separate decision after the release gates below. A historical preview does not authorize publication of newer figures, rankings or comparisons.
 

@@ -30,9 +30,11 @@ FLAGS = {
 PLACE = {"INSTNM": "Test College", "STABBR": "OH", "F1SYSTYP": "2", "CONTROL": "2", "ICLEVEL": "1", "UGOFFER": "1", "DEGGRANT": "1"}
 
 
-def row(changes=None, item_flags=None):
+def row(changes=None, item_flags=None, fy=2023):
     values = {"UNITID": UNITID}
     for code in f2.TITLES:
+        if code in f2.UNSUPPORTED.get(fy, ()):
+            continue
         values[f"X{code}"] = (item_flags or {}).get(code, "R")
         values[code] = str((changes or {}).get(code, AMOUNTS.get(code, 0)))
     return values
@@ -45,7 +47,7 @@ def table(name, values):
 def year(changes=None, item_flags=None, fy=2023, place=None, **flags):
     return f2.build_year(
         f2.Release(
-            fy, table("F", row(changes, item_flags)), table("FLAGS", FLAGS | flags),
+            fy, table("F", row(changes, item_flags, fy)), table("FLAGS", FLAGS | flags),
             table("HD", PLACE | (place or {})), "D.zip", "0" * 64, "Provisional release",
         ),
         UNITID,
@@ -166,6 +168,42 @@ class Independence(unittest.TestCase):
             with self.assertRaises(f2.SourceError):
                 f2.build_year(filing, UNITID, withdrawn=invalid)
 
+    def test_withdrawal_cannot_release_a_figure_held_for_disagreement(self):
+        for changes, code, exhibit in (
+            ({"F2B01": 101, "F2B03": -1}, "F2D16", "bridge"),
+            ({"F2H03D": 6}, "F2H02", "endowment"),
+        ):
+            with self.subTest(code=code):
+                filing = f2.Release(2023, table("F", row(changes)), table("FLAGS", FLAGS), table("HD", PLACE),
+                                    "D.zip", "0" * 64, "Provisional release")
+                held = f2.build_year(filing, UNITID, withdrawn={code: "Under review"})
+                self.assertIn(exhibit, held["reasons"])
+                self.assertFalse(held[exhibit])
+                if exhibit == "endowment":
+                    self.assertEqual({ratio["value"] for ratio in held["ratios"].values()}, {None})
+                f2.validate_finance({"name": "x", "years": [held]})
+
+    def test_uncollected_components_are_neither_blank_nor_zero(self):
+        period = {"FYBEG": "072018", "FYEND": "062019"}
+        result = year(fy=2019, **period)
+        self.assertEqual(set(result["reasons"]), {"endowment"})
+        self.assertIn("Not collected on the FY2019 form", result["reasons"]["endowment"])
+        self.assertEqual((result["items"]["F2H01"]["value"], result["items"]["F2H02"]["value"]), (1000, 1030))
+        for code in f2.UNSUPPORTED[2019]:
+            item = result["items"][code]
+            self.assertEqual((item["value"], item["raw"], item["flag"], item["unsupported"]), (None, "", "", True))
+        self.assertTrue(all("Not collected" in ratio["reason"] for ratio in result["ratios"].values()))
+        f2.validate_finance({"name": "x", "years": [result]})
+        # A blank in a year that did ask stays an ordinary hold.
+        self.assertNotIn("unsupported", year({"F2H03A": ""})["items"]["F2H03A"])
+        parent = year(fy=2019, PRCH_F="1", **period)
+        self.assertIn("Not collected", parent["items"]["F2H03A"]["reason"])
+        self.assertIn("other campuses", parent["items"]["F2H02"]["reason"])
+        filing = f2.Release(2019, table("F", row(fy=2019)), table("FLAGS", FLAGS | period), table("HD", PLACE),
+                            "D.zip", "0" * 64, "Final release")
+        with self.assertRaises(f2.SourceError):
+            f2.build_year(filing, UNITID, withdrawn={"F2H03A": "Under review"})
+
     def test_ratios_have_their_own_eligibility(self):
         positive = year({"F2H03C": 45, "F2H03D": -85})
         self.assertFalse(positive["endowment"])
@@ -203,17 +241,25 @@ class SourceFiles(unittest.TestCase):
         self.pack("FLAGS2023.zip", {"Flags2023.csv": self.csv({"UNITID": UNITID} | FLAGS)})
         self.pack("HD2023.zip", {"HD2023.csv": self.csv({"UNITID": UNITID} | PLACE)})
         self.pack("F2223_F2_Dict.zip", {"f2223_f2.xlsx": self.workbook()})
+        self.pack("FLAGS2023_Dict.zip", {"flags2023.xlsx": self.codebook("FLAGS")})
+        self.pack("HD2023_Dict.zip", {"hd2023.xlsx": self.codebook("HD")})
 
     def csv(self, values):
         return ("\ufeff" + ",".join(values) + " \n" + ",".join(f'"{value}"' for value in values.values()) + "\n").encode()
 
+    def codebook(self, family, **changes):
+        rows = [[name, code, changes.get(name, label)] for (name, code), label in f2.CODES[family].items()]
+        return self.save({"frequencies": [["varname", "codevalue", "valuelabel"], *rows]})
+
     def workbook(self, titles=f2.TITLES):
-        book = Workbook()
-        sheets = {
+        return self.save({
             "Introduction": [["About"], ["(Provisional release)"], ["Filename", "F2223_F2"]],
             "varlist": [["varname", "varTitle"], *titles.items()],
             "imputation values": [["CodeValue", "ValueLabel"], *f2.FLAG_LABELS.items()],
-        }
+        })
+
+    def save(self, sheets):
+        book = Workbook()
         for name, rows in sheets.items():
             sheet = book.create_sheet(name)
             for values in rows:
@@ -264,6 +310,9 @@ class SourceFiles(unittest.TestCase):
             "repeats UNITID": lambda: self.pack("F2223_F2.zip", {"f2223_f2.csv": (header + header.split("\n")[1] + "\n").encode()}),
             "columns": lambda: self.pack("F2223_F2.zip", {"f2223_f2.csv": header.replace('"710",', "").encode()}),
             "is empty": lambda: self.pack("F2223_F2.zip", {"f2223_f2.csv": header.split("\n")[0].encode()}),
+            "codes need review for STAT_F 1": lambda: self.pack(
+                "FLAGS2023_Dict.zip", {"flags2023.xlsx": self.codebook("FLAGS", STAT_F="Other")}
+            ),
             "titles need review": lambda: self.pack(
                 "F2223_F2_Dict.zip", {"f2223_f2.xlsx": self.workbook(f2.TITLES | {"F2H03C": "Other"})}
             ),
@@ -289,6 +338,23 @@ class SourceFiles(unittest.TestCase):
         self.assertEqual(f2.release_status(final, "f2122_f2_rv.csv"), "Final release, December 2023")
         self.assertIn("unverified", f2.release_status(final, "f2021_f2_rv.csv"))
         self.assertIn("unverified", f2.release_status([], "f2122_f2_rv.csv"))
+        self.assertIsNone(f2.status_conflict(final, "Final release, December 2023"))
+        self.assertIn("'Final/revised release'", f2.status_conflict(final, "Provisional release, January 2026"))
+        self.assertIsNone(f2.status_conflict([], "Published CSV, release status unverified"))
+
+    def test_dictionary_must_agree_on_uncollected_lines(self):
+        absent = f2.UNSUPPORTED[2019]
+        sheets = {
+            "varlist": [["varname", "vartitle"], *map(list, f2.TITLES.items())],
+            "imputation values": [list(pair) for pair in f2.FLAG_LABELS.items()],
+        }
+        f2.check_dictionary(sheets)
+        with self.assertRaises(f2.SourceError):
+            f2.check_dictionary(sheets, absent)
+        sheets["varlist"] = [line for line in sheets["varlist"] if line[0] not in absent]
+        f2.check_dictionary(sheets, absent)
+        with self.assertRaises(f2.SourceError):
+            f2.check_dictionary(sheets)
 
 
 @unittest.skipUnless(os.environ.get("IPEDS_FINANCE_SOURCE_DIR"), "set IPEDS_FINANCE_SOURCE_DIR to the pinned NCES ZIPs")
@@ -306,40 +372,81 @@ class PublishedControls(unittest.TestCase):
         f2.validate_finance(finance)
         return finance
 
+    # Fiscal year: member read, its digest, release status and number of F2 filers.
+    MEMBERS = {
+        2019: ("f1819_f2_rv.csv", "5735317d0fc9358c3fbc21af32f480d091f01c7ca13a9601599dfb9b8bd84f38",
+               "Final release, November 2021", 1_836),
+        2020: ("f1920_f2_rv.csv", "fa202c6d33085b43a83a90f6a17625be3c97449d253b133e7ad37f423bf31ba5",
+               "Final release, November 2022", 1_819),
+        2021: ("f2021_f2_rv.csv", "32da4bbc4d70cf0ad46e4c673c6d4864a0e48edfbc5a3086929e3a80db686626",
+               "Final release, December 2023", 1_805),
+        2022: ("f2122_f2_rv.csv", "3b586ef310972ab58dc22708f2fa7ae94bbdabfd21e41882481a1268aa25add4",
+               "Final release, December 2024", 1_782),
+        2023: ("f2223_f2_rv.csv", "9cfc6a0fe1473547f338cc160442020d45ddba69875c0a589f2a4938ff771bf7",
+               "Provisional release, January 2026", 1_766),
+        2024: ("f2324_f2.csv", "40a5cb8c79ad823f3e0d0e33017726e6e43e333216353795d376779bcd0caa97",
+               "Provisional release", 1_750),
+    }
+
     def test_reviewed_twenty_school_build(self):
         from tools.ipeds.finance_preview import build
 
         data = build(Path(os.environ["IPEDS_FINANCE_SOURCE_DIR"]))
         self.assertEqual(len(data), 20)
         self.assertEqual(len({school["unitid"] for school in data.values()}), 20)
+        breaks = {}
         for slug, school in data.items():
-            self.assertEqual([year["fy"] for year in school["years"]], [2022, 2023])
+            self.assertEqual([year["fy"] for year in school["years"]], list(self.MEMBERS))
+            for step in school["series"]["endowment"]:
+                if step["status"] != "continuous":
+                    breaks[slug, step["to"]] = (step["status"], step["gap"], step["growth"])
             for year in school["years"]:
-                with self.subTest(slug=slug, fy=year["fy"]):
-                    self.assertFalse(year["reasons"])
+                fy, source = year["fy"], year["source"]
+                with self.subTest(slug=slug, fy=fy):
+                    member, digest, status, filers = self.MEMBERS[fy]
+                    self.assertEqual((source["member"], source["memberSha256"], source["status"]), (member, digest, status))
+                    self.assertEqual("statusNote" in source, fy == 2023)
+                    for name, family in (("flags", "FLAGS"), ("directory", "HD")):
+                        self.assertTrue(source[name]["dictionary"].endswith(f"/{family}{fy}_Dict.zip"))
                     self.assertTrue(year["end"].endswith("-08" if slug == "stanford" else "-06"))
-                    self.assertEqual(year["source"]["status"], "Final release, December 2024"
-                                     if year["fy"] == 2022 else "Provisional release, January 2026")
-                    for group in ("byBand", "broader"):
+                    self.assertEqual(set(year["reasons"]), {"endowment"} if fy == 2019 else set())
+                    self.assertIsNotNone(year["items"]["F2H02"]["value"])
+                    self.assertEqual("power" in year, fy > 2019 and (slug, fy) not in breaks)
+                    self.assertEqual("peers" in year, fy > 2019)
+                    for group in ("byBand", "broader") if fy > 2019 else ():
                         for result in year["peers"][group].values():
-                            self.assertEqual(result["count"] + sum(result["excluded"].values()),
-                                             1782 if year["fy"] == 2022 else 1766)
+                            self.assertEqual(result["count"] + sum(result["excluded"].values()), filers)
                             self.assertEqual(result["count"], sum(result["ends"].values()))
                             self.assertEqual(result["median"] is None, result["count"] < 20)
-        revised = data["santa-clara-university"]["years"][1]
-        self.assertEqual(revised["source"]["member"], "f2223_f2_rv.csv")
+        self.assertEqual(breaks, {
+            ("boston-university", 2020): ("break", -18_851_000, None),
+            ("washington-university-in-st-louis", 2020): ("break", -121_558_000, None),
+        })
+        revised = data["santa-clara-university"]["years"][4]
         for code, value in (("F2E051", 79_695_000), ("F2E121", 0)):
             self.assertEqual((revised["items"][code]["value"], revised["items"][code]["flag"]), (value, "R"))
-        august = data["stanford"]["years"][1]
+        august = data["stanford"]["years"][4]
         self.assertEqual(august["peers"]["byBand"]["investmentReturn"]["count"], 2)
         self.assertEqual(august["peers"]["broader"]["investmentReturn"]["ends"], {"2023-08": 25})
         self.assertEqual((august["power"]["cpiStart"], august["power"]["cpiEnd"]), (296.171, 307.026))
-        power = data["georgetown"]["years"][1]["power"]
+        power = data["georgetown"]["years"][4]["power"]
         self.assertAlmostEqual(power["nominal"], 0.02770595433)
         self.assertAlmostEqual(power["real"], -0.00192855984)
-        self.assertLess(data["pomona-college"]["years"][0]["included"]["revenue"], 0)
-        self.assertLess(data["duke"]["years"][1]["items"]["F2D10"]["value"], 0)
-        self.assertLess(data["washington-university-in-st-louis"]["years"][1]["excluded"]["difference"], 0)
+        self.assertLess(data["pomona-college"]["years"][3]["included"]["revenue"], 0)
+        self.assertLess(data["duke"]["years"][4]["items"]["F2D10"]["value"], 0)
+        self.assertLess(data["washington-university-in-st-louis"]["years"][4]["excluded"]["difference"], 0)
+
+    def test_cpi_matches_the_local_series(self):
+        import csv
+        from tools.ipeds.finance_preview import CPI
+
+        path = Path(os.environ["IPEDS_FINANCE_SOURCE_DIR"]) / "cpi.csv"
+        if not path.exists():
+            self.skipTest("cpi.csv is not in the source folder")
+        with path.open(newline="") as stream:
+            series = {row["observation_date"][:7]: row["CPIAUCNS"] for row in csv.DictReader(stream)}
+        self.assertEqual(len(CPI), 30)
+        self.assertEqual(CPI, {month: float(series[month]) for month in CPI})
 
     def test_snapshot_hold_reaches_filing_transition_and_peer_pool(self):
         from tools.ipeds.finance_preview import build
@@ -347,19 +454,37 @@ class PublishedControls(unittest.TestCase):
         path = Path(os.environ["IPEDS_FINANCE_SOURCE_DIR"])
         with self.assertRaises(f2.SourceError):
             build(path, withdrawals={"wrong version": {}})
-        key = self.releases[1].finance.sha256
+        key = self.releases[0].finance.sha256
         base = build(path)
-        data = build(path, withdrawals={key: {"131496": {"F2H01": "Under review"}}})
-        held = data["georgetown"]["years"][1]
-        self.assertNotIn("power", held)
-        self.assertNotIn("peers", held)
-        self.assertFalse(held["items"]["F2H01"]["raw"])
-        self.assertEqual(held["included"], base["georgetown"]["years"][1]["included"])
+        from unittest.mock import patch
+        from tools.ipeds import finance_preview
+
+        # The ordinary build and ad hoc previews both retain reviewed withdrawals.
+        with patch.dict(finance_preview.WITHDRAWALS, {key: {"131496": {"F2H01": "Under review"}}}):
+            self.assertIsNone(build(path)["georgetown"]["years"][3]["items"]["F2H01"]["value"])
+            data = build(path, withdrawals={key: {"131496": {"F2H02": "Under review"}}})
+        before, held, after = data["georgetown"]["years"][2:5]
+        for name in ("power", "peers"):
+            self.assertNotIn(name, held)
+        self.assertNotIn("power", after)
+        self.assertFalse(after["peers"]["bandChanged"])
+        self.assertEqual(before, base["georgetown"]["years"][2])
+        self.assertEqual(held["included"], base["georgetown"]["years"][3]["included"])
+        self.assertEqual({ratio["value"] for ratio in held["ratios"].values()}, {None})
+        # Neither withdrawn amount may survive anywhere in the school's record,
+        # apart from the neighbouring filings' own copies.
+        steps = data["georgetown"]["series"]["endowment"]
+        self.assertEqual([(s["status"], s["gap"], s["growth"]) for s in steps[2:4]], [("unavailable", None, None)] * 2)
+        self.assertEqual((steps[2]["opening"], steps[3]["previousClose"]), (None, None))
+        for code in ("F2H01", "F2H02"):
+            amount = str(base["georgetown"]["years"][3]["items"][code]["value"])
+            self.assertNotIn(amount, json.dumps(held))
         for group in ("byBand", "broader"):
             for metric in ("investmentReturn", "distribution"):
-                def count(rows):
-                    return rows["duke"]["years"][1]["peers"][group][metric]["count"]
+                def count(rows, at=3):
+                    return rows["duke"]["years"][at]["peers"][group][metric]["count"]
                 self.assertEqual(count(data), count(base) - 1)
+                self.assertEqual(count(data, 4), count(base, 4))
 
     def test_georgetown_reverses_in_both_directions(self):
         years = self.school("131496")["years"]

@@ -125,6 +125,21 @@ describe("finance copy", () => {
     expect(financeIntro(school(gain))).not.toMatch(/provisional|Compare/);
   });
 
+  it("spans six years in runs, naming gaps and both provisional releases", () => {
+    const six = [2019, 2020, 2021, 2022, 2023, 2024].map((fy) => ({ ...gain, fy, source: fy > 2022 ? early.source : gain.source }));
+    expect(financeIntro(school(...six))).toBe("Compare fiscal 2019 through 2024. The 2023 and 2024 figures are provisional.");
+    expect(financeIntro(school(...six.filter((y) => y.fy !== 2020)))).toMatch(/^Compare fiscal 2019 and 2021 through 2024\./);
+    for (const name of ["Rice University", "Example College", long, "Case Western Reserve University"])
+      for (const years of [six, six.filter((y) => y.fy !== 2021)]) {
+        const text = financeDescription(named(name, "1", ...years));
+        expect(text.length).toBeLessThanOrEqual(155);
+        expect(text).toMatch(/2019.*2024/);
+        expect(text).toMatch(/2023 \(provisional\)|2023 and 2024 provisional/);
+        expect(financeTitle(named(name, "1", ...years))).toMatch(/FY2024$/);
+      }
+    expect(financeTeaser(school(...six))!.source).toBe("Federal IPEDS data · Fiscal 2024 provisional");
+  });
+
   it("promises only the figures on file", () => {
     const unendowed = school(without(gain, "F2H02"));
     expect(financeTitle(unendowed)).toBe("Example College Finances: Revenue & Expenses, FY2023");
