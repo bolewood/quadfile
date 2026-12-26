@@ -30,10 +30,27 @@ listed in [finance_sources.sha256](finance_sources.sha256) in a directory and
 set `IPEDS_FINANCE_SOURCE_DIR` to its absolute path. NCES may replace ZIPs at
 the same URL. Stop on a digest mismatch. Keep the original reviewed files.
 
-From the repository root, with that environment variable exported, run
+The FY2022 files use the older Data Center URL. FY2023 uses Complete Data Files
+for the filing, dictionary, reporting dates and directory together. To retrieve
+these public inputs into an empty directory from the repository root, run
 
 ```sh
-python3 -m unittest tools.ipeds.test_finance_f2
+set -e
+mkdir -p "${IPEDS_FINANCE_SOURCE_DIR:?}"
+while read -r hash file; do
+  case "$file" in
+    F2223_*|FLAGS2023.zip|HD2023.zip) path=complete-data-files ;;
+    *) path=datacenter/data ;;
+  esac
+  curl -fsSL "https://nces.ed.gov/ipeds/$path/$file" -o "$IPEDS_FINANCE_SOURCE_DIR/$file"
+done < tools/ipeds/finance_sources.sha256
+(cd "$IPEDS_FINANCE_SOURCE_DIR" && sha256sum -c -) < tools/ipeds/finance_sources.sha256
+```
+
+Then run
+
+```sh
+python3 -m unittest tools.ipeds.test_finance_f2 tools.ipeds.test_finance_peers
 python3 -m tools.ipeds.finance_preview "$IPEDS_FINANCE_SOURCE_DIR"
 cd web
 npm test -- finance
@@ -58,13 +75,47 @@ and recheck every affected exhibit. Restore the prior pins and regenerate
 to reproduce a previous preview. An unsuccessful generation leaves the last
 file in place. Stop the preview before changing inputs.
 
-FY2022 uses final F2 and FY2023 provisional F2. FLAGS2023 has a later
-release vintage. Verify aligned vintages, directory and FLAGS definitions,
-campus scope and any revisions before public use. The preview uses only
-standalone private nonprofit respondents. A documented numeric Z zero is
-distinct from a missing value. The Part H recipe and public facts retain
-their existing rules. There is no production switch, peer sample or market
-feed in this preview. Publication still requires the PRD checks and approval.
+### Reading the comparison
+
+Use Stanford to compare fiscal years ending in August. Its size band has
+only two eligible return peers in FY2023. Choosing all eligible private
+nonprofits gives 25. Distributions pool full years across closing months.
+Each table and selected-year CSV lists exclusions alphabetically.
+Each filer counts once under its first failed rule.
+Sum those counts and the eligible count to recover the release population.
+Rebuild the pool from the same ZIPs with `finance_peers.py`. The 20 preview
+schools never define the pool. Year-end dollar values remain nominal.
+Georgetown grew 2.77% from June 2022 to June 2023 but lost 0.19% in
+purchasing power. The four matching monthly [BLS CPI-U observations](https://fred.stlouisfed.org/series/CPIAUCNS)
+are pinned in `finance_preview.py`. A break or missing month withholds real growth.
+Check June and August in the [BLS unadjusted series](https://www.bls.gov/regions/mid-atlantic/data/consumerpriceindexhistorical_us_table.htm).
+The [FRED CSV](https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS) through November 2026 had SHA-256
+`f6db628852b6dc4cb4a7b5c881ccaba61f2ea12edbf7fb16df564b3017be4876`.
+New observations change that file’s digest. The preview makes no live request.
+
+FY2022 uses the December 2024 final release. FY2023 uses
+[f2223_f2_rv.csv](https://nces.ed.gov/ipeds/complete-data-files/F2223_F2.zip),
+including its own item flags. The [dictionary](https://nces.ed.gov/ipeds/complete-data-files/F2223_F2_Dict.zip)
+calls the workbook final/revised but labels this member provisional, January
+2026. Preserve both statements. A cross-check against [2023–24 final Access](https://nces.ed.gov/ipeds/use-the-data/download-access-database)
+matched all 170 non-ID values per row for 1,766 filers. Access lacks the item
+flags. Among the 48 fields used here, revision changed 280 amounts at 42
+institutions and 18 flags at five. Santa Clara's student services and other
+expenses now use $79,695,000 and a reported $0. The total stays fixed.
+
+The separate public F1A form stays outside this preview. In the
+[revised FY2023 F1A file](https://nces.ed.gov/ipeds/complete-data-files/F2223_F1A.zip),
+Georgia State's F1D01 less F1B25 equals Perimeter's F1B25. On expenses,
+F1D02 less F1C191 is $150,078,614 while Perimeter's F1C191 is $144,952,012.
+The $5,126,602 difference remains unresolved. Do not infer campus shares.
+
+To exercise a withdrawal locally, pass `build` the original source directory
+and `withdrawals={zip_sha256: {unitid: {field: reason}}}`. Reapply every
+outstanding hold on regeneration. Review the affected exhibits, adjacent
+balances, peer counts and CSVs before accepting a new digest. Never roll back
+to a withdrawn figure. Disable the preview if no safe snapshot remains.
+The existing recipe and public facts are unchanged. No market reference is
+cleared. Public release requires the remaining PRD checks and approval.
 
 ## Workflow
 

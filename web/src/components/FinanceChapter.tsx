@@ -5,11 +5,13 @@ import { CSV_BOM } from "@/lib/data-quality";
 import {
   MOVEMENTS,
   NOT_DRAWN,
+  PEER_GROUPS,
   VIEWS,
   type Finance,
   type Flow,
   type Mode,
   type Movement,
+  type PeerGroup,
   type Placed,
   type View,
   type Year,
@@ -32,47 +34,18 @@ import {
   openingGap,
   openingYear,
   percent,
+  provisional,
   signed,
   spokenDollars,
   words,
 } from "./finance-model";
+import { Held, Source, Toggle, say } from "./finance-parts";
+import { PeerComparison, PurchasingPower } from "./FinancePeers";
 import "./finance.css";
 
 export type { Finance, Flow, Item, Mode, Year } from "./finance-model";
 
 const noun = (name: string) => (/universit/i.test(name) ? "university" : /college/i.test(name) ? "college" : "school");
-
-function Toggle<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: Record<T, string>;
-  value: T;
-  onChange: (next: T) => void;
-}) {
-  return (
-    <div className="fin-toggle" role="group" aria-label={label}>
-      {(Object.keys(options) as T[]).map((key) => (
-        <button key={key} type="button" aria-pressed={key === value} onClick={() => onChange(key)}>
-          {options[key]}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Source({ year }: { year: Year }) {
-  return (
-    <a className="fin-source" href={year.source.url} target="_blank" rel="noopener">
-      Download fiscal {year.fy} federal finance data (ZIP, opens in a new tab) ↗
-    </a>
-  );
-}
-
-const Held = ({ children }: { children: ReactNode }) => <p className="fin-held">{children}</p>;
 
 // Keep the whole signed dollar figure in view alongside its own evidence.
 type EvidenceRow = [label: string, field: string, status: string, dollars: string];
@@ -141,11 +114,17 @@ function FlowDiagram({ mode, view }: { mode: Mode; view: View }) {
 
   const labels = (side: "left" | "right", placed: Placed[]) => (
     <ul className={"fin-labels fin-labels--" + side} role="list">
-      {placed.map(({ flow, label }) => {
+      {placed.map(({ flow, label, outer, size }) => {
         const key = keyOf(side, flow);
         const role = flowRole(flow, side);
+        const offset = outer + size / 2 - label;
         return (
           <li key={key} style={{ top: label }}>
+            {Math.abs(offset) > 5 && (
+              <svg aria-hidden="true" className="fin-connector">
+                <line className="fin-leader" x1="0" x2="100%" y1="0" y2={offset} />
+              </svg>
+            )}
             <button
               type="button"
               data-kind={role ? flow.kind : undefined}
@@ -178,7 +157,7 @@ function FlowDiagram({ mode, view }: { mode: Mode; view: View }) {
               <rect width="100" height="3" className="fin-stripe" />
             </pattern>
           </defs>
-          {all.map(({ side, flow, outer, inner, size, label, key }, i) => {
+          {all.map(({ side, flow, outer, inner, size, key }, i) => {
             const at = side === "left" ? (n: number) => n : (n: number) => 100 - n;
             const reversed = flow.kind !== "difference" && flowRole(flow, side) != null;
             const order = i - (side === "right" ? plan.left.length : 0);
@@ -197,9 +176,6 @@ function FlowDiagram({ mode, view }: { mode: Mode; view: View }) {
                   d={`M${at(0)} ${outer}C${at(25)} ${outer} ${at(25)} ${inner} ${at(50)} ${inner}V${inner + size}C${at(25)} ${inner + size} ${at(25)} ${outer + size} ${at(0)} ${outer + size}Z`}
                 />
                 <line x1={at(0)} x2={at(0)} y1={outer} y2={outer + size} />
-                {Math.abs(label - outer - size / 2) > 5 && (
-                  <line className="fin-leader" x1={at(0)} x2={at(-2.5)} y1={outer + size / 2} y2={label} />
-                )}
               </g>
             );
           })}
@@ -312,8 +288,6 @@ function lede(name: string, year: Year, mode: Mode, view: View) {
   ];
 }
 
-const say = (parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
-
 function Flows({ name, year, view, setView }: { name: string; year: Year; view: View; setView: (v: View) => void }) {
   const mode = year[view];
   const ok = mode != null && balanced(mode);
@@ -326,7 +300,9 @@ function Flows({ name, year, view, setView }: { name: string; year: Year; view: 
     <div className="fin-exhibit" id="finances-flow">
       <div className="fin-bar">
         <h2>Where did the money come from and where did it go?</h2>
-        <Toggle label="Investment returns in the diagram" options={VIEWS} value={view} onChange={setView} />
+        {(year.included || year.excluded) && (
+          <Toggle label="Investment returns in the diagram" options={VIEWS} value={view} onChange={setView} />
+        )}
       </div>
       {ok ? (
         <>
@@ -440,7 +416,7 @@ function Position({ name, year }: { name: string; year: Year }) {
       {balances ? (
         <p className="fin-lede">
           {say([
-            `Assets of ${words(balances[0])}, less ${words(balances[1])} in liabilities, left ${spokenDollars(balances[2])} in net assets.`,
+            `Assets of ${spokenDollars(balances[0])}, less ${spokenDollars(balances[1])} in liabilities, left ${spokenDollars(balances[2])} in net assets.`,
             balances[3] < 0 &&
               `Net assets without donor restrictions were ${spokenDollars(balances[3])}. That figure counts long-term debts as well as buildings, so it isn’t a measure of cash.`,
           ])}
@@ -555,7 +531,7 @@ function EndowmentBars({
               key={year.fy}
               type="button"
               aria-pressed={year === selected}
-              aria-label={`Fiscal ${year.fy}, ${name} endowment. ${text}${close == null ? "" : ` Closed at ${words(close)}.`}`}
+              aria-label={`Fiscal ${year.fy}, ${name} endowment. ${text}${close == null ? "" : ` Closed at ${spokenDollars(close)}.`}`}
               onClick={() => choose(year.fy)}
             >
               <b>{net != null ? show(net) : "Unavailable"}</b>
@@ -633,14 +609,14 @@ function Endowment({
         {say([
           close == null
             ? `A closing endowment for fiscal ${year.fy} isn’t available.`
-            : `${name}’s endowment ended fiscal ${year.fy} at ${words(close)}.`,
+            : `${name}’s endowment ended fiscal ${year.fy} at ${spokenDollars(close)}.`,
           close != null && netAssets != null && close > netAssets &&
             "The endowment is larger than the school’s net assets. These measure different things. Net assets subtract liabilities from all assets. The endowment figure measures the value of the fund.",
           !gap && transition?.reason && transition.reason.replace(/\.?$/, "."),
           gap &&
             (gap.gap === 0
               ? close != null &&
-                `It ended fiscal ${year.fy - 1} at ${words(gap.close)}. These dollars aren’t adjusted for inflation.`
+                `It ended fiscal ${year.fy - 1} at ${spokenDollars(gap.close)}. These dollars aren’t adjusted for inflation.`
               : `Its opening balance was ${words(Math.abs(gap.gap))} ${gap.gap < 0 ? "below" : "above"} the previous year’s closing balance. We don’t know why, so we’ve left out the growth comparison.`),
         ])}
       </p>
@@ -710,6 +686,7 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
   const years = inOrder(finance);
   const [fy, choose] = useState(openingYear(years)?.fy);
   const [view, setView] = useState<View>("included");
+  const [group, setGroup] = useState<PeerGroup>("byBand");
   const year = years.find((y) => y.fy === fy) ?? years.at(-1);
   if (!year) return null;
 
@@ -726,15 +703,15 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
 
   function save() {
     const url = URL.createObjectURL(
-      new Blob([CSV_BOM + financeCsv({ ...finance, years }, year!, view)], { type: "text/csv;charset=utf-8" }),
+      new Blob([CSV_BOM + financeCsv({ ...finance, years }, year!, view, group)], { type: "text/csv;charset=utf-8" }),
     );
     const a = document.createElement("a");
     a.href = url;
-    a.download = `quadfile-finances-${unitid}-fy${year!.fy}-${view}.csv`;
+    a.download = `quadfile-finances-${unitid}-fy${year!.fy}-${view}${year!.peers ? `-${group === "byBand" ? "similar" : "all"}-peers` : ""}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   return (
@@ -742,7 +719,7 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
       <div className="fin-bar">
         <div>
           <div className="al-cap">
-            Full filing · Fiscal {year.fy} · {year.end ? `Year ended ${month(year.end)}` : "Period unverified"}
+            Full filing · Fiscal {year.fy}{provisional(year) && " (provisional)"} · {year.end ? `Year ended ${month(year.end)}` : "Period unverified"}
           </div>
           <p>
             {name} reported these figures to the U.S. Department of Education through IPEDS, separately from its Common
@@ -771,10 +748,10 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
         )}
       </div>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true"><p>
-        {`Showing fiscal ${year.fy}, ${VIEWS[view].toLowerCase()}. `}
         {mode && balanced(mode)
-          ? `Revenue ${spokenDollars(mode.revenue)}, expenses ${spokenDollars(mode.expenses)}.`
-          : "Revenue diagram unavailable."}
+          ? `Showing fiscal ${year.fy}, ${VIEWS[view].toLowerCase()}. Revenue ${spokenDollars(mode.revenue)}, expenses ${spokenDollars(mode.expenses)}.`
+          : `Showing fiscal ${year.fy}. Revenue diagram unavailable.`}
+        {endowed && year.peers && ` Peer group: ${PEER_GROUPS[group].toLowerCase()}.`}
       </p></div>
       <div className="fin-figures">
         {figures.map(([label, value, href]) => (
@@ -789,6 +766,10 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
       <Flows name={name} year={year} view={view} setView={setView} />
       <Position name={name} year={year} />
       {endowed && <Endowment finance={{ ...finance, years }} year={year} choose={choose} />}
+      {endowed && years.some((y) => y.peers) && (
+        <PeerComparison finance={{ ...finance, years }} year={year} choose={choose} group={group} setGroup={setGroup} />
+      )}
+      {endowed && <PurchasingPower finance={{ ...finance, years }} year={year} />}
 
       <div className="fin-exhibit fin-evidence">
         <button type="button" className="cd-btn cd-btn--ghost" onClick={save}>
@@ -798,7 +779,11 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
           <summary>Sources and methods for fiscal {year.fy}</summary>
           <dl>
             <dt>Release</dt>
-            <dd>{source.status}</dd>
+            <dd>
+              {source.status}
+              {provisional(year) && source.member.toLowerCase().endsWith("_rv.csv") &&
+                ". We use the revised file. The dictionary calls the workbook final but marks this file provisional."}
+            </dd>
             <dt>File</dt>
             <dd>
               <a href={source.url} target="_blank" rel="noopener">
@@ -825,14 +810,26 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
               </a>
               , member {source.flags.member}, record {source.flags.record}
             </dd>
+            {source.directory && (
+              <>
+                <dt>Institutional directory</dt>
+                <dd>
+                  <a href={source.directory.url} target="_blank" rel="noopener">
+                    {source.directory.file} (ZIP, opens in a new tab)
+                  </a>
+                  , member {source.directory.member}, record {source.directory.record}
+                </dd>
+              </>
+            )}
             <dt>ZIP SHA-256</dt>
             <dd>
               <code>{source.sha256}</code>
             </dd>
           </dl>
           <p>
-            Categories group the lines named beside them. Totals use unrounded dollars. The CSV covers the year and
-            investment setting you’ve chosen and cites the previous filing when we compare endowment balances.
+            Categories group the lines named beside them. Totals use unrounded dollars. The CSV covers the{" "}
+            {year.peers ? "year, investment setting and peer group" : "year and investment setting"} you’ve chosen and
+            cites the previous filing when we compare endowment balances.
           </p>
         </details>
       </div>

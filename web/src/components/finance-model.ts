@@ -20,6 +20,34 @@ export type Mode = {
   left: Flow[];
   right: Flow[];
 };
+// One measure for one peer group. Ratios are fractions. The quartiles are null,
+// with a reason, when too few institutions qualify.
+export type Peer = {
+  count: number;
+  zeros: number;
+  /** Closing month ("2023-06") to the number of peers. */
+  ends: Record<string, number>;
+  /** Reason in plain English to the number of institutions left out. */
+  excluded: Record<string, number>;
+  q1: number | null;
+  median: number | null;
+  q3: number | null;
+  reason?: string;
+};
+export type PeerPair = { investmentReturn: Peer; distribution: Peer };
+export type PeerGroup = "byBand" | "broader";
+export type Peers = { band: string; bandChanged: boolean } & Record<PeerGroup, PeerPair>;
+/** Growth between two closes, before and after CPI-U. Left out when held. */
+export type Power = {
+  from: string;
+  to: string;
+  start: number;
+  end: number;
+  cpiStart: number;
+  cpiEnd: number;
+  nominal: number;
+  real: number;
+};
 export type Year = {
   fy: number;
   begin: string;
@@ -27,6 +55,8 @@ export type Year = {
   reporter: { FORM_F: string; PRCH_F: string; IDX_F: string; PCF_F: string; status: string };
   source: {
     flags: { file: string; member: string; record: number; sha256: string; url: string };
+    directory?: { file: string; member: string; record: number; sha256: string; url: string };
+    dictionarySha256?: string;
     file: string;
     member: string;
     sha256: string;
@@ -43,6 +73,8 @@ export type Year = {
   endowment: boolean;
   ratios: { investmentReturn: Ratio; distribution: Ratio };
   reasons: Record<string, string>;
+  peers?: Peers;
+  power?: Power;
 };
 export type Finance = {
   unitid: string;
@@ -82,11 +114,13 @@ export function compact(n: number) {
   const s = scaled(n);
   return s ? `${sign(n)}$${s[0]}${s[1] === "billion" ? "B" : "M"}` : exact(n);
 }
-/** One decimal place, never "−0.0%". */
-export function percent(ratio: number) {
-  const text = Math.abs(ratio * 100).toFixed(1);
-  return (ratio < 0 && text !== "0.0" ? "−" : "") + text + "%";
+/** One decimal place unless told otherwise, never "−0.0%". */
+export function percent(ratio: number, digits = 1) {
+  const text = Math.abs(ratio * 100).toFixed(digits);
+  return (ratio < 0 && Number(text) !== 0 ? "−" : "") + text + "%";
 }
+/** For sentences and control names, where a minus sign may go unread. */
+export const spokenPercent = (ratio: number) => percent(ratio).replace("−", "negative ");
 
 /** The amount when it can support a figure, otherwise null. */
 export function amount(year: Year, code: string): number | null {
@@ -189,6 +223,58 @@ export function openingGap(finance: Finance, year: Year) {
   return close == null || open == null || transition.gap !== open - close ? null : { close, open, gap: transition.gap };
 }
 
+export function comparablePower(finance: Finance, year: Year) {
+  const p = year.power;
+  const before = finance.years.find((y) => y.fy === year.fy - 1);
+  return p && before && continuous(finance, year) && openingGap(finance, year)?.gap === 0 &&
+    p.from === before.end && p.to === year.end && p.start === amount(before, "F2H02") &&
+    p.end === amount(year, "F2H02") && p.start > 0 && p.cpiStart > 0 && p.cpiEnd > 0 ? p : null;
+}
+
+/** Whether this year's opening follows on exactly from the previous close. */
+export function continuous(finance: Finance, year: Year) {
+  const transition = finance.series.endowment.find((t) => t.from === year.fy - 1 && t.to === year.fy);
+  return transition != null && transition.gap === 0 && !transition.reason;
+}
+
+export const PEER_GROUPS: Record<PeerGroup, string> = {
+  byBand: "Similar endowment size",
+  broader: "All eligible private nonprofits",
+};
+
+export type Quartiles = { q1: number; median: number; q3: number };
+export function quartiles(peer: Peer | undefined): Quartiles | null {
+  if (!peer || peer.count < 20 || peer.reason || peer.q1 == null || peer.median == null || peer.q3 == null) return null;
+  return { q1: peer.q1, median: peer.median, q3: peer.q3 };
+}
+
+/** Where a ratio sits against the median, from unrounded values. */
+export function againstMedian(value: number, median: number) {
+  const gap = value - median;
+  if (gap === 0) return "the same as the peer median";
+  // Subtraction can leave a true 0.1-point gap a hair short.
+  if (Math.abs(gap) < 0.001 - 1e-12) return "within 0.1 percentage point of the peer median";
+  const points = Math.abs(gap * 100).toFixed(1);
+  const unit = points === "0.1" || points === "1.0" ? "point" : "points";
+  return `${points} percentage ${unit} ${gap > 0 ? "above" : "below"} the peer median`;
+}
+
+/** Evenly spaced axis ticks that cover every value and always include zero. */
+export function ticks(values: number[]) {
+  const low = Math.min(0, ...values);
+  const high = Math.max(0, ...values);
+  const rough = (high - low) / 4 || 0.01;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = power * [1, 2, 5, 10].find((n) => n * power >= rough * (1 - 1e-9))!;
+  const first = Math.floor(low / step + 1e-9);
+  const last = Math.max(Math.ceil(high / step - 1e-9), first + 1);
+  return {
+    // Whole percentages unless the steps are finer than that.
+    digits: Math.max(0, -Math.floor(Math.log10(step * 100) + 1e-9)),
+    at: Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step),
+  };
+}
+
 const FLAGS: Record<string, string> = {
   R: "Reported",
   Z: "Implied zero",
@@ -215,7 +301,7 @@ export const differenceFields = (view: View) => revenueFields(view) + " - F2E131
 export const widthFormula = "Sum of absolute amounts on the left, including any balancing difference";
 
 const COLUMNS =
-  "unitid,school,selected_view,fiscal_year,period_begin,period_end,exhibit,basis,label,field,value,flag,raw_value,note,source_file,source_member,source_record,release_status,source_sha256,source_url,dictionary_url,FORM_F,PRCH_F,IDX_F,PCF_F,reporter,flags_file,flags_member,flags_record,flags_sha256";
+  "unitid,school,selected_view,fiscal_year,period_begin,period_end,exhibit,basis,label,field,value,flag,raw_value,note,source_file,source_member,source_record,release_status,source_sha256,source_url,dictionary_url,FORM_F,PRCH_F,IDX_F,PCF_F,reporter,flags_file,flags_member,flags_record,flags_sha256,flags_url,directory_member,directory_record,directory_sha256,directory_url,dictionary_sha256,peer_group,opening_band";
 type Row = {
   exhibit: string;
   basis: string;
@@ -231,7 +317,7 @@ type Row = {
  * One year in one view: every filed line, then every figure we calculated or
  * withheld. Each row cites the filing its own amount came from.
  */
-export function financeCsv(finance: Finance, year: Year, view: View) {
+export function financeCsv(finance: Finance, year: Year, view: View, group: PeerGroup = "byBand") {
   const lines: string[] = [];
   const add = (from: Year, row: Row) => {
     const { source } = from;
@@ -241,7 +327,9 @@ export function financeCsv(finance: Finance, year: Year, view: View) {
         row.exhibit, row.basis, row.label, row.field, row.value, row.flag, row.raw, row.note,
         source.file, source.member, source.record, source.status, source.sha256, source.url, source.dictionary,
         from.reporter.FORM_F, from.reporter.PRCH_F, from.reporter.IDX_F, from.reporter.PCF_F, from.reporter.status,
-        source.flags.file, source.flags.member, source.flags.record, source.flags.sha256,
+        source.flags.file, source.flags.member, source.flags.record, source.flags.sha256, source.flags.url,
+        source.directory?.member, source.directory?.record, source.directory?.sha256, source.directory?.url,
+        source.dictionarySha256, year.peers && PEER_GROUPS[group], from.peers?.band,
       ]),
     );
   };
@@ -290,7 +378,7 @@ export function financeCsv(finance: Finance, year: Year, view: View) {
 
   for (const [label, field, ratio] of [
     ["Investment return estimate (ratio)", "F2H03B / F2H01", year.ratios.investmentReturn],
-    ["Reported distribution / opening endowment (ratio)", "-F2H03C / F2H01", year.ratios.distribution],
+    ["Reported distribution / opening endowment (ratio)", "(0 - F2H03C) / F2H01", year.ratios.distribution],
   ] as const)
     add(year, {
       exhibit: "Endowment", basis: ratio.value == null ? "Withheld" : "Calculated", label, field,
@@ -306,6 +394,47 @@ export function financeCsv(finance: Finance, year: Year, view: View) {
       field: `F2H01 (fiscal ${year.fy}) - F2H02 (fiscal ${before.fy})`, value: gap.gap,
       note: gap.gap ? "Break, so growth is withheld" : "Continuous",
     });
+  }
+  const { peers } = year;
+  const power = comparablePower(finance, year);
+  if (peers) {
+    const rule = "US private nonprofit four-year undergraduate degree-granting F2 filers, independent full years, excluding this college. Inclusive quartiles, minimum 20.";
+    for (const metric of ["investmentReturn", "distribution"] as const) {
+      const peer = peers[group][metric];
+      const returns = metric === "investmentReturn";
+      const exhibit = returns ? "Investment return peers" : "Distribution peers";
+      const field = returns ? "F2H03B / F2H01" : "(0 - F2H03C) / F2H01";
+      const row = (label: string, value: number | null, note?: string) =>
+        add(year, { exhibit, label, field, value, note, basis: value == null ? "Withheld" : "Calculated" });
+      row("Eligible peers", peer.count, rule + (returns ? " Matching end month and year." : " All closing months in this release."));
+      row("Peers with zero ratio", peer.zeros);
+      for (const [end, count] of Object.entries(peer.ends)) row("Peers ending " + end, count);
+      for (const [reason, count] of Object.entries(peer.excluded).sort()) row("Excluded: " + reason, count);
+      const q = quartiles(peer);
+      row("Lower quartile", q?.q1 ?? null, peer.reason);
+      row("Median", q?.median ?? null, peer.reason);
+      row("Upper quartile", q?.q3 ?? null, peer.reason);
+      const ratio = year.ratios[metric];
+      row("School minus median (percentage points)", q && ratio.value != null ? 100 * (ratio.value - q.median) : null,
+          peer.reason ?? ratio.reason);
+    }
+  } else if (finance.years.some((y) => y.peers)) {
+    add(year, { exhibit: "Peers", basis: "Withheld", label: "No eligible comparison for this filing" });
+  }
+  const exhibit = "Purchasing power";
+  if (power) {
+    const note = "BLS CPI-U, US city average, all items, unadjusted. https://fred.stlouisfed.org/series/CPIAUCNS";
+    for (const [label, value] of [[power.from, power.cpiStart], [power.to, power.cpiEnd]] as const)
+      add(year, { exhibit, label: "CPI-U " + label, field: "CPIAUCNS", basis: "Index", value, note });
+    const change = "Ending F2H02 / previous F2H02";
+    add(year, { exhibit, basis: "Calculated", label: "Nominal growth (ratio)", field: change + " - 1", value: power.nominal });
+    add(year, { exhibit, basis: "Calculated", label: "Real growth (ratio)", value: power.real,
+      field: change + " * starting CPI / ending CPI - 1", note });
+  } else if (before || finance.years.some((y) => y.power || y.peers)) {
+    const step = finance.series.endowment.find((t) => t.to === year.fy);
+    add(year, { exhibit, basis: "Withheld", label: "Real growth (ratio)",
+      note: gap?.gap ? `Opening balance minus prior close: ${exact(gap.gap)}. Growth withheld.`
+        : step?.reason ?? "Comparable consecutive closes and matching CPI months required" });
   }
   return [COLUMNS, ...lines].join("\r\n") + "\r\n";
 }

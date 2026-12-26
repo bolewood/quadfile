@@ -7,15 +7,22 @@ import type { Finance } from "@/components/finance-model";
 
 // One immutable preview. A new roster, revised filing or changed calculation
 // requires a fresh review. Never read the file in deployed or production builds.
-const REVIEWED = "d5404860fe917d77fe9e72ba59eb8983636913ed68e5a0e53ec0a5ec3a7a0f06";
+const REVIEWED = "8c1b4295039a2d04239ab7af00985263df5eddda337babe5b91af66eeb579116";
 let schools: Map<string, Finance> | undefined;
 
 export function financePreview(slug: string): Finance | null {
   if (!financePreviewEnabled()) return null;
   if (!schools) {
-    const bytes = readFileSync(join(process.cwd(), ".finance-preview.json"));
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(join(process.cwd(), ".finance-preview.json"));
+    } catch {
+      console.error("Finance snapshot unavailable. Rebuild from the pinned IPEDS files.");
+      return null;
+    }
     if (createHash("sha256").update(bytes).digest("hex") !== REVIEWED) {
-      throw new Error("Unreviewed finance preview. Rebuild from the pinned IPEDS files.");
+      console.error("Unreviewed finance preview. Rebuild from the pinned IPEDS files.");
+      return null;
     }
     schools = new Map(Object.entries<Finance>(JSON.parse(bytes.toString("utf8"))));
   }
