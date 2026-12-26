@@ -1,6 +1,6 @@
 # PRD 055: Federal Audit Clearinghouse financial archive
 
-**Status:** Draft for review, 2026-12-25. Covers acquisition, extraction and internal financial history only. No implementation or release approved.
+**Status:** Superseded on 2026-12-26 by [PRD 056, Institutional Finance Scorecard](056-institutional-finance-scorecard.md). The original 2026-12-25 proposal below preserves the research and future Form 990 opportunities. Its FAC milestones are inactive.
 
 **Proposed ownership:** Quadfile Engineering owns the archive, evidence and validation. Product owns concept definitions and acceptance with a financial reviewer.
 

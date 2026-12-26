@@ -12,9 +12,9 @@ Sections are ordered **Open → Resolved → Strategic context**. Every open ite
 
 ## Open
 
-### Financial archive
+### Institutional finance scorecard
 
-- [ ] [PRD 055, Federal Audit Clearinghouse financial archive](prd/055-fac-financial-archive.md) proposes a versioned archive, a measured extraction pilot and internal financial histories. Reader work and Form 990 ingestion are deferred.
+- [ ] [PRD 056](prd/056-institutional-finance-scorecard.md) proposes IPEDS financial histories, a revenue and expense Sankey that handles losses, and endowment movements with peer comparisons. Start with the F2 and F1A coverage and validation tests. This supersedes the [FAC archive proposal](prd/055-fac-financial-archive.md). Form 990 and FAC features remain deferred.
 
 ### Almanac headlines and school-specific subheads
 
