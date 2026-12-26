@@ -420,6 +420,14 @@ class RecleanUnchanged(unittest.TestCase):
             )
         return outcome, client, guards
 
+    def test_reclean_insert_error_keeps_the_served_status(self):
+        with mock.patch.object(worker, "insert_canonical_artifact", side_effect=TimeoutError("insert timeout")):
+            outcome, client, _ = self.run_tier4({}, self.VALUES)
+        self.assertTrue(outcome.action.startswith("artifact_insert_error"))
+        self.assertTrue(worker.is_failure_action(outcome.action))
+        self.assertFalse(outcome.refresh_projection)
+        self.assertEqual(client.writes, [])
+
     def test_the_same_values_write_no_artifact(self) -> None:
         outcome, client, guards = self.run_tier4(self.VALUES, dict(self.VALUES))
         self.assertEqual(

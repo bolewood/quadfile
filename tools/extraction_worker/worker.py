@@ -1572,7 +1572,7 @@ def cap_drain(docs: list[dict[str, Any]], limit: Optional[int], tick: Optional[i
     ordered = sorted(docs, key=lambda d: d.get("source_format") in NO_READER_FORMATS)
     if not limit or len(ordered) <= limit:
         return ordered
-    if tick is None or limit < 2:
+    if tick is None:
         return ordered[:limit]
     deferred = ordered[limit - 1:]
     return ordered[:limit - 1] + [deferred[tick % len(deferred)]]
@@ -3261,7 +3261,6 @@ def _run_tier4(
         try:
             insert_canonical_artifact(client, document_id, canonical)
         except Exception as e:
-            mark_extraction_status(client, document_id, "failed", source_format)
             return extraction_no_project(f"artifact_insert_error: {e}")
 
         mark_extraction_status(client, document_id, "extracted", source_format)
@@ -4864,7 +4863,7 @@ def _process_documents(
                 force_reextract=args.force_reextract,
             )
         except Exception as e:
-            if not args.dry_run:
+            if not args.dry_run and not RECLEAN:
                 try:
                     mark_extraction_status(
                         client, str(doc["id"]), "failed", doc.get("source_format"),

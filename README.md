@@ -105,8 +105,8 @@ Institutional research offices publish the underlying questionnaires. We thank t
 - [College Scorecard API](https://collegescorecard.ed.gov/data/api/) — federal outcomes, net-price, debt, completion, and earnings data; joined into `cds_scorecard`.
 - [IPEDS](https://nces.ed.gov/ipeds/) — federal postsecondary reporting system, source of UNITID identity metadata, and source for the PRD 021 federal baseline fact layer.
 - [Federal Student Aid Data Center](https://studentaid.gov/data-center/student/portfolio) — public institutional nonpayment workbook (`nonpayment-rates.xlsx`); not the official cohort default rate.
-- The extraction tools also depend on [pypdf](https://github.com/py-pdf/pypdf), [openpyxl](https://openpyxl.readthedocs.io/), [EasyOCR](https://github.com/JaidedAI/EasyOCR), [Beautiful Soup](https://www.crummy.com/software/BeautifulSoup/) and [LibreOffice](https://www.libreoffice.org/).
-- [Docling](https://github.com/docling-project/docling) — open-source document conversion toolkit that produced historical PDF and scan transcriptions.
+- The extraction tools also depend on [pypdf](https://github.com/py-pdf/pypdf), [openpyxl](https://openpyxl.readthedocs.io/) and [Beautiful Soup](https://www.crummy.com/software/BeautifulSoup/).
+- [Docling](https://github.com/docling-project/docling) — open-source document conversion toolkit that produced historical PDF and scan transcriptions. [EasyOCR](https://github.com/JaidedAI/EasyOCR) read scanned pages and [LibreOffice](https://www.libreoffice.org/) rendered Office files for the former pipeline.
 - [UrbanInstitute/ipeds-scraper](https://github.com/UrbanInstitute/ipeds-scraper) — downloader for IPEDS complete data files.
 - [UrbanInstitute/education-data-package-r](https://github.com/UrbanInstitute/education-data-package-r) — R package for accessing education data including IPEDS and College Scorecard data.
 - [karllhughes/colleges](https://github.com/karllhughes/colleges) — open API of U.S. colleges and universities.

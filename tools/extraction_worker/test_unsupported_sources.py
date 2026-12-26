@@ -177,6 +177,10 @@ class CapDrain(unittest.TestCase):
         self.assertEqual([d["id"] for d in got], ["None-0", "None-1", "xlsx-0", "pdf_flat-0", "pdf_flat-1"])
         self.assertEqual(got, worker.cap_drain(docs, 5))
 
+    def test_a_single_scheduled_slot_rotates_too(self):
+        docs = _docs(3, "xlsx")
+        self.assertEqual([worker.cap_drain(docs, 1, tick)[0] for tick in range(3)], docs)
+
     def test_the_limit_is_never_exceeded(self):
         docs = [*_docs(7, "pdf_flat"), *_docs(7, "xlsx")]
         for limit in range(1, 20):
@@ -246,6 +250,18 @@ class DrainRun(unittest.TestCase):
                 _, _, opened, _ = self.drain(docs, {}, "--limit", "5", "--trigger", trigger)
                 self.assertEqual(len(opened), 5)
                 self.assertEqual(opened[0], docs[30]["id"])
+
+    def test_uncaught_error_in_reclean_preserves_status_but_fails_the_run(self):
+        doc = self.doc(1, status="extracted")
+        with (mock.patch.object(worker, "RECLEAN", False),
+              mock.patch.object(worker, "extract_one", side_effect=RuntimeError("boom")),
+              mock.patch.object(worker, "mark_extraction_status") as mark):
+            code, runs = self.run_main([doc], "--skip-projection-refresh", "--reclean",
+                                       "--requeue-document-ids", doc["id"])
+        self.assertEqual(code, 1)
+        self.assertEqual(runs[0]["summary"]["failed"], 1)
+        self.assertEqual(runs[0]["ledger_items"][0]["failure_code"], "worker_failed")
+        mark.assert_not_called()
 
     def test_only_a_full_scheduled_pass_rotates(self):
         docs = [self.doc(n) for n in range(1, 31)]
