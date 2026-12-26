@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fullSchool } from "@/lib/__fixtures__/trend-row-fixtures";
+import { gain, loss, school as financeOf } from "@/lib/__fixtures__/finance-fixture";
+import type { Finance } from "@/components/finance-model";
 import raw from "@/data/cds-history.json";
 
 // Phase-two hub states with the checked-in approved history. No network.
 type Filing = { year: string; pdf: string };
 const filings = raw as unknown as Record<string, Record<string, Filing>>;
-const mocks = vi.hoisted(() => ({ school: "", docs: [] as unknown[], facts: [] as unknown[], trendRows: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({ school: "", docs: [] as unknown[], facts: [] as unknown[], trendRows: [] as unknown[], finance: null as Finance | null }));
 
+vi.mock("@/lib/finance-preview", () => ({ financePreview: vi.fn(() => mocks.finance) }));
 vi.mock("@/lib/queries", () => ({
   fetchCanonicalSchoolId: vi.fn(async () => mocks.school),
   fetchSchoolDocuments: vi.fn(async () => mocks.docs),
@@ -37,7 +40,7 @@ vi.mock("@/lib/scholarships-data", () => ({
 }));
 vi.mock("next/navigation", () => ({ permanentRedirect: vi.fn(), notFound: vi.fn() }));
 
-import SchoolPage from "./schools/[school_id]/page";
+import SchoolPage, { generateMetadata } from "./schools/[school_id]/page";
 
 const doc = (school: string, id: string, year: string, pdf: string) => ({
   document_id: id,
@@ -79,6 +82,7 @@ const between = (html: string, start: string, end: string) => html.split(start)[
 
 beforeEach(() => {
   mocks.trendRows = [];
+  mocks.finance = null;
 });
 
 describe("phase-two Almanac hubs", () => {
@@ -133,5 +137,24 @@ describe("phase-two Almanac hubs", () => {
     const chapter = between(html, 'id="wait-list"', "</section>");
     expect(chapter).toContain("There’s no comparable pair of counts here.");
     expect(chapter).toMatch(/href="\/schools\/columbia\/2024-25#q-\d+-\d+-[a-f0-9]{64}"/);
+  });
+
+  it("points to the finance page only for this school's own federal record", async () => {
+    const links = (html: string) => [html.includes('href="/schools/mit/finances"'), html.includes('href="#finances"'), html.includes('id="finances"')];
+    const params = Promise.resolve({ school_id: "mit" });
+    expect(links(await hub("mit", 29_281, 1_334))).toEqual([false, false, false]);
+    const before = await generateMetadata({ params });
+
+    mocks.finance = { ...financeOf(loss, gain), unitid: "100001" };
+    const html = await hub("mit", 29_281, 1_334);
+    expect(links(html)).toEqual([true, true, true]);
+    expect(html).toContain("In fiscal 2023, Example College reported $80 million in revenue, including 25.0% from investment returns.");
+    expect(html).not.toContain('class="fin-'); // the exhibits stay on their own page
+    expect(await generateMetadata({ params })).toEqual(before);
+
+    mocks.finance = financeOf(loss, gain); // another UNITID
+    expect(links(await hub("mit", 29_281, 1_334))).toEqual([false, false, false]);
+    mocks.finance = { ...financeOf(), unitid: "100001" }; // nothing to say
+    expect(links(await hub("mit", 29_281, 1_334))).toEqual([false, false, false]);
   });
 });

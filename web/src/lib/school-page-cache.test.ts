@@ -9,6 +9,7 @@ const files = {
   acceptance: "../app/schools/[school_id]/acceptance-rate/page.tsx",
   earlyDecision: "../app/schools/[school_id]/early-decision/page.tsx",
   earlyAction: "../app/schools/[school_id]/early-action/page.tsx",
+  finances: "../app/schools/[school_id]/finances/page.tsx",
   gpa: "../app/schools/[school_id]/gpa/page.tsx",
   hubOg: "../app/schools/[school_id]/opengraph-image.tsx",
   yearOg: "../app/schools/[school_id]/[year]/opengraph-image.tsx",
@@ -32,6 +33,7 @@ describe("school page ISR contract", () => {
       files.year,
       files.acceptance,
       files.gpa,
+      files.finances,
       files.hubOg,
       files.yearOg,
     ]) {

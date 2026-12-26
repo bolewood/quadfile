@@ -50,6 +50,7 @@ const latestFacts: SchoolYearFacts = {
   waitListAdmitted: null,
 };
 
+vi.mock("@/lib/finance-preview", () => ({ financePreview: () => null }));
 vi.mock("@/lib/queries", () => ({
   fetchCanonicalSchoolId: vi.fn(async () => "example-college"),
   fetchSchoolDocuments: vi.fn(async () => mocks.directoryOnly ? [] : [
