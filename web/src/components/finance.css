@@ -3,51 +3,64 @@
 .school-record:has(.rf-intro) .school-api-note {
   display: none;
 }
+/* The hub's masthead, compact: school primary ground, cream type, secondary rule. */
 .rf-intro {
-  padding-top: 0.6rem;
-}
-.rf-intro nav,
-.rf-bottom {
-  font: 500 0.86rem/1.5 var(--sans);
-  color: var(--ink-3);
-}
-.rf-intro nav [aria-hidden] {
-  padding-inline: 0.55rem;
+  padding: 0.6rem clamp(22px, 3vw, 44px) 1.4rem;
+  background: var(--ink-a, var(--forest));
+  border-bottom: 4px solid var(--ink-b, var(--ochre));
+  color: var(--paper-card);
 }
 .rf :is(.rf-intro, .rf-bottom) a {
-  color: var(--ink-a);
+  display: inline-block;
+  min-height: 44px;
+  padding-block: 0.7rem;
+  font: 600 0.95rem/1.5 var(--sans);
   text-decoration: underline;
+  text-decoration-color: currentColor;
   text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+}
+/* :hover included, or the site-wide link hover would put dark ink on the dark ground. */
+.rf .rf-intro :is(a, a:hover) {
+  color: inherit;
+}
+.rf .rf-bottom :is(a, a:hover) {
+  color: var(--ink-a, var(--forest));
+}
+.rf :is(.rf-intro, .rf-bottom) a:hover {
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 2px;
+}
+.rf .rf-intro a:focus-visible {
+  outline-color: var(--paper-card);
+  box-shadow: none;
 }
 .rf-intro h1 {
-  font: 430 clamp(2.5rem, 5.4vw, 4.65rem)/1.06 var(--serif);
-  letter-spacing: -0.034em;
-  margin: 1.55rem 0 0.5rem;
+  font: 430 clamp(1.65rem, 0.9rem + 2.9vw, 3.1rem)/1.1 var(--serif);
+  letter-spacing: -0.025em;
+  margin: 0.3rem 0 0.5rem;
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .rf-intro em {
-  color: var(--ink-a);
   font-style: italic;
 }
 .rf-intro p {
-  font: 450 1.05rem/1.5 var(--sans);
-  color: var(--ink-2);
+  font: 450 1rem/1.5 var(--sans);
 }
 .rf-bottom {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  column-gap: 1.5rem;
   border-top: 1px solid var(--ink);
-  padding: 1rem 0;
+  padding: 0.4rem 0;
 }
-.rf-bottom a:last-child {
-  white-space: nowrap;
-}
+/* The masthead's rule already closes the heading. */
 .rf .al-chapter.fin {
-  margin-top: 1.5rem;
-  padding-top: 1.15rem;
+  border-top: 0;
+  padding-top: 1.4rem;
 }
 .rf .fin-bar p {
   font: 400 0.96rem/1.48 var(--sans);
@@ -61,9 +74,17 @@
 .rf .fin .fin-figures strong {
   font-weight: 490;
 }
-@media (max-width: 840px) {
-  .rf-intro h1 {
-    margin-top: 1rem;
+/* Edge to edge on phones, like the hub: cancel the page wrapper's gutter. */
+@media (max-width: 760px) {
+  .rf-intro {
+    margin-inline: -1.5rem;
+    padding: 0.4rem 1.5rem 1rem;
+  }
+}
+@media (max-width: 639.98px) {
+  .rf-intro {
+    margin-inline: -1rem;
+    padding-inline: 1rem;
   }
 }
 
@@ -772,6 +793,9 @@
   }
 }
 @media (forced-colors: active) {
+  .rf .rf-intro a:focus-visible {
+    outline-color: Highlight;
+  }
   .fin-toggle button[aria-pressed="true"] {
     background: ButtonFace;
     color: ButtonText;
@@ -796,6 +820,13 @@
   }
 }
 @media print {
+  /* Browsers drop backgrounds by default, which would leave cream type on white. */
+  .rf-intro {
+    margin-inline: 0;
+    padding-inline: 0;
+    background: none;
+    color: var(--ink);
+  }
   .rf-bottom {
     display: none;
   }
