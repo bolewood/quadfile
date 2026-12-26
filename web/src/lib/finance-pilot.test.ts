@@ -15,6 +15,9 @@ import { financePreview } from "./finance-preview";
 
 const src = fileURLToPath(new URL("..", import.meta.url));
 const bytes = readFileSync(`${src}data/finance-pilot.json`);
+// The reviewed NCES files, one digest per line, set the fiscal years.
+const pins = readFileSync(`${src}../../tools/ipeds/finance_sources.sha256`, "utf8");
+const finance = [...pins.matchAll(/^([0-9a-f]{64}) {2}F\d\d(\d\d)_F2\.zip$/gm)].map(([, sha256, yy]) => ({ fy: 2000 + Number(yy), sha256 }));
 
 beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production")
@@ -76,12 +79,14 @@ describe("finance pilot snapshot", () => {
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(PILOT_SHA256);
   });
 
-  it("holds exactly the listed schools, fiscal 2019 through 2024, and explains every missing figure", () => {
+  it("holds exactly the listed schools, from 2019 with no gap and from the pinned files, and explains every missing figure", () => {
     const filings: Record<string, Finance> = JSON.parse(bytes.toString("utf8"));
     expect(FINANCE_PILOT_SLUGS.size).toBe(20);
+    expect(finance.length).toBeGreaterThanOrEqual(6);
+    expect(finance.map(({ fy }) => fy)).toEqual(finance.map((_, i) => 2019 + i));
     expect(Object.keys(filings).sort()).toEqual([...FINANCE_PILOT_SLUGS].sort());
     for (const [slug, filing] of Object.entries(filings)) {
-      expect(filing.years.map((year) => year.fy), slug).toEqual([2019, 2020, 2021, 2022, 2023, 2024]);
+      expect(filing.years.map(({ fy, source }) => ({ fy, sha256: source.sha256 })), slug).toEqual(finance);
       for (const year of filing.years)
         for (const [code, item] of Object.entries(year.items))
           if (item.value === null) expect(item.reason, `${slug} ${year.fy} ${code}`).toBeTruthy();

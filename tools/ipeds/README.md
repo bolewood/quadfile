@@ -39,8 +39,8 @@ set -e
 mkdir -p "${IPEDS_FINANCE_SOURCE_DIR:?}"
 while read -r hash file; do
   case "$file" in
-    F2223_*|F2324_*|FLAGS202[34]*|HD202[34]*) path=complete-data-files ;;
-    *) path=datacenter/data ;;
+    F1819_*|F1920_*|F2021_*|F2122_*|FLAGS2019*|HD2019*|FLAGS202[012]*|HD202[012]*) path=datacenter/data ;;
+    *) path=complete-data-files ;;
   esac
   curl -fsSL "https://nces.ed.gov/ipeds/$path/$file" -o "$IPEDS_FINANCE_SOURCE_DIR/$file"
 done < tools/ipeds/finance_sources.sha256
@@ -75,6 +75,43 @@ pins and the generated digest together on any revision. Keep both snapshots
 and recheck every affected exhibit. An unsuccessful generation leaves the last
 file in place. Stop the preview before changing inputs.
 
+### Refresh the direct-link pilot
+
+The monthly [IPEDS probe](../../.github/workflows/ipeds-release-probe.yml)
+checks the individual files separately from Access, even before Access is due.
+The finance job has read access only. It never opens issues or publishes.
+Use a clean, disposable checkout of main. To reproduce offline, put the ZIPs
+and the [CPIAUCNS CSV](https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS)
+named `cpi.csv` together. To probe instead, add `--fetch` with an empty source
+directory. Keep the input and evidence directories outside Git.
+
+```sh
+out=$(mktemp -d)
+python -m tools.ipeds.finance_refresh "$IPEDS_FINANCE_SOURCE_DIR" --evidence "$out"
+cat "$out/summary.md"
+```
+
+Stop on any failure. Resolve missing dependencies, changed identities and
+withdrawals at source before retrying. Preserve the approved snapshot. A
+successful rebuild with no changes needs no review. For a change,
+`tools/ipeds/finance_review.sh "$out"` checks the pending branch on origin
+and prepares the same **finance-review** artifact as the job. An identical
+pending proposal produces no patch. Check the base in `review.md`, reproduce
+the patch independently, review all exceptions and historical changes in
+`summary.json`, and verify the five allowed paths. Only the two digest literals
+may change in TypeScript. Check peer exclusions and CPI months even when
+the school's own filing has not changed.
+
+Use the normal authorized maintainer route for **one** PR from
+`chore/ipeds-finance` into `main` with `review.md` as its body. Check existing
+reviews first. Update an open one in place. Never reopen a rejected proposal
+automatically. From a clean checkout of the exact base, dry-run with
+`git apply --check "$out/refresh.patch"`. Stop on drift, regenerate before
+review and do not overwrite a newer proposal. Apply with `git apply --index`
+using that same patch. Run the finance checks above and the pilot checks
+below before merging. No roster, permissions, publication or Access changes
+belong in a data refresh.
+
 ### Reading the comparison
 
 Use Stanford to compare fiscal years ending in August. Its size band has
@@ -87,7 +124,7 @@ Rebuild the pool from the same ZIPs with `finance_peers.py`. The 20 preview
 schools never define the pool. Year-end dollar values remain nominal.
 Georgetown grew 2.77% from June 2022 to June 2023 but lost 0.19% in
 purchasing power. The 30 monthly [BLS CPI-U observations](https://fred.stlouisfed.org/series/CPIAUCNS)
-for May through September 2019–24 are pinned in `finance_preview.py`.
+for May through September 2019–24 are pinned in [finance_cpi.csv](finance_cpi.csv).
 Copy the FRED CSV to `cpi.csv` beside the ZIPs to run the optional index check.
 A break or missing month withholds real growth.
 Check June and August in the [BLS unadjusted series](https://www.bls.gov/regions/mid-atlantic/data/consumerpriceindexhistorical_us_table.htm).
