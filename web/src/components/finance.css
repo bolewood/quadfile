@@ -524,6 +524,27 @@
 :is(.fin-years, .fin-peer__years) button[data-apart] {
   border-left: 2px dashed var(--ochre);
 }
+.fin-cue {
+  display: none;
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  color: var(--ink-3);
+}
+/* Where six years don't fit, show whole cards only: four, or three on the
+   smallest phones. The widths allow for the scroller's 4px gaps and padding. */
+@container (max-width: 36rem) {
+  .fin-cue {
+    display: block;
+  }
+  .fin-years button {
+    flex-basis: calc((100% - 4px) / 4);
+  }
+}
+@container (max-width: 22rem) {
+  .fin-years button {
+    flex-basis: calc(100% / 3);
+  }
+}
 .fin-years b {
   font: 500 0.88rem var(--mono);
 }
@@ -733,6 +754,9 @@
   .fin .fin-figures a:first-child {
     padding-left: 0;
   }
+  .fin .fin-figures a:nth-child(2) {
+    padding-right: 0;
+  }
   .fin .fin-figures a:nth-child(3):last-child {
     grid-column: 1 / -1;
     padding: 1rem 0 0;
@@ -836,6 +860,7 @@
   }
   .fin .fin-toggle,
   .fin .fin-readout,
+  .fin .fin-cue,
   .fin .cd-btn {
     display: none;
   }

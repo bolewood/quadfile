@@ -5,9 +5,10 @@ import { gain, loss, M, school } from "@/lib/__fixtures__/finance-fixture";
 import type { Finance, Year } from "@/components/finance-model";
 import { financeDescription, financeIntro, financeTeaser, financeTitle } from "@/lib/finance-copy";
 
-const mocks = vi.hoisted(() => ({ filings: {} as Record<string, Finance>, alias: vi.fn(), enabled: vi.fn() }));
+const mocks = vi.hoisted(() => ({ filings: {} as Record<string, Finance>, pilot: {} as Record<string, Finance>, alias: vi.fn(), enabled: vi.fn() }));
 const missing = new Error("NEXT_NOT_FOUND");
 vi.mock("@/lib/finance-preview", () => ({ financePreview: (slug: string) => mocks.filings[slug] ?? null }));
+vi.mock("@/lib/finance-pilot", () => ({ financePilot: (slug: string) => mocks.pilot[slug] ?? null }));
 vi.mock("@/lib/finance-preview-enabled", () => ({ financePreviewEnabled: mocks.enabled }));
 vi.mock("@/lib/queries", () => ({ fetchCanonicalSchoolId: mocks.alias }));
 vi.mock("next/navigation", () => ({
@@ -28,6 +29,7 @@ const without = (year: Year, ...codes: string[]): Year => ({
 beforeEach(() => {
   mocks.alias.mockReset();
   mocks.enabled.mockReturnValue(false);
+  mocks.pilot = {};
   mocks.filings = { alpha: named("Alpha College", "111111", loss, early), beta: named("Beta University", "222222", loss, early) };
 });
 
@@ -41,6 +43,24 @@ describe("finance page", () => {
       expect(meta.robots).toEqual({ index: false, follow: false });
       expect(meta.alternates).toBeUndefined();
     }
+  });
+
+  it("serves the pilot without the local preview, labeled, unindexed and without resolving aliases", async () => {
+    mocks.pilot = { gamma: named("Gamma College", "333333", loss, early) };
+    const html = renderToStaticMarkup(await FinancesPage(at("gamma")));
+    expect(html.match(/<header class="rf-intro">.*?<\/header>/)![0]).toContain(">Preview</span>");
+    expect(await generateMetadata(at("gamma"))).toMatchObject({
+      alternates: { canonical: "/schools/gamma/finances" },
+      robots: { index: false, follow: false },
+    });
+    await expect(FinancesPage(at("former-gamma"))).rejects.toBe(missing);
+    expect(mocks.alias).not.toHaveBeenCalled();
+  });
+
+  it("does not prefetch the overview from either link", () => {
+    const source = readFileSync(new URL("./schools/[school_id]/finances/page.tsx", import.meta.url), "utf8");
+    expect(source.match(/<Link /g)).toHaveLength(2);
+    expect(source.match(/<Link href=\{hub\} prefetch=\{false\}>/g)).toHaveLength(2);
   });
 
   it("only resolves aliases in an enabled preview and only redirects to eligible filings", async () => {
