@@ -33,6 +33,8 @@ HELD = {
     "investmentReturn": "Investment return ratio is held or not reported",
     "distribution": "Distribution ratio is held or not reported",
 }
+# Common in the FY2020 and FY2021 files. Counted apart because it thins those pools.
+POSITIVE = "Distribution is positive and its direction is undocumented"
 DISAGREEMENT = "Endowment components disagree in the source filing"
 
 
@@ -42,6 +44,7 @@ class Filer(NamedTuple):
     band: str | None
     ratios: dict[str, float | None]
     disagrees: bool
+    positive_distribution: bool = False
 
 
 def opening_band(opening: int | None) -> str | None:
@@ -64,13 +67,13 @@ def shared_totals(release: f2.Release) -> set[str]:
     return {unitid for group in groups.values() if len(group) > 1 for unitid in group}
 
 
-def source_disagrees(values: Mapping[str, str]) -> bool:
+def source_disagrees(values: Mapping[str, str], fy: int) -> bool:
     """True when the filing's own Part H does not add up.
 
     finance_f2 can only test this while every operand survives. A withdrawal, or
     a rejected generated residual, must not hide a disagreement already seen.
     """
-    items = {code: f2.read_item(values, code) for code in f2.EXHIBITS["endowment"]}
+    items = f2.read_items(values, fy, f2.EXHIBITS["endowment"])
     residual, expected = items["F2H03D"]["value"], f2.apply_formula(items, "F2H03D")
     return None not in (residual, expected) and residual != expected
 
@@ -109,13 +112,14 @@ def build_filers(release: f2.Release, withdrawn: Mapping[str, Mapping[str, str]]
             filers[unitid] = Filer("No matching period or directory record", "", None, dict.fromkeys(METRICS), False)
             continue
         year = f2.build_year(release, unitid, withdrawn=withdrawn.get(unitid))
-        disagrees = source_disagrees(record.values)
+        disagrees = source_disagrees(record.values, release.fy)
         filers[unitid] = Filer(
             membership_failure(release.directory.records[unitid].values, year, unitid in shared),
             year["end"],
             opening_band(year["items"]["F2H01"]["value"]),
             {name: None if disagrees else year["ratios"][name]["value"] for name in METRICS},
             disagrees,
+            year["ratios"]["distribution"].get("reason") == f2.POSITIVE_DISTRIBUTION,
         )
     return filers
 
@@ -132,6 +136,8 @@ def compare(filers: Mapping[str, Filer], unitid: str, end: str, band: str | None
             excluded[filer.failure] += 1
         elif filer.disagrees:
             excluded[DISAGREEMENT] += 1
+        elif metric == "distribution" and filer.positive_distribution:
+            excluded[POSITIVE] += 1
         elif filer.ratios[metric] is None:
             excluded[HELD[metric]] += 1
         # Returns compare the same twelve months; distributions pool the release.
@@ -163,9 +169,11 @@ def build_peers(
     for_year(year, previous_band=None, unitid=None) takes a build_year result
     from this release. `unitid` defaults to the filer at the year's source
     record. It returns None when the college has no comparison to make: it fails
-    a membership rule, has no positive opening value, or its Part H disagrees.
+    a membership rule, has no positive opening value, or its Part H disagrees. It
+    also returns None for a year whose form did not collect the components.
     A single held ratio on the college does not remove the peer figures.
     """
+    supported = not {code for code, _ in f2.RATIOS.values()} & set(f2.UNSUPPORTED.get(release.fy, ()))
     filers = build_filers(release, withdrawn or {})
     by_record = {record.number: unitid for unitid, record in release.finance.records.items()}
 
@@ -180,7 +188,7 @@ def build_peers(
         focal = filers[found]
         # The caller's year may carry a withdrawal that the pool was not given.
         band = opening_band(year["items"]["F2H01"]["value"])
-        if focal.failure or focal.disagrees or band is None:
+        if not supported or focal.failure or focal.disagrees or band is None:
             return None
         return {
             "band": band,

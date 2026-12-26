@@ -3,7 +3,15 @@
 import { csvLine } from "@/lib/data-quality";
 
 // A `reason` holds the amount: it stays in the tables but feeds no calculation.
-export type Item = { label: string; value: number | null; flag: string; raw: string; reason?: string };
+export type Item = {
+  label: string;
+  value: number | null;
+  flag: string;
+  raw: string;
+  reason?: string;
+  /** The form for that year never asked for this line. */
+  unsupported?: boolean;
+};
 // Computed once with the filing. A held ratio has no value and says why.
 export type Ratio = { value: number | null; numerator: string; denominator: string; reason?: string };
 export type Flow = {
@@ -48,14 +56,17 @@ export type Power = {
   nominal: number;
   real: number;
 };
+type Companion = {
+  file: string; member: string; record: number; sha256: string; url: string; dictionary?: string; dictionarySha256?: string;
+};
 export type Year = {
   fy: number;
   begin: string;
   end: string;
   reporter: { FORM_F: string; PRCH_F: string; IDX_F: string; PCF_F: string; status: string };
   source: {
-    flags: { file: string; member: string; record: number; sha256: string; url: string };
-    directory?: { file: string; member: string; record: number; sha256: string; url: string };
+    flags: Companion;
+    directory?: Companion;
     dictionarySha256?: string;
     file: string;
     member: string;
@@ -64,6 +75,8 @@ export type Year = {
     dictionary: string;
     record: number;
     status: string;
+    /** Set when the dictionary contradicts itself about this file's release. */
+    statusNote?: string;
   };
   items: Record<string, Item>;
   included: Mode | null;
@@ -143,6 +156,20 @@ export const inOrder = (finance: Finance) => [...finance.years].sort((a, b) => a
 /** The year the page opens on, and so the one its title and links describe. */
 export const openingYear = (years: Year[]) =>
   years.findLast((y) => y.included && balanced(y.included)) ?? years.at(-1);
+/** The nearest earlier year on the page, which may not be the year before. */
+export const earlier = (finance: Finance, year: Year) => inOrder(finance).findLast((y) => y.fy < year.fy);
+/** Fiscal years as short runs: [2019, 2021, 2022, 2023] → ["2019", "2021 through 2023"]. */
+export function runs(fys: number[], prefix = "") {
+  const found: number[][] = [];
+  for (const fy of fys) {
+    if (found.at(-1)?.at(-1) === fy - 1) found.at(-1)!.push(fy);
+    else found.push([fy]);
+  }
+  return found.flatMap((run) =>
+    run.length > 2 ? [`${prefix}${run[0]} through ${prefix}${run.at(-1)}`] : run.map((fy) => prefix + fy),
+  );
+}
+export const listed = (parts: string[]) => new Intl.ListFormat("en-GB").format(parts);
 export const provisional = (year: Year) => /^provisional/i.test(year.source.status);
 
 export function flowName(flow: Flow) {
@@ -237,6 +264,25 @@ export function continuous(finance: Finance, year: Year) {
   return transition != null && transition.gap === 0 && !transition.reason;
 }
 
+/** Why this year doesn’t follow on from the one drawn before it, or null when it does. */
+export function seam(finance: Finance, year: Year): { mark: string; text: string } | null {
+  const before = earlier(finance, year);
+  if (!before) return null;
+  if (before.fy < year.fy - 1) {
+    const missing = Array.from({ length: year.fy - before.fy - 1 }, (_, i) => before.fy + 1 + i);
+    const names = listed(runs(missing));
+    return { mark: `No ${names}`, text: `Fiscal ${names} ${missing.length > 1 ? "aren’t" : "isn’t"} shown.` };
+  }
+  const gap = openingGap(finance, year)?.gap;
+  if (gap)
+    return { mark: "Break", text: `Opened ${words(Math.abs(gap))} ${gap < 0 ? "below" : "above"} the fiscal ${before.fy} close.` };
+  // Both balances are on file, yet the periods or the reporter don't line up.
+  const step = finance.series.endowment.find((t) => t.from === before.fy && t.to === year.fy);
+  return step?.gap == null && step?.reason && amount(before, "F2H02") != null && amount(year, "F2H01") != null
+    ? { mark: "Break", text: step.reason.replace(/\.?$/, ".") }
+    : null;
+}
+
 export const PEER_GROUPS: Record<PeerGroup, string> = {
   byBand: "Similar endowment size",
   broader: "All eligible private nonprofits",
@@ -284,6 +330,7 @@ const FLAGS: Record<string, string> = {
 };
 /** How an amount came to be. The Part H residual is calculated whatever its flag says. */
 export function basis(code: string, item: Item) {
+  if (item.unsupported) return "Not collected";
   if (item.reason || item.value == null) return "Withheld";
   if (code === "F2H03D") return "Calculated residual";
   const flag = item.flag.trim();
@@ -301,7 +348,7 @@ export const differenceFields = (view: View) => revenueFields(view) + " - F2E131
 export const widthFormula = "Sum of absolute amounts on the left, including any balancing difference";
 
 const COLUMNS =
-  "unitid,school,selected_view,fiscal_year,period_begin,period_end,exhibit,basis,label,field,value,flag,raw_value,note,source_file,source_member,source_record,release_status,source_sha256,source_url,dictionary_url,FORM_F,PRCH_F,IDX_F,PCF_F,reporter,flags_file,flags_member,flags_record,flags_sha256,flags_url,directory_member,directory_record,directory_sha256,directory_url,dictionary_sha256,peer_group,opening_band";
+  "unitid,school,selected_view,fiscal_year,period_begin,period_end,exhibit,basis,label,field,value,flag,raw_value,note,source_file,source_member,source_record,release_status,source_sha256,source_url,dictionary_url,FORM_F,PRCH_F,IDX_F,PCF_F,reporter,flags_file,flags_member,flags_record,flags_sha256,flags_url,directory_member,directory_record,directory_sha256,directory_url,dictionary_sha256,peer_group,opening_band,release_note,flags_dictionary_url,flags_dictionary_sha256,directory_file,directory_dictionary_url,directory_dictionary_sha256";
 type Row = {
   exhibit: string;
   basis: string;
@@ -330,6 +377,8 @@ export function financeCsv(finance: Finance, year: Year, view: View, group: Peer
         source.flags.file, source.flags.member, source.flags.record, source.flags.sha256, source.flags.url,
         source.directory?.member, source.directory?.record, source.directory?.sha256, source.directory?.url,
         source.dictionarySha256, year.peers && PEER_GROUPS[group], from.peers?.band,
+        source.statusNote, source.flags.dictionary, source.flags.dictionarySha256,
+        source.directory?.file, source.directory?.dictionary, source.directory?.dictionarySha256,
       ]),
     );
   };
@@ -338,7 +387,7 @@ export function financeCsv(finance: Finance, year: Year, view: View, group: Peer
     const how = basis(code, item);
     add(from, {
       exhibit, basis: how, label, field: code, flag: item.flag, raw: item.raw, note: item.reason,
-      value: how === "Withheld" ? null : item.value,
+      value: amount(from, code),
     });
   };
   for (const code of Object.keys(year.items)) filed(year, code, "Filing");
@@ -394,6 +443,13 @@ export function financeCsv(finance: Finance, year: Year, view: View, group: Peer
       field: `F2H01 (fiscal ${year.fy}) - F2H02 (fiscal ${before.fy})`, value: gap.gap,
       note: gap.gap ? "Break, so growth is withheld" : "Continuous",
     });
+  } else {
+    const step = finance.series.endowment.find((t) => t.to === year.fy);
+    if (step)
+      add(year, {
+        exhibit: "Endowment", basis: "Withheld", label: "Opening endowment minus previous close",
+        note: step.reason ?? "Comparable consecutive balances required",
+      });
   }
   const { peers } = year;
   const power = comparablePower(finance, year);

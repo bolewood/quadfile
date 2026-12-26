@@ -20,6 +20,7 @@ import {
   balanced,
   differenceFields,
   revenueFields,
+  seam,
   widthFormula,
   basis,
   compact,
@@ -39,7 +40,7 @@ import {
   spokenDollars,
   words,
 } from "./finance-model";
-import { Held, Source, Toggle, say } from "./finance-parts";
+import { Held, Source, Toggle, say, useChosenInView } from "./finance-parts";
 import { PeerComparison, PurchasingPower } from "./FinancePeers";
 import "./finance.css";
 
@@ -81,8 +82,8 @@ function filedRows(year: Year, pattern: RegExp): EvidenceRow[] {
     .map(([code, item]) => [
       item.label,
       code,
-      item.reason ? `${basis(code, item)}. ${item.reason}` : basis(code, item),
-      basis(code, item) === "Withheld" ? "Unavailable" : exact(item.value!),
+      item.unsupported && item.reason ? item.reason : item.reason ? `${basis(code, item)}. ${item.reason}` : basis(code, item),
+      amount(year, code) == null ? "Unavailable" : exact(item.value!),
     ]);
 }
 
@@ -478,34 +479,36 @@ type Unit = "dollars" | "share";
 const UNITS: Record<Unit, string> = { dollars: "Dollars", share: "% of opening" };
 
 function EndowmentBars({
-  name,
-  years,
+  finance,
   selected,
   unit,
   choose,
 }: {
-  name: string;
-  years: Year[];
+  finance: Finance;
   selected: Year;
   unit: Unit;
   choose: (fy: number) => void;
 }) {
+  const { name, years } = finance;
+  const scroller = useChosenInView(selected.fy);
   const rows = years.map((year) => {
     const moved = movement(year);
     // Shares of opening follow the same hold as the ratios filed with the year.
     const usable = moved && (unit === "dollars" || Object.values(year.ratios).every((r) => r.value != null));
-    return { year, changes: usable ? moved.changes.map((n) => (unit === "share" ? n / moved.opening : n)) : null };
+    return { year, moved, changes: usable ? moved.changes.map((n) => (unit === "share" ? n / moved.opening : n)) : null };
   });
   const total = (list: number[], up: boolean) => list.reduce((s, n) => s + (n > 0 === up ? n : 0), 0);
   const high = Math.max(0, ...rows.map((r) => (r.changes ? total(r.changes, true) : 0)));
   const low = Math.min(0, ...rows.map((r) => (r.changes ? total(r.changes, false) : 0)));
-  if (high === low) return null;
-  const HEIGHT = 230;
-  const y = (n: number) => ((high - n) / (high - low)) * HEIGHT;
+  // Annual closes stay on show in years, or whole filings, without components.
+  const empty = high === low;
+  if (empty && (years.length < 2 || years.every((year) => amount(year, "F2H02") == null))) return null;
+  const HEIGHT = empty ? 0 : 230;
+  const y = (n: number) => (empty ? 0 : ((high - n) / (high - low)) * HEIGHT);
   const show = (n: number) => signed(n, unit === "share" ? percent : compact);
   return (
     <>
-      <ul className="fin-key" role="list">
+      {!empty && <ul className="fin-key" role="list">
         {MOVEMENTS.map((m, i) => (
           <li key={m.code}>
             <i className={"fin-move fin-move--" + i} aria-hidden="true" />{" "}
@@ -516,9 +519,9 @@ function EndowmentBars({
           <i className="fin-diamond" aria-hidden="true" />{" "}
           Net change
         </li>
-      </ul>
-      <div className="fin-years" role="group" aria-label="Endowment changes by fiscal year">
-        {rows.map(({ year, changes }) => {
+      </ul>}
+      <div ref={scroller} className="fin-years" role="group" aria-label="Endowment changes by fiscal year">
+        {rows.map(({ year, moved, changes }) => {
           let up = 0;
           let down = 0;
           const net = changes && changes.reduce((s, n) => s + n, 0);
@@ -526,15 +529,17 @@ function EndowmentBars({
           const text = changes && net != null
             ? `Net change ${show(net)}. ${MOVEMENTS.map((m, i) => `${m.label} ${show(changes[i])}`).join(". ")}.`
             : "Changes unavailable.";
+          const apart = seam(finance, year);
           return (
             <button
               key={year.fy}
               type="button"
               aria-pressed={year === selected}
-              aria-label={`Fiscal ${year.fy}, ${name} endowment. ${text}${close == null ? "" : ` Closed at ${spokenDollars(close)}.`}`}
+              data-apart={apart ? "" : undefined}
+              aria-label={`Fiscal ${year.fy}, ${name} endowment. ${text}${close == null ? "" : ` Closed at ${spokenDollars(close)}.`}${apart ? ` ${apart.text}` : ""}`}
               onClick={() => choose(year.fy)}
             >
-              <b>{net != null ? show(net) : "Unavailable"}</b>
+              <b>{net != null ? show(net) : moved || close == null ? "Unavailable" : "Close only"}</b>
               <span className="fin-stack" style={{ height: HEIGHT }}>
                 <i className="fin-stack__zero" style={{ top: y(0) }} />
                 {changes?.map((n, i) => {
@@ -553,6 +558,7 @@ function EndowmentBars({
               </span>
               <strong>{year.fy}</strong>
               <small>{close == null ? "No close" : `Closed at ${compact(close)}`}</small>
+              {apart && <small>{apart.mark}</small>}
             </button>
           );
         })}
@@ -621,7 +627,7 @@ function Endowment({
         ])}
       </p>
       <div className="fin-plate">
-        <EndowmentBars name={name} years={years} selected={year} unit={unit} choose={choose} />
+        <EndowmentBars finance={finance} selected={year} unit={unit} choose={choose} />
         <h3>Fiscal {year.fy}, step by step</h3>
         {moved ? (
           <>
@@ -633,7 +639,7 @@ function Endowment({
             />
           </>
         ) : (
-          <Held>{year.reasons.endowment ?? "This filing doesn’t have every line needed to explain the change."}</Held>
+          <Held>{(year.reasons.endowment ?? "This filing doesn’t have every line needed to explain the change").replace(/\.?$/, ".")}</Held>
         )}
         <dl className="fin-ratios">
           {(
@@ -656,6 +662,8 @@ function Endowment({
           moved &&
             whole != null &&
             `The endowment’s investment return of ${spokenDollars(moved.changes[1])} is a separate measure from the ${spokenDollars(whole)} for the whole ${noun(name)} in the revenue diagram.`,
+          years.some((y) => seam(finance, y)) &&
+            "A dashed line marks a missing year or an opening balance that doesn’t follow from the last close.",
           "Choosing a year here changes the whole page.",
         ])}
       </p>
@@ -781,8 +789,7 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
             <dt>Release</dt>
             <dd>
               {source.status}
-              {provisional(year) && source.member.toLowerCase().endsWith("_rv.csv") &&
-                ". We use the revised file. The dictionary calls the workbook final but marks this file provisional."}
+              {source.statusNote && `. ${source.statusNote}`}
             </dd>
             <dt>File</dt>
             <dd>
@@ -797,6 +804,16 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
                 IPEDS data dictionary (ZIP, opens in a new tab)
               </a>
             </dd>
+            {[source.flags, source.directory].map(
+              (part) =>
+                part?.dictionary && (
+                  <dd key={part.file}>
+                    <a href={part.dictionary} target="_blank" rel="noopener">
+                      {part.file.replace(/\.zip$/i, "")} dictionary (ZIP, opens in a new tab)
+                    </a>
+                  </dd>
+                ),
+            )}
             <dt>School</dt>
             <dd>
               UNITID {unitid}, period {month(year.begin)} to {month(year.end)}

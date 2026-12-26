@@ -149,6 +149,20 @@ class Holds(unittest.TestCase):
                 for peer in result.values():
                     self.assertEqual((peer["count"], peer["excluded"][peers.DISAGREEMENT]), (19, 1))
 
+    def test_positive_distribution_is_counted_apart(self):
+        result = run(release(21, {1: {"amounts": {"F2H03C": 45, "F2H03D": -89}}}))["broader"]
+        self.assertEqual(result["distribution"]["excluded"], {"This college": 1, peers.POSITIVE: 1})
+        self.assertEqual(result["investmentReturn"]["count"], 21)
+
+    def test_year_without_components_has_no_comparison(self):
+        data = release()
+        for record in data.finance.records.values():
+            for code in f2.UNSUPPORTED[2019]:
+                del record.values[code], record.values[f"X{code}"]
+        for record in data.flags.records.values():
+            record.values.update(FYBEG="072018", FYEND="062019")
+        self.assertIsNone(run(data._replace(fy=2019)))
+
     def test_wrong_inputs_fail(self):
         data = release(1)
         with self.assertRaises(f2.SourceError):

@@ -22,16 +22,16 @@ python3 -m pip install -r tools/ipeds/requirements.txt
 
 [PRD 056](../../docs/prd/056-institutional-finance-scorecard.md) covers a
 standalone finance page linked from each participating school. This historical
-preview uses 20 reviewed school-to-UNITID pairs and FY2022 and FY2023 only.
+preview uses 20 reviewed school-to-UNITID pairs and FY2019 through FY2024.
 
 Use the Python requirements above and the standard [web setup](../../web/README.md).
-Put the eight original [NCES IPEDS files](https://nces.ed.gov/ipeds/datacenter/DataFiles.aspx)
+Put the 36 original [NCES IPEDS files](https://nces.ed.gov/ipeds/datacenter/DataFiles.aspx)
 listed in [finance_sources.sha256](finance_sources.sha256) in a directory and
 set `IPEDS_FINANCE_SOURCE_DIR` to its absolute path. NCES may replace ZIPs at
 the same URL. Stop on a digest mismatch. Keep the original reviewed files.
 
-The FY2022 files use the older Data Center URL. FY2023 uses Complete Data Files
-for the filing, dictionary, reporting dates and directory together. To retrieve
+FY2019–22 use the older Data Center URL. FY2023–24 use Complete Data Files
+for Finance, FLAGS, the directory and all three dictionaries together. To retrieve
 these public inputs into an empty directory from the repository root, run
 
 ```sh
@@ -39,7 +39,7 @@ set -e
 mkdir -p "${IPEDS_FINANCE_SOURCE_DIR:?}"
 while read -r hash file; do
   case "$file" in
-    F2223_*|FLAGS2023.zip|HD2023.zip) path=complete-data-files ;;
+    F2223_*|F2324_*|FLAGS202[34]*|HD202[34]*) path=complete-data-files ;;
     *) path=datacenter/data ;;
   esac
   curl -fsSL "https://nces.ed.gov/ipeds/$path/$file" -o "$IPEDS_FINANCE_SOURCE_DIR/$file"
@@ -60,7 +60,8 @@ FINANCE_PREVIEW=1 npm run dev -- --hostname 127.0.0.1
 Open `/schools/georgetown` and follow the finance link. On
 `/schools/georgetown/finances`, removing investment return changes revenue
 minus expenses from −$34,570,000 to +$72,384,000 in FY2022 and from
-+$67,363,000 to −$94,293,000 in FY2023. Check that expenses and the full
++$67,363,000 to −$94,293,000 in FY2023. The provisional FY2024
+comparison is +$268,692,000 to −$111,677,000. Check that expenses and the full
 net asset bridge stay fixed. Compare the selected CSV against the record
 and flags in the source ZIPs. Try Stanford’s August year-end, Pomona’s
 negative FY2022 revenue and a school outside the cohort. Restart without
@@ -71,8 +72,7 @@ identities before replacing the ignored file `web/.finance-preview.json`.
 No database load or production credentials are needed for generation. The
 Next app still uses its normal school data connection. Review the input
 pins and the generated digest together on any revision. Keep both snapshots
-and recheck every affected exhibit. Restore the prior pins and regenerate
-to reproduce a previous preview. An unsuccessful generation leaves the last
+and recheck every affected exhibit. An unsuccessful generation leaves the last
 file in place. Stop the preview before changing inputs.
 
 ### Reading the comparison
@@ -86,12 +86,23 @@ Sum those counts and the eligible count to recover the release population.
 Rebuild the pool from the same ZIPs with `finance_peers.py`. The 20 preview
 schools never define the pool. Year-end dollar values remain nominal.
 Georgetown grew 2.77% from June 2022 to June 2023 but lost 0.19% in
-purchasing power. The four matching monthly [BLS CPI-U observations](https://fred.stlouisfed.org/series/CPIAUCNS)
-are pinned in `finance_preview.py`. A break or missing month withholds real growth.
+purchasing power. The 30 monthly [BLS CPI-U observations](https://fred.stlouisfed.org/series/CPIAUCNS)
+for May through September 2019–24 are pinned in `finance_preview.py`.
+Copy the FRED CSV to `cpi.csv` beside the ZIPs to run the optional index check.
+A break or missing month withholds real growth.
 Check June and August in the [BLS unadjusted series](https://www.bls.gov/regions/mid-atlantic/data/consumerpriceindexhistorical_us_table.htm).
 The [FRED CSV](https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS) through November 2026 had SHA-256
 `f6db628852b6dc4cb4a7b5c881ccaba61f2ea12edbf7fb16df564b3017be4876`.
 New observations change that file’s digest. The preview makes no live request.
+
+FY2019–22 use final files. The FY2019 form provides endowment balances
+without the four movement lines. Keep the close and leave the components
+unavailable. A positive F2H03C holds the movement bridge and distribution
+ratio pending sign review. Do not replace it with its absolute value.
+Boston University and Washington University in St Louis have FY2020
+openings below their FY2019 closes. Keep both balances and omit growth
+across each break. [FY2024](https://nces.ed.gov/ipeds/complete-data-files/F2324_F2.zip)
+is provisional. Use the flags from each exact member.
 
 FY2022 uses the December 2024 final release. FY2023 uses
 [f2223_f2_rv.csv](https://nces.ed.gov/ipeds/complete-data-files/F2223_F2.zip),
@@ -109,11 +120,40 @@ Georgia State's F1D01 less F1B25 equals Perimeter's F1B25. On expenses,
 F1D02 less F1C191 is $150,078,614 while Perimeter's F1C191 is $144,952,012.
 The $5,126,602 difference remains unresolved. Do not infer campus shares.
 
-To exercise a withdrawal locally, pass `build` the original source directory
-and `withdrawals={zip_sha256: {unitid: {field: reason}}}`. Reapply every
-outstanding hold on regeneration. Review the affected exhibits, adjacent
-balances, peer counts and CSVs before accepting a new digest. Never roll back
-to a withdrawn figure. Disable the preview if no safe snapshot remains.
+The [provisional FY2024 F1A file](https://nces.ed.gov/ipeds/complete-data-files/F2324_F1A.zip)
+reconciles both totals for this pair. Perimeter accounts for the
+$147,221,555 revenue and $153,469,694 expense differences that year.
+That check cannot clear FY2023. For a September close, Troy University
+(102368) reports $90,870,578 of state appropriations (F1B11) and
+$341,161,856 of net position (F1A06 + F1A19 − F1A13 − F1A20).
+Check against the [F1A dictionary](https://nces.ed.gov/ipeds/complete-data-files/F2324_F1A_Dict.zip).
+Part H can include affiliated foundations outside this balance sheet.
+
+### Rebuild, withdraw or roll back the local preview
+
+1. Stop the preview. Retain the current revision, ZIPs, digest and snapshot
+   privately. Record active holds in `WITHDRAWALS` in `finance_preview.py`
+   as `{finance_zip_sha256: {unitid: {field: reason}}}` with string keys and
+   a reader-safe reason. A temporary `build(..., withdrawals=...)` adds to
+   these holds for a rehearsal only. A changed ZIP requires fresh review.
+2. Review the scope. Hold each affected field, including repeated amounts
+   such as D16/B01 and any affected adjacent opening/close. This suppresses
+   observations, not source access or inference by subtraction. Disable the
+   preview entirely if the source itself must be restricted.
+3. Rebuild twice using the command above. Compare `sha256sum web/.finance-preview.json`
+   from the repository root. Inspect the changed records, all affected pool
+   counts, adjacent growth and independent exhibits. Only after review, pin
+   the new digest in `web/src/lib/finance-preview.ts` with the same change.
+4. Restart locally. Use a new browser context to check the hub, direct page,
+   exact tables and CSV in both modes. With a missing or mismatched snapshot,
+   expect no teaser, a working school page and a 404 on the finance URL.
+   Previously open tabs and saved files cannot be recalled.
+5. To roll back, restore a reviewed revision and its matching files **with
+   every current withdrawal retained**. Rebuild and repeat the checks. If
+   there is no safe snapshot, keep the switch off. A hosted cache purge,
+   invalidation across consumers and recovery still need a separate
+   rehearsal before any rollout.
+
 The existing recipe and public facts are unchanged. No market reference is
 cleared. Public release requires the remaining PRD checks and approval.
 

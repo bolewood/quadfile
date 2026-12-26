@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { gain, heldRatios, loss, M, school } from "@/lib/__fixtures__/finance-fixture";
+import { gain, heldRatios, loss, M, school, year } from "@/lib/__fixtures__/finance-fixture";
 import { FinanceChapter, type Finance } from "./FinanceChapter";
 import { amount, balanced, compact, financeCsv, layout, movement, openingGap, percent, words } from "./finance-model";
 
@@ -127,6 +127,66 @@ describe("finance chapter", () => {
     const rows = financeCsv(school(held), held, "included").split("\r\n").filter((l) => l.includes("(ratio)"));
     expect(rows).toHaveLength(2);
     for (const row of rows) expect(row).toMatch(/Withheld,.*F2H01,,,,Components do not reconcile/);
+  });
+});
+
+describe("several fiscal years", () => {
+  const reason = "Not collected on the FY2021 form";
+  const absent = Object.fromEntries(["F2H03A", "F2H03B", "F2H03C", "F2H03D"].map((code) =>
+    [code, { label: "Line " + code, value: null, flag: "", raw: "", unsupported: true, reason }]));
+  const old = {
+    ...year(2021, M, [90 * M, 100 * M, 0, 0, 0, 0]), endowment: false, reasons: { endowment: reason }, ratios: heldRatios(reason),
+  };
+  old.items = { ...old.items, ...absent };
+  const three = (...years: Finance["years"]): Finance => ({
+    ...school(...years),
+    series: { endowment: [{ from: 2021, to: 2022, gap: 0 }, { from: 2022, to: 2023, gap: 0 }] },
+  });
+
+  it("keeps an older close on the chart and calls its components not collected", () => {
+    expect(render(three(old, loss, gain))).toMatch(/Close only.*2021.*Closed at \$100\.0M/);
+    const out = text(render(three(old)));
+    expect(out).toContain("endowment ended fiscal 2021 at $100 million");
+    expect(out).toContain("Line F2H03A Not collected on the FY2021 form · F2H03A Unavailable");
+    expect(out).not.toMatch(/Withheld|NaN|undefined/);
+    const rows = financeCsv(three(old, loss, gain), old, "included").split("\r\n");
+    expect(rows.filter((r) => r.includes(",Not collected,"))).toHaveLength(4);
+    expect(rows.find((r) => r.includes(",F2H03A,"))).toContain(",Not collected,Line F2H03A,F2H03A,,,," + reason);
+    expect(rows.find((r) => r.includes(",F2H02,"))).toContain(String(100 * M));
+  });
+
+  it("marks a skipped year and a break on the year control", () => {
+    const skipped = three(old, gain);
+    skipped.series.endowment = [{ from: 2021, to: 2023, gap: null, reason: "Fiscal periods are not consecutive" }];
+    expect(render(skipped)).toMatch(/aria-label="Fiscal 2023, Example College endowment[^"]*Fiscal 2022 isn’t shown\."/);
+    expect(text(render(skipped))).toContain("No 2022");
+    expect(financeCsv(skipped, gain, "included")).toMatch(/Withheld,Opening endowment minus previous close,,,,,Fiscal periods are not consecutive/);
+    const broken = three(old, { ...loss, items: { ...loss.items, F2H01: { ...loss.items.F2H01, value: 95 * M } } }, gain);
+    broken.series.endowment[0].gap = -5 * M;
+    expect(render(broken)).toMatch(/aria-label="Fiscal 2022, [^"]*Opened \$5 million below the fiscal 2021 close\."/);
+    expect(render(three(old, loss, gain))).not.toContain("data-apart");
+  });
+
+  it("keeps a withdrawn close out of the next year's page and export", () => {
+    const secret = 123_456_789;
+    const pulled = { ...loss, items: { ...loss.items, F2H02: { label: "Close", value: secret, flag: "R", raw: "", reason: "Withdrawn" } } };
+    const data = school(pulled, gain);
+    data.series.endowment[0].gap = gain.items.F2H01.value! - secret;
+    for (const y of [pulled, gain]) expect(financeCsv(data, y, "included")).not.toContain(String(secret));
+    expect(financeCsv(data, gain, "included")).not.toContain("Continuous");
+    expect(render(data)).not.toMatch(/123,456,789|\$123\.5|data-apart/);
+  });
+
+  it("states a contradictory release label and every dictionary on the page and in the CSV", () => {
+    const note = "The dictionary is titled 'Final' but lists this file as 'Provisional'.";
+    const part = { ...gain.source.flags, dictionary: "https://example.org/flags_dict.zip", dictionarySha256: "d".repeat(64) };
+    const noted = { ...gain, source: { ...gain.source, statusNote: note, flags: part } };
+    expect(text(render(school(noted)))).toContain("The dictionary is titled &#x27;Final&#x27;");
+    expect(render(school(noted))).toContain('href="https://example.org/flags_dict.zip"');
+    const [head, first] = financeCsv(school(noted), noted, "included").split("\r\n");
+    expect(head).toMatch(/release_note,flags_dictionary_url/);
+    expect(first).toContain(`${note},https://example.org/flags_dict.zip,${"d".repeat(64)}`);
+    expect(render(school(gain))).not.toContain("The dictionary is titled");
   });
 });
 
