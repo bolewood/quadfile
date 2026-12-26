@@ -1,0 +1,124 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
+import { gain, loss, M, school } from "@/lib/__fixtures__/finance-fixture";
+import type { Finance, Year } from "@/components/finance-model";
+import { financeDescription, financeIntro, financeTeaser, financeTitle } from "@/lib/finance-copy";
+
+const mocks = vi.hoisted(() => ({ filings: {} as Record<string, Finance>, alias: vi.fn(), enabled: vi.fn() }));
+const missing = new Error("NEXT_NOT_FOUND");
+vi.mock("@/lib/finance-preview", () => ({ financePreview: (slug: string) => mocks.filings[slug] ?? null }));
+vi.mock("@/lib/finance-preview-enabled", () => ({ financePreviewEnabled: mocks.enabled }));
+vi.mock("@/lib/queries", () => ({ fetchCanonicalSchoolId: mocks.alias }));
+vi.mock("next/navigation", () => ({
+  notFound: () => { throw missing; },
+  permanentRedirect: (url: string) => { throw new Error(url); },
+}));
+
+import FinancesPage, { generateMetadata } from "./schools/[school_id]/finances/page";
+
+const early = { ...gain, source: { ...gain.source, status: "Provisional release" } };
+const named = (name: string, unitid: string, ...years: Year[]): Finance => ({ ...school(...years), name, unitid });
+const at = (school_id: string) => ({ params: Promise.resolve({ school_id }) });
+const without = (year: Year, ...codes: string[]): Year => ({
+  ...year,
+  items: { ...year.items, ...Object.fromEntries(codes.map((c) => [c, { ...year.items[c], value: null, reason: "Held" }])) },
+});
+
+beforeEach(() => {
+  mocks.alias.mockReset();
+  mocks.enabled.mockReturnValue(false);
+  mocks.filings = { alpha: named("Alpha College", "111111", loss, early), beta: named("Beta University", "222222", loss, early) };
+});
+
+describe("finance page", () => {
+  it("is not found for every school while the preview is off, and for schools outside it", async () => {
+    await expect(FinancesPage(at("gamma"))).rejects.toBe(missing);
+    mocks.filings = {};
+    for (const id of ["alpha", "beta"]) {
+      await expect(FinancesPage(at(id))).rejects.toBe(missing);
+      const meta = await generateMetadata(at(id));
+      expect(meta.robots).toEqual({ index: false, follow: false });
+      expect(meta.alternates).toBeUndefined();
+    }
+  });
+
+  it("only resolves aliases in an enabled preview and only redirects to eligible filings", async () => {
+    mocks.alias.mockResolvedValue("alpha");
+    await expect(FinancesPage(at("former"))).rejects.toBe(missing);
+    expect(mocks.alias).not.toHaveBeenCalled();
+    mocks.enabled.mockReturnValue(true);
+    await expect(FinancesPage(at("former"))).rejects.toThrow("/schools/alpha/finances");
+    mocks.alias.mockResolvedValue("outside");
+    await expect(FinancesPage(at("other"))).rejects.toBe(missing);
+  });
+
+  it("owns its canonical and dated title, stays unindexed and drops the archive's share card", async () => {
+    const title = "Alpha College Endowment & Finances, FY2023";
+    expect(await generateMetadata(at("alpha"))).toMatchObject({
+      title: { absolute: title },
+      alternates: { canonical: "/schools/alpha/finances" },
+      robots: { index: false, follow: false },
+      openGraph: { url: "/schools/alpha/finances", title, images: [] },
+      twitter: { title, images: [] },
+    });
+  });
+
+  it("renders one school's figures with working links back, and remounts for the next school", async () => {
+    const [alpha, beta] = [await FinancesPage(at("alpha")), await FinancesPage(at("beta"))];
+    const html = renderToStaticMarkup(alpha);
+    expect(html.match(/<h1/g)).toHaveLength(1);
+    expect(html.match(/href="\/schools\/alpha"/g)).toHaveLength(2);
+    expect(html).not.toContain("Beta");
+    for (const [, id] of html.matchAll(/href="#([^"]+)"/g))
+      if (id !== "main-content") expect(html).toContain(`id="${id}"`);
+    const chapterKey = (page: typeof alpha) =>
+      (page.props.children as { key: string | null; props: { finance?: Finance } }[]).find((c) => c.props.finance)?.key;
+    expect([chapterKey(alpha), chapterKey(beta)]).toEqual(["111111", "222222"]);
+  });
+
+  it("stays out of the sitemap", () => {
+    expect(readFileSync(new URL("./sitemap.ts", import.meta.url), "utf8")).not.toMatch(/finance/i);
+  });
+});
+
+describe("finance copy", () => {
+  const long = "Washington University in St Louis";
+
+  it("fits search limits and names every period and provisional release", () => {
+    for (const name of ["Example College", long]) {
+      const finance = named(name, "1", loss, early);
+      expect(financeTitle(finance).length).toBeLessThanOrEqual(60);
+      expect(financeTitle(finance)).toMatch(/FY2023$/);
+      expect(financeDescription(finance).length).toBeLessThanOrEqual(155);
+      expect(financeDescription(finance)).toMatch(/provisional/);
+      expect(financeDescription(finance)).toMatch(/2022/);
+    }
+    expect(financeTitle(named(long, "1", early))).toBe(long + " Finances, FY2023");
+    expect(financeIntro(school(gain))).not.toMatch(/provisional|Compare/);
+  });
+
+  it("promises only the figures on file", () => {
+    const unendowed = school(without(gain, "F2H02"));
+    expect(financeTitle(unendowed)).toBe("Example College Finances: Revenue & Expenses, FY2023");
+    expect(financeDescription(unendowed)).not.toMatch(/endowment/i);
+    const bare = school({ ...without(gain, "F2H02", "F2D16", "F2E131"), position: false, included: null });
+    expect(financeTitle(bare)).toBe("Example College Finances, FY2023");
+    expect(financeDescription(bare)).not.toMatch(/revenue|expenses|endowment|balance/i);
+    expect(financeTeaser(bare)!.text).not.toMatch(/\$|null|NaN/);
+    expect(financeTeaser(school())).toBeNull();
+  });
+
+  it("describes the year the page opens on", () => {
+    const held = { ...early, included: null, excluded: null, reasons: { diagram: "Held" } };
+    expect(financeDescription(school(loss, held))).toMatch(/2023.*provisional/);
+    expect(financeTitle(school(loss, held))).toMatch(/FY2022$/);
+    expect(financeTeaser(school(loss, held))!.source).toBe("Federal IPEDS data · Fiscal 2022");
+  });
+
+  it("states losses and negative revenue in words", () => {
+    const text = financeTeaser(school({ ...loss, items: { ...loss.items, F2D16: { ...loss.items.F2D16, value: -2 * M } } }))!.text;
+    expect(text).toContain("negative $2 million");
+    expect(text).toContain("Investment losses reduced that figure by $5 million.");
+  });
+});

@@ -18,6 +18,54 @@ Install the IPEDS tool dependencies before downloading or applying a release:
 python3 -m pip install -r tools/ipeds/requirements.txt
 ```
 
+## Local finance preview
+
+[PRD 056](../../docs/prd/056-institutional-finance-scorecard.md) covers a
+standalone finance page linked from each participating school. This historical
+preview uses 20 reviewed school-to-UNITID pairs and FY2022 and FY2023 only.
+
+Use the Python requirements above and the standard [web setup](../../web/README.md).
+Put the eight original [NCES IPEDS files](https://nces.ed.gov/ipeds/datacenter/DataFiles.aspx)
+listed in [finance_sources.sha256](finance_sources.sha256) in a directory and
+set `IPEDS_FINANCE_SOURCE_DIR` to its absolute path. NCES may replace ZIPs at
+the same URL. Stop on a digest mismatch. Keep the original reviewed files.
+
+From the repository root, with that environment variable exported, run
+
+```sh
+python3 -m unittest tools.ipeds.test_finance_f2
+python3 -m tools.ipeds.finance_preview "$IPEDS_FINANCE_SOURCE_DIR"
+cd web
+npm test -- finance
+FINANCE_PREVIEW=1 npm run dev -- --hostname 127.0.0.1
+```
+
+Open `/schools/georgetown` and follow the finance link. On
+`/schools/georgetown/finances`, removing investment return changes revenue
+minus expenses from −$34,570,000 to +$72,384,000 in FY2022 and from
++$67,363,000 to −$94,293,000 in FY2023. Check that expenses and the full
+net asset bridge stay fixed. Compare the selected CSV against the record
+and flags in the source ZIPs. Try Stanford’s August year-end, Pomona’s
+negative FY2022 revenue and a school outside the cohort. Restart without
+the switch to check the links disappear and the routes return 404.
+
+The generator verifies the local files, reporter, fiscal period and signed
+identities before replacing the ignored file `web/.finance-preview.json`.
+No database load or production credentials are needed for generation. The
+Next app still uses its normal school data connection. Review the input
+pins and the generated digest together on any revision. Keep both snapshots
+and recheck every affected exhibit. Restore the prior pins and regenerate
+to reproduce a previous preview. An unsuccessful generation leaves the last
+file in place. Stop the preview before changing inputs.
+
+FY2022 uses final F2 and FY2023 provisional F2. FLAGS2023 has a later
+release vintage. Verify aligned vintages, directory and FLAGS definitions,
+campus scope and any revisions before public use. The preview uses only
+standalone private nonprofit respondents. A documented numeric Z zero is
+distinct from a missing value. The Part H recipe and public facts retain
+their existing rules. There is no production switch, peer sample or market
+feed in this preview. Publication still requires the PRD checks and approval.
+
 ## Workflow
 
 Run IPEDS loads from a fresh `main` checkout after the corresponding migrations

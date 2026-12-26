@@ -33,6 +33,28 @@ describe("proxy school path guard", () => {
     expect(recordApiUsageEvent).not.toHaveBeenCalled();
   });
 
+  it("blocks finance before the school layout or alias resolver unless explicitly previewing locally", () => {
+    const path = "/schools/georgetown/finances";
+    try {
+      vi.stubEnv("NODE_ENV", "development").stubEnv("VERCEL", undefined).stubEnv("FINANCE_PREVIEW", undefined);
+      expect(call(path).status).toBe(404);
+      vi.stubEnv("FINANCE_PREVIEW", "1");
+      expect(call(path).headers.get("x-middleware-next")).toBe("1");
+      vi.stubEnv("VERCEL", "1");
+      expect(call(path).status).toBe(404);
+      vi.stubEnv("VERCEL", undefined).stubEnv("NODE_ENV", "production");
+      for (const url of [path, path + "?year=2023", "/schools/unknown/finances", "/schools/bates/%66inances"]) {
+        const response = call(url);
+        expect(response.status).toBe(404);
+        expect(response.headers.has("x-middleware-next")).toBe(false);
+        expect(response.headers.get("x-robots-tag")).toContain("noindex");
+      }
+      expect(call("/schools/georgetown/2023-24").status).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("still records API routes", () => {
     recordApiUsageEvent.mockClear();
     expect(call("/api/schools/yale/facts").status).toBe(200);

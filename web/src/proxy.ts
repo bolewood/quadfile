@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { buildApiUsageEvent, recordApiUsageEvent } from "@/lib/api-usage";
 import { isAcceptanceRateGone } from "@/lib/acceptance-pilot";
 import { isEarlyDecisionGone } from "@/lib/early-decision-pilot";
+import { financePreviewEnabled } from "@/lib/finance-preview-enabled";
 import { isGpaGone } from "@/lib/gpa-pilot";
 import { oldApiHostAction } from "@/lib/old-api-host";
 
@@ -43,6 +44,10 @@ export function proxy(request: NextRequest, event: NextFetchEvent) {
   const schoolPage = pathname === "/schools" || pathname.startsWith("/schools/");
   if (schoolPage && isUnroutableSchoolPath(pathname)) {
     return new NextResponse("Not found", { status: 404 });
+  }
+  // The shared school layout resolves aliases and colors before the page runs.
+  if (schoolPage && !financePreviewEnabled() && /^\/schools\/[^/]+\/finances\/?$/.test(decodeURIComponent(pathname))) {
+    return new NextResponse("Not found", { status: 404, headers: { "X-Robots-Tag": "noindex, nofollow" } });
   }
   if (pathname.endsWith("/acceptance-rate")) {
     // PRD 031: a submitted stat URL retired after a human decision answers

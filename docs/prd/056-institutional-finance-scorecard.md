@@ -1,6 +1,6 @@
 # PRD 056: Institutional Finance Scorecard
 
-**Status:** Revised draft, December 26, 2026, after independent finance review. Supersedes the proposed build in [PRD 055](055-fac-financial-archive.md). No release or production change approved.
+**Status:** Local preview, December 26, 2026. Supersedes the proposed build in [PRD 055](055-fac-financial-archive.md). No release or production change approved.
 
 **Proposed owners:** Quadfile Product owns the questions and comprehension tests. Engineering owns the source mappings, validation and exports. Almanac owns presentation and accessibility.
 
@@ -12,7 +12,7 @@
 
 A parent looking at Berea's FY2023 figures sees $243.5 million in revenue including investment return against $132.7 million in expenses. Investment return alone was $116.6 million. The $110.8 million difference changes sign when investment return is excluded. Can the parent discover that in one action and explain why neither figure tells them how much cash Berea had left?
 
-Build a financial chapter in the existing school Almanac. Let families, counselors and researchers inspect how an institution funds itself, what it spends money on and how its endowment changes. The scorecard has **no numerical grade, risk category or prediction**.
+Give finances a standalone page at `/schools/{slug}/finances`. Link it from a short, dated Almanac teaser and link back to the school. Let families, counselors and researchers inspect how an institution funds itself, what it spends money on and how its endowment changes. The scorecard has **no numerical grade, risk category or prediction**.
 
 | Milestone | Reader outcome | Required source |
 |---|---|---|
@@ -31,6 +31,12 @@ The [Form 990 exploration and audit pilot](055-fac-financial-archive.md#why-the-
 Working backward from two prototypes for Earlham, Berea, Oberlin and Limestone showed that IPEDS alone could power the revenue Sankey, balance sheet and endowment history. The second review found that the appealing FY2023 example concealed failure on investment losses, misleading policy interpretations and a break in a time series. All four schools were private nonprofits. The examples establish test cases, not national readiness.
 
 The December 2026 decision retains those exhibits and makes their interpretation testable. **Defer the broad FAC archive, automated audit extraction, cash-flow tab and headline operating cash figure.** Also defer 990 ingestion, closure and recovery research, a cross-source financial warehouse and any financial health score. No reader feature in this plan depends on a PDF parser.
+
+### Preview boundary
+
+The [local preview](../../tools/ipeds/README.md#local-finance-preview) exercises the two historical F2 filings for 20 private nonprofits. The cohort is a test of the reading experience, never a peer group. Keep the school hub’s Common Data Set title, H1, description and canonical. Give the finance page its own canonical and a fiscal-year title. Lead the title with endowment only when the selected filing supports it and the title fits. The first screen should distinguish IPEDS from the Common Data Set and identify the provisional year.
+
+Require explicit local opt-in. Keep finance pages out of the sitemap, mark them noindex and leave deployed routes unavailable. Production requires a separate decision after the release gates below. A historical preview does not authorize publication of newer figures, rankings or comparisons.
 
 ## M1 · Establish the financial record
 
@@ -170,7 +176,7 @@ Pin source members and quality flags before running regressions. The prototype u
 
 ### Release gates
 
-- Replay the [V3 copy and accessibility checks](../copy/056-college-finances.md#checks-on-the-rendered-school-page) on the integrated Almanac page. Record the tested revision, results and any unresolved reader issues with the acceptance evidence.
+- Replay the [V3 copy and accessibility checks](../copy/056-college-finances.md#checks-on-the-rendered-school-page) on the school hub and standalone finance page. Record the tested revision, results and any unresolved reader issues with the acceptance evidence.
 
 - **Private release.** Test at least 12 private nonprofits across endowment sizes, including a non-June filer, missing endowment data, zero distributions and negative investment results in at least two fiscal years. Validate M1–M3 without waiting for public release.
 - **Public release.** Separately test at least eight public institutions including standalone, parent and child records, a system campus, a negative expense and a non-June filer. Pin a reviewed F1A example with deferred inflows/outflows and state appropriations. Explain that Part H can include affiliated foundations outside the balance sheet. Never describe endowment as a subset of campus net position. Enable only scope-verified exhibits. Apply the common reader, export and operational checks below to both releases.

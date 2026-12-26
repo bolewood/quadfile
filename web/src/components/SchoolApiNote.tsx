@@ -5,6 +5,7 @@ export function SchoolApiNote() {
   return (
     <div className="mx-auto max-w-5xl px-4 sm:px-6">
       <p
+        className="school-api-note"
         style={{
           margin: 0,
           paddingBottom: 16,

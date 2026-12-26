@@ -1,12 +1,12 @@
 # How to read a college’s finances
 
-Use these examples from the December 26, 2026 review of `Quadfile-Institutional-Finance-v3.html` with [PRD 056](../prd/056-institutional-finance-scorecard.md) and [Quadfile’s voice guide](../../web/VOICE.md). They cover the wording and behavior that should survive the move into the Almanac. You can run the checks without the prototype.
+Use these examples from the December 26, 2026 review of `Quadfile-Institutional-Finance-v3.html` with [PRD 056](../prd/056-institutional-finance-scorecard.md) and [Quadfile’s voice guide](../../web/VOICE.md). They cover the wording and behavior that should carry through from the school Almanac to the standalone finance page. You can run the checks without the prototype.
 
 ## Earlham College finances
 
-**Where did the money go?**
+**Where did the money come from and where did it go?**
 
-> Nearly half of Earlham’s $56.8 million in revenue came from investment returns in the year ended June 30, 2023. The college reported $60.8 million in expenses, including $26.2 million for instruction.
+> Nearly half of Earlham’s $56.8 million in revenue came from investment returns in the year ended June 2023. The college reported $60.8 million in expenses, including $26.2 million for instruction.
 
 > Investment returns can include gains on investments the college still owns. The $4 million difference balances the diagram. You can see how much Earlham spent on instruction, but the figures don’t tell us which dollars paid for it.
 
@@ -21,7 +21,7 @@ Use a school’s own name, fiscal period and federal figures. Keep the opening o
 
 ## Checks on the rendered school page
 
-1. **Find the answer without the graph.** Preserve the hub’s canonical URL, school-name H1 and “{school} Common Data Set” in the title, description and opening sentence. In the initial HTML, name the school’s finances, date the amounts and identify federal IPEDS as their source separately from the Common Data Set. Give the balance sheet and endowment equal heading rank. Check a school without reportable figures for stray claims.
+1. **Find the answer without the graph.** Preserve the hub’s canonical URL, school-name H1 and “{school} Common Data Set” in the title, description and opening sentence. Keep the hub teaser short, dated and linked to the finance page. In the finance page’s initial HTML, name the school’s finances, date the amounts and identify federal IPEDS as their source separately from the Common Data Set. Give the page its own canonical and a link back to the school. Use “Georgetown University Endowment & Finances, FY2023” when supported. Fall back to “{school} Finances, FY2023” when space is tight. Never promise an unavailable endowment. Label provisional figures in the page and description. Give the balance sheet and endowment equal heading rank. Check a school without reportable figures for stray claims.
 2. **Read an amount in isolation.** Give each exact table an accessible caption with school and period, scoped row and column headers, and distinct labels for peer medians. Include the middle 50% in text when plotted. Identify the source file’s period, format and new-tab behavior. Keep field codes in the evidence.
 3. **Change a year by keyboard, touch and pointer.** Name the metric, year, school value and available comparison on each year control. Expose the selected state. Keep focus on the chosen control after redraw. With a screen reader, check that the change is announced once and old values disappear. Check 320 px, zoom and print for clipped labels.
 4. **Follow the evidence.** Compare the displayed figure, accessible name, exact table, CSV and federal row. Repeat after switching modes, changing year and selecting a period with a missing exhibit. Keep the [reader tests](../prd/056-institutional-finance-scorecard.md#release-gates) separate from this technical review.

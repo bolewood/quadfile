@@ -36,6 +36,9 @@ import {
 import { hubMetadataDescription, hubMetadataTitle } from "@/lib/school-seo";
 import { OutcomesSection } from "@/components/OutcomesSection";
 import { PositioningCard, positioningVisible } from "@/components/PositioningCard";
+import { FinanceTeaser } from "@/components/FinanceTeaser";
+import { financeTeaser } from "@/lib/finance-copy";
+import { financePreview } from "@/lib/finance-preview";
 import { AdmissionStrategyCard } from "@/components/AdmissionStrategyCard";
 import { MeritProfileCard } from "@/components/MeritProfileCard";
 import { ScholarshipProgramsCard } from "@/components/ScholarshipProgramsCard";
@@ -479,6 +482,10 @@ export default async function SchoolDetailPage({ params }: {
   else if (shownTrendRows.length > 0 && costAidChartData(shownTrendRows, control)) {
     sectionLinks.push({ href: "#cost-aid-trends", label: "Cost & aid" });
   }
+  // Only when the filing is this page's own federal record, never a system office's.
+  const filing = administrativeUnit || ipedsId == null ? null : financePreview(school_id);
+  const finance = filing && String(ipedsId) === filing.unitid && financeTeaser(filing) ? filing : null;
+  if (finance) sectionLinks.push({ href: "#finances", label: "Finances" });
   // Link only a section that renders: the card can return nothing.
   if (positioningSchool && positioningVisible(positioningSchool)) {
     sectionLinks.push({ href: "#positioning-title", label: "Test scores" });
@@ -761,6 +768,8 @@ export default async function SchoolDetailPage({ params }: {
         {history.length > 0 && <Library records={history} />}
         {reports}
       </>}
+
+      {finance && <FinanceTeaser schoolId={school_id} finance={finance} />}
 
       {shownTrendRows.length > 0 ? (
         <TrendCharts

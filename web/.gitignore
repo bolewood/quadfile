@@ -45,3 +45,6 @@ next-env.d.ts
 # playwright artifacts
 /test-results/
 /playwright-report/
+
+# Local IPEDS finance preview
+/.finance-preview.json*
