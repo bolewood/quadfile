@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import datetime as dt
 import importlib.util
 import json
@@ -140,14 +141,13 @@ class ImageTagTest(unittest.TestCase):
     def test_every_build_input_is_in_the_tag(self):
         self.assertEqual(
             set(qw.TAG_INPUTS),
-            {"tools/extraction_worker/host/Dockerfile", "tools/extraction_worker/host/warmup.py",
-             "tools/extraction_worker/requirements.lock", ".python-version", qw.SAMPLE_PDF},
+            {"tools/extraction_worker/host/Dockerfile",
+             "tools/extraction_worker/requirements.lock", ".python-version"},
         )
 
     def test_tag_inputs_exist_in_the_repo(self):
         for rel in qw.TAG_INPUTS:
             self.assertTrue((REPO / rel).is_file(), rel)
-        self.assertTrue((REPO / qw.SAMPLE_PDF).is_file())
 
 
 class DockerfileTest(unittest.TestCase):
@@ -158,25 +158,15 @@ class DockerfileTest(unittest.TestCase):
         self.assertEqual(len(froms), 1)
         self.assertRegex(froms[0], rf"^python:{re.escape(version)}-slim@sha256:[0-9a-f]{{64}}$")
 
-    def test_font_rules(self):
+    def test_no_conversion_at_build_time(self):
         dockerfile = (HOST / "Dockerfile").read_text()
-        self.assertIn("ttf-mscorefonts-installer", dockerfile)
-        self.assertIn("fonts-dejavu-core", dockerfile)
-        self.assertIn("liberation*", dockerfile)
-        for font in ("DejaVuSans.ttf", "times.ttf", "arial.ttf"):
-            self.assertIn(font, dockerfile)
-        self.assertIn("HF_HUB_OFFLINE=1", dockerfile)
-
-    def test_libreoffice_can_open_word_and_excel_files(self):
-        # docx_to_pdf.py renders .docx and .xlsx. Writer alone cannot load a
-        # workbook ("source file could not be loaded"), so every xlsx fallback
-        # failed on the worker host until Calc was added (NYU 2023-24).
-        workflow = (REPO / ".github/workflows/ops-extraction-worker.yml").read_text()
-        for name, text in (("Dockerfile", (HOST / "Dockerfile").read_text()), ("workflow", workflow)):
-            joined = text.replace("\\\n", " ")  # shell line continuations
-            installs = " ".join(re.findall(r"apt-get install[^\n]*", joined))
-            for package in ("libreoffice-writer-nogui", "libreoffice-calc-nogui"):
-                self.assertIn(package, installs, f"{name} does not install {package}")
+        self.assertIn("tesseract-ocr", dockerfile)
+        self.assertIn("poppler-utils", dockerfile)
+        self.assertEqual(re.findall(r"^COPY (\S+)", dockerfile, re.M), ["requirements.lock"])
+        # The previous wrapper still reads this path after updating the checkout.
+        warmup = ast.parse((HOST / "warmup.py").read_text())
+        self.assertTrue(ast.get_docstring(warmup))
+        self.assertEqual(len(warmup.body), 1)
 
 
 class WorkerArgsTest(unittest.TestCase):
@@ -579,12 +569,7 @@ class RunBatchTest(unittest.TestCase):
 
     def test_missing_image_is_built_and_old_hash_tags_removed(self):
         shell = FakeShell(image_present=False, tags="abcdefabcdef\nphase2-a9ab6c7\n")
-        real_repo_root = REPO
-        # Build context needs the real files the image copies.
         repo = self.root / "repo"
-        for rel in ("tools/extraction_worker/host/warmup.py", qw.SAMPLE_PDF, "schemas/cds_schema_2025_26.json"):
-            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
-            (repo / rel).write_bytes((real_repo_root / rel).read_bytes())
         (repo / "tools/extraction_worker/worker.py").write_text("# worker\n")
         (repo / "tools/extraction_worker/test_worker.py").write_text("# test\n")
         (repo / "tools/extraction_worker/.env").write_text("SECRET=x\n")
@@ -602,8 +587,7 @@ class RunBatchTest(unittest.TestCase):
         self.assertFalse(any(c[:3] == ["docker", "image", "prune"] for c in shell.calls))
         self.assertEqual(
             shell.context_files,
-            ["Dockerfile", "repo/schemas/cds_schema_2025_26.json", "repo/tools/extraction_worker/worker.py",
-             "requirements.lock", "sample.pdf", "warmup.py"],
+            ["Dockerfile", "requirements.lock"],
         )
 
     def test_second_batch_waits_for_the_lock(self):

@@ -15,30 +15,17 @@ Routing (driven by cds_documents.source_format):
                       cell-position read via openpyxl, mapped from the
                       CDS template's hidden lookup columns, or the
                       workbook's own Question Number / Answer columns).
-                      A visual-only workbook that reads under 25 fields
-                      is rendered to PDF by LibreOffice and read by Tier 4
-                      (docx_to_pdf.py, #622)
+                      A visual-only workbook that reads under 25 fields has
+                      no reader (unsupported_visual_workbook)
     pdf_fillable    → Tier 2: tier2_extractor.extract (deterministic
-                      AcroForm read via pypdf.get_fields)
-    pdf_flat        → Tier 4: tier4_extractor.extract (Docling baseline
-                      config — markdown output, not yet schema-mapped)
-    pdf_scanned     → Tier 4 with lazy OCR: same Docling pipeline. do_ocr=True
-                      triggers EasyOCR on pages with no extractable text,
-                      which is exactly the pdf_scanned case.
-    docx            → LibreOffice renders a working PDF and Tier 4 reads it
-                      (docx_to_pdf.py, #521); without LibreOffice the
-                      document fails as stub_docx. History: PRD 007 proposed a
-                      direct OOXML SDT reader (Tier 3 Lane A); on
-                      benchmarking against the only SDT-preserving
-                      publisher (Kent State, 1 file shared by 8 campus
-                      rows), Tier 4 on a Word-rendered PDF produced 450
-                      mapped fields vs Lane A's 492, a 9% gap that did
-                      not justify the new tier and dependency. Deferred
-                      pending a second SDT-preserving DOCX publisher.
-                      Inner-ZIP sniff still ships so DOCX vs XLSX is now
-                      content-based — JMU and Stanford reroute correctly
-                      and a future docx→pdf headless-conversion path can
-                      slot in without revisiting routing.
+                      AcroForm read via pypdf.get_fields). A form whose
+                      fields map to almost nothing has no reader
+                      (unsupported_unmapped_acroform)
+    pdf_flat,       → no reader: unsupported_<format>. The Docling converter
+    pdf_scanned,      that read these (docx and .xls through a LibreOffice
+    docx, .xls        rendering) was retired in December 2026. --reclean still
+                      runs the current cleaner on a conversion an earlier
+                      artifact stored for the same PDF; it converts nothing.
     html            → Tier 6 (PRD 008): html_to_markdown() normalizes the
                       bytes to the markdown shape that tier4_cleaner
                       already consumes. No bespoke parser — reuses the
@@ -58,6 +45,10 @@ On success (Tier 2 path):
        Storage upload is a follow-up for when extracts grow.
     2. Update cds_documents.extraction_status = 'extracted' and
        backfill source_format if it was null.
+
+No reader (unsupported_*): nothing is extracted and extraction_status is
+    left alone, so a pending document stays pending. The run summary lists it
+    under unsupported_docs and the run stays green.
 
 On failure (any tier stub or Tier 2 runtime error):
     Update cds_documents.extraction_status = 'failed' and leave a
@@ -85,6 +76,7 @@ literally, no shell sourcing — see load_env docstring).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import signal
@@ -204,23 +196,17 @@ MIN_HEADLINE_FIELDS_LOST = 2
 ACCEPT_HEADLINE_LOSS = False
 
 # Tier 4 only: run today's cleaner on the conversion an earlier artifact of
-# the same file stored, instead of converting the PDF again (--reclean).
-# Converting is nearly all of an extraction's time, and a second conversion
-# can lay a table out differently on another machine or Docling build, so a
-# cleaner fix reaches a document faster and with less noise this way. The
-# result goes through the same guards and is written the same way. A document
-# with no stored conversion of its current file is skipped, not converted.
+# the same file stored (--reclean). It is the only way left to correct a
+# Tier 4 extraction: nothing converts a PDF any more. The result goes through
+# the same guards and is written the same way. A document with no stored
+# conversion of its current file is skipped.
 RECLEAN = False
-# A conversion paced a run at one document every half minute. A re-clean
-# takes about a second but still reads and writes the same large artifact
-# rows, so the run keeps documents at least this far apart.
+# A re-clean takes about a second but reads and writes large artifact rows, so
+# the run keeps documents at least this far apart.
 RECLEAN_INTERVAL_SECONDS = 8.0
-# Documents an operator named for full-page OCR. Format sniffing reads only
-# the first three pages' text, so a PDF that draws its body text as shapes
-# but keeps a few real headers (Trinity University 2024-25) is classed
-# pdf_flat and never OCR'd. Naming it here forces the same full-page OCR a
-# pdf_scanned file gets, for that document only; the archived file is still
-# the source.
+# Documents an operator converted with full-page OCR though their format is
+# pdf_flat (Trinity University 2024-25 draws its text as shapes). Naming one
+# lets --reclean accept its stored full-page OCR conversion.
 FORCE_OCR_DOCUMENT_IDS: frozenset[str] = frozenset()
 # Flattened reprint guard: when a school republishes its fillable CDS PDF as a
 # flattened copy with no form fields, compare the earlier fillable PDF's
@@ -232,6 +218,11 @@ MIN_REPRINT_SAME_DATA_MATCH_RATIO = 0.90
 MAX_REPRINT_MISSING_VALUES_MATCH_RATIO = 0.10
 MIN_REPRINT_TEXT_CHARS = 100
 MAX_PRIOR_SOURCE_CANDIDATES = 5
+# Formats no reader takes. A stored label only orders the queue: a refresh
+# keeps the previous file's label and headless_download labels every PDF
+# pdf_flat unread, so the bytes decide.
+NO_READER_FORMATS = frozenset({"pdf_flat", "pdf_scanned", "docx"})
+SCHEDULE_TICK_SECONDS = 4 * 3600  # the host timer's interval
 PIPELINE_RUN_URL_RE = re.compile(
     r"^https://github\.com/bolewood/(?:collegedata-fyi|quadfile)/actions/runs/[0-9]+$",
 )
@@ -307,6 +298,13 @@ def is_guard_hold(action: str) -> bool:
     so, but not for the run: the job did its work and serves nothing worse.
     """
     return bool(GUARD_HOLD_RE.match(action))
+
+
+def is_unsupported(action: str) -> bool:
+    """No reader takes this file. Nothing was written, so the document keeps
+    its status. Like a re-clean skip it is neither extracted nor failed: the
+    summary names it (unsupported_docs) and the run ledger leaves it out."""
+    return action.startswith("unsupported_")
 
 
 def drain_extraction_statuses(include_failed: bool) -> list[str]:
@@ -727,7 +725,7 @@ def stored_tier4_conversion(
     Unlike the guards, this does not attribute an artifact that records no
     source to the file that was current at the time: re-cleaning another
     file's conversion would publish it as this file's extraction. Those
-    artifacts (cleaner 0.3.0 and 0.3.1) need a real conversion.
+    artifacts (cleaner 0.3.0 and 0.3.1) require source review.
     """
     if not source_sha256:
         return None
@@ -1562,6 +1560,24 @@ def fetch_all_pages(
         offset += page_size
 
 
+def cap_drain(docs: list[dict[str, Any]], limit: Optional[int], tick: Optional[int] = None) -> list[dict[str, Any]]:
+    """At most ``limit`` documents, those labelled with a format no reader
+    takes last, otherwise in the order given.
+
+    Unsupported documents stay pending, and a visual-only workbook or an
+    unmapped form is labelled like a readable one, so enough of them could
+    fill every run. ``tick`` (scheduled passes only) gives the last slot to
+    the deferred documents in turn: with one tick a run, each of n is opened
+    within n runs. The clock is the only state."""
+    ordered = sorted(docs, key=lambda d: d.get("source_format") in NO_READER_FORMATS)
+    if not limit or len(ordered) <= limit:
+        return ordered
+    if tick is None or limit < 2:
+        return ordered[:limit]
+    deferred = ordered[limit - 1:]
+    return ordered[:limit - 1] + [deferred[tick % len(deferred)]]
+
+
 def count_live_failed(client: Client) -> int | None:
     """Live documents in ``failed``. The scheduled drain never selects them,
     so without this count they leave every report (#477)."""
@@ -1679,10 +1695,10 @@ def reclean_unchanged(
 
 
 def reclean_blocker(conversion: dict[str, Any], force_ocr: bool) -> Optional[str]:
-    """Why a stored conversion cannot stand in for converting the PDF today,
-    or None. The stored markdown must come from the pipeline settings a
-    conversion would use now: a scanned PDF converted before it was routed to
-    full-page OCR left almost no text, and re-cleaning that would repeat it."""
+    """Why a stored conversion cannot be re-cleaned, or None. It must come from
+    the converter's last production settings: a scanned PDF converted before it
+    was routed to full-page OCR left almost no text, and re-cleaning that would
+    repeat it."""
     from tier4_extractor import DOCLING_CONFIG_NAME
 
     config = conversion.get("docling_config")
@@ -2727,9 +2743,12 @@ def sniff_format_from_bytes(data: bytes) -> str:
     return "other"
 
 
-def choose_source_format(declared: Optional[str], data: bytes) -> tuple[str, bool]:
-    """Choose the extraction route, preferring byte sniff over stale DB labels."""
-    sniffed = sniff_format_from_bytes(data)
+def choose_source_format(
+    declared: Optional[str], data: bytes, sniffed: Optional[str] = None,
+) -> tuple[str, bool]:
+    """Choose the extraction route, preferring byte sniff over stale DB labels.
+    Pass ``sniffed`` when the bytes were already sniffed."""
+    sniffed = sniffed or sniff_format_from_bytes(data)
     if sniffed != "other" and sniffed != declared:
         return sniffed, True
     return declared or sniffed, False
@@ -2930,9 +2949,9 @@ def should_fallback_tier2_to_tier4(canonical: dict) -> bool:
 
     Either the form's field names are visible prompt labels ("Men_10") instead
     of CDS tags, or the PDF carries a stray form object with no real fields and
-    its values are printed text. Tier 4 reads the visible tables. The test is
-    the projection's own (``tier2_stats_unusable``), so a read the worker
-    falls back from is also one the projection would not serve.
+    its values are printed text. Tier 4 used to convert those; now nothing
+    reads them. The test is the projection's own (``tier2_stats_unusable``), so
+    a read the worker refuses is also one the projection would not serve.
     """
     return tier2_stats_unusable(canonical.get("stats"))
 
@@ -2948,18 +2967,15 @@ def _run_tier1(
     source_artifact: dict,
     dry_run: bool,
     force_reextract: bool = False,
-    source_selection: Optional[dict[str, Any]] = None,
-    *,
-    blank: FileIsBlank,
 ) -> ExtractionOutcome:
     """Tier 1 path: template cell map, or workbook-native answer columns.
 
     ``cell_map`` may be empty when the year has no hidden lookup template
     (notably 2023-24 and older). ``tier1_extract`` then scans Question Number /
     Answer columns in the filled workbook. A visual-only workbook has neither,
-    so when that scan finds fewer than MIN_TIER4_FIELDS the workbook is
-    rendered to PDF by LibreOffice and read by Tier 4 instead (#622). Without
-    LibreOffice the Tier 1 result stands, as before.
+    so when that scan finds fewer than MIN_TIER4_FIELDS the read is one the
+    projection calls unusable (#622): it is not written and the document is
+    reported as unsupported.
     """
     try:
         canonical = tier1_extract(xlsx_bytes, resolution.schema, cell_map)
@@ -2975,44 +2991,9 @@ def _run_tier1(
     fields = canonical.get("stats", {}).get("schema_fields_populated", 0)
 
     # Before the low-field check: a visual-only workbook often reads 0 fields
-    # here, and those are the files the rendering exists for.
+    # here, and it is unsupported, not broken.
     if not cell_map and fields < MIN_TIER4_FIELDS:
-        from docx_to_pdf import DocxConversionError, convert_xlsx_to_pdf
-        try:
-            rendered = convert_xlsx_to_pdf(xlsx_bytes)
-        except DocxConversionError as e:
-            print(
-                f"    tier1_xlsx_libreoffice_error: school={school_id} "
-                f"document={document_id} tier1_fields={fields} error={e}",
-                file=sys.stderr,
-                flush=True,
-            )
-            if fields < MIN_TIER1_FIELDS:
-                if not dry_run:
-                    mark_extraction_status(client, document_id, "failed", source_format)
-                return extraction_no_project(f"xlsx_conversion_error: {e}")
-            rendered = None  # keep the Tier 1 read below
-        if rendered is not None:
-            print(
-                f"    tier1_xlsx_libreoffice_fallback: school={school_id} "
-                f"document={document_id} tier1_fields={fields}",
-                flush=True,
-            )
-            from tier4_cleaner import SchemaIndex
-            # source_format stays "xlsx": the stored format is the archived
-            # file's, as for Word files.
-            outcome = _run_tier4(
-                client, document_id, school_id, rendered.pdf_bytes,
-                source_format, resolution, SchemaIndex(resolution.schema_path),
-                source_artifact, dry_run, force_reextract,
-                source_selection=source_selection,
-                source_conversion=rendered.note(), blank=blank,
-            )
-            return ExtractionOutcome(
-                action=f"tier1_xlsx_libreoffice_fallback_{outcome.action}",
-                refresh_projection=outcome.refresh_projection,
-                needs_review=outcome.needs_review,
-            )
+        return extraction_no_project(f"unsupported_visual_workbook (Tier 1 read only {fields})")
 
     if fields < MIN_TIER1_FIELDS:
         if not dry_run:
@@ -3171,63 +3152,43 @@ def _run_tier4(
     dry_run: bool,
     force_reextract: bool = False,
     source_selection: Optional[dict[str, Any]] = None,
-    source_conversion: Optional[dict[str, Any]] = None,
     *,
     blank: FileIsBlank,
 ) -> ExtractionOutcome:
-    """Tier 4 path: Docling baseline → markdown artifact.
-
-    For pdf_scanned, forces full-page EasyOCR since Docling's auto OCR
-    heuristic doesn't reliably trigger on scanned documents. For a Word file
-    ``pdf_bytes`` is a rendering and ``source_conversion`` says how it was
-    made; the artifact's source is still the archived file.
+    """Tier 4 path (--reclean only): today's cleaner on the conversion an
+    earlier artifact stored for this file. It never converts a PDF.
     """
-    from tier4_extractor import extract_from_bytes as tier4_extract
     from tier4_extractor import reclean_from_bytes as tier4_reclean
 
     force_ocr = source_format == "pdf_scanned" or document_id in FORCE_OCR_DOCUMENT_IDS
-    conversion = None
-    if RECLEAN:
-        try:
-            conversion = stored_tier4_conversion(client, document_id, source_artifact.get("sha256"))
-        except Exception as e:
-            return extraction_no_project(f"tier4_reclean_error: {e}")
-        # A skip writes no artifact and leaves the document's status alone;
-        # the run summary names it so it can be converted in a normal run.
-        if conversion is None:
-            return extraction_no_project("tier4_reclean_skipped (no stored conversion of the current file)")
-        blocker = reclean_blocker(conversion, force_ocr)
-        if blocker:
-            return extraction_no_project(f"tier4_reclean_skipped ({blocker})")
     try:
-        if conversion is not None:
-            canonical = tier4_reclean(
-                pdf_bytes,
-                conversion,
-                force_ocr=force_ocr,
-                schema=schema_index,
-                schema_version=resolution.schema_version,
-                schema_fallback_used=resolution.fallback_used,
-            )
-        else:
-            canonical = tier4_extract(
-                pdf_bytes,
-                force_ocr=force_ocr,
-                schema=schema_index,
-                schema_version=resolution.schema_version,
-                schema_fallback_used=resolution.fallback_used,
-            )
+        conversion = stored_tier4_conversion(client, document_id, source_artifact.get("sha256"))
+    except Exception as e:
+        return extraction_no_project(f"tier4_reclean_error: {e}")
+    # A skip writes no artifact and leaves the document's status alone; the
+    # run summary names it.
+    if conversion is None:
+        return extraction_no_project("tier4_reclean_skipped (no stored conversion of the current file)")
+    blocker = reclean_blocker(conversion, force_ocr)
+    if blocker:
+        return extraction_no_project(f"tier4_reclean_skipped ({blocker})")
+    try:
+        canonical = tier4_reclean(
+            pdf_bytes,
+            conversion,
+            force_ocr=force_ocr,
+            schema=schema_index,
+            schema_version=resolution.schema_version,
+            schema_fallback_used=resolution.fallback_used,
+        )
         if resolution.fallback_used:
             canonical["schema_fallback_reason"] = resolution.fallback_reason
             if resolution.canonical_year:
                 canonical["schema_year_proxy_for"] = resolution.canonical_year
         attach_source_metadata(canonical, source_artifact)
         attach_source_selection(canonical, source_selection)
-        if source_conversion:
-            canonical["source_conversion"] = dict(source_conversion)
     except Exception as e:
-        if not dry_run:
-            mark_extraction_status(client, document_id, "failed", source_format)
+        # A failed replay leaves the previously served filing intact.
         return extraction_no_project(f"tier4_error: {e}")
 
     producer = canonical["producer"]
@@ -3263,7 +3224,7 @@ def _run_tier4(
                 clear_recoverable_quality_flag(client, document_id)
             return extraction_no_project("already_extracted")
 
-    if conversion is not None and reclean_unchanged(load_previous(), canonical):
+    if reclean_unchanged(load_previous(), canonical):
         # Nothing to publish: a second artifact with the same values would
         # only add a large row. The stored artifact, its flag and the
         # projection stay as they are; a dry run reports the same action.
@@ -3287,8 +3248,6 @@ def _run_tier4(
             # source_format stays the one the served extraction was read from.
             mark_status_after_hold(client, document_id, canonical)
             return extraction_no_project(held)
-        # With both overrides a conversion needs no read; a re-clean has
-        # already made it for the unchanged check.
         previous = None if ACCEPT_HEADLINE_LOSS and ACCEPT_TABLE_LOSS else load_previous()
         held = headline_regression_action(
             client, document_id, canonical, resolution.schema_version, previous=previous,
@@ -3313,8 +3272,7 @@ def _run_tier4(
 
     md_len = stats.get("markdown_length", 0)
     pages = stats.get("page_count", 0)
-    done = "tier4_recleaned" if conversion is not None else "tier4_extracted"
-    return extraction_success(f"{done} ({fields} fields, {md_len} chars, {pages} pages)")
+    return extraction_success(f"tier4_recleaned ({fields} fields, {md_len} chars, {pages} pages)")
 
 
 def mark_extraction_status(
@@ -3350,10 +3308,9 @@ def mark_status_after_hold(
     2024-25 on 2026-11-25). A pending document is tried again on the next
     run and held again until an operator pins the file or accepts the loss.
 
-    Cost of that retry: a held Tier 4 document is converted again by Docling
-    on every scheduled run until then. Each run leaves a failed ledger item,
-    so the loop is visible. A status that takes it out of the drain needs a
-    migration and is left to a follow-up.
+    Each such run leaves a failed ledger item, so the loop is visible. A
+    pending flat or scanned PDF no longer gets here: it has no reader, so no
+    result is made for a guard to hold.
 
     A document already marked extracted keeps that status when a forced
     re-extraction of another file is held: the hold changes nothing it
@@ -3429,7 +3386,7 @@ def has_canonical_for_current_bytes(
     bytes.
 
     This is the gate for the reconcile pass — it answers "is this document
-    actually extracted?" without paying the cost of re-running Docling.
+    actually extracted?" without reading the file.
     """
     if not source_sha256:
         return False
@@ -3455,7 +3412,7 @@ def reconcile_pending_documents(
     requeue that the heavy drain never caught up on, or a worker run killed
     mid-batch. Those documents serve real data but the public ``cds_manifest``
     still reports "pending/processing" to users. This pass flips every such
-    document to ``extracted`` with a single DB query per row and no Docling, so
+    document to ``extracted`` with a single DB query per row, so
     the symptom self-heals instead of persisting for weeks.
 
     Producer-version upgrades are intentionally NOT handled here: this only
@@ -3587,7 +3544,7 @@ def insert_canonical_artifact(
         f"canonical-inline/{document_id}/{producer}-{producer_version}.json"
     )
     # Strip \u0000 null bytes that Postgres JSONB rejects (22P05).
-    # Docling occasionally produces these from malformed PDF text streams.
+    # Malformed PDF text streams occasionally carry these.
     # Check both raw null bytes and JSON-escaped \u0000 sequences.
     import json
     notes_json = json.dumps(canonical)
@@ -3632,7 +3589,7 @@ def refresh_browser_projection(
 
 
 def maybe_run_overlay(client: Client, doc: dict[str, Any]) -> None:
-    """PRD 038: run the template overlay after the Tier 4 outcome, only when OVERLAY_WORKER_ENABLED is on (default off).
+    """PRD 038: run the template overlay after a supported outcome, only when OVERLAY_WORKER_ENABLED is on (default off).
 
     The overlay package is imported lazily and only here, inside try/except: with the flag off nothing overlay-related
     is imported or run, and with the flag on a broken or missing overlay package is logged and ignored. Whatever
@@ -3673,7 +3630,7 @@ def extract_one(
 
     latest_source_artifact = fetch_latest_source_artifact(client, document_id)
     if not latest_source_artifact:
-        if not dry_run:
+        if not dry_run and not RECLEAN:
             mark_extraction_status(client, document_id, "failed")
         return extraction_no_project("no_source_artifact")
     storage_path = latest_source_artifact["storage_path"]
@@ -3681,7 +3638,7 @@ def extract_one(
     try:
         latest_bytes = download_source(client, storage_path)
     except Exception as e:
-        if not dry_run:
+        if not dry_run and not RECLEAN:
             mark_extraction_status(client, document_id, "failed")
         return extraction_no_project(f"download_error: {e}")
 
@@ -3717,12 +3674,20 @@ def extract_one(
     # Michigan 2024-25, a workbook now, was run through Tier 1 by a re-clean
     # pass on 2026-12-01 (#574). Checked before the year detection below so a
     # skip writes nothing; the stored format stays.
+    sniffed = sniff_format_from_bytes(pdf_bytes)
     if RECLEAN:
-        routed, _corrected = choose_source_format(doc.get("source_format"), pdf_bytes)
-        if routed not in ("pdf_flat", "pdf_scanned"):
+        # A stored label can outlive a refresh. Never combine one file's
+        # transcription with another file's text layer, even on a forced run.
+        if sniffed == "other":
+            return extraction_no_project("tier4_reclean_error: unreadable source")
+        if sniffed not in ("pdf_flat", "pdf_scanned"):
             return extraction_no_project(
-                f"tier4_reclean_skipped (the current file does not go to Tier 4: {routed})"
+                f"tier4_reclean_skipped (the current file does not go to Tier 4: {sniffed})"
             )
+        if hashlib.sha256(pdf_bytes).hexdigest() != source_artifact.get("sha256") or (
+            doc.get("source_sha256") != source_artifact.get("sha256")
+        ):
+            return extraction_no_project("tier4_reclean_error: source identity mismatch")
 
     # Year detection. ADR 0007 Stage B: extraction is write-authoritative
     # for academic year. Writes detected_year when a valid span is found
@@ -3781,7 +3746,7 @@ def extract_one(
             flush=True,
         )
 
-    source_format, format_corrected = choose_source_format(doc.get("source_format"), pdf_bytes)
+    source_format, format_corrected = choose_source_format(doc.get("source_format"), pdf_bytes, sniffed)
     if format_corrected:
         print(
             f"    format_correction: school={school_id} document={document_id} "
@@ -3821,27 +3786,8 @@ def extract_one(
     # the earlier form resolve_schema_for_form found in the workbook itself.
     if source_format == "xlsx":
         if len(pdf_bytes) >= 8 and pdf_bytes[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-            # Legacy BIFF .xls workbook: openpyxl reads only OOXML (.xlsx/.xlsm),
-            # so render to PDF through LibreOffice and extract via Tier 4.
-            from docx_to_pdf import DocxConversionError, convert_office_to_pdf
-            try:
-                rendered = convert_office_to_pdf(pdf_bytes, from_format="xls")
-            except DocxConversionError as e:
-                if not dry_run:
-                    mark_extraction_status(client, document_id, "failed", source_format)
-                return extraction_no_project(f"xls_conversion_error: {e}")
-            if rendered is None:
-                if not dry_run:
-                    mark_extraction_status(client, document_id, "failed", source_format)
-                return extraction_no_project("xls_no_converter")
-            from tier4_cleaner import SchemaIndex
-            return _run_tier4(
-                client, document_id, school_id, rendered.pdf_bytes,
-                source_format, resolution, SchemaIndex(resolution.schema_path),
-                source_artifact, dry_run, force_reextract,
-                source_selection=selection_note,
-                source_conversion=rendered.note(), blank=blank,
-            )
+            # Legacy BIFF .xls workbook: openpyxl reads only OOXML (.xlsx/.xlsm).
+            return extraction_no_project("unsupported_xls (legacy workbook)")
         schema_is_workbook_form = not resolution.fallback_used or str(
             resolution.fallback_reason or ""
         ).startswith("form_is_")
@@ -3860,7 +3806,7 @@ def extract_one(
         return _run_tier1(
             client, document_id, school_id, pdf_bytes,
             source_format, resolution, cell_map, source_artifact, dry_run,
-            force_reextract, source_selection=selection_note, blank=blank,
+            force_reextract,
         )
 
     # Tier 6 (PRD 008): HTML → markdown → tier4_cleaner. Must run before
@@ -3875,11 +3821,8 @@ def extract_one(
             force_reextract,
         )
 
-    # pdf_scanned routes to Tier 4 too — Docling's do_ocr=True lazily runs
-    # OCR (default engine: EasyOCR) on pages with no extractable text, which
-    # is exactly the pdf_scanned case. If OCR quality is insufficient, a
-    # follow-up can add a dedicated Tier 5 path with force_full_page_ocr=True.
-    if source_format in ("pdf_flat", "pdf_scanned"):
+    if RECLEAN:
+        # Only flat and scanned PDFs get this far (checked above).
         from tier4_cleaner import SchemaIndex
         schema_index = SchemaIndex(resolution.schema_path)
         return _run_tier4(
@@ -3888,26 +3831,28 @@ def extract_one(
             force_reextract, source_selection=selection_note, blank=blank,
         )
 
-    # Word files: LibreOffice renders a working PDF, which Tier 4 reads as
-    # usual (#521). Without LibreOffice the document fails as stub_docx, as
-    # it always has.
-    if source_format == "docx":
-        from docx_to_pdf import DocxConversionError, convert_docx_to_pdf
-        try:
-            rendered = convert_docx_to_pdf(pdf_bytes)
-        except DocxConversionError as e:
-            if not dry_run:
-                mark_extraction_status(client, document_id, "failed", source_format)
-            return extraction_no_project(f"docx_conversion_error: {e}")
-        if rendered is not None:
-            from tier4_cleaner import SchemaIndex
-            schema_index = SchemaIndex(resolution.schema_path)
-            return _run_tier4(
-                client, document_id, school_id, rendered.pdf_bytes,
-                source_format, resolution, schema_index, source_artifact, dry_run,
-                force_reextract, source_selection=selection_note,
-                source_conversion=rendered.note(), blank=blank,
-            )
+    # Flat and scanned PDFs and Word files have no reader. No status is
+    # written: a pending document stays pending, a served one stays served.
+    if source_format in NO_READER_FORMATS:
+        pending = doc.get("extraction_status") == "extraction_pending"
+        if sniffed == "other":
+            # The label survived only because the bytes are unrecognisable: a
+            # broken file, not an unsupported one. It fails as it always has.
+            if pending and not dry_run:
+                mark_extraction_status(client, document_id, "failed")
+            return extraction_no_project(f"source_unreadable_error: labelled {source_format}")
+        sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+        if format_corrected and pending and not dry_run and sha256 == doc.get("source_sha256"):
+            # The one write: the label read from these bytes, only while the
+            # row still points at them. Without it every new flat PDF keeps an
+            # empty label and its place at the head of the queue (cap_drain).
+            try:
+                client.table("cds_documents").update({"source_format": source_format}).eq(
+                    "id", document_id
+                ).eq("source_sha256", sha256).eq("extraction_status", "extraction_pending").execute()
+            except Exception as e:
+                return extraction_no_project(f"format_write_error: {type(e).__name__}")
+        return extraction_no_project(f"unsupported_{source_format}", needs_review=needs_review)
 
     if source_format != "pdf_fillable":
         if not dry_run:
@@ -3936,7 +3881,7 @@ def extract_one(
             )
         if should_fallback_tier2_to_tier4(canonical):
             print(
-                f"    tier2_label_acroform_fallback: school={school_id} "
+                f"    tier2_unmapped_acroform: school={school_id} "
                 f"document={document_id} "
                 f"form_fields={canonical.get('stats', {}).get('acroform_fields_total', 0)} "
                 f"mapped={canonical.get('stats', {}).get('schema_fields_populated', 0)} "
@@ -3944,17 +3889,9 @@ def extract_one(
                 file=sys.stderr,
                 flush=True,
             )
-            from tier4_cleaner import SchemaIndex
-            schema_index = SchemaIndex(resolution.schema_path)
-            outcome = _run_tier4(
-                client, document_id, school_id, pdf_bytes,
-                source_format, resolution, schema_index, source_artifact, dry_run,
-                force_reextract, source_selection=selection_note, blank=blank,
-            )
-            return ExtractionOutcome(
-                action=f"tier2_label_acroform_fallback_{outcome.action}",
-                refresh_projection=outcome.refresh_projection,
-                needs_review=outcome.needs_review or needs_review,
+            return extraction_no_project(
+                "unsupported_unmapped_acroform (the form's fields do not map to the schema)",
+                needs_review=needs_review,
             )
     except Exception as e:
         if not dry_run:
@@ -4258,10 +4195,8 @@ def main() -> int:
         "--force-ocr-document-ids",
         default=None,
         help=(
-            "Comma-separated cds_documents.id values to convert with full-page OCR, as a "
-            "pdf_scanned file is. For a PDF whose text is drawn as shapes but whose first pages "
-            "hold enough real text to be read as pdf_flat. Use with --requeue-document-ids and "
-            "--force-reextract to redo a document already extracted."
+            "With --reclean: comma-separated cds_documents.id values whose stored conversion was made "
+            "with full-page OCR although the file is pdf_flat. It starts no OCR or conversion."
         ),
     )
     parser.add_argument(
@@ -4358,14 +4293,14 @@ def main() -> int:
         help=(
             "Flat and scanned PDFs only: run the current cleaner on the "
             "conversion stored by the newest Tier 4 artifact of the same "
-            "source file, instead of converting the PDF again. The same "
-            "guards apply. A document with no stored conversion of its "
-            "current file, or whose stored conversion used other settings, "
-            "is skipped (tier4_reclean_skipped) and left as it is. A document "
-            "whose values come out the same as its stored extraction gets no "
-            "new artifact (tier4_reclean_unchanged). Other "
-            "formats are extracted as usual. Needs --document-ids or "
-            "--requeue-document-ids; use with --force-reextract."
+            "source file. Nothing is converted. The same guards apply. A "
+            "document with no stored conversion of its current file, whose "
+            "stored conversion used other settings, or whose file is another "
+            "format is skipped (tier4_reclean_skipped) and left as it is. A "
+            "document whose values come out the same as its stored extraction "
+            "gets no new artifact (tier4_reclean_unchanged). Needs "
+            "--document-ids or --requeue-document-ids; use with "
+            "--force-reextract."
         ),
     )
     parser.add_argument(
@@ -4469,6 +4404,8 @@ def main() -> int:
             # --reclean is for documents that already have an extraction; a
             # pending document has nothing to re-clean.
             parser.error(f"--{switch.replace('_', '-')} needs --document-ids or --requeue-document-ids")
+    if args.force_ocr_document_ids and not args.reclean:
+        parser.error("--force-ocr-document-ids needs --reclean: no OCR converter is left to run")
     if args.reclean_interval < 0:
         parser.error("--reclean-interval cannot be negative")
     if args.db_memory_floor_mb < 0 or args.db_memory_wait_minutes < 0:
@@ -4605,6 +4542,8 @@ def lease_held_summary(
         "processed_count": 0,
         "failure_count": 0,
         "held_count": 0,
+        "unsupported_count": 0,
+        "unsupported_docs": [],
         "mean_fields": None,
         "low_field_docs": [],
         "review_docs": [],
@@ -4781,8 +4720,14 @@ def _process_documents(
             )
             docs = [d for d in docs if str(d["id"]) not in reconciled_ids]
 
-    if args.limit:
-        docs = docs[:args.limit]
+    eligible_count = len(docs)
+    if document_ids:
+        docs = docs[:args.limit] if args.limit else docs  # named: the operator's list, untouched
+    else:
+        full_scheduled_pass = args.trigger == "schedule" and not (
+            args.school or source_formats or args.min_year_start is not None
+        )
+        docs = cap_drain(docs, args.limit, int(time.time() // SCHEDULE_TICK_SECONDS) if full_scheduled_pass else None)
     if not docs:
         print(
             "No rows left to drain"
@@ -4801,6 +4746,8 @@ def _process_documents(
             "processed_count": 0,
             "failure_count": 0,
             "held_count": 0,
+            "unsupported_count": 0,
+            "unsupported_docs": [],
             "mean_fields": None,
             "low_field_docs": [],
             "review_docs": [],
@@ -4832,7 +4779,8 @@ def _process_documents(
         return 0 if ledger_ok and not hit_reconcile_error else 2
 
     print(
-        f"Processing {len(docs)} document(s){' (dry run)' if args.dry_run else ''}...",
+        f"Processing {len(docs)} of {eligible_count} document(s)"
+        f"{' (dry run)' if args.dry_run else ''}...",
         flush=True,
     )
 
@@ -4848,6 +4796,7 @@ def _process_documents(
     failure_count = 0
     hold_count = 0
     reclean_skip_count = 0
+    unsupported_docs: list[dict[str, Any]] = []
     stopped_early = False
     early_stop_cause: str | None = None
     for i, doc in enumerate(docs, 1):
@@ -4930,7 +4879,7 @@ def _process_documents(
                 flush=True,
             )
             outcome = extraction_no_project(f"worker_error: {type(e).__name__}: {message}")
-        if not args.dry_run:
+        if not args.dry_run and not is_unsupported(outcome.action):
             maybe_run_overlay(client, doc)                 # PRD 038: flag off by default; never changes `outcome`
         bucket = outcome.action.split(":")[0].split(" ")[0]
         counts[bucket] += 1
@@ -4948,6 +4897,14 @@ def _process_documents(
         failed = is_failure_action(outcome.action)
         failure_count += int(failed)
         hold_count += int(failed and is_guard_hold(outcome.action))
+        unsupported = is_unsupported(outcome.action)
+        if unsupported:
+            unsupported_docs.append({
+                "document_id": str(doc["id"]),
+                "school_id": doc["school_id"],
+                "source_format": doc.get("source_format"),
+                "action": outcome.action,
+            })
         reclean_skipped = is_reclean_skip(outcome.action)
         reclean_skip_count += int(reclean_skipped)
         if (
@@ -4996,7 +4953,7 @@ def _process_documents(
                 message = str(e).splitlines()[0][:200]
                 projection_note = f"; projection_error={type(e).__name__}: {message}"
 
-        if not reclean_skipped:
+        if not reclean_skipped and not unsupported:
             ledger_items.append(
                 extraction_ledger_item(
                     doc,
@@ -5046,10 +5003,12 @@ def _process_documents(
     )
     pending_remaining = count_extraction_pending(client)
     failed_live = count_live_failed(client)
+    if unsupported_docs:
+        print(f"  {'unsupported (status unchanged)':30s} {len(unsupported_docs):5d}")
     if failed_live:
         # Not selected without --include-failed; say so every run (#477).
         print(f"  {'failed (live, not retried)':30s} {failed_live:5d}")
-    extracted = max(0, processed_count - failure_count - reclean_skip_count)
+    extracted = max(0, processed_count - failure_count - reclean_skip_count - len(unsupported_docs))
     summary = with_heartbeat_fields({
         "started_at": started_at,
         "finished_at": utc_now_iso(),
@@ -5061,6 +5020,8 @@ def _process_documents(
         "processed_count": processed_count,
         "failure_count": failure_count,
         "held_count": hold_count,
+        "unsupported_count": len(unsupported_docs),
+        "unsupported_docs": unsupported_docs,
         "mean_fields": mean_or_none(field_counts),
         "low_field_docs": low_field_docs,
         "review_docs": review_docs,

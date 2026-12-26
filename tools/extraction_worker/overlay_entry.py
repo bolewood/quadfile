@@ -1,7 +1,7 @@
 """PRD 038 A5: the template-overlay worker entry point and its scoped CLI.
 
-The overlay is its own entry point, not a hook after the Tier 4 insert: `_run_tier4` returns early on
-`already_extracted` and `tier4_field_regression`, which is the state of every cohort document.
+The overlay is its own entry point, not a hook after a Tier 4 insert. Tier 4 converts nothing any more: it only
+re-cleans stored conversions (`--reclean`), and flat PDFs without one stay pending as unsupported.
 
 CONTRACT (PRD 038 A14). There is no database uniqueness on the overlay and none is added here. The tool is meant to be run by
 ONE SERIAL WRITER at a time. Before extracting it looks for an existing overlay artifact with the same (document, producer
@@ -98,8 +98,8 @@ def stage1_prefilter(pdf_bytes: bytes, schema_tags: Optional[frozenset] = None) 
 
     "Usable" means schema-mapped: a populated field whose name is a `pdf_tag` of the CDS schema, the values Tier 2
     reads. A Tier 2 read that maps fewer than 5 values (a label AcroForm, or a flat PDF with a stray form object)
-    reaches Tier 4 through `should_fallback_tier2_to_tier4` and is exactly the kind of document the overlay should
-    still consider."""
+    is one the worker leaves unsupported (`should_fallback_tier2_to_tier4`) and is exactly the kind of document the
+    overlay should still consider."""
     import io
 
     info: dict[str, Any] = {}
@@ -486,7 +486,7 @@ def run_rehold_for_document(client: Any, document_id: str, *, threshold: Optiona
 
 
 def run_overlay_in_loop(client: Any, doc: Mapping[str, Any]) -> Optional[OverlayResult]:
-    """Called by the routine worker loop after the Tier 4 outcome, only when OVERLAY_WORKER_ENABLED is on."""
+    """Called by the routine worker loop after a supported outcome, only when OVERLAY_WORKER_ENABLED is on."""
     return run_overlay_for_document(client, doc, write=True)
 
 

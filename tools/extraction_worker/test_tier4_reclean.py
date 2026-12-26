@@ -91,13 +91,6 @@ class RecleanArtifact(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.reclean(conversion={**CONVERSION, "markdown": "  "})
 
-    def test_extract_and_reclean_share_one_cleaning_step(self) -> None:
-        # extract() must not grow a second copy of the supplement logic: the
-        # two paths stay equal only while both call this helper.
-        import inspect
-        for function in (tier4_extractor.extract, tier4_extractor.reclean):
-            self.assertIn("_clean_with_supplements(", inspect.getsource(function))
-
 
 def _resolve(row, column):
     """One PostgREST select item against a stored row: `alias:notes->a->>b`."""
@@ -258,11 +251,10 @@ class RunTier4WithReclean(unittest.TestCase):
         return outcome
 
     def test_no_stored_conversion_skips_without_converting(self) -> None:
-        convert, reclean = mock.Mock(), mock.Mock()
-        outcome = self.run_tier4([], extract_from_bytes=convert, reclean_from_bytes=reclean)
+        reclean = mock.Mock()
+        outcome = self.run_tier4([], reclean_from_bytes=reclean)
         self.assertTrue(outcome.action.startswith("tier4_reclean_skipped ("))
         self.assertFalse(outcome.refresh_projection)
-        convert.assert_not_called()
         reclean.assert_not_called()
         self.assertFalse(worker.is_failure_action(outcome.action))
         self.assertTrue(worker.is_reclean_skip(outcome.action))
@@ -277,14 +269,13 @@ class RunTier4WithReclean(unittest.TestCase):
         ]
         for source_format, config, reason in cases:
             with self.subTest(source_format=source_format, config=config):
-                convert, reclean = mock.Mock(), mock.Mock()
+                reclean = mock.Mock()
                 outcome = self.run_tier4(
                     [_artifact("a", "2026-11-23T10:00:00+00:00", config=config)],
-                    source_format=source_format, extract_from_bytes=convert, reclean_from_bytes=reclean,
+                    source_format=source_format, reclean_from_bytes=reclean,
                 )
                 self.assertTrue(worker.is_reclean_skip(outcome.action), outcome.action)
                 self.assertIn(reason, outcome.action)
-                convert.assert_not_called()
                 reclean.assert_not_called()
 
     def test_a_scanned_pdf_is_recleaned_with_full_page_ocr_settings(self) -> None:
@@ -293,7 +284,7 @@ class RunTier4WithReclean(unittest.TestCase):
         reclean = mock.Mock(return_value=artifact)
         self.run_tier4(
             [_artifact("a", "2026-11-23T10:00:00+00:00", config={**CONFIG, "force_ocr": True})],
-            source_format="pdf_scanned", extract_from_bytes=mock.Mock(), reclean_from_bytes=reclean,
+            source_format="pdf_scanned", reclean_from_bytes=reclean,
         )
         self.assertTrue(reclean.call_args.kwargs["force_ocr"])
 
@@ -310,7 +301,7 @@ class RunTier4WithReclean(unittest.TestCase):
                                  extraction_quality_flag=mock.Mock(return_value=None), **guards):
             outcome = self.run_tier4(
                 [], client=client, dry_run=False,
-                extract_from_bytes=mock.Mock(), reclean_from_bytes=mock.Mock(return_value=artifact),
+                reclean_from_bytes=mock.Mock(return_value=artifact),
             )
         self.assertTrue(outcome.action.startswith("tier4_recleaned ("))
         self.assertTrue(outcome.refresh_projection)
@@ -351,7 +342,7 @@ class RunTier4WithReclean(unittest.TestCase):
             self.assertEqual(worker.extraction_quality_flag(artifact), "low_coverage")
             outcome = self.run_tier4(
                 [], client=client, dry_run=False,
-                extract_from_bytes=mock.Mock(), reclean_from_bytes=mock.Mock(return_value=artifact),
+                reclean_from_bytes=mock.Mock(return_value=artifact),
             )
         self.assertTrue(outcome.action.startswith("tier4_recleaned ("), outcome.action)
         flags = [w[2]["data_quality_flag"] for w in client.writes
@@ -369,7 +360,7 @@ class RunTier4WithReclean(unittest.TestCase):
                                  field_regression_action=mock.Mock(return_value=held)):
             outcome = self.run_tier4(
                 [], client=client, dry_run=False,
-                extract_from_bytes=mock.Mock(), reclean_from_bytes=mock.Mock(return_value=artifact),
+                reclean_from_bytes=mock.Mock(return_value=artifact),
             )
         self.assertEqual(outcome.action, held)
         self.assertEqual([w for w in client.writes if w[1] == "insert"], [])
@@ -378,12 +369,11 @@ class RunTier4WithReclean(unittest.TestCase):
         artifact = {"producer": "tier4_docling", "producer_version": "9.9.9", "schema_version": "2024-25",
                     "stats": {"schema_fields_populated": 321, "markdown_length": 15, "page_count": 20},
                     "values": {}, "markdown": "stored markdown"}
-        convert, reclean = mock.Mock(), mock.Mock(return_value=artifact)
+        reclean = mock.Mock(return_value=artifact)
         outcome = self.run_tier4(
             [_artifact("a", "2026-11-23T10:00:00+00:00")],
-            extract_from_bytes=convert, reclean_from_bytes=reclean,
+            reclean_from_bytes=reclean,
         )
-        convert.assert_not_called()
         self.assertEqual(reclean.call_args.args[1]["artifact_id"], "a")
         self.assertEqual(reclean.call_args.kwargs["schema_version"], "2024-25")
         self.assertEqual(outcome.action, "tier4_recleaned (321 fields, 15 chars, 20 pages)")
@@ -391,25 +381,10 @@ class RunTier4WithReclean(unittest.TestCase):
         self.assertEqual(worker.parsed_field_count(outcome.action), 321)
 
     def test_a_failed_lookup_is_an_error_not_a_conversion(self) -> None:
-        convert = mock.Mock()
         with mock.patch.object(worker, "stored_tier4_conversion", side_effect=RuntimeError("timeout")):
-            outcome = self.run_tier4([], extract_from_bytes=convert, reclean_from_bytes=mock.Mock())
+            outcome = self.run_tier4([], reclean_from_bytes=mock.Mock())
         self.assertEqual(outcome.action, "tier4_reclean_error: timeout")
         self.assertTrue(worker.is_failure_action(outcome.action))
-        convert.assert_not_called()
-
-    def test_without_the_switch_the_pdf_is_converted(self) -> None:
-        artifact = {"producer": "tier4_docling", "producer_version": "9.9.9", "schema_version": "2024-25",
-                    "stats": {"schema_fields_populated": 5}, "values": {}, "markdown": ""}
-        convert, reclean = mock.Mock(return_value=artifact), mock.Mock()
-        with mock.patch.object(worker, "RECLEAN", False):
-            outcome = self.run_tier4(
-                [_artifact("a", "2026-11-23T10:00:00+00:00")],
-                extract_from_bytes=convert, reclean_from_bytes=reclean,
-            )
-        convert.assert_called_once()
-        reclean.assert_not_called()
-        self.assertTrue(outcome.action.startswith("tier4_extracted ("))
 
 
 class RecleanUnchanged(unittest.TestCase):
@@ -437,8 +412,7 @@ class RecleanUnchanged(unittest.TestCase):
             "table_regression_action")}
         with mock.patch.multiple(worker, artifact_already_extracted=mock.Mock(return_value=False),
                                  extraction_quality_flag=mock.Mock(return_value="low_coverage"), **guards), \
-                mock.patch.multiple(tier4_extractor, extract_from_bytes=mock.Mock(),
-                                    reclean_from_bytes=mock.Mock(return_value=new)):
+                mock.patch.multiple(tier4_extractor, reclean_from_bytes=mock.Mock(return_value=new)):
             outcome = worker._run_tier4(
                 client, "doc", "example", b"%PDF", "pdf_flat", self.RESOLUTION, None,
                 {"sha256": SHA, "storage_path": "example/2024-25/a.pdf"}, dry_run=dry_run,
@@ -509,27 +483,6 @@ class RecleanUnchanged(unittest.TestCase):
         outcome, client, _ = self.run_tier4(self.VALUES, {"C.117": self.VALUES["C.117"]}, dry_run=True)
         self.assertTrue(outcome.action.startswith("tier4_recleaned ("), outcome.action)
         self.assertEqual(client.writes, [])
-
-    def test_a_conversion_with_the_same_values_is_still_written(self) -> None:
-        # Only a re-clean is skipped: a fresh conversion carries new markdown.
-        with mock.patch.object(worker, "RECLEAN", False):
-            new = {"producer": "tier4_docling", "producer_version": "9.9.9", "schema_version": "2024-25",
-                   "stats": {"schema_fields_populated": 2}, "values": dict(self.VALUES), "markdown": "new"}
-            client = _Client([_artifact("a", "2026-11-23T10:00:00+00:00", values=self.VALUES)])
-            guards = {name: mock.Mock(return_value=None) for name in (
-                "field_collapse_action", "field_regression_action", "headline_regression_action",
-                "table_regression_action")}
-            with mock.patch.multiple(worker, artifact_already_extracted=mock.Mock(return_value=False),
-                                     extraction_quality_flag=mock.Mock(return_value=None), **guards), \
-                    mock.patch.multiple(tier4_extractor, extract_from_bytes=mock.Mock(return_value=new),
-                                        reclean_from_bytes=mock.Mock()):
-                outcome = worker._run_tier4(
-                    client, "doc", "example", b"%PDF", "pdf_flat", self.RESOLUTION, None,
-                    {"sha256": SHA, "storage_path": "example/2024-25/a.pdf"}, dry_run=False,
-                    force_reextract=True, blank=lambda: False,
-                )
-        self.assertTrue(outcome.action.startswith("tier4_extracted ("), outcome.action)
-        self.assertEqual(len([w for w in client.writes if w[1] == "insert"]), 1)
 
     def test_values_are_compared_as_they_would_be_stored(self) -> None:
         stored = {"A.1": {"value": "ab", "source": "tier4_cleaner"}, "B.1": {"value": 3, "parts": [1, 2]}}

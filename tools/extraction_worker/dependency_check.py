@@ -1,9 +1,6 @@
 """Refuse to extract on an environment that doesn't match the lock.
 
-Extraction output depends on the exact Docling, torch, OCR and parser
-builds. A venv that silently drifts from the lock writes different field
-values for the same PDF (a Python 3.9 venv stuck on Docling 2.69.1 dropped
-Sacramento State 2023-24 from 274 to 108 fields). The worker calls
+A parser upgrade can change the resulting fields. The worker calls
 ``check_environment`` at startup and exits unless the operator passes
 ``--allow-dependency-drift``.
 

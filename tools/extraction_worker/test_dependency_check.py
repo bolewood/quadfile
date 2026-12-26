@@ -34,11 +34,12 @@ class DependencyCheckTest(unittest.TestCase):
             "docling-core 2.60.1 (lock 2.106.0)",
         ])
 
-    def test_checked_in_lock_pins_docling_like_requirements(self):
+    def test_checked_in_lock_preserves_readers_without_conversion_dependencies(self):
         pins = parse_lock(LOCK_PATH.read_text())
         requirements = parse_lock((LOCK_PATH.parent / "requirements.txt").read_text())
-        for name in ("docling", "docling-core", "docling-parse", "docling-ibm-models"):
+        for name in ("pypdf", "pypdfium2", "numpy", "pillow"):
             self.assertEqual(pins[name], requirements[name], name)
+        self.assertFalse([k for k in pins if k.startswith(("docling", "easyocr", "torch", "nvidia-"))])
 
 
 if __name__ == "__main__":
