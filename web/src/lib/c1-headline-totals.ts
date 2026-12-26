@@ -171,7 +171,7 @@ export function fieldText(values: Record<string, FieldValue>, id: string): strin
 function sumPresent(
   values: Record<string, FieldValue>,
   spec: HeadlineSpec,
-): { sum: number; max: number; count: number; bothSexesPositive: boolean; singleSexZero: "men" | "women" | null } | null {
+): { sum: number; max: number; count: number; rows: Record<string, number>; bothSexesPositive: boolean; singleSexZero: "men" | "women" | null } | null {
   const present: Record<string, number> = {};
   for (const id of spec.gender) {
     const n = fieldNumber(values, id);
@@ -205,15 +205,17 @@ function sumPresent(
   let sum = 0;
   let max = -Infinity;
   let count = 0;
+  const rows: Record<string, number> = {};
   for (const id of presentIds) {
     if (excludedExtra.has(id)) continue;
     const n = present[id];
+    rows[id] = n;
     sum += n;
     if (n > max) max = n;
     count += 1;
   }
   if (count === 0) return null;
-  return { sum, max, count, bothSexesPositive, singleSexZero };
+  return { sum, max, count, rows, bothSexesPositive, singleSexZero };
 }
 
 /**
@@ -244,6 +246,31 @@ function sumLeavesOutASex(values: Record<string, FieldValue>, spec: HeadlineSpec
   if (!spec.sexes) return false;
   const any = (ids: string[]) => ids.some((id) => fieldNumber(values, id) != null);
   return !(any(spec.sexes.men) && any(spec.sexes.women));
+}
+
+/**
+ * True when a third-category cell holds a copy of a men's or women's cell and
+ * two separate sums say so: the other rows by sex, and in-state + out-of-state
+ * + nonresidents, each equal `total` exactly (#753, Notre Dame 2025-26). Equal
+ * cells alone prove nothing: small groups can really be the same size. Same
+ * rule as the projection's _c1_copied_cell_total_confirmed.
+ */
+function copiedCellTotalConfirmed(
+  total: number,
+  present: Record<string, number>,
+  sexes: HeadlineSpec["sexes"],
+  placed: (number | null)[],
+  unknown: number | null,
+): boolean {
+  const add = (numbers: number[]) => numbers.reduce((acc, n) => acc + n, 0);
+  const located = placed.filter((n): n is number => n != null);
+  if (!sexes || located.length !== placed.length || add(located) !== total) return false;
+  if (unknown && !located.includes(unknown)) return false;
+  const known = new Set([...sexes.men, ...sexes.women]);
+  const rows = Object.entries(present);
+  const bySex = new Set(rows.filter(([id]) => known.has(id)).map(([, n]) => n));
+  const kept = rows.filter(([id, n]) => known.has(id) || n <= 0 || !bySex.has(n));
+  return kept.length < rows.length && add(kept.map(([, n]) => n)) === total;
 }
 
 function preferCoherentTotal(
@@ -330,7 +357,11 @@ function preferCoherentTotal(
       const corrob =
         resParts.length >= 2 &&
         Math.abs(resParts.reduce((acc, v) => acc + v, 0) - total) <= Math.max(2, 0.02 * total);
-      if (!corrob && !gsumIsDoubleTot) {
+      if (
+        !corrob &&
+        !gsumIsDoubleTot &&
+        !copiedCellTotalConfirmed(total, gender.rows, spec.sexes, [inState, outOfState, nonresidents], unknown)
+      ) {
         return fallback;
       }
     }

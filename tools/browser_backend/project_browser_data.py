@@ -1751,6 +1751,31 @@ def _c1_total_double_counted(
     return Decimal("1.85") * gender_sum <= total <= Decimal("2.15") * gender_sum
 
 
+def _c1_copied_cell_total_confirmed(
+    total: Decimal,
+    cleaned: dict[str, Decimal],
+    sex_rows: tuple[tuple[str, ...], tuple[str, ...]],
+    residency: list[Optional[Decimal]],
+) -> bool:
+    """True when a third-category cell holds a copy of a men's or women's cell
+    and two separate sums say so: the other rows by sex, and in-state +
+    out-of-state + nonresidents, each equal ``total`` exactly (#753).
+
+    Notre Dame 2025-26 left unknown sex and unknown residency blank. The
+    women's 1,579 was read into the first and the nonresidents' 288 into the
+    second, so neither set of rows added up to the printed 3,320. Equal cells
+    alone prove nothing: small groups can really be the same size."""
+    *placed, unknown = residency
+    if any(value is None for value in placed) or sum(placed, Decimal("0")) != total:
+        return False
+    if unknown and unknown not in placed:
+        return False
+    known = {field_id for ids in sex_rows for field_id in ids}
+    by_sex = {value for field_id, value in cleaned.items() if field_id in known}
+    copies = {f for f, value in cleaned.items() if f not in known and value > 0 and value in by_sex}
+    return bool(copies) and sum((v for f, v in cleaned.items() if f not in copies), Decimal("0")) == total
+
+
 def _c1_residency_total_incoherent(
     total: Decimal,
     selected: SelectedExtractionResult,
@@ -1811,7 +1836,13 @@ def _c1_residency_total_incoherent(
             len(res_parts) >= 2
             and abs(sum(res_parts, Decimal("0")) - total) <= max(Decimal("2"), Decimal("0.02") * total)
         )
-        if not corrob and not gsum_is_double_tot:
+        if (
+            not corrob
+            and not gsum_is_double_tot
+            and not _c1_copied_cell_total_confirmed(
+                total, cleaned, sex_rows, [in_state, out_of_state, nonresidents, unknown]
+            )
+        ):
             return True
     return False
 
