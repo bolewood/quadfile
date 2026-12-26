@@ -141,7 +141,7 @@ adds the extraction version the audit records lack.
 | `extraction_version` | `<producer>-<producer_version>` of the newest canonical artifact behind the value |
 | `stored_value`, `file_value` | What we held, and what the file prints |
 | `verdict` | `file_matches_stored`, `stored_wrong` or `wrong_document` (the figures are not this school's, such as a two-campus total on a campus page) |
-| `file_value_basis` | `stored_wrong` only: `printed_total` or `detail_sum` |
+| `file_value_basis` | `stored_wrong` only: `printed_total`, `detail_sum`, or `incomplete_enrollment` (enrolled only, `file_value: null`) |
 | `date`, `issue` | When and where |
 
 A check is fresh only while the file, the extraction version and the stored

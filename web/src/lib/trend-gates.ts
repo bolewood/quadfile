@@ -15,7 +15,7 @@ import {
   academicYearStart,
   buildAcceptanceHistory,
   isHistoryCandidate,
-  printedC1Counts,
+  c1GateInputs,
   type BrowserCounts,
   type HistoryDocument,
   type HistoryExtract,
@@ -183,7 +183,7 @@ export type Verification = {
   /** As printed in the file. Evidence only: never shown in place of the stored figure. */
   file_value: number | null;
   /** stored_wrong only: what file_value is. */
-  file_value_basis?: "printed_total" | "detail_sum";
+  file_value_basis?: "printed_total" | "detail_sum" | "incomplete_enrollment";
   verdict: (typeof VERDICTS)[number];
   date: string;
   issue: number;
@@ -537,20 +537,10 @@ export function gateYearC1({
   reason: string;
   enrolledMismatch?: true;
 } {
-  const projection: C1Counts | null = browser
-    ? { applied: browser.applied, admitted: browser.admitted, enrolled: browser.enrolled }
-    : null;
-  const resolver = printedC1Counts(
-    documentId,
-    canonicalYear,
-    extract,
-    browser ? { applied: browser.applied, admitted: browser.admitted, enrolled: browser.enrolled } : null,
-  );
   return gateC1Counts({
     pilot: isAcceptancePilotSchool(schoolId),
     yearStart,
-    projection,
-    resolver,
+    ...c1GateInputs(documentId, canonicalYear, extract, browser),
     ipeds,
     checkSameFall: true,
   });

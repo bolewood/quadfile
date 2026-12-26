@@ -21,7 +21,7 @@ import {
   academicYearStart,
   buildAcceptanceHistory,
   isHistoryCandidate,
-  printedC1Counts,
+  c1GateInputs,
   type AcceptanceHistory,
   type BrowserCounts,
   type HistoryExtract,
@@ -214,10 +214,10 @@ const printedCountsForDocument = cache(async function printedCountsForDocument(
   applied: number | null,
   admitted: number | null,
   enrolled: number | null,
-): Promise<BrowserCounts | null> {
+) {
   try {
     const extract = await fetchHistoryExtract(documentId, schoolId);
-    return printedC1Counts(documentId, canonicalYear, extract, { applied, admitted, enrolled });
+    return c1GateInputs(documentId, canonicalYear, extract, { applied, admitted, enrolled });
   } catch (error) {
     console.warn(`printedCountsForDocument: ${String(error)}`);
     return null;
@@ -239,14 +239,14 @@ export async function gatedYearFacts(
   if (!row) return null;
   const ipeds = ipedsAdmissions(context.federalFacts, context.ipedsId ?? row.ipeds_id);
   const doc = row.document_id ? documents.find((d) => d.document_id === row.document_id) : undefined;
-  const resolver = doc && doc.extraction_status === "extracted" && row.document_id
+  const inputs = doc && doc.extraction_status === "extracted" && row.document_id
     ? await printedCountsForDocument(context.schoolId, row.document_id, row.canonical_year, row.applied, row.admitted, row.enrolledFirstYear)
     : null;
   const decision = gateC1Counts({
     pilot: isAcceptancePilotSchool(context.schoolId),
     yearStart: row.yearStart ?? Number(row.canonical_year.slice(0, 4)),
-    projection: { applied: row.applied, admitted: row.admitted, enrolled: row.enrolledFirstYear },
-    resolver,
+    projection: inputs ? inputs.projection : { applied: row.applied, admitted: row.admitted, enrolled: row.enrolledFirstYear },
+    resolver: inputs?.resolver ?? null,
     ipeds,
   });
   const approved = doc && !ipeds.administrativeUnit

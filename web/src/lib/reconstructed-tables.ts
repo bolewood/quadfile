@@ -457,7 +457,10 @@ export function usesC1Numbering2024(
   values: Record<string, FieldValue>,
   schemaVersion?: string | null,
 ): boolean {
-  return isSchema2024_25(values["C.117"]?.labelSchema ?? schemaVersion) || isC12024Layout(values);
+  // A sparse filing can lack the first total. Use explicit label evidence
+  // from another C1 row, never the reporting year alone.
+  const labels = values["C.117"]?.labelSchema ?? values["C.118"]?.labelSchema;
+  return isSchema2024_25(labels ?? schemaVersion) || isC12024Layout(values);
 }
 
 const C1_ROW_STAGE: Record<string, CheckedMetric> = {

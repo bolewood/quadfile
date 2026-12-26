@@ -70,7 +70,7 @@ export function historyFacts(rows: ReturnType<typeof cdsHistory>) {
     topic: r.topic,
     period: r.period,
     share: r.share,
-    counts: Object.fromEntries(Object.entries(r.fields).filter(([, f]) => typeof f?.value === "number")
+    counts: Object.fromEntries(Object.entries(r.fields).filter(([key, f]) => !key.startsWith("annual_") && typeof f?.value === "number")
       .map(([key, f]) => [key, { value: f!.value, basis: f!.status, inputs: f!.inputs }])),
     policy: r.fields.policy?.value,
     reason: r.reason,

@@ -422,6 +422,12 @@ export function c1TemplateForArtifact({
   };
 }
 
+// Only the cleaner that saw an incomplete FT/PT pair can flag it. A
+// missing field in a historical artifact is insufficient evidence (#753).
+export function incompleteEnrollment(values: Record<string, FieldValue>): boolean {
+  return Object.values(values).some(cell => cell?.incomplete_enrollment === true);
+}
+
 export function c1HeadlineTotals(
   values: Record<string, FieldValue>,
   schemaVersion?: string | null,
@@ -430,7 +436,7 @@ export function c1HeadlineTotals(
   return {
     applied: preferCoherentTotal(values, specs.applied, [specs.admitted]),
     admitted: preferCoherentTotal(values, specs.admitted, [specs.applied]),
-    enrolled: preferCoherentTotal(values, specs.enrolled, [specs.applied, specs.admitted]),
+    enrolled: incompleteEnrollment(values) ? null : preferCoherentTotal(values, specs.enrolled, [specs.applied, specs.admitted]),
   };
 }
 

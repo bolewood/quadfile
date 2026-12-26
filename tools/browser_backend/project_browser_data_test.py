@@ -348,6 +348,24 @@ class BrowserProjectionTests(unittest.TestCase):
         self.assertEqual(browser["acceptance_rate"], "0.047489")
         self.assertEqual(browser["yield_rate"], "0.684122")
 
+    def test_part_time_blanks_cannot_supply_enrollment_or_yield(self):
+        for parts, expected in [({}, None), ({"C.111": 0}, None),
+                                ({"C.107": 40, "C.108": 50, "C.111": 0, "C.113": 0}, None),
+                                ({"C.111": 0, "C.113": 0}, 90),
+                                ({"C.111": 0, "C.113": 1, "C.114": 3}, None),
+                                ({"C.118": 93}, 93)]:
+            values = {"C.116": 400, "C.117": 150, "C.110": 40, "C.112": 50, **parts}
+            fields = {k: {"value": str(v)} for k, v in values.items()}
+            if expected is None:
+                flag = next(k for k in ("C.107", "C.114", "C.112") if k in fields)
+                fields[flag]["incomplete_enrollment"] = True
+            _, browser = build_projection_rows(doc(canonical_year="2025-26"),
+                [artifact(producer="tier4_docling", values=fields)],
+                defs())
+            self.assertEqual(browser["enrolled_first_year"], expected, parts)
+            self.assertEqual(browser["yield_rate"] is None, expected is None, parts)
+            self.assertEqual(browser["admitted"], 150)
+
     def test_a_sum_of_one_sex_does_not_stand_in_for_a_missing_total(self):
         # UPenn 2024-25: the enrolled total and the women's rows were not read, and the men's rows alone
         # (1,108 of 2,395) were published as first-year enrollment. Marshall 2024-25: men admitted as admitted.

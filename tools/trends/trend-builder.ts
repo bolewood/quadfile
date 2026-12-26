@@ -100,11 +100,16 @@ export function parseVerifications(text: string): Verification[] {
     if (!VERIFIABLE_METRICS.includes(v.metric)) throw bad("metric must be applicants, admitted or enrolled");
     if (!VERDICTS.includes(v.verdict)) throw bad("unknown verdict");
     if (v.verdict === "file_matches_stored" && v.file_value !== v.stored_value) throw bad("file_matches_stored needs file_value = stored_value");
-    if (v.verdict === "stored_wrong" && (!Number.isInteger(v.file_value) || v.file_value === v.stored_value)) {
-      throw bad("stored_wrong needs a different file_value");
-    }
-    if (v.verdict === "stored_wrong" && v.file_value_basis !== "printed_total" && v.file_value_basis !== "detail_sum") {
-      throw bad("stored_wrong needs file_value_basis: printed_total or detail_sum");
+    // A proven bad count may have no replacement. This remains a negative
+    // check even when stale, and suppresses the yield with its numerator.
+    if (v.file_value_basis === "incomplete_enrollment") {
+      if (v.verdict !== "stored_wrong" || v.metric !== "enrolled" || v.file_value !== null)
+        throw bad("incomplete enrollment needs an enrolled hold without a replacement");
+    } else if (v.verdict === "stored_wrong") {
+      if (!Number.isInteger(v.file_value) || v.file_value === v.stored_value)
+        throw bad("stored_wrong needs a different file_value");
+      if (v.file_value_basis !== "printed_total" && v.file_value_basis !== "detail_sum")
+        throw bad("stored_wrong needs file_value_basis: printed_total or detail_sum");
     }
     return [v];
   });

@@ -47,7 +47,7 @@ ignore_noisy_warnings()
 
 
 PRODUCER_NAME = "tier4_docling"
-PRODUCER_VERSION = "0.3.55"
+PRODUCER_VERSION = "0.3.56"
 DOCLING_CONFIG_NAME = "production-fast-no-orphan-clusters"
 DOCLING_NATIVE_TABLES_VERSION = "docling_table_cells_compact_v1"
 SCANNED_ADMISSIONS_OCR_MAX_PAGE = 35

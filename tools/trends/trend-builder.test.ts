@@ -626,6 +626,23 @@ describe("same-fall IPEDS and hand holds (#708)", () => {
     expect(result.staleVerifications?.map((v) => v.why)).toEqual([why]);
   });
 
+  it("holds an incomplete enrollment and yield without inventing a file value", async () => {
+    const record = { ...check("enrolled", 8291, 8291), verdict: "stored_wrong",
+      file_value: null, file_value_basis: "incomplete_enrollment" };
+    for (const invalid of [{ metric: "admitted" }, { file_value: 0 }, { verdict: "file_matches_stored" }]) {
+      expect(() => parseVerifications(JSON.stringify({ ...record, ...invalid }))).toThrow();
+    }
+    for (const stored_value of [8291, 8292]) {
+      const checks = parseVerifications(JSON.stringify({ ...record, stored_value }));
+      const result = await build(tables(filing(42902, 33425, 8291), fall(2019, 42902, 33425, 8291)), checks);
+      expect(byMetric(result.rows)).toEqual({
+        ...all("passed", "ipeds_accept_resolver"),
+        enrolled: held("held_source_check"),
+        enrolled_share: held("held_source_check"),
+      });
+    }
+  });
+
   it.each(["stored_wrong", "wrong_document"] as const)("holds a %s value through a rebuild, whatever IPEDS says", async (verdict) => {
     const t = withSha(tables(filing(42902, 33425, 8291), fall(2019, 42902, 33425, 8291)));
     for (let rebuild = 0; rebuild < 2; rebuild++) {
