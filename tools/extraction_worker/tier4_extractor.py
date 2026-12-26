@@ -1,21 +1,14 @@
 """
-Tier 4 CDS extractor: convert a flattened PDF to markdown via Docling.
+Tier 4: re-read a stored conversion of a flattened PDF.
 
-Flattened CDS PDFs have no AcroForm fields — the Tier 2 pypdf path
-can't read them. Docling converts the visual layout back to structured
-markdown using its PDF pipeline (layout analysis + TableFormer for
-table structure recovery).
+Until December 2026 this module converted flat and scanned PDFs to markdown
+with Docling. That converter is retired and deleted (Git history has it).
+Nothing here can convert a PDF. ``reclean`` runs the current cleaner on the
+markdown an earlier ``tier4_docling`` artifact stored for the same file, so
+existing extractions can still be corrected.
 
-The output is raw markdown, not canonical question-number-keyed values.
-A schema-targeting cleaner that maps Docling markdown → canonical CDS
-fields is a follow-up. For now, the markdown is stored as-is in the
-canonical artifact so the extraction_pending queue clears and consumers
-can read the full CDS content in a structured text format.
-
-Configuration: uses the tuned Tier 4 Docling config (TableFormer FAST,
-OCR on but not forced, 1x DPI, orphan layout clusters disabled). The
-no-orphan layout setting was selected in PRD 0111A's 2024-25+ spike because
-it increased full-cleaner field recovery without introducing conflicts.
+The producer name and the settings name stay as they were: they identify the
+stored artifacts, which readers still rank and serve.
 """
 
 from __future__ import annotations
@@ -26,47 +19,15 @@ import re
 import shutil
 import subprocess
 import tempfile
-import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-# Docling's models load pages through a torch DataLoader with pin_memory=True.
-# With no GPU (the hosted runner, an owned machine run on CPU) torch warns
-# about it for every page batch: hundreds of identical lines a run. Only that
-# message is ignored; every other warning still prints.
-def ignore_noisy_warnings() -> None:
-    warnings.filterwarnings(
-        "ignore",
-        message=r"'pin_memory' argument is set as true but no accelerator is found",
-        category=UserWarning,
-    )
-
-
-ignore_noisy_warnings()
-
-
 PRODUCER_NAME = "tier4_docling"
 PRODUCER_VERSION = "0.3.56"
 DOCLING_CONFIG_NAME = "production-fast-no-orphan-clusters"
-DOCLING_NATIVE_TABLES_VERSION = "docling_table_cells_compact_v1"
 SCANNED_ADMISSIONS_OCR_MAX_PAGE = 35
 VISUAL_OCR_TOOLS = ("pdftoppm", "tesseract")
-DOCLING_PACKAGES = ("docling", "docling-core", "docling-parse", "docling-ibm-models")
-
-
-def docling_package_versions() -> dict[str, str | None]:
-    """Installed Docling package versions, recorded on every artifact so a
-    field-count change can be traced to the Docling build that caused it."""
-    from importlib.metadata import PackageNotFoundError, version
-
-    versions: dict[str, str | None] = {}
-    for name in DOCLING_PACKAGES:
-        try:
-            versions[name] = version(name)
-        except PackageNotFoundError:
-            versions[name] = None
-    return versions
 
 
 def _missing_visual_ocr_tools() -> list[str]:
@@ -100,7 +61,7 @@ def _matches_visual_ocr_trigger(text: str) -> bool:
 
 
 def _extract_pdf_layout_text(pdf_path: Path) -> str:
-    """Best-effort embedded-text layout supplement for Docling blind spots."""
+    """Best-effort embedded-text layout supplement for the stored markdown."""
     try:
         from pdf_text import ROTATED_TEXT, PdfPageTexts
 
@@ -122,7 +83,7 @@ def _visual_ocr_candidate_pages(pdf_path: Path) -> list[int]:
     """Return 1-indexed pages where visual OCR can recover high-value fields.
 
     Some PDFs have a normal text layer for labels but render filled-in values
-    as drawing commands. Docling and pypdf then see blank cells even though the
+    as drawing commands. The stored conversion and pypdf then see blank cells even though the
     source PDF visibly contains the numbers. Keep this supplement focused on
     admissions pages so low-field documents do not trigger a full-corpus OCR tax.
     """
@@ -276,12 +237,8 @@ def _clean_with_supplements(
     page_count: int,
     force_ocr: bool,
 ) -> dict:
-    """Run the cleaner on converted markdown with the PDF's text layer, and
-    with the bounded OCR pass when headline tables came out blank.
-
-    Everything the cleaner reads is either ``markdown`` or re-derived here
-    from the PDF, which is what lets ``reclean`` reproduce ``extract`` from a
-    stored conversion."""
+    """Run the cleaner on stored markdown with the PDF's text layer, and with
+    the bounded OCR pass when headline tables came out blank."""
     from tier4_cleaner import clean
 
     pdf_layout_text = _extract_pdf_layout_text(pdf_path)
@@ -293,7 +250,7 @@ def _clean_with_supplements(
     if _needs_visual_ocr_supplement(markdown, values):
         visual_ocr_missing_tools = _missing_visual_ocr_tools()
         # Scanned PDFs have no embedded text layer for pypdf to select pages
-        # from. If Docling's full-page OCR still left admissions values blank,
+        # from. If the stored full-page OCR still left admissions values blank,
         # use a bounded Tesseract pass over the front CDS sections instead of
         # silently skipping the visual supplement.
         fallback_page_count = page_count if force_ocr else None
@@ -390,100 +347,6 @@ def _fill_c21_counts_from_poppler(
     return filled
 
 
-def extract(
-    pdf_path: Path,
-    force_ocr: bool = False,
-    schema=None,
-    schema_version: str | None = None,
-    schema_fallback_used: bool = False,
-) -> dict:
-    from docling.datamodel.base_models import InputFormat
-    from docling.datamodel.pipeline_options import (
-        EasyOcrOptions,
-        PdfPipelineOptions,
-        TableFormerMode,
-    )
-    from docling.document_converter import DocumentConverter, PdfFormatOption
-
-    pipeline = PdfPipelineOptions()
-    pipeline.do_ocr = True
-    # When force_ocr is set (pdf_scanned path), OCR every page with EasyOCR
-    # explicitly. Docling's default "auto" OCR detection doesn't reliably
-    # trigger on scanned PDFs in our corpus — verified on Kennesaw State
-    # 2023-24 which produced 14 chars across 31 pages under auto mode but
-    # full extracted content under force_full_page_ocr=True.
-    if force_ocr:
-        pipeline.ocr_options = EasyOcrOptions(force_full_page_ocr=True)
-    pipeline.do_table_structure = True
-    pipeline.table_structure_options.mode = TableFormerMode.FAST
-    pipeline.table_structure_options.do_cell_matching = True
-    pipeline.layout_options.create_orphan_clusters = False
-    pipeline.images_scale = 1.0
-
-    converter = DocumentConverter(
-        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline)}
-    )
-
-    from tier4_native_tables import compact_tables
-
-    with _flattened_acroform_pdf(pdf_path) as (working_pdf, acroform_flattened):
-        result = converter.convert(str(working_pdf))
-        doc = result.document
-        markdown = doc.export_to_markdown()
-
-        page_count = 0
-        try:
-            page_count = len(doc.pages)
-        except Exception:
-            pass
-
-        # Run the schema-targeting cleaner to map markdown → canonical fields.
-        cleaned = _clean_with_supplements(markdown, working_pdf, schema, page_count, force_ocr)
-        values = cleaned["values"]
-        pdf_layout_text = cleaned["pdf_layout_text"]
-        visual_ocr_text = cleaned["visual_ocr_text"]
-        visual_ocr_pages = cleaned["visual_ocr_pages"]
-        visual_ocr_missing_tools = cleaned["visual_ocr_missing_tools"]
-        native_tables = compact_tables(doc)
-
-    artifact = {
-        "producer": PRODUCER_NAME,
-        "producer_version": PRODUCER_VERSION,
-        "schema_version": schema_version or getattr(schema, "schema_version", None) or "2025-26",
-        "schema_fallback_used": schema_fallback_used,
-        "docling_config": {
-            "name": DOCLING_CONFIG_NAME,
-            "do_ocr": pipeline.do_ocr,
-            "force_ocr": force_ocr,
-            "do_table_structure": pipeline.do_table_structure,
-            "table_structure_mode": str(pipeline.table_structure_options.mode.value),
-            "do_cell_matching": pipeline.table_structure_options.do_cell_matching,
-            "layout_create_orphan_clusters": pipeline.layout_options.create_orphan_clusters,
-            "native_tables_version": DOCLING_NATIVE_TABLES_VERSION,
-            "package_versions": docling_package_versions(),
-        },
-        "source_pdf": pdf_path.name,
-        "extracted_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "stats": {
-            "markdown_length": len(markdown),
-            "page_count": page_count,
-            "schema_fields_populated": len(values),
-            "native_table_count": native_tables["table_count"],
-            "native_table_cell_count": native_tables["cell_count"],
-            "pdf_layout_text_length": len(pdf_layout_text),
-            "acroform_flattened": acroform_flattened,
-            "c21_text_layer_fields": cleaned["c21_text_layer_fields"],
-            "visual_ocr_text_length": len(visual_ocr_text),
-            "visual_ocr_pages": visual_ocr_pages,
-            "visual_ocr_missing_tools": visual_ocr_missing_tools,
-        },
-        "markdown": markdown,
-        "native_tables": native_tables,
-        "values": values,
-    }
-    return artifact
-
-
 def reclean(
     pdf_path: Path,
     conversion: dict,
@@ -493,15 +356,14 @@ def reclean(
     schema_fallback_used: bool = False,
 ) -> dict:
     """A new artifact from a stored conversion of the same PDF: today's
-    cleaner, no Docling.
+    cleaner, no conversion.
 
     ``conversion`` is what an earlier artifact stored: its ``markdown``,
     ``native_tables``, ``docling_config`` and ``page_count``, plus where it
     came from (``artifact_id``, ``producer_version``, ``converted_at``). The
     PDF is read again only for its text layer and, when the cleaner asks for
-    it, the bounded OCR pass, exactly as ``extract`` does after converting.
-    The artifact has the shape ``extract`` writes, and adds ``conversion`` to
-    say which artifact's conversion it reused.
+    it, the bounded OCR pass. The artifact has the shape of a converted one,
+    and adds ``conversion`` to say which artifact's conversion it reused.
     """
     markdown = conversion.get("markdown")
     if not isinstance(markdown, str) or not markdown.strip():
@@ -563,25 +425,6 @@ def reclean_from_bytes(
         return reclean(
             Path(tmp.name),
             conversion,
-            force_ocr=force_ocr,
-            schema=schema,
-            schema_version=schema_version,
-            schema_fallback_used=schema_fallback_used,
-        )
-
-
-def extract_from_bytes(
-    pdf_bytes: bytes,
-    force_ocr: bool = False,
-    schema=None,
-    schema_version: str | None = None,
-    schema_fallback_used: bool = False,
-) -> dict:
-    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=True) as tmp:
-        tmp.write(pdf_bytes)
-        tmp.flush()
-        return extract(
-            Path(tmp.name),
             force_ocr=force_ocr,
             schema=schema,
             schema_version=schema_version,

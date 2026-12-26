@@ -1,12 +1,13 @@
 # extraction-validator
 
-Three families of quality tooling for the extraction pipeline:
+For the commands below use a local Python 3.12 environment with both
+`tools/extraction_worker/requirements.lock` and
+`tools/extraction-validator/requirements.txt`. The second supplies PyYAML
+for the scorers. No model downloads are needed.
 
-1. **Docling config bake-off** — `run_matrix.py` + `validate.py`. Historical: used to pick the Docling config that ships as Tier 4 baseline. See "Bake-off" section below. Preserved for future config tuning.
-2. **Per-tier regression scorers** — `score_tier2.py` + `score_tier4.py`. Join cleaner/extractor output against hand-verified ground truth via an id_map and report per-field match. Exits non-zero on critical failures. Use as the gate before landing any change to an extractor.
-3. **Corpus quality surveys** — `corpus_survey_tier4.py` + `inspect_tier4_doc.py`. Read-only tools that pull extraction artifacts from Supabase and report coverage distribution. Safe to run while the extraction worker is writing.
-
-4. **Corpus scoreboard** — `scoreboard.py`. The current corpus-level measure of what the site serves: federal match on admissions, coverage, internal consistency and fix reach, by CDS year and source format. See "Corpus scoreboard" below.
+1. **Per-tier regression scorers** — `score_tier2.py` + `score_tier4.py`. Join cleaner/extractor output against hand-verified ground truth via an id_map and report per-field match. Exits non-zero on critical failures. Use as the gate before landing any change to an extractor.
+2. **Corpus quality surveys** — `corpus_survey_tier4.py` + `inspect_tier4_doc.py`. Read-only tools that pull extraction artifacts from Supabase and report coverage distribution. Safe to run while the extraction worker is writing.
+3. **Corpus scoreboard** — `scoreboard.py`. The current corpus-level measure of what the site serves: federal match on admissions, coverage, internal consistency and fix reach, by CDS year and source format. See "Corpus scoreboard" below.
 
 Ground-truth YAMLs live in [`ground_truth/`](./ground_truth/), id_maps in [`id_maps/`](./id_maps/). Both are hand-built per school-year.
 
@@ -127,7 +128,7 @@ Ground-truth values were transcribed directly from the source PDFs during the in
 1. Hand-verify ~25–30 fields against the PDF. Do **not** copy from a previous Docling run.
 2. Pick a spread across B1 enrollment, B2 race/ethnicity, B3 degrees, C1 admissions (mark critical), C9 test scores, and any H section fields the PDF provides.
 3. Save as `ground_truth/<school>-<year>.yaml`.
-4. Build the `id_maps/<school>-<year>.yaml` by running the extractor against the PDF, matching expected values to the canonical question numbers in the output, and hand-disambiguating any that collide.
+4. Build the `id_maps/<school>-<year>.yaml` from the stored extraction and original PDF, matching expected values to the canonical question numbers in the output, and hand-disambiguating any that collide.
 5. Run the appropriate scorer — it should pass every field that's in scope for the current cleaner. Fields that fail are either genuine cleaner gaps (opportunities) or mis-matched id_maps (fix the mapping).
 
 ## Corpus surveys
@@ -155,94 +156,8 @@ The survey output is a histogram of `fields_populated`, percentile summary, per-
 
 The cleaner and the scorer are locked by the GT regression gate — the scorer must stay green before any cleaner change lands. The corpus survey is the improvement signal: it surfaces which fields + which schools still have coverage gaps, which are cleaner bugs vs Docling-rendering limits vs corpus data-quality issues.
 
-## Bake-off (historical, preserved for config tuning)
+## Historical comparisons
 
-Docling has several knobs (TableFormer FAST vs ACCURATE, `do_ocr`, `force_full_page_ocr`, OCR backend, image DPI, etc.) and the right combination is not obvious. The bake-off runs multiple configs against the same source PDFs and scores each run against ground truth.
-
-1. A config YAML in [`configs/`](./configs/) describes Docling `PdfPipelineOptions`.
-2. `run_matrix.py` runs Docling with each config on each PDF in the local, ignored `pdfs/` directory, writing markdown + json into `runs/<pdf_stem>/<config_name>/`.
-3. `validate.py` loads a markdown output and a ground-truth file, tries to extract each value using the field's `capture` regex hint, and scores the run.
-4. `run_matrix.py` prints a comparison table and writes `runs/summary.csv`.
-
-Fields marked `critical: true` count double and are surfaced separately. The baseline config won the original bake-off (see [ADR 0006](../../docs/decisions/0006-tiered-extraction-strategy.md)) before the [native table work](../../docs/plans/docling-improvement-spike-findings.md).
-
-```bash
-python3 -m pip install -r requirements.txt  # in a virtual environment
-mkdir -p pdfs
-cp ~/Downloads/CDS-HMC-2025.2026_shared.pdf pdfs/harvey-mudd-2025-26.pdf
-cp ~/Downloads/cds_yale_2024_2025.pdf pdfs/yale-2024-25.pdf
-python run_matrix.py
-```
-
-Re-run when considering a config change (new Docling version, new knob, new OCR backend). Not part of the routine validation loop.
-
-## Docling native-table spike
-
-PRD 0111A uses two helper scripts to test whether Docling's native document/table
-model contains recoverable C9/C11/C12 structure before adding a VLM repair path.
-
-```bash
-# Select low-coverage Tier 4 PDF fixtures and download the source PDFs.
-tools/extraction_worker/.venv/bin/python \
-  tools/extraction-validator/select_docling_spike_fixtures.py \
-  --env .env.local \
-  --limit 12 \
-  --candidate-limit 300 \
-  --min-year 2024-25 \
-  --download
-
-# Inspect native Docling JSON/tables and run the narrow C9 heuristic.
-tools/extraction_worker/.venv/bin/python \
-  tools/extraction-validator/inspect_docling_native.py \
-  --manifest .context/docling-spike/fixtures/manifest.json \
-  --config production-fast
-
-# Compare full current Tier 4 cleaner output between two Docling runs.
-tools/extraction_worker/.venv/bin/python \
-  tools/extraction-validator/compare_docling_full_cleaner.py \
-  --manifest .context/docling-spike/fixtures/manifest.json \
-  --left-label production \
-  --right-label docling-default \
-  --left-dir .context/docling-spike/native-runs-production \
-  --right-dir .context/docling-spike/native-runs-docling-default
-
-# Compare markdown table parsing with native Docling JSON table-cell parsing.
-tools/extraction_worker/.venv/bin/python \
-  tools/extraction-validator/compare_docling_native_tables.py \
-  --manifest .context/docling-spike/fixtures/manifest.json \
-  --run-dir .context/docling-spike/native-runs-production \
-  --table-source json
-```
-
-Run these with the extraction worker's lock-built venv (`tools/extraction_worker/.venv`, Python 3.12; see that README) so Docling matches production. Outputs are written under `.context/docling-spike/` by default (the scripts take `--out-dir` if you prefer `scratch/extraction-validator/`). They include
-markdown, Docling JSON, per-table CSV/HTML/markdown exports, package versions,
-table provenance, and `summary.json`.
-
-When `--min-year` is used, fixture selection filters by `cds_year` first and
-falls back to `detected_year` only when `cds_year` is missing. This keeps the
-spike aligned with the 2024-25+ MVP scope without hiding metadata mismatches in
-the source corpus.
-
-This is a spike harness, not production extraction code. A successful native-table
-candidate still needs CDS-specific validation before it can influence browser data.
-The full-cleaner comparison is also not ground-truth scoring; it only compares
-how the existing markdown cleaner behaves on two Docling markdown serializations.
-The native-table comparison reuses the existing resolver logic but bypasses
-`_parse_markdown_tables()`, feeding rows reconstructed from Docling JSON table
-cells. Treat it as an adapter spike, not a production parser.
-
-Available Docling spike configs:
-
-| Config | Purpose |
-|---|---|
-| `production` / `production-fast` | Current Tier 4-like baseline: OCR on, table structure on, FAST tables, cell matching on. |
-| `docling-default` | Unmodified installed Docling defaults. |
-| `table-accurate` | One-variable change from production-fast: FAST tables to ACCURATE tables. |
-| `ocr-off` | One-variable change: disable OCR for text PDFs. |
-| `force-backend-text` | One-variable change: force embedded PDF text usage. |
-| `no-cell-matching` | One-variable change: disable table cell matching. |
-| `force-full-page-ocr` | One-variable change: OCR every page. |
-| `layout-keep-empty-clusters` | One-variable change: retain empty layout clusters. |
-| `layout-no-orphan-clusters` | One-variable change: disable orphan layout clusters. Current best screening result on the 2024-25+ fixture set. |
-| `layout-skip-cell-assignment` | One-variable change: skip layout cell assignment. |
-| `layout-no-orphan-table-accurate` | Combination arm: no orphan clusters plus ACCURATE tables. |
+Use the comparison tools with preserved Markdown and native tables only.
+The [original experiments](../../docs/plans/docling-improvement-spike-findings.md)
+record the configuration and results. The conversion runners have been retired.

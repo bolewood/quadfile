@@ -313,7 +313,7 @@ OCR quality is variable and generally below the native-text Tier 4 baseline — 
 
 ## Tier 3: filled DOCX
 
-The [worker](../tools/extraction_worker/docx_to_pdf.py) uses a temporary PDF. The direct tag approach below was an earlier proposal.
+The [worker](https://github.com/bolewood/quadfile/blob/3de2bc872daa870c0335809f03f3d1dd5382bf12/tools/extraction_worker/docx_to_pdf.py) used a temporary PDF. The direct tag approach below was an earlier proposal.
 
 Some schools (notably Kent State's 8 campuses) publish their CDS as a filled Word document. The CDS Word template ships with 1,204 Structured Document Tags whose `w:tag` values match schema `word_tag` values exactly — the same deterministic-lookup pattern as Tier 2. A school that fills the template without stripping structure preserves all 1,204 tags; Kent State's 2025-26 CDS has 769 populated out of 804 in the filled file. [PRD 007](prd/007-tier3-docx-extraction.md) described the proposed approach: direct OOXML SDT extraction first, then a measured Docling DOCX fallback for SDT-stripped Word tables.
 

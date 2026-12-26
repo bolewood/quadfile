@@ -1,6 +1,6 @@
 # PRD 007: Tier 3 DOCX extraction
 
-> **Historical proposal.** The legacy worker shipped [LibreOffice conversion](../../tools/extraction_worker/docx_to_pdf.py). This is the earlier proposal. See [2.0 engineering history](../quadfile-2.md).
+> **Historical proposal.** The legacy worker shipped [LibreOffice conversion](https://github.com/bolewood/quadfile/blob/3de2bc872daa870c0335809f03f3d1dd5382bf12/tools/extraction_worker/docx_to_pdf.py). This is the earlier proposal. See [2.0 engineering history](../quadfile-2.md).
 
 **Status:** Draft v2 — implementation plan only  
 **Created:** 2026-04-20  

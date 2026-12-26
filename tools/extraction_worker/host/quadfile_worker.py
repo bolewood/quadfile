@@ -51,16 +51,10 @@ DEFAULT_ROOT = Path("/srv/quadfile")
 IMAGE_REPO = "local/quadfile-worker"
 TAG_RE = re.compile(r"^[0-9a-f]{12}$")
 RUN_DIR_RE = re.compile(r"^(\d{8}T\d{6}Z)-(schedule|operator)$")
-SAMPLE_PDF = "schemas/templates/cds_2025-26_template.pdf"
-# Everything that decides what the image holds. Code is mounted at run time,
-# so it is not here; a code change that needs a new model must also change
-# the Dockerfile (a comment will do) to get a new image.
 TAG_INPUTS = (
     "tools/extraction_worker/host/Dockerfile",
-    "tools/extraction_worker/host/warmup.py",
     "tools/extraction_worker/requirements.lock",
     ".python-version",
-    SAMPLE_PDF,
 )
 REQUIRED_ENV_NAMES = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
 # revalidate_notify reads these from the environment. They are the only
@@ -481,17 +475,7 @@ def build_context(repo: Path, into: Path) -> None:
     """Only what the build needs: no stray or ignored files end up in a layer."""
     host = repo / "tools/extraction_worker/host"
     shutil.copy2(host / "Dockerfile", into / "Dockerfile")
-    shutil.copy2(host / "warmup.py", into / "warmup.py")
     shutil.copy2(repo / "tools/extraction_worker/requirements.lock", into / "requirements.lock")
-    shutil.copy2(repo / SAMPLE_PDF, into / "sample.pdf")
-    code = into / "repo/tools/extraction_worker"
-    code.mkdir(parents=True)
-    for module in sorted((repo / "tools/extraction_worker").glob("*.py")):
-        if not module.name.startswith("test_"):
-            shutil.copy2(module, code / module.name)
-    (into / "repo/schemas").mkdir(parents=True)
-    for schema in sorted((repo / "schemas").glob("cds_schema_*.json")):
-        shutil.copy2(schema, into / "repo/schemas" / schema.name)
 
 
 def ensure_image(shell: Shell, repo: Path, work_dir: Path, tag: str) -> None:

@@ -456,7 +456,7 @@ def test_flag_on_with_a_broken_overlay_package_is_logged_and_ignored(monkeypatch
     worker.maybe_run_overlay(client, {"id": "d1"})                        # even SystemExit from a bad stack is contained
 
 
-def test_the_loop_hook_is_skipped_under_dry_run():
+def test_the_loop_hook_is_skipped_under_dry_run_and_for_unsupported_files():
     tree = ast.parse((HERE / "worker.py").read_text())
     hits = []
     for node in ast.walk(tree):
@@ -464,7 +464,8 @@ def test_the_loop_hook_is_skipped_under_dry_run():
             for call in ast.walk(ast.Module(body=node.body, type_ignores=[])):
                 if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "maybe_run_overlay":
                     hits.append(ast.unparse(node.test))
-    assert hits == ["not args.dry_run"], hits                             # the only call is guarded by `not args.dry_run`
+    # the only call is guarded by both
+    assert hits == ["not args.dry_run and (not is_unsupported(outcome.action))"], hits
 
 
 def test_the_daily_drain_imports_none_of_the_overlay_stack():

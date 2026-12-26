@@ -14,9 +14,9 @@ This is the **Tier 2** extraction path in the project's tiered strategy:
 |---|---|---|---|
 | Tier 1 | Filled XLSX | `tools/tier1_extractor/` (template or embedded answer-column cell map + `openpyxl`) | ~100% when the school uses the standard template layout |
 | **Tier 2** | Unflattened fillable PDF | **this tool** | **~100% when AcroForm is populated** |
-| Tier 3 | Filled DOCX | [LibreOffice and Tier 4](../extraction_worker/docx_to_pdf.py) | Depends on conversion and layout |
-| Tier 4 | Flattened PDF | Docling + cleaner (`tools/extraction_worker/`) | variable, hard path |
-| Tier 5 | Image-only scan | Tier 4 with forced OCR | worst case |
+| Tier 3 | Filled DOCX | Review | No new conversion |
+| Tier 4 | Flattened PDF | Review | No new conversion |
+| Tier 5 | Image-only scan | Review | No new conversion |
 | Tier 6 | Structured HTML | `html_to_markdown.py` + Tier 4 cleaner | depends on the page |
 
 Tier 2 works if and only if `pypdf.get_fields()` returns a non-empty dict for the source PDF. Flattened PDFs (Yale 2024-25, Harvard 2024-25) return `None` and need Tier 4. The scraper should probe every incoming PDF with this check first before routing to a heavier pipeline.
