@@ -520,6 +520,11 @@ function EndowmentBars({
           Net change
         </li>
       </ul>}
+      {years.length > 4 && (
+        <p className="fin-cue" aria-hidden="true">
+          ← Scroll for {years[0].fy}–{years[years.length - 1].fy} →
+        </p>
+      )}
       <div ref={scroller} className="fin-years" role="group" aria-label="Endowment changes by fiscal year">
         {rows.map(({ year, moved, changes }) => {
           let up = 0;

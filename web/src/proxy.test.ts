@@ -42,7 +42,7 @@ describe("proxy school path guard", () => {
       expect(call(path).headers.get("x-middleware-next")).toBe("1");
       vi.stubEnv("VERCEL", "1");
       expect(call(path).status).toBe(404);
-      vi.stubEnv("VERCEL", undefined).stubEnv("NODE_ENV", "production");
+      vi.stubEnv("VERCEL", undefined).stubEnv("NODE_ENV", "production").stubEnv("FINANCE_PILOT_OFF", "1");
       for (const url of [path, path + "?year=2023", "/schools/unknown/finances", "/schools/bates/%66inances"]) {
         const response = call(url);
         expect(response.status).toBe(404);
@@ -53,6 +53,62 @@ describe("proxy school path guard", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  describe("finance pilot", () => {
+    const NO_STORE = "private, no-cache, no-store, max-age=0, must-revalidate";
+    const live = (path: string) => {
+      vi.stubEnv("NODE_ENV", "production").stubEnv("VERCEL", "1").stubEnv("VERCEL_ENV", "production").stubEnv("FINANCE_PILOT_OFF", undefined);
+      return call(path);
+    };
+
+    it("serves the pilot schools live, unindexed and unstored", () => {
+      recordApiUsageEvent.mockClear();
+      for (const path of ["/schools/bates/finances", "/schools/upenn/finances?year=2023"]) {
+        const res = live(path);
+        expect(res.headers.get("x-middleware-next"), path).toBe("1");
+        expect(res.headers.get("x-robots-tag"), path).toBe("noindex, nofollow");
+        expect(res.headers.get("cache-control"), path).toBe(NO_STORE);
+        expect(res.headers.get("cdn-cache-control"), path).toBe("no-store");
+        expect(res.headers.get("vercel-cdn-cache-control"), path).toBe("no-store");
+      }
+      expect(recordApiUsageEvent).not.toHaveBeenCalled();
+    });
+
+    it("refuses every other school and spelling before anything renders", () => {
+      for (const path of [
+        "/schools/yale/finances",
+        "/schools/%00/finances",
+        "/schools/%00/finances/",
+        "/schools/%00/%66inances",
+        "/schools/%00%2ffinances",
+        "/schools/%00%2F%66inances",
+        "/schools/%E0%A4%A/finances",
+        "/schools/penn/finances",
+        "/schools/constructor/finances",
+        "/schools/Bates/finances",
+        "/schools/bates/finances/",
+        "/schools/bates/%66inances",
+        "/schools/%62ates/finances",
+        "/schools/bates%2Ffinances",
+        "/schools/x%2Fbates/finances",
+        "/schools/yale/bates/finances",
+      ]) {
+        const res = live(path);
+        expect(res.status, path).toBe(404);
+        expect(res.headers.has("x-middleware-next"), path).toBe(false);
+        expect(res.headers.get("x-robots-tag"), path).toBe("noindex, nofollow");
+        expect(res.headers.get("cache-control"), path).toBe(NO_STORE);
+        expect(res.headers.get("cdn-cache-control"), path).toBe("no-store");
+        expect(res.headers.get("vercel-cdn-cache-control"), path).toBe("no-store");
+      }
+    });
+
+    it("adds no finance headers to a school's other pages", () => {
+      const res = live("/schools/bates");
+      expect(res.headers.has("x-robots-tag")).toBe(false);
+      expect(res.headers.has("cache-control")).toBe(false);
+    });
   });
 
   it("still records API routes", () => {

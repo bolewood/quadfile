@@ -21,7 +21,7 @@ python3 -m pip install -r tools/ipeds/requirements.txt
 ## Local finance preview
 
 [PRD 056](../../docs/prd/056-institutional-finance-scorecard.md) covers a
-standalone finance page linked from each participating school. This historical
+standalone finance page. Only the local preview links from the school hub. This historical
 preview uses 20 reviewed school-to-UNITID pairs and FY2019 through FY2024.
 
 Use the Python requirements above and the standard [web setup](../../web/README.md).
@@ -150,12 +150,38 @@ Part H can include affiliated foundations outside this balance sheet.
    Previously open tabs and saved files cannot be recalled.
 5. To roll back, restore a reviewed revision and its matching files **with
    every current withdrawal retained**. Rebuild and repeat the checks. If
-   there is no safe snapshot, keep the switch off. A hosted cache purge,
-   invalidation across consumers and recovery still need a separate
-   rehearsal before any rollout.
+   there is no safe snapshot, keep the switch off.
 
-The existing recipe and public facts are unchanged. No market reference is
-cleared. Public release requires the remaining PRD checks and approval.
+### Reader pilot
+
+The public pilot uses the same 20 school identifiers and six fiscal years.
+The [server reader](../../web/src/lib/finance-pilot.ts) checks the SHA-256 of
+[the committed file](../../web/src/data/finance-pilot.json) independently of
+the local preview. From the repository root after generation, verify exact
+reproduction with `cmp web/.finance-preview.json web/src/data/finance-pilot.json`.
+Keep the local file, ZIPs and working notes out of Git.
+
+With the standard web setup, run `npm run build` and `npm start` in `web`.
+Visit `/schools/georgetown/finances` directly. Check the overview links,
+noindex metadata and no-store headers on HTML and Flight. Check a school
+outside the pilot returns 404. Production hubs, the sitemap and the CDS
+API do not publish the pilot. Vercel preview deployments stay off.
+
+For a withdrawal, follow the source review above. Compare the regenerated
+file with the public snapshot for **all** schools. One exclusion can change
+every peer table. Review the complete diff for publishable content before
+replacing the file and its independent pilot digest together. Verify the
+production build includes the exact file in the finance route trace. Check
+the same URLs twice with fresh clients, including a restart, both investment
+settings, affected peer groups, earlier years and downloaded figures.
+
+To stop serving the pilot, set `FINANCE_PILOT_OFF=1` for a new release or
+restore a build with the pilot disabled. Recheck the direct URLs before
+resuming. Never restore a snapshot that predates a current hold. Correct
+forward with a reviewed build. Older deployment URLs, Git history, open
+tabs and saved copies can retain prior figures. The pilot is suitable only
+for public information. Hosted cache recovery and reader comprehension
+remain gates for wider release.
 
 ## Workflow
 

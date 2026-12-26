@@ -27,6 +27,7 @@ export const nextConfig: NextConfig = {
   // about 320 KB) is read only by the Data quality page and its reports route, so
   // /coverage does not carry it (see the excludes below).
   outputFileTracingIncludes: {
+    "/schools/\\[school_id\\]/finances": ["./src/data/finance-pilot.json"],
     "/coverage": ["./src/data/data-quality/*.json"],
     "/data-quality": ["./src/data/data-quality/**/*.json"],
     "/data-quality/reports/[date]": ["./src/data/data-quality/**/*.json"],

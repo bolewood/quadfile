@@ -3,9 +3,18 @@ import { NextResponse } from "next/server";
 import { buildApiUsageEvent, recordApiUsageEvent } from "@/lib/api-usage";
 import { isAcceptanceRateGone } from "@/lib/acceptance-pilot";
 import { isEarlyDecisionGone } from "@/lib/early-decision-pilot";
+import { isFinancePilotPath } from "@/lib/finance-pilot-enabled";
 import { financePreviewEnabled } from "@/lib/finance-preview-enabled";
 import { isGpaGone } from "@/lib/gpa-pilot";
 import { oldApiHostAction } from "@/lib/old-api-host";
+
+// Direct links only. Apply the same policy to refusals and Flight responses.
+const FINANCE_HEADERS = {
+  "Cache-Control": "private, no-cache, no-store, max-age=0, must-revalidate",
+  "X-Robots-Tag": "noindex, nofollow",
+  "CDN-Cache-Control": "no-store",
+  "Vercel-CDN-Cache-Control": "no-store",
+};
 
 const NON_PRINTABLE_ASCII = /[^\x21-\x7E]/;
 
@@ -43,11 +52,22 @@ export function proxy(request: NextRequest, event: NextFetchEvent) {
   }
   const schoolPage = pathname === "/schools" || pathname.startsWith("/schools/");
   if (schoolPage && isUnroutableSchoolPath(pathname)) {
-    return new NextResponse("Not found", { status: 404 });
+    // A malformed school slug must not prevent recognizing the final segment.
+    const segment = pathname.split(/\/|%2f/i).filter(Boolean).pop();
+    let headers;
+    try {
+      if (segment && decodeURIComponent(segment) === "finances") headers = FINANCE_HEADERS;
+    } catch {
+      // Malformed final segment.
+    }
+    return new NextResponse("Not found", { status: 404, headers });
   }
   // The shared school layout resolves aliases and colors before the page runs.
-  if (schoolPage && !financePreviewEnabled() && /^\/schools\/[^/]+\/finances\/?$/.test(decodeURIComponent(pathname))) {
-    return new NextResponse("Not found", { status: 404, headers: { "X-Robots-Tag": "noindex, nofollow" } });
+  // Match the decoded path so no encoding slips by; serve only the exact one.
+  if (schoolPage && !financePreviewEnabled() && /^\/schools\/.+\/finances\/?$/.test(decodeURIComponent(pathname))) {
+    return isFinancePilotPath(pathname)
+      ? NextResponse.next({ headers: FINANCE_HEADERS })
+      : new NextResponse("Not found", { status: 404, headers: FINANCE_HEADERS });
   }
   if (pathname.endsWith("/acceptance-rate")) {
     // PRD 031: a submitted stat URL retired after a human decision answers

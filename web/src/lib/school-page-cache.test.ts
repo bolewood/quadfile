@@ -33,7 +33,6 @@ describe("school page ISR contract", () => {
       files.year,
       files.acceptance,
       files.gpa,
-      files.finances,
       files.hubOg,
       files.yearOg,
     ]) {
@@ -41,6 +40,12 @@ describe("school page ISR contract", () => {
       expect(source).toContain('export const dynamic = "force-static"');
       expect(source).toContain("export const revalidate = 604800");
     }
+  });
+
+  it("renders the finance pilot per request", () => {
+    const source = read(files.finances);
+    expect(source).toContain('export const dynamic = "force-dynamic"');
+    expect(source).not.toMatch(/export const (revalidate|fetchCache)/);
   });
 
   it("re-renders early-round pages hourly through decision season (PRD 042)", () => {
