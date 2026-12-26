@@ -37,12 +37,15 @@ import {
   earlyRoundLead,
   earlyRoundTitle,
   edMissingNote,
+  edNewPlanFact,
   edNewPlanNote,
+  historyUnavailableNote,
   scheduleText,
   possessive,
   reportYear,
 } from "@/lib/early-decision-copy";
 import { pct, relatedLinks, sectionHeading, sourceNote } from "@/lib/acceptance-rate-copy";
+import { keepRenderBriefly } from "@/lib/degraded-render";
 import { deriveInks } from "@/lib/derive-inks";
 import {
   EARLY_INDEX_PATH,
@@ -113,6 +116,7 @@ type LoadedPage = {
   schoolId: string;
   record: EarlyRoundSchool;
   schoolName: string;
+  /** Null only when the read failed; a school with no usable reports has an empty history. */
   data: SchoolAcceptanceHistory | null;
 };
 
@@ -125,12 +129,28 @@ async function loadPage(schoolId: string): Promise<LoadedPage | null> {
   } catch (error) {
     // The December boxes are in git; serve them even when the CDS read fails.
     console.warn(`EarlyRoundPage(${schoolId}): ${String(error)}`);
+    await keepRenderBriefly();
   }
   return { schoolId, record, schoolName: data?.schoolName ?? record.official_name, data };
 }
 
+/**
+ * If the slug lookup fails, a school with a record on this route is served
+ * from it. Anything else still fails: an unconfirmed slug must not redirect or 404.
+ */
+async function canonicalSlug(kind: EarlyRouteKind, requested: string): Promise<string> {
+  try {
+    return (await fetchCanonicalSchoolId(requested)) ?? requested;
+  } catch (error) {
+    if (getEarlyRoundSchool(requested)?.route_kind !== kind) throw error;
+    console.warn(`canonicalSlug(${requested}): ${String(error)}`);
+    await keepRenderBriefly();
+    return requested;
+  }
+}
+
 async function resolveRequest(kind: EarlyRouteKind, requested: string): Promise<string> {
-  const canonical = (await fetchCanonicalSchoolId(requested)) ?? requested;
+  const canonical = await canonicalSlug(kind, requested);
   const record = getEarlyRoundSchool(canonical);
   if (!record) notFound();
   if (canonical !== requested || record.route_kind !== kind) {
@@ -150,18 +170,21 @@ function heldOutOfIndex(record: EarlyRoundSchool, entry: EarlyIndexEntry | null)
   return Boolean(record.index_audit.holdout_reason) || entry?.kind === "holdout";
 }
 
+/** For binding-ED schools only. Each is ranked or held out, so null means the Index read failed. */
 async function indexEntryOrNull(schoolId: string): Promise<EarlyIndexEntry | null> {
+  let entry: EarlyIndexEntry | null = null;
   try {
-    return await earlyIndexRowFor(schoolId);
+    entry = await earlyIndexRowFor(schoolId);
   } catch (error) {
-    console.warn(`earlyRoundMetadata(${schoolId}): ${String(error)}`);
-    return null;
+    console.warn(`indexEntryOrNull(${schoolId}): ${String(error)}`);
   }
+  if (!entry) await keepRenderBriefly();
+  return entry;
 }
 
 export async function earlyRoundMetadata(kind: EarlyRouteKind, params: Promise<Params>): Promise<Metadata> {
   const { school_id } = await params;
-  const schoolId = (await fetchCanonicalSchoolId(school_id)) ?? school_id;
+  const schoolId = await canonicalSlug(kind, school_id);
   const record = getEarlyRoundSchool(schoolId);
   if (!record || record.route_kind !== kind) {
     return { title: "Page not found", robots: { index: false, follow: true } };
@@ -474,6 +497,34 @@ function Dec2025Card({ record, historyNote }: { record: EarlyRoundSchool; histor
   );
 }
 
+/** The read failed, so say that; never that the school's reports lack the figures. */
+function HistoryUnavailable({
+  schoolId,
+  schoolName,
+  heading,
+  planFact = null,
+}: {
+  schoolId: string;
+  schoolName: string;
+  heading: string;
+  planFact?: string | null;
+}) {
+  return (
+    <section aria-labelledby="cds-history" className="acc-section">
+      <h2 id="cds-history" className="serif acc-section__title">
+        {heading}
+      </h2>
+      <div className="cd-card er-card">
+        {planFact ? <p>{planFact}</p> : null}
+        <p>{historyUnavailableNote(schoolName)}</p>
+        <p>
+          The <Link href={`/schools/${schoolId}`}>{schoolName} archive</Link> lists the reports we hold.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 function EarlyDecisionHistory({
   schoolId,
   schoolName,
@@ -485,11 +536,19 @@ function EarlyDecisionHistory({
   record: EarlyRoundSchool;
   data: SchoolAcceptanceHistory | null;
 }) {
-  const history = data?.history ?? null;
-  const documents = data?.documents ?? [];
-  const edYears = history ? buildEdHistory(history).years.length : 0;
-  if (!history || edYears === 0) {
-    const acceptanceServed = history ? acceptancePageDecision(schoolId, history).kind !== "not-found" : false;
+  if (!data) {
+    return (
+      <HistoryUnavailable
+        schoolId={schoolId}
+        schoolName={schoolName}
+        heading="Early decision in the Common Data Set"
+        planFact={record.ed_first_entry_fall != null ? edNewPlanFact(schoolName, record.ed_first_entry_fall) : null}
+      />
+    );
+  }
+  const { history, documents } = data;
+  if (buildEdHistory(history).years.length === 0) {
+    const acceptanceServed = acceptancePageDecision(schoolId, history).kind !== "not-found";
     if (record.ed_first_entry_fall != null) {
       return (
         <section aria-labelledby="cds-history" className="acc-section">
@@ -577,9 +636,18 @@ function EarlyActionHistory({
   record: EarlyRoundSchool;
   data: SchoolAcceptanceHistory | null;
 }) {
-  const history = data?.history ? withoutEd(data.history) : null;
-  const documents = data?.documents ?? [];
-  const usable = history && history.years.length > 0;
+  if (!data) {
+    return (
+      <HistoryUnavailable
+        schoolId={schoolId}
+        schoolName={schoolName}
+        heading={`${possessive(schoolName)} first-year admissions`}
+      />
+    );
+  }
+  const history = withoutEd(data.history);
+  const { documents } = data;
+  const usable = history.years.length > 0;
   return (
     <section aria-labelledby="cds-history" className="acc-section">
       <h2 id="cds-history" className="serif acc-section__title">
@@ -624,7 +692,7 @@ export async function EarlyRoundRoute({ kind, params }: { kind: EarlyRouteKind; 
   const [page, brandColors, indexEntry] = await Promise.all([
     loadPage(schoolId),
     fetchSchoolBrandColors(schoolId).catch(() => null),
-    kind === "early-decision" ? earlyIndexRowFor(schoolId) : Promise.resolve(null),
+    kind === "early-decision" ? indexEntryOrNull(schoolId) : Promise.resolve(null),
   ]);
   if (!page) notFound();
 
@@ -747,11 +815,13 @@ export async function EarlyRoundRoute({ kind, params }: { kind: EarlyRouteKind; 
       <Dec2025Card
         record={record}
         historyNote={
-          eaOnly
-            ? "Overall first-year admissions history appears below."
-            : hasEdHistory
-              ? "The Common Data Set history below is the best guide to past years."
-              : "What the Common Data Set shows is below."
+          !data
+            ? "We couldn’t load the Common Data Set history below."
+            : eaOnly
+              ? "Overall first-year admissions history appears below."
+              : hasEdHistory
+                ? "The Common Data Set history below is the best guide to past years."
+                : "What the Common Data Set shows is below."
         }
       />
 
