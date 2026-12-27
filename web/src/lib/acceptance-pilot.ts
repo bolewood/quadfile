@@ -133,6 +133,10 @@ export function acceptancePageDecision(
   if (!isAcceptancePilotSchool(schoolId)) {
     return { kind: "not-found", reason: "not on the pilot allowlist" };
   }
+  // proxy.ts answers 410 for a retired URL, so no page may link to it.
+  if (isAcceptanceRateGone(acceptanceRatePath(publicAcceptanceSchoolId(schoolId)))) {
+    return { kind: "not-found", reason: "retired" };
+  }
   const eligibility = acceptanceEligibility(history);
   if (eligibility.eligible) return { kind: "serve" };
   if (ACCEPTANCE_RATE_SUBMITTED_PATHS.includes(acceptanceRatePath(schoolId))) {

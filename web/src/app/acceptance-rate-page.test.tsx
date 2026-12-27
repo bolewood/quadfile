@@ -346,4 +346,35 @@ describe("submitted URLs never silently 404", () => {
       expect(proxy(new NextRequest(`https://www.quadfile.org${path}`), event).status).toBe(410);
     }
   });
+
+  it("a retired URL answers 410, leaves the sitemap, and is no longer linked, by either slug", async () => {
+    const canonical = "virginia-tech";
+    const alias = "virginia-polytechnic-institute-and-state-university";
+    const path = acceptanceRatePath(canonical);
+    const status = () =>
+      proxy(new NextRequest(`https://www.quadfile.org${path}`), { waitUntil: vi.fn() } as never).status;
+    const listed = async () => (await acceptanceRateSitemap()).map((entry) => new URL(entry.url).pathname);
+    const linked = () => Promise.all([canonical, alias, "duke"].map((id) => fetchAcceptancePageServed(id)));
+    // Every school here has three usable years, so only the retirement can hide the link.
+    mocks.fetchSchoolDocuments.mockImplementation(async (id: string) =>
+      manifest(id, "Example University", ["2025-26", "2024-25", "2023-24"]),
+    );
+
+    expect(status()).toBe(200);
+    expect(await listed()).toContain(path);
+    expect(await linked()).toEqual([true, true, true]);
+    expect(acceptancePageDecision(canonical, empty).kind).toBe("serve-degraded");
+
+    const gone = vi.spyOn(ACCEPTANCE_RATE_GONE_PATHS, "includes").mockImplementation((p) => p === path);
+    try {
+      expect(status()).toBe(410);
+      const paths = await listed();
+      expect(paths).not.toContain(path);
+      expect(paths).toContain(acceptanceRatePath("duke"));
+      expect(await linked()).toEqual([false, false, true]);
+      expect(acceptancePageDecision(canonical, empty).kind).toBe("not-found");
+    } finally {
+      gone.mockRestore();
+    }
+  });
 });

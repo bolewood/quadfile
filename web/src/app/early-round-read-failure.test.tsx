@@ -37,6 +37,7 @@ vi.mock("next/navigation", () => ({
 import SchoolRecordLayout from "./schools/[school_id]/layout";
 import EarlyActionPage, { generateMetadata as eaMetadata } from "./schools/[school_id]/early-action/page";
 import EarlyDecisionPage, { generateMetadata as edMetadata } from "./schools/[school_id]/early-decision/page";
+import { ACCEPTANCE_RATE_GONE_PATHS, acceptanceRatePath } from "@/lib/acceptance-pilot";
 import { DEGRADED_REVALIDATE_SECONDS } from "@/lib/degraded-render";
 
 const timeout = new Error("statement timeout");
@@ -160,4 +161,21 @@ describe("early-round pages when a read fails", () => {
     expect(mocks.windows).toContain(DEGRADED_REVALIDATE_SECONDS);
     await expect(layout("oberlin-college")).rejects.toBe(timeout);
   });
+});
+
+it.each([
+  ["bowdoin", EarlyDecisionPage],
+  ["harvard", EarlyActionPage],
+] as const)("%s keeps the hub link when the acceptance-rate page is retired", async (id, page) => {
+  mocks.fetchSchoolDocuments.mockResolvedValue(documents(id));
+  const path = acceptanceRatePath(id);
+  expect(await render(page, id)).toContain(`href="${path}"`);
+  const gone = vi.spyOn(ACCEPTANCE_RATE_GONE_PATHS, "includes").mockImplementation((p) => p === path);
+  try {
+    const html = await render(page, id);
+    expect(html).not.toContain(`href="${path}"`);
+    expect(html).toContain(`href="/schools/${id}"`);
+  } finally {
+    gone.mockRestore();
+  }
 });
