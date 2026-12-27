@@ -11,6 +11,9 @@ there. This worker:
      YAML URL fallback.
   3. Downloads with the browser network stack and uploads through
      `headless_download.upload_and_record` (SHA-idempotent).
+  4. Only when asked (--recheck-existing N, or --include-existing), re-fetches
+     files of years already held, so a school that replaces its file is
+     noticed. Different bytes are held for review, never uploaded or swapped in.
 
 Deno `force_urls` is the wrong ingest path for these hosts — it 405s the
 same way archive-process does.
@@ -19,6 +22,7 @@ Usage:
   python tools/finder/headless_archive.py --only nyu
   python tools/finder/headless_archive.py --dry-run --max-schools 5
   python tools/finder/headless_archive.py --only nyu,caltech --require-only --max-only 5
+  python tools/finder/headless_archive.py --only nyu --no-queue --include-existing --max-new-per-school 1 --dry-run
 
 Residential (spoke-ops) split — fetch has no Supabase credentials:
   python tools/finder/headless_archive.py --phase plan --plan-json plan.json --only nyu
@@ -380,9 +384,8 @@ def select_candidates(
             # A new year gets one file, the first listed (YAML order, then
             # the crawl), as the resolver does: uploading a workbook and a PDF
             # of one year left the document on whichever came last (#369).
-            # A known year (--include-existing) keeps every file; the upload
-            # refuses to change a held year's format, so its
-            # same-format file still refreshes.
+            # A known year (--include-existing) keeps every file; none of
+            # them can replace the held one.
             if counts is not None:
                 counts["years_duplicate"] = counts.get("years_duplicate", 0) + 1
             continue
@@ -395,6 +398,28 @@ def select_candidates(
             )
         eligible = eligible[:max_new]
     return eligible, skipped
+
+
+def recheck_candidates(
+    candidates: list[ArchiveCandidate],
+    known_years: set[str],
+    min_year: str | None,
+    limit: int,
+    day: int,
+) -> list[ArchiveCandidate]:
+    """Up to `limit` files listed for years we hold, to notice changed bytes, on
+    top of the new-year budget. Zero, the default, fetches none. Every file of
+    the year counts: a revision often appears beside the old link. Past the
+    limit, each day takes the next slice, so no file is skipped for good."""
+    held = [
+        c for c in candidates
+        if c.year in known_years and year_at_least(c.year, min_year)
+    ]
+    held.sort(key=lambda c: (year_sort_key(c.year), c.url), reverse=True)
+    if limit <= 0 or len(held) <= limit:
+        return held if limit > 0 else []
+    start = day * limit % len(held)
+    return (held + held)[start:start + limit]
 
 
 @dataclass
@@ -614,6 +639,7 @@ class RunSummary:
     schools_attempted: int = 0
     inserted: int = 0
     unchanged: int = 0
+    held: int = 0
     failed: int = 0
     fetched: int = 0
     crawled: int = 0
@@ -635,6 +661,7 @@ class RunSummary:
             "schools_attempted": self.schools_attempted,
             "inserted": self.inserted,
             "unchanged": self.unchanged,
+            "held": self.held,
             "failed": self.failed,
             "fetched": self.fetched,
             "crawled": self.crawled,
@@ -652,8 +679,11 @@ class RunSummary:
 
     def as_json(self) -> dict[str, Any]:
         payload = self.as_heartbeat()
-        payload["schools"] = self.schools
-        payload["files"] = self.files
+        # The fetch manifest is private. Do not copy its paths or digests
+        # into a commit summary after a file has been held.
+        if self.phase != "commit" or not self.held:
+            payload["schools"] = self.schools
+            payload["files"] = self.files
         payload["finished_at"] = datetime.now(timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         )
@@ -779,6 +809,7 @@ def archive_school(
     upload_fn: UploadFn | None,
     detect_ext_fn: DetectExtFn | None = None,
     year_from_url: Callable[[str], str | None] | None = None,
+    recheck_existing: int = 0,
 ) -> dict[str, Any]:
     yaml_cands = yaml_candidates(target.entry)
     crawled: list[ArchiveCandidate] = []
@@ -813,8 +844,15 @@ def archive_school(
         min_year=min_year,
         counts=dropped,
     )
+    if skip_known:
+        rechecks = recheck_candidates(
+            merged, known_years, min_year, recheck_existing,
+            datetime.now(timezone.utc).toordinal(),
+        )
+        selected += rechecks
+        skipped -= len(rechecks)
     actions: list[dict[str, Any]] = []
-    inserted = unchanged = failed = fetched = 0
+    inserted = unchanged = held = failed = fetched = 0
     for cand in selected:
         if dry_run:
             actions.append({
@@ -871,8 +909,7 @@ def archive_school(
         except Exception as exc:  # noqa: BLE001
             failed += 1
             actions.append({
-                "url": cand.url, "year": year, "source": cand.source,
-                "action": "failed", "error": f"upload {type(exc).__name__}: {exc}"[:180],
+                "action": "failed", "error": f"upload {type(exc).__name__}",
             })
             continue
         action = result.get("action") or "inserted"
@@ -880,6 +917,11 @@ def archive_school(
             inserted += 1
         elif action == "unchanged_verified":
             unchanged += 1
+        elif action == "held":
+            held += 1
+            actions.append({"action": action})
+            time.sleep(0.5)
+            continue
         elif action == "fetched":
             fetched += 1
         actions.append({
@@ -901,6 +943,7 @@ def archive_school(
         "years_unparseable": dropped.get("years_unparseable", 0),
         "inserted": inserted,
         "unchanged": unchanged,
+        "held": held,
         "failed": failed,
         "fetched": fetched,
         "actions": actions,
@@ -940,7 +983,7 @@ def commit_fetched_files(
         body = path.read_bytes()
         sha = hashlib.sha256(body).hexdigest()
         expected = rec.get("sha256") or ""
-        if expected and sha != expected:
+        if sha != expected:
             raise SystemExit(f"sha256 mismatch for {rel}")
         try:
             result = upload_fn(
@@ -956,7 +999,7 @@ def commit_fetched_files(
             summary.failed += 1
             print(
                 f"  upload {rec.get('school_id')} {rec.get('year')} "
-                f"failed: {type(exc).__name__}: {exc}"[:200],
+                f"failed: {type(exc).__name__}",
                 file=sys.stderr,
             )
             continue
@@ -965,6 +1008,9 @@ def commit_fetched_files(
             summary.inserted += 1
         elif action == "unchanged_verified":
             summary.unchanged += 1
+        elif action == "held":
+            summary.held += 1
+            continue
         print(
             f"  {action} {rec.get('school_id')} {rec.get('year')} {rel}",
             file=sys.stderr,
@@ -991,6 +1037,7 @@ def run(
     extra_ids: str | None = None,
     require_only: bool = False,
     max_only: int | None = None,
+    recheck_existing: int = 0,
     collect_fn: CollectFn | None = None,
     download_fn: DownloadFn | None = None,
     upload_fn: UploadFn | None = None,
@@ -1180,10 +1227,12 @@ def run(
                 download_fn=download,
                 upload_fn=None if dry_run else upload,
                 detect_ext_fn=detect_ext,
+                recheck_existing=recheck_existing,
             )
             summary.schools_attempted += 1
             summary.inserted += row["inserted"]
             summary.unchanged += row["unchanged"]
+            summary.held += row.get("held", 0)
             summary.failed += row["failed"]
             summary.fetched += row.get("fetched", 0)
             summary.crawled += row["crawled_anchors"]
@@ -1197,6 +1246,7 @@ def run(
                 f"  crawl={row['crawl_status']} anchors={row['crawled_anchors']} "
                 f"discovered={row['discovered']} selected={row['selected']} "
                 f"inserted={row['inserted']} unchanged={row['unchanged']} "
+                f"held={row.get('held', 0)} "
                 f"fetched={row.get('fetched', 0)} "
                 f"failed={row['failed']} skipped_known={row['skipped_known']} "
                 f"years_capped={row.get('years_capped', 0)} "
@@ -1228,13 +1278,14 @@ def run(
 def school_row_failed(row: dict[str, Any]) -> bool:
     """A school got nothing: errors and no success, or a dead crawl and no file."""
     succeeded = (
-        row.get("inserted", 0) + row.get("unchanged", 0) + row.get("fetched", 0)
+        row.get("inserted", 0) + row.get("unchanged", 0)
+        + row.get("fetched", 0)
     )
     if succeeded:
         return False
     if row.get("failed", 0):
         return True
-    if row.get("skipped_known", 0):
+    if row.get("skipped_known", 0) or row.get("held", 0):
         # Nothing new to fetch because we already hold those years; a dead
         # landing page does not make that a failed school.
         return False
@@ -1249,7 +1300,7 @@ def exit_code_for(summary: RunSummary) -> int:
     every school failed, must not look green."""
     if summary.phase == "commit":
         committed = summary.inserted + summary.unchanged
-        if committed == 0 and (summary.failed > 0 or len(summary.files) > 0):
+        if committed == 0 and (summary.failed > 0 or len(summary.files) > summary.held):
             print(
                 f"error: commit had work (files={len(summary.files)}, "
                 f"failed={summary.failed}) but committed nothing",
@@ -1318,6 +1369,13 @@ def main(argv: list[str] | None = None) -> int:
         help="Re-fetch years already in cds_documents (default: skip them)",
     )
     parser.add_argument(
+        "--recheck-existing",
+        type=int,
+        default=0,
+        help="Also re-fetch up to N files per school of years already held, "
+             "rotating daily, without using the new-year budget (default: 0)",
+    )
+    parser.add_argument(
         "--no-queue",
         action="store_true",
         help="Do not add archive_queue bot_challenge schools",
@@ -1357,6 +1415,7 @@ def main(argv: list[str] | None = None) -> int:
             dry_run=args.dry_run,
             skip_known=not args.include_existing,
             include_queue=not args.no_queue,
+            recheck_existing=args.recheck_existing,
             max_schools=args.max_schools,
             max_new=args.max_new_per_school,
             min_year=args.min_year or None,

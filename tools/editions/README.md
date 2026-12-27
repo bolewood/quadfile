@@ -4,7 +4,11 @@ Use Python 3.11+ and jsonschema from tools/ci-requirements.txt. See the
 [public v1 schemas and synthetic exercise](../../docs/portable-editions.md).
 From the repository root, run the offline tests with no configuration.
 
-    python -m unittest tools.editions.test_exchange.ExchangeTest tools.editions.test_acquisition
+    python -m unittest tools.editions.test_exchange.ExchangeTest tools.editions.test_acquisition tools.editions.test_intake
+
+test_intake follows invented files from an archive event to a receipt. It needs
+Poppler for its PDF cases and skips them otherwise. Set EDITION_CASES to a
+directory of synthetic contract cases to check their formats too.
 
 Operator tests also exercise pinned fixtures. Keep those external inputs
 outside the repository. Only set EDITION_SPEC for the approved directory.
@@ -108,10 +112,10 @@ a verified initial acquisition export, intact customer state and the
 supplier's non-resetting authority. Leave the trial poll running until then.
 
 * The existing watchdog identity can run `python3 -B -m tools.editions.acquisition`
-  after its checks. It reads school-direct archive events since the fixed
-  baseline, checks the current document and latest source artifact and fetches
+  after its checks. It reads every archive event since the fixed
+  baseline, lists it once with a state and reason, checks the current document and latest source artifact and fetches
   only hash-addressed PDF bytes from the fixed storage origin. Install pdfinfo
-  from the existing host tools. No database key goes to storage. Use a private
+  and pdftotext from the existing host tools. No database key goes to storage. Use a private
   setgid directory `/run/quadfile-acquisition` and its `sources` child owned by
   quadfile-watchdog, readable by quadfile-exchange, mode 2750. Recreate on
   boot. No engineering or container access. Only current.json commits a pass.
@@ -134,15 +138,75 @@ supplier's non-resetting authority. Leave the trial poll running until then.
   ambiguous spend. Review held event IDs privately. A stale or missing export
   cannot authorize a new submission. Set QUADFILE_POLL_UNIT to the deployed poll
   unit name in the existing watchdog to report failed polls.
-* Install `feed.py` with both releases. Update the watchdog and exporter
-  first, then the poll after a fresh snapshot. The private `held` list still
+* One pass inspects at most 100 events, least recently inspected first, and
+  starts none after 75 seconds. The rest keep their last result until a newer
+  event on the document voids it. Only rows inspected in this pass can be
+  submitted. Above 10,000 events since the baseline the export stops. Nothing
+  before the baseline is read. Finished digests reduce inspections but do not free event slots.
+  At the ceiling, stop and reconcile coverage before any approved baseline change.
+* `formats.py` names the format from the bytes. PDF is the only one cleared for
+  live intake. XLS, XLSX, DOCX and HTML run in rehearsal only. Encrypted files,
+  macros, scripts, external links, embedded files and XFA forms wait for review.
+  So do PDFs whose pages mostly lack readable text and section files recognized
+  by name or incomplete package. Damage or a wrong extension is a failure.
+* Install `feed.py` and `formats.py` with both releases. Update the watchdog and
+  poll with the exporter. Mixed versions submit nothing but still check issued
+  filings for notices, and they signal failure until both match. The private `held` list still
   includes all blocked events. Only its explicit `reviews` subset is routine.
   Older snapshots with holds and older polls continue to signal failure.
   A failed event still fails the poll even if an independent filing succeeds.
+  A filing that fails before its request is staged does not hold back the next
+  one. After staging, stop and reconcile.
   The watchdog reads the previous completed export before the next export
   runs. It sends a count when the nonempty review set changes. Inspect that
   set privately. Clearing it silently resets the notification.
+* `python3 -EsB -m tools.editions.progress --state STATE --acquisition EXPORT` prints one state per event from the
+  export and the last poll. It reads local files only and never claims
+  publication. A check older than 30 minutes shows unknown. `--evidence` adds
+  private detail. Keep that on the host.
 * Check current approvals and notices again before editorial use. Transport
   acceptance grants no publication, redistribution or reinstatement rights.
   On rollback fence new work first and keep polling every issued head. The
   original five-row roster alone cannot monitor any additional heads.
+
+## Archive and intake cutover
+
+Run this additional offline check with local PostgreSQL 15+ binaries and psycopg
+available. The tests use disposable databases. No service credentials are needed.
+
+    python -m unittest tools.editions.test_arrivals tools.editions.test_takedown tools.editions.test_reconcile tools.editions.test_replacement
+
+The [archive review procedure](../../docs/archive-pipeline.md#arrival-review)
+keeps changes separate from serving. A new headless file waits privately.
+It cannot produce a public event or enter the submission feed. Existing direct
+archive events keep their usual visibility. The local progress report covers
+events only. It does not enumerate failed downloads or private preflight holds.
+No public reporting or publication step is installed here.
+
+**Before merge**, measure affected arrivals and open holds over the previous
+seven days. Check the deployed migration order, producer versions, storage
+permissions and current release controls. A merge to main automatically deploys
+Edge code and can change scheduled headless jobs. Arrange an authorized pause
+and drain old writers before that merge. Fence new submissions while continuing
+notice and receipt checks. Stop if any old writer or outstanding job is unaccounted for.
+
+1. Apply the withdrawal and arrival migrations in order before letting any
+   candidate writer run. The service-only function needs both. Missing RPCs
+   fail closed. Verify grants, triggers, Storage and all entry points on the
+   installed revision before resuming. No legacy split-write fallback.
+2. Install the matching paged reader, watchdog and poll together. Keep the
+   existing policy, historical baseline and reservation counts. Check every
+   page and inspect the private holds. An authorized operator can run
+   `reconcile.sql` in a read-only transaction with `psql -v since=...` using
+   that fixed boundary. Review missing, unpaired, repeated, ambiguous and
+   conflicting entries. Never recreate events or issue from this list.
+3. Reconcile archive, receipts and withdrawals before separately authorizing
+   new work. The headless review gate and optional rechecks stay off the
+   automatic filing path. No elapsed time releases a pending row.
+
+For rollback, fence writers and new submissions first. Retain private holds,
+source evidence, journals and last approved products. Continue monitoring
+issued requests. A pending upload may already exist in Storage. Confirm its
+identity before retrying. Do not run older writers against active arrivals
+or revert to a one-page reader above its limit. Verify the last compatible
+release under the fence and reconcile before resuming.

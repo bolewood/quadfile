@@ -7,18 +7,15 @@ import {
   downloadThroughPdfViewer,
   downloadWithCaps,
   extractHtmlFragment,
-  isHtmlStoragePath,
   isShrinkingRefresh,
-  nonHtmlPreservedOutcome,
   pdfPageCount,
   PermanentError,
   TransientError,
+  archiveOneCandidate,
   archiveOnePerYear,
   hasYearChoices,
   heldYearStops,
   orderByHeldSource,
-  pickSameFileDocument,
-  sectionPartsMatchSourceNotes,
 } from "./archive.ts";
 
 async function pdfWithPageSizes(
@@ -91,56 +88,6 @@ Deno.test("section package bundle omits generated PDF dates", async () => {
   assertEquals(pdf.getModificationDate(), undefined);
   assertFalse(raw.includes("CreationDate"));
   assertFalse(raw.includes("ModDate"));
-});
-
-function packageNotes(parts: { sort_order: number; sha256: string }[]) {
-  return {
-    source_package: {
-      kind: "section_package",
-      assembled_at: "2026-10-05T02:47:38.715Z",
-      bundle_sha256: "bundle-built-with-dated-metadata",
-      parts,
-    },
-  };
-}
-
-Deno.test("section package with identical ordered parts matches prior source", () => {
-  const notes = packageNotes([
-    { sort_order: 2, sha256: "bbb" },
-    { sort_order: 1, sha256: "aaa" },
-  ]);
-
-  assertEquals(
-    sectionPartsMatchSourceNotes(notes, [{ sha256: "aaa" }, { sha256: "bbb" }]),
-    true,
-  );
-});
-
-Deno.test("section package with changed, reordered, or extra parts does not match", () => {
-  const notes = packageNotes([
-    { sort_order: 1, sha256: "aaa" },
-    { sort_order: 2, sha256: "bbb" },
-  ]);
-
-  assertFalse(
-    sectionPartsMatchSourceNotes(notes, [{ sha256: "aaa" }, { sha256: "ccc" }]),
-  );
-  assertFalse(
-    sectionPartsMatchSourceNotes(notes, [{ sha256: "bbb" }, { sha256: "aaa" }]),
-  );
-  assertFalse(
-    sectionPartsMatchSourceNotes(notes, [
-      { sha256: "aaa" },
-      { sha256: "bbb" },
-      { sha256: "ccc" },
-    ]),
-  );
-});
-
-Deno.test("source without package notes never matches section parts", () => {
-  assertFalse(sectionPartsMatchSourceNotes(null, [{ sha256: "aaa" }]));
-  assertFalse(sectionPartsMatchSourceNotes({}, [{ sha256: "aaa" }]));
-  assertFalse(sectionPartsMatchSourceNotes(packageNotes([]), []));
 });
 
 Deno.test("invalid section input maps to wrong_content_type", async () => {
@@ -414,21 +361,6 @@ Deno.test("downloadThroughPdfViewer: follows one hop only, and refuses a named f
   assertEquals(error.category, "wrong_content_type");
 });
 
-Deno.test("pickSameFileDocument: an earlier unknown filing of the same bytes is kept (#540)", () => {
-  const rows = [{ id: "b", cds_year: "unknown" }];
-  assertEquals(pickSameFileDocument(rows, "2024-25"), rows[0]);
-});
-
-Deno.test("pickSameFileDocument: the same file under another real year is not filed again", () => {
-  const rows = [{ id: "z", cds_year: "2023-24" }, { id: "a", cds_year: "2022-23" }];
-  assertEquals(pickSameFileDocument(rows, "2024-25")?.id, "a");
-});
-
-Deno.test("pickSameFileDocument: no match, or a match in the resolved year, inserts as before", () => {
-  assertEquals(pickSameFileDocument([], "2024-25"), null);
-  assertEquals(pickSameFileDocument([{ id: "a", cds_year: "2024-25" }], "2024-25"), null);
-});
-
 Deno.test("extractHtmlFragment & buildHtmlBundle strip chrome, unwrap nested <main>, and stay deterministic", async () => {
   const enc = (s: string) => new TextEncoder().encode(s);
   const partA = enc(`<!doctype html>
@@ -472,60 +404,6 @@ Deno.test("extractHtmlFragment & buildHtmlBundle strip chrome, unwrap nested <ma
   assertFalse(htmlOut.includes("Sidebar note"));
 });
 
-Deno.test("nonHtmlPreservedOutcome protects existing PDF/XLSX sources while allowing HTML or missing blobs to refresh", async () => {
-  assertEquals(isHtmlStoragePath("school/2025-26/abc.html"), true);
-  assertFalse(isHtmlStoragePath("school/2025-26/abc.pdf"));
-
-  const mockSupabase = (existingName: string | null) =>
-    ({
-      storage: {
-        from: () => ({
-          list: () => Promise.resolve({ data: existingName ? [{ name: existingName }] : [], error: null }),
-        }),
-      },
-    }) as unknown as Parameters<typeof nonHtmlPreservedOutcome>[0];
-
-  const preservedPdf = await nonHtmlPreservedOutcome(
-    mockSupabase("doc.pdf"),
-    "school-a",
-    "doc-1",
-    { sha256: "pdf-sha", storage_path: "school-a/2025-26/doc.pdf" },
-    "2025-26",
-    "https://example.edu/cds.html",
-  );
-  assertEquals(preservedPdf, {
-    action: "unchanged_verified",
-    document_id: "doc-1",
-    cds_year: "2025-26",
-    source_sha256: "pdf-sha",
-    resolved_url: "https://example.edu/cds.html",
-    storage_path: "school-a/2025-26/doc.pdf",
-  });
-
-  assertEquals(
-    await nonHtmlPreservedOutcome(
-      mockSupabase(null),
-      "school-a",
-      "doc-1",
-      { sha256: "pdf-sha", storage_path: "school-a/2025-26/doc.pdf" },
-      "2025-26",
-      "https://example.edu/cds.html",
-    ),
-    null,
-  );
-  assertEquals(
-    await nonHtmlPreservedOutcome(
-      mockSupabase("old.html"),
-      "school-a",
-      "doc-1",
-      { sha256: "html-sha", storage_path: "school-a/2025-26/old.html" },
-      "2025-26",
-      "https://example.edu/cds.html",
-    ),
-    null,
-  );
-});
-
 Deno.test("downloadWithCaps: HTTP 403 and 405 report blocked for automated requests (works in a browser)", async () => {
   const realFetch = globalThis.fetch;
   try {
@@ -554,4 +432,120 @@ Deno.test("downloadWithCaps: HTTP 403 and 405 report blocked for automated reque
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+// One candidate through the real download and filing code, with the network,
+// Storage and record_source_arrival faked. Returns every write in order.
+async function fileThrough(
+  candidate: Record<string, unknown>,
+  files: Record<string, Uint8Array>,
+  replies: Record<string, unknown>[],
+  objects: string[] = [],
+) {
+  const steps: string[] = [];
+  const rpcs: Record<string, unknown>[] = [];
+  const table: Record<string, unknown> = {};
+  for (const m of ["update", "eq", "is", "in", "neq"]) table[m] = () => table;
+  table.limit = () => Promise.resolve({ data: [{ ipeds_id: "1" }], error: null });
+  table.select = (cols: string) =>
+    cols === "id" ? (steps.push("bump"), Promise.resolve({ data: [{ id: "d" }], error: null })) : table;
+  const client = {
+    from: () => table,
+    rpc: (_fn: string, args: Record<string, unknown>) => {
+      steps.push(`rpc ${args.p_stored}`);
+      rpcs.push(args);
+      return Promise.resolve({ data: replies.shift(), error: null });
+    },
+    storage: {
+      from: () => ({
+        list: (prefix: string, o: { search: string }) =>
+          Promise.resolve({ data: objects.includes(`${prefix}/${o.search}`) ? [{ name: o.search }] : [], error: null }),
+        upload: (path: string) => (steps.push(`upload ${path}`), Promise.resolve({ error: null })),
+        download: () => Promise.resolve({ data: null, error: { message: "none" } }),
+      }),
+    },
+  } as unknown as Parameters<typeof archiveOneCandidate>[0];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const bytes = files[url];
+    const response = bytes
+      ? new Response(bytes.slice().buffer as ArrayBuffer, { headers: { "content-type": "application/pdf" } })
+      : new Response("", { status: 404 });
+    Object.defineProperty(response, "url", { value: url });
+    return Promise.resolve(response);
+  }) as typeof fetch;
+  try {
+    const outcome = await archiveOneCandidate(
+      client,
+      { school_id: "s", school_name: "S College", discovery_seed_url: "https://x.edu/" },
+      candidate as unknown as Parameters<typeof archiveOneCandidate>[2],
+    );
+    return { outcome, steps, rpcs };
+  } catch (error) {
+    return { error, steps, rpcs };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+const SINGLE = { candidate_kind: "single_document", url: "https://x.edu/cds.pdf", cds_year: "2025-26", filename: "cds.pdf" };
+const PACKAGE = {
+  candidate_kind: "section_package",
+  url: "https://x.edu/",
+  cds_year: "2025-26",
+  filename: "package.pdf",
+  parts: ["A", "B"].map((section) => ({ section, filename: `${section}.pdf`, url: `https://x.edu/${section}.pdf` })),
+};
+const HELD = {
+  action: "held", hold_id: 7, reason: "different_bytes", new: false,
+  document_id: "d", cds_year: "2025-26", source_sha256: "old", storage_path: "s/2025-26/old.pdf",
+};
+
+Deno.test("archiveOneCandidate: different bytes are held before any upload, single file or section package", async () => {
+  const one = await pdfWithPageSizes([[101, 201]]);
+  const two = await pdfWithPageSizes([[301, 401]]);
+  const files = { "https://x.edu/cds.pdf": one, "https://x.edu/A.pdf": one, "https://x.edu/B.pdf": two };
+  for (const candidate of [SINGLE, PACKAGE]) {
+    const { outcome, steps, rpcs } = await fileThrough(candidate, files, [HELD]);
+    assertEquals(steps, ["rpc false"]);
+    assertEquals([outcome?.action, outcome?.source_sha256], ["held", "old"]);
+    assertEquals(outcome?.held, {
+      hold_id: 7, reason: "different_bytes", new: false, incoming_sha256: rpcs[0].p_sha256 as string,
+    });
+  }
+});
+
+Deno.test("archiveOneCandidate: a hold with no document is reported without looking for its file", async () => {
+  const files = { "https://x.edu/cds.pdf": await pdfWithPageSizes([[101, 201]]) };
+  const { outcome, steps } = await fileThrough(SINGLE, files, [{
+    ...HELD, reason: "competing_arrival", new: true, document_id: null, source_sha256: null, storage_path: null,
+  }]);
+  assertEquals(steps, ["rpc false"]);
+  assertEquals([outcome?.document_id, outcome?.storage_path, outcome?.held?.new], [null, null, true]);
+});
+
+Deno.test("archiveOneCandidate: a new package stores its parts and bundle, then files them in one call", async () => {
+  const files = {
+    "https://x.edu/A.pdf": await pdfWithPageSizes([[101, 201]]),
+    "https://x.edu/B.pdf": await pdfWithPageSizes([[301, 401]]),
+  };
+  const filed = { document_id: "d", cds_year: "2025-26", source_sha256: "n", storage_path: "bundle", source_url: "u" };
+  const { outcome, steps, rpcs } = await fileThrough(PACKAGE, files, [
+    { action: "fresh", storage_path: "bundle" },
+    { action: "inserted", ...filed },
+  ]);
+  const parts = rpcs[1].p_parts as { storage_path: string; notes: Record<string, unknown> }[];
+  assertEquals(outcome?.action, "inserted");
+  assertEquals(steps, ["rpc false", ...parts.map((p) => `upload ${p.storage_path}`), "upload bundle", "rpc true"]);
+  assertEquals(parts.map((p) => [p.notes.sort_order, p.notes.section]), [[1, "A"], [2, "B"]]);
+});
+
+Deno.test("archiveOneCandidate: a missing stored object skips the candidate instead of restoring it", async () => {
+  const files = { "https://x.edu/cds.pdf": await pdfWithPageSizes([[101, 201]]) };
+  const unchanged = { ...HELD, action: "unchanged", source_url: "https://x.edu/cds.pdf" };
+  const gone = await fileThrough(SINGLE, files, [unchanged]);
+  assertEquals([gone.error instanceof PermanentError, gone.steps], [true, ["rpc false"]]);
+  const there = await fileThrough(SINGLE, files, [unchanged], ["s/2025-26/old.pdf"]);
+  assertEquals([there.outcome?.action, there.steps], ["unchanged_verified", ["rpc false", "bump"]]);
 });
