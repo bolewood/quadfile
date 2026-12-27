@@ -31,8 +31,9 @@
 //   - Dedup by sha256: if the existing row's artifact has the same
 //     sha, return 'unchanged_verified' (no-op).
 //   - Same-year replacement: if the (school, year) row exists with a
-//     different sha, insert a new artifact AND update cds_documents
-//     to point at the new file (refresh semantics).
+//     different sha, nothing is stored or replaced. The digest is pinned
+//     as a private hold and the reply is 202 'held'. An operator replaces
+//     a source through refresh_document_source.
 //   - Never auto-overwrites a school_direct row with an operator_manual
 //     upload unless the caller asks. The "school wins" policy from
 //     the mirror pipeline applies here too in reverse: the CALLER
@@ -42,17 +43,11 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 
 import {
-  fetchDocumentForSchoolYear,
-  fetchLatestSourceArtifact,
-  insertFreshDocument,
-  refreshDocumentWithNewSha,
-  recordRepair,
-  bumpVerified,
+  fileSourceArrival,
   resolveInsertIpedsId,
 } from "../_shared/db.ts";
 import { rejectableHtmlSourceOutcome } from "../_shared/html_source_guard.ts";
 import {
-  buildSourcePath,
   MAX_SOURCE_BYTES,
   objectExists,
   sniffBytesForExt,
@@ -113,8 +108,8 @@ Deno.serve(async (req: Request) => {
   }
   // Retired legal-name slugs are hidden by the site; store the canonical id.
   const schoolId = canonicalSchoolId(rawSchoolId);
-  if (typeof cdsYear !== "string" || !cdsYear) {
-    return json({ error: "cds_year required (e.g. 2024-25)" }, 400);
+  if (typeof cdsYear !== "string" || !/^(\d{4}-\d{2}|unknown)$/.test(cdsYear)) {
+    return json({ error: "cds_year required: YYYY-YY (e.g. 2024-25) or unknown" }, 400);
   }
   if (!(file instanceof File)) {
     return json({ error: "file field required (multipart)" }, 400);
@@ -206,8 +201,6 @@ Deno.serve(async (req: Request) => {
     throw e;
   }
 
-  const storagePath = buildSourcePath(schoolId, cdsYear, sha256, ext);
-
   logEvent({
     event: "upload_received",
     school_id: schoolId,
@@ -218,94 +211,62 @@ Deno.serve(async (req: Request) => {
     source_provenance: provenance,
   });
 
-  // Look up existing row and branch.
-  const existing = await fetchDocumentForSchoolYear(supabase, schoolId, cdsYear);
-
-  // Branch A: no existing row → fresh insert
-  if (!existing) {
-    await ensureUploaded(supabase, storagePath, bytes, ext);
-    const ipedsId = await resolveInsertIpedsId(
-      supabase,
-      schoolId,
-      await resolveSchoolIpedsId(schoolId),
-      sourceUrl,
-    );
-    const docId = await insertFreshDocument(supabase, {
+  // A new year is filed; bytes already held are confirmed; anything else is
+  // held for review without being stored (202). See fileSourceArrival.
+  const filed = await fileSourceArrival(
+    supabase,
+    {
       school_id: schoolId,
       school_name: schoolName,
-      ipeds_id: ipedsId,
       cds_year: cdsYear,
       source_url: sourceUrl,
       source_sha256: sha256,
-      storage_path: storagePath,
+      ext,
       source_provenance: provenance,
-    });
-    logEvent({ event: "upload_inserted", school_id: schoolId, cds_year: cdsYear, document_id: docId });
-    return json({
-      action: "inserted",
-      document_id: docId,
-      cds_year: cdsYear,
-      source_sha256: sha256,
-      source_url: sourceUrl,
-      storage_path: storagePath,
-      source_provenance: provenance,
-    });
-  }
-
-  const latestArtifact = await fetchLatestSourceArtifact(supabase, existing.id);
-
-  // Branch B: same SHA — unchanged (or repair if storage blob missing)
-  if (latestArtifact && latestArtifact.sha256 === sha256) {
-    const present = await objectExists(supabase, latestArtifact.storage_path);
-    if (present) {
-      await bumpVerified(supabase, existing.id, sourceUrl);
-      logEvent({ event: "upload_unchanged_verified", school_id: schoolId, cds_year: cdsYear });
-      return json({
-        action: "unchanged_verified",
-        document_id: existing.id,
-        cds_year: cdsYear,
-        source_sha256: sha256,
-        source_url: sourceUrl,
-        storage_path: latestArtifact.storage_path,
-      });
-    }
-    await ensureUploaded(supabase, latestArtifact.storage_path, bytes, ext);
-    await recordRepair(
-      supabase,
-      existing.id,
-      sha256,
-      latestArtifact.storage_path,
-      sourceUrl,
-    );
-    logEvent({ event: "upload_unchanged_repaired", school_id: schoolId, cds_year: cdsYear });
-    return json({
-      action: "unchanged_repaired",
-      document_id: existing.id,
-      cds_year: cdsYear,
-      source_sha256: sha256,
-      source_url: sourceUrl,
-      storage_path: latestArtifact.storage_path,
-    });
-  }
-
-  // Branch C: existing row, new SHA → refresh
-  await ensureUploaded(supabase, storagePath, bytes, ext);
-  await refreshDocumentWithNewSha(supabase, {
-    document_id: existing.id,
-    source_url: sourceUrl,
-    source_sha256: sha256,
-    storage_path: storagePath,
-    source_provenance: provenance,
-  });
-  logEvent({ event: "upload_refreshed", school_id: schoolId, cds_year: cdsYear });
-  return json({
-    action: "refreshed",
-    document_id: existing.id,
+    },
+    async () =>
+      await resolveInsertIpedsId(
+        supabase,
+        schoolId,
+        await resolveSchoolIpedsId(schoolId),
+        sourceUrl,
+      ),
+    (path) => ensureUploaded(supabase, path, bytes, ext),
+  );
+  logEvent({
+    event: `upload_${filed.action}`,
+    school_id: schoolId,
     cds_year: cdsYear,
-    source_sha256: sha256,
-    source_url: sourceUrl,
-    storage_path: storagePath,
-    source_provenance: provenance,
+    document_id: filed.document_id,
+  });
+  if (filed.action === "held") {
+    return json({
+      action: "held",
+      error: "this file conflicts with one already held or arriving; it was not filed and needs review",
+      reason: filed.reason,
+      hold_id: filed.hold_id,
+      document_id: filed.document_id,
+      cds_year: cdsYear,
+      incoming_sha256: sha256,
+      current_sha256: filed.source_sha256,
+    }, 202);
+  }
+  if (filed.action === "object_missing") {
+    return json({
+      action: "object_missing",
+      error: "these bytes are on file, but the stored object is missing or unreadable and needs an operator repair",
+      document_id: filed.document_id,
+      storage_path: filed.storage_path,
+    }, 409);
+  }
+  return json({
+    action: filed.action,
+    document_id: filed.document_id,
+    cds_year: filed.cds_year,
+    source_sha256: filed.source_sha256,
+    source_url: filed.source_url,
+    storage_path: filed.storage_path,
+    ...(filed.action === "inserted" ? { source_provenance: provenance } : {}),
   });
 });
 

@@ -143,48 +143,10 @@ class HeadlessTargetIdentityTests(unittest.TestCase):
 
 class UploadIdentityTests(unittest.TestCase):
     def test_upload_stamps_ipeds_and_refuses_slug_as_name(self) -> None:
-        stored: dict = {}
-
-        class _Table:
-            def __init__(self, name: str) -> None:
-                self.name = name
-                self._payload: dict | None = None
-
-            def select(self, *_args, **_kwargs):
-                return self
-
-            def eq(self, *_args, **_kwargs):
-                return self
-
-            def limit(self, *_args, **_kwargs):
-                return self
-
-            def execute(self):
-                if self._payload is not None:
-                    row = {"id": "doc-1", **self._payload}
-                    return MagicMock(data=[row])
-                return MagicMock(data=[])
-
-            def upsert(self, row, **_kwargs):
-                stored["doc"] = row
-                self._payload = row
-                return self
-
-            def insert(self, row):
-                stored.setdefault("artifacts", []).append(row)
-                self._payload = row
-                return self
-
-        class _Storage:
-            def from_(self, _bucket):
-                return self
-
-            def upload(self, *_args, **_kwargs):
-                return MagicMock()
-
         sb = MagicMock()
-        sb.table.side_effect = lambda name: _Table(name)
-        sb.storage = _Storage()
+        sb.rpc.return_value.execute.side_effect = [
+            MagicMock(data={"action": "unchanged", "document_id": "doc-1", "storage_path": "p"}),
+        ]
 
         result = upload_and_record(
             sb,
@@ -196,11 +158,13 @@ class UploadIdentityTests(unittest.TestCase):
             "https://data-apps.ir.aa.ufl.edu/public/cds/cds1997-98.pdf",
             "uf",
         )
-        self.assertEqual(result["action"], "inserted")
-        self.assertEqual(stored["doc"]["school_id"], "uf")
-        self.assertEqual(stored["doc"]["school_name"], "University of Florida")
-        self.assertEqual(stored["doc"]["ipeds_id"], "134130")
-        self.assertEqual(sb.rpc.call_args.args[1]["p_sha256"], result["sha256"])
+        self.assertEqual(result["action"], "unchanged_verified")
+        name, filed = sb.rpc.call_args.args
+        self.assertEqual(name, "record_source_arrival")
+        self.assertEqual(filed["p_school_id"], "uf")
+        self.assertEqual(filed["p_school_name"], "University of Florida")
+        self.assertEqual(filed["p_ipeds_id"], "134130")
+        self.assertEqual(filed["p_sha256"], result["sha256"])
 
 
 if __name__ == "__main__":

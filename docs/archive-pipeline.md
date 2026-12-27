@@ -121,23 +121,47 @@ the original ~840-school full batch drained in roughly seven hours of wall clock
 │            into chunks, enforce 50 MB cap, compute SHA-256,  │
 │            block private IPs / cloud metadata at every fetch │
 │                                                              │
-│  Decide upsert action:                                       │
-│    no row      → INSERT cds_documents + cds_artifacts,       │
-│                  upload bytes,                               │
-│                  extraction_status='extraction_pending'      │
-│    row + same SHA + object present                           │
-│                → bumpVerified() (last_verified_at=now(),     │
-│                  source_url updated if it moved)             │
-│    row + same SHA + object MISSING                           │
-│                → re-upload (idempotent on SHA path),         │
-│                  record repair artifact row                  │
-│    row + new SHA                                             │
-│                → upload new bytes to new SHA path,           │
-│                  UPDATE cds_documents first (document first, │
-│                  then artifact — crash-safe),                │
-│                  flip extraction_status='extraction_pending' │
+│  record_source_arrival before upload                         │
+│    existing source → unchanged or held for review            │
+│    headless discovery → private hold, no new event          │
+│    new archive file → reserve digest, upload, commit source, │
+│                      parts, document and event together      │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+### Arrival review
+
+The archive functions and headless commit use the same service-only
+transaction. A fresh headless arrival waits for review before Storage,
+RSS or intake. Only the established archive path can file a new source.
+An HTTP 202 from archive-upload means review. See the
+[cutover and rollback gates](../tools/editions/README.md#archive-and-intake-cutover).
+An interrupted upload or filing leaves a private
+`source_arrival_holds` row with reason `pending_upload`. Storage can
+already contain the object. Retry only the matching input. A competing
+file waits for review. A lost commit reply can be replayed without a
+second event. Never retry with the old split writer.
+
+Check private holds alongside acquisition failures. The legacy queue
+uses the same cooldown as `unchanged_verified` for a held file.
+Use the candidate action and private record for disposition. A hold,
+a missing object or a historical gap never authorizes a new event.
+Reconcile archive history against the original event boundary read-only.
+Keep holds out of public reports and supplier requests.
+
+A replacement hold retains metadata only. Check current rights, notices,
+suppression and any source restrictions before fetching again. Under those
+permissions, use fresh bytes and the original ordered sections in memory.
+Compare the hold with the current document and latest source artifact
+using `tools.editions.replacement.check_replacement`. Include the observed
+URL and provenance. Missing, changed or unreachable files stay held. The
+comparison makes no decision and writes nothing. Repeat all checks under
+the release lock before any separately approved switch. Stop on any drift. A pin only selects a download. An explicit restoration
+requires separate approval and never clears other holds or notices.
+Changing the serving digest invokes #712 and invalidates derived data.
+Keep the old source in place until a maintainer approves the replacement,
+consumer diffs, event handling and rollback together. Do not edit a row
+by hand or issue from this table.
 
 ### Two files for one year (#369)
 
@@ -150,26 +174,10 @@ only when no listed file has a known format; `orderByHeldSource` in
 `_shared/archive.ts`), with the page's pick behind it as the fallback. The
 fallback is fetched only when the held file is gone (404/410); a firewall
 page or any other failure leaves the year alone. New years keep page order.
-The headless archiver follows the same rule: one file per new year, and its
-upload refuses to change a held year's format. A revision in the same
-format still comes through, under the same name or a new one.
-
-**Moving a year to the other format on purpose:**
-
-1. Pin the file for that year (`pinned_archive_urls` in
-   `tools/finder/school_overrides.yaml`). Pins replace the resolver's pick
-   and its alternates, so the held-file rule does not apply to that year.
-   The pin is read from `main` on the next archive run that reaches the
-   school's page.
-2. For a school whose page blocks the archive function (NYU, behind
-   Akamai), the pin may not apply for days. Point the document at the other
-   file by hand instead: set `source_url`, `source_sha256` and
-   `source_format` to an archived artifact of that file and set
-   `extraction_status` to `extraction_pending`.
-3. If the new read has under half the fields of the one being served, the
-   worker holds it. After checking the lost values, re-extract that document
-   on the worker host with `--requeue-document-ids <id> --force-reextract
-   --accept-field-loss`.
+Headless selects one file per new year. It skips known years by default.
+For a bounded check, `--recheck-existing N` selects up to N known-year
+files per school in range, rotating daily. This adds downloads and needs
+separate scheduling review. Changed files always wait for review.
 
 ### Sectionized CDS packages
 
@@ -185,7 +193,7 @@ The archive layer handles this before extraction:
 1. The resolver detects same-year section files from filenames and returns a
    `section_package` candidate when two or more section letters are available
    and no full-CDS file exists for that year.
-2. The archiver downloads and uploads every original section PDF as
+2. For new filings, the archiver preserves each original section PDF as
    `cds_artifacts.kind='source_part'`. Each row records section letter, source
    URL, final URL, SHA, storage path, and sort order in `notes`.
 3. The archiver merges the section PDFs in A-J order into a derived PDF bundle.

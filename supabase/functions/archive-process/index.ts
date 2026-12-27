@@ -491,6 +491,7 @@ async function runQueueClaimInner(
     attempts,
     final_status: finalStatus,
     action: outcome?.action ?? null,
+    held: outcome?.candidates.filter((c) => c.held).length ?? 0,
     duration_ms,
     error: finalError,
   });
@@ -500,6 +501,7 @@ async function runQueueClaimInner(
     school_id: row.school_id,
     attempts,
     action: outcome?.action ?? null,
+    held: outcome?.candidates.filter((c) => c.held).length ?? 0,
     error: finalError,
   });
 }

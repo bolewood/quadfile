@@ -21,19 +21,12 @@ import {
 import { inferHosting, inferWaf, type HostingInference } from "./hosting.ts";
 import { pdfViewerRawUrl, rejectableHtmlSourceOutcome } from "./html_source_guard.ts";
 import {
-  ARCHIVER_PRODUCER,
-  ARCHIVER_VERSION,
-  bumpVerified,
-  fetchDocumentForSchoolYear,
   fetchHeldSources,
-  fetchLiveDocumentsWithSha,
-  fetchLatestSourceArtifact,
   fetchMostRecentDocumentForSchool,
-  insertFreshDocument,
+  fileSourceArrival,
   recordRemoval,
-  recordRepair,
-  refreshDocumentWithNewSha,
   resolveInsertIpedsId,
+  type SourceArrival,
 } from "./db.ts";
 import {
   buildSourcePath,
@@ -78,6 +71,7 @@ export class PermanentError extends Error {
 }
 
 export type ArchiveAction =
+  | "held"
   | "inserted"
   | "refreshed"
   | "unchanged_verified"
@@ -95,6 +89,10 @@ export interface CandidateOutcome {
   source_sha256: string | null;
   resolved_url: string | null;
   storage_path: string | null;
+  // Set when the arrival was held for review instead of filed. Nothing was
+  // filed. The other fields refer to the document
+  // as served (null when there is none), and the hold waits for an operator.
+  held?: { hold_id: number | null; reason: string; new: boolean; incoming_sha256: string };
 }
 
 // Aggregate outcome for one archiveOneSchool call. `candidates` is the
@@ -106,8 +104,8 @@ export interface CandidateOutcome {
 // candidates differ — the log event only has room for one label.
 //
 // `outcome` is the structured ProbeOutcome the school-level attempt
-// produced. For successful runs, outcome === action (since all
-// ArchiveAction values are also ProbeOutcome values). For failed
+// produced. A hold uses the existing unchanged cooldown. Consult
+// action and the individual candidates for review status. For failed
 // runs, archiveOneSchool throws and the caller (archive-process)
 // reads the category from PermanentError/TransientError; this field
 // is unused on the throw path.
@@ -159,15 +157,12 @@ export interface SchoolInput {
 const ACTION_PRIORITY: ArchiveAction[] = [
   "inserted",
   "refreshed",
+  "held",
   "unchanged_repaired",
   "unchanged_verified",
   "marked_removed",
 ];
 
-// The live document that already holds these exact bytes under another
-// year, if any. Called only when no row exists for the resolved year, so
-// every match is a second filing of one file. Lowest id wins so repeated
-// runs pick the same row.
 // Hosts whose download URLs are signed and expire within hours. A Dropbox
 // share link (`dl=1`) redirects to `<id>.dl.dropboxusercontent.com/cd/0/get/...`,
 // which stops working soon after, so the share link we requested is the
@@ -185,15 +180,6 @@ export function provenanceUrl(requestedUrl: string, finalUrl: string): string {
     host === suffix.slice(1) || host.endsWith(suffix)
   );
   return ephemeral ? requestedUrl : finalUrl;
-}
-
-export function pickSameFileDocument<T extends { id: string; cds_year: string }>(
-  rows: T[],
-  resolvedYear: string,
-): T | null {
-  const others = rows.filter((row) => row.cds_year !== resolvedYear);
-  if (others.length === 0) return null;
-  return [...others].sort((a, b) => a.id.localeCompare(b.id))[0];
 }
 
 function rollupAction(candidates: CandidateOutcome[]): ArchiveAction {
@@ -650,16 +636,17 @@ export async function archiveOneSchool(
 
   const first = candidates[0];
   const action = rollupAction(candidates);
+  const outcome = action === "held" ? "unchanged_verified" : action;
   // Success path: record observation. resolvedDocs uses the resolver
   // outputs (not the candidates outcomes) so file_storage inference
   // sees ALL candidate URLs, including ones that got skipped due to
   // per-candidate transient errors.
   await recordHostingObservation(
-    supabase, school, result.probe, docs, action, null,
+    supabase, school, result.probe, docs, outcome, null,
   );
   return {
     action,
-    outcome: action, // ArchiveAction values are valid ProbeOutcome values
+    outcome,
     candidates,
     // Back-compat single-candidate fields: populated only when the
     // school yielded one document. Multi-candidate callers should
@@ -699,7 +686,7 @@ export async function archiveManualUrls(
   // options.source_provenance lets callers tag the resulting
   // cds_documents row with the right provenance value. Mirror ingest
   // scripts pass 'mirror_college_transitions' (or similar); the
-  // default undefined falls through to insertFreshDocument's
+  // default undefined falls through to fileSourceArrival's
   // 'school_direct' default, which is correct for the existing
   // manual_urls.yaml / Playwright-collector call sites where the URLs
   // are the school's own-domain hosts.
@@ -795,9 +782,10 @@ export async function archiveManualUrls(
 
   const first = candidates[0];
   const action = rollupAction(candidates);
+  const outcome = action === "held" ? "unchanged_verified" : action;
   return {
     action,
-    outcome: action,
+    outcome,
     candidates,
     document_id: candidates.length === 1 ? first.document_id : null,
     cds_year: candidates.length === 1 ? first.cds_year : null,
@@ -974,51 +962,6 @@ ${sectionsHtml}
   return new TextEncoder().encode(doc);
 }
 
-export function isHtmlStoragePath(path: string | null | undefined): boolean {
-  return Boolean(path && /\.(?:html?|xhtml)$/i.test(path));
-}
-
-function logNonHtmlPreserved(
-  schoolId: string,
-  documentId: string,
-  cdsYear: string | null,
-  sourceUrl: string,
-  currentStoragePath: string,
-): void {
-  console.log(JSON.stringify({
-    ts: new Date().toISOString(),
-    fn: "archive.ts",
-    event: "html_refresh_skipped_existing_binary",
-    school_id: schoolId,
-    document_id: documentId,
-    cds_year: cdsYear,
-    candidate_url: sourceUrl,
-    current_storage_path: currentStoragePath,
-  }));
-}
-
-export async function nonHtmlPreservedOutcome(
-  supabase: SupabaseClient,
-  schoolId: string,
-  documentId: string,
-  latestArtifact: { sha256?: string | null; storage_path?: string | null } | null,
-  cdsYear: string | null,
-  sourceUrl: string,
-): Promise<CandidateOutcome | null> {
-  const path = latestArtifact?.storage_path;
-  if (!path || isHtmlStoragePath(path)) return null;
-  if (!(await objectExists(supabase, path))) return null;
-  logNonHtmlPreserved(schoolId, documentId, cdsYear, sourceUrl, path);
-  return {
-    action: "unchanged_verified",
-    document_id: documentId,
-    cds_year: cdsYear,
-    source_sha256: latestArtifact?.sha256 ?? null,
-    resolved_url: sourceUrl,
-    storage_path: path,
-  };
-}
-
 export async function buildPdfBundle(
   parts: Pick<DownloadedSectionPart, "section" | "final_url" | "bytes">[],
 ): Promise<Uint8Array> {
@@ -1067,52 +1010,6 @@ function packageSourceNotes(
   };
 }
 
-// A section package is unchanged when the school serves the same part bytes
-// in the same order. The merged bundle's bytes are not a stable identity:
-// they depend on the PDF library version and its metadata defaults.
-export function sectionPartsMatchSourceNotes(
-  notes: Record<string, unknown> | null | undefined,
-  parts: Pick<DownloadedSectionPart, "sha256">[],
-): boolean {
-  const pkg = notes?.source_package as { parts?: unknown } | undefined;
-  if (!Array.isArray(pkg?.parts)) return false;
-  const prior = (pkg.parts as { sort_order?: unknown; sha256?: unknown }[])
-    .slice()
-    .sort((a, b) => Number(a?.sort_order) - Number(b?.sort_order));
-  if (prior.length === 0 || prior.length !== parts.length) return false;
-  return prior.every((p, i) =>
-    typeof p?.sha256 === "string" && p.sha256 === parts[i].sha256
-  );
-}
-
-async function insertSourcePartArtifacts(
-  supabase: SupabaseClient,
-  documentId: string,
-  parts: DownloadedSectionPart[],
-): Promise<void> {
-  if (parts.length === 0) return;
-  const { error } = await supabase.from("cds_artifacts").insert(
-    parts.map((p, index) => ({
-      document_id: documentId,
-      kind: "source_part",
-      producer: ARCHIVER_PRODUCER,
-      producer_version: ARCHIVER_VERSION,
-      storage_path: p.storage_path,
-      sha256: p.sha256,
-      notes: {
-        sort_order: index + 1,
-        section: p.section,
-        filename: p.filename,
-        source_url: p.source_url,
-        final_url: p.final_url,
-        size_bytes: p.size_bytes,
-        source_http_last_modified: p.http_last_modified,
-      },
-    })),
-  );
-  if (error) throw new Error(`insertSourcePartArtifacts: ${error.message}`);
-}
-
 async function effectiveIpedsIdForSchool(
   supabase: SupabaseClient,
   school: SchoolInput,
@@ -1133,26 +1030,6 @@ async function archiveSectionPackage(
   options: { source_provenance?: string } = {},
 ): Promise<CandidateOutcome> {
   const expectedExt: "pdf" | "html" = /\.html$/i.test(pkg.filename) ? "html" : "pdf";
-  const existing = await fetchDocumentForSchoolYear(
-    supabase,
-    school.school_id,
-    pkg.cds_year,
-  );
-  const latestArtifact = existing
-    ? await fetchLatestSourceArtifact(supabase, existing.id)
-    : null;
-  if (existing && expectedExt === "html" && latestArtifact) {
-    const preserved = await nonHtmlPreservedOutcome(
-      supabase,
-      school.school_id,
-      existing.id,
-      latestArtifact,
-      pkg.cds_year,
-      pkg.url,
-    );
-    if (preserved) return preserved;
-  }
-
   const parts: DownloadedSectionPart[] = [];
   for (const part of pkg.parts) {
     const downloaded = await downloadWithCaps(part.url, part.parent_subpage_url);
@@ -1195,7 +1072,6 @@ async function archiveSectionPackage(
       downloaded.sha256,
       ext,
     );
-    await ensureObjectUploaded(supabase, storagePath, downloaded.bytes, ext);
     parts.push({
       section: part.section,
       filename: part.filename,
@@ -1223,120 +1099,91 @@ async function archiveSectionPackage(
     }
   }
   const bundleSha256 = await sha256Hex(bundleBytes);
-  const bundleStoragePath = buildSourcePath(
-    school.school_id,
-    pkg.cds_year,
-    bundleSha256,
-    expectedExt,
-  );
-
-  const sourceNotes = packageSourceNotes(pkg, parts, bundleSha256);
-
-  if (!existing) {
-    await ensureObjectUploaded(supabase, bundleStoragePath, bundleBytes, expectedExt);
-    const docId = await insertFreshDocument(supabase, {
-      school_id: school.school_id,
-      school_name: school.school_name,
-      ipeds_id: await effectiveIpedsIdForSchool(supabase, school, sourceUrl),
+  return await fileCandidate(
+    supabase,
+    school,
+    {
       cds_year: pkg.cds_year,
       source_url: sourceUrl,
       source_sha256: bundleSha256,
-      storage_path: bundleStoragePath,
+      ext: expectedExt,
       source_provenance: options.source_provenance,
       source_http_last_modified: null,
-      source_artifact_notes: sourceNotes,
-    });
-    await insertSourcePartArtifacts(supabase, docId, parts);
-    return {
-      action: "inserted",
-      document_id: docId,
-      cds_year: pkg.cds_year,
-      source_sha256: bundleSha256,
-      resolved_url: sourceUrl,
-      storage_path: bundleStoragePath,
-    };
-  }
+      notes: packageSourceNotes(pkg, parts, bundleSha256),
+      parts: parts.map((p, index) => ({
+        storage_path: p.storage_path,
+        sha256: p.sha256,
+        notes: {
+          sort_order: index + 1,
+          section: p.section,
+          filename: p.filename,
+          source_url: p.source_url,
+          final_url: p.final_url,
+          size_bytes: p.size_bytes,
+          source_http_last_modified: p.http_last_modified,
+        },
+      })),
+    },
+    bundleBytes,
+    async () => {
+      for (const p of parts) {
+        await ensureObjectUploaded(supabase, p.storage_path, p.bytes, expectedExt);
+      }
+    },
+  );
+}
 
-  if (latestArtifact && latestArtifact.sha256 === bundleSha256) {
-    const present = await objectExists(supabase, latestArtifact.storage_path);
-    if (present) {
-      await bumpVerified(supabase, existing.id, sourceUrl);
-      return {
-        action: "unchanged_verified",
-        document_id: existing.id,
-        cds_year: pkg.cds_year,
-        source_sha256: bundleSha256,
-        resolved_url: sourceUrl,
-        storage_path: latestArtifact.storage_path,
-      };
-    }
-    await ensureObjectUploaded(supabase, latestArtifact.storage_path, bundleBytes, expectedExt);
-    await recordRepair(
-      supabase,
-      existing.id,
-      bundleSha256,
-      latestArtifact.storage_path,
-      sourceUrl,
+// Files one downloaded candidate and reports it. Nothing is uploaded until the
+// database says the year is new (see fileSourceArrival).
+async function fileCandidate(
+  supabase: SupabaseClient,
+  school: SchoolInput,
+  arrival: Omit<SourceArrival, "school_id" | "school_name">,
+  bytes: Uint8Array,
+  storeParts: () => Promise<void> = async () => {},
+): Promise<CandidateOutcome> {
+  const filed = await fileSourceArrival(
+    supabase,
+    { ...arrival, school_id: school.school_id, school_name: school.school_name },
+    // The directory decides the UNITID (schools.yaml is the fallback); see
+    // resolveInsertIpedsId. No sibling-document inheritance.
+    () => effectiveIpedsIdForSchool(supabase, school, arrival.source_url),
+    async (path) => {
+      await storeParts();
+      await ensureObjectUploaded(supabase, path, bytes, arrival.ext);
+    },
+  );
+  if (filed.action === "object_missing") {
+    throw new PermanentError(
+      `stored source ${filed.storage_path} is missing or unreadable; it needs an operator repair`,
     );
-    return {
-      action: "unchanged_repaired",
-      document_id: existing.id,
-      cds_year: pkg.cds_year,
-      source_sha256: bundleSha256,
-      resolved_url: sourceUrl,
-      storage_path: latestArtifact.storage_path,
-    };
   }
+  const outcome = {
+    document_id: filed.document_id,
+    cds_year: filed.cds_year ?? arrival.cds_year,
+    source_sha256: filed.source_sha256,
+    resolved_url: arrival.source_url,
+    storage_path: filed.storage_path,
+  };
+  if (filed.action !== "held") return { action: filed.action, ...outcome };
 
-  if (
-    latestArtifact?.sha256 &&
-    sectionPartsMatchSourceNotes(latestArtifact.notes, parts) &&
-    await objectExists(supabase, latestArtifact.storage_path)
-  ) {
-    await bumpVerified(supabase, existing.id, sourceUrl);
-    return {
-      action: "unchanged_verified",
-      document_id: existing.id,
-      cds_year: pkg.cds_year,
-      source_sha256: latestArtifact.sha256,
-      resolved_url: sourceUrl,
-      storage_path: latestArtifact.storage_path,
-    };
-  }
-
-  if (expectedExt === "pdf" && latestArtifact) {
-    const hold = await shrinkingRefreshHold(supabase, latestArtifact.storage_path, bundleBytes);
-    if (hold) {
-      logRefreshHeld(school.school_id, existing.id, pkg.cds_year, sourceUrl, hold);
-      return {
-        action: "unchanged_verified",
-        document_id: existing.id,
-        cds_year: pkg.cds_year,
-        source_sha256: latestArtifact.sha256,
-        resolved_url: sourceUrl,
-        storage_path: latestArtifact.storage_path,
-      };
+  // Tell the reviewer when the new file looks like one section of the old one.
+  if (filed.new && filed.reason === "different_bytes" && filed.document_id &&
+      filed.storage_path?.endsWith(".pdf") && arrival.ext === "pdf") {
+    const pages = await shrinkingRefreshHold(supabase, filed.storage_path, bytes);
+    if (pages) {
+      logRefreshHeld(school.school_id, filed.document_id, arrival.cds_year, arrival.source_url, pages);
     }
   }
-
-  await ensureObjectUploaded(supabase, bundleStoragePath, bundleBytes, expectedExt);
-  await refreshDocumentWithNewSha(supabase, {
-    document_id: existing.id,
-    source_url: sourceUrl,
-    source_sha256: bundleSha256,
-    storage_path: bundleStoragePath,
-    source_provenance: options.source_provenance,
-    source_http_last_modified: null,
-    source_artifact_notes: sourceNotes,
-  });
-  await insertSourcePartArtifacts(supabase, existing.id, parts);
   return {
-    action: "refreshed",
-    document_id: existing.id,
-    cds_year: pkg.cds_year,
-    source_sha256: bundleSha256,
-    resolved_url: sourceUrl,
-    storage_path: bundleStoragePath,
+    action: "held",
+    ...outcome,
+    held: {
+      hold_id: filed.hold_id,
+      reason: filed.reason,
+      new: filed.new,
+      incoming_sha256: arrival.source_sha256,
+    },
   };
 }
 
@@ -1344,12 +1191,11 @@ async function archiveSectionPackage(
 // both the single-candidate direct-doc path and the multi-candidate
 // landing-page fan-out. This is the body of the pre-Stage-B
 // archiveOneSchool lifted as-is; the outer function just loops.
-async function archiveOneCandidate(
+export async function archiveOneCandidate(
   supabase: SupabaseClient,
   school: SchoolInput,
   resolved: ResolvedCandidate,
-  // options.source_provenance propagates into insertFreshDocument and
-  // refreshDocumentWithNewSha. Defaults to undefined (→ 'school_direct'
+  // options.source_provenance propagates into the arrival. Defaults to undefined (→ 'school_direct'
   // via db.ts default), which is correct for the resolver-driven path
   // that archiveOneSchool uses. Mirror ingests pass
   // { source_provenance: 'mirror_college_transitions' } through
@@ -1408,164 +1254,14 @@ async function archiveOneCandidate(
   // want to remember the final location, not the entry point. Signed
   // download hosts are the exception (see provenanceUrl).
   const sourceUrl = provenanceUrl(resolved.url, finalUrl);
-  const storagePath = buildSourcePath(
-    school.school_id,
-    resolved.cds_year,
-    sha256,
-    ext,
-  );
-
-  // Look up existing state for this (school, cds_year) combo.
-  const existing = await fetchDocumentForSchoolYear(
-    supabase,
-    school.school_id,
-    resolved.cds_year,
-  );
-
-  // Branch A: no existing row for this year. If the school already holds
-  // these exact bytes under another year, keep that filing instead of
-  // inserting a second copy of the same file (#540).
-  if (!existing) {
-    const sameFile = pickSameFileDocument(
-      await fetchLiveDocumentsWithSha(supabase, school.school_id, sha256),
-      resolved.cds_year,
-    );
-    if (sameFile) {
-      const sameFileArtifact = await fetchLatestSourceArtifact(supabase, sameFile.id);
-      if (sameFileArtifact && await objectExists(supabase, sameFileArtifact.storage_path)) {
-        console.warn(
-          `archive: ${school.school_id} ${sourceUrl} resolved to ${resolved.cds_year}, ` +
-            `but the same file is already filed as ${sameFile.cds_year} (${sameFile.id}); not filing it twice`,
-        );
-        await bumpVerified(supabase, sameFile.id, sameFile.source_url ?? sourceUrl);
-        return {
-          action: "unchanged_verified",
-          document_id: sameFile.id,
-          cds_year: sameFile.cds_year,
-          source_sha256: sha256,
-          resolved_url: sourceUrl,
-          storage_path: sameFileArtifact.storage_path,
-        };
-      }
-    }
-    await ensureObjectUploaded(supabase, storagePath, bytes, ext);
-    // The directory decides the UNITID (schools.yaml is the fallback); see
-    // resolveInsertIpedsId. No sibling-document inheritance.
-    const effectiveIpedsId = await effectiveIpedsIdForSchool(supabase, school, sourceUrl);
-    const docId = await insertFreshDocument(supabase, {
-      school_id: school.school_id,
-      school_name: school.school_name,
-      ipeds_id: effectiveIpedsId,
-      cds_year: resolved.cds_year,
-      source_url: sourceUrl,
-      source_sha256: sha256,
-      storage_path: storagePath,
-      source_provenance: options.source_provenance,
-      source_http_last_modified: httpLastModified,
-    });
-    return {
-      action: "inserted",
-      document_id: docId,
-      cds_year: resolved.cds_year,
-      source_sha256: sha256,
-      resolved_url: sourceUrl,
-      storage_path: storagePath,
-    };
-  }
-
-  const latestArtifact = await fetchLatestSourceArtifact(supabase, existing.id);
-
-  // Branch B: existing row, same SHA. Verify the Storage object is actually
-  // present before declaring "unchanged" — otherwise a deleted blob would
-  // silently live on as a row pointing nowhere.
-  if (latestArtifact && latestArtifact.sha256 === sha256) {
-    const present = await objectExists(supabase, latestArtifact.storage_path);
-    if (present) {
-      await bumpVerified(supabase, existing.id, sourceUrl);
-      return {
-        action: "unchanged_verified",
-        document_id: existing.id,
-        cds_year: resolved.cds_year,
-        source_sha256: sha256,
-        resolved_url: sourceUrl,
-        storage_path: latestArtifact.storage_path,
-      };
-    }
-    // Repair: re-upload to the same SHA-addressed path. Idempotent.
-    await ensureObjectUploaded(supabase, latestArtifact.storage_path, bytes, ext);
-    await recordRepair(
-      supabase,
-      existing.id,
-      sha256,
-      latestArtifact.storage_path,
-      sourceUrl,
-    );
-    return {
-      action: "unchanged_repaired",
-      document_id: existing.id,
-      cds_year: resolved.cds_year,
-      source_sha256: sha256,
-      resolved_url: sourceUrl,
-      storage_path: latestArtifact.storage_path,
-    };
-  }
-
-  if (ext === "html" && latestArtifact) {
-    const preserved = await nonHtmlPreservedOutcome(
-      supabase,
-      school.school_id,
-      existing.id,
-      latestArtifact,
-      resolved.cds_year,
-      sourceUrl,
-    );
-    if (preserved) return preserved;
-  }
-
-  // Branch C: existing row, new SHA. Upload the new bytes to their own
-  // SHA-addressed path, then update cds_documents, then insert a new
-  // cds_artifacts row. The document-first ordering is self-healing: if
-  // the artifact insert crashes after the document update commits, the
-  // next run's fetchLatestSourceArtifact still returns the old artifact
-  // (old sha), the sha comparison takes the refresh branch again, and
-  // we idempotently re-apply the missing insert. A prior ordering that
-  // wrote the artifact first could leave cds_documents stale forever
-  // because the next run would see "same sha" and take the unchanged
-  // branch.
-  if (ext === "pdf" && latestArtifact) {
-    const hold = await shrinkingRefreshHold(supabase, latestArtifact.storage_path, bytes);
-    if (hold) {
-      logRefreshHeld(school.school_id, existing.id, resolved.cds_year, sourceUrl, hold);
-      // The document and its current source are untouched (no
-      // bumpVerified: that would repoint source_url at the section file).
-      return {
-        action: "unchanged_verified",
-        document_id: existing.id,
-        cds_year: resolved.cds_year,
-        source_sha256: latestArtifact.sha256,
-        resolved_url: sourceUrl,
-        storage_path: latestArtifact.storage_path,
-      };
-    }
-  }
-
-  await ensureObjectUploaded(supabase, storagePath, bytes, ext);
-  await refreshDocumentWithNewSha(supabase, {
-    document_id: existing.id,
+  return await fileCandidate(supabase, school, {
+    cds_year: resolved.cds_year,
     source_url: sourceUrl,
     source_sha256: sha256,
-    storage_path: storagePath,
+    ext,
     source_provenance: options.source_provenance,
     source_http_last_modified: httpLastModified,
-  });
-  return {
-    action: "refreshed",
-    document_id: existing.id,
-    cds_year: resolved.cds_year,
-    source_sha256: sha256,
-    resolved_url: sourceUrl,
-    storage_path: storagePath,
-  };
+  }, bytes);
 }
 
 async function handleUpstreamGone(
