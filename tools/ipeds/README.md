@@ -21,7 +21,7 @@ python3 -m pip install -r tools/ipeds/requirements.txt
 ## Local finance preview
 
 [PRD 056](../../docs/prd/056-institutional-finance-scorecard.md) covers a
-standalone finance page. Only the local preview links from the school hub. This historical
+standalone finance page linked from eligible school overviews. This historical
 preview uses 20 reviewed school-to-UNITID pairs and FY2019 through FY2024.
 
 Use the Python requirements above and the standard [web setup](../../web/README.md).
@@ -146,7 +146,7 @@ Part H can include affiliated foundations outside this balance sheet.
    the new digest in `web/src/lib/finance-preview.ts` with the same change.
 4. Restart locally. Use a new browser context to check the hub, direct page,
    exact tables and CSV in both modes. With a missing or mismatched snapshot,
-   expect no teaser, a working school page and a 404 on the finance URL.
+   expect no finance link, a working school page and a 404 on the finance URL.
    Previously open tabs and saved files cannot be recalled.
 5. To roll back, restore a reviewed revision and its matching files **with
    every current withdrawal retained**. Rebuild and repeat the checks. If
@@ -161,11 +161,24 @@ the local preview. From the repository root after generation, verify exact
 reproduction with `cmp web/.finance-preview.json web/src/data/finance-pilot.json`.
 Keep the local file, ZIPs and working notes out of Git.
 
-With the standard web setup, run `npm run build` and `npm start` in `web`.
-Visit `/schools/georgetown/finances` directly. Check the overview links,
-noindex metadata and no-store headers on HTML and Flight. Check a school
-outside the pilot returns 404. Production hubs, the sitemap and the CDS
-API do not publish the pilot. Vercel preview deployments stay off.
+In `web`, run `npm test -- finance school-hub-almanac` for offline checks.
+For the linked experience, use the standard web setup with
+`npm run build` and `npm start`.
+Start at `/schools/georgetown` and follow the dated Finances link to
+`/schools/georgetown/finances`. Check both overview links, noindex metadata
+and no-store headers on HTML and Flight. The overview needs the normal
+school data connection or a local fixture. The snapshot alone cannot
+exercise the shared school layout. For a school outside the pilot, expect
+no link and a 404 on the finance page. Vercel Preview intentionally has
+the same behavior for all schools. The sitemap and CDS API stay unchanged.
+
+**Release gate.** Merging the navigation change would add links on eligible
+production overviews as they render. Verify hosted withdrawal and recovery
+on an isolated target and obtain separate approval before merging. Include
+both URL types in that check. An overview can retain its link and fiscal
+date for seven days or longer if regeneration fails. Keep financial
+figures and analysis off the cached overview. A local build or a Vercel
+Preview 404 cannot establish hosted recovery.
 
 For a withdrawal, follow the source review above. Compare the regenerated
 file with the public snapshot for **all** schools. One exclusion can change
@@ -180,8 +193,8 @@ restore a build with the pilot disabled. Recheck the direct URLs before
 resuming. Never restore a snapshot that predates a current hold. Correct
 forward with a reviewed build. Older deployment URLs, Git history, open
 tabs and saved copies can retain prior figures. The pilot is suitable only
-for public information. Hosted cache recovery and reader comprehension
-remain gates for wider release.
+for public information. The five-reader exercise is optional for
+these 20 only. It remains required for expansion. See the [release gates](../../docs/prd/056-institutional-finance-scorecard.md#release-gates).
 
 ## Workflow
 

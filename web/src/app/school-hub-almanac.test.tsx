@@ -1,15 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fullSchool } from "@/lib/__fixtures__/trend-row-fixtures";
-import { gain, loss, school as financeOf } from "@/lib/__fixtures__/finance-fixture";
+import { gain, loss, school as financeOf, year as filed } from "@/lib/__fixtures__/finance-fixture";
+import { FINANCE_PILOT_SLUGS } from "@/lib/finance-pilot-enabled";
 import type { Finance } from "@/components/finance-model";
 import raw from "@/data/cds-history.json";
+import rawPilot from "@/data/finance-pilot.json";
 
 // Phase-two hub states with the checked-in approved history. No network.
 type Filing = { year: string; pdf: string };
 const filings = raw as unknown as Record<string, Record<string, Filing>>;
-const mocks = vi.hoisted(() => ({ school: "", docs: [] as unknown[], facts: [] as unknown[], trendRows: [] as unknown[], finance: null as Finance | null }));
+const pilotFilings = rawPilot as unknown as Record<string, Finance>;
+const mocks = vi.hoisted(() => ({ school: "", unitid: "100001" as string | null, docs: [] as unknown[], facts: [] as unknown[], trendRows: [] as unknown[], finance: null as Finance | null }));
 
+// The pilot reader and its gates are the real ones.
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/finance-preview", () => ({ financePreview: vi.fn(() => mocks.finance) }));
 vi.mock("@/lib/queries", () => ({
   fetchCanonicalSchoolId: vi.fn(async () => mocks.school),
@@ -46,7 +52,7 @@ const doc = (school: string, id: string, year: string, pdf: string) => ({
   document_id: id,
   school_id: school,
   school_name: "Example University",
-  ipeds_id: "100001",
+  ipeds_id: mocks.unitid,
   canonical_year: year,
   extraction_status: "extracted",
   participation_status: "published",
@@ -68,7 +74,7 @@ async function hub(school: string, applied: number, admitted: number, digest?: s
   ];
   mocks.facts = [
     {
-      document_id: "current", school_id: school, ipeds_id: "100001", canonical_year: "2025-26",
+      document_id: "current", school_id: school, ipeds_id: mocks.unitid, canonical_year: "2025-26",
       sub_institutional: null, yearStart: 2025, dataQualityFlag: null, applied, admitted,
       enrolledFirstYear: null, acceptanceRate: null, satCompositeP25: null, satCompositeP75: null,
       actCompositeP25: null, actCompositeP75: null, satSubmitRate: null, actSubmitRate: null,
@@ -83,6 +89,7 @@ const between = (html: string, start: string, end: string) => html.split(start)[
 beforeEach(() => {
   mocks.trendRows = [];
   mocks.finance = null;
+  mocks.unitid = "100001";
 });
 
 describe("phase-two Almanac hubs", () => {
@@ -139,22 +146,92 @@ describe("phase-two Almanac hubs", () => {
     expect(chapter).toMatch(/href="\/schools\/columbia\/2024-25#q-\d+-\d+-[a-f0-9]{64}"/);
   });
 
-  it("points to the finance page only for this school's own federal record", async () => {
-    const links = (html: string) => [html.includes('href="/schools/mit/finances"'), html.includes('href="#finances"'), html.includes('id="finances"')];
+  const financeNav = (html: string) => Array.from(html.matchAll(/<nav class="rf-teaser".*?<\/nav>/g), ([nav]) => nav);
+
+  it("links the local preview's dated finance page only for this school's own federal record", async () => {
     const params = Promise.resolve({ school_id: "mit" });
-    expect(links(await hub("mit", 29_281, 1_334))).toEqual([false, false, false]);
+    expect(await hub("mit", 29_281, 1_334)).not.toMatch(/finances/i);
     const before = await generateMetadata({ params });
 
-    mocks.finance = { ...financeOf(loss, gain), unitid: "100001" };
+    const early = { ...gain, source: { ...gain.source, status: "Provisional release" } };
+    const own = (...years: Finance["years"]) => ({ ...financeOf(...years), unitid: "100001" });
+    mocks.finance = own(early, loss);
     const html = await hub("mit", 29_281, 1_334);
-    expect(links(html)).toEqual([true, true, true]);
-    expect(html).toContain("In fiscal 2023, Example College reported $80 million in revenue, including 25.0% from investment returns.");
-    expect(html).not.toContain('class="fin-'); // the exhibits stay on their own page
+    expect(financeNav(html)).toHaveLength(1);
+    const [nav] = financeNav(html);
+    expect(nav).toContain('href="/schools/mit/finances"');
+    expect(nav).toContain("Example College finances");
+    expect(nav).toMatch(/Preview.*IPEDS.*2022 and 2023.*2023 provisional/);
+    // The focused link announces its Preview label, source and years.
+    expect(nav).toContain('aria-describedby="finances-preview finances-source"');
+    expect(nav).toMatch(/id="finances-preview">Preview</);
+    expect(nav).toMatch(/id="finances-source">Federal IPEDS/);
+    for (const id of ["finances-preview", "finances-source"]) expect(html.split(`id="${id}"`)).toHaveLength(2);
+    // Cached for days: no amounts, shares or exhibits, and no second route to the same page.
+    expect(nav).not.toMatch(/[$%]|million|billion/);
+    expect(html).not.toContain('class="fin-');
+    expect(html).not.toContain('href="#finances"');
+    expect(html.match(/href="[^"]*finances"/g)).toHaveLength(1);
+    // In the opening, after the Common Data Set figures and before the chapters.
+    expect(html.indexOf('class="al-glance"')).toBeLessThan(html.indexOf(nav));
+    expect(html.indexOf(nav)).toBeLessThan(html.indexOf('class="al-open"'));
     expect(await generateMetadata({ params })).toEqual(before);
 
-    mocks.finance = financeOf(loss, gain); // another UNITID
-    expect(links(await hub("mit", 29_281, 1_334))).toEqual([false, false, false]);
-    mocks.finance = { ...financeOf(), unitid: "100001" }; // nothing to say
-    expect(links(await hub("mit", 29_281, 1_334))).toEqual([false, false, false]);
+    const blank = filed(2024, 0, [], { items: {} });
+    mocks.finance = own(loss, blank); // a year without figures isn't promised
+    expect(financeNav(await hub("mit", 29_281, 1_334))[0]).not.toContain("2024");
+    // Net assets alone: a true zero counts, but not from a withheld balance sheet.
+    const netAssets = (position: boolean) => filed(2024, 0, [], { position, items: { F2A06: { ...gain.items.F2A06, value: 0 } } });
+    mocks.finance = own(netAssets(true));
+    expect(financeNav(await hub("mit", 29_281, 1_334))[0]).toContain("Fiscal 2024");
+    for (const withheld of [own(), own(blank), own(netAssets(false)), financeOf(loss, gain)]) {
+      mocks.finance = withheld; // no years, no figures, a withheld balance sheet, another UNITID
+      expect(await hub("mit", 29_281, 1_334)).not.toMatch(/finances/i);
+    }
+  });
+
+  it("links every reviewed pilot school to its own page in production, and changes nothing else", async () => {
+    for (const slug of FINANCE_PILOT_SLUGS) {
+      mocks.unitid = pilotFilings[slug].unitid;
+      const params = Promise.resolve({ school_id: slug });
+      vi.stubEnv("NODE_ENV", "test");
+      const without = await hub(slug, 10_000, 1_000);
+      const before = await generateMetadata({ params });
+      expect(without, slug).not.toMatch(/finances/i);
+      vi.stubEnv("NODE_ENV", "production").stubEnv("VERCEL", "1").stubEnv("VERCEL_ENV", "production");
+      const html = await hub(slug, 10_000, 1_000);
+      expect(financeNav(html), slug).toHaveLength(1);
+      const [nav] = financeNav(html);
+      expect(nav).toContain(`href="/schools/${slug}/finances"`);
+      expect(nav).toContain(`${pilotFilings[slug].name} finances`);
+      expect(nav).toMatch(/Preview.*IPEDS.*2019–2024.*2023 and 2024 provisional/);
+      expect(html.replace(nav, "")).toBe(without);
+      expect(await generateMetadata({ params })).toEqual(before);
+    }
+  });
+
+  it("withholds the link outside the pilot's audience, roster and identity", async () => {
+    const production = { NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production", FINANCE_PILOT_OFF: undefined };
+    const bates = pilotFilings.bates.unitid;
+    const cases: [string, string | null, Record<string, string | undefined>][] = [
+      ["bates", bates, { ...production, FINANCE_PILOT_OFF: "1" }],
+      ["bates", bates, { ...production, VERCEL_ENV: "preview" }],
+      ["bates", bates, { ...production, NODE_ENV: "development" }],
+      ["bates", pilotFilings.brown.unitid, production],
+      ["bates", null, production],
+      ["bates-college", bates, production], // not the exact slug
+      ["yale", "130794", production],
+    ];
+    for (const [slug, unitid, env] of cases) {
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      mocks.unitid = unitid;
+      expect(await hub(slug, 10_000, 1_000), `${slug} ${unitid} ${JSON.stringify(env)}`).not.toMatch(/finances/i);
+    }
+  });
+
+  it("doesn't prefetch the finance page", () => {
+    const source = readFileSync(new URL("../components/FinanceTeaser.tsx", import.meta.url), "utf8");
+    expect(source.match(/<Link /g)).toHaveLength(1);
+    expect(source).toContain("prefetch={false}");
   });
 });

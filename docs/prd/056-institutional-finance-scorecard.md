@@ -1,6 +1,6 @@
 # PRD 056: Institutional Finance Scorecard
 
-**Status:** Direct-link reader pilot approved December 26, 2026. Supersedes the proposed build in [PRD 055](055-fac-financial-archive.md). Wider release remains gated.
+**Status:** Direct-link reader pilot approved December 26, 2026. Supersedes the proposed build in [PRD 055](055-fac-financial-archive.md). School overview links proposed December 28. Publication remains gated.
 
 **Proposed owners:** Quadfile Product owns the questions and comprehension tests. Engineering owns the source mappings, validation and exports. Almanac owns presentation and accessibility.
 
@@ -12,7 +12,7 @@
 
 A parent looking at Berea's FY2023 figures sees $243.5 million in revenue including investment return against $132.7 million in expenses. Investment return alone was $116.6 million. The $110.8 million difference changes sign when investment return is excluded. Can the parent discover that in one action and explain why neither figure tells them how much cash Berea had left?
 
-Give finances a standalone page at `/schools/{slug}/finances`. Link back to the school. Reserve the short, dated Almanac teaser for local testing and a later release. Let families, counselors and researchers inspect how an institution funds itself, what it spends money on and how its endowment changes. The scorecard has **no numerical grade, risk category or prediction**.
+Give finances a standalone page at `/schools/{slug}/finances`. Link back to the school. Use a short, dated link from the same school’s overview once the navigation release is approved. Let families, counselors and researchers inspect how an institution funds itself, what it spends money on and how its endowment changes. The scorecard has **no numerical grade, risk category or prediction**.
 
 | Milestone | Reader outcome | Required source |
 |---|---|---|
@@ -36,9 +36,11 @@ The December 2026 decision retains those exhibits and makes their interpretation
 
 The [local preview](../../tools/ipeds/README.md#local-finance-preview) covers FY2019–24 for 20 private nonprofits. FY2019 supplies the endowment baseline. FY2024 is provisional. The FY2023 revised member retains the provisional label in its dictionary entry. The cohort is a test of the reading experience, never a peer group. Keep the school hub’s Common Data Set title, H1, description and canonical. Give the finance page its own canonical and a fiscal-year title. Lead the title with endowment only when the selected filing supports it and the title fits. The first screen should distinguish IPEDS from the Common Data Set and identify the provisional year.
 
-**Reader pilot.** Anyone with a direct link can read the [20 reviewed schools](../../tools/ipeds/finance_preview.py) in production. Each page says Preview, links to the school overview and uses the [pinned snapshot](../../tools/ipeds/README.md#reader-pilot). Keep the pages out of sitemaps and discovery, request no indexing and omit production hub teasers. The development preview still requires explicit opt-in. No other schools, years or accounting forms are approved.
+**Reader pilot.** Anyone with a direct link can read the [20 reviewed schools](../../web/src/lib/finance-pilot-enabled.ts) in production. Each page says Preview, links to the school overview and uses the [pinned snapshot](../../tools/ipeds/README.md#reader-pilot). Keep the pages out of sitemaps and search promotion. Request no indexing, prevent shared caching of finance responses and keep Vercel Preview off. The development preview still requires explicit opt-in. No other schools, years or accounting forms are approved.
 
-The pilot precedes the five-reader study and full hosted recovery rehearsal. Both remain open. Search discovery, hub promotion and wider release require the gates below and a separate decision.
+**Proposed navigation.** Only a matching school and reviewed filing can show the link. Name the school’s finances, federal IPEDS source and fiscal period. Keep amounts, conclusions and charts off the seven-day overview cache. Preserve the Common Data Set opening and metadata. The link can make the page easier to find even with noindex. It does not authorize indexing or any new school.
+
+**Before merging the links**, verify withdrawal and recovery on an isolated host, including cached overviews, and obtain separate release approval. A local build exercises navigation only. The five-reader exercise below is optional for these 20 schools only. All other applicable gates remain, including the study before expansion.
 
 ## M1 · Establish the financial record
 
@@ -183,8 +185,8 @@ Pin source members and quality flags before running regressions. The prototype u
 - **Private release.** Test at least 12 private nonprofits across endowment sizes, including a non-June filer, missing endowment data, zero distributions and negative investment results in at least two fiscal years. Validate M1–M3 without waiting for public release.
 - **Public release.** Separately test at least eight public institutions including standalone, parent and child records, a system campus, a negative expense and a non-June filer. Pin a reviewed F1A example with deferred inflows/outflows and state appropriations. Explain that Part H can include affiliated foundations outside the balance sheet. Never describe endowment as a subset of campus net position. Enable only scope-verified exhibits. Apply the common reader, export and operational checks below to both releases.
 - Each exhibit offers an accessible exact table, reproducible CSV and source path with release, row and variable. Exports identify computed versus reported amounts, denominators, exclusions, breaks and selected mode. Make every action available by keyboard and touch. Test phone widths down to 320 px, screen readers, zoom, print and color-independent reading. Refresh summaries when changing year or school. No stale values from a previous selection.
-- With at least five nonexpert readers, ask what explains Berea's sign change, whether it proves overspending, what Limestone's percentage means and whether Oberlin grew across the break. Ask them to locate a source. Record answers without hints. Ask whether the equity reference measures investment skill. If any infer overspending, operating profit, cash on hand, investment skill, a board policy or a reliable continuous trend from these examples, revise and repeat before release.
-- Deliver a dated coverage ledger, mapping and fixture tests, comparison sensitivity report, accessibility and comprehension results and data-refresh runbook. Support withdrawing a bad exhibit or rolling back its data revision without removing the rest of a school page.
+- **Comprehension exercise (optional for the 20-school pilot, required for expansion).** With at least five nonexpert readers, ask what explains Berea's sign change, whether it proves overspending, what Limestone's percentage means and whether Oberlin grew across the break. Ask them to locate a source. Record answers without hints. Ask whether the equity reference measures investment skill. If any infer overspending, operating profit, cash on hand, investment skill, a board policy or a reliable continuous trend from these examples, revise and repeat before release.
+- Deliver a dated coverage ledger, mapping and fixture tests, comparison sensitivity report, accessibility results, comprehension results when tested and data-refresh runbook. Support withdrawing a bad exhibit or rolling back its data revision without removing the rest of a school page.
 
 ## Later decisions
 
