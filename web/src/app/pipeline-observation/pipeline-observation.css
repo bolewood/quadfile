@@ -340,6 +340,17 @@
   font-weight: 600;
 }
 
+.po-nowrap {
+  white-space: nowrap;
+}
+
+.po-archive-note {
+  margin: 14px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+
 @media (max-width: 720px) {
   .po-scorecard-grid {
     grid-template-columns: 1fr;
