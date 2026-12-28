@@ -1,107 +1,94 @@
-"""headless_download.upload_and_record: how a new file for a year is written (#712)."""
+"""headless_download.upload_and_record: what the caller does with each answer of
+record_source_arrival. The decisions themselves are tested in Postgres."""
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from tools.finder import headless_download as hd
 
-
-class MissingFunction(Exception):
-    code = "PGRST202"
+BODY = b"%PDF-new"
+PATH = "s/2025-26/x.pdf"
+FRESH = {"action": "fresh", "storage_path": PATH}
+FILED = {"document_id": "d1", "storage_path": PATH, "cds_year": "2025-26"}
 
 
 class FakeSupabase:
-    def __init__(self, rpc_error: Exception | None = None) -> None:
-        self.rpc_error = rpc_error
-        self.writes: list[tuple[str, str, dict]] = []
-        self.rpcs: list[tuple[str, dict]] = []
+    """RPC and storage only: any table access is an AttributeError."""
+
+    def __init__(self, *replies: dict | Exception) -> None:
+        self.replies = list(replies)
+        self.steps: list[str] = []
+        self.rpcs: list[dict] = []
+        self.uploads: list[tuple] = []
         self.storage = self
 
-    def from_(self, _bucket: str):
+    def from_(self, bucket: str):
+        assert bucket == "sources"
         return self
 
-    def upload(self, *_args, **_kwargs):
-        return None
+    def upload(self, path, body, file_options):
+        self.steps.append("upload")
+        self.uploads.append((path, body, file_options))
 
     def rpc(self, name: str, args: dict):
-        self.rpcs.append((name, args))
-        if name == "refresh_document_source" and self.rpc_error:
-            raise self.rpc_error
-        return _Query([])
+        self.steps.append(f"{name} stored={args['p_stored']}")
+        self.rpcs.append(args)
+        reply = self.replies.pop(0)
 
-    def table(self, name: str):
-        fake = self
+        def execute():
+            if isinstance(reply, Exception):
+                raise reply
+            return SimpleNamespace(data=reply)
 
-        class Table(_Query):
-            def upsert(self, row, **_kwargs):
-                fake.writes.append((name, "upsert", row))
-                return _Query([{"id": "d1"}])
-
-            def update(self, row):
-                fake.writes.append((name, "update", row))
-                return _Query([row])
-
-            def insert(self, row):
-                fake.writes.append((name, "insert", row))
-                return _Query([row])
-
-        return Table([])
+        return SimpleNamespace(execute=execute)
 
 
-class _Query:
-    def __init__(self, data: list) -> None:
-        self.data = data
-
-    def select(self, *_a):
-        return self
-
-    def eq(self, *_a):
-        return self
-
-    def is_(self, *_a):
-        return self
-
-    def limit(self, *_a):
-        return self
-
-    def execute(self):
-        return self
+def upload(sb: FakeSupabase, ext: str = "pdf", url: str = "https://x.edu/a.pdf") -> dict:
+    identity = {"school_id": "s", "school_name": "S College", "ipeds_id": "1"}
+    with patch.object(hd, "resolve_archive_identity", return_value=identity):
+        return hd.upload_and_record(sb, "s", "2025-26", BODY, ext, "application/pdf", url)
 
 
 class UploadAndRecordTests(unittest.TestCase):
-    def upload(self, rpc_error: Exception | None = None) -> FakeSupabase:
-        fake = FakeSupabase(rpc_error)
-        identity = {"school_id": "s", "school_name": "S College", "ipeds_id": "1"}
-        with patch.object(hd, "resolve_archive_identity", return_value=identity):
-            out = hd.upload_and_record(fake, "s", "2025-26", b"%PDF-new", "pdf", "application/pdf", "https://x/a.pdf")
-        self.assertEqual(out["action"], "inserted")
-        return fake
+    def test_the_producer_is_named_so_the_database_holds_a_new_year(self) -> None:
+        # test_arrivals.py checks that this name cannot file a new document.
+        sb = FakeSupabase({"action": "held", "reason": "review_required", "hold_id": 7, "document_id": None})
+        self.assertEqual(upload(sb), {"action": "held", "document_id": None})
+        self.assertEqual(sb.rpcs[0]["p_producer"], "headless_download")
+        self.assertEqual((sb.steps, sb.uploads), (["record_source_arrival stored=False"], []))
 
-    def test_hash_and_source_row_are_written_in_one_call(self) -> None:
-        fake = self.upload()
-        ((name, args),) = fake.rpcs
-        self.assertEqual(name, "refresh_document_source")
-        self.assertEqual(args["p_document_id"], "d1")
-        self.assertEqual(args["p_sha256"], hd.sha256_hex(b"%PDF-new"))
-        # Neither is written outside that call, so no failure can split them.
-        self.assertEqual([t for t, _, _ in fake.writes], ["cds_documents"])
-        self.assertNotIn("source_sha256", fake.writes[0][2])
+    def test_unexpected_permission_to_upload_fails_closed(self) -> None:
+        sb = FakeSupabase(FRESH)
+        with self.assertRaisesRegex(RuntimeError, "fresh"):
+            upload(sb)
+        self.assertEqual(sb.uploads, [])
+        self.assertEqual(len(sb.rpcs), 1)
 
-    def test_a_removed_or_flagged_row_stays_as_it_is(self) -> None:
-        fake = self.upload()
-        self.assertFalse(fake.rpcs[0][1].get("p_relist", False))
-        row = fake.writes[0][2]
-        for column in ("removed_at", "data_quality_flag", "source_gone_at"):
-            self.assertNotIn(column, row)
+    def test_the_replay_after_a_lost_reply_is_unchanged(self) -> None:
+        sb = FakeSupabase({"action": "unchanged", **FILED})
+        self.assertEqual(upload(sb)["action"], "unchanged_verified")
+        self.assertEqual(sb.uploads, [])
 
-    def test_before_the_migration_is_applied_the_old_writes_run(self) -> None:
-        fake = self.upload(MissingFunction())
-        self.assertEqual([(t, op) for t, op, _ in fake.writes],
-                         [("cds_documents", "upsert"), ("cds_documents", "update"), ("cds_artifacts", "insert")])
-        self.assertEqual(fake.rpcs[-1][0], "replace_browser_projection_for_document")
-        with self.assertRaises(RuntimeError):
-            self.upload(RuntimeError("boom"))
+    def test_a_hold_uploads_nothing_and_keeps_its_details_private(self) -> None:
+        for document in ("d1", None):
+            sb = FakeSupabase({"action": "held", "reason": "different_bytes", "hold_id": 7,
+                               "document_id": document, "source_sha256": None, "storage_path": None})
+            self.assertEqual(upload(sb), {"action": "held", "document_id": document})
+            self.assertEqual(sb.uploads, [])
+
+    def test_no_fallback_when_the_function_is_missing(self) -> None:
+        sb = FakeSupabase(RuntimeError("PGRST202"))
+        with self.assertRaisesRegex(RuntimeError, "PGRST202"):
+            upload(sb)
+        self.assertEqual(sb.steps, ["record_source_arrival stored=False"])
+
+    def test_an_archive_org_copy_is_not_filed_as_the_school_publishing(self) -> None:
+        sb = FakeSupabase({"action": "unchanged", **FILED})
+        upload(sb, "xlsm", "https://web.archive.org/web/2025id_/https://x.edu/a.xlsm")
+        self.assertEqual((sb.rpcs[0]["p_source_provenance"], sb.rpcs[0]["p_source_format"]),
+                         ("operator_manual", "xlsx"))
 
 
 if __name__ == "__main__":

@@ -165,6 +165,7 @@ CODES = {
     "HD": {
         ("CONTROL", "2"): "Private not-for-profit",
         ("DEGGRANT", "1"): "Degree-granting",
+        ("F1SYSTYP", "1"): "Institution is part of a multi-institution or multi-campus organization",
         ("F1SYSTYP", "2"): "Institution is NOT part of a multi-institution or multi-campus organization",
         ("ICLEVEL", "1"): "Four or more years",
         ("UGOFFER", "1"): "Undergraduate degree or certificate offering",

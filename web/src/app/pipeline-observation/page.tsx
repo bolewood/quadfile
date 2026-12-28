@@ -1,3 +1,4 @@
+import { ArchiveChecks } from "./ArchiveChecks";
 import { ComparisonCheck } from "./ComparisonCheck";
 import type { Metadata } from "next";
 import { ListLink } from "@/components/ListLink";
@@ -217,6 +218,7 @@ export default async function PipelineObservationPage() {
             .join(" · ")}
         </p>
       </section>
+      <ArchiveChecks snapshot={snapshot} />
       <ComparisonCheck />
 
       <section className="po-scorecard" aria-labelledby="scorecard-release-heading">

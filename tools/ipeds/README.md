@@ -21,8 +21,13 @@ python3 -m pip install -r tools/ipeds/requirements.txt
 ## Local finance preview
 
 [PRD 056](../../docs/prd/056-institutional-finance-scorecard.md) covers a
-standalone finance page. Only the local preview links from the school hub. This historical
-preview uses 20 reviewed school-to-UNITID pairs and FY2019 through FY2024.
+standalone finance page linked from eligible school overviews. This
+pilot covers 169 private nonprofits from FY2019 through FY2024. Of the
+360 schools screened, 180 file F1A, two have neither form, three public
+institutions use F2 and six private institutions fail the campus scope
+check. The roster contains 1,010 school-years. Linfield starts in FY2022
+and Palm Beach Atlantic in FY2020 because earlier federal records place
+them in multi-campus organizations. Never bridge these gaps.
 
 Use the Python requirements above and the standard [web setup](../../web/README.md).
 Put the 36 original [NCES IPEDS files](https://nces.ed.gov/ipeds/datacenter/DataFiles.aspx)
@@ -67,50 +72,57 @@ and flags in the source ZIPs. Try Stanford’s August year-end, Pomona’s
 negative FY2022 revenue and a school outside the cohort. Restart without
 the switch to check the links disappear and the routes return 404.
 
-The generator verifies the local files, reporter, fiscal period and signed
-identities before replacing the ignored file `web/.finance-preview.json`.
-No database load or production credentials are needed for generation. The
-Next app still uses its normal school data connection. Review the input
-pins and the generated digest together on any revision. Keep both snapshots
-and recheck every affected exhibit. An unsuccessful generation leaves the last
-file in place. Stop the preview before changing inputs.
+The generator checks the source pins, entity, fiscal periods and signed
+identities. It writes one file per school in the ignored `web/.finance-preview/`
+directory. Compare with `diff -qr web/.finance-preview web/src/data/finance`
+from the repository root. Both readers use only the committed files. The
+generator requires no database load or production credentials. The app
+still needs its usual school data connection or local fixtures.
 
-### Refresh the direct-link pilot
+### Refresh the finance pilot
 
-The monthly [IPEDS probe](../../.github/workflows/ipeds-release-probe.yml)
-checks the individual files separately from Access, even before Access is due.
-The finance job has read access only. It never opens issues or publishes.
-Use a clean, disposable checkout of main. To reproduce offline, put the ZIPs
+The [monthly probe](../../.github/workflows/ipeds-release-probe.yml) runs
+on the fifth at 15:24 UTC. Its separate finance job has read-only repository
+access and runs even when the Access check is not due. It checks individual
+F2, FLAGS and directory files, their dictionaries and monthly CPI-U values.
+It can prepare a review package. It cannot open a PR or publish data.
+
+Use a clean disposable checkout of main. For an offline run, put the ZIPs
 and the [CPIAUCNS CSV](https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS)
-named `cpi.csv` together. To probe instead, add `--fetch` with an empty source
-directory. Keep the input and evidence directories outside Git.
+named `cpi.csv` together. For a public source check, add `--fetch` and use
+an empty input directory. Keep both directories outside Git. The command
+writes proposed changes to the checkout only after validation.
 
 ```sh
+set -e
 out=$(mktemp -d)
 python -m tools.ipeds.finance_refresh "$IPEDS_FINANCE_SOURCE_DIR" --evidence "$out"
-cat "$out/summary.md"
+tools/ipeds/finance_review.sh "$out"
 ```
 
-Stop on any failure. Resolve missing dependencies, changed identities and
-withdrawals at source before retrying. Preserve the approved snapshot. A
-successful rebuild with no changes needs no review. For a change,
-`tools/ipeds/finance_review.sh "$out"` checks the pending branch on origin
-and prepares the same **finance-review** artifact as the job. An identical
-pending proposal produces no patch. Check the base in `review.md`, reproduce
-the patch independently, review all exceptions and historical changes in
-`summary.json`, and verify the five allowed paths. Only the two digest literals
-may change in TypeScript. Check peer exclusions and CPI months even when
-the school's own filing has not changed.
+An unchanged run must reproduce the reviewed files exactly. Stop on a
+failure. Check the missing or conflicting source, identity, period or
+withdrawal before proposing a change. Keep the approved version in service.
+The baseline includes 1,010 filings at 169 schools. Only the four documented
+multi-campus years may be absent. Recheck their federal flags on revisions.
 
-Use the normal authorized maintainer route for **one** PR from
-`chore/ipeds-finance` into `main` with `review.md` as its body. Check existing
-reviews first. Update an open one in place. Never reopen a rejected proposal
-automatically. From a clean checkout of the exact base, dry-run with
-`git apply --check "$out/refresh.patch"`. Stop on drift, regenerate before
-review and do not overwrite a newer proposal. Apply with `git apply --index`
-using that same patch. Run the finance checks above and the pilot checks
-below before merging. No roster, permissions, publication or Access changes
-belong in a data refresh.
+For a change, inspect the **finance-review** artifact. Check the base commit,
+source hashes and release labels, then reproduce the patch independently.
+Read the full `summary.json` for historical differences, peer exclusions,
+and exceptions beyond the short Markdown tables. Check the CPI months in
+`finance_cpi.csv` against the download. A change outside
+the pilot can affect its peer figures. Allow changes only to the source pins,
+CPI file, affected school JSON files and generated digest manifest. Reject
+roster changes, dropped holds or edits to unrelated files.
+
+Use one maintainer-reviewed PR from `chore/ipeds-finance` into `main`.
+An identical pending proposal produces no new patch. Check for an existing
+PR before opening one and reconcile changed inputs there. Never reopen
+a rejected proposal automatically. In a fresh checkout of the exact base,
+run `git apply --check "$out/refresh.patch"` before applying with
+`git apply --index "$out/refresh.patch"`. Stop on drift. Run the pinned
+finance tests, verify another rebuild proposes nothing and check the reader
+and downloads before approval. Use `review.md` for the PR description.
 
 ### Reading the comparison
 
@@ -120,7 +132,7 @@ nonprofits gives 25. Distributions pool full years across closing months.
 Each table and selected-year CSV lists exclusions alphabetically.
 Each filer counts once under its first failed rule.
 Sum those counts and the eligible count to recover the release population.
-Rebuild the pool from the same ZIPs with `finance_peers.py`. The 20 preview
+Rebuild the pool from the same ZIPs with `finance_peers.py`. The preview
 schools never define the pool. Year-end dollar values remain nominal.
 Georgetown grew 2.77% from June 2022 to June 2023 but lost 0.19% in
 purchasing power. The 30 monthly [BLS CPI-U observations](https://fred.stlouisfed.org/series/CPIAUCNS)
@@ -177,13 +189,15 @@ Part H can include affiliated foundations outside this balance sheet.
    such as D16/B01 and any affected adjacent opening/close. This suppresses
    observations, not source access or inference by subtraction. Disable the
    preview entirely if the source itself must be restricted.
-3. Rebuild twice using the command above. Compare `sha256sum web/.finance-preview.json`
-   from the repository root. Inspect the changed records, all affected pool
-   counts, adjacent growth and independent exhibits. Only after review, pin
-   the new digest in `web/src/lib/finance-preview.ts` with the same change.
+3. Regenerate twice and compare the per-file checksums. Review differences
+   from the committed files for all schools, including peer denominators,
+   growth, and unaffected exhibits. After review, run
+   `python3 -m tools.ipeds.finance_preview "$IPEDS_FINANCE_SOURCE_DIR" --release`
+   in the checkout. This updates files and pins locally. Inspect the entire
+   diff before proposing publication. Stop on unexpected changes.
 4. Restart locally. Use a new browser context to check the hub, direct page,
    exact tables and CSV in both modes. With a missing or mismatched snapshot,
-   expect no teaser, a working school page and a 404 on the finance URL.
+   expect no finance link, a working school page and a 404 on the finance URL.
    Previously open tabs and saved files cannot be recalled.
 5. To roll back, restore a reviewed revision and its matching files **with
    every current withdrawal retained**. Rebuild and repeat the checks. If
@@ -191,24 +205,35 @@ Part H can include affiliated foundations outside this balance sheet.
 
 ### Reader pilot
 
-The public pilot uses the same 20 school identifiers and six fiscal years.
-The [server reader](../../web/src/lib/finance-pilot.ts) checks the SHA-256 of
-[the committed file](../../web/src/data/finance-pilot.json) independently of
-the local preview. From the repository root after generation, verify exact
-reproduction with `cmp web/.finance-preview.json web/src/data/finance-pilot.json`.
-Keep the local file, ZIPs and working notes out of Git.
+The [server reader](../../web/src/lib/finance-reviewed.ts) reads only the
+[school file](../../web/src/data/finance) named by a slug in the
+[generated SHA-256 manifest](../../web/src/lib/finance-pilot-digests.ts).
+A failed digest check closes that page. Keep drafts and ZIPs out of Git.
 
-With the standard web setup, run `npm run build` and `npm start` in `web`.
-Visit `/schools/georgetown/finances` directly. Check the overview links,
-noindex metadata and no-store headers on HTML and Flight. Check a school
-outside the pilot returns 404. Production hubs, the sitemap and the CDS
-API do not publish the pilot. Vercel preview deployments stay off.
+In `web`, run `npm test -- finance school-hub-almanac` for offline checks.
+For the linked experience, use the standard web setup with
+`npm run build` and `npm start`.
+Start at `/schools/georgetown` and follow the dated Finances link to
+`/schools/georgetown/finances`. Check both overview links, noindex metadata
+and no-store headers on HTML and Flight. The overview needs the normal
+school data connection or a local fixture. The snapshot alone cannot
+exercise the shared school layout. For a school outside the pilot, expect
+no link and a 404 on the finance page. Vercel Preview intentionally has
+the same behavior for all schools. The sitemap and CDS API stay unchanged.
 
-For a withdrawal, follow the source review above. Compare the regenerated
-file with the public snapshot for **all** schools. One exclusion can change
-every peer table. Review the complete diff for publishable content before
-replacing the file and its independent pilot digest together. Verify the
-production build includes the exact file in the finance route trace. Check
+**Release scope.** The December 28 decision extends the original pilot’s
+five-reader and hosted recovery exceptions to these 149 additional schools
+only. Neither exercise was performed for this expansion. All other checks
+still apply. Before further expansion, complete both exercises and obtain
+separate approval. Check withdrawal on both the overview and finance page.
+An overview can retain its link and fiscal
+date for seven days or longer if regeneration fails. Keep financial
+figures and analysis off the cached overview. A local build or a Vercel
+Preview 404 cannot establish hosted recovery.
+
+For a withdrawal, follow the source review above. Check that both the
+overview and finance server traces include every pinned school file.
+A single exclusion can change other schools’ peer tables. Check
 the same URLs twice with fresh clients, including a restart, both investment
 settings, affected peer groups, earlier years and downloaded figures.
 
@@ -217,8 +242,7 @@ restore a build with the pilot disabled. Recheck the direct URLs before
 resuming. Never restore a snapshot that predates a current hold. Correct
 forward with a reviewed build. Older deployment URLs, Git history, open
 tabs and saved copies can retain prior figures. The pilot is suitable only
-for public information. Hosted cache recovery and reader comprehension
-remain gates for wider release.
+for public information. See the [release gates](../../docs/prd/056-institutional-finance-scorecard.md#release-gates).
 
 ## Workflow
 

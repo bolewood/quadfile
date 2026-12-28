@@ -1,27 +1,8 @@
+import { FINANCE_PILOT_SHA256 } from "./finance-pilot-digests";
+
 // Shared by the request guard and the server-only pilot reader. The guard needs
-// only these slugs, so never import the snapshot here.
-export const FINANCE_PILOT_SLUGS: ReadonlySet<string> = new Set([
-  "bates",
-  "boston-university",
-  "brown",
-  "carnegie-mellon",
-  "case-western-reserve-university",
-  "colby",
-  "duke",
-  "earlham-college",
-  "georgetown",
-  "harvard",
-  "pomona-college",
-  "providence-college",
-  "rice",
-  "santa-clara-university",
-  "stanford",
-  "university-of-notre-dame",
-  "upenn",
-  "vanderbilt",
-  "washington-university-in-st-louis",
-  "wesleyan-university",
-]);
+// only these slugs, so import the digests and never a school's file.
+export const FINANCE_PILOT_SLUGS: ReadonlySet<string> = new Set(Object.keys(FINANCE_PILOT_SHA256));
 
 /**
  * Production only: the live Vercel deployment, or a production server hosted

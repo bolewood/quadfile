@@ -9,6 +9,7 @@ import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import {
   applyPinnedUrls,
   isSafeUrl,
+  RefusedUrls,
   resolveCdsForSchool,
   ResolvedCandidate,
   ResolvedDocument,
@@ -21,19 +22,12 @@ import {
 import { inferHosting, inferWaf, type HostingInference } from "./hosting.ts";
 import { pdfViewerRawUrl, rejectableHtmlSourceOutcome } from "./html_source_guard.ts";
 import {
-  ARCHIVER_PRODUCER,
-  ARCHIVER_VERSION,
-  bumpVerified,
-  fetchDocumentForSchoolYear,
   fetchHeldSources,
-  fetchLiveDocumentsWithSha,
-  fetchLatestSourceArtifact,
   fetchMostRecentDocumentForSchool,
-  insertFreshDocument,
+  fileSourceArrival,
   recordRemoval,
-  recordRepair,
-  refreshDocumentWithNewSha,
   resolveInsertIpedsId,
+  type SourceArrival,
 } from "./db.ts";
 import {
   buildSourcePath,
@@ -65,6 +59,10 @@ export class TransientError extends Error {
   }
 }
 
+// Only safe source reads can be retried locally after a refusal. Upload
+// failures also use TransientError, but their outcome may be unknown.
+export class DownloadError extends TransientError {}
+
 // Permanent: retrying cannot help. The row is marked failed_permanent and
 // left for manual inspection. Carries a typed ProbeOutcome category
 // (see probe_outcome.ts for the enum) so the failure mode is queryable.
@@ -78,6 +76,7 @@ export class PermanentError extends Error {
 }
 
 export type ArchiveAction =
+  | "held"
   | "inserted"
   | "refreshed"
   | "unchanged_verified"
@@ -95,6 +94,10 @@ export interface CandidateOutcome {
   source_sha256: string | null;
   resolved_url: string | null;
   storage_path: string | null;
+  // Set when the arrival was held for review instead of filed. Nothing was
+  // filed. The other fields refer to the document
+  // as served (null when there is none), and the hold waits for an operator.
+  held?: { hold_id: number | null; reason: string; new: boolean; incoming_sha256: string };
 }
 
 // Aggregate outcome for one archiveOneSchool call. `candidates` is the
@@ -106,14 +109,19 @@ export interface CandidateOutcome {
 // candidates differ — the log event only has room for one label.
 //
 // `outcome` is the structured ProbeOutcome the school-level attempt
-// produced. For successful runs, outcome === action (since all
-// ArchiveAction values are also ProbeOutcome values). For failed
+// produced; see schoolOutcome. held_count and failed_count are for private
+// logs: arrivals waiting for review, and files not archived.
+// first_error is the first failure's message, or the refused page when no file
+// failed; null after a complete check. For failed
 // runs, archiveOneSchool throws and the caller (archive-process)
 // reads the category from PermanentError/TransientError; this field
 // is unused on the throw path.
 export interface ArchiveOutcome {
   action: ArchiveAction;
   outcome: ProbeOutcome;
+  held_count: number;
+  failed_count: number;
+  first_error: string | null;
   candidates: CandidateOutcome[];
   // Back-compat fields for callers that expected a single outcome.
   // Populated from candidates[0] when there is exactly one candidate,
@@ -159,15 +167,12 @@ export interface SchoolInput {
 const ACTION_PRIORITY: ArchiveAction[] = [
   "inserted",
   "refreshed",
+  "held",
   "unchanged_repaired",
   "unchanged_verified",
   "marked_removed",
 ];
 
-// The live document that already holds these exact bytes under another
-// year, if any. Called only when no row exists for the resolved year, so
-// every match is a second filing of one file. Lowest id wins so repeated
-// runs pick the same row.
 // Hosts whose download URLs are signed and expire within hours. A Dropbox
 // share link (`dl=1`) redirects to `<id>.dl.dropboxusercontent.com/cd/0/get/...`,
 // which stops working soon after, so the share link we requested is the
@@ -187,15 +192,6 @@ export function provenanceUrl(requestedUrl: string, finalUrl: string): string {
   return ephemeral ? requestedUrl : finalUrl;
 }
 
-export function pickSameFileDocument<T extends { id: string; cds_year: string }>(
-  rows: T[],
-  resolvedYear: string,
-): T | null {
-  const others = rows.filter((row) => row.cds_year !== resolvedYear);
-  if (others.length === 0) return null;
-  return [...others].sort((a, b) => a.id.localeCompare(b.id))[0];
-}
-
 function rollupAction(candidates: CandidateOutcome[]): ArchiveAction {
   if (candidates.length === 0) {
     throw new Error("rollupAction called with empty candidates");
@@ -205,6 +201,22 @@ function rollupAction(candidates: CandidateOutcome[]): ArchiveAction {
     if (present.has(a)) return a;
   }
   return candidates[0].action;
+}
+
+// The school-level outcome when at least one candidate was archived, confirmed
+// or held. In order: a refused address is http_403 whatever else landed, since
+// it decides the cooldown; any other failure beside an archived or confirmed
+// file is partial; otherwise the rolled-up action, with a clean check reported
+// as checked_unchanged. A hold is never reported as unchanged.
+export function schoolOutcome(
+  candidates: CandidateOutcome[],
+  failedCount: number,
+  refused: boolean,
+): ProbeOutcome {
+  if (refused) return "http_403";
+  const action = rollupAction(candidates);
+  if (failedCount > 0 && candidates.some((c) => c.action !== "held")) return "partial";
+  return action === "unchanged_verified" ? "checked_unchanged" : action;
 }
 
 // When all candidates in a multi-candidate run fail permanently,
@@ -220,6 +232,7 @@ const GENERIC_CATEGORIES: Set<ProbeOutcome> = new Set([
 
 function pickAggregateCategory(categories: ProbeOutcome[]): ProbeOutcome {
   if (categories.length === 0) return "permanent_other";
+  if (categories.includes("http_403")) return "http_403";
   const specific = categories.find((c) => !GENERIC_CATEGORIES.has(c));
   return specific ?? categories[0];
 }
@@ -458,31 +471,67 @@ export function orderByHeldSource(
 //
 // stopYear, when it returns true for a failure, ends that year without
 // trying its fallbacks (a year that keeps its held file, see
-// orderByHeldSource).
+// orderByHeldSource). HTTP 403 always does: another file for the same year
+// would be a way around the refusal.
+//
+// Once `refusal.seen()`, a queue retry would request the refused address
+// again, so errors no longer end the run and every remaining file is still
+// tried. A DownloadError is retried here instead, within RETRIES_AFTER_REFUSAL
+// for the whole run, then reported. Any other error (a failed database write)
+// is not retried, and the first one is thrown once the other files are done, so
+// the check still fails.
+const RETRIES_AFTER_REFUSAL = 2; // the queue's three attempts allow two
+
 export async function archiveOnePerYear<T>(
   docs: ResolvedCandidate[],
   archive: (doc: ResolvedCandidate) => Promise<T>,
   onPermanentError: (doc: ResolvedCandidate, error: PermanentError) => void,
   stopYear: (doc: ResolvedCandidate, error: PermanentError) => boolean = () => false,
+  refusal: {
+    seen: () => boolean;
+    onTransientError: (doc: ResolvedCandidate, error: TransientError) => void;
+  } = { seen: () => false, onTransientError: () => {} },
 ): Promise<T[]> {
   const outcomes: T[] = [];
-  const archivedYears = new Set<string>();
+  const archivedYears = new Set<string>(); // or given up on
+  const settle = (doc: ResolvedCandidate) => {
+    if (doc.cds_year !== UNKNOWN_YEAR_SENTINEL) archivedYears.add(doc.cds_year);
+  };
+  let retries = RETRIES_AFTER_REFUSAL;
+  const attempt = async (doc: ResolvedCandidate): Promise<T> => {
+    try {
+      return await archive(doc);
+    } catch (first) {
+      if (!(first instanceof DownloadError) || !refusal.seen() || retries === 0) throw first;
+      retries--;
+      try {
+        return await archive(doc);
+      } catch (second) {
+        if (second instanceof Error) second.message += ` (first try: ${first.message})`;
+        throw second;
+      }
+    }
+  };
+  let firstError: { error: unknown } | null = null;
   for (const doc of docs) {
     if (archivedYears.has(doc.cds_year)) continue;
     try {
-      outcomes.push(await archive(doc));
-      if (doc.cds_year !== UNKNOWN_YEAR_SENTINEL) archivedYears.add(doc.cds_year);
+      outcomes.push(await attempt(doc));
+      settle(doc);
     } catch (e) {
       if (e instanceof PermanentError) {
         onPermanentError(doc, e);
-        if (doc.cds_year !== UNKNOWN_YEAR_SENTINEL && stopYear(doc, e)) {
-          archivedYears.add(doc.cds_year);
-        }
+        const known = doc.cds_year !== UNKNOWN_YEAR_SENTINEL;
+        if (known && (stopYear(doc, e) || e.category === "http_403")) settle(doc);
         continue;
       }
-      throw e;
+      if (!refusal.seen()) throw e;
+      if (e instanceof DownloadError) refusal.onTransientError(doc, e);
+      else firstError ??= { error: e };
+      settle(doc);
     }
   }
+  if (firstError) throw firstError.error;
   return outcomes;
 }
 
@@ -490,10 +539,34 @@ export async function archiveOneSchool(
   supabase: SupabaseClient,
   school: SchoolInput,
 ): Promise<ArchiveOutcome> {
+  const refused = new RefusedUrls();
+  try {
+    return await archiveSchool(supabase, school, refused);
+  } catch (e) {
+    // Anything but a PermanentError goes back on the queue, and the next
+    // attempt would request the refused address again.
+    if (e instanceof PermanentError || !refused.any) throw e;
+    throw new PermanentError(
+      `${(e as Error).message} (not retried: HTTP 403 in this check)`,
+      "http_403",
+    );
+  }
+}
+
+async function archiveSchool(
+  supabase: SupabaseClient,
+  school: SchoolInput,
+  refused: RefusedUrls,
+): Promise<ArchiveOutcome> {
   // 1. Resolve the hint. Post-Stage-B the resolver returns docs[] —
   //    one CDS-ish anchor per historical year for schools that expose
   //    a multi-year landing page, one row for the direct-doc case.
-  const result = await resolveCdsForSchool(school.discovery_seed_url, school.school_id);
+  const result = await resolveCdsForSchool(
+    school.discovery_seed_url,
+    school.school_id,
+    undefined,
+    refused,
+  );
 
   // Branch on the resolver's discriminated union. Each non-resolved
   // kind triggers an observation write before throwing so failure
@@ -511,6 +584,12 @@ export async function archiveOneSchool(
         supabase, school, result.probe, undefined, "transient", result.reason,
       );
       throw new TransientError(`resolve transient: ${result.reason}`, "transient");
+    }
+    case "http_403": {
+      await recordHostingObservation(
+        supabase, school, result.probe, undefined, "http_403", result.reason,
+      );
+      throw new PermanentError(`resolve refused: ${result.reason}`, "http_403");
     }
     case "blocked_url": {
       // blocked_url has no probe (we never made the request). Skip the
@@ -584,7 +663,8 @@ export async function archiveOneSchool(
   //    other candidates still land — e.g., Cornell's direct-PDF hint
   //    is stale but the well-known-paths fallback yields 17 valid years.
   //    TransientError still propagates school-level so the whole batch
-  //    retries on the next run. Processing is serial, not parallel:
+  //    retries on the next run, unless an address was refused (see
+  //    archiveOnePerYear). Processing is serial, not parallel:
   //    parallelism would race against the existing-row lookup and
   //    risk double-inserting rows for the same (school, cds_year)
   //    before either upload completes.
@@ -593,7 +673,7 @@ export async function archiveOneSchool(
   const skipped: { url: string; reason: string; category: ProbeOutcome }[] = [];
   const candidates = await archiveOnePerYear(
     ordered,
-    (resolved) => archiveOneCandidate(supabase, school, resolved),
+    (resolved) => archiveOneCandidate(supabase, school, resolved, { refused }),
     (resolved, e) => {
       skipped.push({
         url: resolved.url,
@@ -627,6 +707,16 @@ export async function archiveOneSchool(
       }));
       return true;
     },
+    {
+      seen: () => refused.any,
+      onTransientError: (resolved, e) => {
+        skipped.push({
+          url: resolved.url,
+          reason: e.message,
+          category: e.category,
+        });
+      },
+    },
   );
 
   // If ALL candidates failed permanently, surface as school-level
@@ -638,7 +728,12 @@ export async function archiveOneSchool(
   // auth_walled_microsoft, not permanent_other).
   if (candidates.length === 0) {
     const reasons = skipped.map((s) => `${s.url}: ${s.reason}`).join("; ");
-    const aggregate = pickAggregateCategory(skipped.map((s) => s.category));
+    const picked = pickAggregateCategory(skipped.map((s) => s.category));
+    // A generic failure has no useful cooldown of its own; a specific one
+    // (dead_url) outranks a refused guess.
+    const aggregate = refused.listed || (refused.any && GENERIC_CATEGORIES.has(picked))
+      ? "http_403"
+      : picked;
     await recordHostingObservation(
       supabase, school, result.probe, docs, aggregate, reasons,
     );
@@ -648,18 +743,26 @@ export async function archiveOneSchool(
     );
   }
 
+  // Every skipped file counts, even when another file was archived for its year:
+  // the file the school lists was not read, so the check is not clean.
+  const failedCount = skipped.length;
+  const refusedPage = refused.firstListed ? `HTTP 403 (refused) at ${refused.firstListed}` : null;
   const first = candidates[0];
   const action = rollupAction(candidates);
+  const outcome = schoolOutcome(candidates, failedCount, refused.listed);
   // Success path: record observation. resolvedDocs uses the resolver
   // outputs (not the candidates outcomes) so file_storage inference
   // sees ALL candidate URLs, including ones that got skipped due to
   // per-candidate transient errors.
   await recordHostingObservation(
-    supabase, school, result.probe, docs, action, null,
+    supabase, school, result.probe, docs, outcome, null,
   );
   return {
     action,
-    outcome: action, // ArchiveAction values are valid ProbeOutcome values
+    outcome,
+    held_count: candidates.filter((c) => c.action === "held").length,
+    failed_count: failedCount,
+    first_error: skipped[0]?.reason ?? refusedPage,
     candidates,
     // Back-compat single-candidate fields: populated only when the
     // school yielded one document. Multi-candidate callers should
@@ -699,7 +802,7 @@ export async function archiveManualUrls(
   // options.source_provenance lets callers tag the resulting
   // cds_documents row with the right provenance value. Mirror ingest
   // scripts pass 'mirror_college_transitions' (or similar); the
-  // default undefined falls through to insertFreshDocument's
+  // default undefined falls through to fileSourceArrival's
   // 'school_direct' default, which is correct for the existing
   // manual_urls.yaml / Playwright-collector call sites where the URLs
   // are the school's own-domain hosts.
@@ -717,6 +820,7 @@ export async function archiveManualUrls(
     rewriteShareUrl,
   } = await import("./resolve.ts");
 
+  const refused = new RefusedUrls();
   const candidates: CandidateOutcome[] = [];
   const skipped: { url: string; reason: string; category: ProbeOutcome }[] = [];
   for (const raw of items) {
@@ -758,7 +862,7 @@ export async function archiveManualUrls(
         is_section_file: false,
         is_test_artifact: false,
         discovered_via: "direct",
-      }, { source_provenance: options.source_provenance }));
+      }, { source_provenance: options.source_provenance, refused }));
     } catch (e) {
       if (e instanceof PermanentError) {
         skipped.push({
@@ -793,11 +897,16 @@ export async function archiveManualUrls(
     );
   }
 
+  const failedCount = skipped.length;
   const first = candidates[0];
   const action = rollupAction(candidates);
+  const outcome = schoolOutcome(candidates, failedCount, refused.listed);
   return {
     action,
-    outcome: action,
+    outcome,
+    held_count: candidates.filter((c) => c.action === "held").length,
+    failed_count: failedCount,
+    first_error: failedCount > 0 ? skipped[0].reason : null,
     candidates,
     document_id: candidates.length === 1 ? first.document_id : null,
     cds_year: candidates.length === 1 ? first.cds_year : null,
@@ -974,51 +1083,6 @@ ${sectionsHtml}
   return new TextEncoder().encode(doc);
 }
 
-export function isHtmlStoragePath(path: string | null | undefined): boolean {
-  return Boolean(path && /\.(?:html?|xhtml)$/i.test(path));
-}
-
-function logNonHtmlPreserved(
-  schoolId: string,
-  documentId: string,
-  cdsYear: string | null,
-  sourceUrl: string,
-  currentStoragePath: string,
-): void {
-  console.log(JSON.stringify({
-    ts: new Date().toISOString(),
-    fn: "archive.ts",
-    event: "html_refresh_skipped_existing_binary",
-    school_id: schoolId,
-    document_id: documentId,
-    cds_year: cdsYear,
-    candidate_url: sourceUrl,
-    current_storage_path: currentStoragePath,
-  }));
-}
-
-export async function nonHtmlPreservedOutcome(
-  supabase: SupabaseClient,
-  schoolId: string,
-  documentId: string,
-  latestArtifact: { sha256?: string | null; storage_path?: string | null } | null,
-  cdsYear: string | null,
-  sourceUrl: string,
-): Promise<CandidateOutcome | null> {
-  const path = latestArtifact?.storage_path;
-  if (!path || isHtmlStoragePath(path)) return null;
-  if (!(await objectExists(supabase, path))) return null;
-  logNonHtmlPreserved(schoolId, documentId, cdsYear, sourceUrl, path);
-  return {
-    action: "unchanged_verified",
-    document_id: documentId,
-    cds_year: cdsYear,
-    source_sha256: latestArtifact?.sha256 ?? null,
-    resolved_url: sourceUrl,
-    storage_path: path,
-  };
-}
-
 export async function buildPdfBundle(
   parts: Pick<DownloadedSectionPart, "section" | "final_url" | "bytes">[],
 ): Promise<Uint8Array> {
@@ -1067,52 +1131,6 @@ function packageSourceNotes(
   };
 }
 
-// A section package is unchanged when the school serves the same part bytes
-// in the same order. The merged bundle's bytes are not a stable identity:
-// they depend on the PDF library version and its metadata defaults.
-export function sectionPartsMatchSourceNotes(
-  notes: Record<string, unknown> | null | undefined,
-  parts: Pick<DownloadedSectionPart, "sha256">[],
-): boolean {
-  const pkg = notes?.source_package as { parts?: unknown } | undefined;
-  if (!Array.isArray(pkg?.parts)) return false;
-  const prior = (pkg.parts as { sort_order?: unknown; sha256?: unknown }[])
-    .slice()
-    .sort((a, b) => Number(a?.sort_order) - Number(b?.sort_order));
-  if (prior.length === 0 || prior.length !== parts.length) return false;
-  return prior.every((p, i) =>
-    typeof p?.sha256 === "string" && p.sha256 === parts[i].sha256
-  );
-}
-
-async function insertSourcePartArtifacts(
-  supabase: SupabaseClient,
-  documentId: string,
-  parts: DownloadedSectionPart[],
-): Promise<void> {
-  if (parts.length === 0) return;
-  const { error } = await supabase.from("cds_artifacts").insert(
-    parts.map((p, index) => ({
-      document_id: documentId,
-      kind: "source_part",
-      producer: ARCHIVER_PRODUCER,
-      producer_version: ARCHIVER_VERSION,
-      storage_path: p.storage_path,
-      sha256: p.sha256,
-      notes: {
-        sort_order: index + 1,
-        section: p.section,
-        filename: p.filename,
-        source_url: p.source_url,
-        final_url: p.final_url,
-        size_bytes: p.size_bytes,
-        source_http_last_modified: p.http_last_modified,
-      },
-    })),
-  );
-  if (error) throw new Error(`insertSourcePartArtifacts: ${error.message}`);
-}
-
 async function effectiveIpedsIdForSchool(
   supabase: SupabaseClient,
   school: SchoolInput,
@@ -1130,32 +1148,12 @@ async function archiveSectionPackage(
   supabase: SupabaseClient,
   school: SchoolInput,
   pkg: ResolvedSectionPackage,
-  options: { source_provenance?: string } = {},
+  options: { source_provenance?: string; refused?: RefusedUrls } = {},
 ): Promise<CandidateOutcome> {
   const expectedExt: "pdf" | "html" = /\.html$/i.test(pkg.filename) ? "html" : "pdf";
-  const existing = await fetchDocumentForSchoolYear(
-    supabase,
-    school.school_id,
-    pkg.cds_year,
-  );
-  const latestArtifact = existing
-    ? await fetchLatestSourceArtifact(supabase, existing.id)
-    : null;
-  if (existing && expectedExt === "html" && latestArtifact) {
-    const preserved = await nonHtmlPreservedOutcome(
-      supabase,
-      school.school_id,
-      existing.id,
-      latestArtifact,
-      pkg.cds_year,
-      pkg.url,
-    );
-    if (preserved) return preserved;
-  }
-
   const parts: DownloadedSectionPart[] = [];
   for (const part of pkg.parts) {
-    const downloaded = await downloadWithCaps(part.url, part.parent_subpage_url);
+    const downloaded = await downloadWithCaps(part.url, part.parent_subpage_url, options.refused);
     const authCategory = authWallOutcome(downloaded.finalUrl);
     if (authCategory) {
       throw new PermanentError(
@@ -1195,7 +1193,6 @@ async function archiveSectionPackage(
       downloaded.sha256,
       ext,
     );
-    await ensureObjectUploaded(supabase, storagePath, downloaded.bytes, ext);
     parts.push({
       section: part.section,
       filename: part.filename,
@@ -1223,120 +1220,91 @@ async function archiveSectionPackage(
     }
   }
   const bundleSha256 = await sha256Hex(bundleBytes);
-  const bundleStoragePath = buildSourcePath(
-    school.school_id,
-    pkg.cds_year,
-    bundleSha256,
-    expectedExt,
-  );
-
-  const sourceNotes = packageSourceNotes(pkg, parts, bundleSha256);
-
-  if (!existing) {
-    await ensureObjectUploaded(supabase, bundleStoragePath, bundleBytes, expectedExt);
-    const docId = await insertFreshDocument(supabase, {
-      school_id: school.school_id,
-      school_name: school.school_name,
-      ipeds_id: await effectiveIpedsIdForSchool(supabase, school, sourceUrl),
+  return await fileCandidate(
+    supabase,
+    school,
+    {
       cds_year: pkg.cds_year,
       source_url: sourceUrl,
       source_sha256: bundleSha256,
-      storage_path: bundleStoragePath,
+      ext: expectedExt,
       source_provenance: options.source_provenance,
       source_http_last_modified: null,
-      source_artifact_notes: sourceNotes,
-    });
-    await insertSourcePartArtifacts(supabase, docId, parts);
-    return {
-      action: "inserted",
-      document_id: docId,
-      cds_year: pkg.cds_year,
-      source_sha256: bundleSha256,
-      resolved_url: sourceUrl,
-      storage_path: bundleStoragePath,
-    };
-  }
+      notes: packageSourceNotes(pkg, parts, bundleSha256),
+      parts: parts.map((p, index) => ({
+        storage_path: p.storage_path,
+        sha256: p.sha256,
+        notes: {
+          sort_order: index + 1,
+          section: p.section,
+          filename: p.filename,
+          source_url: p.source_url,
+          final_url: p.final_url,
+          size_bytes: p.size_bytes,
+          source_http_last_modified: p.http_last_modified,
+        },
+      })),
+    },
+    bundleBytes,
+    async () => {
+      for (const p of parts) {
+        await ensureObjectUploaded(supabase, p.storage_path, p.bytes, expectedExt);
+      }
+    },
+  );
+}
 
-  if (latestArtifact && latestArtifact.sha256 === bundleSha256) {
-    const present = await objectExists(supabase, latestArtifact.storage_path);
-    if (present) {
-      await bumpVerified(supabase, existing.id, sourceUrl);
-      return {
-        action: "unchanged_verified",
-        document_id: existing.id,
-        cds_year: pkg.cds_year,
-        source_sha256: bundleSha256,
-        resolved_url: sourceUrl,
-        storage_path: latestArtifact.storage_path,
-      };
-    }
-    await ensureObjectUploaded(supabase, latestArtifact.storage_path, bundleBytes, expectedExt);
-    await recordRepair(
-      supabase,
-      existing.id,
-      bundleSha256,
-      latestArtifact.storage_path,
-      sourceUrl,
+// Files one downloaded candidate and reports it. Nothing is uploaded until the
+// database says the year is new (see fileSourceArrival).
+async function fileCandidate(
+  supabase: SupabaseClient,
+  school: SchoolInput,
+  arrival: Omit<SourceArrival, "school_id" | "school_name">,
+  bytes: Uint8Array,
+  storeParts: () => Promise<void> = async () => {},
+): Promise<CandidateOutcome> {
+  const filed = await fileSourceArrival(
+    supabase,
+    { ...arrival, school_id: school.school_id, school_name: school.school_name },
+    // The directory decides the UNITID (schools.yaml is the fallback); see
+    // resolveInsertIpedsId. No sibling-document inheritance.
+    () => effectiveIpedsIdForSchool(supabase, school, arrival.source_url),
+    async (path) => {
+      await storeParts();
+      await ensureObjectUploaded(supabase, path, bytes, arrival.ext);
+    },
+  );
+  if (filed.action === "object_missing") {
+    throw new PermanentError(
+      `stored source ${filed.storage_path} is missing or unreadable; it needs an operator repair`,
     );
-    return {
-      action: "unchanged_repaired",
-      document_id: existing.id,
-      cds_year: pkg.cds_year,
-      source_sha256: bundleSha256,
-      resolved_url: sourceUrl,
-      storage_path: latestArtifact.storage_path,
-    };
   }
+  const outcome = {
+    document_id: filed.document_id,
+    cds_year: filed.cds_year ?? arrival.cds_year,
+    source_sha256: filed.source_sha256,
+    resolved_url: arrival.source_url,
+    storage_path: filed.storage_path,
+  };
+  if (filed.action !== "held") return { action: filed.action, ...outcome };
 
-  if (
-    latestArtifact?.sha256 &&
-    sectionPartsMatchSourceNotes(latestArtifact.notes, parts) &&
-    await objectExists(supabase, latestArtifact.storage_path)
-  ) {
-    await bumpVerified(supabase, existing.id, sourceUrl);
-    return {
-      action: "unchanged_verified",
-      document_id: existing.id,
-      cds_year: pkg.cds_year,
-      source_sha256: latestArtifact.sha256,
-      resolved_url: sourceUrl,
-      storage_path: latestArtifact.storage_path,
-    };
-  }
-
-  if (expectedExt === "pdf" && latestArtifact) {
-    const hold = await shrinkingRefreshHold(supabase, latestArtifact.storage_path, bundleBytes);
-    if (hold) {
-      logRefreshHeld(school.school_id, existing.id, pkg.cds_year, sourceUrl, hold);
-      return {
-        action: "unchanged_verified",
-        document_id: existing.id,
-        cds_year: pkg.cds_year,
-        source_sha256: latestArtifact.sha256,
-        resolved_url: sourceUrl,
-        storage_path: latestArtifact.storage_path,
-      };
+  // Tell the reviewer when the new file looks like one section of the old one.
+  if (filed.new && filed.reason === "different_bytes" && filed.document_id &&
+      filed.storage_path?.endsWith(".pdf") && arrival.ext === "pdf") {
+    const pages = await shrinkingRefreshHold(supabase, filed.storage_path, bytes);
+    if (pages) {
+      logRefreshHeld(school.school_id, filed.document_id, arrival.cds_year, arrival.source_url, pages);
     }
   }
-
-  await ensureObjectUploaded(supabase, bundleStoragePath, bundleBytes, expectedExt);
-  await refreshDocumentWithNewSha(supabase, {
-    document_id: existing.id,
-    source_url: sourceUrl,
-    source_sha256: bundleSha256,
-    storage_path: bundleStoragePath,
-    source_provenance: options.source_provenance,
-    source_http_last_modified: null,
-    source_artifact_notes: sourceNotes,
-  });
-  await insertSourcePartArtifacts(supabase, existing.id, parts);
   return {
-    action: "refreshed",
-    document_id: existing.id,
-    cds_year: pkg.cds_year,
-    source_sha256: bundleSha256,
-    resolved_url: sourceUrl,
-    storage_path: bundleStoragePath,
+    action: "held",
+    ...outcome,
+    held: {
+      hold_id: filed.hold_id,
+      reason: filed.reason,
+      new: filed.new,
+      incoming_sha256: arrival.source_sha256,
+    },
   };
 }
 
@@ -1344,17 +1312,17 @@ async function archiveSectionPackage(
 // both the single-candidate direct-doc path and the multi-candidate
 // landing-page fan-out. This is the body of the pre-Stage-B
 // archiveOneSchool lifted as-is; the outer function just loops.
-async function archiveOneCandidate(
+export async function archiveOneCandidate(
   supabase: SupabaseClient,
   school: SchoolInput,
   resolved: ResolvedCandidate,
-  // options.source_provenance propagates into insertFreshDocument and
-  // refreshDocumentWithNewSha. Defaults to undefined (→ 'school_direct'
+  // options.source_provenance propagates into the arrival. Defaults to undefined (→ 'school_direct'
   // via db.ts default), which is correct for the resolver-driven path
   // that archiveOneSchool uses. Mirror ingests pass
   // { source_provenance: 'mirror_college_transitions' } through
-  // archiveManualUrls.
-  options: { source_provenance?: string } = {},
+  // archiveManualUrls. options.refused holds the addresses this check may not
+  // request again.
+  options: { source_provenance?: string; refused?: RefusedUrls } = {},
 ): Promise<CandidateOutcome> {
   if (resolved.candidate_kind === "section_package") {
     return archiveSectionPackage(supabase, school, resolved, options);
@@ -1364,7 +1332,7 @@ async function archiveOneCandidate(
   const { bytes, sha256, contentType, finalUrl, httpLastModified } =
     await downloadThroughPdfViewer(
       resolved.url,
-      (u) => downloadWithCaps(u, resolved.parent_subpage_url),
+      (u) => downloadWithCaps(u, resolved.parent_subpage_url, options.refused),
     );
 
   const authCategory = authWallOutcome(finalUrl);
@@ -1408,164 +1376,14 @@ async function archiveOneCandidate(
   // want to remember the final location, not the entry point. Signed
   // download hosts are the exception (see provenanceUrl).
   const sourceUrl = provenanceUrl(resolved.url, finalUrl);
-  const storagePath = buildSourcePath(
-    school.school_id,
-    resolved.cds_year,
-    sha256,
-    ext,
-  );
-
-  // Look up existing state for this (school, cds_year) combo.
-  const existing = await fetchDocumentForSchoolYear(
-    supabase,
-    school.school_id,
-    resolved.cds_year,
-  );
-
-  // Branch A: no existing row for this year. If the school already holds
-  // these exact bytes under another year, keep that filing instead of
-  // inserting a second copy of the same file (#540).
-  if (!existing) {
-    const sameFile = pickSameFileDocument(
-      await fetchLiveDocumentsWithSha(supabase, school.school_id, sha256),
-      resolved.cds_year,
-    );
-    if (sameFile) {
-      const sameFileArtifact = await fetchLatestSourceArtifact(supabase, sameFile.id);
-      if (sameFileArtifact && await objectExists(supabase, sameFileArtifact.storage_path)) {
-        console.warn(
-          `archive: ${school.school_id} ${sourceUrl} resolved to ${resolved.cds_year}, ` +
-            `but the same file is already filed as ${sameFile.cds_year} (${sameFile.id}); not filing it twice`,
-        );
-        await bumpVerified(supabase, sameFile.id, sameFile.source_url ?? sourceUrl);
-        return {
-          action: "unchanged_verified",
-          document_id: sameFile.id,
-          cds_year: sameFile.cds_year,
-          source_sha256: sha256,
-          resolved_url: sourceUrl,
-          storage_path: sameFileArtifact.storage_path,
-        };
-      }
-    }
-    await ensureObjectUploaded(supabase, storagePath, bytes, ext);
-    // The directory decides the UNITID (schools.yaml is the fallback); see
-    // resolveInsertIpedsId. No sibling-document inheritance.
-    const effectiveIpedsId = await effectiveIpedsIdForSchool(supabase, school, sourceUrl);
-    const docId = await insertFreshDocument(supabase, {
-      school_id: school.school_id,
-      school_name: school.school_name,
-      ipeds_id: effectiveIpedsId,
-      cds_year: resolved.cds_year,
-      source_url: sourceUrl,
-      source_sha256: sha256,
-      storage_path: storagePath,
-      source_provenance: options.source_provenance,
-      source_http_last_modified: httpLastModified,
-    });
-    return {
-      action: "inserted",
-      document_id: docId,
-      cds_year: resolved.cds_year,
-      source_sha256: sha256,
-      resolved_url: sourceUrl,
-      storage_path: storagePath,
-    };
-  }
-
-  const latestArtifact = await fetchLatestSourceArtifact(supabase, existing.id);
-
-  // Branch B: existing row, same SHA. Verify the Storage object is actually
-  // present before declaring "unchanged" — otherwise a deleted blob would
-  // silently live on as a row pointing nowhere.
-  if (latestArtifact && latestArtifact.sha256 === sha256) {
-    const present = await objectExists(supabase, latestArtifact.storage_path);
-    if (present) {
-      await bumpVerified(supabase, existing.id, sourceUrl);
-      return {
-        action: "unchanged_verified",
-        document_id: existing.id,
-        cds_year: resolved.cds_year,
-        source_sha256: sha256,
-        resolved_url: sourceUrl,
-        storage_path: latestArtifact.storage_path,
-      };
-    }
-    // Repair: re-upload to the same SHA-addressed path. Idempotent.
-    await ensureObjectUploaded(supabase, latestArtifact.storage_path, bytes, ext);
-    await recordRepair(
-      supabase,
-      existing.id,
-      sha256,
-      latestArtifact.storage_path,
-      sourceUrl,
-    );
-    return {
-      action: "unchanged_repaired",
-      document_id: existing.id,
-      cds_year: resolved.cds_year,
-      source_sha256: sha256,
-      resolved_url: sourceUrl,
-      storage_path: latestArtifact.storage_path,
-    };
-  }
-
-  if (ext === "html" && latestArtifact) {
-    const preserved = await nonHtmlPreservedOutcome(
-      supabase,
-      school.school_id,
-      existing.id,
-      latestArtifact,
-      resolved.cds_year,
-      sourceUrl,
-    );
-    if (preserved) return preserved;
-  }
-
-  // Branch C: existing row, new SHA. Upload the new bytes to their own
-  // SHA-addressed path, then update cds_documents, then insert a new
-  // cds_artifacts row. The document-first ordering is self-healing: if
-  // the artifact insert crashes after the document update commits, the
-  // next run's fetchLatestSourceArtifact still returns the old artifact
-  // (old sha), the sha comparison takes the refresh branch again, and
-  // we idempotently re-apply the missing insert. A prior ordering that
-  // wrote the artifact first could leave cds_documents stale forever
-  // because the next run would see "same sha" and take the unchanged
-  // branch.
-  if (ext === "pdf" && latestArtifact) {
-    const hold = await shrinkingRefreshHold(supabase, latestArtifact.storage_path, bytes);
-    if (hold) {
-      logRefreshHeld(school.school_id, existing.id, resolved.cds_year, sourceUrl, hold);
-      // The document and its current source are untouched (no
-      // bumpVerified: that would repoint source_url at the section file).
-      return {
-        action: "unchanged_verified",
-        document_id: existing.id,
-        cds_year: resolved.cds_year,
-        source_sha256: latestArtifact.sha256,
-        resolved_url: sourceUrl,
-        storage_path: latestArtifact.storage_path,
-      };
-    }
-  }
-
-  await ensureObjectUploaded(supabase, storagePath, bytes, ext);
-  await refreshDocumentWithNewSha(supabase, {
-    document_id: existing.id,
+  return await fileCandidate(supabase, school, {
+    cds_year: resolved.cds_year,
     source_url: sourceUrl,
     source_sha256: sha256,
-    storage_path: storagePath,
+    ext,
     source_provenance: options.source_provenance,
     source_http_last_modified: httpLastModified,
-  });
-  return {
-    action: "refreshed",
-    document_id: existing.id,
-    cds_year: resolved.cds_year,
-    source_sha256: sha256,
-    resolved_url: sourceUrl,
-    storage_path: storagePath,
-  };
+  }, bytes);
 }
 
 async function handleUpstreamGone(
@@ -1599,6 +1417,9 @@ async function handleUpstreamGone(
   return {
     action: "marked_removed",
     outcome: "marked_removed",
+    held_count: 0,
+    failed_count: 0,
+    first_error: null,
     candidates: [candidate],
     document_id: candidate.document_id,
     cds_year: candidate.cds_year,
@@ -1735,6 +1556,15 @@ export async function downloadThroughPdfViewer(
   return { ...raw, finalUrl: first.finalUrl };
 }
 
+function throwIfRefused(url: string, refused: RefusedUrls): void {
+  if (!refused.has(url)) return;
+  refused.add(url);
+  throw new PermanentError(
+    `not requested again after HTTP 403 in this check: ${url}`,
+    "http_403",
+  );
+}
+
 const SHAREPOINT_MAX_HOPS = 10;
 
 // SharePoint anonymous share links hand out a FedAuth cookie on the first
@@ -1747,9 +1577,11 @@ async function walkCookieHops(
   startUrl: string,
   jar: Map<string, string>,
   signal: AbortSignal,
+  refused: RefusedUrls,
 ): Promise<{ resp: Response; finalUrl: string }> {
   let current = startUrl;
   for (let hop = 0; hop <= SHAREPOINT_MAX_HOPS; hop++) {
+    throwIfRefused(current, refused);
     const host = new URL(current).host;
     const headers: Record<string, string> = { "User-Agent": USER_AGENT };
     if (jar.size > 0) {
@@ -1774,6 +1606,7 @@ async function walkCookieHops(
       );
     }
     if (new URL(next).host !== host) {
+      throwIfRefused(next, refused);
       const off = await fetch(next, {
         headers: { "User-Agent": USER_AGENT },
         signal,
@@ -1792,6 +1625,7 @@ async function walkCookieHops(
 async function fetchWithSharePointCookies(
   startUrl: string,
   signal: AbortSignal,
+  refused: RefusedUrls,
   warmUrl?: string,
 ): Promise<{ resp: Response; finalUrl: string }> {
   const jar = new Map<string, string>();
@@ -1800,15 +1634,23 @@ async function fetchWithSharePointCookies(
     isSafeUrl(warmUrl) &&
     new URL(warmUrl).hostname.toLowerCase() === new URL(startUrl).hostname.toLowerCase()
   ) {
-    const warmed = await walkCookieHops(warmUrl, jar, signal);
+    const warmed = await walkCookieHops(warmUrl, jar, signal, refused);
     await warmed.resp.body?.cancel();
+    if (warmed.resp.status === 403) {
+      refused.add(warmUrl, warmed.finalUrl);
+      throw new PermanentError(
+        `download HTTP 403 (refused) at ${warmUrl}`,
+        "http_403",
+      );
+    }
   }
-  return await walkCookieHops(startUrl, jar, signal);
+  return await walkCookieHops(startUrl, jar, signal, refused);
 }
 
 export async function downloadWithCaps(
   url: string,
   warmUrl?: string,
+  refused: RefusedUrls = new RefusedUrls(),
 ): Promise<DownloadResult> {
   if (!isSafeUrl(url)) {
     // Resolver should already have rejected this, but double-check at the
@@ -1817,12 +1659,14 @@ export async function downloadWithCaps(
     throw new PermanentError(`download blocked unsafe URL: ${url}`, "blocked_url");
   }
 
+  throwIfRefused(url, refused);
+
   let resp: Response;
   let finalUrl: string;
   try {
     const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
     if (new URL(url).hostname.toLowerCase().endsWith(".sharepoint.com")) {
-      ({ resp, finalUrl } = await fetchWithSharePointCookies(url, signal, warmUrl));
+      ({ resp, finalUrl } = await fetchWithSharePointCookies(url, signal, refused, warmUrl));
     } else {
       resp = await fetch(url, {
         headers: { "User-Agent": USER_AGENT },
@@ -1833,7 +1677,7 @@ export async function downloadWithCaps(
     }
   } catch (e) {
     if (e instanceof PermanentError) throw e;
-    throw new TransientError(`download fetch failed: ${(e as Error).message}`, "transient");
+    throw new DownloadError(`download fetch failed: ${(e as Error).message}`, "transient");
   }
 
   if (!isSafeUrl(finalUrl)) {
@@ -1845,7 +1689,10 @@ export async function downloadWithCaps(
 
   if (!resp.ok) {
     const outcome = outcomeForDownloadHttpStatus(resp.status);
-    const msg = (resp.status === 403 || resp.status === 405)
+    if (outcome === "http_403") refused.add(url, finalUrl);
+    const msg = outcome === "http_403"
+      ? `download HTTP 403 (refused) at ${url}`
+      : resp.status === 405
       ? `download HTTP ${resp.status} blocked for automated requests (works in a browser) at ${url}`
       : outcome === "bot_challenge"
       ? `download HTTP ${resp.status} bot challenge at ${url}`
@@ -1853,7 +1700,7 @@ export async function downloadWithCaps(
     if (downloadHttpStatusIsPermanent(outcome)) {
       throw new PermanentError(msg, outcome);
     }
-    throw new TransientError(msg, outcome);
+    throw new DownloadError(msg, outcome);
   }
 
   const contentType = resp.headers.get("content-type") ?? "";
@@ -1872,7 +1719,7 @@ export async function downloadWithCaps(
   }
 
   const reader = resp.body?.getReader();
-  if (!reader) throw new TransientError(`no response body at ${url}`, "transient");
+  if (!reader) throw new DownloadError(`no response body at ${url}`, "transient");
 
   // Wrap the streaming read in try/catch/finally. A mid-stream abort
   // (timeout signal, connection reset) would otherwise surface as a raw
@@ -1897,7 +1744,7 @@ export async function downloadWithCaps(
     }
   } catch (e) {
     if (e instanceof PermanentError) throw e;
-    throw new TransientError(`download read failed: ${(e as Error).message}`, "transient");
+    throw new DownloadError(`download read failed: ${(e as Error).message}`, "transient");
   } finally {
     try { await reader.cancel(); } catch { /* ignore */ }
   }

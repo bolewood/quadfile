@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,15 +9,18 @@ vi.mock("node:fs", async (original) => {
   return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
 });
 import type { Finance } from "@/components/finance-model";
-import { financePilot, PILOT_SHA256 } from "./finance-pilot";
+import { almanacSchools } from "./almanac-pilot";
+import { financePilot } from "./finance-pilot";
+import { FINANCE_PILOT_SHA256 } from "./finance-pilot-digests";
 import { FINANCE_PILOT_SLUGS, financePilotEnabled, isFinancePilotPath } from "./finance-pilot-enabled";
 import { financePreview } from "./finance-preview";
 
 const src = fileURLToPath(new URL("..", import.meta.url));
-const bytes = readFileSync(`${src}data/finance-pilot.json`);
 // The reviewed NCES files, one digest per line, set the fiscal years.
 const pins = readFileSync(`${src}../../tools/ipeds/finance_sources.sha256`, "utf8");
 const finance = [...pins.matchAll(/^([0-9a-f]{64}) {2}F\d\d(\d\d)_F2\.zip$/gm)].map(([, sha256, yy]) => ({ fy: 2000 + Number(yy), sha256 }));
+const folder = `${src}data/finance/`;
+const file = (slug: string) => readFileSync(`${folder}${slug}.json`);
 
 beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production")
@@ -47,7 +50,7 @@ describe("finance pilot audience", () => {
   });
 
   it("serves only listed schools, by their exact slug", () => {
-    for (const slug of ["yale", "Bates", "%62ates", "bates/", "", "constructor", "__proto__"]) {
+    for (const slug of ["cornell", "emory", "middlebury-college", "northeastern", "Bates", "../finance/bates", "%62ates", "bates/", "", "constructor", "__proto__"]) {
       expect(financePilot(slug), slug).toBeNull();
       expect(isFinancePilotPath(`/schools/${slug}/finances`), slug).toBe(false);
     }
@@ -68,29 +71,59 @@ describe("finance pilot snapshot", () => {
     try {
       vi.mocked(readFileSync).mockImplementationOnce(() => { throw new Error("missing"); });
       expect(financePilot("georgetown")).toBeNull();
-      vi.mocked(readFileSync).mockReturnValueOnce(Buffer.concat([bytes, Buffer.from(" ")]));
+      vi.mocked(readFileSync).mockReturnValueOnce(Buffer.concat([file("georgetown"), Buffer.from(" ")]));
       expect(financePilot("georgetown")).toBeNull();
+      // Another school's reviewed file is still the wrong file.
+      vi.mocked(readFileSync).mockReturnValueOnce(file("bates"));
+      expect(financePilot("georgetown")).toBeNull();
+      expect(log).toHaveBeenCalledTimes(3);
+      // One bad file holds back that school alone.
+      expect(financePilot("bates")?.name).toBe("Bates College");
     } finally {
       log.mockRestore();
     }
   });
 
-  it("is the reviewed file, byte for byte", () => {
-    expect(createHash("sha256").update(bytes).digest("hex")).toBe(PILOT_SHA256);
+  it("reads one school's file and nothing for a school outside the list", () => {
+    vi.mocked(readFileSync).mockClear();
+    financePilot("cornell");
+    expect(readFileSync).not.toHaveBeenCalled();
+    financePilot("bates");
+    expect(vi.mocked(readFileSync).mock.calls.map(([path]) => String(path))).toEqual([
+      expect.stringMatching(/\/src\/data\/finance\/bates\.json$/),
+    ]);
   });
 
-  it("holds exactly the listed schools, from 2019 with no gap and from the pinned files, and explains every missing figure", () => {
-    const filings: Record<string, Finance> = JSON.parse(bytes.toString("utf8"));
-    expect(FINANCE_PILOT_SLUGS.size).toBe(20);
+  it("holds the reviewed files, byte for byte, and no others", () => {
+    expect(FINANCE_PILOT_SLUGS.size).toBe(169);
+    expect(readdirSync(folder).sort()).toEqual([...FINANCE_PILOT_SLUGS].map((slug) => `${slug}.json`).sort());
+    for (const [slug, digest] of Object.entries(FINANCE_PILOT_SHA256))
+      expect(createHash("sha256").update(file(slug)).digest("hex"), slug).toBe(digest);
+  });
+
+  it("covers every pinned year from 2019 except the years filed for a wider system, and explains every missing figure", () => {
     expect(finance.length).toBeGreaterThanOrEqual(6);
     expect(finance.map(({ fy }) => fy)).toEqual(finance.map((_, i) => 2019 + i));
-    expect(Object.keys(filings).sort()).toEqual([...FINANCE_PILOT_SLUGS].sort());
-    for (const [slug, filing] of Object.entries(filings)) {
-      expect(filing.years.map(({ fy, source }) => ({ fy, sha256: source.sha256 })), slug).toEqual(finance);
+    const from: Record<string, number> = { "linfield-university": 2022, "palm-beach-atlantic-university": 2020 };
+    const unitids = new Set<string>();
+    let through2024 = 0;
+    for (const slug of FINANCE_PILOT_SLUGS) {
+      const filing: Finance = JSON.parse(file(slug).toString("utf8"));
+      unitids.add(filing.unitid);
+      through2024 += filing.years.filter(({ fy }) => fy <= 2024).length;
+      expect(filing.years.map(({ fy, source }) => ({ fy, sha256: source.sha256 })), slug).toEqual(
+        finance.filter(({ fy }) => fy >= (from[slug] ?? 2019)),
+      );
       for (const year of filing.years)
         for (const [code, item] of Object.entries(year.items))
           if (item.value === null) expect(item.reason, `${slug} ${year.fy} ${code}`).toBeTruthy();
       expect(financePilot(slug), slug).toEqual(filing);
     }
+    expect(unitids.size).toBe(169);
+    expect(through2024).toBe(1010);
+  });
+
+  it("lists only current school pages", () => {
+    for (const slug of FINANCE_PILOT_SLUGS) expect(almanacSchools.has(slug), slug).toBe(true);
   });
 });

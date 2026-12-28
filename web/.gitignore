@@ -47,4 +47,4 @@ next-env.d.ts
 /playwright-report/
 
 # Local IPEDS finance preview
-/.finance-preview.json*
+/.finance-preview*

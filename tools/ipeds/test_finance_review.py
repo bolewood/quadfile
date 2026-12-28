@@ -25,9 +25,10 @@ class Review(unittest.TestCase):
 
             git("init", "-b", "main")
             git("remote", "add", "origin", ".")
-            snapshot = repo / "web/src/data/finance-pilot.json"
+            snapshot, other = (repo / f"web/src/data/finance/{slug}.json" for slug in ("bates", "duke"))
             snapshot.parent.mkdir(parents=True)
             snapshot.write_text("old\n")
+            other.write_text("old\n")
             git("add", ".")
             git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-m", "baseline")
             patch = out / "refresh.patch"
@@ -36,10 +37,13 @@ class Review(unittest.TestCase):
             snapshot.write_text("new\n")
             (out / "summary.md").write_text("Evidence\n")
             prepare("blocked", False)
-            unrelated = repo / "unrelated"
-            unrelated.touch()
+            for unrelated in (repo / "unrelated", snapshot.with_name("new-school.json")):
+                unrelated.touch()
+                prepare("changed", False)
+                unrelated.unlink()
+            other.unlink()
             prepare("changed", False)
-            unrelated.unlink()
+            other.write_text("old\n")
             prepare("changed")
             body = (out / "review.md").read_text()
             self.assertIn("Evidence", body)

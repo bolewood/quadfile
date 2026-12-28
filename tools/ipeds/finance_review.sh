@@ -3,8 +3,8 @@
 set -euo pipefail
 out=${1:?refresh evidence directory}
 branch=chore/ipeds-finance
-files=(tools/ipeds/finance_{sources.sha256,cpi.csv} web/src/data/finance-pilot.json
-       web/src/lib/finance-{pilot,preview}.ts)
+files=(tools/ipeds/finance_{sources.sha256,cpi.csv} web/src/data/finance
+       web/src/lib/finance-pilot-digests.ts)
 test ! -e "$out/refresh.patch"
 status=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$out/summary.json")
 git diff --cached --quiet
@@ -12,6 +12,8 @@ git diff --check HEAD
 # Do not package unexpected changes, including untracked files.
 git diff --quiet HEAD -- . "${files[@]/#/:(exclude)}"
 test -z "$(git ls-files --others --exclude-standard)"
+# A refresh only edits files. Adding or dropping a school is a roster change.
+test -z "$(git diff --name-only --diff-filter=m HEAD)"
 if [[ $status == unchanged ]]; then
   git diff --quiet HEAD
   echo "The approved snapshot reproduces. No new proposal."

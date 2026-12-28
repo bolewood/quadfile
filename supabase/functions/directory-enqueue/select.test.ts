@@ -149,6 +149,15 @@ function terminal(
   }];
 }
 
+Deno.test("selectCandidates: http_403 waits 7 days here, since the raw rows carry no repeat token", () => {
+  const result = selectCandidates(inputs({
+    rows: [row({ school_id: "six-days" }), row({ school_id: "eight-days" })],
+    latestTerminals: new Map([terminal("six-days", 6, "http_403"), terminal("eight-days", 8, "http_403")]),
+  }));
+  assertEquals(result.selected.map((r) => r.school_id), ["eight-days"]);
+  assertEquals(skip(result.skipped, "cooldown"), 1);
+});
+
 Deno.test("selectCandidates: school in unchanged_verified cooldown skipped", () => {
   // 30-day cooldown for unchanged_verified; 10 days elapsed = still in cooldown.
   const result = selectCandidates(inputs({

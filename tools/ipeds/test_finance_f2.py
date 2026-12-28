@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import tempfile
 import unittest
 import zipfile
@@ -366,6 +367,63 @@ class SourceFiles(unittest.TestCase):
             f2.check_dictionary(sheets)
 
 
+class ReleasedFiles(unittest.TestCase):
+    """The committed roster and the release step. No source files needed."""
+
+    def test_roster_matches_the_school_directory(self):
+        from tools.ipeds import finance_preview as preview
+
+        text = (Path(__file__).resolve().parents[1] / "finder" / "schools.yaml").read_text(encoding="utf-8")
+        listed = dict(re.findall(r"^- id: (\S+)\n(?:  .*\n)*?  ipeds_id: '(\d{6})'", text, re.MULTILINE))
+        self.assertEqual({slug: listed.get(slug) for slug in preview.SCHOOLS}, preview.SCHOOLS)
+        self.assertEqual(len(set(preview.SCHOOLS.values())), 169)
+        for slug, unitid in preview.SCHOOLS.items():
+            filing = json.loads((preview.RELEASED / f"{slug}.json").read_text(encoding="utf-8"))
+            self.assertEqual(filing["unitid"], unitid, slug)
+
+    def test_release_needs_the_reviewed_draft_and_never_changes_it(self):
+        from tools.ipeds import finance_preview as preview
+
+        with tempfile.TemporaryDirectory() as folder:
+            draft, released, manifest = (Path(folder) / name for name in ("draft", "released", "digests.ts"))
+            paths = {"draft": draft, "released": released, "manifest": manifest}
+
+            def refused(rows, message):
+                before = (preview.digests(draft), preview.digests(released), manifest.exists() and manifest.read_text())
+                for _ in range(2):  # an identical retry must not approve itself
+                    with self.assertRaisesRegex(f2.SourceError, message):
+                        preview.release(rows, **paths)
+                    after = (preview.digests(draft), preview.digests(released), manifest.exists() and manifest.read_text())
+                    self.assertEqual(after, before)
+
+            refused({}, "Empty release")
+            refused({"alpha": 1, "beta": 2}, "differs from the draft")
+            self.assertFalse(draft.exists() or released.exists())
+            preview.write_draft({"alpha": 1, "beta": 2}, draft)
+            preview.release({"alpha": 1, "beta": 2}, **paths)
+            refused({"alpha": 3}, "differs from the draft")
+            preview.write_draft({"alpha": 3}, draft)
+            # A file nobody listed stops the release and stays where it is.
+            for name in ("notes.txt", "gamma.json"):
+                (released / name).write_text("keep")
+                refused({"alpha": 3}, f"Unexpected files.*{name}")
+                self.assertEqual((released / name).read_text(), "keep")
+                (released / name).unlink()
+            # A withdrawn school leaves both the folder and the digests.
+            preview.release({"alpha": 3}, **paths)
+            self.assertEqual([path.name for path in released.iterdir()], ["alpha.json"])
+            self.assertIn(f'"alpha": "{preview.digests(released)["alpha"]}",\n}};', manifest.read_text())
+            self.assertNotIn("beta", manifest.read_text())
+            self.assertNotIn("linfield", manifest.read_text())
+
+    def test_page_reasons_come_from_the_reviewed_omissions(self):
+        from tools.ipeds import finance_preview as preview
+
+        text = preview.MANIFEST.read_text(encoding="utf-8").split("FINANCE_OUT_OF_SCOPE", 1)[1]
+        listed = {slug: set(json.loads(years)) for slug, years in re.findall(r'"([a-z0-9-]+)": (\[.*?\])', text)}
+        self.assertEqual(listed, {slug: set(years) for slug, years in preview.OUT_OF_SCOPE.items()})
+
+
 @unittest.skipUnless(os.environ.get("IPEDS_FINANCE_SOURCE_DIR"), "set IPEDS_FINANCE_SOURCE_DIR to the pinned NCES ZIPs")
 class PublishedControls(unittest.TestCase):
     """PRD 056 historical fixtures, read from the pinned NCES files.
@@ -423,10 +481,34 @@ class PublishedControls(unittest.TestCase):
                "Provisional release", 1_750),
     }
 
-    def test_reviewed_twenty_school_build(self):
-        from tools.ipeds.finance_preview import build
+    def test_committed_files_are_this_build(self):
+        from tools.ipeds import finance_preview as preview
 
-        data = build(Path(os.environ["IPEDS_FINANCE_SOURCE_DIR"]))
+        data = preview.build(Path(os.environ["IPEDS_FINANCE_SOURCE_DIR"]))
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(preview.write_schools(Path(folder), data), preview.digests(preview.RELEASED))
+
+    def test_omitted_years_must_stay_out_of_scope(self):
+        from unittest.mock import patch
+        from tools.ipeds import finance_preview as preview
+
+        path = Path(os.environ["IPEDS_FINANCE_SOURCE_DIR"])
+        for school, years in (("bates", {2019}), ("bates", {2018}), ("linfield-university", {2019, 2020})):
+            omissions = {**preview.OUT_OF_SCOPE, school: {fy: preview.OUT_OF_SCOPE.get(school, {}).get(fy) for fy in years}}
+            with patch.dict(preview.OUT_OF_SCOPE, omissions), self.assertRaisesRegex(f2.SourceError, school):
+                preview.build(path)
+
+    def test_reviewed_twenty_school_build(self):
+        from tools.ipeds.finance_preview import WITHDRAWALS, build
+
+        everyone = build(Path(os.environ["IPEDS_FINANCE_SOURCE_DIR"]))
+        self.assertEqual(len(everyone), 169)
+        # The first pilot's 20 schools, unchanged by adding the others.
+        data = dict(list(everyone.items())[:20])
+        if not WITHDRAWALS and set(self.years) == self.reviewed:
+            text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+            self.assertEqual(hashlib.sha256(text.encode()).hexdigest(),
+                             "eae27bfbf90f0215a76771d4dd3b2233ac171c5ff7f833f951019245d8d23c2a")
         self.assertEqual(len(data), 20)
         self.assertEqual(len({school["unitid"] for school in data.values()}), 20)
         breaks = {}

@@ -1,23 +1,16 @@
-pypdf==6.10.0
-# Fallback page-text reader when pypdf cannot parse a page's fonts
-# (pdf_text.py). Also pulled in by Docling; pinned to the locked version.
-pypdfium2==5.15.1
-supabase>=2.9
 # Top-level dependencies. Install from requirements.lock, not this file:
 #   python3.12 -m venv .venv && .venv/bin/pip install -r requirements.lock
 # After editing this file, regenerate the lock:
 #   uv pip compile requirements.txt --universal --python-version 3.12 --no-header -o requirements.lock
 # worker.py refuses to run when the venv drifts from the lock.
-#
-# Docling is pinned exactly. Its layout and table models change between
-# releases, and the same PDF can lose or gain hundreds of fields. Upgrade
-# on purpose: bump all four together, bump tier4_extractor.PRODUCER_VERSION,
-# and compare field counts on a re-extraction sample before merging.
-docling==2.148.0
-docling-core==2.106.0
-docling-parse==7.24.2
-docling-ibm-models==4.0.4
+pypdf==6.10.0
+# Fallback page-text reader when pypdf cannot parse a page's fonts
+# (pdf_text.py).
+pypdfium2==5.15.1
+supabase>=2.9
 openpyxl>=3.1
-easyocr>=1.7
 beautifulsoup4>=4.12
 lxml>=5.0
+# Template overlay and its independent OCR lane
+numpy==2.5.4
+pillow==13.0.0

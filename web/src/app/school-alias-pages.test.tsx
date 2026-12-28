@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/finance-preview", () => ({ financePreview: () => null }));
+vi.mock("@/lib/finance-pilot", () => ({ financePilot: () => null }));
 vi.mock("@/lib/queries", () => ({
   fetchCanonicalSchoolId: mocks.fetchCanonicalSchoolId,
   fetchSchoolDocuments: mocks.fetchSchoolDocuments,

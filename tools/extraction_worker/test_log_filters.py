@@ -1,11 +1,10 @@
-"""The two log filters for noise in batch logs: pypdf's per-page "Rotated text"
-warning and torch's pin_memory warning. Other warnings must still print."""
+"""The log filter for noise in batch logs: pypdf's per-page "Rotated text"
+warning. Other warnings must still print."""
 from __future__ import annotations
 
 import io
 import logging
 import unittest
-import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -64,31 +63,6 @@ class RotatedTextTest(unittest.TestCase):
         self.assertEqual(text, "page 0\n\npage 1\n\npage 2")
         self.assertEqual(out.getvalue().count("layout_text: rotated text on 3 page(s)"), 1)
         self.assertEqual(self.stream.getvalue(), "")
-
-
-class PinMemoryTest(unittest.TestCase):
-    def test_import_installs_the_filter(self):
-        ignored = [
-            f for f in warnings.filters
-            if f[0] == "ignore" and f[1] is not None and f[1].pattern.startswith("'pin_memory' argument")
-        ]
-        self.assertTrue(ignored)
-        self.assertIn("\nignore_noisy_warnings()\n", Path(tier4_extractor.__file__).read_text(encoding="utf-8"))
-
-    def test_only_the_pin_memory_warning_is_ignored(self):
-        with warnings.catch_warnings(record=True) as seen:
-            # The test runner puts its own filter first; the module's goes in
-            # front of it again, as it does at import in a worker run.
-            warnings.simplefilter("always")
-            tier4_extractor.ignore_noisy_warnings()
-            warnings.warn(
-                "'pin_memory' argument is set as true but no accelerator is found, "
-                "then device pinned memory won't be used.",
-                UserWarning,
-            )
-            warnings.warn("some other torch warning", UserWarning)
-        messages = [str(w.message) for w in seen]
-        self.assertEqual(messages, ["some other torch warning"])
 
 
 if __name__ == "__main__":

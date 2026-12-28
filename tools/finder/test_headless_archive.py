@@ -30,8 +30,10 @@ from tools.finder.headless_archive import (
     make_fetch_store,
     merge_candidates,
     merge_waf_school_entries,
+    recheck_candidates,
     resolve_landing,
     run,
+    school_row_failed,
     select_candidates,
     should_crawl_landing,
     strip_challenge_query,
@@ -570,6 +572,12 @@ class PhaseSplitTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 commit_fetched_files(artifact, MagicMock())
             self.assertIn("sha256 mismatch", str(ctx.exception))
+            manifest = artifact / "manifest.json"
+            record = json.loads(manifest.read_text())
+            del record["files"][0]["sha256"]
+            manifest.write_text(json.dumps(record))
+            with self.assertRaisesRegex(SystemExit, "sha256 mismatch"):
+                commit_fetched_files(artifact, MagicMock())
 
     def test_run_fetch_does_not_open_supabase(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -620,6 +628,43 @@ class PhaseSplitTests(unittest.TestCase):
             self.assertTrue((artifact / "manifest.json").is_file())
             manifest = json.loads((artifact / "manifest.json").read_text())
             self.assertEqual(len(manifest["files"]), 1)
+
+
+class RecheckTests(unittest.TestCase):
+    """Opt-in: notice changed files of the years already held."""
+
+    PAGE = [ArchiveCandidate(f"https://e.edu/{y}{n}.pdf", y, "crawl")
+            for y in ("2023-24", "2024-25", "2025-26") for n in ("", "-rev")]
+
+    def test_every_file_of_a_known_year_in_range_is_rechecked(self) -> None:
+        got = recheck_candidates(self.PAGE, {"2023-24", "2025-26"}, "2024-25", 4, 0)
+        self.assertEqual({c.url for c in got}, {"https://e.edu/2025-26.pdf", "https://e.edu/2025-26-rev.pdf"})
+
+    def test_a_long_page_is_covered_over_successive_days(self) -> None:
+        known = {"2023-24", "2024-25", "2025-26"}
+        days = [recheck_candidates(self.PAGE, known, None, 4, day) for day in range(3)]
+        self.assertTrue(all(len(d) == 4 for d in days))
+        self.assertEqual({c for d in days for c in d}, set(self.PAGE))
+        self.assertEqual(recheck_candidates(self.PAGE, known, None, 0, 1), [])
+
+    def test_rechecks_do_not_use_the_new_year_budget_and_holds_are_counted(self) -> None:
+        target = SchoolTarget("s", "S", None, {"urls": [
+            {"url": f"https://e.edu/{y}.pdf", "year": y} for y in ("2024-25", "2025-26")]})
+        upload = MagicMock(side_effect=lambda _s, year, *_a: {
+            "action": "inserted" if year == "2024-25" else "held"})
+        def go(**extra):
+            return archive_school(
+                target=target, known_years={"2025-26"}, skip_known=True, max_new=1, min_year="2024-25",
+                dry_run=False, page=None, browser_ctx=None, collect_fn=MagicMock(),
+                download_fn=lambda _c, url, **_k: (b"%PDF", "application/pdf", 200, url),
+                upload_fn=upload, detect_ext_fn=lambda *_a: "pdf", **extra)
+
+        with patch("tools.finder.headless_archive.time.sleep"):
+            default, row = go(), go(recheck_existing=1)
+        self.assertEqual((default["inserted"], default["held"], default["skipped_known"]), (1, 0, 1))
+        self.assertEqual(row["actions"][-1], {"action": "held"})
+        self.assertEqual((row["inserted"], row["held"], row["failed"], row["skipped_known"]), (1, 1, 0, 0))
+        self.assertFalse(school_row_failed({**row, "inserted": 0}))
 
 
 class _FakeQuery:
@@ -818,6 +863,14 @@ class ExitCodeTests(unittest.TestCase):
                  "skipped_known": 1}]
         self.assertEqual(exit_code_for(self._summary(rows)), 0)
 
+    def test_held_file_is_private_and_cannot_mask_a_failure(self) -> None:
+        s = RunSummary(phase="commit", held=1, files=[{"relpath": "hidden"}])
+        self.assertNotIn("hidden", json.dumps(s.as_json()))
+        self.assertEqual(exit_code_for(s), 0)
+        s.failed = 1
+        self.assertEqual(exit_code_for(s), 1)
+        self.assertEqual(exit_code_for(self._summary([{"held": 1, "failed": 1}])), 1)
+
     def test_commit_with_work_but_nothing_committed_is_nonzero(self) -> None:
         s = RunSummary(phase="commit")
         s.files = [{"relpath": "a.pdf"}]
@@ -876,63 +929,7 @@ class OneFilePerYearTests(unittest.TestCase):
         self.assertEqual(len(selected), 2)
 
 
-class _GuardQuery:
-    def __init__(self, data):
-        self.data = data
-
-    def select(self, *_a, **_k):
-        return self
-
-    def eq(self, *_a):
-        return self
-
-    def is_(self, *_a):
-        return self
-
-    def limit(self, *_a):
-        return self
-
-    def execute(self):
-        return SimpleNamespace(data=self.data)
-
-
-class _GuardSb:
-    def __init__(self, doc):
-        self.doc = doc
-        self.storage = MagicMock()
-
-    def table(self, name):
-        if name == "cds_artifacts":
-            return _GuardQuery([])  # bytes not archived before
-        return _GuardQuery([self.doc] if self.doc else [])
-
-
-class HeldFormatUploadTests(unittest.TestCase):
-    def test_extracted_pdf_year_refuses_a_workbook(self) -> None:
-        from tools.finder.headless_download import upload_and_record
-
-        sb = _GuardSb({"source_format": "pdf_flat", "extraction_status": "extracted"})
-        result = upload_and_record(sb, "nyu", "2024-25", b"PK\x03\x04", "xlsx", "", "https://e.edu/x.xlsx")
-        self.assertEqual(result["action"], "unchanged_verified")
-        self.assertIn("#369", result["reason"])
-        sb.storage.from_.assert_not_called()
-
-    def test_held_format_for_any_status_and_only_file_formats(self) -> None:
-        from tools.finder.headless_download import _held_format_for_year
-
-        # A refresh leaves the document pending; the year is still held.
-        pending = _GuardSb({"source_format": "pdf_flat", "extraction_status": "extraction_pending"})
-        self.assertEqual(_held_format_for_year(pending, "nyu", "2024-25"), "pdf")
-        self.assertIsNone(_held_format_for_year(_GuardSb(None), "nyu", "2024-25"))
-        html = _GuardSb({"source_format": "html", "extraction_status": "extracted"})
-        self.assertIsNone(_held_format_for_year(html, "nyu", "2024-25"))
-        xlsx = _GuardSb({"source_format": "xlsx", "extraction_status": "extracted"})
-        self.assertEqual(_held_format_for_year(xlsx, "nyu", "2024-25"), "xlsx")
-        self.assertIsNone(_held_format_for_year(xlsx, "nyu", "unknown"))
-        # A stale label loses to the held file's URL.
-        stale = _GuardSb({"source_url": "https://e.edu/NMU%20CDS%20-%202023-2024.pdf", "source_format": "xlsx"})
-        self.assertEqual(_held_format_for_year(stale, "nmu", "2023-24"), "pdf")
-
+class DetectExtTests(unittest.TestCase):
     def test_detect_ext_supports_inline_html_cds_and_rejects_waf_html(self) -> None:
         from tools.finder.headless_download import detect_ext
 

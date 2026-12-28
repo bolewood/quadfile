@@ -3,6 +3,7 @@ never routed to Tier 1, Tier 2 or Tier 6, and nothing is written (#574)."""
 
 from __future__ import annotations
 
+import hashlib
 import sys
 import unittest
 from pathlib import Path
@@ -27,7 +28,9 @@ RESOLUTION = SchemaResolution(
 
 
 class RecleanRoutingTests(unittest.TestCase):
-    def run_extract(self, sniffed: str, *, reclean: bool):
+    def run_extract(self, sniffed: str, *, reclean: bool, mismatch=""):
+        data = b"example"
+        sha = hashlib.sha256(data).hexdigest()
         doc = {
             "id": "doc-2024-25",
             "school_id": "example-university",
@@ -35,13 +38,14 @@ class RecleanRoutingTests(unittest.TestCase):
             # No year yet: a run that got as far as year detection would write one.
             "detected_year": None,
             "source_format": "pdf_flat",
+            "source_sha256": "stale" if mismatch == "row" else sha,
         }
         done = ExtractionOutcome(action="tier_ran (100 fields)", refresh_projection=True)
         with (
             patch.object(worker, "RECLEAN", reclean),
             patch("worker.fetch_latest_source_artifact",
-                  return_value={"storage_path": "sources/example.bin", "id": "art-1", "sha256": "abc"}),
-            patch("worker.download_source", return_value=b"PK\x03\x04fake-workbook"),
+                  return_value={"storage_path": "sources/example.bin", "id": "art-1", "sha256": sha}),
+            patch("worker.download_source", return_value=data if mismatch != "bytes" else b"other"),
             patch("worker.select_source_for_extraction",
                   side_effect=lambda _c, _d, art, data: worker.SourceSelectionResult(art, data)),
             patch("worker.detect_year_from_bytes", return_value="2024-25"),
@@ -50,6 +54,7 @@ class RecleanRoutingTests(unittest.TestCase):
             patch("worker.canonical_year_for_doc", return_value="2024-25"),
             patch("worker.resolve_schema_for_year", return_value=RESOLUTION),
             patch("worker.resolve_schema_for_form", side_effect=lambda r, *_a: r),
+            patch("worker.sniff_format_from_bytes", return_value=sniffed),
             patch("worker.choose_source_format", return_value=(sniffed, sniffed != "pdf_flat")),
             patch("worker.write_source_metadata") as write_metadata,
             patch("worker._run_tier1", return_value=done) as tier1,
@@ -77,6 +82,20 @@ class RecleanRoutingTests(unittest.TestCase):
             outcome, _doc, calls = self.run_extract(sniffed, reclean=True)
             calls["tier4"].assert_called_once()
             self.assertEqual(outcome.action, "tier_ran (100 fields)")
+
+    def test_bad_replay_source_fails_before_any_write(self):
+        for fmt, mismatch in (("other", ""), ("pdf_flat", "row"), ("pdf_scanned", "bytes")):
+            outcome, _, calls = self.run_extract(fmt, reclean=True, mismatch=mismatch)
+            self.assertTrue(worker.is_failure_action(outcome.action))
+            for call in calls.values():
+                call.assert_not_called()
+
+    def test_without_reclean_no_format_reaches_tier4(self):
+        for sniffed in ("pdf_flat", "pdf_scanned", "docx"):
+            outcome, _doc, calls = self.run_extract(sniffed, reclean=False)
+            self.assertEqual(outcome.action, f"unsupported_{sniffed}")
+            calls["tier4"].assert_not_called()
+            calls["mark_status"].assert_not_called()
 
     def test_without_reclean_a_workbook_still_goes_to_tier1(self):
         outcome, doc, calls = self.run_extract("xlsx", reclean=False)

@@ -75,7 +75,7 @@ Use invented fixtures. Preserve order, labels, table alignment, marks, blanks, s
   python3.12 -m venv .venv && .venv/bin/pip install -r requirements.lock
   ```
 
-  The worker checks the interpreter and every pinned package at startup and exits on any mismatch (`dependency_check.py`), because different Docling or torch builds write different field values for the same PDF. Pass `--allow-dependency-drift` only for throwaway experiments.
+  The worker checks the interpreter and every pinned package at startup and exits on any mismatch (`dependency_check.py`), because parser versions can change field values. Pass `--allow-dependency-drift` only for throwaway experiments.
 - Architecture overview: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 - Schema reference: [year-specific CDS schemas](schemas/). Keep existing IDs stable. Check the template year before comparing fields.
 - Frontend: see [`web/README.md`](web/README.md).

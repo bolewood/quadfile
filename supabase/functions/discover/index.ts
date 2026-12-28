@@ -27,7 +27,7 @@
 //           { school_id, school_name, discovery_seed_url, result }
 //       ]}
 //     where `result` is the ResolveResult discriminated union from
-//     _shared/resolve.ts (kind: resolved | upstream_gone | transient |
+//     _shared/resolve.ts (kind: resolved | upstream_gone | transient | http_403 |
 //     no_cds_found | unsupported_content | blocked_url).
 //
 // History: this file used to be the M1a dry-run prototype with 8 pilot

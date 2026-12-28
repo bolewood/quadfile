@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { gain, loss, M, school } from "@/lib/__fixtures__/finance-fixture";
+import { gain, loss, school } from "@/lib/__fixtures__/finance-fixture";
 import type { Finance, Year } from "@/components/finance-model";
-import { financeDescription, financeIntro, financeTeaser, financeTitle } from "@/lib/finance-copy";
+import { financeDescription, financeIntro, financeOmission, financeTitle } from "@/lib/finance-copy";
+import { FINANCE_OUT_OF_SCOPE } from "@/lib/finance-pilot-digests";
 
 const mocks = vi.hoisted(() => ({ filings: {} as Record<string, Finance>, pilot: {} as Record<string, Finance>, alias: vi.fn(), enabled: vi.fn() }));
 const missing = new Error("NEXT_NOT_FOUND");
@@ -55,6 +56,19 @@ describe("finance page", () => {
     });
     await expect(FinancesPage(at("former-gamma"))).rejects.toBe(missing);
     expect(mocks.alias).not.toHaveBeenCalled();
+  });
+
+  it("gives the reason for reviewed omissions only, and never guesses at another gap", async () => {
+    const intro = async (id: string, ...fys: number[]) => {
+      mocks.filings[id] = named("Any College", "444444", ...fys.map((fy) => ({ ...gain, fy })));
+      return renderToStaticMarkup(await FinancesPage(at(id))).match(/<header class="rf-intro">.*?<\/header>/)![0];
+    };
+    expect(Object.keys(FINANCE_OUT_OF_SCOPE)).toEqual(["linfield-university", "palm-beach-atlantic-university"]);
+    expect(await intro("linfield-university", 2022, 2023)).toMatch(/2019 through 2021 [^.]*multi-campus/);
+    expect(await intro("palm-beach-atlantic-university", 2020, 2021)).toMatch(/Fiscal 2019 [^.]*multi-campus/);
+    expect(await intro("bates", 2021, 2023)).not.toMatch(/multi-campus/);
+    // A listed year that is on the page is not described as missing.
+    expect(financeOmission(school({ ...gain, fy: 2019 }), [2019])).toBeNull();
   });
 
   it("does not prefetch the overview from either link", () => {
@@ -157,7 +171,6 @@ describe("finance copy", () => {
         expect(text).toMatch(/2023 \(provisional\)|2023 and 2024 provisional/);
         expect(financeTitle(named(name, "1", ...years))).toMatch(/FY2024$/);
       }
-    expect(financeTeaser(school(...six))!.source).toBe("Federal IPEDS data · Fiscal 2024 provisional");
   });
 
   it("promises only the figures on file", () => {
@@ -167,20 +180,11 @@ describe("finance copy", () => {
     const bare = school({ ...without(gain, "F2H02", "F2D16", "F2E131"), position: false, included: null });
     expect(financeTitle(bare)).toBe("Example College Finances, FY2023");
     expect(financeDescription(bare)).not.toMatch(/revenue|expenses|endowment|balance/i);
-    expect(financeTeaser(bare)!.text).not.toMatch(/\$|null|NaN/);
-    expect(financeTeaser(school())).toBeNull();
   });
 
   it("describes the year the page opens on", () => {
     const held = { ...early, included: null, excluded: null, reasons: { diagram: "Held" } };
     expect(financeDescription(school(loss, held))).toMatch(/2023.*provisional/);
     expect(financeTitle(school(loss, held))).toMatch(/FY2022$/);
-    expect(financeTeaser(school(loss, held))!.source).toBe("Federal IPEDS data · Fiscal 2022");
-  });
-
-  it("states losses and negative revenue in words", () => {
-    const text = financeTeaser(school({ ...loss, items: { ...loss.items, F2D16: { ...loss.items.F2D16, value: -2 * M } } }))!.text;
-    expect(text).toContain("negative $2 million");
-    expect(text).toContain("Investment losses reduced that figure by $5 million.");
   });
 });

@@ -1,8 +1,8 @@
-"""Propose a refresh of the 20-college finance pilot when NCES adds or revises a file.
+"""Propose a refresh of the reviewed finance files when NCES adds or revises a source.
 
 Reads a folder of NCES ZIPs and the FRED CPI-U download (cpi.csv), or fetches
 them first with --fetch. File digests decide what changed. The existing finance
-rules rebuild the snapshot, and the pins, CPI rows, snapshot and both reader
+rules rebuild every school, and the pins, CPI rows, school files and their
 digests are written together or not at all. Exit 0 means unchanged or changed,
 as summary.json says. Exit 1 means blocked, with nothing written.
 """
@@ -23,20 +23,22 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from tools.ipeds import finance_f2 as f2
-from tools.ipeds.download_release import download
+from tools.ipeds.download_release import USER_AGENT, download
 from tools.ipeds.finance_f2 import SourceError
-from tools.ipeds.finance_preview import FIRST_YEAR, SCHOOLS, build, load_cpi, pinned_years, source_files
+from tools.ipeds.finance_preview import (
+    FIRST_YEAR, OUT_OF_SCOPE, SCHOOLS, build, digests, load_cpi, manifest_text, pinned_years, source_files,
+)
 from tools.ipeds.metadata import NCES_IPEDS_ACCESS_PAGE, parse_access_page, sha256_file
 
 ROOT = Path(__file__).resolve().parents[2]
 CPI_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS"
+# FRED stalled the bare loader name (checked 2026-12-26) and answers it with the
+# project URL, the repo's usual form. Keep it our own name, not another client's.
+CPI_USER_AGENT = f"{USER_AGENT} (+https://www.quadfile.org)"
 PINS = "tools/ipeds/finance_sources.sha256"
 CPI_ROWS = "tools/ipeds/finance_cpi.csv"
-SNAPSHOT = "web/src/data/finance-pilot.json"
-READERS = {
-    "web/src/lib/finance-pilot.ts": "export const PILOT_SHA256",
-    "web/src/lib/finance-preview.ts": "const REVIEWED",
-}
+RELEASED = "web/src/data/finance"
+MANIFEST = "web/src/lib/finance-pilot-digests.ts"
 METRICS = {"investmentReturn": "Investment return", "distribution": "Distribution"}
 GROUPS = ("byBand", "broader")
 ROWS_SHOWN = 100  # In summary.md only. summary.json keeps every row.
@@ -58,7 +60,7 @@ def get(opener, url: str, path: Path, *, optional: bool = False) -> bool:
     """Download one file. Only a 404 on an optional file is an answer; anything else must succeed."""
     for wait in (2, 10, None):
         try:
-            download(opener, url, path)
+            download(opener, url, path, user_agent=CPI_USER_AGENT if url == CPI_URL else USER_AGENT)
             if path.suffix == ".zip" and not zipfile.is_zipfile(path):
                 raise SourceError(f"{path.name} is not a readable ZIP")
             return True
@@ -128,22 +130,29 @@ def by_year(school: dict) -> dict[int, dict]:
     return {year["fy"]: year for year in school["years"]}
 
 
+def sources(data: dict) -> dict[int, dict]:
+    """Each year's source, from any school that has the year."""
+    return {year["fy"]: year["source"] for school in data.values() for year in school["years"]}
+
+
 def check_sources(old: dict, new: dict) -> None:
-    """Refuse a different school, or a file whose release label is missing or older than the published one."""
+    """Refuse a different school or fiscal calendar, or a release label missing or older than the published one."""
     for slug, school in new.items():
         published = by_year(old[slug])
         latest = old[slug]["years"][-1]
         for year in school["years"]:
-            known = published.get(year["fy"], latest)["reporter"]
+            known = published.get(year["fy"], latest)
             for name in ("INSTNM", "STABBR"):
-                if year["reporter"][name] != known[name]:
-                    raise SourceError(f"Review {slug} identity for FY{year['fy']}: {name} is {year['reporter'][name]!r}, not {known[name]!r}")
-    before = by_year(next(iter(old.values())))
-    for fy, year in by_year(next(iter(new.values()))).items():
-        source = year["source"]
+                if year["reporter"][name] != known["reporter"][name]:
+                    raise SourceError(f"Review {slug} identity for FY{year['fy']}: {name} is {year['reporter'][name]!r}, not {known['reporter'][name]!r}")
+            for name in ("begin", "end"):
+                if year[name][5:] != known[name][5:]:
+                    raise SourceError(f"Review {slug} fiscal period for FY{year['fy']}: {name}s {year[name]}, published {known[name]}")
+    before = sources(old)
+    for fy, source in sources(new).items():
         if not source["status"].startswith(("Provisional", "Final")):
             raise SourceError(f"{source['file']}: {source['status']}")
-        was = before[fy]["source"] if fy in before else source
+        was = before.get(fy, source)
         if (was["status"].startswith("Final") and not source["status"].startswith("Final")
                 or "_rv." in was["member"].lower() and "_rv." not in source["member"].lower()):
             raise SourceError(f"{source['file']} went back from {was['member']} ({was['status']}) to {source['member']} ({source['status']})")
@@ -245,7 +254,7 @@ def find_exclusions(data: dict, fy: int) -> dict[str, dict[str, int]]:
     """How the broader pool reconciles to every F2 filer. Returns depend on the closing month."""
     seen: dict[str, dict[str, int]] = {}
     for school in data.values():
-        year = by_year(school)[fy]
+        year = by_year(school).get(fy, {})
         for metric in METRICS if "peers" in year else ():
             peer = year["peers"]["broader"][metric]
             key = METRICS[metric] + (f", {year['end']}" if metric == "investmentReturn" else "")
@@ -280,17 +289,16 @@ def table(header: list[str], rows: list) -> list[str]:
 
 
 def report(old: dict, new: dict, old_pins: dict, pins: dict, changed: list[int]) -> tuple[dict, str]:
-    first = by_year(next(iter(new.values())))
     before, now = find_exceptions(old), find_exceptions(new)
     result = {
-        "new_years": [fy for fy in changed if fy not in by_year(next(iter(old.values())))],
+        "new_years": [fy for fy in changed if fy not in sources(old)],
         "files": [[name, old_pins.get(name, "new"), pins[name]] for name in pins if pins[name] != old_pins.get(name)],
-        "releases": [[fy, year["source"]["member"], year["source"]["status"]] for fy, year in first.items()],
+        "releases": [[fy, source["member"], source["status"]] for fy, source in sorted(sources(new).items())],
         "annual": [
             [fy, slug, money(year["items"]["F2D16"]["value"]), money(year["items"]["F2E131"]["value"]), money(year["items"]["F2H02"]["value"]),
              share(step["growth"]) if step else "first year", share(year.get("power", {}).get("real"))]
             for fy in changed for slug, school in new.items()
-            for year in [by_year(school)[fy]]
+            for year in [by_year(school).get(fy)] if year
             for step in [next((s for s in school["series"]["endowment"] if s["to"] == fy), None)]
         ],
         "differences": find_differences(old, new),
@@ -305,6 +313,8 @@ def report(old: dict, new: dict, old_pins: dict, pins: dict, changed: list[int])
     text = [
         "## Finance pilot refresh", "",
         f"New years: {years(result['new_years'])}. Revised years: {years(result['revised_years'])}. Schools: {len(new)}.", "",
+        "Left out, confirmed multi-campus in that year's directory: "
+        + ("; ".join(f"{slug} {years(sorted(fys))}" for slug, fys in OUT_OF_SCOPE.items()) or "none") + ".", "",
         "### Source files", "", *table(["File", "Previous SHA-256", "New SHA-256"], [[n, a[:12], b[:12]] for n, a, b in result["files"]]),
         *table(["Fiscal year", "Member read", "Release label"], result["releases"]),
         "### Annual figures for new and revised years", "",
@@ -339,18 +349,17 @@ def write_all(root: Path, outputs: dict[str, bytes]) -> None:
 def refresh(source: Path, root: Path, *, download_first: bool = False, opener=None) -> tuple[dict, str]:
     old_pins = f2.load_digests(root / PINS)
     pinned = pinned_years(old_pins)
-    snapshot = (root / SNAPSHOT).read_bytes()
-    current = hashlib.sha256(snapshot).hexdigest()
-    old = json.loads(snapshot)
-    readers = {name: (root / name).read_text("utf-8") for name in READERS}
-    for name, constant in READERS.items():
-        if readers[name].count(f'{constant} = "{current}";') != 1:
-            raise SourceError(f"{name} does not pin the committed snapshot")
-    if set(old) != set(SCHOOLS) or any(
-        {fy: year["source"]["sha256"] for fy, year in by_year(school).items()}
-        != {fy: old_pins[source_files([fy])[0]] for fy in pinned} for school in old.values()
-    ):
-        raise SourceError("The committed snapshot does not match the committed source pins")
+    paths = {slug: f"{RELEASED}/{slug}.json" for slug in SCHOOLS}
+    if {path.name for path in (root / RELEASED).iterdir()} != {f"{slug}.json" for slug in SCHOOLS}:
+        raise SourceError("The committed school files are not exactly the reviewed roster")
+    manifest = (root / MANIFEST).read_bytes()
+    if manifest != manifest_text(digests(root / RELEASED)).encode():
+        raise SourceError(f"{MANIFEST} does not match the committed school files")
+    old = {slug: json.loads((root / path).read_bytes()) for slug, path in paths.items()}
+    for slug, school in old.items():
+        filed = {fy: old_pins[source_files([fy])[0]] for fy in pinned if fy not in OUT_OF_SCOPE.get(slug, ())}
+        if school["unitid"] != SCHOOLS[slug] or {fy: year["source"]["sha256"] for fy, year in by_year(school).items()} != filed:
+            raise SourceError(f"The committed {slug} file does not match its federal ID, years or source pins")
 
     if download_first:
         fetch(source, pinned, opener)
@@ -359,24 +368,26 @@ def refresh(source: Path, root: Path, *, download_first: bool = False, opener=No
     kept = load_cpi(root / CPI_ROWS)
     cpi = extend_cpi(kept, load_cpi(source / "cpi.csv"), years)
     new = build(source, pins=pins, cpi={month: float(value) for month, value in cpi.items()})
-    content = (json.dumps(new, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
-    digest = hashlib.sha256(content).hexdigest()
-    base = {"status": "unchanged", "years": list(years), "previous_sha256": current, "snapshot_sha256": digest}
+    outputs = {
+        paths[slug]: (json.dumps(school, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
+        for slug, school in sorted(new.items())
+    }
+    outputs[MANIFEST] = manifest_text({Path(name).stem: hashlib.sha256(content).hexdigest() for name, content in outputs.items()}).encode()
+    # The digests file covers every school file, so its own digest names the snapshot.
+    base = {"status": "unchanged", "years": list(years),
+            "previous_sha256": hashlib.sha256(manifest).hexdigest(), "snapshot_sha256": hashlib.sha256(outputs[MANIFEST]).hexdigest()}
     if pins == old_pins:
-        if content != snapshot or cpi != kept:
-            raise SourceError("The source files are unchanged but the committed snapshot does not rebuild from them")
-        return base, "Finance pilot: no source changed and the published snapshot rebuilt exactly.\n"
+        if outputs[MANIFEST] != manifest or cpi != kept:
+            raise SourceError("The source files are unchanged but the committed school files do not rebuild from them")
+        return base, "Finance pilot: no source changed and every published school file rebuilt exactly.\n"
 
     changed = [fy for fy in years if any(pins[name] != old_pins.get(name) for name in source_files([fy]))]
     check_sources(old, new)
     check_unchanged_years(old, new, set(changed))
     result, text = report(old, new, old_pins, pins, changed)
-    outputs = {
+    outputs |= {
         PINS: "".join(f"{pins[name]}  {name}\n" for name in source_files(years)).encode(),
         CPI_ROWS: "".join(["observation_date,CPIAUCNS\n", *(f"{month}-01,{value}\n" for month, value in cpi.items())]).encode(),
-        SNAPSHOT: content,
-        **{name: readers[name].replace(f'{constant} = "{current}";', f'{constant} = "{digest}";').encode()
-           for name, constant in READERS.items()},
     }
     write_all(root, outputs)
     return base | result | {"status": "changed"}, text

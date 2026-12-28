@@ -1,21 +1,32 @@
 import {
   DEFAULT_COOLDOWN_DAYS,
-  ProbeOutcome,
+  HTTP_403_REPEAT,
+  type TerminalOutcome,
 } from "../_shared/probe_outcome.ts";
 
 const WEEKLY_SUCCESS_COOLDOWN_DAYS = 7;
+const HTTP_403_COOLDOWN_DAYS = 1;
+const HTTP_403_REPEAT_COOLDOWN_DAYS = 7;
 const DAILY_ESCALATION_COOLDOWN_DAYS = 1;
 const DAILY_ESCALATION_MONTHS = 9;
-const WEEKLY_SUCCESS_OUTCOMES = new Set<ProbeOutcome>([
+// held and partial keep the success cadence: the site answered, and a new
+// year may still appear.
+const WEEKLY_SUCCESS_OUTCOMES = new Set<TerminalOutcome>([
   "inserted",
   "refreshed",
   "unchanged_verified",
   "unchanged_repaired",
+  "checked_unchanged",
+  "held",
+  "partial",
 ]);
 
 export type PublishAlertCooldownContext = {
   isDemandTier?: boolean;
   freshnessAt?: Date | null;
+  // The seed was replaced since that probe, so its refusal says nothing about
+  // the new one.
+  seedChanged?: boolean;
 };
 
 export function parseCooldownDaysOverride(raw: string | null): number | null {
@@ -94,11 +105,30 @@ export function monthsElapsedUtc(from: Date, to: Date): number {
   );
 }
 
+// Why a latest_archive_terminal_rows reply cannot be used, or null when it can.
+// An empty array is a valid reply: none of the schools has a recent probe.
+export function terminalRowsFailure(
+  data: unknown,
+  error: { message: string } | null,
+): string | null {
+  if (error) return error.message || "unknown error";
+  return Array.isArray(data) ? null : "reply is not a list of rows";
+}
+
+// Exact comparison of the seed the last probe used with the one in schools.yaml.
+export function seedChanged(attemptedHint: string | null | undefined, seed: string | undefined): boolean {
+  return Boolean(attemptedHint) && attemptedHint !== seed;
+}
+
 export function archiveCooldownDaysForOutcome(
-  outcome: ProbeOutcome,
+  outcome: TerminalOutcome,
   now: Date,
   context?: PublishAlertCooldownContext,
 ): number {
+  if (outcome === "http_403" || outcome === HTTP_403_REPEAT) {
+    if (context?.seedChanged) return 0;
+    return outcome === HTTP_403_REPEAT ? HTTP_403_REPEAT_COOLDOWN_DAYS : HTTP_403_COOLDOWN_DAYS;
+  }
   if (!WEEKLY_SUCCESS_OUTCOMES.has(outcome)) {
     return DEFAULT_COOLDOWN_DAYS[outcome] ?? 0;
   }
