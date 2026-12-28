@@ -248,9 +248,12 @@ class SourceFiles(unittest.TestCase):
     def csv(self, values):
         return ("\ufeff" + ",".join(values) + " \n" + ",".join(f'"{value}"' for value in values.values()) + "\n").encode()
 
-    def codebook(self, family, **changes):
+    def codebook(self, family, fy=2023, **changes):
         rows = [[name, code, changes.get(name, label)] for (name, code), label in f2.CODES[family].items()]
-        return self.save({"frequencies": [["varname", "codevalue", "valuelabel"], *rows]})
+        return self.save({
+            "Introduction": [["Filename", f"{family}{fy}"]],
+            "frequencies": [["varname", "codevalue", "valuelabel"], *rows],
+        })
 
     def workbook(self, titles=f2.TITLES):
         return self.save({
@@ -313,6 +316,12 @@ class SourceFiles(unittest.TestCase):
             "is empty": lambda: self.pack("F2223_F2.zip", {"f2223_f2.csv": header.split("\n")[0].encode()}),
             "codes need review for STAT_F 1": lambda: self.pack(
                 "FLAGS2023_Dict.zip", {"flags2023.xlsx": self.codebook("FLAGS", STAT_F="Other")}
+            ),
+            "FLAGS2023_Dict.zip does not describe FLAGS2023": lambda: self.pack(
+                "FLAGS2023_Dict.zip", {"flags2023.xlsx": self.codebook("FLAGS", 2022)}
+            ),
+            "HD2023_Dict.zip does not describe HD2023": lambda: self.pack(
+                "HD2023_Dict.zip", {"hd2023.xlsx": self.codebook("HD", 2022)}
             ),
             "titles need review": lambda: self.pack(
                 "F2223_F2_Dict.zip", {"f2223_f2.xlsx": self.workbook(f2.TITLES | {"F2H03C": "Other"})}
@@ -412,17 +421,43 @@ class ReleasedFiles(unittest.TestCase):
 
         text = preview.MANIFEST.read_text(encoding="utf-8").split("FINANCE_OUT_OF_SCOPE", 1)[1]
         listed = {slug: set(json.loads(years)) for slug, years in re.findall(r'"([a-z0-9-]+)": (\[.*?\])', text)}
-        self.assertEqual(listed, preview.OUT_OF_SCOPE)
+        self.assertEqual(listed, {slug: set(years) for slug, years in preview.OUT_OF_SCOPE.items()})
 
 
 @unittest.skipUnless(os.environ.get("IPEDS_FINANCE_SOURCE_DIR"), "set IPEDS_FINANCE_SOURCE_DIR to the pinned NCES ZIPs")
 class PublishedControls(unittest.TestCase):
-    """PRD 056 historical fixtures, read from the pinned NCES files."""
+    """PRD 056 historical fixtures, read from the pinned NCES files.
+
+    Exact figures hold for the reviewed files only. After a refresh replaces a
+    year's files, its fixtures skip by name until someone reviews them again.
+    """
+
+    # SHA-256 over a year's six pinned digests, in source_files order.
+    REVIEWED = {
+        2019: "42b5b7cbb1c3e73e1435145d9e2a7cc04012e58346d775373060ea287788e85b",
+        2020: "bdb3f680646b32143d70f7cbbf3a5e5c10d52088d715f557c50231931378f326",
+        2021: "ce0875bf4c7e14eb285f99e48d96a13ca62aa959cce7b67f8eba994786947977",
+        2022: "1ba536399c7da7328af8e789ac6d4f0a418abb653a21362de3c52a9a881ab42e",
+        2023: "ea9eeed3d23fbd8d2267900eaa1204d6b057ff7c7a8e5bbd53d4b4b099cb3542",
+        2024: "12c7389c3b2137020322bad9f5a73b36d9540f2cf8b14bb80332070409a8f61f",
+    }
+
+    def need(self, *years):
+        replaced = [fy for fy in years if fy not in self.reviewed]
+        if replaced:
+            self.skipTest(f"Source files replaced for {replaced}. Review these exact figures again")
 
     @classmethod
     def setUpClass(cls):
+        from tools.ipeds.finance_preview import pinned_years, source_files
+
         digests = f2.load_digests(f2.DEFAULT_DIGESTS)
         source = Path(os.environ["IPEDS_FINANCE_SOURCE_DIR"])
+        cls.years = pinned_years(digests)
+        cls.reviewed = {
+            fy for fy, digest in cls.REVIEWED.items()
+            if hashlib.sha256("".join(digests[name] for name in source_files([fy])).encode()).hexdigest() == digest
+        }
         cls.releases = [f2.load_release(source, digests, fy) for fy in (2022, 2023)]
 
     def school(self, unitid):
@@ -459,7 +494,7 @@ class PublishedControls(unittest.TestCase):
 
         path = Path(os.environ["IPEDS_FINANCE_SOURCE_DIR"])
         for school, years in (("bates", {2019}), ("bates", {2018}), ("linfield-university", {2019, 2020})):
-            omissions = {**preview.OUT_OF_SCOPE, school: years}
+            omissions = {**preview.OUT_OF_SCOPE, school: {fy: preview.OUT_OF_SCOPE.get(school, {}).get(fy) for fy in years}}
             with patch.dict(preview.OUT_OF_SCOPE, omissions), self.assertRaisesRegex(f2.SourceError, school):
                 preview.build(path)
 
@@ -470,7 +505,7 @@ class PublishedControls(unittest.TestCase):
         self.assertEqual(len(everyone), 169)
         # The first pilot's 20 schools, unchanged by adding the others.
         data = dict(list(everyone.items())[:20])
-        if not WITHDRAWALS:
+        if not WITHDRAWALS and set(self.years) == self.reviewed:
             text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
             self.assertEqual(hashlib.sha256(text.encode()).hexdigest(),
                              "eae27bfbf90f0215a76771d4dd3b2233ac171c5ff7f833f951019245d8d23c2a")
@@ -478,12 +513,15 @@ class PublishedControls(unittest.TestCase):
         self.assertEqual(len({school["unitid"] for school in data.values()}), 20)
         breaks = {}
         for slug, school in data.items():
-            self.assertEqual([year["fy"] for year in school["years"]], list(self.MEMBERS))
+            self.assertEqual([year["fy"] for year in school["years"]], list(self.years))
             for step in school["series"]["endowment"]:
-                if step["status"] != "continuous":
+                if {step["from"], step["to"]} <= self.reviewed and step["status"] != "continuous":
                     breaks[slug, step["to"]] = (step["status"], step["gap"], step["growth"])
             for year in school["years"]:
                 fy, source = year["fy"], year["source"]
+                if fy not in self.reviewed:
+                    self.assertRegex(source["status"], "^(Provisional|Final) release")
+                    continue
                 with self.subTest(slug=slug, fy=fy):
                     member, digest, status, filers = self.MEMBERS[fy]
                     self.assertEqual((source["member"], source["memberSha256"], source["status"]), (member, digest, status))
@@ -493,7 +531,8 @@ class PublishedControls(unittest.TestCase):
                     self.assertTrue(year["end"].endswith("-08" if slug == "stanford" else "-06"))
                     self.assertEqual(set(year["reasons"]), {"endowment"} if fy == 2019 else set())
                     self.assertIsNotNone(year["items"]["F2H02"]["value"])
-                    self.assertEqual("power" in year, fy > 2019 and (slug, fy) not in breaks)
+                    if fy - 1 in self.reviewed or fy == 2019:
+                        self.assertEqual("power" in year, fy > 2019 and (slug, fy) not in breaks)
                     self.assertEqual("peers" in year, fy > 2019)
                     for group in ("byBand", "broader") if fy > 2019 else ():
                         for result in year["peers"][group].values():
@@ -503,7 +542,8 @@ class PublishedControls(unittest.TestCase):
         self.assertEqual(breaks, {
             ("boston-university", 2020): ("break", -18_851_000, None),
             ("washington-university-in-st-louis", 2020): ("break", -121_558_000, None),
-        })
+        } if {2019, 2020} <= self.reviewed else {})
+        self.need(2022, 2023)
         revised = data["santa-clara-university"]["years"][4]
         for code, value in (("F2E051", 79_695_000), ("F2E121", 0)):
             self.assertEqual((revised["items"][code]["value"], revised["items"][code]["flag"]), (value, "R"))
@@ -527,12 +567,13 @@ class PublishedControls(unittest.TestCase):
             self.skipTest("cpi.csv is not in the source folder")
         with path.open(newline="") as stream:
             series = {row["observation_date"][:7]: row["CPIAUCNS"] for row in csv.DictReader(stream)}
-        self.assertEqual(len(CPI), 30)
+        self.assertEqual(len(CPI), 5 * len(self.years))
         self.assertEqual(CPI, {month: float(series[month]) for month in CPI})
 
     def test_snapshot_hold_reaches_filing_transition_and_peer_pool(self):
         from tools.ipeds.finance_preview import build
 
+        self.need(2021, 2022, 2023)
         path = Path(os.environ["IPEDS_FINANCE_SOURCE_DIR"])
         with self.assertRaises(f2.SourceError):
             build(path, withdrawals={"wrong version": {}})
@@ -569,6 +610,7 @@ class PublishedControls(unittest.TestCase):
                 self.assertEqual(count(data, 4), count(base, 4))
 
     def test_georgetown_reverses_in_both_directions(self):
+        self.need(2022, 2023)
         years = self.school("131496")["years"]
         for year, (record, investment, included, excluded) in zip(years, (
             (185, -106_954_000, -34_570_000, 72_384_000),
@@ -582,6 +624,7 @@ class PublishedControls(unittest.TestCase):
             self.assertNotEqual(year["items"]["F2H03B"]["value"], investment)
 
     def test_fy2022_losses_draw_as_reductions(self):
+        self.need(2022)
         for unitid, loss in (("150455", -25_272_402), ("156295", -151_756_041), ("204501", -71_161_629), ("218238", -373_474)):
             result = self.school(unitid)["years"][0]
             self.assertEqual(flows(result["included"], "right")["Investment return (revenue reduction)"], loss)
@@ -590,6 +633,7 @@ class PublishedControls(unittest.TestCase):
                 self.assertLess(result["included"]["revenue"], 0)
 
     def test_fy2023_controls(self):
+        self.need(2022, 2023)
         berea = self.school("156295")["years"][1]
         self.assertEqual((berea["included"]["revenue"], berea["included"]["expenses"]), (243_468_645, 132_668_241))
         self.assertEqual((berea["included"]["difference"], berea["excluded"]["difference"]), (110_800_404, -5_834_356))

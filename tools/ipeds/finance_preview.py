@@ -5,6 +5,7 @@ it again with --release to replace the committed files and their digests.
 """
 
 import argparse
+import csv
 import hashlib
 import json
 import re
@@ -14,7 +15,7 @@ from pathlib import Path
 
 from tools.ipeds.finance_peers import build_peers
 from tools.ipeds.finance_f2 import (
-    DEFAULT_DIGESTS, SourceError, build_finance, load_digests, load_release, validate_finance, write_json,
+    DEFAULT_DIGESTS, SourceError, build_finance, load_digests, load_release, read_period, validate_finance, write_json,
 )
 
 # Frozen school roster. Use reviewed slugs and federal IDs, never a fuzzy name match.
@@ -84,56 +85,86 @@ SCHOOLS = {
 # Years left out because that year's federal records place the school in a multi-campus
 # organization. No other year may be missing, and these must stay out of scope.
 OUT_OF_SCOPE = {
-    "linfield-university": {2019, 2020, 2021},
-    "palm-beach-atlantic-university": {2019},
+    "linfield-university": {
+        2019: ("Linfield College-McMinnville Campus", "OR"),
+        2020: ("Linfield University-McMinnville Campus", "OR"),
+        2021: ("Linfield University-McMinnville Campus", "OR"),
+    },
+    "palm-beach-atlantic-university": {2019: ("Palm Beach Atlantic University", "FL")},
 }
 
-
-YEARS = range(2019, 2025)
+FIRST_YEAR = 2019
+DEFAULT_CPI = Path(__file__).with_name("finance_cpi.csv")
 
 # Reviewed withdrawals travel with the source pins, including on rebuilds.
 # Finance ZIP SHA-256 -> UNITID -> field -> public-safe reason.
 WITHDRAWALS: dict[str, dict[str, dict[str, str]]] = {}
 
-# BLS CPI-U, US city average, all items, unadjusted. Index 1982–84 = 100.
-# May to September only. https://fred.stlouisfed.org/series/CPIAUCNS
-CPI = {
-    f"{year}-{month:02}": value
-    for year, values in {
-        2019: (256.092, 256.143, 256.571, 256.558, 256.759),
-        2020: (256.394, 257.797, 259.101, 259.918, 260.280),
-        2021: (269.195, 271.696, 273.003, 273.567, 274.310),
-        2022: (292.296, 296.311, 296.276, 296.171, 296.808),
-        2023: (304.127, 305.109, 305.691, 307.026, 307.789),
-        2024: (314.069, 314.175, 314.540, 314.796, 315.301),
-    }.items()
-    for month, value in enumerate(values, 5)
-}
+
+def source_files(years) -> list[str]:
+    """Every NCES ZIP the given fiscal years need, in the order the pins are kept."""
+    finance = [f"F{(fy - 1) % 100:02}{fy % 100:02}_F2" for fy in years]
+    coded = [f"{family}{fy}{part}.zip" for family in ("FLAGS", "HD") for fy in years for part in ("_Dict", "")]
+    return [f"{name}.zip" for name in finance] + [f"{name}_Dict.zip" for name in finance] + coded
 
 
-def purchasing_power(previous, year, transition):
+def pinned_years(pins) -> range:
+    """The pins alone set the fiscal years: complete, consecutive and from the first."""
+    years = range(FIRST_YEAR, FIRST_YEAR + len(pins) // 6)
+    if not pins or set(pins) != set(source_files(years)):
+        raise SourceError(f"Source pins must cover complete, consecutive fiscal years from FY{FIRST_YEAR}")
+    return years
+
+
+def load_cpi(path: Path) -> dict[str, str]:
+    """BLS CPI-U, US city average, all items, unadjusted, as {"2019-06": "256.143"}.
+
+    Index 1982–84 = 100. https://fred.stlouisfed.org/series/CPIAUCNS
+    Reads the FRED download or the reviewed May to September rows kept here.
+    A month FRED leaves blank is left out.
+    """
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.reader(stream))
+    if not rows or rows[0] != ["observation_date", "CPIAUCNS"]:
+        raise SourceError(f"{path.name} is not the CPIAUCNS series")
+    series: dict[str, str] = {}
+    for row in rows[1:]:
+        if len(row) != 2 or not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])-01", row[0]) or row[0][:7] in series:
+            raise SourceError(f"{path.name} has an unreadable or repeated month: {row!r}")
+        if row[1] in ("", "."):
+            continue
+        if not re.fullmatch(r"[0-9]+\.[0-9]+", row[1]) or float(row[1]) <= 0:
+            raise SourceError(f"{path.name} has an unreadable index for {row[0]}")
+        series[row[0][:7]] = row[1]
+    return series
+
+
+CPI = {month: float(value) for month, value in load_cpi(DEFAULT_CPI).items()}
+
+
+def purchasing_power(previous, year, transition, cpi=CPI):
     """Use comparable closes only. A missing month has no nearest-month fallback."""
     start, end = previous["end"], year["end"]
-    if transition["growth"] is None or start not in CPI or end not in CPI:
+    if transition["growth"] is None or start not in cpi or end not in cpi:
         return None
     first, last = transition["previousClose"], year["items"]["F2H02"]["value"]
     return {
         "from": start, "to": end, "start": first, "end": last,
-        "cpiStart": CPI[start], "cpiEnd": CPI[end], "nominal": transition["growth"],
-        "real": last / first * CPI[start] / CPI[end] - 1,
+        "cpiStart": cpi[start], "cpiEnd": cpi[end], "nominal": transition["growth"],
+        "real": last / first * cpi[start] / cpi[end] - 1,
     }
 
 
-def in_scope(reporter) -> bool:
-    """One private nonprofit campus reporting a full year for itself."""
+def in_scope(reporter, fy: int) -> bool:
+    """One private nonprofit campus reporting a full year for itself, inside the release year."""
     return (reporter["status"] == "standalone" and reporter["months"] == 12 and reporter["STAT_F"] == "1"
-            and reporter["F1SYSTYP"] == "2" and reporter["CONTROL"] == "2")
+            and reporter["F1SYSTYP"] == "2" and reporter["CONTROL"] == "2" and not read_period(reporter, fy)[3])
 
 
-def build(source: Path, *, withdrawals=None) -> dict:
+def build(source: Path, *, withdrawals=None, pins=None, cpi=CPI) -> dict:
     """Build {slug: finance}. `withdrawals` is {finance ZIP digest: {UNITID: {code: reason}}}."""
-    pins = load_digests(DEFAULT_DIGESTS)
-    releases = [load_release(source, pins, fy) for fy in YEARS]
+    pins = load_digests(DEFAULT_DIGESTS) if pins is None else pins
+    releases = [load_release(source, pins, fy) for fy in pinned_years(pins)]
     # Bind a hold to the exact filing version and apply it to both sides of every comparison.
     # An offline rehearsal may add holds but cannot replace a reviewed one.
     combined = deepcopy(withdrawals or {})
@@ -147,14 +178,17 @@ def build(source: Path, *, withdrawals=None) -> dict:
     pools = {r.fy: build_peers(r, holds[r.fy]) for r in releases}
     rows = {}
     for slug, unitid in SCHOOLS.items():
-        omitted = OUT_OF_SCOPE.get(slug, set())
-        if omitted - set(YEARS):
+        omitted = OUT_OF_SCOPE.get(slug, {})
+        if set(omitted) - {r.fy for r in releases}:
             raise SourceError(f"Review the omission of {slug} outside the filing window")
         for release in releases:
             if release.fy not in omitted:
                 continue
             # The page gives a specific reason. Another scope failure cannot establish it.
-            if build_finance([release], unitid)["years"][0]["reporter"]["F1SYSTYP"] != "1":
+            reporter = build_finance([release], unitid)["years"][0]["reporter"]
+            if (reporter["INSTNM"], reporter["STABBR"]) != omitted[release.fy]:
+                raise SourceError(f"Review {slug} identity for omitted FY{release.fy}")
+            if reporter["F1SYSTYP"] != "1" or reporter["CONTROL"] != "2":
                 raise SourceError(f"Review the omission of {slug} for FY{release.fy}")
         data = build_finance(
             [r for r in releases if r.fy not in omitted], unitid,
@@ -163,14 +197,14 @@ def build(source: Path, *, withdrawals=None) -> dict:
         validate_finance(data)
         previous_band = None
         for year in data["years"]:
-            if not in_scope(year["reporter"]):
+            if not in_scope(year["reporter"], year["fy"]):
                 raise SourceError(f"Review {slug} reporting period and entity for FY{year['fy']}")
             peers = pools[year["fy"]](year, previous_band, unitid)
             previous_band = peers["band"] if peers else None
             if peers:
                 year["peers"] = peers
         for previous, current, step in zip(data["years"], data["years"][1:], data["series"]["endowment"]):
-            power = purchasing_power(previous, current, step)
+            power = purchasing_power(previous, current, step, cpi)
             if power:
                 current["power"] = power
         rows[slug] = data
@@ -202,8 +236,8 @@ def write_draft(rows: dict, draft: Path = DRAFT) -> dict[str, str]:
     return write_schools(draft, rows)
 
 
-def write_manifest(path: Path, pins: dict[str, str]) -> None:
-    path.write_text(
+def manifest_text(pins: dict[str, str]) -> str:
+    return (
         "// Generated by tools/ipeds/finance_preview.py --release. Do not edit by hand.\n"
         "// The reviewed schools and the SHA-256 of each one's file in src/data/finance.\n"
         "export const FINANCE_PILOT_SHA256: Readonly<Record<string, string>> = "
@@ -212,8 +246,7 @@ def write_manifest(path: Path, pins: dict[str, str]) -> None:
         "// multi-campus organization. A gap not listed here has no known reason.\n"
         "export const FINANCE_OUT_OF_SCOPE: Readonly<Record<string, readonly number[]>> = {\n"
         + "".join(f'  "{slug}": {sorted(years)},\n' for slug, years in sorted(OUT_OF_SCOPE.items()) if slug in pins)
-        + "};\n",
-        encoding="utf-8",
+        + "};\n"
     )
 
 
@@ -238,7 +271,7 @@ def release(rows: dict, *, draft: Path = DRAFT, released: Path = RELEASED, manif
         (released / f"{slug}.json").unlink(missing_ok=True)
     if write_schools(released, rows) != pins:
         raise SourceError("The released files do not match the draft")
-    write_manifest(manifest, pins)
+    manifest.write_text(manifest_text(pins), encoding="utf-8")
 
 
 if __name__ == "__main__":

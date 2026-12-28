@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { fullSchool } from "@/lib/__fixtures__/trend-row-fixtures";
 import { gain, loss, school as financeOf, year as filed } from "@/lib/__fixtures__/finance-fixture";
 import { FINANCE_PILOT_SLUGS } from "@/lib/finance-pilot-enabled";
-import type { Finance } from "@/components/finance-model";
+import { listed, provisional, runs, type Finance } from "@/components/finance-model";
 import raw from "@/data/cds-history.json";
 
 // Phase-two hub states with the checked-in approved history. No network.
@@ -204,7 +204,9 @@ describe("phase-two Almanac hubs", () => {
     const [nav] = financeNav(html);
     expect(nav).toContain(`href="/schools/${slug}/finances"`);
     expect(nav).toContain(`${name.replaceAll("&", "&amp;")} finances`);
-    expect(nav).toMatch(new RegExp(`Preview.*IPEDS.*${years[0].fy}–2024.*2023 and 2024 provisional`));
+    // The files set the newest year and which are provisional, so a reviewed refresh needs no edit here.
+    const early = listed(runs(years.filter(provisional).map(({ fy }) => fy))).replaceAll(" through ", "–");
+    expect(nav).toMatch(new RegExp(`Preview.*IPEDS.*${years[0].fy}–${years.at(-1)!.fy}${early && `.*${early} provisional`}`));
     expect(html.replace(nav, "")).toBe(without);
     expect(await generateMetadata({ params })).toEqual(before);
   });

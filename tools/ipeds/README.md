@@ -44,8 +44,8 @@ set -e
 mkdir -p "${IPEDS_FINANCE_SOURCE_DIR:?}"
 while read -r hash file; do
   case "$file" in
-    F2223_*|F2324_*|FLAGS202[34]*|HD202[34]*) path=complete-data-files ;;
-    *) path=datacenter/data ;;
+    F1819_*|F1920_*|F2021_*|F2122_*|FLAGS2019*|HD2019*|FLAGS202[012]*|HD202[012]*) path=datacenter/data ;;
+    *) path=complete-data-files ;;
   esac
   curl -fsSL "https://nces.ed.gov/ipeds/$path/$file" -o "$IPEDS_FINANCE_SOURCE_DIR/$file"
 done < tools/ipeds/finance_sources.sha256
@@ -79,6 +79,51 @@ from the repository root. Both readers use only the committed files. The
 generator requires no database load or production credentials. The app
 still needs its usual school data connection or local fixtures.
 
+### Refresh the finance pilot
+
+The [monthly probe](../../.github/workflows/ipeds-release-probe.yml) runs
+on the fifth at 15:24 UTC. Its separate finance job has read-only repository
+access and runs even when the Access check is not due. It checks individual
+F2, FLAGS and directory files, their dictionaries and monthly CPI-U values.
+It can prepare a review package. It cannot open a PR or publish data.
+
+Use a clean disposable checkout of main. For an offline run, put the ZIPs
+and the [CPIAUCNS CSV](https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS)
+named `cpi.csv` together. For a public source check, add `--fetch` and use
+an empty input directory. Keep both directories outside Git. The command
+writes proposed changes to the checkout only after validation.
+
+```sh
+set -e
+out=$(mktemp -d)
+python -m tools.ipeds.finance_refresh "$IPEDS_FINANCE_SOURCE_DIR" --evidence "$out"
+tools/ipeds/finance_review.sh "$out"
+```
+
+An unchanged run must reproduce the reviewed files exactly. Stop on a
+failure. Check the missing or conflicting source, identity, period or
+withdrawal before proposing a change. Keep the approved version in service.
+The baseline includes 1,010 filings at 169 schools. Only the four documented
+multi-campus years may be absent. Recheck their federal flags on revisions.
+
+For a change, inspect the **finance-review** artifact. Check the base commit,
+source hashes and release labels, then reproduce the patch independently.
+Read the full `summary.json` for historical differences, peer exclusions,
+and exceptions beyond the short Markdown tables. Check the CPI months in
+`finance_cpi.csv` against the download. A change outside
+the pilot can affect its peer figures. Allow changes only to the source pins,
+CPI file, affected school JSON files and generated digest manifest. Reject
+roster changes, dropped holds or edits to unrelated files.
+
+Use one maintainer-reviewed PR from `chore/ipeds-finance` into `main`.
+An identical pending proposal produces no new patch. Check for an existing
+PR before opening one and reconcile changed inputs there. Never reopen
+a rejected proposal automatically. In a fresh checkout of the exact base,
+run `git apply --check "$out/refresh.patch"` before applying with
+`git apply --index "$out/refresh.patch"`. Stop on drift. Run the pinned
+finance tests, verify another rebuild proposes nothing and check the reader
+and downloads before approval. Use `review.md` for the PR description.
+
 ### Reading the comparison
 
 Use Stanford to compare fiscal years ending in August. Its size band has
@@ -91,7 +136,7 @@ Rebuild the pool from the same ZIPs with `finance_peers.py`. The preview
 schools never define the pool. Year-end dollar values remain nominal.
 Georgetown grew 2.77% from June 2022 to June 2023 but lost 0.19% in
 purchasing power. The 30 monthly [BLS CPI-U observations](https://fred.stlouisfed.org/series/CPIAUCNS)
-for May through September 2019–24 are pinned in `finance_preview.py`.
+for May through September 2019–24 are pinned in [finance_cpi.csv](finance_cpi.csv).
 Copy the FRED CSV to `cpi.csv` beside the ZIPs to run the optional index check.
 A break or missing month withholds real growth.
 Check June and August in the [BLS unadjusted series](https://www.bls.gov/regions/mid-atlantic/data/consumerpriceindexhistorical_us_table.htm).
@@ -198,12 +243,6 @@ resuming. Never restore a snapshot that predates a current hold. Correct
 forward with a reviewed build. Older deployment URLs, Git history, open
 tabs and saved copies can retain prior figures. The pilot is suitable only
 for public information. See the [release gates](../../docs/prd/056-institutional-finance-scorecard.md#release-gates).
-
-**Refresh compatibility.** The single-file refresh proposal in #820
-cannot update this layout. Keep it disconnected until it regenerates
-and compares the whole roster and pins together, allows the four reviewed
-gaps in the six-year window, preserves
-holds and tests the multi-file diff and no-op case.
 
 ## Workflow
 

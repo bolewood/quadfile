@@ -245,3 +245,37 @@ jobs:
           name: ipeds-release-probe
           path: ipeds-release-probe/
           if-no-files-found: warn
+
+  # Individual NCES files can change independently of the Access release.
+  finance:
+    name: Prepare finance pilot review
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install openpyxl==3.1.5
+      - name: Check individual releases and rebuild
+        run: |
+          python -m tools.ipeds.finance_refresh "$RUNNER_TEMP/inputs" --fetch --evidence "$RUNNER_TEMP/review"
+          tools/ipeds/finance_review.sh "$RUNNER_TEMP/review" >> "$GITHUB_STEP_SUMMARY"
+          if test -s "$RUNNER_TEMP/review/refresh.patch"; then
+            echo "proposal=true" >> "$GITHUB_OUTPUT"
+          fi
+        id: finance
+      - uses: actions/upload-artifact@v4
+        if: steps.finance.outputs.proposal == 'true'
+        with:
+          name: finance-review
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/review/refresh.patch
+            ${{ runner.temp }}/review/review.md
+            ${{ runner.temp }}/review/summary.json

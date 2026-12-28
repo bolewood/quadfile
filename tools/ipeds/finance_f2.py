@@ -165,6 +165,7 @@ CODES = {
     "HD": {
         ("CONTROL", "2"): "Private not-for-profit",
         ("DEGGRANT", "1"): "Degree-granting",
+        ("F1SYSTYP", "1"): "Institution is part of a multi-institution or multi-campus organization",
         ("F1SYSTYP", "2"): "Institution is NOT part of a multi-institution or multi-campus organization",
         ("ICLEVEL", "1"): "Four or more years",
         ("UGOFFER", "1"): "Undergraduate degree or certificate offering",
@@ -207,6 +208,10 @@ class Release(NamedTuple):
 
 
 # --- Source files -----------------------------------------------------------
+
+
+def files_url(fy: int) -> str:
+    return COMPLETE_FILES if fy >= 2023 else LEGACY_FILES
 
 
 def load_digests(path: Path) -> dict[str, str]:
@@ -339,7 +344,11 @@ def read_coded_table(source_dir: Path, family: str, fy: int, digests: Mapping[st
     """Read FLAGS or HD with its own dictionary. Refuse codes that changed meaning."""
     name = f"{family}{fy}_Dict.zip"
     archive, digest = open_pinned(source_dir, name, digests)
-    rows = read_dictionary(archive).get("frequencies") or [[]]
+    sheets = read_dictionary(archive)
+    # Codes rarely change, so an older year's dictionary would otherwise pass.
+    if ["Filename", f"{family}{fy}"] not in sheets.get("introduction", []):
+        raise SourceError(f"{name} does not describe {family}{fy}")
+    rows = sheets.get("frequencies") or [[]]
     header = [cell.lower() for cell in rows[0]]
     if not {"varname", "codevalue", "valuelabel"} <= set(header):
         raise SourceError(f"{name} has no readable code list")
@@ -642,7 +651,7 @@ def build_year(release: Release, unitid: str, *, withdrawn: Mapping[str, str] | 
         }
         if None in modes.values():
             reasons["diagram"] = "No nonzero amounts to draw in at least one view"
-    base = COMPLETE_FILES if release.fy >= 2023 else LEGACY_FILES
+    base = files_url(release.fy)
     return {
         "fy": release.fy,
         "begin": begin,

@@ -16,6 +16,9 @@ import { FINANCE_PILOT_SLUGS, financePilotEnabled, isFinancePilotPath } from "./
 import { financePreview } from "./finance-preview";
 
 const src = fileURLToPath(new URL("..", import.meta.url));
+// The reviewed NCES files, one digest per line, set the fiscal years.
+const pins = readFileSync(`${src}../../tools/ipeds/finance_sources.sha256`, "utf8");
+const finance = [...pins.matchAll(/^([0-9a-f]{64}) {2}F\d\d(\d\d)_F2\.zip$/gm)].map(([, sha256, yy]) => ({ fy: 2000 + Number(yy), sha256 }));
 const folder = `${src}data/finance/`;
 const file = (slug: string) => readFileSync(`${folder}${slug}.json`);
 
@@ -98,14 +101,18 @@ describe("finance pilot snapshot", () => {
       expect(createHash("sha256").update(file(slug)).digest("hex"), slug).toBe(digest);
   });
 
-  it("covers fiscal 2019 through 2024 except the years filed for a wider system, and explains every missing figure", () => {
+  it("covers every pinned year from 2019 except the years filed for a wider system, and explains every missing figure", () => {
+    expect(finance.length).toBeGreaterThanOrEqual(6);
+    expect(finance.map(({ fy }) => fy)).toEqual(finance.map((_, i) => 2019 + i));
     const from: Record<string, number> = { "linfield-university": 2022, "palm-beach-atlantic-university": 2020 };
     const unitids = new Set<string>();
+    let through2024 = 0;
     for (const slug of FINANCE_PILOT_SLUGS) {
       const filing: Finance = JSON.parse(file(slug).toString("utf8"));
       unitids.add(filing.unitid);
-      expect(filing.years.map((year) => year.fy), slug).toEqual(
-        [2019, 2020, 2021, 2022, 2023, 2024].filter((fy) => fy >= (from[slug] ?? 2019)),
+      through2024 += filing.years.filter(({ fy }) => fy <= 2024).length;
+      expect(filing.years.map(({ fy, source }) => ({ fy, sha256: source.sha256 })), slug).toEqual(
+        finance.filter(({ fy }) => fy >= (from[slug] ?? 2019)),
       );
       for (const year of filing.years)
         for (const [code, item] of Object.entries(year.items))
@@ -113,6 +120,7 @@ describe("finance pilot snapshot", () => {
       expect(financePilot(slug), slug).toEqual(filing);
     }
     expect(unitids.size).toBe(169);
+    expect(through2024).toBe(1010);
   });
 
   it("lists only current school pages", () => {
