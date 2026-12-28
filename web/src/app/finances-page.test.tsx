@@ -46,16 +46,30 @@ describe("finance page", () => {
     }
   });
 
-  it("serves the pilot without the local preview, labeled, unindexed and without resolving aliases", async () => {
+  it("serves the pilot without the local preview, unlabeled, indexed and without resolving aliases", async () => {
     mocks.pilot = { gamma: named("Gamma College", "333333", loss, early) };
     const html = renderToStaticMarkup(await FinancesPage(at("gamma")));
-    expect(html.match(/<header class="rf-intro">.*?<\/header>/)![0]).toContain(">Preview</span>");
+    expect(html).not.toMatch(/preview|may change/i);
     expect(await generateMetadata(at("gamma"))).toMatchObject({
       alternates: { canonical: "/schools/gamma/finances" },
-      robots: { index: false, follow: false },
+      robots: { index: true, follow: true },
     });
     await expect(FinancesPage(at("former-gamma"))).rejects.toBe(missing);
     expect(mocks.alias).not.toHaveBeenCalled();
+  });
+
+  it("labels the page only in the opted-in local preview", async () => {
+    const header = async () => renderToStaticMarkup(await FinancesPage(at("alpha"))).match(/<header class="rf-intro">.*?<\/header>/)![0];
+    expect(await header()).not.toMatch(/preview|local/i);
+    mocks.enabled.mockReturnValue(true);
+    expect(await header()).toContain('<span class="cd-chip">Preview</span> Local development only.');
+  });
+
+  it("keeps a filing with every headline figure withheld out of search", async () => {
+    const held = (year: Year) => ({ ...without(year, "F2D16", "F2E131", "F2H02"), position: false });
+    mocks.pilot = { gamma: named("Gamma College", "333333", held(loss), held(early)), delta: named("Delta College", "444444", held(loss), early) };
+    expect((await generateMetadata(at("gamma"))).robots).toEqual({ index: false, follow: false });
+    expect((await generateMetadata(at("delta"))).robots).toEqual({ index: true, follow: true });
   });
 
   it("gives the reason for reviewed omissions only, and never guesses at another gap", async () => {
@@ -87,7 +101,7 @@ describe("finance page", () => {
     await expect(FinancesPage(at("other"))).rejects.toBe(missing);
   });
 
-  it("owns its canonical and dated title, stays unindexed and drops the archive's share card", async () => {
+  it("owns its canonical and dated title, stays unindexed in the local preview and drops the archive's share card", async () => {
     const title = "Alpha College Endowment & Finances, FY2023";
     expect(await generateMetadata(at("alpha"))).toMatchObject({
       title: { absolute: title },
@@ -136,10 +150,6 @@ describe("finance page", () => {
     const print = rule(css.slice(css.indexOf("@media print")));
     expect(print).toContain("background: none");
     expect(print).toContain("color: var(--ink)");
-  });
-
-  it("stays out of the sitemap", () => {
-    expect(readFileSync(new URL("./sitemap.ts", import.meta.url), "utf8")).not.toMatch(/finance/i);
   });
 });
 

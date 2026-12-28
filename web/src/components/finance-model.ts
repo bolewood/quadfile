@@ -153,6 +153,13 @@ export const balanced = (mode: Mode) =>
   mode.width > 0 && width(mode.left) === mode.width && width(mode.right) === mode.width;
 
 export const inOrder = (finance: Finance) => [...finance.years].sort((a, b) => a.fy - b.fy);
+// Total revenue, total expenses and the closing endowment. Net assets count only
+// when the balance sheet stands, as in finance-copy.
+const HEADLINES = ["F2D16", "F2E131", "F2H02"];
+const reported = (year: Year) =>
+  HEADLINES.some((code) => amount(year, code) != null) || (year.position && amount(year, "F2A06") != null);
+/** The years with a headline figure. Without one, a school gets no link, indexing or sitemap entry. */
+export const reportedYears = (finance: Finance) => inOrder(finance).filter(reported);
 /** The year the page opens on, and so the one its title and links describe. */
 export const openingYear = (years: Year[]) =>
   years.findLast((y) => y.included && balanced(y.included)) ?? years.at(-1);

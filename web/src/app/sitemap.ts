@@ -5,6 +5,7 @@ import { isUsageLaunched } from "@/lib/usage";
 import { dataQualityLaunched } from "@/lib/data-quality";
 import type { ManifestRow } from "@/lib/types";
 import { acceptanceRateSitemap, earlyDecisionSitemap, gpaSitemap } from "@/lib/acceptance-history-data";
+import { financeSitemap } from "@/lib/finance-pilot";
 
 function isAcademicYear(value: string | null | undefined): value is string {
   if (!value) return false;
@@ -71,7 +72,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const earlyDecisionPages = await earlyDecisionSitemap();
   const gpaPages = await gpaSitemap();
 
-  return [...staticPages, ...schoolPages, ...yearPages, ...acceptancePages, ...earlyDecisionPages, ...gpaPages].filter((entry, index, entries) =>
+  return [...staticPages, ...schoolPages, ...yearPages, ...acceptancePages, ...earlyDecisionPages, ...gpaPages, ...financeSitemap()].filter((entry, index, entries) =>
     entries.findIndex((candidate) => candidate.url === entry.url) === index
   );
 }

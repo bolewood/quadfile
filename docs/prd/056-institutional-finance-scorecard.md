@@ -1,6 +1,6 @@
 # PRD 056: Institutional Finance Scorecard
 
-**Status:** Direct-link reader pilot approved December 26, 2026. Supersedes the proposed build in [PRD 055](055-fac-financial-archive.md). Overview links approved December 28 for the original 20. Expansion to 169 approved December 28, 2026.
+**Status:** Direct-link reader pilot approved December 26, 2026. Supersedes the proposed build in [PRD 055](055-fac-financial-archive.md). Overview links approved December 28 for the original 20. Public search eligibility and removal of the Preview label approved December 28, 2026 for the same 169 schools.
 
 **Proposed owners:** Quadfile Product owns the questions and comprehension tests. Engineering owns the source mappings, validation and exports. Almanac owns presentation and accessibility.
 
@@ -32,13 +32,13 @@ Working backward from two prototypes for Earlham, Berea, Oberlin and Limestone s
 
 The December 2026 decision retains those exhibits and makes their interpretation testable. **Defer the broad FAC archive, automated audit extraction, cash-flow tab and headline operating cash figure.** Also defer 990 ingestion, closure and recovery research, a cross-source financial warehouse and any financial health score. No reader feature in this plan depends on a PDF parser.
 
-### Preview boundary
+### Publication boundary
 
 The [local preview](../../tools/ipeds/README.md#local-finance-preview) covers FY2019–24 for 169 private nonprofits where campus scope permits. FY2019 supplies the endowment baseline. FY2024 is provisional. The FY2023 revised member retains the provisional label in its dictionary entry. The cohort is a test of the reading experience, never a peer group. Keep the school hub’s Common Data Set title, H1, description and canonical. Give the finance page its own canonical and a fiscal-year title. Lead the title with endowment only when the selected filing supports it and the title fits. The first screen should distinguish IPEDS from the Common Data Set and identify the provisional year.
 
-**Reader pilot.** The [approved roster](../../web/src/lib/finance-pilot-digests.ts) covers the original 20 schools and 149 additional private nonprofits. Each page says Preview, links to the school overview and uses the [pinned snapshot](../../tools/ipeds/README.md#reader-pilot). Keep the pages out of sitemaps and search promotion. Request no indexing, prevent shared caching of finance responses and keep Vercel Preview off. The development preview still requires explicit opt-in. No other schools, years or accounting forms are approved.
+**Public pages.** The [approved roster](../../web/src/lib/finance-pilot-digests.ts) covers the original 20 schools and 149 additional private nonprofits. Each production article links to the school overview and uses the [pinned snapshot](../../tools/ipeds/README.md#reader-pilot). Allow indexing and following and include each eligible canonical URL once in the sitemap. Omit the Preview badge on articles and overview links. Keep provisional filing labels. Prevent shared caching of finance responses. Exclude missing or unverified filings, aliases and disabled routes from the sitemap. Keep Vercel Preview off and local development previews opt-in and excluded from indexing. No other schools, years or accounting forms are approved.
 
-**Navigation.** Only a matching school and reviewed filing can show the link. Name the school’s finances, federal IPEDS source and fiscal period. Keep amounts, conclusions and charts off the seven-day overview cache. Preserve the Common Data Set opening and metadata. The link can make the page easier to find even with noindex. It does not authorize indexing or any new school.
+**Navigation.** Only a matching school and reviewed filing can show the link. Name the school’s finances, federal IPEDS source and fiscal period. Keep amounts, conclusions and charts off the seven-day overview cache. Preserve the Common Data Set opening and metadata.
 
 **December 28 release decision.** The original pilot’s exceptions for the five-reader exercise and the isolated hosted withdrawal and recovery rehearsal extend only to these 149 additional schools using the same design. Neither exercise was performed for this expansion. All other checks remain in force, including automated coverage for every school, independent review and local withdrawal checks. Future expansions require both exercises and separate approval.
 

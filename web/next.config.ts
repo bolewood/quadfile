@@ -28,6 +28,8 @@ export const nextConfig: NextConfig = {
   // /coverage does not carry it (see the excludes below).
   outputFileTracingIncludes: {
     "/schools/\\[school_id\\]/finances": ["./src/data/finance/*.json"],
+    // The sitemap re-renders on the server and lists only the finance files it can read.
+    "/sitemap.xml": ["./src/data/finance/*.json"],
     "/coverage": ["./src/data/data-quality/*.json"],
     "/data-quality": ["./src/data/data-quality/**/*.json"],
     "/data-quality/reports/[date]": ["./src/data/data-quality/**/*.json"],

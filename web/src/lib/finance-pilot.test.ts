@@ -8,9 +8,17 @@ vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
   return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
 });
+// The sitemap's other sections read the database.
+vi.mock("./queries", () => ({ fetchServedManifest: async () => [], aggregateSchools: () => [] }));
+vi.mock("./acceptance-history-data", () => ({
+  acceptanceRateSitemap: async () => [],
+  earlyDecisionSitemap: async () => [],
+  gpaSitemap: async () => [],
+}));
+import sitemap from "@/app/sitemap";
 import type { Finance } from "@/components/finance-model";
 import { almanacSchools } from "./almanac-pilot";
-import { financePilot } from "./finance-pilot";
+import { financePilot, financeSitemap } from "./finance-pilot";
 import { FINANCE_PILOT_SHA256 } from "./finance-pilot-digests";
 import { FINANCE_PILOT_SLUGS, financePilotEnabled, isFinancePilotPath } from "./finance-pilot-enabled";
 import { financePreview } from "./finance-preview";
@@ -61,6 +69,47 @@ describe("finance pilot audience", () => {
   it("leaves the school hub's local preview off in production", () => {
     vi.stubEnv("FINANCE_PREVIEW", "1");
     for (const slug of FINANCE_PILOT_SLUGS) expect(financePreview(slug)).toBeNull();
+  });
+});
+
+describe("finance sitemap", () => {
+  const urlOf = (slug: string) => `https://www.quadfile.org/schools/${slug}/finances`;
+  const urls = () => financeSitemap().map(({ url }) => url);
+
+  it("lists every reviewed page once, by its canonical URL, in the served sitemap", async () => {
+    const served = (await sitemap()).map(({ url }) => url).filter((url) => url.includes("/finances"));
+    expect(served).toHaveLength(169);
+    expect(served).toEqual([...FINANCE_PILOT_SLUGS].map(urlOf));
+  });
+
+  it.each([
+    ["switched off", { FINANCE_PILOT_OFF: "1" }],
+    ["on a Vercel preview", { VERCEL: "1", VERCEL_ENV: "preview" }],
+    ["in a local preview", { NODE_ENV: "development", FINANCE_PREVIEW: "1" }],
+  ])("is empty %s", (_, env) => {
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    expect(financeSitemap()).toEqual([]);
+  });
+
+  it("drops only the school whose file is missing, modified or without a reported figure", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const parse = vi.spyOn(JSON, "parse");
+    const [first, ...rest] = [...FINANCE_PILOT_SLUGS].map(urlOf);
+    try {
+      vi.mocked(readFileSync).mockImplementationOnce(() => { throw new Error("missing"); });
+      expect(urls()).toEqual(rest);
+      vi.mocked(readFileSync).mockReturnValueOnce(Buffer.from("{}"));
+      expect(urls()).toEqual(rest);
+      expect(log).toHaveBeenCalledTimes(2);
+      parse.mockReturnValueOnce({ years: [] });
+      expect(urls()).toEqual(rest);
+      parse.mockReturnValueOnce({ years: [{ fy: 2024, position: false, items: { F2D16: { value: 1, reason: "Held" }, F2A06: { value: 1 } } }] });
+      expect(urls()).toEqual(rest);
+      expect(urls()).toEqual([first, ...rest]);
+    } finally {
+      log.mockRestore();
+      parse.mockRestore();
+    }
   });
 });
 

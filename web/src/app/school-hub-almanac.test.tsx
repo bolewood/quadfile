@@ -161,12 +161,12 @@ describe("phase-two Almanac hubs", () => {
     const [nav] = financeNav(html);
     expect(nav).toContain('href="/schools/mit/finances"');
     expect(nav).toContain("Example College finances");
-    expect(nav).toMatch(/Preview.*IPEDS.*2022 and 2023.*2023 provisional/);
-    // The focused link announces its Preview label, source and years.
-    expect(nav).toContain('aria-describedby="finances-preview finances-source"');
-    expect(nav).toMatch(/id="finances-preview">Preview</);
+    expect(nav).toMatch(/IPEDS.*2022 and 2023.*2023 provisional/);
+    // The focused link announces its source and years.
+    expect(nav).toContain('aria-describedby="finances-source"');
+    expect(nav).not.toMatch(/preview/i);
     expect(nav).toMatch(/id="finances-source">Federal IPEDS/);
-    for (const id of ["finances-preview", "finances-source"]) expect(html.split(`id="${id}"`)).toHaveLength(2);
+    expect(html.split('id="finances-source"')).toHaveLength(2);
     // Cached for days: no amounts, shares or exhibits, and no second route to the same page.
     expect(nav).not.toMatch(/[$%]|million|billion/);
     expect(html).not.toContain('class="fin-');
@@ -206,7 +206,8 @@ describe("phase-two Almanac hubs", () => {
     expect(nav).toContain(`${name.replaceAll("&", "&amp;")} finances`);
     // The files set the newest year and which are provisional, so a reviewed refresh needs no edit here.
     const early = listed(runs(years.filter(provisional).map(({ fy }) => fy))).replaceAll(" through ", "–");
-    expect(nav).toMatch(new RegExp(`Preview.*IPEDS.*${years[0].fy}–${years.at(-1)!.fy}${early && `.*${early} provisional`}`));
+    expect(nav).not.toMatch(/preview/i);
+    expect(nav).toMatch(new RegExp(`IPEDS.*${years[0].fy}–${years.at(-1)!.fy}${early && `.*${early} provisional`}`));
     expect(html.replace(nav, "")).toBe(without);
     expect(await generateMetadata({ params })).toEqual(before);
   });
