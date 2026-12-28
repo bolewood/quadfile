@@ -190,25 +190,23 @@ describe("phase-two Almanac hubs", () => {
     }
   });
 
-  it("links every reviewed pilot school to its own page in production, and changes nothing else", async () => {
-    for (const slug of FINANCE_PILOT_SLUGS) {
-      const { name, unitid, years } = pilotFiling(slug);
-      mocks.unitid = unitid;
-      const params = Promise.resolve({ school_id: slug });
-      vi.stubEnv("NODE_ENV", "test");
-      const without = await hub(slug, 10_000, 1_000);
-      const before = await generateMetadata({ params });
-      expect(without, slug).not.toMatch(/finances/i);
-      vi.stubEnv("NODE_ENV", "production").stubEnv("VERCEL", "1").stubEnv("VERCEL_ENV", "production");
-      const html = await hub(slug, 10_000, 1_000);
-      expect(financeNav(html), slug).toHaveLength(1);
-      const [nav] = financeNav(html);
-      expect(nav).toContain(`href="/schools/${slug}/finances"`);
-      expect(nav).toContain(`${name.replaceAll("&", "&amp;")} finances`);
-      expect(nav).toMatch(new RegExp(`Preview.*IPEDS.*${years[0].fy}–2024.*2023 and 2024 provisional`));
-      expect(html.replace(nav, "")).toBe(without);
-      expect(await generateMetadata({ params })).toEqual(before);
-    }
+  it.each([...FINANCE_PILOT_SLUGS])("links %s to its own finance page in production and changes nothing else", async (slug) => {
+    const { name, unitid, years } = pilotFiling(slug);
+    mocks.unitid = unitid;
+    const params = Promise.resolve({ school_id: slug });
+    vi.stubEnv("NODE_ENV", "test");
+    const without = await hub(slug, 10_000, 1_000);
+    const before = await generateMetadata({ params });
+    expect(without, slug).not.toMatch(/finances/i);
+    vi.stubEnv("NODE_ENV", "production").stubEnv("VERCEL", "1").stubEnv("VERCEL_ENV", "production");
+    const html = await hub(slug, 10_000, 1_000);
+    expect(financeNav(html), slug).toHaveLength(1);
+    const [nav] = financeNav(html);
+    expect(nav).toContain(`href="/schools/${slug}/finances"`);
+    expect(nav).toContain(`${name.replaceAll("&", "&amp;")} finances`);
+    expect(nav).toMatch(new RegExp(`Preview.*IPEDS.*${years[0].fy}–2024.*2023 and 2024 provisional`));
+    expect(html.replace(nav, "")).toBe(without);
+    expect(await generateMetadata({ params })).toEqual(before);
   });
 
   it("withholds the link outside the pilot's audience, roster and identity", async () => {
