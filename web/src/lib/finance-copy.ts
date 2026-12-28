@@ -1,6 +1,6 @@
-// Titles, descriptions and short sentences for the college finance pages. Each
+// Titles, descriptions and the introduction for the college finance pages. Each
 // names only what the filing supports, for the year the page opens on.
-import { amount, inOrder, listed, openingYear, percent, provisional, runs, spokenDollars, words, type Finance } from "@/components/finance-model";
+import { amount, inOrder, listed, openingYear, provisional, runs, type Finance } from "@/components/finance-model";
 import { DESCRIPTION_MAX } from "./acceptance-rate-copy";
 
 /** The page title stands alone, so it leaves out the site name and stays short. */
@@ -21,7 +21,6 @@ function headline(finance: Finance) {
     endowment: amount(year, "F2H02"),
     revenue: amount(year, "F2D16"),
     expenses: amount(year, "F2E131"),
-    returns: amount(year, "F2D10"),
     position: year.position && amount(year, "F2A06") != null,
   };
 }
@@ -73,23 +72,4 @@ export function financeIntro(finance: Finance): string {
   return `${years.length > 1 ? `Compare fiscal ${span}.` : `Figures for fiscal ${span}.`}${
     early ? ` The ${early} figures are provisional.` : ""
   }`;
-}
-
-/** One dated finding for the school page, and its source line. */
-export function financeTeaser(finance: Finance): { text: string; source: string } | null {
-  const h = headline(finance);
-  if (!h) return null;
-  const { name } = finance;
-  const { fy } = h.year;
-  const { revenue, returns, endowment } = h;
-  const share = revenue != null && returns != null && returns > 0 && returns < revenue ? percent(returns / revenue) : null;
-  const text =
-    revenue != null
-      ? `In fiscal ${fy}, ${name} reported ${spokenDollars(revenue)} in revenue${
-          share ? `, including ${share} from investment returns` : ""
-        }.${returns != null && returns < 0 ? ` Investment losses reduced that figure by ${words(-returns)}.` : ""}`
-      : endowment != null
-        ? `${name}’s endowment ended fiscal ${fy} at ${spokenDollars(endowment)}.`
-        : `See what ${name} filed for fiscal ${fy}, and which figures are unavailable.`;
-  return { text, source: `Federal IPEDS data · Fiscal ${fy}${provisional(h.year) ? " provisional" : ""}` };
 }

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { gain, loss, M, school } from "@/lib/__fixtures__/finance-fixture";
+import { gain, loss, school } from "@/lib/__fixtures__/finance-fixture";
 import type { Finance, Year } from "@/components/finance-model";
-import { financeDescription, financeIntro, financeTeaser, financeTitle } from "@/lib/finance-copy";
+import { financeDescription, financeIntro, financeTitle } from "@/lib/finance-copy";
 
 const mocks = vi.hoisted(() => ({ filings: {} as Record<string, Finance>, pilot: {} as Record<string, Finance>, alias: vi.fn(), enabled: vi.fn() }));
 const missing = new Error("NEXT_NOT_FOUND");
@@ -157,7 +157,6 @@ describe("finance copy", () => {
         expect(text).toMatch(/2023 \(provisional\)|2023 and 2024 provisional/);
         expect(financeTitle(named(name, "1", ...years))).toMatch(/FY2024$/);
       }
-    expect(financeTeaser(school(...six))!.source).toBe("Federal IPEDS data · Fiscal 2024 provisional");
   });
 
   it("promises only the figures on file", () => {
@@ -167,20 +166,11 @@ describe("finance copy", () => {
     const bare = school({ ...without(gain, "F2H02", "F2D16", "F2E131"), position: false, included: null });
     expect(financeTitle(bare)).toBe("Example College Finances, FY2023");
     expect(financeDescription(bare)).not.toMatch(/revenue|expenses|endowment|balance/i);
-    expect(financeTeaser(bare)!.text).not.toMatch(/\$|null|NaN/);
-    expect(financeTeaser(school())).toBeNull();
   });
 
   it("describes the year the page opens on", () => {
     const held = { ...early, included: null, excluded: null, reasons: { diagram: "Held" } };
     expect(financeDescription(school(loss, held))).toMatch(/2023.*provisional/);
     expect(financeTitle(school(loss, held))).toMatch(/FY2022$/);
-    expect(financeTeaser(school(loss, held))!.source).toBe("Federal IPEDS data · Fiscal 2022");
-  });
-
-  it("states losses and negative revenue in words", () => {
-    const text = financeTeaser(school({ ...loss, items: { ...loss.items, F2D16: { ...loss.items.F2D16, value: -2 * M } } }))!.text;
-    expect(text).toContain("negative $2 million");
-    expect(text).toContain("Investment losses reduced that figure by $5 million.");
   });
 });
