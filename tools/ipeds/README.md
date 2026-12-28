@@ -21,8 +21,8 @@ python3 -m pip install -r tools/ipeds/requirements.txt
 ## Local finance preview
 
 [PRD 056](../../docs/prd/056-institutional-finance-scorecard.md) covers a
-standalone finance page linked from eligible school overviews. This historical
-candidate covers 169 private nonprofits from FY2019 through FY2024. Of the
+standalone finance page linked from eligible school overviews. This
+pilot covers 169 private nonprofits from FY2019 through FY2024. Of the
 360 schools screened, 180 file F1A, two have neither form, three public
 institutions use F2 and six private institutions fail the campus scope
 check. The roster contains 1,010 school-years. Linfield starts in FY2022
@@ -176,12 +176,12 @@ exercise the shared school layout. For a school outside the pilot, expect
 no link and a 404 on the finance page. Vercel Preview intentionally has
 the same behavior for all schools. The sitemap and CDS API stay unchanged.
 
-**Release gate.** The original 20 have overview links. Merging this
-expansion would expose another 149 direct pages and add links as their
-eligible overviews render. Obtain separate approval before merging.
-The original 20-school waiver covered hosted recovery for that release
-only. Verify recovery on an isolated target for the expansion or record
-a separate decision. Include both URL types. An overview can retain its link and fiscal
+**Release scope.** The December 28 decision extends the original pilot’s
+five-reader and hosted recovery exceptions to these 149 additional schools
+only. Neither exercise was performed for this expansion. All other checks
+still apply. Before further expansion, complete both exercises and obtain
+separate approval. Check withdrawal on both the overview and finance page.
+An overview can retain its link and fiscal
 date for seven days or longer if regeneration fails. Keep financial
 figures and analysis off the cached overview. A local build or a Vercel
 Preview 404 cannot establish hosted recovery.
@@ -197,13 +197,13 @@ restore a build with the pilot disabled. Recheck the direct URLs before
 resuming. Never restore a snapshot that predates a current hold. Correct
 forward with a reviewed build. Older deployment URLs, Git history, open
 tabs and saved copies can retain prior figures. The pilot is suitable only
-for public information. The five-reader exercise is optional for
-the original 20 only. It remains required for expansion. See the [release gates](../../docs/prd/056-institutional-finance-scorecard.md#release-gates).
+for public information. See the [release gates](../../docs/prd/056-institutional-finance-scorecard.md#release-gates).
 
 **Refresh compatibility.** The single-file refresh proposal in #820
 cannot update this layout. Keep it disconnected until it regenerates
-and compares the whole roster and pins together, preserves year omissions
-and holds, and its review path tests the multi-file diff and no-op case.
+and compares the whole roster and pins together, allows the four reviewed
+gaps in the six-year window, preserves
+holds and tests the multi-file diff and no-op case.
 
 ## Workflow
 
