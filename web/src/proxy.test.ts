@@ -64,7 +64,7 @@ describe("proxy school path guard", () => {
 
     it("serves the pilot schools live, unindexed and unstored", () => {
       recordApiUsageEvent.mockClear();
-      for (const path of ["/schools/bates/finances", "/schools/upenn/finances?year=2023"]) {
+      for (const path of ["/schools/bates/finances", "/schools/upenn/finances?year=2023", "/schools/mit/finances", "/schools/yale/finances"]) {
         const res = live(path);
         expect(res.headers.get("x-middleware-next"), path).toBe("1");
         expect(res.headers.get("x-robots-tag"), path).toBe("noindex, nofollow");
@@ -77,7 +77,10 @@ describe("proxy school path guard", () => {
 
     it("refuses every other school and spelling before anything renders", () => {
       for (const path of [
-        "/schools/yale/finances",
+        "/schools/cornell/finances",
+        "/schools/emory/finances",
+        "/schools/middlebury-college/finances",
+        "/schools/northeastern/finances",
         "/schools/%00/finances",
         "/schools/%00/finances/",
         "/schools/%00/%66inances",

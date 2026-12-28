@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { FinanceChapter } from "@/components/FinanceChapter";
-import { financeDescription, financeIntro, financePath, financeTitle } from "@/lib/finance-copy";
+import { financeDescription, financeIntro, financeOmission, financePath, financeTitle } from "@/lib/finance-copy";
 import { financePilot } from "@/lib/finance-pilot";
+import { FINANCE_OUT_OF_SCOPE } from "@/lib/finance-pilot-digests";
 import { financePreview } from "@/lib/finance-preview";
 import { financePreviewEnabled } from "@/lib/finance-preview-enabled";
 import { fetchCanonicalSchoolId } from "@/lib/queries";
@@ -17,7 +18,7 @@ type Props = { params: Promise<{ school_id: string }> };
 // A preview: neither indexed nor followed, whether or not it is served.
 const robots = { index: false, follow: false };
 
-// The local preview file in development, the reviewed pilot in production.
+// Both modes read the same pinned school file under separate access rules.
 const financeFor = (slug: string) => financePreview(slug) ?? financePilot(slug);
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -50,6 +51,7 @@ export default async function FinancesPage({ params }: Props) {
     notFound();
   }
   const { name } = finance;
+  const omission = financeOmission(finance, FINANCE_OUT_OF_SCOPE[school_id]);
   const hub = `/schools/${school_id}`;
   const overview = `← ${name} overview`;
   return (
@@ -61,9 +63,12 @@ export default async function FinancesPage({ params }: Props) {
         <h1>
           {name} <em>finances</em>
         </h1>
-        <p>{financeIntro(finance)}</p>
+        <p>
+          {financeIntro(finance)}
+          {omission && ` ${omission}`}
+        </p>
         <p className="mt-3">
-          <span className="cd-chip">Preview</span> We’re trying this page with a small group of schools, so it may change.
+          <span className="cd-chip">Preview</span> This page is new, so it may change.
         </p>
       </header>
       {/* The key drops one school's chosen year and view before showing another's. */}

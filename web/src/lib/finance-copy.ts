@@ -64,6 +64,19 @@ export function financeDescription(finance: Finance): string {
   );
 }
 
+/**
+ * Why earlier years are missing, for reviewed omissions only. `omitted` comes from
+ * FINANCE_OUT_OF_SCOPE. Any other gap stays unexplained rather than guessed at.
+ */
+export function financeOmission(finance: Finance, omitted: readonly number[] = []): string | null {
+  const years = omitted.filter((fy) => !finance.years.some((y) => y.fy === fy));
+  if (!years.length) return null;
+  const one = years.length === 1;
+  return `Fiscal ${listed(runs(years))} ${one ? "isn’t" : "aren’t"} shown because federal records for ${
+    one ? "that year" : "those years"
+  } place the school in a multi-campus organization.`;
+}
+
 /** Under the page heading: the years on hand, and which are provisional. */
 export function financeIntro(finance: Finance): string {
   const years = inOrder(finance);
