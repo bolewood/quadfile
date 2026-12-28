@@ -219,7 +219,7 @@ function PeerEvidence({ name, year, pair, group }: { name: string; year: Year; p
         at least 20 peers for each measure, weight them equally and compare unrounded ratios.
         Return estimates cover the same twelve months. Distributions can span different closing months in the same filing year.
         The opening balance sets each year’s size group, with cutoffs at $50 million, $250 million and $1 billion.
-        A balance at a cutoff enters the larger group.
+        A balance at a cutoff enters the larger group. We omit the stock market comparison because we lack a series cleared for these dates.
       </p>
     </details>
   );

@@ -96,6 +96,8 @@ describe("notes", () => {
       const all = read(slug);
       for (const { fy, source } of all.years) {
         const html = renderToStaticMarkup(createElement(FinanceChapter, { finance: upTo(all, fy) }));
+        expect(html.split("<details>")[0]).toContain("reports to IPEDS separately from its Common Data Set");
+        if (html.includes('id="finances-peers"') && all.years.find((y) => y.fy === fy)?.peers) expect(html).toContain("omit the stock market comparison");
         const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
         expect(new Set(ids).size, `${slug} ${fy}`).toBe(ids.length);
         for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) expect(ids, `${slug} ${fy}`).toContain(id);

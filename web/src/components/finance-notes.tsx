@@ -94,7 +94,7 @@ function body(key: NoteKey, finance: Finance, year: Year, view: View): ReactNode
   const before = finance.years.find((y) => y.fy === year.fy - 1);
   switch (key) {
     case "source":
-      return <><FinanceFile year={year} />. {year.source.status.replace(/\.?$/, ".")} The {school} reported these figures to the federal government through IPEDS, separately from its Common Data Set.</>;
+      return <><FinanceFile year={year} />. {year.source.status.replace(/\.?$/, ".")} The U.S. Department of Education publishes these IPEDS figures.</>;
     case "revenue":
       return `${returns == null ? "" : `Investment returns can include ${returns < 0 ? "losses" : "gains"} on investments the ${school} still owns. `}Tuition is net of the scholarships applied to it, and donors may restrict how gifts are used.`;
     case "difference":

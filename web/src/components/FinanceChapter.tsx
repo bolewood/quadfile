@@ -291,6 +291,7 @@ function FlowLede({ name, year, mode, view }: { name: string; year: Year; mode: 
       Including investment {returns != null && returns < 0 ? "losses" : "returns"},<Ref note="revenue" at="flow" />{" "}
       {whose(name)} {against(mode.difference)} {when}.{" "}
       {switched && `Leave them out, and ${still ? against(apart).replace("exceeded", "still exceeded") : against(apart)}. `}
+      {returns != null && returns !== 0 && `Returns can include ${returns < 0 ? "losses" : "gains"} on investments still held. `}
       {switched ? "Neither comparison measures" : "That comparison doesn’t measure"} cash flow or operating profit.<Ref note="difference" at="flow" />
       {other && ` ${other}`}
     </p>
@@ -719,9 +720,9 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
       <div className="fin-bar">
         <div>
           <div className="al-cap">
-            Full filing · Fiscal {year.fy}{provisional(year) && " (provisional)"}
-            <Ref note="source" at="top" /> · {year.end ? `Year ended ${month(year.end)}` : "Period unverified"}
+            Full filing · Fiscal {year.fy}{provisional(year) && " (provisional)"}<Ref note="source" at="top" />
           </div>
+          <small>{year.end ? `Year ended ${month(year.end)}. ` : "Period unverified. "}The {noun(name)} reports to IPEDS separately from its Common Data Set.</small>
         </div>
         {years.length > 1 && (
           <div className="fin-toggle" role="group" aria-label={`Fiscal year for ${name} finances`}>

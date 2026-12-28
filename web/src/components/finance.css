@@ -149,8 +149,8 @@
 .fin .fin-ref a {
   display: inline-block;
   min-width: 24px;
-  margin: -8px -5px;
-  padding: 8px 2px;
+  margin: -6px -5px;
+  padding: 6px 2px;
   text-align: center;
   line-height: 0.75rem;
 }
@@ -432,6 +432,9 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 2.5rem;
+}
+.fin-pair + .fin-source {
+  padding-top: 1rem;
 }
 .fin h3 {
   font-size: 1.6rem;
