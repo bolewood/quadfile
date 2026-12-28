@@ -214,12 +214,22 @@ In `web`, run `npm test -- finance school-hub-almanac` for offline checks.
 For the linked experience, use the standard web setup with
 `npm run build` and `npm start`.
 Start at `/schools/georgetown` and follow the dated Finances link to
-`/schools/georgetown/finances`. Check both overview links, noindex metadata
-and no-store headers on HTML and Flight. The overview needs the normal
+`/schools/georgetown/finances`. Check both overview links and
+no-store headers on HTML and Flight. The overview needs the normal
 school data connection or a local fixture. The snapshot alone cannot
 exercise the shared school layout. For a school outside the pilot, expect
 no link and a 404 on the finance page. Vercel Preview intentionally has
-the same behavior for all schools. The sitemap and CDS API stay unchanged.
+the same behavior for all schools. The CDS API stays unchanged.
+
+**Search eligibility, December 28, 2026.** In production, check both normal
+and crawler HTML for the self-canonical and absence of indexing or following
+blocks in metadata and response headers. Confirm that `robots.txt` permits
+crawling. Compare the finance URLs in `/sitemap.xml` with the 169 approved
+pages, one entry per eligible school. Exclude aliases, missing or unverified
+files and disabled routes. Check that development previews remain noindex
+and absent from the sitemap. Verify that the public article and overview
+link retain provisional labels without Preview wording. Search engines
+decide whether and when to index an eligible URL.
 
 **Release scope.** The December 28 decision extends the original pilot’s
 five-reader and hosted recovery exceptions to these 149 additional schools
@@ -231,8 +241,8 @@ date for seven days or longer if regeneration fails. Keep financial
 figures and analysis off the cached overview. A local build or a Vercel
 Preview 404 cannot establish hosted recovery.
 
-For a withdrawal, follow the source review above. Check that both the
-overview and finance server traces include every pinned school file.
+For a withdrawal, follow the source review above. Check that the
+overview, finance and sitemap server traces include every pinned school file.
 A single exclusion can change other schools’ peer tables. Check
 the same URLs twice with fresh clients, including a restart, both investment
 settings, affected peer groups, earlier years and downloaded figures.

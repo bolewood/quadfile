@@ -8,13 +8,14 @@ import { financePreviewEnabled } from "@/lib/finance-preview-enabled";
 import { isGpaGone } from "@/lib/gpa-pilot";
 import { oldApiHostAction } from "@/lib/old-api-host";
 
-// Direct links only. Apply the same policy to refusals and Flight responses.
+// No finance response is stored: pages, refusals and Flight responses alike.
 const FINANCE_HEADERS = {
   "Cache-Control": "private, no-cache, no-store, max-age=0, must-revalidate",
-  "X-Robots-Tag": "noindex, nofollow",
   "CDN-Cache-Control": "no-store",
   "Vercel-CDN-Cache-Control": "no-store",
 };
+// Search engines may index the reviewed pages, never a refusal.
+const FINANCE_REFUSAL_HEADERS = { ...FINANCE_HEADERS, "X-Robots-Tag": "noindex, nofollow" };
 
 const NON_PRINTABLE_ASCII = /[^\x21-\x7E]/;
 
@@ -56,7 +57,7 @@ export function proxy(request: NextRequest, event: NextFetchEvent) {
     const segment = pathname.split(/\/|%2f/i).filter(Boolean).pop();
     let headers;
     try {
-      if (segment && decodeURIComponent(segment) === "finances") headers = FINANCE_HEADERS;
+      if (segment && decodeURIComponent(segment) === "finances") headers = FINANCE_REFUSAL_HEADERS;
     } catch {
       // Malformed final segment.
     }
@@ -67,7 +68,7 @@ export function proxy(request: NextRequest, event: NextFetchEvent) {
   if (schoolPage && !financePreviewEnabled() && /^\/schools\/.+\/finances\/?$/.test(decodeURIComponent(pathname))) {
     return isFinancePilotPath(pathname)
       ? NextResponse.next({ headers: FINANCE_HEADERS })
-      : new NextResponse("Not found", { status: 404, headers: FINANCE_HEADERS });
+      : new NextResponse("Not found", { status: 404, headers: FINANCE_REFUSAL_HEADERS });
   }
   if (pathname.endsWith("/acceptance-rate")) {
     // PRD 031: a submitted stat URL retired after a human decision answers

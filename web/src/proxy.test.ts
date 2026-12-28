@@ -62,12 +62,12 @@ describe("proxy school path guard", () => {
       return call(path);
     };
 
-    it("serves the pilot schools live, unindexed and unstored", () => {
+    it("serves the pilot schools live, open to search engines and unstored", () => {
       recordApiUsageEvent.mockClear();
       for (const path of ["/schools/bates/finances", "/schools/upenn/finances?year=2023", "/schools/mit/finances", "/schools/yale/finances"]) {
         const res = live(path);
         expect(res.headers.get("x-middleware-next"), path).toBe("1");
-        expect(res.headers.get("x-robots-tag"), path).toBe("noindex, nofollow");
+        expect(res.headers.has("x-robots-tag"), path).toBe(false);
         expect(res.headers.get("cache-control"), path).toBe(NO_STORE);
         expect(res.headers.get("cdn-cache-control"), path).toBe("no-store");
         expect(res.headers.get("vercel-cdn-cache-control"), path).toBe("no-store");

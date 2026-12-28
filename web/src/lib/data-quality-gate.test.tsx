@@ -13,6 +13,7 @@ import { FIXTURE_SNAPSHOT } from "./__fixtures__/data-quality-snapshot";
 import { setLaunchGate } from "./__fixtures__/data-quality-gate";
 import { aidCantCheckNote, aidPoolBounds, federalDiffersNote, formatSnapshotDate, selectSnapshot } from "./data-quality";
 
+vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/data-quality",
   useSearchParams: () => new URLSearchParams(),
