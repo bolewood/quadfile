@@ -72,7 +72,8 @@ describe("finance chapter", () => {
     expect(only).toContain("Reduces revenue");
     expect(only).toContain("negative $6 million is a separate measure from the negative $5 million");
     expect(only).not.toContain("(revenue reduction)");
-    expect(only).toMatch(/\$5 million in investment losses/);
+    expect(only).toMatch(/Including investment losses.*expenses exceeded revenue by \$15 million/);
+    expect(only).toMatch(/Losses on the right reduce revenue/);
   });
 
   it("withholds growth across a break and states the gap", () => {

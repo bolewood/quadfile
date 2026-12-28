@@ -1,5 +1,4 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import type { Year } from "./finance-model";
 
 // Small pieces shared by the exhibits on the college finance page.
 export function Toggle<T extends string>({
@@ -35,14 +34,6 @@ export function useChosenInView(fy: number) {
     else if (chosen.right > box.right) ref.current!.scrollLeft += chosen.right - box.right;
   }, [fy]);
   return ref;
-}
-
-export function Source({ year }: { year: Year }) {
-  return (
-    <a className="fin-source" href={year.source.url} target="_blank" rel="noopener">
-      Download fiscal {year.fy} federal finance data (ZIP, opens in a new tab) ↗
-    </a>
-  );
 }
 
 export const Held = ({ children }: { children: ReactNode }) => <p className="fin-held">{children}</p>;

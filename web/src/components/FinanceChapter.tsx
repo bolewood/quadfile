@@ -32,21 +32,23 @@ import {
   layout,
   month,
   movement,
+  noun,
   openingGap,
   openingYear,
   percent,
   provisional,
   signed,
   spokenDollars,
+  whose,
   words,
 } from "./finance-model";
-import { Held, Source, Toggle, say, useChosenInView } from "./finance-parts";
+import { financeLead, otherChanges } from "./finance-lead";
+import { Cite, NoteList, NotesContext, Ref, bridgeAmounts, financeNotes, hasEndowment } from "./finance-notes";
+import { Held, Toggle, say, useChosenInView } from "./finance-parts";
 import { PeerComparison, PurchasingPower } from "./FinancePeers";
 import "./finance.css";
 
 export type { Finance, Flow, Item, Mode, Year } from "./finance-model";
-
-const noun = (name: string) => (/universit/i.test(name) ? "university" : /college/i.test(name) ? "college" : "school");
 
 // Keep the whole signed dollar figure in view alongside its own evidence.
 type EvidenceRow = [label: string, field: string, status: string, dollars: string];
@@ -187,7 +189,7 @@ function FlowDiagram({ mode, view }: { mode: Mode; view: View }) {
       <p className="fin-readout">
         {active
           ? describe(active.flow, active.side)
-          : "Choose a category for its exact amount and federal source field."}
+          : "Choose a category for its exact amount."}
       </p>
     </>
   );
@@ -201,7 +203,7 @@ function Steps({
 }: {
   opening: [string, number];
   closing: [string, number];
-  steps: { label: string; value: number; code: string }[];
+  steps: { label: string; value: number; code: string; note?: ReactNode }[];
 }) {
   let running = 0;
   const bars = steps.map((s) => ({ ...s, from: running, to: (running += s.value) }));
@@ -220,10 +222,11 @@ function Steps({
       )}
     </span>
   );
-  const row = (label: string, code: string, track: ReactNode, value: string, total = false) => (
+  const row = (label: string, code: string, track: ReactNode, value: string, total = false, note?: ReactNode) => (
     <li key={label} className={total ? "fin-step fin-step--total" : "fin-step"}>
       <span>
-        {label} <small>{code}</small>
+        {label}
+        {note} <small>{code}</small>
       </span>{" "}
       {track}{" "}
       <b>{value}</b>
@@ -233,66 +236,70 @@ function Steps({
   return (
     <ol className="fin-steps" role="list">
       {row("Opening", opening[0], <span />, exact(opening[1]), true)}
-      {bars.map((b) => row(b.label, b.code, bar(b.from, b.to, b.value < 0 ? "down" : "up"), signed(b.value)))}
+      {bars.map((b) => row(b.label, b.code, bar(b.from, b.to, b.value < 0 ? "down" : "up"), signed(b.value), false, b.note))}
       {row("Net change", "calculated", bar(0, net, "net"), signed(net))}
       {row("Closing", closing[0], <span />, exact(closing[1]), true)}
     </ol>
   );
 }
 
+/** What the catch-all category holds, when it is the largest source on the diagram. */
 function explainOther(year: Year, mode: Mode) {
   const sources = mode.left.filter((flow) => flow.kind === "revenue");
   const other = sources.find((flow) => flow.label === "Other revenue");
   if (!other || other.value <= 0 || sources.some((flow) => flow.value > other.value)) return null;
   const values = amounts(year, other.codes);
-  if (!values || !values.length) return null;
-  const parts = other.codes.map((code, i) =>
-    code === "F2D15"
-      ? `${spokenDollars(values[i])} that IPEDS lists as “other” without further detail`
-      : `${spokenDollars(values[i])} from ${year.items[code].label.toLowerCase()}`
-  );
-  return `The largest source in this view, “Other revenue,” includes ${new Intl.ListFormat("en").format(parts)}.`;
+  if (!values?.length || values.some((n) => n < 0)) return null;
+  const top = Math.max(...values);
+  const code = other.codes[values.indexOf(top)];
+  return `${top > other.value / 2 ? "Most" : "The largest part"} of “Other revenue” is ${
+    code === "F2D15" ? "a line the filing doesn’t break down" : year.items[code].label.toLowerCase()
+  }, at ${words(top)}.`;
 }
 
-function lede(name: string, year: Year, mode: Mode, view: View) {
+/** The two comparisons a reader can switch between, with the caveat beside them. */
+function FlowLede({ name, year, mode, view }: { name: string; year: Year; mode: Mode; view: View }) {
   const the = "the " + noun(name);
   const when = `in the year ended ${month(year.end)}`;
-  if (view === "excluded") {
-    const d = mode.difference;
-    const paid = amount(year, "F2H03C");
-    return [
-      `Excluding investment returns, ${
-        d === 0
-          ? `${name}’s revenue and expenses were equal`
-          : d < 0
-            ? `${name}’s expenses exceeded revenue by ${words(-d)}`
-            : `${name}’s revenue exceeded expenses by ${words(d)}`
-      } ${when}.`,
-      // Only the negative-outflow convention says which way the money moved.
-      paid != null && paid < 0 && `The ${noun(name)} also reported ${words(-paid)} in endowment distributions for current use.`,
-      `This comparison alone can’t tell you whether ${the} overspent or how much cash it had left.`,
-    ];
-  }
+  const against = (n: number) =>
+    n === 0 ? "revenue and expenses were equal"
+      : n < 0 ? `expenses exceeded revenue by ${words(-n)}`
+        : `revenue exceeded expenses by ${words(n)}`;
   const returns = amount(year, "F2D10");
-  const teaching = amount(year, "F2E011");
-  const total = mode.revenue;
-  const share = returns != null && returns > 0 && total > 0 && returns <= total ? returns / total : null;
-  return [
-    share != null
-      ? `Investment returns made up ${percent(share)} of ${name}’s ${spokenDollars(total)} in revenue ${when}.`
-      : `${name} had ${spokenDollars(total)} in revenue ${when}${
-          returns != null && returns < 0 ? `, after ${words(-returns)} in investment losses` : ""
-        }.`,
-    `Expenses totaled ${spokenDollars(mode.expenses)}${
-      teaching != null && teaching > 0 ? `, including ${words(teaching)} for instruction` : ""
-    }.`,
-  ];
+  const other = explainOther(year, mode);
+  if (view === "excluded") {
+    const total = amount(year, "F2D16");
+    const paid = amount(year, "F2H03C");
+    return (
+      <p className="fin-lede">
+        Without investment {returns != null && returns < 0 ? "losses" : "returns"},<Ref note="revenue" at="flow" />{" "}
+        {whose(name)} {against(mode.difference)} {when}. This is our comparison, not a line in
+        the filing.{total != null && ` Counting them, revenue was ${spokenDollars(total)}.`}
+        {/* Only the negative-outflow convention says which way the money moved. */}
+        {paid != null && paid < 0 && ` The ${noun(name)} also reported ${words(-paid)} in endowment distributions for current use.`}{" "}
+        Spending supported by the endowment is still counted in expenses, so this can’t tell you whether {the} overspent or how
+        much cash it had left.<Ref note="difference" at="flow" />
+        {other && ` ${other}`}
+      </p>
+    );
+  }
+  const apart = year.excluded?.difference;
+  const switched = apart != null && returns != null && returns !== 0;
+  const still = apart != null && apart * mode.difference > 0;
+  return (
+    <p className="fin-lede">
+      Including investment {returns != null && returns < 0 ? "losses" : "returns"},<Ref note="revenue" at="flow" />{" "}
+      {whose(name)} {against(mode.difference)} {when}.{" "}
+      {switched && `Leave them out, and ${still ? against(apart).replace("exceeded", "still exceeded") : against(apart)}. `}
+      {switched ? "Neither comparison measures" : "That comparison doesn’t measure"} cash flow or operating profit.<Ref note="difference" at="flow" />
+      {other && ` ${other}`}
+    </p>
+  );
 }
 
 function Flows({ name, year, view, setView }: { name: string; year: Year; view: View; setView: (v: View) => void }) {
   const mode = year[view];
   const ok = mode != null && balanced(mode);
-  const returns = amount(year, "F2D10");
   const total = amount(year, "F2D16");
   const spent = amount(year, "F2E131");
   const period = `${name}, year ended ${month(year.end)}`;
@@ -307,7 +314,7 @@ function Flows({ name, year, view, setView }: { name: string; year: Year; view: 
       </div>
       {ok ? (
         <>
-          <p className="fin-lede">{say([...lede(name, year, mode, view), explainOther(year, mode)])}</p>
+          <FlowLede name={name} year={year} mode={mode} view={view} />
           <figure className="fin-plate" aria-label={`${period}. Revenue and expenses, ${VIEWS[view].toLowerCase()}`}>
             <div className="fin-heads">
               <span>
@@ -319,46 +326,31 @@ function Flows({ name, year, view, setView }: { name: string; year: Year; view: 
                 <b>{exact(mode.expenses)}</b>
               </span>
             </div>
-            <p className="al-note">
-              Each side spans {exact(mode.width)} after balancing.{" "}
-              {losses && "Losses on the right reduce revenue. They aren’t expenses."}
-            </p>
+            {losses && <p className="al-note">Losses on the right reduce revenue. They aren’t expenses.</p>}
             <FlowDiagram key={year.fy + view} mode={mode} view={view} />
             <figcaption>
-              <Source year={year} />
+              <Cite year={year} at="flow" />
             </figcaption>
           </figure>
-          <p className="al-note">
-            {say([
-              view === "excluded" &&
-                `This is our comparison, made by taking one line out of the filing.${
-                  total == null ? "" : ` Total revenue including investment returns was ${spokenDollars(total)}.`
-                } Spending supported by the endowment is still counted in expenses.`,
-              view === "included" &&
-                returns != null &&
-                `Investment returns can include ${returns < 0 ? "losses" : "gains"} on investments the ${noun(name)} still owns.`,
-              mode.difference !== 0 &&
-                `The ${words(Math.abs(mode.difference))} difference balances the diagram. It isn’t money earned or spent, and it doesn’t mean the ${noun(name)} ${mode.difference < 0 ? "borrowed" : "saved"} that amount.`,
-              "Revenue less expenses is neither cash flow nor operating profit, and the figures don’t tell us which dollars paid for which expense.",
-              "Tuition is net of the scholarships applied to it. Donors may restrict how gifts are used.",
-            ])}
-          </p>
-          <Table
-            caption={`${period}. Diagram amounts, ${VIEWS[view].toLowerCase()}`}
-            rows={[
-              ...(["left", "right"] as const).flatMap((side) =>
-                mode[side].map((f): EvidenceRow => [
-                  flowName(f),
-                  f.kind === "difference" ? differenceFields(view) : f.codes.join(" + "),
-                  flowRole(f, side) ?? (side === "left" ? "Revenue" : "Expense"),
-                  exact(f.value),
-                ]),
-              ),
-              [view === "included" ? "Total revenue" : "Revenue excluding investment returns", revenueFields(view), "Total", exact(mode.revenue)],
-              ["Total expenses", "F2E131", "Total", exact(mode.expenses)],
-              ["Width of each side", widthFormula, "Diagram total", exact(mode.width)],
-            ]}
-          />
+          <details>
+            <summary>See exact diagram amounts</summary>
+            <Table
+              caption={`${period}. Diagram amounts, ${VIEWS[view].toLowerCase()}`}
+              rows={[
+                ...(["left", "right"] as const).flatMap((side) =>
+                  mode[side].map((f): EvidenceRow => [
+                    flowName(f),
+                    f.kind === "difference" ? differenceFields(view) : f.codes.join(" + "),
+                    flowRole(f, side) ?? (side === "left" ? "Revenue" : "Expense"),
+                    exact(f.value),
+                  ]),
+                ),
+                [view === "included" ? "Total revenue" : "Revenue excluding investment returns", revenueFields(view), "Total", exact(mode.revenue)],
+                ["Total expenses", "F2E131", "Total", exact(mode.expenses)],
+                ["Width of each side", widthFormula, "Diagram total", exact(mode.width)],
+              ]}
+            />
+          </details>
           <details>
             <summary>See every revenue and expense line</summary>
             <Table
@@ -382,11 +374,14 @@ function Flows({ name, year, view, setView }: { name: string; year: Year; view: 
               ])}
             </p>
           )}
-          <Table
-            caption={`${period}. Revenue and expense lines in the filing`}
-            rows={filedRows(year, /^F2[DE]/)}
-          />
-          <Source year={year} />
+          <Cite year={year} at="flow" />
+          <details>
+            <summary>See every revenue and expense line</summary>
+            <Table
+              caption={`${period}. Revenue and expense lines in the filing`}
+              rows={filedRows(year, /^F2[DE]/)}
+            />
+          </details>
         </>
       )}
     </div>
@@ -406,8 +401,7 @@ const BALANCES: [string, string][] = [
 function Position({ name, year }: { name: string; year: Year }) {
   const balances = year.position ? amounts(year, ["F2A02", "F2A03", "F2A06", "F2A04"]) : null;
   const known = BALANCES.filter(([, code]) => amount(year, code) != null);
-  const bridge = year.bridge ? amounts(year, ["F2B05", "F2B06", "F2B01", "F2B02", "F2B03", "F2B07"]) : null;
-  if (!known.length && !bridge && !year.reasons.position && !year.reasons.bridge) return null;
+  const bridge = bridgeAmounts(year);
   const end = month(year.end);
   return (
     <div className="fin-exhibit" id="finances-position">
@@ -418,8 +412,9 @@ function Position({ name, year }: { name: string; year: Year }) {
         <p className="fin-lede">
           {say([
             `Assets of ${spokenDollars(balances[0])}, less ${spokenDollars(balances[1])} in liabilities, left ${spokenDollars(balances[2])} in net assets.`,
-            balances[3] < 0 &&
-              `Net assets without donor restrictions were ${spokenDollars(balances[3])}. That figure counts long-term debts as well as buildings, so it isn’t a measure of cash.`,
+            balances[3] < 0
+              ? `Net assets without donor restrictions were ${spokenDollars(balances[3])}. That figure counts long-term debts as well as buildings, so it isn’t a measure of cash.`
+              : "Net assets can include buildings and equipment, so they don’t tell us how much cash was available.",
           ])}
         </p>
       ) : (
@@ -439,38 +434,35 @@ function Position({ name, year }: { name: string; year: Year }) {
             </div>
           )}
           {known.length > 0 && (
-            <Table
-              caption={`${name} balances, end of ${end}`}
-              rows={known.map(([label, code]) => [label, code, basis(code, year.items[code]), exact(amount(year, code)!)])}
-            />
+            <details>
+              <summary>See exact balance sheet amounts</summary>
+              <Table
+                caption={`${name} balances, end of ${end}`}
+                rows={known.map(([label, code]) => [label, code, basis(code, year.items[code]), exact(amount(year, code)!)])}
+              />
+            </details>
           )}
-          <p className="al-note">
-            Net assets can include buildings and equipment. They don’t tell us how much cash was available.
-          </p>
         </div>
         <div>
-          <h3>How did net assets change?</h3>
+          <h3>
+            How did net assets change?<Ref note="bridge" at="position" />
+          </h3>
           {bridge ? (
-            <>
-              <Steps
-                opening={["F2B05", bridge[0]]}
-                closing={["F2B07", bridge[5]]}
-                steps={[
-                  { label: "Opening adjustments", value: bridge[1], code: "F2B06" },
-                  { label: "Revenue less expenses", value: bridge[2] - bridge[3], code: "F2B01 − F2B02" },
-                  { label: "Other specific changes", value: bridge[4], code: "F2B03" },
-                ]}
-              />
-              <p className="al-note">
-                Based on the full filing, including investment returns. The diagram’s investment setting doesn’t change it.
-              </p>
-            </>
+            <Steps
+              opening={["F2B05", bridge[0]]}
+              closing={["F2B07", bridge[5]]}
+              steps={[
+                { label: "Opening adjustments", value: bridge[1], code: "F2B06" },
+                { label: "Revenue less expenses", value: bridge[2] - bridge[3], code: "F2B01 − F2B02" },
+                { label: "Other specific changes", value: bridge[4], code: "F2B03" },
+              ]}
+            />
           ) : (
             <Held>{year.reasons.bridge ?? "This filing doesn’t have every line needed to explain the change."}</Held>
           )}
         </div>
       </div>
-      <Source year={year} />
+      <Cite year={year} at="position" />
     </div>
   );
 }
@@ -572,23 +564,13 @@ function EndowmentBars({
   );
 }
 
-function endowmentStory(name: string, year: Year, moved: Movement) {
-  const [, returns, paid, other] = moved.changes;
-  const largest = Math.max(...moved.changes.map(Math.abs));
-  const earned =
-    returns < 0
-      ? `Endowment investments lost ${words(-returns)} in fiscal ${year.fy}`
-      : `The endowment’s investments returned ${words(returns)} in fiscal ${year.fy}`;
-  const spent = paid === 0 ? "reported no distributions" : `distributed ${words(-paid)} for current use`;
+/** What the steps can't say for themselves. Null when nothing needs saying. */
+function endowmentStory(name: string, moved: Movement) {
+  const { other, net, matters } = otherChanges(moved);
   return say([
-    `${earned}, and the ${noun(name)} ${spent}.`,
-    other !== 0 &&
-      `Other changes ${other > 0 ? "added" : "took away"} ${words(Math.abs(other))}${
-        Math.abs(other) === largest ? ", the largest movement of the year" : ""
-      }. That line is what remains after gifts, returns and distributions, so the filing doesn’t say what caused it.`,
-    year.ratios.distribution.value != null &&
-      paid < 0 &&
-      `Distributions equaled ${percent(year.ratios.distribution.value)} of the opening value. The filing doesn’t tell us how much the board normally plans to spend.`,
+    moved.changes[2] === 0 && `The ${noun(name)} reported no distributions for current use.`,
+    matters &&
+      `Other changes ${other > 0 ? "added" : "took out"} ${words(Math.abs(other))}, so the fund’s net change of ${spokenDollars(net)} depends on a line the filing doesn’t explain.`,
   ]);
 }
 
@@ -610,6 +592,14 @@ function Endowment({
   const gap = openingGap(finance, year);
   const transition = finance.series.endowment.find((t) => t.to === year.fy);
   const whole = amount(year, "F2D10");
+  const story = moved && endowmentStory(name, moved);
+  const aside = say([
+    moved &&
+      whole != null &&
+      `The fund’s investment return of ${spokenDollars(moved.changes[1])} is a separate measure from the ${spokenDollars(whole)} for the whole ${noun(name)}.`,
+    years.some((y) => seam(finance, y)) &&
+      "A dashed line marks a missing year or an opening balance that doesn’t follow from the last close.",
+  ]);
   return (
     <div className="fin-exhibit" id="finances-endowment">
       <div className="fin-bar">
@@ -620,27 +610,29 @@ function Endowment({
         {say([
           close == null
             ? `A closing endowment for fiscal ${year.fy} isn’t available.`
-            : `${name}’s endowment ended fiscal ${year.fy} at ${spokenDollars(close)}.`,
+            : `${whose(name)} endowment ended fiscal ${year.fy} at ${spokenDollars(close)}.`,
           close != null && netAssets != null && close > netAssets &&
-            "The endowment is larger than the school’s net assets. These measure different things. Net assets subtract liabilities from all assets. The endowment figure measures the value of the fund.",
+            `That’s more than the ${noun(name)}’s ${spokenDollars(netAssets)} in net assets, which subtract liabilities. The endowment figure measures the fund alone.`,
           !gap && transition?.reason && transition.reason.replace(/\.?$/, "."),
-          gap &&
-            (gap.gap === 0
-              ? close != null &&
-                `It ended fiscal ${year.fy - 1} at ${spokenDollars(gap.close)}. These dollars aren’t adjusted for inflation.`
-              : `Its opening balance was ${words(Math.abs(gap.gap))} ${gap.gap < 0 ? "below" : "above"} the previous year’s closing balance. We don’t know why, so we’ve left out the growth comparison.`),
+          gap && gap.gap !== 0 &&
+            `Its opening balance was ${words(Math.abs(gap.gap))} ${gap.gap < 0 ? "below" : "above"} the previous year’s closing balance. We don’t know why, so we’ve left out the growth comparison.`,
         ])}
+        <Ref note="previous" at="endowment" />
       </p>
       <div className="fin-plate">
         <EndowmentBars finance={finance} selected={year} unit={unit} choose={choose} />
         <h3>Fiscal {year.fy}, step by step</h3>
         {moved ? (
           <>
-            <p>{endowmentStory(name, year, moved)}</p>
+            {story && <p>{story}</p>}
             <Steps
               opening={["F2H01", moved.opening]}
               closing={["F2H02", moved.closing]}
-              steps={MOVEMENTS.map((m, i) => ({ ...m, value: moved.changes[i] }))}
+              steps={MOVEMENTS.map((m, i) => ({
+                ...m,
+                value: moved.changes[i],
+                note: m.code === "F2H03D" && <Ref note="residual" at="endowment" />,
+              }))}
             />
           </>
         ) : (
@@ -650,28 +642,22 @@ function Endowment({
           {(
             [
               ["Investment return estimate", investmentReturn, "F2H03B ÷ F2H01, without adjusting for when money moved"],
-              ["Reported distribution / opening endowment", distribution, "−F2H03C ÷ F2H01, which can include one-time uses"],
+              ["Reported distribution / opening endowment", distribution, "−F2H03C ÷ F2H01. One-time uses count too. This ratio doesn’t tell us the board’s spending policy."],
             ] as const
           ).map(([label, ratio, note]) => (
             <div key={label}>
-              <dt>{label}</dt>
+              <dt>
+                {label}
+                {ratio === distribution && <Ref note="distribution" at="endowment" />}
+              </dt>
               <dd>{ratio.value == null ? "Unavailable" : percent(ratio.value)}</dd>
               <dd>{ratio.value == null ? ratio.reason : note}</dd>
             </div>
           ))}
         </dl>
-        <Source year={year} />
+        <Cite year={year} at="endowment" />
       </div>
-      <p className="al-note">
-        {say([
-          moved &&
-            whole != null &&
-            `The endowment’s investment return of ${spokenDollars(moved.changes[1])} is a separate measure from the ${spokenDollars(whole)} for the whole ${noun(name)} in the revenue diagram.`,
-          years.some((y) => seam(finance, y)) &&
-            "A dashed line marks a missing year or an opening balance that doesn’t follow from the last close.",
-          "Choosing a year here changes the whole page.",
-        ])}
-      </p>
+      {aside && <p className="al-note">{aside}</p>}
       <details>
         <summary>See exact endowment figures</summary>
         <Table
@@ -691,9 +677,6 @@ function Endowment({
   );
 }
 
-const hasEndowment = (year: Year) =>
-  year.endowment || Object.keys(year.items).some((code) => code.startsWith("F2H") && amount(year, code) != null);
-
 export function FinanceChapter({ finance }: { finance: Finance }) {
   const { name, unitid } = finance;
   const years = inOrder(finance);
@@ -704,6 +687,9 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
   if (!year) return null;
 
   const { source } = year;
+  const data = { ...finance, years };
+  const lead = financeLead(data, year);
+  const notes = financeNotes(data, year, view, group);
   const mode = year[view];
   const close = amount(year, "F2H02");
   // Totals and the close stand on their own, whichever exhibits are withheld.
@@ -716,7 +702,7 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
 
   function save() {
     const url = URL.createObjectURL(
-      new Blob([CSV_BOM + financeCsv({ ...finance, years }, year!, view, group)], { type: "text/csv;charset=utf-8" }),
+      new Blob([CSV_BOM + financeCsv(data, year!, view, group)], { type: "text/csv;charset=utf-8" }),
     );
     const a = document.createElement("a");
     a.href = url;
@@ -728,16 +714,14 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
   }
 
   return (
+    <NotesContext value={notes}>
     <section className="al-chapter fin" id="finances" aria-label={`${name} finances`}>
       <div className="fin-bar">
         <div>
           <div className="al-cap">
-            Full filing · Fiscal {year.fy}{provisional(year) && " (provisional)"} · {year.end ? `Year ended ${month(year.end)}` : "Period unverified"}
+            Full filing · Fiscal {year.fy}{provisional(year) && " (provisional)"}
+            <Ref note="source" at="top" /> · {year.end ? `Year ended ${month(year.end)}` : "Period unverified"}
           </div>
-          <p>
-            {name} reported these figures to the U.S. Department of Education through IPEDS, separately from its Common
-            Data Set.
-          </p>
         </div>
         {years.length > 1 && (
           <div className="fin-toggle" role="group" aria-label={`Fiscal year for ${name} finances`}>
@@ -766,6 +750,12 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
           : `Showing fiscal ${year.fy}. Revenue diagram unavailable.`}
         {endowed && year.peers && ` Peer group: ${PEER_GROUPS[group].toLowerCase()}.`}
       </p></div>
+      {lead && (
+        <p className="fin-lead">
+          {lead.text}{" "}
+          <a href={`#${lead.at}`}>{lead.at === "finances-flow" ? "See revenue and expenses" : "See the endowment"} ↓</a>
+        </p>
+      )}
       <div className="fin-figures">
         {figures.map(([label, value, href]) => (
           <a href={href} key={label}>
@@ -778,16 +768,21 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
 
       <Flows name={name} year={year} view={view} setView={setView} />
       <Position name={name} year={year} />
-      {endowed && <Endowment finance={{ ...finance, years }} year={year} choose={choose} />}
+      {endowed && <Endowment finance={data} year={year} choose={choose} />}
       {endowed && years.some((y) => y.peers) && (
-        <PeerComparison finance={{ ...finance, years }} year={year} choose={choose} group={group} setGroup={setGroup} />
+        <PeerComparison finance={data} year={year} choose={choose} group={group} setGroup={setGroup} />
       )}
-      {endowed && <PurchasingPower finance={{ ...finance, years }} year={year} />}
+      {endowed && <PurchasingPower finance={data} year={year} />}
 
-      <div className="fin-exhibit fin-evidence">
+      <div className="fin-exhibit fin-evidence" id="finances-notes">
+        <h2>Notes and sources</h2>
         <button type="button" className="cd-btn cd-btn--ghost" onClick={save}>
           Download fiscal {year.fy} figures (CSV)
         </button>
+        <details>
+          <summary>Read the notes and open the federal filing</summary>
+          <NoteList notes={notes} />
+        </details>
         <details>
           <summary>Sources and methods for fiscal {year.fy}</summary>
           <dl>
@@ -798,10 +793,7 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
             </dd>
             <dt>File</dt>
             <dd>
-              <a href={source.url} target="_blank" rel="noopener">
-                {source.file} (ZIP, opens in a new tab)
-              </a>
-              , member {source.member}, record {source.record}
+              {source.file}, linked in note 1, member {source.member}, record {source.record}
             </dd>
             <dt>Definitions</dt>
             <dd>
@@ -856,5 +848,6 @@ export function FinanceChapter({ finance }: { finance: Finance }) {
         </details>
       </div>
     </section>
+    </NotesContext>
   );
 }

@@ -105,6 +105,10 @@ export function month(period: string) {
   return `${MONTHS[Number(m) - 1]} ${year}`;
 }
 
+export const noun = (name: string) => (/universit/i.test(name) ? "university" : /college/i.test(name) ? "college" : "school");
+/** "Harvard University’s", "Hobart William Smith Colleges’". */
+export const whose = (name: string) => name + (/s$/i.test(name) ? "’" : "’s");
+
 const sign = (n: number) => (n < 0 ? "−" : "");
 export const exact = (n: number) => sign(n) + "$" + Math.abs(n).toLocaleString("en-US");
 export const signed = (n: number, format = exact) => (n > 0 ? "+" : "") + format(n);
