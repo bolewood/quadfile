@@ -6,12 +6,12 @@ import { gain, loss, school as financeOf, year as filed } from "@/lib/__fixtures
 import { FINANCE_PILOT_SLUGS } from "@/lib/finance-pilot-enabled";
 import type { Finance } from "@/components/finance-model";
 import raw from "@/data/cds-history.json";
-import rawPilot from "@/data/finance-pilot.json";
 
 // Phase-two hub states with the checked-in approved history. No network.
 type Filing = { year: string; pdf: string };
 const filings = raw as unknown as Record<string, Record<string, Filing>>;
-const pilotFilings = rawPilot as unknown as Record<string, Finance>;
+const pilotFiling = (slug: string): Finance =>
+  JSON.parse(readFileSync(new URL(`../data/finance/${slug}.json`, import.meta.url), "utf8"));
 const mocks = vi.hoisted(() => ({ school: "", unitid: "100001" as string | null, docs: [] as unknown[], facts: [] as unknown[], trendRows: [] as unknown[], finance: null as Finance | null }));
 
 // The pilot reader and its gates are the real ones.
@@ -192,7 +192,8 @@ describe("phase-two Almanac hubs", () => {
 
   it("links every reviewed pilot school to its own page in production, and changes nothing else", async () => {
     for (const slug of FINANCE_PILOT_SLUGS) {
-      mocks.unitid = pilotFilings[slug].unitid;
+      const { name, unitid, years } = pilotFiling(slug);
+      mocks.unitid = unitid;
       const params = Promise.resolve({ school_id: slug });
       vi.stubEnv("NODE_ENV", "test");
       const without = await hub(slug, 10_000, 1_000);
@@ -203,8 +204,8 @@ describe("phase-two Almanac hubs", () => {
       expect(financeNav(html), slug).toHaveLength(1);
       const [nav] = financeNav(html);
       expect(nav).toContain(`href="/schools/${slug}/finances"`);
-      expect(nav).toContain(`${pilotFilings[slug].name} finances`);
-      expect(nav).toMatch(/Preview.*IPEDS.*2019–2024.*2023 and 2024 provisional/);
+      expect(nav).toContain(`${name.replaceAll("&", "&amp;")} finances`);
+      expect(nav).toMatch(new RegExp(`Preview.*IPEDS.*${years[0].fy}–2024.*2023 and 2024 provisional`));
       expect(html.replace(nav, "")).toBe(without);
       expect(await generateMetadata({ params })).toEqual(before);
     }
@@ -212,15 +213,17 @@ describe("phase-two Almanac hubs", () => {
 
   it("withholds the link outside the pilot's audience, roster and identity", async () => {
     const production = { NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production", FINANCE_PILOT_OFF: undefined };
-    const bates = pilotFilings.bates.unitid;
+    const bates = pilotFiling("bates").unitid;
     const cases: [string, string | null, Record<string, string | undefined>][] = [
       ["bates", bates, { ...production, FINANCE_PILOT_OFF: "1" }],
       ["bates", bates, { ...production, VERCEL_ENV: "preview" }],
       ["bates", bates, { ...production, NODE_ENV: "development" }],
-      ["bates", pilotFilings.brown.unitid, production],
+      ["bates", pilotFiling("brown").unitid, production],
+      ["mit", bates, production],
       ["bates", null, production],
       ["bates-college", bates, production], // not the exact slug
-      ["yale", "130794", production],
+      ["cornell", "190415", production],
+      ["emory", "139658", production],
     ];
     for (const [slug, unitid, env] of cases) {
       for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);

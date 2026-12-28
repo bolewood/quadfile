@@ -4,6 +4,7 @@ const read = vi.hoisted(() => vi.fn());
 vi.mock("node:fs", () => ({ readFileSync: read }));
 vi.mock("server-only", () => ({}));
 import { financePreview } from "./finance-preview";
+import { FINANCE_PILOT_SHA256 } from "./finance-pilot-digests";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -28,8 +29,23 @@ describe("finance preview gate", () => {
       read.mockReturnValueOnce(Buffer.from('{"georgetown":{}}'));
       expect(financePreview("georgetown")).toBeNull();
       expect(warn).toHaveBeenCalledTimes(2);
+      // Outside the reviewed schools there is no file to look for.
+      expect(financePreview("cornell")).toBeNull();
+      expect(read).toHaveBeenCalledTimes(2);
     } finally {
       warn.mockRestore();
+      read.mockReset();
+    }
+  });
+
+  it("shows the reviewed file when opted in locally", async () => {
+    vi.stubEnv("NODE_ENV", "development").stubEnv("FINANCE_PREVIEW", "1").stubEnv("VERCEL", undefined);
+    const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    read.mockImplementation(fs.readFileSync);
+    try {
+      expect(Object.keys(FINANCE_PILOT_SHA256)).toContain("mit");
+      expect(financePreview("mit")?.unitid).toBe("166683");
+    } finally {
       read.mockReset();
     }
   });

@@ -1,6 +1,6 @@
 # PRD 056: Institutional Finance Scorecard
 
-**Status:** Direct-link reader pilot approved December 26, 2026. Supersedes the proposed build in [PRD 055](055-fac-financial-archive.md). School overview links proposed December 28. Publication remains gated.
+**Status:** Direct-link reader pilot approved December 26, 2026. Supersedes the proposed build in [PRD 055](055-fac-financial-archive.md). Overview links approved December 28 for the original 20. Expansion to 169 is proposed.
 
 **Proposed owners:** Quadfile Product owns the questions and comprehension tests. Engineering owns the source mappings, validation and exports. Almanac owns presentation and accessibility.
 
@@ -12,7 +12,7 @@
 
 A parent looking at Berea's FY2023 figures sees $243.5 million in revenue including investment return against $132.7 million in expenses. Investment return alone was $116.6 million. The $110.8 million difference changes sign when investment return is excluded. Can the parent discover that in one action and explain why neither figure tells them how much cash Berea had left?
 
-Give finances a standalone page at `/schools/{slug}/finances`. Link back to the school. Use a short, dated link from the same school’s overview once the navigation release is approved. Let families, counselors and researchers inspect how an institution funds itself, what it spends money on and how its endowment changes. The scorecard has **no numerical grade, risk category or prediction**.
+Give finances a standalone page at `/schools/{slug}/finances`. Link back to the school. Use a short, dated link from the same school’s overview for each approved school. Let families, counselors and researchers inspect how an institution funds itself, what it spends money on and how its endowment changes. The scorecard has **no numerical grade, risk category or prediction**.
 
 | Milestone | Reader outcome | Required source |
 |---|---|---|
@@ -34,13 +34,13 @@ The December 2026 decision retains those exhibits and makes their interpretation
 
 ### Preview boundary
 
-The [local preview](../../tools/ipeds/README.md#local-finance-preview) covers FY2019–24 for 20 private nonprofits. FY2019 supplies the endowment baseline. FY2024 is provisional. The FY2023 revised member retains the provisional label in its dictionary entry. The cohort is a test of the reading experience, never a peer group. Keep the school hub’s Common Data Set title, H1, description and canonical. Give the finance page its own canonical and a fiscal-year title. Lead the title with endowment only when the selected filing supports it and the title fits. The first screen should distinguish IPEDS from the Common Data Set and identify the provisional year.
+The [local preview](../../tools/ipeds/README.md#local-finance-preview) covers FY2019–24 for 169 private nonprofits where campus scope permits. FY2019 supplies the endowment baseline. FY2024 is provisional. The FY2023 revised member retains the provisional label in its dictionary entry. The cohort is a test of the reading experience, never a peer group. Keep the school hub’s Common Data Set title, H1, description and canonical. Give the finance page its own canonical and a fiscal-year title. Lead the title with endowment only when the selected filing supports it and the title fits. The first screen should distinguish IPEDS from the Common Data Set and identify the provisional year.
 
-**Reader pilot.** Anyone with a direct link can read the [20 reviewed schools](../../web/src/lib/finance-pilot-enabled.ts) in production. Each page says Preview, links to the school overview and uses the [pinned snapshot](../../tools/ipeds/README.md#reader-pilot). Keep the pages out of sitemaps and search promotion. Request no indexing, prevent shared caching of finance responses and keep Vercel Preview off. The development preview still requires explicit opt-in. No other schools, years or accounting forms are approved.
+**Reader pilot.** The first 20 schools have public pages and links from their overviews. The [candidate roster](../../web/src/lib/finance-pilot-digests.ts) adds 149 schools pending approval. Each page says Preview, links to the school overview and uses the [pinned snapshot](../../tools/ipeds/README.md#reader-pilot). Keep the pages out of sitemaps and search promotion. Request no indexing, prevent shared caching of finance responses and keep Vercel Preview off. The development preview still requires explicit opt-in. No other schools, years or accounting forms are approved.
 
-**Proposed navigation.** Only a matching school and reviewed filing can show the link. Name the school’s finances, federal IPEDS source and fiscal period. Keep amounts, conclusions and charts off the seven-day overview cache. Preserve the Common Data Set opening and metadata. The link can make the page easier to find even with noindex. It does not authorize indexing or any new school.
+**Navigation.** Only a matching school and reviewed filing can show the link. Name the school’s finances, federal IPEDS source and fiscal period. Keep amounts, conclusions and charts off the seven-day overview cache. Preserve the Common Data Set opening and metadata. The link can make the page easier to find even with noindex. It does not authorize indexing or any new school.
 
-**Before merging the links**, verify withdrawal and recovery on an isolated host, including cached overviews, and obtain separate release approval. A local build exercises navigation only. The five-reader exercise below is optional for these 20 schools only. All other applicable gates remain, including the study before expansion.
+**Before expansion**, verify withdrawal and recovery on an isolated host, including cached overviews, and obtain release approval. The original navigation release proceeded with a waiver of hosted verification for its 20 schools only. Local tests cannot establish hosted recovery. The five-reader exercise below is optional for these 20 schools only. All other applicable gates remain, including the study before expansion.
 
 ## M1 · Establish the financial record
 

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { gain, loss, school } from "@/lib/__fixtures__/finance-fixture";
 import type { Finance, Year } from "@/components/finance-model";
-import { financeDescription, financeIntro, financeTitle } from "@/lib/finance-copy";
+import { financeDescription, financeIntro, financeOmission, financeTitle } from "@/lib/finance-copy";
+import { FINANCE_OUT_OF_SCOPE } from "@/lib/finance-pilot-digests";
 
 const mocks = vi.hoisted(() => ({ filings: {} as Record<string, Finance>, pilot: {} as Record<string, Finance>, alias: vi.fn(), enabled: vi.fn() }));
 const missing = new Error("NEXT_NOT_FOUND");
@@ -55,6 +56,19 @@ describe("finance page", () => {
     });
     await expect(FinancesPage(at("former-gamma"))).rejects.toBe(missing);
     expect(mocks.alias).not.toHaveBeenCalled();
+  });
+
+  it("gives the reason for reviewed omissions only, and never guesses at another gap", async () => {
+    const intro = async (id: string, ...fys: number[]) => {
+      mocks.filings[id] = named("Any College", "444444", ...fys.map((fy) => ({ ...gain, fy })));
+      return renderToStaticMarkup(await FinancesPage(at(id))).match(/<header class="rf-intro">.*?<\/header>/)![0];
+    };
+    expect(Object.keys(FINANCE_OUT_OF_SCOPE)).toEqual(["linfield-university", "palm-beach-atlantic-university"]);
+    expect(await intro("linfield-university", 2022, 2023)).toMatch(/2019 through 2021 [^.]*multi-campus/);
+    expect(await intro("palm-beach-atlantic-university", 2020, 2021)).toMatch(/Fiscal 2019 [^.]*multi-campus/);
+    expect(await intro("bates", 2021, 2023)).not.toMatch(/multi-campus/);
+    // A listed year that is on the page is not described as missing.
+    expect(financeOmission(school({ ...gain, fy: 2019 }), [2019])).toBeNull();
   });
 
   it("does not prefetch the overview from either link", () => {
