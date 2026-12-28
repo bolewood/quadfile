@@ -210,3 +210,42 @@ issued requests. A pending upload may already exist in Storage. Confirm its
 identity before retrying. Do not run older writers against active arrivals
 or revert to a one-page reader above its limit. Verify the last compatible
 release under the fence and reconcile before resuming.
+
+### Triage open holds
+
+`triage.sql` orders the private holds for review. Use a read-only session and
+one `enqueued_run_id` from `archive_queue` as `RUN_ID`.
+
+    PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 \
+      -v run="$RUN_ID" -f tools/editions/triage.sql
+
+`priority` 1 is first. `concerns` lists every reason in that order and
+`next_check` covers the first. A takedown comes before a quality flag, and both
+come before any comparison. Every open hold ID appears once, in `hold_id` or in
+`repeat_ids` when only the path differs. `related_ids` share a file, an original
+or a school year. Look up an ID privately for its details.
+
+`input`, `parts`, `origin` and `provenance` compare the hold with the current
+filing. Parts are `missing` when either list is incomplete or a listed original
+has no `source_part` row for this version. That makes the input `unknown`, even if the merged
+bytes match. Switching between one file and a complete package counts as a change.
+`changed_input` stays in `concerns` whatever ranks first.
+`drifted` means the prior file recorded in the hold is no longer current.
+`queue_status` is the school's status in that run. Recheck after `ready` or
+`processing` ends. `failed_permanent` needs its own review, and `done` does not
+mean the hold was reviewed. `run_not_found` means no overlap was checked.
+
+Every row stays `unresolved`. Before proposing any later reconciliation, a
+person records all of these for the hold ID:
+
+* No takedown, notice or source restriction applies, or a restoration was
+  separately approved.
+* The quality flag or missing source has its own decision.
+* The document itself confirms the school, campus and printed year.
+* The recorded prior is still current, and all ordered parts are present.
+* Related holds were compared together, and the origin is permitted.
+* No writer is active for the school. For a replacement, fresh bytes pass
+  `check_replacement`.
+
+Meeting them permits a proposal only. It does not clear a hold, file a document
+or approve a release.

@@ -250,3 +250,62 @@ class Arrivals(unittest.TestCase):
             self.assertEqual([self.db.execute("select has_table_privilege(%s,'source_arrival_holds',%s)", (role, p))
                               .fetchone()[0] for p in ("select", "insert", "update", "delete")],
                              [allowed, False, False, False])
+
+    def test_private_triage(self):
+        from pathlib import Path
+        from uuid import uuid4
+
+        run = uuid4()
+        self.db.execute("create table archive_queue(enqueued_run_id uuid, school_id text, status text)")
+        self.db.execute("insert into archive_queue values (%s,'example','done'),(%s,'other','failed_permanent')",
+                        (run, run))
+        query = Path(__file__).with_name("triage.sql").read_text().replace(":'run'", "%s")
+
+        def report():
+            with self.db.transaction():
+                self.db.execute("set transaction read only")
+                rows = self.db.cursor(row_factory=psycopg.rows.dict_row).execute(query, (run,)).fetchall()
+            self.assertTrue(all(r["disposition"] == "unresolved" for r in rows))
+            self.assertNotIn("example.edu", str(rows))
+            return {r["hold_id"]: r for r in rows}
+
+        self.arrive("archiver")
+        self.arrive("archiver", stored=True)
+        changed = self.arrive("archiver", "b")["hold_id"]
+        self.assertEqual(self.arrive("archiver", "b")["hold_id"], changed)
+        moved = self.arrive("archiver", url="https://new.example.edu/report")["hold_id"]
+        repeat = self.arrive("archiver", url="https://new.example.edu/copy")["hold_id"]
+        rows = report()
+        self.assertEqual(rows[changed]["input"], "changed")
+        self.assertEqual(rows[changed]["queue_status"], "done")
+        self.assertEqual(rows[moved]["input"], "same")
+        self.assertEqual(rows[moved]["origin"], "changed")
+        self.assertEqual(rows[moved]["repeat_ids"], [repeat])
+        with self.db.transaction(force_rollback=True):
+            self.db.execute("update cds_documents set source_provenance='operator_manual',data_quality_flag='test'")
+            self.assertEqual(report()[moved]["provenance"], "changed")
+            self.assertEqual(report()[changed]["priority"], 2)
+            self.db.execute("update cds_documents set participation_status='withdrawn'")
+            self.assertEqual(report()[changed]["priority"], 1)
+
+        def package(parts, stored=False):
+            return self.arrive("archiver", "c", stored, school="other", parts=parts)
+
+        package("12")
+        package("12", True)
+        reversed_id = package("21")["hold_id"]
+        before = self.counts()
+        row = report()[reversed_id]
+        self.assertEqual((row["queue_status"], row["parts"], row["input"]),
+                         ("failed_permanent", "reordered", "changed"))
+        self.assertEqual(self.counts(), before)
+        for switch in (self.arrive("archiver", "f", parts="78"),
+                       self.arrive("archiver", "e", school="other")):
+            change = report()[switch["hold_id"]]
+            self.assertEqual((change["parts"], change["input"]), ("changed", "changed"))
+            self.assertIn("changed_input", change["concerns"])
+            self.assertNotIn("incomplete_record", change["concerns"])
+        self.db.execute("update cds_artifacts set created_at=created_at - interval '1 day' where kind='source_part'")
+        self.assertEqual(report()[reversed_id]["parts"], "missing")
+        self.db.execute("delete from cds_artifacts where kind='source_part'")
+        self.assertEqual(report()[reversed_id]["input"], "unknown")

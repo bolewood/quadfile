@@ -2,6 +2,7 @@ import { assertEquals, assertExists } from "jsr:@std/assert";
 import {
   applyPinnedUrls,
   capSubpages,
+  RefusedUrls,
   resolveCdsForSchool,
   mergeHintWithPageDocs,
   pickCandidates,
@@ -2129,7 +2130,7 @@ Deno.test("pickCandidates caps section_package years at 3 newest while preservin
   ]);
 });
 
-Deno.test("resolveCdsForSchool labels landing HTTP 403/405 as blocked for automated requests", async () => {
+Deno.test("resolveCdsForSchool reports landing HTTP 403 as refused and 405 as blocked for automated requests", async () => {
   const realFetch = globalThis.fetch;
   try {
     for (const status of [403, 405] as const) {
@@ -2139,13 +2140,12 @@ Deno.test("resolveCdsForSchool labels landing HTTP 403/405 as blocked for automa
         return Promise.resolve(res);
       }) as typeof fetch;
       const r = await resolveCdsForSchool("https://example.edu/ir/common-data-set");
-      assertEquals(r.kind, "transient");
-      if (r.kind === "transient") {
-        assertEquals(
-          r.reason,
-          `landing HTTP ${status} — blocked for automated requests (works in a browser)`,
-        );
-      }
+      assertEquals(
+        [r.kind, "reason" in r ? r.reason : null],
+        status === 403
+          ? ["http_403", "landing HTTP 403 (refused)"]
+          : ["transient", "landing HTTP 405 — blocked for automated requests (works in a browser)"],
+      );
     }
   } finally {
     globalThis.fetch = realFetch;
@@ -2192,4 +2192,116 @@ Deno.test("double-encoded filenames and abbreviated reference labels filter Defi
   const realPicked = pickCandidates(realAnchors, "landing");
   assertExists(realPicked);
   assertEquals(realPicked.map((d) => d.cds_year), ["2025-26"]);
+});
+
+// ─── HTTP 403: one request per refused address, no guessing after it ───────
+
+// `pages` maps an address to a status or an HTML body; anything else is 404.
+async function resolveWith(hint: string, pages: Record<string, number | string | Response>) {
+  const requested: string[] = [];
+  const refused = new RefusedUrls();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    requested.push(url);
+    const page = pages[url] ?? 404;
+    const res = page instanceof Response ? page : typeof page === "number"
+      ? new Response("", { status: page })
+      : new Response(page, { headers: { "content-type": "text/html" } });
+    Object.defineProperty(res, "url", { value: url });
+    return Promise.resolve(res);
+  }) as typeof fetch;
+  try {
+    return { result: await resolveCdsForSchool(hint, undefined, null, refused), requested, refused };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+Deno.test("HTTP 403 on the landing page: one request, no fallback pages", async () => {
+  const seed = "https://refused.example.edu/ir/common-data-set";
+  const { result, requested, refused } = await resolveWith(seed, { [seed]: 403 });
+  assertEquals([result.kind, requested, refused.listed], ["http_403", [seed], true]);
+});
+
+Deno.test("HTTP 403 on a parent page ends the walk and the well-known probes; the hinted file stands", async () => {
+  const hint = "https://refused.example.edu/ir/cds/CDS_2024-2025.pdf";
+  const parent = "https://refused.example.edu/ir/cds/";
+  const { result, requested, refused } = await resolveWith(hint, { [parent]: 403 });
+  assertEquals(requested, [parent]);
+  assertEquals(result.kind === "resolved" && result.docs.map((d) => d.url), [hint]);
+  assertEquals([refused.any, refused.listed], [true, false]); // a guess, not a listed address
+});
+
+Deno.test("HTTP 403 on a well-known page ends the well-known probes", async () => {
+  const hint = "https://refused.example.edu/uploads/CDS_2024-2025.pdf";
+  const second = "https://refused.example.edu/common-data-set";
+  const { requested } = await resolveWith(hint, { [second]: 403 });
+  assertEquals(requested, ["https://refused.example.edu/common-data-set/", second]);
+});
+
+Deno.test("HTTP 404 on parent pages still tries every well-known page", async () => {
+  const hint = "https://plain.example.edu/ir/cds/CDS_2024-2025.pdf";
+  const { requested, refused } = await resolveWith(hint, {});
+  assertEquals([requested.length, refused.any], [2 + wellKnownPathUrls(hint).length, false]);
+});
+
+Deno.test("HTTP 403 on one year's page leaves the other years, and is not hidden by an IR-hub search", async () => {
+  const seed = "https://refused.example.edu/ir/";
+  const y1 = "https://refused.example.edu/cds/2023-24";
+  const y2 = "https://refused.example.edu/cds/2024-25";
+  const landing = `<a href="${y1}">Common Data Set 2023-24</a><a href="${y2}">Common Data Set 2024-25</a>`;
+  const file = "https://refused.example.edu/files/CDS_2024-2025.pdf";
+  const some = await resolveWith(seed, {
+    [seed]: landing, [y1]: 403, [y2]: `<a href="${file}">Common Data Set 2024-25</a>`,
+  });
+  assertEquals(some.result.kind === "resolved" && some.result.docs.map((d) => d.url), [file]);
+  assertEquals(some.refused.listed, true);
+
+  const none = await resolveWith(seed, { [seed]: landing, [y1]: 403 });
+  assertEquals(none.result.kind, "http_403"); // not no_cds_found
+  assertEquals([...none.requested].sort(), [y1, y2, seed].sort()); // no hub guesses
+});
+
+Deno.test("RefusedUrls: one request per refused address, even when asked in parallel", async () => {
+  const refused = new RefusedUrls();
+  let calls = 0;
+  const page = refused.fetcher((url) => {
+    calls++;
+    return Promise.resolve({
+      ok: false, status: 403, contentType: "", text: "", finalUrl: `${url}/final`, headers: {},
+    });
+  });
+  const url = "https://refused.example.edu/a";
+  await Promise.all([page(url, 1), page(`${url}#top`, 1)]);
+  const again = await page(`${url}/final`, 1);
+  assertEquals([calls, again.ok, refused.has(url)], [1, false, true]);
+});
+
+Deno.test("HTTP 403 on a nested Drive folder keeps the files of the others and is recorded", async () => {
+  const seed = "https://refused.example.edu/ir/";
+  const view = (id: string) => `https://drive.google.com/embeddedfolderview?id=${id}`;
+  const entry = (href: string, title: string) =>
+    `<div class="flip-entry"><a href="${href}"><div class="flip-entry-title">${title}</div></a></div>`;
+  const { result, requested, refused } = await resolveWith(seed, {
+    [seed]: `<a href="https://drive.google.com/drive/folders/top">Common Data Set files</a>`,
+    [view("top")]: entry("https://drive.google.com/file/d/aaa/view", "CDS 2024-2025.pdf") +
+      entry("https://drive.google.com/drive/folders/inner", "Older"),
+    [view("inner")]: 403,
+  });
+  assertEquals(result.kind === "resolved" && result.docs.map((d) => d.cds_year), ["2024-25"]);
+  assertEquals(requested, [seed, view("top"), view("inner")]);
+  assertEquals(refused.firstListed, view("inner"));
+});
+
+Deno.test("a folder redirect cannot reopen a refused target", async () => {
+  const seed = "https://example.edu/";
+  const first = "https://sample.sharepoint.com/:f:/s/CDS/first";
+  const next = "https://sample.sharepoint.com/:f:/s/CDS/second";
+  const { requested } = await resolveWith(seed, {
+    [seed]: `<a href="${first}">Common Data Set 2023-24</a><a href="${next}">Common Data Set 2024-25</a>`,
+    [first]: 403,
+    [next]: new Response(null, { status: 302, headers: { location: first } }),
+  });
+  assertEquals(requested, [seed, first, next]);
 });

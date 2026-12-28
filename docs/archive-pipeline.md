@@ -36,9 +36,8 @@ CMS, file_storage, auth_required, rendering, and WAF. The
 school for consumers that don't want history.
 
 The cooldown-aware enqueuer runs daily with a fresh attempt key. Per-outcome
-cooldowns control actual work: successful probes (`inserted`, `refreshed`,
-`unchanged_verified`, or `unchanged_repaired`) are checked every 7 days
-year-round, `auth_walled_*` schools every 90 days, `dead_url` schools every 14
+cooldowns control actual work. Completed checks normally repeat after
+7 days (sooner for demand-tier schools overdue for an update), `auth_walled_*` schools every 90 days, `dead_url` schools every 14
 days, and transient failures the next day. A database constraint permits at
 most one ready/processing row per school, so processor lag cannot accumulate
 duplicate daily work. This keeps current-CDS discovery weekly without
@@ -129,6 +128,43 @@ the original ~840-school full batch drained in roughly seven hours of wall clock
 └──────────────────────────────────────────────────────────────┘
 ```
 
+### Refusals and incomplete checks
+
+An HTTP 403 ends retries of that address in this check, including guesses
+and alternate files for the refused year. Other listed years can still
+succeed. Two different links can reach the same redirect target before
+we know it. Ordinary transient errors retain the three-claim limit. After
+a refusal the worker can retry a transient error on another file once,
+at most twice across the check, without requeuing the refused address.
+
+For a refused seed, listed page or file, the daily enqueuer waits at least
+24 hours after completion. Two consecutive `http_403` results for the same
+seed within the 95-day lookup window raise this to seven days. A changed
+seed or a different result ends the streak. The directory enqueuer waits
+seven days. A failed cooldown lookup stops normal daily enqueue with a
+visible error until the next run. These intervals describe normal scheduling. They cannot prevent
+a retry after a lost completion or an expired lease. No automatic switch
+to another access method is authorized.
+
+On `/pipeline-observation`, the clocks measure job health. `archive_batch`
+in the JSON counts the latest nonempty school-list batch seen within seven
+days, even on ticks with no new events. After 36 hours the batch is stale.
+One school can have multiple claims and filings. A completed check can
+include a refusal, a partial result or a hold. The school counts show
+the main outcome only. The public report neither reads nor counts private
+filing records. Only `checked_unchanged` confirms a clean unchanged check.
+Older unchanged labels may include holds. A new source need not be published.
+
+**Release gate.** Main can deploy Edge functions automatically. Before
+merge, an authorized operator must stop new archive work and drain active
+writers. Keep them fenced until migration `20261228050000` and the matching
+enqueue and processor versions are verified together. Verify constraints,
+existing RPC permissions, cooldowns and aggregate reporting. Old SQL
+rejects new outcomes. Missing batch data on older installations reads as
+unknown. For rollback, fence again and retain the expanded SQL and all
+history. Older schedulers cannot interpret the new cooldowns. Keep affected
+jobs paused until compatible versions are verified.
+
 ### Arrival review
 
 The archive functions and headless commit use the same service-only
@@ -142,9 +178,11 @@ already contain the object. Retry only the matching input. A competing
 file waits for review. A lost commit reply can be replayed without a
 second event. Never retry with the old split writer.
 
-Check private holds alongside acquisition failures. The legacy queue
-uses the same cooldown as `unchanged_verified` for a held file.
-Use the candidate action and private record for disposition. A hold,
+Check private holds alongside acquisition failures. The
+[read-only triage report](../tools/editions/README.md#triage-open-holds)
+compares open holds to current evidence and shows overlap with one run.
+A school in that run can have earlier holds. Use the candidate action and
+private record for disposition. A hold,
 a missing object or a historical gap never authorizes a new event.
 Reconcile archive history against the original event boundary read-only.
 Keep holds out of public reports and supplier requests.

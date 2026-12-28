@@ -20,6 +20,7 @@ import {
   type StationLampInput,
   type StripLamp,
 } from "./pipeline-lamps";
+import { archiveBatchView, archiveTick, type ArchiveBatchView } from "./archive-batch";
 import { SITE_ORIGIN } from "./site";
 
 export type PipelineFactRow = {
@@ -180,6 +181,8 @@ export type PipelineSnapshot = {
   strip: { lamp: StripLamp; text: string };
   stations: PipelineStationView[];
   scorecard_release_monitor: ScorecardReleaseMonitorView;
+  /** School outcomes for the latest archive batch. Independent of the Process lamp. */
+  archive_batch: ArchiveBatchView;
   extraction_activity: ExtractionActivityItem[];
   activity_load_error: boolean;
   locked_doors: [];
@@ -246,7 +249,7 @@ const SEED_META: Array<{
     cadence_label: "every 30s",
     class: "continuous_sla",
     on_board: true,
-    help: "About every 30 seconds we take one school off the queue, download what we can, and archive it. This is the machine's pulse.",
+    help: "About every 30 seconds we take one school off the queue, download what we can, and archive it. Green means the job is running on time. It says nothing about how the schools turned out: see Archive checks below the board.",
   },
   {
     station_id: "headless_archive",
@@ -876,6 +879,19 @@ function extractionOutcomes(summary: Record<string, unknown>): string[] {
   return parts;
 }
 
+// One tick handles at most one school, so its counts are labelled as the last
+// check. A count the heartbeat did not report is left out, never shown as 0.
+function archiveTickLine(row: PipelineFactRow, summary: Record<string, unknown>): string {
+  const parts: string[] = [];
+  const queue = row.queue_unfinished ?? summary.queue_depth;
+  if (isCount(queue)) parts.push(`queue ${queue}`);
+  const tick: string[] = [];
+  if (isCount(summary.inserted)) tick.push(`${summary.inserted} inserted`);
+  if (isCount(summary.events_written)) tick.push(`${summary.events_written} events`);
+  if (tick.length) parts.push(`last check: ${tick.join(", ")}`);
+  return parts.join(" · ") || "No figures reported.";
+}
+
 function resultLine(
   row: PipelineFactRow,
   lamp: Lamp,
@@ -949,7 +965,7 @@ function resultLine(
     case "archive_enqueue":
       return `${num(summary.queued)} queued · ${num(summary.skipped)} skipped`;
     case "archive_process":
-      return `queue ${num(row.queue_unfinished ?? summary.queue_depth)} · ${num(summary.inserted)} inserted · ${num(summary.events_written)} events`;
+      return archiveTickLine(row, summary);
     case "headless_archive":
       return `${num(summary.inserted)} inserted · ${num(summary.discovered)} newly listed · ${num(summary.failed)} failed`;
     case "coverage_refresh":
@@ -998,7 +1014,8 @@ function seedFacts(): PipelineFactRow[] {
     last_scheduled_error_code: "none",
     last_error_code: "none",
     source_url: null,
-    queue_unfinished: meta.station_id === "archive_process" ? 0 : null,
+    // Unknown, not empty: a failed load must not read as a drained queue.
+    queue_unfinished: null,
     extraction_pending: meta.station_id === "extraction_worker" ? 0 : null,
   }));
 }
@@ -1048,6 +1065,10 @@ export function snapshotFromFacts(
   const byId = new Map(facts.map((row) => [row.station_id, row]));
   const merged = SEED_META.map((meta) => byId.get(meta.station_id) ?? seedFacts().find((row) => row.station_id === meta.station_id)!);
   let scorecardMonitorView: ScorecardReleaseMonitorView | null = null;
+  const archiveBatch = archiveBatchView(
+    asRecord(byId.get("archive_process")?.last_scheduled_summary).archive_batch,
+    now,
+  );
   const stations = merged.map((row) => {
     const registered = byId.has(row.station_id);
     const lampInput: StationLampInput = {
@@ -1109,7 +1130,9 @@ export function snapshotFromFacts(
                 lastSummary: asRecord(row.last_summary),
                 lastScheduledSummary: asRecord(row.last_scheduled_summary),
               })
-            : asRecord(row.last_scheduled_summary),
+            : row.station_id === "archive_process"
+              ? archiveTick(asRecord(row.last_scheduled_summary))
+              : asRecord(row.last_scheduled_summary),
       error_code: row.last_scheduled_error_code ?? "none",
       source_url: row.source_url,
       result_line: resultLine(row, lamp, registered, lampInput),
@@ -1163,6 +1186,7 @@ export function snapshotFromFacts(
     strip: { lamp, text: stripText(lamp, stations, Boolean(options.loadError)) },
     stations: board,
     scorecard_release_monitor: fallbackMonitor,
+    archive_batch: archiveBatch,
     extraction_activity: extractionActivity,
     activity_load_error: activityLoadError,
     locked_doors: [],
@@ -1206,6 +1230,7 @@ export function toPublicJson(snapshot: PipelineSnapshot) {
       failure_text: station.failure_text,
     })),
     scorecard_release_monitor: snapshot.scorecard_release_monitor,
+    archive_batch: snapshot.archive_batch,
     extraction_activity_scope: "legacy_worker_attempts",
     extraction_activity: snapshot.extraction_activity.map((item) => ({
       activity_at: item.activity_at,

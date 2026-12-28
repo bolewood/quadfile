@@ -47,7 +47,7 @@ class ClassifyTests(unittest.TestCase):
             attempt=attempt(outcome="transient", error="exhausted 3 attempts (last: TransientError: resolve transient: landing HTTP 403)"),
         )
         self.assertEqual(c403, ff.BLOCKED)
-        self.assertIn("blocked for automated requests (works in a browser)", ev403)
+        self.assertEqual("blocked for automated requests", ev403)
 
         c405, ev405 = ff.classify(
             in_waf=False,
@@ -55,7 +55,7 @@ class ClassifyTests(unittest.TestCase):
             attempt=attempt(outcome="bot_challenge", error="download HTTP 405 blocked for automated requests (works in a browser) at https://a.edu/x.pdf"),
         )
         self.assertEqual(c405, ff.BLOCKED)
-        self.assertIn("blocked for automated requests (works in a browser)", ev405)
+        self.assertEqual("blocked for automated requests", ev405)
 
         c_waf, ev_waf = ff.classify(
             in_waf=False,
@@ -67,6 +67,13 @@ class ClassifyTests(unittest.TestCase):
 
         self.assertEqual(cause(outcome="bot_challenge", error="challenge"), ff.BLOCKED)
         self.assertEqual(cause(outcome="transient", error="download HTTP 429 at https://a.edu/x.pdf"), ff.BLOCKED)
+
+    def test_school_outcomes_are_not_interchangeable(self):
+        for outcome in ("checked_unchanged", "held"):
+            self.assertEqual(cause(status="done", outcome=outcome), ff.NO_FAILURE)
+        self.assertEqual(cause(status="done", outcome="partial"), ff.OTHER)
+        self.assertEqual(cause(status="done", outcome="http_403"), ff.BLOCKED)
+        self.assertEqual(cause(outcome="held", error="fetch error"), ff.OTHER)
 
     def test_403_digits_inside_a_url_are_not_a_block(self):
         self.assertEqual(
@@ -212,6 +219,17 @@ class PopulationTests(unittest.TestCase):
         for outcome in ("unchanged_verified", "inserted", None):
             row = {**attempt(status="done", outcome=outcome, error=None), "school_id": "a"}
             self.assertEqual(self.build([school("a")], queue=[row])[0].cause, ff.NO_FAILURE)
+
+    def test_worklist_does_not_identify_held_schools_or_hide_a_failed_file(self):
+        for error, expected in ((None, ff.NO_FAILURE), ("incomplete check", ff.OTHER)):
+            row = {**attempt(status="done", outcome="held", error=error), "school_id": "a"}
+            report, = ff.worklist(self.build([school("a")], queue=[row]))
+            self.assertEqual(report["cause"], expected)
+            self.assertNotIn("held", str(report))
+            control = {**row, "last_outcome": "partial" if error else "checked_unchanged"}
+            self.assertEqual([report], ff.worklist(self.build([school("a")], queue=[control])))
+        self.assertEqual(cause("https://x.sharepoint.com/a", status="done", outcome="held"), ff.VIEWER)
+        self.assertEqual(cause("https://example.edu/Section-B.pdf", status="done", outcome="held"), ff.SECTION_FILES)
 
     def test_all_clean_large_population_warns(self):
         schools = [school(f"s{i}") for i in range(ff.LARGE_POPULATION)]

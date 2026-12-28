@@ -8,6 +8,8 @@ import {
   parseSchoolIdsOverride,
   restrictSchoolsToIds,
   schoolIdsFilterMeta,
+  seedChanged,
+  terminalRowsFailure,
 } from "./schedule.ts";
 
 Deno.test("archiveEnqueueRunKey uses daily attempt buckets year-round", () => {
@@ -32,6 +34,9 @@ Deno.test("archiveCooldownDaysForOutcome checks every successful outcome weekly"
       "refreshed",
       "unchanged_verified",
       "unchanged_repaired",
+      "checked_unchanged",
+      "held",
+      "partial",
     ] as const
   ) {
     assertEquals(
@@ -107,6 +112,35 @@ Deno.test("archiveCooldownDaysForOutcome preserves outcome-specific backoff", ()
     ),
     0,
   );
+});
+
+Deno.test("archiveCooldownDaysForOutcome: a refusal waits 1 day, then 7, and does not follow a replaced seed", () => {
+  const now = new Date("2026-08-18T12:00:00Z");
+  const stale = { isDemandTier: true, freshnessAt: new Date("2025-10-18T12:00:00Z") };
+  assertEquals(archiveCooldownDaysForOutcome("http_403", now, stale), 1);
+  assertEquals(archiveCooldownDaysForOutcome("http_403_repeat", now, stale), 7);
+  assertEquals(archiveCooldownDaysForOutcome("http_403", now, { seedChanged: true }), 0);
+  assertEquals(archiveCooldownDaysForOutcome("http_403_repeat", now, { seedChanged: true }), 0);
+  // Only a refusal belongs to the seed.
+  for (const [outcome, days] of [["dead_url", 14], ["checked_unchanged", 7], ["partial", 7], ["bot_challenge", 7]] as const) {
+    assertEquals(archiveCooldownDaysForOutcome(outcome, now, { seedChanged: true }), days);
+  }
+  const seed = "https://synthetic.example.edu/cds";
+  assertEquals([seedChanged(seed, seed), seedChanged(`${seed}/`, seed)], [false, true]);
+  assertEquals(seedChanged(null, seed), false); // unknown is not a change
+  // held and partial escalate with the other successes.
+  assertEquals(archiveCooldownDaysForOutcome("held", now, stale), 1);
+  assertEquals(archiveCooldownDaysForOutcome("partial", now, stale), 1);
+});
+
+Deno.test("terminalRowsFailure: only a list of rows is usable, and an empty one is", () => {
+  assertEquals(terminalRowsFailure([], null), null);
+  assertEquals(terminalRowsFailure([{ school_id: "a" }], null), null);
+  assertEquals(terminalRowsFailure(null, { message: "timeout" }), "timeout");
+  assertEquals(terminalRowsFailure([], { message: "" }), "unknown error");
+  for (const data of [null, undefined, {}, "rows"]) {
+    assertEquals(terminalRowsFailure(data, null), "reply is not a list of rows");
+  }
 });
 
 Deno.test("archiveEnqueueRunId remains deterministic and changes across daily attempt buckets", async () => {
