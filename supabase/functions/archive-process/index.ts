@@ -381,6 +381,12 @@ async function runQueueClaimInner(
     const ipedsId = await resolveSchoolIpedsId(queuedSchoolId);
     outcome = await archiveOneSchool(supabase, {
       school_id: queuedSchoolId,
+      // No database prerequisite while off. The queue never waits on
+      // optional evidence storage or retries a school because of it.
+      quarantine: Deno.env.get("ARCHIVE_REPLACEMENT_QUARANTINE") === "true" &&
+          typeof EdgeRuntime !== "undefined"
+        ? (capture) => { EdgeRuntime.waitUntil(capture); }
+        : undefined,
       school_name: row.school_name,
       ipeds_id: ipedsId ?? undefined,
       // archive_queue.cds_url_hint is the DB column name (denormalized

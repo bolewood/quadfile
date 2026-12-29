@@ -235,6 +235,7 @@ bytes match. Switching between one file and a complete package counts as a chang
 `processing` ends. `failed_permanent` needs its own review, and `done` does not
 mean the hold was reviewed. `run_not_found` means no overlap was checked.
 
+Check [private replacement evidence](quarantine.md) separately if enabled.
 Every row stays `unresolved`. Before proposing any later reconciliation, a
 person records all of these for the hold ID:
 
