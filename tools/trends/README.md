@@ -177,6 +177,20 @@ per-school downloads blank every C1 cell of a held count (#729,
 `web/src/lib/source-check-cells.ts`); the page's extracted markdown and its
 `.md` download still carry the extracted figures.
 
+## Reviewed cells
+
+A filing in `web/src/data/cds-history.json` can carry `cells`: single answers checked against the original's pages.
+The builder applies them before the gates, for the reviewed file only. Preview one filing offline from a private
+snapshot (the `Snapshot` type in `preview_reviewed_cells.ts` lists its rows). It stops on any mismatch, or while the
+school's summary is public:
+
+```sh
+node --import ./tools/trends/register-ts.mjs tools/trends/preview_reviewed_cells.ts snapshot.json
+```
+
+A merge to `main` ships the year page and downloads before the trend table is rebuilt, so suppress a summary that
+quotes the old figure first. Then build the one school (`--dry-run`, then `--apply`) and refresh its pages.
+
 ## Tests
 
 ```sh

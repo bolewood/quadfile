@@ -432,7 +432,7 @@ async function DocumentVariant({
     const { canonical, mergedValues } = extract;
     sourceMismatch = extract.sourceMismatch === true;
     const notes = canonical?.notes as ArtifactNotes | null;
-    values = annualValues(doc, mergedValues);
+    values = annualValues(doc, mergedValues, canonical != null);
     producer = canonical?.producer ?? null;
     totalFields = notes?.stats?.total_fields;
     markdown = notes?.markdown ?? undefined;
