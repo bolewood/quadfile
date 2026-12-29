@@ -29,6 +29,7 @@ from tools.ipeds.metadata import (
 from tools.ipeds.mappings import fact_mappings_for_data_year, resolve_fact_mappings_for_columns
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+USER_AGENT = "quadfile-ipeds-loader/1.0"
 DOWNLOAD_TIMEOUT_SECONDS = 120
 MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024 * 1024
 MAX_ACCESS_DB_BYTES = 8 * 1024 * 1024 * 1024
@@ -223,8 +224,10 @@ def build_opener() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
 
 
-def download(opener: urllib.request.OpenerDirector, url: str, path: Path) -> None:
-    req = urllib.request.Request(url, headers={"User-Agent": "quadfile-ipeds-loader/1.0"})
+def download(
+    opener: urllib.request.OpenerDirector, url: str, path: Path, *, user_agent: str = USER_AGENT
+) -> None:
+    req = urllib.request.Request(url, headers={"User-Agent": user_agent})
     try:
         with opener.open(req, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, path.open("wb") as f:
             total = 0

@@ -1,0 +1,4380 @@
+{
+  "unitid": "110361",
+  "name": "California Baptist University",
+  "definitionVersion": "f2-exhibits-2",
+  "years": [
+    {
+      "fy": 2019,
+      "begin": "2018-07",
+      "end": "2019-06",
+      "source": {
+        "file": "F1819_F2.zip",
+        "member": "f1819_f2_rv.csv",
+        "sha256": "1c7cc77277bfc85b50981cbe5fa1c33d21618e029e2581457801813ea21b50ed",
+        "url": "https://nces.ed.gov/ipeds/datacenter/data/F1819_F2.zip",
+        "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/F1819_F2_Dict.zip",
+        "record": 51,
+        "status": "Final release, November 2021",
+        "memberSha256": "5735317d0fc9358c3fbc21af32f480d091f01c7ca13a9601599dfb9b8bd84f38",
+        "dictionarySha256": "8566c4011b9804c0e2200820092dd10a720ddafe1d1f84da404dfd36fea91c75",
+        "collectionYear": "2019-20",
+        "flags": {
+          "file": "FLAGS2019.zip",
+          "member": "flags2019.csv",
+          "sha256": "369a6c1968801f8a936bc9506dee70d7f3029bd00a3d32704710dcb88c845072",
+          "url": "https://nces.ed.gov/ipeds/datacenter/data/FLAGS2019.zip",
+          "record": 206,
+          "memberSha256": "890f7c17d8265945d4e7f69019fe34b7808e6519b87a4cfa670bc11ce0103096",
+          "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/FLAGS2019_Dict.zip",
+          "dictionarySha256": "33ecf5426fd1cb60e380cb3528c2d4ac4e03058b1406fb55345bf7b173e48864"
+        },
+        "directory": {
+          "file": "HD2019.zip",
+          "member": "hd2019.csv",
+          "sha256": "727cb3484666e5fea8669ce0fb2ad4606ed19531b47cf428d6748072d7e7ab26",
+          "url": "https://nces.ed.gov/ipeds/datacenter/data/HD2019.zip",
+          "record": 206,
+          "memberSha256": "004f00ba58ecf5ccdc7fd839d382f191dd3cdc983ec9bb265a0cc0bb070994ac",
+          "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/HD2019_Dict.zip",
+          "dictionarySha256": "3200e733eed31ba315950c03cb68ff899d1418b5e182dcbca1a1b1d92893ccd7"
+        }
+      },
+      "reporter": {
+        "status": "standalone",
+        "months": 12,
+        "INSTNM": "California Baptist University",
+        "CONTROL": "2",
+        "STABBR": "CA",
+        "F1SYSTYP": "2",
+        "FORM_F": "2",
+        "PRCH_F": "-2",
+        "PRCHTP_F": "-2",
+        "IDX_F": "-2",
+        "PCF_F": ".",
+        "STAT_F": "1",
+        "FYBEG": "072018",
+        "FYEND": "062019"
+      },
+      "items": {
+        "F2A02": {
+          "label": "Total assets",
+          "value": 584373831,
+          "flag": "R",
+          "raw": "584373831",
+          "flagLabel": "Reported"
+        },
+        "F2A03": {
+          "label": "Total liabilities",
+          "value": 399069864,
+          "flag": "R",
+          "raw": "399069864",
+          "flagLabel": "Reported"
+        },
+        "F2A03A": {
+          "label": "Debt related to Property, Plant, and Equipment",
+          "value": 356103705,
+          "flag": "R",
+          "raw": "356103705",
+          "flagLabel": "Reported"
+        },
+        "F2A04": {
+          "label": "Total unrestricted net assets",
+          "value": 134670875,
+          "flag": "R",
+          "raw": "134670875",
+          "flagLabel": "Reported"
+        },
+        "F2A05": {
+          "label": "Total restricted net assets",
+          "value": 50633092,
+          "flag": "R",
+          "raw": "50633092",
+          "flagLabel": "Reported"
+        },
+        "F2A06": {
+          "label": "Total net assets",
+          "value": 185303967,
+          "flag": "R",
+          "raw": "185303967",
+          "flagLabel": "Reported"
+        },
+        "F2B01": {
+          "label": "Total revenues and investment return",
+          "value": 243402580,
+          "flag": "R",
+          "raw": "243402580",
+          "flagLabel": "Reported"
+        },
+        "F2B02": {
+          "label": "Total expenses",
+          "value": 220882824,
+          "flag": "R",
+          "raw": "220882824",
+          "flagLabel": "Reported"
+        },
+        "F2B03": {
+          "label": "Other specific changes in net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B04": {
+          "label": "Total change in net assets",
+          "value": 22519756,
+          "flag": "R",
+          "raw": "22519756",
+          "flagLabel": "Reported"
+        },
+        "F2B05": {
+          "label": "Net assets, beginning of the year",
+          "value": 174007783,
+          "flag": "R",
+          "raw": "174007783",
+          "flagLabel": "Reported"
+        },
+        "F2B06": {
+          "label": "Adjustments to beginning of year net assets",
+          "value": -11223572,
+          "flag": "R",
+          "raw": "-11223572",
+          "flagLabel": "Reported"
+        },
+        "F2B07": {
+          "label": "Net assets, end of the year",
+          "value": 185303967,
+          "flag": "R",
+          "raw": "185303967",
+          "flagLabel": "Reported"
+        },
+        "F2D01": {
+          "label": "Tuition and fees",
+          "value": 201554445,
+          "flag": "R",
+          "raw": "201554445",
+          "flagLabel": "Reported"
+        },
+        "F2D02": {
+          "label": "Federal appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D03": {
+          "label": "State appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D04": {
+          "label": "Local appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D05": {
+          "label": "Federal grants and contracts",
+          "value": 891076,
+          "flag": "R",
+          "raw": "891076",
+          "flagLabel": "Reported"
+        },
+        "F2D06": {
+          "label": "State grants and contracts",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D07": {
+          "label": "Local grants and contracts",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D08": {
+          "label": "Private gifts, grants, and contracts",
+          "value": 8219023,
+          "flag": "R",
+          "raw": "8219023",
+          "flagLabel": "Reported"
+        },
+        "F2D09": {
+          "label": "Contributions from affiliated entities",
+          "value": 220704,
+          "flag": "R",
+          "raw": "220704",
+          "flagLabel": "Reported"
+        },
+        "F2D10": {
+          "label": "Investment return",
+          "value": 4445914,
+          "flag": "R",
+          "raw": "4445914",
+          "flagLabel": "Reported"
+        },
+        "F2D11": {
+          "label": "Sales and services of educational activities",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D12": {
+          "label": "Sales and services of auxiliary enterprises",
+          "value": 21323132,
+          "flag": "R",
+          "raw": "21323132",
+          "flagLabel": "Reported"
+        },
+        "F2D13": {
+          "label": "Hospital revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D14": {
+          "label": "Independent operations revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D15": {
+          "label": "Other revenue",
+          "value": 6748286,
+          "flag": "R",
+          "raw": "6748286",
+          "flagLabel": "Reported"
+        },
+        "F2D16": {
+          "label": "Total revenues and investment return",
+          "value": 243402580,
+          "flag": "R",
+          "raw": "243402580",
+          "flagLabel": "Reported"
+        },
+        "F2E011": {
+          "label": "Instruction",
+          "value": 95241407,
+          "flag": "R",
+          "raw": "95241407",
+          "flagLabel": "Reported"
+        },
+        "F2E021": {
+          "label": "Research",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E031": {
+          "label": "Public service",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E041": {
+          "label": "Academic support",
+          "value": 7119673,
+          "flag": "R",
+          "raw": "7119673",
+          "flagLabel": "Reported"
+        },
+        "F2E051": {
+          "label": "Student service",
+          "value": 47593120,
+          "flag": "R",
+          "raw": "47593120",
+          "flagLabel": "Reported"
+        },
+        "F2E061": {
+          "label": "Institutional support",
+          "value": 46146087,
+          "flag": "R",
+          "raw": "46146087",
+          "flagLabel": "Reported"
+        },
+        "F2E071": {
+          "label": "Auxiliary enterprises",
+          "value": 23351307,
+          "flag": "R",
+          "raw": "23351307",
+          "flagLabel": "Reported"
+        },
+        "F2E081": {
+          "label": "Net grant aid to students",
+          "value": 1431230,
+          "flag": "R",
+          "raw": "1431230",
+          "flagLabel": "Reported"
+        },
+        "F2E091": {
+          "label": "Hospital services",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E101": {
+          "label": "Independent operations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E121": {
+          "label": "Other expenses",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E131": {
+          "label": "Total expenses",
+          "value": 220882824,
+          "flag": "R",
+          "raw": "220882824",
+          "flagLabel": "Reported"
+        },
+        "F2E136": {
+          "label": "Interest expense",
+          "value": 17850026,
+          "flag": "R",
+          "raw": "17850026",
+          "flagLabel": "Reported"
+        },
+        "F2H01": {
+          "label": "Value of endowment assets at the beginning of the fiscal year",
+          "value": 53909340,
+          "flag": "R",
+          "raw": "53909340",
+          "flagLabel": "Reported"
+        },
+        "F2H02": {
+          "label": "Value of endowment assets at the end of the fiscal year",
+          "value": 65618267,
+          "flag": "R",
+          "raw": "65618267",
+          "flagLabel": "Reported"
+        },
+        "F2H03A": {
+          "label": "New gifts and additions",
+          "value": null,
+          "flag": "",
+          "raw": "",
+          "flagLabel": "Not collected",
+          "unsupported": true,
+          "reason": "Not collected on the FY2019 form, which has opening and closing endowment values only"
+        },
+        "F2H03B": {
+          "label": "Endowment net investment return",
+          "value": null,
+          "flag": "",
+          "raw": "",
+          "flagLabel": "Not collected",
+          "unsupported": true,
+          "reason": "Not collected on the FY2019 form, which has opening and closing endowment values only"
+        },
+        "F2H03C": {
+          "label": "Spending distribution for current use",
+          "value": null,
+          "flag": "",
+          "raw": "",
+          "flagLabel": "Not collected",
+          "unsupported": true,
+          "reason": "Not collected on the FY2019 form, which has opening and closing endowment values only"
+        },
+        "F2H03D": {
+          "label": "Other changes (calculated residual)",
+          "value": null,
+          "flag": "",
+          "raw": "",
+          "flagLabel": "Not collected",
+          "unsupported": true,
+          "reason": "Not collected on the FY2019 form, which has opening and closing endowment values only"
+        }
+      },
+      "included": {
+        "revenue": 243402580,
+        "expenses": 220882824,
+        "difference": 22519756,
+        "width": 243402580,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 201554445,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 891076,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 8439727,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Investment return",
+            "kind": "revenue",
+            "value": 4445914,
+            "codes": [
+              "F2D10"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 21323132,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 6748286,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 95241407,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 7119673,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 47593120,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 46146087,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 24782537,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 22519756,
+            "codes": []
+          }
+        ]
+      },
+      "excluded": {
+        "revenue": 238956666,
+        "expenses": 220882824,
+        "difference": 18073842,
+        "width": 238956666,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 201554445,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 891076,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 8439727,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 21323132,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 6748286,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 95241407,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 7119673,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 47593120,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 46146087,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 24782537,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 18073842,
+            "codes": []
+          }
+        ]
+      },
+      "position": true,
+      "bridge": true,
+      "endowment": false,
+      "ratios": {
+        "distribution": {
+          "value": null,
+          "numerator": "F2H03C",
+          "denominator": "F2H01",
+          "reason": "Not collected on the FY2019 form, which has opening and closing endowment values only"
+        },
+        "investmentReturn": {
+          "value": null,
+          "numerator": "F2H03B",
+          "denominator": "F2H01",
+          "reason": "Not collected on the FY2019 form, which has opening and closing endowment values only"
+        }
+      },
+      "reasons": {
+        "endowment": "Not collected on the FY2019 form, which has opening and closing endowment values only"
+      }
+    },
+    {
+      "fy": 2020,
+      "begin": "2019-07",
+      "end": "2020-06",
+      "source": {
+        "file": "F1920_F2.zip",
+        "member": "f1920_f2_rv.csv",
+        "sha256": "05a1c99d5e6575db558f4c8adc487fa61ee72006fd5e3541cf1fd2d28f663f6e",
+        "url": "https://nces.ed.gov/ipeds/datacenter/data/F1920_F2.zip",
+        "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/F1920_F2_Dict.zip",
+        "record": 49,
+        "status": "Final release, November 2022",
+        "memberSha256": "fa202c6d33085b43a83a90f6a17625be3c97449d253b133e7ad37f423bf31ba5",
+        "dictionarySha256": "de645f6fd28622d13588f899e22b05fdef0ee268998c558e08ee7ac44c67983d",
+        "collectionYear": "2020-21",
+        "flags": {
+          "file": "FLAGS2020.zip",
+          "member": "flags2020.csv",
+          "sha256": "b5f2474399523eb1028938d188dd1d41a2dea9b329d44b9024e92a8b085f645a",
+          "url": "https://nces.ed.gov/ipeds/datacenter/data/FLAGS2020.zip",
+          "record": 202,
+          "memberSha256": "91d4f28f735177876339e10bc8ca9dea0afd725686a82a7c963a6cfdee2b8f8f",
+          "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/FLAGS2020_Dict.zip",
+          "dictionarySha256": "6845d2e2ce59a7c034e0b6ab5299bc4bdc073353fe25c2b4056ca4a4e1e16957"
+        },
+        "directory": {
+          "file": "HD2020.zip",
+          "member": "hd2020.csv",
+          "sha256": "cfbdf04201f4be4ae6f98b3800424b6fffd498ec2932f34d287b3d9f17aa3475",
+          "url": "https://nces.ed.gov/ipeds/datacenter/data/HD2020.zip",
+          "record": 202,
+          "memberSha256": "d541123236075775da3bcdfc527a452946a78e805c1f5f9d8a3fc02f384e4e83",
+          "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/HD2020_Dict.zip",
+          "dictionarySha256": "8e043194fe0e3f8874217b92c20e359572796dad67caaed857ad1ef3d2c88906"
+        }
+      },
+      "reporter": {
+        "status": "standalone",
+        "months": 12,
+        "INSTNM": "California Baptist University",
+        "CONTROL": "2",
+        "STABBR": "CA",
+        "F1SYSTYP": "2",
+        "FORM_F": "2",
+        "PRCH_F": "-2",
+        "PRCHTP_F": "-2",
+        "IDX_F": "-2",
+        "PCF_F": ".",
+        "STAT_F": "1",
+        "FYBEG": "072019",
+        "FYEND": "062020"
+      },
+      "items": {
+        "F2A02": {
+          "label": "Total assets",
+          "value": 607061523,
+          "flag": "R",
+          "raw": "607061523",
+          "flagLabel": "Reported"
+        },
+        "F2A03": {
+          "label": "Total liabilities",
+          "value": 399397981,
+          "flag": "R",
+          "raw": "399397981",
+          "flagLabel": "Reported"
+        },
+        "F2A03A": {
+          "label": "Debt related to Property, Plant, and Equipment",
+          "value": 349388820,
+          "flag": "R",
+          "raw": "349388820",
+          "flagLabel": "Reported"
+        },
+        "F2A04": {
+          "label": "Total unrestricted net assets",
+          "value": 155138402,
+          "flag": "R",
+          "raw": "155138402",
+          "flagLabel": "Reported"
+        },
+        "F2A05": {
+          "label": "Total restricted net assets",
+          "value": 52525140,
+          "flag": "R",
+          "raw": "52525140",
+          "flagLabel": "Reported"
+        },
+        "F2A06": {
+          "label": "Total net assets",
+          "value": 207663542,
+          "flag": "R",
+          "raw": "207663542",
+          "flagLabel": "Reported"
+        },
+        "F2B01": {
+          "label": "Total revenues and investment return",
+          "value": 255436429,
+          "flag": "R",
+          "raw": "255436429",
+          "flagLabel": "Reported"
+        },
+        "F2B02": {
+          "label": "Total expenses",
+          "value": 233076854,
+          "flag": "R",
+          "raw": "233076854",
+          "flagLabel": "Reported"
+        },
+        "F2B03": {
+          "label": "Other specific changes in net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B04": {
+          "label": "Total change in net assets",
+          "value": 22359575,
+          "flag": "R",
+          "raw": "22359575",
+          "flagLabel": "Reported"
+        },
+        "F2B05": {
+          "label": "Net assets, beginning of the year",
+          "value": 185303967,
+          "flag": "R",
+          "raw": "185303967",
+          "flagLabel": "Reported"
+        },
+        "F2B06": {
+          "label": "Adjustments to beginning of year net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B07": {
+          "label": "Net assets, end of the year",
+          "value": 207663542,
+          "flag": "R",
+          "raw": "207663542",
+          "flagLabel": "Reported"
+        },
+        "F2D01": {
+          "label": "Tuition and fees",
+          "value": 219126740,
+          "flag": "R",
+          "raw": "219126740",
+          "flagLabel": "Reported"
+        },
+        "F2D02": {
+          "label": "Federal appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D03": {
+          "label": "State appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D04": {
+          "label": "Local appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D05": {
+          "label": "Federal grants and contracts",
+          "value": 4641574,
+          "flag": "R",
+          "raw": "4641574",
+          "flagLabel": "Reported"
+        },
+        "F2D06": {
+          "label": "State grants and contracts",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D07": {
+          "label": "Local grants and contracts",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D08": {
+          "label": "Private gifts, grants, and contracts",
+          "value": 4411088,
+          "flag": "R",
+          "raw": "4411088",
+          "flagLabel": "Reported"
+        },
+        "F2D09": {
+          "label": "Contributions from affiliated entities",
+          "value": 125339,
+          "flag": "R",
+          "raw": "125339",
+          "flagLabel": "Reported"
+        },
+        "F2D10": {
+          "label": "Investment return",
+          "value": 3270838,
+          "flag": "R",
+          "raw": "3270838",
+          "flagLabel": "Reported"
+        },
+        "F2D11": {
+          "label": "Sales and services of educational activities",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D12": {
+          "label": "Sales and services of auxiliary enterprises",
+          "value": 18793974,
+          "flag": "R",
+          "raw": "18793974",
+          "flagLabel": "Reported"
+        },
+        "F2D13": {
+          "label": "Hospital revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D14": {
+          "label": "Independent operations revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D15": {
+          "label": "Other revenue",
+          "value": 5066876,
+          "flag": "R",
+          "raw": "5066876",
+          "flagLabel": "Reported"
+        },
+        "F2D16": {
+          "label": "Total revenues and investment return",
+          "value": 255436429,
+          "flag": "R",
+          "raw": "255436429",
+          "flagLabel": "Reported"
+        },
+        "F2E011": {
+          "label": "Instruction",
+          "value": 102282725,
+          "flag": "R",
+          "raw": "102282725",
+          "flagLabel": "Reported"
+        },
+        "F2E021": {
+          "label": "Research",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E031": {
+          "label": "Public service",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E041": {
+          "label": "Academic support",
+          "value": 7234238,
+          "flag": "R",
+          "raw": "7234238",
+          "flagLabel": "Reported"
+        },
+        "F2E051": {
+          "label": "Student service",
+          "value": 49728342,
+          "flag": "R",
+          "raw": "49728342",
+          "flagLabel": "Reported"
+        },
+        "F2E061": {
+          "label": "Institutional support",
+          "value": 46815438,
+          "flag": "R",
+          "raw": "46815438",
+          "flagLabel": "Reported"
+        },
+        "F2E071": {
+          "label": "Auxiliary enterprises",
+          "value": 21827729,
+          "flag": "R",
+          "raw": "21827729",
+          "flagLabel": "Reported"
+        },
+        "F2E081": {
+          "label": "Net grant aid to students",
+          "value": 5188382,
+          "flag": "R",
+          "raw": "5188382",
+          "flagLabel": "Reported"
+        },
+        "F2E091": {
+          "label": "Hospital services",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E101": {
+          "label": "Independent operations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E121": {
+          "label": "Other expenses",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E131": {
+          "label": "Total expenses",
+          "value": 233076854,
+          "flag": "R",
+          "raw": "233076854",
+          "flagLabel": "Reported"
+        },
+        "F2E136": {
+          "label": "Interest expense",
+          "value": 20925321,
+          "flag": "R",
+          "raw": "20925321",
+          "flagLabel": "Reported"
+        },
+        "F2H01": {
+          "label": "Value of endowment assets at the beginning of the fiscal year",
+          "value": 65618267,
+          "flag": "R",
+          "raw": "65618267",
+          "flagLabel": "Reported"
+        },
+        "F2H02": {
+          "label": "Value of endowment assets at the end of the fiscal year",
+          "value": 82924687,
+          "flag": "R",
+          "raw": "82924687",
+          "flagLabel": "Reported"
+        },
+        "F2H03A": {
+          "label": "New gifts and additions",
+          "value": 14746075,
+          "flag": "R",
+          "raw": "14746075",
+          "flagLabel": "Reported"
+        },
+        "F2H03B": {
+          "label": "Endowment net investment return",
+          "value": 2972606,
+          "flag": "R",
+          "raw": "2972606",
+          "flagLabel": "Reported"
+        },
+        "F2H03C": {
+          "label": "Spending distribution for current use",
+          "value": -412261,
+          "flag": "R",
+          "raw": "-412261",
+          "flagLabel": "Reported"
+        },
+        "F2H03D": {
+          "label": "Other changes (calculated residual)",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        }
+      },
+      "included": {
+        "revenue": 255436429,
+        "expenses": 233076854,
+        "difference": 22359575,
+        "width": 255436429,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 219126740,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 4641574,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 4536427,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Investment return",
+            "kind": "revenue",
+            "value": 3270838,
+            "codes": [
+              "F2D10"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 18793974,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 5066876,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 102282725,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 7234238,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 49728342,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 46815438,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 27016111,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 22359575,
+            "codes": []
+          }
+        ]
+      },
+      "excluded": {
+        "revenue": 252165591,
+        "expenses": 233076854,
+        "difference": 19088737,
+        "width": 252165591,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 219126740,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 4641574,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 4536427,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 18793974,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 5066876,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 102282725,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 7234238,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 49728342,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 46815438,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 27016111,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 19088737,
+            "codes": []
+          }
+        ]
+      },
+      "position": true,
+      "bridge": true,
+      "endowment": true,
+      "ratios": {
+        "distribution": {
+          "value": 0.0062827169757470125,
+          "numerator": "F2H03C",
+          "denominator": "F2H01"
+        },
+        "investmentReturn": {
+          "value": 0.045301501181065934,
+          "numerator": "F2H03B",
+          "denominator": "F2H01"
+        }
+      },
+      "reasons": {},
+      "peers": {
+        "band": "$50M to under $250M",
+        "bandChanged": false,
+        "byBand": {
+          "investmentReturn": {
+            "count": 220,
+            "zeros": 3,
+            "ends": {
+              "2020-06": 220
+            },
+            "excluded": {
+              "Different opening endowment band": 545,
+              "Different fiscal period end": 264,
+              "Campus scope unresolved in a multi-campus system": 68,
+              "Not a four-year institution": 207,
+              "Not a standalone finance reporter": 63,
+              "No undergraduate offering": 221,
+              "Investment return ratio is held or not reported": 169,
+              "This college": 1,
+              "Not degree-granting": 5,
+              "Not private nonprofit": 12,
+              "Outside the 50 states and DC": 44
+            },
+            "q1": 0.00038255165993173726,
+            "median": 0.012575106548424596,
+            "q3": 0.025443868894181206
+          },
+          "distribution": {
+            "count": 277,
+            "zeros": 8,
+            "ends": {
+              "2019-12": 3,
+              "2020-04": 2,
+              "2020-05": 70,
+              "2020-06": 192,
+              "2020-07": 3,
+              "2020-08": 6,
+              "2020-09": 1
+            },
+            "excluded": {
+              "Different opening endowment band": 607,
+              "Campus scope unresolved in a multi-campus system": 68,
+              "Distribution is positive and its direction is undocumented": 145,
+              "Not a four-year institution": 207,
+              "Not a standalone finance reporter": 63,
+              "No undergraduate offering": 221,
+              "Distribution ratio is held or not reported": 169,
+              "This college": 1,
+              "Not degree-granting": 5,
+              "Not private nonprofit": 12,
+              "Outside the 50 states and DC": 44
+            },
+            "q1": 0.037550192888174974,
+            "median": 0.04531627795460297,
+            "q3": 0.05600083009230434
+          }
+        },
+        "broader": {
+          "investmentReturn": {
+            "count": 765,
+            "zeros": 41,
+            "ends": {
+              "2020-06": 765
+            },
+            "excluded": {
+              "Different fiscal period end": 264,
+              "Campus scope unresolved in a multi-campus system": 68,
+              "Not a four-year institution": 207,
+              "Not a standalone finance reporter": 63,
+              "No undergraduate offering": 221,
+              "Investment return ratio is held or not reported": 169,
+              "This college": 1,
+              "Not degree-granting": 5,
+              "Not private nonprofit": 12,
+              "Outside the 50 states and DC": 44
+            },
+            "q1": 0.00030034902992849625,
+            "median": 0.016265240726056732,
+            "q3": 0.03500983415849836
+          },
+          "distribution": {
+            "count": 884,
+            "zeros": 120,
+            "ends": {
+              "2019-12": 13,
+              "2020-03": 1,
+              "2020-04": 11,
+              "2020-05": 162,
+              "2020-06": 655,
+              "2020-07": 15,
+              "2020-08": 25,
+              "2020-09": 2
+            },
+            "excluded": {
+              "Campus scope unresolved in a multi-campus system": 68,
+              "Distribution is positive and its direction is undocumented": 145,
+              "Not a four-year institution": 207,
+              "Not a standalone finance reporter": 63,
+              "No undergraduate offering": 221,
+              "Distribution ratio is held or not reported": 169,
+              "This college": 1,
+              "Not degree-granting": 5,
+              "Not private nonprofit": 12,
+              "Outside the 50 states and DC": 44
+            },
+            "q1": 0.02559666542009642,
+            "median": 0.0414408941055595,
+            "q3": 0.05043462772546396
+          }
+        }
+      },
+      "power": {
+        "from": "2019-06",
+        "to": "2020-06",
+        "start": 65618267,
+        "end": 82924687,
+        "cpiStart": 256.143,
+        "cpiEnd": 257.797,
+        "nominal": 0.2637439358159215,
+        "real": 0.25563587998191406
+      }
+    },
+    {
+      "fy": 2021,
+      "begin": "2020-07",
+      "end": "2021-06",
+      "source": {
+        "file": "F2021_F2.zip",
+        "member": "f2021_f2_rv.csv",
+        "sha256": "eecbed183e3e1c0186209296d7c0f00d721a3e19017d3d369cabe6a09a4bb478",
+        "url": "https://nces.ed.gov/ipeds/datacenter/data/F2021_F2.zip",
+        "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/F2021_F2_Dict.zip",
+        "record": 48,
+        "status": "Final release, December 2023",
+        "memberSha256": "32da4bbc4d70cf0ad46e4c673c6d4864a0e48edfbc5a3086929e3a80db686626",
+        "dictionarySha256": "4020e3d862011cdde881e222db8ab609254a190fe678caf4cc901038586607b3",
+        "collectionYear": "2021-22",
+        "flags": {
+          "file": "FLAGS2021.zip",
+          "member": "flags2021.csv",
+          "sha256": "0304339c403823d7900169906c564b60b951e2b85c95d9a4640d6b9898bf4d2f",
+          "url": "https://nces.ed.gov/ipeds/datacenter/data/FLAGS2021.zip",
+          "record": 199,
+          "memberSha256": "cde9f155b081bd7dc8aae5ddb67353539cf2807714135578d4a6c68bd14a9915",
+          "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/FLAGS2021_Dict.zip",
+          "dictionarySha256": "dbc89b5bbb517447cae5d2f869262b0d1daae3c9e4e4f815471c879c2e1dbc9d"
+        },
+        "directory": {
+          "file": "HD2021.zip",
+          "member": "hd2021.csv",
+          "sha256": "6ea1a974e2994cfcf066b4910bcdad7b0df6f927e6871f3d55532af94b965389",
+          "url": "https://nces.ed.gov/ipeds/datacenter/data/HD2021.zip",
+          "record": 199,
+          "memberSha256": "0e804468cc5bb5d55ef0bf547dbe97aad79e93ee5586a6918c88efa305674b6c",
+          "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/HD2021_Dict.zip",
+          "dictionarySha256": "ccb3ce2e5b80dcbbc74de38d668384dd4ae6c1df01914a1993002886b6809676"
+        }
+      },
+      "reporter": {
+        "status": "standalone",
+        "months": 12,
+        "INSTNM": "California Baptist University",
+        "CONTROL": "2",
+        "STABBR": "CA",
+        "F1SYSTYP": "2",
+        "FORM_F": "2",
+        "PRCH_F": "-2",
+        "PRCHTP_F": "-2",
+        "IDX_F": "-2",
+        "PCF_F": ".",
+        "STAT_F": "1",
+        "FYBEG": "072020",
+        "FYEND": "062021"
+      },
+      "items": {
+        "F2A02": {
+          "label": "Total assets",
+          "value": 626348296,
+          "flag": "R",
+          "raw": "626348296",
+          "flagLabel": "Reported"
+        },
+        "F2A03": {
+          "label": "Total liabilities",
+          "value": 381017712,
+          "flag": "R",
+          "raw": "381017712",
+          "flagLabel": "Reported"
+        },
+        "F2A03A": {
+          "label": "Debt related to Property, Plant, and Equipment",
+          "value": 342942440,
+          "flag": "R",
+          "raw": "342942440",
+          "flagLabel": "Reported"
+        },
+        "F2A04": {
+          "label": "Total unrestricted net assets",
+          "value": 177330567,
+          "flag": "R",
+          "raw": "177330567",
+          "flagLabel": "Reported"
+        },
+        "F2A05": {
+          "label": "Total restricted net assets",
+          "value": 68000017,
+          "flag": "R",
+          "raw": "68000017",
+          "flagLabel": "Reported"
+        },
+        "F2A06": {
+          "label": "Total net assets",
+          "value": 245330584,
+          "flag": "R",
+          "raw": "245330584",
+          "flagLabel": "Reported"
+        },
+        "F2B01": {
+          "label": "Total revenues and investment return",
+          "value": 261772525,
+          "flag": "R",
+          "raw": "261772525",
+          "flagLabel": "Reported"
+        },
+        "F2B02": {
+          "label": "Total expenses",
+          "value": 224105483,
+          "flag": "R",
+          "raw": "224105483",
+          "flagLabel": "Reported"
+        },
+        "F2B03": {
+          "label": "Other specific changes in net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B04": {
+          "label": "Total change in net assets",
+          "value": 37667042,
+          "flag": "R",
+          "raw": "37667042",
+          "flagLabel": "Reported"
+        },
+        "F2B05": {
+          "label": "Net assets, beginning of the year",
+          "value": 207663542,
+          "flag": "R",
+          "raw": "207663542",
+          "flagLabel": "Reported"
+        },
+        "F2B06": {
+          "label": "Adjustments to beginning of year net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B07": {
+          "label": "Net assets, end of the year",
+          "value": 245330584,
+          "flag": "R",
+          "raw": "245330584",
+          "flagLabel": "Reported"
+        },
+        "F2D01": {
+          "label": "Tuition and fees",
+          "value": 214726066,
+          "flag": "R",
+          "raw": "214726066",
+          "flagLabel": "Reported"
+        },
+        "F2D02": {
+          "label": "Federal appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D03": {
+          "label": "State appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D04": {
+          "label": "Local appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D05": {
+          "label": "Federal grants and contracts",
+          "value": 15451929,
+          "flag": "R",
+          "raw": "15451929",
+          "flagLabel": "Reported"
+        },
+        "F2D06": {
+          "label": "State grants and contracts",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D07": {
+          "label": "Local grants and contracts",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D08": {
+          "label": "Private gifts, grants, and contracts",
+          "value": 4997112,
+          "flag": "R",
+          "raw": "4997112",
+          "flagLabel": "Reported"
+        },
+        "F2D09": {
+          "label": "Contributions from affiliated entities",
+          "value": 118778,
+          "flag": "R",
+          "raw": "118778",
+          "flagLabel": "Reported"
+        },
+        "F2D10": {
+          "label": "Investment return",
+          "value": 12559608,
+          "flag": "R",
+          "raw": "12559608",
+          "flagLabel": "Reported"
+        },
+        "F2D11": {
+          "label": "Sales and services of educational activities",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D12": {
+          "label": "Sales and services of auxiliary enterprises",
+          "value": 10587666,
+          "flag": "R",
+          "raw": "10587666",
+          "flagLabel": "Reported"
+        },
+        "F2D13": {
+          "label": "Hospital revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D14": {
+          "label": "Independent operations revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D15": {
+          "label": "Other revenue",
+          "value": 3331366,
+          "flag": "R",
+          "raw": "3331366",
+          "flagLabel": "Reported"
+        },
+        "F2D16": {
+          "label": "Total revenues and investment return",
+          "value": 261772525,
+          "flag": "R",
+          "raw": "261772525",
+          "flagLabel": "Reported"
+        },
+        "F2E011": {
+          "label": "Instruction",
+          "value": 108484061,
+          "flag": "R",
+          "raw": "108484061",
+          "flagLabel": "Reported"
+        },
+        "F2E021": {
+          "label": "Research",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E031": {
+          "label": "Public service",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E041": {
+          "label": "Academic support",
+          "value": 7150409,
+          "flag": "R",
+          "raw": "7150409",
+          "flagLabel": "Reported"
+        },
+        "F2E051": {
+          "label": "Student service",
+          "value": 45475673,
+          "flag": "R",
+          "raw": "45475673",
+          "flagLabel": "Reported"
+        },
+        "F2E061": {
+          "label": "Institutional support",
+          "value": 37448261,
+          "flag": "R",
+          "raw": "37448261",
+          "flagLabel": "Reported"
+        },
+        "F2E071": {
+          "label": "Auxiliary enterprises",
+          "value": 14943835,
+          "flag": "R",
+          "raw": "14943835",
+          "flagLabel": "Reported"
+        },
+        "F2E081": {
+          "label": "Net grant aid to students",
+          "value": 10603244,
+          "flag": "R",
+          "raw": "10603244",
+          "flagLabel": "Reported"
+        },
+        "F2E091": {
+          "label": "Hospital services",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E101": {
+          "label": "Independent operations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E121": {
+          "label": "Other expenses",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E131": {
+          "label": "Total expenses",
+          "value": 224105483,
+          "flag": "R",
+          "raw": "224105483",
+          "flagLabel": "Reported"
+        },
+        "F2E136": {
+          "label": "Interest expense",
+          "value": 17974987,
+          "flag": "R",
+          "raw": "17974987",
+          "flagLabel": "Reported"
+        },
+        "F2H01": {
+          "label": "Value of endowment assets at the beginning of the fiscal year",
+          "value": 82924687,
+          "flag": "R",
+          "raw": "82924687",
+          "flagLabel": "Reported"
+        },
+        "F2H02": {
+          "label": "Value of endowment assets at the end of the fiscal year",
+          "value": 103827086,
+          "flag": "R",
+          "raw": "103827086",
+          "flagLabel": "Reported"
+        },
+        "F2H03A": {
+          "label": "New gifts and additions",
+          "value": 10056999,
+          "flag": "R",
+          "raw": "10056999",
+          "flagLabel": "Reported"
+        },
+        "F2H03B": {
+          "label": "Endowment net investment return",
+          "value": 12388551,
+          "flag": "R",
+          "raw": "12388551",
+          "flagLabel": "Reported"
+        },
+        "F2H03C": {
+          "label": "Spending distribution for current use",
+          "value": -1543151,
+          "flag": "R",
+          "raw": "-1543151",
+          "flagLabel": "Reported"
+        },
+        "F2H03D": {
+          "label": "Other changes (calculated residual)",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        }
+      },
+      "included": {
+        "revenue": 261772525,
+        "expenses": 224105483,
+        "difference": 37667042,
+        "width": 261772525,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 214726066,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 15451929,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 5115890,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Investment return",
+            "kind": "revenue",
+            "value": 12559608,
+            "codes": [
+              "F2D10"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 10587666,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 3331366,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 108484061,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 7150409,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 45475673,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 37448261,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 25547079,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 37667042,
+            "codes": []
+          }
+        ]
+      },
+      "excluded": {
+        "revenue": 249212917,
+        "expenses": 224105483,
+        "difference": 25107434,
+        "width": 249212917,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 214726066,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 15451929,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 5115890,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 10587666,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 3331366,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 108484061,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 7150409,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 45475673,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 37448261,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 25547079,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 25107434,
+            "codes": []
+          }
+        ]
+      },
+      "position": true,
+      "bridge": true,
+      "endowment": true,
+      "ratios": {
+        "distribution": {
+          "value": 0.01860906632062416,
+          "numerator": "F2H03C",
+          "denominator": "F2H01"
+        },
+        "investmentReturn": {
+          "value": 0.1493952096557205,
+          "numerator": "F2H03B",
+          "denominator": "F2H01"
+        }
+      },
+      "reasons": {},
+      "peers": {
+        "band": "$50M to under $250M",
+        "bandChanged": false,
+        "byBand": {
+          "investmentReturn": {
+            "count": 220,
+            "zeros": 1,
+            "ends": {
+              "2021-06": 220
+            },
+            "excluded": {
+              "Different opening endowment band": 547,
+              "Different fiscal period end": 272,
+              "Campus scope unresolved in a multi-campus system": 54,
+              "Not a standalone finance reporter": 60,
+              "No undergraduate offering": 217,
+              "Investment return ratio is held or not reported": 169,
+              "Not a four-year institution": 205,
+              "This college": 1,
+              "Not degree-granting": 5,
+              "Not private nonprofit": 12,
+              "Outside the 50 states and DC": 42,
+              "Not a full finance respondent": 1
+            },
+            "q1": 0.24220412622313603,
+            "median": 0.27608615509065876,
+            "q3": 0.3093943644028363
+          },
+          "distribution": {
+            "count": 279,
+            "zeros": 11,
+            "ends": {
+              "2020-12": 3,
+              "2021-04": 1,
+              "2021-05": 70,
+              "2021-06": 191,
+              "2021-07": 6,
+              "2021-08": 7,
+              "2021-09": 1
+            },
+            "excluded": {
+              "Different opening endowment band": 626,
+              "Campus scope unresolved in a multi-campus system": 54,
+              "Distribution is positive and its direction is undocumented": 134,
+              "Not a standalone finance reporter": 60,
+              "No undergraduate offering": 217,
+              "Distribution ratio is held or not reported": 169,
+              "Not a four-year institution": 205,
+              "This college": 1,
+              "Not degree-granting": 5,
+              "Not private nonprofit": 12,
+              "Outside the 50 states and DC": 42,
+              "Not a full finance respondent": 1
+            },
+            "q1": 0.03797564304393751,
+            "median": 0.04662895224213603,
+            "q3": 0.05671007012068551
+          }
+        },
+        "broader": {
+          "investmentReturn": {
+            "count": 767,
+            "zeros": 34,
+            "ends": {
+              "2021-06": 767
+            },
+            "excluded": {
+              "Different fiscal period end": 272,
+              "Campus scope unresolved in a multi-campus system": 54,
+              "Not a standalone finance reporter": 60,
+              "No undergraduate offering": 217,
+              "Investment return ratio is held or not reported": 169,
+              "Not a four-year institution": 205,
+              "This college": 1,
+              "Not degree-granting": 5,
+              "Not private nonprofit": 12,
+              "Outside the 50 states and DC": 42,
+              "Not a full finance respondent": 1
+            },
+            "q1": 0.19706442641541444,
+            "median": 0.2571242975023472,
+            "q3": 0.30077377590669585
+          },
+          "distribution": {
+            "count": 905,
+            "zeros": 143,
+            "ends": {
+              "2020-12": 13,
+              "2021-03": 1,
+              "2021-04": 9,
+              "2021-05": 172,
+              "2021-06": 662,
+              "2021-07": 20,
+              "2021-08": 26,
+              "2021-09": 2
+            },
+            "excluded": {
+              "Campus scope unresolved in a multi-campus system": 54,
+              "Distribution is positive and its direction is undocumented": 134,
+              "Not a standalone finance reporter": 60,
+              "No undergraduate offering": 217,
+              "Distribution ratio is held or not reported": 169,
+              "Not a four-year institution": 205,
+              "This college": 1,
+              "Not degree-granting": 5,
+              "Not private nonprofit": 12,
+              "Outside the 50 states and DC": 42,
+              "Not a full finance respondent": 1
+            },
+            "q1": 0.023460539322776395,
+            "median": 0.042394947787572176,
+            "q3": 0.052030255689585685
+          }
+        }
+      },
+      "power": {
+        "from": "2020-06",
+        "to": "2021-06",
+        "start": 82924687,
+        "end": 103827086,
+        "cpiStart": 257.797,
+        "cpiEnd": 271.696,
+        "nominal": 0.2520648525329978,
+        "real": 0.18801367259160706
+      }
+    },
+    {
+      "fy": 2022,
+      "begin": "2021-07",
+      "end": "2022-06",
+      "source": {
+        "file": "F2122_F2.zip",
+        "member": "f2122_f2_rv.csv",
+        "sha256": "669a1863a39e03e4ea50ee120ca443e1995d05ad9cb2aea6cba546b39886bec9",
+        "url": "https://nces.ed.gov/ipeds/datacenter/data/F2122_F2.zip",
+        "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/F2122_F2_Dict.zip",
+        "record": 47,
+        "status": "Final release, December 2024",
+        "memberSha256": "3b586ef310972ab58dc22708f2fa7ae94bbdabfd21e41882481a1268aa25add4",
+        "dictionarySha256": "cee3a443e355fa1376c1b6f817d0acd7690ef2f00a7ca3d82296af739599eec1",
+        "collectionYear": "2022-23",
+        "flags": {
+          "file": "FLAGS2022.zip",
+          "member": "flags2022.csv",
+          "sha256": "85c10ad91d332165c51a0c5ac834244e53fff0b1d09223ca6066a986fe75cdbb",
+          "url": "https://nces.ed.gov/ipeds/datacenter/data/FLAGS2022.zip",
+          "record": 196,
+          "memberSha256": "35c4b24a5fa8d3b24efe390b9aa075508695a378e5df77f78be224940afc2807",
+          "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/FLAGS2022_Dict.zip",
+          "dictionarySha256": "ddcb16beeead9f996a2cbf14ac4e37b2843d51dcfe3e76de1bd7a4a37898df21"
+        },
+        "directory": {
+          "file": "HD2022.zip",
+          "member": "hd2022.csv",
+          "sha256": "e36389b793741bf6886b8d85fa9b42614644162b0d0b1d024a663a9c1865c782",
+          "url": "https://nces.ed.gov/ipeds/datacenter/data/HD2022.zip",
+          "record": 196,
+          "memberSha256": "6242a95f8d9e72a6f3a38448263ca04778946baaebae5940e52fac85df06bddf",
+          "dictionary": "https://nces.ed.gov/ipeds/datacenter/data/HD2022_Dict.zip",
+          "dictionarySha256": "8999be0ae98d4993af1af19b1710cd113349e2f3d001dae265c47c17588ea6fd"
+        }
+      },
+      "reporter": {
+        "status": "standalone",
+        "months": 12,
+        "INSTNM": "California Baptist University",
+        "CONTROL": "2",
+        "STABBR": "CA",
+        "F1SYSTYP": "2",
+        "FORM_F": "2",
+        "PRCH_F": "-2",
+        "PRCHTP_F": "-2",
+        "IDX_F": "-2",
+        "PCF_F": ".",
+        "STAT_F": "1",
+        "FYBEG": "072021",
+        "FYEND": "062022"
+      },
+      "items": {
+        "F2A02": {
+          "label": "Total assets",
+          "value": 642540657,
+          "flag": "R",
+          "raw": "642540657",
+          "flagLabel": "Reported"
+        },
+        "F2A03": {
+          "label": "Total liabilities",
+          "value": 374179536,
+          "flag": "R",
+          "raw": "374179536",
+          "flagLabel": "Reported"
+        },
+        "F2A03A": {
+          "label": "Debt related to Property, Plant, and Equipment",
+          "value": 335301593,
+          "flag": "R",
+          "raw": "335301593",
+          "flagLabel": "Reported"
+        },
+        "F2A04": {
+          "label": "Total unrestricted net assets",
+          "value": 182930748,
+          "flag": "R",
+          "raw": "182930748",
+          "flagLabel": "Reported"
+        },
+        "F2A05": {
+          "label": "Total restricted net assets",
+          "value": 85430373,
+          "flag": "R",
+          "raw": "85430373",
+          "flagLabel": "Reported"
+        },
+        "F2A06": {
+          "label": "Total net assets",
+          "value": 268361121,
+          "flag": "R",
+          "raw": "268361121",
+          "flagLabel": "Reported"
+        },
+        "F2B01": {
+          "label": "Total revenues and investment return",
+          "value": 278844177,
+          "flag": "R",
+          "raw": "278844177",
+          "flagLabel": "Reported"
+        },
+        "F2B02": {
+          "label": "Total expenses",
+          "value": 255813640,
+          "flag": "R",
+          "raw": "255813640",
+          "flagLabel": "Reported"
+        },
+        "F2B03": {
+          "label": "Other specific changes in net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B04": {
+          "label": "Total change in net assets",
+          "value": 23030537,
+          "flag": "R",
+          "raw": "23030537",
+          "flagLabel": "Reported"
+        },
+        "F2B05": {
+          "label": "Net assets, beginning of the year",
+          "value": 245330584,
+          "flag": "R",
+          "raw": "245330584",
+          "flagLabel": "Reported"
+        },
+        "F2B06": {
+          "label": "Adjustments to beginning of year net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B07": {
+          "label": "Net assets, end of the year",
+          "value": 268361121,
+          "flag": "R",
+          "raw": "268361121",
+          "flagLabel": "Reported"
+        },
+        "F2D01": {
+          "label": "Tuition and fees",
+          "value": 224500450,
+          "flag": "R",
+          "raw": "224500450",
+          "flagLabel": "Reported"
+        },
+        "F2D02": {
+          "label": "Federal appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D03": {
+          "label": "State appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D04": {
+          "label": "Local appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D05": {
+          "label": "Federal grants and contracts",
+          "value": 24568297,
+          "flag": "R",
+          "raw": "24568297",
+          "flagLabel": "Reported"
+        },
+        "F2D06": {
+          "label": "State grants and contracts",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D07": {
+          "label": "Local grants and contracts",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D08": {
+          "label": "Private gifts, grants, and contracts",
+          "value": 19467344,
+          "flag": "R",
+          "raw": "19467344",
+          "flagLabel": "Reported"
+        },
+        "F2D09": {
+          "label": "Contributions from affiliated entities",
+          "value": 116528,
+          "flag": "R",
+          "raw": "116528",
+          "flagLabel": "Reported"
+        },
+        "F2D10": {
+          "label": "Investment return",
+          "value": -17459956,
+          "flag": "R",
+          "raw": "-17459956",
+          "flagLabel": "Reported"
+        },
+        "F2D11": {
+          "label": "Sales and services of educational activities",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D12": {
+          "label": "Sales and services of auxiliary enterprises",
+          "value": 20371029,
+          "flag": "R",
+          "raw": "20371029",
+          "flagLabel": "Reported"
+        },
+        "F2D13": {
+          "label": "Hospital revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D14": {
+          "label": "Independent operations revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D15": {
+          "label": "Other revenue",
+          "value": 7280485,
+          "flag": "R",
+          "raw": "7280485",
+          "flagLabel": "Reported"
+        },
+        "F2D16": {
+          "label": "Total revenues and investment return",
+          "value": 278844177,
+          "flag": "R",
+          "raw": "278844177",
+          "flagLabel": "Reported"
+        },
+        "F2E011": {
+          "label": "Instruction",
+          "value": 110757001,
+          "flag": "R",
+          "raw": "110757001",
+          "flagLabel": "Reported"
+        },
+        "F2E021": {
+          "label": "Research",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E031": {
+          "label": "Public service",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E041": {
+          "label": "Academic support",
+          "value": 7641304,
+          "flag": "R",
+          "raw": "7641304",
+          "flagLabel": "Reported"
+        },
+        "F2E051": {
+          "label": "Student service",
+          "value": 53935122,
+          "flag": "R",
+          "raw": "53935122",
+          "flagLabel": "Reported"
+        },
+        "F2E061": {
+          "label": "Institutional support",
+          "value": 47798544,
+          "flag": "R",
+          "raw": "47798544",
+          "flagLabel": "Reported"
+        },
+        "F2E071": {
+          "label": "Auxiliary enterprises",
+          "value": 23630657,
+          "flag": "R",
+          "raw": "23630657",
+          "flagLabel": "Reported"
+        },
+        "F2E081": {
+          "label": "Net grant aid to students",
+          "value": 12051012,
+          "flag": "R",
+          "raw": "12051012",
+          "flagLabel": "Reported"
+        },
+        "F2E091": {
+          "label": "Hospital services",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E101": {
+          "label": "Independent operations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E121": {
+          "label": "Other expenses",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E131": {
+          "label": "Total expenses",
+          "value": 255813640,
+          "flag": "R",
+          "raw": "255813640",
+          "flagLabel": "Reported"
+        },
+        "F2E136": {
+          "label": "Interest expense",
+          "value": 16196599,
+          "flag": "R",
+          "raw": "16196599",
+          "flagLabel": "Reported"
+        },
+        "F2H01": {
+          "label": "Value of endowment assets at the beginning of the fiscal year",
+          "value": 103827086,
+          "flag": "R",
+          "raw": "103827086",
+          "flagLabel": "Reported"
+        },
+        "F2H02": {
+          "label": "Value of endowment assets at the end of the fiscal year",
+          "value": 119106756,
+          "flag": "R",
+          "raw": "119106756",
+          "flagLabel": "Reported"
+        },
+        "F2H03A": {
+          "label": "New gifts and additions",
+          "value": 34255661,
+          "flag": "R",
+          "raw": "34255661",
+          "flagLabel": "Reported"
+        },
+        "F2H03B": {
+          "label": "Endowment net investment return",
+          "value": -17506209,
+          "flag": "R",
+          "raw": "-17506209",
+          "flagLabel": "Reported"
+        },
+        "F2H03C": {
+          "label": "Spending distribution for current use",
+          "value": -1469782,
+          "flag": "R",
+          "raw": "-1469782",
+          "flagLabel": "Reported"
+        },
+        "F2H03D": {
+          "label": "Other changes (calculated residual)",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        }
+      },
+      "included": {
+        "revenue": 278844177,
+        "expenses": 255813640,
+        "difference": 23030537,
+        "width": 296304133,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 224500450,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 24568297,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 19583872,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 20371029,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 7280485,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 110757001,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 7641304,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 53935122,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 47798544,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 35681669,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Investment return (revenue reduction)",
+            "kind": "revenue",
+            "value": -17459956,
+            "codes": [
+              "F2D10"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 23030537,
+            "codes": []
+          }
+        ]
+      },
+      "excluded": {
+        "revenue": 296304133,
+        "expenses": 255813640,
+        "difference": 40490493,
+        "width": 296304133,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 224500450,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 24568297,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 19583872,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 20371029,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 7280485,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 110757001,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 7641304,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 53935122,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 47798544,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 35681669,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 40490493,
+            "codes": []
+          }
+        ]
+      },
+      "position": true,
+      "bridge": true,
+      "endowment": true,
+      "ratios": {
+        "distribution": {
+          "value": 0.014156055578791838,
+          "numerator": "F2H03C",
+          "denominator": "F2H01"
+        },
+        "investmentReturn": {
+          "value": -0.16860926829825504,
+          "numerator": "F2H03B",
+          "denominator": "F2H01"
+        }
+      },
+      "reasons": {},
+      "peers": {
+        "band": "$50M to under $250M",
+        "bandChanged": false,
+        "byBand": {
+          "investmentReturn": {
+            "count": 225,
+            "zeros": 1,
+            "ends": {
+              "2022-06": 225
+            },
+            "excluded": {
+              "Different opening endowment band": 534,
+              "Different fiscal period end": 265,
+              "Campus scope unresolved in a multi-campus system": 62,
+              "Not a standalone finance reporter": 62,
+              "No undergraduate offering": 213,
+              "Investment return ratio is held or not reported": 174,
+              "Not a four-year institution": 188,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Not a full finance respondent": 2,
+              "Outside the 50 states and DC": 41
+            },
+            "q1": -0.1203464303571859,
+            "median": -0.09402091693345514,
+            "q3": -0.06515201983873985
+          },
+          "distribution": {
+            "count": 325,
+            "zeros": 8,
+            "ends": {
+              "2021-12": 2,
+              "2022-04": 3,
+              "2022-05": 82,
+              "2022-06": 224,
+              "2022-07": 7,
+              "2022-08": 6,
+              "2022-09": 1
+            },
+            "excluded": {
+              "Different opening endowment band": 696,
+              "Campus scope unresolved in a multi-campus system": 62,
+              "Not a standalone finance reporter": 62,
+              "No undergraduate offering": 213,
+              "Distribution ratio is held or not reported": 174,
+              "Not a four-year institution": 188,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Distribution is positive and its direction is undocumented": 3,
+              "Not a full finance respondent": 2,
+              "Outside the 50 states and DC": 41
+            },
+            "q1": 0.03237740437791569,
+            "median": 0.040013012971866754,
+            "q3": 0.049880900989227143
+          }
+        },
+        "broader": {
+          "investmentReturn": {
+            "count": 759,
+            "zeros": 36,
+            "ends": {
+              "2022-06": 759
+            },
+            "excluded": {
+              "Different fiscal period end": 265,
+              "Campus scope unresolved in a multi-campus system": 62,
+              "Not a standalone finance reporter": 62,
+              "No undergraduate offering": 213,
+              "Investment return ratio is held or not reported": 174,
+              "Not a four-year institution": 188,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Not a full finance respondent": 2,
+              "Outside the 50 states and DC": 41
+            },
+            "q1": -0.12025466580495756,
+            "median": -0.08830827746610538,
+            "q3": -0.03916559118503807
+          },
+          "distribution": {
+            "count": 1021,
+            "zeros": 144,
+            "ends": {
+              "2021-12": 14,
+              "2022-03": 1,
+              "2022-04": 10,
+              "2022-05": 189,
+              "2022-06": 756,
+              "2022-07": 22,
+              "2022-08": 27,
+              "2022-09": 2
+            },
+            "excluded": {
+              "Campus scope unresolved in a multi-campus system": 62,
+              "Not a standalone finance reporter": 62,
+              "No undergraduate offering": 213,
+              "Distribution ratio is held or not reported": 174,
+              "Not a four-year institution": 188,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Distribution is positive and its direction is undocumented": 3,
+              "Not a full finance respondent": 2,
+              "Outside the 50 states and DC": 41
+            },
+            "q1": 0.01933753108967018,
+            "median": 0.035585362479864706,
+            "q3": 0.04410056751773851
+          }
+        }
+      },
+      "power": {
+        "from": "2021-06",
+        "to": "2022-06",
+        "start": 103827086,
+        "end": 119106756,
+        "cpiStart": 271.696,
+        "cpiEnd": 296.311,
+        "nominal": 0.147164584778966,
+        "real": 0.05186789901861877
+      }
+    },
+    {
+      "fy": 2023,
+      "begin": "2022-07",
+      "end": "2023-06",
+      "source": {
+        "file": "F2223_F2.zip",
+        "member": "f2223_f2_rv.csv",
+        "sha256": "c13009bc73ecf9a4c2404a88fd76752bdb4c8f6ee28f2fea4f34ca70f17c4cc7",
+        "url": "https://nces.ed.gov/ipeds/complete-data-files/F2223_F2.zip",
+        "dictionary": "https://nces.ed.gov/ipeds/complete-data-files/F2223_F2_Dict.zip",
+        "record": 47,
+        "status": "Provisional release, January 2026",
+        "statusNote": "The dictionary is titled 'Final/revised release' but lists this file as 'Provisional release, January 2026'. The file's own entry is used.",
+        "memberSha256": "9cfc6a0fe1473547f338cc160442020d45ddba69875c0a589f2a4938ff771bf7",
+        "dictionarySha256": "d0c5e2e45c936bfd7d0606f1ea760611442133f53685b69ac5649841d9d8577e",
+        "collectionYear": "2023-24",
+        "flags": {
+          "file": "FLAGS2023.zip",
+          "member": "flags2023.csv",
+          "sha256": "77f23ec720ab080284ad48448ccdd819da990efe0e152990054fc0d22e5a601e",
+          "url": "https://nces.ed.gov/ipeds/complete-data-files/FLAGS2023.zip",
+          "record": 193,
+          "memberSha256": "f8c216023181c898dae0083c65cf291b1ee00dbf78085aed0749c68a09268fd3",
+          "dictionary": "https://nces.ed.gov/ipeds/complete-data-files/FLAGS2023_Dict.zip",
+          "dictionarySha256": "3b76f91d6ebf55d8abf32259e73915cbaaf3f553c8482776e30a642b425be75d"
+        },
+        "directory": {
+          "file": "HD2023.zip",
+          "member": "hd2023.csv",
+          "sha256": "4373206ec5294a7ccbb7b8cabfd190d9e3f1878831cf2be79f0ed9498121c23f",
+          "url": "https://nces.ed.gov/ipeds/complete-data-files/HD2023.zip",
+          "record": 193,
+          "memberSha256": "2abdc272f96708e87a7c0a59b01d79855b1ef1ccdd155d861467b88505fa933d",
+          "dictionary": "https://nces.ed.gov/ipeds/complete-data-files/HD2023_Dict.zip",
+          "dictionarySha256": "11ec52daa38e39fd78bc0f2c18e8232b3c92e1ac0fdef7bed3f06391424c79c5"
+        }
+      },
+      "reporter": {
+        "status": "standalone",
+        "months": 12,
+        "INSTNM": "California Baptist University",
+        "CONTROL": "2",
+        "STABBR": "CA",
+        "F1SYSTYP": "2",
+        "FORM_F": "2",
+        "PRCH_F": "-2",
+        "PRCHTP_F": "-2",
+        "IDX_F": "-2",
+        "PCF_F": "",
+        "STAT_F": "1",
+        "FYBEG": "072022",
+        "FYEND": "062023"
+      },
+      "items": {
+        "F2A02": {
+          "label": "Total assets",
+          "value": 711950396,
+          "flag": "R",
+          "raw": "711950396",
+          "flagLabel": "Reported"
+        },
+        "F2A03": {
+          "label": "Total liabilities",
+          "value": 423807995,
+          "flag": "R",
+          "raw": "423807995",
+          "flagLabel": "Reported"
+        },
+        "F2A03A": {
+          "label": "Debt related to Property, Plant, and Equipment",
+          "value": 327356541,
+          "flag": "R",
+          "raw": "327356541",
+          "flagLabel": "Reported"
+        },
+        "F2A04": {
+          "label": "Total unrestricted net assets",
+          "value": 187900309,
+          "flag": "R",
+          "raw": "187900309",
+          "flagLabel": "Reported"
+        },
+        "F2A05": {
+          "label": "Total restricted net assets",
+          "value": 100242092,
+          "flag": "R",
+          "raw": "100242092",
+          "flagLabel": "Reported"
+        },
+        "F2A06": {
+          "label": "Total net assets",
+          "value": 288142401,
+          "flag": "R",
+          "raw": "288142401",
+          "flagLabel": "Reported"
+        },
+        "F2B01": {
+          "label": "Total revenues and investment return",
+          "value": 285759654,
+          "flag": "R",
+          "raw": "285759654",
+          "flagLabel": "Reported"
+        },
+        "F2B02": {
+          "label": "Total expenses",
+          "value": 265978374,
+          "flag": "R",
+          "raw": "265978374",
+          "flagLabel": "Reported"
+        },
+        "F2B03": {
+          "label": "Other specific changes in net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B04": {
+          "label": "Total change in net assets",
+          "value": 19781280,
+          "flag": "R",
+          "raw": "19781280",
+          "flagLabel": "Reported"
+        },
+        "F2B05": {
+          "label": "Net assets, beginning of the year",
+          "value": 268361121,
+          "flag": "R",
+          "raw": "268361121",
+          "flagLabel": "Reported"
+        },
+        "F2B06": {
+          "label": "Adjustments to beginning of year net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B07": {
+          "label": "Net assets, end of the year",
+          "value": 288142401,
+          "flag": "R",
+          "raw": "288142401",
+          "flagLabel": "Reported"
+        },
+        "F2D01": {
+          "label": "Tuition and fees",
+          "value": 222418873,
+          "flag": "R",
+          "raw": "222418873",
+          "flagLabel": "Reported"
+        },
+        "F2D02": {
+          "label": "Federal appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D03": {
+          "label": "State appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D04": {
+          "label": "Local appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D05": {
+          "label": "Federal grants and contracts",
+          "value": 9430925,
+          "flag": "R",
+          "raw": "9430925",
+          "flagLabel": "Reported"
+        },
+        "F2D06": {
+          "label": "State grants and contracts",
+          "value": 0,
+          "flag": "Z",
+          "raw": "0",
+          "flagLabel": "Implied zero"
+        },
+        "F2D07": {
+          "label": "Local grants and contracts",
+          "value": 0,
+          "flag": "Z",
+          "raw": "0",
+          "flagLabel": "Implied zero"
+        },
+        "F2D08": {
+          "label": "Private gifts, grants, and contracts",
+          "value": 11534021,
+          "flag": "R",
+          "raw": "11534021",
+          "flagLabel": "Reported"
+        },
+        "F2D09": {
+          "label": "Contributions from affiliated entities",
+          "value": 103276,
+          "flag": "R",
+          "raw": "103276",
+          "flagLabel": "Reported"
+        },
+        "F2D10": {
+          "label": "Investment return",
+          "value": 10628001,
+          "flag": "R",
+          "raw": "10628001",
+          "flagLabel": "Reported"
+        },
+        "F2D11": {
+          "label": "Sales and services of educational activities",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D12": {
+          "label": "Sales and services of auxiliary enterprises",
+          "value": 21638178,
+          "flag": "R",
+          "raw": "21638178",
+          "flagLabel": "Reported"
+        },
+        "F2D13": {
+          "label": "Hospital revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D14": {
+          "label": "Independent operations revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D15": {
+          "label": "Other revenue",
+          "value": 10006380,
+          "flag": "R",
+          "raw": "10006380",
+          "flagLabel": "Reported"
+        },
+        "F2D16": {
+          "label": "Total revenues and investment return",
+          "value": 285759654,
+          "flag": "R",
+          "raw": "285759654",
+          "flagLabel": "Reported"
+        },
+        "F2E011": {
+          "label": "Instruction",
+          "value": 107058849,
+          "flag": "R",
+          "raw": "107058849",
+          "flagLabel": "Reported"
+        },
+        "F2E021": {
+          "label": "Research",
+          "value": 709967,
+          "flag": "R",
+          "raw": "709967",
+          "flagLabel": "Reported"
+        },
+        "F2E031": {
+          "label": "Public service",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E041": {
+          "label": "Academic support",
+          "value": 9462208,
+          "flag": "R",
+          "raw": "9462208",
+          "flagLabel": "Reported"
+        },
+        "F2E051": {
+          "label": "Student service",
+          "value": 64505526,
+          "flag": "R",
+          "raw": "64505526",
+          "flagLabel": "Reported"
+        },
+        "F2E061": {
+          "label": "Institutional support",
+          "value": 58391922,
+          "flag": "R",
+          "raw": "58391922",
+          "flagLabel": "Reported"
+        },
+        "F2E071": {
+          "label": "Auxiliary enterprises",
+          "value": 25017940,
+          "flag": "R",
+          "raw": "25017940",
+          "flagLabel": "Reported"
+        },
+        "F2E081": {
+          "label": "Net grant aid to students",
+          "value": 831962,
+          "flag": "R",
+          "raw": "831962",
+          "flagLabel": "Reported"
+        },
+        "F2E091": {
+          "label": "Hospital services",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E101": {
+          "label": "Independent operations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E121": {
+          "label": "Other expenses",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E131": {
+          "label": "Total expenses",
+          "value": 265978374,
+          "flag": "R",
+          "raw": "265978374",
+          "flagLabel": "Reported"
+        },
+        "F2E136": {
+          "label": "Interest expense",
+          "value": 17221392,
+          "flag": "R",
+          "raw": "17221392",
+          "flagLabel": "Reported"
+        },
+        "F2H01": {
+          "label": "Value of endowment assets at the beginning of the fiscal year",
+          "value": 119106756,
+          "flag": "R",
+          "raw": "119106756",
+          "flagLabel": "Reported"
+        },
+        "F2H02": {
+          "label": "Value of endowment assets at the end of the fiscal year",
+          "value": 133075937,
+          "flag": "R",
+          "raw": "133075937",
+          "flagLabel": "Reported"
+        },
+        "F2H03A": {
+          "label": "New gifts and additions",
+          "value": 7051773,
+          "flag": "R",
+          "raw": "7051773",
+          "flagLabel": "Reported"
+        },
+        "F2H03B": {
+          "label": "Endowment net investment return",
+          "value": 10199738,
+          "flag": "R",
+          "raw": "10199738",
+          "flagLabel": "Reported"
+        },
+        "F2H03C": {
+          "label": "Spending distribution for current use",
+          "value": -3282330,
+          "flag": "R",
+          "raw": "-3282330",
+          "flagLabel": "Reported"
+        },
+        "F2H03D": {
+          "label": "Other changes (calculated residual)",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        }
+      },
+      "included": {
+        "revenue": 285759654,
+        "expenses": 265978374,
+        "difference": 19781280,
+        "width": 285759654,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 222418873,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 9430925,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 11637297,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Investment return",
+            "kind": "revenue",
+            "value": 10628001,
+            "codes": [
+              "F2D10"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 21638178,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 10006380,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 107058849,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Research and public service",
+            "kind": "expense",
+            "value": 709967,
+            "codes": [
+              "F2E021"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 9462208,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 64505526,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 58391922,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 25849902,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 19781280,
+            "codes": []
+          }
+        ]
+      },
+      "excluded": {
+        "revenue": 275131653,
+        "expenses": 265978374,
+        "difference": 9153279,
+        "width": 275131653,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 222418873,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 9430925,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 11637297,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 21638178,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 10006380,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 107058849,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Research and public service",
+            "kind": "expense",
+            "value": 709967,
+            "codes": [
+              "F2E021"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 9462208,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 64505526,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 58391922,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 25849902,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 9153279,
+            "codes": []
+          }
+        ]
+      },
+      "position": true,
+      "bridge": true,
+      "endowment": true,
+      "ratios": {
+        "distribution": {
+          "value": 0.02755788261078994,
+          "numerator": "F2H03C",
+          "denominator": "F2H01"
+        },
+        "investmentReturn": {
+          "value": 0.0856352598504152,
+          "numerator": "F2H03B",
+          "denominator": "F2H01"
+        }
+      },
+      "reasons": {},
+      "peers": {
+        "band": "$50M to under $250M",
+        "bandChanged": false,
+        "byBand": {
+          "investmentReturn": {
+            "count": 216,
+            "zeros": 1,
+            "ends": {
+              "2023-06": 216
+            },
+            "excluded": {
+              "Different opening endowment band": 532,
+              "Different fiscal period end": 266,
+              "Campus scope unresolved in a multi-campus system": 59,
+              "Not a standalone finance reporter": 62,
+              "No undergraduate offering": 212,
+              "Investment return ratio is held or not reported": 175,
+              "Not a four-year institution": 185,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Not a full finance respondent": 1,
+              "Outside the 50 states and DC": 42
+            },
+            "q1": 0.060137137303215925,
+            "median": 0.07925707335350526,
+            "q3": 0.0967859434653011
+          },
+          "distribution": {
+            "count": 317,
+            "zeros": 10,
+            "ends": {
+              "2022-12": 2,
+              "2023-04": 3,
+              "2023-05": 82,
+              "2023-06": 216,
+              "2023-07": 8,
+              "2023-08": 5,
+              "2023-09": 1
+            },
+            "excluded": {
+              "Different opening endowment band": 697,
+              "Campus scope unresolved in a multi-campus system": 59,
+              "Not a standalone finance reporter": 62,
+              "No undergraduate offering": 212,
+              "Distribution ratio is held or not reported": 175,
+              "Not a four-year institution": 185,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Not a full finance respondent": 1,
+              "Outside the 50 states and DC": 42
+            },
+            "q1": 0.039204585038409956,
+            "median": 0.04778571303576589,
+            "q3": 0.0593089074680155
+          }
+        },
+        "broader": {
+          "investmentReturn": {
+            "count": 748,
+            "zeros": 33,
+            "ends": {
+              "2023-06": 748
+            },
+            "excluded": {
+              "Different fiscal period end": 266,
+              "Campus scope unresolved in a multi-campus system": 59,
+              "Not a standalone finance reporter": 62,
+              "No undergraduate offering": 212,
+              "Investment return ratio is held or not reported": 175,
+              "Not a four-year institution": 185,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Not a full finance respondent": 1,
+              "Outside the 50 states and DC": 42
+            },
+            "q1": 0.0440419904900158,
+            "median": 0.07378301304858959,
+            "q3": 0.09707256831071315
+          },
+          "distribution": {
+            "count": 1014,
+            "zeros": 133,
+            "ends": {
+              "2022-12": 16,
+              "2023-03": 1,
+              "2023-04": 11,
+              "2023-05": 189,
+              "2023-06": 748,
+              "2023-07": 21,
+              "2023-08": 26,
+              "2023-09": 2
+            },
+            "excluded": {
+              "Campus scope unresolved in a multi-campus system": 59,
+              "Not a standalone finance reporter": 62,
+              "No undergraduate offering": 212,
+              "Distribution ratio is held or not reported": 175,
+              "Not a four-year institution": 185,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Not a full finance respondent": 1,
+              "Outside the 50 states and DC": 42
+            },
+            "q1": 0.02898264127597349,
+            "median": 0.043144167965390584,
+            "q3": 0.05566778210067125
+          }
+        }
+      },
+      "power": {
+        "from": "2022-06",
+        "to": "2023-06",
+        "start": 119106756,
+        "end": 133075937,
+        "cpiStart": 296.311,
+        "cpiEnd": 305.109,
+        "nominal": 0.1172828600923359,
+        "real": 0.08506534240818886
+      }
+    },
+    {
+      "fy": 2024,
+      "begin": "2023-07",
+      "end": "2024-06",
+      "source": {
+        "file": "F2324_F2.zip",
+        "member": "f2324_f2.csv",
+        "sha256": "80125175487e68790afb079d74a925aa7b81797d2406034829386dec3b71dc21",
+        "url": "https://nces.ed.gov/ipeds/complete-data-files/F2324_F2.zip",
+        "dictionary": "https://nces.ed.gov/ipeds/complete-data-files/F2324_F2_Dict.zip",
+        "record": 46,
+        "status": "Provisional release",
+        "memberSha256": "40a5cb8c79ad823f3e0d0e33017726e6e43e333216353795d376779bcd0caa97",
+        "dictionarySha256": "72938fe5276033e274ea210530bbd750dfc40b986f879b3c5e3d98e944188862",
+        "collectionYear": "2024-25",
+        "flags": {
+          "file": "FLAGS2024.zip",
+          "member": "flags2024.csv",
+          "sha256": "d208a29e446e3a858cd8af70982b940578cbfe32a511533a4d22c2d1e0adae1e",
+          "url": "https://nces.ed.gov/ipeds/complete-data-files/FLAGS2024.zip",
+          "record": 192,
+          "memberSha256": "0ce539e6f4d8697e3662c6721b5c533fd26f15d70d00235aee4bdc246e8960f9",
+          "dictionary": "https://nces.ed.gov/ipeds/complete-data-files/FLAGS2024_Dict.zip",
+          "dictionarySha256": "fa9c137c2c8046e01f247d5b33faa8fd67da15453648f6f69b14f344cba2151c"
+        },
+        "directory": {
+          "file": "HD2024.zip",
+          "member": "hd2024.csv",
+          "sha256": "d3e30ce869a3418ba2c89a4a43e69f20e5ce93d21b7e188a5d08f3a05b82cbe5",
+          "url": "https://nces.ed.gov/ipeds/complete-data-files/HD2024.zip",
+          "record": 192,
+          "memberSha256": "fc19d5f6e1d3d4de2b54db4965b18373358b08069c79c3b3942891662a709874",
+          "dictionary": "https://nces.ed.gov/ipeds/complete-data-files/HD2024_Dict.zip",
+          "dictionarySha256": "281d1552a1ade5be24194aaa2d76b6ff4aab1ffb0d00bbb4df5d7c87133972ae"
+        }
+      },
+      "reporter": {
+        "status": "standalone",
+        "months": 12,
+        "INSTNM": "California Baptist University",
+        "CONTROL": "2",
+        "STABBR": "CA",
+        "F1SYSTYP": "2",
+        "FORM_F": "2",
+        "PRCH_F": "-2",
+        "PRCHTP_F": "-2",
+        "IDX_F": "-2",
+        "PCF_F": "",
+        "STAT_F": "1",
+        "FYBEG": "072023",
+        "FYEND": "062024"
+      },
+      "items": {
+        "F2A02": {
+          "label": "Total assets",
+          "value": 725493836,
+          "flag": "R",
+          "raw": "725493836",
+          "flagLabel": "Reported"
+        },
+        "F2A03": {
+          "label": "Total liabilities",
+          "value": 414477041,
+          "flag": "R",
+          "raw": "414477041",
+          "flagLabel": "Reported"
+        },
+        "F2A03A": {
+          "label": "Debt related to Property, Plant, and Equipment",
+          "value": 319078937,
+          "flag": "R",
+          "raw": "319078937",
+          "flagLabel": "Reported"
+        },
+        "F2A04": {
+          "label": "Total unrestricted net assets",
+          "value": 188622692,
+          "flag": "R",
+          "raw": "188622692",
+          "flagLabel": "Reported"
+        },
+        "F2A05": {
+          "label": "Total restricted net assets",
+          "value": 122394103,
+          "flag": "R",
+          "raw": "122394103",
+          "flagLabel": "Reported"
+        },
+        "F2A06": {
+          "label": "Total net assets",
+          "value": 311016795,
+          "flag": "R",
+          "raw": "311016795",
+          "flagLabel": "Reported"
+        },
+        "F2B01": {
+          "label": "Total revenues and investment return",
+          "value": 295579828,
+          "flag": "R",
+          "raw": "295579828",
+          "flagLabel": "Reported"
+        },
+        "F2B02": {
+          "label": "Total expenses",
+          "value": 272705434,
+          "flag": "R",
+          "raw": "272705434",
+          "flagLabel": "Reported"
+        },
+        "F2B03": {
+          "label": "Other specific changes in net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B04": {
+          "label": "Total change in net assets",
+          "value": 22874394,
+          "flag": "R",
+          "raw": "22874394",
+          "flagLabel": "Reported"
+        },
+        "F2B05": {
+          "label": "Net assets, beginning of the year",
+          "value": 288142401,
+          "flag": "R",
+          "raw": "288142401",
+          "flagLabel": "Reported"
+        },
+        "F2B06": {
+          "label": "Adjustments to beginning of year net assets",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2B07": {
+          "label": "Net assets, end of the year",
+          "value": 311016795,
+          "flag": "R",
+          "raw": "311016795",
+          "flagLabel": "Reported"
+        },
+        "F2D01": {
+          "label": "Tuition and fees",
+          "value": 227232531,
+          "flag": "R",
+          "raw": "227232531",
+          "flagLabel": "Reported"
+        },
+        "F2D02": {
+          "label": "Federal appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D03": {
+          "label": "State appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D04": {
+          "label": "Local appropriations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D05": {
+          "label": "Federal grants and contracts",
+          "value": 3910981,
+          "flag": "R",
+          "raw": "3910981",
+          "flagLabel": "Reported"
+        },
+        "F2D06": {
+          "label": "State grants and contracts",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D07": {
+          "label": "Local grants and contracts",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D08": {
+          "label": "Private gifts, grants, and contracts",
+          "value": 10523378,
+          "flag": "R",
+          "raw": "10523378",
+          "flagLabel": "Reported"
+        },
+        "F2D09": {
+          "label": "Contributions from affiliated entities",
+          "value": 105262,
+          "flag": "R",
+          "raw": "105262",
+          "flagLabel": "Reported"
+        },
+        "F2D10": {
+          "label": "Investment return",
+          "value": 19848269,
+          "flag": "R",
+          "raw": "19848269",
+          "flagLabel": "Reported"
+        },
+        "F2D11": {
+          "label": "Sales and services of educational activities",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D12": {
+          "label": "Sales and services of auxiliary enterprises",
+          "value": 23218805,
+          "flag": "R",
+          "raw": "23218805",
+          "flagLabel": "Reported"
+        },
+        "F2D13": {
+          "label": "Hospital revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D14": {
+          "label": "Independent operations revenue",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2D15": {
+          "label": "Other revenue",
+          "value": 10740602,
+          "flag": "R",
+          "raw": "10740602",
+          "flagLabel": "Reported"
+        },
+        "F2D16": {
+          "label": "Total revenues and investment return",
+          "value": 295579828,
+          "flag": "R",
+          "raw": "295579828",
+          "flagLabel": "Reported"
+        },
+        "F2E011": {
+          "label": "Instruction",
+          "value": 110692143,
+          "flag": "R",
+          "raw": "110692143",
+          "flagLabel": "Reported"
+        },
+        "F2E021": {
+          "label": "Research",
+          "value": 2330412,
+          "flag": "R",
+          "raw": "2330412",
+          "flagLabel": "Reported"
+        },
+        "F2E031": {
+          "label": "Public service",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E041": {
+          "label": "Academic support",
+          "value": 10339598,
+          "flag": "R",
+          "raw": "10339598",
+          "flagLabel": "Reported"
+        },
+        "F2E051": {
+          "label": "Student service",
+          "value": 67201100,
+          "flag": "R",
+          "raw": "67201100",
+          "flagLabel": "Reported"
+        },
+        "F2E061": {
+          "label": "Institutional support",
+          "value": 58142487,
+          "flag": "R",
+          "raw": "58142487",
+          "flagLabel": "Reported"
+        },
+        "F2E071": {
+          "label": "Auxiliary enterprises",
+          "value": 23587694,
+          "flag": "R",
+          "raw": "23587694",
+          "flagLabel": "Reported"
+        },
+        "F2E081": {
+          "label": "Net grant aid to students",
+          "value": 412000,
+          "flag": "R",
+          "raw": "412000",
+          "flagLabel": "Reported"
+        },
+        "F2E091": {
+          "label": "Hospital services",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E101": {
+          "label": "Independent operations",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E121": {
+          "label": "Other expenses",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        },
+        "F2E131": {
+          "label": "Total expenses",
+          "value": 272705434,
+          "flag": "R",
+          "raw": "272705434",
+          "flagLabel": "Reported"
+        },
+        "F2E136": {
+          "label": "Interest expense",
+          "value": 17125988,
+          "flag": "R",
+          "raw": "17125988",
+          "flagLabel": "Reported"
+        },
+        "F2H01": {
+          "label": "Value of endowment assets at the beginning of the fiscal year",
+          "value": 133075937,
+          "flag": "R",
+          "raw": "133075937",
+          "flagLabel": "Reported"
+        },
+        "F2H02": {
+          "label": "Value of endowment assets at the end of the fiscal year",
+          "value": 157607036,
+          "flag": "R",
+          "raw": "157607036",
+          "flagLabel": "Reported"
+        },
+        "F2H03A": {
+          "label": "New gifts and additions",
+          "value": 9853844,
+          "flag": "R",
+          "raw": "9853844",
+          "flagLabel": "Reported"
+        },
+        "F2H03B": {
+          "label": "Endowment net investment return",
+          "value": 17591303,
+          "flag": "R",
+          "raw": "17591303",
+          "flagLabel": "Reported"
+        },
+        "F2H03C": {
+          "label": "Spending distribution for current use",
+          "value": -2914048,
+          "flag": "R",
+          "raw": "-2914048",
+          "flagLabel": "Reported"
+        },
+        "F2H03D": {
+          "label": "Other changes (calculated residual)",
+          "value": 0,
+          "flag": "R",
+          "raw": "0",
+          "flagLabel": "Reported"
+        }
+      },
+      "included": {
+        "revenue": 295579828,
+        "expenses": 272705434,
+        "difference": 22874394,
+        "width": 295579828,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 227232531,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 3910981,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 10628640,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Investment return",
+            "kind": "revenue",
+            "value": 19848269,
+            "codes": [
+              "F2D10"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 23218805,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 10740602,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 110692143,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Research and public service",
+            "kind": "expense",
+            "value": 2330412,
+            "codes": [
+              "F2E021"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 10339598,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 67201100,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 58142487,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 23999694,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 22874394,
+            "codes": []
+          }
+        ]
+      },
+      "excluded": {
+        "revenue": 275731559,
+        "expenses": 272705434,
+        "difference": 3026125,
+        "width": 275731559,
+        "left": [
+          {
+            "label": "Net tuition and fees",
+            "kind": "revenue",
+            "value": 227232531,
+            "codes": [
+              "F2D01"
+            ]
+          },
+          {
+            "label": "Government support",
+            "kind": "revenue",
+            "value": 3910981,
+            "codes": [
+              "F2D05"
+            ]
+          },
+          {
+            "label": "Private and affiliated support",
+            "kind": "revenue",
+            "value": 10628640,
+            "codes": [
+              "F2D08",
+              "F2D09"
+            ]
+          },
+          {
+            "label": "Auxiliary sales",
+            "kind": "revenue",
+            "value": 23218805,
+            "codes": [
+              "F2D12"
+            ]
+          },
+          {
+            "label": "Other revenue",
+            "kind": "revenue",
+            "value": 10740602,
+            "codes": [
+              "F2D15"
+            ]
+          }
+        ],
+        "right": [
+          {
+            "label": "Instruction",
+            "kind": "expense",
+            "value": 110692143,
+            "codes": [
+              "F2E011"
+            ]
+          },
+          {
+            "label": "Research and public service",
+            "kind": "expense",
+            "value": 2330412,
+            "codes": [
+              "F2E021"
+            ]
+          },
+          {
+            "label": "Academic support",
+            "kind": "expense",
+            "value": 10339598,
+            "codes": [
+              "F2E041"
+            ]
+          },
+          {
+            "label": "Student services",
+            "kind": "expense",
+            "value": 67201100,
+            "codes": [
+              "F2E051"
+            ]
+          },
+          {
+            "label": "Institutional support",
+            "kind": "expense",
+            "value": 58142487,
+            "codes": [
+              "F2E061"
+            ]
+          },
+          {
+            "label": "Auxiliary and other expenses",
+            "kind": "expense",
+            "value": 23999694,
+            "codes": [
+              "F2E071",
+              "F2E081"
+            ]
+          },
+          {
+            "label": "Difference: revenue above expenses",
+            "kind": "difference",
+            "value": 3026125,
+            "codes": []
+          }
+        ]
+      },
+      "position": true,
+      "bridge": true,
+      "endowment": true,
+      "ratios": {
+        "distribution": {
+          "value": 0.02189763277789282,
+          "numerator": "F2H03C",
+          "denominator": "F2H01"
+        },
+        "investmentReturn": {
+          "value": 0.13218996158561708,
+          "numerator": "F2H03B",
+          "denominator": "F2H01"
+        }
+      },
+      "reasons": {},
+      "peers": {
+        "band": "$50M to under $250M",
+        "bandChanged": false,
+        "byBand": {
+          "investmentReturn": {
+            "count": 224,
+            "zeros": 1,
+            "ends": {
+              "2024-06": 224
+            },
+            "excluded": {
+              "Different opening endowment band": 518,
+              "Different fiscal period end": 261,
+              "Campus scope unresolved in a multi-campus system": 55,
+              "Not a standalone finance reporter": 64,
+              "No undergraduate offering": 207,
+              "Investment return ratio is held or not reported": 178,
+              "Not a four-year institution": 186,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Outside the 50 states and DC": 41
+            },
+            "q1": 0.0874821722417927,
+            "median": 0.1094951372955949,
+            "q3": 0.1264556500608986
+          },
+          "distribution": {
+            "count": 321,
+            "zeros": 9,
+            "ends": {
+              "2023-12": 2,
+              "2024-04": 2,
+              "2024-05": 78,
+              "2024-06": 224,
+              "2024-07": 8,
+              "2024-08": 6,
+              "2024-09": 1
+            },
+            "excluded": {
+              "Different opening endowment band": 682,
+              "Campus scope unresolved in a multi-campus system": 55,
+              "Not a standalone finance reporter": 64,
+              "No undergraduate offering": 207,
+              "Distribution ratio is held or not reported": 178,
+              "Not a four-year institution": 186,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Outside the 50 states and DC": 41
+            },
+            "q1": 0.03937119505284991,
+            "median": 0.04989607157900473,
+            "q3": 0.0686581061279527
+          }
+        },
+        "broader": {
+          "investmentReturn": {
+            "count": 742,
+            "zeros": 31,
+            "ends": {
+              "2024-06": 742
+            },
+            "excluded": {
+              "Different fiscal period end": 261,
+              "Campus scope unresolved in a multi-campus system": 55,
+              "Not a standalone finance reporter": 64,
+              "No undergraduate offering": 207,
+              "Investment return ratio is held or not reported": 178,
+              "Not a four-year institution": 186,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Outside the 50 states and DC": 41
+            },
+            "q1": 0.07715526524395988,
+            "median": 0.1019868223573592,
+            "q3": 0.12413687135661886
+          },
+          "distribution": {
+            "count": 1003,
+            "zeros": 118,
+            "ends": {
+              "2023-12": 15,
+              "2024-03": 1,
+              "2024-04": 9,
+              "2024-05": 186,
+              "2024-06": 742,
+              "2024-07": 21,
+              "2024-08": 27,
+              "2024-09": 2
+            },
+            "excluded": {
+              "Campus scope unresolved in a multi-campus system": 55,
+              "Not a standalone finance reporter": 64,
+              "No undergraduate offering": 207,
+              "Distribution ratio is held or not reported": 178,
+              "Not a four-year institution": 186,
+              "This college": 1,
+              "Not degree-granting": 4,
+              "Not private nonprofit": 11,
+              "Outside the 50 states and DC": 41
+            },
+            "q1": 0.02957153126869871,
+            "median": 0.04455769718764689,
+            "q3": 0.05815263208133986
+          }
+        }
+      },
+      "power": {
+        "from": "2023-06",
+        "to": "2024-06",
+        "start": 133075937,
+        "end": 157607036,
+        "cpiStart": 305.109,
+        "cpiEnd": 314.175,
+        "nominal": 0.18433910407108378,
+        "real": 0.1501631883632506
+      }
+    }
+  ],
+  "series": {
+    "endowment": [
+      {
+        "from": 2019,
+        "to": 2020,
+        "status": "continuous",
+        "previousClose": 65618267,
+        "opening": 65618267,
+        "gap": 0,
+        "growth": 0.2637439358159215
+      },
+      {
+        "from": 2020,
+        "to": 2021,
+        "status": "continuous",
+        "previousClose": 82924687,
+        "opening": 82924687,
+        "gap": 0,
+        "growth": 0.2520648525329978
+      },
+      {
+        "from": 2021,
+        "to": 2022,
+        "status": "continuous",
+        "previousClose": 103827086,
+        "opening": 103827086,
+        "gap": 0,
+        "growth": 0.147164584778966
+      },
+      {
+        "from": 2022,
+        "to": 2023,
+        "status": "continuous",
+        "previousClose": 119106756,
+        "opening": 119106756,
+        "gap": 0,
+        "growth": 0.1172828600923359
+      },
+      {
+        "from": 2023,
+        "to": 2024,
+        "status": "continuous",
+        "previousClose": 133075937,
+        "opening": 133075937,
+        "gap": 0,
+        "growth": 0.18433910407108378
+      }
+    ]
+  }
+}

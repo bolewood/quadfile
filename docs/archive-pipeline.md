@@ -36,9 +36,8 @@ CMS, file_storage, auth_required, rendering, and WAF. The
 school for consumers that don't want history.
 
 The cooldown-aware enqueuer runs daily with a fresh attempt key. Per-outcome
-cooldowns control actual work: successful probes (`inserted`, `refreshed`,
-`unchanged_verified`, or `unchanged_repaired`) are checked every 7 days
-year-round, `auth_walled_*` schools every 90 days, `dead_url` schools every 14
+cooldowns control actual work. Completed checks normally repeat after
+7 days (sooner for demand-tier schools overdue for an update), `auth_walled_*` schools every 90 days, `dead_url` schools every 14
 days, and transient failures the next day. A database constraint permits at
 most one ready/processing row per school, so processor lag cannot accumulate
 duplicate daily work. This keeps current-CDS discovery weekly without
@@ -121,23 +120,88 @@ the original ~840-school full batch drained in roughly seven hours of wall clock
 │            into chunks, enforce 50 MB cap, compute SHA-256,  │
 │            block private IPs / cloud metadata at every fetch │
 │                                                              │
-│  Decide upsert action:                                       │
-│    no row      → INSERT cds_documents + cds_artifacts,       │
-│                  upload bytes,                               │
-│                  extraction_status='extraction_pending'      │
-│    row + same SHA + object present                           │
-│                → bumpVerified() (last_verified_at=now(),     │
-│                  source_url updated if it moved)             │
-│    row + same SHA + object MISSING                           │
-│                → re-upload (idempotent on SHA path),         │
-│                  record repair artifact row                  │
-│    row + new SHA                                             │
-│                → upload new bytes to new SHA path,           │
-│                  UPDATE cds_documents first (document first, │
-│                  then artifact — crash-safe),                │
-│                  flip extraction_status='extraction_pending' │
+│  record_source_arrival before upload                         │
+│    existing source → unchanged or held for review            │
+│    headless discovery → private hold, no new event          │
+│    new archive file → reserve digest, upload, commit source, │
+│                      parts, document and event together      │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+### Refusals and incomplete checks
+
+An HTTP 403 ends retries of that address in this check, including guesses
+and alternate files for the refused year. Other listed years can still
+succeed. Two different links can reach the same redirect target before
+we know it. Ordinary transient errors retain the three-claim limit. After
+a refusal the worker can retry a transient error on another file once,
+at most twice across the check, without requeuing the refused address.
+
+For a refused seed, listed page or file, the daily enqueuer waits at least
+24 hours after completion. Two consecutive `http_403` results for the same
+seed within the 95-day lookup window raise this to seven days. A changed
+seed or a different result ends the streak. The directory enqueuer waits
+seven days. A failed cooldown lookup stops normal daily enqueue with a
+visible error until the next run. These intervals describe normal scheduling. They cannot prevent
+a retry after a lost completion or an expired lease. No automatic switch
+to another access method is authorized.
+
+On `/pipeline-observation`, the clocks measure job health. `archive_batch`
+in the JSON counts the latest nonempty school-list batch seen within seven
+days, even on ticks with no new events. After 36 hours the batch is stale.
+One school can have multiple claims and filings. A completed check can
+include a refusal, a partial result or a hold. The school counts show
+the main outcome only. The public report neither reads nor counts private
+filing records. Only `checked_unchanged` confirms a clean unchanged check.
+Older unchanged labels may include holds. A new source need not be published.
+
+**Release gate.** Main can deploy Edge functions automatically. Before
+merge, an authorized operator must stop new archive work and drain active
+writers. Keep them fenced until migration `20261228050000` and the matching
+enqueue and processor versions are verified together. Verify constraints,
+existing RPC permissions, cooldowns and aggregate reporting. Old SQL
+rejects new outcomes. Missing batch data on older installations reads as
+unknown. For rollback, fence again and retain the expanded SQL and all
+history. Older schedulers cannot interpret the new cooldowns. Keep affected
+jobs paused until compatible versions are verified.
+
+### Arrival review
+
+The archive functions and headless commit use the same service-only
+transaction. A fresh headless arrival waits for review before Storage,
+RSS or intake. Only the established archive path can file a new source.
+An HTTP 202 from archive-upload means review. See the
+[cutover and rollback gates](../tools/editions/README.md#archive-and-intake-cutover).
+An interrupted upload or filing leaves a private
+`source_arrival_holds` row with reason `pending_upload`. Storage can
+already contain the object. Retry only the matching input. A competing
+file waits for review. A lost commit reply can be replayed without a
+second event. Never retry with the old split writer.
+
+Check private holds alongside acquisition failures. The
+[read-only triage report](../tools/editions/README.md#triage-open-holds)
+compares open holds to current evidence and shows overlap with one run.
+A school in that run can have earlier holds. Use the candidate action and
+private record for disposition. A hold,
+a missing object or a historical gap never authorizes a new event.
+Reconcile archive history against the original event boundary read-only.
+Keep holds out of public reports and supplier requests.
+
+A replacement hold retains metadata. An optional [private quarantine](../tools/editions/quarantine.md)
+can retain eligible originals for comparison without another download.
+It is off by default. Check current rights, notices,
+suppression and any source restrictions before fetching again. Under those
+permissions, use fresh bytes and the original ordered sections in memory.
+Compare the hold with the current document and latest source artifact
+using `tools.editions.replacement.check_replacement`. Include the observed
+URL and provenance. Missing, changed or unreachable files stay held. The
+comparison makes no decision and writes nothing. Repeat all checks under
+the release lock before any separately approved switch. Stop on any drift. A pin only selects a download. An explicit restoration
+requires separate approval and never clears other holds or notices.
+Changing the serving digest invokes #712 and invalidates derived data.
+Keep the old source in place until a maintainer approves the replacement,
+consumer diffs, event handling and rollback together. Do not edit a row
+by hand or issue from this table.
 
 ### Two files for one year (#369)
 
@@ -150,26 +214,10 @@ only when no listed file has a known format; `orderByHeldSource` in
 `_shared/archive.ts`), with the page's pick behind it as the fallback. The
 fallback is fetched only when the held file is gone (404/410); a firewall
 page or any other failure leaves the year alone. New years keep page order.
-The headless archiver follows the same rule: one file per new year, and its
-upload refuses to change a held year's format. A revision in the same
-format still comes through, under the same name or a new one.
-
-**Moving a year to the other format on purpose:**
-
-1. Pin the file for that year (`pinned_archive_urls` in
-   `tools/finder/school_overrides.yaml`). Pins replace the resolver's pick
-   and its alternates, so the held-file rule does not apply to that year.
-   The pin is read from `main` on the next archive run that reaches the
-   school's page.
-2. For a school whose page blocks the archive function (NYU, behind
-   Akamai), the pin may not apply for days. Point the document at the other
-   file by hand instead: set `source_url`, `source_sha256` and
-   `source_format` to an archived artifact of that file and set
-   `extraction_status` to `extraction_pending`.
-3. If the new read has under half the fields of the one being served, the
-   worker holds it. After checking the lost values, re-extract that document
-   on the worker host with `--requeue-document-ids <id> --force-reextract
-   --accept-field-loss`.
+Headless selects one file per new year. It skips known years by default.
+For a bounded check, `--recheck-existing N` selects up to N known-year
+files per school in range, rotating daily. This adds downloads and needs
+separate scheduling review. Changed files always wait for review.
 
 ### Sectionized CDS packages
 
@@ -185,7 +233,7 @@ The archive layer handles this before extraction:
 1. The resolver detects same-year section files from filenames and returns a
    `section_package` candidate when two or more section letters are available
    and no full-CDS file exists for that year.
-2. The archiver downloads and uploads every original section PDF as
+2. For new filings, the archiver preserves each original section PDF as
    `cds_artifacts.kind='source_part'`. Each row records section letter, source
    URL, final URL, SHA, storage path, and sort order in `notes`.
 3. The archiver merges the section PDFs in A-J order into a derived PDF bundle.

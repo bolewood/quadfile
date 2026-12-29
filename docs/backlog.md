@@ -12,6 +12,10 @@ Sections are ordered **Open → Resolved → Strategic context**. Every open ite
 
 ## Open
 
+### Institutional finance scorecard
+
+- [ ] [PRD 056](prd/056-institutional-finance-scorecard.md) proposes IPEDS financial histories, a revenue and expense Sankey that handles losses, and endowment movements with peer comparisons. Start with the F2 and F1A coverage and validation tests. This supersedes the [FAC archive proposal](prd/055-fac-financial-archive.md). Form 990 and FAC features remain deferred.
+
 ### Almanac headlines and school-specific subheads
 
 - [x] **Product Director with Editorial and Almanac Design.** [First editorial pass and reader prompts](copy/almanac-headlines.md). Review the [opening stories, chapters and chart labels](../web/src/components/Almanac.tsx), phone variants and annual reader headings. Record keep, revise or retire for each. A heading should name its subject on its own and still work when the result reverses. Use a dated, sourced subhead to tell the school’s story. Follow the [voice guide](../web/VOICE.md).

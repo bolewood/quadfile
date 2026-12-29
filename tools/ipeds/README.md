@@ -18,6 +18,242 @@ Install the IPEDS tool dependencies before downloading or applying a release:
 python3 -m pip install -r tools/ipeds/requirements.txt
 ```
 
+## Local finance preview
+
+[PRD 056](../../docs/prd/056-institutional-finance-scorecard.md) covers a
+standalone finance page linked from eligible school overviews. This
+pilot covers 169 private nonprofits from FY2019 through FY2024. Of the
+360 schools screened, 180 file F1A, two have neither form, three public
+institutions use F2 and six private institutions fail the campus scope
+check. The roster contains 1,010 school-years. Linfield starts in FY2022
+and Palm Beach Atlantic in FY2020 because earlier federal records place
+them in multi-campus organizations. Never bridge these gaps.
+
+Use the Python requirements above and the standard [web setup](../../web/README.md).
+Put the 36 original [NCES IPEDS files](https://nces.ed.gov/ipeds/datacenter/DataFiles.aspx)
+listed in [finance_sources.sha256](finance_sources.sha256) in a directory and
+set `IPEDS_FINANCE_SOURCE_DIR` to its absolute path. NCES may replace ZIPs at
+the same URL. Stop on a digest mismatch. Keep the original reviewed files.
+
+FY2019–22 use the older Data Center URL. FY2023–24 use Complete Data Files
+for Finance, FLAGS, the directory and all three dictionaries together. To retrieve
+these public inputs into an empty directory from the repository root, run
+
+```sh
+set -e
+mkdir -p "${IPEDS_FINANCE_SOURCE_DIR:?}"
+while read -r hash file; do
+  case "$file" in
+    F1819_*|F1920_*|F2021_*|F2122_*|FLAGS2019*|HD2019*|FLAGS202[012]*|HD202[012]*) path=datacenter/data ;;
+    *) path=complete-data-files ;;
+  esac
+  curl -fsSL "https://nces.ed.gov/ipeds/$path/$file" -o "$IPEDS_FINANCE_SOURCE_DIR/$file"
+done < tools/ipeds/finance_sources.sha256
+(cd "$IPEDS_FINANCE_SOURCE_DIR" && sha256sum -c -) < tools/ipeds/finance_sources.sha256
+```
+
+Then run
+
+```sh
+python3 -m unittest tools.ipeds.test_finance_f2 tools.ipeds.test_finance_peers
+python3 -m tools.ipeds.finance_preview "$IPEDS_FINANCE_SOURCE_DIR"
+cd web
+npm test -- finance
+FINANCE_PREVIEW=1 npm run dev -- --hostname 127.0.0.1
+```
+
+Open `/schools/georgetown` and follow the finance link. On
+`/schools/georgetown/finances`, removing investment return changes revenue
+minus expenses from −$34,570,000 to +$72,384,000 in FY2022 and from
++$67,363,000 to −$94,293,000 in FY2023. The provisional FY2024
+comparison is +$268,692,000 to −$111,677,000. Check that expenses and the full
+net asset bridge stay fixed. Compare the selected CSV against the record
+and flags in the source ZIPs. Try Stanford’s August year-end, Pomona’s
+negative FY2022 revenue and a school outside the cohort. Restart without
+the switch to check the links disappear and the routes return 404.
+
+The generator checks the source pins, entity, fiscal periods and signed
+identities. It writes one file per school in the ignored `web/.finance-preview/`
+directory. Compare with `diff -qr web/.finance-preview web/src/data/finance`
+from the repository root. Both readers use only the committed files. The
+generator requires no database load or production credentials. The app
+still needs its usual school data connection or local fixtures.
+
+### Refresh the finance pilot
+
+The [monthly probe](../../.github/workflows/ipeds-release-probe.yml) runs
+on the fifth at 15:24 UTC. Its separate finance job has read-only repository
+access and runs even when the Access check is not due. It checks individual
+F2, FLAGS and directory files, their dictionaries and monthly CPI-U values.
+It can prepare a review package. It cannot open a PR or publish data.
+
+Use a clean disposable checkout of main. For an offline run, put the ZIPs
+and the [CPIAUCNS CSV](https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS)
+named `cpi.csv` together. For a public source check, add `--fetch` and use
+an empty input directory. Keep both directories outside Git. The command
+writes proposed changes to the checkout only after validation.
+
+```sh
+set -e
+out=$(mktemp -d)
+python -m tools.ipeds.finance_refresh "$IPEDS_FINANCE_SOURCE_DIR" --evidence "$out"
+tools/ipeds/finance_review.sh "$out"
+```
+
+An unchanged run must reproduce the reviewed files exactly. Stop on a
+failure. Check the missing or conflicting source, identity, period or
+withdrawal before proposing a change. Keep the approved version in service.
+The baseline includes 1,010 filings at 169 schools. Only the four documented
+multi-campus years may be absent. Recheck their federal flags on revisions.
+
+For a change, inspect the **finance-review** artifact. Check the base commit,
+source hashes and release labels, then reproduce the patch independently.
+Read the full `summary.json` for historical differences, peer exclusions,
+and exceptions beyond the short Markdown tables. Check the CPI months in
+`finance_cpi.csv` against the download. A change outside
+the pilot can affect its peer figures. Allow changes only to the source pins,
+CPI file, affected school JSON files and generated digest manifest. Reject
+roster changes, dropped holds or edits to unrelated files.
+
+Use one maintainer-reviewed PR from `chore/ipeds-finance` into `main`.
+An identical pending proposal produces no new patch. Check for an existing
+PR before opening one and reconcile changed inputs there. Never reopen
+a rejected proposal automatically. In a fresh checkout of the exact base,
+run `git apply --check "$out/refresh.patch"` before applying with
+`git apply --index "$out/refresh.patch"`. Stop on drift. Run the pinned
+finance tests, verify another rebuild proposes nothing and check the reader
+and downloads before approval. Use `review.md` for the PR description.
+
+### Reading the comparison
+
+Use Stanford to compare fiscal years ending in August. Its size band has
+only two eligible return peers in FY2023. Choosing all eligible private
+nonprofits gives 25. Distributions pool full years across closing months.
+Each table and selected-year CSV lists exclusions alphabetically.
+Each filer counts once under its first failed rule.
+Sum those counts and the eligible count to recover the release population.
+Rebuild the pool from the same ZIPs with `finance_peers.py`. The preview
+schools never define the pool. Year-end dollar values remain nominal.
+Georgetown grew 2.77% from June 2022 to June 2023 but lost 0.19% in
+purchasing power. The 30 monthly [BLS CPI-U observations](https://fred.stlouisfed.org/series/CPIAUCNS)
+for May through September 2019–24 are pinned in [finance_cpi.csv](finance_cpi.csv).
+Copy the FRED CSV to `cpi.csv` beside the ZIPs to run the optional index check.
+A break or missing month withholds real growth.
+Check June and August in the [BLS unadjusted series](https://www.bls.gov/regions/mid-atlantic/data/consumerpriceindexhistorical_us_table.htm).
+The [FRED CSV](https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS) through November 2026 had SHA-256
+`f6db628852b6dc4cb4a7b5c881ccaba61f2ea12edbf7fb16df564b3017be4876`.
+New observations change that file’s digest. The preview makes no live request.
+
+FY2019–22 use final files. The FY2019 form provides endowment balances
+without the four movement lines. Keep the close and leave the components
+unavailable. A positive F2H03C holds the movement bridge and distribution
+ratio pending sign review. Do not replace it with its absolute value.
+Boston University and Washington University in St Louis have FY2020
+openings below their FY2019 closes. Keep both balances and omit growth
+across each break. [FY2024](https://nces.ed.gov/ipeds/complete-data-files/F2324_F2.zip)
+is provisional. Use the flags from each exact member.
+
+FY2022 uses the December 2024 final release. FY2023 uses
+[f2223_f2_rv.csv](https://nces.ed.gov/ipeds/complete-data-files/F2223_F2.zip),
+including its own item flags. The [dictionary](https://nces.ed.gov/ipeds/complete-data-files/F2223_F2_Dict.zip)
+calls the workbook final/revised but labels this member provisional, January
+2026. Preserve both statements. A cross-check against [2023–24 final Access](https://nces.ed.gov/ipeds/use-the-data/download-access-database)
+matched all 170 non-ID values per row for 1,766 filers. Access lacks the item
+flags. Among the 48 fields used here, revision changed 280 amounts at 42
+institutions and 18 flags at five. Santa Clara's student services and other
+expenses now use $79,695,000 and a reported $0. The total stays fixed.
+
+The separate public F1A form stays outside this preview. In the
+[revised FY2023 F1A file](https://nces.ed.gov/ipeds/complete-data-files/F2223_F1A.zip),
+Georgia State's F1D01 less F1B25 equals Perimeter's F1B25. On expenses,
+F1D02 less F1C191 is $150,078,614 while Perimeter's F1C191 is $144,952,012.
+The $5,126,602 difference remains unresolved. Do not infer campus shares.
+
+The [provisional FY2024 F1A file](https://nces.ed.gov/ipeds/complete-data-files/F2324_F1A.zip)
+reconciles both totals for this pair. Perimeter accounts for the
+$147,221,555 revenue and $153,469,694 expense differences that year.
+That check cannot clear FY2023. For a September close, Troy University
+(102368) reports $90,870,578 of state appropriations (F1B11) and
+$341,161,856 of net position (F1A06 + F1A19 − F1A13 − F1A20).
+Check against the [F1A dictionary](https://nces.ed.gov/ipeds/complete-data-files/F2324_F1A_Dict.zip).
+Part H can include affiliated foundations outside this balance sheet.
+
+### Rebuild, withdraw or roll back the local preview
+
+1. Stop the preview. Retain the current revision, ZIPs, digest and snapshot
+   privately. Record active holds in `WITHDRAWALS` in `finance_preview.py`
+   as `{finance_zip_sha256: {unitid: {field: reason}}}` with string keys and
+   a reader-safe reason. A temporary `build(..., withdrawals=...)` adds to
+   these holds for a rehearsal only. A changed ZIP requires fresh review.
+2. Review the scope. Hold each affected field, including repeated amounts
+   such as D16/B01 and any affected adjacent opening/close. This suppresses
+   observations, not source access or inference by subtraction. Disable the
+   preview entirely if the source itself must be restricted.
+3. Regenerate twice and compare the per-file checksums. Review differences
+   from the committed files for all schools, including peer denominators,
+   growth, and unaffected exhibits. After review, run
+   `python3 -m tools.ipeds.finance_preview "$IPEDS_FINANCE_SOURCE_DIR" --release`
+   in the checkout. This updates files and pins locally. Inspect the entire
+   diff before proposing publication. Stop on unexpected changes.
+4. Restart locally. Use a new browser context to check the hub, direct page,
+   exact tables and CSV in both modes. With a missing or mismatched snapshot,
+   expect no finance link, a working school page and a 404 on the finance URL.
+   Previously open tabs and saved files cannot be recalled.
+5. To roll back, restore a reviewed revision and its matching files **with
+   every current withdrawal retained**. Rebuild and repeat the checks. If
+   there is no safe snapshot, keep the switch off.
+
+### Reader pilot
+
+The [server reader](../../web/src/lib/finance-reviewed.ts) reads only the
+[school file](../../web/src/data/finance) named by a slug in the
+[generated SHA-256 manifest](../../web/src/lib/finance-pilot-digests.ts).
+A failed digest check closes that page. Keep drafts and ZIPs out of Git.
+
+In `web`, run `npm test -- finance school-hub-almanac` for offline checks.
+For the linked experience, use the standard web setup with
+`npm run build` and `npm start`.
+Start at `/schools/georgetown` and follow the dated Finances link to
+`/schools/georgetown/finances`. Check both overview links and
+no-store headers on HTML and Flight. The overview needs the normal
+school data connection or a local fixture. The snapshot alone cannot
+exercise the shared school layout. For a school outside the pilot, expect
+no link and a 404 on the finance page. Vercel Preview intentionally has
+the same behavior for all schools. The CDS API stays unchanged.
+
+**Search eligibility, December 28, 2026.** In production, check both normal
+and crawler HTML for the self-canonical and absence of indexing or following
+blocks in metadata and response headers. Confirm that `robots.txt` permits
+crawling. Compare the finance URLs in `/sitemap.xml` with the 169 approved
+pages, one entry per eligible school. Exclude aliases, missing or unverified
+files and disabled routes. Check that development previews remain noindex
+and absent from the sitemap. Verify that the public article and overview
+link retain provisional labels without Preview wording. Search engines
+decide whether and when to index an eligible URL.
+
+**Release scope.** The December 28 decision extends the original pilot’s
+five-reader and hosted recovery exceptions to these 149 additional schools
+only. Neither exercise was performed for this expansion. All other checks
+still apply. Before further expansion, complete both exercises and obtain
+separate approval. Check withdrawal on both the overview and finance page.
+An overview can retain its link and fiscal
+date for seven days or longer if regeneration fails. Keep financial
+figures and analysis off the cached overview. A local build or a Vercel
+Preview 404 cannot establish hosted recovery.
+
+For a withdrawal, follow the source review above. Check that the
+overview, finance and sitemap server traces include every pinned school file.
+A single exclusion can change other schools’ peer tables. Check
+the same URLs twice with fresh clients, including a restart, both investment
+settings, affected peer groups, earlier years and downloaded figures.
+
+To stop serving the pilot, set `FINANCE_PILOT_OFF=1` for a new release or
+restore a build with the pilot disabled. Recheck the direct URLs before
+resuming. Never restore a snapshot that predates a current hold. Correct
+forward with a reviewed build. Older deployment URLs, Git history, open
+tabs and saved copies can retain prior figures. The pilot is suitable only
+for public information. See the [release gates](../../docs/prd/056-institutional-finance-scorecard.md#release-gates).
+
 ## Workflow
 
 Run IPEDS loads from a fresh `main` checkout after the corresponding migrations

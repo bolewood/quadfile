@@ -3,22 +3,23 @@ import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import {
   buildHtmlBundle,
   buildPdfBundle,
+  DownloadError,
   type DownloadResult,
   downloadThroughPdfViewer,
   downloadWithCaps,
   extractHtmlFragment,
-  isHtmlStoragePath,
   isShrinkingRefresh,
-  nonHtmlPreservedOutcome,
   pdfPageCount,
   PermanentError,
   TransientError,
+  archiveManualUrls,
+  archiveOneCandidate,
   archiveOnePerYear,
+  archiveOneSchool,
   hasYearChoices,
   heldYearStops,
   orderByHeldSource,
-  pickSameFileDocument,
-  sectionPartsMatchSourceNotes,
+  schoolOutcome,
 } from "./archive.ts";
 
 async function pdfWithPageSizes(
@@ -91,56 +92,6 @@ Deno.test("section package bundle omits generated PDF dates", async () => {
   assertEquals(pdf.getModificationDate(), undefined);
   assertFalse(raw.includes("CreationDate"));
   assertFalse(raw.includes("ModDate"));
-});
-
-function packageNotes(parts: { sort_order: number; sha256: string }[]) {
-  return {
-    source_package: {
-      kind: "section_package",
-      assembled_at: "2026-10-05T02:47:38.715Z",
-      bundle_sha256: "bundle-built-with-dated-metadata",
-      parts,
-    },
-  };
-}
-
-Deno.test("section package with identical ordered parts matches prior source", () => {
-  const notes = packageNotes([
-    { sort_order: 2, sha256: "bbb" },
-    { sort_order: 1, sha256: "aaa" },
-  ]);
-
-  assertEquals(
-    sectionPartsMatchSourceNotes(notes, [{ sha256: "aaa" }, { sha256: "bbb" }]),
-    true,
-  );
-});
-
-Deno.test("section package with changed, reordered, or extra parts does not match", () => {
-  const notes = packageNotes([
-    { sort_order: 1, sha256: "aaa" },
-    { sort_order: 2, sha256: "bbb" },
-  ]);
-
-  assertFalse(
-    sectionPartsMatchSourceNotes(notes, [{ sha256: "aaa" }, { sha256: "ccc" }]),
-  );
-  assertFalse(
-    sectionPartsMatchSourceNotes(notes, [{ sha256: "bbb" }, { sha256: "aaa" }]),
-  );
-  assertFalse(
-    sectionPartsMatchSourceNotes(notes, [
-      { sha256: "aaa" },
-      { sha256: "bbb" },
-      { sha256: "ccc" },
-    ]),
-  );
-});
-
-Deno.test("source without package notes never matches section parts", () => {
-  assertFalse(sectionPartsMatchSourceNotes(null, [{ sha256: "aaa" }]));
-  assertFalse(sectionPartsMatchSourceNotes({}, [{ sha256: "aaa" }]));
-  assertFalse(sectionPartsMatchSourceNotes(packageNotes([]), []));
 });
 
 Deno.test("invalid section input maps to wrong_content_type", async () => {
@@ -414,21 +365,6 @@ Deno.test("downloadThroughPdfViewer: follows one hop only, and refuses a named f
   assertEquals(error.category, "wrong_content_type");
 });
 
-Deno.test("pickSameFileDocument: an earlier unknown filing of the same bytes is kept (#540)", () => {
-  const rows = [{ id: "b", cds_year: "unknown" }];
-  assertEquals(pickSameFileDocument(rows, "2024-25"), rows[0]);
-});
-
-Deno.test("pickSameFileDocument: the same file under another real year is not filed again", () => {
-  const rows = [{ id: "z", cds_year: "2023-24" }, { id: "a", cds_year: "2022-23" }];
-  assertEquals(pickSameFileDocument(rows, "2024-25")?.id, "a");
-});
-
-Deno.test("pickSameFileDocument: no match, or a match in the resolved year, inserts as before", () => {
-  assertEquals(pickSameFileDocument([], "2024-25"), null);
-  assertEquals(pickSameFileDocument([{ id: "a", cds_year: "2024-25" }], "2024-25"), null);
-});
-
 Deno.test("extractHtmlFragment & buildHtmlBundle strip chrome, unwrap nested <main>, and stay deterministic", async () => {
   const enc = (s: string) => new TextEncoder().encode(s);
   const partA = enc(`<!doctype html>
@@ -472,61 +408,7 @@ Deno.test("extractHtmlFragment & buildHtmlBundle strip chrome, unwrap nested <ma
   assertFalse(htmlOut.includes("Sidebar note"));
 });
 
-Deno.test("nonHtmlPreservedOutcome protects existing PDF/XLSX sources while allowing HTML or missing blobs to refresh", async () => {
-  assertEquals(isHtmlStoragePath("school/2025-26/abc.html"), true);
-  assertFalse(isHtmlStoragePath("school/2025-26/abc.pdf"));
-
-  const mockSupabase = (existingName: string | null) =>
-    ({
-      storage: {
-        from: () => ({
-          list: () => Promise.resolve({ data: existingName ? [{ name: existingName }] : [], error: null }),
-        }),
-      },
-    }) as unknown as Parameters<typeof nonHtmlPreservedOutcome>[0];
-
-  const preservedPdf = await nonHtmlPreservedOutcome(
-    mockSupabase("doc.pdf"),
-    "school-a",
-    "doc-1",
-    { sha256: "pdf-sha", storage_path: "school-a/2025-26/doc.pdf" },
-    "2025-26",
-    "https://example.edu/cds.html",
-  );
-  assertEquals(preservedPdf, {
-    action: "unchanged_verified",
-    document_id: "doc-1",
-    cds_year: "2025-26",
-    source_sha256: "pdf-sha",
-    resolved_url: "https://example.edu/cds.html",
-    storage_path: "school-a/2025-26/doc.pdf",
-  });
-
-  assertEquals(
-    await nonHtmlPreservedOutcome(
-      mockSupabase(null),
-      "school-a",
-      "doc-1",
-      { sha256: "pdf-sha", storage_path: "school-a/2025-26/doc.pdf" },
-      "2025-26",
-      "https://example.edu/cds.html",
-    ),
-    null,
-  );
-  assertEquals(
-    await nonHtmlPreservedOutcome(
-      mockSupabase("old.html"),
-      "school-a",
-      "doc-1",
-      { sha256: "html-sha", storage_path: "school-a/2025-26/old.html" },
-      "2025-26",
-      "https://example.edu/cds.html",
-    ),
-    null,
-  );
-});
-
-Deno.test("downloadWithCaps: HTTP 403 and 405 report blocked for automated requests (works in a browser)", async () => {
+Deno.test("downloadWithCaps: HTTP 403 is a refusal, HTTP 405 a bot challenge", async () => {
   const realFetch = globalThis.fetch;
   try {
     globalThis.fetch = (() => {
@@ -534,11 +416,12 @@ Deno.test("downloadWithCaps: HTTP 403 and 405 report blocked for automated reque
       Object.defineProperty(res, "url", { value: "https://example.edu/cds.pdf" });
       return Promise.resolve(res);
     }) as typeof fetch;
-    await assertRejects(
+    const err403 = await assertRejects(
       () => downloadWithCaps("https://example.edu/cds.pdf"),
-      TransientError,
-      "download HTTP 403 blocked for automated requests (works in a browser) at https://example.edu/cds.pdf",
+      PermanentError,
+      "download HTTP 403 (refused) at https://example.edu/cds.pdf",
     );
+    assertEquals(err403.category, "http_403");
 
     globalThis.fetch = (() => {
       const res = new Response("Method Not Allowed", { status: 405 });
@@ -554,4 +437,356 @@ Deno.test("downloadWithCaps: HTTP 403 and 405 report blocked for automated reque
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+// One candidate through the real download and filing code, with the network,
+// Storage and record_source_arrival faked. Returns every write in order.
+async function fileThrough(
+  candidate: Record<string, unknown>,
+  files: Record<string, Uint8Array>,
+  replies: Record<string, unknown>[],
+  objects: string[] = [],
+) {
+  const steps: string[] = [];
+  const rpcs: Record<string, unknown>[] = [];
+  const table: Record<string, unknown> = {};
+  for (const m of ["update", "eq", "is", "in", "neq"]) table[m] = () => table;
+  table.limit = () => Promise.resolve({ data: [{ ipeds_id: "1" }], error: null });
+  table.select = (cols: string) =>
+    cols === "id" ? (steps.push("bump"), Promise.resolve({ data: [{ id: "d" }], error: null })) : table;
+  const client = {
+    from: () => table,
+    rpc: (_fn: string, args: Record<string, unknown>) => {
+      steps.push(`rpc ${args.p_stored}`);
+      rpcs.push(args);
+      return Promise.resolve({ data: replies.shift(), error: null });
+    },
+    storage: {
+      from: () => ({
+        list: (prefix: string, o: { search: string }) =>
+          Promise.resolve({ data: objects.includes(`${prefix}/${o.search}`) ? [{ name: o.search }] : [], error: null }),
+        upload: (path: string) => (steps.push(`upload ${path}`), Promise.resolve({ error: null })),
+        download: () => Promise.resolve({ data: null, error: { message: "none" } }),
+      }),
+    },
+  } as unknown as Parameters<typeof archiveOneCandidate>[0];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const bytes = files[url];
+    const response = bytes
+      ? new Response(bytes.slice().buffer as ArrayBuffer, { headers: { "content-type": "application/pdf" } })
+      : new Response("", { status: 404 });
+    Object.defineProperty(response, "url", { value: url });
+    return Promise.resolve(response);
+  }) as typeof fetch;
+  try {
+    const outcome = await archiveOneCandidate(
+      client,
+      { school_id: "s", school_name: "S College", discovery_seed_url: "https://x.edu/" },
+      candidate as unknown as Parameters<typeof archiveOneCandidate>[2],
+    );
+    return { outcome, steps, rpcs };
+  } catch (error) {
+    return { error, steps, rpcs };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+const SINGLE = { candidate_kind: "single_document", url: "https://x.edu/cds.pdf", cds_year: "2025-26", filename: "cds.pdf" };
+const PACKAGE = {
+  candidate_kind: "section_package",
+  url: "https://x.edu/",
+  cds_year: "2025-26",
+  filename: "package.pdf",
+  parts: ["A", "B"].map((section) => ({ section, filename: `${section}.pdf`, url: `https://x.edu/${section}.pdf` })),
+};
+const HELD = {
+  action: "held", hold_id: 7, reason: "different_bytes", new: false,
+  document_id: "d", cds_year: "2025-26", source_sha256: "old", storage_path: "s/2025-26/old.pdf",
+};
+
+Deno.test("archiveOneCandidate: different bytes are held before any upload, single file or section package", async () => {
+  const one = await pdfWithPageSizes([[101, 201]]);
+  const two = await pdfWithPageSizes([[301, 401]]);
+  const files = { "https://x.edu/cds.pdf": one, "https://x.edu/A.pdf": one, "https://x.edu/B.pdf": two };
+  for (const candidate of [SINGLE, PACKAGE]) {
+    const { outcome, steps, rpcs } = await fileThrough(candidate, files, [HELD]);
+    assertEquals(steps, ["rpc false"]);
+    assertEquals([outcome?.action, outcome?.source_sha256], ["held", "old"]);
+    assertEquals(outcome?.held, {
+      hold_id: 7, reason: "different_bytes", new: false, incoming_sha256: rpcs[0].p_sha256 as string,
+    });
+  }
+});
+
+Deno.test("archiveOneCandidate: a hold with no document is reported without looking for its file", async () => {
+  const files = { "https://x.edu/cds.pdf": await pdfWithPageSizes([[101, 201]]) };
+  const { outcome, steps } = await fileThrough(SINGLE, files, [{
+    ...HELD, reason: "competing_arrival", new: true, document_id: null, source_sha256: null, storage_path: null,
+  }]);
+  assertEquals(steps, ["rpc false"]);
+  assertEquals([outcome?.document_id, outcome?.storage_path, outcome?.held?.new], [null, null, true]);
+});
+
+Deno.test("archiveOneCandidate: a new package stores its parts and bundle, then files them in one call", async () => {
+  const files = {
+    "https://x.edu/A.pdf": await pdfWithPageSizes([[101, 201]]),
+    "https://x.edu/B.pdf": await pdfWithPageSizes([[301, 401]]),
+  };
+  const filed = { document_id: "d", cds_year: "2025-26", source_sha256: "n", storage_path: "bundle", source_url: "u" };
+  const { outcome, steps, rpcs } = await fileThrough(PACKAGE, files, [
+    { action: "fresh", storage_path: "bundle" },
+    { action: "inserted", ...filed },
+  ]);
+  const parts = rpcs[1].p_parts as { storage_path: string; notes: Record<string, unknown> }[];
+  assertEquals(outcome?.action, "inserted");
+  assertEquals(steps, ["rpc false", ...parts.map((p) => `upload ${p.storage_path}`), "upload bundle", "rpc true"]);
+  assertEquals(parts.map((p) => [p.notes.sort_order, p.notes.section]), [[1, "A"], [2, "B"]]);
+});
+
+Deno.test("archiveOneCandidate: a missing stored object skips the candidate instead of restoring it", async () => {
+  const files = { "https://x.edu/cds.pdf": await pdfWithPageSizes([[101, 201]]) };
+  const unchanged = { ...HELD, action: "unchanged", source_url: "https://x.edu/cds.pdf" };
+  const gone = await fileThrough(SINGLE, files, [unchanged]);
+  assertEquals([gone.error instanceof PermanentError, gone.steps], [true, ["rpc false"]]);
+  const there = await fileThrough(SINGLE, files, [unchanged], ["s/2025-26/old.pdf"]);
+  assertEquals([there.outcome?.action, there.steps], ["unchanged_verified", ["rpc false", "bump"]]);
+});
+
+// ── HTTP 403 and truthful school outcomes, through the real pipeline ────────
+
+const REPLY = { hold_id: 1, reason: "different_bytes", new: false, document_id: "d", source_sha256: "s", storage_path: "s/y/old.pdf", source_url: "u" };
+
+// One school check with the network, Storage and record_source_arrival faked.
+// A site entry is a status, a list of statuses in turn, HTML, or "pdf".
+// `filing` answers record_source_arrival for a year: an action, or an error.
+async function checkSchool(
+  seed: string,
+  site: Record<string, number | number[] | string>,
+  filing: (year: string) => string | Error = () => "unchanged",
+  run?: (client: Parameters<typeof archiveOneSchool>[0], school: Parameters<typeof archiveOneSchool>[1]) => ReturnType<typeof archiveOneSchool>,
+) {
+  const requested: string[] = [];
+  const filed: string[] = [];
+  const table: Record<string, unknown> = {};
+  for (const m of ["update", "eq", "is", "in", "neq", "order", "not"]) table[m] = () => table;
+  table.limit = () => Promise.resolve({ data: [{ ipeds_id: "1" }], error: null });
+  table.select = (cols: string) =>
+    cols === "id" ? Promise.resolve({ data: [{ id: "d" }], error: null }) : table;
+  const client = {
+    from: () => table,
+    rpc: (_fn: string, args: Record<string, unknown>) => {
+      const year = String(args.p_cds_year);
+      filed.push(year);
+      const reply = filing(year);
+      return Promise.resolve(
+        reply instanceof Error
+          ? { data: null, error: { message: reply.message } }
+          : { data: { ...REPLY, action: reply, cds_year: year }, error: null },
+      );
+    },
+    storage: { from: () => ({ list: () => Promise.resolve({ data: [{ name: "old.pdf" }], error: null }) }) },
+  } as unknown as Parameters<typeof archiveOneSchool>[0];
+  const pdf = await pdfWithPageSizes([[100, 100]]);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    let page = site[url] ?? 404;
+    let response: Response;
+    if (url.endsWith("schools.yaml")) response = new Response("schools: []");
+    else if (url.endsWith("school_overrides.yaml")) response = new Response("overrides: []");
+    else {
+      requested.push(url);
+      if (Array.isArray(page)) page = page.length > 1 ? page.shift()! : page[0];
+      response = page === "pdf" || page === 200
+        ? new Response(pdf.slice().buffer as ArrayBuffer, { headers: { "content-type": "application/pdf" } })
+        : typeof page === "number"
+        ? new Response("", { status: page })
+        : new Response(page, { headers: { "content-type": "text/html" } });
+    }
+    Object.defineProperty(response, "url", { value: url });
+    return Promise.resolve(response);
+  }) as typeof fetch;
+  const school = { school_id: "synthetic-college", school_name: "Synthetic College", discovery_seed_url: seed };
+  try {
+    const outcome = await (run ?? archiveOneSchool)(client, school);
+    return { outcome, error: undefined, requested, filed };
+  } catch (error) {
+    return { outcome: undefined, error: error as Error & { category?: string }, requested, filed };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+const SEED = "https://synthetic.example.edu/cds/";
+const fileFor = (y: string) => `${SEED}CDS_${y}.pdf`;
+const [Y22, Y23, Y24] = ["2022-2023", "2023-2024", "2024-2025"].map(fileFor);
+const PAGE = [Y24, Y23, Y22].map((u) => `<a href="${u}">Common Data Set</a>`).join("");
+const times = (list: string[], url: string) => list.filter((u) => u === url).length;
+
+Deno.test("archiveOneSchool: a refused landing page is permanent, with no second request", async () => {
+  const { error, requested } = await checkSchool(SEED, { [SEED]: 403 });
+  assertEquals([error instanceof PermanentError, error?.category, requested], [true, "http_403", [SEED]]);
+});
+
+Deno.test("archiveOneSchool: a refused file leaves the other years and decides the outcome", async () => {
+  const { outcome, requested, filed } = await checkSchool(SEED, { [SEED]: PAGE, [Y24]: 403, [Y23]: "pdf", [Y22]: "pdf" });
+  assertEquals([outcome?.outcome, outcome?.action, outcome?.failed_count], ["http_403", "unchanged_verified", 1]);
+  assertEquals(outcome?.first_error, `download HTTP 403 (refused) at ${Y24}`);
+  assertEquals([times(requested, Y24), filed], [1, ["2023-24", "2022-23"]]);
+});
+
+Deno.test("archiveOneSchool: a transient error after a refusal is retried in the check, not on the queue", async () => {
+  const back = await checkSchool(SEED, { [SEED]: PAGE, [Y24]: 403, [Y23]: [503, 200], [Y22]: "pdf" });
+  assertEquals([back.outcome?.outcome, back.outcome?.failed_count, times(back.requested, Y24)], ["http_403", 1, 1]);
+  const down = await checkSchool(SEED, { [SEED]: PAGE, [Y24]: 403, [Y23]: 503, [Y22]: "pdf" });
+  assertEquals([down.outcome?.failed_count, times(down.requested, Y23), times(down.requested, Y24)], [2, 2, 1]);
+  assertEquals(down.filed, ["2022-23"]);
+});
+
+Deno.test("archiveOneSchool: without a refusal a transient error still goes back to the queue", async () => {
+  const { error, requested } = await checkSchool(SEED, { [SEED]: PAGE, [Y24]: 503, [Y23]: "pdf", [Y22]: "pdf" });
+  assertEquals([error instanceof TransientError, requested], [true, [SEED, Y24]]);
+});
+
+Deno.test("archiveOneSchool: a failed database write after a refusal fails the check, once, with its own message", async () => {
+  const { error, requested, filed } = await checkSchool(
+    SEED,
+    { [SEED]: PAGE, [Y24]: 403, [Y23]: "pdf", [Y22]: "pdf" },
+    (year) => year === "2023-24" ? new Error("connection reset") : "unchanged",
+  );
+  assertEquals([error instanceof PermanentError, error?.category], [true, "http_403"]);
+  assertEquals(error?.message, "record_source_arrival: connection reset (not retried: HTTP 403 in this check)");
+  assertEquals([times(requested, Y23), filed], [1, ["2023-24", "2022-23"]]); // not repeated; the other year still ran
+});
+
+Deno.test("archiveOneSchool: a failed database write without a refusal stays retryable", async () => {
+  const { error } = await checkSchool(SEED, { [SEED]: PAGE, [Y24]: "pdf" }, () => new Error("connection reset"));
+  assertEquals([error instanceof PermanentError, error instanceof TransientError], [false, false]);
+});
+
+Deno.test("archiveOneSchool: a refused guess does not relabel a hinted file that was confirmed", async () => {
+  const { outcome, requested } = await checkSchool(Y24, { [SEED]: 403, [Y24]: "pdf" });
+  assertEquals([outcome?.outcome, outcome?.failed_count, requested], ["checked_unchanged", 0, [SEED, Y24]]);
+  const gone = await checkSchool(Y24, { [SEED]: 403 });
+  assertEquals(gone.error?.category, "dead_url");
+  const down = await checkSchool(Y24, { [SEED]: 403, [Y24]: 503 });
+  assertEquals([down.error instanceof PermanentError, down.error?.category], [true, "http_403"]); // no queue retry
+});
+
+Deno.test("archiveOneSchool: holds, missed years and clean checks are told apart", async () => {
+  const all = { [SEED]: PAGE, [Y24]: "pdf", [Y23]: "pdf", [Y22]: "pdf" };
+  const clean = await checkSchool(SEED, all);
+  assertEquals([clean.outcome?.outcome, clean.outcome?.action, clean.outcome?.first_error], ["checked_unchanged", "unchanged_verified", null]);
+  const held = await checkSchool(SEED, all, (y) => y === "2024-25" ? "held" : "unchanged");
+  assertEquals([held.outcome?.outcome, held.outcome?.held_count], ["held", 1]);
+  const missed = await checkSchool(SEED, { ...all, [Y22]: 404 });
+  assertEquals([missed.outcome?.outcome, missed.outcome?.failed_count], ["partial", 1]);
+});
+
+Deno.test("archiveOneSchool: a refused linked page is named although every listed file was confirmed", async () => {
+  const sub = "https://synthetic.example.edu/cds/2023-24";
+  const page = `<a href="${sub}">Common Data Set 2023-24</a><a href="https://synthetic.example.edu/cds/2024-25">Common Data Set 2024-25</a>`;
+  const { outcome } = await checkSchool(SEED, {
+    [SEED]: page, [sub]: 403, "https://synthetic.example.edu/cds/2024-25": `<a href="${Y24}">Common Data Set</a>`, [Y24]: "pdf",
+  });
+  assertEquals([outcome?.outcome, outcome?.failed_count, outcome?.first_error], ["http_403", 0, `HTTP 403 (refused) at ${sub}`]);
+});
+
+Deno.test("archiveOneSchool: a listed file that failed is a miss even when a fallback saved its year", async () => {
+  const hint = "https://synthetic.example.edu/ir/cds/CDS_2024-2025.pdf";
+  const listed = "https://synthetic.example.edu/ir/cds/CDS_2024-2025-v2.pdf";
+  const { outcome, requested } = await checkSchool(hint, {
+    "https://synthetic.example.edu/ir/cds/": `<a href="${listed}">Common Data Set 2024-25</a>`, [hint]: "pdf",
+  });
+  assertEquals(requested.slice(1), [listed, hint]);
+  assertEquals([outcome?.outcome, outcome?.failed_count, outcome?.first_error], ["partial", 1, `download HTTP 404 at ${listed}`]);
+});
+
+Deno.test("schoolOutcome: refusal, then partial, then the action", () => {
+  const c = (action: string) => ({ action }) as unknown as Parameters<typeof schoolOutcome>[0][number];
+  assertEquals(schoolOutcome([c("inserted")], 1, true), "http_403");
+  assertEquals(schoolOutcome([c("inserted")], 1, false), "partial");
+  assertEquals(schoolOutcome([c("inserted"), c("held")], 0, false), "inserted");
+  assertEquals(schoolOutcome([c("held")], 1, false), "held"); // nothing was archived or confirmed
+  assertEquals(schoolOutcome([c("held")], 1, true), "http_403");
+  assertEquals(schoolOutcome([c("inserted"), c("held")], 1, false), "partial");
+  assertEquals(schoolOutcome([c("unchanged_verified"), c("held")], 1, false), "partial");
+  assertEquals(schoolOutcome([c("unchanged_verified"), c("held")], 0, false), "held");
+  assertEquals(schoolOutcome([c("unchanged_verified")], 0, false), "checked_unchanged");
+  assertEquals(schoolOutcome([c("unchanged_verified")], 1, false), "partial");
+});
+
+Deno.test("archiveOnePerYear: a refused file ends its year; another file would go around the refusal", async () => {
+  const fetched: string[] = [];
+  await archiveOnePerYear(
+    [yearDoc("https://e.edu/a.pdf", "2024-25"), yearDoc("https://e.edu/b.pdf", "2024-25"), yearDoc("https://e.edu/c.pdf", "2023-24")],
+    (d) => {
+      fetched.push(d.url);
+      return d.url.endsWith("a.pdf") ? Promise.reject(new PermanentError("403", "http_403")) : Promise.resolve(d.url);
+    },
+    () => {},
+  );
+  assertEquals(fetched, ["https://e.edu/a.pdf", "https://e.edu/c.pdf"]);
+});
+
+Deno.test("archiveOnePerYear: after a refusal every file is tried, with two retries in all", async () => {
+  const docs = ["a", "b", "c", "d"].map((n, i) => yearDoc(`https://e.edu/${n}.pdf`, `202${i}-2${i + 1}`));
+  const fetched: string[] = [];
+  const reported: string[] = [];
+  await archiveOnePerYear(docs, (d) => {
+    fetched.push(d.filename);
+    return Promise.reject(new DownloadError("503"));
+  }, () => {}, () => false, { seen: () => true, onTransientError: (_d, e) => reported.push(e.message) });
+  assertEquals(fetched, ["a.pdf", "a.pdf", "b.pdf", "b.pdf", "c.pdf", "d.pdf"]);
+  assertEquals(reported, ["503 (first try: 503)", "503 (first try: 503)", "503", "503"]);
+});
+
+Deno.test("archiveOnePerYear: never retry or swallow an uncertain upload after a refusal", async () => {
+  let writes = 0;
+  await assertRejects(
+    () => archiveOnePerYear([yearDoc(Y23, "2023-24")], () => {
+      writes++;
+      return Promise.reject(new TransientError("upload interrupted"));
+    }, () => {}, () => false, { seen: () => true, onTransientError: () => {} }),
+    TransientError, "upload interrupted",
+  );
+  assertEquals(writes, 1);
+});
+
+Deno.test("archiveManualUrls: a refused address listed twice is requested once", async () => {
+  const { outcome, requested } = await checkSchool(SEED, { [Y24]: 403, [Y23]: "pdf" }, undefined, (client, school) =>
+    archiveManualUrls(client, school, [Y24, `${Y24}#page=2`, Y23]));
+  assertEquals([outcome?.outcome, outcome?.failed_count, requested], ["http_403", 2, [Y24, Y23]]);
+});
+
+Deno.test("archiveOneSchool: a direct file is requested once after a refused parent page, and its own 403 is final", async () => {
+  const { error, requested } = await checkSchool(Y24, { [SEED]: 403, [Y24]: 403 });
+  assertEquals([error?.category, requested], ["http_403", [SEED, Y24]]);
+});
+
+Deno.test("archiveOneSchool: dead links beside a refusal are http_403, in either order", async () => {
+  for (const [first, last] of [[404, 403], [403, 404]]) {
+    const { error, requested } = await checkSchool(SEED, { [SEED]: PAGE, [Y24]: first, [Y23]: 404, [Y22]: last });
+    assertEquals([error instanceof PermanentError, error?.category], [true, "http_403"]);
+    assertEquals(requested, [SEED, Y24, Y23, Y22]);
+  }
+});
+
+Deno.test("archiveOneCandidate: a refused section ends its package; the sections after it are not requested", async () => {
+  const { error, requested, filed } = await checkSchool(SEED, { "https://x.edu/A.pdf": 403, "https://x.edu/B.pdf": "pdf" }, undefined,
+    async (client, school) => {
+      await archiveOneCandidate(client, school, PACKAGE as unknown as Parameters<typeof archiveOneCandidate>[2]);
+      throw new Error("the package was archived");
+    });
+  assertEquals([error?.category, requested, filed], ["http_403", ["https://x.edu/A.pdf"], []]);
+});
+
+Deno.test("archiveOneSchool: a refused file behind a PDF viewer page is http_403, once", async () => {
+  const raw = `${Y24}?__raw=1`;
+  const viewer = VIEWER_PAGE.replace("https://archive.example.edu/files/ir/cds2014.pdf?__raw=1", raw);
+  const { outcome, requested } = await checkSchool(SEED, { [SEED]: PAGE, [Y24]: viewer, [raw]: 403, [Y23]: "pdf", [Y22]: 404 });
+  assertEquals([outcome?.outcome, outcome?.failed_count, times(requested, raw)], ["http_403", 2, 1]);
 });

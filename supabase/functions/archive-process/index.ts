@@ -207,7 +207,10 @@ async function runForceUrls(
       event: "force_urls_completed",
       school_id: schoolId,
       action: outcome.action,
+      outcome: outcome.outcome,
       candidates: outcome.candidates.length,
+      held: outcome.held_count,
+      failed: outcome.failed_count,
       duration_ms: Date.now() - started,
     });
     return json({ mode: "force_urls", school_id: schoolId, outcome });
@@ -378,6 +381,12 @@ async function runQueueClaimInner(
     const ipedsId = await resolveSchoolIpedsId(queuedSchoolId);
     outcome = await archiveOneSchool(supabase, {
       school_id: queuedSchoolId,
+      // No database prerequisite while off. The queue never waits on
+      // optional evidence storage or retries a school because of it.
+      quarantine: Deno.env.get("ARCHIVE_REPLACEMENT_QUARANTINE") === "true" &&
+          typeof EdgeRuntime !== "undefined"
+        ? (capture) => { EdgeRuntime.waitUntil(capture); }
+        : undefined,
       school_name: row.school_name,
       ipeds_id: ipedsId ?? undefined,
       // archive_queue.cds_url_hint is the DB column name (denormalized
@@ -387,6 +396,12 @@ async function runQueueClaimInner(
       pinned_urls: await pinnedUrlsFor(queuedSchoolId),
     });
     finalStatus = "done";
+    // The check stands, but say what it missed.
+    if (outcome.first_error) {
+      finalError = outcome.failed_count
+        ? `incomplete check, ${outcome.failed_count} not archived (first: ${outcome.first_error})`
+        : `incomplete check: ${outcome.first_error}`;
+    }
   } catch (e) {
     const err = e as Error;
     if (err instanceof PermanentError) {
@@ -491,6 +506,9 @@ async function runQueueClaimInner(
     attempts,
     final_status: finalStatus,
     action: outcome?.action ?? null,
+    outcome: outcome?.outcome ?? failureCategory,
+    held: outcome?.held_count ?? 0,
+    failed: outcome?.failed_count ?? 0,
     duration_ms,
     error: finalError,
   });
@@ -500,6 +518,9 @@ async function runQueueClaimInner(
     school_id: row.school_id,
     attempts,
     action: outcome?.action ?? null,
+    outcome: outcome?.outcome ?? failureCategory,
+    held: outcome?.held_count ?? 0,
+    failed: outcome?.failed_count ?? 0,
     error: finalError,
   });
 }
@@ -565,6 +586,9 @@ async function runForceSchool(
       event: "force_school_completed",
       school_id: school.id,
       action: outcome.action,
+      outcome: outcome.outcome,
+      held: outcome.held_count,
+      failed: outcome.failed_count,
       duration_ms: Date.now() - started,
     });
     return json({ mode: "force_school", school_id: school.id, outcome });

@@ -6,6 +6,7 @@ Zero extracted fields happens to filled files we could not read. Weber State's
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
 import re
@@ -247,10 +248,9 @@ class TierPathsAskTheArchivedFile(unittest.TestCase):
     BLANK_PDF = (TEMPLATES / "cds_2025-26_template.pdf").read_bytes()
     BLANK_XLSX = (TEMPLATES / "cds_2025-26_template.xlsx").read_bytes()
     FILLED_PDF = pdf_form_with(["5001"] * 3)
-    RENDERED_BLANK = SimpleNamespace(pdf_bytes=BLANK_PDF, note=lambda: {})
 
     def run_route(self, source_format: str, data: bytes, *, tier2: dict | None = None, **spies) -> str | None:
-        artifact = {"storage_path": "s/file", "sha256": "a" * 64}
+        artifact = {"storage_path": "s/file", "sha256": hashlib.sha256(data).hexdigest()}
         selection = SimpleNamespace(source_artifact=artifact, source_bytes=data, selection_note=None, needs_review=False)
         resolution = SimpleNamespace(
             canonical_year="2025-26", schema_version="2025-26", schema_path=Path("x"),
@@ -263,7 +263,7 @@ class TierPathsAskTheArchivedFile(unittest.TestCase):
             "download_source": mock.Mock(return_value=data),
             "select_source_for_extraction": mock.Mock(return_value=selection),
             "detect_year_from_bytes": mock.Mock(return_value="2025-26"),
-            "choose_source_format": mock.Mock(return_value=(source_format, False)),
+            "sniff_format_from_bytes": mock.Mock(return_value=source_format),
             "resolve_schema_for_year": mock.Mock(return_value=resolution),
             "resolve_schema_for_form": mock.Mock(return_value=resolution),
             "write_source_metadata": nothing,
@@ -281,16 +281,17 @@ class TierPathsAskTheArchivedFile(unittest.TestCase):
         }
         stubs.update(spies)
         read = dict(ZERO, producer_version="1", source_sha256="a" * 64)
-        doc = {"id": "d1", "school_id": "s", "source_format": source_format, "cds_year": "2025-26"}
+        doc = {"id": "d1", "school_id": "s", "source_format": source_format, "cds_year": "2025-26",
+               "source_sha256": artifact["sha256"]}
         with mock.patch.multiple(worker, **stubs), mock.patch("tier4_cleaner.SchemaIndex"), \
-                mock.patch("tier4_extractor.extract_from_bytes", return_value=read), \
-                mock.patch("docx_to_pdf.convert_docx_to_pdf", return_value=self.RENDERED_BLANK), \
-                mock.patch("docx_to_pdf.convert_xlsx_to_pdf", return_value=self.RENDERED_BLANK), \
-                mock.patch("docx_to_pdf.convert_office_to_pdf", return_value=self.RENDERED_BLANK):
+                mock.patch.object(worker, "RECLEAN", source_format == "pdf_flat"), \
+                mock.patch.object(worker, "stored_tier4_conversion", return_value={}), \
+                mock.patch.object(worker, "reclean_blocker", return_value=None), \
+                mock.patch("tier4_extractor.reclean_from_bytes", return_value=read):
             worker.extract_one(documents, doc, {}, dry_run=False, cell_maps={})
         return documents.row["data_quality_flag"]
 
-    def test_tier4(self):
+    def test_tier4_reclean(self):
         self.assertEqual(self.run_route("pdf_flat", self.BLANK_PDF), "blank_template")
         self.assertEqual(self.run_route("pdf_flat", self.FILLED_PDF), "low_coverage")
 
@@ -301,14 +302,13 @@ class TierPathsAskTheArchivedFile(unittest.TestCase):
             self.assertEqual(self.run_route("pdf_fillable", self.BLANK_PDF, tier2=read), "blank_template")
             self.assertEqual(self.run_route("pdf_fillable", self.FILLED_PDF, tier2=read), "low_coverage")
 
-    def test_tier2_label_fallback(self):
+    def test_a_file_with_no_reader_gets_no_flag(self):
         read = dict(ZERO, producer="tier2_acroform", producer_version="1")
         with mock.patch.object(worker, "tier2_stats_unusable", return_value=True):
-            self.assertEqual(self.run_route("pdf_fillable", self.BLANK_PDF, tier2=read), "blank_template")
-
-    def test_a_workbook_rendered_by_libreoffice(self):
-        self.assertEqual(self.run_route("xlsx", self.BLANK_XLSX), "blank_template")
-        self.assertEqual(self.run_route("xlsx", filled_workbook()), "low_coverage")
+            self.assertIsNone(self.run_route("pdf_fillable", self.BLANK_PDF, tier2=read))
+        self.assertIsNone(self.run_route("xlsx", self.BLANK_XLSX))
+        self.assertIsNone(self.run_route("docx", b"PK a word file"))
+        self.assertIsNone(self.run_route("xlsx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 an old .xls"))
 
     def test_a_web_page_that_reads_nothing_fails_without_a_flag(self):
         # Tier 6 stops under 5 fields, before any flag or artifact is written.
@@ -319,10 +319,6 @@ class TierPathsAskTheArchivedFile(unittest.TestCase):
         self.assertIsNone(flag)
         inserted.assert_not_called()
         self.assertEqual(status.call_args.args[2], "failed")
-
-    def test_word_and_old_excel_files_are_judged_as_archived(self):
-        self.assertEqual(self.run_route("docx", b"PK a word file"), "low_coverage")
-        self.assertEqual(self.run_route("xlsx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 an old .xls"), "low_coverage")
 
 
 if __name__ == "__main__":

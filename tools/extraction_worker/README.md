@@ -1,6 +1,8 @@
 # extraction_worker
 
-> **Maintained compatibility path.** The worker still runs. See [current architecture](../../docs/ARCHITECTURE.md#quadfile-20) and [retirement conditions](../../docs/quadfile-2.md#docling-retirement) before adding recovery logic or changing scheduling.
+The worker reads supported structured formats and preserves historical evidence.
+New Docling conversion is retired in this revision. Check the **deployed** ref
+before inferring what a running worker does. See the [retirement ledger](../../docs/quadfile-2.md#docling-retirement).
 
 Python worker that turns archived source files into structured canonical
 extracts. Polls pending rows newest-first, routes to a tier-specific extractor
@@ -13,84 +15,27 @@ This is the M2 half of the pipeline. M1 (discovery) archives the source bytes; M
 
 | File | Purpose |
 |---|---|
-| `worker.py` | The main poller. Reads pending rows with recency priority, downloads sources from Storage, routes by `source_format`, writes canonical artifacts, and refreshes browser projections after successful writes unless disabled. Tier 1 (xlsx), Tier 2 (pdf_fillable), Tier 4 (pdf_flat), Tier 5 (pdf_scanned via Tier 4 + force-OCR), and Tier 6 (structured HTML) are wired end-to-end; Word files (docx) are rendered to PDF by LibreOffice (`docx_to_pdf.py`) and read by Tier 4; without LibreOffice they fail as `stub_docx` (#521). Also runs content-based year detection (ADR 0007), writes `cds_documents.detected_year`, reconciles already-extracted pending rows, and supports graceful deadline exits for bounded ops runs. |
-| `tier4_extractor.py` | Tier 4 extraction pipeline. Runs Docling with the tuned `production-fast-no-orphan-clusters` config to produce markdown, persists compact native table cells, then hands off to the cleaner. Accepts a `force_ocr` parameter which the worker sets to True for `pdf_scanned` sources — this enables Tier 5 via the same pipeline with EasyOCR forced on every page. |
+| `worker.py` | Polls pending rows, checks source identity, routes supported bytes, reports review needs and refreshes projections after successful writes. |
+| `tier4_extractor.py` | Historical conversion reader for explicit re-cleaning only. |
 | `tier4_cleaner.py` | Schema-targeting post-processor for Docling output. Parses markdown tables, maps row labels to canonical question numbers, handles the common table shapes across the corpus (B1 gender columns, B2 race/ethnicity, C10 class rank, etc.). Bulk of the Tier 4 logic lives here. |
-| `tier4_native_tables.py` | Compact serializer for Docling native table cells. Preserves row/column offsets, cell flags, bboxes, and table provenance in `notes.native_tables` so deterministic native-table parsers can run before any LLM repair. |
 | `pdf_text.py` | Per-page PDF text with a pdfium fallback when pypdf cannot read a page, so a PDF with a good text layer is not sniffed as scanned. |
 | `source_metadata.py` | Captures embedded source-file metadata (PDF `/CreationDate`, `/ModDate`, `/Producer`; XLSX `dcterms`) that the worker persists to `cds_documents`. |
 | `dependency_check.py` | Startup guard: exits unless the venv matches `requirements.lock` (override with `--allow-dependency-drift`). |
-| `host/` | Running the worker on an owned machine: the image's `Dockerfile` and build-time `warmup.py`, the batch wrapper `quadfile_worker.py`, and the systemd `quadfile-worker.service` and `.timer`. See "Running on an owned machine". |
+| `host/` | Pinned worker image, bounded runner and timer. |
 | `db_guards.py` | Database guards for every run that processes documents: a health check before each document (`--db-memory-floor-mb`) and the single-bulk-reader lease (`public.worker_leases`). See "Database guards". |
 | `html_to_markdown.py` | Tier 6: normalizes archived HTML into the pipe-delimited markdown the Tier 4 cleaner consumes. |
 | `revalidate_notify.py` | After a run, POSTs changed `school_id`s to `/api/revalidate` so only those school pages regenerate (see below). |
 | `backfill_quality_flags.py` | Adds missing data-quality flags (`low_coverage`, single-section) to already-extracted Tier 1/Tier 2 documents. `blank_template` hides a document, so only the worker sets it, when the extraction reads no fields and the archived file adds nothing to an official blank form (`tools/data_quality/blank_flag_check.py`); it never replaces `low_coverage` or `wrong_file`. Every other zero-field file is `low_coverage`, which the corpus audit lists for review. |
 | `b1_derive_totals.py` | Derives CDS B1 "All" gender totals from FT + PT components when the source leaves them blank. |
-| `requirements.txt` / `requirements.lock` | Top-level deps (Docling pinned exactly) and the full Python 3.12 lock generated from them. Install from the lock; `worker.py` exits when the venv drifts from it (`dependency_check.py`). `python-docx` is required once Tier 3 ships (PRD 007). |
+| `requirements.txt` / `requirements.lock` | Python 3.12 dependencies and universal lock. |
 
 ## Reproducible extraction
 
-Extraction output depends on the exact Docling, torch, OCR and parser builds,
-so the worker runs only on an environment that matches `requirements.lock`
-and `/.python-version`. It exits at startup otherwise; `--allow-dependency-drift`
-overrides that for experiments. To change a dependency, edit `requirements.txt`,
-regenerate the lock (command at the top of `requirements.txt`), bump
-`tier4_extractor.PRODUCER_VERSION` when extraction output can change, and
-compare field counts on a re-extraction sample before merging.
-
-Use the owned extraction host for scheduled drains and operator batches.
-The GitHub-hosted worker is a manual fallback when that host is unavailable. Compare field
-counts for each batch because font differences can affect conversion.
-
-A local run cannot refresh the site's cached pages unless `.env` carries
-`REVALIDATE_SECRET`. Afterwards run
-`gh workflow run ops-page-refresh.yml -f hours=<hours since the batch started> -f dry_run=false`.
-
-### Installed fonts change the output
-
-Some PDFs in the corpus do not embed their fonts (mostly older Word exports
-that name Times New Roman or Arial). docling-parse draws every page
-for the layout model and, for a font that is not embedded, substitutes one it
-finds in the system and user font directories. The layout model is sensitive to that
-choice. With identical code, models and text cells, the first page of
-Arkansas State 2008-09 drawn with Liberation fonts gave 58 detected regions;
-the same page drawn with Times New Roman gave 112.
-
-Measured in November 2026 on six PDFs without embedded fonts (same code,
-models and cleaner):
-
-| Fonts installed | Fields | Checked boxes found |
-|---|---|---|
-| macOS system fonts | 1,354 | 376 |
-| Linux: Microsoft core fonts, DejaVu | 1,352 | 383 |
-| Linux: DejaVu only | 1,340 | 364 |
-| Linux: DejaVu, Noto, FreeFont, URW | 1,338 | 363 |
-| Linux: the row above plus Liberation | 1,171 | 142 |
-
-Two PDFs with embedded fonts gave the same result on every setup. The last
-setup reproduces, character for character, what the GitHub runner produced for
-Portland State 2016-17. What the Liberation setup loses is checkbox answers
-and lines merged into one paragraph (Arkansas State 2008-09: 2 checked boxes
-found against 77 on macOS).
-
-The `ops-extraction-worker` workflow therefore deletes Liberation fonts before
-it runs the worker and makes sure a DejaVu font is installed. Do both on any
-other Linux host. The owned-machine image (`host/Dockerfile`) also installs
-the Microsoft core fonts, which brought back two tables the DejaVu-only setup
-lost on the same PDFs. Their EULA allows installing them but not
-redistributing them, so that image is built on the machine and never pushed
-to a registry. The GitHub runner does not get them (owner decision,
-2026-12-01): it is the fallback and keeps DejaVu only, so its output differs
-more on PDFs without embedded fonts. The remaining setups still differ from each other on
-individual documents, so compare field counts when a document moves between
-machines.
-
-Not measured: the visual OCR fallback draws pages with `pdftoppm`, which also
-substitutes installed fonts, so its input changes with the font set too.
-
-A document already extracted with Liberation installed is not redone on its
-own, because its producer version and source are unchanged. Re-extract it with
-`--requeue-document-ids <uuid> --force-reextract`.
+Use a fresh environment with the checked-in lock. Compare values and evidence
+when changing a parser. Keep the producer version attached to its output.
+The [old renderer measurements](https://github.com/bolewood/quadfile/blob/3de2bc872daa870c0335809f03f3d1dd5382bf12/tools/extraction_worker/README.md#installed-fonts-change-the-output)
+explain why a historical conversion cannot be recreated simply by reading
+the same PDF on a different machine.
 
 ## Database guards
 
@@ -105,7 +50,7 @@ Every run that processes documents, on any machine, uses two guards from
   documents keep their status for the next run, the summary says
   `early_stop_cause: db_memory_low`, and the ledger records the stop as
   `deadline`. `--db-memory-floor-mb 0` turns the check off; runs of five
-  documents or fewer (the scheduled drain) skip it.
+  documents or fewer skip it.
 - **One bulk reader at a time.** The run takes the `bulk_reader` lease in
   `public.worker_leases` at start, renews it during waits and right before
   each document, and releases it at the end (also on SIGTERM). A run that
@@ -136,26 +81,15 @@ batch, the batch runs in `docker run --rm`, and the worker exits.
 
 Files, all in `host/`:
 
-- `Dockerfile`: Python from `.python-version` (pinned by digest), poppler,
-  Tesseract, DejaVu and the Microsoft core fonts, no Liberation (the build
-  fails if Liberation is present or a font is missing), `requirements.lock`,
-  and the Docling and EasyOCR models, fetched at build time by `warmup.py`.
-  Runs set `HF_HUB_OFFLINE=1`, so a missing model fails instead of
-  downloading. Code is not in the image: each run mounts the checkout
-  read-only. The tag is a hash of what goes into the image: the Dockerfile,
-  `warmup.py`, its sample PDF, `requirements.lock` and `.python-version`. A
-  code change that needs a model the image lacks must also touch the
-  Dockerfile (a comment will do). **Never push this image**: it contains the
-  Microsoft fonts.
-- `quadfile_worker.py`: the batch wrapper (standard library only; it runs on
-  the host's Python). Per batch it takes a lock, refuses a checkout with local
-  changes, moves the checkout to the latest `origin/main`, builds the image if
-  its tag is missing (about ten minutes; older hash-tagged images are then
-  removed), stops any batch container a killed wrapper left running, records
-  the `extraction_worker` start heartbeat, runs the worker, and records the
-  finish heartbeat from the run's summary. A merge to `main` needs nothing
-  else; a change to an image input builds a new image on the next run. A change to the wrapper
-  itself takes effect on the run after the one that fetched it.
+- `Dockerfile`: pinned Python, Poppler, Tesseract and locked dependencies.
+  The image has no layout models. Mount the checkout read-only. Keep images local.
+- `quadfile_worker.py`: locks the batch, updates the clean checkout to
+  `QUADFILE_DEPLOY_REF` (the scheduled host selects `production`), builds missing
+  images and records start and finish heartbeats. Changes to the lock,
+  Dockerfile or Python version change the image tag. Preserve a rollback
+  image under a separate tag before upgrade since old hash tags are removed.
+  The wrapper that fetches an update finishes that run with its old code.
+  Keep the empty `warmup.py` path for that first update.
 - `quadfile-worker.service` and `quadfile-worker.timer`: one batch every 4
   hours at 17 past (00:17, 04:17, ... UTC). A batch stops itself within 100
   minutes, so batches never meet. `Persistent=true` runs a missed
@@ -169,14 +103,14 @@ Layout on the machine:
 
 | Path | Owner, mode | Holds |
 |---|---|---|
-| `/srv/quadfile/repo` | `quadfile`, 755 | A clone of this repository, detached at `origin/main` |
+| `/srv/quadfile/repo` | `quadfile`, 755 | A clean checkout detached at the selected deployment revision |
 | `/srv/quadfile/out` | `quadfile`, 750 (group `quadfile` reads) | One folder per batch (`<UTC time>-schedule` or `-operator`) with `summary.json`, `worker.log` and `heartbeat.json`, kept 30 days |
 | `/srv/quadfile/etc` | `quadfile`, 700 | `worker.env`, mode 600 |
 
-`quadfile` is a system user with no login shell, in the `docker` group.
-Membership of `docker` is equivalent to root, so no interactive user stays in
-it: operators run batches through sudo as `quadfile` (below), and read batch
-output as members of the `quadfile` group.
+Use the existing isolated service account and approved operator route.
+The original setup instructions below describe a dedicated Docker host.
+Production uses a rootless runtime. Do not change access or group membership
+to run a batch.
 
 `worker.env` holds `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (required),
 and `QUADFILE_REVALIDATE_URL` and `REVALIDATE_SECRET` (optional: school pages
@@ -262,10 +196,9 @@ What keeps that from reaching more than a batch:
   `--privileged`, `--mount`, `--network`, `--entrypoint` and `--env-file`).
   Options the wrapper sets are refused.
 - The script and the checkout belong to `quadfile` (755): an operator cannot
-  change them. Whoever can merge to `main` can change what the next batch
-  runs, as for the timer.
+  change them. Review the deployed branch before running an operator batch.
 
-### Setting up a machine
+### Original Docker setup (historical)
 
 Needs Docker Engine (Ubuntu: `docker.io`), `git` and `python3`. As a user with
 sudo:
@@ -336,7 +269,7 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.lock
 
-# Run the worker (polls and extracts until the pending queue drains)
+# Run one pass over the queue
 python worker.py
 
 # Work one school at a time (useful for debugging a specific case)
@@ -350,9 +283,6 @@ python worker.py --limit 25 \
 # Isolate extraction from browser serving-table writes
 python worker.py --skip-projection-refresh --limit 10
 
-# Scoped operator re-drain: only 2024+ Tier 4/Tier 5 PDFs
-python worker.py --source-format pdf_flat,pdf_scanned --min-year-start 2024
-
 # Graceful CI/operator budget: stop before the hard timeout and still write
 # summary/projection progress.
 python worker.py --limit 25 --deadline-minutes 25 --summary-json ../../scratch/extraction-summary.json
@@ -361,23 +291,6 @@ python worker.py --limit 25 --deadline-minutes 25 --summary-json ../../scratch/e
 # writing the current canonical artifact.
 python worker.py --reconcile-pending --limit 100 --summary-json ../../scratch/reconcile-summary.json
 
-# Managed Docling re-drain on the operator's Mac (see "Reproducible
-# extraction"). Requeued documents are processed in
-# place: each keeps its status and served data until its own re-extraction
-# finishes, then cds_fields/school_browser_rows refresh for it.
-python worker.py \
-    --env ../../.env \
-    --requeue-document-ids <uuid>,<uuid> \
-    --document-ids <uuid>,<uuid> \
-    --limit 2 \
-    --min-year-start 2024 \
-    --seed-projection-metadata \
-    --summary-json ../../scratch/extraction_worker/local-redrain-summary.json
-
-# Force a new artifact even if producer/schema/source SHA already match.
-# Use only for managed cleaner/extractor redrains after code changes.
-python worker.py --requeue-document-ids <uuid> --force-reextract --limit 1
-
 # A re-extraction of the same file is held (the previous artifact stays) when
 # it ends 10 or more fields lower (a month field and a day field that became
 # one date field count as two), loses headline admissions rows, or loses
@@ -385,7 +298,7 @@ python worker.py --requeue-document-ids <uuid> --force-reextract --limit 1
 # counting only numbers found nowhere else in the same section). Any tier's
 # result that would become the served extraction with under half the fields of
 # the one served now (when that has 50 or more) is held too. The worker
-# then exits 1 and names the document. After checking the lost values against
+# reports the hold and retains the prior evidence. After checking the lost values against
 # the PDF, write the new result with the matching switch:
 python worker.py --requeue-document-ids <uuid> --document-ids <uuid> --force-reextract --accept-field-loss
 python worker.py --requeue-document-ids <uuid> --document-ids <uuid> --force-reextract --accept-headline-loss
@@ -408,10 +321,8 @@ python worker.py --requeue-document-ids <uuid> --document-ids <uuid> --force-ree
 #   still reads and writes a large artifact row.
 # - A document with no stored conversion of its current file, or whose stored
 #   conversion used other settings (a different Docling config name or OCR
-#   mode), is skipped: action tier4_reclean_skipped in the summary, nothing
-#   written, not in the run ledger. Run those without --reclean.
-# - After a change to Docling, its models, the pipeline options or the
-#   installed fonts, run a full conversion, not a re-clean.
+#   mode), is skipped. Review the source and edition identity separately.
+#   Neither --force-reextract nor --include-failed can run a conversion.
 python worker.py --requeue-document-ids <uuid>,<uuid> --force-reextract --reclean \
     --summary-json ../../scratch/extraction-drain/local/reclean.summary.json
 
@@ -430,18 +341,6 @@ python worker.py --detect-year-only --write         # backfill detected_year
 ```
 
 Read `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the repo root environment.
-
-## Managed Docling runs
-
-Run managed batches on the owned machine using the operator command above.
-Keep the lease and field-loss protections enabled.
-
-For extractor or cleaner changes, bump the relevant `producer_version` before
-re-draining. The worker is idempotent by `(document_id, producer,
-producer_version, schema_version, source_sha256)` and will otherwise skip
-matching artifacts as `already_extracted`. The source-SHA check means a newly
-archived byte revision can still extract even when producer and schema versions
-are unchanged. `--force-reextract` opts out for deliberate managed redrains.
 
 ## GitHub Actions ops workflow
 
@@ -502,7 +401,8 @@ Each workflow run uploads an `extraction-worker-summary` artifact containing
 | Field | Meaning |
 |---|---|
 | `processed_count` | Number of rows claimed for the run. |
-| `failure_count` | Rows that ended in an error state. |
+| `failure_count`, `held_count` | Failed attempts including holds, and the subset held by guards. |
+| `unsupported_count`, `unsupported_docs` | Opened files requiring review. Excluded from both extracted and failed. |
 | `mean_fields` | Mean populated canonical field count across successful artifacts. |
 | `low_field_docs` | Documents below `--low-field-threshold`, with school/source details. |
 | `extraction_counts` | Result buckets from the extraction pass. |
@@ -510,8 +410,11 @@ Each workflow run uploads an `extraction-worker-summary` artifact containing
 | `reconcile_counts` | Rows repaired by `--reconcile-pending` without heavy extraction. |
 | `documents` | Per-document action, producer, schema, field count, and error details. |
 
-After writing the summary, the worker exits non-zero if `failure_count` is
-greater than zero. Failure classification uses the action name before any
+A review-only pass leaves the pending count visible. A zero exit code
+means the run finished, even when no eligible data could be produced.
+An unresolved queue can still show as late. Check the summary and the
+oldest pending source before assuming an outage. No new run-ledger item
+is written for an unsupported file. Hard failures still exit non-zero. Failure classification uses the action name before any
 parenthesized detail, so actions such as `html_no_tables (0 fields)` cannot be
 misreported as success. The workflow keeps its summary, notification, and
 artifact steps on `if: always()`, which makes the run visibly red without losing
@@ -526,7 +429,7 @@ in the pending queue when their current-source artifact already exists.
 `.github/workflows/ci.yml` is intentionally minimal. It runs Python unit tests
 for the extraction worker/browser projection, Deno tests for Supabase functions,
 and the Next.js typecheck/build. It does not perform live extraction, service
-role writes, projection rebuilds, or full Docling corpus drains.
+role writes, projection rebuilds, or document conversions.
 
 ## Historical repairs
 
@@ -534,18 +437,29 @@ The PRD 006 writer and benchmark have been retired. Keep compatible repair artif
 
 ## Tier routing
 
-Routing is driven by `cds_documents.source_format`, which `tier_probe/probe.py` backfills by reading the actual file bytes:
+The stored format can describe an older revision. Inspect the selected
+bytes before routing. An unmapped form or a visual workbook that would
+previously have required conversion goes to review. The scheduled pass
+prioritizes readable and unclassified inputs. When over capacity it rotates
+one slot through the remaining rows so stale labels can be reconsidered.
+When new unsupported bytes on a pending row have a stale or missing format,
+the worker can correct that label only against the same source digest and
+pending status. The document cap and deadline still apply. A review can involve another
+source read on a later pass. There is no retry database.
 
 | source_format | Tier | Status | Extractor |
 |---|---|---|---|
 | `xlsx` | 1 | Shipped 2026-04-20; hardened 2026-05-03 | [`tools/tier1_extractor/extract.py`](../tier1_extractor/) — template or embedded answer-column cell-position map + openpyxl. ~100% accuracy when school uses the standard template or preserves workbook-native question/answer columns. |
 | `pdf_fillable` | 2 | Shipped | `tools/tier2_extractor/extract.py` — `pypdf.get_fields()` + schema join. ~100% accuracy when applicable. |
-| `pdf_flat` | 4 | Shipped | `tier4_extractor.py` + `tier4_cleaner.py` — Docling markdown + schema-targeting cleaner, with compact native table cells persisted for deterministic repair. GT scorer 94% on audited schools. |
-| `pdf_scanned` | 5 | Shipped 2026-04-20 | Same pipeline as Tier 4 with `force_ocr=True`. Worker passes the flag into `tier4_extractor.extract()` which swaps in `EasyOcrOptions(force_full_page_ocr=True)`. Docling's default "auto" OCR doesn't reliably trigger on scanned CDS PDFs — force mode is needed. |
-| `docx` | 3 | LibreOffice → PDF → Tier 4 (#521) | `docx_to_pdf.py` renders a working PDF (never stored) with LibreOffice Writer, then Tier 4 reads it; the artifact records `source_conversion` and still names the archived .docx as its source. On four filled CDS files this mapped 458–501 fields, against 61–384 when Docling read the .docx directly. LibreOffice ships in the worker host image and the GitHub runner; where it is missing the document fails as `stub_docx` as before. The SDT reader of [PRD 007](../../docs/prd/007-tier3-docx-extraction.md) was not built. |
+| `pdf_flat`, `pdf_scanned` | 4, 5 | Review | Existing matching conversions may be re-cleaned explicitly. No automatic OCR fallback. |
+| `docx`, `xls` | — | Review | No rendering to a temporary PDF. |
 | `html` | 6 | Shipped 2026-04-20 | `html_to_markdown.py` (BeautifulSoup + lxml) normalizes archived HTML into the pipe-delimited markdown shape the Tier 4 cleaner already consumes. No bespoke parser — reuses `_parse_markdown_tables` + `_normalize_label` + `SchemaIndex.filter`. MIT 2024-25 reference: 152 fields populated. Archived bytes are served with `text/plain` content-type from the public sources bucket to prevent XSS. Producer: `tier6_html`. See [PRD 008](../../docs/prd/008-html-extraction.md). |
 
-Stub tiers fail fast with a reason in `last_error` so the row exits the pending queue and an operator can see the gap.
+Unsupported conversion routes stay visible for review. Never submit pending
+rows as a batch to the [edition client](../editions/README.md). That path checks
+acquisition events and processing authority independently. A partial edition
+may support individual observations. A receipt alone cannot complete a
+canonical extraction or authorize publication.
 
 ## Year-aware schema dispatch
 
@@ -591,7 +505,7 @@ PRD 014 M6.
 
 ## Year detection (ADR 0007)
 
-`worker.py` runs `detect_year_from_pdf_bytes()` on every archived PDF and writes the result to `cds_documents.detected_year`. This is the authoritative year per [ADR 0007](../../docs/decisions/0007-year-authority-moves-to-extraction.md) — the content-derived year wins over the URL-derived guess that the resolver makes. Strict prefix-anchored regex ladder, `y2 = y1 + 1` span validation, collect-all-unique across pages 1-10. Adjacent `Common Data Set YYYY-YYYY` / `CDS YYYY-YY` titles match, and so do section-package layouts that print `Common Data Set`, a `Section …` heading, then the year on the following lines. A bare year in the body still does not count. One correction: the 2025-2026 PDF form prints `Common Data Set 2024-2025` in its page header, so when the single title year is X and every `as of October 15, YYYY` date on those pages names the fall after X began, the year is X+1 (`year_after_stale_title`). Recall ~80% on PDFs; the rest remain `detected_year IS NULL` and consumers fall back to `cds_year` via `cds_manifest.canonical_year`.
+`worker.py` uses `detect_year_from_pdf_bytes()` on the PDFs it opens and writes the result to `cds_documents.detected_year`. This is the authoritative year per [ADR 0007](../../docs/decisions/0007-year-authority-moves-to-extraction.md) — the content-derived year wins over the URL-derived guess that the resolver makes. Strict prefix-anchored regex ladder, `y2 = y1 + 1` span validation, collect-all-unique across pages 1-10. Adjacent `Common Data Set YYYY-YYYY` / `CDS YYYY-YY` titles match, and so do section-package layouts that print `Common Data Set`, a `Section …` heading, then the year on the following lines. A bare year in the body still does not count. One correction: the 2025-2026 PDF form prints `Common Data Set 2024-2025` in its page header, so when the single title year is X and every `as of October 15, YYYY` date on those pages names the fall after X began, the year is X+1 (`year_after_stale_title`). Recall ~80% on PDFs; the rest remain `detected_year IS NULL` and consumers fall back to `cds_year` via `cds_manifest.canonical_year`.
 
 To backfill `detected_year` after a detector change (read-only first):
 
@@ -627,7 +541,7 @@ selector. This is a best-effort skip, not general idempotency.
   `held` from the stored comparison facts and append a new artifact. The Tier 4 disagreement hold is OFF unless a threshold is
   given (`--hold-threshold 0.05`, or `OVERLAY_HOLD_THRESHOLD` in the environment or `--env FILE`); structural holds always apply.
 - `--pdf-dir DIR --out-dir DIR`: local mode over `<sha256>.pdf` files, no database.
-- `OVERLAY_WORKER_ENABLED=1` makes the routine worker loop call the overlay after the Tier 4 outcome (default off; never
+- `OVERLAY_WORKER_ENABLED=1` makes the routine worker loop call the overlay on supported outcomes (default off; never
   under `--dry-run`).
 - Serving (PRD 038 A15): the default served set is `numeric,choice,checkbox_box,ocr_numeric` (OCR from vector pages only) in the Python projection,
   the web and the SQL view; `OVERLAY_SERVE_CLASSES` overrides it in Python and the web and `none` serves nothing. See

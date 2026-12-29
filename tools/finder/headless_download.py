@@ -13,12 +13,14 @@ This tool:
      and a Referer header.
   2. Captures the response body.
   3. Computes sha256, detects extension from content-type + magic bytes.
-  4. Uploads directly to Supabase Storage at
-       sources/<school_id>/<year>/<sha256>.<ext>
-  5. Inserts a cds_documents row (extraction_status=extraction_pending)
-     matching the archive-process schema.
+  4. Asks record_source_arrival, the same database function archive-process
+     uses, before any upload. That function does not let this producer file
+     a new document: a new (school, year) becomes a private hold for review,
+     with no upload, document or publish event.
 
-Idempotent: if sha256 already exists in cds_artifacts, skip.
+Bytes already held are left alone. Different bytes for a year that has a
+document are held the same way. A hold keeps metadata only, so the reviewer
+fetches the file again.
 
 Input:
   tools/finder/waf_blocked_urls.yaml (see bottom for shape)
@@ -40,7 +42,6 @@ import sys
 import time
 import yaml
 import zipfile
-from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Optional
@@ -310,148 +311,42 @@ def sha256_hex(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def _format_family(fmt_or_ext: Optional[str]) -> Optional[str]:
-    fmt = (fmt_or_ext or "").lower()
-    if fmt.startswith("pdf"):
-        return "pdf"
-    if fmt in {"xlsx", "xls", "xlsm"}:
-        return "xlsx"
-    if fmt in {"docx", "doc"}:
-        return "docx"
-    return None
-
-
-def _held_format_for_year(sb, school_id: str, year: str) -> Optional[str]:
-    """Format family of the file a live (school, year) document holds, or
-    None when there is no document or its format is not a file format (html).
-    Any extraction status: a refresh leaves a document pending, and that must
-    not open the year to a format swap."""
-    if not year or year == "unknown":
-        return None
-    r = sb.table("cds_documents").select("source_url,source_format")\
-        .eq("school_id", school_id).eq("cds_year", year)\
-        .is_("sub_institutional", "null").is_("removed_at", "null")\
-        .limit(1).execute()
-    row = (r.data or [None])[0]
-    if not row:
-        return None
-    # The file's URL first: a refresh replaces source_url but not
-    # source_format, so the label can name the previous file's format.
-    path = urlparse(row.get("source_url") or "").path.lower()
-    ext = path.rsplit(".", 1)[-1] if "." in path.rsplit("/", 1)[-1] else ""
-    return _format_family(ext) or _format_family(row.get("source_format"))
-
-
 def upload_and_record(sb, school_id: str, year: str, body: bytes,
                        ext: str, content_type: str, source_url: str,
                        school_name: Optional[str] = None) -> dict:
-    """Same logic as archive.ts archiveOneCandidate: SHA dedup, Storage
-    upload, cds_documents row, cds_artifacts source row."""
+    """Report metadata only. Reject any unexpected invitation to upload."""
     sha = sha256_hex(body)
-
-    # Idempotency: if any cds_artifacts row already has this sha256 for
-    # kind='source', skip (matches archive.ts behavior).
-    r = sb.table("cds_artifacts").select("id,document_id")\
-        .eq("sha256", sha).eq("kind", "source").limit(1).execute()
-    if r.data:
-        return {"action": "unchanged_verified", "sha256": sha,
-                "document_id": r.data[0]["document_id"],
-                "reason": "sha256 already in cds_artifacts"}
-
-    # A year keeps the format it holds (#369): a page
-    # that lists a workbook and a PDF of one report must not swap the year's
-    # file to the other format. Same-format revisions still go through. To
-    # move a year on purpose, point the document at the other file by hand.
-    held = _held_format_for_year(sb, school_id, year)
-    if held and held != _format_family(ext):
-        return {"action": "unchanged_verified", "sha256": sha,
-                "reason": f"{year} keeps its {held} file; "
-                          f"not replacing it with {ext} (#369)"}
-
-    storage_path = f"{school_id}/{year}/{sha}.{ext}"
-    bucket = "sources"
-    mime = {
-        "pdf": "application/pdf",
-        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
-        "xls": "application/vnd.ms-excel",
-        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "html": "text/plain",
-    }[ext]
-
     # Resolve identity first: a refusal (unknown or shared slug) must not leave
     # an orphaned object in Storage.
     identity = resolve_archive_identity(school_id, source_url=source_url)
-    official_name = identity["school_name"]
     offered = (school_name or "").strip()
-    if offered and offered != school_id:
-        official_name = offered
-
-    # Upload bytes to Storage.
-    upload_res = sb.storage.from_(bucket).upload(
-        storage_path, body,
-        file_options={"content-type": mime, "x-upsert": "true"},
-    )
-    # supabase-py returns different shapes on success; errors raise.
-
-
-    # Upsert cds_documents row. Composite key (school_id, sub_institutional, cds_year);
-    # sub_institutional is NULL for our top-100 schools.
-    doc_row = {
-        "school_id": identity["school_id"],
-        "school_name": official_name,
-        "ipeds_id": identity["ipeds_id"],
-        "cds_year": year,
-        "source_url": source_url,
-        "source_format": "pdf_flat" if ext == "pdf" else
-                         ("html" if ext == "html" else
-                          ("xlsx" if ext in ("xlsx", "xls", "xlsm") else "docx")),
-        "extraction_status": "extraction_pending",
-        "participation_status": "published",
-        "last_verified_at": datetime.now(timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"),
-    }
-    doc_res = sb.table("cds_documents").upsert(
-        doc_row, on_conflict="school_id,sub_institutional,cds_year"
-    ).execute()
-    if not doc_res.data:
-        raise RuntimeError(f"cds_documents upsert returned no data: {doc_res}")
-    document_id = doc_res.data[0]["id"]
-
-    # #712: the hash and the source row are written in one transaction, and a
-    # trigger on the hash clears what was derived from a replaced file. Rows
-    # taken down or flagged stay as they are (p_relist false).
-    refresh = {
-        "p_document_id": document_id,
+    arrival = {
+        "p_school_id": identity["school_id"],
+        "p_school_name": offered if offered and offered != school_id else identity["school_name"],
+        "p_ipeds_id": identity["ipeds_id"],
+        "p_cds_year": year,
         "p_source_url": source_url,
         "p_sha256": sha,
-        "p_storage_path": storage_path,
+        "p_ext": ext,
         "p_producer": "headless_download",
-        "p_producer_version": "0.1.0",
-        "p_notes": {"fetched_via": "playwright",
-                    "content_type": content_type,
-                    "byte_count": len(body)},
+        "p_producer_version": "0.2.0",
+        # A Wayback copy is not the school publishing (same rule as archive-process).
+        "p_source_provenance": ("operator_manual" if urlparse(source_url).hostname == "web.archive.org"
+                                else "school_direct"),
+        "p_source_format": {"pdf": "pdf_flat", "xls": "xlsx", "xlsm": "xlsx"}.get(ext, ext),
+        "p_notes": {"fetched_via": "playwright", "content_type": content_type, "byte_count": len(body)},
     }
-    try:
-        sb.rpc("refresh_document_source", refresh).execute()
-    except Exception as error:
-        # The scheduled archive can run after the merge and before the
-        # migration is applied. Until the function exists, write as before.
-        # Remove once 20261214130100 is applied.
-        if getattr(error, "code", None) != "PGRST202":
-            raise
-        sb.table("cds_documents").update({"source_sha256": sha}).eq("id", document_id).execute()
-        sb.rpc("replace_browser_projection_for_document", {
-            "p_document_id": document_id, "p_field_rows": [], "p_browser_row": None,
-        }).execute()
-        sb.table("cds_artifacts").insert({
-            "document_id": document_id, "kind": "source", "producer": "headless_download",
-            "producer_version": "0.1.0", "storage_path": storage_path, "sha256": sha,
-            "notes": refresh["p_notes"],
-        }).execute()
 
-    return {"action": "inserted", "sha256": sha, "document_id": document_id,
-            "storage_path": storage_path, "size": len(body)}
+    result = sb.rpc("record_source_arrival", {**arrival, "p_stored": False}).execute().data
+    action = result["action"]
+    if action == "held":
+        # Runs of this tool can be public. The hold's reason and digests stay in the database.
+        return {"action": "held", "document_id": result.get("document_id")}
+    if action != "unchanged":
+        raise RuntimeError(f"record_source_arrival returned {action!r}")
+    return {"action": "unchanged_verified",
+            "sha256": sha, "document_id": result["document_id"],
+            "storage_path": result["storage_path"], "size": len(body)}
 
 
 def main() -> int:
@@ -484,8 +379,8 @@ def main() -> int:
         return 2
 
     total_attempted = 0
-    total_inserted = 0
     total_unchanged = 0
+    total_held = 0
     total_failed = 0
 
     with sync_playwright() as p:
@@ -533,23 +428,21 @@ def main() -> int:
                         sb, sid, year, body, ext, ct or "",
                         final_url or url, school_name)
                     action = result["action"]
-                    if action == "inserted":
-                        total_inserted += 1
-                    elif action == "unchanged_verified":
+                    if action == "unchanged_verified":
                         total_unchanged += 1
-                    print(f"  ✓  {url[:80]}  {action}  year={year}  "
-                          f"ext={ext}  {len(body)}B", file=sys.stderr)
+                    elif action == "held":
+                        total_held += 1
+                    print(f"  ✓  {action}", file=sys.stderr)
                 except Exception as e:
                     total_failed += 1
-                    print(f"  ✗  {url[:80]}  UPLOAD FAILED {type(e).__name__}: "
-                          f"{str(e)[:100]}", file=sys.stderr)
+                    print(f"  ✗  Recording failed {type(e).__name__}", file=sys.stderr)
                 time.sleep(0.5)
         browser.close()
 
     print(f"\n== Summary ==", file=sys.stderr)
     print(f"Attempted:  {total_attempted}", file=sys.stderr)
-    print(f"Inserted:   {total_inserted}", file=sys.stderr)
     print(f"Unchanged:  {total_unchanged}", file=sys.stderr)
+    print(f"Held:       {total_held}", file=sys.stderr)
     print(f"Failed:     {total_failed}", file=sys.stderr)
     return 0 if total_failed == 0 else 1
 

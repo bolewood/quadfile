@@ -3,8 +3,8 @@ import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import {
   fetchDirectoryIpedsId,
   fetchMostRecentDocumentForSchool,
+  fileSourceArrival,
   pickMostRecentDocument,
-  refreshDocumentWithNewSha,
   resolveInsertIpedsId,
 } from "./db.ts";
 import type { SchoolEntry } from "./schools.ts";
@@ -194,57 +194,151 @@ Deno.test("pickMostRecentDocument: malformed years are ignored", () => {
   assertEquals(pickMostRecentDocument(rows)?.id, "c");
 });
 
-// #712: a refresh writes the hash and the source row in one SQL function, so
-// no failure can leave one without the other. What the function and its trigger
-// do is tested in Postgres (tools/browser_backend/run_source_match_sql.py).
-async function refresh(rpcError: string | null, code?: string, flag: string | null = null) {
-  const writes: string[] = [];
-  const rpcs: [string, Record<string, unknown>][] = [];
+// What record_source_arrival decides is tested in Postgres. These cover what the
+// caller does with each answer: when it stores bytes and which writes it makes.
+type Reply = Record<string, unknown> | Error;
+const FILED = {
+  document_id: "d",
+  cds_year: "2025-26",
+  source_sha256: "new",
+  storage_path: "s/2025-26/new.pdf",
+  source_url: "https://x.edu/old.pdf",
+};
+const FRESH = { action: "fresh", storage_path: FILED.storage_path };
+
+async function arrive(
+  replies: Reply[],
+  opts: { objectMissing?: boolean; bumped?: number; sha?: string; storeError?: string } = {},
+) {
+  const steps: string[] = [];
+  const rpcs: Record<string, unknown>[] = [];
+  const bumps: { values: Record<string, unknown>; filters: Record<string, unknown> }[] = [];
   const client = {
+    rpc: (fn: string, args: Record<string, unknown>) => {
+      steps.push(`${fn} stored=${args.p_stored}`);
+      rpcs.push(args);
+      const reply = replies.shift() ?? new Error("unexpected call");
+      return Promise.resolve(
+        reply instanceof Error
+          ? { data: null, error: { message: reply.message, code: "PGRST202" } }
+          : { data: reply, error: null },
+      );
+    },
+    storage: {
+      from: () => ({
+        list: (_prefix: string, o: { search: string }) =>
+          Promise.resolve({ data: opts.objectMissing ? [] : [{ name: o.search }], error: null }),
+      }),
+    },
     from: (table: string) => {
-      const q = {
-        select: () => q,
-        eq: () => q,
-        single: () => Promise.resolve({ data: { school_id: "s", cds_year: "2025-26", data_quality_flag: flag }, error: null }),
-        update: (values: Record<string, unknown>) => (
-          writes.push(`update ${table}${table === "cds_documents" && "removed_at" in values ? " relist" : ""}`),
-          { eq: () => Promise.resolve({ error: null }) }
-        ),
-        insert: () => (writes.push(`insert ${table}`), Promise.resolve({ error: null })),
+      const filters: Record<string, unknown> = {};
+      const q: Record<string, unknown> = {
+        update: (values: Record<string, unknown>) => (steps.push(`update ${table}`), bumps.push({ values, filters }), q),
+        eq: (c: string, v: unknown) => (filters[c] = v, q),
+        is: (c: string, v: unknown) => (filters[c] = v, q),
+        in: (c: string, v: unknown) => (filters[c] = v, q),
+        select: () => Promise.resolve({ data: Array(opts.bumped ?? 1).fill({ id: "d" }), error: null }),
+        insert: () => (steps.push(`insert ${table}`), Promise.resolve({ error: null })),
       };
       return q;
     },
-    rpc: (fn: string, args: Record<string, unknown>) => {
-      rpcs.push([fn, args]);
-      const failed = rpcError && fn === "refresh_document_source";
-      return Promise.resolve({ error: failed ? { message: rpcError, code } : null });
-    },
   } as unknown as SupabaseClient;
-  const run = refreshDocumentWithNewSha(client, { document_id: "d", source_url: "u", source_sha256: "new", storage_path: "p" });
-  const error = await run.then(() => null, (e: Error) => e.message);
-  return { writes, rpcs, error };
+  const run = fileSourceArrival(
+    client,
+    {
+      school_id: "s",
+      school_name: "S College",
+      cds_year: "2025-26",
+      source_url: "https://x.edu/new.pdf",
+      source_sha256: opts.sha ?? "new",
+      ext: "pdf",
+    },
+    () => (steps.push("ipeds"), Promise.resolve("1")),
+    (path) => {
+      steps.push(`store ${path}`);
+      return opts.storeError ? Promise.reject(new Error(opts.storeError)) : Promise.resolve();
+    },
+  );
+  const [result, error] = await run.then((r) => [r, null] as const, (e: Error) => [null, e.message] as const);
+  return { result, error, steps, rpcs, bumps };
 }
 
-Deno.test("refresh: one refresh_document_source call writes the hash and the source row, and relists", async () => {
-  const { writes, rpcs, error } = await refresh(null);
-  assertEquals(error, null);
-  assertEquals(rpcs.map(([fn]) => fn), ["refresh_document_source"]);
-  assertEquals(
-    [rpcs[0][1].p_document_id, rpcs[0][1].p_sha256, rpcs[0][1].p_storage_path, rpcs[0][1].p_relist],
-    ["d", "new", "p", true],
-  );
-  assertEquals(writes.filter((w) => w.endsWith("cds_documents") || w.endsWith("cds_artifacts")), []);
+Deno.test("arrival: a new year is stored only after the database says so, then filed in one call", async () => {
+  const { result, steps, rpcs } = await arrive([FRESH, { action: "inserted", ...FILED }]);
+  assertEquals(result?.action, "inserted");
+  assertEquals(steps, [
+    "record_source_arrival stored=false",
+    "ipeds",
+    "store s/2025-26/new.pdf",
+    "record_source_arrival stored=true",
+  ]);
+  assertEquals([rpcs[1].p_ipeds_id, rpcs[1].p_source_provenance], ["1", "school_direct"]);
+  // Both calls describe the same evidence, or the retry could not match its reservation.
+  const evidence = ({ p_stored: _s, p_ipeds_id: _i, ...rest }: Record<string, unknown>) => rest;
+  assertEquals(evidence(rpcs[0]), evidence(rpcs[1]));
 });
 
-Deno.test("refresh: a failed transaction fails the refresh and records nothing", async () => {
-  const { writes, error } = await refresh("boom");
-  assertEquals(error, "refreshDocumentWithNewSha: boom");
-  assertEquals(writes, []);
+Deno.test("arrival: a hold stores nothing and touches no document", async () => {
+  const { result, steps } = await arrive([
+    { action: "held", ...FILED, source_sha256: "old", hold_id: 7, reason: "different_bytes", new: true },
+  ]);
+  assertEquals([result?.action, result?.source_sha256], ["held", "old"]);
+  assertEquals(steps, ["record_source_arrival stored=false"]);
 });
 
-Deno.test("refresh: before the migration is applied, the old writes run", async () => {
-  const missing = await refresh("no function", "PGRST202");
-  assertEquals(missing.error, null);
-  assertEquals(missing.writes.slice(0, 2), ["update cds_documents relist", "insert cds_artifacts"]);
-  assertEquals((await refresh("no function", "PGRST202", "wrong_file")).writes[0], "update cds_documents");
+Deno.test("arrival: a hold against another arrival has no document, before or after the upload", async () => {
+  const competing = {
+    action: "held", reason: "competing_arrival", hold_id: null, new: false, cds_year: "2025-26",
+    document_id: null, source_sha256: null, storage_path: null,
+  };
+  for (const replies of [[competing], [FRESH, competing]]) {
+    const { result, error, bumps } = await arrive([...replies]);
+    assertEquals([error, result?.action, result?.document_id, bumps.length], [null, "held", null, 0]);
+  }
+});
+
+Deno.test("arrival: the replay after a lost reply is unchanged, and the check is one conditional update", async () => {
+  const { result, steps, bumps } = await arrive([{ action: "unchanged", ...FILED }]);
+  assertEquals(result?.action, "unchanged_verified");
+  assertEquals(steps, ["record_source_arrival stored=false", "update cds_documents"]);
+  assertEquals(Object.keys(bumps[0].values).sort(), ["last_verified_at", "source_url"]);
+  assertEquals(bumps[0].values.source_url, "https://x.edu/new.pdf");
+  assertEquals(bumps[0].filters, {
+    id: "d",
+    source_sha256: "new",
+    source_url: "https://x.edu/old.pdf",
+    source_provenance: "school_direct",
+    participation_status: ["published", "verified_partial"],
+    removed_at: null,
+    source_gone_at: null,
+    data_quality_flag: null,
+  });
+});
+
+Deno.test("arrival: the same file listed for another year keeps its filed address", async () => {
+  const { bumps } = await arrive([{ action: "unchanged", ...FILED, cds_year: "unknown" }]);
+  assertEquals(bumps[0].values.source_url, "https://x.edu/old.pdf");
+});
+
+Deno.test("arrival: a document changed during the check is not reported as verified", async () => {
+  const { error } = await arrive([{ action: "unchanged", ...FILED }], { bumped: 0 });
+  assertEquals(error, "bumpVerified: the document changed during the check; retry");
+});
+
+Deno.test("arrival: a missing stored object is reported, not repaired", async () => {
+  const { result, steps } = await arrive([{ action: "unchanged", ...FILED }], { objectMissing: true });
+  assertEquals(result?.action, "object_missing");
+  assertEquals(steps, ["record_source_arrival stored=false"]);
+});
+
+Deno.test("arrival: no fallback writes when the function is missing, storage fails or filing aborts", async () => {
+  const missing = await arrive([new Error("no function")]);
+  assertEquals([missing.error, missing.steps.length], ["record_source_arrival: no function", 1]);
+  const storage = await arrive([FRESH], { storeError: "storage down" });
+  assertEquals([storage.error, storage.rpcs.length], ["storage down", 1]);
+  const aborted = await arrive([FRESH, new Error("event insert failed")]);
+  assertEquals([aborted.error, aborted.rpcs.length], ["record_source_arrival: event insert failed", 2]);
+  for (const r of [missing, storage, aborted]) {
+    assertEquals(r.steps.filter((s) => /^(insert|update) /.test(s)), []);
+  }
 });

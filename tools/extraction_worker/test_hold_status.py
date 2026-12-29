@@ -70,13 +70,12 @@ class Tier1HoldPath(unittest.TestCase):
         result = {"producer": "tier1_xlsx", "producer_version": "0.2.1", "stats": {"schema_fields_populated": 8},
                   "values": {f"C.{100 + i}": {"value": "1"} for i in range(8)}}
         held = "tier1_field_regression (8 < 733 fields, under half of the extraction being served; that extraction is kept)"
-        # No LibreOffice: this is the Tier 1 hold path, not the PDF fallback (#622).
+        # With a template map: without one, a read this small is unsupported before any guard (#622).
         with mock.patch.object(worker, "tier1_extract", return_value=result), \
-                mock.patch("docx_to_pdf.convert_xlsx_to_pdf", return_value=None), \
                 mock.patch.object(worker, "artifact_already_extracted", return_value=False), \
                 mock.patch.object(worker, "field_collapse_action", return_value=held):
-            outcome = worker._run_tier1(client, "doc", "umw", b"PK", "xlsx", self.RESOLUTION, {},
-                                        {"sha256": source_sha, "storage_path": "umw/2023-24/x.xlsx"}, dry_run=False, blank=lambda: False)
+            outcome = worker._run_tier1(client, "doc", "umw", b"PK", "xlsx", self.RESOLUTION, {"C.101": ("CDS-C", "C10")},
+                                        {"sha256": source_sha, "storage_path": "umw/2023-24/x.xlsx"}, dry_run=False)
         return outcome, client
 
     def test_mary_washington_shape_stays_pending(self):
@@ -109,7 +108,9 @@ class Tier4HoldPath(unittest.TestCase):
         with mock.patch.multiple(worker, artifact_already_extracted=mock.Mock(return_value=False),
                                  extraction_quality_flag=mock.Mock(return_value=None),
                                  previous_canonical=mock.Mock(return_value=None), **guards), \
-                mock.patch.multiple(tier4_extractor, extract_from_bytes=mock.Mock(return_value=new)):
+                mock.patch.object(worker, "stored_tier4_conversion", return_value={}), \
+                mock.patch.object(worker, "reclean_blocker", return_value=None), \
+                mock.patch.object(tier4_extractor, "reclean_from_bytes", return_value=new):
             outcome = worker._run_tier4(client, "doc", "umw", b"%PDF", "pdf_flat", self.RESOLUTION, None,
                                         {"sha256": source_sha, "storage_path": "umw/2023-24/a.pdf"}, dry_run=False, blank=lambda: False)
         return outcome, client

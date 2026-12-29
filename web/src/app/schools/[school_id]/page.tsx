@@ -36,6 +36,9 @@ import {
 import { hubMetadataDescription, hubMetadataTitle } from "@/lib/school-seo";
 import { OutcomesSection } from "@/components/OutcomesSection";
 import { PositioningCard, positioningVisible } from "@/components/PositioningCard";
+import { FinanceTeaser } from "@/components/FinanceTeaser";
+import { financePilot } from "@/lib/finance-pilot";
+import { financePreview } from "@/lib/finance-preview";
 import { AdmissionStrategyCard } from "@/components/AdmissionStrategyCard";
 import { MeritProfileCard } from "@/components/MeritProfileCard";
 import { ScholarshipProgramsCard } from "@/components/ScholarshipProgramsCard";
@@ -605,6 +608,11 @@ export default async function SchoolDetailPage({ params }: {
     </>
   );
 
+  // The finance page's own readers and gates. Link only when the filing is this
+  // page's own federal record, never a system office's.
+  const filing = administrativeUnit || ipedsId == null ? null : (financePreview(school_id) ?? financePilot(school_id));
+  const finances = filing && String(ipedsId) === filing.unitid && <FinanceTeaser schoolId={school_id} finance={filing} />;
+
   const quad = quadForSchool(school_id);
   return (
     <div className={"mx-auto max-w-5xl px-4 sm:px-6 qf-school-page-wrap" + (almanac ? " al-school" : "")}>
@@ -730,6 +738,7 @@ export default async function SchoolDetailPage({ params }: {
       {almanac ? (
         <>
           <Glance records={history} cells={bandCells} />
+          {finances}
           {pilot ? <Almanac
             records={history}
             latestEdition={latest?.canonical_year ?? null}
@@ -757,6 +766,7 @@ export default async function SchoolDetailPage({ params }: {
         </>
       ) : <>
         {overview}
+        {finances}
         {specialists}
         {history.length > 0 && <Library records={history} />}
         {reports}

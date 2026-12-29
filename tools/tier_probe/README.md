@@ -16,10 +16,10 @@ Run once per archive drain, or any time a new batch of documents lands in `extra
 | source_format | Detection | Routes to |
 |---|---|---|
 | `pdf_fillable` | PDF with an AcroForm that has ≥1 populated field | Tier 2 (deterministic `pypdf.get_fields()` extraction) |
-| `pdf_flat` | PDF with no AcroForm but extractable text | Tier 4 (Docling markdown + cleaner) |
-| `pdf_scanned` | PDF with no AcroForm and no extractable text | Tier 5 (Tier 4 with force-OCR) |
+| `pdf_flat` | PDF with no AcroForm but extractable text | Review. No new conversion. |
+| `pdf_scanned` | PDF with no AcroForm and no extractable text | Review. No new conversion. |
 | `xlsx` | ZIP magic bytes + XLSX workbook internals | Tier 1 (openpyxl template/embedded answer-column extraction) |
-| `docx` | ZIP magic bytes + `word/document.xml` | Tier 3 via [LibreOffice and Tier 4](../extraction_worker/docx_to_pdf.py) |
+| `docx` | ZIP magic bytes + `word/document.xml` | Review. No new conversion. |
 | `html` | Archived bytes start with an HTML doctype/`<html>`/`<head>` | Tier 6 (`html_to_markdown.py` then the Tier 4 cleaner) |
 | `other` | Parse error or unexpected content type | Fails fast; operator investigates |
 

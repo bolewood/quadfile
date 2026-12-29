@@ -37,7 +37,7 @@ import {
   fetchSchoolsYaml,
   filterArchivable,
 } from "../_shared/schools.ts";
-import { ProbeOutcome } from "../_shared/probe_outcome.ts";
+import type { TerminalOutcome } from "../_shared/probe_outcome.ts";
 import {
   archiveCooldownDaysForOutcome,
   archiveEnqueueRunId,
@@ -45,6 +45,8 @@ import {
   parseSchoolIdsOverride,
   restrictSchoolsToIds,
   schoolIdsFilterMeta,
+  seedChanged,
+  terminalRowsFailure,
 } from "./schedule.ts";
 import { recordPipelineHeartbeat } from "../_shared/pipeline_heartbeat.ts";
 
@@ -167,7 +169,8 @@ Deno.serve(async (req: Request) => {
   // outcome whose archive cadence window hasn't elapsed yet.
   // PR 2 expanded this from a single hardcoded check on
   // unchanged_verified to a per-outcome policy:
-  //   successful outcome → 7d year-round
+  //   successful outcome → 7d year-round (held and partial included)
+  //   http_403           → 1d, then 7d while the same seed keeps refusing
   //   auth_walled_*      → 90d (rarely change)
   //   dead_url           → 14d (schools fix broken URLs in days/weeks)
   //   no_pdfs_found      → 14d
@@ -194,7 +197,9 @@ Deno.serve(async (req: Request) => {
   if (!forceRecheck) {
     // Pull the most-recent terminal row per school across both done
     // (success outcomes) and failed_permanent (failure outcomes). The RPC
-    // performs DISTINCT ON in PostgreSQL. Calls are chunked by the current
+    // ranks each school's rows in PostgreSQL and returns the newest, with
+    // http_403_repeat when the probe before it, of the same seed, was refused
+    // too. Calls are chunked by the current
     // schools.yaml corpus so each response stays below PostgREST's row cap and
     // directory-only queue history is never transferred.
     //
@@ -213,6 +218,7 @@ Deno.serve(async (req: Request) => {
       school_id: string;
       processed_at: string;
       last_outcome: string;
+      cds_url_hint: string | null;
     }> = [];
     let terminalError: string | null = null;
     const schoolIds = allSchools.map((school) => school.id);
@@ -225,31 +231,37 @@ Deno.serve(async (req: Request) => {
           p_school_ids: schoolIds.slice(offset, offset + rpcChunkSize),
         },
       );
-      if (error) {
-        terminalError = error.message;
-        break;
-      }
-      terminalRows.push(...(data ?? []));
+      terminalError = terminalRowsFailure(data, error);
+      if (terminalError) break;
+      terminalRows.push(...data);
     }
 
     if (terminalError) {
-      // Don't fail enqueue on cooldown query failure — log and proceed
-      // with no cooldown applied. Better to over-enqueue than to skip
-      // a fresh batch entirely.
       logEvent({
         event: "cooldown_query_failed",
         run_id: runId,
         error: terminalError,
       });
+      // Without the cooldowns this run would request addresses that refused us.
+      // Queue nothing; the next run tries again. cooldown_days=0 asked for no
+      // cooldown, so it does not depend on the answer.
+      if (uniformDays !== 0) {
+        return await send({
+          error: "cooldown query failed; nothing was enqueued",
+          run_id: runId,
+          ...idsMeta,
+        }, 503);
+      }
     } else {
       const latestBySchool = new Map<
         string,
-        { processed_at: string; last_outcome: ProbeOutcome }
+        { processed_at: string; last_outcome: TerminalOutcome; cds_url_hint: string | null }
       >();
       for (const row of terminalRows) {
         latestBySchool.set(row.school_id, {
           processed_at: row.processed_at,
-          last_outcome: row.last_outcome as ProbeOutcome,
+          last_outcome: row.last_outcome as TerminalOutcome,
+          cds_url_hint: row.cds_url_hint,
         });
       }
 
@@ -291,11 +303,13 @@ Deno.serve(async (req: Request) => {
       }
 
       const nowMs = now.getTime();
+      const seedBySchool = new Map(allSchools.map((s) => [s.id, s.discovery_seed_url]));
       for (const [schoolId, latest] of latestBySchool) {
         const cooldownDays = uniformDays ??
           archiveCooldownDaysForOutcome(latest.last_outcome, now, {
             isDemandTier: demandTier.has(schoolId),
             freshnessAt: freshnessBySchool.get(schoolId) ?? null,
+            seedChanged: seedChanged(latest.cds_url_hint, seedBySchool.get(schoolId)),
           });
         if (cooldownDays <= 0) continue;
         const elapsedMs = nowMs - new Date(latest.processed_at).getTime();

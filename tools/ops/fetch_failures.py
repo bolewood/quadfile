@@ -93,7 +93,7 @@ CAUSE_ORDER = FAILURE_CAUSES + (NO_FAILURE,)
 # station summary and the registry test.
 SUMMARY_KEYS = ("fetch_failures",) + tuple(f"fetch_failures_{c}" for c in FAILURE_CAUSES)
 CAUSE_HEADINGS = {
-    BLOCKED: "Blocked for automated requests (403/405 usually work in a browser; WAF/challenge needs headless or manual upload)",
+    BLOCKED: "Blocked for automated requests (respect access refusals)",
     VIEWER: "Behind a viewer or login (SharePoint, Box, Dropbox, Google, SSO)",
     SECTION_FILES: "Posted as separate section files",
     DEAD_LINK: "Dead link (404/410/DNS)",
@@ -102,8 +102,8 @@ CAUSE_HEADINGS = {
 }
 
 # Outcomes of an attempt that reached the school's files without a problem.
-CLEAN_OUTCOMES = {"inserted", "refreshed", "unchanged_verified", "unchanged_repaired", "marked_removed"}
-BLOCKED_OUTCOMES = {"bot_challenge"}
+CLEAN_OUTCOMES = {"inserted", "refreshed", "marked_removed"}
+BLOCKED_OUTCOMES = {"bot_challenge", "http_403"}
 VIEWER_OUTCOMES = {"auth_walled_microsoft", "auth_walled_okta", "auth_walled_google"}
 DEAD_OUTCOMES = {"dead_url"}
 
@@ -152,18 +152,29 @@ def _urls(text: str) -> list[str]:
     return [u.rstrip(".,;:") for u in URL_RE.findall(text or "")]
 
 
+def fetch_outcome(attempt: dict[str, Any] | None) -> str:
+    # Do not distinguish a completed review hold from a completed check
+    # in the fetch worklist, including its evidence and seed classification.
+    if not attempt:
+        return ""
+    value = str(attempt.get("last_outcome") or "")
+    if value in ("held", "checked_unchanged", "unchanged_verified", "unchanged_repaired"):
+        return "partial" if attempt.get("last_error") else ""
+    return value
+
+
 def classify(
     *, in_waf: bool, seed_url: str, attempt: dict[str, Any] | None
 ) -> tuple[str, str]:
     """(cause, short evidence) from the evidence, first match wins."""
     error = str((attempt or {}).get("last_error") or "")
-    outcome = str((attempt or {}).get("last_outcome") or "")
+    outcome = fetch_outcome(attempt)
 
     if in_waf:
         return BLOCKED, "listed in waf_blocked_urls.yaml"
     if outcome in BLOCKED_OUTCOMES or (error and BLOCKED_ERROR_RE.search(error)):
         if error and AUTOMATED_BLOCK_HTTP_RE.search(error) and not EXPLICIT_WAF_CHALLENGE_RE.search(error):
-            return BLOCKED, "blocked for automated requests (works in a browser)"
+            return BLOCKED, "blocked for automated requests"
         if outcome in BLOCKED_OUTCOMES:
             return BLOCKED, f"archive outcome {outcome}"
         return BLOCKED, "archive error looks like a block (403/405/429/challenge)"
@@ -322,7 +333,7 @@ def build_cases(
         )
         if case.attempt:
             case.raw_error = str(case.attempt.get("last_error") or "")
-            case.outcome = str(case.attempt.get("last_outcome") or "")
+            case.outcome = fetch_outcome(case.attempt)
             case.attempted_at = str(case.attempt.get("enqueued_at") or "")[:10]
     return cases, current
 

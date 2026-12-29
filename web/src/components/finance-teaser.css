@@ -1,0 +1,27 @@
+/* The link from a school page to its separate finance page. As a nav, it doesn't print. */
+.rf-teaser {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.9rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.school-record .rf-teaser a {
+  display: inline-block;
+  min-height: 44px;
+  padding-block: 0.65rem;
+  font: 600 1rem/1.5 var(--sans);
+  color: var(--ink-a, var(--forest));
+  text-decoration-color: currentColor;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+}
+.school-record .rf-teaser a:hover {
+  text-decoration-thickness: 2px;
+}
+.rf-teaser small {
+  color: var(--ink-3);
+  font: 400 0.9rem/1.5 var(--sans);
+  font-variant-numeric: tabular-nums lining-nums;
+}

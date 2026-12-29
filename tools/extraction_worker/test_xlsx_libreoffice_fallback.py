@@ -3,14 +3,14 @@
 1. A year with no schema of its own falls back to the newest schema; its
    template cell map points at the wrong cells of an older layout, so Tier 1
    gets no map unless the schema is the workbook's own form.
-2. A workbook with no map that reads under MIN_TIER4_FIELDS is rendered to
-   PDF by LibreOffice and read by Tier 4, as Word files are (#521).
+2. A workbook with no map that reads under MIN_TIER4_FIELDS has no reader and
+   is left pending. The PDF rendering that once read it is retired; stored
+   artifacts from it are still ranked and guarded.
 """
 
 from __future__ import annotations
 
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,8 +22,6 @@ sys.path.insert(0, str(TOOLS_ROOT))
 sys.path.insert(0, str(WORKER_DIR))
 
 import worker  # noqa: E402
-from docx_to_pdf import DocxConversion, DocxConversionError, convert_xlsx_to_pdf  # noqa: E402
-from test_docx_route import _fake_soffice  # noqa: E402  (a function: no tests collected twice)
 from worker import ExtractionOutcome, SchemaResolution, extract_one  # noqa: E402
 
 TEMPLATE_MAP = {"C.101": ("CDS-C", "C10")}
@@ -71,7 +69,6 @@ class CellMapChoiceTests(unittest.TestCase):
                 cell_maps=cell_maps or {"2025-26": TEMPLATE_MAP},
             )
         run_tier1.assert_called_once()
-        self.assertIn("source_selection", run_tier1.call_args.kwargs)
         return run_tier1.call_args.args[6]
 
     def test_an_older_year_does_not_get_the_fallback_schemas_map(self):
@@ -84,7 +81,7 @@ class CellMapChoiceTests(unittest.TestCase):
 
     def test_a_year_newer_than_the_newest_schema_does_not_get_its_map(self):
         # A future template may move cells; its own Question Number / Answer
-        # columns or the PDF rendering read it instead.
+        # columns read it instead.
         resolution = _resolution("2026-27", fallback_reason="no_schema_for_2027-28", canonical_year="2027-28")
         self.assertEqual(self.cell_map_for(resolution, cell_maps={"2026-27": TEMPLATE_MAP}), {})
 
@@ -97,158 +94,60 @@ class CellMapChoiceTests(unittest.TestCase):
         self.assertEqual(self.cell_map_for(resolution), TEMPLATE_MAP)
 
 
-RENDERED = DocxConversion(b"%PDF-1.7 rendered", "libreoffice", "LibreOffice 25.2", from_format="xlsx")
-SELECTION = {"chosen_sha256": "abc", "latest_sha256": "abc"}
-
-
-class Tier1FallbackTests(unittest.TestCase):
+class Tier1RouteTests(unittest.TestCase):
     RESOLUTION = _resolution("2023-24", fallback_reason=None, canonical_year="2023-24")
 
-    def run_tier1(self, *, fields: int, cell_map: dict, convert, dry_run: bool = False,
-                  force_reextract: bool = False):
-        tier1_result = {
+    def run_tier1(self, *, fields: int, cell_map: dict):
+        read = {
             "producer": "tier1_xlsx",
             "producer_version": "0.2.1",
             "stats": {"schema_fields_populated": fields},
             "values": {f"C.{100 + i}": {"value": "1"} for i in range(fields)},
         }
-        tier4_done = ExtractionOutcome(action="tier4_extracted (421 fields)", refresh_projection=True)
-        convert_kwargs = {"side_effect": convert} if isinstance(convert, Exception) else {"return_value": convert}
+        extract = {"side_effect": ValueError("not a zip file")} if fields < 0 else {"return_value": read}
         with (
-            patch.object(worker, "tier1_extract", return_value=tier1_result),
-            patch("docx_to_pdf.convert_xlsx_to_pdf", **convert_kwargs) as converter,
-            patch.object(worker, "_run_tier4", autospec=True, return_value=tier4_done) as tier4,
+            patch.object(worker, "tier1_extract", **extract),
+            patch.object(worker, "_run_tier4") as tier4,
             patch.object(worker, "served_quality_flag", return_value=None),
             patch.object(worker, "artifact_already_extracted", return_value=False),
-            patch.object(worker, "field_collapse_action", return_value=None),
+            patch.object(worker, "field_collapse_action", return_value=None) as guard,
             patch.object(worker, "insert_canonical_artifact") as insert,
             patch.object(worker, "apply_extraction_quality_flag"),
             patch.object(worker, "mark_extraction_status") as mark_status,
         ):
             outcome = worker._run_tier1(
                 MagicMock(), "doc", "william-mary", b"PK\x03\x04xlsx", "xlsx", self.RESOLUTION,
-                cell_map, {"sha256": "abc", "storage_path": "wm/2023-24/x.xlsx"}, dry_run,
-                force_reextract, source_selection=SELECTION, blank=lambda: False,
+                cell_map, {"sha256": "abc", "storage_path": "wm/2023-24/x.xlsx"}, False,
             )
-        return outcome, dict(convert=converter, tier4=tier4, insert=insert, mark_status=mark_status)
-
-    def test_a_visual_only_workbook_goes_to_tier4_with_the_rendered_pdf(self):
-        outcome, calls = self.run_tier1(fields=0, cell_map={}, convert=RENDERED)
-        calls["tier4"].assert_called_once()
-        args, kwargs = calls["tier4"].call_args
-        self.assertEqual(args[3], RENDERED.pdf_bytes)
-        self.assertEqual(args[4], "xlsx")  # the stored format stays the archived file's
-        self.assertEqual(kwargs["source_conversion"]["from_format"], "xlsx")
-        self.assertEqual(kwargs["source_conversion"]["converter"], "libreoffice")
-        self.assertEqual(kwargs["source_selection"], SELECTION)
-        self.assertEqual(outcome.action, "tier1_xlsx_libreoffice_fallback_tier4_extracted (421 fields)")
-        self.assertTrue(outcome.refresh_projection)
-        calls["insert"].assert_not_called()
-
-    def test_dry_run_and_force_reextract_reach_tier4(self):
-        for dry_run, force in ((True, False), (False, True)):
-            with self.subTest(dry_run=dry_run, force_reextract=force):
-                _outcome, calls = self.run_tier1(fields=0, cell_map={}, convert=RENDERED,
-                                                 dry_run=dry_run, force_reextract=force)
-                args = calls["tier4"].call_args.args
-                self.assertIs(args[8], dry_run)
-                self.assertIs(args[9], force)
-
-    def test_a_workbook_tier1_cannot_open_fails_without_rendering(self):
-        with (
-            patch.object(worker, "tier1_extract", side_effect=ValueError("not a zip file")),
-            patch("docx_to_pdf.convert_xlsx_to_pdf", return_value=RENDERED) as converter,
-            patch.object(worker, "_run_tier4") as tier4,
-            patch.object(worker, "mark_extraction_status") as mark_status,
-        ):
-            outcome = worker._run_tier1(
-                MagicMock(), "doc", "william-mary", b"PK", "xlsx", self.RESOLUTION, {},
-                {"sha256": "abc"}, False, blank=lambda: False,
-            )
-        self.assertEqual(outcome.action, "tier1_error: not a zip file")
-        converter.assert_not_called()
         tier4.assert_not_called()
-        self.assertEqual(mark_status.call_args.args[2], "failed")
+        return outcome, dict(guard=guard, insert=insert, mark_status=mark_status)
 
-    def test_a_few_fields_still_go_to_tier4(self):
-        outcome, calls = self.run_tier1(fields=7, cell_map={}, convert=RENDERED)
-        calls["tier4"].assert_called_once()
-        self.assertTrue(outcome.action.startswith("tier1_xlsx_libreoffice_fallback_"))
+    def test_a_visual_only_workbook_is_unsupported_and_writes_nothing(self):
+        for fields in (0, 7, worker.MIN_TIER4_FIELDS - 1):
+            with self.subTest(fields=fields):
+                outcome, calls = self.run_tier1(fields=fields, cell_map={})
+                self.assertTrue(outcome.action.startswith("unsupported_visual_workbook"), outcome.action)
+                self.assertFalse(outcome.refresh_projection)
+                for call in calls.values():
+                    call.assert_not_called()
 
-    def test_without_libreoffice_zero_fields_fail_as_before(self):
-        outcome, calls = self.run_tier1(fields=0, cell_map={}, convert=None)
-        calls["tier4"].assert_not_called()
-        self.assertEqual(outcome.action, "tier1_low_fields (0 fields)")
-
-    def test_without_libreoffice_a_few_fields_are_written_by_tier1(self):
-        outcome, calls = self.run_tier1(fields=7, cell_map={}, convert=None)
-        calls["tier4"].assert_not_called()
-        calls["insert"].assert_called_once()
-        self.assertEqual(outcome.action, "tier1_extracted (7 fields)")
-
-    def test_a_failed_render_with_no_tier1_read_fails_the_document(self):
-        outcome, calls = self.run_tier1(fields=0, cell_map={}, convert=DocxConversionError("exit 1"))
-        calls["tier4"].assert_not_called()
-        self.assertEqual(outcome.action, "xlsx_conversion_error: exit 1")
-        calls["mark_status"].assert_called_once()
+    def test_a_workbook_tier1_cannot_open_still_fails(self):
+        outcome, calls = self.run_tier1(fields=-1, cell_map={})
+        self.assertEqual(outcome.action, "tier1_error: not a zip file")
         self.assertEqual(calls["mark_status"].call_args.args[2], "failed")
 
-    def test_a_failed_render_in_a_dry_run_writes_nothing(self):
-        outcome, calls = self.run_tier1(fields=0, cell_map={}, convert=DocxConversionError("exit 1"), dry_run=True)
-        self.assertEqual(outcome.action, "xlsx_conversion_error: exit 1")
-        calls["mark_status"].assert_not_called()
-
-    def test_a_failed_render_keeps_a_writable_tier1_read(self):
-        outcome, calls = self.run_tier1(fields=7, cell_map={}, convert=DocxConversionError("exit 1"))
-        calls["tier4"].assert_not_called()
+    def test_a_template_map_read_is_written_or_fails_as_before(self):
+        outcome, calls = self.run_tier1(fields=7, cell_map=TEMPLATE_MAP)
+        self.assertEqual(outcome.action, "tier1_extracted (7 fields)")
         calls["insert"].assert_called_once()
-        self.assertEqual(outcome.action, "tier1_extracted (7 fields)")
+        outcome, calls = self.run_tier1(fields=0, cell_map=TEMPLATE_MAP)
+        self.assertEqual(outcome.action, "tier1_low_fields (0 fields)")
+        self.assertEqual(calls["mark_status"].call_args.args[2], "failed")
 
-    def test_a_template_map_never_renders(self):
-        outcome, calls = self.run_tier1(fields=7, cell_map=TEMPLATE_MAP, convert=RENDERED)
-        calls["convert"].assert_not_called()
-        calls["tier4"].assert_not_called()
-        self.assertEqual(outcome.action, "tier1_extracted (7 fields)")
-
-    def test_a_full_workbook_native_read_never_renders(self):
-        outcome, calls = self.run_tier1(fields=worker.MIN_TIER4_FIELDS, cell_map={}, convert=RENDERED)
-        calls["convert"].assert_not_called()
-        calls["tier4"].assert_not_called()
+    def test_a_full_workbook_native_read_is_written(self):
+        outcome, calls = self.run_tier1(fields=worker.MIN_TIER4_FIELDS, cell_map={})
         self.assertEqual(outcome.action, f"tier1_extracted ({worker.MIN_TIER4_FIELDS} fields)")
-
-
-class ConversionNoteTests(unittest.TestCase):
-    def test_a_word_rendering_still_says_docx(self):
-        self.assertEqual(DocxConversion(b"%PDF", "libreoffice", None).note()["from_format"], "docx")
-
-    def test_a_workbook_rendering_says_xlsx(self):
-        self.assertEqual(RENDERED.note()["from_format"], "xlsx")
-
-    def test_a_converter_that_cannot_start_fails_the_render(self):
-        # A found binary that cannot run (here: not executable) is a failed
-        # render, not a worker crash.
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = Path(tmp) / "soffice"
-            binary.write_text("not a program")
-            with self.assertRaises(DocxConversionError):
-                convert_xlsx_to_pdf(b"PK", binary=str(binary))
-
-    def test_the_workbook_is_handed_to_libreoffice_as_xlsx(self):
-        # LibreOffice picks its import filter partly by the file's extension.
-        with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "args"
-            binary = _fake_soffice(Path(tmp), (
-                f'if [ "$1" = "--version" ]; then echo "LibreOffice 9.9"; exit 0; fi\n'
-                f'echo "$@" > {log}\n'
-                'while [ $# -gt 1 ]; do [ "$1" = "--outdir" ] && out="$2"; shift; done\n'
-                'printf "%%PDF-1.4 x" > "$out/source.pdf"\n'
-            ))
-            got = convert_xlsx_to_pdf(b"PK", binary=binary)
-            self.assertTrue(log.read_text().strip().endswith("source.xlsx"))
-        self.assertEqual(got.pdf_bytes, b"%PDF-1.4 x")
-        self.assertEqual(got.note(), {
-            "from_format": "xlsx", "converter": "libreoffice", "converter_version": "LibreOffice 9.9",
-        })
+        calls["insert"].assert_called_once()
 
 
 class _Rows:

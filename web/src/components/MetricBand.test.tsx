@@ -522,15 +522,15 @@ describe("admit-rate deep link (#622)", () => {
     control: "private",
   });
 
-  it("adds a Full history link to the admit-rate cell only", () => {
+  it("names the acceptance-rate page in the admit-rate cell only, without promising a full history", () => {
     const html = renderToStaticMarkup(
       <MetricBand cells={cells} ariaLabel="Example" acceptanceRateHref="/schools/example/acceptance-rate" />,
     );
     expect(html.match(/band-deep-link-/g)).toHaveLength(1);
     const admit = html.slice(html.indexOf('data-testid="band-cell-admit_rate"'), html.indexOf('data-testid="band-cell-enrolled_share"'));
-    expect(admit).toMatch(
-      /<a[^>]*href="\/schools\/example\/acceptance-rate"[^>]*>Full history<span class="sr-only"> of the acceptance rate<\/span> →<\/a>/,
-    );
+    // Plain text only: the visible label is the accessible name.
+    const link = admit.match(/<a[^>]*href="\/schools\/example\/acceptance-rate"[^>]*>([^<]*)<\/a>/);
+    expect(link?.[1]).toBe("Acceptance rate by year →");
     // The source label still names the CDS year and still links to the year page.
     expect(admit).toMatch(/href="\/schools\/example\/2025-26#sec-C">2025-26 CDS</);
   });

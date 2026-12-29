@@ -541,7 +541,7 @@ Total first-time, first-year women who applied                     6365
         values = clean(markdown, schema=SchemaIndex(SCHEMA_2025_26))
         self.assertEqual(values["C.116"]["value"], "76247")
 
-    def test_single_gender_college_blank_rows_still_sum_the_total(self):
+    def test_single_gender_college_blank_rows_still_sum_applied_and_admitted(self):
         # Barnard 2024-25: the men rows are blank; women 11836 applied.
         layout = """
 Total first-time, first-year men who applied
@@ -557,7 +557,9 @@ Total part-time, first-time, first-year women who enrolled
         values = self._clean_layout(layout)
         self.assertEqual(values["C.117"]["value"], "11836")
         self.assertEqual(values["C.118"]["value"], "1046")
-        self.assertEqual(values["C.119"]["value"], "718")
+        # The women's part-time row is blank, so 718 is not everyone (#753).
+        self.assertNotIn("C.119", values)
+        self.assertEqual(values["C.111"]["value"], "718")
 
     def test_glued_gender_row_with_a_value_still_blocks_the_total(self):
         # Lenoir-Rhyne 2024-25: the men row has a number but its label is glued
@@ -613,7 +615,7 @@ Degree-seeking who applied                     500        450          40       
         values = self._clean_layout(layout)
         self.assertEqual(values["C.117"]["value"], "500")
 
-    def test_blank_part_time_rows_with_sidebar_text_still_sum_enrolled(self):
+    def test_blank_part_time_rows_with_sidebar_text_are_not_zero(self):
         # Skidmore 2024-25: the part-time rows are blank but a note from the
         # page margin shares their line.
         layout = """
@@ -622,7 +624,9 @@ Total part-time, first-time, first-year men who enrolled                        
 Total full-time, first-time, first-year women who enrolled                425
 Total part-time, first-time, first-year women who enrolled                            census date and may not
 """
-        self.assertEqual(self._clean_layout(layout)["C.119"]["value"], "668")
+        values = self._clean_layout(layout)
+        self.assertNotIn("C.119", values)
+        self.assertEqual((values["C.109"]["value"], values["C.111"]["value"]), ("243", "425"))
 
 
     # Quincy 2024-25 (issue #363). The markdown tables are right. In the PDF's

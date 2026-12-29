@@ -5,7 +5,7 @@
 // counts pass the sanity checks below; nothing is estimated.
 
 import rejectedC21 from "../data/rejected-c21-readings.json";
-import { readC1Totals, type C1Template } from "./c1-headline-totals";
+import { incompleteEnrollment, readC1Totals, type C1Template } from "./c1-headline-totals";
 import { readC21Counts, saneEdCounts, type C21Counts } from "./c21-ed-counts";
 import { isOwnEdNote, readC21Note } from "./c21-ed-note";
 import type { FieldValue, ManifestRow } from "./types";
@@ -186,6 +186,7 @@ export function readAcceptanceYear(
     return reading;
   }
 
+  if (extract && incompleteEnrollment(extract.values)) counts.enrolled = null;
   const { applied, admitted, enrolled } = counts;
   if (admitted > applied) return { ok: false, reason: "admitted exceeds applied" };
   if (enrolled != null && enrolled > admitted) {
@@ -254,6 +255,16 @@ export function printedC1Counts(
   );
   if (!reading.ok || reading.row.source === "projection") return null;
   return { applied: reading.row.applied, admitted: reading.row.admitted, enrolled: reading.row.enrolled };
+}
+
+// Both the hub and trends can choose the projection even when the reader
+// rejects a table. An older projection cannot complete a newly flagged pair.
+export function c1GateInputs(documentId: string, year: string, extract: HistoryExtract | null, browser: BrowserCounts | null) {
+  const projection = browser && {
+    applied: browser.applied, admitted: browser.admitted,
+    enrolled: extract && incompleteEnrollment(extract.values) ? null : browser.enrolled,
+  };
+  return { projection, resolver: printedC1Counts(documentId, year, extract, projection) };
 }
 
 export function hasEarlyDecision(history: AcceptanceHistory): boolean {

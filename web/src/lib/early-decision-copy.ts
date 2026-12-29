@@ -431,7 +431,17 @@ export function edMissingNote(schoolName: string): string {
   return `${possessive(schoolName)} Common Data Set reports don’t give early decision counts we can confirm for recent years, so there is no multi-year chart here yet. When a count looks wrong or is missing, we check it against the school’s original file before showing it.`;
 }
 
+/** Shown when the history read failed. EA-only pages use it too, so it never names a plan. */
+export function historyUnavailableNote(schoolName: string): string {
+  return `We couldn’t load ${possessive(schoolName)} Common Data Set history when this page was last updated, so its year-by-year figures are missing for now. The problem is on our side and doesn’t mean the school left them out of its reports.`;
+}
+
+/** The dated plan start, known from data/early-rounds/ whether or not any report loads. */
+export function edNewPlanFact(schoolName: string, firstFall: number): string {
+  return `${schoolName} began binding Early Decision with applicants for fall ${firstFall}.`;
+}
+
 /** Shown instead of edMissingNote when the binding round is newer than every Common Data Set year. */
 export function edNewPlanNote(schoolName: string, firstFall: number): string {
-  return `${schoolName} began binding Early Decision with applicants for fall ${firstFall}. Its Common Data Set reports so far cover earlier classes, so they count overall first-year admissions but no early decision applicants yet.`;
+  return `${edNewPlanFact(schoolName, firstFall)} Its Common Data Set reports so far cover earlier classes, so they count overall first-year admissions but no early decision applicants yet.`;
 }

@@ -50,6 +50,8 @@ const latestFacts: SchoolYearFacts = {
   waitListAdmitted: null,
 };
 
+vi.mock("@/lib/finance-preview", () => ({ financePreview: () => null }));
+vi.mock("@/lib/finance-pilot", () => ({ financePilot: () => null }));
 vi.mock("@/lib/queries", () => ({
   fetchCanonicalSchoolId: vi.fn(async () => "example-college"),
   fetchSchoolDocuments: vi.fn(async () => mocks.directoryOnly ? [] : [
@@ -531,7 +533,7 @@ describe("school hub consolidation", () => {
     const cellStart = served.indexOf('data-testid="band-cell-admit_rate"');
     const link = served.slice(cellStart).match(/<a[^>]*data-testid="band-deep-link-admit_rate"[^>]*>(.*?)<\/a>/);
     expect(link?.[0]).toContain('href="/schools/example-college/acceptance-rate"');
-    expect(link?.[1]).toBe('Full history<span class="sr-only"> of the acceptance rate</span> →');
+    expect(link?.[1]).toBe("Acceptance rate by year →");
     // Only the admit-rate cell carries it; the source label still reads the CDS year.
     expect(served.match(/band-deep-link-/g)).toHaveLength(1);
     expect(served).toMatch(/data-testid="band-cell-admit_rate".*?2025-26 CDS/);

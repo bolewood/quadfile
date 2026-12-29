@@ -4,6 +4,7 @@
 // layer.
 
 import { SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import { objectExists } from "./storage.ts";
 import { parseCdsStartYear } from "./year.ts";
 import {
   chooseDocumentIpedsId,
@@ -31,40 +32,8 @@ export interface CdsDocumentRow {
   extraction_status: string;
 }
 
-export interface CdsArtifactRow {
-  id: string;
-  document_id: string;
-  kind: string;
-  producer: string;
-  producer_version: string;
-  schema_version: string | null;
-  storage_path: string;
-  sha256: string | null;
-  notes?: Record<string, unknown> | null;
-  created_at: string;
-}
-
 export const ARCHIVER_PRODUCER = "archiver";
 export const ARCHIVER_VERSION = "0.1";
-
-// The `.is('sub_institutional', null)` filter is the codex finding #4 fix:
-// PostgREST rejects `.eq(..., null)` for NULL comparisons and needs the
-// explicit IS-NULL operator.
-export async function fetchDocumentForSchoolYear(
-  client: SupabaseClient,
-  schoolId: string,
-  cdsYear: string,
-): Promise<CdsDocumentRow | null> {
-  const { data, error } = await client
-    .from("cds_documents")
-    .select("*")
-    .eq("school_id", schoolId)
-    .eq("cds_year", cdsYear)
-    .is("sub_institutional", null)
-    .maybeSingle();
-  if (error) throw new Error(`fetchDocumentForSchoolYear: ${error.message}`);
-  return (data as CdsDocumentRow | null) ?? null;
-}
 
 // Newest document by integer start year among rows with a real "YYYY-YY"
 // year. The `unknown` sentinel (and any other non-year value) sorts ABOVE
@@ -114,28 +83,6 @@ export async function fetchMostRecentDocumentForSchool(
   return pickMostRecentDocument((data ?? []) as CdsDocumentRow[]);
 }
 
-// Live documents of a school (no sub-institutional variant) whose current
-// source bytes have this SHA. The archiver checks this before inserting a
-// new row: the unique key is (school, variant, cds_year), so the same file
-// resolved to a different year (often a real year after an earlier
-// `unknown`) would otherwise be filed twice (#540).
-export async function fetchLiveDocumentsWithSha(
-  client: SupabaseClient,
-  schoolId: string,
-  sha256: string,
-): Promise<CdsDocumentRow[]> {
-  const { data, error } = await client
-    .from("cds_documents")
-    .select("*")
-    .eq("school_id", schoolId)
-    .eq("source_sha256", sha256)
-    .is("sub_institutional", null)
-    .is("removed_at", null)
-    .order("id", { ascending: true });
-  if (error) throw new Error(`fetchLiveDocumentsWithSha: ${error.message}`);
-  return (data ?? []) as CdsDocumentRow[];
-}
-
 // The file each live year of a school holds now, one read per school. The
 // archiver keeps those years on that file's format when the page lists
 // another file for the same year (orderByHeldSource, #369). Any status, not
@@ -155,289 +102,156 @@ export async function fetchHeldSources(
   return (data ?? []) as { cds_year: string; source_url: string | null; source_format: string | null }[];
 }
 
-export async function fetchLatestSourceArtifact(
-  client: SupabaseClient,
-  documentId: string,
-): Promise<CdsArtifactRow | null> {
-  const { data, error } = await client
-    .from("cds_artifacts")
-    .select("*")
-    .eq("document_id", documentId)
-    .eq("kind", "source")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw new Error(`fetchLatestSourceArtifact: ${error.message}`);
-  return (data as CdsArtifactRow | null) ?? null;
+export interface SourcePart {
+  storage_path: string;
+  sha256: string;
+  notes: Record<string, unknown>;
 }
 
-export interface InsertFreshArgs {
+export interface SourceArrival {
   school_id: string;
   school_name: string;
-  ipeds_id?: string | null;
   cds_year: string;
   source_url: string;
   source_sha256: string;
-  storage_path: string;
-  source_page_count?: number | null;
-  // Where this document came from — defaults to school_direct for the
-  // normal resolver path. Mirror ingests pass their own value
-  // (e.g., 'mirror_college_transitions'). See migration
-  // 20260419100000_source_provenance.sql for the enum domain.
+  ext: string;
+  // Where the bytes came from. Defaults to school_direct for the resolver
+  // path; mirrors and uploads pass their own value (see migration
+  // 20260419100000_source_provenance.sql).
   source_provenance?: string;
-  // HTTP Last-Modified header at fetch time, parsed to ISO 8601. Null
-  // when the source host doesn't emit one. Persisted into
-  // cds_documents.source_http_last_modified by migration
-  // 20260505160000_archive_observability.sql for freshness audits.
+  // HTTP Last-Modified at fetch time (ISO 8601), null when not reported.
   source_http_last_modified?: string | null;
-  source_artifact_notes?: Record<string, unknown>;
+  notes?: Record<string, unknown>;
+  parts?: SourcePart[];
 }
 
-// Used for the "no existing row" branch. Inserts cds_documents + the first
-// cds_artifacts(kind='source') row. Returns the new document id so the
-// caller can reference it in logs.
-export async function insertFreshDocument(
-  client: SupabaseClient,
-  args: InsertFreshArgs,
-): Promise<string> {
-  const nowIso = new Date().toISOString();
-  const { data: doc, error: docErr } = await client
-    .from("cds_documents")
-    .insert({
-      school_id: args.school_id,
-      school_name: args.school_name,
-      ipeds_id: args.ipeds_id ?? null,
-      cds_year: args.cds_year,
-      sub_institutional: null,
-      source_url: args.source_url,
-      source_sha256: args.source_sha256,
-      source_page_count: args.source_page_count ?? null,
-      participation_status: "published",
-      discovered_at: nowIso,
-      last_verified_at: nowIso,
-      extraction_status: "extraction_pending",
-      source_provenance: args.source_provenance ?? "school_direct",
-      source_http_last_modified: args.source_http_last_modified ?? null,
-    })
-    .select("id")
-    .single();
-  if (docErr) throw new Error(`insertFreshDocument (document): ${docErr.message}`);
-
-  const { error: artErr } = await client.from("cds_artifacts").insert({
-    document_id: doc.id,
-    kind: "source",
-    producer: ARCHIVER_PRODUCER,
-    producer_version: ARCHIVER_VERSION,
-    storage_path: args.storage_path,
-    sha256: args.source_sha256,
-    notes: args.source_artifact_notes ?? {},
-  });
-  if (artErr) throw new Error(`insertFreshDocument (artifact): ${artErr.message}`);
-
-  await recordPublishEvent(client, {
-    school_id: args.school_id,
-    document_id: doc.id as string,
-    cds_year: args.cds_year,
-    event_type: "inserted",
-    source_provenance: args.source_provenance ?? "school_direct",
-    source_sha256: args.source_sha256,
-  });
-
-  return doc.id as string;
-}
-
-export interface RefreshArgs {
+// What record_source_arrival did. For "unchanged" and "held" every field
+// describes the document as it is served; nothing about it was replaced. A
+// hold can also be against another arrival still in progress, with no document.
+export interface FiledDocument {
   document_id: string;
-  source_url: string;
+  cds_year: string;
   source_sha256: string;
   storage_path: string;
-  // Provenance of the NEW bytes being written. If the caller is the
-  // normal resolver path, this defaults to 'school_direct' and
-  // correctly upgrades a row that was previously mirror-provenance.
-  // Mirror ingests never call refresh (they only insert fresh), so a
-  // refresh always means "the school's current file, or an explicit
-  // operator override" which is school_direct by definition unless
-  // otherwise stated.
-  source_provenance?: string;
-  // HTTP Last-Modified at refresh time. Captured fresh on every
-  // re-archive; clears Stale value if the school stopped emitting
-  // the header. Null is the correct "not reported by host" value.
-  source_http_last_modified?: string | null;
-  source_artifact_notes?: Record<string, unknown>;
+  source_url: string;
 }
 
-// The pre-#712 write order, used only while refresh_document_source is missing.
-async function refreshInSteps(client: SupabaseClient, args: RefreshArgs): Promise<void> {
-  const { data, error: readErr } = await client
-    .from("cds_documents")
-    .select("data_quality_flag")
-    .eq("id", args.document_id)
-    .single();
-  if (readErr) throw new Error(`refreshDocumentWithNewSha (lookup): ${readErr.message}`);
-  const keepHidden = ["wrong_file", "blank_template"].includes(data.data_quality_flag as string);
-  const { error: updErr } = await client
-    .from("cds_documents")
-    .update({
-      source_url: args.source_url,
-      source_sha256: args.source_sha256,
-      last_verified_at: new Date().toISOString(),
-      extraction_status: "extraction_pending",
-      participation_status: "published",
-      ...(keepHidden ? {} : { removed_at: null }),
-      source_gone_at: null,
-      source_provenance: args.source_provenance ?? "school_direct",
-      source_http_last_modified: args.source_http_last_modified ?? null,
-    })
-    .eq("id", args.document_id);
-  if (updErr) throw new Error(`refreshDocumentWithNewSha (document): ${updErr.message}`);
-  const { error: rowsErr } = await client.rpc("replace_browser_projection_for_document", {
-    p_document_id: args.document_id,
-    p_field_rows: [],
-    p_browser_row: null,
-  });
-  if (rowsErr) throw new Error(`refreshDocumentWithNewSha (projection): ${rowsErr.message}`);
-  const { error: artErr } = await client.from("cds_artifacts").insert({
-    document_id: args.document_id,
-    kind: "source",
-    producer: ARCHIVER_PRODUCER,
-    producer_version: ARCHIVER_VERSION,
-    storage_path: args.storage_path,
-    sha256: args.source_sha256,
-    notes: args.source_artifact_notes ?? {},
-  });
-  if (artErr) throw new Error(`refreshDocumentWithNewSha (artifact): ${artErr.message}`);
+export interface HeldArrival {
+  action: "held";
+  hold_id: number | null; // null when a competing arrival was already recorded
+  reason: string;
+  new: boolean;
+  document_id: string | null;
+  cds_year: string | null;
+  source_sha256: string | null;
+  storage_path: string | null;
 }
 
-// Used when a new SHA is seen for an existing (school, year) row.
-// Update cds_documents FIRST (points at the new canonical version and flips
-// extraction_status back to extraction_pending), then insert the new
-// cds_artifacts row.
+type ArrivalResult =
+  | { action: "fresh"; storage_path: string }
+  | (FiledDocument & { action: "inserted" | "unchanged" })
+  | HeldArrival;
+
+// object_missing: the bytes are the ones on file, but the stored object is gone
+// or unreadable. Restoring it is an operator's repair, not the archiver's.
+export type FiledArrival =
+  | (FiledDocument & { action: "inserted" | "unchanged_verified" | "object_missing" })
+  | HeldArrival;
+
+// The one way a file enters the archive without an operator. The database
+// decides before anything is stored: a new (school, year) is filed in one
+// transaction (document, source row, parts, publish event), bytes already held
+// are confirmed, and different bytes for a held year become a private hold.
+// A held source is replaced only by an operator, through
+// refresh_document_source. There is no fallback write: without the migration
+// the arrival fails and is retried.
 //
-// The ordering matters for crash safety: if the document update commits
-// and the artifact insert fails, the next run's fetchLatestSourceArtifact
-// still returns the old artifact, the SHA comparison is still "different",
-// and the refresh branch re-runs idempotently. A prior ordering that wrote
-// the artifact first would leave cds_documents.source_url/source_sha256
-// stale forever if the document update failed, because subsequent runs
-// would match the new artifact's SHA and take the "unchanged" branch
-// without touching cds_documents.
-export async function refreshDocumentWithNewSha(
+// `store` puts the bytes at the given path. It runs only for a new document.
+export async function fileSourceArrival(
   client: SupabaseClient,
-  args: RefreshArgs,
-): Promise<void> {
-  const { data: existing, error: readErr } = await client
-    .from("cds_documents")
-    .select("school_id, cds_year")
-    .eq("id", args.document_id)
-    .single();
-  if (readErr) {
-    throw new Error(`refreshDocumentWithNewSha (lookup): ${readErr.message}`);
+  arrival: SourceArrival,
+  resolveIpedsId: () => Promise<string | null>,
+  store: (path: string) => Promise<void>,
+): Promise<FiledArrival> {
+  const record = async (stored: boolean, ipedsId: string | null) => {
+    const { data, error } = await client.rpc("record_source_arrival", {
+      p_school_id: arrival.school_id,
+      p_school_name: arrival.school_name,
+      p_ipeds_id: ipedsId,
+      p_cds_year: arrival.cds_year,
+      p_source_url: arrival.source_url,
+      p_sha256: arrival.source_sha256,
+      p_ext: arrival.ext,
+      p_producer: ARCHIVER_PRODUCER,
+      p_producer_version: ARCHIVER_VERSION,
+      p_stored: stored,
+      p_source_provenance: arrival.source_provenance ?? "school_direct",
+      p_http_last_modified: arrival.source_http_last_modified ?? null,
+      p_notes: arrival.notes ?? {},
+      p_parts: arrival.parts ?? [],
+    });
+    if (error) throw new Error(`record_source_arrival: ${error.message}`);
+    return data as ArrivalResult;
+  };
+
+  let result = await record(false, null);
+  if (result.action === "fresh") {
+    const ipedsId = await resolveIpedsId();
+    await store(result.storage_path);
+    result = await record(true, ipedsId);
   }
+  if (result.action === "fresh") throw new Error("record_source_arrival: stored arrival was not filed");
 
-  // #712: the document's hash and its source row are written in one
-  // transaction, and a trigger on the hash clears what was derived from the old
-  // file. A failure writes nothing, so the next run retries the whole refresh.
-  // #709: a row hidden as the wrong file or a blank template stays hidden.
-  const { error: rpcErr } = await client.rpc("refresh_document_source", {
-    p_document_id: args.document_id,
-    p_source_url: args.source_url,
-    p_sha256: args.source_sha256,
-    p_storage_path: args.storage_path,
-    p_producer: ARCHIVER_PRODUCER,
-    p_producer_version: ARCHIVER_VERSION,
-    p_notes: args.source_artifact_notes ?? {},
-    p_source_provenance: args.source_provenance ?? "school_direct",
-    p_http_last_modified: args.source_http_last_modified ?? null,
-    p_relist: true,
-  });
-  // Functions deploy on merge, before the migration is applied. Until the
-  // function exists, write as before, so a refresh in that window does not use
-  // up an archive_queue attempt. Remove once 20261214130100 is applied.
-  if (rpcErr?.code === "PGRST202") {
-    console.warn("refresh_document_source is not there yet; writing the refresh in three steps");
-    await refreshInSteps(client, args);
-  } else if (rpcErr) {
-    throw new Error(`refreshDocumentWithNewSha: ${rpcErr.message}`);
+  if (result.action === "held") {
+    console.log(JSON.stringify({
+      ts: new Date().toISOString(),
+      fn: "db.ts",
+      event: "source_arrival_held",
+      school_id: arrival.school_id,
+      cds_year: arrival.cds_year,
+      document_id: result.document_id,
+      hold_id: result.hold_id,
+      reason: result.reason,
+      new: result.new,
+    }));
+    return result;
   }
+  if (result.action === "inserted") return { ...result, action: "inserted" };
 
-  await recordPublishEvent(client, {
-    school_id: existing.school_id as string,
-    document_id: args.document_id,
-    cds_year: existing.cds_year as string,
-    event_type: "refreshed",
-    source_provenance: args.source_provenance ?? "school_direct",
-    source_sha256: args.source_sha256,
-  });
+  if (!await objectExists(client, result.storage_path)) {
+    return { ...result, action: "object_missing" };
+  }
+  await bumpVerified(client, result, arrival);
+  return { ...result, action: "unchanged_verified" };
 }
 
-export interface PublishEventArgs {
-  school_id: string;
-  document_id: string;
-  cds_year: string;
-  event_type: "inserted" | "refreshed";
-  source_provenance: string;
-  source_sha256: string;
-}
-
-export async function recordPublishEvent(
+// Records that the school still serves the bytes on file, and where. One
+// conditional update: if the document changed since record_source_arrival read
+// it (an operator's refresh, a takedown, a flag), nothing is written and the
+// arrival is retried.
+async function bumpVerified(
   client: SupabaseClient,
-  args: PublishEventArgs,
+  doc: FiledDocument,
+  arrival: SourceArrival,
 ): Promise<void> {
-  const { error } = await client.from("cds_publish_events").insert({
-    school_id: args.school_id,
-    document_id: args.document_id,
-    cds_year: args.cds_year,
-    event_type: args.event_type,
-    source_provenance: args.source_provenance,
-    source_sha256: args.source_sha256,
-  });
-  if (error) throw new Error(`recordPublishEvent: ${error.message}`);
-}
-
-// Bumps last_verified_at and optionally updates source_url if the school
-// moved the file to a new location but republished identical bytes. The
-// sourceUrl parameter is always passed; supabase-js's update will no-op at
-// the storage layer when the value matches what's already there.
-export async function bumpVerified(
-  client: SupabaseClient,
-  documentId: string,
-  sourceUrl: string,
-): Promise<void> {
-  const { error } = await client
+  const { data, error } = await client
     .from("cds_documents")
     .update({
       last_verified_at: new Date().toISOString(),
-      source_url: sourceUrl,
-      source_gone_at: null,
+      // The same file listed for another year keeps the address it was filed with.
+      source_url: doc.cds_year === arrival.cds_year ? arrival.source_url : doc.source_url,
     })
-    .eq("id", documentId);
+    .eq("id", doc.document_id)
+    .eq("source_sha256", doc.source_sha256)
+    .eq("source_url", doc.source_url)
+    .eq("source_provenance", arrival.source_provenance ?? "school_direct")
+    .in("participation_status", ["published", "verified_partial"])
+    .is("removed_at", null)
+    .is("source_gone_at", null)
+    .is("data_quality_flag", null)
+    .select("id");
   if (error) throw new Error(`bumpVerified: ${error.message}`);
-}
-
-// Repair case: same SHA, but the Storage object is missing. Re-upload has
-// already happened by the time this is called. Write a new artifact row
-// pointing at the same SHA-addressed path so the history has a record that
-// we had to repair, bump verified, and refresh source_url in case it moved.
-// Do NOT flip extraction_status — the canonical bytes didn't change, just
-// their existence.
-export async function recordRepair(
-  client: SupabaseClient,
-  documentId: string,
-  sourceSha256: string,
-  storagePath: string,
-  sourceUrl: string,
-): Promise<void> {
-  const { error: artErr } = await client.from("cds_artifacts").insert({
-    document_id: documentId,
-    kind: "source",
-    producer: ARCHIVER_PRODUCER,
-    producer_version: ARCHIVER_VERSION,
-    storage_path: storagePath,
-    sha256: sourceSha256,
-    notes: { repair: true, repaired_at: new Date().toISOString() },
-  });
-  if (artErr) throw new Error(`recordRepair (artifact): ${artErr.message}`);
-  await bumpVerified(client, documentId, sourceUrl);
+  if (data?.length !== 1) throw new Error("bumpVerified: the document changed during the check; retry");
 }
 
 // Record that a previously-archived document is gone upstream. Idempotent:

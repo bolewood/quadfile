@@ -9,6 +9,8 @@ from unittest.mock import Mock, patch
 
 from tools.editions import acquisition as a
 
+READABLE = b"Encrypted: no\n" + b"x" * 50  # Stands in for both Poppler tools.
+
 
 class AcquisitionTest(unittest.TestCase):
     def setUp(self):
@@ -22,8 +24,9 @@ class AcquisitionTest(unittest.TestCase):
         self.policy = dict(digests=[], ids=[], filings=[], origins={"school": ["school.edu"]}, holds=[],
                            revisions={}, since="2026-12-17")
         self.event = dict(id=1, document_id=self.doc, event_type="inserted", source_sha256=self.sha,
+                          source_provenance="school_direct",
                           school_id="school", cds_year="2026-27")
-        self.row = dict(school_id="school", school_name="School", cds_year="2026-27",
+        self.row = dict(id=self.doc, school_id="school", school_name="School", cds_year="2026-27",
                         source_url="https://school.edu/file", source_sha256=self.sha,
                         source_provenance="school_direct", participation_status="published",
                         removed_at=None, source_gone_at=None, sub_institutional=None,
@@ -38,7 +41,7 @@ class AcquisitionTest(unittest.TestCase):
         a.export(self.root, self.policy, get, self.fetch)
         return json.loads((self.root / "current.json").read_bytes())
 
-    @patch("subprocess.check_output", return_value=b"Encrypted: no\n")
+    @patch("subprocess.check_output", return_value=READABLE)
     def test_recheck_before_reusing_bytes(self, info):
         self.assertEqual(self.cycle()["documents"][0]["artifact_sha256"], self.sha)
         self.assertEqual((self.root / "sources" / self.sha).read_bytes(), self.pdf)
@@ -75,23 +78,42 @@ class AcquisitionTest(unittest.TestCase):
         self.assertEqual(self.cycle()["held"], [1])
         self.assertFalse(list((self.root / "sources").iterdir()))
 
+    @patch("subprocess.check_output", return_value=READABLE)
+    def test_package_bound_to_complete_sections_and_digest(self, info):
+        package = dict(kind="section_package", sections=["A"], bundle_sha256=self.sha)
+        self.artifact["notes"] = dict(source_package=package)
+        self.assertEqual(self.cycle()["reviews"], [1])
+        package.update(sections=list("ABCDEFGHIJ"), bundle_sha256="a"*64)
+        self.assertEqual(self.cycle()["events"][0]["state"], "failed")
+        self.fetch.assert_not_called()
+        package.update(bundle_sha256=self.sha)
+        self.assertEqual(len(self.cycle()["documents"]), 1)
+
     def test_unknown_year_requires_matching_event_and_row(self):
         self.event.update(event_type="refreshed", cds_year="unknown")
         self.assertEqual(self.cycle()["reviews"], [])  # mismatch
         self.row["cds_year"] = "unknown"
         feed = self.cycle()
         self.assertEqual((feed["held"], feed["reviews"], feed["documents"]), ([1], [1], []))
+        self.row["cds_year"] = self.event["cds_year"] = "2026-99"
+        self.assertEqual(self.cycle()["events"][0]["state"], "failed")
         self.row["cds_year"] = self.event["cds_year"] = "garbage"
         self.assertEqual(self.cycle()["reviews"], [])
         self.fetch.assert_not_called()
 
-    @patch("subprocess.check_output", return_value=b"Encrypted: no")
+    @patch("subprocess.check_output", return_value=READABLE)
     def test_mixed_export_preserves_legacy_failures_and_eligible_work(self, info):
+        # Distinct filings: a later event on the same filing supersedes the refresh.
+        other = self.doc[:-1] + "2"
+
         def get(table, query):
             if table == "cds_publish_events":
-                return [dict(self.event, id=1, event_type="refreshed"),
-                        dict(self.event, id=2, event_type="unexpected"), dict(self.event, id=3)]
-            return [self.row if table == "cds_documents" else self.artifact]
+                return [dict(self.event, id=1, document_id=other, event_type="refreshed"),
+                        dict(self.event, id=2, document_id=self.doc[:-1] + "3", event_type="unexpected"),
+                        dict(self.event, id=3)]
+            if table == "cds_documents":
+                return [self.row, dict(self.row, id=other)]
+            return [self.artifact]
         a.export(self.root, self.policy, get, self.fetch)
         feed = json.loads((self.root / "current.json").read_bytes())
         self.assertEqual(feed["held"], [1, 2])
@@ -119,7 +141,7 @@ class AcquisitionTest(unittest.TestCase):
             if path.parent == self.root / "sources":
                 raise OSError
             store(path, data)
-        with patch("subprocess.check_output", return_value=b"Encrypted: no"), patch.object(a, "store", fail_source):
+        with patch("subprocess.check_output", return_value=READABLE), patch.object(a, "store", fail_source):
             hard()
         self.fetch.side_effect = TimeoutError
         hard()

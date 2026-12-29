@@ -36,6 +36,8 @@ vi.mock("@/lib/supabase", () => ({
   },
 }));
 
+vi.mock("@/lib/finance-preview", () => ({ financePreview: () => null }));
+vi.mock("@/lib/finance-pilot", () => ({ financePilot: () => null }));
 vi.mock("@/lib/queries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/queries")>();
   const none = async () => null;

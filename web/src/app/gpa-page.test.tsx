@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getSortedRoutes } from "next/dist/shared/lib/router/utils/sorted-routes";
 import { NextRequest } from "next/server";
@@ -39,6 +40,7 @@ import {
   gpaSitemapEntries,
   isGpaSchool,
 } from "@/lib/gpa-pilot";
+import { ACCEPTANCE_RATE_GONE_PATHS, acceptanceRatePath } from "@/lib/acceptance-pilot";
 import { fetchGpaPageServed } from "@/lib/acceptance-history-data";
 import { buildGpaHistory } from "@/lib/c11-gpa";
 import { proxy } from "@/proxy";
@@ -126,6 +128,24 @@ describe("gpa route", () => {
     expect(metadata.robots).toEqual({ index: true, follow: true });
     expect(metadata.alternates).toEqual({ canonical: "/schools/harvard/gpa" });
     await expect(GpaPage(params("harvard"))).resolves.toBeTruthy();
+  });
+
+  it("links the acceptance-rate page until that URL is retired", async () => {
+    mocks.fetchSchoolDocuments.mockResolvedValue(
+      manifest("harvard", "Harvard University", ["2025-26", "2024-25", "2023-24"]),
+    );
+    const path = acceptanceRatePath("harvard");
+    const render = async () => renderToStaticMarkup(await GpaPage(params("harvard")));
+    expect(await render()).toContain(`href="${path}"`);
+
+    const gone = vi.spyOn(ACCEPTANCE_RATE_GONE_PATHS, "includes").mockImplementation((p) => p === path);
+    try {
+      const html = await render();
+      expect(html).not.toContain(`href="${path}"`);
+      expect(html).toContain('href="/schools/harvard"');
+    } finally {
+      gone.mockRestore();
+    }
   });
 });
 

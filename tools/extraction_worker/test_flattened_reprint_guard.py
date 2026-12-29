@@ -639,41 +639,17 @@ class FlattenedReprintGuardTests(unittest.TestCase):
                 {"schema_version": "2025-26", "fields": []},
             )
         }
-        fake_tier4_canonical = {
-            "producer": "tier4_docling",
-            "producer_version": "0.3.17",
-            "stats": {
-                "schema_fields_populated": 319,
-                "markdown_length": 42000,
-                "page_count": 10,
-            },
-            "markdown": "# CDS",
-            "values": {f"F.{i}": {"value": str(i)} for i in range(319)},
-        }
+        outcome = worker.extract_one(client, doc, schema_registry, dry_run=False)
 
-        with patch("tier4_extractor.extract_from_bytes", return_value=dict(fake_tier4_canonical)):
-            outcome = worker.extract_one(client, doc, schema_registry, dry_run=False)
-
-        self.assertTrue(outcome.refresh_projection)
+        # The new edition is kept as the source. It has no reader, and the
+        # earlier fillable's values must not be published in its place.
+        self.assertEqual(outcome.action, "unsupported_pdf_flat")
+        self.assertFalse(outcome.refresh_projection)
         self.assertFalse(outcome.needs_review)
-        self.assertIn("tier4_extracted (319 fields", outcome.action)
         self.assertEqual(doc["source_format"], "pdf_flat")
-        self.assertEqual(len(client.inserted_canonical), 1)
-        inserted_notes = client.inserted_canonical[0]["notes"]
-        self.assertEqual(inserted_notes["source_sha256"], "sha_flat_2222")
-        self.assertEqual(
-            inserted_notes["source_selection"],
-            {
-                "chosen_sha256": "sha_flat_2222",
-                "candidate_sha256": "sha_fillable_1111",
-                "latest_sha256": "sha_flat_2222",
-                "match_ratio": 0.8,
-                "matched_values": 16,
-                "total_values": 20,
-                "reason": "edition_values_changed",
-                "needs_review": False,
-            },
-        )
+        self.assertEqual(client.inserted_canonical, [])
+        self.assertEqual(doc["source_selection"]["chosen_sha256"], "sha_flat_2222")
+        self.assertEqual(doc["source_selection"]["reason"], "edition_values_changed")
 
 
 if __name__ == "__main__":

@@ -349,6 +349,37 @@ describe("readC1Totals", () => {
   });
 });
 
+// #753. Same cases as the projection's test_c1_total_stands_when_a_copied_cell_inflates_its_rows.
+describe("a third-category cell copied from another row", () => {
+  it.each([
+    ["Notre Dame 2025-26 as stored", "2025-26", "admitted", 3320,
+      { "C.104": 1741, "C.105": 1579, "C.106": 1579, "C.117": 3320, "C.120": 219, "C.123": 2813, "C.126": 288, "C.129": 288 }],
+    ["a full-time enrolled cell copied, 2024-25 numbering", "2024-25", "enrolled", 995,
+      { "C.109": 500, "C.110": 10, "C.111": 480, "C.112": 5, "C.115": 480, "C.119": 995, "C.122": 600, "C.125": 300, "C.128": 95 }],
+    ["a copied cell with no residency rows to confirm it", "2025-26", "admitted", 4899,
+      { "C.104": 1741, "C.105": 1579, "C.106": 1579, "C.117": 3320 }],
+    ["a small real group equal to women, in the residency rows", "2025-26", "applied", 110,
+      { "C.101": 70, "C.102": 20, "C.103": 20, "C.116": 90, "C.119": 80, "C.122": 20, "C.125": 10 }],
+    ["a large real group equal to women, in the residency rows", "2025-26", "applied", 4000,
+      { "C.101": 2000, "C.102": 1000, "C.103": 1000, "C.116": 3000, "C.119": 2500, "C.122": 1000, "C.125": 500 }],
+    ["unknown residency that is its own count", "2025-26", "applied", 4000,
+      { "C.101": 2000, "C.102": 1000, "C.103": 1000, "C.116": 3000, "C.119": 2000, "C.122": 700, "C.125": 300, "C.128": 900 }],
+    ["a third category that is not a copy", "2025-26", "admitted", 4820,
+      { "C.104": 1741, "C.105": 1579, "C.106": 1500, "C.117": 3320, "C.120": 219, "C.123": 2813, "C.126": 288, "C.129": 288 }],
+    ["two equal third categories can both be real", "2024-25", "applied", 3000,
+      { "C.101": 800, "C.102": 1200, "C.103": 500, "C.104": 500, "C.117": 2500 }],
+    ["Houston Christian 2025-26, total leaves out unknown sex", "2025-26", "admitted", 10174,
+      { "C.104": 3746, "C.105": 6425, "C.106": 3, "C.117": 10171, "C.120": 8951, "C.123": 926, "C.126": 165, "C.129": 132 }],
+    ["Brigham Young 2025-26, total below one of its rows", "2025-26", "enrolled", 6743,
+      { "C.107": 2890, "C.108": 3853, "C.109": 0, "C.118": 2026, "C.121": 2536, "C.124": 4087, "C.127": 1093, "C.130": 2025 }],
+    ["Ozarks 2024-25, a small repeat", "2024-25", "applied", 2230,
+      { "C.101": 883, "C.102": 1345, "C.103": 2, "C.104": 2, "C.117": 2230, "C.120": 833, "C.123": 790, "C.126": 571, "C.129": 36 }],
+  ] as const)("%s", (_name, schema, stage, expected, cells) => {
+    const values = Object.fromEntries(Object.entries(cells).map(([id, n]) => [id, field(String(n))]));
+    expect(c1HeadlineTotals(values, schema)[stage]).toBe(expected);
+  });
+});
+
 describe("part-time enrolled on full-time / part-time templates", () => {
   // Barnard 2019-20: the form prints only full- and part-time rows. The cleaner
   // stores the women's total as 624 + 8 = 632; it was read as 640.

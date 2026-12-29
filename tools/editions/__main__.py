@@ -4,11 +4,14 @@ import json
 import os
 import pwd
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .feed import checked_reviews
+from jsonschema import ValidationError
+
+from .feed import checked_reviews, store
+from .formats import APPROVED, Review, identify
 from .exchange import Filing, S3, create, decode, digest, encode, require
 
 KIT = "22e20eeef8c88534f5b78679374636bcf0effdb48328c5e26cbcf6ded27a3fec"
@@ -168,11 +171,72 @@ def trial(remote, state, fixture, action, approved_sha):
             yield dict(state="failed", error=type(exc).__name__, document_sha256=digest(doc.encode()))
 
 
+def outcome(report):
+    """The recorded state of one issued filing. A failed check establishes nothing."""
+    state = report["state"]
+    if state == "accepted":
+        return {"delivered": "accepted", "partial": "partial"}.get(report.get("result"), "unknown")
+    # Exception receipts include untrusted or mismatched manifests. Never
+    # infer a routine review from a field on a delivery that did not verify.
+    if state == "exception":
+        return "failed"
+    return {"pending": "submitted", "suppressed": "withdrawn"}.get(state, "unknown")
+
+
+def prepare(f, row, history, state, acquisition, interrupted, live):
+    """Check one acquisition row. Return its revision and request, or None if already handled."""
+    doc, sha = row["document_id"], row["source_sha256"]
+    require(len(sha) == 64 and bytes.fromhex(sha).hex() == sha, "invalid source digest")
+    head = f.latest(f.requests) - int(interrupted)
+    rev = head + 1
+    record = state / "acquisitions" / doc / f"{rev}.json"
+    if sha in history["digests"] or (not record.exists() and (state / "sources" / sha).exists()):
+        return None
+    require(row["private_processing"] is True and row["source_provenance"] == "school_direct"
+            and urlsplit(row["source_url"]).netloc in history["origins"].get(row["school_id"], [])
+            and doc not in history["holds"] and sha not in history["holds"]
+            and row["participation_status"] == "published" and row["source_url"].startswith("https://")
+            and row["canonical_year"] == row["cds_year"] != "unknown"
+            and row["source_sha256"] == row["artifact_sha256"]
+            and not any(row[k] for k in ("removed_at", "source_gone_at", "data_quality_flag",
+                                         "sub_institutional")), "acquisition hold")
+    require(not live or row["source_format"] in APPROVED, "unapproved format")
+    request = dict(action="submit", eligible=True, institution_id=row["school_id"],
+                   institution=row["school_name"], edition=row["canonical_year"],
+                   format=row["source_format"], source_sha256=sha)
+    f.validators["request"](request)
+    if head:
+        require(row["substantive_change"] is True
+                and history["revisions"].get(doc, {}).get(sha) == row["previous_result_sha256"],
+                "unverified change")
+        request["supersedes"] = dict(sha256=row["previous_result_sha256"], reason="substantive revision")
+    else:
+        require(doc not in history["ids"] and row["previous_result_sha256"] is None
+                and [row["school_id"], row["canonical_year"]] not in history["filings"],
+                "unresolved predecessor")
+    if not record.exists() and len(list((state / "acquisitions").glob("*/*.json"))) >= 15:
+        return None
+    body = encode(request)
+    if interrupted:
+        require((f.requests / f"{rev}.json").read_bytes() == body, "interrupted request changed")
+    source = (acquisition / "sources" / sha).read_bytes()
+    require(identify(source, expected=row["source_format"]) == row["source_format"], "wrong format")
+    return rev, body
+
+
 def ordinary(remote, state, fixture, acquisition, *, producer_home=None, enabled=False):
     """Single writer. Poll *all* issued heads before taking one fresh acquisition."""
     verify_schemas(fixture)
     blocked = False
     interrupted = set()
+    stamp, filings = datetime.now(timezone.utc), {}
+
+    def save():
+        nonlocal stamp
+        state.mkdir(parents=True, exist_ok=True, mode=0o700)
+        store(state / "status.json", encode(dict(checked_at=stamp.isoformat(), filings=filings)))
+        stamp += timedelta(microseconds=1)  # A second save must order after the first without looking fresher.
+
     for folder in sorted((state / "requests").glob("*")):
         doc = folder.name
         try:
@@ -181,19 +245,21 @@ def ordinary(remote, state, fixture, acquisition, *, producer_home=None, enabled
             request = decode((folder / f"{rev}.json").read_bytes())
             if request["action"] == "withdraw":
                 request = decode((folder / f"{rev-1}.json").read_bytes())
-            elif enabled and (state / "acquisitions" / doc / f"{rev}.json").exists() and f.shared_revision() == rev - 1:
+            elif (state / "acquisitions" / doc / f"{rev}.json").exists() and f.shared_revision() == rev - 1:
                 f.check_notices()
                 interrupted.add(doc)
+                filings[doc] = dict(revision=rev, state="discovered")
                 continue
             result = poll_report(f, request["source_sha256"])
             require(result["state"] in ("accepted", "suppressed", "pending", "exception"), "unknown poll result")
+            filings[doc] = dict(revision=result["revision"], state=outcome(result))
         except Exception as exc:
             result = dict(state="failed", error=type(exc).__name__)
         blocked |= result["state"] in ("failed", "exception", "pending")
         yield dict(result, document_id=doc)
+    save()
     if blocked or not enabled:
         return
-    require(len(interrupted) <= 1, "reconcile interrupted requests")
 
     # A private, read-only snapshot from the protected acquisition job.
     current = acquisition / "current.json"
@@ -205,53 +271,47 @@ def ordinary(remote, state, fixture, acquisition, *, producer_home=None, enabled
                     "untrusted acquisition")
     feed = decode(current.read_bytes())
     reviews = checked_reviews(feed, datetime.now(timezone.utc).timestamp())
+    require(producer_home is None or "events" in feed, "acquisition predates content checks")
     if reviews:
         yield dict(state="review", count=len(reviews))
     failures = len(feed["held"]) - len(reviews)
     if failures:
         yield dict(state="failed", error="AcquisitionCheck", count=failures)
+    # A staged request that never left is safe to keep back while its source is under review.
+    latest = {e["document_id"]: e for e in feed.get("events", []) if e["reason"] != "same_bytes"}
+    interrupted -= {doc for doc in interrupted if latest.get(doc, {}).get("event_id") in reviews}
+    require(len(interrupted) <= 1, "reconcile interrupted requests")
     history = decode((fixture / "history.json").read_bytes())
-    records = state / "acquisitions"
+    failure = None
     for row in feed["documents"]:
-        doc, sha = row["document_id"], row["source_sha256"]
-        f = Filing(state, remote, fixture, doc)
+        doc = row["document_id"]
         if interrupted and doc not in interrupted:
             continue
-        require(len(sha) == 64 and bytes.fromhex(sha).hex() == sha, "invalid source digest")
-        head = f.latest(f.requests) - int(doc in interrupted)
-        rev = head + 1
-        record = records / doc / f"{rev}.json"
-        if sha in history["digests"] or (not record.exists() and (state / "sources" / sha).exists()):
+        f = rev = None
+        try:
+            f = Filing(state, remote, fixture, doc)
+            ready = prepare(f, row, history, state, acquisition, doc in interrupted, producer_home is not None)
+            if ready is None:
+                continue
+            rev, body = ready
+            report = submit(f, rev, body, acquisition / "sources" / row["source_sha256"], acquisition=row)
+        except (ValueError, KeyError, TypeError, AttributeError, FileNotFoundError, ValidationError, Review) as exc:
+            # Once a request is staged, stop. Otherwise nothing left this host and other filings can proceed.
+            if doc in interrupted or (rev and (f.requests / f"{rev}.json").exists()):
+                raise
+            failure = failure or exc
+            yield dict(state="failed", error=type(exc).__name__, document_id=doc)
             continue
-        require(row["private_processing"] is True and row["source_provenance"] == "school_direct"
-                and urlsplit(row["source_url"]).netloc in history["origins"].get(row["school_id"], [])
-                and doc not in history["holds"] and sha not in history["holds"]
-                and row["participation_status"] == "published" and row["source_url"].startswith("https://")
-                and row["canonical_year"] == row["cds_year"] != "unknown"
-                and row["source_sha256"] == row["artifact_sha256"]
-                and not any(row[k] for k in ("removed_at", "source_gone_at", "data_quality_flag",
-                                             "sub_institutional")), "acquisition hold")
-        request = dict(action="submit", eligible=True, institution_id=row["school_id"],
-                       institution=row["school_name"], edition=row["canonical_year"],
-                       format=row["source_format"], source_sha256=sha)
-        f.validators["request"](request)
-        if head:
-            require(row["substantive_change"] is True
-                    and history["revisions"].get(doc, {}).get(sha) == row["previous_result_sha256"],
-                    "unverified change")
-            request["supersedes"] = dict(sha256=row["previous_result_sha256"], reason="substantive revision")
-        else:
-            require(doc not in history["ids"] and row["previous_result_sha256"] is None
-                    and [row["school_id"], row["canonical_year"]] not in history["filings"],
-                    "unresolved predecessor")
-        body = encode(request)
-        if not record.exists() and len(list(records.glob("*/*.json"))) >= 15:
-            return
-        if interrupted:
-            require((f.requests / f"{rev}.json").read_bytes() == body, "interrupted request changed")
-        yield dict(submit(f, rev, body, acquisition / "sources" / sha, acquisition=row), document_id=doc)
+        filings[doc] = dict(revision=rev, state="submitted")
+        save()
+        yield dict(report, document_id=doc)
         return
-    require(not interrupted, "interrupted acquisition missing")
+    if failure:
+        raise failure
+    for doc in interrupted:
+        event = latest.get(doc)
+        require(event and event["state"] == "discovered" and event["checked_at"] != feed["checked_at"] and feed["remaining"],
+                "interrupted acquisition missing")
 
 
 def report_exit(reports):

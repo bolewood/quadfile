@@ -534,6 +534,7 @@ export type ResolveResult =
   | { kind: "resolved"; docs: ResolvedCandidate[]; probe?: ResolveProbeData }
   | { kind: "upstream_gone"; status: number; reason: string; probe?: ResolveProbeData }
   | { kind: "transient"; reason: string; probe?: ResolveProbeData }
+  | { kind: "http_403"; reason: string; probe?: ResolveProbeData }
   | { kind: "no_cds_found"; reason: string; probe?: ResolveProbeData }
   | { kind: "unsupported_content"; reason: string; probe?: ResolveProbeData }
   | { kind: "blocked_url"; reason: string };
@@ -635,6 +636,76 @@ export async function fetchText(
       error: (e as Error).message,
     };
   }
+}
+
+// The addresses that answered HTTP 403 during one check of a school. None is
+// requested twice, whichever path leads back to it, and one refusal ends the
+// guessing at parent, well-known and IR-hub pages (see `any`). Addresses the
+// school links stay independent: a refused year does not stop the others.
+// Tracked by exact address (without #fragment), before and after redirects. A
+// different address that redirects to a refused one is still requested, since
+// its target is not known until it answers.
+export class RefusedUrls {
+  // The first refused address that was the seed, a link or a file, not a guess.
+  firstListed: string | null = null;
+  #urls = new Set<string>();
+  #pending = new Map<string, Promise<FetchResult>>();
+
+  static #key(url: string): string {
+    return url.split("#")[0];
+  }
+
+  get listed(): boolean {
+    return this.firstListed !== null;
+  }
+
+  get any(): boolean {
+    return this.#urls.size > 0;
+  }
+
+  has(url: string): boolean {
+    return this.#urls.has(RefusedUrls.#key(url));
+  }
+
+  add(url: string, finalUrl: string = url, guessed = false): void {
+    this.#urls.add(RefusedUrls.#key(url));
+    this.#urls.add(RefusedUrls.#key(finalUrl));
+    if (!guessed) this.firstListed ??= url;
+  }
+
+  // Wraps a page fetcher. Concurrent requests for one address share a response,
+  // so parallel subpages cannot repeat a refusal either.
+  fetcher(fetchPage: typeof fetchText = fetchText, guessed = false): typeof fetchText {
+    return (url, timeoutMs) => {
+      const key = RefusedUrls.#key(url);
+      if (this.#urls.has(key)) {
+        this.add(url, url, guessed);
+        return Promise.resolve({
+          ok: false,
+          status: 403,
+          contentType: "",
+          text: "",
+          finalUrl: url,
+          headers: {},
+          error: "not requested again after HTTP 403",
+        });
+      }
+      const pending = this.#pending.get(key);
+      if (pending) return pending;
+      const request = fetchPage(url, timeoutMs).then((page) => {
+        if (isRefusal(page)) this.add(url, page.finalUrl, guessed);
+        return page;
+      }).finally(() => this.#pending.delete(key));
+      this.#pending.set(key, request);
+      return request;
+    };
+  }
+}
+
+// `error` is set when the redirect target was blocked as unsafe; that is not
+// the school refusing us.
+function isRefusal(page: FetchResult): boolean {
+  return page.status === 403 && !page.error;
 }
 
 // Public Google Drive folders. A school that publishes every CDS year in one
@@ -775,6 +846,7 @@ export function isSharePointFolderUrl(url: string): boolean {
 async function fetchTextWithCookies(
   url: string,
   timeoutMs: number,
+  refused?: RefusedUrls,
 ): Promise<FetchResult> {
   if (!isSafeUrl(url)) {
     return {
@@ -791,6 +863,9 @@ async function fetchTextWithCookies(
   let current = url;
   try {
     for (let hop = 0; hop <= 8; hop++) {
+      if (refused?.has(current)) {
+        return { ok: false, status: 403, contentType: "", text: "", finalUrl: current, headers: {} };
+      }
       const headers: Record<string, string> = { "User-Agent": USER_AGENT };
       if (jar.size > 0) {
         headers["Cookie"] = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
@@ -1800,10 +1875,13 @@ export function parentLandingCandidates(hint: string): string[] {
 async function findSiblingDocsFromParents(
   hint: string,
   campus: CampusRule | null,
+  refused: RefusedUrls,
 ): Promise<ResolvedCandidate[]> {
   const candidates = parentLandingCandidates(hint);
+  const guess = refused.fetcher(fetchText, true);
   for (const ancestorUrl of candidates) {
-    const resp = await fetchText(ancestorUrl, SUBPAGE_TIMEOUT_MS);
+    const resp = await guess(ancestorUrl, SUBPAGE_TIMEOUT_MS);
+    if (refused.any) return [];
     if (!resp.ok) continue;
     const ct = resp.contentType.toLowerCase();
     if (!ct.includes("text/html")) continue;
@@ -1884,9 +1962,12 @@ export function wellKnownPathUrls(hint: string): string[] {
 async function findDocsViaWellKnownPaths(
   hint: string,
   campus: CampusRule | null,
+  refused: RefusedUrls,
 ): Promise<ResolvedCandidate[]> {
+  const guess = refused.fetcher(fetchText, true);
   for (const url of wellKnownPathUrls(hint)) {
-    const resp = await fetchText(url, SUBPAGE_TIMEOUT_MS);
+    if (refused.any) return [];
+    const resp = await guess(url, SUBPAGE_TIMEOUT_MS);
     if (!resp.ok) continue;
     const ct = resp.contentType.toLowerCase();
     if (!ct.includes("text/html")) continue;
@@ -2114,11 +2195,14 @@ async function findDocsViaIrHubs(
   html: string,
   pageUrl: string,
   campus: CampusRule | null,
+  refused: RefusedUrls,
 ): Promise<ResolvedCandidate[]> {
+  const guess = refused.fetcher(fetchText, true);
   const aboutLinks = extractAboutLinks(html, pageUrl).filter((url) => isSafeUrl(url));
   const aboutPages: Array<{ url: string; html: string }> = [];
   for (const aboutUrl of aboutLinks.slice(0, MAX_ABOUT_FETCHES)) {
-    const resp = await fetchText(aboutUrl, SUBPAGE_TIMEOUT_MS);
+    if (refused.any) return [];
+    const resp = await guess(aboutUrl, SUBPAGE_TIMEOUT_MS);
     if (!resp.ok || !resp.contentType.toLowerCase().includes("text/html")) continue;
     aboutPages.push({ url: resp.finalUrl, html: resp.text });
     const direct = await docsFromHtmlLanding(resp.text, resp.finalUrl, campus);
@@ -2126,8 +2210,9 @@ async function findDocsViaIrHubs(
   }
 
   for (const url of collectIrHubCandidates(html, pageUrl, aboutPages)) {
+    if (refused.any) return [];
     if (!isSafeUrl(url)) continue;
-    const resp = await fetchText(url, SUBPAGE_TIMEOUT_MS);
+    const resp = await guess(url, SUBPAGE_TIMEOUT_MS);
     if (!resp.ok || !resp.contentType.toLowerCase().includes("text/html")) continue;
     const picked = await docsFromHtmlLanding(resp.text, resp.finalUrl, campus);
     if (picked.length > 0) return picked;
@@ -2141,8 +2226,9 @@ async function resolvedOrNoCds(
   reason: string,
   probe: ResolveProbeData,
   campus: CampusRule | null,
+  refused: RefusedUrls,
 ): Promise<ResolveResult> {
-  const docs = await findDocsViaIrHubs(hintHtml, hintUrl, campus);
+  const docs = await findDocsViaIrHubs(hintHtml, hintUrl, campus, refused);
   if (docs.length > 0) {
     return { kind: "resolved", docs, probe };
   }
@@ -2154,9 +2240,10 @@ async function resolvedOrNoCds(
 }
 
 // Top-level resolver. Given a hint URL, returns a ResolveResult discriminated
-// union. See the type for the six possible kinds. Callers branch on kind:
+// union. See the type for the possible kinds. Callers branch on kind:
 // resolved → archive every doc in `docs`; upstream_gone → mark removed;
-// transient → retry later; no_cds_found / unsupported_content → permanent
+// transient → retry later; http_403 → permanent for this check, the site
+// refused us; no_cds_found / unsupported_content → permanent
 // failure for human review; blocked_url → permanent (SSRF defense tripped).
 //
 // ADR 0007 Stage B: `docs` is a non-empty list. Direct-doc hints return
@@ -2257,6 +2344,7 @@ export async function resolveCdsForSchool(
   hint: string,
   schoolId?: string,
   campusRule?: CampusRule | null, // default: the school's school_overrides.yaml entry
+  refused: RefusedUrls = new RefusedUrls(), // the caller's, so downloads honour it too
 ): Promise<ResolveResult> {
   let campus = campusRule ?? null;
   if (campusRule === undefined && schoolId) {
@@ -2267,15 +2355,23 @@ export async function resolveCdsForSchool(
       return { kind: "transient", reason: (e as Error).message };
     }
   }
-  const result = await resolveHint(hint, schoolId, campus);
-  return campus ? withoutOtherCampuses(result, campus, schoolId) : result;
+  const found = await resolveHint(hint, schoolId, campus, refused);
+  const result = campus ? withoutOtherCampuses(found, campus, schoolId) : found;
+  // The search stopped at a refusal, so "nothing found" would claim too much.
+  if (result.kind === "no_cds_found" && refused.any) {
+    return { ...result, kind: "http_403", reason: `a page answered HTTP 403; ${result.reason}` };
+  }
+  return result;
 }
 
 async function resolveHint(
   hint: string,
   schoolId: string | undefined, // only used to label the subpages_capped log line
   campus: CampusRule | null,
+  refused: RefusedUrls,
 ): Promise<ResolveResult> {
+  const fetchLinked = refused.fetcher();
+  const fetchFolder = refused.fetcher((url, ms) => fetchTextWithCookies(url, ms, refused));
   if (!isSafeUrl(hint)) {
     return { kind: "blocked_url", reason: "hint URL failed safety check" };
   }
@@ -2287,8 +2383,8 @@ async function resolveHint(
   // 63% of schools.yaml hints are direct PDFs (e.g. Boston College points
   // at a specific 2022-23 PDF). Without the parent walk we'd archive only
   // that year and walk past every other year in the same directory. The
-  // parent walk is best-effort: if every ancestor 403s or has no CDS
-  // anchors, we still return the direct doc (current pre-upgrade behavior).
+  // parent walk is best-effort: if an ancestor 403s (which ends the walk and
+  // the well-known probes) or none has CDS anchors, we still return the direct doc (current pre-upgrade behavior).
   const rewrittenHint = rewriteShareUrl(hint);
   if (DOCUMENT_EXT_RE.test(hint) || DOCUMENT_EXT_RE.test(rewrittenHint)) {
     const parsed = new URL(rewrittenHint);
@@ -2306,7 +2402,7 @@ async function resolveHint(
       discovered_via: "direct",
     };
 
-    const siblings = await findSiblingDocsFromParents(hint, campus);
+    const siblings = await findSiblingDocsFromParents(hint, campus, refused);
 
     // Well-known-paths fallback. Fires only when the parent walk yielded
     // no siblings, which happens when the hint lives under /wp-content/
@@ -2317,7 +2413,7 @@ async function resolveHint(
     // hints are stale but whose IR landing pages are alive at conventional
     // URLs.
     const fallback = siblings.length === 0
-      ? await findDocsViaWellKnownPaths(hint, campus)
+      ? await findDocsViaWellKnownPaths(hint, campus, refused)
       : [];
 
     // A hint that names another campus must not take its year from the siblings.
@@ -2330,7 +2426,7 @@ async function resolveHint(
     };
   }
 
-  const landing = await fetchText(hint, LANDING_TIMEOUT_MS);
+  const landing = await fetchLinked(hint, LANDING_TIMEOUT_MS);
 
   // Probe data captured from the landing fetch — used by archive.ts
   // to populate school_hosting_observations. anchorCount is set after
@@ -2357,7 +2453,10 @@ async function resolveHint(
         probe,
       };
     }
-    const statusReason = (landing.status === 403 || landing.status === 405)
+    if (isRefusal(landing)) {
+      return { kind: "http_403", reason: "landing HTTP 403 (refused)", probe };
+    }
+    const statusReason = landing.status === 405
       ? `landing HTTP ${landing.status} — blocked for automated requests (works in a browser)`
       : `landing HTTP ${landing.status}`;
     return {
@@ -2421,8 +2520,8 @@ async function resolveHint(
       : [];
   const folderInput = [...pageAnchors, ...hintFolder];
   const [driveDocs, spDocs] = await Promise.all([
-    driveFolderDocuments(folderInput),
-    sharePointFolderDocuments(folderInput),
+    driveFolderDocuments(folderInput, fetchLinked),
+    sharePointFolderDocuments(folderInput, fetchFolder),
   ]);
   const anchors = [...pageAnchors, ...driveDocs, ...spDocs];
   const landingDocs = anchors.filter((a) => a.kind === "document");
@@ -2475,7 +2574,7 @@ async function resolveHint(
       if (hybridSubpages.length > 0) {
         const hybridDocs = await Promise.all(
           hybridSubpages.map(async (sub) => {
-            const resp = await fetchText(sub.url, SUBPAGE_TIMEOUT_MS);
+            const resp = await fetchLinked(sub.url, SUBPAGE_TIMEOUT_MS);
             if (!resp.ok || !resp.contentType.toLowerCase().includes("text/html")) return null;
             return inlineHtmlCandidate(
               resp.text,
@@ -2586,6 +2685,7 @@ async function resolveHint(
       "landing parsed, no CDS-ish document anchors and no subpages",
       buildProbe(landingDocs.length),
       campus,
+      refused,
     );
   }
 
@@ -2612,7 +2712,7 @@ async function resolveHint(
   }> = [];
   const subResults = await Promise.all(
     subpages.map(async (sub) => {
-      const resp = await fetchText(sub.url, SUBPAGE_TIMEOUT_MS);
+      const resp = await fetchLinked(sub.url, SUBPAGE_TIMEOUT_MS);
       if (!resp.ok) return [] as CdsAnchor[];
       const subCt = resp.contentType.toLowerCase();
       const subExt = extensionFromContentType(subCt);
@@ -2657,8 +2757,8 @@ async function resolveHint(
       }
       const subAnchors = extractCdsAnchors(resp.text, resp.finalUrl);
       const [subDriveDocs, subSpDocs] = await Promise.all([
-        driveFolderDocuments(subAnchors),
-        sharePointFolderDocuments(subAnchors),
+        driveFolderDocuments(subAnchors, fetchLinked),
+        sharePointFolderDocuments(subAnchors, fetchFolder),
       ]);
       const docs = [
         ...extractSubpageDocuments(resp.text, resp.finalUrl, sub),
@@ -2752,6 +2852,7 @@ async function resolveHint(
       "two-hop walk found no document anchors",
       buildProbe(landingDocs.length),
       campus,
+      refused,
     );
   }
 
@@ -2778,6 +2879,7 @@ async function resolveHint(
       "two-hop walk found no qualifying document candidates",
       buildProbe(landingDocs.length),
       campus,
+      refused,
     );
   }
   for (const subInline of subInlineDocs) {

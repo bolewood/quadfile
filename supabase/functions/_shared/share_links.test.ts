@@ -5,6 +5,7 @@ import {
   rewriteDropboxUrl,
   rewriteShareUrl,
   rewriteSharePointUrl,
+  RefusedUrls,
 } from "./resolve.ts";
 import { downloadWithCaps, PermanentError, provenanceUrl } from "./archive.ts";
 import { authWallOutcome } from "./probe_outcome.ts";
@@ -172,6 +173,49 @@ Deno.test("downloadWithCaps: cookies are not sent to an off-host redirect", asyn
   };
   await withFetch(handler, () => downloadWithCaps(SHARE));
   assertEquals(loginCookie, null);
+});
+
+Deno.test("downloadWithCaps: a refused SharePoint sharing link is not requested again, nor its file", async () => {
+  const requested: string[] = [];
+  const handler: Handler = (req) => {
+    requested.push(req.url);
+    return new Response("", { status: 403 });
+  };
+  const refused = new RefusedUrls();
+  const folder = "https://t.sharepoint.com/:f:/s/Site/folder";
+  await withFetch(handler, async () => {
+    for (const file of [FILE, `${FILE}?other`]) {
+      const error = await assertRejects(() => downloadWithCaps(file, folder, refused), PermanentError);
+      assertEquals(error.category, "http_403");
+    }
+  });
+  assertEquals(requested, [folder]);
+});
+
+Deno.test("downloadWithCaps: a login page that answers 403 is a refusal; one that answers 200 stays an auth wall", async () => {
+  const login = "https://login.microsoftonline.com/common/oauth2/authorize";
+  for (const status of [403, 200]) {
+    const requested: string[] = [];
+    const handler: Handler = (req) => {
+      requested.push(req.url);
+      return req.url === login
+        ? new Response("sign in", { status, headers: { "content-type": "text/html" } })
+        : new Response(null, { status: 302, headers: { location: login } });
+    };
+    const refused = new RefusedUrls();
+    await withFetch(handler, async () => {
+      if (status === 200) {
+        assertEquals(authWallOutcome((await downloadWithCaps(SHARE, undefined, refused)).finalUrl), "auth_walled_microsoft");
+        assertEquals(refused.any, false);
+        return;
+      }
+      const error = await assertRejects(() => downloadWithCaps(SHARE, undefined, refused), PermanentError);
+      assertEquals(error.category, "http_403");
+      // Another file that leads to the same login page does not reach it again.
+      await assertRejects(() => downloadWithCaps(`${SHARE}&other=1`, undefined, refused), PermanentError);
+      assertEquals(requested.filter((u) => u === login).length, 1);
+    });
+  }
 });
 
 Deno.test("downloadWithCaps: SharePoint redirect loop is capped", async () => {

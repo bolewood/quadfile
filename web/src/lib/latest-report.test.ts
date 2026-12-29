@@ -3,6 +3,7 @@ import cases from "../../../tests/fixtures/latest_report_cases.json";
 
 // The school page's own read path, over the shared fixture: only the database
 // client and Next's data cache are replaced.
+vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ unstable_cache: (fn: () => unknown) => fn }));
 vi.mock("./supabase-friendly-api", () => ({ friendlyApiSupabase: {} }));
 

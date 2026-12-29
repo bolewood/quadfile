@@ -13,20 +13,26 @@
 //
 // Values must stay in sync with the CHECK constraint on
 // archive_queue.last_outcome (see migration
-// 20260418230000_probe_outcome_categories.sql).
+// 20261228050000_archive_outcomes.sql).
 
 export type ProbeOutcome =
-  // Success — per-candidate ArchiveAction values, rolled up at the
-  // school level. When archiveOneSchool returns a successful
-  // ArchiveOutcome, outcome equals the rollup'd action.
+  // Original per-candidate actions. schoolOutcome distinguishes mixed
+  // checks and clean confirmations on new queue rows.
   | "inserted"
   | "refreshed"
   | "unchanged_verified"
   | "unchanged_repaired"
   | "marked_removed"
+  // School-level only: every candidate was confirmed unchanged. Older rows say
+  // unchanged_verified, which could also mean a hold.
+  | "checked_unchanged"
+  | "held" //                   nothing filed; an arrival waits for review
+  | "partial" //                some files archived or confirmed, others failed
   // Failure — populated when archiveOneSchool throws. archive-process
   // reads PermanentError.category / TransientError.category and writes
   // it to archive_queue.last_outcome.
+  | "http_403" //               the site refused a request. Also set when other
+  //                              files were archived: a refusal decides the cooldown
   | "dead_url" //               4xx-deletes (404/410) at resolve or download
   | "auth_walled_microsoft" //  redirect to login.microsoftonline.com
   | "auth_walled_okta" //       redirect to *.okta.com
@@ -48,14 +54,16 @@ export type ProbeOutcome =
 
 // Map a download HTTP status to a ProbeOutcome. Used by downloadWithCaps
 // so 405 (NYU-style WAF) is bot_challenge rather than a daily transient.
+// 403 is a refusal: it is not retried in the same check.
 export function outcomeForDownloadHttpStatus(status: number): ProbeOutcome {
   if (status === 404 || status === 410) return "dead_url";
   if (status === 405) return "bot_challenge";
+  if (status === 403) return "http_403";
   return "transient";
 }
 
 export function downloadHttpStatusIsPermanent(outcome: ProbeOutcome): boolean {
-  return outcome === "dead_url" || outcome === "bot_challenge";
+  return outcome === "dead_url" || outcome === "bot_challenge" || outcome === "http_403";
 }
 
 export const PROBE_OUTCOME_VALUES: ProbeOutcome[] = [
@@ -64,6 +72,10 @@ export const PROBE_OUTCOME_VALUES: ProbeOutcome[] = [
   "unchanged_verified",
   "unchanged_repaired",
   "marked_removed",
+  "checked_unchanged",
+  "held",
+  "partial",
+  "http_403",
   "dead_url",
   "auth_walled_microsoft",
   "auth_walled_okta",
@@ -77,12 +89,17 @@ export const PROBE_OUTCOME_VALUES: ProbeOutcome[] = [
   "bot_challenge",
 ];
 
+// latest_archive_terminal_rows returns this in place of http_403 when the
+// probe before it, of the same seed, was refused too. Never stored.
+export const HTTP_403_REPEAT = "http_403_repeat";
+export type TerminalOutcome = ProbeOutcome | typeof HTTP_403_REPEAT;
+
 // Hosts that, when reached as the final URL of a redirect chain,
 // indicate the school's CDS files are behind a third-party SSO. The
 // resolver/downloader can detect these by inspecting finalUrl after
 // fetch redirects settle. Each maps to a specific ProbeOutcome so
 // downstream policy (e.g., a 90-day cooldown for auth-walled schools
-// vs 30 for unchanged_verified) can differentiate.
+// vs 7 for checked_unchanged) can differentiate.
 export function authWallOutcome(finalUrl: string): ProbeOutcome | null {
   let host: string;
   try {
@@ -109,6 +126,8 @@ export function authWallOutcome(finalUrl: string): ProbeOutcome | null {
 // Values reflect product judgment, not load-bearing magic numbers:
 //   - unchanged_verified: 30d — the file changes maybe once a year;
 //     re-checking monthly was the original waste signal.
+//   - checked_unchanged / held / partial: 30d, as unchanged_verified.
+//   - http_403: 7d. archive-enqueue uses 1d, then 7d on a repeat.
 //   - auth_walled_*: 90d — schools rarely un-wall their archives;
 //     re-check quarterly.
 //   - dead_url: 14d — schools fix broken URLs in days/weeks; check
@@ -130,6 +149,10 @@ export const DEFAULT_COOLDOWN_DAYS: Record<ProbeOutcome, number> = {
   unchanged_verified: 30,
   unchanged_repaired: 0,
   marked_removed: 14, // re-check in case the school re-publishes
+  checked_unchanged: 30,
+  held: 30,
+  partial: 30,
+  http_403: 7,
   dead_url: 14,
   auth_walled_microsoft: 90,
   auth_walled_okta: 90,

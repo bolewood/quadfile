@@ -5,6 +5,7 @@ import {
   authWallOutcome,
   categoriseLegacyError,
   DEFAULT_COOLDOWN_DAYS,
+  HTTP_403_REPEAT,
   downloadHttpStatusIsPermanent,
   outcomeForDownloadHttpStatus,
   PROBE_OUTCOME_VALUES,
@@ -116,6 +117,22 @@ Deno.test("outcomeForDownloadHttpStatus: 405 is a permanent bot_challenge", () =
   assertEquals(outcomeForDownloadHttpStatus(404), "dead_url");
   assertEquals(outcomeForDownloadHttpStatus(503), "transient");
   assertEquals(downloadHttpStatusIsPermanent("transient"), false);
+});
+
+Deno.test("outcomeForDownloadHttpStatus: only 403 is a refusal, and it is permanent", () => {
+  assertEquals(outcomeForDownloadHttpStatus(403), "http_403");
+  assertEquals(downloadHttpStatusIsPermanent("http_403"), true);
+  for (const status of [401, 429, 451, 500]) {
+    assertEquals(outcomeForDownloadHttpStatus(status), "transient");
+  }
+});
+
+Deno.test("PROBE_OUTCOME_VALUES: the repeat token is computed, never stored", () => {
+  for (const outcome of ["http_403", "held", "partial", "checked_unchanged"] as const) {
+    assertEquals(PROBE_OUTCOME_VALUES.includes(outcome), true);
+  }
+  assertEquals((PROBE_OUTCOME_VALUES as string[]).includes(HTTP_403_REPEAT), false);
+  assertEquals(DEFAULT_COOLDOWN_DAYS["http_403"], 7);
 });
 
 Deno.test("categoriseLegacyError: timeout → transient", () => {
