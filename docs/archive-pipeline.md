@@ -187,7 +187,9 @@ a missing object or a historical gap never authorizes a new event.
 Reconcile archive history against the original event boundary read-only.
 Keep holds out of public reports and supplier requests.
 
-A replacement hold retains metadata only. Check current rights, notices,
+A replacement hold retains metadata. An optional [private quarantine](../tools/editions/quarantine.md)
+can retain eligible originals for comparison without another download.
+It is off by default. Check current rights, notices,
 suppression and any source restrictions before fetching again. Under those
 permissions, use fresh bytes and the original ordered sections in memory.
 Compare the hold with the current document and latest source artifact

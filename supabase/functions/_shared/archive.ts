@@ -5,6 +5,7 @@
 // context and finally-block accounting.
 
 import { SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import { quarantineReplacement } from "./quarantine.ts";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import {
   applyPinnedUrls,
@@ -146,6 +147,8 @@ export interface ArchiveOutcome {
 // denormalized cache; the rename happens at the boundary in
 // archive-process and archive-enqueue.
 export interface SchoolInput {
+  // Set by the queue processor only, never from a request body.
+  quarantine?: (capture: Promise<void>) => void | Promise<void>;
   school_id: string;
   school_name: string;
   discovery_seed_url: string;
@@ -1246,11 +1249,7 @@ async function archiveSectionPackage(
       })),
     },
     bundleBytes,
-    async () => {
-      for (const p of parts) {
-        await ensureObjectUploaded(supabase, p.storage_path, p.bytes, expectedExt);
-      }
-    },
+    parts,
   );
 }
 
@@ -1261,16 +1260,19 @@ async function fileCandidate(
   school: SchoolInput,
   arrival: Omit<SourceArrival, "school_id" | "school_name">,
   bytes: Uint8Array,
-  storeParts: () => Promise<void> = async () => {},
+  parts: DownloadedSectionPart[] = [],
 ): Promise<CandidateOutcome> {
+  const source = { ...arrival, school_id: school.school_id, school_name: school.school_name };
   const filed = await fileSourceArrival(
     supabase,
-    { ...arrival, school_id: school.school_id, school_name: school.school_name },
+    source,
     // The directory decides the UNITID (schools.yaml is the fallback); see
     // resolveInsertIpedsId. No sibling-document inheritance.
     () => effectiveIpedsIdForSchool(supabase, school, arrival.source_url),
     async (path) => {
-      await storeParts();
+      for (const p of parts) {
+        await ensureObjectUploaded(supabase, p.storage_path, p.bytes, arrival.ext);
+      }
       await ensureObjectUploaded(supabase, path, bytes, arrival.ext);
     },
   );
@@ -1287,6 +1289,16 @@ async function fileCandidate(
     storage_path: filed.storage_path,
   };
   if (filed.action !== "held") return { action: filed.action, ...outcome };
+
+  if (school.quarantine && filed.reason === "different_bytes" && filed.hold_id) {
+    try {
+      await school.quarantine(quarantineReplacement(supabase, filed.hold_id, source, [
+        bytes, ...parts.map((p) => p.bytes),
+      ]));
+    } catch {
+      console.warn("quarantine_write_unconfirmed");
+    }
+  }
 
   // Tell the reviewer when the new file looks like one section of the old one.
   if (filed.new && filed.reason === "different_bytes" && filed.document_id &&
@@ -1376,7 +1388,7 @@ export async function archiveOneCandidate(
   // want to remember the final location, not the entry point. Signed
   // download hosts are the exception (see provenanceUrl).
   const sourceUrl = provenanceUrl(resolved.url, finalUrl);
-  return await fileCandidate(supabase, school, {
+  return await fileCandidate(supabase, sourceUrl === finalUrl ? school : { ...school, quarantine: undefined }, {
     cds_year: resolved.cds_year,
     source_url: sourceUrl,
     source_sha256: sha256,
