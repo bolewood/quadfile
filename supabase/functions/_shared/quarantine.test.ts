@@ -1,6 +1,6 @@
 import { assertEquals } from "jsr:@std/assert";
 import { archiveOneCandidate } from "./archive.ts";
-import { quarantineReplacement } from "./quarantine.ts";
+import { quarantineReplacement, queueQuarantine } from "./quarantine.ts";
 
 const url = "https://example.edu/a.html";
 const school = { school_id: "example", school_name: "Example", discovery_seed_url: url };
@@ -9,6 +9,26 @@ const single = {
 };
 type Packet = { sizes: number[]; file?: number; offset?: number; data?: string };
 type Client = Parameters<typeof quarantineReplacement>[0];
+
+Deno.test("queue capture needs explicit opt-in and a callable runtime hook, and never awaits its return", () => {
+  const task = Promise.resolve();
+  let calls = 0;
+  const host = { EdgeRuntime: {
+    waitUntil(work: Promise<void>) {
+      calls++;
+      assertEquals(work === task, true);
+      return work;
+    },
+  } };
+  for (const setting of [undefined, "", "off", "false", "1", "TRUE", "true "]) {
+    assertEquals(queueQuarantine(setting, host), undefined);
+  }
+  for (const missing of [{}, { EdgeRuntime: null }, { EdgeRuntime: { waitUntil: 1 } }]) {
+    assertEquals(queueQuarantine("true", missing), undefined);
+  }
+  assertEquals(queueQuarantine("true", host)?.(task), undefined);
+  assertEquals(calls, 1);
+});
 
 Deno.test("lost reply, capacity and preflight denial never retry or log evidence", async () => {
   const warnings: unknown[][] = [];

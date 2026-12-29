@@ -29,6 +29,7 @@ import {
   PermanentError,
   TransientError,
 } from "../_shared/archive.ts";
+import { queueQuarantine } from "../_shared/quarantine.ts";
 import { canonicalSchoolId } from "../_shared/retired_aliases.ts";
 import { ProbeOutcome } from "../_shared/probe_outcome.ts";
 import {
@@ -383,10 +384,7 @@ async function runQueueClaimInner(
       school_id: queuedSchoolId,
       // No database prerequisite while off. The queue never waits on
       // optional evidence storage or retries a school because of it.
-      quarantine: Deno.env.get("ARCHIVE_REPLACEMENT_QUARANTINE") === "true" &&
-          typeof EdgeRuntime !== "undefined"
-        ? (capture) => { EdgeRuntime.waitUntil(capture); }
-        : undefined,
+      quarantine: queueQuarantine(Deno.env.get("ARCHIVE_REPLACEMENT_QUARANTINE"), globalThis),
       school_name: row.school_name,
       ipeds_id: ipedsId ?? undefined,
       // archive_queue.cds_url_hint is the DB column name (denormalized
