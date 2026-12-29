@@ -127,6 +127,67 @@
   padding-block: 0.5rem;
 }
 
+/* The one thing to notice first, before the headline figures. */
+.fin .fin-lead {
+  max-width: 46rem;
+  margin: 1.3rem 0 0;
+  font: 430 clamp(1.2rem, 1rem + 0.9cqi, 1.5rem)/1.4 var(--serif);
+  font-variant-numeric: inherit;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.fin .fin-lead a {
+  font: 550 0.92rem/1.5 var(--sans);
+  white-space: nowrap;
+}
+/* Padding makes a small number an easy target without spreading the lines. */
+.fin-ref {
+  font: 600 0.72rem/1 var(--mono);
+  vertical-align: super;
+  line-height: 0;
+}
+.fin .fin-ref a {
+  display: inline-block;
+  min-width: 24px;
+  margin: -6px -5px;
+  padding: 6px 2px;
+  text-align: center;
+  line-height: 0.75rem;
+}
+.fin-notes {
+  list-style: none;
+  max-width: 72ch;
+  margin: 1rem 0 1.6rem;
+  padding: 0;
+}
+.fin-notes li {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr);
+  padding: 0.5rem 0.4rem;
+  border-bottom: 1px solid var(--line);
+  font: 400 0.9rem/1.5 var(--sans);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  scroll-margin-top: 1rem;
+}
+.fin-notes li:target {
+  background: var(--fin-soft);
+}
+.fin-ref a:target {
+  outline: 2px solid var(--fin);
+}
+.fin-notes__number {
+  font: 600 0.8rem/1.7 var(--mono);
+  color: var(--fin);
+}
+.fin .fin-notes__back a {
+  display: inline-block;
+  min-height: 24px;
+  margin-right: 0.9rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
 .fin-toggle {
   display: flex;
   flex-wrap: wrap;
@@ -371,6 +432,9 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 2.5rem;
+}
+.fin-pair + .fin-source {
+  padding-top: 1rem;
 }
 .fin h3 {
   font-size: 1.6rem;
@@ -727,6 +791,8 @@
   font-weight: 550;
 }
 .fin-evidence dd {
+  /* Several definitions may share a term. Keep every file in the value column. */
+  grid-column: -2 / -1;
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -861,6 +927,8 @@
   .fin .fin-toggle,
   .fin .fin-readout,
   .fin .fin-cue,
+  .fin .fin-lead a,
+  .fin .fin-notes__back,
   .fin .cd-btn {
     display: none;
   }
@@ -868,8 +936,17 @@
     content-visibility: visible;
     block-size: auto;
   }
-  .fin :is(.fin-plate, .fin-steps, .fin-figures) {
+  .fin :is(.fin-plate, .fin-steps, .fin-figures, .fin-notes li, tr) {
     break-inside: avoid;
+  }
+  .fin :is(h2, h3, summary, caption) {
+    break-after: avoid;
+  }
+  /* On paper, a link has to say where it goes. */
+  .fin-evidence a[href^="http"]::after,
+  .fin a.fin-source[href^="http"]::after {
+    content: " <" attr(href) ">";
+    overflow-wrap: anywhere;
   }
   .fin * {
     print-color-adjust: exact;

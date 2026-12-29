@@ -14,6 +14,7 @@ import {
   seam,
   spokenPercent,
   ticks,
+  whose,
   words,
   type Finance,
   type Peer,
@@ -22,7 +23,8 @@ import {
   type Power,
   type Year,
 } from "./finance-model";
-import { Held, Source, Toggle, say, useChosenInView } from "./finance-parts";
+import { Cite, Ref } from "./finance-notes";
+import { Held, Toggle, say, useChosenInView } from "./finance-parts";
 
 type Metric = keyof PeerPair;
 const METRICS: { key: Metric; title: string; spoken: string }[] = [
@@ -130,17 +132,12 @@ function reading(name: string, year: Year, metric: Metric, peer: Peer) {
   const { value, reason } = year.ratios[metric];
   const spread = quartiles(peer);
   if (!spread) return null;
-  const ends = months(peer);
   return say([
     value == null
-      ? `${name}’s figure is unavailable. ${reason ? reason.replace(/\.?$/, ".") : ""} The peer median was ${spokenPercent(spread.median)}.`
-      : `${name}’s ${spokenPercent(value)} was ${againstMedian(value, spread.median)} of ${spokenPercent(spread.median)}.`,
-    `The middle 50% of peers ran from ${spokenPercent(spread.q1)} to ${spokenPercent(spread.q3)}.`,
-    metric === "investmentReturn"
-      ? `All ${people(peer.count)} reported the same twelve months, ending ${month(year.end)}.`
-      : `These ${people(peer.count)} reported full fiscal years ending in ${
-          ends.length === 1 ? month(ends[0]) : `${ends.length} different months`
-        }.`,
+      ? `${whose(name)} figure is unavailable. ${reason ? reason.replace(/\.?$/, ".") : ""} The peer median was ${spokenPercent(spread.median)}.`
+      : `${whose(name)} ${spokenPercent(value)} was ${againstMedian(value, spread.median)} of ${spokenPercent(spread.median)}.`,
+    `The middle 50% of ${people(peer.count)} ran from ${spokenPercent(spread.q1)} to ${spokenPercent(spread.q3)}.`,
+    metric === "distribution" && months(peer).length > 1 && `Fiscal years ended in ${months(peer).length} different months.`,
     metric === "distribution" && peer.zeros > 0 && `${peer.zeros} reported no distribution and still ${peer.zeros === 1 ? "counts" : "count"}.`,
   ]);
 }
@@ -222,9 +219,8 @@ function PeerEvidence({ name, year, pair, group }: { name: string; year: Year; p
         at least 20 peers for each measure, weight them equally and compare unrounded ratios.
         Return estimates cover the same twelve months. Distributions can span different closing months in the same filing year.
         The opening balance sets each year’s size group, with cutoffs at $50 million, $250 million and $1 billion.
-        A balance at a cutoff enters the larger group.
+        A balance at a cutoff enters the larger group. We omit the stock market comparison because we lack a series cleared for these dates.
       </p>
-      <Source year={year} />
     </details>
   );
 }
@@ -264,10 +260,11 @@ export function PeerComparison({
           ? `We can’t establish a peer comparison for ${name} in fiscal ${year.fy}.`
           : group === "byBand"
           ? say([
-              `For fiscal ${year.fy}, peers are private nonprofit colleges in the same opening endowment band: ${peers.band}.`,
+              `Peers are private nonprofit colleges that opened fiscal ${year.fy} in the same endowment band: ${peers.band}.`,
               peers.bandChanged && before && `${name} was in a different band in fiscal ${before.fy}, so its peer group changed.`,
             ])
-          : `For fiscal ${year.fy}, peers are all eligible private nonprofit colleges, whatever the size of their endowment.`}
+          : `Peers are all eligible private nonprofit colleges in fiscal ${year.fy}, whatever the size of their endowment.`}
+        <Ref note="peers" at="peers" />
       </p>
       <div className="fin-plate">
         <ul className="fin-key" role="list">
@@ -304,16 +301,14 @@ export function PeerComparison({
             );
           })}
         </div>
+        <Cite year={year} at="peers" />
       </div>
-      <p className="al-note">
-        {say([
-          "The peer group is drawn fresh each year, so its median doesn’t follow the same colleges over time.",
-          broken &&
-            `The school’s line breaks where ${skipped ? "a year is missing or " : ""}one year’s opening balance doesn’t follow from the last closing balance.`,
-          "Return estimates don’t adjust for when money moved, and distributions can include one-time uses.",
-          "We don’t have a market series cleared for these dates.",
-        ])}
-      </p>
+      {broken && (
+        <p className="al-note">
+          The school’s line breaks where {skipped && "a year is missing or "}one year’s opening balance doesn’t follow from the
+          last closing balance.
+        </p>
+      )}
       {pair && <PeerEvidence name={name} year={year} pair={pair} group={group} />}
     </div>
   );
@@ -325,6 +320,12 @@ function grew(change: number) {
   if (change === 0) return "didn’t change";
   if (Math.abs(change) < 0.0005) return "changed by less than 0.1%";
   return `${change > 0 ? "grew" : "fell"} ${percent(Math.abs(change))}`;
+}
+
+/** "and 7.1%" when both moved the same way, "but fell 0.8%" when they didn't. */
+function afterInflation({ nominal, real }: Power) {
+  const same = nominal * real > 0 && Math.min(Math.abs(nominal), Math.abs(real)) >= 0.0005;
+  return same ? `and ${percent(Math.abs(real))}` : `${nominal * real < 0 ? "but" : "and"} ${grew(real)}`;
 }
 
 function GrowthBars({ power }: { power: Power }) {
@@ -378,14 +379,18 @@ export function PurchasingPower({ finance, year }: { finance: Finance; year: Yea
   const held = power ? null : powerHeld(finance, year);
   if (!power && !held) return null;
   const interval = power && `${month(power.from)} to ${month(power.to)}`;
+  const estimate = year.ratios.investmentReturn.value;
   return (
     <div className="fin-exhibit" id="finances-power">
       <h2>Did the endowment keep up with inflation?</h2>
       {power ? (
         <>
           <p className="fin-lede">
-            From {interval}, {name}’s endowment {grew(power.nominal)} in reported dollars, from {words(power.start)} to{" "}
-            {words(power.end)}. After adjusting for consumer prices, its value {grew(power.real)}.
+            From {interval}, {whose(name)} endowment {grew(power.nominal)} in reported dollars<Ref note="previous" at="power" />{" "}
+            {afterInflation(power)} after inflation.<Ref note="prices" at="power" />{" "}
+            {estimate == null
+              ? "Gifts, distributions and other changes move the fund too, so this isn’t an investment return."
+              : `The fund’s estimated investment return was ${spokenPercent(estimate)}. Gifts, distributions and other changes also affect growth.`}
           </p>
           <figure className="fin-plate" aria-label={`${name} endowment and consumer prices, change from ${interval}`}>
             <GrowthBars power={power} />
@@ -395,10 +400,6 @@ export function PurchasingPower({ finance, year }: { finance: Finance; year: Yea
               </a>
             </figcaption>
           </figure>
-          <p className="al-note">
-            Gifts, distributions and other changes all move the size of the fund, so this isn’t an investment return.
-            Consumer prices can also rise faster or slower than a college’s own costs.
-          </p>
           <details>
             <summary>See the inflation calculation</summary>
             <div className="al-scroll fin-table">

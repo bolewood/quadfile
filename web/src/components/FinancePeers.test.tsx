@@ -123,7 +123,7 @@ describe("purchasing power", () => {
   it("dates both changes and shows the balances and index values behind them", () => {
     const html = chapter(school(before, now));
     const out = text(html);
-    for (const s of ["From June 2022 to June 2023", "grew 8.3%", "grew 5.2%", "$120,000,000", "not seasonally adjusted 206"]) expect(out).toContain(s);
+    for (const s of ["From June 2022 to June 2023", "grew 8.3%", "5.2% after inflation", "estimated investment return was 10.0%", "$120,000,000", "not seasonally adjusted 206"]) expect(out).toContain(s);
     expect(html).toContain("https://fred.stlouisfed.org/series/CPIAUCNS");
   });
 
