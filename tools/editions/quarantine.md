@@ -6,6 +6,18 @@ answers one question. **What did the archiver receive at that check?** It
 cannot authorize a replacement, a download, a public source, an extraction
 or a new event.
 
+## Operating status · December 29, 2026
+
+**Capture is off.** The archive keeps the existing source and records the
+proposed replacement’s digest and metadata. If the school changes the file
+again, a later download may no longer match what triggered the hold.
+
+The offline tests passed. Hosted isolation, retention, cleanup and capacity
+remain unverified. Leave the migration unapplied and capture disabled.
+Revisit capture if missing originals repeatedly prevent a review decision.
+Before a pilot, complete the [activation checks](#before-any-use) and obtain
+separate approval. Earlier holds never trigger a backfill.
+
 ## Scope
 
 Only the ordinary queue processor offers files already in memory. The
