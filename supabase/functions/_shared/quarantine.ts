@@ -4,6 +4,15 @@ import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import type { SourceArrival } from "./db.ts";
 import { MAX_SOURCE_BYTES } from "./storage.ts";
 
+// The hosted runtime can supply waitUntil even when its ambient types
+// are absent. Only opt in when the actual background hook is callable.
+export function queueQuarantine(setting: string | undefined, host: object) {
+  if (setting !== "true") return undefined;
+  const runtime = (host as { EdgeRuntime?: { waitUntil(task: Promise<void>): unknown } }).EdgeRuntime;
+  if (typeof runtime?.waitUntil !== "function") return undefined;
+  return (task: Promise<void>) => { runtime.waitUntil(task); };
+}
+
 const CHUNK = 2 * 1024 * 1024;
 
 function encode(bytes: Uint8Array): string {
