@@ -5,8 +5,7 @@ import { fetchCanonicalSchoolId, fetchSchoolBrandColors } from "@/lib/queries";
 import { fetchAcceptanceHistory } from "@/lib/acceptance-history-data";
 import { earlyRoundLinkText, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPageDecision, gpaPath, gpaRobots, isGpaSchool } from "@/lib/gpa-pilot";
-import { headerAccentReadable } from "@/lib/acceptance-pilot";
-import { acceptanceRatePath } from "@/lib/acceptance-pilot";
+import { acceptancePageDecision, acceptanceRatePath, headerAccentReadable } from "@/lib/acceptance-pilot";
 import {
   GPA_KICKER,
   gpaDescription,
@@ -150,7 +149,9 @@ export default async function GpaPage({ params }: { params: Promise<Params> }) {
 
       <nav aria-label={`More on ${schoolName}`} className="acc-related">
         <Link href={hubPath}>{related.hub}</Link>
-        <Link href={acceptanceRatePath(school_id)}>{possessive(schoolName)} acceptance rate</Link>
+        {acceptancePageDecision(school_id, history).kind !== "not-found" ? (
+          <Link href={acceptanceRatePath(school_id)}>{possessive(schoolName)} acceptance rate</Link>
+        ) : null}
         {earlyRoundLinkText(school_id) ? (
           <Link href={earlyRoundPath(school_id)}>{possessive(schoolName)} {earlyRoundLinkText(school_id)}</Link>
         ) : null}

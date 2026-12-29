@@ -356,7 +356,7 @@ describe("Admissions card deep link (#622)", () => {
     const card = html.slice(html.indexOf('data-testid="trend-admissions"'));
     const link = card.match(/<a[^>]*data-testid="trend-admissions-deep-link"[^>]*>([^<]*)<\/a>/);
     expect(link?.[0]).toContain('href="/schools/example/acceptance-rate"');
-    expect(link?.[1]).toBe("Full multi-year acceptance rate →");
+    expect(link?.[1]).toBe("Acceptance rate by year →");
     // In the card head, before the chart.
     expect(card.indexOf("trend-admissions-deep-link")).toBeLessThan(card.indexOf("trend-charts__lede"));
   });

@@ -108,8 +108,8 @@ function Spark({ sparkline, testId }: { sparkline: BandSparkline; testId: string
   );
 }
 
-/** A "Full history" link under one cell; `context` is read only by screen readers ("of the acceptance rate"). */
-type BandDeepLink = { href: string; context: string };
+/** A link under one cell; `label` names the page it opens, and is both the visible text and the accessible name. */
+type BandDeepLink = { href: string; label: string };
 
 function CellLabel({ cell, className }: { cell: MetricBandCell; className: string }) {
   if (cell.detail) {
@@ -186,7 +186,7 @@ function LeadCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: BandDee
               className="mono qf-lib-stat__deeplink"
               data-testid={`band-deep-link-${cell.key}`}
             >
-              Full history<span className="sr-only"> {deepLink.context}</span> →
+              {deepLink.label} →
             </Link>
           ) : null}
         </div>
@@ -241,7 +241,7 @@ function SupportingCell({ cell, deepLink }: { cell: MetricBandCell; deepLink?: B
           style={{ marginTop: 6 }}
           data-testid={`band-deep-link-${cell.key}`}
         >
-          Full history<span className="sr-only"> {deepLink.context}</span> →
+          {deepLink.label} →
         </Link>
       ) : null}
     </div>
@@ -373,7 +373,7 @@ export function MetricBand({
             cell={cell}
             deepLink={
               cell.key === "admit_rate" && acceptanceRateHref
-                ? { href: acceptanceRateHref, context: "of the acceptance rate" }
+                ? { href: acceptanceRateHref, label: "Acceptance rate by year" }
                 : null
             }
           />
@@ -397,7 +397,7 @@ export function MetricBand({
                 cell={cell}
                 deepLink={
                   cell.key === "admit_rate" && acceptanceRateHref
-                    ? { href: acceptanceRateHref, context: "of the acceptance rate" }
+                    ? { href: acceptanceRateHref, label: "Acceptance rate by year" }
                     : null
                 }
               />

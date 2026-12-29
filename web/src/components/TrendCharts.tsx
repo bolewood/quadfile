@@ -136,7 +136,7 @@ export function TrendCharts({
             <h3 className="serif trend-charts__card-title">Admissions over time</h3>
             {acceptanceRateHref ? (
               <Link href={acceptanceRateHref} className="mono cd-ribbon__band-link" data-testid="trend-admissions-deep-link">
-                Full multi-year acceptance rate →
+                Acceptance rate by year →
               </Link>
             ) : null}
           </div>
