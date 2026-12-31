@@ -1,5 +1,7 @@
 # Archive pipeline
 
+[Admission of new single HTML filings](../tools/editions/html-admission.md) is a separate, initially disabled publication check. It does not enable transcription.
+
 > **2.0 scope.** This reference covers existing consumers and earlier implementation work. See [the current architecture](ARCHITECTURE.md#quadfile-20) for the separate transcription path and [retirement ledger](quadfile-2.md#docling-retirement) for retired tools. Historical benchmark results describe their dated inputs.
 
 The archive pipeline is the bridge between discovery (the finder corpus and

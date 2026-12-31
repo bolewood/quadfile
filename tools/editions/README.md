@@ -1,5 +1,7 @@
 # Private edition intake
 
+[Admission of new single HTML filings](html-admission.md) is a separate, initially disabled publication check. It does not enable transcription.
+
 Use Python 3.11+ and jsonschema from tools/ci-requirements.txt. See the
 [public v1 schemas and synthetic exercise](../../docs/portable-editions.md).
 From the repository root, run the offline tests with no configuration.

@@ -195,3 +195,85 @@ class ExchangeMonitor(unittest.TestCase):
                     self.assertEqual(run([1234567, 1234569]), changed)
                 finally:
                     os.umask(mask)
+
+
+class HtmlDeadlines(unittest.TestCase):
+    def test_zero_traffic_clock_restart_and_confirmed_delivery(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                w, ROOT=Path(tmp), CONFIG=Path(tmp)/"config"), patch.object(w, "send") as send:
+            w.save(w.CONFIG, CONFIG)
+            start = "2026-12-31T22:03:00Z"
+            epoch = w.timestamp(start)
+            w.html_checkpoints(epoch + 30*w.DAY - 1, start, "a"*64)
+            send.assert_not_called()
+            send.side_effect = TimeoutError
+            with self.assertRaises(TimeoutError):
+                w.html_checkpoints(epoch + 30*w.DAY, start, "a"*64)
+            send.side_effect = None
+            w.html_checkpoints(epoch + 30*w.DAY, start, "a"*64)
+            self.assertIn("day 30", send.call_args.args[1][0][0])
+            self.assertTrue(send.call_args.args[1][0][1])
+            w.html_checkpoints(epoch + 31*w.DAY, start, "a"*64)
+            self.assertEqual(send.call_count, 3)
+            w.save(w.ROOT/"html-day-30.json", dict(activation=start, release="a"*64,
+                                                    day=30, sent=int(epoch+31*w.DAY)))
+            w.html_checkpoints(epoch + 59*w.DAY, start, "a"*64)
+            self.assertEqual(send.call_count, 3)
+            w.html_checkpoints(epoch + 60*w.DAY, start, "a"*64)
+            self.assertIn("day 60", send.call_args.args[1][0][0])
+            w.html_checkpoints(epoch + 61*w.DAY, start, "a"*64)
+            self.assertEqual(send.call_count, 5)
+            # Acknowledging an earlier delivery cannot silence the latest reminder.
+            ack = dict(activation=start, release="a"*64, day=60)
+            w.save(w.ROOT/"html-day-60.json", dict(ack, sent=int(epoch+60*w.DAY)))
+            w.html_checkpoints(epoch + 62*w.DAY, start, "a"*64)
+            self.assertEqual(send.call_count, 6)
+            w.save(w.ROOT/"html-day-60.json", dict(ack, sent=int(epoch+62*w.DAY)))
+            w.html_checkpoints(epoch + 63*w.DAY, start, "a"*64)
+            self.assertEqual(send.call_count, 6)
+            for bad in (iso(epoch+1), "2026-12-31T22:03:00", iso(epoch + 100*w.DAY)):
+                with self.assertRaises(ValueError):
+                    w.html_checkpoints(epoch + 62*w.DAY, bad, "a"*64)
+
+    def test_late_install_catches_both(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                w, ROOT=Path(tmp), CONFIG=Path(tmp)/"config"), patch.object(w, "send") as send:
+            w.save(w.CONFIG, CONFIG)
+            w.html_checkpoints(NOW+65*w.DAY, iso(NOW), "a"*64)
+            self.assertEqual([ping for _, ping in send.call_args.args[1]], [True, True])
+
+    def test_alarm_independent_of_activity_and_config_loss(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                w, ROOT=Path(tmp), CONFIG=Path(tmp)/"config"), patch.object(w, "send") as send, \
+                patch.dict(os.environ, {}, clear=True):
+            w.save(w.CONFIG, CONFIG)
+            self.assertFalse(w.html_issues(NOW))
+            p = Path(tmp)/"health"
+            os.environ.update(QUADFILE_HTML_ACTIVATED_UTC=iso(NOW), QUADFILE_HTML_RELEASE="a"*64,
+                              QUADFILE_HTML_HEARTBEAT=str(p))
+            self.assertIn("html_admission", w.html_issues(NOW))
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+            key = Ed25519PrivateKey.generate()
+            os.environ["QUADFILE_HTML_PUBLIC_KEY"] = key.public_key().public_bytes_raw().hex()
+            h = dict(version=1, checked=NOW, activated=NOW, release="a"*64, readers="ready", budget="ready")
+            w.save(p, h)
+            self.assertIn("html_admission", w.html_issues(NOW))
+            os.environ["QUADFILE_HTML_PRODUCER_UID"] = str(os.geteuid())
+            payload = json.dumps(h, sort_keys=True, separators=(",", ":")).encode()
+            domain = f'AF-HTML-v1\nhealth\n{h["release"]}\n{NOW}\n'.encode()
+            p.write_bytes(key.sign(domain + payload).hex().encode() + b"\n" + payload)
+            p.chmod(0o644)
+            self.assertIn("html_admission", w.html_issues(NOW))
+            p.chmod(0o640)
+            with patch.dict(os.environ, {"QUADFILE_GATE_PROOF_KEY": "wrong-context"}):
+                self.assertIn("html_admission", w.html_issues(NOW))
+            self.assertFalse(w.html_issues(NOW))
+            self.assertIn("html_admission", w.html_issues(NOW+1801))
+            os.environ.clear()
+            self.assertIn("html_configuration", w.html_issues(NOW+31*w.DAY))
+            self.assertIn("day 30", send.call_args.args[1][0][0])
+
+    def test_incomplete_setup_is_not_silent(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(w, "ROOT", Path(tmp)), \
+                patch.dict(os.environ, {"QUADFILE_HTML_PUBLIC_KEY": "a"*64}, clear=True):
+            self.assertIn("html_checkpoint", w.html_issues(NOW))
