@@ -70,8 +70,8 @@ Plan four times the remaining payload plus 1 MiB per file and an additional
 64 MiB above the operating reserve. This estimate includes a vacuum after
 a checkpoint in disposable tests. It cannot bound repeated rollbacks or
 growth elsewhere on the host. The lease compares database growth and WAL
-movement against the latest measurement, counting database growth twice
-to allow for a later vacuum. Require independent disk alarms.
+movement against the latest measurement, reserving the larger of database growth and
+the entire chunk table (including TOAST) again for vacuum across renewals. Require independent disk alarms.
 Stop on expiry, restart or pressure. A full allowance raises a capacity alarm
 even when all retained files were processed. Do not clear it by deleting files.
 

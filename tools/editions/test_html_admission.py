@@ -479,10 +479,14 @@ class Gate(Installed):
         self.allow(files=1, file_mib=4, total_mib=4)
         self.db.execute("update html_admission.storage set free_bytes=reserve_bytes")
         measure = "select pg_database_size(current_database()), pg_current_wal_insert_lsn() - '0/0'::pg_lsn"
+        # A rolled-back insert would still advance the sequence.
+        seq = "select last_value, is_called from public.source_arrival_holds_id_seq"
+        before = self.db.execute(seq).fetchone()
         start = self.db.execute(measure).fetchone()
         for i in range(20):
             self.full("headroom_low", self.html, school=f"school-{i}")
         delta = [int(b - a) for a, b in zip(start, self.db.execute(measure).fetchone())]
+        self.assertEqual(before, self.db.execute(seq).fetchone())
         print(f"20 refused arrivals: {delta[0]} database and {delta[1]} WAL bytes")
         self.assertLess(sum(delta), 2 * MIB)
         self.assertEqual(self.kept()[0], 0)
@@ -505,14 +509,17 @@ class Gate(Installed):
         key = self.html(big)["html_upload_id"]
         self.append(key, big)
         # Still to come: 31 chunks and one file. Even with nothing new allowed, that and the margin must be there.
+        # Renewing must still cover vacuum on the pages from the earlier lease.
+        pages, = self.db.execute("select pg_total_relation_size('html_admission.chunk')").fetchone()
+        self.assertGreater(pages, 0)
         need = 1 + 31 + 64
         for files, total, extra in ((0, 0, 0), (3, 9, 1 + 4)):
             limits = dict(files=files, file_mib=8 * (files > 0), total_mib=total)
             self.configure(**limits)
             self.start()
-            short = GIB + (need + extra) * MIB - 1 - 4 * len(OTHER) * (files > 0)
+            short = GIB + (need + extra) * MIB + pages - 1 - 4 * len(OTHER) * (files > 0)
             self.assertEqual(self.finish(self.reading(short)), {"ok": False, "code": "storage"})
-            self.allow(**limits, free=GIB + (need + extra) * MIB + MIB // 4)  # what a measurement itself may log
+            self.allow(**limits, free=GIB + (need + extra) * MIB + pages + MIB // 4)  # what a measurement itself may log
         self.db.execute("select pg_logical_emit_message(false,'x',repeat('x',1048576)) from generate_series(1,72)")
         self.full("headroom_low", self.html, school="new")
         self.full("headroom_low", self.append, key, big, 1)

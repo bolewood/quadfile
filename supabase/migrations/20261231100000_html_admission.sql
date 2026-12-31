@@ -197,6 +197,7 @@ language plpgsql volatile set search_path = pg_catalog as $$
 declare
   s html_admission.storage;
   v_wal numeric;
+  v_growth bigint;
 begin
   select * into s from html_admission.storage;
   if s.expires_at is null then
@@ -208,8 +209,10 @@ begin
   end if;
   v_wal := pg_wal_lsn_diff(pg_current_wal_insert_lsn(), s.wal_position);
   -- A checkpoint followed by vacuum can log even the dead pages of a failed upload.
-  -- Count growth twice and leave 8 MiB for write granularity and closing a transaction.
-  if (v_wal >= 0 and v_wal + 2 * greatest(pg_database_size(current_database()) - s.database_bytes, 0)
+  -- A new sample resets growth but does not pay for vacuum on earlier failed writes.
+  -- Keep the whole chunk relation (including TOAST) covered across renewals.
+  v_growth := greatest(pg_database_size(current_database()) - s.database_bytes, 0);
+  if (v_wal >= 0 and v_wal + v_growth + greatest(v_growth, pg_total_relation_size('html_admission.chunk'))
         + p_needed + 8388608
         <= s.free_bytes - s.reserve_bytes) is not true then
     return 'headroom_low';
@@ -322,7 +325,8 @@ begin
   end if;
   v_at := to_timestamp((p_reading ->> 'observed')::bigint);
   -- The reading is in whole seconds, rounded down.
-  select * into m from html_admission.meter_mark k where k.at < v_at + interval '1 second' order by k.at desc limit 1;
+  select * into m from html_admission.meter_mark k where k.server_started_at = pg_postmaster_start_time()
+    and k.at < v_at + interval '1 second' order by k.at desc limit 1;
   if not found or v_at not between clock_timestamp() - interval '3 minutes' and clock_timestamp()
      or v_at <= s.last_measured_at then
     return '{"ok": false, "code": "meter_refused"}';
@@ -515,6 +519,23 @@ begin
   if octet_length(concat(p_school_id, p_school_name, p_ipeds_id, p_cds_year, p_source_url, p_sha256,
                          p_producer_version, p_source_provenance, p_source_format, c.notes, p_parts)) > 65536 then
     raise exception 'html_admission: the details of this file are too large to keep' using errcode = '54000';
+  end if;
+  -- Avoid even a rolled-back reservation for a new single when storage is closed.
+  -- Possible incumbents, restrictions and replays still reach the original
+  -- rules. Recheck under the storage lock before allocating any slot.
+  if p_parts = '[]'::jsonb and (p_html_chunks is null or p_html_chunks between 1 and 200) then
+    v_fault := html_admission.storage_fault(p_html_chunks);
+    if v_fault is not null
+       and not exists (select from html_admission.candidate where sha256 = p_sha256)
+       and not exists (select from public.cds_documents where source_sha256 = p_sha256 or
+           (school_id = p_school_id and (cds_year = p_cds_year or detected_year = p_cds_year)))
+       and not exists (select from public.cds_artifacts where sha256 = p_sha256 and kind in ('source','source_part'))
+       and not exists (select from public.cds_publish_events where source_sha256 = p_sha256)
+       and not exists (select from public.source_arrival_holds where incoming_sha256 = p_sha256
+           or incoming_parts ? p_sha256 or (school_id = p_school_id and cds_year = p_cds_year)) then
+      raise exception 'html_admission: no private storage for a new HTML file, retry later (%)', v_fault
+        using errcode = '53400';
+    end if;
   end if;
   answer := html_admission.attempt(c, false, '{}', p_parts);
   c.notes := p_notes;
