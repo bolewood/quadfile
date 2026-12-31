@@ -12,6 +12,10 @@
 // upload form"). That needs moderation, captcha, and trust-model
 // design. This endpoint is operator-only and trusts the caller.
 //
+// A request with an x-html-admission header is a different caller, whose signature
+// the database checks: see _shared/html_publisher.ts. Refused until an operator
+// provisions it there.
+//
 // Request: multipart/form-data with fields:
 //   school_id          (required) — schools.yaml slug
 //   cds_year           (required) — 'YYYY-YY' (e.g., '2024-25')
@@ -34,6 +38,8 @@
 //     different sha, nothing is stored or replaced. The digest is pinned
 //     as a private hold and the reply is 202 'held'. An operator replaces
 //     a source through refresh_document_source.
+//   - While HTML admission is on, a new HTML file is kept privately and the
+//     reply is 202 'held' with reason html_pending. Nothing is published.
 //   - Never auto-overwrites a school_direct row with an operator_manual
 //     upload unless the caller asks. The "school wins" policy from
 //     the mirror pipeline applies here too in reverse: the CALLER
@@ -46,6 +52,8 @@ import {
   fileSourceArrival,
   resolveInsertIpedsId,
 } from "../_shared/db.ts";
+import { HTML_PENDING, HtmlRetentionError } from "../_shared/html_admission.ts";
+import { handleHtmlAdmission } from "../_shared/html_publisher.ts";
 import { rejectableHtmlSourceOutcome } from "../_shared/html_source_guard.ts";
 import {
   MAX_SOURCE_BYTES,
@@ -79,6 +87,15 @@ Deno.serve(async (req: Request) => {
 
   if (req.method !== "POST") {
     return json({ error: "POST only" }, 405);
+  }
+
+  // The private admission worker. It signs each request and never reaches the
+  // operator upload below, whatever its Authorization header says.
+  if (req.headers.has("x-html-admission")) {
+    return await handleHtmlAdmission(req, () => createClient(supabaseUrl, serviceRoleKey), {
+      url: supabaseUrl,
+      serviceRoleKey,
+    });
   }
 
   const auth = req.headers.get("Authorization") ?? "";
@@ -213,26 +230,34 @@ Deno.serve(async (req: Request) => {
 
   // A new year is filed; bytes already held are confirmed; anything else is
   // held for review without being stored (202). See fileSourceArrival.
-  const filed = await fileSourceArrival(
-    supabase,
-    {
-      school_id: schoolId,
-      school_name: schoolName,
-      cds_year: cdsYear,
-      source_url: sourceUrl,
-      source_sha256: sha256,
-      ext,
-      source_provenance: provenance,
-    },
-    async () =>
-      await resolveInsertIpedsId(
-        supabase,
-        schoolId,
-        await resolveSchoolIpedsId(schoolId),
-        sourceUrl,
-      ),
-    (path) => ensureUploaded(supabase, path, bytes, ext),
-  );
+  let filed;
+  try {
+    filed = await fileSourceArrival(
+      supabase,
+      {
+        school_id: schoolId,
+        school_name: schoolName,
+        cds_year: cdsYear,
+        source_url: sourceUrl,
+        source_sha256: sha256,
+        ext,
+        source_provenance: provenance,
+      },
+      async () =>
+        await resolveInsertIpedsId(
+          supabase,
+          schoolId,
+          await resolveSchoolIpedsId(schoolId),
+          sourceUrl,
+        ),
+      (path) => ensureUploaded(supabase, path, bytes, ext),
+      bytes,
+    );
+  } catch (e) {
+    if (!(e instanceof HtmlRetentionError)) throw e;
+    logEvent({ event: "html_retention_failed", school_id: schoolId, cds_year: cdsYear, error: e.message });
+    return json({ error: `this HTML file is held but was not kept; upload it again (${e.message})` }, 503);
+  }
   logEvent({
     event: `upload_${filed.action}`,
     school_id: schoolId,
@@ -242,7 +267,9 @@ Deno.serve(async (req: Request) => {
   if (filed.action === "held") {
     return json({
       action: "held",
-      error: "this file conflicts with one already held or arriving; it was not filed and needs review",
+      error: filed.reason === HTML_PENDING
+        ? "this HTML file is kept privately until it is admitted; it was not filed"
+        : "this file conflicts with one already held or arriving; it was not filed and needs review",
       reason: filed.reason,
       hold_id: filed.hold_id,
       document_id: filed.document_id,
