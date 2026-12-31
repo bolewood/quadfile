@@ -27,6 +27,7 @@ from pathlib import Path
 
 from .exchange import S3, decode, digest, require
 
+EXCHANGE_HOME = Path("/var/lib/quadfile-exchange")
 POLICY = dict(use="public", retention="safety", training=False, logging=False)
 REQUEST_CAP = 256_000
 BLOCKS_CAP = 100_000
@@ -38,7 +39,7 @@ WAIT, IDLE, SESSION = 60, 120, 540  # seconds: peer readiness, one frame, one ru
 HEADER = struct.Struct(">cI")
 ASKS = {b"R": REQUEST_CAP, b"C": 64, b"H": 0}
 REPLIES = {b"K": RESULT_CAP, b"N": 0, b"E": 0}
-DATABASE_SETTING = re.compile(r"SUPABASE|SERVICE_ROLE|DATABASE|POSTGRES|^PG|GATE_TOKEN|PUBLIC_JWT|HTML_ADMISSION|OPENROUTER")
+DATABASE_SETTING = re.compile(r"SUPABASE|SERVICE_ROLE|DATABASE|POSTGRES|^PG|GATE_TOKEN|GATE_PROOF_KEY|PUBLIC_JWT|HTML_ADMISSION|OPENROUTER")
 
 
 def canonical(value):
@@ -272,7 +273,7 @@ def serve(path, producer_uid, store, *, wait=WAIT, idle=IDLE, session=SESSION):
 
 
 def check_identity():
-    root = Path("/var/lib/quadfile-exchange")
+    root = EXCHANGE_HOME
     require(pwd.getpwuid(os.getuid()).pw_name == root.name == root.owner(), "wrong identity")
 
 

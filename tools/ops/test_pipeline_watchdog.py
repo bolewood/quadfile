@@ -265,7 +265,7 @@ class HtmlDeadlines(unittest.TestCase):
             p.chmod(0o644)
             self.assertIn("html_admission", w.html_issues(NOW))
             p.chmod(0o640)
-            with patch.dict(os.environ, {"QUADFILE_GATE_TOKEN": "wrong-context"}):
+            with patch.dict(os.environ, {"QUADFILE_GATE_PROOF_KEY": "wrong-context"}):
                 self.assertIn("html_admission", w.html_issues(NOW))
             self.assertFalse(w.html_issues(NOW))
             self.assertIn("html_admission", w.html_issues(NOW+1801))

@@ -39,14 +39,38 @@ download and quality checks still run before admission.
    publication event. The document is discovered, not queued for extraction.
    No HTML transcription, PDF issuance or publication of reader responses.
 
-An original can be up to 50 MiB. The private store stops at 1 GiB of source
-bytes, excluding database overhead. There is no automatic deletion. The
-static reader holds inputs over 4,000,000 bytes or 100,000 encoded evidence
-bytes, ambiguous markup and pages needing unsupported content. It cannot
-establish browser visibility from external styles. Never truncate to fit.
-Permission to retain the original and storage headroom are prerequisites.
-The 80% threshold stops processing and calls for a capacity check. The hard
-limit does not include indexes, metadata, WAL or backups. Size those separately.
+## Private capacity
+
+The installation starts with **zero storage allowance**. An operator must
+set finite file, count and cumulative byte limits and attest to measured
+free space. Include incomplete writes, indexes, retained history, temporary
+assembly, write-ahead logs, backups and an independent operating reserve.
+A database size is not a free-space measurement. Recheck the measurement
+before it expires. Loss of headroom must stop additions and raise an error,
+never fall back to the public upload. A failed transfer can require a new
+delivery of the same bytes. There is no automatic purge, even after filing.
+
+Reserve the whole upload in 256 KiB chunks on arrival, before taking a
+slot. The wrapper accepts the optional `p_html_chunks` argument. It requires
+a valid declaration on a new gated file. Install and verify that signature
+before the matching writer. Prior calls still work with the switch off.
+A refusal before retention leaves no recoverable copy here. The writer must
+report a failure. A stalled or corrupt upload stays private and charged.
+Identical retries can supply missing chunks but cannot overwrite any chunk.
+
+Plan four times the remaining payload plus 1 MiB per file and an additional
+64 MiB above the operating reserve. This estimate includes a vacuum after
+a checkpoint in disposable tests. It cannot bound repeated rollbacks or
+growth elsewhere on the host. The lease compares database growth and WAL
+movement to the last authorized measurement. Require independent disk alarms.
+Stop on expiry, restart or pressure. A full allowance raises a capacity alarm
+even when all retained files were processed. Do not clear it by deleting files.
+
+The archive limit is 50 MiB per original. The gate also limits new filing metadata to 4 KiB. A smaller configured file allowance
+may stop a transfer earlier. The static reader holds inputs over 4,000,000
+bytes or 100,000 encoded evidence bytes, ambiguous markup and pages needing
+unsupported content. It cannot establish browser visibility from external
+styles. Never truncate to fit. Permission to retain originals is required.
 
 An expired unanswered request goes on hold before reconsideration. A change
 in the institution name or identifier blocks the version. Age never resolves
@@ -72,18 +96,21 @@ unrelated pending migrations to reach this one.
   identifier. A general service key must not grant read or decision access.
   Check effective access with ordinary roles, inherited memberships and
   default grants. Stop if any can read pending bytes or act on decisions.
-* Only the existing Edge publisher may use the dedicated database role.
-  It needs execution of the gate function, not access to the private schema.
-  Require isolated provisioning and renewal. A project-wide environment
-  variable shared by unrelated functions is insufficient. Never place a
-  token issuer or a general database credential on the decision host.
-  The status check fails in the last seven days before publisher expiry.
-  Renew ahead of this warning and verify the new identity before use.
-* The protected decision process uses a separate, scoped capability. The
-  ordinary upload handler keeps its service authorization. The gate handler
-  refuses arbitrary operations. A publication request names an approved
-  candidate, request and source digest. The Edge writer reconstructs the
-  original, derives the destination and verifies immutable storage itself.
+* The decision process authenticates each exact operation with a fresh
+  HMAC-SHA256 proof. Only the decision process and the private database
+  verifier hold the key. Require protected provisioning, pinned HTTPS to
+  the upload handler, clock agreement and replay rejection. Never put the
+  key in a migration, a log, project-wide settings or a request. Disable the
+  binding before rotating it. Missing authorization must stop the request.
+* The existing upload handler combines that proof with its service identity.
+  The database checks both. No ordinary API role may run the internal work
+  function. Only the signed request can select an operation. Publishing
+  requires an invocation-specific ticket for the same approved candidate,
+  request and source digest. The handler reconstructs the original, derives
+  the destination and checks immutable storage itself. The decision process
+  has no database login, general service key or signing authority over tokens.
+  Protect the handler and its delivery path. The service role is shared,
+  so the role alone cannot attest which function invoked a database routine.
 * The exchange sees only minimized requests and responses. Use separate
   identities and a temporary local socket with peer checks on both ends.
   No database or publication access and no object listing are required on
@@ -112,7 +139,7 @@ notification. Neither date turns off the second reader. Verify delivery,
 missing telemetry and a failed notification before launch.
 
 To stop admission, pause the private switch, stop handoff and drain in-flight
-work. A pause invalidates approvals and keeps capturing privately. Never revert
+work. A pause invalidates approvals. New arrivals remain subject to private storage limits. Never revert
 to eager upload. Check for interrupted originals, retained capacity, outstanding
 reservations and any possibly visible object before resuming. Storage and SQL
 are not one transaction. A fully approved upload interrupted before commit

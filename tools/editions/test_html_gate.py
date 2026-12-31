@@ -86,11 +86,32 @@ class Safety(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unexpected"):
                     g.main()
 
+    def test_only_a_fresh_bound_proof_reaches_the_handler(self):
+        import hmac
+        from unittest.mock import MagicMock
+        gateway = "a." + base64.urlsafe_b64encode(g.wire(dict(role="anon"))).decode() + ".z"
+        archive = g.Archive(gateway, REL)
+        opener = MagicMock()
+        response = opener.open.return_value.__enter__.return_value
+        response.status, response.read.return_value = 200, b'{"ok":true}'
+        with patch("urllib.request.build_opener", return_value=opener), patch("time.time_ns", return_value=1000000):
+            archive.work("status")
+            archive.work("list", limit=1)
+        for tick, call in enumerate(opener.open.call_args_list, 1000):
+            request = call.args[0]
+            self.assertEqual(request.full_url, g.PROJECT_ORIGIN + "/functions/v1/archive-upload")
+            self.assertEqual(g.decode(request.data)["p_tick"], tick)
+            self.assertNotIn(REL, str(request.headers) + str(request.data))
+            self.assertEqual(request.get_header("User-agent"), "quadfile-pipeline/admission")
+            expected = hmac.digest(bytes.fromhex(REL), b"quadfile/HTML/admission/v1/archive-upload\n" + request.data,
+                                   "sha256").hex()
+            self.assertEqual(request.get_header("X-html-admission"), expected)
+
     def test_no_privileged_gateway(self):
         def gateway(role):
             return "a." + base64.urlsafe_b64encode(g.wire(dict(role=role))).decode() + ".z"
 
-        for role in ("service_role", "authenticated", "html_admission_publisher"):
+        for role in ("service_role", "authenticated", "other_role"):
             with self.assertRaises(ValueError):
                 g.Archive(gateway(role), REL)
         with self.assertRaises(ValueError):
@@ -101,8 +122,11 @@ class Safety(unittest.TestCase):
 class Gate(unittest.TestCase):
     def setUp(self):
         fixtures.Arrivals.setUp(self)
-        self.db.execute("create role authenticator noinherit")
+        self.db.execute("create schema if not exists extensions; "
+                        "create extension if not exists pgcrypto with schema extensions")
         self.db.execute(fixtures.migration("20261231100000"))
+        self.db.execute("""select html_admission.set_storage(
+            8,4194304,8388608,3000000000,2000000000,now(),now()+interval '1 hour')""")
         self.switch("active")
         self.rules = dict(activation=self.work("status")["activated_at"], release=REL)
         self.objects, self.calls, self.cancels = {}, [], []
@@ -125,7 +149,7 @@ class Gate(unittest.TestCase):
             self.assertEqual(auth["sha256"], g.digest(body))
             self.publish(auth["storage_path"], body)
             return self.work("commit", key, **payload)
-        return self.db.execute("select html_admission_work(%s,%s,%s::jsonb)",
+        return self.db.execute("select html_admission.html_admission_work(%s,%s,%s::jsonb)",
                                (action, key, g.wire(payload).decode())).fetchone()[0]
 
     def publish(self, path, body):
@@ -145,7 +169,7 @@ class Gate(unittest.TestCase):
     def arrive(self, body=PAGE):
         sha = g.digest(body.encode())
         arrive = self.db.execute("""select record_source_arrival('demo',%s,null,%s,
-                  'https://demo.invalid/file',%s,'html','archiver','1',false)""",
+                  'https://demo.invalid/file',%s,'html','archiver','1',false,p_html_chunks=>1)""",
                                  (SCHOOL, YEAR, sha)).fetchone()[0]
         self.assertEqual(arrive["reason"], "html_pending")
         result = self.db.execute("select html_admission_append(%s,0,1,%s,null)",
@@ -163,6 +187,31 @@ class Gate(unittest.TestCase):
         self.assertFalse(self.objects)
         for table in ("cds_documents", "cds_artifacts", "cds_publish_events"):
             self.assertEqual(self.db.execute("select count(*) from " + table).fetchone(), (0,))
+
+    def test_headroom_and_quota_are_separate(self):
+        self.arrive()
+        self.db.execute("update html_admission.storage set expires_at=now()-interval '1 second'")
+        with self.assertRaisesRegex(ValueError, "headroom"):
+            self.poll()
+        self.assertFalse(self.calls)
+        self.private()
+        self.db.execute("""select html_admission.set_storage(
+            1,4194304,8388608,3000000000,2000000000,now(),now()+interval '1 hour')""")
+        with self.assertRaisesRegex(ValueError, "storage high"):
+            self.poll()
+        self.assertEqual(self.work("status")["counts"]["filed"], 1)
+        self.assertEqual(len(self.objects), 1)
+
+    def test_stalled_original_reported_even_when_full(self):
+        self.db.execute("update html_admission.storage set files=1")
+        self.db.execute("""select record_source_arrival('demo',%s,null,%s,
+                'https://demo.invalid/file',%s,'html','archiver','1',false,p_html_chunks=>1)""",
+                        (SCHOOL, YEAR, "1"*64))
+        self.db.execute("update html_admission.candidate set first_seen_at=now()-interval '3 hours'")
+        with self.assertRaisesRegex(g.RetentionAlarm, "stalled"):
+            self.poll()
+        self.assertFalse(self.calls)
+        self.private()
 
     def test_wait_restart_and_file_once(self):
         self.poll()

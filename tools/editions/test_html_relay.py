@@ -515,7 +515,7 @@ class CommandTest(unittest.TestCase):
 
     def test_database_settings_stop_the_exchange_side(self):
         for name in ("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_URL", "DATABASE_URL", "PGPASSWORD",
-                     "QUADFILE_GATE_TOKEN", "HTML_ADMISSION_PUBLISHER_JWT", "QUADFILE_PUBLIC_JWT",
+                     "QUADFILE_GATE_TOKEN", "QUADFILE_GATE_PROOF_KEY", "HTML_ADMISSION_PUBLISHER_JWT", "QUADFILE_PUBLIC_JWT",
                      "PGSERVICE", "POSTGRES_PASSWORD", "supabase_db_url", "MY_SERVICE_ROLE"):
             boto3 = mock.Mock()
             with self.subTest(name=name), mock.patch.dict(sys.modules, boto3=boto3), \

@@ -1,6 +1,7 @@
 """Archive half of the single-HTML gate. No exchange credentials or transcription."""
 
 import argparse
+import hmac
 from collections import Counter
 from tools.editions.html_auth import health, utc, verified
 import os
@@ -32,15 +33,21 @@ class Archive:
         import base64
         claims = decode(base64.urlsafe_b64decode(gateway.split(".")[1] + "==="))
         require(claims["role"] == "anon" and re.fullmatch("[a-f0-9]{64}", token), "wrong credential")
-        self.headers = {"Authorization": "Bearer " + gateway, "x-html-admission": token,
+        self.headers = {"Authorization": "Bearer " + gateway, "User-Agent": "quadfile-pipeline/admission",
                         "Content-Type": "application/json"}
+        self._secret = bytes.fromhex(token)
+        self._tick = 0
 
     def work(self, action, key=None, **payload):
-        data = wire(dict(p_action=action, p_id=key, p_payload=payload))
-        request = urllib.request.Request(PROJECT_ORIGIN + "/functions/v1/archive-upload",
-                                        data=data, headers=self.headers)
+        # Single sequential client. The database enforces freshness and a durable replay floor.
+        self._tick = max(self._tick + 1, time.time_ns() // 1000)
+        data = wire(dict(p_action=action, p_id=key, p_payload=payload, p_tick=self._tick))
+        require(len(data) <= 4096, "oversize operation")
+        proof = hmac.digest(self._secret, b"quadfile/HTML/admission/v1/archive-upload\n" + data, "sha256")
+        request = urllib.request.Request(PROJECT_ORIGIN + "/functions/v1/archive-upload", data=data,
+                                         headers={**self.headers, "x-html-admission": proof.hex()})
         with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(
-                request, timeout=45) as response:
+                request, timeout=65) as response:
             data = response.read(1048577)
             require(response.status == 200 and len(data) <= 1048576, "archive request failed")
             return decode(data)
@@ -187,11 +194,17 @@ def process(archive, relay, row, permitted, healthy, rules, clock=time.time):
     return "filed"
 
 
+class RetentionAlarm(ValueError):
+    """Only fixed public-safe reasons are sent to the local operator."""
+
+
 def cycle(archive, relay, allowed, rules):
     def status():
         report = checked(archive.work("status"))
         require(report["state"] == "active" and report["activated_at"] == rules["activation"]
                 and abs(utc(report["now"]).timestamp() - time.time()) < 30, "gate or clock mismatch")
+        if report["storage_ok"] is not True:
+            raise RetentionAlarm("unconfirmed private headroom")
         return report
 
     def healthy():
@@ -202,7 +215,6 @@ def cycle(archive, relay, allowed, rules):
     start = status()
     healthy()
     counts = Counter()
-    require(start["retained_bytes"] < start["capacity_bytes"] * .8, "retained storage high")
     for item in checked(archive.work("list", limit=20))["items"]:
         # With a possible uncommitted upload, recover only that exact approval.
         if start["cleanup_count"] and not item["cleanup_path"]:
@@ -217,10 +229,14 @@ def cycle(archive, relay, allowed, rules):
     print(json.dumps(dict(checked=counts, current=summary["counts"],
                           retained_bytes=summary["retained_bytes"], activated_at=rules["activation"])))
     require(not counts["failure"] and not summary["cleanup_count"], "unconfirmed HTML work")
-    require(summary["retained_bytes"] < summary["capacity_bytes"] * .8, "retained storage high")
+    # A quota alarm cannot strand an original already safely retained.
     for field in ("oldest_due_at", "oldest_receiving_at", "oldest_ready_at"):
         if summary[field]:
-            require(time.time() - utc(summary[field]).timestamp() < 7200, "stalled HTML admission")
+            if time.time() - utc(summary[field]).timestamp() >= 7200:
+                raise RetentionAlarm("stalled HTML admission")
+    if (summary["storage"]["new_file_fault"] is not None or
+            summary["retained_bytes"] * 5 >= summary["capacity_bytes"] * 4):
+        raise RetentionAlarm("retained storage high")
     return healthy()
 
 
@@ -241,7 +257,7 @@ def root_policy(path):
 
 def main():
     import pwd
-    from .html_relay import connect_archive
+    from .html_relay import EXCHANGE_HOME, connect_archive
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["status", "process"])
     parser.add_argument("--policy", type=Path)
@@ -250,12 +266,13 @@ def main():
     opts = parser.parse_args()
     require(not any(k.startswith(("AWS_", "OPENROUTER_", "QUADFILE_EXCHANGE_", "SUPABASE_", "DATABASE_", "PG", "POSTGRES")) for k in os.environ),
             "unexpected exchange or billing environment")
-    archive = Archive(os.environ["QUADFILE_PUBLIC_JWT"], os.environ["QUADFILE_GATE_TOKEN"])
+    peer = pwd.getpwnam(EXCHANGE_HOME.name).pw_uid
+    require(os.getuid() not in (0, peer), "isolate archive")
+    archive = Archive(os.environ["QUADFILE_PUBLIC_JWT"], os.environ["QUADFILE_GATE_PROOF_KEY"])
     if opts.mode == "status":
         print(json.dumps(checked(archive.work("status"))))
         return
-    peer = pwd.getpwnam("quadfile-exchange").pw_uid
-    require(opts.socket and opts.heartbeat and opts.policy and os.getuid() not in (0, peer), "isolate archive")
+    require(opts.socket and opts.heartbeat and opts.policy, "isolate archive")
     directory_info = opts.heartbeat.parent.lstat()
     require(stat.S_ISDIR(directory_info.st_mode) and directory_info.st_uid == os.geteuid()
             and not directory_info.st_mode & 0o027
@@ -282,5 +299,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except RetentionAlarm as exc:
+        sys.exit(f"HTML admission alarm: {exc}")
     except Exception as exc:
         sys.exit(f"HTML admission stopped ({type(exc).__name__}). Inspect private status.")

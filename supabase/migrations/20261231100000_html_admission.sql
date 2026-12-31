@@ -1,16 +1,21 @@
 -- Holds a new single HTML file privately until it is admitted, instead of filing it on arrival.
 --
--- record_source_arrival keeps its name, arguments, grant and answers. Its body moves to a private schema, and a
+-- record_source_arrival keeps its name, grant and answers, and takes one more optional argument. Its body moves to a private schema, and a
 -- wrapper holds only what that body would newly file: one HTML file from the archiver. Other formats, genuine
 -- packages, existing documents and existing holds take the same path as before.
 --
 -- Off until the database owner runs html_admission.set_state('active'). From then on the gate only closes further:
 -- 'paused' keeps retaining originals and publishes nothing, and there is no way back to 'off'. No RPC changes it.
--- The original bytes stay in private tables. Nothing here schedules work, and nothing deletes a retained original.
+-- The original bytes stay in private tables. Nothing here schedules work, and nothing deletes a retained original
+-- or an unfinished one.
 --
--- Two API identities. service_role delivers originals and can never read one back or decide on it. Decisions and
--- filing belong to html_admission_publisher, which has no login and reaches one function. PostgREST can switch to it
--- for a token that names it. This migration mints no token. It stops if an ordinary API role could act as it.
+-- Storage is a second, separate switch. The migration allows none: until the owner runs html_admission.set_storage,
+-- and again whenever that lease lapses, a new HTML file is refused with 53400 before anything is kept, and the
+-- archiver retries it on a later visit. It is never filed the old way instead.
+--
+-- service_role delivers originals. By itself it can never read one back, decide on it or file it: each such call must
+-- also carry a proof made with a key that only the decision process and one private row hold. Neither is enough alone.
+-- There is no key until the owner runs html_admission.issue_key(), and without one every such call is denied.
 
 begin;
 
@@ -18,17 +23,9 @@ set local lock_timeout = '5s';
 
 do $$
 begin
-  if current_setting('server_version_num')::integer < 160000 then
-    raise exception 'html_admission: PostgreSQL 16 or later is required to grant a role without inheriting it';
-  elsif to_regrole('authenticator') is null then
-    raise exception 'html_admission: the authenticator role is missing';
-  elsif to_regrole('html_admission_publisher') is null then
-    create role html_admission_publisher
-      nologin noinherit nosuperuser nobypassrls nocreatedb nocreaterole noreplication;
-  elsif exists (select from pg_roles r where r.rolname = 'html_admission_publisher'
-      and (r.rolcanlogin or r.rolinherit or r.rolsuper or r.rolbypassrls or r.rolcreatedb or r.rolcreaterole
-        or r.rolreplication or exists (select from pg_auth_members m where m.member = r.oid))) then
-    raise exception 'html_admission: html_admission_publisher exists with other rights';
+  if not exists (select from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+                 where e.extname = 'pgcrypto' and n.nspname = 'extensions') then
+    raise exception 'html_admission: pgcrypto is required in the extensions schema';
   end if;
 end $$;
 
@@ -44,6 +41,25 @@ create table html_admission.control (
   check ((state = 'off') = (activated_at is null))
 );
 insert into html_admission.control default values;
+
+-- What the owner lets this schema keep, and the disk space measured for it. Files and bytes are for good, since
+-- nothing is deleted. The lease is short, because PostgreSQL cannot see how much disk is free. All of it starts empty.
+create table html_admission.storage (
+  only_row          boolean primary key default true check (only_row),
+  files             integer not null default 0 check (files between 0 and 64),
+  file_bytes        bigint not null default 0 check (file_bytes between 0 and 52428800),
+  total_bytes       bigint not null default 0 check (total_bytes between 0 and 67108864),
+  free_bytes        bigint,       -- the owner's reading of the database disk, not something checked here
+  reserve_bytes     bigint check (reserve_bytes >= 1073741824),  -- of which this must never be used
+  measured_at       timestamptz,
+  expires_at        timestamptz check (expires_at <= measured_at + interval '1 day'),
+  database_bytes    bigint,       -- the starting points growth is counted from
+  wal_position      pg_lsn,
+  server_started_at timestamptz,
+  check (num_nulls(free_bytes, reserve_bytes, measured_at, expires_at, database_bytes, wal_position,
+    server_started_at) in (0, 7))
+);
+insert into html_admission.storage default values;
 
 -- One row per file, address and provenance for a school year. These never change, so a decision covers exactly one.
 create table html_admission.candidate (
@@ -63,7 +79,7 @@ create table html_admission.candidate (
   state                     text not null default 'receiving' check (state in
                               ('receiving', 'ready', 'approved', 'authorized', 'filed', 'held', 'rejected')),
   outcome                   text,         -- the last decision's reason, or what stopped it
-  chunk_total               integer check (chunk_total between 1 and 200),
+  chunk_total               integer not null check (chunk_total between 1 and 200),  -- declared on arrival
   byte_count                bigint check (byte_count between 1 and 52428800),
   first_seen_at             timestamptz not null default now(),
   last_seen_at              timestamptz not null default now(),
@@ -100,11 +116,22 @@ create table html_admission.log (
   candidate_id uuid,
   at           timestamptz not null default clock_timestamp(),
   action       text not null,
-  detail       jsonb not null default '{}'::jsonb
+  detail       jsonb not null default '{}'::jsonb check (octet_length(detail::text) <= 2048)
 );
 -- A request belongs to the first file that bound it, even after a hold clears it there. Two files with the same text
 -- could otherwise share one, and cancelling the first would cancel the second.
+create index log_candidate on html_admission.log (candidate_id);
 create unique index log_request on html_admission.log ((detail ->> 'request_key')) where action = 'bind';
+
+-- The key, and what has been used of it. A proof counts once: its tick must be later than every one before it.
+create table html_admission.proof (
+  only_row boolean primary key default true check (only_row),
+  secret   bytea check (octet_length(secret) = 32),  -- null: nothing is accepted
+  tick     bigint not null default 0,                -- the last one used, in Unix microseconds
+  ticket   bytea,                                    -- digest of the publish that used it, while that is unfinished
+  check (secret is not null or ticket is null)
+);
+insert into html_admission.proof default values;
 
 -- The old filing path, unchanged. Only functions in this file can reach it now.
 alter function public.record_source_arrival(
@@ -113,6 +140,128 @@ alter function public.record_source_arrival(
 alter function html_admission.record_source_arrival(
   text, text, text, text, text, text, text, text, text, boolean, text, text, timestamptz, jsonb, jsonb)
   rename to file_arrival;
+
+-- Rows in the log are limited too. Steps that lead to publication stop at the limit. A pause, a hold or a rejection
+-- never does, and each can add only a few rows after it.
+create function html_admission.log_room(p_id uuid) returns boolean
+language sql stable set search_path = pg_catalog as $$
+  select count(*) < case when p_id is null then 1000 else 200 end
+  from html_admission.log l where l.candidate_id is not distinct from p_id
+$$;
+
+-- The most disk that new originals can take. Table and write-ahead log measured 2.1 times the bytes, and 3.3 with the
+-- vacuum that later logs every page again.
+create function html_admission.disk_cost(p_files bigint, p_bytes bigint) returns bigint
+language sql immutable set search_path = pg_catalog as $$
+  select p_files * 1048576 + p_bytes * 4
+$$;
+
+-- Bytes spoken for: a complete original at its size, an unfinished one at all it declared, however old it is.
+create function html_admission.retained() returns bigint
+language sql stable set search_path = pg_catalog as $$
+  select coalesce(sum(coalesce(c.byte_count, c.chunk_total * 262144::bigint)), 0)::bigint
+  from html_admission.candidate c
+$$;
+
+-- What unfinished uploads may still take. Their room was promised when they arrived and time does not end that.
+create function html_admission.promised() returns bigint
+language sql stable set search_path = pg_catalog as $$
+  select html_admission.disk_cost(count(*), coalesce(sum(c.chunk_total
+    - (select count(*) from html_admission.chunk k where k.candidate_id = c.id)), 0)::bigint * 262144)
+  from html_admission.candidate c where c.state = 'receiving'
+$$;
+
+-- Why the lease does not leave p_needed bytes of disk, or null. Everything the database has grown by since the reading
+-- counts against it, whoever wrote it, and so does all write-ahead log, as if none were ever recycled. A restart, a
+-- restored copy or a clock set back ends the lease.
+create function html_admission.headroom_fault(p_needed bigint default 0) returns text
+language plpgsql volatile set search_path = pg_catalog as $$
+declare
+  s html_admission.storage;
+  v_wal numeric;
+begin
+  select * into s from html_admission.storage;
+  if s.expires_at is null then
+    return 'no_lease';
+  elsif clock_timestamp() < s.measured_at or clock_timestamp() >= s.expires_at then
+    return 'lease_expired';
+  elsif s.server_started_at <> pg_postmaster_start_time() then
+    return 'server_restarted';
+  end if;
+  v_wal := pg_wal_lsn_diff(pg_current_wal_insert_lsn(), s.wal_position);
+  if (v_wal >= 0 and v_wal + greatest(pg_database_size(current_database()) - s.database_bytes, 0) + p_needed
+        <= s.free_bytes - s.reserve_bytes) is not true then
+    return 'headroom_low';
+  end if;
+  return null;
+end $$;
+
+-- Why a new file of p_chunks cannot be kept now, or null. The caller holds the storage lock.
+create function html_admission.storage_fault(p_chunks integer) returns text
+language plpgsql volatile set search_path = pg_catalog as $$
+declare
+  s html_admission.storage;
+  v_bytes constant bigint := p_chunks * 262144::bigint;
+begin
+  select * into s from html_admission.storage;
+  if s.files is null or s.files = 0 then
+    return 'no_allowance';
+  elsif (select count(*) from html_admission.candidate) >= s.files then
+    return 'files_full';
+  elsif p_chunks is null then
+    return 'size_missing';
+  elsif v_bytes > s.file_bytes then
+    return 'file_too_large';
+  elsif html_admission.retained() + v_bytes > s.total_bytes then
+    return 'space_full';
+  end if;
+  return html_admission.headroom_fault(html_admission.promised() + html_admission.disk_cost(1, v_bytes));
+end $$;
+
+create function html_admission.storage_lock() returns void
+language sql volatile set search_path = pg_catalog as $$
+  select pg_advisory_xact_lock(hashtextextended('html_admission', 0))
+$$;
+
+-- The owner's allowance and lease, and the only way to give either. Read the free space of the disk that holds the
+-- database and its write-ahead log, then call this within ten minutes. It refuses an allowance the space cannot cover
+-- with 64 MiB to spare for whatever else the database writes. Uploads already begun keep their room under a lower one.
+create function html_admission.set_storage(
+  p_files integer, p_file_bytes bigint, p_total_bytes bigint,
+  p_free_bytes bigint, p_reserve_bytes bigint, p_measured_at timestamptz, p_expires_at timestamptz
+) returns timestamptz
+language plpgsql set search_path = pg_catalog as $$
+declare
+  s html_admission.storage;
+  v_files bigint;
+begin
+  if num_nulls(p_files, p_file_bytes, p_total_bytes, p_free_bytes, p_reserve_bytes, p_measured_at, p_expires_at) > 0
+     or p_measured_at not between clock_timestamp() - interval '10 minutes' and clock_timestamp()
+     or p_expires_at <= clock_timestamp() then
+    raise exception 'set_storage: give every value, a reading from the last ten minutes and an end in the future';
+  end if;
+  perform html_admission.storage_lock();
+  select * into strict s from html_admission.storage for update;
+  select greatest(p_files - count(*), 0) into v_files from html_admission.candidate;
+  if html_admission.promised() + html_admission.disk_cost(v_files, greatest(p_total_bytes - html_admission.retained(), 0))
+       + 67108864 > p_free_bytes - p_reserve_bytes then
+    raise exception 'set_storage: the free space does not cover this allowance and its reserve';
+  end if;
+  if (s.files, s.file_bytes, s.total_bytes) <> (p_files, p_file_bytes, p_total_bytes) then
+    if not html_admission.log_room(null) then
+      raise exception 'set_storage: the log is full';
+    end if;
+    insert into html_admission.log (action, detail) values ('storage', jsonb_build_object(
+      'files', p_files, 'file_bytes', p_file_bytes, 'total_bytes', p_total_bytes));
+  end if;
+  update html_admission.storage
+  set files = p_files, file_bytes = p_file_bytes, total_bytes = p_total_bytes, free_bytes = p_free_bytes,
+      reserve_bytes = p_reserve_bytes, measured_at = p_measured_at, expires_at = p_expires_at,
+      database_bytes = pg_database_size(current_database()), wal_position = pg_current_wal_insert_lsn(),
+      server_started_at = pg_postmaster_start_time()
+  where only_row;
+  return p_expires_at;
+end $$;
 
 -- Runs the old path and keeps its writes only when it answers one of p_keep. Otherwise only the answer survives.
 create function html_admission.attempt(
@@ -184,7 +333,9 @@ begin
         then interval '20 hours' + (hashtextextended(id::text, 0) & 2147483647) % 28800 * interval '1 second'
         else interval '0' end
   where id = c.id;
-  if (c.state, c.outcome) is distinct from (p_state, p_outcome) then
+  -- A file already held can change its reason without end, so that is logged only while there is room.
+  if (c.state, c.outcome) is distinct from (p_state, p_outcome)
+     and ((c.state, p_state) <> ('held', 'held') or html_admission.log_room(c.id)) then
     insert into html_admission.log (candidate_id, action, detail)
     values (c.id, p_state, jsonb_build_object('from', c.state, 'outcome', p_outcome));
   end if;
@@ -204,7 +355,7 @@ begin
         or (p_ipeds_id is not null and c.ipeds_id is null and c.state <> 'receiving') then
     update html_admission.candidate set identity_conflict = true where id = c.id;
     insert into html_admission.log (candidate_id, action, detail)
-    values (c.id, 'identity_conflict', jsonb_build_object('school_name', p_school_name, 'ipeds_id', p_ipeds_id));
+    values (c.id, 'identity_conflict', jsonb_build_object('school_name', left(p_school_name, 200), 'ipeds_id', left(p_ipeds_id, 32)));
     if c.state <> 'receiving' then
       perform html_admission.withdraw(c, 'held', 'identity_conflict');
     end if;
@@ -228,7 +379,8 @@ create function public.record_source_arrival(
   p_source_format text default null,
   p_http_last_modified timestamptz default null,
   p_notes jsonb default '{}'::jsonb,
-  p_parts jsonb default '[]'::jsonb
+  p_parts jsonb default '[]'::jsonb,
+  p_html_chunks integer default null  -- the size of a single HTML file, in the 256 KiB chunks append will send
 ) returns jsonb
 language plpgsql
 security definer
@@ -239,6 +391,8 @@ declare
   v_state text;
   v_new boolean;
   v_exposed boolean;
+  v_id uuid;
+  v_fault text;
   answer jsonb;
 begin
   if p_ext = 'html' and p_producer = 'archiver' then
@@ -267,9 +421,23 @@ begin
   if p_parts = '[]'::jsonb then
     perform html_admission.lock_filing(p_sha256, p_school_id);
   end if;
-  answer := html_admission.attempt(c, p_stored, array['held', 'unchanged'], p_parts);
+  -- Ask first with nothing in the notes but the part digests, all that the answer depends on. Even a row that is
+  -- rolled back fills the disk, so the full notes go in only where the old path keeps them.
+  if octet_length(concat(p_school_id, p_source_url)) > 65536 then
+    raise exception 'html_admission: the details of this file are too large to keep' using errcode = '54000';
+  end if;
+  if jsonb_typeof(p_notes) = 'object' then
+    select jsonb_build_object('source_package', jsonb_build_object('parts',
+      coalesce(jsonb_agg(jsonb_build_object('sha256', h.v) order by h.i), '[]'))) into c.notes
+    from jsonb_path_query(p_notes, '$.source_package.parts[*].sha256') with ordinality h(v, i);
+  end if;
+  answer := html_admission.attempt(c, false, '{}', p_parts);
+  c.notes := p_notes;
   if answer ->> 'action' in ('held', 'unchanged') then
-    return answer;
+    answer := html_admission.attempt(c, p_stored, array['held', 'unchanged'], p_parts);
+    if answer ->> 'action' in ('held', 'unchanged') then
+      return answer;
+    end if;
   end if;
 
   -- It would have been filed. No reservation is left, so a waiting HTML file never blocks another format.
@@ -286,14 +454,47 @@ begin
       = (p_school_id, p_cds_year, p_sha256, p_source_url, p_source_provenance)
     and not exists (select from html_admission.candidate o where o.reservation_id = h.id);
   v_exposed := found or p_stored;
-  insert into html_admission.candidate as x (school_id, school_name, ipeds_id, cds_year, source_url, sha256,
-    producer_version, source_provenance, source_format, source_http_last_modified, notes, exposed_at)
-  values (c.school_id, c.school_name, c.ipeds_id, c.cds_year, c.source_url, c.sha256, c.producer_version,
-    c.source_provenance, c.source_format, c.source_http_last_modified, c.notes, case when v_exposed then now() end)
-  on conflict (sha256, school_id, cds_year, source_provenance, md5(source_url)) do update
-  set last_seen_at = now(), exposed_at = coalesce(x.exposed_at, excluded.exposed_at)
-  returning x.* into c;
-  v_new := c.first_seen_at = now();
+  -- lock_filing above lets only one arrival of these bytes past this point at a time.
+  select x.* into c from html_admission.candidate x
+  where (x.sha256, x.school_id, x.cds_year, x.source_provenance, md5(x.source_url))
+      = (p_sha256, p_school_id, p_cds_year, p_source_provenance, md5(p_source_url));
+  v_new := not found;
+  if v_new then
+    if octet_length(concat(p_school_id, p_school_name, p_ipeds_id, p_cds_year, p_source_url, p_producer_version,
+         p_source_provenance, p_source_format, p_notes)) > 4096 then
+      raise exception 'html_admission: the details of this file are too large to keep' using errcode = '54000';
+    elsif p_html_chunks not between 1 and 200 then
+      raise exception 'html_admission: invalid size' using errcode = '22023';
+    end if;
+    -- The whole file is reserved here, so one that cannot fit never takes a place. Without a size it is refused: a
+    -- caller that does not send one does not send the file either.
+    perform html_admission.storage_lock();
+    v_fault := html_admission.storage_fault(p_html_chunks);
+    if v_fault is not null then
+      raise exception 'html_admission: no private storage for a new HTML file, retry later (%)', v_fault
+        using errcode = '53400';
+    end if;
+    insert into html_admission.candidate (school_id, school_name, ipeds_id, cds_year, source_url, sha256,
+      producer_version, source_provenance, source_format, source_http_last_modified, notes, chunk_total,
+      exposed_at)
+    values (p_school_id, p_school_name, p_ipeds_id, p_cds_year, p_source_url, p_sha256, p_producer_version,
+      p_source_provenance, p_source_format, p_http_last_modified, p_notes, p_html_chunks,
+      case when v_exposed then now() end)
+    returning * into c;
+  else
+    -- A repeat writes nothing unless it tells something new: a possible public object, a return to this version after
+    -- another at the same address, or half a day gone by.
+    update html_admission.candidate x
+    set last_seen_at = clock_timestamp(), exposed_at = coalesce(x.exposed_at, case when v_exposed then now() end)
+    where x.id = c.id and ((v_exposed and x.exposed_at is null) or x.last_seen_at < now() - interval '12 hours'
+      or exists (select from html_admission.candidate o
+        where (o.school_id, o.cds_year, o.source_url, o.source_provenance)
+            = (x.school_id, x.cds_year, x.source_url, x.source_provenance)
+          and (o.last_seen_at, o.id) > (x.last_seen_at, x.id)));
+    -- Read it again under its lock. RETURNING would empty c when there was nothing to write.
+    v_id := c.id;
+    select x.* into strict c from html_admission.candidate x where x.id = v_id for update;
+  end if;
   perform html_admission.check_identity(c, p_school_name, p_ipeds_id);
   return answer || jsonb_build_object('reason', 'html_pending', 'new', v_new, 'html_upload_id', c.id);
 end;
@@ -308,18 +509,9 @@ language sql stable set search_path = pg_catalog as $$
     from html_admission.chunk k where k.candidate_id = c.id), false)
 $$;
 
-create function html_admission.retained(p_except uuid default null) returns bigint
-language sql stable set search_path = pg_catalog as $$
-  -- A complete original counts at its size, an upload in progress at the most it could reach, an abandoned one at
-  -- what it left behind.
-  select coalesce(sum(case
-    when c.byte_count is not null then c.byte_count
-    when c.last_seen_at > clock_timestamp() - interval '1 day' then c.chunk_total * 262144::bigint
-    else (select sum(octet_length(k.content)) from html_admission.chunk k where k.candidate_id = c.id) end), 0)::bigint
-  from html_admission.candidate c where c.id is distinct from p_except
-$$;
-
--- One chunk a call, in any order. The reply says only whether the whole original is retained.
+-- One chunk a call, in any order. The reply says only whether the whole original is retained. Their
+-- room was reserved on arrival, so only the lease is checked here. A chunk once kept is never replaced or deleted: sending it again writes
+-- nothing, and sending another in its place is an error.
 create function public.html_admission_append(
   p_id uuid, p_index integer, p_total integer, p_hex text, p_ipeds_id text
 ) returns jsonb
@@ -327,6 +519,8 @@ language plpgsql security definer set search_path = pg_catalog set lock_timeout 
 declare
   c html_admission.candidate;
   v_data bytea;
+  v_same boolean;
+  v_fault text;
 begin
   if p_id is null or p_index is null or p_total is null or p_hex is null
      or p_total not between 1 and 200 or p_index not between 0 and p_total - 1
@@ -336,37 +530,32 @@ begin
   end if;
   v_data := decode(p_hex, 'hex');
 
-  -- One writer at a time, so the space limit holds.
-  perform pg_advisory_xact_lock(hashtextextended('html_admission', 0));
+  -- One writer at a time, so the limits hold.
+  perform html_admission.storage_lock();
   select * into strict c from html_admission.candidate where id = p_id for update;
+  select k.content = v_data into v_same from html_admission.chunk k where k.candidate_id = c.id and k.chunk_index = p_index;
 
-  if c.state <> 'receiving' then
-    if p_total <> c.chunk_total or not exists (select from html_admission.chunk k
-         where k.candidate_id = c.id and k.chunk_index = p_index and k.content = v_data) then
-      raise exception using errcode = '22023';
-    end if;
+  if p_total <> c.chunk_total or not v_same or (c.state <> 'receiving' and v_same is null) then
+    raise exception using errcode = '22023';
+  elsif v_same then
     perform html_admission.check_identity(c, c.school_name, p_ipeds_id);
-    return '{"complete": true}';
+    return jsonb_build_object('complete', c.state <> 'receiving');
   end if;
 
-  if html_admission.retained(c.id) + p_total * 262144::bigint > 1073741824 then
+  v_fault := html_admission.headroom_fault(html_admission.promised());
+  if v_fault is not null then
     raise exception using errcode = '53400';
   end if;
   perform html_admission.check_identity(c, c.school_name, p_ipeds_id);
-  if c.chunk_total is distinct from p_total then
-    delete from html_admission.chunk where candidate_id = c.id;
-  end if;
-  update html_admission.candidate set chunk_total = p_total where id = c.id returning * into c;
-  insert into html_admission.chunk values (c.id, p_index, v_data)
-  on conflict (candidate_id, chunk_index) do update set content = excluded.content;
+  insert into html_admission.chunk values (c.id, p_index, v_data);
+  select * into strict c from html_admission.candidate where id = c.id;
   if (select count(*) from html_admission.chunk where candidate_id = c.id) < p_total then
     return '{"complete": false}';
   end if;
 
   if not html_admission.intact(c) then
-    -- Some chunk is wrong and nothing says which. This is not the original, so start again.
-    delete from html_admission.chunk where candidate_id = c.id;
-    update html_admission.candidate set chunk_total = null where id = c.id;
+    -- Some chunk is wrong and nothing says which. Keep them all; it stays unfinished and is reported as stalled.
+    update html_admission.candidate set outcome = 'digest_mismatch' where id = c.id;
     return '{"complete": false}';
   end if;
   update html_admission.candidate
@@ -377,6 +566,9 @@ begin
   return '{"complete": true}';
 exception when others then
   -- An error can quote its input. Keep the code, drop the text.
+  if v_fault is not null then
+    raise exception 'html_admission_append: no private storage, retry later (%)', v_fault using errcode = '53400';
+  end if;
   raise exception 'html_admission_append failed' using errcode = sqlstate;
 end $$;
 
@@ -442,6 +634,7 @@ begin
   elsif p_action <> 'bytes' and html_admission.competing(c, p_action) then
     return 'competing_candidate';
   end if;
+  c.notes := '{}';  -- not part of the answer, and not worth writing to find it
   answer := html_admission.attempt(c, false, '{}');
   return case when answer ->> 'action' <> 'fresh' then coalesce(answer ->> 'reason', answer ->> 'action') end;
 end $$;
@@ -463,6 +656,8 @@ begin
   select * into strict s from html_admission.control for update;
   if p_state is null or p_state not in ('active', 'paused') or (p_state = 'paused' and s.state = 'off') then
     raise exception 'set_state: only active, then paused or active';
+  elsif p_state = 'active' and s.state <> 'active' and not html_admission.log_room(null) then
+    raise exception 'set_state: the log is full';  -- a pause is never refused for this
   end if;
   if p_state <> s.state then
     update html_admission.control
@@ -481,8 +676,9 @@ begin
   return s.activated_at;
 end $$;
 
--- The private worker's steps. An expected refusal is an answer with ok false; a malformed call is an error.
-create function public.html_admission_work(p_action text, p_id uuid default null, p_payload jsonb default '{}'::jsonb)
+-- The steps of a decision, for the owner and the bridge below only. An expected refusal is an answer with ok false;
+-- a malformed call is an error.
+create function html_admission.html_admission_work(p_action text, p_id uuid default null, p_payload jsonb default '{}'::jsonb)
 returns jsonb
 language plpgsql security definer set search_path = pg_catalog set lock_timeout = '10s' as $$
 declare
@@ -543,11 +739,21 @@ begin
                                         and x.due_at <= clock_timestamp()),
         'oldest_due_at', html_admission.utc(min(x.due_at)
           filter (where x.state in ('ready', 'approved', 'authorized', 'held') and x.due_at <= clock_timestamp())),
-        'oldest_receiving_at', html_admission.utc(min(x.first_seen_at)
-          filter (where x.state = 'receiving' and x.last_seen_at > clock_timestamp() - interval '1 day')),
+        -- However old: an upload that never finished still holds its space and needs someone to look.
+        'oldest_receiving_at', html_admission.utc(min(x.first_seen_at) filter (where x.state = 'receiving')),
         'oldest_ready_at', html_admission.utc(min(x.first_seen_at) filter (where x.state = 'ready')),
         'last_filed_at', html_admission.utc(max(x.filed_at)),
-        'retained_bytes', html_admission.retained(), 'capacity_bytes', 1073741824,
+        'retained_bytes', html_admission.retained(),
+        'capacity_bytes', coalesce((select t.total_bytes from html_admission.storage t), 0),
+        -- The lease is good and disk is left. What unfinished uploads are promised does not count here, so none of them
+        -- can stop a complete file. Whether a new file would also fit is the second answer.
+        'storage_ok', html_admission.headroom_fault() is null,
+        'storage', (select jsonb_build_object('files', t.files, 'file_bytes', t.file_bytes,
+            'expires_at', html_admission.utc(t.expires_at), 'fault', html_admission.headroom_fault(),
+            'new_file_fault', html_admission.storage_fault(1))
+          from (select) one left join html_admission.storage t on true),
+        'stalled_count', count(*) filter (where x.state = 'receiving'
+                                            and x.first_seen_at < clock_timestamp() - interval '2 hours'),
         'cleanup_count', count(html_admission.cleanup_path(x)))
       from html_admission.candidate x);
   end if;
@@ -570,6 +776,13 @@ begin
   if s.state <> 'active' and not coalesce(s.state = 'paused'
        and (p_action = 'list' or v_disposition in ('hold', 'reject')), false) then
     return html_admission.refusal(p_id, s.state);
+  end if;
+
+  -- Nothing moves towards publication on a lapsed lease or a filling disk. The file keeps its state, so the same step
+  -- works once the lease is renewed. Holds, rejections, lists and the pause need no storage.
+  if p_action <> 'list' and v_disposition is distinct from 'hold' and v_disposition is distinct from 'reject'
+     and html_admission.headroom_fault() is not null then
+    return html_admission.refusal(p_id, 'storage');
   end if;
 
   if p_action = 'list' then
@@ -618,7 +831,13 @@ begin
     return html_admission.refusal(c.id, 'request_conflict');
   end if;
 
-  if p_action = 'decide' then
+  if (p_action in ('bind', 'authorize') or v_disposition = 'approve') and not html_admission.log_room(c.id) then
+    return html_admission.refusal(c.id, 'log_full');
+  end if;
+  -- Repeating a hold or an approval is not logged again.
+  if p_action = 'decide' and (c.state, c.outcome) is distinct from
+       (case v_disposition when 'hold' then 'held' when 'approve' then 'approved' end, v_reason)
+     and (c.state <> 'held' or v_disposition <> 'hold' or html_admission.log_room(c.id)) then
     insert into html_admission.log (candidate_id, action, detail) values (c.id, 'decide', p_payload);
   end if;
   if v_disposition in ('hold', 'reject') then
@@ -728,10 +947,149 @@ exception when others then
   raise exception 'html_admission_work failed' using errcode = sqlstate;
 end $$;
 
+-- What a signed publish is about, if that is still the filing it names.
+create function html_admission.target(p_id uuid, p_request_key text, p_sha256 text) returns jsonb
+language plpgsql set search_path = pg_catalog as $$
+declare
+  v_state text;
+  c html_admission.candidate;
+begin
+  select state into strict v_state from html_admission.control for share;
+  select * into c from html_admission.candidate where id = p_id;
+  if not found then
+    return html_admission.refusal(p_id, 'not_found');
+  elsif v_state <> 'active' then
+    return html_admission.refusal(p_id, v_state);
+  elsif c.state not in ('approved', 'authorized') then
+    return html_admission.refusal(p_id, 'wrong_state');
+  elsif c.request_key is distinct from p_request_key then
+    return html_admission.refusal(p_id, 'request_conflict');
+  elsif c.sha256 is distinct from p_sha256 then
+    return html_admission.refusal(p_id, 'object_mismatch');
+  end if;
+  return jsonb_build_object('ok', true, 'item', jsonb_build_object('id', c.id, 'school_id', c.school_id,
+    'cds_year', c.cds_year, 'state', c.state, 'sha256', c.sha256, 'byte_count', c.byte_count,
+    'request_key', c.request_key, 'expires_at', extract(epoch from c.request_expires_at)::bigint));
+end $$;
+
+-- The one way in for the API. p_body is the exact text the decision process signed and p_proof its HMAC. The other
+-- arguments are the step to run, which must be what was signed. A signed "publish" allows four steps, and only for
+-- the filing it names: target, bytes, authorize, commit. target draws on the tick and the rest must show its ticket.
+create function public.html_admission_bridge(
+  p_body text, p_proof text, p_ticket text, p_action text, p_id uuid, p_payload jsonb
+) returns jsonb
+language plpgsql security definer set search_path = pg_catalog set lock_timeout = '10s' as $$
+declare
+  p html_admission.proof;
+  v_secret bytea;
+  v_call jsonb;
+  v_signed jsonb;
+  v_tick bigint;
+  v_ticket bytea;
+  v_proven boolean := false;
+  answer jsonb;
+begin
+  if current_setting('transaction_isolation') <> 'read committed'
+     or not coalesce(octet_length(p_body) <= 4096 and p_proof ~ '^[0-9a-f]{64}$' and p_ticket ~ '^[0-9a-f]{64}$', false)
+  then
+    raise exception using errcode = '42501';
+  end if;
+  -- One call at a time, so a tick cannot be used twice. The digests make the comparison say nothing by its timing.
+  select secret into v_secret from html_admission.proof;
+  if v_secret is null or sha256(decode(p_proof, 'hex')) is distinct from sha256(extensions.hmac(
+       convert_to(E'quadfile/HTML/admission/v1/archive-upload\n' || p_body, 'UTF8'), v_secret, 'sha256'::text)) then
+    raise exception using errcode = '42501';
+  end if;
+
+  -- Bad traffic must not take the exclusive lock. Check rotation again after waiting.
+  select * into p from html_admission.proof for update;
+  if p.secret is distinct from v_secret then
+    raise exception using errcode = '42501';
+  end if;
+  v_call := p_body::jsonb;
+  v_signed := v_call -> 'p_payload';
+  if (select count(*) from json_object_keys(p_body::json)) <> 4  -- a repeated name counts twice
+     or not v_call ?& '{p_action,p_id,p_payload,p_tick}'
+     or jsonb_typeof(v_call -> 'p_action') <> 'string' or jsonb_typeof(v_signed) <> 'object'
+     or jsonb_typeof(v_call -> 'p_tick') <> 'number' or v_call ->> 'p_tick' !~ '^[1-9][0-9]{15}$'
+     or v_call -> 'p_id' is distinct from coalesce(to_jsonb(p_id), 'null') then
+    raise exception using errcode = '42501';
+  end if;
+  v_tick := (v_call ->> 'p_tick')::bigint;
+  if abs(v_tick - extract(epoch from clock_timestamp()) * 1000000) > 60000000 then
+    raise exception using errcode = '42501';
+  end if;
+
+  if v_call ->> 'p_action' in ('status', 'list', 'bytes', 'bind', 'decide') then
+    if v_tick <= p.tick or p_action is distinct from v_call ->> 'p_action' or p_payload is distinct from v_signed then
+      raise exception using errcode = '42501';
+    end if;
+    update html_admission.proof set tick = v_tick, ticket = null where only_row;
+    v_proven := true;
+    return html_admission.html_admission_work(v_call ->> 'p_action', p_id, v_signed);
+  end if;
+
+  v_ticket := sha256(convert_to(p_ticket || p_proof, 'UTF8'));  -- so it also belongs to this exact body
+  if v_call ->> 'p_action' <> 'publish' or p_id is null or p_payload is null
+     or v_signed - '{request_key,stored_sha256}'::text[] <> '{}'
+     or not coalesce(v_signed ->> 'request_key' ~ '^[0-9a-f]{64}$' and v_signed ->> 'stored_sha256' ~ '^[0-9a-f]{64}$',
+                     false)
+     or not coalesce(case p_action
+       when 'target' then v_tick > p.tick and p_payload = '{}'
+       when 'bytes' then v_ticket = p.ticket and v_tick = p.tick and p_payload - 'index' = '{}'
+       when 'authorize' then v_ticket = p.ticket and v_tick = p.tick and p_payload = v_signed - 'stored_sha256'
+       when 'commit' then v_ticket = p.ticket and v_tick = p.tick and p_payload = v_signed end, false) then
+    raise exception using errcode = '42501';
+  end if;
+  v_proven := true;
+  if p_action = 'target' then
+    answer := html_admission.target(p_id, v_signed ->> 'request_key', v_signed ->> 'stored_sha256');
+    update html_admission.proof
+    set tick = v_tick, ticket = case when (answer ->> 'ok')::boolean then v_ticket end where only_row;
+  else
+    answer := html_admission.html_admission_work(p_action, p_id, p_payload);
+    if p_action = 'commit' then
+      update html_admission.proof set ticket = null where only_row;
+    end if;
+  end if;
+  return answer;
+exception when others then
+  -- Never the input. Until the proof holds, bad input and a bad proof look the same.
+  if not v_proven and sqlstate ~ '^(22|42501)' then
+    raise exception 'html_admission_bridge denied' using errcode = '42501';
+  end if;
+  raise exception 'html_admission_bridge failed' using errcode = sqlstate;
+end $$;
+
+-- Makes the first key, or replaces it at once. The key is made here and returned once, so it is never part of a
+-- statement that a log or history could keep. Send the result straight to the decision process's private file.
+create function html_admission.issue_key() returns text
+language plpgsql set search_path = pg_catalog as $$
+declare
+  v_secret bytea := extensions.gen_random_bytes(32);
+begin
+  update html_admission.proof set secret = v_secret, ticket = null where only_row;
+  if not found then
+    raise exception 'issue_key: the proof row is missing';
+  end if;
+  insert into html_admission.log (action) values ('key_issued');
+  return encode(v_secret, 'hex');
+end $$;
+
+-- Waits for a call in progress. Every later one is denied until a new key is issued.
+create function html_admission.revoke_key() returns void
+language plpgsql set search_path = pg_catalog as $$
+begin
+  update html_admission.proof set secret = null, ticket = null where only_row;
+  insert into html_admission.log (action) values ('key_revoked');
+end $$;
+
 alter table html_admission.control enable row level security;
+alter table html_admission.storage enable row level security;
 alter table html_admission.candidate enable row level security;
 alter table html_admission.chunk enable row level security;
 alter table html_admission.log enable row level security;
+alter table html_admission.proof enable row level security;
 
 -- Default privileges can grant each new object to the API roles by name, so name them here. The moved function
 -- also loses the grant it carried from the public schema.
@@ -740,42 +1098,34 @@ revoke all on all tables in schema html_admission from public, anon, authenticat
 revoke all on all sequences in schema html_admission from public, anon, authenticated, service_role;
 revoke all on all functions in schema html_admission from public, anon, authenticated, service_role;
 revoke all on function public.record_source_arrival(
-  text, text, text, text, text, text, text, text, text, boolean, text, text, timestamptz, jsonb, jsonb)
+  text, text, text, text, text, text, text, text, text, boolean, text, text, timestamptz, jsonb, jsonb, integer)
   from public, anon, authenticated, service_role;
 revoke all on function public.html_admission_append(uuid, integer, integer, text, text)
   from public, anon, authenticated, service_role;
-revoke all on function public.html_admission_work(text, uuid, jsonb)
+revoke all on function html_admission.html_admission_work(text, uuid, jsonb)
+  from public, anon, authenticated, service_role;
+revoke all on function public.html_admission_bridge(text, text, text, text, uuid, jsonb)
   from public, anon, authenticated, service_role;
 grant execute on function public.record_source_arrival(
-  text, text, text, text, text, text, text, text, text, boolean, text, text, timestamptz, jsonb, jsonb)
+  text, text, text, text, text, text, text, text, text, boolean, text, text, timestamptz, jsonb, jsonb, integer)
   to service_role;
 grant execute on function public.html_admission_append(uuid, integer, integer, text, text) to service_role;
-
-revoke all on schema html_admission from html_admission_publisher;
-grant usage on schema public to html_admission_publisher;
-grant execute on function public.html_admission_work(text, uuid, jsonb) to html_admission_publisher;
-grant html_admission_publisher to authenticator with admin false, inherit false, set true;
+grant execute on function public.html_admission_bridge(text, text, text, text, uuid, jsonb) to service_role;
 
 -- Effective rights, through every membership, not only the grants above.
 do $$
 declare
   api text;
-  work constant text := 'public.html_admission_work(text, uuid, jsonb)';
+  bridge constant text := 'public.html_admission_bridge(text, text, text, text, uuid, jsonb)';
 begin
   foreach api in array '{anon,authenticated,service_role}'::text[] loop
-    if pg_has_role(api, 'html_admission_publisher', 'MEMBER') or pg_has_role(api, 'authenticator', 'MEMBER')
-       or has_function_privilege(api, work, 'execute') or has_schema_privilege(api, 'html_admission', 'usage') then
-      raise exception 'html_admission: % could act as the publisher', api;
+    if pg_has_role(api, current_user, 'MEMBER') or has_schema_privilege(api, 'html_admission', 'usage')
+       or has_function_privilege(api, 'html_admission.html_admission_work(text, uuid, jsonb)', 'execute')
+       or (api <> 'service_role' and (pg_has_role(api, 'service_role', 'MEMBER')
+                                      or has_function_privilege(api, bridge, 'execute'))) then
+      raise exception 'html_admission: % has rights it must not have', api;
     end if;
   end loop;
-  if has_function_privilege('authenticator', work, 'execute')
-     or not pg_has_role('authenticator', 'html_admission_publisher', 'SET')
-     or not has_function_privilege('html_admission_publisher', work, 'execute')
-     or has_schema_privilege('html_admission_publisher', 'html_admission', 'usage')
-     or has_function_privilege('html_admission_publisher',
-          'public.html_admission_append(uuid, integer, integer, text, text)', 'execute') then
-    raise exception 'html_admission: the publisher role is not isolated';
-  end if;
 end $$;
 
 notify pgrst, 'reload schema';
