@@ -206,6 +206,41 @@ def measure(archive):
         raise RetentionAlarm("unconfirmed private headroom")
 
 
+def capacity(report, started=None):
+    """Could one more file of the configured maximum be kept? "ready", "insufficient" or "unknown". Reports only.
+
+    new_file_fault asks about min(file_bytes, room left), so its null proves nothing unless the whole maximum fits.
+    """
+    try:
+        now, observed = time.time(), utc(report["now"]).timestamp()
+        # Bound elapsed time on the producer clock too, including the status round trip.
+        elapsed = 0 if started is None else time.monotonic() - started
+        if not 0 <= elapsed < 30 or abs(observed - now) >= 30:
+            return "unknown"
+        storage, counts = report["storage"], report["counts"]
+        files, file_bytes, fault = storage["files"], storage["file_bytes"], storage["new_file_fault"]
+        total, retained = report["capacity_bytes"], report["retained_bytes"]
+        if (set(counts) != {"receiving", "ready", "approved", "authorized", "held", "rejected", "filed"}
+                or any(type(n) is not int or n < 0 for n in (files, file_bytes, total, retained, *counts.values()))):
+            return "unknown"
+        # Room is reserved in whole 256 KiB chunks, and the reservation must fit both limits.
+        needed = (file_bytes + 262143) // 262144 * 262144
+        # These are kept facts that no new disk reading changes.
+        if not 0 < needed <= min(file_bytes, total - retained) or sum(counts.values()) >= files:
+            return "insufficient"
+        if fault in ("no_allowance", "files_full", "file_too_large", "space_full"):
+            return "insufficient"
+        # The disk part needs a reading that is still good.
+        if (report["storage_ok"] is not True or storage["fault"] is not None
+                or utc(storage["expires_at"]).timestamp() <= max(observed + elapsed, now)):
+            return "unknown"
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return "unknown"
+    if fault == "headroom_low":
+        return "insufficient"
+    return "ready" if fault is None else "unknown"
+
+
 def cycle(archive, relay, allowed, rules):
     def status():
         report = checked(archive.work("status"))
@@ -233,6 +268,7 @@ def cycle(archive, relay, allowed, rules):
         except Exception:
             counts["failure"] += 1
             break
+    started = time.monotonic()
     summary = status()
     require(start["state_changed_at"] == summary["state_changed_at"], "gate changed")
     print(json.dumps(dict(checked=counts, current=summary["counts"],
@@ -243,10 +279,18 @@ def cycle(archive, relay, allowed, rules):
         if summary[field]:
             if time.time() - utc(summary[field]).timestamp() >= 7200:
                 raise RetentionAlarm("stalled HTML admission")
-    if (summary["storage"]["new_file_fault"] is not None or
-            summary["retained_bytes"] * 5 >= summary["capacity_bytes"] * 4):
+    room = capacity(summary, started)
+    if room == "insufficient":
+        raise RetentionAlarm("retained storage high: a maximum file cannot fit")
+    if room != "ready":
+        raise RetentionAlarm("maximum file capacity unknown")
+    if summary["retained_bytes"] * 5 >= summary["capacity_bytes"] * 4:
         raise RetentionAlarm("retained storage high")
-    return healthy()
+    signed = healthy()
+    # The final relay read can outlast the lease or the status freshness window.
+    if capacity(summary, started) != "ready":
+        raise RetentionAlarm("maximum file capacity unknown")
+    return signed
 
 
 def root_policy(path):

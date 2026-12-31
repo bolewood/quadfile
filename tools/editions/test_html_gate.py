@@ -54,6 +54,81 @@ class Safety(unittest.TestCase):
             with self.assertRaises(ValueError):
                 g.health(sign(key, rules, "health", {**h, **change}), rules, now)
 
+    def test_maximum_file_capacity(self):
+        mib = 1 << 20
+        now = int(time.time())
+        counts = dict.fromkeys(("receiving", "ready", "approved", "authorized", "held", "rejected", "filed"), 0)
+
+        def check(used, maximum=50*mib, fault=None, **options):
+            storage = dict(files=64, file_bytes=maximum, fault=None, new_file_fault=fault,
+                           expires_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 600)))
+            report = dict(storage=storage, storage_ok=True, counts={**counts, "held": 1},
+                          capacity_bytes=64*mib, retained_bytes=used,
+                          now=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)))
+            return g.capacity({**report, **options})
+
+        # A null fault can describe just the 14 MiB remaining, not the configured 50 MiB.
+        self.assertEqual(check(50*mib), "insufficient")
+        self.assertEqual(check(14*mib), "ready")
+        self.assertEqual(check(14*mib + 1), "insufficient")
+        self.assertEqual(check(50*mib, maximum=14*mib), "ready")
+        self.assertEqual(check(mib, maximum=mib + 1), "insufficient")  # charged in whole chunks
+        for state in counts:
+            self.assertEqual(check(mib, counts={**counts, state: 64}), "insufficient")
+        self.assertEqual(check(mib, fault="headroom_low"), "insufficient")
+        self.assertEqual(check(mib, fault="no_lease"), "unknown")
+        self.assertEqual(check(mib, storage={}), "unknown")
+        self.assertEqual(check(mib, counts={}), "unknown")
+
+    def test_capacity_alarm_follows_retained_work_and_checks_elapsed_time(self):
+        from unittest.mock import Mock
+        rules = dict(activation="2025-01-01T00:00:00Z", release=REL)
+        key = setup_key(rules)
+        mib = 1 << 20
+        observed = "2025-01-01T00:01:00Z"
+        counts = dict(receiving=0, ready=0, approved=0, authorized=0, held=1, rejected=0, filed=0)
+        for used, status_delay, relay_delay, alarm in (
+            (50*mib, 0, 0, "cannot fit"),
+            (14*mib, 0, 0, None),
+            (14*mib, 50, 0, "unknown"),
+            (14*mib, 0, 50, "unknown"),
+            (14*mib, 15, 15, "unknown"),
+        ):
+            # With the server 25s ahead, local time alone misses a lease expiring during the relay read.
+            now = g.utc(observed).timestamp() - 25
+            storage = dict(files=64, file_bytes=50*mib, fault=None, new_file_fault=None,
+                           expires_at="2025-01-01T00:01:30Z")
+            report = dict(ok=True, state="active", activated_at=rules["activation"], state_changed_at=observed,
+                          now=observed, storage=storage, storage_ok=True, counts=counts, retained_bytes=used,
+                          capacity_bytes=64*mib, cleanup_count=0, oldest_due_at=None, oldest_ready_at=None,
+                          oldest_receiving_at=None)
+            archive = Mock()
+            with patch.object(g.time, "time", return_value=now) as wall, \
+                    patch.object(g.time, "monotonic", return_value=100) as timer, \
+                    patch.object(g, "process", return_value="held") as process, contextlib.redirect_stdout(io.StringIO()):
+                def advance(delay):
+                    wall.return_value += delay
+                    timer.return_value += delay
+
+                def work(action, **kwargs):
+                    if action == "status" and process.called:
+                        advance(status_delay)
+                    return {"measure": {"ok": True}, "status": report, "list": dict(ok=True, items=[{}])}[action]
+
+                archive.work.side_effect = work
+
+                def relay(request, health):
+                    if process.called:
+                        advance(relay_delay)
+                    return sign(key, rules, "health", signals(rules))
+
+                if alarm:
+                    with self.assertRaisesRegex(g.RetentionAlarm, alarm):
+                        g.cycle(archive, relay, None, rules)
+                else:
+                    self.assertEqual(g.cycle(archive, relay, None, rules), relay(None, True))
+                process.assert_called_once()
+
     def test_identity_and_policy(self):
         directory = {"demo": dict(name=SCHOOL, domain="demo.invalid", ipeds_id="001")}
         row = dict(school_id="demo", source_url="https://www.demo.invalid/file", cds_year=YEAR,
