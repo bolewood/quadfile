@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -212,6 +213,82 @@ def save(path, data):
     os.replace(tmp.name, path)
 
 
+def html_checkpoints(now, activation, release):
+    """Once armed, still remind on no traffic, telemetry loss or a paused release."""
+    start = dt.datetime.fromisoformat(activation.replace("Z", "+00:00"))
+    if (start.utcoffset() != dt.timedelta(0) or start.timestamp() > now
+            or not re.fullmatch("[0-9a-f]{64}", release)):
+        raise ValueError("check HTML activation")
+    path = ROOT / "html-checkpoints.json"
+    pin = {"activation": activation, "release": release}
+    if not path.exists():
+        save(path, {**pin, "sent": {}})
+    state = json.loads(path.read_text())
+    if state["activation"] != activation:
+        raise ValueError("HTML activation changed")
+    if state["release"] != release:
+        # A new release invalidates prior acknowledgments, never resets the clock.
+        state = {**pin, "sent": {}}
+        save(path, state)
+    due = []
+    for day in ("30", "60"):
+        if now < start.timestamp() + int(day) * DAY:
+            continue
+        last = state["sent"].get(day)
+        ack = ROOT / f"html-day-{day}.json"
+        if last is not None:
+            try:
+                if json.loads(ack.read_text()) == {**pin, "day": int(day), "sent": last}:
+                    continue
+            except (OSError, ValueError):
+                pass
+            if now - last < DAY:
+                continue
+        due.append(day)
+    if due:
+        messages = [(f"HTML admission · day {day} since {start.date()} UTC. Check both readers, "
+                     "disagreements, coverage, costs and private backlog. Acknowledge this review. "
+                     "Both checks remain required.", True) for day in due]
+        send(json.loads(CONFIG.read_text()), messages)
+        state["sent"].update(dict.fromkeys(due, int(now)))
+        save(path, state)
+
+
+def html_issues(now):
+    pin = ROOT / "html-checkpoints.json"
+    activation = os.getenv("QUADFILE_HTML_ACTIVATED_UTC")
+    release = os.getenv("QUADFILE_HTML_RELEASE")
+    if not pin.exists() and not any(k.startswith("QUADFILE_HTML_") for k in os.environ):
+        return {}
+    issues = {}
+    try:
+        if pin.exists():
+            prior = json.loads(pin.read_text())
+            if prior["activation"] != activation or not re.fullmatch("[0-9a-f]{64}", release or ""):
+                issues["html_configuration"] = ("restore HTML review configuration", 0)
+                activation, release = prior["activation"], prior["release"]
+        html_checkpoints(now, activation, release)
+    except Exception:
+        issues["html_checkpoint"] = ("check activation clock and notification delivery", 0)
+    try:
+        from tools.editions.html_auth import health
+        rules = dict(activation=activation, release=release, public_key=os.environ["QUADFILE_HTML_PUBLIC_KEY"])
+        if any(k.startswith(("AWS_", "QUADFILE_GATE_", "HTML_ADMISSION_", "QUADFILE_PUBLIC_JWT"))
+               for k in os.environ):
+            raise ValueError("mixed credentials")
+        status = Path(os.environ["QUADFILE_HTML_HEARTBEAT"])
+        producer = int(os.environ["QUADFILE_HTML_PRODUCER_UID"])
+        folder, info = status.parent.lstat(), status.lstat()
+        if (not stat.S_ISDIR(folder.st_mode) or not stat.S_ISREG(info.st_mode)
+                or (folder.st_mode | info.st_mode) & 0o027 or info.st_size > 1153
+                or not folder.st_uid == info.st_uid == producer):
+            raise ValueError("unsafe status file")
+        health(status.read_bytes(), rules, now, monitor=True)
+    except Exception:
+        issues["html_admission"] = ("check private admission health, both readers and budget", 0)
+    return issues
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["configure", "run", "check"])
@@ -228,10 +305,12 @@ def main():
             save(CONFIG, config)
             print("Discord confirmed the test message and your mention. Settings saved.")
         now = time.time()
+        gate = html_issues(now) if mode == "run" else {}
         issues, unknown = collect(now)
         print("Checks:", len(SCHEDULED), "stations plus usage and publication. Open:", sorted(issues))
         if mode == "check":
             return
+        issues.update(gate)
         old = json.loads(STATE.read_text()) if STATE.exists() else {}
         reviews = None
         if os.getenv("QUADFILE_POLL_UNIT"):
