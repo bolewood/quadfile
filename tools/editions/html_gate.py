@@ -198,6 +198,14 @@ class RetentionAlarm(ValueError):
     """Only fixed public-safe reasons are sent to the local operator."""
 
 
+def measure(archive):
+    # The handler measures its own disk. The decision client can neither
+    # supply the reading nor change the owner's limits, even on an idle pass.
+    measured = archive.work("measure")
+    if not isinstance(measured, dict) or set(measured) != {"ok"} or measured["ok"] is not True:
+        raise RetentionAlarm("unconfirmed private headroom")
+
+
 def cycle(archive, relay, allowed, rules):
     def status():
         report = checked(archive.work("status"))
@@ -212,6 +220,7 @@ def cycle(archive, relay, allowed, rules):
         health(raw, rules, time.time())
         return raw
 
+    measure(archive)
     start = status()
     healthy()
     counts = Counter()
@@ -259,7 +268,7 @@ def main():
     import pwd
     from .html_relay import EXCHANGE_HOME, connect_archive
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["status", "process"])
+    parser.add_argument("mode", choices=["status", "measure", "process"])
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--heartbeat", type=Path)
     parser.add_argument("--socket", type=Path)
@@ -269,6 +278,9 @@ def main():
     peer = pwd.getpwnam(EXCHANGE_HOME.name).pw_uid
     require(os.getuid() not in (0, peer), "isolate archive")
     archive = Archive(os.environ["QUADFILE_PUBLIC_JWT"], os.environ["QUADFILE_GATE_PROOF_KEY"])
+    if opts.mode == "measure":
+        measure(archive)
+        return
     if opts.mode == "status":
         print(json.dumps(checked(archive.work("status"))))
         return

@@ -42,13 +42,21 @@ download and quality checks still run before admission.
 ## Private capacity
 
 The installation starts with **zero storage allowance**. An operator must
-set finite file, count and cumulative byte limits and attest to measured
-free space. Include incomplete writes, indexes, retained history, temporary
-assembly, write-ahead logs, backups and an independent operating reserve.
-A database size is not a free-space measurement. Recheck the measurement
-before it expires. Loss of headroom must stop additions and raise an error,
-never fall back to the public upload. A failed transfer can require a new
-delivery of the same bytes. There is no automatic purge, even after filing.
+pin the filesystem and its size, set file, count and cumulative byte limits,
+and reserve space for other workloads. First verify where the database,
+temporary files and write-ahead log reside. Stop if a single volume reading
+cannot establish their combined headroom. A database size is not a free-space
+measurement.
+
+On each scheduled pass, even with no filings, the isolated decision process
+requests a measurement. The upload handler authenticates the request before
+reading the project's [disk metrics](https://supabase.com/docs/guides/observability/metrics).
+Only that handler can supply the reading for that request. The decision
+process gets a confirmation, no metrics or project credentials. A new check
+invalidates the old reading. Missing, stale, duplicate or inconsistent
+evidence must stop the pass. A successful reading expires after 20 minutes.
+It never increases the configured limits. Verify the actual metric labels,
+cadence, cost and clock on the target before use.
 
 Reserve the whole upload in 256 KiB chunks on arrival, before taking a
 slot. The wrapper accepts the optional `p_html_chunks` argument. It requires
@@ -62,11 +70,13 @@ Plan four times the remaining payload plus 1 MiB per file and an additional
 64 MiB above the operating reserve. This estimate includes a vacuum after
 a checkpoint in disposable tests. It cannot bound repeated rollbacks or
 growth elsewhere on the host. The lease compares database growth and WAL
-movement to the last authorized measurement. Require independent disk alarms.
+movement against the latest measurement, counting database growth twice
+to allow for a later vacuum. Require independent disk alarms.
 Stop on expiry, restart or pressure. A full allowance raises a capacity alarm
 even when all retained files were processed. Do not clear it by deleting files.
 
-The archive limit is 50 MiB per original. The gate also limits new filing metadata to 4 KiB. A smaller configured file allowance
+The archive limit is 50 MiB per original. The gate also limits new filing
+metadata to 4 KiB. A smaller configured file allowance
 may stop a transfer earlier. The static reader holds inputs over 4,000,000
 bytes or 100,000 encoded evidence bytes, ambiguous markup and pages needing
 unsupported content. It cannot establish browser visibility from external
@@ -143,7 +153,7 @@ work. A pause invalidates approvals. New arrivals remain subject to private stor
 to eager upload. Check for interrupted originals, retained capacity, outstanding
 reservations and any possibly visible object before resuming. Storage and SQL
 are not one transaction. A fully approved upload interrupted before commit
-may have created an unlisted object. A possible cleanup path is an alarm, never a deletion instruction. Alarm and reconcile the exact path under
+may have created an unlisted object. A possible cleanup path is an alarm, never a deletion instruction. Stop the gate until the exact path is reconciled under
 existing access and withdrawal procedures. Do not delete data or clear holds.
 A previously filed report remains subject to ordinary takedown procedures.
 

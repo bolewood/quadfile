@@ -80,6 +80,23 @@ class Safety(unittest.TestCase):
         self.assertTrue(g.eligible(row, checked, []))
         self.assertFalse(g.eligible(sub, checked, []))
 
+    def test_measurement_failure_stops_before_work_or_handoff(self):
+        from unittest.mock import Mock
+        for response in (None, {}, {"ok": False}, {"ok": 1}, {"ok": True, "free": 1}):
+            archive, relay = Mock(), Mock()
+            archive.work.return_value = response
+            with self.assertRaisesRegex(g.RetentionAlarm, "headroom"):
+                g.cycle(archive, relay, None, {})
+            archive.work.assert_called_once_with("measure")
+            relay.assert_not_called()
+
+    def test_measurement_has_no_client_supplied_values(self):
+        from unittest.mock import Mock
+        archive = Mock()
+        archive.work.return_value = {"ok": True}
+        g.measure(archive)
+        archive.work.assert_called_once_with("measure")
+
     def test_exchange_authority_excluded(self):
         for env in ("AWS_PROFILE", "QUADFILE_EXCHANGE_BUCKET", "OPENROUTER_API_KEY", "SUPABASE_SERVICE_ROLE_KEY"):
             with patch.dict(os.environ, {env: "fiction"}, clear=True), patch("sys.argv", ["gate", "status"]):
@@ -125,8 +142,7 @@ class Gate(unittest.TestCase):
         self.db.execute("create schema if not exists extensions; "
                         "create extension if not exists pgcrypto with schema extensions")
         self.db.execute(fixtures.migration("20261231100000"))
-        self.db.execute("""select html_admission.set_storage(
-            8,4194304,8388608,3000000000,2000000000,now(),now()+interval '1 hour')""")
+        self.measure(8)
         self.switch("active")
         self.rules = dict(activation=self.work("status")["activated_at"], release=REL)
         self.objects, self.calls, self.cancels = {}, [], []
@@ -135,10 +151,22 @@ class Gate(unittest.TestCase):
         self.signal = signals(self.rules)
         self.access = True
 
+    def measure(self, files):
+        self.db.execute("""select html_admission.set_storage(
+            %s,4194304,8388608,2000000000,'/data','/dev/fiction',4000000000)""", (files,))
+        self.db.execute("select html_admission.meter_start()")
+        measured = self.db.execute("""select html_admission.meter_finish(jsonb_build_object(
+            'free',3000000000,'size',4000000000,
+            'observed',floor(extract(epoch from clock_timestamp()))::bigint))""").fetchone()[0]
+        self.assertTrue(measured["ok"])
+
     def switch(self, state):
         self.db.execute("select html_admission.set_state(%s)", (state,))
 
     def work(self, action, key=None, **payload):
+        if action == "measure":
+            # This fixture starts with an operator-provided disposable disk reading.
+            return {"ok": True}
         if action == "publish":
             # Exercise the SQL underneath the Edge-only publication step.
             req = payload["request_key"]
@@ -195,8 +223,7 @@ class Gate(unittest.TestCase):
             self.poll()
         self.assertFalse(self.calls)
         self.private()
-        self.db.execute("""select html_admission.set_storage(
-            1,4194304,8388608,3000000000,2000000000,now(),now()+interval '1 hour')""")
+        self.measure(1)
         with self.assertRaisesRegex(ValueError, "storage high"):
             self.poll()
         self.assertEqual(self.work("status")["counts"]["filed"], 1)

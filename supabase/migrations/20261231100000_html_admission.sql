@@ -9,9 +9,10 @@
 -- The original bytes stay in private tables. Nothing here schedules work, and nothing deletes a retained original
 -- or an unfinished one.
 --
--- Storage is a second, separate switch. The migration allows none: until the owner runs html_admission.set_storage,
--- and again whenever that lease lapses, a new HTML file is refused with 53400 before anything is kept, and the
--- archiver retries it on a later visit. It is never filed the old way instead.
+-- Storage is a second, separate switch. The owner sets limits once with html_admission.set_storage, and each pass of
+-- the decision process has the upload handler measure the disk for a short lease. Without both, a new HTML file is
+-- refused with 53400 before anything is kept, and the archiver retries it on a later visit. It is never filed the old
+-- way instead.
 --
 -- service_role delivers originals. By itself it can never read one back, decide on it or file it: each such call must
 -- also carry a proof made with a key that only the decision process and one private row hold. Neither is enough alone.
@@ -42,24 +43,41 @@ create table html_admission.control (
 );
 insert into html_admission.control default values;
 
--- What the owner lets this schema keep, and the disk space measured for it. Files and bytes are for good, since
--- nothing is deleted. The lease is short, because PostgreSQL cannot see how much disk is free. All of it starts empty.
+-- What the owner lets this schema keep, on which disk, and the last reading of that disk. Files and bytes are for good,
+-- since nothing is deleted. The lease is short, because PostgreSQL cannot see how much disk is free. All of it starts
+-- empty.
 create table html_admission.storage (
   only_row          boolean primary key default true check (only_row),
+  -- Set by the owner.
   files             integer not null default 0 check (files between 0 and 64),
   file_bytes        bigint not null default 0 check (file_bytes between 0 and 52428800),
   total_bytes       bigint not null default 0 check (total_bytes between 0 and 67108864),
-  free_bytes        bigint,       -- the owner's reading of the database disk, not something checked here
-  reserve_bytes     bigint check (reserve_bytes >= 1073741824),  -- of which this must never be used
+  reserve_bytes     bigint check (reserve_bytes >= 1073741824),  -- free space that must never be used
+  mountpoint        text check (mountpoint ~ '^/[!-~]{0,254}$'),
+  device            text check (device ~ '^[!-~]{1,255}$'),
+  size_bytes        bigint check (size_bytes > reserve_bytes),
+  -- Set by a measurement, and emptied when the next one starts.
+  free_bytes        bigint check (free_bytes between 0 and size_bytes),
   measured_at       timestamptz,
-  expires_at        timestamptz check (expires_at <= measured_at + interval '1 day'),
+  expires_at        timestamptz check (expires_at <= measured_at + interval '20 minutes'),
   database_bytes    bigint,       -- the starting points growth is counted from
   wal_position      pg_lsn,
   server_started_at timestamptz,
-  check (num_nulls(free_bytes, reserve_bytes, measured_at, expires_at, database_bytes, wal_position,
-    server_started_at) in (0, 7))
+  last_measured_at  timestamptz,  -- kept when the lease ends: no reading is used twice
+  check (num_nulls(reserve_bytes, mountpoint, device, size_bytes) in (0, 4)),
+  check (num_nulls(free_bytes, measured_at, expires_at, database_bytes, wal_position, server_started_at) in (0, 6)),
+  check (free_bytes is null or mountpoint is not null)
 );
 insert into html_admission.storage default values;
+
+-- How large the database and its log were when each recent measurement began. The disk may be read a little before
+-- that, so growth is counted from the last of these that is not later than the reading.
+create table html_admission.meter_mark (
+  at                timestamptz not null,
+  database_bytes    bigint not null,
+  wal_position      pg_lsn not null,
+  server_started_at timestamptz not null
+);
 
 -- One row per file, address and provenance for a school year. These never change, so a decision covers exactly one.
 create table html_admission.candidate (
@@ -189,7 +207,10 @@ begin
     return 'server_restarted';
   end if;
   v_wal := pg_wal_lsn_diff(pg_current_wal_insert_lsn(), s.wal_position);
-  if (v_wal >= 0 and v_wal + greatest(pg_database_size(current_database()) - s.database_bytes, 0) + p_needed
+  -- A checkpoint followed by vacuum can log even the dead pages of a failed upload.
+  -- Count growth twice and leave 8 MiB for write granularity and closing a transaction.
+  if (v_wal >= 0 and v_wal + 2 * greatest(pg_database_size(current_database()) - s.database_bytes, 0)
+        + p_needed + 8388608
         <= s.free_bytes - s.reserve_bytes) is not true then
     return 'headroom_low';
   end if;
@@ -223,44 +244,105 @@ language sql volatile set search_path = pg_catalog as $$
   select pg_advisory_xact_lock(hashtextextended('html_admission', 0))
 $$;
 
--- The owner's allowance and lease, and the only way to give either. Read the free space of the disk that holds the
--- database and its write-ahead log, then call this within ten minutes. It refuses an allowance the space cannot cover
--- with 64 MiB to spare for whatever else the database writes. Uploads already begun keep their room under a lower one.
+-- The owner's limits, set once and changed only here. A measurement never changes them. They open nothing by themselves:
+-- this ends the lease, and only a measurement of this exact disk starts one. First confirm that the tables, the
+-- write-ahead log and temporary files are all on it. The reserve must also cover what the write-ahead log may still
+-- grow by. Uploads already begun keep their room under a lower limit.
 create function html_admission.set_storage(
-  p_files integer, p_file_bytes bigint, p_total_bytes bigint,
-  p_free_bytes bigint, p_reserve_bytes bigint, p_measured_at timestamptz, p_expires_at timestamptz
-) returns timestamptz
+  p_files integer, p_file_bytes bigint, p_total_bytes bigint, p_reserve_bytes bigint,
+  p_mountpoint text, p_device text, p_size_bytes bigint
+) returns void
 language plpgsql set search_path = pg_catalog as $$
 declare
   s html_admission.storage;
-  v_files bigint;
 begin
-  if num_nulls(p_files, p_file_bytes, p_total_bytes, p_free_bytes, p_reserve_bytes, p_measured_at, p_expires_at) > 0
-     or p_measured_at not between clock_timestamp() - interval '10 minutes' and clock_timestamp()
-     or p_expires_at <= clock_timestamp() then
-    raise exception 'set_storage: give every value, a reading from the last ten minutes and an end in the future';
+  if num_nulls(p_files, p_file_bytes, p_total_bytes, p_reserve_bytes, p_mountpoint, p_device, p_size_bytes) > 0 then
+    raise exception 'set_storage: give every value';
   end if;
+  update html_admission.proof set ticket = null where only_row;  -- a measurement in progress was for the old limits
   perform html_admission.storage_lock();
   select * into strict s from html_admission.storage for update;
-  select greatest(p_files - count(*), 0) into v_files from html_admission.candidate;
-  if html_admission.promised() + html_admission.disk_cost(v_files, greatest(p_total_bytes - html_admission.retained(), 0))
-       + 67108864 > p_free_bytes - p_reserve_bytes then
-    raise exception 'set_storage: the free space does not cover this allowance and its reserve';
-  end if;
-  if (s.files, s.file_bytes, s.total_bytes) <> (p_files, p_file_bytes, p_total_bytes) then
+  if (s.files, s.file_bytes, s.total_bytes, s.reserve_bytes, s.mountpoint, s.device, s.size_bytes) is distinct from
+     (p_files, p_file_bytes, p_total_bytes, p_reserve_bytes, p_mountpoint, p_device, p_size_bytes) then
     if not html_admission.log_room(null) then
       raise exception 'set_storage: the log is full';
     end if;
-    insert into html_admission.log (action, detail) values ('storage', jsonb_build_object(
-      'files', p_files, 'file_bytes', p_file_bytes, 'total_bytes', p_total_bytes));
+    insert into html_admission.log (action, detail) values ('storage', jsonb_build_object('files', p_files,
+      'file_bytes', p_file_bytes, 'total_bytes', p_total_bytes, 'reserve_bytes', p_reserve_bytes,
+      'size_bytes', p_size_bytes));
   end if;
   update html_admission.storage
-  set files = p_files, file_bytes = p_file_bytes, total_bytes = p_total_bytes, free_bytes = p_free_bytes,
-      reserve_bytes = p_reserve_bytes, measured_at = p_measured_at, expires_at = p_expires_at,
-      database_bytes = pg_database_size(current_database()), wal_position = pg_current_wal_insert_lsn(),
-      server_started_at = pg_postmaster_start_time()
+  set files = p_files, file_bytes = p_file_bytes, total_bytes = p_total_bytes, reserve_bytes = p_reserve_bytes,
+      mountpoint = p_mountpoint, device = p_device, size_bytes = p_size_bytes, free_bytes = null, measured_at = null,
+      expires_at = null, database_bytes = null, wal_position = null, server_started_at = null, last_measured_at = null
   where only_row;
-  return p_expires_at;
+end $$;
+
+-- A measurement, through the bridge only. Starting one ends the lease, so a reading that never comes, or is refused,
+-- leaves none. The answer tells the upload handler which disk to read.
+create function html_admission.meter_start() returns jsonb
+language plpgsql set search_path = pg_catalog as $$
+declare
+  s html_admission.storage;
+begin
+  perform html_admission.storage_lock();
+  update html_admission.storage
+  set free_bytes = null, measured_at = null, expires_at = null, database_bytes = null, wal_position = null,
+      server_started_at = null
+  where only_row returning * into s;
+  if s.mountpoint is null then
+    return '{"ok": false, "code": "meter_refused"}';
+  end if;
+  -- Readings are at most three minutes old, so one mark older than that is enough.
+  delete from html_admission.meter_mark
+  where at < (select max(m.at) from html_admission.meter_mark m where m.at < clock_timestamp() - interval '3 minutes');
+  insert into html_admission.meter_mark values (clock_timestamp(), pg_database_size(current_database()),
+    pg_current_wal_insert_lsn(), pg_postmaster_start_time());
+  return jsonb_build_object('ok', true, 'mountpoint', s.mountpoint, 'device', s.device, 'size', s.size_bytes);
+end $$;
+
+-- The reading can only say how much is free. It must be fresh, newer than the last and of a disk of the size the owner
+-- gave, and it must cover all that may still arrive, with the reserve and 64 MiB for whatever else is written.
+create function html_admission.meter_finish(p_reading jsonb) returns jsonb
+language plpgsql set search_path = pg_catalog as $$
+declare
+  s html_admission.storage;
+  m html_admission.meter_mark;
+  v_at timestamptz;
+  v_files bigint;
+begin
+  perform html_admission.storage_lock();
+  select * into s from html_admission.storage for update;
+  if s.mountpoint is null or jsonb_typeof(p_reading) is distinct from 'object'
+     or p_reading - '{free,size,observed}'::text[] <> '{}'
+     or not coalesce(jsonb_typeof(p_reading -> 'free') = 'number' and p_reading ->> 'free' ~ '^[0-9]{1,18}$'
+       and p_reading -> 'size' = to_jsonb(s.size_bytes) and (p_reading ->> 'free')::bigint <= s.size_bytes
+       and jsonb_typeof(p_reading -> 'observed') = 'number' and p_reading ->> 'observed' ~ '^[0-9]{10}$', false) then
+    return '{"ok": false, "code": "meter_refused"}';
+  end if;
+  v_at := to_timestamp((p_reading ->> 'observed')::bigint);
+  -- The reading is in whole seconds, rounded down.
+  select * into m from html_admission.meter_mark k where k.at < v_at + interval '1 second' order by k.at desc limit 1;
+  if not found or v_at not between clock_timestamp() - interval '3 minutes' and clock_timestamp()
+     or v_at <= s.last_measured_at then
+    return '{"ok": false, "code": "meter_refused"}';
+  end if;
+  update html_admission.storage
+  set free_bytes = (p_reading ->> 'free')::bigint, measured_at = v_at, expires_at = v_at + interval '20 minutes',
+      database_bytes = m.database_bytes, wal_position = m.wal_position, server_started_at = m.server_started_at,
+      last_measured_at = v_at
+  where only_row;
+  select greatest(s.files - count(*), 0) into v_files from html_admission.candidate;
+  -- 56 MiB here and the 8 MiB that headroom_fault always adds.
+  if html_admission.headroom_fault(58720256 + html_admission.promised()
+       + html_admission.disk_cost(v_files, greatest(s.total_bytes - html_admission.retained(), 0))) is not null then
+    update html_admission.storage
+    set free_bytes = null, measured_at = null, expires_at = null, database_bytes = null, wal_position = null,
+        server_started_at = null
+    where only_row;
+    return '{"ok": false, "code": "storage"}';
+  end if;
+  return '{"ok": true}';
 end $$;
 
 -- Runs the old path and keeps its writes only when it answers one of p_keep. Otherwise only the answer survives.
@@ -423,13 +505,16 @@ begin
   end if;
   -- Ask first with nothing in the notes but the part digests, all that the answer depends on. Even a row that is
   -- rolled back fills the disk, so the full notes go in only where the old path keeps them.
-  if octet_length(concat(p_school_id, p_source_url)) > 65536 then
-    raise exception 'html_admission: the details of this file are too large to keep' using errcode = '54000';
-  end if;
   if jsonb_typeof(p_notes) = 'object' then
     select jsonb_build_object('source_package', jsonb_build_object('parts',
       coalesce(jsonb_agg(jsonb_build_object('sha256', h.v) order by h.i), '[]'))) into c.notes
     from jsonb_path_query(p_notes, '$.source_package.parts[*].sha256') with ordinality h(v, i);
+  end if;
+  -- Bound the entire probe, including malformed package digests and non-object notes.
+  -- Do not filter any identities out of the existing conflict and takedown checks.
+  if octet_length(concat(p_school_id, p_school_name, p_ipeds_id, p_cds_year, p_source_url, p_sha256,
+                         p_producer_version, p_source_provenance, p_source_format, c.notes, p_parts)) > 65536 then
+    raise exception 'html_admission: the details of this file are too large to keep' using errcode = '54000';
   end if;
   answer := html_admission.attempt(c, false, '{}', p_parts);
   c.notes := p_notes;
@@ -750,7 +835,8 @@ begin
         'storage_ok', html_admission.headroom_fault() is null,
         'storage', (select jsonb_build_object('files', t.files, 'file_bytes', t.file_bytes,
             'expires_at', html_admission.utc(t.expires_at), 'fault', html_admission.headroom_fault(),
-            'new_file_fault', html_admission.storage_fault(1))
+            'new_file_fault', html_admission.storage_fault(
+              greatest(1, least(t.file_bytes, t.total_bytes - html_admission.retained())::integer / 262144)))
           from (select) one left join html_admission.storage t on true),
         'stalled_count', count(*) filter (where x.state = 'receiving'
                                             and x.first_seen_at < clock_timestamp() - interval '2 hours'),
@@ -975,6 +1061,7 @@ end $$;
 -- The one way in for the API. p_body is the exact text the decision process signed and p_proof its HMAC. The other
 -- arguments are the step to run, which must be what was signed. A signed "publish" allows four steps, and only for
 -- the filing it names: target, bytes, authorize, commit. target draws on the tick and the rest must show its ticket.
+-- A signed "measure" allows two in the same way: meter_start, then meter_finish with what the handler itself has read.
 create function public.html_admission_bridge(
   p_body text, p_proof text, p_ticket text, p_action text, p_id uuid, p_payload jsonb
 ) returns jsonb
@@ -1030,6 +1117,21 @@ begin
   end if;
 
   v_ticket := sha256(convert_to(p_ticket || p_proof, 'UTF8'));  -- so it also belongs to this exact body
+  if v_call ->> 'p_action' = 'measure' then
+    if p_id is not null or v_signed <> '{}' or not coalesce(case p_action
+         when 'meter_start' then v_tick > p.tick and p_payload = '{}'
+         when 'meter_finish' then v_ticket = p.ticket and v_tick = p.tick end, false) then
+      raise exception using errcode = '42501';
+    end if;
+    v_proven := true;
+    answer := case p_action when 'meter_start' then html_admission.meter_start()
+      else html_admission.meter_finish(p_payload) end;
+    update html_admission.proof
+    set tick = v_tick, ticket = case when p_action = 'meter_start' and (answer ->> 'ok')::boolean then v_ticket end
+    where only_row;
+    return answer;
+  end if;
+
   if v_call ->> 'p_action' <> 'publish' or p_id is null or p_payload is null
      or v_signed - '{request_key,stored_sha256}'::text[] <> '{}'
      or not coalesce(v_signed ->> 'request_key' ~ '^[0-9a-f]{64}$' and v_signed ->> 'stored_sha256' ~ '^[0-9a-f]{64}$',
@@ -1086,6 +1188,7 @@ end $$;
 
 alter table html_admission.control enable row level security;
 alter table html_admission.storage enable row level security;
+alter table html_admission.meter_mark enable row level security;
 alter table html_admission.candidate enable row level security;
 alter table html_admission.chunk enable row level security;
 alter table html_admission.log enable row level security;
@@ -1118,10 +1221,11 @@ declare
   api text;
   bridge constant text := 'public.html_admission_bridge(text, text, text, text, uuid, jsonb)';
 begin
-  foreach api in array '{anon,authenticated,service_role}'::text[] loop
+  for api in select rolname from pg_roles where rolname in ('anon','authenticated','service_role','authenticator') loop
     if pg_has_role(api, current_user, 'MEMBER') or has_schema_privilege(api, 'html_admission', 'usage')
+       or has_schema_privilege(api, 'extensions', 'create')
        or has_function_privilege(api, 'html_admission.html_admission_work(text, uuid, jsonb)', 'execute')
-       or (api <> 'service_role' and (pg_has_role(api, 'service_role', 'MEMBER')
+       or (api <> 'service_role' and ((api <> 'authenticator' and pg_has_role(api, 'service_role', 'MEMBER'))
                                       or has_function_privilege(api, bridge, 'execute'))) then
       raise exception 'html_admission: % has rights it must not have', api;
     end if;

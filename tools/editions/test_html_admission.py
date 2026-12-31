@@ -13,7 +13,7 @@ from tools.editions import test_arrivals
 from tools.editions.test_arrivals import migration, psycopg
 
 CHUNK = 262144
-MIB, GIB = 1 << 20, 1 << 30
+MIB, GIB, TIB = 1 << 20, 1 << 30, 1 << 40
 PAGE = b"<html><table><tr><td>Fictional College 123</td></tr></table></html>"
 OTHER = PAGE.replace(b"123", b"456")
 # As the platform has them: one login that switches roles, a service role that skips row security, and pgcrypto.
@@ -90,11 +90,26 @@ class Installed(test_arrivals.Arrivals):
             self.set_state(state)
         self.allow()
 
-    def allow(self, files=64, file_mib=50, total_mib=64, free=100 * GIB, reserve=GIB, age="0", life="1 hour", db=None):
-        """The owner's allowance and lease. The free space is fictional; nothing here reads the host."""
-        (db or self.db).execute("""select html_admission.set_storage(%s,%s,%s,%s,%s,
-            clock_timestamp()-%s::interval, clock_timestamp()+%s::interval)""",
-                                (files, file_mib * MIB, total_mib * MIB, free, reserve, age, life))
+    def configure(self, files=64, file_mib=50, total_mib=64, reserve=GIB, mount="/data", device="/dev/fiction", size=TIB,
+                  db=None):
+        """The owner's limits. They give no storage before a measurement."""
+        (db or self.db).execute("select html_admission.set_storage(%s,%s,%s,%s,%s,%s,%s)", (
+            files, file_mib * MIB, total_mib * MIB, reserve, mount, device, size))
+
+    def reading(self, free=100 * GIB, age=0, **changes):
+        return {**dict(free=free, size=TIB, observed=int(time.time() - age)), **changes}
+
+    def finish(self, reading, db=None):
+        return (db or self.db).execute("select html_admission.meter_finish(%s)", (json.dumps(reading),)).fetchone()[0]
+
+    def start(self, db=None):
+        return (db or self.db).execute("select html_admission.meter_start()").fetchone()[0]
+
+    def allow(self, free=100 * GIB, db=None, **limits):
+        """Limits and a lease, as the owner. The free space is fictional; nothing here reads the host."""
+        Installed.configure(self, db=db, **limits)
+        self.assertTrue(Installed.start(self, db)["ok"])
+        self.assertEqual(Installed.finish(self, Installed.reading(self, free), db), {"ok": True})
 
     def set_state(self, state, db=None):
         return (db or self.db).execute("select html_admission.set_state(%s)", (state,)).fetchone()[0]
@@ -406,8 +421,8 @@ class Gate(Installed):
         whole = self.approved()
         self.authorize(whole)
         faults = {
-            "lease_expired": ["measured_at=now()-interval '2 hours', expires_at=now()-interval '1 second'",
-                              "measured_at=now()+interval '1 minute', expires_at=now()+interval '1 hour'"],
+            "lease_expired": ["measured_at=now()-interval '15 minutes', expires_at=now()-interval '1 second'",
+                              "measured_at=now()+interval '1 minute', expires_at=now()+interval '20 minutes'"],
             "server_restarted": ["server_started_at=server_started_at-interval '1 second'"],
             "headroom_low": ["free_bytes=reserve_bytes", "wal_position='FFFFFFFF/0'",
                              "wal_position='0/0', free_bytes=reserve_bytes+1048576*8", "database_bytes=0, "
@@ -444,6 +459,35 @@ class Gate(Installed):
         self.db.execute("update html_admission.storage set free_bytes=reserve_bytes")
         self.assertTrue(self.commit(whole)["ok"])  # a finished commit is a fact
 
+    def test_reserve_for_the_first_vacuum_even_after_a_rollback(self):
+        # Simulate 4 MiB of new pages and a gap of only 15 MiB, with no WAL yet.
+        self.db.execute("""update html_admission.storage set free_bytes=reserve_bytes+15*1048576,
+             database_bytes=pg_database_size(current_database())-4*1048576, wal_position=pg_current_wal_insert_lsn()""")
+        self.assertEqual(self.work("status")["storage"]["fault"], "headroom_low")
+        self.full("headroom_low", self.html)
+        self.assertEqual(self.rows(), (0, 0, 0, 0))
+
+    def test_report_when_only_the_smallest_new_files_fit(self):
+        self.allow(files=2, file_mib=4, total_mib=8)
+        self.db.execute("update html_admission.storage set free_bytes=reserve_bytes+16*1048576")
+        status = self.work("status")
+        self.assertTrue(status["storage_ok"])
+        self.assertEqual(status["storage"]["new_file_fault"], "headroom_low")
+        self.assertEqual(self.html()["reason"], "html_pending")
+
+    def test_refused_arrivals_leave_no_slot_and_have_bounded_probe_cost(self):
+        self.allow(files=1, file_mib=4, total_mib=4)
+        self.db.execute("update html_admission.storage set free_bytes=reserve_bytes")
+        measure = "select pg_database_size(current_database()), pg_current_wal_insert_lsn() - '0/0'::pg_lsn"
+        start = self.db.execute(measure).fetchone()
+        for i in range(20):
+            self.full("headroom_low", self.html, school=f"school-{i}")
+        delta = [int(b - a) for a, b in zip(start, self.db.execute(measure).fetchone())]
+        print(f"20 refused arrivals: {delta[0]} database and {delta[1]} WAL bytes")
+        self.assertLess(sum(delta), 2 * MIB)
+        self.assertEqual(self.kept()[0], 0)
+        self.assertEqual(self.rows(), (0, 0, 0, 0))
+
     def test_growth_by_anything_else_uses_up_the_lease(self):
         writes = {"tables": """create table other as select repeat(md5(i::text),30) as x
                                from generate_series(1,90000) i""",
@@ -464,9 +508,11 @@ class Gate(Installed):
         need = 1 + 31 + 64
         for files, total, extra in ((0, 0, 0), (3, 9, 1 + 4)):
             limits = dict(files=files, file_mib=8 * (files > 0), total_mib=total)
-            with self.assertRaisesRegex(psycopg.errors.RaiseException, "does not cover"):
-                self.allow(**limits, free=GIB + (need + extra) * MIB - 1 - 4 * len(OTHER) * (files > 0))
-            self.allow(**limits, free=GIB + (need + extra) * MIB)
+            self.configure(**limits)
+            self.start()
+            short = GIB + (need + extra) * MIB - 1 - 4 * len(OTHER) * (files > 0)
+            self.assertEqual(self.finish(self.reading(short)), {"ok": False, "code": "storage"})
+            self.allow(**limits, free=GIB + (need + extra) * MIB + MIB // 4)  # what a measurement itself may log
         self.db.execute("select pg_logical_emit_message(false,'x',repeat('x',1048576)) from generate_series(1,72)")
         self.full("headroom_low", self.html, school="new")
         self.full("headroom_low", self.append, key, big, 1)
@@ -482,14 +528,119 @@ class Gate(Installed):
             self.assertEqual(self.append(key, big, index), {"complete": index == 31})
         self.assertEqual(self.work("status")["stalled_count"], 0)
 
-    def test_the_owner_must_give_a_fresh_and_sufficient_reading(self):
+    def test_the_owner_must_give_sound_limits_and_one_exact_disk(self):
         before = self.db.execute("select * from html_admission.storage").fetchone()
-        for flaw in (dict(age="11 minutes"), dict(age="-1 minute"), dict(life="-1 second"), dict(life="25 hours"),
-                     dict(life=None), dict(files=65), dict(file_mib=51), dict(total_mib=65), dict(files=-1),
-                     dict(reserve=GIB - 1), dict(free=None), dict(free=GIB), dict(free=GIB + 383 * MIB)):
+        for flaw in (dict(files=65), dict(files=-1), dict(files=None), dict(file_mib=51), dict(total_mib=65),
+                     dict(reserve=GIB - 1), dict(reserve=None), dict(size=GIB), dict(size=None), dict(mount=None),
+                     dict(mount=""), dict(mount="data"), dict(mount="/da ta"), dict(mount="/data\n"), dict(device=None),
+                     dict(device=""), dict(device="/dev/a b")):
             with self.subTest(flaw), self.assertRaises(psycopg.Error):
-                self.allow(**flaw)
+                self.configure(**flaw)
         self.assertEqual(self.db.execute("select * from html_admission.storage").fetchone(), before)
+
+    def test_only_a_measurement_opens_storage_and_the_next_one_closes_it(self):
+        limits = "select files,file_bytes,total_bytes,reserve_bytes,mountpoint,device,size_bytes from html_admission.storage"
+        self.configure()
+        self.full("no_lease", self.html)
+        self.assertEqual(self.start(), dict(ok=True, mountpoint="/data", device="/dev/fiction", size=TIB))
+        self.full("no_lease", self.html)
+        kept, logged, reading = self.db.execute(limits).fetchone(), self.kept()[2], self.reading()
+        self.assertEqual(self.finish(reading), {"ok": True})
+        ends, = self.db.execute("select extract(epoch from expires_at)::bigint from html_admission.storage").fetchone()
+        self.assertEqual(ends, reading["observed"] + 1200)
+        key = self.ready()
+        # The next one ends the lease at once. If nothing comes of it, nothing is left.
+        self.start()
+        self.full("no_lease", self.html, OTHER)
+        self.refused(self.bind(key), "storage")
+        self.assertEqual((self.db.execute(limits).fetchone(), self.kept()[2]), (kept, logged))
+        self.db.execute("delete from html_admission.storage; insert into html_admission.storage default values")
+        for reply in (self.start(), self.finish(self.reading())):
+            self.assertEqual(reply, {"ok": False, "code": "meter_refused"})
+
+    def test_a_reading_must_be_new_fresh_and_of_that_disk(self):
+        self.configure()  # which also forgets the last reading, so each flaw below is the only one
+        now = int(time.time())
+        self.db.execute("update html_admission.meter_mark set at=now()-interval '10 minutes'")
+        flaws = [dict(size=TIB - 1), dict(size=str(TIB)), dict(size=None), dict(free=TIB + 1), dict(free=-1),
+                 dict(free=1.5 * GIB + 0.5), dict(free=str(GIB)), dict(free=None), dict(free=True), dict(free=10**30),
+                 dict(observed=now + 60), dict(observed=now - 182), dict(observed=0), dict(observed=str(now)),
+                 dict(observed=now + 0.5), dict(observed=None), dict(observed=now * 1000), dict(reserve=0),
+                 dict(files=64)]
+        for flaw in [self.reading(**f) for f in flaws] + [{}, None, [], [1, 2, 3], "x", 7] + [
+                {k: v for k, v in self.reading().items() if k != name} for name in ("free", "size", "observed")]:
+            with self.subTest(flaw):
+                self.start()
+                self.assertEqual(self.finish(flaw), {"ok": False, "code": "meter_refused"})
+                self.assertEqual(self.work("status")["storage"]["fault"], "no_lease")
+        # An older reading is good until a newer one has been used, and none is good twice.
+        for age, good in ((170, True), (170, False), (171, False), (100, True), (120, False), (0, True)):
+            with self.subTest(age=age):
+                self.start()
+                self.assertEqual(self.finish(self.reading(observed=now - age))["ok"], good)
+
+    def test_growth_counts_from_before_the_reading(self):
+        def write():
+            self.db.execute("select pg_logical_emit_message(false,'x',repeat('x',1048576)) from generate_series(1,30)")
+
+        limits, tight = dict(files=1, file_mib=1, total_mib=1), GIB + (1 + 4 + 64 + 20) * MIB
+        self.allow(**limits, free=tight)
+        self.configure(**limits)
+        self.start()
+        write()
+        # Written after the measurement began, so perhaps after the disk was read.
+        self.assertEqual(self.finish(self.reading(tight)), {"ok": False, "code": "storage"})
+        self.allow(**limits, free=tight)
+        # A reading older than this measurement is counted from an earlier one, and without that it is refused.
+        self.configure(**limits)
+        self.db.execute("""delete from html_admission.meter_mark;
+            insert into html_admission.meter_mark select now()-interval '15 minutes', database_bytes, wal_position-1048576*30,
+              server_started_at from (select pg_database_size(current_database()) database_bytes,
+              pg_current_wal_insert_lsn() wal_position, pg_postmaster_start_time() server_started_at) x""")
+        self.start()
+        self.assertEqual(self.finish(self.reading(tight, age=60)), {"ok": False, "code": "storage"})
+        self.configure(**limits)
+        self.db.execute("delete from html_admission.meter_mark")
+        self.start()
+        self.assertEqual(self.finish(self.reading(age=60)), {"ok": False, "code": "meter_refused"})
+        # Only what a reading may still need is kept.
+        self.db.execute("""insert into html_admission.meter_mark select now()-i*interval '15 minutes',1,'0/1',now()
+                           from generate_series(1,9) i""")
+        self.start()
+        self.assertEqual(self.db.execute("select count(*) from html_admission.meter_mark").fetchone(), (3,))
+
+    def test_measuring_never_gives_back_a_place_or_a_byte(self):
+        limits = dict(files=3, file_mib=4, total_mib=5)
+        self.allow(**limits)
+        filed, rejected = self.approved(b"a" * 2 * MIB, school="one"), self.ready(b"b" * 2 * MIB, school="two")
+        self.authorize(filed)
+        self.assertTrue(self.commit(filed, b"a" * 2 * MIB)["ok"])
+        self.work("decide", rejected, disposition="reject", reason="negative")
+        for _ in range(2):
+            self.allow(**limits)
+            self.full("space_full", self.html, b"c" * (MIB + 1), school="three")
+            self.assertEqual(self.work("status")["retained_bytes"], 4 * MIB)
+        self.ready(school="three")
+        self.allow(**limits)
+        self.full("files_full", self.html, OTHER, school="four")
+        # Limits for many small files: the bytes run out before the places do.
+        self.allow(files=64, file_mib=4, total_mib=32)
+        for n in range(6):
+            self.assertEqual(self.html(b"%d" % n, school=f"s{n}", chunks=16)["reason"], "html_pending")
+        self.full("space_full", self.html, b"x", school="last", chunks=16)
+        self.full("file_too_large", self.html, b"x", school="last", chunks=17)
+
+    def test_a_measurement_waits_for_an_arrival_in_progress(self):
+        with psycopg.connect(self.db.info.dsn) as writer, ThreadPoolExecutor(1) as pool, \
+                psycopg.connect(self.db.info.dsn, autocommit=True) as meter:
+            self.html(db=writer)
+            starting = pool.submit(self.start, meter)
+            time.sleep(0.3)
+            self.assertFalse(starting.done())
+            writer.commit()
+            self.assertTrue(starting.result(10)["ok"])
+        self.assertEqual(self.kept()[0], 1)
+        self.full("no_lease", self.html, OTHER, school="other")
 
     def test_an_original_takes_no_more_disk_than_is_set_aside(self):
         # Incompressible, with the largest details, from arrival to filing, then the vacuum that logs each page again.
@@ -1214,7 +1365,9 @@ class Bridge(Gate):
         key = self.ready()
         signed = self.decider.sign("status")
         private = ["select * from html_admission.storage",
-                    "select html_admission.set_storage(1,1,1,1,1,now(),now())",
+                    "select html_admission.set_storage(1,1,1,1073741824,'/a','a',9999999999)",
+                    "select html_admission.meter_start()", "select html_admission.meter_finish('{}')",
+                    "select * from html_admission.meter_mark", "update html_admission.storage set files=64",
                     "select html_admission.later()", "select * from html_admission.later",
                    "select html_admission.issue_key()", "select html_admission.revoke_key()",
                    "select html_admission.set_state('paused')", "select html_admission.target(null,'','')",
@@ -1487,6 +1640,69 @@ class Bridge(Gate):
         for action, payload in (("bytes", dict(index=0)), ("authorize", ask), ("commit", wanted), ("target", {})):
             self.denied(signed, pass_, action, key, payload)
 
+    def test_a_measurement_through_the_bridge(self):
+        def step(action, payload=None, signed=None, pass_=None):
+            return bridge(self.api, signed or proof, pass_ or mine, action, None, payload)
+
+        def lease():
+            return self.work("status")["storage_ok"]
+
+        self.db.execute("update html_admission.storage set (mountpoint,device,size_bytes,reserve_bytes,free_bytes,"
+                        "measured_at,expires_at,database_bytes,wal_position,server_started_at)=row("
+                        "null,null,null,null,null,null,null,null,null,null)")
+        proof, mine = self.decider.sign("measure"), ticket()
+        self.assertEqual(step("meter_start"), {"ok": False, "code": "meter_refused"})
+        self.assertEqual(self.proof(), (self.decider.last, None))
+        for state in ("active", "paused", "off"):
+            if state == "off":
+                self.db.execute("update html_admission.control set state='off',activated_at=null")
+            else:
+                self.set_state(state)
+            self.configure()
+            proof, mine = self.decider.sign("measure"), ticket()
+            self.assertEqual(step("meter_start"), dict(ok=True, mountpoint="/data", device="/dev/fiction", size=TIB))
+            self.assertFalse(lease())
+            reading, other = self.reading(), str(uuid.uuid4())
+            for call in ((proof, ticket(), "meter_finish", None, reading), (proof, mine, "meter_start"),
+                         (proof, mine, "measure"), (proof, mine, "status"), (proof, mine, "set_storage"),
+                         (proof, mine, "meter_finish", str(uuid.uuid4()), reading),
+                         (self.decider.sign("measure"), mine, "meter_finish", None, reading),
+                         (self.decider.sign("measure", payload=dict(free=1)), mine, "meter_start"),
+                         (self.decider.sign("measure", other), mine, "meter_start", other),
+                         (self.decider.sign("measure"), mine, "meter_start", None, reading),
+                         (self.decider.sign("meter_start"), mine, "meter_start"),
+                         (self.decider.sign("meter_finish", payload=reading), mine, "meter_finish", None, reading),
+                         (self.decider.sign("status"), mine, "meter_start")):
+                self.denied(*call)
+            self.assertFalse(lease())
+            self.assertEqual(step("meter_finish", reading), {"ok": True})
+            self.assertTrue(lease())
+            self.denied(proof, mine, "meter_finish", None, reading)
+        # A refused reading uses up the ticket and leaves no lease, whatever comes next.
+        proof, mine = self.decider.sign("measure"), ticket()
+        step("meter_start")
+        self.assertEqual(step("meter_finish", self.reading(size=1)), {"ok": False, "code": "meter_refused"})
+        self.denied(proof, mine, "meter_finish", None, self.reading())
+        # So does any later call, and so do new limits.
+        for later in (lambda: self.ask("status"), self.configure):
+            proof, mine = self.decider.sign("measure"), ticket()
+            step("meter_start")
+            later()
+            self.denied(proof, mine, "meter_finish", None, self.reading())
+            self.assertFalse(lease())
+        with open(self.db.info.host + "/log") as server:
+            self.assertNotIn("/dev/fiction", server.read())
+
+    def test_a_measurement_and_a_publish_never_share_a_ticket(self):
+        key, signed, pass_ = self.opened()
+        self.denied(signed, pass_, "meter_finish", None, self.reading())
+        self.denied(signed, pass_, "meter_start")
+        proof = self.decider.sign("measure")
+        self.assertTrue(bridge(self.api, proof, pass_, "meter_start")["ok"])
+        self.denied(signed, pass_, "bytes", key, dict(index=0))
+        self.denied(proof, pass_, "bytes", key, dict(index=0))
+        self.denied(proof, pass_, "commit", key, self.wanted(key))
+
     def test_a_later_call_ends_an_open_publish(self):
         key, signed, pass_ = self.opened()
         ask = dict(request_key=self.request(key))
@@ -1571,6 +1787,8 @@ class Install(test_arrivals.Arrivals):
         ready = EXTENSION + "; " + ROLES
         cases = (ROLES, ROLES + "; create extension pgcrypto",
                  ready + "; alter role service_role superuser",
+                 ready + "; grant create on schema extensions to service_role",
+                 ready + "; alter default privileges grant execute on functions to authenticator",
                  ready + "; grant postgres to service_role",
                  # Able to switch to the owner, though it inherits nothing.
                  ready + "; grant postgres to service_role with inherit false, set true",
