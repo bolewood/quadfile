@@ -87,7 +87,13 @@ class Safety(unittest.TestCase):
         mib = 1 << 20
         observed = "2025-01-01T00:01:00Z"
         counts = dict(receiving=0, ready=0, approved=0, authorized=0, held=1, rejected=0, filed=0)
-        for used, delay, alarm in [(50*mib, 0, "cannot fit"), (14*mib, 0, None), (14*mib, 50, "unknown")]:
+        for used, status_delay, relay_delay, alarm in (
+            (50*mib, 0, 0, "cannot fit"),
+            (14*mib, 0, 0, None),
+            (14*mib, 50, 0, "unknown"),
+            (14*mib, 0, 50, "unknown"),
+            (14*mib, 15, 15, "unknown"),
+        ):
             # With the server 25s ahead, local time alone misses a lease expiring during the relay read.
             now = g.utc(observed).timestamp() - 25
             storage = dict(files=64, file_bytes=50*mib, fault=None, new_file_fault=None,
@@ -97,13 +103,23 @@ class Safety(unittest.TestCase):
                           capacity_bytes=64*mib, cleanup_count=0, oldest_due_at=None, oldest_ready_at=None,
                           oldest_receiving_at=None)
             archive = Mock()
-            archive.work.side_effect = [{"ok": True}, report, dict(ok=True, items=[{}]), report]
             with patch.object(g.time, "time", return_value=now) as wall, \
                     patch.object(g.time, "monotonic", return_value=100) as timer, \
                     patch.object(g, "process", return_value="held") as process, contextlib.redirect_stdout(io.StringIO()):
+                def advance(delay):
+                    wall.return_value += delay
+                    timer.return_value += delay
+
+                def work(action, **kwargs):
+                    if action == "status" and process.called:
+                        advance(status_delay)
+                    return {"measure": {"ok": True}, "status": report, "list": dict(ok=True, items=[{}])}[action]
+
+                archive.work.side_effect = work
+
                 def relay(request, health):
                     if process.called:
-                        wall.return_value, timer.return_value = now + delay, 100 + delay
+                        advance(relay_delay)
                     return sign(key, rules, "health", signals(rules))
 
                 if alarm:
