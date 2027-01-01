@@ -1,6 +1,8 @@
 """Archive half of the single-HTML gate. No exchange credentials or transcription."""
 
 import argparse
+import base64
+import contextlib
 import hmac
 from collections import Counter
 from tools.editions.html_auth import health, utc, verified
@@ -19,7 +21,12 @@ from tools.editions.exchange import decode, digest, require
 from tools.ops.pipeline_watchdog import NoRedirect
 
 LIMIT = 4_000_000  # Static evidence limit, not the archive's retention limit.
+RECOVERIES = 4  # interrupted originals tried per pass
+SETTLE = 600  # seconds a writer has to finish before its file counts as interrupted
+STATES = frozenset(("receiving", "ready", "approved", "authorized", "held", "rejected", "filed"))
 PUBLIC = dict(use="public", training=False, logging=False, retention="safety")
+# Refusals for which the database has just held the file.
+RESTRICTED = ("restricted", "not_fileable", "competing_candidate", "reservation_missing")
 
 
 def wire(obj):
@@ -30,7 +37,6 @@ def wire(obj):
 class Archive:
     """Narrow decision interface. No database, object or manual upload credential."""
     def __init__(self, gateway, token):
-        import base64
         claims = decode(base64.urlsafe_b64decode(gateway.split(".")[1] + "==="))
         require(claims["role"] == "anon" and re.fullmatch("[a-f0-9]{64}", token), "wrong credential")
         self.headers = {"Authorization": "Bearer " + gateway, "User-Agent": "quadfile-pipeline/admission",
@@ -48,8 +54,10 @@ class Archive:
                                          headers={**self.headers, "x-html-admission": proof.hex()})
         with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(
                 request, timeout=65) as response:
-            data = response.read(1048577)
-            require(response.status == 200 and len(data) <= 1048576, "archive request failed")
+            # Only an original, as base64, may exceed the usual reply.
+            cap = 4 * ((LIMIT + 2) // 3) + 1024 if action == "bytes" else 1048576
+            data = response.read(cap + 1)
+            require(response.status == 200 and len(data) <= cap, "archive request failed")
             return decode(data)
 
 
@@ -125,24 +133,38 @@ def process(archive, relay, row, permitted, healthy, rules, clock=time.time):
         require(not result.get("cleanup_path"), "inspect reserved object")
         return reason
 
+    def restricted(reply):
+        if reply.get("code") not in RESTRICTED:
+            return False
+        if prior:
+            relay(None, cancel=prior)
+        require(not reply.get("cleanup_path"), "inspect reserved object")
+        return True
+
     if row["conflicts"] or not permitted(row):
         return hold("access", True)
     if not 0 < row["byte_count"] <= LIMIT:
         return hold("oversize", True)
-    chunks = row["chunk_count"]
-    require(chunks == (row["byte_count"] + 262143) // 262144, "invalid length")
-    data = bytearray()
-    for i in range(chunks):
-        part = archive.work("bytes", key, index=i)
-        if part.get("code") in ("restricted", "not_fileable", "competing_candidate"):
-            if prior:
-                relay(None, cancel=prior)
-            require(not part.get("cleanup_path"), "inspect reserved object")
+    if prior and row["state"] in ("ready", "held") and row["expires_at"] > int(clock()) + 90:
+        # An exact repeat reserves nothing new. It rechecks every restriction and moves the item back.
+        bound = archive.work("bind", key, request_key=prior, expires_at=row["expires_at"], if_bound=True)
+        if restricted(bound):
             return "restricted"
-        checked(part)
-        require(part["total"] == chunks and part["index"] == i, "invalid chunk")
-        data.extend(bytes.fromhex(part["hex"]))
-    body = bytes(data)
+        require(checked(bound)["request_key"] == prior, "wrong reservation")
+        if not permitted(row):
+            return hold("access", True)
+        healthy()
+        # The hint can only defer work. A result must take the full path below.
+        if relay(None, waiting=prior):
+            if not permitted(row):
+                return hold("access", True)
+            if clock() + 90 >= row["expires_at"]:
+                return hold("expired", True)
+            return "awaiting"
+    reply = archive.work("bytes", key)
+    if restricted(reply):
+        return "restricted"
+    body = base64.b64decode(checked(reply)["base64"], validate=True)
     require(len(body) == row["byte_count"] and digest(body) == row["sha256"], "invalid original")
 
     now = int(clock())
@@ -162,8 +184,11 @@ def process(archive, relay, row, permitted, healthy, rules, clock=time.time):
         return hold("access", True)
     healthy()
     if not recovering:
-        bound = checked(archive.work("bind", key, request_key=binding, expires_at=deadline))
-        require(bound["request_key"] == binding, "wrong reservation")
+        bound = archive.work("bind", key, request_key=binding, expires_at=deadline,
+                             **({"if_bound": True} if prior else {}))
+        if restricted(bound):
+            return "restricted"
+        require(checked(bound)["request_key"] == binding, "wrong reservation")
     prior = binding
     if not permitted(row):
         return hold("access", True)
@@ -198,47 +223,36 @@ class RetentionAlarm(ValueError):
     """Only fixed public-safe reasons are sent to the local operator."""
 
 
-def measure(archive):
-    # The handler measures its own disk. The decision client can neither
-    # supply the reading nor change the owner's limits, even on an idle pass.
-    measured = archive.work("measure")
-    if not isinstance(measured, dict) or set(measured) != {"ok"} or measured["ok"] is not True:
-        raise RetentionAlarm("unconfirmed private headroom")
+def recover(archive, healthy, counts, clock=time.time):
+    """Confirm originals whose private write was interrupted. Nothing is fetched again, filed or replaced."""
+    # The database lists the least recently tried first, so a lasting failure cannot starve the rest.
+    items = checked(archive.work("list", state="receiving", limit=20))["items"]
+    settled = [i for i in items if clock() - utc(i["first_seen_at"]).timestamp() >= SETTLE]
+    for item in settled[:RECOVERIES]:
+        # Keeps the one relay connection from idling out. The last health check still decides the pass.
+        with contextlib.suppress(Exception):
+            healthy()
+        try:
+            reply = archive.work("recover", item["id"])
+            # A file that may not be read, or was just finished, is not a failed recovery. Age still reports it.
+            if reply.get("code") not in ("restricted", "not_fileable", "competing_candidate", "wrong_state"):
+                require(set(reply) == {"ok"} and reply["ok"] is True, "unconfirmed recovery")
+                counts["recovered"] += 1
+        except Exception:
+            counts["unrecovered"] += 1
 
 
-def capacity(report, started=None):
-    """Could one more file of the configured maximum be kept? "ready", "insufficient" or "unknown". Reports only.
-
-    new_file_fault asks about min(file_bytes, room left), so its null proves nothing unless the whole maximum fits.
-    """
+def require_known(report):
+    """An archive that cannot say what it still holds is not healthy, even with nothing to do."""
     try:
-        now, observed = time.time(), utc(report["now"]).timestamp()
-        # Bound elapsed time on the producer clock too, including the status round trip.
-        elapsed = 0 if started is None else time.monotonic() - started
-        if not 0 <= elapsed < 30 or abs(observed - now) >= 30:
-            return "unknown"
-        storage, counts = report["storage"], report["counts"]
-        files, file_bytes, fault = storage["files"], storage["file_bytes"], storage["new_file_fault"]
-        total, retained = report["capacity_bytes"], report["retained_bytes"]
-        if (set(counts) != {"receiving", "ready", "approved", "authorized", "held", "rejected", "filed"}
-                or any(type(n) is not int or n < 0 for n in (files, file_bytes, total, retained, *counts.values()))):
-            return "unknown"
-        # Room is reserved in whole 256 KiB chunks, and the reservation must fit both limits.
-        needed = (file_bytes + 262143) // 262144 * 262144
-        # These are kept facts that no new disk reading changes.
-        if not 0 < needed <= min(file_bytes, total - retained) or sum(counts.values()) >= files:
-            return "insufficient"
-        if fault in ("no_allowance", "files_full", "file_too_large", "space_full"):
-            return "insufficient"
-        # The disk part needs a reading that is still good.
-        if (report["storage_ok"] is not True or storage["fault"] is not None
-                or utc(storage["expires_at"]).timestamp() <= max(observed + elapsed, now)):
-            return "unknown"
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return "unknown"
-    if fault == "headroom_low":
-        return "insufficient"
-    return "ready" if fault is None else "unknown"
+        states = report["counts"]
+        numbers = (report["blocked_receiving"], report["retained_bytes"], report["stalled_count"], report["cleanup_count"], *states.values())
+        if (set(states) == STATES and all(type(n) is int and n >= 0 for n in numbers)
+                and report["blocked_receiving"] <= states["receiving"]):
+            return
+    except (AttributeError, KeyError, TypeError):
+        pass
+    raise RetentionAlarm("retained state unknown")
 
 
 def cycle(archive, relay, allowed, rules):
@@ -246,8 +260,6 @@ def cycle(archive, relay, allowed, rules):
         report = checked(archive.work("status"))
         require(report["state"] == "active" and report["activated_at"] == rules["activation"]
                 and abs(utc(report["now"]).timestamp() - time.time()) < 30, "gate or clock mismatch")
-        if report["storage_ok"] is not True:
-            raise RetentionAlarm("unconfirmed private headroom")
         return report
 
     def healthy():
@@ -255,42 +267,38 @@ def cycle(archive, relay, allowed, rules):
         health(raw, rules, time.time())
         return raw
 
-    measure(archive)
     start = status()
     healthy()
     counts = Counter()
-    for item in checked(archive.work("list", limit=20))["items"]:
-        # With a possible uncommitted upload, recover only that exact approval.
-        if start["cleanup_count"] and not item["cleanup_path"]:
+    # An interrupted publish can sit behind a whole page of earlier arrivals.
+    # A potentially exposed path alone (e.g. a pre-switch upload) is no approval.
+    query = {"state": "authorized"} if start["cleanup_count"] else {}
+    for item in checked(archive.work("list", limit=20, **query))["items"]:
+        if (start["cleanup_count"] or item["cleanup_path"]) and not (
+                item["state"] == "authorized" and item["cleanup_path"]):
             continue
         try:
             counts[process(archive, relay, item, allowed, healthy, rules)] += 1
         except Exception:
             counts["failure"] += 1
             break
-    started = time.monotonic()
+    try:
+        recover(archive, healthy, counts)
+    except Exception:
+        counts["unrecovered"] += 1
     summary = status()
     require(start["state_changed_at"] == summary["state_changed_at"], "gate changed")
-    print(json.dumps(dict(checked=counts, current=summary["counts"],
-                          retained_bytes=summary["retained_bytes"], activated_at=rules["activation"])))
+    require_known(summary)
+    print(json.dumps(dict(checked=counts, current=summary["counts"], stalled=summary["stalled_count"],
+                          blocked_receiving=summary["blocked_receiving"], retained_bytes=summary["retained_bytes"],
+                          activated_at=rules["activation"])))
     require(not counts["failure"] and not summary["cleanup_count"], "unconfirmed HTML work")
-    # A quota alarm cannot strand an original already safely retained.
-    for field in ("oldest_due_at", "oldest_receiving_at", "oldest_ready_at"):
-        if summary[field]:
-            if time.time() - utc(summary[field]).timestamp() >= 7200:
-                raise RetentionAlarm("stalled HTML admission")
-    room = capacity(summary, started)
-    if room == "insufficient":
-        raise RetentionAlarm("retained storage high: a maximum file cannot fit")
-    if room != "ready":
-        raise RetentionAlarm("maximum file capacity unknown")
-    if summary["retained_bytes"] * 5 >= summary["capacity_bytes"] * 4:
-        raise RetentionAlarm("retained storage high")
-    signed = healthy()
-    # The final relay read can outlast the lease or the status freshness window.
-    if capacity(summary, started) != "ready":
-        raise RetentionAlarm("maximum file capacity unknown")
-    return signed
+    oldest = (summary[f"oldest_{kind}_at"] for kind in ("due", "receiving", "ready"))
+    if summary["stalled_count"] or any(at and time.time() - utc(at).timestamp() >= 7200 for at in oldest):
+        raise RetentionAlarm("stalled HTML admission")
+    if counts["unrecovered"]:
+        raise RetentionAlarm("unrecovered HTML original")
+    return healthy()
 
 
 def root_policy(path):
@@ -312,7 +320,7 @@ def main():
     import pwd
     from .html_relay import EXCHANGE_HOME, connect_archive
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["status", "measure", "process"])
+    parser.add_argument("mode", choices=["status", "process"])
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--heartbeat", type=Path)
     parser.add_argument("--socket", type=Path)
@@ -322,9 +330,6 @@ def main():
     peer = pwd.getpwnam(EXCHANGE_HOME.name).pw_uid
     require(os.getuid() not in (0, peer), "isolate archive")
     archive = Archive(os.environ["QUADFILE_PUBLIC_JWT"], os.environ["QUADFILE_GATE_PROOF_KEY"])
-    if opts.mode == "measure":
-        measure(archive)
-        return
     if opts.mode == "status":
         print(json.dumps(checked(archive.work("status"))))
         return

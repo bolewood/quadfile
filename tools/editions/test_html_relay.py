@@ -270,6 +270,86 @@ class ExchangeSideTest(Case):
         self.assertEqual(self.client.asked, [])
 
 
+class WaitingTest(Case):
+    def waiting(self, data, **kwargs):
+        before = dict(self.client.objects)
+        try:
+            return html_relay.waiting(self.store, digest(data), **kwargs)
+        finally:
+            self.assertEqual(self.client.objects, before, "a hint wrote")
+
+    def offer(self, **kwargs):
+        data = request(**kwargs)
+        self.client.objects[key(data)] = data
+        return data
+
+    def test_only_an_exact_offered_request_without_result_waits(self):
+        data = self.offer()
+        self.assertTrue(self.waiting(data))
+        self.assertTrue(self.waiting(data))
+        for reply in (signed(), b"", b"x" * 256_130):  # any result at all, whatever it holds
+            self.answer(data, reply)
+            self.assertFalse(self.waiting(data))
+
+    def test_absent_unreadable_or_different_request(self):
+        data = request()
+        self.assertFalse(self.waiting(data))
+        self.assertEqual(self.client.asked, [key(data)])
+        for stored in (data[:-1], request(int(time.time()) + 700), b""):
+            self.client.objects[key(data)] = stored
+            self.assertFalse(self.waiting(data))
+        self.client.objects[key(data)] = data
+        self.client.denied = {"v1/requests/html-gate/" + digest(data)}
+        self.assertFalse(self.waiting(data))
+
+    def test_cancelled_or_expired(self):
+        now = int(time.time())
+        data = self.offer(expires=now + 100)
+        self.assertFalse(self.waiting(data, clock=lambda: now + 100))
+        ticks = iter((now, now + 100))  # expires while the result is looked for
+        self.assertFalse(self.waiting(data, clock=lambda: next(ticks)))
+        html_relay.withdraw(self.store, digest(data))
+        self.assertFalse(self.waiting(data))
+
+    def test_broken_stream_is_not_a_wait(self):
+        data = self.offer()
+        self.answer(data)
+        original = self.client.get_object
+        read_sizes = []
+
+        class Broken:
+            def read(self, n):
+                read_sizes.append(n)
+                return b"x"
+
+            def close(self):
+                raise OSError("close failed")
+
+        def get(Bucket, Key):
+            if Key == key(data, "results"):
+                return {"Body": Broken()}
+            return original(Bucket, Key)
+
+        with mock.patch.object(self.client, "get_object", get), self.assertRaises(OSError):
+            self.waiting(data)
+        self.assertEqual(read_sizes, [1])
+
+    def test_denied_objects_only_allow_deferral(self):
+        data = self.offer()
+        self.answer(data)
+        html_relay.withdraw(self.store, digest(data))
+        self.client.denied = {"v1/results/", "v1/requests/html-gate/cancel/"}
+        self.assertTrue(self.waiting(data))
+        self.client.denied.clear()
+        self.assertFalse(self.waiting(data))
+
+    def test_hint_takes_only_an_id(self):
+        for ident in ("", "A" * 64, "a" * 63, "../" + "a" * 64, "a" * 64 + "\n"):
+            with self.subTest(ident=ident), self.assertRaises(ValueError):
+                html_relay.waiting(self.store, ident)
+        self.assertEqual(self.client.asked, [])
+
+
 class HealthTest(Case):
     NOW = 900 * 1000 + 5
 
@@ -343,7 +423,36 @@ class SocketTest(Case):
             self.assertIsNone(relay(None, cancel=digest(data)))
             self.assertIsNone(relay(data))
         self.assertEqual(side.done().counts,
-                         dict(requests=3, results=1, cancelled=1, health=1, failed=0))
+                         dict(requests=3, results=1, cancelled=1, health=1, waiting=0, failed=0))
+
+    def test_waiting_hint_crosses_as_a_bare_yes_or_no(self):
+        data = request()
+        side = Side(self.path, UID, self.store)
+        with self.archive() as relay:
+            self.assertIs(relay(None, waiting=digest(data)), False)
+            relay(data)
+            self.assertIs(relay(None, waiting=digest(data)), True)
+            self.answer(data)
+            self.assertIs(relay(None, waiting=digest(data)), False)
+            with self.assertRaisesRegex(ValueError, "^relay failed$"):
+                relay(None, waiting="x" * 64)
+        self.assertEqual(side.done().counts,
+                         dict(requests=1, results=0, cancelled=0, health=0, waiting=1, failed=1))
+
+    def test_old_relay_and_nonempty_hint_fail_closed(self):
+        def answer(legacy):
+            with html_relay.dial(self.path, 3) as conn:
+                frame = conn.recv(128)
+                if not legacy and frame.startswith(b"W"):
+                    conn.sendall(html_relay.HEADER.pack(b"K", 1) + b"x")
+
+        for legacy in (True, False):
+            thread = threading.Thread(target=answer, args=(legacy,), daemon=True)
+            thread.start()
+            with self.archive() as relay, self.assertRaises((ValueError, OSError)):
+                relay(None, waiting="a" * 64)
+            thread.join(4)
+            self.assertFalse(thread.is_alive())
 
     def test_socket_mode(self):
         modes = []
@@ -384,6 +493,8 @@ class SocketTest(Case):
         with self.archive() as relay:
             for ask in (dict(), dict(request=b"x", cancel="a"), dict(request="text"),
                         dict(request=b"x", health=True), dict(cancel="a", health=True),
+                        dict(request=b"x", waiting="a"), dict(cancel="a", waiting="a"),
+                        dict(health=True, waiting="a"), dict(waiting="a" * 65),
                         dict(request=b"x" * (html_relay.REQUEST_CAP + 1)), dict(cancel="a" * 65)):
                 with self.subTest(ask=list(ask)), self.assertRaises(ValueError):
                     relay(**ask)
@@ -409,6 +520,7 @@ class SocketTest(Case):
         header = html_relay.HEADER
         for frame in (header.pack(b"X", 0), header.pack(b"R", html_relay.REQUEST_CAP + 1),
                       header.pack(b"C", 65), header.pack(b"H", 1) + b"x",
+                      header.pack(b"W", 65),
                       header.pack(b"R", 10) + b"x", b"R"):
             with self.subTest(frame=frame), socket.socket(socket.AF_UNIX) as server:
                 server.bind(str(self.path))

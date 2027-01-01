@@ -2,7 +2,8 @@
 
 The archive side owns the socket and decides what to ask. The exchange side holds the
 storage credential and moves only approved classification requests, their results,
-cancellations and the current health document. Each side checks who is on the other end.
+cancellations and the current health document. It can also say, without writing, that
+an exact request is still waiting. Each side checks who is on the other end.
 Nothing keeps listening after the one connection is accepted. Every failure leaves the
 filing unpublished.
 
@@ -22,7 +23,7 @@ import stat
 import struct
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .exchange import S3, decode, digest, require
@@ -37,7 +38,7 @@ SLOT = 900  # seconds covered by one health document
 LIFETIME = 3600
 WAIT, IDLE, SESSION = 60, 120, 540  # seconds: peer readiness, one frame, one run
 HEADER = struct.Struct(">cI")
-ASKS = {b"R": REQUEST_CAP, b"C": 64, b"H": 0}
+ASKS = {b"R": REQUEST_CAP, b"C": 64, b"H": 0, b"W": 64}
 REPLIES = {b"K": RESULT_CAP, b"N": 0, b"E": 0}
 DATABASE_SETTING = re.compile(r"SUPABASE|SERVICE_ROLE|DATABASE|POSTGRES|^PG|GATE_TOKEN|GATE_PROOF_KEY|PUBLIC_JWT|HTML_ADMISSION|OPENROUTER")
 
@@ -115,6 +116,28 @@ def fetch(store, data, clock=time.time):
     return reply if live() else None
 
 
+def waiting(store, ident, clock=time.time):
+    """Defer only for an exact offer. No readable result or cancellation is not proof of absence."""
+    require(re.fullmatch("[0-9a-f]{64}", ident), "invalid ID")
+    request, cancelled, result = names(ident)
+
+    def probe(key, limit):
+        try:
+            response = store.client.get_object(Bucket=store.bucket, Key=store.root + key)
+        except Exception:
+            return None  # Missing and denied are indistinguishable.
+        # Once opened, a broken stream is a failure, never a reason to wait.
+        with closing(response["Body"]) as body:
+            return body.read(limit)
+
+    data = probe(request, REQUEST_CAP + 1)
+    if data is None or digest(data) != ident:
+        return False
+    expires = check_request(data, clock())
+    # Even an empty readable object requires the full path. Never copy a result into this hint.
+    return probe(cancelled, 1) is None and probe(result, 1) is None and clock() < expires
+
+
 def withdraw(store, ident):
     require(re.fullmatch("[0-9a-f]{64}", ident), "invalid ID")
     hand_off(store, names(ident)[1], b"{}\n")
@@ -166,9 +189,9 @@ def receive(conn, limits, deadline):
 
 @contextmanager
 def connect_archive(path, exchange_uid, *, wait=WAIT, timeout=IDLE):
-    """Archive side. Yield relay(request), relay(None, cancel=id) and relay(None, health=True).
+    """Archive side. Yield relay(request) and relay(None, ...) with cancel=id, health=True or waiting=id.
 
-    A request or health call returns exact unverified bytes or None.
+    A request or health call returns exact unverified bytes or None. waiting returns a bool.
     A refused or failed operation raises ValueError or OSError. Admit nothing on either.
     """
     path = Path(path)
@@ -195,10 +218,13 @@ def connect_archive(path, exchange_uid, *, wait=WAIT, timeout=IDLE):
     with conn:
         require(peer(conn) == exchange_uid, "wrong peer")
 
-        def relay(request=None, *, cancel=None, health=False):
-            require((request is not None) + (cancel is not None) + bool(health) == 1, "one operation")
+        def relay(request=None, *, cancel=None, health=False, waiting=None):
+            require((request is not None) + (cancel is not None) + bool(health)
+                    + (waiting is not None) == 1, "one operation")
             if health:
                 kind, body = b"H", b""
+            elif waiting is not None:
+                kind, body = b"W", waiting.encode("ascii")
             elif cancel is None:
                 kind, body = b"R", request
             else:
@@ -214,6 +240,9 @@ def connect_archive(path, exchange_uid, *, wait=WAIT, timeout=IDLE):
                 raise
             kind, body = frame
             require(kind != b"E", "relay failed")
+            if waiting is not None:
+                require(not body, "unexpected hint")
+                return kind == b"K"
             return body if kind == b"K" else None
 
         yield relay
@@ -240,7 +269,7 @@ def dial(path, wait):
 
 def serve(path, producer_uid, store, *, wait=WAIT, idle=IDLE, session=SESSION):
     """Exchange side. Answer one connection until the archive side closes it."""
-    counts = dict(requests=0, results=0, cancelled=0, health=0, failed=0)
+    counts = dict(requests=0, results=0, cancelled=0, health=0, waiting=0, failed=0)
     end = time.monotonic() + session
     with dial(path, wait) as conn:
         require(peer(conn) == producer_uid, "wrong peer")
@@ -260,6 +289,10 @@ def serve(path, producer_uid, store, *, wait=WAIT, idle=IDLE, session=SESSION):
                 elif kind == b"C":
                     withdraw(store, body.decode("ascii"))
                     counts["cancelled"] += 1
+                elif kind == b"W":
+                    if waiting(store, body.decode("ascii")):
+                        counts["waiting"] += 1
+                        reply = b"K", b""
                 else:
                     document = health(store)
                     if document is not None:

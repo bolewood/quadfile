@@ -3,9 +3,9 @@
 This is a publication decision, separate from extraction. Installing these files
 does not turn it on. The switch starts off. There is no backfill.
 
-When active, a new single HTML file from the archive writer goes into private
-database storage first. It has no public document, source object, event, or
-extraction task. The writer checks the reassembled digest. An interrupted write
+When active, a new single HTML file from the archive writer goes into a
+separate private object bucket first. It has no public document, source object, event, or
+extraction task. The writer checks the entire object against the original. An interrupted write
 stays incomplete. Repeating the arrival can finish it. A storage failure fails
 the check and leaves the public archive alone.
 
@@ -33,51 +33,61 @@ download and quality checks still run before admission.
    findings keep that candidate out. Disagreement, incomplete work or a failed
    check cannot admit it. The worker automatically revisits unresolved cases.
    A new request envelope is not permission to repeat a charge.
-4. Recheck policy, holds, exact bytes and authorization. Only then may the
-   publisher create the immutable plain-text source object. Read it back and
-   verify the digest and content type before committing one document and
-   publication event. The document is discovered, not queued for extraction.
+4. Check current restrictions before issuing a publication ticket or
+   reading the private original. Verify the bytes and check again before
+   writing the immutable plain-text source. Read the public object back
+   and verify its digest and content type. Recheck restrictions at commit
+   before recording one document and one publication event. The document
+   enters the archive as discovered, with no extraction task.
    No HTML transcription, PDF issuance or publication of reader responses.
 
-## Private capacity
+## Waiting for the second reading or a signed result
 
-The installation starts with **zero storage allowance**. An operator must
-pin the filesystem and its size, set file, count and cumulative byte limits,
-and reserve space for other workloads. First verify where the database,
-temporary files and write-ahead log reside. Stop if a single volume reading
-cannot establish their combined headroom. A database size is not a free-space
-measurement.
+Use the matching migration and install the relay before or alongside the gate. An older relay refuses the
+new wait request. On each poll the gate checks local access, the current
+archive restrictions and signed health. If an exact request remains on
+file and no answer can be read, the gate can wait without transferring
+the original again. This never extends the deadline or authorizes a filing.
+Loss of the original during that wait may only become apparent at the
+next full check. On a possible answer, read the original again, rebuild
+the request and verify the signed result through the usual path.
 
-On each scheduled pass, even with no filings, the isolated decision process
-requests a measurement. The upload handler authenticates the request before
-reading the project's [disk metrics](https://supabase.com/docs/guides/observability/metrics).
-Only that handler can supply the reading for that request. The decision
-process gets a confirmation, no metrics or project credentials. A new check
-invalidates the old reading. Missing, stale, duplicate or inconsistent
-evidence must stop the pass. A successful reading expires after 20 minutes.
-It never increases the configured limits. Verify the actual metric labels,
-cadence, cost and clock on the target before use.
+## Where the original goes
 
-Reserve the whole upload in 256 KiB chunks on arrival, before taking a
-slot. The wrapper accepts the optional `p_html_chunks` argument. It requires
-a valid declaration on a new gated file. Install and verify that signature
-before the matching writer. Prior calls still work with the switch off.
-A refusal before retention leaves no recoverable copy here. The writer must
-report a failure. A stalled or corrupt upload stays private and charged.
-Identical retries can supply missing chunks but cannot overwrite any chunk.
+Postgres reserves an identity, digest and exact size before upload. It keeps
+metadata and decisions only. Before upload the writer binds any resolved institution ID to that same
+reservation, so recovery cannot drop the ID. It creates a binary object at
+`v1/<candidate UUID>/<SHA-256>.bin` in **html-admission-private**, never
+in public sources. It checks the bucket is private and uses create-only
+upload. Even a successful upload needs a full matching readback. A duplicate
+or lost reply can be reconciled against the same object. Keep the original
+through a decline, a hold, publication or rollback. No overwrites or expiry.
 
-Plan four times the remaining payload plus 1 MiB per file and an additional
-64 MiB above the operating reserve. This estimate includes a vacuum after
-a checkpoint in disposable tests. It cannot bound repeated rollbacks or
-growth elsewhere on the host. The lease compares database growth and WAL
-movement against the latest measurement, reserving the larger of database growth and
-the entire chunk table (including TOAST) again for vacuum across renewals. Require independent disk alarms.
-Stop on expiry, restart or pressure. A full allowance raises a capacity alarm
-even when all retained files were processed. Do not clear it by deleting files.
+* A failed upload leaves a visible reservation. The writer reports a retention
+  error. After ten minutes the gate can recover a missing receipt by verifying
+  the exact private object. A missing or mismatched object cannot be filed.
+  Only another arrival of the same bytes can complete a missing upload.
+  Never fetch a different version to fill the gap.
+* Watch receiving count, age, failed recoveries and write errors. The status
+  count `blocked_receiving` identifies unfinished reservations where a
+  restriction prevents verification. These stay private and unconfirmed.
+  A later pass checks again. Until the block clears they count separately
+  from stalled transfers. Recovery hashes the stream without assembling
+  another copy. The byte count includes declared sizes of unfinished uploads. It measures
+  neither physical occupancy nor available space. A healthy poll cannot
+  promise the next upload will fit. Check provider usage and failure signals.
+* Budget one private copy per version, including declined files, plus the
+  normal public copy on publication. Allow for requests and transfer on
+  write verification, decision, publication and retries. There is no
+  lifetime file counter or disk lease. Provider limits still apply.
+  [Database backups exclude object bytes](https://supabase.com/docs/guides/platform/backups).
+  Check file recovery separately. Restore only matching versions and recheck
+  restrictions. If the only copy is lost, keep the reservation and report
+  the missing original. Neither a database receipt nor another version
+  can replace the bytes. A failed read must never trigger publication.
 
 The archive limit is 50 MiB per original. The gate also limits new filing
-metadata to 4 KiB. A smaller configured file allowance
-may stop a transfer earlier. The static reader holds inputs over 4,000,000
+metadata to 4 KiB. The static reader holds inputs over 4,000,000
 bytes or 100,000 encoded evidence bytes, ambiguous markup and pages needing
 unsupported content. It cannot establish browser visibility from external
 styles. Never truncate to fit. Permission to retain originals is required.
@@ -97,15 +107,34 @@ outstanding reservations before changing writers or switching on. Check
 seven days of affected arrivals and outstanding holds. Install only the
 reviewed migration with the current filing function present. Verify off,
 private schema isolation, anonymous and authenticated denial, writer versions,
-storage headroom and the current rights and notices policy. Never apply
+bucket controls and the current rights and notices policy. Never apply
 unrelated pending migrations to reach this one.
+
+This revision replaces the **unapplied** migration 20261231100000.
+Verify the migration ledger and absence of prior gate objects first.
+If an earlier version was installed anywhere, stop there. Prepare a separate
+forward migration preserving its originals. Do not replay, drop or mark it
+applied. Under the fence verify the optional `p_html_bytes` argument on
+`record_source_arrival` before deploying the matching writers. A new writer
+against the old signature can fail even with admission off.
+Off preserves the prior writer behavior. Never use off as a pause.
 
 ### Separate privileges
 
-* Ingestion may declare a candidate and write bounded chunks to its pending
-  identifier. A general service key must not grant read or decision access.
-  Check effective access with ordinary roles, inherited memberships and
-  default grants. Stop if any can read pending bytes or act on decisions.
+* Before enabling, confirm authorization for retention and for the existing
+  project administrator trust boundary. Use a [private bucket](https://supabase.com/docs/guides/storage/buckets/fundamentals)
+  with no public delivery, signed links, anonymous or ordinary user access.
+  Check inherited policies, proxies and list, read, create, update and
+  delete paths with denial controls. Verify project and bucket limits allow
+  50 MiB binary uploads and a maximum-size upload and readback fit the
+  handler. No migration provisions a bucket or changes storage policies.
+* [Service credentials bypass RLS](https://supabase.com/docs/guides/getting-started/api-keys).
+  Existing administrators and service-key holders can read, replace,
+  sign or delete objects. A private bucket does not isolate them. Do not
+  enable if that access is unacceptable. Give no new process a service key.
+  Ingestion can reserve and acknowledge an exact version but a receipt cannot
+  approve it. Confirm ordinary roles including the service role lack direct
+  private table access and cannot make decisions with their credentials alone.
 * The decision process authenticates each exact operation with a fresh
   HMAC-SHA256 proof. Only the decision process and the private database
   verifier hold the key. Require protected provisioning, pinned HTTPS to
@@ -116,7 +145,7 @@ unrelated pending migrations to reach this one.
   The database checks both. No ordinary API role may run the internal work
   function. Only the signed request can select an operation. Publishing
   requires an invocation-specific ticket for the same approved candidate,
-  request and source digest. The handler reconstructs the original, derives
+  request and source digest. The handler verifies the private original, derives
   the destination and checks immutable storage itself. The decision process
   has no database login, general service key or signing authority over tokens.
   Protect the handler and its delivery path. The service role is shared,
@@ -149,8 +178,8 @@ notification. Neither date turns off the second reader. Verify delivery,
 missing telemetry and a failed notification before launch.
 
 To stop admission, pause the private switch, stop handoff and drain in-flight
-work. A pause invalidates approvals. New arrivals remain subject to private storage limits. Never revert
-to eager upload. Check for interrupted originals, retained capacity, outstanding
+work. A pause invalidates approvals. New arrivals still require private storage. Never revert
+to eager upload. Check for interrupted originals, retained objects, outstanding
 reservations and any possibly visible object before resuming. Storage and SQL
 are not one transaction. A fully approved upload interrupted before commit
 may have created an unlisted object. A possible cleanup path is an alarm, never a deletion instruction. Stop the gate until the exact path is reconciled under
