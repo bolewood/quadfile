@@ -208,14 +208,14 @@ const FRESH = { action: "fresh", storage_path: FILED.storage_path };
 
 async function arrive(
   replies: Reply[],
-  opts: { objectMissing?: boolean; bumped?: number; sha?: string; storeError?: string } = {},
+  opts: { objectMissing?: boolean; bumped?: number; sha?: string; storeError?: string; ext?: string; original?: Uint8Array } = {},
 ) {
   const steps: string[] = [];
   const rpcs: Record<string, unknown>[] = [];
   const bumps: { values: Record<string, unknown>; filters: Record<string, unknown> }[] = [];
   const client = {
     rpc: (fn: string, args: Record<string, unknown>) => {
-      steps.push(`${fn} stored=${args.p_stored}`);
+      steps.push(fn === "record_source_arrival" ? `${fn} stored=${args.p_stored}` : `${fn} ${args.p_index}/${args.p_total}`);
       rpcs.push(args);
       const reply = replies.shift() ?? new Error("unexpected call");
       return Promise.resolve(
@@ -251,13 +251,14 @@ async function arrive(
       cds_year: "2025-26",
       source_url: "https://x.edu/new.pdf",
       source_sha256: opts.sha ?? "new",
-      ext: "pdf",
+      ext: opts.ext ?? "pdf",
     },
     () => (steps.push("ipeds"), Promise.resolve("1")),
     (path) => {
       steps.push(`store ${path}`);
       return opts.storeError ? Promise.reject(new Error(opts.storeError)) : Promise.resolve();
     },
+    opts.original,
   );
   const [result, error] = await run.then((r) => [r, null] as const, (e: Error) => [null, e.message] as const);
   return { result, error, steps, rpcs, bumps };
@@ -340,5 +341,67 @@ Deno.test("arrival: no fallback writes when the function is missing, storage fai
   assertEquals([aborted.error, aborted.rpcs.length], ["record_source_arrival: event insert failed", 2]);
   for (const r of [missing, storage, aborted]) {
     assertEquals(r.steps.filter((s) => /^(insert|update) /.test(s)), []);
+  }
+});
+
+const PENDING = {
+  action: "held", reason: "html_pending", html_upload_id: "00000000-0000-4000-8000-000000000001", hold_id: null, new: true,
+  document_id: null, cds_year: "2025-26", source_sha256: null, storage_path: null,
+};
+const HTML = { ext: "html", original: new TextEncoder().encode("<table>fictional</table>") };
+
+Deno.test("arrival: pending HTML is kept privately and never stored, filed or bumped", async () => {
+  const { result, steps, rpcs, bumps } = await arrive([PENDING, { complete: true }], HTML);
+  assertEquals([result?.action, result?.document_id, bumps.length], ["held", null, 0]);
+  assertEquals(steps, ["record_source_arrival stored=false", "ipeds", "html_admission_append 0/1"]);
+  assertEquals(rpcs[0].p_html_chunks, 1);
+  assertEquals([rpcs[1].p_id, rpcs[1].p_ipeds_id], [PENDING.html_upload_id, "1"]);
+});
+
+Deno.test("arrival: reserve the last partial chunk before an HTML upload, leave PDF alone", async () => {
+  const big = await arrive([new Error("capacity")], { ...HTML, original: new Uint8Array(4 * 1024 * 1024 + 1) });
+  assertEquals([big.rpcs[0].p_html_chunks, big.steps], [17, ["record_source_arrival stored=false"]]);
+  const pdf = await arrive([new Error("halt")], { ...HTML, ext: "pdf" });
+  assertEquals("p_html_chunks" in pdf.rpcs[0], false);
+});
+
+Deno.test("arrival: pending HTML that cannot be kept fails without a fallback", async () => {
+  for (const opts of [{ ...HTML, original: undefined }, { ...HTML, ext: "pdf" }]) {
+    const { error, steps } = await arrive([PENDING], opts);
+    assertEquals([error, steps], ["this arrival cannot be retained", ["record_source_arrival stored=false"]]);
+  }
+  for (const reply of [{ complete: false }, new Error("down"), {}]) {
+    const { result, steps } = await arrive([PENDING, reply], HTML);
+    assertEquals([result, steps.filter((s) => /^(store|insert|update)/.test(s))], [null, []]);
+  }
+});
+
+Deno.test("arrival: HTML with admission off, and any other hold, make no admission call", async () => {
+  const off = await arrive([FRESH, { action: "inserted", ...FILED }], HTML);
+  assertEquals([off.result?.action, off.rpcs.length, off.steps.length], ["inserted", 2, 4]);
+  // Only the reason decides, even if an id is present.
+  const other = await arrive([{ ...PENDING, reason: "different_bytes" }], HTML);
+  assertEquals([other.result?.action, other.steps], ["held", ["record_source_arrival stored=false"]]);
+});
+
+Deno.test("arrival: admission turned on during an upload keeps the original and files nothing", async () => {
+  const logs: string[] = [];
+  const previous = console.log;
+  console.log = (line) => logs.push(line);
+  try {
+    const { result, steps, rpcs } = await arrive([FRESH, PENDING, { complete: true }], { ...HTML, sha: "f".repeat(64) });
+    assertEquals([result?.action, rpcs.at(-1)?.p_ipeds_id], ["held", "1"]);
+    // The institution is looked up once, so the original is kept under the id it was filed with.
+    assertEquals(steps, [
+      "record_source_arrival stored=false", "ipeds", "store s/2025-26/new.pdf", "record_source_arrival stored=true",
+      "html_admission_append 0/1",
+    ]);
+  } finally {
+    console.log = previous;
+  }
+  // The alarm says that an object is exposed. Which one is for the private work list to say.
+  assertEquals(logs.map((l) => JSON.parse(l).stored_before_hold), [true]);
+  for (const s of ["storage_path", "new.pdf", "f".repeat(64), "html_upload_id", PENDING.html_upload_id]) {
+    assertEquals(logs[0].includes(s), false, s);
   }
 });

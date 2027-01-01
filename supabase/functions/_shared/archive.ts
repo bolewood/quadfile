@@ -21,6 +21,7 @@ import {
   USER_AGENT,
 } from "./resolve.ts";
 import { inferHosting, inferWaf, type HostingInference } from "./hosting.ts";
+import { HtmlRetentionError, isUnsniffedHtml } from "./html_admission.ts";
 import { pdfViewerRawUrl, rejectableHtmlSourceOutcome } from "./html_source_guard.ts";
 import {
   fetchHeldSources,
@@ -63,6 +64,10 @@ export class TransientError extends Error {
 // Only safe source reads can be retried locally after a refusal. Upload
 // failures also use TransientError, but their outcome may be unknown.
 export class DownloadError extends TransientError {}
+
+// A held HTML original was not kept whole. Nothing was published, so the
+// school's other files go on and the check is retried afterwards.
+export class RetentionError extends TransientError {}
 
 // Permanent: retrying cannot help. The row is marked failed_permanent and
 // left for manual inspection. Carries a typed ProbeOutcome category
@@ -482,7 +487,7 @@ export function orderByHeldSource(
 // tried. A DownloadError is retried here instead, within RETRIES_AFTER_REFUSAL
 // for the whole run, then reported. Any other error (a failed database write)
 // is not retried, and the first one is thrown once the other files are done, so
-// the check still fails.
+// the check still fails. A RetentionError always waits for the other files too.
 const RETRIES_AFTER_REFUSAL = 2; // the queue's three attempts allow two
 
 export async function archiveOnePerYear<T>(
@@ -528,7 +533,7 @@ export async function archiveOnePerYear<T>(
         if (known && (stopYear(doc, e) || e.category === "http_403")) settle(doc);
         continue;
       }
-      if (!refusal.seen()) throw e;
+      if (!refusal.seen() && !(e instanceof RetentionError)) throw e;
       if (e instanceof DownloadError) refusal.onTransientError(doc, e);
       else firstError ??= { error: e };
       settle(doc);
@@ -1209,6 +1214,26 @@ async function archiveSectionPackage(
     });
   }
 
+  // One page served for every section is a single file, not a package.
+  if (expectedExt === "html" && new Set(parts.map((p) => p.sha256)).size === 1) {
+    const [page] = parts;
+    const rejectOutcome = rejectableHtmlSourceOutcome(page.bytes, page.final_url);
+    if (rejectOutcome) {
+      throw new PermanentError(
+        `rejecting non-CDS HTML source at ${page.final_url}: ${rejectOutcome}`,
+        rejectOutcome,
+      );
+    }
+    return await fileCandidate(supabase, school, {
+      cds_year: pkg.cds_year,
+      source_url: page.final_url,
+      source_sha256: page.sha256,
+      ext: expectedExt,
+      source_provenance: options.source_provenance,
+      source_http_last_modified: page.http_last_modified,
+    }, page.bytes);
+  }
+
   const bundleBytes = expectedExt === "html"
     ? buildHtmlBundle(parts)
     : await buildPdfBundle(parts);
@@ -1275,7 +1300,19 @@ async function fileCandidate(
       }
       await ensureObjectUploaded(supabase, path, bytes, arrival.ext);
     },
-  );
+    arrival.parts ? undefined : bytes,
+  ).catch((e) => {
+    if (!(e instanceof HtmlRetentionError)) throw e;
+    console.log(JSON.stringify({
+      ts: new Date().toISOString(),
+      fn: "archive.ts",
+      event: "html_retention_failed",
+      school_id: school.school_id,
+      cds_year: arrival.cds_year,
+      error: e.message,
+    }));
+    throw new RetentionError(`HTML for ${arrival.cds_year} is held but not kept: ${e.message}`);
+  });
   if (filed.action === "object_missing") {
     throw new PermanentError(
       `stored source ${filed.storage_path} is missing or unreadable; it needs an operator repair`,
@@ -1365,13 +1402,15 @@ export async function archiveOneCandidate(
       "wrong_content_type",
     );
   }
-  const ext = extForResponse(contentType, finalUrl, bytes);
+  let ext = extForResponse(contentType, finalUrl, bytes);
   if (!ext) {
     throw new PermanentError(
       `unknown content type for ${finalUrl}: ${contentType || "(none)"}, bytes do not match PDF/XLSX/DOCX magic`,
       "wrong_content_type",
     );
   }
+  // The bytes outrank a binary label, so HTML cannot be filed as another format.
+  if (ext !== "html" && isUnsniffedHtml(bytes)) ext = "html";
 
   if (ext === "html") {
     const rejectOutcome = rejectableHtmlSourceOutcome(bytes, finalUrl);
