@@ -4,6 +4,7 @@
 // layer.
 
 import { SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import { HTML_PENDING, retainHtmlOriginal } from "./html_admission.ts";
 import { objectExists } from "./storage.ts";
 import { parseCdsStartYear } from "./year.ts";
 import {
@@ -145,6 +146,7 @@ export interface HeldArrival {
   cds_year: string | null;
   source_sha256: string | null;
   storage_path: string | null;
+  html_upload_id?: string; // with reason html_pending only
 }
 
 type ArrivalResult =
@@ -167,11 +169,17 @@ export type FiledArrival =
 // the arrival fails and is retried.
 //
 // `store` puts the bytes at the given path. It runs only for a new document.
+//
+// While HTML admission is on, a new single HTML file is held as html_pending
+// instead of "fresh". `original` is then kept privately and nothing is stored or
+// filed. If it cannot be kept whole, the arrival fails and is retried. Callers
+// pass `original` for single files only, never for a package.
 export async function fileSourceArrival(
   client: SupabaseClient,
   arrival: SourceArrival,
   resolveIpedsId: () => Promise<string | null>,
   store: (path: string) => Promise<void>,
+  original?: Uint8Array,
 ): Promise<FiledArrival> {
   const record = async (stored: boolean, ipedsId: string | null) => {
     const { data, error } = await client.rpc("record_source_arrival", {
@@ -189,20 +197,28 @@ export async function fileSourceArrival(
       p_http_last_modified: arrival.source_http_last_modified ?? null,
       p_notes: arrival.notes ?? {},
       p_parts: arrival.parts ?? [],
+      // The size is reserved with the filing, before anything is stored privately.
+      ...(arrival.ext === "html" && !arrival.parts?.length && original?.byteLength
+        ? { p_html_bytes: original.byteLength }
+        : {}),
     });
     if (error) throw new Error(`record_source_arrival: ${error.message}`);
     return data as ArrivalResult;
   };
 
   let result = await record(false, null);
+  let stored = false;
+  let ipedsId: string | null = null;
   if (result.action === "fresh") {
-    const ipedsId = await resolveIpedsId();
+    ipedsId = await resolveIpedsId();
     await store(result.storage_path);
+    stored = true;
     result = await record(true, ipedsId);
   }
   if (result.action === "fresh") throw new Error("record_source_arrival: stored arrival was not filed");
 
   if (result.action === "held") {
+    const pendingHtml = result.reason === HTML_PENDING;
     console.log(JSON.stringify({
       ts: new Date().toISOString(),
       fn: "db.ts",
@@ -213,7 +229,27 @@ export async function fileSourceArrival(
       hold_id: result.hold_id,
       reason: result.reason,
       new: result.new,
+      // Admission was turned on during this upload, so the public bucket may hold
+      // an unfiled object. An operator finds its path, which is not logged, as
+      // cleanup_path in the private admission list.
+      ...(pendingHtml && stored ? { stored_before_hold: true } : {}),
     }));
+    if (pendingHtml) {
+      const uploadId = result.html_upload_id;
+      await retainHtmlOriginal(client, uploadId, arrival, original, async () => {
+        if (stored) return ipedsId;
+        const resolved = await resolveIpedsId();
+        // Recovery can finish without the writer. Bind a known identity before
+        // any upload so a lost receipt cannot turn a mismatch into a missing ID.
+        if (resolved !== null) {
+          const bound = await record(false, resolved);
+          if (bound.action !== "held" || bound.reason !== HTML_PENDING || bound.html_upload_id !== uploadId) {
+            throw new Error("HTML reservation changed");
+          }
+        }
+        return resolved;
+      });
+    }
     return result;
   }
   if (result.action === "inserted") return { ...result, action: "inserted" };

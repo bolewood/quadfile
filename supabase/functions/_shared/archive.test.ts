@@ -21,6 +21,8 @@ import {
   orderByHeldSource,
   schoolOutcome,
 } from "./archive.ts";
+import { HTML_PRIVATE_BUCKET } from "./html_private_storage.ts";
+import { privateStorage } from "./html_private_storage.fixture.ts";
 
 async function pdfWithPageSizes(
   sizes: [number, number][],
@@ -446,9 +448,11 @@ async function fileThrough(
   files: Record<string, Uint8Array>,
   replies: Record<string, unknown>[],
   objects: string[] = [],
+  contentType = "application/pdf",
 ) {
   const steps: string[] = [];
   const rpcs: Record<string, unknown>[] = [];
+  const kept = privateStorage(steps);
   const table: Record<string, unknown> = {};
   for (const m of ["update", "eq", "is", "in", "neq"]) table[m] = () => table;
   table.limit = () => Promise.resolve({ data: [{ ipeds_id: "1" }], error: null });
@@ -456,13 +460,14 @@ async function fileThrough(
     cols === "id" ? (steps.push("bump"), Promise.resolve({ data: [{ id: "d" }], error: null })) : table;
   const client = {
     from: () => table,
-    rpc: (_fn: string, args: Record<string, unknown>) => {
-      steps.push(`rpc ${args.p_stored}`);
+    rpc: (fn: string, args: Record<string, unknown>) => {
+      steps.push(fn === "record_source_arrival" ? `rpc ${args.p_stored}` : fn);
       rpcs.push(args);
       return Promise.resolve({ data: replies.shift(), error: null });
     },
     storage: {
-      from: () => ({
+      getBucket: kept.getBucket,
+      from: (bucket: string) => bucket === HTML_PRIVATE_BUCKET ? kept.from() : ({
         list: (prefix: string, o: { search: string }) =>
           Promise.resolve({ data: objects.includes(`${prefix}/${o.search}`) ? [{ name: o.search }] : [], error: null }),
         upload: (path: string) => (steps.push(`upload ${path}`), Promise.resolve({ error: null })),
@@ -475,7 +480,7 @@ async function fileThrough(
     const url = input instanceof Request ? input.url : String(input);
     const bytes = files[url];
     const response = bytes
-      ? new Response(bytes.slice().buffer as ArrayBuffer, { headers: { "content-type": "application/pdf" } })
+      ? new Response(bytes.slice().buffer as ArrayBuffer, { headers: { "content-type": contentType } })
       : new Response("", { status: 404 });
     Object.defineProperty(response, "url", { value: url });
     return Promise.resolve(response);
@@ -565,11 +570,12 @@ const REPLY = { hold_id: 1, reason: "different_bytes", new: false, document_id: 
 async function checkSchool(
   seed: string,
   site: Record<string, number | number[] | string>,
-  filing: (year: string) => string | Error = () => "unchanged",
+  filing: (year: string) => string | Error | Record<string, unknown> = () => "unchanged",
   run?: (client: Parameters<typeof archiveOneSchool>[0], school: Parameters<typeof archiveOneSchool>[1]) => ReturnType<typeof archiveOneSchool>,
 ) {
   const requested: string[] = [];
   const filed: string[] = [];
+  const kept = privateStorage();
   const table: Record<string, unknown> = {};
   for (const m of ["update", "eq", "is", "in", "neq", "order", "not"]) table[m] = () => table;
   table.limit = () => Promise.resolve({ data: [{ ipeds_id: "1" }], error: null });
@@ -581,13 +587,18 @@ async function checkSchool(
       const year = String(args.p_cds_year);
       filed.push(year);
       const reply = filing(year);
+      if (typeof reply === "object" && !(reply instanceof Error)) return Promise.resolve({ data: reply, error: null });
       return Promise.resolve(
         reply instanceof Error
           ? { data: null, error: { message: reply.message } }
           : { data: { ...REPLY, action: reply, cds_year: year }, error: null },
       );
     },
-    storage: { from: () => ({ list: () => Promise.resolve({ data: [{ name: "old.pdf" }], error: null }) }) },
+    storage: {
+      getBucket: kept.getBucket,
+      from: (bucket: string) =>
+        bucket === HTML_PRIVATE_BUCKET ? kept.from() : ({ list: () => Promise.resolve({ data: [{ name: "old.pdf" }], error: null }) }),
+    },
   } as unknown as Parameters<typeof archiveOneSchool>[0];
   const pdf = await pdfWithPageSizes([[100, 100]]);
   const realFetch = globalThis.fetch;
@@ -789,4 +800,81 @@ Deno.test("archiveOneSchool: a refused file behind a PDF viewer page is http_403
   const viewer = VIEWER_PAGE.replace("https://archive.example.edu/files/ir/cds2014.pdf?__raw=1", raw);
   const { outcome, requested } = await checkSchool(SEED, { [SEED]: PAGE, [Y24]: viewer, [raw]: 403, [Y23]: "pdf", [Y22]: 404 });
   assertEquals([outcome?.outcome, outcome?.failed_count, times(requested, raw)], ["http_403", 2, 1]);
+});
+
+// ── HTML admission, through the real pipeline ───────────────────────────────
+
+const PENDING_HTML = {
+  action: "held", reason: "html_pending", html_upload_id: "00000000-0000-4000-8000-000000000001", hold_id: null, new: true,
+  document_id: null, cds_year: "2025-26", source_sha256: null, storage_path: null,
+};
+const KEPT_HTML = [
+  "bucket html-admission-private", "private upload upsert=false", "private download", "html_admission_received",
+];
+const CDS_TABLE = "<table><tr><th>Common Data Set</th><td>123</td></tr></table>";
+const text = (s: string) => new TextEncoder().encode(s);
+const latin = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+
+Deno.test("archiveOneCandidate: HTML under a binary label is filed as HTML, so it meets the gate", async () => {
+  const page = `<html><body>${CDS_TABLE}</body></html>`;
+  const disguised = [CDS_TABLE, `<!--${"x".repeat(600)}-->${page}`, `\xff${page}`, `\x1c${page}`, `\xff\xfe${page}`];
+  for (const type of ["application/pdf", "application/octet-stream", "application/vnd.ms-excel"]) {
+    for (const body of disguised) {
+      const files = { [SINGLE.url]: latin(body) };
+      const on = await fileThrough(SINGLE, files, [PENDING_HTML, PENDING_HTML, { complete: true }], [], type);
+      assertEquals([on.outcome?.held?.reason, on.rpcs[0].p_ext], ["html_pending", "html"]);
+      assertEquals(on.steps, ["rpc false", "rpc false", ...KEPT_HTML]);
+      // Admission off: still filed, under its true format.
+      const off = await fileThrough(SINGLE, files, [{ action: "fresh", storage_path: "p" }, { ...HELD, action: "inserted" }], [], type);
+      assertEquals([off.outcome?.action, off.steps], ["inserted", ["rpc false", "upload p", "rpc true"]]);
+    }
+  }
+});
+
+Deno.test("archiveOneCandidate: genuine binaries keep their label", async () => {
+  const cases: [string, string, string][] = [
+    ["<br /><b>Warning</b>: stray output\n%PDF-1.4\n%%EOF", "application/pdf", "pdf"],
+    ["\n%PDF-1.4\n%%EOF", "application/pdf", "pdf"],
+    ["\x09\x08\x10\x00\x00\x06\x05\x00", "application/vnd.ms-excel", "xls"], // workbook stream without OLE2
+    ['<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook><Table ss:A="1"/></Workbook>', "application/vnd.ms-excel", "xls"],
+    ["PK\x03\x04<html>", "application/pdf", "xlsx"],
+  ];
+  for (const [body, type, ext] of cases) {
+    const { rpcs } = await fileThrough(SINGLE, { [SINGLE.url]: latin(body) }, [HELD], [], type);
+    assertEquals(rpcs[0].p_ext, ext, body);
+  }
+});
+
+const HTML_PACKAGE = {
+  ...PACKAGE, filename: "package.html",
+  parts: ["A", "C"].map((section) => ({ section, filename: `${section}.html`, url: `https://x.edu/${section}.html` })),
+};
+
+Deno.test("archiveOneCandidate: one page served for every section is a single file; distinct sections stay a package", async () => {
+  const [a, c] = ["A", "C"].map((s) => text(`<html><body>${s}${CDS_TABLE}</body></html>`));
+  const same = await fileThrough(HTML_PACKAGE, { "https://x.edu/A.html": a, "https://x.edu/C.html": a },
+    [PENDING_HTML, PENDING_HTML, { complete: true }], [], "text/html");
+  assertEquals([same.rpcs[0].p_parts, same.rpcs[0].p_sha256], [[], await sha256Hex(a)]);
+  assertEquals(same.steps, ["rpc false", "rpc false", ...KEPT_HTML]);
+  const both = await fileThrough(HTML_PACKAGE, { "https://x.edu/A.html": a, "https://x.edu/C.html": c }, [HELD], [], "text/html");
+  assertEquals([(both.rpcs[0].p_parts as unknown[]).length, both.steps], [2, ["rpc false"]]);
+  // A package is never kept as one original, even if the reply asks for it.
+  const wrong = await fileThrough(HTML_PACKAGE, { "https://x.edu/A.html": a, "https://x.edu/C.html": c }, [PENDING_HTML], [], "text/html");
+  assertEquals([wrong.error instanceof TransientError, wrong.steps], [true, ["rpc false"]]);
+});
+
+Deno.test("archiveOneSchool: a failed HTML retention leaves the other years and is reported for a retry", async () => {
+  const site = { [SEED]: PAGE, [Y24]: CDS_TABLE, [Y23]: "pdf", [Y22]: "pdf" };
+  const filing = (received: Error | Record<string, unknown>) => (year: string) =>
+    year === "2024-25" ? PENDING_HTML : year === "undefined" ? received : "unchanged";
+  const failed = await checkSchool(SEED, site, filing(new Error("secret text")));
+  assertEquals(failed.filed, ["2024-25", "2024-25", "undefined", "2023-24", "2022-23"]);
+  assertEquals([failed.error instanceof TransientError, failed.error?.message],
+    [true, "HTML for 2024-25 is held but not kept: html_admission_received: error"]);
+  const kept = await checkSchool(SEED, site, filing({ complete: true }));
+  assertEquals([kept.outcome?.outcome, kept.outcome?.held_count, kept.outcome?.failed_count], ["held", 1, 0]);
+  const manual = await checkSchool(SEED, site, filing({ complete: false }), (client, school) =>
+    archiveManualUrls(client, school, [Y24, Y23]));
+  assertEquals([manual.outcome?.outcome, manual.outcome?.failed_count, manual.outcome?.first_error],
+    ["partial", 1, "HTML for 2024-25 is held but not kept: html_admission_received: unexpected reply"]);
 });
