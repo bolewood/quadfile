@@ -87,6 +87,18 @@ const medianBelow = school(901, {
 });
 
 describe("admit-rate groups", () => {
+  it("distinguishes missing rates from restricted populations in the shared jump group", () => {
+    const missing = school(1, { acceptanceRate: null });
+    const scoped = school(2, { acceptanceRate: null, admissionsNote: "September admits only" });
+    const last = (schools: MatchBuilderSchool[]) =>
+      groupMatchRows(rankMatchSchoolsByBand({ sat: 1400 }, schools), "admit").at(-1)!;
+    expect(last([missing]).shortLabel).toBe("Not reported");
+    const mixed = last([missing, scoped]);
+    expect(mixed.rows).toHaveLength(2);
+    expect(mixed.shortLabel).toBe("Not reported or not comparable");
+    expect(mixed.rows.every((row) => !row.bandEvaluation.sub15AdmitRate)).toBe(true);
+  });
+
   it.each([
     [0, "under_10"],
     [0.0999, "under_10"],

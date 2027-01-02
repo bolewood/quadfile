@@ -114,7 +114,7 @@ export function groupMatchRows(rows: ScoreBandMatchSchool[], grouping: MatchGrou
       key,
       id: matchGroupId(grouping, key),
       label: restricted ? "No comparable admit rate" : grouping === "admit" ? admitRateGroupLabel(key as AdmitRateGroup) : scoreBandLabel(key as ScoreBand),
-      shortLabel: restricted ? "Not comparable" :
+      shortLabel: restricted ? "Not reported or not comparable" :
         grouping === "admit" ? admitRateGroupShortLabel(key as AdmitRateGroup) : scoreBandLabel(key as ScoreBand),
       rows: groupRows,
       start,
