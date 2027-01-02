@@ -8,6 +8,10 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ## [Unreleased]
 
+### Fixed
+
+- School pages and the school facts API clarify which student loans and doctorates IPEDS counts, identify imputed values and withhold superseded figures when a final release revises or clears them.
+
 ## [2.0.0.1] - 2027-01-02
 
 ### Fixed

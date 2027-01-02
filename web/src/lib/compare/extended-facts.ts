@@ -130,7 +130,10 @@ export function browserEdCountsInconsistent(row: Record<string, unknown> | null)
 // ---------------------------------------------------------------------------
 
 function federalFlag(row: SchoolFactUnifiedRow): PublicFactQualityFlag {
-  if (row.quality_flag === "imputed" || row.imputation_label) return "imputed";
+  if (row.quality_flag === "not_applicable" || row.quality_flag === "missing") return "not_available";
+  // An item label can also mean "Reported" or "Implied zero".
+  if (row.quality_flag === "imputed") return "imputed";
+  if (row.source_variable === "DOCDEGRS" && row.quality_flag === "reported") return "derived";
   if (
     row.definition_alignment === "near" ||
     row.definition_alignment === "context_only" ||

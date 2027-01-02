@@ -1608,6 +1608,18 @@ curl '${SITE_ORIGIN}/llms.txt'`}</CodeBlock>
         fact keeps its own <code>data_year</code>, so show the year per value
         rather than one year for the whole set.
       </p>
+      <p className="mt-3 text-sm leading-relaxed text-[var(--ink-2)]">
+        Use the IPEDS source variable to identify the measure. The legacy
+        keys <code>federal_loan_rate</code> and <code>federal_loan_average</code> in
+        IPEDS refer to <code>LOAN_P</code> and <code>LOAN_A</code>, student loans
+        from all sources, excluding parent loans. Federal-only measures use{" "}
+        <code>FLOAN_P</code> and <code>FLOAN_A</code>. The College Scorecard
+        series is separate. <code>doctor_degrees_awarded</code> uses{" "}
+        <code>DOCDEGRS</code> for research and scholarship doctorates.
+        Direct database views can retain older labels, imputation flags and
+        original values superseded by final blanks. The school facts API
+        applies reviewed corrections to those rows.
+      </p>
       <CodeBlock>{`curl '${BASE}/rest/v1/school_facts_unified?school_id=eq.goshen-college&select=school_id,school_name,field_label,display_value,release_type,collection_year,data_year,source_table,source_variable,quality_flag,definition_alignment&order=display_group,field_key' \\
   -H 'apikey: <anon key>' \\
   -H 'Authorization: Bearer <anon key>'`}</CodeBlock>
