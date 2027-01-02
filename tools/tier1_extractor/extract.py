@@ -51,7 +51,7 @@ from openpyxl.utils.cell import coordinate_to_tuple
 
 
 PRODUCER_NAME = "tier1_xlsx"
-PRODUCER_VERSION = "0.2.7"
+PRODUCER_VERSION = "0.2.8"
 MIN_TEMPLATE_FIELDS_BEFORE_FALLBACK = 25
 # Row drift (#651): how far from a field's template row a shifted workbook
 # may have moved it, and the column holding each row's printed label.
@@ -340,7 +340,7 @@ def extract_values_from_cell_map(
     missing_sheets = set()
     empty_count = 0
     offsets_by_sheet: dict[str, dict[int, int]] = {}
-    labels_by_sheet: dict[str, dict[int, str]] = {}
+    share_cells_by_sheet: dict[str, set[tuple[str, int, int]]] = {}
 
     for qnum, (sheet_name, cell_ref) in cell_map.items():
         resolved_sheet_name = sheet_name if sheet_name in available_sheets else sheet_aliases.get(sheet_name)
@@ -352,9 +352,8 @@ def extract_values_from_cell_map(
         template_labels = (row_labels or {}).get(sheet_name)
         if template_labels:
             if resolved_sheet_name not in offsets_by_sheet:
-                labels_by_sheet[resolved_sheet_name] = read_row_labels(ws)
                 offsets_by_sheet[resolved_sheet_name] = sheet_row_offsets(
-                    template_labels, labels_by_sheet[resolved_sheet_name]
+                    template_labels, read_row_labels(ws)
                 )
             cell_match = re.fullmatch(r"([A-Z]+)(\d+)", cell_ref)
             offset = offsets_by_sheet[resolved_sheet_name].get(int(cell_match.group(2))) if cell_match else None
@@ -377,11 +376,9 @@ def extract_values_from_cell_map(
             continue
         if str(qnum).startswith("J."):
             percent = _printed_percent(val, cell.number_format)
-            if percent and (
-                _row_prints_label(template_labels, labels_by_sheet[resolved_sheet_name], cell_map[qnum][1], cell_ref)
-                if template_labels
-                else _row_prints_question_number(ws, cell_ref, qnum)
-            ):
+            if percent and resolved_sheet_name not in share_cells_by_sheet:
+                share_cells_by_sheet[resolved_sheet_name] = _j1_share_cells(ws, qnum_to_field)
+            if percent and (qnum, *coordinate_to_tuple(cell_ref)) in share_cells_by_sheet[resolved_sheet_name]:
                 s = percent
 
         field = qnum_to_field.get(qnum, {})
@@ -397,53 +394,135 @@ def extract_values_from_cell_map(
     return values, missing_sheets, empty_count
 
 
-# J1 shares: a total of rounded shares can pass 100% a little; nothing else can.
-_MAX_SHARE = 1.05
+# The percent formats J1 cells are converted from: 0%, 0.0%, 0.00% and so on.
+# Anything else (sections, conditions, quoted, escaped, spacing or fill tokens)
+# may show the number another way, so its value is left as stored.
+_PERCENT_FORMAT_RE = re.compile(r"0(?:\.0+)?%")
+_J1_AWARD_HEADINGS = {
+    "diploma certificates": "Diploma/Certificates",
+    "diplomas certificates": "Diploma/Certificates",
+    "diploma and certificates": "Diploma/Certificates",
+    "associate": "Associate",
+    "associate s": "Associate",
+    "bachelor s": "Bachelors",
+    "bachelors": "Bachelors",
+}
+_J1_AWARD_WORD_RE = re.compile(r"\b(?:diploma|certificate|associate|bachelor)")
+_LOOKUP_COLUMN = 27  # column AA: the template's lookup layer starts here
 
 
 def _printed_percent(value, number_format: str | None) -> str | None:
     """Return "22%" for a numeric 0.22 in a percent-formatted cell, else None.
 
     Excel stores a percentage as a fraction and keeps the unit in the cell's
-    number format, so the bare value 0.22 loses it. A quoted or escaped "%"
-    (0"%") is only text beside the number and does not scale it. A fraction is
-    never recognised by its size: 0.22 without the format stays 0.22. A total
-    typed as 100 into a percent-formatted cell would read 10000%, so a value
-    past _MAX_SHARE is left as it is.
+    number format, so the bare value 0.22 loses it. A fraction is never
+    recognised by its size: 0.22 without the format stays 0.22. Only 0% to
+    100% is converted. A total of rounded shares can be 100.1%, but the
+    projection takes no percentage above 100, so that total keeps its number.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= _MAX_SHARE:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if "%" not in re.sub(r'"[^"]*"|\\.', "", number_format or ""):
+    if not _PERCENT_FORMAT_RE.fullmatch(number_format or ""):
         return None
     # 15 significant digits is what Excel keeps; more is float noise.
-    percent = Decimal(format(value, ".15g")) * 100
-    return f"{percent.normalize():f}%"
+    share = Decimal(format(value, ".15g"))
+    if not 0 <= share <= 1:
+        return None
+    return f"{abs(share * 100).normalize():f}%"
 
 
-# A cell's unit belongs to a field only when its row is that field's row. Where
-# a school laid the table out its own way, the mapped cell can hold another
-# discipline or award level. That misread is left as it was: scaling it would
-# only make it look like a believable share.
-def _row_prints_label(
-    template_labels: dict[int, str], filled_labels: dict[int, str], template_ref: str, cell_ref: str
-) -> bool:
-    """True when the workbook row prints the label the template has for it."""
-    label = template_labels.get(coordinate_to_tuple(template_ref)[0])
-    return bool(label) and filled_labels.get(coordinate_to_tuple(cell_ref)[0]) == label
+def _j1_share_cells(ws, qnum_to_field: dict[str, dict]) -> set[tuple[str, int, int]]:
+    """{(question number, row, column)} for J1 answers the sheet itself names.
+
+    A mapped cell can hold another award level or discipline where a school
+    moved the table. Scaling such a misread would make it look like a
+    believable share, so the sheet has to prove what the cell means:
+
+    - in the printed form, by one discipline label on its row and its award
+      level in the nearest heading row above. That row must name the three
+      award levels once each, in neighbouring columns, and nothing else about
+      awards ("Bachelor's Count");
+    - in a flat table, by the Question Number, Question and Answer headings,
+      with the row's number, question and sub-section all agreeing.
+
+    An answer found in two places is ambiguous and proves nothing.
+    """
+    fields = {
+        qnum: (normalize_row_label(field.get("question")), field.get("subsection"))
+        for qnum, field in qnum_to_field.items()
+        if str(qnum).startswith("J.")
+    }
+    qnum_by_meaning = {meaning: qnum for qnum, meaning in fields.items()}
+    disciplines = {question for question, _ in fields.values()}
+    form: dict[int, str] = {}  # column index: award level
+    after_form = None  # the heading right of the award columns
+    flat: dict[str, int] = {}  # heading: column index
+    found: dict[tuple[str, str], list[tuple[int, int]]] = {}
+
+    for row_idx, row in enumerate(ws.iter_rows(max_col=40, values_only=True), start=1):
+        labels = [normalize_row_label(value) for value in row]
+
+        if any(label.startswith("question num") for label in labels):
+            flat = _flat_table_columns(labels)
+        elif flat:
+            qnum = normalize_question_number(labels[flat["number"]].upper())
+            question, award = fields.get(qnum, ("", None))
+            named_award = labels[flat["award"]] if "award" in flat else ""
+            if (
+                question
+                and labels[flat["question"]] == question
+                and named_award in ("", normalize_row_label(award))
+            ):
+                found.setdefault(("flat", qnum), []).append((row_idx, flat["answer"] + 1))
+
+        printed = labels[: _LOOKUP_COLUMN - 1]
+        if any(_J1_AWARD_WORD_RE.search(label) for label in printed):
+            form = _award_columns(printed)
+            after_form = printed[max(form) + 1] if form and max(form) + 1 < len(printed) else None
+        elif form:
+            named = [label for label in printed[: min(form)] if label in disciplines]
+            # A number under no heading beside the last award column means
+            # that heading covers two columns, or a column was inserted.
+            beside = max(form) + 1
+            unheaded = not after_form and beside < len(printed) and printed[beside]
+            if len(named) == 1 and not unheaded:
+                for column, award in form.items():
+                    qnum = qnum_by_meaning.get((named[0], award))
+                    if qnum:
+                        found.setdefault(("form", qnum), []).append((row_idx, column + 1))
+
+    return {(qnum, *cells[0]) for (_, qnum), cells in found.items() if len(cells) == 1}
 
 
-def _row_prints_question_number(ws, cell_ref: str, qnum: str) -> bool:
-    """True when a cell left of the answer holds this question's number, as in
-    the flat Question Number / Question / Answer sheets the 2024-25 map expects."""
-    row, column = coordinate_to_tuple(cell_ref)
-    if column < 2:
-        return False
-    return any(
-        normalize_question_number(str(value)) == qnum
-        for cells in ws.iter_rows(min_row=row, max_row=row, max_col=column - 1, values_only=True)
-        for value in cells
-        if value is not None
-    )
+def _award_columns(labels: list[str]) -> dict[int, str]:
+    """{column index: award level} for a complete J1 heading row, else {}."""
+    columns = {
+        idx: _J1_AWARD_HEADINGS.get(_norm_label(label))
+        for idx, label in enumerate(labels)
+        if _J1_AWARD_WORD_RE.search(label)
+    }
+    if len(columns) != 3 or set(columns.values()) != set(_J1_AWARD_HEADINGS.values()):
+        return {}
+    return columns if max(columns) - min(columns) == 2 else {}
+
+
+def _flat_table_columns(labels: list[str]) -> dict[str, int]:
+    """Column indexes of a flat question table's headings, or {} when one is
+    missing or repeated. The sub-section column ("award") is optional."""
+    headings = {
+        "number": ("question number", "question numer"),
+        "question": ("question",),
+        "answer": ("answer",),
+        "award": ("sub-section", "subsection"),
+    }
+    columns: dict[str, int] = {}
+    for name, titles in headings.items():
+        at = [idx for idx, label in enumerate(labels) if label in titles]
+        if len(at) == 1:
+            columns[name] = at[0]
+        elif at or name != "award":
+            return {}
+    return columns
 
 
 def build_sheet_aliases(available_sheets: set[str]) -> dict[str, str]:

@@ -65,7 +65,7 @@ Example summary:
 ```json
 {
   "producer": "tier1_xlsx",
-  "producer_version": "0.2.7",
+  "producer_version": "0.2.8",
   "schema_version": "2025-26",
   "source_xlsx": "MissouriS-and-T-CDS 2025-26 Gold for Posting.xlsx",
   "extracted_at": "2026-04-20T17:00:00Z",
@@ -99,15 +99,22 @@ Version 0.2.5 added the `Percent submitting` labels. Stored extractions keep the
 
 ### J1 percentages
 
-Excel stores 22% as `0.22` and keeps the unit in the cell's number format. J.101 to J.220 are read with that unit: a number in a percent-formatted cell becomes `22%`. Blanks stay blank and a zero becomes `0%`.
+Excel stores 22% as `0.22` and keeps the unit in the cell's number format. J.101 to J.220 are read with that unit, so `0.22` in a percent-formatted cell becomes `22%`. Blanks stay blank and a zero becomes `0%`. A value is converted only when all of these hold:
 
-The value is left as stored, never guessed, when:
+- **Format:** the cell's format is a plain `0%`, `0.0%`, `0.00%` and so on. Formats with sections, conditions, or a quoted, escaped, spacing or fill `%` are not converted.
+- **Range:** the share is between 0% and 100%.
+- **Meaning, printed form:** the row names the discipline once. The nearest heading row above names the three award levels once each, in neighbouring columns, with no other award heading.
+- **Meaning, flat table:** the cell is under the only `Answer` heading, and the row's question number, question and sub-section agree.
 
-- the cell has no percent format, or its `%` is only quoted text (`0"%"`). `0.4` may be 0.4% or 40%;
-- the number is above 1.05. Some schools type a total of `100` into a percent-formatted cell, which Excel shows as 10000%;
-- the row does not print the template's label for that field, or the question number in a flat export. The mapped cell then holds another discipline or award level.
+Otherwise the stored value is returned, as in earlier versions. A number is never judged by its size: `0.4` without a percent format may be 0.4% or 40%.
 
-Other sections still return the stored fraction. Version 0.2.7 added this. Stored extractions keep their old values until they are re-extracted (#224).
+Limits:
+
+- A total that rounds to just over 100% stays `1.001`, so a report can show `1.0%` under correct shares. The projection takes no percentage above 100%, and converting it would drop its number.
+- A table with extra columns such as "Number of Bachelor's" is not converted.
+- This does not choose a different cell. A field read from the wrong place keeps its wrong value.
+
+Other sections still return the stored fraction. This started in version 0.2.8. 0.2.6 and 0.2.7 were used by unmerged work and were not released. Stored extractions keep their old values until they are re-extracted (#224).
 
 ## Tested against
 
