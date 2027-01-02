@@ -30,10 +30,10 @@ Email `contact@bolewood.com` rather than opening a public issue, and leave out s
 
 This summarizes [AGENTS.md](../AGENTS.md) and adds no authority. A narrower task brief always wins. Except where a rule is linked, the sorting is **Inferred**.
 
-| Alone | Only when the task assigns it | Ask the owner first |
+| Alone | As a step of an assigned task | Ask the owner first |
 |---|---|---|
 | Read the repo and public data | Push a branch or open a PR | Publish a held or unreviewed figure, or change a hold |
-| Edit code, docs and tests on a branch | Apply a merged migration from fresh `main` ([rule](../AGENTS.md#migrations)) | Approve corpus corrections ([rule](../AGENTS.md#data-quality-loop)) |
+| Edit code, docs and tests on a branch | Apply your migration from fresh `main` once its PR merges ([rule](../AGENTS.md#migrations)) | Approve corpus corrections ([rule](../AGENTS.md#data-quality-loop)) |
 | Run offline checks and tests | Run a documented loader with `--apply`, after reviewing its dry run ([example](../AGENTS.md#ipeds-federal-baseline-operations)) | Create, rotate or widen credentials or access |
 | Run dry runs that write only to `scratch/` | Dispatch a production workflow | Release a package, act on a takedown, delete archived originals, or spend money |
 
