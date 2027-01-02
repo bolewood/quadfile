@@ -3,12 +3,13 @@ from __future__ import annotations
 import tempfile
 import sys
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 import openpyxl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from extract import extract
+from extract import ACT_SUBTEST_QNUMS, extract
 
 
 def _c1_field(
@@ -636,6 +637,154 @@ class Tier1ExtractTests(unittest.TestCase):
             "B232": "Percent submitting ACT scores", "C232": 0.22, "D232": 8,
         }
         self.assertEqual(self._submitters(later), self._C9_PRINTED)
+
+    # ACT subtests, C.917-C.931. Every figure below is made up. The map sends the
+    # fields to rows that hold other answers in these workbooks, as the 2024-25
+    # template's does.
+    _ACT_MAP = {f"C.{917 + i}": ("CDS-C", f"C{292 + i}") for i in range(15)}
+    _ACT_UNRELATED = {
+        "B292": "Application closing date", "C292": datetime(2025, 1, 15),
+        "B293": "Amount of housing deposit", "C293": 250,
+        "B294": "Percent who had GPA of 4.0", "C294": 0.31,
+        "B295": "Is the fee waived?", "C295": "Yes",
+        "B298": "Months of deferral", "C298": 12,
+        "B304": "Reply date", "C304": "May 1",
+    }
+    _ACT_TABLE = {
+        "B180": "Percent and number of first-time, first-year students enrolled in Fall 2024 who submitted national standardized (SAT/ACT) test scores.",
+        "B189": "Assessment", "C189": "25th Percentile", "D189": "50th Percentile", "E189": "75th Percentile",
+        "B190": "SAT Math", "C190": 510, "D190": 560, "E190": 610,
+        "B191": "ACT Composite", "C191": 20, "D191": 23, "E191": 27,
+        "B192": "ACT Math", "C192": 18, "D192": 21, "E192": 25,
+        "B193": "ACT English", "C193": 19.5, "D193": "22.25", "E193": 28,
+        "B194": "ACT Writing",
+        "B195": "ACT Science", "C195": 20, "D195": 23, "E195": 26,
+        "B196": "ACT Reading", "C196": 21, "D196": 24, "E196": 30,
+        "A220": "C10", "B220": "Percent of students with class rank",
+    }
+    _ACT_TABLE_PRINTED = {
+        "C.917": "18", "C.918": "21", "C.919": "25",
+        "C.920": "19.5", "C.921": "22.25", "C.922": "28",
+        "C.926": "20", "C.927": "23", "C.928": "26",
+        "C.929": "21", "C.930": "24", "C.931": "30",
+    }
+
+    def _act_subtests(self, cells: dict, extra_map: dict | None = None) -> dict:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "CDS-C"
+        for ref, value in cells.items():
+            ws[ref] = value
+        cell_map = {**self._ACT_MAP, **(extra_map or {})}
+        schema = {
+            "schema_version": "2024-25",
+            "fields": [{"question_number": q, "question": q, "value_type": "Number"} for q in cell_map],
+        }
+        with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
+            wb.save(tmp.name)
+            result = extract(Path(tmp.name), schema, cell_map)
+        return {q: v["value"] for q, v in result["values"].items()}
+
+    def _act_table(self, changes: dict | None = None) -> dict:
+        return self._act_subtests({**self._ACT_UNRELATED, **self._ACT_TABLE, **(changes or {})})
+
+    def _act_flat(self, first_row: int, scores: dict, **changes) -> dict:
+        """A Question / Answer export with the ACT questions from first_row on."""
+        cells = {"A1": "Question Number", "B1": "Question", "C1": "Answer"}
+        for (subtest, percentile), qnum in ACT_SUBTEST_QNUMS.items():
+            row = first_row + int(qnum[2:]) - 917
+            cells[f"A{row}"] = qnum
+            cells[f"B{row}"] = f"ACT {subtest.title()}: {percentile}th Percentile"
+            cells[f"C{row}"] = scores.get(qnum)
+        return self._act_subtests({**cells, **changes})
+
+    def test_act_subtests_come_from_the_printed_table_not_the_mapped_cells(self):
+        self.assertEqual(self._act_table(), self._ACT_TABLE_PRINTED)
+
+    def test_act_subtests_follow_moved_rows_and_columns(self):
+        moved = {}
+        for ref, value in self._ACT_TABLE.items():
+            column, row = ref[0], int(ref[1:])
+            column = {"C": "D", "D": "E", "E": "F"}.get(column, column) if 189 <= row <= 196 else column
+            moved[f"{column}{row - 37}"] = value
+        # The tag some forms print in front of the row label.
+        moved["A155"] = "C9"
+        self.assertEqual(self._act_subtests({**self._ACT_UNRELATED, **moved}), self._ACT_TABLE_PRINTED)
+
+    def test_act_subtests_without_a_median_column_leave_the_median_out(self):
+        two = {"D189": "75th Percentile", "E189": None}
+        for row in range(190, 197):
+            two[f"D{row}"] = self._ACT_TABLE.get(f"E{row}")
+            two[f"E{row}"] = None
+        medians = {"C.918", "C.921", "C.927", "C.930"}
+        self.assertEqual(
+            self._act_table(two), {q: v for q, v in self._ACT_TABLE_PRINTED.items() if q not in medians}
+        )
+
+    def test_act_subtest_columns_are_named_by_their_headings(self):
+        values = self._act_table({"D189": "75th Percentile Score", "E189": "50th Percentile Score (not used in BFCP)"})
+        self.assertEqual((values["C.917"], values["C.918"], values["C.919"]), ("18", "25", "21"))
+
+    def test_partial_act_rows_and_non_scores_stay_blank(self):
+        values = self._act_table({
+            "C192": None, "D192": "N/A", "E193": datetime(2025, 5, 1), "C195": 0, "D195": 0.23, "E195": 240,
+        })
+        kept = {q: v for q, v in self._ACT_TABLE_PRINTED.items()
+                if q not in {"C.917", "C.918", "C.922", "C.926", "C.927", "C.928"}}
+        self.assertEqual(values, kept)
+
+    def test_act_table_without_clear_headings_is_not_read(self):
+        # A printed-form map, whose cells are right when the rows have not moved.
+        printed_map = {
+            qnum: ("CDS-C", f"{'CDE'[i % 3]}{192 + i // 3}") for i, qnum in enumerate(ACT_SUBTEST_QNUMS.values())
+        }
+        cases = {
+            "no headings": {"C189": None, "D189": None, "E189": None},
+            "same heading twice": {"D189": "25th Percentile"},
+            "one heading": {"C189": None, "D189": None},
+            "headings of another table": {"B191": "Average GPA"},
+            "percentiles by year": {"C189": "25th Percentile 2023", "D189": "25th Percentile 2024"},
+            "after C10": {"A185": "C10"},
+            "headings above C9": {
+                "C175": "25th Percentile", "D175": "50th Percentile", "E175": "75th Percentile",
+                "C189": None, "D189": None, "E189": None,
+            },
+        }
+        for name, changes in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self._act_table(changes), {})
+                cells = {**self._ACT_TABLE, **changes}
+                self.assertEqual(self._act_subtests(cells, printed_map), self._ACT_TABLE_PRINTED)
+        self.assertEqual(len(self._act_table({"B180": "C9"})), 6, "no C9 table: nothing to judge the map by")
+
+    def test_act_table_is_read_after_an_unrelated_question_answer_row(self):
+        self.assertEqual(self._act_table({"B5": "Question", "C5": "Answer"}), self._ACT_TABLE_PRINTED)
+
+    def test_act_score_ranges_are_not_read_as_percentiles(self):
+        ranges = {
+            "B200": "Score range", "C200": "ACT Composite", "D200": "ACT English", "E200": "ACT Math",
+            "B201": "30-36", "C201": 0.1, "D201": 0.2, "E201": 0.3,
+            "B205": "Salary", "C205": "25th Percentile", "D205": "75th Percentile",
+            "B206": "ACT Math", "C206": 11, "D206": 12,
+        }
+        self.assertEqual(self._act_table(ranges), self._ACT_TABLE_PRINTED)
+
+    def test_act_subtests_leave_neighbouring_fields_alone(self):
+        cells = {**self._ACT_UNRELATED, **self._ACT_TABLE, "C291": "kept", "C307": 0.4}
+        values = self._act_subtests(cells, {"C.000": ("CDS-C", "C291"), "C.932": ("CDS-C", "C307")})
+        self.assertEqual((values["C.000"], values["C.932"]), ("kept", "0.4"))
+
+    def test_aligned_flat_export_keeps_every_act_answer(self):
+        scores = {"C.917": 18, "C.918": 21.5, "C.919": "25", "C.923": "NA", "C.926": 0}
+        self.assertEqual(self._act_flat(292, scores), {q: str(v) for q, v in scores.items()})
+
+    def test_moved_flat_export_reads_act_answers_by_question(self):
+        scores = {"C.917": 18, "C.918": 21.5, "C.931": 30, "C.926": 0}
+        # "No." keeps the question-number fallback for near-empty workbooks out of it.
+        score_ranges = {"A1": "No.", "B295": "ACT Math: 24-29", "C295": 0.25, "B300": "ACT Math: 18-23", "C300": 22}
+        self.assertEqual(
+            self._act_flat(268, scores, **score_ranges), {"C.917": "18", "C.918": "21.5", "C.931": "30"}
+        )
 
     def test_restore_incoherent_c1_totals_handles_double_count_and_truncated_synthesis(self):
         from extract import _restore_incoherent_c1_totals

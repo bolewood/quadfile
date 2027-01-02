@@ -65,7 +65,7 @@ Example summary:
 ```json
 {
   "producer": "tier1_xlsx",
-  "producer_version": "0.2.5",
+  "producer_version": "0.2.6",
   "schema_version": "2025-26",
   "source_xlsx": "MissouriS-and-T-CDS 2025-26 Gold for Posting.xlsx",
   "extracted_at": "2026-04-20T17:00:00Z",
@@ -96,6 +96,17 @@ Same shape as Tier 2's output (keyed by canonical `question_number`) so downstre
 C.901 to C.904 are recovered from their printed labels when a workbook does not match the template. `Submitting SAT Scores` and `Submitting ACT Scores` read the next two cells. `Percent submitting SAT scores` and `Percent submitting ACT scores` are read only directly under adjacent `Percent` and `Number` headings that line up with the row. Older forms print the count's own label in the next cell, so without the headings these rows are left alone. A blank under verified headings removes the value read from the template's cell.
 
 Version 0.2.5 added the `Percent submitting` labels. Stored extractions keep their old values until they are re-extracted (#224).
+
+### ACT subtest percentiles
+
+C.917 to C.931 (ACT Math, English, Writing, Science and Reading) are read by printed subtest and percentile, never from a fixed cell alone. Two forms are recognised on the CDS-C tab:
+
+- **Print layout:** an `ACT Math` row in the C9 table, with each value taken from the column under its own `25th`, `50th` or `75th Percentile` heading. Forms with only 25th and 75th columns get no median.
+- **Flat export:** the `Answer` beside an `ACT Math: 25th Percentile` question, wherever the row sits.
+
+When either form is found it decides all fifteen fields, so a blank cell, a missing column or an unprinted row removes whatever the template's cell held. A new value is taken only if it is a number from 1 to 36; a printed 0 is left out. A value that already equals the printed answer is not touched. If the C9 headings are missing, repeated or unclear, nothing is read from the table: values from a printed-form template (2025-26 on) stay, and values from the 2024-25 Question / Answer template are dropped. If the CDS-C tab is not recognised, the fields stay as they were.
+
+Version 0.2.6 added this. In 2024-25 print layouts the template's cells for these fields hold dates, fees and yes/no answers (#426).
 
 ## Tested against
 

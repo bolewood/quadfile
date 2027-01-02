@@ -49,7 +49,7 @@ from openpyxl.utils import get_column_letter
 
 
 PRODUCER_NAME = "tier1_xlsx"
-PRODUCER_VERSION = "0.2.5"
+PRODUCER_VERSION = "0.2.6"
 MIN_TEMPLATE_FIELDS_BEFORE_FALLBACK = 25
 # Row drift (#651): how far from a field's template row a shifted workbook
 # may have moved it, and the column holding each row's printed label.
@@ -281,6 +281,12 @@ def extract(xlsx_path: Path, schema: dict, cell_map: dict[str, tuple[str, str]])
         wb,
         qnum_to_field,
         values,
+    )
+    academic_profile_recovered += recover_act_subtest_percentiles(
+        wb,
+        qnum_to_field,
+        values,
+        flat_template=extraction_layout == "template_cell_map" and _maps_act_subtests_down_one_column(cell_map),
     )
     application_fields_recovered = recover_c1_application_values(
         wb,
@@ -519,6 +525,123 @@ def recover_c9_academic_profile_values(
         values[qnum] = _field_record(qnum, value, qnum_to_field)
         count += 1
     return count
+
+
+# ACT subtest percentiles: (subtest, percentile) -> question number.
+ACT_SUBTEST_QNUMS = {
+    (subtest, percentile): f"C.{917 + 3 * row + column}"
+    for row, subtest in enumerate(("math", "english", "writing", "science", "reading"))
+    for column, percentile in enumerate(("25", "50", "75"))
+}
+_ACT_SUBTEST_ROW = re.compile(r"act (math|english|writing|science|reading)")
+_ACT_SUBTEST_QUESTION = re.compile(r"act (math|english|writing|science|reading) (25|50|75)th percentile(?: score)?")
+_PERCENTILE_HEADING = re.compile(r"(25|50|75)th percentile(?: [a-z ]+)?")
+
+
+def recover_act_subtest_percentiles(
+    wb,
+    qnum_to_field: dict[str, dict],
+    values: dict,
+    *,
+    flat_template: bool = False,
+) -> int:
+    """Read C.917-C.931 by the printed ACT subtest and percentile.
+
+    The 2024-25 template maps these fields onto cells that hold dates, fees and
+    yes/no answers in a print-layout workbook, and onto other C9 rows in a flat
+    export whose rows moved. Two printed forms are read instead:
+
+    - the C9 table, where an "ACT Math" row sits under percentile headings;
+    - a flat export, where "ACT Math: 25th Percentile" sits under "Question"
+      and its answer under "Answer".
+
+    Once either form is found it decides all fifteen fields: a blank cell, a
+    percentile with no heading or a row that is not printed leaves no value.
+    With neither form the fields stay as they were, unless they were read with a
+    flat template (``flat_template``) from a tab that prints the C9 table: those
+    cells cannot hold ACT answers, so the values are dropped.
+    """
+    available_sheets = set(wb.sheetnames)
+    sheet_name = "CDS-C" if "CDS-C" in available_sheets else build_sheet_aliases(available_sheets).get("CDS-C")
+    if not sheet_name:
+        return 0
+
+    printed: dict[str, object] = {}
+    in_c9 = False
+    table_columns: dict[str, int] = {}  # percentile -> zero-based column
+    flat_columns: tuple[int, int] | None = None  # (question, answer)
+    for row in wb[sheet_name].iter_rows(max_col=12, values_only=True):
+        row_values = list(row)
+        labels = [_norm_label(value) for value in row_values]
+        if "question" in labels and "answer" in labels:
+            flat_columns = (labels.index("question"), labels.index("answer"))
+            continue
+        if flat_columns:
+            question = _ACT_SUBTEST_QUESTION.fullmatch(_row_value(labels, flat_columns[0]) or "")
+            if question:
+                printed.setdefault(ACT_SUBTEST_QNUMS[question.groups()], _row_value(row_values, flat_columns[1]))
+                continue
+
+        row_text = " ".join(label for label in labels if label)
+        if _is_c9_header(row_text):
+            in_c9 = True
+            table_columns = {}
+            continue
+        if in_c9 and ("c10" in row_text or "class rank" in row_text):
+            break
+        if not in_c9 or not row_text:
+            continue
+        if "percentile" in row_text:
+            table_columns = _percentile_heading_columns(labels)
+            continue
+        # Some forms print the question tag ("C9") before the row label.
+        label = next((text for text in labels if text and text != "c9"), "")
+        if not label.startswith(("sat ", "act ")):
+            table_columns = {}  # the table under these headings has ended
+            continue
+        subtest = _ACT_SUBTEST_ROW.fullmatch(label)
+        if subtest and table_columns:
+            for percentile, column in table_columns.items():
+                printed.setdefault(ACT_SUBTEST_QNUMS[subtest.group(1), percentile], _row_value(row_values, column))
+
+    if not printed and not (flat_template and in_c9 and not flat_columns):
+        return 0
+    count = 0
+    for qnum in ACT_SUBTEST_QNUMS.values():
+        if qnum not in qnum_to_field:
+            continue
+        value = str(printed.get(qnum) if printed.get(qnum) is not None else "").strip()
+        current = values.get(qnum, {}).get("value")
+        if current == (value or None):
+            continue
+        score = _parse_number_like(printed.get(qnum))
+        if score is not None and 1 <= score <= 36:
+            values[qnum] = _field_record(qnum, value, qnum_to_field)
+        elif current is not None:
+            del values[qnum]
+        else:
+            continue
+        count += 1
+    return count
+
+
+def _maps_act_subtests_down_one_column(cell_map: dict[str, tuple[str, str]]) -> bool:
+    """True for the 2024-25 Question / Answer template; the printed form spreads percentiles across columns."""
+    columns = {cell_map[q][1].rstrip("0123456789") for q in ("C.917", "C.918", "C.919") if q in cell_map}
+    return len(columns) == 1
+
+
+def _percentile_heading_columns(labels: list[str]) -> dict[str, int]:
+    """{percentile: zero-based column}, or {} unless every heading is clear."""
+    columns: dict[str, int] = {}
+    for column, label in enumerate(labels):
+        if "percentile" not in label:
+            continue
+        heading = _PERCENTILE_HEADING.fullmatch(label)
+        if not heading or heading.group(1) in columns:
+            return {}
+        columns[heading.group(1)] = column
+    return columns if {"25", "75"} <= columns.keys() else {}
 
 
 _C1_BY_SEX_TOTAL_QNS = frozenset({"C.1T01", "C.1T02", "C.1T03"})
