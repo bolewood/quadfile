@@ -49,7 +49,7 @@ from openpyxl.utils import get_column_letter
 
 
 PRODUCER_NAME = "tier1_xlsx"
-PRODUCER_VERSION = "0.2.4"
+PRODUCER_VERSION = "0.2.5"
 MIN_TEMPLATE_FIELDS_BEFORE_FALLBACK = 25
 # Row drift (#651): how far from a field's template row a shifted workbook
 # may have moved it, and the column holding each row's printed label.
@@ -425,6 +425,11 @@ def recover_c9_academic_profile_values(
     the visible row labels and column order are stable enough to use as the
     deterministic source of truth, and this avoids publishing application-date
     cells as SAT Math percentiles when a workbook removed earlier template rows.
+
+    "Percent submitting SAT scores" names only the share, and older forms print
+    "Number submitting SAT scores" further along the same row. That label is
+    therefore read only under adjacent Percent and Number column headings
+    (Purdue 2024-25).
     """
     available_sheets = set(wb.sheetnames)
     sheet_name = "CDS-C" if "CDS-C" in available_sheets else build_sheet_aliases(available_sheets).get("CDS-C")
@@ -437,6 +442,11 @@ def recover_c9_academic_profile_values(
         "submitting sat scores": ("C.901", "C.903"),
         "submitting act scores": ("C.902", "C.904"),
     }
+    # Labels that need the Percent | Number headings above them.
+    headed_submit_rows = {
+        "percent submitting sat scores": ("C.901", "C.903"),
+        "percent submitting act scores": ("C.902", "C.904"),
+    }
     score_rows = {
         "sat composite": ("C.905", "C.906", "C.907"),
         "sat evidence based reading and writing": ("C.908", "C.909", "C.910"),
@@ -445,6 +455,7 @@ def recover_c9_academic_profile_values(
     }
 
     in_c9 = False
+    percent_col = None  # zero-based column of the open Percent | Number heading
     for row in ws.iter_rows(max_col=12):
         row_values = [cell.value for cell in row]
         row_text = " ".join(_norm_label(v) for v in row_values if v is not None)
@@ -462,10 +473,13 @@ def recover_c9_academic_profile_values(
             normalized = _norm_label(value)
             if not normalized:
                 continue
-            if normalized in submit_rows or normalized in score_rows:
+            if normalized in submit_rows or normalized in headed_submit_rows or normalized in score_rows:
                 label_col = col_idx
                 label = normalized
             break
+        if row_text and label not in headed_submit_rows:
+            # A heading covers only the submitter rows directly below it.
+            percent_col = _percent_number_heading(row_values)
         if not label_col:
             continue
 
@@ -475,6 +489,14 @@ def recover_c9_academic_profile_values(
             count_value = _row_value(row_values, label_col + 1)
             recovered[percent_q] = percent_value if _is_c9_value(percent_value) else None
             recovered[count_q] = count_value if _is_c9_value(count_value) else None
+        elif label in headed_submit_rows:
+            percent_q, count_q = headed_submit_rows[label]
+            if percent_col != label_col or percent_q in recovered:
+                continue
+            percent_value = _row_value(row_values, percent_col)
+            count_value = _row_value(row_values, percent_col + 1)
+            recovered[percent_q] = percent_value if _is_share_like(percent_value) else None
+            recovered[count_q] = count_value if _is_number_like(count_value) else None
         elif label in score_rows:
             for offset, qnum in enumerate(score_rows[label], start=1):
                 raw_value = _row_value(row_values, label_col - 1 + offset)
@@ -898,6 +920,14 @@ def _is_c9_header(row_text: str) -> bool:
     )
 
 
+def _percent_number_heading(row_values: list) -> int | None:
+    """Zero-based column of "Percent" in a row reading only Percent | Number."""
+    headings = [(idx, _norm_label(v)) for idx, v in enumerate(row_values) if _norm_label(v)]
+    if [text for _, text in headings] == ["percent", "number"] and headings[1][0] == headings[0][0] + 1:
+        return headings[0][0]
+    return None
+
+
 def _field_record(qnum: str, value: str, qnum_to_field: dict[str, dict]) -> dict:
     field = qnum_to_field.get(qnum, {})
     return {
@@ -933,6 +963,12 @@ def _is_number_like(value) -> bool:
     if isinstance(value, (int, float)):
         return True
     return bool(re.fullmatch(r"\s*\d[\d,]*(?:\.\d+)?\s*", str(value)))
+
+
+def _is_share_like(value) -> bool:
+    if isinstance(value, str):
+        value = value.strip().removesuffix("%")
+    return _is_number_like(value)
 
 
 def build_embedded_answer_cell_map(wb) -> dict[str, tuple[str, str]]:
