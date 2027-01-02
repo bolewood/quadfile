@@ -864,6 +864,193 @@ class RowDriftTest(unittest.TestCase):
         self.assertEqual(sheet_row_offsets(template, filled), {})
 
 
+_J_ROWS = ("Agriculture", "Education", "History", "TOTAL (should = 100%)")
+
+
+def _j_schema() -> dict:
+    return {
+        "schema_version": "2025-26",
+        "fields": [
+            {"question_number": f"J.{base + i}", "question": label, "subsection": award}
+            for base, award in ((101, "Diploma/Certificates"), (141, "Associate"), (181, "Bachelors"))
+            for i, label in enumerate(_J_ROWS)
+        ]
+        + [{"question_number": "C.901", "question": "Percent Submitting SAT Scores"}],
+    }
+
+
+_J_HEADINGS = ("Diploma/Certificates", "Associate", "Bachelor\u2019s", "CIP 2020 Categories to Include")
+_J_FLAT_HEADINGS = ("Question Number", "Question", "Answer", "Section", "Sub-Section")
+
+
+class DegreeSharePercentTest(unittest.TestCase):
+    """J1 cells keep the percent unit Excel holds in the number format, where
+    the sheet itself proves which award and discipline the cell answers."""
+
+    def _sheet(self) -> tuple[openpyxl.Workbook, object]:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "CDS-J"
+        return wb, ws
+
+    def _form(self, bachelors, *, shift=0, headings=_J_HEADINGS, labels=_J_ROWS):
+        """A printed form: label in B, then a heading per column from C."""
+        wb, ws = self._sheet()
+        for i, heading in enumerate(headings):
+            ws.cell(row=5 + shift, column=3 + i, value=heading)
+        for i, (label, (value, number_format)) in enumerate(zip(labels, bachelors)):
+            row = 6 + i + shift
+            ws.cell(row=row, column=2, value=label)
+            ws.cell(row=row, column=5, value=value).number_format = number_format
+        return wb
+
+    def _flat(self, headings=_J_FLAT_HEADINGS, rows=None):
+        wb, ws = self._sheet()
+        ws.append(list(headings))
+        for row in rows or [
+            ("J101", "Agriculture", 0.25, "J", "Diploma/Certificates"),
+            ("J142", "Education", 0.75, "J", "Associate"),
+        ]:
+            ws.append(list(row))
+            for cell in ws[ws.max_row]:
+                cell.number_format = "0%"
+        return wb
+
+    _FLAT_MAP = {"J.101": ("CDS-J", "C2"), "J.142": ("CDS-J", "C3")}
+    _FLAT_STORED = {"J.101": "0.25", "J.142": "0.75"}
+
+    def _read(self, wb, cell_map=None) -> dict:
+        if cell_map is None:
+            cell_map = TemplateCellMap(
+                {
+                    f"J.{base + i}": ("CDS-J", f"{column}{6 + i}")
+                    for base, column in ((101, "C"), (141, "D"), (181, "E"))
+                    for i in range(len(_J_ROWS))
+                },
+                row_labels={"CDS-J": {6 + i: label.lower() for i, label in enumerate(_J_ROWS)}},
+            )
+        with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
+            wb.save(tmp.name)
+            result = extract(Path(tmp.name), _j_schema(), cell_map)
+        return {q: rec["value"] for q, rec in result["values"].items()}
+
+    def _bachelors(self, *values) -> dict:
+        return {f"J.{181 + i}": value for i, value in enumerate(values) if value is not None}
+
+    def test_percent_formatted_fractions_are_read_as_percentages(self):
+        cells = [(0.0193, "0.0%"), (0.13986013986013987, "0%"), (0, "0.00%"), (1, "0%")]
+        for shift in (0, 2):
+            with self.subTest(shift=shift):
+                self.assertEqual(
+                    self._read(self._form(cells, shift=shift)),
+                    self._bachelors("1.93%", "13.986013986014%", "0%", "100%"),
+                )
+
+    def test_blanks_stay_blank(self):
+        cells = [(None, "0.0%"), (0.5, "0.0%"), ("", "0.0%"), (0.5, "0.0%")]
+        self.assertEqual(self._read(self._form(cells)), self._bachelors(None, "50%", None, "50%"))
+
+    def test_only_simple_percent_formats_are_converted(self):
+        for number_format in (
+            "General",
+            '0"%"',
+            "0\\%",
+            "0_%",
+            "0*%",
+            "0.00;[Red]0%",
+            "[>=1]0%;0.00",
+            '0%;-0%;"-"',
+        ):
+            with self.subTest(number_format=number_format):
+                cells = [(0.22, number_format), (0, number_format), ("22%", "@"), (None, "General")]
+                self.assertEqual(self._read(self._form(cells)), self._bachelors("0.22", "0", "22%"))
+
+    def test_shares_outside_0_to_100_are_left_as_stored(self):
+        # A rounded total of 100.4% has no place in the projection, which would
+        # drop its number. 100 in a percent cell would read 10000%.
+        cells = [(1.04, "0%"), (-0.02, "0%"), (100, "0.00%"), (1.004, "0.0%")]
+        self.assertEqual(self._read(self._form(cells)), self._bachelors("1.04", "-0.02", "100", "1.004"))
+        cells[3] = (1.0000000000000002, "0%")  # float noise, 1 at Excel's precision
+        self.assertEqual(self._read(self._form(cells))["J.184"], "100%")
+
+    def test_award_level_comes_from_the_nearest_heading_row(self):
+        cells = [(0.25, "0%")] * 4
+        stored = self._bachelors(*["0.25"] * 4)
+        certificate, associate, bachelors, cip = _J_HEADINGS
+        for name, headings in {
+            "none": (),
+            "two awards swapped": (certificate, bachelors, associate, cip),
+            "column inserted": (certificate, associate, "Prior year", bachelors),
+            "moved one right": ("Notes", certificate, associate, bachelors),
+            "only one award": (None, None, bachelors, cip),
+            "repeated award": (certificate, bachelors, bachelors, cip),
+            "count beside percent": (certificate, associate, "Bachelor's Count", "Bachelor's Percent"),
+            "extra count column": (certificate, associate, bachelors, "Number of bachelor's"),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self._read(self._form(cells, headings=headings)), stored)
+        # A second, different heading row takes over from the first.
+        wb = self._form(cells)
+        for column, heading in ((2, None), (4, bachelors), (5, associate)):
+            wb["CDS-J"].cell(row=7, column=column, value=heading)
+        values = self._read(wb)
+        self.assertEqual([values[f"J.{n}"] for n in (181, 183, 184)], ["25%", "0.25", "0.25"])
+
+    def test_numbers_under_no_heading_beside_the_awards_make_a_row_ambiguous(self):
+        wb = self._form([(0.25, "0%")] * 4, headings=_J_HEADINGS[:3])
+        wb["CDS-J"]["F7"] = 57
+        self.assertEqual(self._read(wb), self._bachelors("25%", "0.25", "25%", "25%"))
+
+    def test_discipline_must_be_printed_once_on_the_row_and_in_the_table(self):
+        cells = [(0.25, "0%")] * 4
+        wb = self._form(cells, labels=("Agriculture", "Agronomy", "History", _J_ROWS[3]))
+        wb["CDS-J"]["A8"] = "Education"
+        self.assertEqual(self._read(wb), self._bachelors("25%", "0.25", "0.25", "25%"))
+        wb = self._form(cells)
+        wb["CDS-J"]["B20"] = "Agriculture"  # the same discipline again below
+        self.assertEqual(self._read(wb), self._bachelors("0.25", "25%", "25%", "25%"))
+
+    def test_other_awards_on_the_row_keep_their_own_columns(self):
+        wb = self._form([(0.25, "0%")] * 4)
+        ws = wb["CDS-J"]
+        ws["C6"], ws["D6"], ws["F6"] = 0.5, 12, 0.01
+        ws["C6"].number_format = ws["D6"].number_format = ws["F6"].number_format = "0%"
+        values = self._read(wb)
+        self.assertEqual((values["J.101"], values["J.141"], values["J.181"]), ("50%", "12", "25%"))
+
+    def test_other_sections_keep_the_stored_fraction(self):
+        wb = self._form([(0.25, "0%")] * 4)
+        wb.create_sheet("CDS-C")["C5"] = 0.785
+        wb["CDS-C"]["C5"].number_format = "0.0%"
+        self.assertEqual(self._read(wb, {"C.901": ("CDS-C", "C5")}), {"C.901": "0.785"})
+
+    def test_flat_table_is_read_by_question_and_answer_heading(self):
+        self.assertEqual(self._read(self._flat(), self._FLAT_MAP), {"J.101": "25%", "J.142": "75%"})
+
+    def test_flat_table_that_does_not_prove_the_answer_is_not_scaled(self):
+        certificate, associate = "Diploma/Certificates", "Associate"
+        good = ("J142", "Education", 0.75, "J", associate)
+        for name, wb in {
+            "answer moved right": self._flat(
+                ("Question Number", "Question", "Prior", "Answer"),
+                [("J101", "Agriculture", 0.25, 0.65), ("J142", "Education", 0.75, 0.65)],
+            ),
+            "no answer heading": self._flat(("Question Number", "Question", "Value")),
+            "two answer headings": self._flat((*_J_FLAT_HEADINGS, "Answer")),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self._read(wb, self._FLAT_MAP), self._FLAT_STORED)
+        for name, row in {
+            "another number": ("J102", "Agriculture", 0.25, "J", certificate),
+            "another question": ("J101", "History", 0.25, "J", certificate),
+            "another award": ("J101", "Agriculture", 0.25, "J", associate),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(
+                    self._read(self._flat(rows=[row, good]), self._FLAT_MAP), {"J.101": "0.25", "J.142": "75%"}
+                )
+
+
 class TemplateRowLabelsTest(unittest.TestCase):
     def test_shipped_2025_26_template_labels_c21_rows(self):
         template = Path(__file__).resolve().parents[2] / "schemas" / "templates" / "cds_2025-26_template.xlsx"

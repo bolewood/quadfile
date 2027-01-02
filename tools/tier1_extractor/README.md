@@ -65,7 +65,7 @@ Example summary:
 ```json
 {
   "producer": "tier1_xlsx",
-  "producer_version": "0.2.5",
+  "producer_version": "0.2.8",
   "schema_version": "2025-26",
   "source_xlsx": "MissouriS-and-T-CDS 2025-26 Gold for Posting.xlsx",
   "extracted_at": "2026-04-20T17:00:00Z",
@@ -97,6 +97,25 @@ C.901 to C.904 are recovered from their printed labels when a workbook does not 
 
 Version 0.2.5 added the `Percent submitting` labels. Stored extractions keep their old values until they are re-extracted (#224).
 
+### J1 percentages
+
+Excel stores 22% as `0.22` and keeps the unit in the cell's number format. J.101 to J.220 are read with that unit, so `0.22` in a percent-formatted cell becomes `22%`. Blanks stay blank and a zero becomes `0%`. A value is converted only when all of these hold:
+
+- **Format:** the cell's format is a plain `0%`, `0.0%`, `0.00%` and so on. Formats with sections, conditions, or a quoted, escaped, spacing or fill `%` are not converted.
+- **Range:** the share is between 0% and 100%.
+- **Meaning, printed form:** the row names the discipline once. The nearest heading row above names the three award levels once each, in neighbouring columns, with no other award heading.
+- **Meaning, flat table:** the cell is under the only `Answer` heading, and the row's question number, question and sub-section agree.
+
+Otherwise the stored value is returned, as in earlier versions. A number is never judged by its size: `0.4` without a percent format may be 0.4% or 40%.
+
+Limits:
+
+- A total that rounds to just over 100% stays `1.001`, so a report can show `1.0%` under correct shares. The projection takes no percentage above 100%, and converting it would drop its number.
+- A table with extra columns such as "Number of Bachelor's" is not converted.
+- This does not choose a different cell. A field read from the wrong place keeps its wrong value.
+
+Other sections still return the stored fraction. This started in version 0.2.8. 0.2.6 and 0.2.7 were used by unmerged work and were not released. Stored extractions keep their old values until they are re-extracted (#224).
+
 ## Tested against
 
 | XLSX | Fields populated | Result |
@@ -113,7 +132,7 @@ Corpus-wide, several hundred XLSX source rows are routed through Tier 1 (live co
 1. **Only templates with machine-readable question/cell maps get deterministic maps.** The worker currently has deterministic Tier 1 cell maps for 2024-25, 2025-26 and 2026-27. The 2023-24 XLSX template is a visual form layout with no hidden lookup map, so the worker passes an empty map and relies on workbook-native Question Number / Answer column detection. Filled XLSXs from 2019-20 through 2023-24 that lack those columns still need a visual-layout mapper or a PDF Tier 4 route.
 2. **Custom template variants.** Some schools post an Excel file that looks like a CDS but uses a custom layout (no standard section tabs, no stable question/answer columns, or renamed tabs). These can still populate zero fields. Route them to Tier 4 via PDF conversion as a fallback.
 3. **DOCX is routed, not extracted.** ZIP internals are now inspected before routing, so DOCX no longer lands in Tier 1 as fake XLSX. Those rows correctly route to Tier 3, whose extractor is still pending PRD 007.
-4. **No type coercion.** Every value is emitted as a string, matching the Tier 2 pattern. Downstream consumers coerce per field using the schema's `value_type` metadata.
+4. **No type coercion.** Every value is emitted as a string, matching the Tier 2 pattern. Outside J1, a percent-formatted cell is emitted as its stored fraction. Downstream consumers coerce per field using the schema's `value_type` metadata.
 
 ## See also
 
