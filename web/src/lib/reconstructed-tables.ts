@@ -1,7 +1,7 @@
 import { readSubmitPercent, submitCountOverClass } from "./submit-share";
 import { c1HeadlineTotals, fieldNumber } from "./c1-headline-totals";
 import { formatFieldValue } from "./format";
-import { isSchema2024_25 } from "./schema-labels";
+import { isSchema2024_25, normalizeSchemaVersion } from "./schema-labels";
 import type { Withheld } from "./source-check-cells";
 import type { CheckedMetric } from "./source-checks";
 import type { FieldValue } from "./types";
@@ -748,9 +748,47 @@ function buildD2Tables(
     return [];
   }
 
+  if (usesD2Numbering2023(values, schemaVersion)) return [d2Table2023(values)];
   return isSchema2024_25(schemaVersion) && isD22024Layout(values)
     ? [d2Table2024(values)]
     : [d2Table2025(values)];
+}
+
+const D2_BY_FIVES = /^D\.2(0[1-9]|1[0-5])$/;
+
+/**
+ * The 2023-24 schema numbers D2 by fives like 2024-25, but its form asks for no
+ * unknown gender, so D.204, D.209 and D.214 do not exist. Older 2023-24 extracts
+ * use the 2025-26 numbering by fours, which stops at D.212. The fives are proven
+ * only when the PDF cleaner read a count, zero included, into D.213 or D.215 and
+ * wrote every other D2 field too. The cleaner writes no question or template tag,
+ * so a field with one, or with another numbering's labels, leaves it unproven.
+ */
+export function usesD2Numbering2023(
+  values: Record<string, FieldValue>,
+  schemaVersion?: string | null,
+): boolean {
+  if (normalizeSchemaVersion(schemaVersion) !== "2023-24") return false;
+  const fields = Object.entries(values).filter(([id]) => D2_BY_FIVES.test(id));
+  return (
+    fields.some(
+      ([id, field]) =>
+        (id === "D.213" || id === "D.215") &&
+        /^(\d+|\d{1,3}(,\d{3})+)$/.test(String(field?.value_decoded ?? field?.value ?? "").trim()),
+    ) &&
+    fields.every(
+      ([id, field]) =>
+        !["D.204", "D.209", "D.214"].includes(id) &&
+        field?.source === "tier4_cleaner" &&
+        !(field.question || field.subsection || field.word_tag || field.pdf_tag) &&
+        ["2023-24", "2024-25"].includes(field.labelSchema ?? "2023-24"),
+    )
+  );
+}
+
+/** The label set that names this field: 2024-25 words a proven 2023-24 D2 correctly. */
+export function withD2Labels2023(id: string, field: FieldValue): FieldValue {
+  return D2_BY_FIVES.test(id) ? { ...field, labelSchema: "2024-25" } : field;
 }
 
 /**
@@ -800,6 +838,17 @@ function d2Table2024(values: Record<string, FieldValue>): ReconstructedTable {
     ],
     values,
   });
+}
+
+/** The 2024-25 table without the Unknown column, which the 2023-24 form does not have. */
+function d2Table2023(values: Record<string, FieldValue>): ReconstructedTable {
+  const table = d2Table2024(values);
+  const asked = (_: unknown, i: number) => table.columns[i] !== "Unknown";
+  return {
+    ...table,
+    columns: table.columns.filter(asked),
+    rows: table.rows.map((row) => ({ ...row, cells: row.cells.filter(asked) })),
+  };
 }
 
 function buildG1Tables(values: Record<string, FieldValue>): ReconstructedTable[] {
