@@ -525,6 +525,118 @@ class Tier1ExtractTests(unittest.TestCase):
         self.assertNotIn("C.913", result["values"])
         self.assertEqual(result["stats"]["academic_profile_fields_recovered"], 5)
 
+    # Purdue 2024-25 layout. Addresses, labels and figures (shares rounded) come from
+    # the public workbook (sha256 39bf78fc...98e92); the rest is left out. The
+    # 2024-25 template maps C.901-C.904 onto its GPA rows.
+    _C9_MAP = {
+        "C.901": ("CDS-C", "C262"),
+        "C.902": ("CDS-C", "C263"),
+        "C.903": ("CDS-C", "C265"),
+        "C.904": ("CDS-C", "C266"),
+    }
+    _C9_MISREAD = {"C.901": "0.0925", "C.902": "0.0432", "C.903": "0.0026", "C.904": "0.0005"}
+
+    def _submitters(self, changes: dict | None = None) -> dict:
+        """C.901-C.904 as read from the Purdue layout with cells changed."""
+        cells = {
+            "A185": "C9",
+            "B185": "Percent and number of first-time, first-year (freshman) students enrolled in Fall 2020 who submitted national standardized (SAT/ACT) test scores.",
+            "C194": "Percent",
+            "D194": "Number",
+            "B195": "Percent submitting SAT scores",
+            "C195": 0.7931,
+            "D195": 9095,
+            "B196": "Percent submitting ACT scores",
+            "C196": 0.2534,
+            "D196": 2906,
+            "B201": "Assessment",
+            "A240": "C10",
+            "A251": "C11",
+            "B262": "Percent who had GPA between 3.25 and 3.49",
+            "C262": 0.0925,
+            "B263": "Percent who had GPA between 3.00 and 3.24",
+            "C263": 0.0432,
+            "B265": "Percent who had GPA between 2.00 and 2.49",
+            "C265": 0.0026,
+            "B266": "Percent who had GPA between 1.0 and 1.99",
+            "C266": 0.0005,
+            **(changes or {}),
+        }
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "CDS-C"
+        for ref, value in cells.items():
+            ws[ref] = value
+        schema = {
+            "schema_version": "2024-25",
+            "fields": [{"question_number": q, "question": q, "value_type": "Number"} for q in self._C9_MAP],
+        }
+        with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
+            wb.save(tmp.name)
+            result = extract(Path(tmp.name), schema, self._C9_MAP)
+        return {q: v["value"] for q, v in result["values"].items()}
+
+    _C9_PRINTED = {
+        "C.901": "0.7931",
+        "C.902": "0.2534",
+        "C.903": "9095",
+        "C.904": "2906",
+    }
+
+    def test_recovers_percent_submitting_labels_under_percent_number_headings(self):
+        self.assertEqual(self._submitters(), self._C9_PRINTED)
+
+    def test_percent_submitting_rows_follow_their_headings_when_shifted(self):
+        moved = {ref: None for ref in ("C194", "D194", "B195", "C195", "D195", "B196", "C196", "D196")}
+        moved.update({
+            "D190": "Percent", "E190": "Number",
+            "C191": "Percent Submitting SAT Scores:", "D191": "79%", "E191": "9,095",
+            "C193": "Percent Submitting ACT Scores:", "D193": 0, "E193": 0,
+        })
+        self.assertEqual(
+            self._submitters(moved), {"C.901": "79%", "C.903": "9,095", "C.902": "0", "C.904": "0"}
+        )
+
+    def test_blank_percent_submitting_cells_clear_the_misread_value(self):
+        values = self._submitters({"C195": None, "D196": None})
+        self.assertEqual(values, {"C.903": "9095", "C.902": "0.2534"})
+        self.assertEqual(
+            self._submitters({"C195": "N/A", "D195": "see note"}),
+            {"C.902": "0.2534", "C.904": "2906"},
+        )
+
+    def test_percent_submitting_labels_are_not_read_without_verified_columns(self):
+        side_by_side = {
+            "C194": None, "D194": None,
+            "D195": "Number submitting SAT scores", "F195": 9095,
+            "D196": "Number submitting ACT scores", "F196": 2906,
+        }
+        cases = {
+            "no headings": {"C194": None, "D194": None},
+            "side by side": side_by_side,
+            "columns swapped": {"C194": "Number", "D194": "Percent"},
+            "headings one column over": {"C194": None, "D194": "Percent", "E194": "Number"},
+            "headings belong to another table": {"B194": "GPA range"},
+            "another row between": {"B194": None, "C193": "Percent", "D193": "Number", "C194": 1, "D194": 2},
+            "wrong labels": {
+                "B195": "Percent not submitting SAT scores",
+                "B196": "Percent of admitted students submitting ACT scores",
+            },
+            "after C10": {"A187": "C10"},
+            "no C9 heading": {"B185": "C9"},
+        }
+        for name, changes in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self._submitters(changes), self._C9_MISREAD)
+
+    def test_later_percent_submitting_rows_do_not_replace_the_first(self):
+        later = {
+            "C230": "Percent", "D230": "Number",
+            "B231": "Percent submitting SAT scores", "C231": 0.11, "D231": 7,
+            "B232": "Percent submitting ACT scores", "C232": 0.22, "D232": 8,
+        }
+        self.assertEqual(self._submitters(later), self._C9_PRINTED)
+
     def test_restore_incoherent_c1_totals_handles_double_count_and_truncated_synthesis(self):
         from extract import _restore_incoherent_c1_totals
 

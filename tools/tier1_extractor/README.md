@@ -65,7 +65,7 @@ Example summary:
 ```json
 {
   "producer": "tier1_xlsx",
-  "producer_version": "0.2.3",
+  "producer_version": "0.2.5",
   "schema_version": "2025-26",
   "source_xlsx": "MissouriS-and-T-CDS 2025-26 Gold for Posting.xlsx",
   "extracted_at": "2026-04-20T17:00:00Z",
@@ -90,6 +90,12 @@ Example summary:
 ```
 
 Same shape as Tier 2's output (keyed by canonical `question_number`) so downstream consumers don't have to care which tier produced a given artifact.
+
+### C9 submitter rows
+
+C.901 to C.904 are recovered from their printed labels when a workbook does not match the template. `Submitting SAT Scores` and `Submitting ACT Scores` read the next two cells. `Percent submitting SAT scores` and `Percent submitting ACT scores` are read only directly under adjacent `Percent` and `Number` headings that line up with the row. Older forms print the count's own label in the next cell, so without the headings these rows are left alone. A blank under verified headings removes the value read from the template's cell.
+
+Version 0.2.5 added the `Percent submitting` labels. Stored extractions keep their old values until they are re-extracted (#224).
 
 ## Tested against
 
