@@ -95,9 +95,14 @@ styles. Never truncate to fit. Permission to retain originals is required.
 An expired unanswered request goes on hold before reconsideration. A change
 in the institution name or identifier blocks the version. Age never resolves
 a conflicting arrival. Prose-only pages without an identifiable title can
-stay private. Minimization is conservative but cannot guarantee that arbitrary
-prose contains no names. Require an approved public-data route and never send
-known restricted material.
+stay private. Visible links that are each alone in a menu of different editions,
+with addresses that state the same editions, are marked `[link to another page]`
+in the evidence. They prove no title or year and do not conflict with the
+filing. Any text, label or heading around an entry leaves the menu unmarked and
+the editions in conflict. A source that prints the mark itself is held.
+Minimization is conservative but cannot guarantee that arbitrary prose contains
+no names. Require an approved public-data route and never send known restricted
+material.
 
 ## Release and rollback
 

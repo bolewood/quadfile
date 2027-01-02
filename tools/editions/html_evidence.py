@@ -51,7 +51,9 @@ R = "[redacted]"
 MARKS = {"sup": "\ue000\ue001", "sub": "\ue002\ue003", "del": "\ue004\ue005"}
 MARK_HTML = {ord(c): t for name, pair in MARKS.items()
              for c, t in zip(pair, (f"<{name}>", f"</{name}>"))}
-MARK_NONE = dict.fromkeys(MARK_HTML)
+LINK = "\ue006"                              # precedes an entry in a menu of other editions
+LINK_TEXT = "[link to another page] "
+MARK_NONE = dict.fromkeys((*MARK_HTML, ord(LINK)))
 DROP_CHARS = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff\ufe0e\ufe0f"))
 
 
@@ -485,6 +487,55 @@ def _cards(root) -> set:
     return cards
 
 
+EDITION_LINK = re.compile(r"(?:common data set|cds)\W{1,3}((?:19|20)\d\d)\s?[-–/]\s?((?:19|20)\d\d|\d\d)\)?", re.I)
+EDITION_PATH = re.compile(r"(?<!\d)((?:19|20)\d\d)-((?:19|20)\d\d|\d\d)(?!\d)")
+PLAIN_LINK = re.compile(r"(?:https?://[a-z0-9.-]+)?((?:/[\w-]+)+)/?", re.I)     # no query, fragment, dots or escapes
+PLAIN_ATTRS = {"class", "id", "href", "target", "rel"}
+
+
+def _edition(m):
+    """The academic year of a match, or None if its two years are not consecutive."""
+    first, last = int(m[1]), m[2]
+    return first if last in (str(first + 1), f"{(first + 1) % 100:02d}") else None
+
+
+def _edition_menus(root) -> set:
+    """Links that are each alone in an item of a menu made only of links to different editions.
+
+    One document cannot be all of them. Each address must itself state the edition that its
+    text names, so the links cannot lead to one page. Anything that could say more about an
+    entry, such as a label, other text or a heading around it, leaves the whole menu as text.
+    """
+    found, todo = set(), [root]
+    while todo:
+        n = todo.pop()
+        if (n.tag in ("h1", "h2", "h3", "h4", "h5", "h6", "table") or "aria-labelledby" in n.attrs
+                or "aria-describedby" in n.attrs
+                or MATERIAL.search(n.attrs.get("title", "") + " " + n.attrs.get("aria-label", ""))):
+            continue
+        items = [k for k in n.kids if not isinstance(k, str) or k.strip()]
+        todo += [k for k in items if not isinstance(k, str)]
+        links = {}
+        for item in items:
+            inner = [] if isinstance(item, str) or item.tag not in ("li", "div") else [
+                k for k in item.kids if not isinstance(k, str) or k.strip()]
+            if len(inner) != 1 or isinstance(inner[0], str) or inner[0].tag != "a":
+                break
+            a = inner[0]
+            text = EDITION_LINK.fullmatch(_tidy("".join(k for k in a.kids if isinstance(k, str))))
+            page = PLAIN_LINK.fullmatch(a.attrs.get("href", "").strip())
+            years = {_edition(m) for m in EDITION_PATH.finditer(page[1])} if page else set()
+            if (not text or years != {_edition(text)} or None in years
+                    or any(not isinstance(k, str) for k in a.kids)
+                    or not PLAIN_ATTRS.issuperset([*n.attrs, *item.attrs, *a.attrs])):
+                break
+            links[id(a)] = years.pop()
+        else:
+            if len(links) > 1 and len(set(links.values())) == len(links):
+                found |= set(links)
+    return found
+
+
 class Unit:
     """One paragraph, list item, or table row. `cells` holds its text."""
     __slots__ = ("tag", "group", "cells", "tags", "contact")
@@ -514,9 +565,16 @@ class Flat:
         self.buf: list[str] = []
         self.path: list[Node] = []
         self.tag, self.group, self.cell = "p", 0, False
+        self.links = _edition_menus(tree.root)
         self.cards, self.depth, self.near = _cards(tree.root), 0, False
         self.kids(tree.root, ((255, 255, 255), None))
         self.flush()
+        # Every link must have come out visible, unstruck and alone. Otherwise none is marked.
+        marked = [u for u in self.units if any(LINK in c for c in u.cells)]
+        if len(marked) != len(self.links) or not all(
+                u.tag != "tr" and u.cells[0][0] == LINK and EDITION_LINK.fullmatch(u.cells[0][1:]) for u in marked):
+            for u in marked:
+                u.cells = [c.replace(LINK, "") for c in u.cells]
         if not self.units and not noscript:
             return                           # the caller tries again with <noscript> shown
         seen = " " + " ".join(_words(c) for u in self.units for c in u.cells) + " "
@@ -659,6 +717,8 @@ class Flat:
         else:
             if t in ("button", "label"):
                 self.buf.append(" ")
+            if id(n) in self.links:
+                self.buf.append(LINK)
             self.kids(n, bg)
             if t in ("button", "label"):
                 self.buf.append(" ")
@@ -1361,7 +1421,7 @@ def _safe(text: str, pre=False) -> str:
             stack.pop()
             out.append(tag)
     out.extend("</" + t[1:] for t in reversed(stack))
-    text = "".join(out)
+    text = "".join(out).replace(LINK, LINK_TEXT)
     return text if pre else text.replace("\n", "<br>")
 
 
@@ -1396,6 +1456,10 @@ def prepare(data: bytes) -> list[dict]:
     try:
         tree = _parse(_decode(data))
         units = Flat(tree).units or Flat(tree, noscript=True).units
+        for unit in units:                   # only this module may say that text is a link
+            text = unicodedata.normalize("NFKC", " ".join(unit.cells).translate(MARK_NONE))
+            if LINK_TEXT.strip() in " ".join(text.casefold().split()):
+                raise Hold("markup")
         _records(units)                      # before redaction hides the values
         redactor = Redactor(units)
         for unit in units:
