@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPercent } from "@/lib/format";
 import { useId, useState, type CSSProperties, type PointerEvent } from "react";
 import { type Absence, type Point, type Metric, absences, labels, number, percent, isRate, spans } from "@/lib/almanac";
 
@@ -75,7 +76,7 @@ export function Plot({ points, keys, bars, mini, baseline, selected, onPick, why
         })
       : [];
   const fractional = !!baseline || isRate(visible[0]);
-  const format = (v: number) => (fractional ? percent(v) : number(v));
+  const format = (v: number) => (baseline ? formatPercent(v, 1) : fractional ? percent(v) : number(v));
   const low = Math.min(0, ...values),
     high = Math.max(fractional ? 0.01 : 1, ...values);
   const raw = (high - low) / 4,
@@ -102,7 +103,7 @@ export function Plot({ points, keys, bars, mini, baseline, selected, onPick, why
             const change = p && value(p, k);
             return (
               <span key={k} className={"al-line-" + i}>
-                {labels[k]} <b>{change == null ? "—" : (change > 0 ? "+" : "") + percent(change)}</b>
+                {labels[k]} <b>{change == null ? "—" : (change > 0 ? "+" : "") + format(change)}</b>
               </span>
             );
           })}
