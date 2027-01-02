@@ -1,6 +1,7 @@
 # PRD 041: School page trends and multi-year insights
 
-**Status:** Draft rev 3 (2026-12-04), revised after two red-team passes against the repo. Nothing built.
+**Status:** Rev 3 (2026-12-04), built; 258 summaries public on 2026-12-12.
+**Amendment A (draft, 2026-12-12):** interpretation and cautions in the summary. Direction approved by the owner 2026-12-12; caution library wording for owner review; implementation held. See [Amendment A](#amendment-a-draft-interpretation-and-cautions).
 **Created:** 2026-12-04
 **Author:** Anthony Showalter (with Claude)
 **Related:** [PRD 019](019-cds-change-intelligence.md) (change intelligence), [PRD 023](023-admission-visualization-upgrades.md) (admission visuals; Phase 3 trend strip not built), [PRD 027](027-endowment-financial-health.md) (endowment health; Phase 2 view not built), [PRD 031](031-school-stat-pages.md) (gated acceptance history), [PRD 035](035-calibrated-information-density.md) (hub ribbon), [PRD 040](040-data-quality-page.md) (data-quality snapshot), [ADR 0008](../decisions/0008-takedown-process.md) (takedowns), [ADR 0009](../decisions/0009-derived-dataset-cc-by.md) (data license), [design system](../../web/DESIGN_SYSTEM.md), [voice](../../web/VOICE.md)
@@ -362,3 +363,211 @@ school (hub pages otherwise revalidate every 7 days).
 - [ ] No pre-publish preview for IR offices (proposed); confirm.
 - [ ] Allow a pre-2020 anchor year when a school has one, or keep v1 strictly
   fall 2022 onward?
+
+---
+
+## Amendment A (draft): interpretation and cautions
+
+**Status:** Draft for editorial review, 2026-12-12. Nothing in this amendment is built. It extends
+the pipeline above (fact sheet, signals, writer, checks, judge, review); it does not add a second
+rules engine. Prompted by an external UX critique (tracking issue #698).
+
+### Why
+
+Today the summary says *what changed*. Families also need *what it means* and *what to be careful
+about*. The current rules block the first: rule 10 of the writer prompt reads "Never use: yield,
+draw rate, Carnegie, struggling, elite, because, in response to, due to, as a result. Do not
+explain why anything changed, ..." (`tools/insights/writer.ts:67`), the code checks ban the same
+words plus "thanks to" (`BANNED`, `tools/insights/checks.ts:81`), and the judge fails any sentence
+that explains a change (`causal_or_motive`, `tools/insights/judge.ts:67-75`). Those bans are right
+for causes and motives that no data shows. They also block arithmetic that the data proves.
+
+Bowdoin's published paragraph today (live API, 2026-12-12):
+
+> Bowdoin College's applications rose 50% from 9,376 in fall 2022 to 14,045 in fall 2025, while its
+> acceptance rate fell 2.4 points, from 9.2% in fall 2022 to 6.8% in fall 2025. The share of admitted
+> students who enrolled went from 59% in fall 2022 to 54% in fall 2025. College Scorecard's 2022–23
+> release puts the average net price at $14,398 for 2022–23, counting only students who received
+> federal aid.
+
+A reader can't tell from it that Bowdoin admitted *more* students (862 → 957) and enrolled about as
+many (508 → 515). The counts are in the trend data (`school_trend_years`, and the API's
+`trends`), but not yet in the fact sheet, which carries only `admit_rate`, `applicants` and
+`enrolled_share` from C1 (`tools/insights/fact_sheet.ts:321-323`). (The Scorecard sentence's "2022–23" is
+wrong; see [PRD 050](050-scorecard-field-provenance.md).)
+
+### Three jobs, three mechanisms
+
+| Job | What it says | Made by | Checked by |
+|---|---|---|---|
+| What changed | the ranked signals (as now) | writer | code checks + judge (as now) |
+| What it means | the counts behind a rate, stated next to it | **code** adds ratio identities; writer may phrase them | code checks (numbers, both inputs, direction) + judge (split rule below) |
+| What to be careful about | limits on reading a figure the paragraph cites | **code** selects from a fixed caution catalog; text is owner-approved, not generated | trigger tests; no judge needed |
+
+### 1. What it means: derived facts
+
+The fact sheet gains count facts and the two ratio identities that link them to rates it already
+carries. Each is exact arithmetic on CDS C1 figures the school reports, with no estimate in it:
+
+| Fact | Definition (exact CDS figures only) | Bowdoin, fall 2022 → fall 2025 |
+|---|---|---|
+| `admitted` (count) | C1 admitted, first and last year of the window | 862 → 957 (+95, +11%) |
+| `enrolled` (count) | C1 first-year enrolled, first and last year | 508 → 515 (+7) |
+| identity `admit_rate` | `{ rate: admit_rate, numerator: admitted, denominator: applicants }`, same years | applications +50%, admitted +11%, rate 9.2% → 6.8% |
+| identity `enrolled_share` | `{ rate: enrolled_share, numerator: enrolled, denominator: admitted }`, same years | admitted +11%, enrolled +1%, share 59% → 54% |
+
+A sentence may link a rate to its identity: both inputs, with their changes over the same years,
+then "so", then the rate. "Applications rose 50% while admissions rose 11%, so the acceptance rate
+fell" is allowed. A one-input link ("it admitted 11% more students, so the rate fell") is not,
+because one input alone can point the wrong way, as it does here. The link runs only from inputs to
+the rate, never back, and never to anything outside the identity. Why applications rose, why the
+college admitted more, and what the college intended stay banned.
+
+Counts, differences and percent changes are computed in code from the counts the school
+reports, and the writer copies them. Neither the writer nor code derives a count back from a
+rounded rate. The owner's boundary, as test fixtures:
+
+| Sentence | Allowed |
+|---|---|
+| "Applications rose 50%, while admissions rose 11%, so the acceptance rate fell." | yes |
+| "The college received 4,669 more applications and admitted 95 more students." | yes, from exact counts |
+| "The college became more selective because its reputation improved." | no |
+| "The college is becoming more desirable." | no |
+| "The college is getting harder for you to get into." | no |
+| "The college appears to be pursuing an enrollment management strategy." | no |
+
+No derived fact uses a figure CDS can't give exactly. For example, a rate "outside early decision"
+from (C1 − C21) is left out: deferred early decision applicants admitted later count in C1
+admitted, so the subtraction overstates it, and it mixes early action with regular decision.
+
+**Proposed Bowdoin paragraph** (illustrative; every number has a year, per rule 12):
+
+> Bowdoin College's applications rose 50%, from 9,376 for fall 2022 to 14,045 for fall 2025, while
+> admissions rose 11%, from 862 for fall 2022 to 957 for fall 2025, so its acceptance rate fell from
+> 9.2% for fall 2022 to 6.8% for fall 2025. The share of admitted students who enrolled went from
+> 59% for fall 2022 to 54% for fall 2025, and the entering class was 515 students for fall 2025,
+> against 508 for fall 2022.
+
+**Changes to the existing stages:**
+
+- **Fact sheet:** add the count facts and the identities (`rate`, `numerator`, `denominator`, one
+  year window). Counts are ranked with the other signals, so a paragraph cites one only when it
+  matters. `enrolled` can also stand alone, with no "so".
+- **Writer prompt, rule 10, and `BANNED` in `checks.ts`:** keep both lists, and add "drove",
+  "pushed", "led to", "caused" and "causing" to both. Add one permission: "so"
+  may join a rate's two inputs to the rate. "So" is not in the banned list today; the new rule
+  limits it to this use.
+- **Code checks:** a sentence containing "so" must cite both the numerator and the denominator of
+  one identity, over its year window, before "so", and that identity's rate after it. Anything
+  else with "so" fails. The added cause verbs fail in code wherever they appear.
+- **Judge:** split `causal_or_motive` into `arithmetic_link` (passes when the stated link is an
+  input-to-rate identity in the stated direction) and `outside_cause` (fails any reason, motive or
+  strategy, unchanged from today). Verdicts stay with `prediction_or_verdict` (`judge.ts:76-84`).
+
+### 2. What to be careful about: qualifications and the caution library
+
+Two kinds of note, kept apart (owner decision 8):
+
+- **Essential qualifications** are true of every school that shows a metric. They always sit next
+  to the metric, wherever it appears, and never take a caution slot.
+- **Editorial cautions** are true of some schools only. They appear in a "Keep in mind" block
+  under the summary, at most two per school, chosen by how much a misreading would cost that
+  school's reader.
+
+The test that sorts them: if a note would fire for more than 40% of published schools, it is a
+qualification of the metric, not a caution.
+
+Every entry has an id, a severity, an applicability rule on exact reported figures, an approved
+text template, and a source. Text is fixed and owner-approved; code fills the figures from the
+school's `school_trend_years` rows (which hold the C1 and C21 counts and C9 score ranges the fact sheet lacks, and IPEDS retention and prices) and
+the stored Scorecard provenance. Triggers never read the fact sheet, so they don't touch
+`inputHash`. Every figure in a note is a reported figure, or a share or difference that code
+computes from reported counts; none names a cause, predicts or ranks.
+
+**Firing counts** (in the library) are over the 258 published schools on 2026-12-12, using each
+school's latest fall with figures that passed the trend gates (`gate_status = 'passed'`);
+`old_report` is counted over all 726 schools with a Common Data Set on file.
+
+**The library** (exact wording, triggers, severity, priority, sources, and the schools each entry
+fires for today) is in [041-caution-library.md](041-caution-library.md), for the owner's editorial
+review. In short:
+
+- **Qualifications:** `net_price_in_state`, `sat_submitters` and `earnings_cohort` sit with their
+  metric. `old_report` sits under the school name: it fires for 124 schools, none of which has a
+  summary.
+- **Cautions ("Keep in mind"):** `early_decision_gap` (11 schools, 4 high) and `small_class`
+  (10 schools, low). No school triggers both today.
+- **Priority:** severity per school, then whether the summary cites the figure, then library
+  order. At most two.
+- **Not adopted:** the major-specific note (no per-school source; proposed as help text instead),
+  sticker-is-not-net-price, and low SAT submission as a caution (83% of schools).
+
+**Rules for the library:**
+
+- Adding or rewording an entry is a PR the owner reviews, like any public copy.
+- Every trigger has a positive and a negative test, and the PR that adds it states its firing
+  count over the published schools. A caution above 40% becomes a qualification or is tightened.
+- Shares, rates and differences in a note are computed in code from reported counts, never back
+  from a rounded percentage.
+
+### 3. Placement
+
+The paragraph stays where the layout above puts it (after the lead). Editorial cautions sit
+directly under it, set apart from the prose, as a short list in `--ink-2` at body size, under the
+heading "Keep in mind". Qualifications sit with their metric on every surface (school page,
+Browse, compare, Match, briefings). Both are exposed in the API and MCP: cautions in the `insight`
+object as `cautions: [{id, severity, text}]`, so agents quote them with the paragraph, and
+qualifications with the metric they qualify.
+
+### 4. How it lands without hiding published text
+
+- **Cautions first, alone.** They are computed at read time from trend rows and the stored tagged
+  paragraph, never written into `school_insights`, and don't enter `inputHash`, so they ship
+  without rewriting any published summary. They read the paragraph's cited fact ids from the
+  tagged copy of each paragraph that `school_insights` already stores.
+- **Derived facts with the PRD 050 regeneration.** Adding facts changes `inputHash` for every school.
+  So they ride along with the single regeneration PRD 050 already plans (its step 5; its step 2
+  keeps old text public until the new one is approved). That way summaries are regenerated once, not twice.
+- **Spike before the change.** Rerun the writer on the PRD's 20 spike schools with derived facts
+  on, and read them side by side with today's paragraphs before the prompt change goes to all
+  schools.
+
+### Owner decisions (2026-12-12)
+
+1. **Scope of "what it means":** exact arithmetic on CDS figures only. Peer comparison needs its
+   own method and its own PRD.
+2. **Who writes cautions:** an approved library (section 2), each entry with severity,
+   applicability rule, template and source.
+3. **Heading:** "Keep in mind".
+4. **Linking word:** "so" allowed for arithmetic consequences only, under the rules in section 1;
+   human behavior and causes stay out.
+5. **Cap:** at most two editorial cautions, chosen by the consequence of misreading for that
+   school, not by a fixed order. Essential qualifications are always shown and don't count.
+
+**Still for the owner:** the wording of every entry in section 2; the thresholds (1.5 times, 20%,
+30%, 300, 3 years); and the replacement line for the major-specific admission note.
+
+### Acceptance criteria (for the implementation PRs)
+
+- Derived facts: each has a unit test on fixture schools, including one where admits fell.
+- Code checks: the Bowdoin sentence above passes. A fixture set of bad sentences must each fail: a
+  reversed link ("the acceptance rate fell, so applications rose"), a one-input link ("it admitted
+  11% more students, so the rate fell"), inputs from different year windows, a cause verb ("more
+  applicants pushed the rate down"), and "so" between two unrelated facts.
+- Judge: a valid two-input link passes `arithmetic_link`, and a reversed link phrased without "so"
+  ("the falling acceptance rate meant more applications") fails it; a valid link followed by an
+  outside cause ("so the rate fell as the college grew more popular") fails `outside_cause`; a
+  verdict ("became more selective") fails `prediction_or_verdict`. Today's judge tests mock the judge's answers
+  (`pipeline.test.ts`), so the implementation PR first writes real sentence fixtures for every
+  `causal_or_motive` example in `judge.ts`, and they must fail `outside_cause`.
+- Spike: the 20 spike schools' paragraphs, old and new, are read side by side and attached to the
+  PR before the prompt change reaches every school.
+- Cautions: each trigger has a positive and a negative test. Trigger counts over the published
+  schools are in the PR body, and none is above 40%. Tests cover the two-caution cap, the per-school
+  severity (a medium early decision caution outranks a low `small_class`; ties go to the cited figure), `small_class` with and
+  without the cited rate, and `cautions: [{id, severity, text}]` in both the API and MCP `insight`
+  object.
+- Qualifications: each appears beside its metric on every surface that shows the metric, with a
+  test per surface; none appears in the "Keep in mind" block.
+- No published paragraph is hidden: the set of public `school_id`s before and after is identical
+  (compared as a set, not a count).
