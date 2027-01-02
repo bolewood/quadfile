@@ -42,14 +42,16 @@ import json
 import re
 import sys
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 import openpyxl
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.cell import coordinate_to_tuple
 
 
 PRODUCER_NAME = "tier1_xlsx"
-PRODUCER_VERSION = "0.2.5"
+PRODUCER_VERSION = "0.2.7"
 MIN_TEMPLATE_FIELDS_BEFORE_FALLBACK = 25
 # Row drift (#651): how far from a field's template row a shifted workbook
 # may have moved it, and the column holding each row's printed label.
@@ -338,6 +340,7 @@ def extract_values_from_cell_map(
     missing_sheets = set()
     empty_count = 0
     offsets_by_sheet: dict[str, dict[int, int]] = {}
+    labels_by_sheet: dict[str, dict[int, str]] = {}
 
     for qnum, (sheet_name, cell_ref) in cell_map.items():
         resolved_sheet_name = sheet_name if sheet_name in available_sheets else sheet_aliases.get(sheet_name)
@@ -349,8 +352,9 @@ def extract_values_from_cell_map(
         template_labels = (row_labels or {}).get(sheet_name)
         if template_labels:
             if resolved_sheet_name not in offsets_by_sheet:
+                labels_by_sheet[resolved_sheet_name] = read_row_labels(ws)
                 offsets_by_sheet[resolved_sheet_name] = sheet_row_offsets(
-                    template_labels, read_row_labels(ws)
+                    template_labels, labels_by_sheet[resolved_sheet_name]
                 )
             cell_match = re.fullmatch(r"([A-Z]+)(\d+)", cell_ref)
             offset = offsets_by_sheet[resolved_sheet_name].get(int(cell_match.group(2))) if cell_match else None
@@ -358,7 +362,8 @@ def extract_values_from_cell_map(
                 cell_ref = f"{cell_match.group(1)}{int(cell_match.group(2)) + offset}"
                 values.drifted_fields += 1
         try:
-            val = ws[cell_ref].value
+            cell = ws[cell_ref]
+            val = cell.value
         except Exception:
             continue
 
@@ -370,6 +375,14 @@ def extract_values_from_cell_map(
         if not s:
             empty_count += 1
             continue
+        if str(qnum).startswith("J."):
+            percent = _printed_percent(val, cell.number_format)
+            if percent and (
+                _row_prints_label(template_labels, labels_by_sheet[resolved_sheet_name], cell_map[qnum][1], cell_ref)
+                if template_labels
+                else _row_prints_question_number(ws, cell_ref, qnum)
+            ):
+                s = percent
 
         field = qnum_to_field.get(qnum, {})
         values[qnum] = {
@@ -382,6 +395,55 @@ def extract_values_from_cell_map(
         }
 
     return values, missing_sheets, empty_count
+
+
+# J1 shares: a total of rounded shares can pass 100% a little; nothing else can.
+_MAX_SHARE = 1.05
+
+
+def _printed_percent(value, number_format: str | None) -> str | None:
+    """Return "22%" for a numeric 0.22 in a percent-formatted cell, else None.
+
+    Excel stores a percentage as a fraction and keeps the unit in the cell's
+    number format, so the bare value 0.22 loses it. A quoted or escaped "%"
+    (0"%") is only text beside the number and does not scale it. A fraction is
+    never recognised by its size: 0.22 without the format stays 0.22. A total
+    typed as 100 into a percent-formatted cell would read 10000%, so a value
+    past _MAX_SHARE is left as it is.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= _MAX_SHARE:
+        return None
+    if "%" not in re.sub(r'"[^"]*"|\\.', "", number_format or ""):
+        return None
+    # 15 significant digits is what Excel keeps; more is float noise.
+    percent = Decimal(format(value, ".15g")) * 100
+    return f"{percent.normalize():f}%"
+
+
+# A cell's unit belongs to a field only when its row is that field's row. Where
+# a school laid the table out its own way, the mapped cell can hold another
+# discipline or award level. That misread is left as it was: scaling it would
+# only make it look like a believable share.
+def _row_prints_label(
+    template_labels: dict[int, str], filled_labels: dict[int, str], template_ref: str, cell_ref: str
+) -> bool:
+    """True when the workbook row prints the label the template has for it."""
+    label = template_labels.get(coordinate_to_tuple(template_ref)[0])
+    return bool(label) and filled_labels.get(coordinate_to_tuple(cell_ref)[0]) == label
+
+
+def _row_prints_question_number(ws, cell_ref: str, qnum: str) -> bool:
+    """True when a cell left of the answer holds this question's number, as in
+    the flat Question Number / Question / Answer sheets the 2024-25 map expects."""
+    row, column = coordinate_to_tuple(cell_ref)
+    if column < 2:
+        return False
+    return any(
+        normalize_question_number(str(value)) == qnum
+        for cells in ws.iter_rows(min_row=row, max_row=row, max_col=column - 1, values_only=True)
+        for value in cells
+        if value is not None
+    )
 
 
 def build_sheet_aliases(available_sheets: set[str]) -> dict[str, str]:

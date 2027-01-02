@@ -8,6 +8,10 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ## [Unreleased]
 
+### Fixed
+
+- Degree shares read from spreadsheets keep the percent sign the school's cell shows, so 22% is no longer read as 0.22 and displayed as 0.2%. Published reports change only after their spreadsheets are read again.
+
 ## [2.0.0.1] - 2027-01-02
 
 ### Fixed

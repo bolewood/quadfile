@@ -65,7 +65,7 @@ Example summary:
 ```json
 {
   "producer": "tier1_xlsx",
-  "producer_version": "0.2.5",
+  "producer_version": "0.2.7",
   "schema_version": "2025-26",
   "source_xlsx": "MissouriS-and-T-CDS 2025-26 Gold for Posting.xlsx",
   "extracted_at": "2026-04-20T17:00:00Z",
@@ -97,6 +97,18 @@ C.901 to C.904 are recovered from their printed labels when a workbook does not 
 
 Version 0.2.5 added the `Percent submitting` labels. Stored extractions keep their old values until they are re-extracted (#224).
 
+### J1 percentages
+
+Excel stores 22% as `0.22` and keeps the unit in the cell's number format. J.101 to J.220 are read with that unit: a number in a percent-formatted cell becomes `22%`. Blanks stay blank and a zero becomes `0%`.
+
+The value is left as stored, never guessed, when:
+
+- the cell has no percent format, or its `%` is only quoted text (`0"%"`). `0.4` may be 0.4% or 40%;
+- the number is above 1.05. Some schools type a total of `100` into a percent-formatted cell, which Excel shows as 10000%;
+- the row does not print the template's label for that field, or the question number in a flat export. The mapped cell then holds another discipline or award level.
+
+Other sections still return the stored fraction. Version 0.2.7 added this. Stored extractions keep their old values until they are re-extracted (#224).
+
 ## Tested against
 
 | XLSX | Fields populated | Result |
@@ -113,7 +125,7 @@ Corpus-wide, several hundred XLSX source rows are routed through Tier 1 (live co
 1. **Only templates with machine-readable question/cell maps get deterministic maps.** The worker currently has deterministic Tier 1 cell maps for 2024-25, 2025-26 and 2026-27. The 2023-24 XLSX template is a visual form layout with no hidden lookup map, so the worker passes an empty map and relies on workbook-native Question Number / Answer column detection. Filled XLSXs from 2019-20 through 2023-24 that lack those columns still need a visual-layout mapper or a PDF Tier 4 route.
 2. **Custom template variants.** Some schools post an Excel file that looks like a CDS but uses a custom layout (no standard section tabs, no stable question/answer columns, or renamed tabs). These can still populate zero fields. Route them to Tier 4 via PDF conversion as a fallback.
 3. **DOCX is routed, not extracted.** ZIP internals are now inspected before routing, so DOCX no longer lands in Tier 1 as fake XLSX. Those rows correctly route to Tier 3, whose extractor is still pending PRD 007.
-4. **No type coercion.** Every value is emitted as a string, matching the Tier 2 pattern. Downstream consumers coerce per field using the schema's `value_type` metadata.
+4. **No type coercion.** Every value is emitted as a string, matching the Tier 2 pattern. Outside J1, a percent-formatted cell is emitted as its stored fraction. Downstream consumers coerce per field using the schema's `value_type` metadata.
 
 ## See also
 
