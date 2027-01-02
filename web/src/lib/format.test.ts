@@ -11,6 +11,8 @@ describe("formatRecipeShare", () => {
   it("keeps one tenth below 10%", () => {
     expect(formatRecipeShare(0.0365)).toBe("3.6%");
     expect(formatRecipeShare(0.054)).toBe("5.4%");
+    expect(formatRecipeShare(1 / 6479)).toBe("<0.1%");
+    expect(formatRecipeShare(0)).toBe("0%");
     expect(formatRecipeShare(0.004)).toBe("0.4%");
   });
 

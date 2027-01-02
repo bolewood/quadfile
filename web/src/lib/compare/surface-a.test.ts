@@ -396,6 +396,23 @@ describe("statistical fidelity and distinct empty states", () => {
     }
   });
 
+  it("keeps a single wait-list admission distinct from zero in both formats", async () => {
+    db.rows = {
+      ...db.rows,
+      school_browser_rows: (fixture.browser_rows as Row[]).map((row) =>
+        row.school_id === "yale"
+          ? { ...row, wait_list_offered: 9102, wait_list_accepted: 6479, wait_list_admitted: 1 }
+          : row),
+    };
+    const key = "wait_list_admit_rate";
+    const schools = ["yale", "mit"];
+    const options = { fields: [key] };
+    const compact = await compareSchoolsCompact(schools, options);
+    expect(expand(compact, "yale", key)).toMatchObject({ v: 0.0002, d: "Under 0.1%" });
+    const verbose = await compareSchools(schools, options);
+    expect(verbose.rows.find((row) => row.school_id === "yale")!.values[key].display_value).toBe("Under 0.1%");
+  });
+
   it("gates incoherent ED and wait-list counts as low_confidence_extract in both formats", async () => {
     const newest = (id: string) =>
       (fixture.browser_rows as Row[]).filter((row) => row.school_id === id).sort((a, b) => b.year_start - a.year_start)[0];

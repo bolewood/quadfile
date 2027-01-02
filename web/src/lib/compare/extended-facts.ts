@@ -8,6 +8,7 @@
 //
 // Every empty result names why it is empty (see PublicFactQualityFlag).
 
+import { formatShare } from "../format";
 import { edCountsInconsistent, waitListCountsAreAnomalous } from "../admission-strategy";
 import {
   enrollmentShare,
@@ -84,7 +85,13 @@ function resolveDerived(definition: FactDefinitionInput, context: PublicSchoolCo
     const accepted = normalizeNumber(row.wait_list_accepted);
     const admitted = normalizeNumber(row.wait_list_admitted);
     if (accepted == null || admitted == null || accepted <= 0) return empty("not_available");
-    return { value: admitted / accepted, flag: "derived", note: null, source: cdsSource(context, definition) };
+    const value = admitted / accepted;
+    return {
+      value,
+      // Public fact sanitization strips angle brackets. Keep the bound explicit.
+      display: formatShare(value, value * 100 < 10 ? 1 : 0).replace(/^</, "Under "),
+      flag: "derived", note: null, source: cdsSource(context, definition),
+    };
   }
   if (key === "test_policy_signal") {
     const signal = testPolicySignal(normalizePercent(row.sat_submit_rate), normalizePercent(row.act_submit_rate));

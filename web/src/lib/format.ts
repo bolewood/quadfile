@@ -168,7 +168,7 @@ export function formatRecipeShare(
   if (rate01 == null || !Number.isFinite(rate01)) return "n/a";
   const pct = rate01 * 100;
   const places = digits ?? (pct > 0 && pct < 10 ? 1 : 0);
-  return `${pct.toFixed(places)}%`;
+  return formatShare(rate01, places);
 }
 
 // Canonical CDS cycle like 2025-26. Sentinels such as "unknown" sort
