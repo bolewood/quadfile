@@ -1,10 +1,19 @@
+import { assertEquals } from "jsr:@std/assert";
+import {
+  DownloadError,
+  PermanentError,
+  RetentionError,
+  TransientError,
+} from "../_shared/archive.ts";
 import {
   attemptCompletionFailure,
   buildAttemptCompletionParams,
   buildAttemptBudgetExhaustedUpdate,
   hasExceededAttemptBudget,
   isEmptyClaimResult,
+  isProcessingError,
   MAX_ATTEMPTS,
+  processHeartbeat,
 } from "./queue.ts";
 
 Deno.test("isEmptyClaimResult treats null-like composite rows as queue drained", () => {
@@ -137,4 +146,83 @@ Deno.test("attemptCompletionFailure exposes stale leases", () => {
 Deno.test("attemptCompletionFailure accepts an atomic completion", () => {
   const failure = attemptCompletionFailure({ completed: true, error: null });
   if (failure !== null) throw new Error("successful completion was rejected");
+});
+
+Deno.test("isProcessingError: the site's answers are not ours", () => {
+  for (const error of [
+    new PermanentError("resolve no cds found: no anchors", "no_pdfs_found"),
+    new PermanentError("resolve refused: HTTP 403", "http_403"),
+    new PermanentError("refusal", "http_403", { cause: new DownloadError("reset") }),
+    new PermanentError("refusal", "http_403", { cause: new TransientError("resolve transient: HTTP 503") }),
+    new DownloadError("HTTP 503 at https://synthetic.example.edu/cds.pdf"),
+    new TransientError("resolve transient: HTTP 503"),
+  ]) assertEquals(isProcessingError(error), false, error.message);
+});
+
+Deno.test("isProcessingError: our faults are ours, whatever class carries them", () => {
+  for (const error of [
+    new Error("bumpVerified: connection lost"),
+    new TypeError("x is undefined"),
+    "a thrown string",
+    new RetentionError("HTML for 2025-26 is held but not kept"),
+    new TransientError("storage upload failed at a/b.pdf: 500"),
+    new TransientError("school rules unavailable: HTTP 503"),
+    new TransientError("resolve transient: school rules unavailable: HTTP 503"),
+    new PermanentError("refusal", "http_403", { cause: new Error("connection lost") }),
+  ]) assertEquals(isProcessingError(error), true, String(error));
+});
+
+Deno.test("processHeartbeat: every failed tick is an error, a recorded school failure is not", () => {
+  const ok = { status: "ok", errorCode: "none" } as const;
+  const error = { status: "error", errorCode: "job_failed" } as const;
+  assertEquals(processHeartbeat(200, false), ok);
+  assertEquals(processHeartbeat(200, true), error);
+  assertEquals(processHeartbeat(409, false), error); // stale lease
+  assertEquals(processHeartbeat(500, false), error);
+});
+
+Deno.test("the processor records failed and stale closures, including the budget stop", async () => {
+  // Run the real handler against a fake RPC transport without opening a listener.
+  const serve = Deno.serve, fetch = globalThis.fetch;
+  const env = { SUPABASE_URL: "https://offline.invalid", SUPABASE_SERVICE_ROLE_KEY: "fiction" };
+  const prior = Object.keys(env).map((k) => [k, Deno.env.get(k)] as const);
+  let handler!: (req: Request) => Promise<Response>;
+  try {
+    Deno.serve = ((h: typeof handler) => { handler = h; }) as unknown as typeof Deno.serve;
+    for (const [key, value] of Object.entries(env)) Deno.env.set(key, value);
+    await import("./index.ts");
+    for (const [mode, status, expected] of [
+      ["empty", 200, "ok"], ["claim", 500, "error"], ["recorded", 200, "ok"],
+      ["completion", 500, "error"], ["stale", 409, "error"],
+    ] as const) {
+      const beats: string[] = [];
+      globalThis.fetch = ((url: string, options: RequestInit) => {
+        const fail = () => Response.json({ message: "injected" }, { status: 400 });
+        switch (new URL(url).pathname.split("/").pop()) {
+          case "claim_archive_queue_row":
+            if (mode === "claim") return fail();
+            return Response.json(mode === "empty" ? null : {
+              id: "row", school_id: "example", claimed_at: "2026-07-01T00:00:00Z", attempts: 4,
+            });
+          case "complete_archive_queue_attempt":
+            return mode === "completion" ? fail() : Response.json(mode !== "stale");
+          case "archive_queue":
+            return new Response(null, { headers: { "content-range": "*/0" } });
+          case "record_pipeline_heartbeat":
+            beats.push(JSON.parse(String(options.body)).p_status);
+            return Response.json(true);
+          default:
+            throw new Error("unexpected fetch");
+        }
+      }) as unknown as typeof fetch;
+      const response = await handler(new Request(env.SUPABASE_URL, {
+        headers: { Authorization: "Bearer fiction" },
+      }));
+      assertEquals([response.status, beats], [status, [expected]], mode);
+    }
+  } finally {
+    Deno.serve = serve;
+    globalThis.fetch = fetch;
+    for (const [k, v] of prior) v === undefined ? Deno.env.delete(k) : Deno.env.set(k, v);
+  }
 });

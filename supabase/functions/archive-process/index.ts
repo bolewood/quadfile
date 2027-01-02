@@ -46,7 +46,9 @@ import {
   buildAttemptBudgetExhaustedUpdate,
   hasExceededAttemptBudget,
   isEmptyClaimResult,
+  isProcessingError,
   MAX_ATTEMPTS,
+  processHeartbeat,
   type ArchiveQueueRow,
 } from "./queue.ts";
 import {
@@ -245,21 +247,21 @@ async function runQueueClaim(
     walled: 0,
     events_written: 0,
   };
-  const hb = { status: "ok" as "ok" | "error", errorCode: "none" };
+  const check = { processingError: false };
+  let httpStatus = 500;
   try {
-    return await runQueueClaimInner(supabase, summary, hb);
+    const response = await runQueueClaimInner(supabase, summary, check);
+    httpStatus = response.status;
+    return response;
   } catch (_error) {
-    hb.status = "error";
-    hb.errorCode = "job_failed";
     return json({ error: "archive-process failed" }, 500);
   } finally {
     summary.queue_depth = await countArchiveUnfinished(supabase);
     await recordPipelineHeartbeat(supabase, {
       stationId: "archive_process",
-      status: hb.status,
       trigger: "cron",
       summary,
-      errorCode: hb.errorCode,
+      ...processHeartbeat(httpStatus, check.processingError),
     });
   }
 }
@@ -274,14 +276,12 @@ async function runQueueClaimInner(
     walled: number;
     events_written: number;
   },
-  hb: { status: "ok" | "error"; errorCode: string },
+  check: { processingError: boolean },
 ): Promise<Response> {
   const { data: claimed, error: claimErr } = await supabase
     .rpc("claim_archive_queue_row");
 
   if (claimErr) {
-    hb.status = "error";
-    hb.errorCode = "job_failed";
     logEvent({ event: "claim_error", error: claimErr.message });
     return json({ error: `claim failed: ${claimErr.message}` }, 500);
   }
@@ -302,8 +302,6 @@ async function runQueueClaimInner(
   // returns, so a null here would indicate RPC-contract corruption; bail
   // loud rather than silently writing a bad guard.
   if (!row.claimed_at) {
-    hb.status = "error";
-    hb.errorCode = "job_failed";
     logEvent({
       event: "unexpected_null_claimed_at",
       id: row.id,
@@ -382,6 +380,7 @@ async function runQueueClaimInner(
     const ipedsId = await resolveSchoolIpedsId(queuedSchoolId);
     outcome = await archiveOneSchool(supabase, {
       school_id: queuedSchoolId,
+      onProcessorFault: () => { check.processingError = true; },
       // No database prerequisite while off. The queue never waits on
       // optional evidence storage or retries a school because of it.
       quarantine: queueQuarantine(Deno.env.get("ARCHIVE_REPLACEMENT_QUARANTINE"), globalThis),
@@ -402,6 +401,7 @@ async function runQueueClaimInner(
     }
   } catch (e) {
     const err = e as Error;
+    check.processingError ||= isProcessingError(err);
     if (err instanceof PermanentError) {
       finalStatus = "failed_permanent";
       finalError = `PermanentError: ${err.message}`;
@@ -477,8 +477,6 @@ async function runQueueClaimInner(
   }
 
   if (terminalFailure) {
-    hb.status = "error";
-    hb.errorCode = "job_failed";
     return json({
       error: terminalFailure.error,
       school_id: row.school_id,

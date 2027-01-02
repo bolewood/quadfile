@@ -878,3 +878,19 @@ Deno.test("archiveOneSchool: a failed HTML retention leaves the other years and 
   assertEquals([manual.outcome?.outcome, manual.outcome?.failed_count, manual.outcome?.first_error],
     ["partial", 1, "HTML for 2024-25 is held but not kept: html_admission_received: unexpected reply"]);
 });
+
+Deno.test("a later missing object reports a processor fault without hiding the initial refusal", async () => {
+  let faults = 0;
+  const { outcome, requested } = await checkSchool(
+    SEED, { [SEED]: PAGE, [Y24]: 403, [Y23]: "pdf", [Y22]: "pdf" },
+    (year) => year === "2023-24"
+      ? { ...REPLY, action: "unchanged", storage_path: "s/y/missing.pdf" }
+      : "unchanged",
+    (client, school) => archiveOneSchool(client, {
+      ...school, onProcessorFault: () => { faults++; },
+    }),
+  );
+  assertEquals([faults, times(requested, Y24)], [1, 1]);
+  assertEquals([outcome?.outcome, outcome?.failed_count], ["http_403", 2]);
+  assertEquals(outcome?.first_error, `download HTTP 403 (refused) at ${Y24}`);
+});

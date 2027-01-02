@@ -74,8 +74,8 @@ export class RetentionError extends TransientError {}
 // (see probe_outcome.ts for the enum) so the failure mode is queryable.
 export class PermanentError extends Error {
   category: ProbeOutcome;
-  constructor(message: string, category: ProbeOutcome = "permanent_other") {
-    super(message);
+  constructor(message: string, category: ProbeOutcome = "permanent_other", options?: ErrorOptions) {
+    super(message, options);
     this.name = "PermanentError";
     this.category = category;
   }
@@ -153,6 +153,8 @@ export interface ArchiveOutcome {
 // archive-process and archive-enqueue.
 export interface SchoolInput {
   // Set by the queue processor only, never from a request body.
+  // A later file can fail locally even when only the first error is reported.
+  onProcessorFault?: () => void;
   quarantine?: (capture: Promise<void>) => void | Promise<void>;
   school_id: string;
   school_name: string;
@@ -557,6 +559,7 @@ export async function archiveOneSchool(
     throw new PermanentError(
       `${(e as Error).message} (not retried: HTTP 403 in this check)`,
       "http_403",
+      { cause: e },
     );
   }
 }
@@ -619,6 +622,7 @@ async function archiveSchool(
   }
 
   if (result.docs.length === 0) {
+    school.onProcessorFault?.();
     throw new PermanentError(
       "resolver returned resolved kind with empty docs[]",
       "permanent_other",
@@ -1314,6 +1318,7 @@ async function fileCandidate(
     throw new RetentionError(`HTML for ${arrival.cds_year} is held but not kept: ${e.message}`);
   });
   if (filed.action === "object_missing") {
+    school.onProcessorFault?.();
     throw new PermanentError(
       `stored source ${filed.storage_path} is missing or unreadable; it needs an operator repair`,
     );

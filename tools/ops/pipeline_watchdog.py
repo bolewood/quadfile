@@ -311,6 +311,23 @@ def main():
         if mode == "check":
             return
         issues.update(gate)
+        # Optional module: an install without it keeps every other check.
+        daily, book, due = None, ROOT / "daily-summary.json", []
+        if mode == "run":
+            try:
+                from tools.ops import daily_summary as daily
+            except ImportError:
+                print("Daily summary not installed.")
+        if daily:
+            try:
+                saved = json.loads(book.read_text()) if book.exists() else {}
+                saved, ready, failed = daily.prepare(now, read, saved)
+                save(book, saved)
+                due = ready  # Nothing is posted unless the book could be saved.
+            except Exception:
+                failed = True
+            if failed:
+                issues["summary_check"] = ("verification failed", 0)
         old = json.loads(STATE.read_text()) if STATE.exists() else {}
         reviews = None
         if os.getenv("QUADFILE_POLL_UNIT"):
@@ -332,6 +349,11 @@ def main():
                 return
             send(json.loads(CONFIG.read_text()), events)
         save(STATE, state)
+        # Sent after alerts are committed. Only a confirmed post marks a date.
+        for day, notice, lines in due if CONFIG.exists() else []:
+            send(json.loads(CONFIG.read_text()), [(line, False) for line in lines])
+            daily.mark_sent(saved, day, notice)
+            save(book, saved)
         print("Discord configured." if CONFIG.exists() else "Local checks only. Discord setup pending.")
 
 

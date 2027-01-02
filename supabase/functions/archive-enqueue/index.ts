@@ -7,8 +7,9 @@
 // on the archive_queue UNIQUE (enqueued_run_id, school_id) constraint.
 //
 // Per-outcome cooldowns control actual probe frequency: successful schools are
-// checked every 7 days year-round, while stable failures back off longer and
-// transient failures have no cooldown. A database-enforced active-row
+// checked every 7 days year-round, while stable failures back off longer.
+// Transient failures are retried the next day, then weekly once two scheduled
+// checks in a row have failed on the same URL. A database-enforced active-row
 // invariant prevents a lagging processor from accumulating duplicate work.
 // archive-process claims in enqueued_at order so older batches drain first.
 //
@@ -41,10 +42,15 @@ import type { TerminalOutcome } from "../_shared/probe_outcome.ts";
 import {
   archiveCooldownDaysForOutcome,
   archiveEnqueueRunId,
+  fetchFailingHistory,
+  isManualRun,
+  isScheduledRunId,
   parseCooldownDaysOverride,
   parseSchoolIdsOverride,
   restrictSchoolsToIds,
+  scheduledRunIds,
   schoolIdsFilterMeta,
+  schoolsInWeeklyBackoff,
   seedChanged,
   terminalRowsFailure,
 } from "./schedule.ts";
@@ -93,12 +99,19 @@ Deno.serve(async (req: Request) => {
   // run_id is deterministic for the UTC calendar day. Duplicate cron calls on
   // the same day collide on the unique (run_id, school_id) index and no-op. The
   // next day gets a fresh run_id, allowing cooldown-free
-  // transient failures to retry. Operators can override via ?run_id=... when
-  // manually reprocessing or testing.
+  // transient failures to retry. A call with an operator override gets the
+  // day's manual run_id instead, so it neither counts as the scheduled check nor
+  // blocks it. Operators can also pass their own ?run_id=....
   const url = new URL(req.url);
   const overrideRunId = url.searchParams.get("run_id");
   const now = new Date();
-  const runId = overrideRunId ?? await archiveEnqueueRunId(now);
+  const runId = overrideRunId ??
+    await archiveEnqueueRunId(now, isManualRun(url.searchParams));
+
+  const scheduled = await scheduledRunIds(now);
+  if (overrideRunId && isScheduledRunId(overrideRunId, scheduled)) {
+    return await send({ error: "run_id belongs to a scheduled run; pass a new UUID" }, 400);
+  }
 
   const started = Date.now();
   logEvent({ event: "enqueue_start", run_id: runId });
@@ -175,6 +188,7 @@ Deno.serve(async (req: Request) => {
   //   dead_url           → 14d (schools fix broken URLs in days/weeks)
   //   no_pdfs_found      → 14d
   //   transient          → 0d  (retry next cron — design intent)
+  //   two failed scheduled checks in a row, same seed → at least 7d from the last
   //   etc. (see DEFAULT_COOLDOWN_DAYS in _shared/probe_outcome.ts)
   //
   // Operator override: ?force_recheck=true bypasses cooldown for this
@@ -316,6 +330,27 @@ Deno.serve(async (req: Request) => {
         if (elapsedMs < cooldownDays * 24 * 60 * 60 * 1000) {
           inCooldown.add(schoolId);
         }
+      }
+
+      // Ask about every school still due: its latest row above may be manual
+      // work, which would hide the scheduled checks. cooldown_days replaces every
+      // window, this one included.
+      const due = uniformDays === null ? schoolIds.filter((id) => !inCooldown.has(id)) : [];
+      const history = await fetchFailingHistory(supabase, due, scheduled, now);
+      if (history.error) {
+        logEvent({
+          event: "failure_history_query_failed",
+          run_id: runId,
+          error: history.error,
+        });
+        return await send({
+          error: "failure history query failed; nothing was enqueued",
+          run_id: runId,
+          ...idsMeta,
+        }, 503);
+      }
+      for (const id of schoolsInWeeklyBackoff(history.rows, seedBySchool, now)) {
+        inCooldown.add(id);
       }
     }
   }

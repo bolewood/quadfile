@@ -2,10 +2,12 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from tools.ops import daily_summary as d
 from tools.ops import pipeline_watchdog as w
 
 NOW = 1797336000
@@ -125,6 +127,7 @@ class WatchdogTest(unittest.TestCase):
             root = Path(tmp)
             with (patch.multiple(w, ROOT=root, STATE=root/"state", CONFIG=root/"config"),
                   patch.object(w, "collect", return_value=({"usage":("failed", 0)},set())),
+                  patch.object(d, "prepare", return_value=({}, [], False)),
                   patch.object(w, "send", side_effect=TimeoutError) as send,
                   patch.object(w.sys,"argv",["test","run"]), patch.object(w, "print", create=True)):
                 w.save(w.CONFIG, CONFIG)
@@ -141,6 +144,208 @@ class WatchdogTest(unittest.TestCase):
                     self.assertEqual(send.call_count, 2)
                 finally:
                     os.umask(mask)
+
+
+class DailySummary(unittest.TestCase):
+    DAY_ONE = "2027-01-02"
+
+    @staticmethod
+    def at(day, clock="12:00"):
+        return w.timestamp(f"{day}T{clock}:00Z")
+
+    @staticmethod
+    def school(states=("completed",), outcome="inserted", error=None):
+        status = {"completed": "done", "failed_permanent": "failed_permanent"}.get(states[-1], "ready")
+        claims = [{"attempt_number": n, "terminal_state": state, "finished_at": "2027-01-02T09:14:00+00:00",
+                   "last_outcome": outcome if n == len(states) else None}
+                  for n, state in enumerate(states, 1)]
+        return {"status": status, "attempts": len(states), "last_outcome": outcome,
+                "last_error": error, "archive_queue_attempts": claims}
+
+    def failed(self, error, outcome="transient", claims=3):
+        return self.school(("retryable_failure",) * (claims - 1) + ("failed_permanent",), outcome, error)
+
+    def synthetic(self):
+        """60 schools, 117 claims. One school accounts for all three expired leases."""
+        url = "error sending request for url (https://tls-timeout.example.invalid/x): "
+        rows = [self.school() for _ in range(30)]
+        rows.append(self.school(("timed_out",) * 3 + ("failed_permanent",), "transient",
+                                "exhausted 3 attempts before processing (likely prior edge-function timeout)"))
+        for count, error in ((8, url + "client error (Connect): dns error"), (7, "Signal timed out."),
+                             (5, url + "client error (Connect): invalid peer certificate"),
+                             (4, url + "client error (Connect): connection refused"), (3, url + "HTTP 500")):
+            rows += [self.failed(error) for _ in range(count)]
+        return rows + [self.failed("download HTTP 403 (refused)", "http_403", 1) for _ in range(2)]
+
+    @staticmethod
+    def queue(batches, cap=1000):
+        def get(table, query):
+            assert table == "archive_queue" and "source=eq.schools_yaml" in query
+            rows = next((r for day, r in batches.items() if d.run_id(day) in query), [])
+            offset = int(query.rsplit("offset=", 1)[1])
+            return rows[offset:offset + cap]
+        return get
+
+    def test_run_id_and_synthetic_counts(self):
+        # SHA-256 of "archive-enqueue:2027-01-02", first sixteen bytes.
+        self.assertEqual(d.run_id(self.DAY_ONE), "d6fba44d-70df-0a6b-3791-165fffde5b43")
+        rows = self.synthetic()
+        rows[0]["archive_queue_attempts"][0]["finished_at"] = "2027-01-02T09:14:00.12345+00:00"
+        book, due, failed = d.prepare(self.at(self.DAY_ONE), self.queue({self.DAY_ONE: rows}, cap=7), {})
+        self.assertFalse(failed)
+        self.assertEqual(due, [(self.DAY_ONE, False, [
+            "Daily archive summary · scheduled batch 2027-01-02 UTC",
+            "Schools · 60 total, completed 30, failed 30.",
+            "Schools recovered on retry · 0",
+            "Failed schools by reason · DNS 8, timeout 7, TLS 5, connection 4, HTTP 403 2, other 3, "
+            "lease expired 1.",
+            "Claims · 117",
+            "Expired leases · 3. Schools affected · 1.",
+            "Last claim finished 2027-01-02 09:14 UTC."])])
+
+    def test_recovered_and_incomplete_are_schools_not_claims(self):
+        rows = [self.school(("retryable_failure", "timed_out", "completed")),
+                self.school(outcome="partial"), self.school(outcome="held")]
+        lines = d.render(rows)
+        self.assertIn("Among completed checks · 1 incomplete (partial or refused), 1 held for review.", lines)
+        self.assertIn("Schools recovered on retry · 1", lines)
+        self.assertIn("Claims · 5", lines)
+
+    def test_late_drain_gets_one_notice_then_one_summary(self):
+        draining = {self.DAY_ONE: [self.school(), self.school(("retryable_failure",), None)]}
+        book, due, _ = d.prepare(self.at(self.DAY_ONE, "23:59"), self.queue(draining), {})
+        self.assertEqual(due, [])
+        book, due, failed = d.prepare(self.at("2027-01-03", "00:00"), self.queue(draining), book)
+        self.assertFalse(failed)
+        self.assertEqual(due, [(self.DAY_ONE, True, [
+            "Daily archive notice · scheduled batch 2027-01-02 UTC", d.NOTICES["draining"]])])
+        d.mark_sent(book, *due[0][:2])
+        # Ten days on, the explained date is still watched and is not explained again.
+        book, due, _ = d.prepare(self.at("2027-01-12", "00:00"), self.queue(draining), book)
+        self.assertNotIn(self.DAY_ONE, [day for day, _, _ in due])
+        drained = self.queue({self.DAY_ONE: [self.school()]})
+        book, due, _ = d.prepare(self.at("2027-01-12", "00:15"), drained, book)
+        day, notice, lines = next(post for post in due if post[0] == self.DAY_ONE)
+        self.assertFalse(notice)
+        self.assertIn("Schools · 1 total, completed 1, failed 0.", lines)
+        d.mark_sent(book, day, notice)
+        book, due, _ = d.prepare(self.at("2027-01-12", "00:30"), drained, book)
+        self.assertNotIn(self.DAY_ONE, [day for day, _, _ in due])
+        self.assertNotIn(self.DAY_ONE, book["open"] + book["noted"])
+
+    def test_empty_day_is_explained_once_without_counts(self):
+        empty = self.queue({})
+        book, due, failed = d.prepare(self.at(self.DAY_ONE), empty, {})
+        self.assertEqual((due, failed), ([], False))
+        book, due, _ = d.prepare(self.at("2027-01-03", "00:00"), empty, book)
+        self.assertEqual(due[0][2][1:], [d.NOTICES["empty"]])
+        d.mark_sent(book, *due[0][:2])
+        book, due, _ = d.prepare(self.at("2027-01-03", "01:00"), empty, book)
+        self.assertEqual(due, [])
+        book, due, _ = d.prepare(self.at("2027-01-10"), empty, book)
+        self.assertNotIn(self.DAY_ONE, [day for day, _, _ in due] + book["open"])
+
+    def test_unavailable_reads_are_not_empty_batches(self):
+        def down(*_):
+            raise TimeoutError
+
+        bad = (None, {}, {"message": "denied"}, "", ["row"])
+        for get in [down] + [lambda *_, page=page: page for page in bad]:
+            book, due, failed = d.prepare(self.at(self.DAY_ONE), get, {})
+            self.assertEqual((due, failed), ([], True))
+            book, due, failed = d.prepare(self.at("2027-01-03", "00:00"), get, book)
+            self.assertEqual([post[2][1:] for post in due], [[d.NOTICES["unread"]]])
+            self.assertIn(self.DAY_ONE, book["open"])
+        # A later page that is not a list cannot truncate the batch.
+        _, due, failed = d.prepare(self.at(self.DAY_ONE), lambda _, q: None if "offset=1" in q
+                                   else [self.school()], {})
+        self.assertEqual((due, failed), ([], True))
+
+    def test_ledger_must_agree_with_queue(self):
+        def broken(change):
+            row = self.school(("retryable_failure", "completed"))
+            change(row, row["archive_queue_attempts"])
+            return row
+
+        changes = (
+            lambda r, c: (r.update(attempts=0), c.clear()),
+            lambda r, c: c.clear(),
+            lambda r, c: c.pop(0),
+            lambda r, c: c.pop(),
+            lambda r, c: r.pop("archive_queue_attempts"),
+            lambda r, c: c[1].update(attempt_number=3),
+            lambda r, c: c[1].update(terminal_state="failed_permanent"),
+            lambda r, c: c[1].update(terminal_state=None),
+            lambda r, c: c[0].update(terminal_state="completed"),
+            lambda r, c: c[0].update(terminal_state="failed_permanent"),
+            lambda r, c: c[0].update(finished_at=None),
+            lambda r, c: c[1].update(last_outcome="transient"),
+            lambda r, c: r.update(status="failed_permanent"),
+            lambda r, c: r.update(status="cancelled"),
+        )
+        for index, change in enumerate(changes):
+            with self.subTest(index):
+                get = self.queue({self.DAY_ONE: [self.school(), broken(change)]})
+                book, due, failed = d.prepare(self.at(self.DAY_ONE), get, {})
+                self.assertEqual((due, failed), ([], True))
+                _, due, _ = d.prepare(self.at("2027-01-03", "00:00"), get, book)
+                self.assertEqual(due[0][2][1:], [d.NOTICES["unverified"]])
+
+    def test_posts_only_after_the_book_is_saved_and_confirmed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with (patch.multiple(w, ROOT=root, STATE=root/"state", CONFIG=root/"config"),
+                  patch.object(w, "collect", side_effect=lambda _: ({}, set())),
+                  patch.object(w, "read", self.queue({self.DAY_ONE: [self.school()]})),
+                  patch.object(w.time, "time", return_value=self.at(self.DAY_ONE)),
+                  patch.object(w, "send") as send,
+                  patch.object(w.sys, "argv", ["test", "run"]), patch.object(w, "print", create=True)):
+                def posts():
+                    return [c.args[1] for c in send.call_args_list if "Daily archive" in c.args[1][0][0]]
+
+                mask = os.umask(0o077)
+                try:
+                    w.save(w.CONFIG, CONFIG)
+                    real = w.save
+
+                    def full_disk(path, data):
+                        if path.name == "daily-summary.json":
+                            raise OSError("full")
+                        real(path, data)
+
+                    with patch.object(w, "save", side_effect=full_disk):
+                        w.main()
+                        w.main()
+                    self.assertEqual(posts(), [])
+                    self.assertIn("summary_check", json.loads(w.STATE.read_text()))
+                    send.side_effect = TimeoutError
+                    (root/"state").unlink()
+                    with self.assertRaises(TimeoutError):
+                        w.main()
+                    send.reset_mock(side_effect=True)
+                    w.main()
+                    w.main()
+                    self.assertEqual(len(posts()), 1)
+                    self.assertFalse(any(ping for _, ping in posts()[0]))
+                    self.assertEqual(json.loads(w.STATE.read_text()), {})
+                finally:
+                    os.umask(mask)
+
+    def test_install_without_the_module_keeps_watching(self):
+        import tools.ops
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with (patch.multiple(w, ROOT=root, STATE=root/"state", CONFIG=root/"config"),
+                  patch.object(w, "collect", return_value=({"usage": ("failed", 0)}, set())),
+                  patch.object(w, "read") as read,
+                  patch.dict(sys.modules, {"tools.ops.daily_summary": None}),
+                  patch.object(w.sys, "argv", ["test", "run"]), patch.object(w, "print", create=True)):
+                del tools.ops.daily_summary
+                try:
+                    w.main()
+                finally:
+                    tools.ops.daily_summary = d
+                read.assert_not_called()
 
 
 class ExchangeMonitor(unittest.TestCase):
@@ -160,6 +365,7 @@ class ExchangeMonitor(unittest.TestCase):
             with (patch.multiple(w, ROOT=root, STATE=root/"state", CONFIG=root/"config", ACQUISITION=root/"feed"),
                   patch.dict(os.environ, QUADFILE_POLL_UNIT="customer@poll.service"),
                   patch.object(w, "collect", side_effect=lambda _: (issues.copy(), set())),
+                  patch.object(d, "prepare", return_value=({}, [], False)),
                   patch.object(w.time, "time", return_value=NOW) as clock,
                   patch.object(w, "send", side_effect=TimeoutError) as send,
                   patch.object(w.sys, "argv", ["test", "run"]), patch.object(w, "print", create=True)):
