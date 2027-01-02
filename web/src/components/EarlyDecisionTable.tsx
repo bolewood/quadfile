@@ -1,3 +1,4 @@
+import { admissionsScope } from "@/lib/admissions-scope";
 import { FallClassLabel } from "./FallClassLabel";
 import { ListLink } from "./ListLink";
 import type { AcceptanceYear } from "@/lib/acceptance-history";
@@ -128,6 +129,7 @@ export function EarlyDecisionTable({
                   <tr key={row.year}>
                     <th scope="row">
                       <FallClassLabel yearStart={row.yearStart} />
+                      {admissionsScope(schoolId, row.year) && <small>September admits only</small>}{" "}
                       <ListLink href={`/schools/${schoolId}/${row.year}`} className="acc-table__report">
                         {reportLabel(row.year)}
                       </ListLink>

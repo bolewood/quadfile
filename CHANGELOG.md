@@ -7,6 +7,7 @@ This project uses four-part semantic versioning.
 History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is not summarized here; it is in git (`git log`) and the merged pull requests.
 
 ## [Unreleased]
+- Admission figures now carry the verified distinction between September admits and all applicants. Small positive wait-list rates no longer display as zero.
 
 ## [2.0.0.1] - 2027-01-02
 

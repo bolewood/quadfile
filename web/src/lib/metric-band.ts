@@ -9,6 +9,7 @@ import { fallOfCdsYear, submitShareCaption } from "@/lib/submit-share";
 import type { ScorecardSummary, SchoolFactUnifiedRow } from "./types";
 import { releaseMonth, retainedReleaseId } from "./scorecard-release";
 import type { SchoolAcademicProfile } from "./positioning";
+import { admissionsScope } from "./admissions-scope";
 import { acceptanceRateOf, type SchoolYearFacts } from "./school-summary";
 import { pct } from "./acceptance-rate-copy";
 import { formatCurrency } from "./format";
@@ -547,6 +548,17 @@ export function enrollmentGradCells({
   return cells;
 }
 
+// A change spanning a scoped filing would imply comparable populations.
+function admissionsTrend(school: string, series: TrendSeries) {
+  const parts = trendParts(series, "pct1");
+  const scoped = series.segments.some((s) =>
+    s.source === "cds" && s.points.some((p) => admissionsScope(school, p.academicYear)));
+  if (!scoped) return parts;
+  const latest = series.latest;
+  const current = latest?.source === "cds" && admissionsScope(school, latest.academicYear);
+  return { sparkline: null, deltaText: null, note: current || parts.note };
+}
+
 // ── From school_trend_years ─────────────────────────────────────────────────
 
 export function buildTrendBandCells({
@@ -590,7 +602,7 @@ export function buildTrendBandCells({
         caption: sameYear
           ? `${admitted.value.toLocaleString("en-US")} of ${applicants.value.toLocaleString("en-US")} applicants`
           : null,
-        ...trendParts(admit, "pct1"),
+        ...admissionsTrend(schoolId, admit),
       }),
     );
   }
@@ -608,7 +620,7 @@ export function buildTrendBandCells({
           enrolled && enrolled.yearStart === share.latest.yearStart
             ? `${enrolled.value.toLocaleString("en-US")} enrolled`
             : null,
-        ...trendParts(share, "pct1"),
+        ...admissionsTrend(schoolId, share),
       }),
     );
   }
@@ -811,6 +823,7 @@ export function buildFallbackBandCells({
         value: pct(admit),
         sourceLabel: cdsLabel,
         sourceHref: cdsHref("C"),
+        note: admissionsScope(schoolId, cdsYear),
         caption:
           latestFacts?.applied && latestFacts.admitted != null
             ? `${latestFacts.admitted.toLocaleString("en-US")} of ${latestFacts.applied.toLocaleString("en-US")} applicants`
@@ -828,6 +841,7 @@ export function buildFallbackBandCells({
         value: pct(enrolled / admitted),
         sourceLabel: cdsLabel,
         sourceHref: cdsHref("C"),
+        note: admissionsScope(schoolId, cdsYear),
         caption: `${enrolled.toLocaleString("en-US")} enrolled`,
       }),
     );

@@ -1,3 +1,4 @@
+import { admissionsScope } from "@/lib/admissions-scope";
 import { formatMatchAdmitRate } from "@/lib/match-admit-rate";
 import Link from "next/link";
 import { PositioningCardProfile } from "./PositioningCardProfile";
@@ -159,7 +160,10 @@ export function PositioningCard({ school: reported, sourceHref }: PositioningCar
               )}
             </div>
             <div className="positioning-card__stats mono">
-              <span>ADMIT RATE {formatMatchAdmitRate(school.acceptanceRate, "n/a")}</span>
+              <span>
+                {admissionsScope(school.schoolId, school.cdsYear) ? "SEPTEMBER ADMITS ÷ ALL APPLICANTS" : "ADMIT RATE"}{" "}
+                {formatMatchAdmitRate(school.acceptanceRate, "n/a")}
+              </span>
               <span>SAT SUBMIT {formatShare(school.satSubmitRate)}</span>
               <span>ACT SUBMIT {formatShare(school.actSubmitRate)}</span>
             </div>

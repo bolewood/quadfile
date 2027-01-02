@@ -1,3 +1,4 @@
+import { withAdmissionsScope } from "@/lib/admissions-scope";
 import { cdsHistory, historyFacts } from "@/lib/cds-history";
 import { fetchSchoolDocuments } from "@/lib/queries";
 import { buildXlsx } from "@/lib/xlsx";
@@ -5,7 +6,7 @@ import { buildXlsx } from "@/lib/xlsx";
 export async function GET(_request: Request, { params }: { params: Promise<{ school_id: string }> }) {
   const { school_id } = await params;
   if (!/^[a-z0-9-]+$/.test(school_id)) return new Response(null, { status: 404 });
-  const rows = historyFacts(cdsHistory(school_id, await fetchSchoolDocuments(school_id)));
+  const rows = historyFacts(withAdmissionsScope(cdsHistory(school_id, await fetchSchoolDocuments(school_id))));
   if (!rows.length) return new Response(null, { status: 404 });
   const sheets = ["C1", "C2", "C21", "I3"].filter(topic => rows.some(r => r.topic === topic)).map(topic => {
     const years = rows.filter(row => row.topic === topic);

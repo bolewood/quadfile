@@ -16,7 +16,7 @@ export function EarlyDecisionChart({
   schoolName: string;
   rows: AcceptanceTableRow[];
 }) {
-  const model = buildEarlyDecisionChartModel(schoolName, rows);
+  const model = buildEarlyDecisionChartModel(schoolName, rows, schoolId);
   if (!model) return null;
 
   return (

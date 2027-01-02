@@ -8,6 +8,7 @@ import { sourceCheckedCounts } from "@/lib/acceptance-history-data";
 import { c1HeadlineTotals, fieldNumber } from "@/lib/c1-headline-totals";
 import type { FieldValue } from "@/lib/types";
 import { cachedSchoolInks, schoolOgColors } from "@/lib/school-inks";
+import { admissionsScope } from "@/lib/admissions-scope";
 import { SITE_NAME } from "@/lib/site";
 import { testRangeStats } from "@/lib/og-test-ranges";
 
@@ -147,7 +148,13 @@ export default async function Image({
         {stats.length > 0 ? (
           <div style={{ display: "flex", gap: 32 }}>
             {stats.slice(0, 4).map((s) => (
-              <StatPill key={s.label} label={s.label} value={s.value} type={og.type} />
+              <StatPill
+                key={s.label}
+                label={s.label === "Acceptance Rate" && admissionsScope(resolvedSchoolId, year)
+                  ? "September admits ÷ all applicants" : s.label}
+                value={s.value}
+                type={og.type}
+              />
             ))}
           </div>
         ) : null}

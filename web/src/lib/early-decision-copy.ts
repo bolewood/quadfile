@@ -6,6 +6,7 @@
 // an EA, REA or SCEA-only school's page names its own plan and never says
 // "early decision" (src/app/early-action-plan-copy.test.tsx).
 
+import { admissionsScope } from "./admissions-scope";
 import {
   asEdSeries,
   latestOwnEdNote,
@@ -220,6 +221,15 @@ function dec2026Phrase(record: EarlyRoundSchool, applicants: string): string | n
   return `received ${about}${count(applications as number)} early applications but hasn’t said how many it admitted`;
 }
 
+function scopedEd(record: EarlyRoundSchool, history: AcceptanceHistory | null) {
+  const last = history && span(history)?.last;
+  if (!last || !admissionsScope(record.school_id, last.year)) return null;
+  return {
+    title: `Early Decision: ${pct(last.rate)} admitted for September ${last.yearStart}`,
+    sentence: `For fall ${last.yearStart}, September admits made up ${pct(last.rate)} of all early-decision applicants.`,
+  };
+}
+
 export function earlyRoundTitle(
   schoolName: string,
   record: EarlyRoundSchool,
@@ -237,8 +247,9 @@ export function earlyRoundTitle(
     for (const name of names) options.push(`${name} ${plan} Rate: ${pct(released)} ${tail}`);
   }
   if (!isEaOnly(record) && history && asEdSeries(history).years.length > 0) {
+    const scoped = scopedEd(record, history);
     for (const name of names) {
-      const title = earlyDecisionTitle(name, history);
+      const title = scoped ? `${name} ${scoped.title}` : earlyDecisionTitle(name, history);
       if (!title.endsWith(" by Year")) options.push(title);
     }
   }
@@ -286,7 +297,10 @@ export function earlyRoundDescription(
   }
   if (!isEaOnly(record) && history) {
     const ends = span(history);
-    if (ends) {
+    const scoped = scopedEd(record, history);
+    if (scoped) {
+      options.push(`${schoolName}: ${scoped.sentence} ${tail}`, `${schoolName}: ${scoped.sentence}`);
+    } else if (ends) {
       const answer = `${schoolName} admitted ${pct(ends.last.rate)} of early-decision applicants for`;
       const glossed = `${answer} ${fallWithClass(ends.last.yearStart)}.`;
       const plain = `${answer} fall ${fallYear(ends.last.yearStart)}.`;
@@ -408,7 +422,8 @@ export function earlyRoundLead(
   // A pending school's "not yet" sentence only repeats the Class of 2031 card below.
   const dec26Note = record.dec_2026.status === "Pending" && !record.dec_2026.scheduled_or_released ? "" : dec26;
   if (!isEaOnly(record)) {
-    const cds = history ? edLeadSentences(schoolName, history, reportYears).slice(0, 1) : [];
+    const scoped = scopedEd(record, history);
+    const cds = scoped ? [scoped.sentence] : history ? edLeadSentences(schoolName, history, reportYears).slice(0, 1) : [];
     // An old CDS year alone would be the newest figure above the fold; add last December's.
     const withDec25 = cds.length === 0 || (history != null && cdsIsStale(history) && dec2025HasFigures(record));
     const lead = live

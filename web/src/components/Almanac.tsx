@@ -1,6 +1,6 @@
 "use client";
 import { Fragment, useState, useEffect, type ReactNode } from "react";
-import { annualHref, reportedFall, type Observation } from "@/lib/annual-links";
+import { septemberOnly, annualHref, reportedFall, type Observation } from "@/lib/annual-links";
 import {
   absence,
   absences,
@@ -167,6 +167,7 @@ function Opening({
             </>
           )}
           {stale && <Newer records={records} edition={latestEdition!} />}
+          {septemberOnly(b.d.note) && <p>{b.d.note}</p>}
           <div className="al-trio">
             {(["applied", "admitted", "enrolled"] as const).map((k) => (
               <div key={k}>
@@ -207,7 +208,10 @@ function Opening({
 
 function Comparison({ series, topic, a, b }: { series: Series; topic: Topic; a: Point; b: Point }) {
   function table(others: boolean) {
-    const rows = (others ? topicKeys.filter((t) => t !== topic) : [topic]).flatMap((t) => {
+    const included = others ? topicKeys.filter((t) => t !== topic) : [topic];
+    const scoped = included.flatMap((t) => series[t].filter((p) =>
+      (p.year === a.year || p.year === b.year) && septemberOnly(p.d.note)));
+    const rows = included.flatMap((t) => {
       const pair = [a, b].map((p) => series[t].find((v) => v.year === p.year));
       return metrics(t, series[t])
         .filter((k) => pair.some((p) => p && p[k] != null))
@@ -226,7 +230,12 @@ function Comparison({ series, topic, a, b }: { series: Series; topic: Topic; a: 
     return rows.length ? (
       <div className="al-scroll" tabIndex={0}>
         <table>
-          <caption>{others ? "In the same two years" : topics[topic].label + " · §" + topic}</caption>
+          <caption>
+            {others ? "In the same two years" : topics[topic].label + " · §" + topic}
+            {scoped.map((p) => (
+              <span key={p.year + p.d.topic}> · Fall {p.year} · {p.d.note}</span>
+            ))}
+          </caption>
           <thead>
             <tr>
               <th>Measure</th>
@@ -695,7 +704,7 @@ function Investigation({
                 <tbody>
                   {rows.map((p) => (
                     <tr key={p.year}>
-                      <th scope="row">{cite(p)}</th>
+                      <th scope="row">{cite(p)}{septemberOnly(p.d.note) && " · September admits only"}</th>
                       {fields.map((k) => (
                         <td key={k}>
                           {display(p, k)}

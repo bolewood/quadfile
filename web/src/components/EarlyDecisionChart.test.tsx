@@ -170,3 +170,15 @@ describe("EarlyDecisionChart", () => {
     expect(latest.admittedPct).toBeCloseTo((250 / 5000) * 100, 3);
   });
 });
+
+it("qualifies the September numerator in the chart, accessible label and focused readout", () => {
+  const rows = [
+    edRow(2025, { applied: 1179, admitted: 460 }),
+    edRow(2024, { applied: 900, admitted: 300 }),
+    edRow(2023, { applied: 800, admitted: 250 }),
+  ];
+  const html = renderToStaticMarkup(<EarlyDecisionChart schoolId="middlebury-college" schoolName="Middlebury" rows={rows} />);
+  expect(html).toMatch(/aria-label="Fall 2025: 460 admitted for September of 1,179/);
+  expect(html).toMatch(/ed-readout__stats">460 admitted for September of 1,179/);
+  expect(html).toMatch(/aria-label="Fall 2024: 300 admitted of 900/);
+});

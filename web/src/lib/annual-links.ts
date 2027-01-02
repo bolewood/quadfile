@@ -2,6 +2,8 @@ import type { cdsHistory } from "./cds-history";
 
 export type Observation = ReturnType<typeof cdsHistory>[number];
 
+export const septemberOnly = (note?: string | null) => note?.startsWith("September admits only:") === true;
+
 // Positions, never question codes. A replacement filing must not inherit a
 // deep link to a different question. Keep the section as the coarse fallback.
 export function questionTarget(digest: string, pointer: string | null) {

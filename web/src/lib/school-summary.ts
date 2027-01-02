@@ -198,14 +198,15 @@ function joinClauses(clauses: string[]): string {
 export function yearOverYearSentence(
   current: SchoolYearFacts | null | undefined,
   prior: SchoolYearFacts | null | undefined,
+  compareRates = true,
 ): string | null {
   if (!usableFacts(current) || !usableFacts(prior)) return null;
   if (current.yearStart == null || prior.yearStart !== current.yearStart - 1) return null;
 
   const clauses = [
     applicationsClause(prior, current),
-    rateClause("acceptance rate", acceptanceRateOf(prior), acceptanceRateOf(current)),
-    rateClause("early decision admit rate", edRateOf(prior), edRateOf(current)),
+    compareRates && rateClause("acceptance rate", acceptanceRateOf(prior), acceptanceRateOf(current)),
+    compareRates && rateClause("early decision admit rate", edRateOf(prior), edRateOf(current)),
   ].filter((clause): clause is string => Boolean(clause));
   if (clauses.length === 0) return null;
 

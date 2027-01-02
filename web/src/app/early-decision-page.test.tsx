@@ -378,6 +378,11 @@ describe("early-round routes", () => {
           mocks.earlyIndexRowFor.mockResolvedValue(ranked(id));
           mocks.fetchSchoolDocuments.mockResolvedValue(manifest(id, name, ["2025-26", "2024-25", "2023-24"]));
           const metadata = await generateMetadata(params(id));
+          if (id === "middlebury-college") {
+            expect(String(metadata.title)).toMatch(/Early Decision.*20\.0%.*September.*2025/);
+            expect(String(metadata.description)).toMatch(/fall 2025.*September.*20\.0% of all early-decision applicants/);
+            return;
+          }
           // A long official name falls back to the short one to fit; the rate stays.
           expect(String(metadata.title), id).toMatch(/ Early Decision Rate: 20\.0%(?: for|,) Fall 2025(?: \(Class of 2029\))?$/);
           expect(String(metadata.description), id).toMatch(/ admitted 20\.0% of early-decision applicants for fall 2025(?: \(Class of 2029\))?\. Class of 2031 status/);

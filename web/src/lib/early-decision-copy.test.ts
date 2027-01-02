@@ -248,8 +248,20 @@ describe("PRD 042 early-round copy", () => {
     );
   });
 
-  it("titles a ranked binding-ED school with its CDS rate (Dartmouth, Cornell, Penn, Middlebury)", () => {
-    for (const [id, name] of [["dartmouth", "Dartmouth"], ["cornell", "Cornell"], ["upenn", "Penn"], ["middlebury-college", "Middlebury"]] as const) {
+  it("keeps the September-only numerator with the verified ED rate, not announcements or older years", () => {
+    const school = pending(record("middlebury-college"));
+    const name = "Middlebury";
+    expect(earlyRoundTitle(name, school, history)).toMatch(/14.9%.*September.*2025/);
+    for (const text of [earlyRoundDescription(name, school, history), earlyRoundLead(name, school, history)[0]]) {
+      expect(text).toMatch(/September.*14.9%.*all early-decision applicants/);
+    }
+    expect(earlyRoundTitle(name, released(school), history)).toMatch(/20.0% for Class of 2031/);
+    const older = { ...history, years: history.years.filter((y) => y.yearStart < 2025) };
+    expect(earlyRoundTitle(name, school, older)).not.toMatch(/September/);
+  });
+
+  it("titles a ranked binding-ED school with its CDS rate (Dartmouth, Cornell, Penn)", () => {
+    for (const [id, name] of [["dartmouth", "Dartmouth"], ["cornell", "Cornell"], ["upenn", "Penn"]] as const) {
       const school = pending(record(id));
       expect(earlyRoundTitle(name, school, history), id).toBe(
         `${name} Early Decision Rate: 14.9%${name.length <= 11 ? ", Fall 2025 (Class of 2029)" : " for Fall 2025"}`,
