@@ -123,6 +123,7 @@ export const SCHOOL_TREND_YEARS_COLUMNS = [
 export const SCHOOL_TREND_YEARS_SELECT = SCHOOL_TREND_YEARS_COLUMNS.join(", ");
 
 export type TrendPoint = {
+  note?: string;
   yearStart: number;
   academicYear: string;
   value: number;
@@ -166,8 +167,9 @@ export function trendSeries(
   metric: TrendMetricKey,
   {
     minYearStart = TREND_DEFAULT_MIN_YEAR_START,
+    noteForRow,
     preferSources = ["cds", "ipeds", "scorecard"] as readonly TrendSource[],
-  }: { minYearStart?: number; preferSources?: readonly TrendSource[] } = {},
+  }: { noteForRow?: (row: SchoolTrendYearRow) => string | null; minYearStart?: number; preferSources?: readonly TrendSource[] } = {},
 ): TrendSeries {
   const rank = (source: TrendSource) => {
     const i = preferSources.indexOf(source);
@@ -183,7 +185,9 @@ export function trendSeries(
   const ordered = Array.from(byYear.values()).sort((a, b) => a.year_start - b.year_start);
   const segments: TrendSegment[] = [];
   for (const row of ordered) {
+    const note = noteForRow?.(row);
     const point: TrendPoint = {
+      ...(note && { note }),
       yearStart: row.year_start,
       academicYear: row.academic_year,
       value: row.value_numeric as number,
@@ -191,7 +195,7 @@ export function trendSeries(
     };
     const last = segments.at(-1);
     const lastPoint = last?.points.at(-1);
-    if (last && lastPoint && last.source === row.source && lastPoint.yearStart === row.year_start - 1) {
+    if (last && lastPoint && lastPoint.note === point.note && last.source === row.source && lastPoint.yearStart === row.year_start - 1) {
       last.points.push(point);
     } else {
       segments.push({ source: row.source, label: "", points: [point] });
@@ -212,10 +216,7 @@ export function trendSeries(
     segments,
     latest: newest
       ? {
-          yearStart: newest.year_start,
-          academicYear: newest.academic_year,
-          value: newest.value_numeric as number,
-          sourceDocumentId: newest.source_document_id,
+          ...segments.at(-1)!.points.at(-1)!,
           source: newest.source,
           sourceYearLabel: newest.source_year_label,
         }

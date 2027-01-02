@@ -5,6 +5,8 @@ import { cdsHistory } from "@/lib/cds-history";
 import { series } from "@/lib/__fixtures__/trend-row-fixtures";
 import { buildTrendBandCells } from "@/lib/metric-band";
 import type { ManifestRow } from "@/lib/types";
+import { publicTrendsBlock } from "@/lib/school-insights";
+import { TrendCharts } from "./TrendCharts";
 import { Almanac } from "./Almanac";
 import { Glance } from "./AlmanacDetails";
 import Library from "./Library";
@@ -53,4 +55,27 @@ it("keeps the original operands and omits misleading admission and yield changes
   const ribbon = render(<KeyStats values={{}} producer={null} currentYearStart={2025}
     admissionsNote={admissionsScope(school, edition)} c1={{ applied: 11831, admitted: 1511, enrolled: 634 }} />);
   expect(ribbon).toMatch(/September.*12.8%.*1,511 of 11,831.*42.0%/);
+});
+
+it("keeps the scoped point labelled and separate in facts and the admissions change chart", () => {
+  const rows = [
+    ...series("admitted", { 2023: 100, 2024: 110, 2025: 123 }),
+    ...series("applicants", { 2023: 900, 2024: 950, 2025: 1000 }),
+    ...series("enrolled", { 2023: 50, 2024: 55, 2025: 60 }),
+    ...series("admit_rate", { 2024: 110 / 950, 2025: 0.123 }),
+    ...series("enrolled_share", { 2025: 60 / 123 }),
+    ...series("ed_admitted", { 2025: 33 }),
+  ].map((row) => ({ ...row, school_id: school }));
+  for (const metric of publicTrendsBlock(rows)!.metrics) {
+    const scoped = !["applicants", "enrolled"].includes(metric.metric);
+    expect(Boolean(metric.latest?.note?.includes("September"))).toBe(scoped);
+    expect(Boolean(metric.segments.at(-1)?.points.at(-1)?.note)).toBe(scoped);
+    if (scoped) expect(metric.segments.at(-1)?.points).toHaveLength(1);
+  }
+  const html = render(<TrendCharts rows={rows} schoolName="Example" control="private" />);
+  expect(html).toContain("Admissions over time");
+  expect(html).toContain("September");
+  expect(html).toContain("123");
+  expect(html).not.toMatch(/100 → 123|100 to 123|Admitted \+23%/);
+  expect(html).toContain("100 to 110");
 });

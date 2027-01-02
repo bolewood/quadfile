@@ -111,7 +111,7 @@ export interface DiscoverySchool {
   bachelors: number | null;
   grad_share_pct: number | null;
   badges: MissionBadge[];
-  admit: { rate_pct: number | null; source: string | null; open_admission: boolean };
+  admit: { septemberOnly?: boolean; rate_pct: number | null; source: string | null; open_admission: boolean };
   enrollment: Record<Subgroup | "two_or_more", number | null> & { pell_pct: number | null };
   majors: Record<string, MajorEntry>;
   campus: {

@@ -1458,7 +1458,7 @@ function MatchPrintTable({
                     ? school.avgHsGpa.toFixed(2)
                     : "Not reported"}
                 </td>
-                <td>{formatMatchAdmitRate(school.acceptanceRate)}</td>
+                <td>{school.admissionsNote ? "September admits only" : formatMatchAdmitRate(school.acceptanceRate)}</td>
                 <td>{school.cdsYear}</td>
                 <td className="match-print__url">{school.archiveUrl ?? ""}</td>
               </tr>

@@ -172,3 +172,14 @@ describe("/match page rendering contract", () => {
     expect([school.satCompositeP25 === null, school.actCompositeP75 === null]).toEqual([share === 0, share === 0]);
   });
 });
+
+it("keeps September-only admits out of Match comparisons without changing neighboring editions", async () => {
+  for (const year of ["2025-26", "2024-25"]) {
+    mockMatchQueries({
+      school_browser_rows: { data: [{ ...browserRow, school_id: "middlebury-college", canonical_year: year, year_start: Number(year.slice(0, 4)) }], error: null },
+    });
+    const [profile] = await fetchMatchBuilderSchools();
+    expect(profile.acceptanceRate).toBe(year === "2025-26" ? null : 0.4);
+    expect(Boolean(profile.admissionsNote)).toBe(year === "2025-26");
+  }
+});

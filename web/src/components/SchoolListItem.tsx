@@ -108,6 +108,7 @@ export function SchoolListItem({
 }) {
   const ev = school.bandEvaluation;
   const posDisplay = ev.bestPositionDisplay;
+  const admitRate = school.admissionsNote ? "Not comparable" : formatMatchAdmitRate(school.acceptanceRate);
   const examNote = determiningExamText(school, hasBothTests);
   const gpaReference = formatEnteredGpaNote(enteredGpa, enteredGpaScale);
   const sat = examFigures(school, "sat");
@@ -274,8 +275,8 @@ export function SchoolListItem({
         <div className="match-fact">
           <dt>Admit rate</dt>
           <dd className="nums">
-            <strong data-testid="match-admit-rate">{formatMatchAdmitRate(school.acceptanceRate)}</strong>{" "}
-            <small>all applicants</small>
+            <strong data-testid="match-admit-rate">{admitRate}</strong>{" "}
+            <small>{school.admissionsNote ? "September admits only" : "all applicants"}</small>
           </dd>
         </div>
       </dl>
@@ -339,10 +340,10 @@ export function SchoolListItem({
           </div>
 
           <div className="match-signal-col">
-            <div className="match-signal-col__label">Historical whole-college admit rate · CDS C1</div>
-            <div className="match-signal-col__value nums">{formatMatchAdmitRate(school.acceptanceRate)}</div>
+            <div className="match-signal-col__label">{school.admissionsNote ? "Admit rate" : "Historical whole-college admit rate"} · CDS C1</div>
+            <div className="match-signal-col__value nums">{admitRate}</div>
             <div className="match-signal-col__sub">
-              {school.cdsYear} overall admit rate for all applicants, separate from score positioning.
+              {school.cdsYear} {school.admissionsNote ?? "overall admit rate for all applicants, separate from score positioning."}
             </div>
             {ev.sub15AdmitRate ? (
               <p className="match-signal-caution">

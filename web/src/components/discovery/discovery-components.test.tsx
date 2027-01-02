@@ -885,3 +885,29 @@ describe("Library Browse plain vocabulary & role clarity (Phase 4 Hybrid)", () =
     }
   });
 });
+
+it("labels the matching CDS rate in cards, tables and exports and excludes it from comparisons", async () => {
+  const { scopeDiscoverySchool } = await import("./useDiscoveryData");
+  const { effectiveAdmitRate, isSelective } = await import("@/lib/discovery-ranker");
+  const { buildDiscoveryCsv } = await import("@/lib/discovery-csv");
+  const plans = { "school-42": { septemberEdition: "2025-26" } };
+  const admit = { rate_pct: 12, open_admission: false, source: "CDS 2025-26" };
+  const raw = makeSchool(42, { admit });
+  const scoped = scopeDiscoverySchool(raw, plans);
+  expect(effectiveAdmitRate(raw)).toBe(12);
+  expect(effectiveAdmitRate(scoped)).toBeNull();
+  expect(isSelective(scoped)).toBe(false);
+  const rows = rankSchools([scoped], DEFAULT_FILTERS, DEFAULT_WEIGHTS, "balanced");
+  const props = { weights: DEFAULT_WEIGHTS, filters: DEFAULT_FILTERS, concepts: CONCEPTS, ordered: true,
+    onTogglePin: () => {}, onOpenSchool: () => {} };
+  const card = renderToStaticMarkup(<ResultCard {...props} ranked={rows[0]} referenceCount={1} pinned={false} pinDisabled={false} />);
+  const table = renderToStaticMarkup(<ResultsTable {...props} rows={rows} sort={{ key: "rank", dir: "asc" }}
+    onSort={() => {}} bracket="avg" pins={[]} pinsFull={false} />);
+  for (const output of [card, table, buildDiscoveryCsv([scoped])]) {
+    expect(output).toMatch(/12.*September admits only ÷ all applicants/);
+  }
+  for (const control of [
+    makeSchool(43, { admit }), makeSchool(42, { admit: { ...admit, source: "CDS 2024-25" } }),
+    makeSchool(42, { admit: { ...admit, rate_pct: null } }), makeSchool(42),
+  ]) expect(scopeDiscoverySchool(control, plans)).toBe(control);
+});

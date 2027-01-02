@@ -109,11 +109,12 @@ export function groupMatchRows(rows: ScoreBandMatchSchool[], grouping: MatchGrou
   let start = 0;
   return sequence.map((key) => {
     const groupRows = buckets.get(key)!;
+    const restricted = grouping === "admit" && key === "unknown" && groupRows.some((r) => r.admissionsNote);
     const group: MatchViewGroup = {
       key,
       id: matchGroupId(grouping, key),
-      label: grouping === "admit" ? admitRateGroupLabel(key as AdmitRateGroup) : scoreBandLabel(key as ScoreBand),
-      shortLabel:
+      label: restricted ? "No comparable admit rate" : grouping === "admit" ? admitRateGroupLabel(key as AdmitRateGroup) : scoreBandLabel(key as ScoreBand),
+      shortLabel: restricted ? "Not comparable" :
         grouping === "admit" ? admitRateGroupShortLabel(key as AdmitRateGroup) : scoreBandLabel(key as ScoreBand),
       rows: groupRows,
       start,

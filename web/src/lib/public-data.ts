@@ -1347,10 +1347,10 @@ function makeFact(definition: FactDefinitionInput, context: PublicSchoolContext)
   const fact = buildFact(definition, context);
   if (fact.value != null && ["admitted", "acceptance_rate", "yield_rate", "ed_admitted",
     "ed_admit_rate", "non_ed_admit_rate", "ed_share_of_class"].includes(fact.key)) {
-    const year = fact.source?.canonical_year;
-    const scope = admissionsScope(context.schoolId, year);
-    // A fallback citation must not lend its population to another projection.
-    if (scope && (!definition.path?.startsWith("browser.") || context.browserRow?.canonical_year === year)) {
+    // Scope follows the projection, never a fallback citation.
+    const year = definition.path?.startsWith("browser.") ? context.browserRow?.canonical_year : fact.source?.canonical_year;
+    const scope = admissionsScope(context.schoolId, typeof year === "string" ? year : null);
+    if (scope) {
       fact.quality.note = [fact.quality.note, scope].filter(Boolean).join(" ");
     }
   }

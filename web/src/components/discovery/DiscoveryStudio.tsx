@@ -122,7 +122,7 @@ export function DiscoveryStudio({
   concepts,
   coreCount,
   brandColors,
-  earlyRoundPlans = {},
+  earlyRoundPlans,
 }: DiscoveryStudioProps) {
   const [mode, setMode] = useState<Mode>("discover");
   const [stage, setStage] = useState<DiscoverStage>("welcome");
@@ -240,9 +240,9 @@ export function DiscoveryStudio({
     return () => window.clearTimeout(t);
   }, [mode, coreWanted]);
 
-  const core = useDataset(coreUrl, coreWanted);
+  const core = useDataset(coreUrl, coreWanted, earlyRoundPlans);
   const wantExtended = (mode === "discover" && !excludeSpecialty) || mode === "briefing";
-  const extended = useDataset(extendedUrl, wantExtended && coreWanted);
+  const extended = useDataset(extendedUrl, wantExtended && coreWanted, earlyRoundPlans);
 
   const universe = useMemo<DiscoverySchool[] | null>(() => {
     if (!core.schools) return null;

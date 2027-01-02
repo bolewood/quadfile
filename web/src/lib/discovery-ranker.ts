@@ -95,6 +95,7 @@ export function sizeBucket(ug: number | null): SizeBucket | null {
 
 /** Published admit rate; open-admission schools count as 100%. */
 export function effectiveAdmitRate(school: DiscoverySchool): number | null {
+  if (school.admit.septemberOnly) return null;
   if (school.admit.rate_pct !== null) return school.admit.rate_pct;
   return school.admit.open_admission ? 100 : null;
 }
