@@ -5490,6 +5490,51 @@ _C7_FACTOR_ROWS = [
 ]
 
 
+# An unchecked box is printed too, so a cell with something in it is not yet a
+# checked one. Some fonts give the box an unrelated character; those are
+# recognised by standing in two columns of one row (see _c7_blank_glyphs).
+_C7_BLANK_GLYPHS = frozenset("☐□-–—_")
+_C7_CHECK_GLYPHS = frozenset("xX☒☑✓✔✗✘√•●■\uf0fc")
+# A check standing alone, with or without a footnote sign ("X*", "X (see note)").
+_C7_CHECK_RE = re.compile(rf"(?<!\S)[{''.join(sorted(_C7_CHECK_GLYPHS))}](?=[\d.*]?(?!\S))")
+
+
+def _c7_cells(row: dict, col_to_importance: list[tuple[int, str]]) -> list[str]:
+    """The row's importance cells. A cell repeating the row label is the label
+    spilled across columns, not an answer."""
+    values = row["values"]
+    return [
+        values[ci] if ci < len(values) and values[ci] != row["label"] else ""
+        for ci, _ in col_to_importance
+    ]
+
+
+def _c7_blank_glyphs(rows: list[list[str]]) -> frozenset[str]:
+    """Characters that print an unchecked box in this grid. Only one box a
+    row is checked, so a symbol in two columns of a row is not the check."""
+    repeated = {
+        ch
+        for cells in rows
+        for ch in set("".join(cells))
+        if not ch.isascii() and sum(ch in cell for cell in cells) > 1
+    }
+    return (_C7_BLANK_GLYPHS | repeated) - _C7_CHECK_GLYPHS
+
+
+def _c7_checked_column(cells: list[str], blanks: frozenset[str]) -> int | None:
+    """Index of the one checked cell, or None when the row has no check or
+    more than one, and so no single answer."""
+    checked = []
+    for i, cell in enumerate(cells):
+        text = cell.replace("<!-- image -->", "").replace("\ufe0e", "").replace("\ufe0f", "")
+        text = "".join(ch for ch in text if ch not in blanks).strip()
+        # A font can also give the check an unrelated symbol, alone in its
+        # cell. Letters and words (a stray heading, "N/A") are never a check.
+        lone_symbol = len(text) == 1 and not text.isalpha()
+        checked += [i] * (1 if lone_symbol else len(_C7_CHECK_RE.findall(text)))
+    return checked[0] if len(checked) == 1 else None
+
+
 # Forms that fill C7 from dropdown menus print the chosen level beside each
 # factor, with no grid of marks:
 #
@@ -5580,25 +5625,29 @@ def resolve_c7_basis_for_selection(
             if matched:
                 col_to_importance.append((ci, matched))
 
+        # A two-line heading can lose its first line. Of two columns headed
+        # "Considered" the later is "Not Considered"; of two headed
+        # "Important" the earlier is "Very Important".
+        levels = [canon for _, canon in col_to_importance]
+        for cut, full, at in (("Considered", "Not Considered", -1), ("Important", "Very Important", 0)):
+            twice = [i for i, canon in enumerate(levels) if canon == cut]
+            if len(twice) == 2 and full not in levels:
+                col_to_importance[twice[at]] = (col_to_importance[twice[at]][0], full)
+
         if not col_to_importance and factor_rows >= 3:
             # Page-split continuation tables often lose the C7 header row.
-            # Farmingdale's page-10 continuation also drops the all-empty
-            # "Very Important" column, leaving three value columns:
-            # Important, Considered, Not Considered.
-            n_vals = max(len(row["values"]) for row in c7_rows) if c7_rows else 0
-            if n_vals == 3:
-                col_to_importance = [
-                    (0, "Important"),
-                    (1, "Considered"),
-                    (2, "Not Considered"),
-                ]
-            elif n_vals == 4:
+            # All four columns are then in form order. With fewer, the
+            # conversion dropped an empty one and does not say which (filings
+            # differ), so the level of the others is unknown.
+            if max(len(row["values"]) for row in c7_rows) == 4:
                 col_to_importance = [
                     (0, "Very Important"),
                     (1, "Important"),
                     (2, "Considered"),
                     (3, "Not Considered"),
                 ]
+
+        blanks = _c7_blank_glyphs([_c7_cells(row, col_to_importance) for row in c7_rows])
 
         # Sub-header rows like "Nonacademic | Very Important | ..." reset
         # the current table category — track it as we iterate.
@@ -5620,35 +5669,20 @@ def resolve_c7_basis_for_selection(
                 current_cat = "Nonacademic Factors"
                 continue
 
-            # Match factor row
-            matched_factor = None
-            for substr, q, cat in _C7_FACTOR_ROWS:
-                if substr in label_norm:
-                    matched_factor = (q, cat)
-                    break
-            if not matched_factor:
+            # Match factor row. Two factors run together in one label share
+            # their cells, so the check belongs to neither for certain.
+            matched = [(q, cat) for substr, q, cat in _C7_FACTOR_ROWS if substr in label_norm]
+            if len(matched) != 1 or ("racial" in label_norm and "ethnic" in label_norm):
                 continue
-            factor_q, factor_cat = matched_factor
+            factor_q, factor_cat = matched[0]
             # If the factor's canonical cat disagrees with the current
             # running cat, prefer the factor's (it's authoritative).
             qn = by_cat_q.get((factor_cat, _normalize_label(factor_q)))
             if not qn:
                 continue
 
-            # Find the X-marked column. "X" / "x" / "☒" / any non-empty cell
-            # all count. If multiple cells have content, take the first one
-            # that's a single X-like token so prose fragments don't leak in.
-            chosen = None
-            for col_idx, canon in col_to_importance:
-                if col_idx >= len(row["values"]):
-                    continue
-                v = row["values"][col_idx].strip()
-                if not v:
-                    continue
-                # Accept X, x, checkmark, bullet, or anything ≤3 chars.
-                if len(v) <= 3 or v.lower() in ("x", "☒", "✓", "•", "checked"):
-                    chosen = canon
-                    break
+            column = _c7_checked_column(_c7_cells(row, col_to_importance), blanks)
+            chosen = None if column is None else col_to_importance[column][1]
             if chosen and qn not in out:
                 out[qn] = {"value": chosen, "source": "tier4_cleaner"}
 

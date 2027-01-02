@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Iterator
 
 PRODUCER_NAME = "tier4_docling"
-PRODUCER_VERSION = "0.3.56"
+PRODUCER_VERSION = "0.3.57"
 DOCLING_CONFIG_NAME = "production-fast-no-orphan-clusters"
 SCANNED_ADMISSIONS_OCR_MAX_PAGE = 35
 VISUAL_OCR_TOOLS = ("pdftoppm", "tesseract")
