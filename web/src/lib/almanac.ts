@@ -1,5 +1,7 @@
 import { reportedFall, type Observation } from "./annual-links";
 
+import { formatShare } from "./format";
+
 export const bins = ["2-9", "10-19", "20-29", "30-39", "40-49", "50-99", "100+"];
 export const topics = {
   C1: { id: "admissions-trends", label: "First-year admissions" },
@@ -10,7 +12,7 @@ export const topics = {
 export type Topic = keyof typeof topics;
 export const topicKeys = Object.keys(topics) as Topic[];
 export const number = (v: number | null) => (v == null ? "—" : v.toLocaleString("en-US"));
-export const percent = (v: number | null) => (v == null ? "—" : (v * 100).toFixed(1) + "%");
+export const percent = (v: number | null) => (v == null ? "—" : formatShare(v));
 export const ratio = (a: number | null, b: number | null) =>
   a != null && b != null && b > 0 && a >= 0 && a <= b ? a / b : null;
 

@@ -1,5 +1,8 @@
+import { percent } from "./almanac";
+import { formatTrendValue } from "./rate-trend";
 import { describe, expect, it } from "vitest";
 import {
+  formatRate,
   computeAdmissionStrategy,
   edCountsInconsistent,
   type AdmissionStrategySchool,
@@ -287,5 +290,21 @@ describe("computeAdmissionStrategy", () => {
     expect(result.estimatedEdEnrolled).toBeNull();
     expect(result.hasEdFlow).toBe(false);
     expect(result.hasSingleApplicantFlow).toBe(false);
+  });
+});
+
+describe("small positive shares", () => {
+  it("distinguishes one admission from none in both views", () => {
+    for (const value of [1 / 6479, 0.000499, 0.0005, 0.001, 0.0049]) {
+      expect(formatRate(value)).toBe(formatTrendValue(value, "pct"));
+      expect(percent(value)).toBe(formatTrendValue(value, "pct"));
+    }
+    expect(formatRate(1 / 6479)).toBe("<0.1%");
+    expect(formatRate(6479 / 9102)).toBe("71%");
+    expect(formatRate(0.005)).toBe("1%");
+    expect(formatRate(0)).toBe("0%");
+    expect(percent(0)).toBe("0.0%");
+    expect(formatRate(null)).toBe("n/a");
+    expect(percent(null)).toBe("—");
   });
 });

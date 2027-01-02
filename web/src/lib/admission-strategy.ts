@@ -1,3 +1,4 @@
+import { formatShare } from "./format";
 export type AdmissionStrategyQuality =
   | "ok"
   | "ed_math_inconsistent"
@@ -291,5 +292,5 @@ export function computeAdmissionStrategy(
 
 export function formatRate(value: number | null, digits = 0): string {
   if (value == null || !Number.isFinite(value)) return "n/a";
-  return `${(value * 100).toFixed(digits)}%`;
+  return formatShare(value, digits);
 }

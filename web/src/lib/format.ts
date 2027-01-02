@@ -150,6 +150,14 @@ export function formatPercent(
   return `${(n * 100).toFixed(decimals)}%`;
 }
 
+// Keep a positive share distinct from a reported zero, even at whole-percent precision.
+export function formatShare(value: number, digits = 1): string {
+  if (value > 0 && value < 0.005 && digits <= 1) {
+    return value < 0.0005 ? "<0.1%" : formatPercent(value, 1);
+  }
+  return formatPercent(value, digits);
+}
+
 // Recipe charts and tables. Whole percents by default; one tenth below 10%
 // so elite admit rates and rare wait-list outcomes do not collapse to 0% or
 // 3%. Pass digits: 1 for endowment draw rates — 4.8% vs 5% vs 7% is the claim.
@@ -160,7 +168,7 @@ export function formatRecipeShare(
   if (rate01 == null || !Number.isFinite(rate01)) return "n/a";
   const pct = rate01 * 100;
   const places = digits ?? (pct > 0 && pct < 10 ? 1 : 0);
-  return `${pct.toFixed(places)}%`;
+  return formatShare(rate01, places);
 }
 
 // Canonical CDS cycle like 2025-26. Sentinels such as "unknown" sort
