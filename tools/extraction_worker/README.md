@@ -18,6 +18,7 @@ This is the M2 half of the pipeline. M1 (discovery) archives the source bytes; M
 | `worker.py` | Polls pending rows, checks source identity, routes supported bytes, reports review needs and refreshes projections after successful writes. |
 | `tier4_extractor.py` | Historical conversion reader for explicit re-cleaning only. |
 | `tier4_cleaner.py` | Schema-targeting post-processor for Docling output. Parses markdown tables, maps row labels to canonical question numbers, handles the common table shapes across the corpus (B1 gender columns, B2 race/ethnicity, C10 class rank, etc.). Bulk of the Tier 4 logic lives here. |
+| `preview_c9_percentile_columns.py` | Offline preview of C9 rows where a filing printed only the 25th and 75th percentiles and the extract stored the 75th as the median. Recommends a row only when the digest-matched original shows it. Needs an explicit `--held` list and writes only its own report. Applying a row is a separate, approved data change. |
 | `pdf_text.py` | Per-page PDF text with a pdfium fallback when pypdf cannot read a page, so a PDF with a good text layer is not sniffed as scanned. |
 | `source_metadata.py` | Captures embedded source-file metadata (PDF `/CreationDate`, `/ModDate`, `/Producer`; XLSX `dcterms`) that the worker persists to `cds_documents`. |
 | `dependency_check.py` | Startup guard: exits unless the venv matches `requirements.lock` (override with `--allow-dependency-drift`). |

@@ -5,7 +5,6 @@ import Library from "@/components/Library";
 import { approvedC1, annualHolds, annualValues, approvedFiling, cdsHistory, reviewedStrategy } from "@/lib/cds-history";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
 import { applySourceChecks } from "@/lib/source-checks";
-import { withPrintedPercentileColumns } from "@/lib/c9-percentile-columns";
 import { schoolControl } from "@/lib/metric-band";
 import type { NetPriceControl, OutOfStatePrice } from "@/lib/net-price-copy";
 import { OfRecordIrCallout } from "@/components/OfRecordIrCallout";
@@ -433,7 +432,7 @@ async function DocumentVariant({
     const { canonical, mergedValues } = extract;
     sourceMismatch = extract.sourceMismatch === true;
     const notes = canonical?.notes as ArtifactNotes | null;
-    values = annualValues(doc, withPrintedPercentileColumns(mergedValues, notes?.markdown), canonical != null);
+    values = annualValues(doc, mergedValues, canonical != null);
     producer = canonical?.producer ?? null;
     totalFields = notes?.stats?.total_fields;
     markdown = notes?.markdown ?? undefined;
