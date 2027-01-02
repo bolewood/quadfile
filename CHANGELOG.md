@@ -8,10 +8,11 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ## [Unreleased]
 
-## [2.0.0.3] - 2027-01-02
+## [2.0.0.2] - 2027-01-02
 
 ### Fixed
 
+- School pages and the school facts API clarify which student loans and doctorates IPEDS counts, identify imputed values and withhold superseded figures when a final release revises or clears them.
 - Small positive wait-list admission rates that rounded to zero now show a decimal or an upper bound. Reported zeros and missing values stay distinct.
 
 ## [2.0.0.1] - 2027-01-02

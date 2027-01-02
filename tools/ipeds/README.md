@@ -12,6 +12,42 @@ from different releases and data years, so readers show each fact's own year
 (see [Public defaults](#public-defaults)). Historical analysis should query
 `ipeds_facts` with `ipeds_id`, `field_key`, and a bounded `data_year` range.
 
+### Baseline labels and release checks
+
+Keep the compatibility keys `federal_loan_rate` and `federal_loan_average`
+bound to SFA `LOAN_P` and `LOAN_A`. These include private and institutional
+student loans and exclude parent loans. Federal-only `FLOAN_*` would require
+separate keys. `doctor_degrees_awarded` counts research and scholarship
+awards (`DOCDEGRS`), excluding professional practice and other doctorates.
+
+The web reader applies `ipeds-baseline.ts` after the raw cache, including
+for the school facts API and MCP. Direct database views reflect stored rows.
+Before retiring the temporary guards, compare each UNITID and variable in
+the [NCES complete files](https://nces.ed.gov/ipeds/datacenter/DataFiles.aspx)
+with the same collection's Access projection and public selection.
+
+The reader and projection interpret item flags even when the label is
+missing. The ADM2024, SFA2324, EF2024D and COST1_2024 dictionaries list
+J (logical), K (ratio adjustment), L (group median), N (nearest neighbor)
+and P (carry forward). An implied zero (Z) keeps its numeric value.
+An item label alone does not establish imputation.
+
+- Provisional ADM2024, UNITID 230995. If the X column itself is absent,
+  only the six verified SAT reading and math percentiles have a carry-forward
+  fallback. An explicit flag takes precedence.
+- Final 2023–24. Compare the original and revised CSV members in
+  `ADM2023.zip` and `DRVGR2023.zip`. In ADM, 215442 has eleven
+  not-applicable items and 496803 has revised ENRLT and ENRLFT.
+  In DRVGR, TRRTTOT is blank for 206589 and 141237. For 485546 the
+  three GBA rates are blank and GRRTTOT is revised. The guard masks
+  only superseded numbers. Revised numbers require a verified projection.
+
+Preview changes separately before any load. Preserve original releases.
+Check that a skipped blank cannot leave the old number selected as final,
+that zeros survive, and that unrelated rows and suppressions are unchanged.
+Verify both stored and current views before removing any guard. Reverting
+the reader alone restores the prior presentation without modifying records.
+
 Install the IPEDS tool dependencies before downloading or applying a release:
 
 ```bash

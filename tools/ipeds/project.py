@@ -8,6 +8,16 @@ from typing import Any
 from .mappings import FactMapping
 from .metadata import IpedsColumn, IpedsValueLabel
 
+# NCES complete-file dictionaries, "Imputation values" sheet. Method
+# names such as "Ratio adjustment" need not contain the word "imputed".
+IMPUTATION_METHODS = {
+    "J": "Logical imputation",
+    "K": "Ratio adjustment",
+    "L": "Imputed using the Group Median procedure",
+    "N": "Imputed using Nearest Neighbor procedure",
+    "P": "Imputed using Carry Forward procedure",
+}
+
 NEGATIVE_STATUS_WORDS = {
     "not_applicable": ("not applicable", "not in universe", "not offered"),
     "suppressed": ("suppressed", "privacy", "confidential"),
@@ -146,13 +156,11 @@ def project_fact(
         value_text = text_value
 
     imputation_flag = _row_value(row, imputation_var) if imputation_var else None
-    imputation_label = (
-        labels.get((table_name, imputation_var.upper(), str(imputation_flag).strip()))
-        if imputation_flag not in (None, "") and imputation_var
-        else None
-    )
-    imputation_quality = quality_from_label(imputation_label) if imputation_label else None
-    if imputation_quality == "imputed":
+    flag = str(imputation_flag).strip() if imputation_flag is not None else ""
+    method = IMPUTATION_METHODS.get(flag)
+    imputation_label = labels.get((table_name, imputation_var.upper(), flag)) if flag and imputation_var else None
+    imputation_label = imputation_label or method
+    if quality_flag == "reported" and (method or quality_from_label(imputation_label) == "imputed"):
         quality_flag = "imputed"
 
     return {
@@ -173,7 +181,7 @@ def project_fact(
         "source_variable": var_name,
         "source_title": column.var_title if column else None,
         "release_type": release_type,
-        "imputation_flag": str(imputation_flag).strip() if imputation_flag not in (None, "") else None,
+        "imputation_flag": flag or None,
         "imputation_label": imputation_label,
         "quality_flag": quality_flag,
         "definition_alignment": mapping.definition_alignment,

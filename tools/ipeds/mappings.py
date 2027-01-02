@@ -78,8 +78,9 @@ MVP_FACT_MAPPINGS: tuple[FactMapping, ...] = (
     FactMapping("federal_grant_average", "Average federal grant aid", "SFA2324", "FGRNT_A", "number", "Financial aid", "context_only", unit="usd"),
     FactMapping("pell_grant_rate", "Pell grant rate", "SFA2324", "PGRNT_P", "number", "Financial aid", "context_only", unit="percent"),
     FactMapping("pell_grant_average", "Average Pell grant", "SFA2324", "PGRNT_A", "number", "Financial aid", "context_only", unit="usd"),
-    FactMapping("federal_loan_rate", "Federal loan rate", "SFA2324", "LOAN_P", "number", "Financial aid", "context_only", unit="percent"),
-    FactMapping("federal_loan_average", "Average federal loan", "SFA2324", "LOAN_A", "number", "Financial aid", "context_only", unit="usd"),
+    # Compatibility keys. LOAN_* includes all sources. FLOAN_* is a separate series.
+    FactMapping("federal_loan_rate", "Share awarded student loans from all sources", "SFA2324", "LOAN_P", "number", "Financial aid", "context_only", unit="percent", definition_note="Includes federal, institutional and private student loans. Excludes parent loans."),
+    FactMapping("federal_loan_average", "Average student loans per recipient, all sources", "SFA2324", "LOAN_A", "number", "Financial aid", "context_only", unit="usd", definition_note="Includes federal, institutional and private student loans. Excludes parent loans."),
     FactMapping(
         "endowment_value_begin",
         "Endowment net assets, beginning of fiscal year",
@@ -150,7 +151,7 @@ MVP_FACT_MAPPINGS: tuple[FactMapping, ...] = (
     ),
     FactMapping("bachelor_degrees_awarded", "Bachelor's degrees awarded", "DRVC2024", "BASDEG", "number", "Completions", "context_only"),
     FactMapping("master_degrees_awarded", "Master's degrees awarded", "DRVC2024", "MASDEG", "number", "Completions", "context_only"),
-    FactMapping("doctor_degrees_awarded", "Doctor's degrees awarded", "DRVC2024", "DOCDEGRS", "number", "Completions", "context_only"),
+    FactMapping("doctor_degrees_awarded", "Research and scholarship doctorates awarded", "DRVC2024", "DOCDEGRS", "number", "Completions", "context_only", definition_note="Derived from completions. Excludes professional practice and other doctorates."),
 )
 
 

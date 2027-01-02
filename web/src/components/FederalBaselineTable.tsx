@@ -73,6 +73,9 @@ export function FederalBaselineTable({
                       </th>
                       <td className="nums" style={{ padding: "11px 12px", whiteSpace: "nowrap" }}>
                         {formatFactValue(fact)}
+                        {fact.quality_flag === "imputed" && (
+                          <div className="meta" style={{ whiteSpace: "normal" }}>{statusLabel(fact)}</div>
+                        )}
                       </td>
                       <td className="nums" style={{ padding: "11px 12px" }}>
                         <span className="mono" style={{ display: "block", fontSize: 12, color: "var(--ink-2)" }}>
@@ -196,7 +199,8 @@ function SourceCell({ fact }: { fact: SchoolFactUnifiedRow }) {
 }
 
 function statusLabel(fact: SchoolFactUnifiedRow): string {
-  const label = fact.quality_flag === "reported" ? "reported" : fact.quality_flag.replaceAll("_", " ");
+  if (fact.source_variable === "DOCDEGRS" && fact.quality_flag === "reported") return "derived";
+  const label = fact.quality_flag.replaceAll("_", " ");
   return fact.imputation_label ? `${label} (${fact.imputation_label})` : label;
 }
 
