@@ -5454,18 +5454,9 @@ def resolve_c5_carnegie_units(
 
 # --- Resolver: C7 Basis for Selection (21 fields) ---
 #
-# Each factor-row has an X in exactly one importance column (Very Important/
+# Each factor-row has a check in exactly one importance column (Very Important/
 # Important/Considered/Not Considered). The schema stores text values, so
-# we emit the matched column header as the extracted value.
-
-_C7_IMPORTANCE_LEVELS = [
-    # Normalized header fragment → canonical importance string
-    ("very important", "Very Important"),
-    ("important",      "Important"),
-    ("considered",     "Considered"),
-    ("not considered", "Not Considered"),
-    ("not",            "Not Considered"),  # Docling truncates "Not Considered" → "Not"
-]
+# we emit that column's level as the extracted value.
 
 _C7_FACTOR_ROWS = [
     # (row substring [normalized], schema question text, section category)
@@ -5490,49 +5481,276 @@ _C7_FACTOR_ROWS = [
 ]
 
 
-# An unchecked box is printed too, so a cell with something in it is not yet a
-# checked one. Some fonts give the box an unrelated character; those are
-# recognised by standing in two columns of one row (see _c7_blank_glyphs).
-_C7_BLANK_GLYPHS = frozenset("☐□-–—_")
-_C7_CHECK_GLYPHS = frozenset("xX☒☑✓✔✗✘√•●■\uf0fc")
-# A check standing alone, with or without a footnote sign ("X*", "X (see note)").
-_C7_CHECK_RE = re.compile(rf"(?<!\S)[{''.join(sorted(_C7_CHECK_GLYPHS))}](?=[\d.*]?(?!\S))")
+# A cell with something in it is not yet a checked cell: forms print the empty
+# boxes too. Only these are checks, standing apart from any word.
+_C7_LEVELS = ("Very Important", "Important", "Considered", "Not Considered")
+_C7_BOXES = "☐□○◯❏❑_"
+_C7_CHECKS = "xX×✕✖☒☑✓✔✅✗✘√•●■\uf0fc"
+_C7_CHECK_RE = re.compile(rf"(?<![A-WYZa-wyz])[{_C7_CHECKS}](?![A-WYZa-wyz])")
+# A whole checked cell: the check, perhaps with a footnote sign or a note
+# ("X*", "X¹", "X 1", "X (see note)").
+_C7_CHECKED_CELL_RE = re.compile(
+    rf"(?:[{_C7_CHECKS}]|checked)\s?(?:[\d.*†‡§¹²³⁰-⁹]{{1,2}})?\s*(?:\([^()]*\))?", re.IGNORECASE
+)
 
 
-def _c7_cells(row: dict, col_to_importance: list[tuple[int, str]]) -> list[str]:
-    """The row's importance cells. A cell repeating the row label is the label
-    spilled across columns, not an answer."""
-    values = row["values"]
-    return [
-        values[ci] if ci < len(values) and values[ci] != row["label"] else ""
-        for ci, _ in col_to_importance
+def _c7_cell_text(cell: str, boxes: str = "") -> str:
+    """The cell without its empty boxes and dashes."""
+    text = re.sub(r"<!--.*?-->|[\ufe0e\ufe0f]", "", cell)
+    text = "".join(" " if char in _C7_BOXES or char in boxes else char for char in text)
+    return re.sub(r"(?<!\S)[-–—]+(?!\S)", " ", text).strip()
+
+
+def _c7_font_boxes(rows: list[list[str]]) -> str:
+    """Symbols a form's font prints for an empty box ("տ"): one that stands in
+    two or more cells of the same row, in at least three rows. A row has one
+    answer, so that symbol cannot be the check."""
+    found: dict[str, int] = {}
+    for cells in rows:
+        texts = [set(_c7_cell_text(cell)) for cell in cells]
+        for char in set().union(*texts):
+            if not (char.isascii() and char.isalnum()) and char not in _C7_CHECKS and not char.isspace():
+                found[char] = found.get(char, 0) + (sum(char in text for text in texts) > 1)
+    return "".join(char for char, count in found.items() if count >= 3)
+
+
+def _c7_tick_symbol(rows: list[list[str]], boxes: str) -> str | None:
+    """The symbol a form's font prints for a check, when it is none of
+    ``_C7_CHECKS``. One odd character in one row could be anything, so the
+    whole grid has to say it: no ordinary check anywhere, and the same symbol
+    alone in one cell of most rows, never two in a row, and not always in the
+    same column. A digit must also stand among printed boxes."""
+    texts = [[_c7_cell_text(cell, boxes) for cell in cells] for cells in rows]
+    if any(_C7_CHECK_RE.search(text) for cells in texts for text in cells):
+        return None
+    found: dict[str, list[int]] = {}
+    for cells, row_texts in zip(rows, texts):
+        for column, text in enumerate(row_texts):
+            if len(text) != 1 or text.isalpha():
+                continue
+            if row_texts.count(text) > 1:
+                return None
+            if text.isdigit() and not any(
+                box in cell for k, cell in enumerate(cells) if k != column for box in "☐□" + boxes
+            ):
+                continue
+            found.setdefault(text, []).append(column)
+    for symbol, columns in found.items():
+        if len(columns) >= 5 and len(columns) * 2 > len(rows) and len(set(columns)) > 1:
+            return symbol
+    return None
+
+
+def _c7_vote(cells: list[str], boxes: str = "", tick: str | None = None) -> tuple[int | None, int]:
+    """(index of the one checked cell or None, checks printed in the row)."""
+    texts = [_c7_cell_text(cell, boxes) for cell in cells]
+    if tick is not None:
+        voted = [i for i, text in enumerate(texts) if text == tick]
+        return (voted[0] if len(voted) == 1 else None), len(voted)
+    counts = [
+        1 if text.lower() == "checked" else len(_C7_CHECK_RE.findall(text)) for text in texts
     ]
+    if sum(counts) != 1:
+        return None, sum(counts)
+    column = counts.index(1)
+    # Another lone character may be a second check this does not recognize. A
+    # footnote sign is not.
+    if any(re.fullmatch(r"[^*†‡§]", text) for i, text in enumerate(texts) if i != column):
+        return None, 1
+    return (column if _C7_CHECKED_CELL_RE.fullmatch(texts[column]) else None), 1
 
 
-def _c7_blank_glyphs(rows: list[list[str]]) -> frozenset[str]:
-    """Characters that print an unchecked box in this grid. Only one box a
-    row is checked, so a symbol in two columns of a row is not the check."""
-    repeated = {
-        ch
-        for cells in rows
-        for ch in set("".join(cells))
-        if not ch.isascii() and sum(ch in cell for cell in cells) > 1
+def _c7_factors(label: str) -> tuple[list[tuple[str, str]], bool]:
+    """(factors a row label names, whether it is the label of just that one).
+
+    A label that also holds another row's words, or the check itself, shares
+    its cells with something else."""
+    norm = _normalize_label(label)
+    named = [(substr, q, cat) for substr, q, cat in _C7_FACTOR_ROWS if substr in norm]
+    alone = len(named) == 1 and not _C7_CHECK_RE.search(label)
+    if alone:
+        substr, question, _ = named[0]
+        own = f"{substr} {_normalize_label(question)} academic nonacademic"
+        # Four letters allow the forms' misspellings ("activites").
+        alone = all(
+            word in own or any(w.startswith(word[:4]) for w in own.split())
+            for word in re.findall(r"[a-z]{3,}", norm)
+        )
+    return [(q, cat) for _, q, cat in named], alone
+
+
+def _c7_heading_levels(headings: list[str]) -> list[str | None]:
+    """The level each column is headed with, None where that is not certain."""
+    levels: list[str | None] = []
+    for heading in headings:
+        text = _normalize_label(heading).replace(" ", "")
+        levels.append(next(
+            (lv for lv in _C7_LEVELS if len(text) >= 3 and lv.lower().replace(" ", "").startswith(text)), None,
+        ))
+    # A two-line heading can lose its first line and leave "Important" for
+    # "Very Important" or "Considered" for "Not Considered". All four columns
+    # in form order say which is which; otherwise that word is not certain.
+    cut = {"Very Important": "Important", "Not Considered": "Considered"}
+    if len(levels) == 4 and all(got in (full, cut.get(full, full)) for got, full in zip(levels, _C7_LEVELS)):
+        return list(_C7_LEVELS)
+    for full, short in cut.items():
+        if full not in levels and short in levels and levels.index(short) != _C7_LEVELS.index(short):
+            levels = [None if level == short else level for level in levels]
+    return [level if levels.count(level) == 1 else None for level in levels]
+
+
+def _read_c7_tables(tables: list[dict], by_cat_q: dict) -> tuple[dict[str, str], set[str]]:
+    """(level by field, fields whose row is printed but has no certain level)."""
+    seen: dict[str, set[str | None]] = {}
+    unread: set[str] = set()
+    for table in tables:
+        headings, rows = table.get("headers", []), table["rows"]
+        joined = " ".join(_normalize_label(h) for h in headings)
+        headless = bool(headings) and bool(_c7_factors(headings[0])[0])
+        if headless:
+            # A page-split continuation: its first data row was taken for the
+            # heading.
+            rows = [{"label": headings[0], "values": headings[1:]}, *rows]
+        factor_rows = [row for row in rows if _c7_factors(row["label"])[0]]
+        if not ("very important" in joined and "considered" in joined) and len(factor_rows) < 3:
+            continue
+        widths = {len(row["values"]) for row in factor_rows}
+        if headless or len({h.strip() for h in headings[1:]}) == 1:
+            # No level headings: none printed, or the question's own title
+            # spread over every column.
+            # All four columns are in form order. With fewer, the conversion
+            # dropped an empty one and does not say which (filings differ).
+            levels = list(_C7_LEVELS) if widths == {4} else [None] * max(widths, default=0)
+        else:
+            levels = _c7_heading_levels(headings[1:])
+        if not headless and not any(levels) and "considered" not in joined:
+            # Possibly another question's table, so it settles nothing here.
+            unread.update(
+                qn for row in factor_rows for q, cat in _c7_factors(row["label"])[0]
+                if (qn := by_cat_q.get((cat, _normalize_label(q))))
+            )
+            continue
+        single = [row["values"] for row in factor_rows if _c7_factors(row["label"])[1]]
+        boxes = _c7_font_boxes(single)
+        tick = _c7_tick_symbol(single, boxes)
+        for row in factor_rows:
+            factors, alone = _c7_factors(row["label"])
+            # Count the checks of every cell, under a known heading or not.
+            column, checks = _c7_vote(row["values"], boxes, tick)
+            level = None
+            if alone and column is not None and len(row["values"]) == len(levels):
+                level = levels[column]
+            for question, category in factors:
+                qn = by_cat_q.get((category, _normalize_label(question)))
+                if qn:
+                    # A row with nothing checked does not contradict another.
+                    readings = seen.setdefault(qn, set())
+                    if level or (alone and checks):
+                        readings.add(level)
+    answers = {
+        qn: next(iter(readings)) for qn, readings in seen.items() if len(readings) == 1 and None not in readings
     }
-    return (_C7_BLANK_GLYPHS | repeated) - _C7_CHECK_GLYPHS
+    return answers, (set(seen) | unread) - set(answers)
 
 
-def _c7_checked_column(cells: list[str], blanks: frozenset[str]) -> int | None:
-    """Index of the one checked cell, or None when the row has no check or
-    more than one, and so no single answer."""
-    checked = []
-    for i, cell in enumerate(cells):
-        text = cell.replace("<!-- image -->", "").replace("\ufe0e", "").replace("\ufe0f", "")
-        text = "".join(ch for ch in text if ch not in blanks).strip()
-        # A font can also give the check an unrelated symbol, alone in its
-        # cell. Letters and words (a stray heading, "N/A") are never a check.
-        lone_symbol = len(text) == 1 and not text.isalpha()
-        checked += [i] * (1 if lone_symbol else len(_C7_CHECK_RE.findall(text)))
-    return checked[0] if len(checked) == 1 else None
+def _c7_fields(schema: SchemaIndex) -> dict[tuple[str, str], str]:
+    return {
+        (f["category"], f["_q_norm"]): f["question_number"]
+        for f in schema.filter(subsection="Basis for Selection")
+    }
+
+
+def c7_unplaced_fields(markdown: str, schema: SchemaIndex) -> set[str]:
+    """C7 fields whose row the stored tables print without a certain level."""
+    return _read_c7_tables(_parse_markdown_tables(markdown), _c7_fields(schema))[1]
+
+
+def c7_levels_from_word_positions(
+    pages: list[list[tuple[float, float, float, float, str]]], schema: SchemaIndex
+) -> dict[str, dict]:
+    """C7 levels from where the PDF prints each check under the four headings.
+
+    ``pages`` holds each page's words as (left, top, right, bottom, text). A
+    page without headings is read only right after one that has them, when its
+    row labels start at the same place. A check must stand near the middle of
+    one heading, with nothing else but boxes in its row."""
+    by_cat_q = _c7_fields(schema)
+    seen: dict[str, set[str | None]] = {}
+    grid: tuple[int, list[float], list[float]] | None = None  # page, heading middles, label edges
+    for number, words in enumerate(pages):
+        lines: list[tuple[float, list]] = []
+        for word in sorted(words, key=lambda w: (w[1] + w[3], w[0])):
+            middle = (word[1] + word[3]) / 2
+            if lines and middle - lines[-1][0] < 4:
+                lines[-1][1].append(word)
+            else:
+                lines.append((middle, [word]))
+        headings = _c7_heading_middles(words)
+        if headings is None and (grid is None or grid[0] != number - 1):
+            continue
+        top, middles = headings if headings else (0.0, grid[1])
+        gap = min(b - a for a, b in zip(middles, middles[1:]))
+        edge = middles[0] - (middles[1] - middles[0]) / 2
+        rows = []
+        for middle, line in lines:
+            line.sort()
+            label = " ".join(w[4] for w in line if w[2] <= edge)
+            if re.match(r"C8", label):
+                if middle > top:
+                    break
+                continue
+            factors, alone = _c7_factors(label)
+            if middle > top and alone:
+                rows.append((factors[0], min(w[0] for w in line if _c7_factor_word(w[4])), [w for w in line if w[2] > edge]))
+        if not rows:
+            continue
+        lefts = [row[1] for row in rows]
+        if headings:
+            grid = (number, middles, lefts)
+        elif any(min(abs(left - edge) for edge in grid[2]) > 3 for left in lefts):
+            continue
+        for (question, category), _, rest in rows:
+            qn = by_cat_q.get((category, _normalize_label(question)))
+            marks = [w for w in rest if _c7_cell_text(w[4])]
+            if not qn or not marks:
+                continue
+            level = None
+            if len(marks) == 1 and _c7_vote([marks[0][4]])[0] == 0:
+                off = [abs((marks[0][0] + marks[0][2]) / 2 - m) for m in middles]
+                if min(off) < gap / 4:
+                    level = _C7_LEVELS[off.index(min(off))]
+            seen.setdefault(qn, set()).add(level)
+    return {
+        qn: {"value": next(iter(readings)), "source": "tier4_cleaner"}
+        for qn, readings in seen.items()
+        if len(readings) == 1 and None not in readings
+    }
+
+
+def _c7_factor_word(text: str) -> bool:
+    return not re.fullmatch(r"C7\w*[.:]?", text)
+
+
+def _c7_heading_middles(words: list) -> tuple[float, list[float]] | None:
+    """(top, middle of each of the four headings) when the page prints one
+    set of them, or several that agree."""
+    found = []
+    named = [(w, w[4].lower().strip(".:*")) for w in words]
+    for very in (w for w, text in named if text == "very"):
+        near = [(w, text) for w, text in named if abs(w[1] - very[1]) < 22 and w[0] >= very[0] - 5]
+        important, considered, nots = (
+            sorted(w for w, text in near if text == name) for name in ("important", "considered", "not")
+        )
+        if len(important) != 2 or len(considered) not in (1, 2) or len(nots) != 1:
+            continue
+        # "Not Considered" can be cut to "Not".
+        pairs = [(very, important[0]), (important[1],), (considered[0],), (nots[0], *considered[1:])]
+        middles = [(min(w[0] for w in p) + max(w[2] for w in p)) / 2 for p in pairs]
+        if min(b - a for a, b in zip(middles, middles[1:])) > 20:
+            found.append((very[1], middles))
+    if not found or any(abs(a - b) > 3 for _, m in found for a, b in zip(m, found[0][1])):
+        return None
+    return min(found)
 
 
 # Forms that fill C7 from dropdown menus print the chosen level beside each
@@ -5574,118 +5792,12 @@ def _resolve_c7_dropdown_text(text: str, by_cat_q: dict) -> dict[str, dict]:
 def resolve_c7_basis_for_selection(
     tables: list[dict], markdown: str, schema: SchemaIndex
 ) -> dict[str, dict]:
-    """Map C7 factor-importance table. Value = the header text of the
-    column containing 'X'. Rows are factors (Rigor, Class rank, etc.);
-    columns are importance levels.
+    """Map C7 factor-importance table. Value = the level heading the one
+    checked column. Rows are factors (Rigor, Class rank, etc.).
     """
-    # Schema lookup: (category, question_norm) → qn
-    bs_fields = schema.filter(subsection="Basis for Selection")
-    by_cat_q = {}
-    for f in bs_fields:
-        by_cat_q[(f["category"], f["_q_norm"])] = f["question_number"]
-
-    out: dict[str, dict] = {}
-
-    for table in tables:
-        headers_norm = [_normalize_label(h) for h in table.get("headers", [])]
-        c7_rows = table["rows"]
-        if headers_norm and any(sub in headers_norm[0] for sub, *_ in _C7_FACTOR_ROWS):
-            # Headerless page-continuation tables can have their first data
-            # row misclassified as the markdown header. Reinsert it for C7.
-            c7_rows = [
-                {
-                    "label": table["headers"][0],
-                    "values": table["headers"][1:],
-                    "headers": [""] * len(table["headers"]),
-                },
-                *table["rows"],
-            ]
-        joined_hdr = " ".join(headers_norm)
-        # Detect C7: header row mentions all four importance levels.
-        has_header_signal = ("very important" in joined_hdr
-                             and "considered" in joined_hdr)
-        # Or at least one row contains a C7 factor keyword.
-        factor_rows = 0
-        for row in c7_rows:
-            ln = _normalize_label(row["label"])
-            if any(sub in ln for sub, *_ in _C7_FACTOR_ROWS):
-                factor_rows += 1
-        if not (has_header_signal or factor_rows >= 3):
-            continue
-
-        # Map each column index → importance string. Value-column index
-        # is header index − 1 (header[0] is the row-label column).
-        col_to_importance: list[tuple[int, str]] = []
-        for ci, hdr in enumerate(headers_norm[1:]):
-            matched = None
-            for frag, canon in _C7_IMPORTANCE_LEVELS:
-                if frag == hdr.strip() or hdr.strip().startswith(frag):
-                    matched = canon
-                    break
-            if matched:
-                col_to_importance.append((ci, matched))
-
-        # A two-line heading can lose its first line. Of two columns headed
-        # "Considered" the later is "Not Considered"; of two headed
-        # "Important" the earlier is "Very Important".
-        levels = [canon for _, canon in col_to_importance]
-        for cut, full, at in (("Considered", "Not Considered", -1), ("Important", "Very Important", 0)):
-            twice = [i for i, canon in enumerate(levels) if canon == cut]
-            if len(twice) == 2 and full not in levels:
-                col_to_importance[twice[at]] = (col_to_importance[twice[at]][0], full)
-
-        if not col_to_importance and factor_rows >= 3:
-            # Page-split continuation tables often lose the C7 header row.
-            # All four columns are then in form order. With fewer, the
-            # conversion dropped an empty one and does not say which (filings
-            # differ), so the level of the others is unknown.
-            if max(len(row["values"]) for row in c7_rows) == 4:
-                col_to_importance = [
-                    (0, "Very Important"),
-                    (1, "Important"),
-                    (2, "Considered"),
-                    (3, "Not Considered"),
-                ]
-
-        blanks = _c7_blank_glyphs([_c7_cells(row, col_to_importance) for row in c7_rows])
-
-        # Sub-header rows like "Nonacademic | Very Important | ..." reset
-        # the current table category — track it as we iterate.
-        current_cat = "Academic Factors"
-
-        for row in c7_rows:
-            label_norm = _normalize_label(row["label"])
-            # Sub-header row detection: label is just "Academic" or
-            # "Nonacademic" and the row values repeat the header tokens.
-            if label_norm in ("academic", "nonacademic"):
-                current_cat = ("Nonacademic Factors"
-                               if "non" in label_norm
-                               else "Academic Factors")
-                continue
-            # Sometimes Docling repeats the importance headers as a data
-            # row (Yale "Nonacademic | Very Important | ...") — detect and
-            # treat as a cat switch.
-            if "nonacademic" in label_norm:
-                current_cat = "Nonacademic Factors"
-                continue
-
-            # Match factor row. Two factors run together in one label share
-            # their cells, so the check belongs to neither for certain.
-            matched = [(q, cat) for substr, q, cat in _C7_FACTOR_ROWS if substr in label_norm]
-            if len(matched) != 1 or ("racial" in label_norm and "ethnic" in label_norm):
-                continue
-            factor_q, factor_cat = matched[0]
-            # If the factor's canonical cat disagrees with the current
-            # running cat, prefer the factor's (it's authoritative).
-            qn = by_cat_q.get((factor_cat, _normalize_label(factor_q)))
-            if not qn:
-                continue
-
-            column = _c7_checked_column(_c7_cells(row, col_to_importance), blanks)
-            chosen = None if column is None else col_to_importance[column][1]
-            if chosen and qn not in out:
-                out[qn] = {"value": chosen, "source": "tier4_cleaner"}
-
+    by_cat_q = _c7_fields(schema)
+    answers, _ = _read_c7_tables(tables, by_cat_q)
+    out = {qn: {"value": level, "source": "tier4_cleaner"} for qn, level in answers.items()}
     # A marked grid is the stronger reading; text lines fill what it left.
     for qn, rec in _resolve_c7_dropdown_text(markdown, by_cat_q).items():
         out.setdefault(qn, rec)

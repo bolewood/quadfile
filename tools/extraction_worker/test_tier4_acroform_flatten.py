@@ -129,6 +129,7 @@ class Tier4AcroFormFlattenTest(unittest.TestCase):
                 "visual_ocr_pages": [],
                 "visual_ocr_missing_tools": [],
                 "c21_text_layer_fields": ["C.2106", "C.2107", "C.2101"],
+                "c7_text_layer_fields": ["C.711"],
             }
 
         @tier4_extractor.contextlib.contextmanager
