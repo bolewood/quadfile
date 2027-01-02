@@ -9,6 +9,12 @@ not mistaken for a blank answer. Anything that cannot be prepared safely, or onl
 by dropping possibly material content, raises Hold with a fixed category and never
 source text. Output describes source markup, not what a browser would display:
 external CSS and script effects are unknown here.
+
+A table row is normally <tr><td>a</td><td>b</td></tr>. Only when a whole file does not
+fit that way is it written compactly: rows as <tr>a|b|, list items without their optional
+end tags, a label spanning several columns once with blanks after it, and neighbouring
+paragraphs and lists in one block. Both forms hold the same text in the same order, and
+privacy checks always see the full columns.
 """
 from __future__ import annotations
 
@@ -51,7 +57,9 @@ R = "[redacted]"
 MARKS = {"sup": "\ue000\ue001", "sub": "\ue002\ue003", "del": "\ue004\ue005"}
 MARK_HTML = {ord(c): t for name, pair in MARKS.items()
              for c, t in zip(pair, (f"<{name}>", f"</{name}>"))}
-MARK_NONE = dict.fromkeys(MARK_HTML)
+LINK = "\ue006"                              # precedes an entry in a menu of other editions
+LINK_TEXT = "[link to another page] "
+MARK_NONE = dict.fromkeys((*MARK_HTML, ord(LINK)))
 DROP_CHARS = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff\ufe0e\ufe0f"))
 
 
@@ -485,13 +493,52 @@ def _cards(root) -> set:
     return cards
 
 
+EDITION_LINK = re.compile(r"(?:common data set|cds)\W{1,3}(?:19|20)\d\d\s?[-–/]\s?(?:(?:19|20)\d\d|\d\d)\)?", re.I)
+
+
+def _edition_menus(root) -> set:
+    """Links in an element made only of links to different editions, each on its own page.
+
+    One document cannot be all of them, so they are navigation. A heading, a link into
+    this page, a lone link or a link with any other text beside it does not qualify.
+    """
+    found, todo = set(), [root]
+    while todo:
+        n = todo.pop()
+        kids = [k for k in n.kids if not isinstance(k, str)]
+        todo += kids
+        if len(kids) < 2 or len(kids) < sum(not isinstance(k, str) or bool(k.strip()) for k in n.kids):
+            continue
+        links = {}
+        for k in kids:
+            while k.tag in ("li", "div", "p", "span"):
+                inner = [x for x in k.kids if not isinstance(x, str) or x.strip()]
+                if len(inner) != 1 or isinstance(inner[0], str):
+                    break
+                k = inner[0]
+            text = _tidy("".join(x for x in k.kids if isinstance(x, str)))
+            page = k.attrs.get("href", "").strip().partition("#")[0]
+            if (k.tag != "a" or any(not isinstance(x, str) for x in k.kids) or not EDITION_LINK.fullmatch(text)
+                    or not re.match(r"https?://|(?![\w+.-]*:)\S", page, re.I)):
+                break
+            links[id(k)] = page, re.search(r"\d{4}", text)[0]
+        else:
+            if all(len({v[i] for v in links.values()}) == len(kids) for i in (0, 1)):
+                found |= set(links)
+    return found
+
+
 class Unit:
     """One paragraph, list item, or table row. `cells` holds its text."""
-    __slots__ = ("tag", "group", "cells", "tags", "contact")
+    __slots__ = ("tag", "group", "cells", "tags", "contact", "repeats")
 
-    def __init__(self, tag, group, cells, tags=None, contact=False):
+    def __init__(self, tag, group, cells, tags=None, contact=False, repeats=()):
         self.tag, self.group, self.cells, self.tags = tag, group, cells, tags
-        self.contact = contact
+        self.contact, self.repeats = contact, repeats        # cells filled by a span from their left
+
+    def once(self) -> list[str]:
+        """The cells, with a label that spans several columns only in the first."""
+        return ["" if i in self.repeats and c == self.cells[i - 1] else c for i, c in enumerate(self.cells)]
 
 
 def _tidy(text: str) -> str:
@@ -504,7 +551,8 @@ def _words(text: str) -> str:
 
 
 class Flat:
-    def __init__(self, tree: Tree, noscript=False):
+    def __init__(self, tree: Tree, noscript=False, compact=False):
+        self.compact, self.links = compact, _edition_menus(tree.root)
         self.sheet = Sheet("\n".join(tree.css))
         self.noscript = noscript
         self.units: list[Unit] = []
@@ -528,7 +576,10 @@ class Flat:
 
     def add(self, unit):
         """Stop before spans or repeated text expand far past what could be sent."""
-        self.size += sum(len(c) + 7 for c in unit.cells)     # "<p></p>" is the least markup
+        if self.compact:
+            self.size += sum(len(c) + 1 for c in unit.once())
+        else:
+            self.size += sum(len(c) + 7 for c in unit.cells)     # "<p></p>" is the least markup
         if self.size > MAX_JSON_BYTES:
             raise Hold("too_large")
         self.units.append(unit)
@@ -659,6 +710,8 @@ class Flat:
         else:
             if t in ("button", "label"):
                 self.buf.append(" ")
+            if id(n) in self.links:
+                self.buf.append(LINK)
             self.kids(n, bg)
             if t in ("button", "label"):
                 self.buf.append(" ")
@@ -731,14 +784,14 @@ class Flat:
 
     def table(self, table, bg, struck):
         self.flush()
-        gid, carry = id(table), {}           # carry: column -> [rows left, tag, text]
+        gid, carry = id(table), {}           # carry: column -> [rows left, tag, text, repeat]
         outer, self.struck = self.struck, struck or MARKS["del"][0] in self.buf
 
-        def emit(tags, cells):
+        def emit(tags, cells, repeats=()):
             if self.struck:
                 cells = [c.join(MARKS["del"]) if c else c for c in cells]
             if any(c.translate(MARK_NONE).strip() for c in cells):
-                self.add(Unit("tr", gid, cells, tags, self.contact()))
+                self.add(Unit("tr", gid, cells, tags, self.contact(), repeats))
 
         def row(tr, bg):
             cells = []
@@ -775,7 +828,7 @@ class Flat:
                 if spans[0] > 100 or spans[1] > 1000:
                     raise Hold("table")
                 cells.append((k.tag, text, max(spans[0], 1), spans[1]))
-            tags, texts, col = [], [], 0
+            tags, texts, repeats, col = [], [], set(), 0
             self.positions += len(carry) + sum(c[2] for c in cells) + 1
             if len(carry) + sum(c[2] for c in cells) > MAX_COLUMNS or self.positions > MAX_CELLS:
                 raise Hold("too_large")
@@ -783,7 +836,9 @@ class Flat:
             def carried():
                 nonlocal col
                 while col in carry:
-                    left, tag, text = carry[col]
+                    left, tag, text, repeat = carry[col]
+                    if repeat:
+                        repeats.add(col)
                     tags.append(tag)
                     texts.append(text)
                     if left <= 1:
@@ -799,11 +854,13 @@ class Flat:
                 for i in range(1 if alone else across):
                     tags.append(tag)
                     texts.append(again if i else text)
+                    if i:
+                        repeats.add(col)
                     if down != 1:
-                        carry[col] = [down - 1 if down else 10 ** 6, tag, again]
+                        carry[col] = [down - 1 if down else 10 ** 6, tag, again, i > 0]
                     col += 1
             carried()
-            emit(tags, texts)
+            emit(tags, texts, repeats)
 
         def section(node, bg):
             self.path.append(node)
@@ -1361,28 +1418,63 @@ def _safe(text: str, pre=False) -> str:
             stack.pop()
             out.append(tag)
     out.extend("</" + t[1:] for t in reversed(stack))
-    text = "".join(out)
+    text = "".join(out).replace(LINK, LINK_TEXT)
     return text if pre else text.replace("\n", "<br>")
 
 
-def _render(u: Unit) -> str:
+def _render(u: Unit, compact=False) -> str:
+    if compact and u.tag == "tr" and not any("|" in c for c in u.cells):
+        return "<tr>" + "".join(_safe(c) + "|" for c in u.once())
+    if compact and u.tag in ("li", "dt", "dd"):
+        return f"<{u.tag}>{_safe(u.cells[0])}"
     if u.tag == "tr":
         return "<tr>" + "".join(f"<{t}>{_safe(c)}</{t}>" for t, c in zip(u.tags, u.cells)) + "</tr>"
     return f"<{u.tag}>{_safe(u.cells[0], u.tag == 'pre')}</{u.tag}>"
 
 
-def _blocks(units) -> list[str]:
+def _blocks(units, compact=False) -> list[str]:
     out, last, size = [], None, 0
     for u in units:
         wrap = {"tr": "table", "caption": "table", "li": "ul", "dt": "dl", "dd": "dl"}.get(u.tag)
-        text, key = _render(u), (wrap, u.group)
+        text, key = _render(u, compact), (wrap, u.group)
         if wrap and key == last and size + len(text) <= TABLE_CHARS:
             out[-1][1].append(text)
             size += len(text)
         else:
             out.append((wrap, [text]))
             last, size = key if wrap else None, len(text)
-    return [f"<{w}>{''.join(t)}</{w}>" if w else t[0] for w, t in out]
+    texts = [f"<{w}>{''.join(t)}</{w}>" if w else t[0] for w, t in out]
+    if not compact:
+        return texts
+    merged, last = [], "table"
+    for (kind, _), text in zip(out, texts):  # a table always keeps a block of its own
+        if "table" not in (kind, last) and len(merged[-1]) + len(text) <= TABLE_CHARS:
+            merged[-1] += text
+        else:
+            merged.append(text)
+        last = kind
+    return merged
+
+
+def _evidence(tree: Tree, compact: bool) -> list[dict]:
+    units = Flat(tree, compact=compact).units or Flat(tree, noscript=True, compact=compact).units
+    for unit in units:                       # only this module may say that text is a link
+        text = unicodedata.normalize("NFKC", " ".join(unit.cells).translate(MARK_NONE))
+        if LINK_TEXT.strip() in " ".join(text.casefold().split()):
+            raise Hold("markup")
+    _records(units)                          # before redaction hides the values
+    redactor = Redactor(units)
+    for unit in units:
+        redactor.unit(unit)
+    _split_addresses(units)
+    texts = _blocks(units, compact)
+    if not any(re.search(r"\w", re.sub(r"<[^>]*>|_", "", t.replace(R, ""))) for t in texts):
+        raise Hold("no_content")
+    blocks = [{"at": f"p1.b{i}", "text": t} for i, t in enumerate(texts, 1)]
+    if len(json.dumps(blocks, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":")).encode()) > MAX_JSON_BYTES:
+        raise Hold("too_large")
+    return blocks
 
 
 def prepare(data: bytes) -> list[dict]:
@@ -1395,19 +1487,11 @@ def prepare(data: bytes) -> list[dict]:
         raise Hold("empty")
     try:
         tree = _parse(_decode(data))
-        units = Flat(tree).units or Flat(tree, noscript=True).units
-        _records(units)                      # before redaction hides the values
-        redactor = Redactor(units)
-        for unit in units:
-            redactor.unit(unit)
-        _split_addresses(units)
-        texts = _blocks(units)
+        try:
+            return _evidence(tree, False)
+        except Hold as exc:
+            if exc.code != "too_large":
+                raise
+        return _evidence(tree, True)
     except RecursionError:
         raise Hold("too_deep") from None
-    if not any(re.search(r"\w", re.sub(r"<[^>]*>|_", "", t.replace(R, ""))) for t in texts):
-        raise Hold("no_content")
-    blocks = [{"at": f"p1.b{i}", "text": t} for i, t in enumerate(texts, 1)]
-    if len(json.dumps(blocks, ensure_ascii=False, sort_keys=True,
-                      separators=(",", ":")).encode()) > MAX_JSON_BYTES:
-        raise Hold("too_large")
-    return blocks
