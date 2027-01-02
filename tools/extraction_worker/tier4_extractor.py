@@ -14,6 +14,7 @@ stored artifacts, which readers still rank and serve.
 from __future__ import annotations
 
 import contextlib
+import html
 import json
 import re
 import shutil
@@ -24,7 +25,7 @@ from pathlib import Path
 from typing import Iterator
 
 PRODUCER_NAME = "tier4_docling"
-PRODUCER_VERSION = "0.3.56"
+PRODUCER_VERSION = "0.3.57"
 DOCLING_CONFIG_NAME = "production-fast-no-orphan-clusters"
 SCANNED_ADMISSIONS_OCR_MAX_PAGE = 35
 VISUAL_OCR_TOOLS = ("pdftoppm", "tesseract")
@@ -267,6 +268,7 @@ def _clean_with_supplements(
     c21_text_layer_fields = _fill_c21_counts_from_poppler(
         values, pdf_path, schema, pdf_layout_text=supplemental_text
     )
+    c7_text_layer_fields = _fill_unplaced_c7_rows(values, markdown, pdf_path, schema)
     return {
         "values": values,
         "pdf_layout_text": pdf_layout_text,
@@ -274,7 +276,43 @@ def _clean_with_supplements(
         "visual_ocr_pages": visual_ocr_pages,
         "visual_ocr_missing_tools": visual_ocr_missing_tools,
         "c21_text_layer_fields": c21_text_layer_fields,
+        "c7_text_layer_fields": c7_text_layer_fields,
     }
+
+
+def _extract_word_positions(pdf_path: Path) -> list[list[tuple[float, float, float, float, str]]]:
+    """Each page's words with their place on it (``pdftotext -bbox``), [] when
+    poppler is unavailable. Reads 45 pages; C7 is in the first third of a filing."""
+    if not shutil.which("pdftotext"):
+        return []
+    try:
+        text = subprocess.run(
+            ["pdftotext", "-bbox", "-l", "45", "-enc", "UTF-8", str(pdf_path), "-"],
+            check=True, capture_output=True, timeout=60,
+        ).stdout.decode("utf-8", errors="replace")
+    except Exception:
+        return []
+    word = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(.*?)</word>')
+    return [
+        [(*map(float, match[:4]), html.unescape(match[4])) for match in word.findall(page)]
+        for page in text.split("<page ")[1:]
+    ]
+
+
+def _fill_unplaced_c7_rows(values: dict, markdown: str, pdf_path: Path, schema) -> list[str]:
+    """Fill C7 rows the stored tables print without a certain level (a lost
+    column, two rows in one) from where the same PDF prints their check.
+    Returns the fields it filled, recorded on the artifact."""
+    from tier4_cleaner import _get_schema, c7_levels_from_word_positions, c7_unplaced_fields
+
+    idx = schema if schema is not None else _get_schema(None)
+    wanted = {qn for qn in c7_unplaced_fields(markdown, idx) if qn not in values}
+    if not wanted:
+        return []
+    found = c7_levels_from_word_positions(_extract_word_positions(pdf_path), idx)
+    filled = sorted(wanted & found.keys())
+    values.update({qn: found[qn] for qn in filled})
+    return filled
 
 
 def _extract_poppler_layout_text(pdf_path: Path) -> str:
@@ -401,6 +439,7 @@ def reclean(
             "pdf_layout_text_length": len(cleaned["pdf_layout_text"]),
             "acroform_flattened": acroform_flattened,
             "c21_text_layer_fields": cleaned["c21_text_layer_fields"],
+            "c7_text_layer_fields": cleaned["c7_text_layer_fields"],
             "visual_ocr_text_length": len(cleaned["visual_ocr_text"]),
             "visual_ocr_pages": cleaned["visual_ocr_pages"],
             "visual_ocr_missing_tools": cleaned["visual_ocr_missing_tools"],

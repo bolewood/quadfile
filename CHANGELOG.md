@@ -8,6 +8,10 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ## [Unreleased]
 
+### Fixed
+
+- The flat-PDF cleaner (0.3.57) reads the checked box in the C7 admission-factor table instead of the first box in the row, which had made some filings show every factor as Very important. Where the converted table lost a column or joined two rows, the level is read from where the same PDF prints the check under the headings. Rows with no check, more than one, an unexplained mark, or no certain column are left blank rather than guessed. Stored extractions change only when they are re-cleaned.
+
 ## [2.0.0.1] - 2027-01-02
 
 ### Fixed
