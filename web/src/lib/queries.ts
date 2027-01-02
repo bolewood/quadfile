@@ -1,4 +1,3 @@
-import { comparativeAdmission } from "./admissions-scope";
 import { currentExtractBatch } from "./extract-batch";
 import { cache } from "react";
 import { withoutZeroSubmitScores } from "@/lib/submit-share";
@@ -1875,7 +1874,7 @@ async function loadMatchBuilderSchools(): Promise<MatchBuilderSchool[]> {
           cdsYear: String(row.canonical_year),
           yearStart: numberOrNull(row.year_start),
           archiveUrl: row.archive_url ?? null,
-          ...comparativeAdmission(schoolId, row.canonical_year, normalizeRate(row.acceptance_rate)),
+          acceptanceRate: normalizeRate(row.acceptance_rate),
           satSubmitRate,
           actSubmitRate,
           satCompositeP25: scores.sat_composite_p25,

@@ -7,7 +7,6 @@
 // warnings as compare_schools. The one extra read is CDS C12 GPA, batched by
 // the CDS document the bands came from.
 
-import { comparativeAdmission } from "../admissions-scope";
 import { fetchC12AvgGpaRows } from "@/lib/compare/batch";
 import { dataLicenseFields } from "@/lib/data-license";
 import {
@@ -171,7 +170,6 @@ export type PositioningSchool = {
   avg_hs_gpa?: number | null;
   hs_gpa_submit_rate?: number | null;
   acceptance_rate?: number | null;
-  acceptance_rate_note?: string;
   test_policy_signal?: string | null;
   early_plan_code?: string | null;
   early_index?: number | null;
@@ -262,11 +260,7 @@ export async function getPositioningBands(schoolIds: string[]) {
 
     const sat = band(facts, "sat");
     const act = band(facts, "act");
-    // cdsYear comes from the projected rate row. Its citation can fall back
-    // to another document when that row has no matching archive entry.
-    const { acceptanceRate, admissionsNote } = comparativeAdmission(
-      entry.school_id, cdsYear, numberFact(facts.get("acceptance_rate")),
-    );
+    const acceptanceRate = numberFact(facts.get("acceptance_rate"));
     const c12 = readGpa(documentId ? gpa.rows.get(documentId) : undefined);
 
     const flags: Record<string, WithheldFlag> = {};
@@ -312,7 +306,6 @@ export async function getPositioningBands(schoolIds: string[]) {
       avg_hs_gpa: c12.avg,
       hs_gpa_submit_rate: rate(c12.submitRate),
       acceptance_rate: rate(acceptanceRate),
-      ...(admissionsNote ? { acceptance_rate_note: admissionsNote } : {}),
       test_policy_signal: stringFact(facts.get("test_policy_signal")),
       early_plan_code: stringFact(facts.get("early_plan_code")),
       early_index: earlyIndex,

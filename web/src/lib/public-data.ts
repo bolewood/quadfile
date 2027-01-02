@@ -1,4 +1,3 @@
-import { admissionsScope, withAdmissionsScope } from "@/lib/admissions-scope";
 import { cdsHistory, historyFacts } from "./cds-history";
 import { netPriceLong, netPriceShort } from "@/lib/net-price-copy";
 import { STORAGE_BASE_URL } from "./supabase";
@@ -1344,17 +1343,7 @@ async function loadSchoolContexts(schoolIds: string[], definitions: FactDefiniti
 }
 
 function makeFact(definition: FactDefinitionInput, context: PublicSchoolContext): PublicFact {
-  const fact = buildFact(definition, context);
-  if (fact.value != null && ["admitted", "acceptance_rate", "yield_rate", "ed_admitted",
-    "ed_admit_rate", "non_ed_admit_rate", "ed_share_of_class"].includes(fact.key)) {
-    // Scope follows the projection, never a fallback citation.
-    const year = definition.path?.startsWith("browser.") ? context.browserRow?.canonical_year : fact.source?.canonical_year;
-    const scope = admissionsScope(context.schoolId, typeof year === "string" ? year : null);
-    if (scope) {
-      fact.quality.note = [fact.quality.note, scope].filter(Boolean).join(" ");
-    }
-  }
-  return sanitizeFact(fact);
+  return sanitizeFact(buildFact(definition, context));
 }
 
 function buildFact(definition: FactDefinitionInput, context: PublicSchoolContext): PublicFact {
@@ -1541,7 +1530,7 @@ export async function getSchoolFacts(
     facts,
     // PRD 041: gated multi-year series (fall 2022 on) and the reviewed summary paragraph, or null.
     ...(includeSummaries ? { trends, insight } : {}),
-    ...(history.length ? { history: historyFacts(withAdmissionsScope(history)) } : {}),
+    ...(history.length ? { history: historyFacts(history) } : {}),
     sources: [
       {
         kind: "school_page",

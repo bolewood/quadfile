@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { DiscoveryDatasetFile, DiscoverySchool } from "@/lib/discovery-types";
 
 // One fetch per hashed file per page load. The URLs carry the content hash,
@@ -25,23 +25,9 @@ function load(url: string): Promise<DiscoverySchool[]> {
 
 export type DataStatus = "idle" | "loading" | "ready" | "error";
 
-// Keep the source qualification on display, print and export. Never mutate
-// the cached dataset or borrow the year of a different CDS topic.
-type Plans = Readonly<Record<string, { septemberEdition?: string }>>;
-
-export function scopeDiscoverySchool(s: DiscoverySchool, plans?: Plans): DiscoverySchool {
-  const year = s.slug && plans?.[s.slug]?.septemberEdition;
-  if (!year || s.admit.source !== `CDS ${year}` || s.admit.rate_pct == null) return s;
-  return { ...s, admit: {
-    ...s.admit, septemberOnly: true,
-    source: `CDS ${year} · September admits only ÷ all applicants`,
-  } };
-}
-
 export function useDataset(
   url: string,
   enabled: boolean,
-  plans?: Plans,
 ): { schools: DiscoverySchool[] | null; status: DataStatus; retry: () => void } {
   const [state, setState] = useState<{ url: string; schools: DiscoverySchool[] | null; status: DataStatus }>({
     url,
@@ -66,7 +52,5 @@ export function useDataset(
   }, [url, enabled, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  const schools = useMemo(() => state.schools?.map((s) => scopeDiscoverySchool(s, plans)) ?? null,
-    [state.schools, plans]);
-  return { schools, status: state.status, retry };
+  return { schools: state.schools, status: state.status, retry };
 }

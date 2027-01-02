@@ -19,7 +19,6 @@ export type PanelTransform = "dollars" | null;
 export type YearAxis = "fall" | "academic";
 
 export type ChartPanel = {
-  septemberYear?: number;
   id: string;
   title: string;
   sourceLabel: string;

@@ -1,4 +1,3 @@
-import { septemberOnly } from "@/lib/annual-links";
 import { annualHolds, annualValues, approvedFiling } from "@/lib/cds-history";
 import { checkDocument, withheldCells } from "@/lib/acceptance-history-data";
 import { fieldNumber, headlineSpecs } from "@/lib/c1-headline-totals";
@@ -40,7 +39,7 @@ export function Glance({ records, cells }: { records: Observation[]; cells: Metr
       {last ? (
         <div>
           <a href="#admissions-trends">{percent(last.rate)}</a>
-          <span>{septemberOnly(last.d.note) ? "September admits ÷ all applicants" : "Acceptance rate"}</span>
+          <span>Acceptance rate</span>
           <small>Fall {last.year} · §C1</small>
         </div>
       ) : (
@@ -218,8 +217,7 @@ export async function Populations({
           <div className="al-scroll" tabIndex={0}>
             <table>
               <caption>
-                <a href={ref + "#sec-C"}>First-year admission by residence · §C1</a>{" "}
-                {septemberOnly(current.d.note) && "· September admits only"}
+                <a href={ref + "#sec-C"}>First-year admission by residence · §C1</a>
               </caption>
               <thead>
                 <tr>

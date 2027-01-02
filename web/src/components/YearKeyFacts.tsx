@@ -1,4 +1,3 @@
-import { admissionsScope } from "@/lib/admissions-scope";
 import { externalLinkRel } from "@/lib/client-info";
 import { officialPageLabel } from "@/lib/archive-lead";
 import { getOfficialCdsPage } from "@/lib/official-cds-page";
@@ -20,7 +19,6 @@ export function YearKeyFacts({
   facts: SchoolYearFacts | null | undefined;
   sourceDownloadHref?: string | null;
 }) {
-  const scope = admissionsScope(schoolId, year);
   const items = buildYearKeyFacts(facts);
   const official = getOfficialCdsPage(schoolId, ipedsId);
 
@@ -46,7 +44,6 @@ export function YearKeyFacts({
       >
         § {year} key facts
       </div>
-      {items.length > 0 && scope && <p>{scope}</p>}
       <dl
         style={{
           display: "grid",

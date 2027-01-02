@@ -7,7 +7,6 @@
 // same lists. Pure module: no Supabase, React or Next imports.
 // school-insights.test.ts pins the migration to this file.
 
-import { admissionsTrendScope } from "./admissions-scope";
 import { DATA_LICENSE, DATA_LICENSE_NAME, DATA_LICENSE_URL } from "./data-license";
 import { SITE_NAME, SITE_ORIGIN } from "./site";
 import {
@@ -147,9 +146,9 @@ export type PublicTrendsBlock = {
     /** "rate" values are fractions on [0, 1] (0.24 = 24%). */
     unit: TrendUnit;
     is_level_only: boolean;
-    latest: { note?: string; academic_year: string; year_start: number; value: number; source: TrendSource; source_year_label: string } | null;
+    latest: { academic_year: string; year_start: number; value: number; source: TrendSource; source_year_label: string } | null;
     /** One unbroken run per source; a gap year or a source switch starts a new segment. */
-    segments: { source: TrendSource; label: string; points: { note?: string; academic_year: string; year_start: number; value: number; source_document_id: string | null }[] }[];
+    segments: { source: TrendSource; label: string; points: { academic_year: string; year_start: number; value: number; source_document_id: string | null }[] }[];
   }[];
 };
 
@@ -175,19 +174,19 @@ export function publicTrendsBlock(rows: readonly SchoolTrendYearRow[]): PublicTr
   for (const metric of TREND_METRIC_KEYS) {
     if (!passed.some((r) => r.metric_key === metric)) continue;
     const levelOnly = LEVEL_ONLY_METRICS.has(metric);
-    const series = trendSeries(passed, metric, { noteForRow: admissionsTrendScope, minYearStart: levelOnly ? 0 : TREND_DEFAULT_MIN_YEAR_START });
+    const series = trendSeries(passed, metric, { minYearStart: levelOnly ? 0 : TREND_DEFAULT_MIN_YEAR_START });
     if (series.segments.length === 0) continue;
     metrics.push({
       metric,
       unit: series.unit,
       is_level_only: series.isLevelOnly,
       latest: series.latest
-        ? { academic_year: series.latest.academicYear, year_start: series.latest.yearStart, value: series.latest.value, source: series.latest.source, source_year_label: series.latest.sourceYearLabel, ...(series.latest.note && { note: series.latest.note }) }
+        ? { academic_year: series.latest.academicYear, year_start: series.latest.yearStart, value: series.latest.value, source: series.latest.source, source_year_label: series.latest.sourceYearLabel }
         : null,
       segments: series.segments.map((seg) => ({
         source: seg.source,
         label: seg.label,
-        points: seg.points.map((p) => ({ academic_year: p.academicYear, year_start: p.yearStart, value: p.value, source_document_id: p.sourceDocumentId, ...(p.note && { note: p.note }) })),
+        points: seg.points.map((p) => ({ academic_year: p.academicYear, year_start: p.yearStart, value: p.value, source_document_id: p.sourceDocumentId })),
       })),
     });
   }

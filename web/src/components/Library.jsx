@@ -4,7 +4,7 @@ import { formatTrendValue } from "@/lib/rate-trend";
 import { csvEscape } from "@/lib/csv";
 import React, { useState, useRef } from "react";
 
-import { septemberOnly, annualHref, questionTarget } from "@/lib/annual-links";
+import { annualHref, questionTarget } from "@/lib/annual-links";
 import { observations, topics as chapters } from "@/lib/almanac";
 
 // Return from an annual response to the same chapter, and to its fall when
@@ -498,7 +498,6 @@ export default function Library({ records, annual = false, almanac = false }) {
                 {periodOf(d) && (almanac || !periodOf(d).includes(String(year(d)))) && (
                   <span>{periodOf(d)}</span>
                 )}
-                {septemberOnly(d.note) && <span>September admits only</span>}
               </th>
               {Object.keys(columns).map((k) => (
                 <td data-label={columns[k]} key={k}>

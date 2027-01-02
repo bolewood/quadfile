@@ -1,9 +1,8 @@
-import { admissionsTrendScope } from "@/lib/admissions-scope";
 import Link from "next/link";
 import { CPI_U_BASE_YEAR, CPI_U_PARTIAL_YEARS, toBaseYearDollars } from "@/lib/cpi-u";
 import type { SchoolControl } from "@/lib/metric-band";
 import {
-  admissionsChartData as rawAdmissionsChartData,
+  admissionsChartData,
   costAidChartData,
   formatValue,
   valueAt,
@@ -46,16 +45,6 @@ function cellText(value: number | null, panel: ChartPanel): string {
   return value == null ? "—" : formatValue(value, panel.format);
 }
 
-// The review identifies a single edition. Keep its reported count in
-// the ledger and table, but never use it as an overall comparison point.
-function admissionsChartData(rows: readonly SchoolTrendYearRow[]) {
-  const chart = rawAdmissionsChartData(rows);
-  const restricted = rows.find((row) => row.metric_key === "admitted" &&
-    row.gate_status === "passed" && row.value_numeric != null && admissionsTrendScope(row));
-  if (chart && restricted) chart.counts.septemberYear = restricted.year_start;
-  return chart;
-}
-
 function PanelTable({ panel, adjusted, caption }: { panel: ChartPanel; adjusted: boolean; caption: string }) {
   const slots = yearSlots(panel);
   return (
@@ -85,7 +74,6 @@ function PanelTable({ panel, adjusted, caption }: { panel: ChartPanel; adjusted:
             {panel.lines.map((line) => (
               <td key={line.key} className="nums">
                 {cellText(valueAt(line, year), panel)}
-                {line.key === "admitted" && year === panel.septemberYear && " (September only)"}
               </td>
             ))}
             {adjusted
@@ -156,9 +144,7 @@ export function TrendCharts({
             {admissionsModel.sharedBaseYear != null
               ? `How much first-year applicants, admitted students, and enrolled students have changed since Fall ${admissionsModel.sharedBaseYear}, as the school reported in its Common Data Set.`
               : "How much first-year applicants, admitted students, and enrolled students have changed since each was first reported in the school’s Common Data Set."}{" "}
-            A break in a line is a year with no usable figure.{" "}
-            {admissions.counts.septemberYear != null &&
-              `Fall ${admissions.counts.septemberYear} counts September admits only, so the change line leaves that count out.`}
+            A break in a line is a year with no usable figure.
           </p>
           <AdmissionsTrendPlot model={admissionsModel} />
           <Disclosure summary="Exact admissions data">

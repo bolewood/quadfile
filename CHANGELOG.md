@@ -12,7 +12,7 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ### Fixed
 
-- The reviewed September-only admission count stays separate from all-population comparisons in the matching edition. Small positive wait-list rates no longer display as zero.
+- Small positive wait-list admission rates that rounded to zero now show a decimal or an upper bound. Reported zeros and missing values stay distinct.
 
 ## [2.0.0.1] - 2027-01-02
 

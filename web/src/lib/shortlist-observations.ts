@@ -5,7 +5,6 @@ import type { DiscoverySchool, NetPriceBracket } from "./discovery-types";
 import { netPriceShort, type NetPriceControl } from "./net-price-copy";
 
 export interface EarlyPlanInfo {
-  septemberEdition?: string;
   kind: "early-decision" | "early-action";
   label: string;
 }
@@ -148,8 +147,7 @@ export function buildShortlistObservations(
   if (under15 > 0) bandParts.push(`${under15} under 15%`);
   if (band15to50 > 0) bandParts.push(`${band15to50} at 15–50%`);
   if (over50OrOpen > 0) bandParts.push(`${over50OrOpen} at 50%+ or open admission`);
-  const restricted = schools.some((s) => s.admit.septemberOnly);
-  if (unknown > 0) bandParts.push(`${unknown} ${restricted ? "without a comparable rate" : "not reported"}`);
+  if (unknown > 0) bandParts.push(`${unknown} not reported`);
 
   const sortedFormatted = rateEntries.toSorted((a, b) => a.rate - b.rate);
   let selectivityHeadline: string;
@@ -158,7 +156,7 @@ export function buildShortlistObservations(
     const high = sortedFormatted[sortedFormatted.length - 1];
     selectivityHeadline =
       under15 === reportedCount
-        ? `${restricted ? "Every college with a comparable rate" : "Every saved college"} admits under 15% (${low.formatted} at ${shortComparisonName(low.name)} to ${high.formatted} at ${shortComparisonName(high.name)}).`
+        ? `Every saved college admits under 15% (${low.formatted} at ${shortComparisonName(low.name)} to ${high.formatted} at ${shortComparisonName(high.name)}).`
         : low.formatted === high.formatted
           ? `Reported admit rates sit around ${low.formatted} across ${sortedFormatted.length} colleges.`
           : `Admit rates range from ${low.formatted} at ${shortComparisonName(low.name)} to ${high.formatted} at ${shortComparisonName(high.name)}.`;
@@ -166,10 +164,6 @@ export function buildShortlistObservations(
     selectivityHeadline = `Only ${shortComparisonName(sortedFormatted[0].name)} reports an admit rate here (${sortedFormatted[0].formatted}).`;
   } else {
     selectivityHeadline = "None of these saved colleges have admit rates reported in this dataset.";
-  }
-
-  if (restricted && sortedFormatted.length < 2) {
-    selectivityHeadline = "There are too few comparable admit rates to show a range.";
   }
 
   const selectivitySummary =
@@ -303,7 +297,7 @@ export function buildShortlistObservations(
       id: "selectivity_concentration",
       headline:
         under15 === reportedCount
-          ? `All ${reportedCount} colleges${restricted ? " with comparable rates" : ""} admit under 15%`
+          ? `All ${reportedCount} colleges admit under 15%`
           : `${under15} of ${reportedCount} colleges admit under 15%`,
       body: caution,
       action: { label: "Compare your scores in Match →", href: "/match?scope=shortlist" },

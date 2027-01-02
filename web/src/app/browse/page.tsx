@@ -1,4 +1,3 @@
-import { admissionsScope } from "@/lib/admissions-scope";
 import type { Metadata } from "next";
 import { DiscoveryStudio } from "@/components/discovery/DiscoveryStudio";
 import { allEarlyRoundSchools } from "@/lib/early-rounds";
@@ -36,9 +35,7 @@ export default async function BrowsePage() {
   const concepts: ConceptInfo[] = manifest.concepts.map(({ id, label, caveat }) => (caveat ? { id, label, caveat } : { id, label }));
   const earlyRoundPlans: Record<string, EarlyPlanInfo> = {};
   for (const school of allEarlyRoundSchools()) {
-    const year = school.index_audit.verified_cds_year;
     earlyRoundPlans[school.school_id] = {
-      ...(year && admissionsScope(school.school_id, year) ? { septemberEdition: year } : {}),
       kind: school.route_kind,
       label: school.plan_type ?? school.early_plan_label,
     };

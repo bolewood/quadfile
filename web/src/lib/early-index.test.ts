@@ -186,12 +186,6 @@ describe("buildEarlyIndex", () => {
     expect(middlebury?.auditNote).toMatch(/^September admits only: both overall \(C1\) and Early Decision \(C21\) admit counts exclude February admits/);
   });
 
-  it("does not move a September-only qualification onto a different report", () => {
-    const id = "middlebury-college";
-    const prior = buildEarlyIndex([school(id)], [row(id, "2024-25")], []);
-    expect(prior.rows[0].auditNote).toBeNull();
-  });
-
   it("holds out a school whose audit record names a reason, before reading its rows", () => {
     const held = {
       ...school("middlebury-college"),

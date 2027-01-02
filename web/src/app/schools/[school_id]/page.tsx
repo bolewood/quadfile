@@ -1,4 +1,3 @@
-import { withAdmissionsScope } from "@/lib/admissions-scope";
 import { Fragment } from "react";
 import { NetPriceByIncome } from "@/components/NetPriceByIncome";
 import { Almanac, AlmanacToggle } from "@/components/Almanac";
@@ -354,7 +353,7 @@ export default async function SchoolDetailPage({ params }: {
   const control = schoolControl(federalFacts);
   // Belt and braces: the builder already suppresses CDS rows for an
   // administrative unit. Filter once so the band and charts read the same rows.
-  const history = withAdmissionsScope(cdsHistory(school_id, docs));
+  const history = cdsHistory(school_id, docs);
   // Presentation follows the allowlist. Chapters need approved history: a school
   // without it keeps the Almanac masthead, glance and cost chapter, nothing invented.
   const almanac = showAlmanac(school_id) && !administrativeUnit;

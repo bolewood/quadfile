@@ -1,4 +1,3 @@
-import { admissionsScope } from "@/lib/admissions-scope";
 // PRD 042: one page component for /schools/{id}/early-decision (binding ED)
 // and /schools/{id}/early-action (EA, REA and SCEA-only). Four layers, in the
 // order a senior checking this week needs them: this December (Class of
@@ -270,7 +269,7 @@ function IndexStrip({ row, total, schoolId }: { row: EarlyIndexRow; total: numbe
       <div className="er-strip__cell">
         <span className="er-strip__label">ED share of admits</span>
         <span className="er-strip__value er-figure">{pct(row.edShare)}</span>
-        <span className="er-strip__sub">{admissionsScope(schoolId, row.cdsYear) ? "of September admits" : "of everyone admitted"}</span>
+        <span className="er-strip__sub">of everyone admitted</span>
       </div>
       <p className="er-strip__foot">
         Ranked <span className="er-figure">#{row.rank}</span> of <span className="er-figure">{total}</span> on the{" "}
@@ -610,11 +609,6 @@ function EarlyDecisionHistory({
       <h2 id="cds-history" className="serif acc-section__title">
         {earlyDecisionHeading(schoolName, history)}
       </h2>
-      {tableRows.map((entry) => {
-        if (entry.kind !== "year" || !entry.row.ed) return null;
-        const scope = admissionsScope(schoolId, entry.row.year);
-        return scope && <p className="acc-note" key={entry.row.year}>{entry.row.year} · {scope}</p>;
-      })}
       <EarlyDecisionChart schoolId={schoolId} schoolName={schoolName} rows={tableRows} />
       <EarlyDecisionTable schoolId={schoolId} schoolName={schoolName} rows={tableRows} />
       {ownNote ? (

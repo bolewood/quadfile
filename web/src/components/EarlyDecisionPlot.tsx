@@ -10,7 +10,7 @@ function shortYear(yearStart: number): string {
 
 function readoutAnnouncement(slot: EdChartSlot): string {
   if (slot.ed) {
-    return `Fall ${slot.yearStart}, ${slot.report} CDS section C21, ${slot.ed.admittedText} ${slot.ed.admitLabel} of ${slot.ed.appliedText} applicants (${slot.ed.ratePct}).`;
+    return `Fall ${slot.yearStart}, ${slot.report} CDS section C21, ${slot.ed.admittedText} admitted of ${slot.ed.appliedText} applicants (${slot.ed.ratePct}).`;
   }
   return slot.ariaLabel;
 }
@@ -215,7 +215,7 @@ export function EarlyDecisionPlot({ schoolId, model }: { schoolId: string; model
             <Link href={`/schools/${schoolId}/${shown.year}`}>{shown.report} CDS</Link>
             {" §C21 · "}
             <span className="ed-readout__stats">
-              {shown.ed.admittedText} {shown.ed.admitLabel} of {shown.ed.appliedText} applicants ({shown.ed.ratePct})
+              {shown.ed.admittedText} admitted of {shown.ed.appliedText} applicants ({shown.ed.ratePct})
             </span>
           </>
         ) : shown.gap?.hasReport ? (

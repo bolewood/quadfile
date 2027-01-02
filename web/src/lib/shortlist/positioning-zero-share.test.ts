@@ -53,25 +53,3 @@ describe("positioning bands at a 0% share", () => {
     expect(school.sat).toMatchObject({ p25: 1050, p50: 1150, p75: 1280 });
   });
 });
-
-it("does not give positioning rules a September-only rate as overall selectivity", async () => {
-  const id = "middlebury-college";
-  for (const year of ["2025-26", "2024-25"]) {
-    load.mockResolvedValue({
-      warnings: [],
-      schools: [{
-        entry: { school_id: id, found: true }, cdsYear: year,
-        facts: new Map([["acceptance_rate", { value: 0.12, source: { canonical_year: "2024-25" }, quality: { flag: "reported" } }]]),
-      }],
-    });
-    const row = (await getPositioningBands([id])).schools[0];
-    if (year === "2025-26") {
-      expect(row.acceptance_rate).toBeNull();
-      expect(row.acceptance_rate_note).toMatch(/September/);
-      expect(row.caveats).not.toContain("sub_15_admit_rate_suppression");
-    } else {
-      expect(row.acceptance_rate).toBe(0.12);
-      expect(row.acceptance_rate_note).toBeUndefined();
-    }
-  }
-});

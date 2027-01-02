@@ -186,18 +186,8 @@ function count(value: number): string {
   return formatValue(value, "count");
 }
 
-export function buildAdmissionsChange(panel: Pick<ChartPanel, "lines" | "septemberYear">): AcModel {
-  const restricted = panel.septemberYear;
-  const pct = pctChangePanel({
-    lines: panel.lines.map((line) => {
-      if (restricted == null || line.key !== "admitted") return line;
-      const segments = line.segments.flatMap((points) => [
-        points.filter((p) => p.yearStart < restricted),
-        points.filter((p) => p.yearStart > restricted),
-      ]).filter((points) => points.length);
-      return { ...line, segments };
-    }),
-  });
+export function buildAdmissionsChange(panel: Pick<ChartPanel, "lines">): AcModel {
+  const pct = pctChangePanel(panel);
   const shared = pct.sharedBaseYear;
   const slotYears = yearSlots(panel);
   const n = slotYears.length;
@@ -287,7 +277,7 @@ export function buildAdmissionsChange(panel: Pick<ChartPanel, "lines" | "septemb
           : year > shared
             ? `Fall ${shared} → Fall ${year}`
             : `Fall ${year}, against Fall ${shared}`;
-    const rows: AcRow[] = panel.lines.map((line) => ledgerRow(line, pct.lines.find((l) => l.key === line.key) ?? null, year, shared == null, year === restricted && line.key === "admitted"),
+    const rows: AcRow[] = panel.lines.map((line) => ledgerRow(line, pct.lines.find((l) => l.key === line.key) ?? null, year, shared == null),
     );
     const applicants = raw("applicants");
     const enrolled = raw("enrolled");
@@ -341,12 +331,9 @@ function listNames(names: string[]): string {
   return names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-function ledgerRow(line: ChartLine, plotted: PctLine | null, year: number, perLineBase: boolean, restricted: boolean): AcRow {
+function ledgerRow(line: ChartLine, plotted: PctLine | null, year: number, perLineBase: boolean): AcRow {
   const base = { key: line.key, name: line.label, style: line.style, marker: plotted ? MARKER[line.style] : null };
   const v = valueAt(line, year);
-  if (restricted && v != null) {
-    return { ...base, marker: null, change: { text: "", kind: "none" }, counts: count(v), note: "September only" };
-  }
   if (!plotted) {
     return { ...base, change: { text: "", kind: "none" }, counts: v == null ? "Not reported" : count(v), note: "Not charted" };
   }

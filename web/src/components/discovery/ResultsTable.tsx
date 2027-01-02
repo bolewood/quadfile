@@ -233,7 +233,7 @@ export function ResultsTable({
                       <span className="sr-only">: {s.name}</span>
                     </button>
                   </td>
-                  <td className="nums">{formatAdmitRate(s) ?? "—"}{s.admit.septemberOnly && " (September admits only ÷ all applicants)"}</td>
+                  <td className="nums">{formatAdmitRate(s) ?? "—"}</td>
                   <td className="nums">{count(s.ug) ?? "—"}</td>
                   <td className="nums">{compact(cohortRateText(s.grad.overall))}</td>
                   <td className="nums">{usd(s.cost.net_price[bracket]) ?? "—"}</td>

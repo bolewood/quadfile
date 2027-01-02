@@ -1,4 +1,3 @@
-import { admissionsScope } from "@/lib/admissions-scope";
 /**
  * GET /api/facts/{school_id}
  *
@@ -104,7 +103,6 @@ export async function GET(
     (canonical?.notes as { schema_version?: string } | null)?.schema_version ??
     extracted.canonical_year;
 
-  const scope = admissionsScope(school_id, extracted.canonical_year);
   const body = {
     school_id,
     school_name: extracted.school_name,
@@ -123,7 +121,7 @@ export async function GET(
     replacement: `/api/schools/${school_id}/facts`,
     ...dataLicenseFields(),
     note:
-      `${scope ? scope + " " : ""}Values extracted from the school's own Common Data Set document. Pipeline source: ${REPO_URL}. For the full extract, query /rest/v1/cds_artifacts directly using the public anon-key instructions at /api.`,
+      `Values extracted from the school's own Common Data Set document. Pipeline source: ${REPO_URL}. For the full extract, query /rest/v1/cds_artifacts directly using the public anon-key instructions at /api.`,
   };
 
   return NextResponse.json(body, {

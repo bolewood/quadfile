@@ -1,4 +1,3 @@
-import { admissionsScope, withAdmissionsScope } from "@/lib/admissions-scope";
 import { showAlmanac } from "@/lib/almanac-pilot";
 import { AnnualFind } from "@/components/AnnualFind";
 import "../almanac.css";
@@ -117,8 +116,7 @@ export async function generateMetadata({
     federalFacts,
   });
   const administrativeUnit = ipedsAdmissions(federalFacts, doc.ipeds_id ?? null).administrativeUnit;
-  // Compact search snippets have no room for the population qualification.
-  const metadataFacts = administrativeUnit || admissionsScope(resolvedSchoolId, year) ? null : current;
+  const metadataFacts = administrativeUnit ? null : current;
   const title = yearMetadataTitle({ schoolName, year, facts: metadataFacts });
   const description = yearMetadataDescription({ schoolName, year, facts: metadataFacts });
 
@@ -152,7 +150,7 @@ export default async function SchoolYearPage({ params }: {
 
   // Scorecard is per-school, not per-year — pull once at the page level
   // and render under KeyStats in each document variant.
-  const history = withAdmissionsScope(cdsHistory(school_id, docs));
+  const history = cdsHistory(school_id, docs);
   const pilot = showAlmanac(school_id);
   const ipedsId = docs.find((d) => d.ipeds_id)?.ipeds_id ?? null;
   const [
@@ -203,9 +201,6 @@ export default async function SchoolYearPage({ params }: {
       .sort()
       .at(-1) ?? year;
   const gate = { pilot: isAcceptancePilotSchool(school_id), ipeds };
-  const scope = admissionsScope(school_id, year);
-  const summary = yearSummarySentences(schoolName, currentFacts);
-  const compareRates = !scope && !admissionsScope(school_id, priorFacts?.canonical_year);
   const yearLead = yearArchiveLead({
     schoolId: school_id,
     schoolName,
@@ -217,8 +212,8 @@ export default async function SchoolYearPage({ params }: {
     source_creation_date: docs[0]?.source_creation_date,
     source_http_last_modified: docs[0]?.source_http_last_modified,
     discovered_at: docs[0]?.discovered_at,
-    summary: scope && summary.length ? [scope, ...summary] : summary,
-    yearOverYear: yearOverYearSentence(currentFacts, priorFacts, compareRates),
+    summary: yearSummarySentences(schoolName, currentFacts),
+    yearOverYear: yearOverYearSentence(currentFacts, priorFacts),
   });
 
   const canonicalUrl = `${SITE_ORIGIN}/schools/${school_id}/${year}`;
@@ -512,7 +507,6 @@ async function DocumentVariant({
       {hasValues && (
         <div style={{ marginTop: 16 }}>
           <KeyStats
-            admissionsNote={doc.sub_institutional ? null : admissionsScope(schoolId, year)}
             schemaVersion={schemaVersion ?? doc.cds_year ?? undefined}
             values={values}
             producer={producer}

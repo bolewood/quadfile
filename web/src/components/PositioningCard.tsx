@@ -1,4 +1,3 @@
-import { comparativeAdmission } from "@/lib/admissions-scope";
 import { formatMatchAdmitRate } from "@/lib/match-admit-rate";
 import Link from "next/link";
 import { PositioningCardProfile } from "./PositioningCardProfile";
@@ -125,7 +124,6 @@ export function PositioningCard({ school: reported, sourceHref }: PositioningCar
   const noSat = reported.satSubmitRate === 0;
   const noAct = reported.actSubmitRate === 0;
   if (!positioningVisible(reported)) return null;
-  const comparison = comparativeAdmission(school.schoolId, school.cdsYear, school.acceptanceRate);
 
   return (
     <section className="positioning-card rule-2" aria-labelledby="positioning-title">
@@ -161,16 +159,13 @@ export function PositioningCard({ school: reported, sourceHref }: PositioningCar
               )}
             </div>
             <div className="positioning-card__stats mono">
-              <span>
-                {comparison.admissionsNote ? "SEPTEMBER ADMITS ÷ ALL APPLICANTS" : "ADMIT RATE"}{" "}
-                {formatMatchAdmitRate(school.acceptanceRate, "n/a")}
-              </span>
+              <span>ADMIT RATE {formatMatchAdmitRate(school.acceptanceRate, "n/a")}</span>
               <span>SAT SUBMIT {formatShare(school.satSubmitRate)}</span>
               <span>ACT SUBMIT {formatShare(school.actSubmitRate)}</span>
             </div>
           </div>
 
-          <PositioningCardProfile school={{ ...school, ...comparison }} />
+          <PositioningCardProfile school={school} />
         </div>
 
         <div className="positioning-card__source card-source-actions rule mono">

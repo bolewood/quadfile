@@ -4,7 +4,6 @@
 // its newest row that passes every check; a school with no such row is listed
 // as a holdout with the reason, never guessed.
 
-import { septemberOnly } from "./annual-links";
 import { approvedEd, cdsHistory, type HistoryManifest } from "./cds-history";
 import { unstable_cache } from "next/cache";
 import { supabase } from "./supabase";
@@ -322,8 +321,7 @@ function buildRankedRow(
     c21CohortStatus: school.index_audit.c21_cohort_status,
     newPlan: school.plan_change_2026_27 != null,
     eaInNonEdPool: school.index_audit.ea_in_non_ed_pool,
-    auditNote: septemberOnly(school.index_audit.audit_note) && school.index_audit.verified_cds_year !== year
-      ? null : school.index_audit.audit_note,
+    auditNote: school.index_audit.audit_note,
     earlyIndex: metrics.earlyIndex as number,
     ppGap: metrics.ppGap,
     oddsRatio: metrics.oddsRatio,

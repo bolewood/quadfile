@@ -1,4 +1,3 @@
-import { admissionsScope } from "@/lib/admissions-scope";
 import Link from "next/link";
 import {
   computeAdmissionStrategy,
@@ -440,7 +439,6 @@ export function AdmissionStrategyCard({
   school,
   sourceHref,
 }: AdmissionStrategyCardProps) {
-  const scope = admissionsScope(school.schoolId, school.cdsYear);
   const derived = computeAdmissionStrategy(school);
   if (!derived.hasRenderableContent) return null;
 
@@ -540,7 +538,7 @@ export function AdmissionStrategyCard({
 
   const flow = showFlow && (
     <>
-      <AdjustedFlow description={scope ? scope + " " + flowDescription : flowDescription} lanes={flowLanes} titleId={flowTitleId} />
+      <AdjustedFlow description={flowDescription} lanes={flowLanes} titleId={flowTitleId} />
       <DataTable rows={flowDataRows} />
     </>
   );
@@ -582,7 +580,6 @@ export function AdmissionStrategyCard({
               {profileOnly ? "What does the college consider?" : "How the class gets assembled."}
             </h2>
             <RoundLine school={school} />
-            {scope && !profileOnly && !showFlow && <p>{scope}</p>}
             {profileOnly && <p>These are broad categories. The college gives no point values or formula for ranking applicants.</p>}
             {!profileOnly && condensed && (
               <CondensedNote school={school} waitListCountsMissing={derived.waitListCountsMissing} />

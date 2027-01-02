@@ -188,12 +188,12 @@ export function PositioningCardProfile({ school }: { school: SchoolAcademicProfi
             ) : null}
           </div>
           <div className="positioning-signal-box">
-            <span className="mono positioning-signal-box__label">{school.admissionsNote ? "Admit rate" : "Historical overall admit rate"} · CDS C1</span>
+            <span className="mono positioning-signal-box__label">Historical overall admit rate · CDS C1</span>
             <strong className="serif positioning-signal-box__value nums">
-              {school.admissionsNote ? "September only" : formatMatchAdmitRate(school.acceptanceRate)}
+              {formatMatchAdmitRate(school.acceptanceRate)}
             </strong>
             <p className="positioning-signal-box__note">
-              {school.admissionsNote ?? `Whole-college ${school.cdsYear} figure, separate from score positioning.`}
+              Whole-college {school.cdsYear} figure, separate from score positioning.
             </p>
           </div>
         </div>

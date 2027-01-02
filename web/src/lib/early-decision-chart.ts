@@ -1,4 +1,3 @@
-import { admissionsScope } from "@/lib/admissions-scope";
 // Pure server-runnable data & geometry for EarlyDecisionChart: an aligned
 // two-panel stack showing C21 ED acceptance rate above ED applicants and admits.
 //
@@ -36,7 +35,6 @@ export type EdChartSlot = {
     ratePct: string;
     appliedText: string;
     admittedText: string;
-    admitLabel: string;
     /** Top-panel Y position from top (0 = ceiling, 100 = 0%). */
     rateY: number;
     /** Strictly proportional bar height in bottom panel (0–100%), zero artificial floor. */
@@ -159,7 +157,6 @@ function gapRange(startYear: number, endYear: number): string {
 export function buildEarlyDecisionChartModel(
   schoolName: string,
   rows: readonly AcceptanceTableRow[],
-  schoolId?: string,
 ): EdChartModel | null {
   const usableAll = rows.filter(
     (item): item is UsableRow => item.kind === "year" && item.row.ed != null,
@@ -253,7 +250,6 @@ export function buildEarlyDecisionChartModel(
     const admittedPct = Number(((raw.ed.admitted / countCeiling) * 100).toFixed(4));
     const ratePct = pct(raw.ed.rate);
     const appliedText = raw.ed.applied.toLocaleString("en-US");
-    const admitLabel = admissionsScope(schoolId, raw.year) ? "admitted for September" : "admitted";
     const admittedText = raw.ed.admitted.toLocaleString("en-US");
     const isEndpoint = i === firstUsableIdx || i === lastUsableIdx;
 
@@ -271,7 +267,6 @@ export function buildEarlyDecisionChartModel(
         ratePct,
         appliedText,
         admittedText,
-        admitLabel,
         rateY,
         appliedPct,
         admittedPct,
@@ -280,7 +275,7 @@ export function buildEarlyDecisionChartModel(
         showDesktop: usableCount <= 5 || isEndpoint,
         showMobile: usableCount <= 4 || isEndpoint,
       },
-      ariaLabel: `Fall ${raw.yearStart}: ${admittedText} ${admitLabel} of ${appliedText} ED applicants (${ratePct})`,
+      ariaLabel: `Fall ${raw.yearStart}: ${admittedText} admitted of ${appliedText} ED applicants (${ratePct})`,
     };
   });
 

@@ -208,23 +208,6 @@ describe("fact sources never prefer an unknown-year document (#651)", () => {
     ]);
   });
 
-  it("qualifies the matching admission figure without changing counts or adjacent years", async () => {
-    const school_id = "middlebury-college";
-    queryMocks.fetchInstitutionCoverage.mockResolvedValue({ school_id, school_name: "Middlebury College" });
-    for (const year of ["2025-26", "2024-25"]) {
-      queryMocks.fetchSchoolDocuments.mockResolvedValue([{ ...doc("example", year, null), school_id }]);
-      tableRows.byTable.set("school_browser_rows", {
-        school_id, document_id: "example", canonical_year: year, applied: 1000, admitted: 100,
-      });
-      const result = await getSchoolFacts(school_id, { fields: ["admitted", "applied"] });
-      const admitted = result?.facts.find((f) => f.key === "admitted");
-      expect(admitted?.value).toBe(100);
-      expect(admitted?.quality.flag).toBe("reported");
-      expect(/September/.test(admitted?.quality.note ?? "")).toBe(year === "2025-26");
-      expect(result?.facts.find((f) => f.key === "applied")?.quality.note ?? "").not.toMatch(/September/);
-    }
-  });
-
   it("cites the projected row's 2025-26 document with a reported flag", async () => {
     tableRows.byTable.set("school_browser_rows", {
       document_id: "doc-2025",

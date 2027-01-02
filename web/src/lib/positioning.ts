@@ -12,7 +12,6 @@ export type SchoolAcademicProfile = {
   schoolName: string;
   cdsYear: string;
   acceptanceRate: number | null;
-  admissionsNote?: string;
   satSubmitRate: number | null;
   actSubmitRate: number | null;
   satCompositeP25: number | null;
