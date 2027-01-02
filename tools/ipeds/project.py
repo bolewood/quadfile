@@ -151,6 +151,10 @@ def project_fact(
         if imputation_flag not in (None, "") and imputation_var
         else None
     )
+    # ADM2024's complete file has X flags even when the Access value
+    # dictionary lacks their labels. P is carry forward in the ADM dictionary.
+    if table_name == "ADM2024" and imputation_flag == "P" and not imputation_label:
+        imputation_label = "Imputed using Carry Forward procedure"
     imputation_quality = quality_from_label(imputation_label) if imputation_label else None
     if imputation_quality == "imputed":
         quality_flag = "imputed"

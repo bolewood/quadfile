@@ -1,3 +1,4 @@
+import { federalBaseline } from "./ipeds-baseline";
 import { currentExtractBatch } from "./extract-batch";
 import { cache } from "react";
 import { withoutZeroSubmitScores } from "@/lib/submit-share";
@@ -1393,7 +1394,7 @@ export const fetchSchoolFederalFacts = cache(
   async function fetchSchoolFederalFacts(
     schoolId: string,
   ): Promise<SchoolFactUnifiedRow[]> {
-    return cachedSchoolScopedQuery(schoolId, ["fetchSchoolFederalFacts", schoolId], async () => {
+    const rows = await cachedSchoolScopedQuery(schoolId, ["fetchSchoolFederalFacts", schoolId], async () => {
       const { data, error } = await (supabase as unknown as UntypedSupabase)
         .from("school_facts_unified")
         .select(
@@ -1406,6 +1407,7 @@ export const fetchSchoolFederalFacts = cache(
       throwIfPostgrestError(error, "fetchSchoolFederalFacts");
       return (data as SchoolFactUnifiedRow[]) ?? [];
     });
+    return rows.map(federalBaseline);
   },
 );
 

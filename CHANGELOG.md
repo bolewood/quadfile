@@ -8,6 +8,10 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ## [Unreleased]
 
+### Fixed
+
+- School pages and the school facts API clarify which student loans and doctorates IPEDS counts, identify carry-forward SAT scores and show unavailable final values without reusing earlier figures.
+
 ## [2.0.0.1] - 2027-01-02
 
 ### Fixed

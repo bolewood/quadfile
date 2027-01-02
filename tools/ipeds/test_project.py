@@ -107,6 +107,28 @@ class FailingAdminConnectionContext:
 
 
 class IpedsProjectionTests(unittest.TestCase):
+    def test_baseline_preserves_source_and_keys(self) -> None:
+        for year in (2023, 2024):
+            by_key = {m.field_key: m for m in fact_mappings_for_data_year(year)}
+            for key, variable in (("federal_loan_rate", "LOAN_P"), ("federal_loan_average", "LOAN_A")):
+                mapping = by_key[key]
+                self.assertEqual(mapping.var_name, variable)
+                self.assertIn("all sources", mapping.field_label)
+                self.assertIn("Excludes parent", mapping.definition_note)
+            degree = by_key["doctor_degrees_awarded"]
+            self.assertEqual(degree.var_name, "DOCDEGRS")
+            self.assertIn("Research and scholarship", degree.field_label)
+
+    def test_adm2024_carry_forward_without_value_label(self) -> None:
+        rows = {"ADM2024": [{"UNITID": "123456", "SATVR25": "540", "XSATVR25": "P"},
+                            {"UNITID": "123457", "SATVR25": "540", "XSATVR25": "R"}]}
+        mapping = next(m for m in fact_mappings_for_data_year(2024) if m.var_name == "SATVR25")
+        facts = project_rows_to_facts(rows, [mapping], [], [], release_id=None,
+                                      collection_year="2024-25", data_year=2024, release_type="provisional")
+        self.assertEqual([f["quality_flag"] for f in facts], ["imputed", "reported"])
+        self.assertEqual([f["value_numeric"] for f in facts], ["540", "540"])
+        self.assertIn("Carry Forward", facts[0]["imputation_label"])
+
     def test_imputed_fact_keeps_visible_status(self) -> None:
         rows = {"EF2024D": [{"UNITID": "123456", "RET_PCF": "88", "XRET_PCF": "2"}]}
         mapping = FactMapping(

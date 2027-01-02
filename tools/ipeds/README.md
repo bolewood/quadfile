@@ -12,6 +12,34 @@ from different releases and data years, so readers show each fact's own year
 (see [Public defaults](#public-defaults)). Historical analysis should query
 `ipeds_facts` with `ipeds_id`, `field_key`, and a bounded `data_year` range.
 
+### Baseline labels and release checks
+
+Keep the compatibility keys `federal_loan_rate` and `federal_loan_average`
+bound to SFA `LOAN_P` and `LOAN_A`. These include private and institutional
+student loans and exclude parent loans. Federal-only `FLOAN_*` would require
+separate keys. `doctor_degrees_awarded` counts research and scholarship
+awards (`DOCDEGRS`), excluding professional practice and other doctorates.
+
+The web reader applies `ipeds-baseline.ts` after the raw cache, including
+for the school facts API and MCP. Direct database views reflect stored rows.
+Before retiring the temporary guards, compare each UNITID and variable in
+the [NCES complete files](https://nces.ed.gov/ipeds/datacenter/DataFiles.aspx)
+with the same collection's Access projection and public selection.
+
+- Provisional ADM2024, UNITID 230995. The six SAT reading and math
+  percentiles have X flag P (carry forward) in the individual file.
+  An Access value alone cannot establish reporting status.
+- Final 2023–24. Compare the original and revised CSV members in
+  `ADM2023.zip` (215442, ACT composite and SAT percentiles and both
+  submission rates) and `DRVGR2023.zip` (206589, TRRTTOT). Revised ADM
+  cells are not applicable (A). The revised transfer rate is blank.
+
+Preview changes separately before any load. Preserve original releases.
+Check that a skipped blank cannot leave the old number selected as final,
+that zeros survive, and that unrelated rows and suppressions are unchanged.
+Verify both stored and current views before removing any guard. Reverting
+the reader alone restores the prior presentation without modifying records.
+
 Install the IPEDS tool dependencies before downloading or applying a release:
 
 ```bash
