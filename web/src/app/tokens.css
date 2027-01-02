@@ -1365,13 +1365,10 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   .cd-earnings-tick--end { transform: translateX(-75%); }
 }
 
-/* Net price by family income — fixed columns so the modal-bracket caption
-   never collides with the dollar value. The marker column reserves its
-   width even when the row is non-modal (visibility: hidden), so bars stay
-   aligned across rows. Collapses to a 2-row stack on narrow viewports. */
+/* Stack the bar below the income band and price on narrow screens. */
 .cd-price-row {
   display: grid;
-  grid-template-columns: 170px 1fr 110px 90px;
+  grid-template-columns: 170px 1fr 90px;
   gap: 20px;
 }
 @media (max-width: 640px) {
@@ -1382,7 +1379,6 @@ html[data-shortlist] .cd-shortlist-pin:not([data-ready]) { visibility: hidden; }
   .cd-price-band   { grid-column: 1; grid-row: 1; }
   .cd-price-value  { grid-column: 2; grid-row: 1; }
   .cd-price-bar    { grid-column: 1 / -1; grid-row: 2; }
-  .cd-price-marker { grid-column: 1 / -1; grid-row: 3; text-align: right; }
 }
 
 /* Academic positioning card. The geometry stays intentionally plain:

@@ -5,16 +5,14 @@ import { formatCurrency } from "@/lib/format";
 type Bracket = {
   label: string;
   field: keyof ScorecardSummary;
-  low: number;
-  high: number;
 };
 
 const BRACKETS: Bracket[] = [
-  { label: "$0 – $30,000", field: "net_price_0_30k", low: 0, high: 30000 },
-  { label: "$30,001 – $48,000", field: "net_price_30k_48k", low: 30001, high: 48000 },
-  { label: "$48,001 – $75,000", field: "net_price_48k_75k", low: 48001, high: 75000 },
-  { label: "$75,001 – $110,000", field: "net_price_75k_110k", low: 75001, high: 110000 },
-  { label: "$110,001 and up", field: "net_price_110k_plus", low: 110001, high: Infinity },
+  { label: "$0 – $30,000", field: "net_price_0_30k" },
+  { label: "$30,001 – $48,000", field: "net_price_30k_48k" },
+  { label: "$48,001 – $75,000", field: "net_price_48k_75k" },
+  { label: "$75,001 – $110,000", field: "net_price_75k_110k" },
+  { label: "$110,001 and up", field: "net_price_110k_plus" },
 ];
 
 /** True when at least one income bracket has a net price, i.e. the widget renders. */
@@ -22,11 +20,7 @@ export function hasNetPriceByIncome(scorecard: ScorecardSummary): boolean {
   return BRACKETS.some((b) => scorecard[b.field] != null);
 }
 
-// Horizontal bars of average net price (sticker minus grants) per income
-// bracket. Bars are ink; the bracket containing the school's median family
-// income is highlighted in forest as the modal bracket. Bar widths are scaled
-// to the row max so spread reads cleanly for both progressive and flat
-// pricing.
+// Scale bars to the largest available average net price.
 export function NetPriceByIncome({
   scorecard,
   control,
@@ -34,11 +28,9 @@ export function NetPriceByIncome({
   scorecard: ScorecardSummary;
   control: NetPriceControl;
 }) {
-  const mfi = scorecard.median_family_income;
   const rows = BRACKETS.map((b) => ({
     label: b.label,
     value: scorecard[b.field] as number | null,
-    isModal: mfi != null && mfi >= b.low && mfi <= b.high,
   })).filter((r) => r.value != null);
 
   if (rows.length === 0) return null;
@@ -110,23 +102,10 @@ export function NetPriceByIncome({
                     inset: 0,
                     right: "auto",
                     width: `${widthPct}%`,
-                    background: r.isModal ? "var(--ink-b, var(--forest))" : "var(--ink-a, var(--ink))",
+                    background: "var(--ink-a, var(--ink))",
                   }}
                 />
               </div>
-              <span
-                className="mono cd-price-marker"
-                aria-hidden={!r.isModal}
-                style={{
-                  fontSize: 10.5,
-                  color: "var(--ink-a, var(--forest))",
-                  letterSpacing: "0.05em",
-                  whiteSpace: "nowrap",
-                  visibility: r.isModal ? "visible" : "hidden",
-                }}
-              >
-                ← MODAL BRACKET
-              </span>
               <span
                 className="mono nums cd-price-value"
                 style={{ fontSize: 14, textAlign: "right" }}
