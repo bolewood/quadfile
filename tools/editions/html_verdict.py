@@ -60,8 +60,10 @@ _CAP = r"[A-Z][\w'&.-]{0,40}"
 _KIND = (r"(?:University|College|Institute|Academy|Conservatory|Seminary|Polytechnic|"
          r"UNIVERSITY|COLLEGE|INSTITUTE|ACADEMY)")
 _INST = re.compile(rf"\b(?:{_CAP}\s){{1,6}}{_KIND}\b|\b{_KIND}\s+(?:of|OF|at|AT)\s+(?:the\s+)?{_CAP}")
-# Choices printed on every form for the type of institution, alone on a line.
-_OPTION = re.compile(r"(?:\W*\[[ x]?\])?\W*(?:co-?educational|(?:wo)?men's) college\W*", I)
+# The type of institution, as the answer directly under question A3 and nowhere else.
+_TYPE = re.compile(r"(?:co-?educational|(?:wo)?men's) college", I)
+_TYPE_ASKED = re.compile(r"A3[.:)]? (?:classify your undergraduate institution|"
+                         r"(?:undergraduate )?institution(?:al)? classification)\W*", I)
 _BRANCH = re.compile(rf"(.*?\b{_KIND}\b[^,-]*?)\s*[-,]\s*(\S.*)", I)
 _CAMPUS = re.compile(r"\b([\w'.-]{1,40}) campus\b", I)
 _NOT_A_CAMPUS = set("on off our the this that a an and or of in at to for each every per one single whole entire all any "
@@ -81,8 +83,6 @@ _TOPIC = re.compile(r"\b(?:enrol\w*|undergraduates?|students?|appli\w+|admi(?:t\
 _DATE = re.compile(r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:,?\s+\d{4})?\b"
                    r"|\b\d{1,2}/\d{1,2}/\d{2,4}\b|\b(?:19|20)\d\d(?:\s*[-/]\s*\d{2,4})?\b", I)
 _WORDNUM = r"(?:zero|none|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
-# Headings that show two rows of one table count different people.
-_POPULATION = re.compile(r"(?:undergraduate|graduate)s?(?: students)?|(?:fall|entering) (?:19|20)\d\d cohort", I)
 _NUM = r"[$<>~]?\s*(?:\d[\d,]*(?:\.\d+)?|\.\d+)\s*%?"
 _VALUE = re.compile(rf"(?:{_NUM}(?:\s+to\s+1)?|{_WORDNUM})(?:\s+(?:students?|undergraduates?|applicants?|"
                     r"percent|dollars|men|women|faculty|degrees?|total))?\.?", I)
@@ -107,11 +107,11 @@ _NOT_A_LABEL = set("page section table item question part form over under above 
 _OURS = re.compile(r"\b(?:we|(?:the|our) (?:college|university|school|institution))\b", I)
 
 
-# When a question was dropped from the form itself.
-_HISTORY = re.compile(rf"\bremoved from (?:the )?(?:cds|common data set)\b\W*\(?(?:initiated|beginning|effective) "
-                      rf"(?:during|in|with) (?:the )?{_YEAR.pattern}(?: cycle)?", I)
-# An entry in a menu of other editions. Only html_evidence writes this; it holds a file that does.
-_LINKED = html_evidence.LINK_TEXT
+# The form's own note, alone on a line, about when it dropped a question.
+_HISTORY = re.compile(rf"(?:C20\W{{1,3}})?(?:common application\W{{1,3}})?question removed from CDS\W{{1,3}}"
+                      rf"initiated during {_YEAR.pattern} cycle\W*", I)
+# One entry in a menu of other editions, alone on a line. Only html_evidence writes the mark.
+_LINKED = re.compile(re.escape(html_evidence.LINK_TEXT) + html_evidence.EDITION_LINK.pattern, I)
 
 
 def prepare(data: bytes) -> list[dict]:
@@ -139,7 +139,6 @@ def _view(text):
     text = re.sub(r"</?(?:tr|p|br|li|ul|dl|dt|dd|table|caption|title|pre|blockquote|h[1-6])>", "\n", text, flags=I)
     text = re.sub(r"</?[a-z][^<>]*>", " ", text, flags=I)
     text = unicodedata.normalize("NFKC", html.unescape(text))
-    text = re.sub(r"(?<!<)[^\S\n]*\|[^\S\n]*", " | ", text)      # compact rows read like any others
     text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     text = re.sub("[\u2010-\u2015\u2212]", "-", text).translate(str.maketrans("‘’“”", "''\"\""))
     return "\n".join(filter(None, (re.sub(r"[^\S\n]+", " ", x).strip(" #") for x in text.splitlines())))
@@ -165,8 +164,9 @@ def _years(text):
 
 def _editions(line):
     """Academic years naming the edition, dropping reissue and posting dates."""
+    if _HISTORY.fullmatch(line):
+        return set()
     y = _YEAR.pattern
-    line = _HISTORY.sub(" ", line)
     line = re.sub(rf"\b{_REISSUE}\b\W*(?:(?:in|on|for|from|with|during|the)\W+)*{y}", " ", line, flags=I)
     line = re.sub(rf"{y}(?=\s*{_REISSUE}\b)", " ", line, flags=I)
     return _years(line)
@@ -249,7 +249,7 @@ def _identity(line, names, campuses, joined):
         rest = re.sub(r"[(\[]?\s*\bmain campus\b\s*[)\]]?", " ", rest, flags=I)
     bare = _LABEL.sub(" ", rest)
     alone = not re.search(r"\w", _YEAR.sub("", bare).replace("\x00", ""))
-    foreign = bool(_INST.search(bare)) and not _OPTION.fullmatch(bare)
+    foreign = bool(_INST.search(bare))
     heading = foreign and not re.search(r"\w", _YEAR.sub("", _INST.sub("", bare)))
     if not (titled or label or (hits and alone) or heading):
         return None
@@ -321,17 +321,10 @@ def _figures(line, values):
     return " ".join(words), tuple(c.replace(",", "").rstrip(".") for c in cells if c in known) or tuple(sorted(known))
 
 
-def _answers(lines, names, tables=()):
-    """Every (block id, line, item-labelled, values), and whether two answers clash.
-    `tables` holds the ids of blocks that are one table."""
-    out, clash, seen, prev, group = [], False, {}, [], (None, "")
+def _answers(lines, names):
+    """Every (block id, line, item-labelled, values), and whether two answers clash."""
+    out, clash, seen, prev = [], False, {}, []
     for at, line in lines:
-        # A population heading counts for the rows under it in the same table, until the next one.
-        heading = (line[m.end():] if (m := _ITEM.match(line)) else line).strip(" |.:)-").casefold()
-        if at in tables and _POPULATION.fullmatch(heading):
-            group = at, re.sub(r"s?(?: students)?$", "", heading)
-        elif group[0] != at:
-            group = at, ""
         # A lone value cell takes its label from the line directly above it.
         parent = prev[-1] if prev else ""
         item = bool(_ITEM.match(line))
@@ -341,10 +334,7 @@ def _answers(lines, names, tables=()):
             out.append((at, line, item or context, values))
             if item or context:
                 label, figures = _figures(line if item else f"{parent} | {line}", values)
-                known = seen.setdefault(label, set())
-                # Only two different stated populations can explain two different figures.
-                clash |= any(f != figures and not (g and group[1] and g != group[1]) for g, f in known)
-                known.add((group[1], figures))
+                clash |= seen.setdefault(label, figures) != figures
         prev = [*prev[-2:], line]
     return out, clash
 
@@ -373,8 +363,7 @@ def _spans(raw):
     """Where a row, line or item of one block holds struck text."""
     if "<del>" not in raw:
         return []
-    ends = [0, *(m.end() for m in re.finditer(
-        r"</(?:tr|li|dt|dd|caption|p|h[1-6])>|<br>|(?=<(?:li|dt|dd)>|<tr>(?!<t[dh]>))", raw)), len(raw)]
+    ends = [0, *(m.end() for m in re.finditer(r"</(?:tr|li|dt|dd|caption)>|<br>", raw)), len(raw)]
     spans, depth = [], 0
     for a, b in zip(ends, ends[1:]):
         opened = raw.count("<del>", a, b)
@@ -414,19 +403,18 @@ class _Filing:
         self.names, self.campuses, self.joined = _claim(school_name)
         self.lines = [(at, x) for at, t in self.seen.items() for x in t.split("\n") if x]
         # A page that lists other editions may be their directory, so a passing remark is not enough there.
-        self.menu = any(x.startswith(_LINKED) for _, x in self.lines)
+        self.menu = any(_LINKED.fullmatch(x) for _, x in self.lines)
         who, titles = self.read(self.lines)
         self.foreign = (any(i[2] or i[3] for _, i in who)
                         or any(_other_campus(x, self.campuses) for _, x in self.lines))
         self.titles = {at for at, _ in titles}
         self.periods = ({y for _, y in self.editions}
-                        | {y for _, x in titles if not (x.startswith(_LINKED) or _ASK.search(x) or _RULE.search(x))
+                        | {y for _, x in titles if not (_LINKED.fullmatch(x) or _ASK.search(x) or _RULE.search(x))
                            for y in _editions(x)}
                         | {y for _, x in self.lines if len(x) <= 300 and _SCOPE.fullmatch(x)
                            and not any(p.search(x) for p in (_ITEM, _TOPIC, _ASK, _RULE, _OTHER_YEAR))
                            for y in _editions(x)})
-        tables = {at for at, t in self.raw.items() if t.startswith("<table>")}
-        self.answers, self.clash = _answers(self.lines, self.names, tables)
+        self.answers, self.clash = _answers(self.lines, self.names)
         self.broken = (any(_ERROR.search(t) or _INVENTED.search(t) for t in self.seen.values())
                        or any(_NOTICE.search(x) or _UNPUBLISHED.search(x) for _, x in titles)
                        or any(len(x.split()) <= 20 and _NOTICE.search(x) and not _PEOPLE.search(x)
@@ -437,16 +425,18 @@ class _Filing:
             lines = [(at, x) for at, t in self.raw.items()
                      for x in _view(_unstruck(t, self.struck[at])).split("\n") if x]
             self.read(lines)
-            self.sound, _ = _answers(lines, self.names, tables)
+            self.sound, _ = _answers(lines, self.names)
 
     def read(self, lines):
-        who = [(at, i) for at, x in lines if (i := _identity(x, self.names, self.campuses, self.joined))]
+        before = ["", *(x for _, x in lines)]
+        who = [(at, i) for (at, x), asked in zip(lines, before)
+               if not (_TYPE.fullmatch(x) and _TYPE_ASKED.fullmatch(asked))
+               and (i := _identity(x, self.names, self.campuses, self.joined))]
         self.proven = {at for at, i in who if i[0] and (i[1] or not self.campuses)}
         titles = [(at, x) for at, x in lines
                   if _TITLE.search(x) and not _BOILER.search(x) and not _EXAMPLE.search(x)]
         # A sentence can mention a report. Only a heading can title one.
-        self.headings = {(at, x) for at, x in titles if not x.startswith(_LINKED)
-                         and not _SENTENCE.search(x) and len(x.split()) <= 30}
+        self.headings = {(at, x) for at, x in titles if not _LINKED.fullmatch(x) and not _SENTENCE.search(x) and len(x.split()) <= 30}
         self.editions = {(at, y) for at, x in self.headings for y in _editions(x)}
         for at, x in lines:                  # a bare or labelled year line also states the edition
             if re.fullmatch(rf"(?:(?:academic|reporting|school|survey) (?:year|period)\W*)?{_YEAR.pattern}\W*", x, I):
