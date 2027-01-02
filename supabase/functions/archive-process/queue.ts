@@ -1,3 +1,5 @@
+import { DownloadError, PermanentError, TransientError } from "../_shared/archive.ts";
+
 export const MAX_ATTEMPTS = 3;
 
 export type ArchiveQueueTerminalStatus = "ready" | "done" | "failed_permanent";
@@ -88,4 +90,29 @@ export function attemptCompletionFailure(
     return { status: 409, error: "claim lease is no longer current" };
   }
   return null;
+}
+
+// Did the check fail because of us (database, storage, school rules) rather
+// than because of the school's site? Anything not recognised as the site's
+// answer counts as ours. archiveOneSchool files our error as an http_403
+// PermanentError when the same check was also refused, so look inside that one.
+export function isProcessingError(error: unknown): boolean {
+  if (error instanceof PermanentError) {
+    if (!Object.hasOwn(error, "cause")) return false;
+    error = error.cause;
+  }
+  if (error instanceof DownloadError) return false;
+  return !(error instanceof TransientError &&
+    /^resolve transient: (?!school rules unavailable)/.test(error.message));
+}
+
+// The station is healthy only when the tick did its job. A school failure that
+// was recorded is the job done; the batch counts report it.
+export function processHeartbeat(
+  httpStatus: number,
+  processingError: boolean,
+): { status: "ok" | "error"; errorCode: "none" | "job_failed" } {
+  return httpStatus >= 400 || processingError
+    ? { status: "error", errorCode: "job_failed" }
+    : { status: "ok", errorCode: "none" };
 }

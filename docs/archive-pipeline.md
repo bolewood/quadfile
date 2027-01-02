@@ -40,14 +40,28 @@ school for consumers that don't want history.
 The cooldown-aware enqueuer runs daily with a fresh attempt key. Per-outcome
 cooldowns control actual work. Completed checks normally repeat after
 7 days (sooner for demand-tier schools overdue for an update), `auth_walled_*` schools every 90 days, `dead_url` schools every 14
-days, and transient failures the next day. A database constraint permits at
+days, and a first transient failure normally the next day. After two
+consecutive failed daily checks for the same school and discovery URL,
+wait at least seven days from the most recent failure. Further failures
+keep that interval. A successful scheduled check or changed URL ends the streak.
+Longer protections still apply. Count scheduled runs, never retry attempts,
+operator checks or directory discovery. The first daily tick at or after
+seven full days qualifies, often the eighth morning.
+
+Scheduled checks use the daily school-list run ID. The history window of
+105 days covers the 90-day sign-in cooldown. Keep the bare endpoint for
+the daily run only. Use a distinct run ID for manual enqueues. Filter or
+cooldown overrides without a run ID get a separate daily manual ID. An
+explicit ID matching a scheduled day in the window is rejected. An older
+override recorded under the scheduled ID is indistinguishable from that batch.
+A database constraint permits at
 most one ready/processing row per school, so processor lag cannot accumulate
 duplicate daily work. This keeps current-CDS discovery weekly without
 re-probing the whole corpus every day.
 
-Archive discovery runs on Supabase Edge Functions + pg_cron + pg_net. One
-school per edge function invocation so the 400 s wall clock, 256 MB memory, and
-2 s CPU caps never bind. The active-school count changes with the finder corpus;
+Archive discovery runs on Supabase Edge Functions + pg_cron + pg_net. Each
+processor invocation claims at most one school. An expired lease measures
+time to reclaim and does not identify why the worker stopped. The active-school count changes with the finder corpus;
 the original ~840-school full batch drained in roughly seven hours of wall clock.
 
 ## Architecture
@@ -147,6 +161,17 @@ seven days. A failed cooldown lookup stops normal daily enqueue with a
 visible error until the next run. These intervals describe normal scheduling. They cannot prevent
 a retry after a lost completion or an expired lease. No automatic switch
 to another access method is authorized.
+
+A processor heartbeat reports whether the processor handled its claim and
+recorded the outcome. A failed or stale completion is an error even on the
+claim that closes an exhausted retry budget. A school check that fails and
+is recorded correctly can still have a healthy processor heartbeat.
+
+See the [private daily summary](ops-discord.md) for school and claim
+totals. This scheduling and heartbeat update changes no schema or retry
+budget. Verify the normal Edge deployment and the next scheduled enqueue.
+To roll back the change, revert the enqueue and processor patch through the
+normal deployment checks. Retain queue history and existing writer controls.
 
 On `/pipeline-observation`, the clocks measure job health. `archive_batch`
 in the JSON counts the latest nonempty school-list batch seen within seven
@@ -380,7 +405,7 @@ still run, so the failure evidence remains available for diagnosis.
 | One-school pipeline orchestrator | `supabase/functions/_shared/archive.ts` |
 | Resolver dev entry (dry-run, no writes) | `supabase/functions/discover/index.ts` |
 | Queue consumer (30 s cron target + `force_school` backfill) | `supabase/functions/archive-process/index.ts` |
-| Cooldown-aware daily seeder (weekly successful-school checks; next-day transient retries) | `supabase/functions/archive-enqueue/index.ts` |
+| Cooldown-aware daily seeder (weekly successful-school checks and repeated failures) | `supabase/functions/archive-enqueue/index.ts` |
 | Corpus-bounded terminal outcome RPC, atomic enqueue RPC, and active-row/terminal indexes | `supabase/migrations/20260713215000_latest_archive_terminal_rows.sql` |
 | Per-claim attempt ledger, duration telemetry, timeout recovery, and completion invariants | `supabase/migrations/20260716010500_archive_queue_attempt_telemetry.sql` through `20260716014000_archive_queue_timeout_recovery.sql` |
 | Operator-triggered seeder for Scorecard-only directory rows (PRD 015 M2) | `supabase/functions/directory-enqueue/index.ts` |

@@ -98,6 +98,16 @@ and manual jobs are excluded. For API usage it checks the most recent successful
 hourly window, saved counts and hours, failures since that window, and the age
 of the latest published download day. It does not replay historical gaps.
 
+The same watchdog reads the scheduled archive batch and its attempt ledger
+with the existing read-only queries. After the batch drains, it posts one
+private summary for that UTC run. Completed schools include held and partial
+checks. Recovery counts schools that finished after a retry. Several expired
+leases may belong to one school. Failure reasons use fixed labels. Messages
+contain no identifiers, URLs from the queue or raw errors. Keep the summary
+receipt file (`daily-summary.json`) alongside the alert state across restarts. Delivery is acknowledged
+by message ID. A lost acknowledgement can cause a repeat. If a day closes
+without verified counts, report the gap once and keep checking late batches.
+
 The first observed failure posts to the configured channel. For usage, age starts
 at the end of the last saved window. At 12 hours the watchdog sends a reminder,
 at 24 hours it mentions the owner and at 48 hours it sends a critical mention.
@@ -108,14 +118,21 @@ Unresolved incidents repeat daily. When a read fails, prior incidents stay open.
 A confirmed healthy check sends one recovery. Only confirmed Discord posts
 advance alert state, so a failed send retries on the next poll.
 
-Install in a private directory under the service user's home. Run from repo root.
+For an existing managed installation, update the two modules
+`pipeline_watchdog.py` and `daily_summary.py` together in the running
+watchdog's import tree. Preserve its existing timer, account, state, checks
+and configuration. Verify the next scheduled exit and the first drained
+batch receipt. To roll back, restore the previous modules and retain state.
+Do not start a second sender.
+
+For a standalone installation, install in a private directory under the service user's home. Run from repo root.
 Keep the installed source layout for Python imports. Reinstall after relevant
 changes to notification code or station limits.
 
 ```bash
 w="$HOME/services/quadfile-watchdog"
 install -d -m 700 "$w" "$w/tools" "$w/tools/ops" "$w/tools/common"
-install -m 600 tools/ops/{notify_discord,record_heartbeat,pipeline_watchdog}.py "$w/tools/ops/"
+install -m 600 tools/ops/{notify_discord,record_heartbeat,pipeline_watchdog,daily_summary}.py "$w/tools/ops/"
 install -m 600 tools/common/site.py "$w/tools/common/"
 install -m 700 tools/ops/setup-watchdog "$w/"
 install -m 600 tools/ops/quadfile-watchdog.{service,timer} "$HOME/.config/systemd/user/"
