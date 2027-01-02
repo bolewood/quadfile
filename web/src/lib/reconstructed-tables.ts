@@ -1,7 +1,7 @@
 import { readSubmitPercent, submitCountOverClass } from "./submit-share";
 import { c1HeadlineTotals, fieldNumber } from "./c1-headline-totals";
 import { formatFieldValue } from "./format";
-import { isSchema2024_25 } from "./schema-labels";
+import { isSchema2024_25, normalizeSchemaVersion } from "./schema-labels";
 import type { Withheld } from "./source-check-cells";
 import type { CheckedMetric } from "./source-checks";
 import type { FieldValue } from "./types";
@@ -748,9 +748,28 @@ function buildD2Tables(
     return [];
   }
 
+  if (usesD2Numbering2023(values, schemaVersion)) return [d2Table2023(values)];
   return isSchema2024_25(schemaVersion) && isD22024Layout(values)
     ? [d2Table2024(values)]
     : [d2Table2025(values)];
+}
+
+/**
+ * The 2023-24 schema numbers D2 by fives like 2024-25, but its form asks for no
+ * unknown gender, so D.204, D.209 and D.214 do not exist. Older 2023-24 extracts
+ * use the 2025-26 numbering by fours, which stops at D.212. Only a D.213 or D.215
+ * read by the extract itself proves the fives: the fallback reader numbers by the
+ * schema, whatever its base did. A number the form lacks leaves it unproven.
+ */
+export function usesD2Numbering2023(
+  values: Record<string, FieldValue>,
+  schemaVersion?: string | null,
+): boolean {
+  return (
+    normalizeSchemaVersion(schemaVersion) === "2023-24" &&
+    ["D.213", "D.215"].some((id) => id in values && values[id].source !== "tier4_llm_fallback") &&
+    !["D.204", "D.209", "D.214"].some((id) => id in values)
+  );
 }
 
 /**
@@ -800,6 +819,17 @@ function d2Table2024(values: Record<string, FieldValue>): ReconstructedTable {
     ],
     values,
   });
+}
+
+/** The 2024-25 table without the Unknown column, which the 2023-24 form does not have. */
+function d2Table2023(values: Record<string, FieldValue>): ReconstructedTable {
+  const table = d2Table2024(values);
+  const asked = (_: unknown, i: number) => table.columns[i] !== "Unknown";
+  return {
+    ...table,
+    columns: table.columns.filter(asked),
+    rows: table.rows.map((row) => ({ ...row, cells: row.cells.filter(asked) })),
+  };
 }
 
 function buildG1Tables(values: Record<string, FieldValue>): ReconstructedTable[] {

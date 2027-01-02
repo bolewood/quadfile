@@ -1,4 +1,5 @@
 import type { FieldValue } from "./types";
+import { usesD2Numbering2023 } from "./reconstructed-tables";
 import { getFieldSectionName, getFieldSubsectionName } from "./schema-labels";
 
 export type ExtractedField = {
@@ -59,7 +60,15 @@ export function groupBySection(
     a.localeCompare(b, undefined, { numeric: true }),
   );
 
-  for (const [id, field] of entries) {
+  // 2023-24 has no label set of its own. Where its D2 numbering is proven, those
+  // numbers mean what they mean in 2024-25, on the page and in the downloads.
+  const d2By2024Labels = usesD2Numbering2023(values, schemaVersion);
+
+  for (const [id, original] of entries) {
+    const field =
+      d2By2024Labels && /^D\.2(0[1-9]|1[0-5])$/.test(id)
+        ? { ...original, labelSchema: "2024-25" }
+        : original;
     const letter = id.split(".")[0];
     const sectionName = getFieldSectionName(id, field, schemaVersion);
     const subsectionName = getFieldSubsectionName(id, field, schemaVersion);

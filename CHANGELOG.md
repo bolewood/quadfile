@@ -8,6 +8,10 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ## [Unreleased]
 
+### Fixed
+
+- In 2023–24 reports that follow that year's own numbering, transfer applicants, admits and enrolled students appear under the right group and stage on the page and in its CSV and Excel downloads. Before, a total could appear as admitted men. Another gender has its own column, and school pages can use these transfer totals again. Stored counts are unchanged.
+
 ## [2.0.0.1] - 2027-01-02
 
 ### Fixed
