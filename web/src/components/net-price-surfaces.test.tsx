@@ -69,8 +69,20 @@ describe.each(CONTROLS)("net price on a %s school page", (control, label) => {
     expect(JSON.stringify(cell)).not.toContain(YEAR);
   });
 
-  it("explains the income brackets", () => {
-    const html = renderToStaticMarkup(<NetPriceByIncome scorecard={SCORECARD} control={control} />);
+  it("shows available prices without singling out the median income bracket", () => {
+    const chart = (median_family_income: number | null) => renderToStaticMarkup(
+      <NetPriceByIncome
+        scorecard={{ ...SCORECARD, median_family_income, net_price_30k_48k: null, net_price_48k_75k: 0 }}
+        control={control}
+      />,
+    );
+    const html = chart(55_000);
+    expect(html).toBe(chart(null));
+    expect(html).not.toMatch(/modal bracket/i);
+    expect(html).toContain("$9,000");
+    expect(html).not.toContain("$30,001");
+    expect(html).toContain("$48,001 – $75,000");
+    expect(html).toContain(">$0</span>");
     expect(html).toContain(escaped(netPriceLong(control)));
     expect(html).not.toContain(YEAR);
   });

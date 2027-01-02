@@ -8,6 +8,12 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ## [Unreleased]
 
+## [2.0.0.1] - 2027-01-02
+
+### Fixed
+
+- School net price charts no longer label the income band containing the median as the most common band. The reported prices are unchanged.
+
 ## [2.0.0.0] - 2026-12-18
 
 ### Quadfile 2.0
