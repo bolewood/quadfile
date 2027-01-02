@@ -99,12 +99,27 @@ Version 0.2.5 added the `Percent submitting` labels. Stored extractions keep the
 
 ### ACT subtest percentiles
 
-C.917 to C.931 (ACT Math, English, Writing, Science and Reading) are read by printed subtest and percentile, never from a fixed cell alone. Two forms are recognised on the CDS-C tab:
+C.917 to C.931 (ACT Math, English, Writing, Science and Reading) are recovered from two printed sources on the CDS-C tab:
 
-- **Print layout:** an `ACT Math` row in the C9 table, with each value taken from the column under its own `25th`, `50th` or `75th Percentile` heading. Forms with only 25th and 75th columns get no median.
-- **Flat export:** the `Answer` beside an `ACT Math: 25th Percentile` question, wherever the row sits.
+- **Print layout:** `ACT Math` rows in a C9 table, each answer taken from the column under its own `25th`, `50th` or `75th Percentile` heading. Only the standard SAT and ACT row names may come between the headings and the row; any other label ends the table.
+- **Flat export:** the `Answer` beside an `ACT Math: 25th Percentile` question.
 
-When either form is found it decides all fifteen fields, so a blank cell, a missing column or an unprinted row removes whatever the template's cell held. A new value is taken only if it is a number from 1 to 36; a printed 0 is left out. A value that already equals the printed answer is not touched. If the C9 headings are missing, repeated or unclear, nothing is read from the table: values from a printed-form template (2025-26 on) stay, and values from the 2024-25 Question / Answer template are dropped. If the CDS-C tab is not recognised, the fields stay as they were.
+If the tab prints more than one source, they are used only when they all say the same. Tables are not combined, and a question printed twice with different answers is not read.
+
+| What is printed | Result |
+|---|---|
+| A number from 1 to 36, whole or fractional | Taken as printed |
+| A blank, or anything else, in the field's own cell | No value, unless the mapped value already equals it |
+| The subtest's row, with no column for that percentile | No value |
+| No source, or an unreadable or conflicting one | The mapped value stays only if its own row could be that subtest's row |
+
+For the last case, a mapped value stays if its row carries the question number or names the subtest. If the row has no label, or mentions the ACT without naming a test, it stays only if it is a number from 1 to 36. It is dropped if the row is labelled as something else, or its column is headed by another percentile.
+
+Limits:
+
+- A mapped value kept this way has not been checked against a percentile heading.
+- A mapped `0`, `99` or `NA` that equals the printed cell is kept, as before. The 1 to 36 check covers newly read values, not every stored one.
+- Only the recognised CDS-C tab is read. Other tabs, such as a second college's, and the hidden lookup columns are not compared with it.
 
 Version 0.2.6 added this. In 2024-25 print layouts the template's cells for these fields hold dates, fees and yes/no answers (#426).
 

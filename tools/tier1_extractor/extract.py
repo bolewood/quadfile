@@ -46,6 +46,7 @@ from pathlib import Path
 
 import openpyxl
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.cell import coordinate_to_tuple
 
 
 PRODUCER_NAME = "tier1_xlsx"
@@ -286,7 +287,6 @@ def extract(xlsx_path: Path, schema: dict, cell_map: dict[str, tuple[str, str]])
         wb,
         qnum_to_field,
         values,
-        flat_template=extraction_layout == "template_cell_map" and _maps_act_subtests_down_one_column(cell_map),
     )
     application_fields_recovered = recover_c1_application_values(
         wb,
@@ -327,9 +327,13 @@ def extract(xlsx_path: Path, schema: dict, cell_map: dict[str, tuple[str, str]])
 
 
 class _Values(dict):
-    """Extracted values plus how many were read from a drifted row."""
+    """Extracted values, the cell each was read from, and how many rows had drifted."""
 
     drifted_fields = 0
+
+    def __init__(self):
+        super().__init__()
+        self.cells: dict[str, tuple[str, str]] = {}
 
 
 def extract_values_from_cell_map(
@@ -378,6 +382,7 @@ def extract_values_from_cell_map(
             continue
 
         field = qnum_to_field.get(qnum, {})
+        values.cells[qnum] = (resolved_sheet_name, cell_ref)
         values[qnum] = {
             "value": s,
             "word_tag": field.get("word_tag"),
@@ -533,106 +538,180 @@ ACT_SUBTEST_QNUMS = {
     for row, subtest in enumerate(("math", "english", "writing", "science", "reading"))
     for column, percentile in enumerate(("25", "50", "75"))
 }
-_ACT_SUBTEST_ROW = re.compile(r"act (math|english|writing|science|reading)")
 _ACT_SUBTEST_QUESTION = re.compile(r"act (math|english|writing|science|reading) (25|50|75)th percentile(?: score)?")
 _PERCENTILE_HEADING = re.compile(r"(25|50|75)th percentile(?: [a-z ]+)?")
+# The only rows that may stand between percentile headings and an ACT subtest.
+_ASSESSMENT_ROW = re.compile(
+    r"act (?:composite|(?P<subtest>math|english|writing|science|reading))"
+    r"|sat (?:composite|math|writing|essay(?: subscore)?|critical reading|reading|evidence based reading and writing)"
+)
+_NOT_A_PERCENTILE_ROW = {"total", "below", "range", "ranges", "distribution", "percent", "number"}
 
 
 def recover_act_subtest_percentiles(
     wb,
     qnum_to_field: dict[str, dict],
     values: dict,
-    *,
-    flat_template: bool = False,
 ) -> int:
     """Read C.917-C.931 by the printed ACT subtest and percentile.
 
     The 2024-25 template maps these fields onto cells that hold dates, fees and
     yes/no answers in a print-layout workbook, and onto other C9 rows in a flat
-    export whose rows moved. Two printed forms are read instead:
+    export whose rows moved. Two printed sources are read instead:
 
-    - the C9 table, where an "ACT Math" row sits under percentile headings;
-    - a flat export, where "ACT Math: 25th Percentile" sits under "Question"
-      and its answer under "Answer".
+    - a C9 table: "ACT Math" rows directly under percentile headings;
+    - a flat export: "ACT Math: 25th Percentile" under "Question", with its
+      answer under "Answer".
 
-    Once either form is found it decides all fifteen fields: a blank cell, a
-    percentile with no heading or a row that is not printed leaves no value.
-    With neither form the fields stay as they were, unless they were read with a
-    flat template (``flat_template``) from a tab that prints the C9 table: those
-    cells cannot hold ACT answers, so the values are dropped.
+    Every source on the tab is collected, and they are used only if they all
+    say the same. Tables are never combined, and no source is preferred.
+
+    A source settles a field when it prints the field's cell, or prints the
+    subtest's row with no column for that percentile. Any other field keeps its
+    mapped value only if the row it was read from could be that subtest's row
+    (``_mapped_act_row_fits``) and its column is not headed by another percentile.
     """
     available_sheets = set(wb.sheetnames)
     sheet_name = "CDS-C" if "CDS-C" in available_sheets else build_sheet_aliases(available_sheets).get("CDS-C")
     if not sheet_name:
         return 0
 
-    printed: dict[str, object] = {}
+    mapped_cells: dict[str, tuple[int, int]] = {}  # question number -> (row, zero-based column)
+    for qnum in ACT_SUBTEST_QNUMS.values():
+        mapped_sheet, ref = getattr(values, "cells", {}).get(qnum, (None, ""))
+        if qnum in values and mapped_sheet == sheet_name:
+            row_idx, column = coordinate_to_tuple(ref)
+            mapped_cells[qnum] = (row_idx, column - 1)
+    mapped_rows = {row_idx: [] for row_idx, _ in mapped_cells.values()}
+    max_col = max([12, *(column + 1 for _, column in mapped_cells.values())])
+
+    # Each source is {question number: every answer printed for it}; None marks
+    # a percentile the table has no column for.
+    sources: list[dict[str, list]] = []
+    table: dict[str, list] = {}
+    flat: dict[str, list] = {}
     in_c9 = False
-    table_columns: dict[str, int] = {}  # percentile -> zero-based column
+    headings: dict[str, int] = {}  # percentile -> zero-based column
+    headings_complete = False
     flat_columns: tuple[int, int] | None = None  # (question, answer)
-    for row in wb[sheet_name].iter_rows(max_col=12, values_only=True):
-        row_values = list(row)
+    misfiled: set[str] = set()  # mapped from a column headed by another percentile
+    for row_idx, row in enumerate(wb[sheet_name].iter_rows(max_col=max_col, values_only=True), start=1):
+        if row_idx in mapped_rows:
+            mapped_rows[row_idx] = list(row)
+        row_values = list(row[:12])
         labels = [_norm_label(value) for value in row_values]
         if "question" in labels and "answer" in labels:
             flat_columns = (labels.index("question"), labels.index("answer"))
             continue
-        if flat_columns:
-            question = _ACT_SUBTEST_QUESTION.fullmatch(_row_value(labels, flat_columns[0]) or "")
-            if question:
-                printed.setdefault(ACT_SUBTEST_QNUMS[question.groups()], _row_value(row_values, flat_columns[1]))
-                continue
+        question = _ACT_SUBTEST_QUESTION.fullmatch(_row_value(labels, flat_columns[0]) or "") if flat_columns else None
+        if question:
+            flat.setdefault(ACT_SUBTEST_QNUMS[question.groups()], []).append(_row_value(row_values, flat_columns[1]))
+            continue
 
         row_text = " ".join(label for label in labels if label)
-        if _is_c9_header(row_text):
-            in_c9 = True
-            table_columns = {}
+        if not row_text:
             continue
-        if in_c9 and ("c10" in row_text or "class rank" in row_text):
-            break
-        if not in_c9 or not row_text:
+        if _is_c9_header(row_text):
+            in_c9, headings = True, {}
+            continue
+        if "c10" in row_text or "class rank" in row_text:
+            in_c9, headings = False, {}  # keep looking: the tab may print C9 again
+            continue
+        if not in_c9:
             continue
         if "percentile" in row_text:
-            table_columns = _percentile_heading_columns(labels)
+            headings = _percentile_heading_columns(labels)
+            # With other text beside the headings, a missing one may only be unreadable.
+            headings_complete = not any(labels[column] for column in range(min(headings.values(), default=0), len(labels))
+                                        if column not in headings.values())
+            table = {}
             continue
         # Some forms print the question tag ("C9") before the row label.
-        label = next((text for text in labels if text and text != "c9"), "")
-        if not label.startswith(("sat ", "act ")):
-            table_columns = {}  # the table under these headings has ended
+        label_col = next((column for column, text in enumerate(labels) if text and text != "c9"), None)
+        assessment = _ASSESSMENT_ROW.fullmatch(labels[label_col]) if label_col is not None else None
+        if not assessment:
+            headings = {}  # anything else ends the table these headings cover
             continue
-        subtest = _ACT_SUBTEST_ROW.fullmatch(label)
-        if subtest and table_columns:
-            for percentile, column in table_columns.items():
-                printed.setdefault(ACT_SUBTEST_QNUMS[subtest.group(1), percentile], _row_value(row_values, column))
+        subtest = assessment.group("subtest")
+        if not subtest or not headings or label_col >= min(headings.values()):
+            continue
+        if not table:
+            sources.append(table)
+        outside = any(labels[column] for column in range(label_col + 1, len(labels)) if column not in headings.values())
+        for percentile in ("25", "50", "75"):
+            qnum = ACT_SUBTEST_QNUMS[subtest, percentile]
+            if percentile in headings:
+                table.setdefault(qnum, []).append(_row_value(row_values, headings[percentile]))
+            elif headings_complete and not outside:
+                table.setdefault(qnum, []).append(None)
+            mapped_row, mapped_column = mapped_cells.get(qnum, (None, None))
+            if mapped_row == row_idx and mapped_column in headings.values() and mapped_column != headings.get(percentile):
+                misfiled.add(qnum)
+    if flat:
+        sources.append(flat)
 
-    if not printed and not (flat_template and in_c9 and not flat_columns):
-        return 0
+    agreed = sources[0] if sources and all(source == sources[0] for source in sources) else {}
     count = 0
-    for qnum in ACT_SUBTEST_QNUMS.values():
+    for (subtest, percentile), qnum in ACT_SUBTEST_QNUMS.items():
         if qnum not in qnum_to_field:
             continue
-        value = str(printed.get(qnum) if printed.get(qnum) is not None else "").strip()
         current = values.get(qnum, {}).get("value")
-        if current == (value or None):
+        answers = {"" if answer is None else str(answer).strip() for answer in agreed.get(qnum, [])}
+        if len(answers) == 1:
+            answer = answers.pop()
+            if current == (answer or None):
+                continue
+            if _is_act_score(answer):
+                values[qnum] = _field_record(qnum, answer, qnum_to_field)
+                count += 1
+                continue
+        elif current is None or qnum not in mapped_cells:
             continue
-        score = _parse_number_like(printed.get(qnum))
-        if score is not None and 1 <= score <= 36:
-            values[qnum] = _field_record(qnum, value, qnum_to_field)
-        elif current is not None:
+        elif qnum not in misfiled:
+            row_idx, column = mapped_cells[qnum]
+            if _mapped_act_row_fits(mapped_rows[row_idx][:column], subtest, percentile, qnum, current):
+                continue
+        if current is not None:
             del values[qnum]
-        else:
-            continue
-        count += 1
+            count += 1
     return count
 
 
-def _maps_act_subtests_down_one_column(cell_map: dict[str, tuple[str, str]]) -> bool:
-    """True for the 2024-25 Question / Answer template; the printed form spreads percentiles across columns."""
-    columns = {cell_map[q][1].rstrip("0123456789") for q in ("C.917", "C.918", "C.919") if q in cell_map}
-    return len(columns) == 1
+def _mapped_act_row_fits(cells_before: list, subtest: str, percentile: str, qnum: str, value: str) -> bool:
+    """Whether a mapped value's own row could be this subtest's row.
+
+    True when the row carries the question number or names the subtest. A row
+    that is unlabelled, or says ACT without naming a test, is unclear: its value
+    stays only if it could be a score. Any other label means the template's cell
+    holds something else here.
+    """
+    texts = [_norm_label(cell) for cell in cells_before if isinstance(cell, str) and not _is_number_like(cell)]
+    texts = [text for text in texts if text]
+    if any(normalize_question_number(str(cell)) == qnum for cell in cells_before if cell is not None):
+        return True
+    unclear = not texts
+    for text in texts:
+        words = set(text.split())
+        if "act" not in words or "sat" in words or words & _NOT_A_PERCENTILE_ROW:
+            continue
+        if any(re.search(r"\d", word) and word != f"{percentile}th" for word in words):
+            continue
+        if "median" in words and percentile != "50":
+            continue
+        named = words & {"composite", "math", "english", "writing", "science", "reading"}
+        if subtest in named:
+            return True
+        unclear = unclear or not named
+    return unclear and _is_act_score(value)
+
+
+def _is_act_score(text: str) -> bool:
+    """A plain number from 1 to 36, whole or fractional."""
+    return bool(re.fullmatch(r"\d+(?:\.\d+)?", text)) and 1 <= float(text) <= 36
 
 
 def _percentile_heading_columns(labels: list[str]) -> dict[str, int]:
-    """{percentile: zero-based column}, or {} unless every heading is clear."""
+    """{percentile: zero-based column}, or {} unless every percentile heading is clear."""
     columns: dict[str, int] = {}
     for column, label in enumerate(labels):
         if "percentile" not in label:
