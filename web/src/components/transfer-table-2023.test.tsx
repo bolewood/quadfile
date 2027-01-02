@@ -99,20 +99,64 @@ describe("2023-24 D2 numbered by fives", () => {
   });
 });
 
-describe("D2 layouts without that proof stay as they were", () => {
-  it.each<[string, Values, string | null]>([
-    ["2023-24 numbered by fours", FOURS, "2023-24"],
-    ["2023-24 with no enrolled total or other gender", cells({ 201: "310", 202: "420", 205: "730" }), "2023-24"],
-    ["2023-24 with a number the form lacks", { ...FOURS, ...cells({ 215: "11" }) }, "2023-24"],
-    ["2023-24 where only the fallback reader wrote D.215", { ...cells({ 201: "310", 205: "31" }), ...cells({ 215: "11" }, "tier4_llm_fallback") }, "2023-24"],
+// A men-only read whose D.205 is admitted men by fours, or the applied total by fives.
+const PARTIAL = cells({ 201: "310", 205: "31" });
+const field = (values: Values, n: number, extra: Partial<Record<keyof FieldValue, unknown>>): Values =>
+  ({ ...values, [`D.${n}`]: { ...values[`D.${n}`], ...extra } }) as Values;
+const marked = (marker: unknown): Values => ({ ...PARTIAL, "D.215": marker }) as Values;
+
+/** The same filing in the table, on the page, in the CSV and in the workbook. */
+function appliedTotal(values: Values, schema: string) {
+  const html = renderToStaticMarkup(<FieldsView values={values} schemaVersion={schema} />);
+  const headings = [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map((m) => m[1]).slice(1, 5);
+  const csv = csvLabels(values, schema).find(([, id]) => id === "D.205")?.[2];
+  const book = sheetText(buildCdsWorkbook(input(values, schema)));
+  const row = [...book.matchAll(/<row [^>]*>(.*?)<\/row>/g)].map((m) => m[1]).find((r) => r.includes("D.205"));
+  return { table: d2(values, schema).columns, headings, csv, book: row?.match(/Males \(Males\)|Total/)?.[0] };
+}
+const BY_FOURS = { table: OLD, headings: OLD, csv: "Males (Males)", book: "Males (Males)" };
+const BY_FIVES = { table: NEW, headings: NEW, csv: "Total", book: "Total" };
+
+describe("the table, page, CSV and workbook make one choice", () => {
+  it.each<[string, Values]>([
+    ["a cleaner count", marked({ value: "11", source: "tier4_cleaner" })],
+    ["a cleaner zero", marked({ value: "0", source: "tier4_cleaner" })],
+    ["a zero for another gender", { ...PARTIAL, ...cells({ 213: "0" }) }],
+    ["a blank elsewhere", { ...FIVES, ...cells({ 203: "" }) }],
+    ["a label set with the same numbers", field(FIVES, 206, { labelSchema: "2024-25" })],
+  ])("by fives for %s", (_, values) => expect(appliedTotal(values, "2023-24")).toEqual(BY_FIVES));
+
+  it.each<[string, Values, string?]>([
+    ["numbered by fours", FOURS],
+    ["no marker", PARTIAL],
     ["another year's schema", FIVES, "2025-26"],
-    ["no schema", FIVES, null],
-  ])("%s", (_, values, schema) => {
-    expect(d2(values, schema).columns).toEqual(OLD);
-    expect(d2(values, schema).rows[0].cells.map((c) => c.fieldId)).toEqual(["D.201", "D.202", "D.203", "D.204"]);
-    if (schema) expect(csvLabels(values, schema).find(([, id]) => id === "D.205")?.[2]).toBe("Males (Males)");
+    ["a marker without a source", marked({ value: "11" })],
+    ["a marker with a blank source", marked({ value: "11", source: " " })],
+    ["a marker from an unknown source", marked({ value: "11", source: "other" })],
+    ["a marker only the fallback reader wrote", marked({ value: "11", source: "tier4_llm_fallback" })],
+    ["an empty marker", marked({ value: "", source: "tier4_cleaner" })],
+    ["a marker in words", marked({ value: "Not reported", source: "tier4_cleaner" })],
+    ["a suppressed marker", marked({ value: "<5", source: "tier4_cleaner" })],
+    ["a marker decoded to a blank", marked({ value: "11", value_decoded: "", source: "tier4_cleaner" })],
+    ["a badly grouped marker", marked({ value: "1,1", source: "tier4_cleaner" })],
+    ["a contrary question", field(FIVES, 205, { question: "Males" })],
+    ["a contrary label set", field(FIVES, 205, { labelSchema: "2025-26" })],
+    ["a template tag", field(FIVES, 205, { word_tag: "d2_male_admitted_applicants" })],
+    ["another table's field", field(FIVES, 205, { subsection: "Wait List" })],
+    ["a contrary marker question", field(FIVES, 215, { question: "Men" })],
+    ["another reader's count beside the marker", field(FIVES, 205, { source: "other" })],
+    ["a fallback count beside the marker", field(FIVES, 210, { source: "tier4_llm_fallback" })],
+    ["a number the form lacks", { ...FIVES, ...cells({ 204: "" }) }],
+  ])("by fours for %s", (_, values, schema = "2023-24") => {
+    expect(appliedTotal(values, schema)).toEqual(BY_FOURS);
   });
 
+  it.each([null, { value: null, source: "tier4_cleaner" }])("takes no proof from a null marker", (marker) => {
+    expect(d2(marked(marker)).columns).toEqual(OLD);
+  });
+});
+
+describe("the 2024-25 tables", () => {
   it("keeps Unknown in the 2024-25 table and its mixed numbering", () => {
     expect(d2({ ...FIVES, ...cells({ 204: "7" }) }, "2024-25").columns).toEqual(["Men", "Women", "Another gender", "Unknown", "Total"]);
     expect(d2(FOURS, "2024-25").columns).toEqual(OLD);

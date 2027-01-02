@@ -1,5 +1,5 @@
 import type { FieldValue } from "./types";
-import { usesD2Numbering2023 } from "./reconstructed-tables";
+import { usesD2Numbering2023, withD2Labels2023 } from "./reconstructed-tables";
 import { getFieldSectionName, getFieldSubsectionName } from "./schema-labels";
 
 export type ExtractedField = {
@@ -65,10 +65,7 @@ export function groupBySection(
   const d2By2024Labels = usesD2Numbering2023(values, schemaVersion);
 
   for (const [id, original] of entries) {
-    const field =
-      d2By2024Labels && /^D\.2(0[1-9]|1[0-5])$/.test(id)
-        ? { ...original, labelSchema: "2024-25" }
-        : original;
+    const field = d2By2024Labels ? withD2Labels2023(id, original) : original;
     const letter = id.split(".")[0];
     const sectionName = getFieldSectionName(id, field, schemaVersion);
     const subsectionName = getFieldSubsectionName(id, field, schemaVersion);

@@ -754,22 +754,41 @@ function buildD2Tables(
     : [d2Table2025(values)];
 }
 
+const D2_BY_FIVES = /^D\.2(0[1-9]|1[0-5])$/;
+
 /**
  * The 2023-24 schema numbers D2 by fives like 2024-25, but its form asks for no
  * unknown gender, so D.204, D.209 and D.214 do not exist. Older 2023-24 extracts
- * use the 2025-26 numbering by fours, which stops at D.212. Only a D.213 or D.215
- * read by the extract itself proves the fives: the fallback reader numbers by the
- * schema, whatever its base did. A number the form lacks leaves it unproven.
+ * use the 2025-26 numbering by fours, which stops at D.212. The fives are proven
+ * only when the PDF cleaner read a count, zero included, into D.213 or D.215 and
+ * wrote every other D2 field too. The cleaner writes no question or template tag,
+ * so a field with one, or with another numbering's labels, leaves it unproven.
  */
 export function usesD2Numbering2023(
   values: Record<string, FieldValue>,
   schemaVersion?: string | null,
 ): boolean {
+  if (normalizeSchemaVersion(schemaVersion) !== "2023-24") return false;
+  const fields = Object.entries(values).filter(([id]) => D2_BY_FIVES.test(id));
   return (
-    normalizeSchemaVersion(schemaVersion) === "2023-24" &&
-    ["D.213", "D.215"].some((id) => id in values && values[id].source !== "tier4_llm_fallback") &&
-    !["D.204", "D.209", "D.214"].some((id) => id in values)
+    fields.some(
+      ([id, field]) =>
+        (id === "D.213" || id === "D.215") &&
+        /^(\d+|\d{1,3}(,\d{3})+)$/.test(String(field?.value_decoded ?? field?.value ?? "").trim()),
+    ) &&
+    fields.every(
+      ([id, field]) =>
+        !["D.204", "D.209", "D.214"].includes(id) &&
+        field?.source === "tier4_cleaner" &&
+        !(field.question || field.subsection || field.word_tag || field.pdf_tag) &&
+        ["2023-24", "2024-25"].includes(field.labelSchema ?? "2023-24"),
+    )
   );
+}
+
+/** The label set that names this field: 2024-25 words a proven 2023-24 D2 correctly. */
+export function withD2Labels2023(id: string, field: FieldValue): FieldValue {
+  return D2_BY_FIVES.test(id) ? { ...field, labelSchema: "2024-25" } : field;
 }
 
 /**
