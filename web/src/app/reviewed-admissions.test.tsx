@@ -100,7 +100,7 @@ beforeEach(() => {
     source_storage_path: `example/${digest(fall)}.pdf`, source_url: "https://example.invalid/cds.pdf",
   }));
   // Admitted was misread as 2,700. Read with the layout of the
-  // report's own year, the men's rows look like totals (900 of 6,000, 15.0%).
+  // report's own year, the men's 6,000 applicants look like the total.
   mocks.extract = {
     canonical: { producer: "tier4_docling", producer_version: "1", notes: { schema_version: "2025-26" } },
     mergedValues: {
@@ -152,7 +152,11 @@ describe("the school hub after a review", () => {
   });
 
   it("gives way to a reviewed series long enough to draw its own chart", async () => {
-    for (const fall of [2022, 2023, 2024]) review(fall, { applied: 10_000, admitted: 1_800, enrolled: 900 });
+    const counts = { applied: 10_000, admitted: 1_800, enrolled: 900 };
+    for (const fall of [2022, 2023]) review(fall, counts);
+    expect(chartRow(await hub(), 2025)).toEqual(["10,000", "1,700", "850"]);
+    // Known gap: from the third fall on, the page no longer charts fall 2025.
+    review(2024, counts);
     const html = await hub();
     expect(chart(html)).toBeUndefined();
     expect(anchors(html)).toBe(1);
@@ -186,6 +190,23 @@ describe("the school hub after a review", () => {
     const html = await hub();
     expect(chart(html)).toBeDefined();
     expect(chart(html)).not.toContain("2022");
+  });
+
+  it("keeps an incomparable review out of the band as well as the chart", async () => {
+    const counts = { applied: 10_000, admitted: 1_800, enrolled: 900 };
+    const reviews = [
+      () => review(2022, counts, { period: "Fall 2021" }),
+      () => review(2022, counts, { share: null, reason: "Two classes share this table." }),
+      () => { review(2022, counts); review(2023, counts, { period: "Fall 2022" }); },
+    ];
+    for (const record of reviews) {
+      delete mocks.history[SCHOOL];
+      record();
+      const html = await hub();
+      expect(band(html, "admit_rate")).not.toContain("since fall 2022");
+      expect(chart(html)).not.toContain("2022");
+      expect(chartRow(html, 2025)).toEqual(["10,000", "1,700", "850"]);
+    }
   });
 
   it("never restores a count the trend gate left out", async () => {
@@ -234,6 +255,49 @@ describe("approvedTrends on stored C1 rows", () => {
     expect(["applicants", "admitted", "admit_rate", "enrolled", "enrolled_share"].map((m) => at(rows, m))).toEqual([10_000, null, null, 900, null]);
   });
 
+  const C1 = ["applicants", "admitted", "admit_rate", "enrolled", "enrolled_share"];
+  const values = (rows: SchoolTrendYearRow[]) => C1.map((m) => at(rows, m));
+  const full = { applied: 10_000, admitted: 1_800, enrolled: 900 };
+
+  it("drops the rows a review assigns to another fall, and leaves them when it names none", () => {
+    review(2022, full, { period: "Fall 2021" });
+    expect(values(apply())).toEqual([null, null, null, null, null]);
+    review(2022, full, { period: "Academic year" });
+    expect(values(apply())).toEqual([10_000, 2_700, null, 900, null]);
+  });
+
+  it("drops both reports that claim one fall", () => {
+    review(2022, full);
+    review(2023, full, { period: "Fall 2022" });
+    const rows = apply();
+    expect([at(rows, "admit_rate"), at(rows, "admit_rate", 2023), at(rows, "admit_rate", 2024)]).toEqual([null, null, 0.18]);
+  });
+
+  it("keeps counts and yield apart from a dispute about other measures", () => {
+    review(2022, full, { share: null, reason: "Applicant totals disagree.", withhold: ["applicants", "admit_rate"] });
+    expect(values(apply())).toEqual([null, 1_800, null, 900, 0.5]);
+  });
+
+  it("holds only the rate when only the rate is held", () => {
+    review(2022, full, { withhold: ["admit_rate"] });
+    expect(values(apply())).toEqual([10_000, 1_800, null, 900, 0.5]);
+  });
+
+  it.each(["missing", "suppressed"])("drops a rate whose stored count is %s", (state) => {
+    const rows = stored().flatMap((row) =>
+      row.metric_key !== "admitted" || row.year_start !== 2022 ? [row]
+        : state === "missing" ? [] : [{ ...row, gate_status: "suppressed" as const, value_numeric: null }]);
+    for (const counts of [full, { applied: null, admitted: 1_800, enrolled: null }]) {
+      review(2022, counts);
+      expect([at(apply(rows), "admit_rate"), at(apply(rows), "enrolled_share")]).toEqual([null, null]);
+    }
+  });
+
+  it("drops a rate whose reviewed pair is impossible", () => {
+    review(2022, { applied: 1_000, admitted: 1_800, enrolled: 1_900 });
+    expect([at(apply(), "admit_rate"), at(apply(), "enrolled_share")]).toEqual([null, null]);
+  });
+
   it("leaves suppressed rows suppressed", () => {
     review(2022, { applied: 10_000, admitted: 1_800, enrolled: 900 });
     const row = trendRow("admitted", 2022, null);
@@ -252,31 +316,58 @@ describe("the year's share image", () => {
     applied: 10_000, admitted, enrolledFirstYear: 900,
   }];
 
+  const figures = (html: string) => [html.match(/>([\d.]+%)</)?.[1] ?? null, html.match(/>([\d,]+)<\/div><div[^>]*>Applications/)?.[1] ?? null];
+
   it("shows the reviewed rate, as the year page does", async () => {
-    expect(await image()).toContain("27.0%");
     review(2022, reviewed);
-    expect(await image()).toContain("18.0%");
-    expect(await image()).toContain("10,000");
-    expect(await image()).not.toContain("15.0%");
+    expect(figures(await image())).toEqual(["18.0%", "10,000"]);
     const page = await render(await SchoolYearPage({ params: Promise.resolve({ school_id: SCHOOL, year: "2022-23" }) }));
     expect(page).toContain("18.0%");
     expect(page).not.toContain("27.0%");
-    // Another year's image does not move.
-    expect(await image("2023-24")).toContain("27.0%");
   });
 
-  it("starts from the same projected counts as the hub and year page", async () => {
+  it("omits a figure two readings dispute until the filing is reviewed", async () => {
+    // The page reads 2,700 of 10,000. The year's own layout reads 6,000 applicants.
+    expect(figures(await image())).toEqual([null, null]);
+    const cells = mocks.extract.mergedValues as Record<string, unknown>;
+    mocks.extract = { ...mocks.extract, mergedValues: { ...cells, "C.101": { value: "10000" }, "C.102": undefined } };
+    mocks.facts = project(2_650);
+    expect(figures(await image())).toEqual([null, "10,000"]);
+  });
+
+  it("keeps an unreviewed figure both readings agree on", async () => {
+    expect(figures(await image("2025-26"))).toEqual(["27.0%", "10,000"]);
+  });
+
+  it("never draws a figure from the projection alone", async () => {
     mocks.facts = project(2_650);
     mocks.extract = { ...mocks.extract, mergedValues: {} };
-    expect(await image()).toContain("26.5%");
+    expect(figures(await image())).toEqual([null, null]);
     review(2022, reviewed);
-    expect(await image()).toContain("18.0%");
+    expect(figures(await image())).toEqual(["18.0%", "10,000"]);
+  });
+
+  it("holds a rate on its own, and with it an incomparable or doubled fall", async () => {
+    review(2022, reviewed, { withhold: ["admit_rate"] });
+    expect(figures(await image())).toEqual([null, "10,000"]);
+    review(2022, reviewed, { period: "Fall 2021" });
+    expect(figures(await image())).toEqual([null, null]);
+    review(2022, reviewed, { share: null, reason: "Two classes share this table." });
+    expect(figures(await image())).toEqual([null, null]);
+    review(2022, reviewed);
+    review(2023, reviewed, { period: "Fall 2022" });
+    expect(figures(await image())).toEqual([null, null]);
+  });
+
+  it("draws only the reviewed part of a partial review", async () => {
+    review(2022, { applied: 10_000, admitted: null, enrolled: null });
+    expect(figures(await image())).toEqual([null, "10,000"]);
   });
 
   it("ignores a review of another file", async () => {
     review(2022, reviewed);
     mocks.docs = mocks.docs.map((doc) => ({ ...doc, source_storage_path: `example/${"c".repeat(64)}.pdf` }));
-    expect(await image()).toContain("27.0%");
+    expect(figures(await image())).toEqual([null, null]);
   });
 
   it("shows no figures when the extraction read another file", async () => {
@@ -296,8 +387,7 @@ describe("the year's share image", () => {
 
   it("keeps editorial holds and source-check holds", async () => {
     review(2022, reviewed, { withhold: ["admitted", "admit_rate"] });
-    expect(await image()).not.toContain("Acceptance Rate");
-    expect(await image()).toContain("10,000");
+    expect(figures(await image())).toEqual([null, "10,000"]);
     review(2022, reviewed);
     mocks.checks.push({
       document_id: `${SCHOOL}-2022-23`, metric: "applicants", verdict: "stored_wrong", stored_value: 1,

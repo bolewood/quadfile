@@ -1,7 +1,8 @@
 import { checkDocument, gatedYearFacts } from "./acceptance-history-data";
 import { academicYearStart } from "./acceptance-history";
+import { comparable, reportedFall, sharesFall, standsApart } from "./annual-links";
 import { isAcceptancePilotSchool } from "./acceptance-pilot";
-import { readC1Totals, type C1HeadlineTotals } from "./c1-headline-totals";
+import { c1HeadlineTotals, readC1Totals, type C1HeadlineTotals } from "./c1-headline-totals";
 import { gateC1Counts, ipedsAdmissions, type IpedsAdmissions } from "./c1-hub-gate";
 import { annualValues, approvedC1, approvedFiling, cdsHistory } from "./cds-history";
 import {
@@ -84,10 +85,15 @@ export async function annualReport(
     c1 = approvedC1(c1, cdsHistory(doc.school_id ?? "", [doc]));
   const checked = await checkDocument(doc.document_id, doc.school_id ?? "", doc.canonical_year ?? year);
   if (checked) c1 = applySourceChecks(c1, checked.decided, !gate.ipeds.administrativeUnit);
-  return { canonical, notes, values, sourceMismatch, c1, checked };
+  return { canonical, notes, values, mergedValues, sourceMismatch, c1, checked };
 }
 
-/** What a year's share image may draw from its first document: the year page's figures, or nothing. */
+/**
+ * What a year's share image may draw from its first document. A count needs more
+ * than the year page's reading: a reviewed answer for this filing and fall, or
+ * the image's own plain reading of the cells giving the same number. Where they
+ * differ without a review, the image omits the count instead of picking one.
+ */
 export async function shareImageReport(schoolId: string, year: string, docs: ManifestRow[]) {
   const doc = docs[0];
   if (!doc) return null;
@@ -99,5 +105,17 @@ export async function shareImageReport(schoolId: string, year: string, docs: Man
     gate: { pilot: isAcceptancePilotSchool(schoolId), ipeds },
     gatedC1: projectedC1(doc, current, ipeds.administrativeUnit),
   });
-  return report && !report.sourceMismatch ? report : null;
+  if (!report || report.sourceMismatch) return null;
+  const history = cdsHistory(doc.school_id ?? "", [...schoolDocs.filter((d) => d.document_id !== doc.document_id), doc]);
+  const review = history.find((r) => r.topic === "C1" && r.id === doc.document_id);
+  const fall = review ? reportedFall(review.period) : null;
+  const sound = review && standsApart(review) && fall === academicYearStart(doc.canonical_year) && !sharesFall(review, fall!, history);
+  const plain = c1HeadlineTotals(report.mergedValues, doc.canonical_year ?? doc.cds_year);
+  const count = (key: "applied" | "admitted") => {
+    const value = report.c1[key];
+    return value != null && (value === plain[key] || (sound && value === review.fields[key]?.value)) ? value : null;
+  };
+  const [applied, admitted] = [count("applied"), count("admitted")];
+  const rate = applied && admitted && admitted <= applied && (!review || (sound && comparable(review))) ? admitted / applied : null;
+  return { values: report.values, applied, rate };
 }

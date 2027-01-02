@@ -1,4 +1,4 @@
-import { reportedFall, type Observation } from "./annual-links";
+import { comparable, reportedFall, sharesFall, type Observation } from "./annual-links";
 import type { SchoolTrendYearRow } from "./trend-years";
 
 export const bins = ["2-9", "10-19", "20-29", "30-39", "40-49", "50-99", "100+"];
@@ -37,17 +37,11 @@ function groupShare(d: Observation, key: string) {
 }
 
 export function observations(records: Observation[], topic: Topic) {
-  const rows = records.filter(
-    (d) =>
-      d.topic === topic &&
-      d.share != null &&
-      !d.reason &&
-      !d.withhold?.includes(topic === "C21" ? "ed_admit_rate" : "admit_rate"),
-  );
+  const rows = records.filter((d) => d.topic === topic && comparable(d));
   return rows
     .flatMap((d) => {
       const year = reportedFall(d.period);
-      if (!year || rows.some((other) => other !== d && reportedFall(other.period) === year)) return [];
+      if (!year || sharesFall(d, year, rows)) return [];
       const applied = count(d, "applied"),
         admitted = count(d, "admitted"),
         enrolled = count(d, "enrolled");

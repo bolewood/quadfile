@@ -50,25 +50,17 @@ export default async function Image({
 
   const schoolName = docs[0].school_name ?? resolvedSchoolId;
 
-  // The year page's own figures: same gates, holds and reviewed corrections.
+  // The year page's figures, less any the image cannot confirm.
   const stats: { label: string; value: string }[] = [];
 
   const report = await shareImageReport(resolvedSchoolId, year, docs);
   if (report) {
-    const { values, c1: { applied: totalApplied, admitted: totalAdmitted } } = report;
-
-    if (totalApplied && totalAdmitted && totalApplied > 0) {
-      stats.push({
-        label: "Acceptance Rate",
-        value: ((totalAdmitted / totalApplied) * 100).toFixed(1) + "%",
-      });
+    const { values, applied, rate } = report;
+    if (rate) {
+      stats.push({ label: "Acceptance Rate", value: (rate * 100).toFixed(1) + "%" });
     }
-
-    if (totalApplied) {
-      stats.push({
-        label: "Applications",
-        value: totalApplied.toLocaleString(),
-      });
+    if (applied) {
+      stats.push({ label: "Applications", value: applied.toLocaleString() });
     }
 
     stats.push(...testRangeStats(values));

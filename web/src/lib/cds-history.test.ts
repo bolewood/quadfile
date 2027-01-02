@@ -182,7 +182,11 @@ it("uses the visible C1 totals and excludes misplaced or blank breakdowns", () =
       const trend = { school_id: school, source: "cds", gate_status: "passed", source_document_id: id,
         academic_year: filing.year, year_start: 2024, metric_key: "enrolled_share", value_numeric: 0.13
       } as import("./trend-years").SchoolTrendYearRow;
-      expect(approvedTrends([trend], cdsHistory(school, [doc]))[0].value_numeric).toBe(900 / 5985);
+      // The rate needs its two counts beside it: a missing one may be suppressed.
+      const counts = [["enrolled", 900], ["admitted", 5985]].map(([metric_key, value_numeric]) =>
+        ({ ...trend, metric_key, value_numeric }) as typeof trend);
+      expect(approvedTrends([trend, ...counts], cdsHistory(school, [doc]))[0].value_numeric).toBe(900 / 5985);
+      expect(approvedTrends([trend], cdsHistory(school, [doc]))[0].value_numeric).toBeNull();
     } else {
       expect(fields["C.123"]).toBeUndefined();
       expect(fields["C.117"].value).toBe("37082");

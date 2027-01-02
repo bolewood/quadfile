@@ -1,4 +1,5 @@
 import raw from "../data/cds-history.json";
+import { comparable, reportedFall, sharesFall, standsApart } from "./annual-links";
 import { storageUrl } from "./format";
 import { isPubliclyListedDocument } from "./public-documents";
 import type { FieldValue, ManifestRow } from "./types";
@@ -140,10 +141,12 @@ export function annualValues(doc: ManifestRow, values: Record<string, FieldValue
 
 // Keep the existing trend gates, periods and provenance. Only replace the
 // numeric projection when the approved observation covers that very filing.
+// A C1 review also has to describe the row's own fall, and no other report's:
+// otherwise the row is dropped, or left alone when the review names no fall.
 export function approvedTrends(trends: import("./trend-years").SchoolTrendYearRow[], history: ReturnType<typeof cdsHistory>) {
   if (!history.length) return trends;
-  const suppressed = (row: (typeof trends)[number]) =>
-    ({ ...row, gate_status: "suppressed" as const, gate_reason: "conflicting_source", value_numeric: null });
+  type Row = (typeof trends)[number];
+  const suppressed = (row: Row): Row => ({ ...row, gate_status: "suppressed", gate_reason: "conflicting_source", value_numeric: null });
   return trends.map(row => {
     if (row.source !== "cds" || row.gate_status !== "passed") return row;
     const topic = row.metric_key.startsWith("ed_") ? "C21" : "C1";
@@ -151,25 +154,34 @@ export function approvedTrends(trends: import("./trend-years").SchoolTrendYearRo
       r.id === row.source_document_id && r.source.edition === row.academic_year &&
       Number(r.source.edition.slice(0, 4)) === row.year_start);
     if (!point) return row;
-    if (point.withhold?.includes(row.metric_key))
-      return suppressed(row);
-    const operands = ({ admit_rate: ["admitted", "applicants"], enrolled_share: ["enrolled", "admitted"] } as
-      Record<string, [string, string]>)[row.metric_key];
-    if (operands) {
-      const reviewed = (key: string) => point.fields[key === "applicants" ? "applied" : key]?.value;
-      const [top, bottom] = operands.map(reviewed);
-      if (operands.some(key => point.withhold?.includes(key))) return suppressed(row);
-      if (typeof top === "number" && typeof bottom === "number")
-        return bottom > 0 && top <= bottom ? { ...row, value_numeric: top / bottom } : row;
-      // Half a reviewed pair: the stored rate stands only on the counts it was made from.
-      const stale = operands.some(key => typeof reviewed(key) === "number" && trends.some(other =>
-        other.metric_key === key && other.source === "cds" && other.year_start === row.year_start &&
-        other.source_document_id === row.source_document_id && other.value_numeric !== reviewed(key)));
-      return stale ? suppressed(row) : row;
+    if (point.withhold?.includes(row.metric_key)) return suppressed(row);
+    const reviewed = (key: string) => {
+      const value = point.fields[key === "applicants" ? "applied" : key]?.value;
+      return typeof value === "number" ? value : null;
+    };
+    if (topic === "C21") {
+      const value = reviewed(row.metric_key.replace(/^ed_/, ""));
+      return value == null ? row : { ...row, value_numeric: value };
     }
-    const key = row.metric_key.replace(/^ed_/, "");
-    const value = point.fields[key === "applicants" ? "applied" : key]?.value;
-    return typeof value === "number" ? { ...row, value_numeric: value } : row;
+    const pair = { admit_rate: ["admitted", "applicants"], enrolled_share: ["enrolled", "admitted"] }[row.metric_key as string];
+    if (!pair && !["applicants", "admitted", "enrolled"].includes(row.metric_key)) return row;
+    const fall = reportedFall(point.period);
+    if (fall != null && (fall !== row.year_start || sharesFall(point, fall, history))) return suppressed(row);
+    if (!pair) {
+      const value = reviewed(row.metric_key);
+      return fall == null || value == null ? row : { ...row, value_numeric: value };
+    }
+    // A rate needs both counts on the page's own evidence: reviewed, passed by
+    // the gate and not held. Yield outlives a dispute that names other measures.
+    const stands = fall != null && (row.metric_key === "admit_rate" ? comparable : standsApart)(point);
+    const stored = pair.map(key => trends.find(r => r.metric_key === key && r.source === "cds" && r.gate_status === "passed" &&
+      r.source_document_id === row.source_document_id && r.year_start === row.year_start)?.value_numeric);
+    if (!stands || stored.some(v => v == null) || pair.some(key => point.withhold?.includes(key))) return suppressed(row);
+    const [top, bottom] = pair.map(reviewed);
+    if (top != null && bottom != null)
+      return bottom > 0 && top >= 0 && top <= bottom ? { ...row, value_numeric: top / bottom } : suppressed(row);
+    // Half a reviewed pair: the stored rate stands only while neither count moved.
+    return [top, bottom].every((v, i) => v == null || v === stored[i]) ? row : suppressed(row);
   });
 }
 
