@@ -27,47 +27,70 @@ function scope(row: Fact): Fact {
   return row;
 }
 
-// Temporary read guards for verified NCES release differences. Match the
-// original number too, to avoid masking a different number in the same release.
-// Remove after a separately verified projection refresh (tools/ipeds/README).
+// IPEDS "Imputation values" sheets. An X flag can survive without its label.
+// R, Z (implied zero), C (analyst correction) and G (generated) are distinct.
+const imputation = new Map([
+  ["J", "Logical imputation"], ["K", "Ratio adjustment"], ["L", "Group median"],
+  ["N", "Nearest neighbor"], ["P", "Carry forward"],
+]);
+
+// A projection without the X column loses this confirmed ADM2024 signal.
+// Use the individual file only for these cells, never over an explicit flag.
 const carryForward = new Map([
   ["SATVR25", 540], ["SATVR50", 600], ["SATVR75", 650],
   ["SATMT25", 520], ["SATMT50", 590], ["SATMT75", 670],
 ]);
-const notApplicable = new Map([
-  ["ACTCM25", 19], ["ACTCM50", 23], ["ACTCM75", 27], ["ACTPCT", 7],
-  ["SATVR25", 520], ["SATVR50", 590], ["SATVR75", 650],
-  ["SATMT25", 515], ["SATMT50", 550], ["SATMT75", 590], ["SATPCT", 24],
-]);
 
-export function federalBaseline(row: Fact): Fact {
-  const { ipeds_id, source_table, source_variable, value_numeric } = row;
-  if (row.quality_flag !== "reported" || value_numeric == null) return scope(row);
+// Verified original-member values only. No replacement numbers here.
+// Remove after a separately verified projection refresh (tools/ipeds/README).
+const superseded = [
+  { id: "215442", table: "ADM2023", reason: "na", prior: {
+    ACTCM25: 19, ACTCM50: 23, ACTCM75: 27, ACTPCT: 7,
+    SATVR25: 520, SATVR50: 590, SATVR75: 650,
+    SATMT25: 515, SATMT50: 550, SATMT75: 590, SATPCT: 24,
+  } },
+  { id: "206589", table: "DRVGR2023", reason: "blank", prior: { TRRTTOT: 13 } },
+  { id: "141237", table: "DRVGR2023", reason: "blank", prior: { TRRTTOT: 40 } },
+  { id: "485546", table: "DRVGR2023", reason: "blank", prior: { GBA4RTT: 9, GBA5RTT: 10, GBA6RTT: 10 } },
+  { id: "485546", table: "DRVGR2023", reason: "revised", prior: { GRRTTOT: 10 } },
+  { id: "496803", table: "ADM2023", reason: "revised", prior: { ENRLT: 19, ENRLFT: 19 } },
+] as const;
 
-  // ADM2024 complete file, item X flags (absent in the Access values).
-  if (source_table === "ADM2024" && row.collection_year === "2024-25" &&
-      row.data_year === 2024 && row.release_type === "provisional" &&
-      (row.imputation_flag === "P" ||
-       (ipeds_id === "230995" && !row.imputation_flag && carryForward.get(source_variable) === value_numeric))) {
-    return { ...row, quality_flag: "imputed", imputation_flag: "P", imputation_label: "Carry forward" };
-  }
+const notes = {
+  na: "NCES marks this item not applicable in the final release.",
+  blank: "Blank in the final release.",
+  revised: "NCES revised this figure. The earlier value is withheld pending a source update.",
+};
 
-  // A final blank must mask every value representation, without falling
-  // through to the original member or substituting a numeric zero.
+export function federalBaseline(input: Fact): Fact {
+  const row = scope(input);
+  if (row.quality_flag !== "reported" || row.value_numeric == null) return row;
+
   if (row.collection_year === "2023-24" && row.data_year === 2023 && row.release_type === "final") {
-    const na = source_table === "ADM2023" && ipeds_id === "215442" &&
-      notApplicable.get(source_variable) === value_numeric;
-    const blank = source_table === "DRVGR2023" && ipeds_id === "206589" &&
-      source_variable === "TRRTTOT" && value_numeric === 13;
-    if (na || blank) {
+    const match = superseded.find(({ id, table, prior }) =>
+      row.ipeds_id === id && row.source_table === table &&
+      Object.entries(prior).some(([variable, value]) => row.source_variable === variable && row.value_numeric === value)
+    );
+    if (match) {
+      const na = match.reason === "na";
       return {
         ...row, value_numeric: null, value_label: null, value_text: null,
-        display_value: na ? "Not applicable" : "Unavailable",
+        display_value: na ? "Not applicable" : match.reason === "revised" ? "Unavailable (revised)" : "Unavailable",
         quality_flag: na ? "not_applicable" : "missing",
         imputation_flag: na ? "A" : null, imputation_label: null,
-        definition_note: na ? "NCES marks this item not applicable in the final release." : "Blank in the final release.",
+        definition_note: notes[match.reason],
       };
     }
   }
-  return scope(row);
+
+  let flag = row.imputation_flag?.trim() ?? "";
+  if (!flag && row.ipeds_id === "230995" && row.source_table === "ADM2024" &&
+      row.collection_year === "2024-25" && row.data_year === 2024 && row.release_type === "provisional" &&
+      carryForward.get(row.source_variable) === row.value_numeric) {
+    flag = "P";
+  }
+  const method = imputation.get(flag);
+  return method
+    ? { ...row, quality_flag: "imputed", imputation_flag: flag, imputation_label: row.imputation_label || method }
+    : row;
 }

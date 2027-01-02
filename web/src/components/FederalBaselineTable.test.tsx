@@ -134,7 +134,34 @@ describe("current IPEDS facts shared with the facts API", () => {
     expect(federalBaseline(federalOnly)).toBe(federalOnly);
   });
 
-  it("exposes carry forward on the page and API, respecting other releases and flags", () => {
+  it.each([
+    ["J", "Logical imputation"], ["K", "Ratio adjustment"], ["L", "Group median"],
+    ["N", "Nearest neighbor"], ["P", "Carry forward"],
+  ])("reads %s without a stored label and keeps loan scope and zero", (flag, method) => {
+    const current = federalBaseline(fact({ source_table: "SFA2324", source_variable: "LOAN_P",
+      value_numeric: 0, display_value: "0%", imputation_flag: flag }));
+    expect(current).toMatchObject({ value_numeric: 0, imputation_label: method, quality_flag: "imputed" });
+    expect(federalFactQuality(current).flag).toBe("imputed");
+    const html = renderToStaticMarkup(<FederalBaselineTable facts={[current]} />);
+    expect(html).toContain("all sources");
+    expect(html).toContain("0%");
+    expect(html).toContain(method);
+  });
+
+  it("keeps missing and suppressed values distinct and leaves other flags alone", () => {
+    for (const flag of ["R", "Z", "C", "G", null]) {
+      const current = fact({ imputation_flag: flag });
+      expect(federalBaseline(current)).toBe(current);
+    }
+    const zero = fact({ value_numeric: 0, display_value: "0%", imputation_flag: "Z", imputation_label: "Implied zero" });
+    expect(federalFactQuality(federalBaseline(zero)).flag).not.toBe("imputed");
+    for (const quality_flag of ["reported", "not_applicable", "suppressed", "missing"] as const) {
+      const current = fact({ value_numeric: null, display_value: null, quality_flag, imputation_flag: "P" });
+      expect(federalBaseline(current)).toBe(current);
+    }
+  });
+
+  it("covers a missing flag only for the exact verified provisional SAT values", () => {
     const old = fact({ ipeds_id: "230995", source_table: "ADM2024", source_variable: "SATVR25",
       release_type: "provisional", value_numeric: 540, display_value: "540" });
     const current = federalBaseline(old);
@@ -153,6 +180,13 @@ describe("current IPEDS facts shared with the facts API", () => {
   it.each([
     ["215442", "ADM2023", "ACTPCT", 7, "Not applicable"],
     ["206589", "DRVGR2023", "TRRTTOT", 13, "Unavailable"],
+    ["141237", "DRVGR2023", "TRRTTOT", 40, "Unavailable"],
+    ["485546", "DRVGR2023", "GBA4RTT", 9, "Unavailable"],
+    ["485546", "DRVGR2023", "GBA5RTT", 10, "Unavailable"],
+    ["485546", "DRVGR2023", "GBA6RTT", 10, "Unavailable"],
+    ["485546", "DRVGR2023", "GRRTTOT", 10, "Unavailable (revised)"],
+    ["496803", "ADM2023", "ENRLT", 19, "Unavailable (revised)"],
+    ["496803", "ADM2023", "ENRLFT", 19, "Unavailable (revised)"],
   ] as const)("does not carry an original number into the final %s row", (id, table, variable, number, message) => {
     const old = fact({ ipeds_id: id, source_table: table, source_variable: variable,
       collection_year: "2023-24", data_year: 2023, value_numeric: number, display_value: number + "%",
@@ -162,10 +196,17 @@ describe("current IPEDS facts shared with the facts API", () => {
     expect(federalFactQuality(current).flag).toBe("not_available");
     const html = renderToStaticMarkup(<FederalBaselineTable facts={[current]} />);
     expect(html).toContain(message);
+    if (["ENRLT", "ENRLFT", "GRRTTOT"].includes(variable)) {
+      expect(html).toContain("NCES revised this figure");
+      expect(federalFactQuality(current).note).toContain("NCES revised this figure");
+    } else if (message === "Unavailable") {
+      expect(html).toContain("Blank in the final release");
+    }
     expect(html).not.toContain("stale");
     expect(html).not.toContain(number + "%");
     for (const changed of [{ release_type: "provisional" }, { data_year: 2024 },
-      { ipeds_id: "123456" }, { value_numeric: 0 }, { source_variable: "SATPCT_OTHER" },
+      { ipeds_id: "123456" }, { value_numeric: 0 }, { value_numeric: 14 }, { source_variable: "SATPCT_OTHER" },
+      { collection_year: "2022-23" }, { source_table: "OTHER2023" },
       { quality_flag: "suppressed" as const }]) {
       const control = { ...old, ...changed };
       expect(federalBaseline(control)).toBe(control);

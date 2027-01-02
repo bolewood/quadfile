@@ -26,13 +26,21 @@ Before retiring the temporary guards, compare each UNITID and variable in
 the [NCES complete files](https://nces.ed.gov/ipeds/datacenter/DataFiles.aspx)
 with the same collection's Access projection and public selection.
 
-- Provisional ADM2024, UNITID 230995. The six SAT reading and math
-  percentiles have X flag P (carry forward) in the individual file.
-  An Access value alone cannot establish reporting status.
+The reader and projection interpret item flags even when the label is
+missing. The ADM2024, SFA2324, EF2024D and COST1_2024 dictionaries list
+J (logical), K (ratio adjustment), L (group median), N (nearest neighbor)
+and P (carry forward). An implied zero (Z) keeps its numeric value.
+An item label alone does not establish imputation.
+
+- Provisional ADM2024, UNITID 230995. If the X column itself is absent,
+  only the six verified SAT reading and math percentiles have a carry-forward
+  fallback. An explicit flag takes precedence.
 - Final 2023–24. Compare the original and revised CSV members in
-  `ADM2023.zip` (215442, ACT composite and SAT percentiles and both
-  submission rates) and `DRVGR2023.zip` (206589, TRRTTOT). Revised ADM
-  cells are not applicable (A). The revised transfer rate is blank.
+  `ADM2023.zip` and `DRVGR2023.zip`. In ADM, 215442 has eleven
+  not-applicable items and 496803 has revised ENRLT and ENRLFT.
+  In DRVGR, TRRTTOT is blank for 206589 and 141237. For 485546 the
+  three GBA rates are blank and GRRTTOT is revised. The guard masks
+  only superseded numbers. Revised numbers require a verified projection.
 
 Preview changes separately before any load. Preserve original releases.
 Check that a skipped blank cannot leave the old number selected as final,

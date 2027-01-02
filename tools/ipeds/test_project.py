@@ -129,6 +129,22 @@ class IpedsProjectionTests(unittest.TestCase):
         self.assertEqual([f["value_numeric"] for f in facts], ["540", "540"])
         self.assertIn("Carry Forward", facts[0]["imputation_label"])
 
+    def test_item_flags_across_tables_and_editions(self) -> None:
+        for year, variable in [(2024, "LOAN_P"), (2024, "RET_PCF"), (2024, "FEE3"), (2025, "SATVR25")]:
+            m = next(m for m in fact_mappings_for_data_year(year) if m.var_name == variable)
+            flags = ["J", "K", "L", "N", " P ", "Z", "C", "G", "R", None]
+            rows = {m.table_name: [
+                {"UNITID": str(100000+i), variable: "0", "X"+variable: flag}
+                for i, flag in enumerate(flags)
+            ] + [{"UNITID": "999999", variable: "", "X"+variable: "P"}]}
+            facts = project_rows_to_facts(rows, [m], [], [], release_id=None,
+                                          collection_year=f"{year}-{str(year + 1)[-2:]}", data_year=year, release_type="provisional")
+            self.assertEqual([f["value_numeric"] for f in facts], ["0"] * len(flags))
+            self.assertEqual([f["quality_flag"] for f in facts], ["imputed"] * 5 + ["reported"] * 5)
+            self.assertEqual(facts[1]["imputation_label"], "Ratio adjustment")
+            self.assertIn("Nearest Neighbor", facts[3]["imputation_label"])
+            self.assertIn("Carry Forward", facts[4]["imputation_label"])
+
     def test_imputed_fact_keeps_visible_status(self) -> None:
         rows = {"EF2024D": [{"UNITID": "123456", "RET_PCF": "88", "XRET_PCF": "2"}]}
         mapping = FactMapping(
