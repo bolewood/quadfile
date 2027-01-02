@@ -2,9 +2,9 @@ import { showAlmanac } from "@/lib/almanac-pilot";
 import { AnnualFind } from "@/components/AnnualFind";
 import "../almanac.css";
 import Library from "@/components/Library";
-import { approvedC1, annualHolds, annualValues, approvedFiling, cdsHistory, reviewedStrategy } from "@/lib/cds-history";
+import { annualHolds, approvedFiling, cdsHistory, reviewedStrategy } from "@/lib/cds-history";
+import { annualReport, projectedC1, schoolContext, type AnnualGate } from "@/lib/annual-admissions";
 import { outOfStateGap } from "@/lib/out-of-state-gap";
-import { applySourceChecks } from "@/lib/source-checks";
 import { schoolControl } from "@/lib/metric-band";
 import type { NetPriceControl, OutOfStatePrice } from "@/lib/net-price-copy";
 import { OfRecordIrCallout } from "@/components/OfRecordIrCallout";
@@ -15,38 +15,32 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import {
   fetchDocumentsBySchoolAndYear,
-  fetchSchoolDocuments,
   fetchAdmissionStrategyByDocumentId,
-  fetchExtract,
   fetchScorecardByIpedsId,
   fetchCanonicalSchoolId,
   fetchSchoolBrandColors,
   fetchFsaNonpaymentBySchoolId,
-  fetchSchoolYearFacts,
-  fetchSchoolFederalFacts,
 } from "@/lib/queries";
 import {
   factsForYear,
-  servedFacts,
   yearOverYearSentence,
   yearSummarySentences,
   type SchoolYearFacts,
 } from "@/lib/school-summary";
 import { yearMetadataDescription, yearMetadataTitle } from "@/lib/school-seo";
-import type { FieldValue, ArtifactNotes, ManifestRow, SchoolFactUnifiedRow } from "@/lib/types";
+import type { FieldValue } from "@/lib/types";
 import {
   fetchAcceptancePageServed,
   fetchEarlyDecisionPageServed,
   fetchGpaPageServed,
-  checkDocument,
   withheldCells,
   gatedYearFacts,
 } from "@/lib/acceptance-history-data";
-import { gateC1Counts, ipedsAdmissions, type IpedsAdmissions } from "@/lib/c1-hub-gate";
+import { ipedsAdmissions } from "@/lib/c1-hub-gate";
 import { acceptanceRatePath, isAcceptancePilotSchool } from "@/lib/acceptance-pilot";
 import { earlyRoundNavLabel, earlyRoundPath } from "@/lib/early-rounds";
 import { gpaPath } from "@/lib/gpa-pilot";
-import { readC1Totals, type C1HeadlineTotals } from "@/lib/c1-headline-totals";
+import type { C1HeadlineTotals } from "@/lib/c1-headline-totals";
 import { academicYearStart } from "@/lib/acceptance-history";
 import type { Withheld } from "@/lib/source-check-cells";
 import { isCanonicalCdsYear, storageUrl, formatBadgeLabel, sourceDownloadLabel } from "@/lib/format";
@@ -75,26 +69,6 @@ export const dynamic = "force-static";
 export const revalidate = 604800;
 
 type Params = { school_id: string; year: string };
-
-// Same name as the school hub (its newest report), so year pages for years
-// that exist under two slugs don't switch between a school's two names.
-// The summary only quotes rows for documents the school pages serve.
-async function schoolContext(
-  schoolId: string,
-  fallbackName: string | null,
-): Promise<{ name: string; facts: SchoolYearFacts[]; docs: ManifestRow[]; federalFacts: SchoolFactUnifiedRow[] }> {
-  const [schoolDocs, facts, federalFacts] = await Promise.all([
-    fetchSchoolDocuments(schoolId),
-    fetchSchoolYearFacts(schoolId),
-    fetchSchoolFederalFacts(schoolId),
-  ]);
-  return {
-    name: schoolDocs?.[0]?.school_name ?? fallbackName ?? "Unknown school",
-    facts: servedFacts(facts ?? [], (schoolDocs ?? []).map((doc) => doc.document_id)),
-    docs: schoolDocs ?? [],
-    federalFacts: federalFacts ?? [],
-  };
-}
 
 export async function generateMetadata({
   params,
@@ -360,13 +334,7 @@ export default async function SchoolYearPage({ params }: {
           netPriceControl={schoolControl(school.federalFacts)}
           outOfState={outOfStateGap({ control: schoolControl(school.federalFacts), school: schoolName, federalFacts: school.federalFacts })}
           priorFacts={!doc.sub_institutional ? priorFacts : null}
-          gatedC1={
-            administrativeUnit
-              ? { applied: null, admitted: null, enrolled: null }
-              : currentFacts && currentFacts.document_id === doc.document_id
-                ? { applied: currentFacts.applied, admitted: currentFacts.admitted, enrolled: currentFacts.enrolledFirstYear }
-                : undefined
-          }
+          gatedC1={projectedC1(doc, currentFacts, administrativeUnit)}
         />
       ))}
       <p className="mt-8 text-sm">
@@ -403,14 +371,12 @@ async function DocumentVariant({
   anchorScope: string;
   /** Counts the hub shows for this document (c1-hub-gate); overrides the extract reading. */
   gatedC1?: C1HeadlineTotals;
-  /** Gate for documents with no projected row (older years). */
-  gate: { pilot: boolean; ipeds: IpedsAdmissions };
+  gate: AnnualGate;
   priorFacts?: SchoolYearFacts | null;
   netPriceControl: NetPriceControl;
   outOfState?: OutOfStatePrice | null;
 }) {
   const sourceDownloadUrl = storageUrl(doc.source_storage_path);
-  const isExtracted = doc.extraction_status === "extracted";
   const approved = approvedFiling(doc);
   const yearStart = academicYearStart(doc.canonical_year);
 
@@ -426,13 +392,10 @@ async function DocumentVariant({
   let sourceMismatch = false;
   let withheld: Withheld | undefined;
 
-  if ((isExtracted || approved?.annualCells) && doc.document_id) {
-    const extract = isExtracted ? await fetchExtract(doc.document_id, doc.school_id ?? "")
-      : { canonical: null, mergedValues: {}, sourceMismatch: false };
-    const { canonical, mergedValues } = extract;
-    sourceMismatch = extract.sourceMismatch === true;
-    const notes = canonical?.notes as ArtifactNotes | null;
-    values = annualValues(doc, mergedValues, canonical != null);
+  const report = await annualReport(doc, year, { gate, gatedC1 });
+  if (report) {
+    const { canonical, notes, checked } = report;
+    ({ values, sourceMismatch, c1 } = report);
     producer = canonical?.producer ?? null;
     totalFields = notes?.stats?.total_fields;
     markdown = notes?.markdown ?? undefined;
@@ -441,23 +404,7 @@ async function DocumentVariant({
       notes,
       doc.canonical_year,
     );
-    const reading = readC1Totals({
-      values,
-      schemaVersion: notes?.schema_version ?? null,
-      producer: canonical?.producer ?? null,
-      yearStart,
-      markdown: notes?.markdown ?? null,
-    });
-    c1 = gatedC1 ??
-      (reading.totals && yearStart != null
-        ? gateC1Counts({ pilot: gate.pilot, yearStart, projection: null, resolver: reading.totals, ipeds: gate.ipeds }).counts
-        : null) ??
-      { applied: null, admitted: null, enrolled: null };
-    if (!sourceMismatch && !gate.ipeds.administrativeUnit)
-      c1 = approvedC1(c1, cdsHistory(doc.school_id ?? "", [doc]));
     const canonicalYear = doc.canonical_year ?? year;
-    const checked = await checkDocument(doc.document_id, doc.school_id ?? "", canonicalYear);
-    if (checked) c1 = applySourceChecks(c1, checked.decided, !gate.ipeds.administrativeUnit);
     withheld = annualHolds(approved, withheldCells(checked, canonicalYear, values, schemaVersion ?? doc.cds_year));
   }
 

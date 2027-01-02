@@ -1,4 +1,5 @@
 import { reportedFall, type Observation } from "./annual-links";
+import type { SchoolTrendYearRow } from "./trend-years";
 
 export const bins = ["2-9", "10-19", "20-29", "30-39", "40-49", "50-99", "100+"];
 export const topics = {
@@ -103,6 +104,23 @@ export function observations(records: Observation[], topic: Topic) {
       ];
     })
     .sort((a, b) => a.year - b.year);
+}
+
+// A reviewed series draws its own chart from three falls on. Below that, the page
+// keeps the gated trend chart, so one reviewed report never removes the other years.
+// A reviewed filing adds only the counts its own review can show for that fall.
+export function unchartedAdmissions(rows: readonly SchoolTrendYearRow[], records: Observation[]) {
+  const points = observations(records, "C1");
+  if (points.length > 2) return [];
+  const reviewed = new Set(records.filter((d) => d.topic === "C1").map((d) => d.id));
+  const keys: Record<string, "applied" | "admitted" | "enrolled"> = {
+    applicants: "applied", admitted: "admitted", enrolled: "enrolled",
+  };
+  return rows.filter((row) => {
+    const key = keys[row.metric_key];
+    return key && (!row.source_document_id || !reviewed.has(row.source_document_id) ||
+      points.some((p) => p.d.id === row.source_document_id && p.year === row.year_start && p[key] != null));
+  });
 }
 
 export type Point = ReturnType<typeof observations>[number];

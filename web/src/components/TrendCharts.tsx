@@ -108,16 +108,20 @@ export function TrendCharts({
   rows,
   control,
   acceptanceRateHref = null,
-  includeAdmissions = true,
+  admissionsRows = rows,
+  admissionsAnchor = true,
 }: {
-  includeAdmissions?: boolean;
+  /** Rows for the admissions chart, when it may show fewer than the cost charts. */
+  admissionsRows?: readonly SchoolTrendYearRow[];
+  /** False when a reviewed chapter already carries the #admissions-trends anchor. */
+  admissionsAnchor?: boolean;
   schoolName: string;
   rows: readonly SchoolTrendYearRow[];
   control: SchoolControl;
   /** The school's multi-year acceptance-rate page, when it is served (#622). */
   acceptanceRateHref?: string | null;
 }) {
-  const admissions = includeAdmissions ? admissionsChartData(rows) : null;
+  const admissions = admissionsChartData(admissionsRows);
   const admissionsModel = admissions ? buildAdmissionsChange(admissions.counts) : null;
   const cost = costAidChartData(rows, control);
   if (!admissions && !cost) return null;
@@ -131,7 +135,7 @@ export function TrendCharts({
       </h2>
 
       {admissions && admissionsModel ? (
-        <div id="admissions-trends" className="trend-charts__card cd-card" data-testid="trend-admissions">
+        <div id={admissionsAnchor ? "admissions-trends" : undefined} className="trend-charts__card cd-card" data-testid="trend-admissions">
           <div className="trend-charts__card-head">
             <h3 className="serif trend-charts__card-title">Admissions over time</h3>
             {acceptanceRateHref ? (

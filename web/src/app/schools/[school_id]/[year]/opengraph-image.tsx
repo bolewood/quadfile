@@ -2,11 +2,8 @@ import { ImageResponse } from "next/og";
 import {
   fetchCanonicalSchoolId,
   fetchDocumentsBySchoolAndYear,
-  fetchExtract,
 } from "@/lib/queries";
-import { sourceCheckedCounts } from "@/lib/acceptance-history-data";
-import { c1HeadlineTotals, fieldNumber } from "@/lib/c1-headline-totals";
-import type { FieldValue } from "@/lib/types";
+import { shareImageReport } from "@/lib/annual-admissions";
 import { cachedSchoolInks, schoolOgColors } from "@/lib/school-inks";
 import { SITE_NAME } from "@/lib/site";
 import { testRangeStats } from "@/lib/og-test-ranges";
@@ -18,13 +15,6 @@ export const dynamic = "force-static";
 export const revalidate = 604800;
 
 type Params = { school_id: string; year: string };
-
-function getNum(
-  values: Record<string, FieldValue>,
-  id: string
-): number | null {
-  return fieldNumber(values, id);
-}
 
 export default async function Image({
   params,
@@ -60,19 +50,12 @@ export default async function Image({
 
   const schoolName = docs[0].school_name ?? resolvedSchoolId;
 
-  // Load extracted data for key stats
+  // The year page's own figures: same gates, holds and reviewed corrections.
   const stats: { label: string; value: string }[] = [];
 
-  const doc = docs[0];
-  if (doc.extraction_status === "extracted" && doc.document_id) {
-    const { mergedValues: values } = await fetchExtract(doc.document_id, doc.school_id ?? "");
-    const schemaVersion = doc.canonical_year ?? doc.cds_year;
-    const { applied: totalApplied, admitted: totalAdmitted } = await sourceCheckedCounts(
-      c1HeadlineTotals(values, schemaVersion),
-      doc.document_id,
-      doc.school_id ?? "",
-      doc.canonical_year ?? "",
-    );
+  const report = await shareImageReport(resolvedSchoolId, year, docs);
+  if (report) {
+    const { values, c1: { applied: totalApplied, admitted: totalAdmitted } } = report;
 
     if (totalApplied && totalAdmitted && totalApplied > 0) {
       stats.push({

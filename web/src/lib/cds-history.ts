@@ -142,6 +142,8 @@ export function annualValues(doc: ManifestRow, values: Record<string, FieldValue
 // numeric projection when the approved observation covers that very filing.
 export function approvedTrends(trends: import("./trend-years").SchoolTrendYearRow[], history: ReturnType<typeof cdsHistory>) {
   if (!history.length) return trends;
+  const suppressed = (row: (typeof trends)[number]) =>
+    ({ ...row, gate_status: "suppressed" as const, gate_reason: "conflicting_source", value_numeric: null });
   return trends.map(row => {
     if (row.source !== "cds" || row.gate_status !== "passed") return row;
     const topic = row.metric_key.startsWith("ed_") ? "C21" : "C1";
@@ -150,16 +152,23 @@ export function approvedTrends(trends: import("./trend-years").SchoolTrendYearRo
       Number(r.source.edition.slice(0, 4)) === row.year_start);
     if (!point) return row;
     if (point.withhold?.includes(row.metric_key))
-      return { ...row, gate_status: "suppressed" as const, gate_reason: "conflicting_source", value_numeric: null };
-    if (row.metric_key === "enrolled_share") {
-      const admitted = point.fields.admitted?.value;
-      const enrolled = point.fields.enrolled?.value;
-      return typeof admitted === "number" && typeof enrolled === "number" && admitted > 0 && enrolled <= admitted
-        ? { ...row, value_numeric: enrolled / admitted } : row;
+      return suppressed(row);
+    const operands = ({ admit_rate: ["admitted", "applicants"], enrolled_share: ["enrolled", "admitted"] } as
+      Record<string, [string, string]>)[row.metric_key];
+    if (operands) {
+      const reviewed = (key: string) => point.fields[key === "applicants" ? "applied" : key]?.value;
+      const [top, bottom] = operands.map(reviewed);
+      if (operands.some(key => point.withhold?.includes(key))) return suppressed(row);
+      if (typeof top === "number" && typeof bottom === "number")
+        return bottom > 0 && top <= bottom ? { ...row, value_numeric: top / bottom } : row;
+      // Half a reviewed pair: the stored rate stands only on the counts it was made from.
+      const stale = operands.some(key => typeof reviewed(key) === "number" && trends.some(other =>
+        other.metric_key === key && other.source === "cds" && other.year_start === row.year_start &&
+        other.source_document_id === row.source_document_id && other.value_numeric !== reviewed(key)));
+      return stale ? suppressed(row) : row;
     }
     const key = row.metric_key.replace(/^ed_/, "");
-    const value = key === "admit_rate" ? point.share :
-      point.fields[key === "applicants" ? "applied" : key]?.value;
+    const value = point.fields[key === "applicants" ? "applied" : key]?.value;
     return typeof value === "number" ? { ...row, value_numeric: value } : row;
   });
 }

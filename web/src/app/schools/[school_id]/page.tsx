@@ -3,6 +3,7 @@ import { NetPriceByIncome } from "@/components/NetPriceByIncome";
 import { Almanac, AlmanacToggle } from "@/components/Almanac";
 import Library from "@/components/Library";
 import { Glance, Populations, Testing, hasTesting } from "@/components/AlmanacDetails";
+import { unchartedAdmissions } from "@/lib/almanac";
 import { showAlmanac } from "@/lib/almanac-pilot";
 import "./almanac.css";
 import { cdsHistory, approvedTrends, reviewedStrategy } from "@/lib/cds-history";
@@ -360,9 +361,11 @@ export default async function SchoolDetailPage({ params }: {
   const pilot = almanac && history.length > 0;
   const hasAdmissions = pilot && history.some(d => d.topic === "C1");
   const hasEarly = pilot && history.some(d => d.topic === "C21");
+  // Stored rows can predate a review of the same filing: apply its C1 answer and
+  // Early Decision holds to passed rows, as the trend builder does.
   const unitRows = administrativeUnit
     ? trendRows.filter((row) => row.source !== "cds")
-    : approvedTrends(trendRows, history.filter((row) => row.topic === "C21" && row.withhold?.length));
+    : approvedTrends(trendRows, history.filter((row) => row.topic === "C1" || (row.topic === "C21" && row.withhold?.length)));
   // PRD 050: trend rows stored before a release dropped the school still hold its
   // Scorecard values under that release's label. The next rebuild removes them.
   const shownTrendRows = withoutRetainedScorecardTrends(unitRows, scorecard);
@@ -776,7 +779,8 @@ export default async function SchoolDetailPage({ params }: {
         <TrendCharts
           schoolName={name}
           rows={shownTrendRows}
-          includeAdmissions={!hasAdmissions}
+          admissionsRows={hasAdmissions ? unchartedAdmissions(shownTrendRows, history) : shownTrendRows}
+          admissionsAnchor={!hasAdmissions}
           control={control}
           acceptanceRateHref={acceptanceRateHref}
         />

@@ -8,6 +8,14 @@ History before 0.1.0.0 (2026-08-03), including the June and July 2026 work, is n
 
 ## [Unreleased]
 
+## [2.0.0.2] - 2027-01-02
+
+### Fixed
+
+- A school page applies a reviewed admissions answer to its matching trend figures right away. Changes since an earlier fall no longer start from the superseded number.
+- Reviewing one or two reports no longer removes a school's multi-year admissions chart. Withheld and unresolved counts stay blank on it.
+- The share image for an annual report shows the same acceptance rate and applications as the report's page, or none when the page withholds them. Many older images had read one group's row as the total.
+
 ## [2.0.0.1] - 2027-01-02
 
 ### Fixed
